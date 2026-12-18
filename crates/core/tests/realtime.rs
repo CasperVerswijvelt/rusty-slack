@@ -1639,3 +1639,23 @@ async fn notifications_queue_drains_once() {
     r.settle().await;
     assert_eq!(r.core.take_notifications().len(), 1);
 }
+
+#[tokio::test(start_paused = true)]
+async fn first_dm_from_new_person_notifies() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    assert!(r.core.take_notifications().is_empty());
+    let mut m = msg(C, "U9", "hello there");
+    m.username = Some("Newbie".into());
+    r.event(new_message("D9", m));
+    // A channel the sidebar lacks notifies only on a mention.
+    r.event(new_message("C9", msg(D, "U1", "plain")));
+    r.event(new_message("C9", msg(E, "U1", "<@U0> hi")));
+    r.settle().await;
+    let got = r.core.take_notifications();
+    let got: Vec<_> = got
+        .iter()
+        .map(|n| (n.title.as_str(), n.channel.as_str()))
+        .collect();
+    assert_eq!(got, [("Newbie", "D9"), ("#C9", "C9")]);
+}

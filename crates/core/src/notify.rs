@@ -2,6 +2,7 @@
 
 use crate::model::{Names, mentions};
 use crate::mrkdwn::{NameLookup, Span, parse_mrkdwn};
+use crate::view::conversation_name;
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord};
 
 /// The longest body, in chars, ellipsis included.
@@ -59,17 +60,10 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
 }
 
 fn title(conv: &ConversationRecord, names: &Names) -> String {
-    let user = |id: &String| names.user(id).unwrap_or_else(|| id.clone());
+    let name = conversation_name(conv, names);
     match conv.kind {
-        ConversationKind::Channel => format!("#{}", conv.name),
-        ConversationKind::Im => conv.dm_peer.as_ref().map_or(conv.name.clone(), user),
-        ConversationKind::Mpim if conv.mpim_members.is_empty() => conv.name.clone(),
-        ConversationKind::Mpim => conv
-            .mpim_members
-            .iter()
-            .map(user)
-            .collect::<Vec<_>>()
-            .join(", "),
+        ConversationKind::Channel => format!("#{name}"),
+        _ => name,
     }
 }
 

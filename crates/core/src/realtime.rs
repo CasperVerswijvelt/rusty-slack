@@ -2,6 +2,7 @@
 //! D21, D33).
 
 use crate::model::{Model, Names, insert_sorted};
+use crate::mrkdwn::NameLookup;
 use crate::notify::{Notification, NotifyCtx, should_notify};
 use crate::source::SlackSource;
 use crate::sync::{
@@ -270,7 +271,9 @@ fn on_message<S: SlackSource + 'static>(
     let (to_store, conv, unknown, note) = {
         let mut m = ctx.model.lock().unwrap();
         if !m.convs.iter().any(|c| c.id == channel) {
-            // A conversation the sidebar lacks (a new DM): sync lists it when Slack does.
+            // A conversation the sidebar lacks (a new DM): it still notifies, and sync lists
+            // it when Slack does.
+            let note = notification(&mut m, &rec, ctx.source.demo_live());
             let now = tokio::time::Instant::now();
             m.unknown_synced
                 .retain(|_, at| now.duration_since(*at) < UNKNOWN_SYNC_EVERY);
@@ -278,6 +281,11 @@ fn on_message<S: SlackSource + 'static>(
                 m.unknown_synced.insert(channel.to_string(), now);
                 drop(m);
                 tokio::spawn(sync(ctx.clone(), false));
+            } else {
+                drop(m);
+            }
+            if let Some(n) = note {
+                ctx.notify(n);
             }
             return Ok(false);
         }
@@ -310,6 +318,10 @@ fn on_message<S: SlackSource + 'static>(
             .collect();
         (to_store, conv, unknown, note)
     };
+    // Before the store write: a failed write must not drop the notification.
+    if let Some(n) = note {
+        ctx.notify(n);
+    }
     {
         let store = ctx.store.lock().unwrap();
         store.put_messages(channel, &to_store)?;
@@ -319,9 +331,6 @@ fn on_message<S: SlackSource + 'static>(
     }
     if !unknown.is_empty() {
         tokio::spawn(fetch_authors(ctx.clone(), unknown));
-    }
-    if let Some(n) = note {
-        ctx.notify(n);
     }
     Ok(true)
 }
@@ -333,8 +342,15 @@ const DEMO_NOTIFY_EVERY: Duration = Duration::from_secs(30);
 /// while the window is unfocused, once per [`DEMO_NOTIFY_EVERY`].
 fn notification(m: &mut Model, rec: &MessageRecord, demo: bool) -> Option<Notification> {
     let me = m.self_id.as_deref()?;
-    let conv = m.convs.iter().find(|c| c.id == rec.channel)?;
     let names = Names::new(&m.users, &m.convs, &m.emoji);
+    let stub;
+    let conv = match m.convs.iter().find(|c| c.id == rec.channel) {
+        Some(c) => c,
+        None => {
+            stub = unknown_conversation(rec, &names);
+            &stub
+        }
+    };
     let ctx = NotifyCtx {
         me,
         focused: !m.unfocused,
@@ -354,6 +370,35 @@ fn notification(m: &mut Model, rec: &MessageRecord, demo: bool) -> Option<Notifi
         m.demo_notified = Some(now);
     }
     Some(note)
+}
+
+/// A stand-in for a conversation the sidebar does not list yet, from its id prefix: `D` is a
+/// DM, `G` a group DM, anything else a channel. A DM is named for its author.
+fn unknown_conversation(rec: &MessageRecord, names: &Names) -> slack_store::ConversationRecord {
+    use slack_store::ConversationKind as K;
+    let author = rec
+        .user
+        .as_deref()
+        .and_then(|u| names.user(u))
+        .or_else(|| rec.author_name.clone())
+        .unwrap_or_else(|| "Someone".into());
+    let (kind, name) = match rec.channel.chars().next() {
+        Some('D') => (K::Im, author),
+        Some('G') => (K::Mpim, author),
+        _ => (K::Channel, rec.channel.clone()),
+    };
+    slack_store::ConversationRecord {
+        id: rec.channel.clone(),
+        name,
+        kind,
+        is_private: false,
+        unread: false,
+        mentions: 0,
+        latest_ts: None,
+        dm_peer: None,
+        mpim_members: Vec::new(),
+        last_read: None,
+    }
 }
 
 /// Names the authors of live messages that neither the model nor the cache knows.

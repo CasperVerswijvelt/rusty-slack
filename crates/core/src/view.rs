@@ -321,6 +321,23 @@ fn ts_key(ts: &Option<String>) -> (i64, i64) {
 }
 
 /// "Channels" (alphabetical), then "Direct messages" (most recent first). Empty sections are omitted.
+/// How a conversation is named: the channel's name, the person's name, or the group's people.
+/// The one naming the sidebar, the jump list and notifications share.
+pub(crate) fn conversation_name(c: &ConversationRecord, names: &impl NameLookup) -> String {
+    let user = |id: &String| names.user(id).unwrap_or_else(|| id.clone());
+    match c.kind {
+        ConversationKind::Channel => c.name.clone(),
+        ConversationKind::Im => c.dm_peer.as_ref().map_or_else(|| c.name.clone(), user),
+        ConversationKind::Mpim if c.mpim_members.is_empty() => c.name.clone(),
+        ConversationKind::Mpim => c
+            .mpim_members
+            .iter()
+            .map(user)
+            .collect::<Vec<_>>()
+            .join(", "),
+    }
+}
+
 pub fn sidebar(convs: &[ConversationRecord], names: &impl NameLookup) -> Vec<SidebarSection> {
     let row = |c: &ConversationRecord, name: String, kind| ChannelRow {
         id: c.id.clone(),
@@ -363,33 +380,15 @@ pub fn sidebar(convs: &[ConversationRecord], names: &impl NameLookup) -> Vec<Sid
     let rows: Vec<_> = dms
         .into_iter()
         .map(|c| match c.kind {
-            ConversationKind::Im => {
-                let name = match &c.dm_peer {
-                    Some(p) => names.user(p).unwrap_or_else(|| p.clone()),
-                    None => c.name.clone(),
-                };
-                ChannelRow {
-                    avatar: c
-                        .dm_peer
-                        .as_deref()
-                        .and_then(|p| names.avatar(p))
-                        .map(MediaKey),
-                    ..row(c, name, ChannelKind::Im)
-                }
-            }
-            _ => {
-                let name = if c.mpim_members.is_empty() {
-                    c.name.clone()
-                } else {
-                    let ms: Vec<_> = c
-                        .mpim_members
-                        .iter()
-                        .map(|m| names.user(m).unwrap_or_else(|| m.clone()))
-                        .collect();
-                    ms.join(", ")
-                };
-                row(c, name, ChannelKind::Mpim)
-            }
+            ConversationKind::Im => ChannelRow {
+                avatar: c
+                    .dm_peer
+                    .as_deref()
+                    .and_then(|p| names.avatar(p))
+                    .map(MediaKey),
+                ..row(c, conversation_name(c, names), ChannelKind::Im)
+            },
+            _ => row(c, conversation_name(c, names), ChannelKind::Mpim),
         })
         .collect();
     if !rows.is_empty() {

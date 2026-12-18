@@ -1,6 +1,6 @@
 //! App settings: zoom, theme and custom sidebar colour, in `<data dir>/settings.json`. No secrets.
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::Path;
 
@@ -30,19 +30,13 @@ impl ThemeId {
     }
 }
 
-fn theme_or_default<'de, D: Deserializer<'de>>(d: D) -> Result<ThemeId, D::Error> {
-    Ok(ThemeId::from_id(&String::deserialize(d)?))
-}
-
 /// A colour as red, green, blue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rgb(pub u8, pub u8, pub u8);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Settings {
     pub zoom_percent: u16,
-    #[serde(deserialize_with = "theme_or_default")]
     pub theme: ThemeId,
     pub custom_sidebar: Option<Rgb>,
 }
@@ -60,10 +54,24 @@ impl Default for Settings {
 impl Settings {
     /// The saved settings; defaults when the file is missing or unreadable.
     pub fn load(dir: &Path) -> Settings {
-        let mut s: Settings = std::fs::read(dir.join(FILE))
+        let file: serde_json::Value = std::fs::read(dir.join(FILE))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
+        // Each field on its own: a bad value resets that field only.
+        let field = |k: &str| file.get(k).cloned();
+        let d = Settings::default();
+        let mut s = Settings {
+            zoom_percent: field("zoom_percent")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.zoom_percent),
+            theme: field("theme")
+                .and_then(|v| v.as_str().map(ThemeId::from_id))
+                .unwrap_or(d.theme),
+            custom_sidebar: field("custom_sidebar")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.custom_sidebar),
+        };
         s.zoom_percent = s
             .zoom_percent
             .clamp(ZOOM_STEPS[0], ZOOM_STEPS[ZOOM_STEPS.len() - 1]);
@@ -132,6 +140,29 @@ mod tests {
         let d = dir("corrupt");
         std::fs::write(d.join("settings.json"), "{ not json").unwrap();
         assert_eq!(Settings::load(&d), Settings::default());
+    }
+
+    #[test]
+    fn settings_bad_field_keeps_others() {
+        let d = dir("badfield");
+        std::fs::write(
+            d.join("settings.json"),
+            r#"{"zoom_percent":"big","theme":"jade","custom_sidebar":[1,2,3]}"#,
+        )
+        .unwrap();
+        let s = Settings::load(&d);
+        assert_eq!((s.zoom_percent, s.theme), (100, ThemeId::Jade));
+        assert_eq!(s.custom_sidebar, Some(Rgb(1, 2, 3)));
+        std::fs::write(
+            d.join("settings.json"),
+            r#"{"zoom_percent":150,"theme":"custom","custom_sidebar":[999,0,0]}"#,
+        )
+        .unwrap();
+        let s = Settings::load(&d);
+        assert_eq!(
+            (s.zoom_percent, s.theme, s.custom_sidebar),
+            (150, ThemeId::Custom, None)
+        );
     }
 
     #[test]

@@ -91,9 +91,13 @@ pub fn jump_results(
 /// (after space, `-`, `_`, `.`) and consecutive characters.
 fn fuzzy(query: &[char], label: &str) -> Option<(i32, Vec<usize>)> {
     let chars: Vec<char> = label.chars().collect();
-    let lower: Vec<char> = label.to_lowercase().chars().collect();
-    // Lowercasing that changes the length (rare) shifts the indices: no match then.
-    if lower.len() != chars.len() || query.len() > chars.len() {
+    // Per char, so indices stay those of the label; a char that lowercases to several
+    // (such as "İ") keeps its first.
+    let lower: Vec<char> = chars
+        .iter()
+        .map(|c| c.to_lowercase().next().unwrap_or(*c))
+        .collect();
+    if query.len() > chars.len() {
         return None;
     }
     let n = chars.len();
@@ -224,5 +228,11 @@ mod tests {
         assert_eq!(ids(&jump_results("team", &all, &[], 10)), ["A", "B", "C"]);
         let rec = recents(&["C", "B"]);
         assert_eq!(ids(&jump_results("team", &all, &rec, 10)), ["C", "B", "A"]);
+    }
+
+    #[test]
+    fn jump_matches_label_whose_lowercase_changes_length() {
+        let rows = jump_results("demir", &[item("D1", "İlker Demir")], &[], 10);
+        assert_eq!(rows[0].matched, [6, 7, 8, 9, 10]);
     }
 }
