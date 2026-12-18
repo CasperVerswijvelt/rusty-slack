@@ -10,6 +10,9 @@ fn msg(ts: &str, text: &str) -> MessageRecord {
         reply_count: 0,
         subtype: None,
         author_name: None,
+        thread_ts: None,
+        latest_reply: None,
+        reactions: vec![],
     }
 }
 
@@ -92,6 +95,7 @@ fn conversations_roundtrip_with_counts() {
         latest_ts: Some("1700000000.000100".into()),
         dm_peer: None,
         mpim_members: vec![],
+        last_read: None,
     };
     let im = ConversationRecord {
         id: "D1".into(),
@@ -103,6 +107,7 @@ fn conversations_roundtrip_with_counts() {
         latest_ts: None,
         dm_peer: Some("U2".into()),
         mpim_members: vec![],
+        last_read: None,
     };
     let mpim = ConversationRecord {
         id: "G1".into(),
@@ -114,6 +119,7 @@ fn conversations_roundtrip_with_counts() {
         latest_ts: Some("1.000001".into()),
         dm_peer: None,
         mpim_members: vec!["U1".into(), "U2".into()],
+        last_read: Some("1.000001".into()),
     };
     s.put_conversations(&[chan.clone(), im.clone(), mpim.clone()])
         .unwrap();
@@ -210,6 +216,7 @@ fn replace_conversations_drops_ids_not_given() {
         latest_ts: None,
         dm_peer: None,
         mpim_members: vec![],
+        last_read: None,
     };
     s.put_conversations(&[conv("C1"), conv("C2"), conv("C3")])
         .unwrap();
@@ -217,4 +224,254 @@ fn replace_conversations_drops_ids_not_given() {
     c2.unread = true;
     s.replace_conversations(&[c2.clone(), conv("C4")]).unwrap();
     assert_eq!(s.conversations().unwrap(), vec![c2, conv("C4")]);
+}
+
+fn reply(ts: &str, parent: &str, text: &str) -> MessageRecord {
+    let mut m = msg(ts, text);
+    m.thread_ts = Some(parent.into());
+    m
+}
+
+fn parent(ts: &str, text: &str) -> MessageRecord {
+    let mut m = msg(ts, text);
+    m.thread_ts = Some(ts.into());
+    m.reply_count = 2;
+    m.latest_reply = Some("400.000001".into());
+    m
+}
+
+#[test]
+fn schema_v2_cache_resets_to_v3() {
+    let path = std::env::temp_dir().join(format!("slack-store-v2-{}.sqlite", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        c.execute_batch(
+            "CREATE TABLE messages (channel TEXT, ts TEXT, ts_key INTEGER, text TEXT);
+             INSERT INTO messages VALUES ('C1', '1.000001', 1000001, 'old');",
+        )
+        .unwrap();
+        c.pragma_update(None, "user_version", 2).unwrap();
+    }
+    let s = Store::open(&path).unwrap();
+    assert!(s.latest_messages("C1", 10).unwrap().is_empty());
+    s.put_messages("C1", &[parent("1.000001", "p")]).unwrap();
+    assert_eq!(s.latest_messages("C1", 10).unwrap().len(), 1);
+    drop(s);
+    let c = rusqlite::Connection::open(&path).unwrap();
+    let v: i32 = c
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(v, 3);
+    drop(c);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn latest_messages_excludes_thread_replies_but_keeps_parents_and_broadcasts() {
+    let s = Store::open_in_memory().unwrap();
+    let mut bc = reply("400.000001", "200.000001", "broadcast");
+    bc.subtype = Some("thread_broadcast".into());
+    s.put_messages(
+        "C1",
+        &[
+            msg("100.000001", "plain"),
+            parent("200.000001", "parent"),
+            reply("300.000001", "200.000001", "reply"),
+            bc,
+        ],
+    )
+    .unwrap();
+    assert_eq!(texts(&s, "C1"), ["plain", "parent", "broadcast"]);
+}
+
+#[test]
+fn messages_before_returns_older_page_oldest_first() {
+    let s = Store::open_in_memory().unwrap();
+    s.put_messages(
+        "C1",
+        &[
+            msg("100.000001", "a"),
+            msg("200.000001", "b"),
+            reply("250.000001", "100.000001", "reply"),
+            msg("300.000001", "c"),
+            msg("400.000001", "d"),
+        ],
+    )
+    .unwrap();
+    let got = |before, n| -> Vec<String> {
+        s.messages_before("C1", before, n)
+            .unwrap()
+            .into_iter()
+            .map(|m| m.text)
+            .collect()
+    };
+    assert_eq!(got("400.000001", 2), ["b", "c"]);
+    assert_eq!(got("400.000001", 10), ["a", "b", "c"]);
+    assert!(got("100.000001", 10).is_empty());
+    assert!(s.messages_before("C1", "x", 1).is_err());
+}
+
+#[test]
+fn thread_messages_returns_parent_and_replies_in_order() {
+    let s = Store::open_in_memory().unwrap();
+    s.put_messages(
+        "C1",
+        &[
+            reply("400.000001", "200.000001", "r2"),
+            msg("100.000001", "before"),
+            reply("300.000001", "200.000001", "r1"),
+            parent("200.000001", "parent"),
+            reply("350.000001", "150.000001", "other thread"),
+        ],
+    )
+    .unwrap();
+    let got: Vec<_> = s
+        .thread_messages("C1", "200.000001")
+        .unwrap()
+        .into_iter()
+        .map(|m| m.text)
+        .collect();
+    assert_eq!(got, ["parent", "r1", "r2"]);
+}
+
+#[test]
+fn reactions_roundtrip() {
+    let s = Store::open_in_memory().unwrap();
+    let mut m = msg("100.000001", "x");
+    m.reactions = vec![
+        ReactionRecord {
+            name: "+1".into(),
+            count: 2,
+            users: vec!["U1".into(), "U2".into()],
+        },
+        ReactionRecord {
+            name: "-1".into(),
+            count: 1,
+            users: vec!["U3".into()],
+        },
+    ];
+    s.put_messages("C1", std::slice::from_ref(&m)).unwrap();
+    assert_eq!(s.latest_messages("C1", 1).unwrap(), vec![m]);
+}
+
+#[test]
+fn last_read_roundtrip() {
+    let s = Store::open_in_memory().unwrap();
+    let conv = ConversationRecord {
+        id: "C1".into(),
+        name: "general".into(),
+        kind: ConversationKind::Channel,
+        is_private: false,
+        unread: true,
+        mentions: 0,
+        latest_ts: None,
+        dm_peer: None,
+        mpim_members: vec![],
+        last_read: Some("100.000001".into()),
+    };
+    s.put_conversations(std::slice::from_ref(&conv)).unwrap();
+    assert_eq!(
+        s.conversations().unwrap()[0].last_read.as_deref(),
+        Some("100.000001")
+    );
+    s.set_last_read("C1", "200.000001").unwrap();
+    assert_eq!(
+        s.conversations().unwrap()[0].last_read.as_deref(),
+        Some("200.000001")
+    );
+}
+
+#[test]
+fn delete_message_removes_row() {
+    let s = Store::open_in_memory().unwrap();
+    s.put_messages("C1", &[msg("100.000001", "a"), msg("200.000001", "b")])
+        .unwrap();
+    s.put_messages("C2", &[msg("100.000001", "other")]).unwrap();
+    s.delete_message("C1", "100.000001").unwrap();
+    assert_eq!(texts(&s, "C1"), ["b"]);
+    assert_eq!(texts(&s, "C2"), ["other"]);
+    s.delete_message("C1", "999.000001").unwrap();
+}
+
+#[test]
+fn replace_messages_keeps_thread_replies() {
+    let s = Store::open_in_memory().unwrap();
+    s.put_messages(
+        "C1",
+        &[
+            parent("200.000001", "parent"),
+            reply("300.000001", "200.000001", "reply"),
+            msg("400.000001", "gone"),
+        ],
+    )
+    .unwrap();
+    s.replace_messages("C1", &[parent("200.000001", "parent")], None)
+        .unwrap();
+    assert_eq!(texts(&s, "C1"), ["parent"]);
+    assert_eq!(s.thread_messages("C1", "200.000001").unwrap().len(), 2);
+}
+
+#[test]
+fn replace_range_keeps_newer_and_older_rows() {
+    let s = Store::open_in_memory().unwrap();
+    s.put_messages(
+        "C1",
+        &[
+            msg("100.000001", "older"),
+            msg("200.000001", "edge from"),
+            msg("250.000001", "deleted"),
+            reply("260.000001", "200.000001", "reply kept"),
+            msg("300.000001", "edge to"),
+            msg("400.000001", "newer"),
+        ],
+    )
+    .unwrap();
+    s.replace_range(
+        "C1",
+        &[msg("200.000001", "edge from"), msg("220.000001", "new")],
+        "200.000001",
+        "300.000001",
+    )
+    .unwrap();
+    assert_eq!(
+        texts(&s, "C1"),
+        ["older", "edge from", "new", "edge to", "newer"]
+    );
+    assert_eq!(s.thread_messages("C1", "200.000001").unwrap().len(), 2);
+}
+
+#[test]
+fn replace_thread_drops_replies_deleted_elsewhere() {
+    let s = Store::open_in_memory().unwrap();
+    s.put_messages(
+        "C1",
+        &[
+            parent("200.000001", "parent"),
+            reply("300.000001", "200.000001", "r1"),
+            reply("400.000001", "200.000001", "deleted"),
+            reply("450.000001", "150.000001", "other thread"),
+            msg("500.000001", "top"),
+        ],
+    )
+    .unwrap();
+    s.replace_thread(
+        "C1",
+        "200.000001",
+        &[
+            parent("200.000001", "parent v2"),
+            reply("300.000001", "200.000001", "r1"),
+            reply("600.000001", "200.000001", "r3"),
+        ],
+    )
+    .unwrap();
+    let got: Vec<_> = s
+        .thread_messages("C1", "200.000001")
+        .unwrap()
+        .into_iter()
+        .map(|m| m.text)
+        .collect();
+    assert_eq!(got, ["parent v2", "r1", "r3"]);
+    assert_eq!(s.thread_messages("C1", "150.000001").unwrap().len(), 1);
+    assert_eq!(texts(&s, "C1"), ["parent v2", "top"]);
 }

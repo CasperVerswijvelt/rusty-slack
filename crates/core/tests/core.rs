@@ -166,6 +166,9 @@ fn msg(ts: i64, user: Option<&str>, text: &str) -> MessageRecord {
         reply_count: 0,
         subtype: None,
         author_name: None,
+        thread_ts: None,
+        latest_reply: None,
+        reactions: vec![],
     }
 }
 fn utc(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> i64 {
@@ -228,6 +231,7 @@ fn conv(id: &str, name: &str, kind: ConversationKind, latest: Option<&str>) -> C
         latest_ts: latest.map(Into::into),
         dm_peer: None,
         mpim_members: vec![],
+        last_read: None,
     }
 }
 

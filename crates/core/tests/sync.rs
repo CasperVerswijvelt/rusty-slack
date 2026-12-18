@@ -244,6 +244,7 @@ fn cached_store() -> Store {
             latest_ts: None,
             dm_peer: None,
             mpim_members: vec![],
+            last_read: None,
         }])
         .unwrap();
     store
@@ -352,6 +353,9 @@ fn open_channel_shows_cache_then_fetched() {
         reply_count: 0,
         subtype: None,
         author_name: None,
+        thread_ts: None,
+        latest_reply: None,
+        reactions: vec![],
     };
     store
         .put_messages(
@@ -413,6 +417,9 @@ fn cached_msg(channel: &str, ts: &str, text: &str) -> MessageRecord {
         reply_count: 0,
         subtype: None,
         author_name: None,
+        thread_ts: None,
+        latest_reply: None,
+        reactions: vec![],
     }
 }
 
@@ -736,6 +743,7 @@ fn cached_state_shows_before_session_loads() {
             latest_ts: None,
             dm_peer: None,
             mpim_members: vec![],
+            last_read: None,
         }])
         .unwrap();
     drop(cache);
@@ -864,6 +872,7 @@ fn cache_with(dir: &std::path::Path, team: &str, id: &str, name: &str) {
             latest_ts: None,
             dm_peer: None,
             mpim_members: vec![],
+            last_read: None,
         }])
         .unwrap();
 }

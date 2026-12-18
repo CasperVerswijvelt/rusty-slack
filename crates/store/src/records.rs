@@ -29,6 +29,8 @@ pub struct ConversationRecord {
     pub dm_peer: Option<String>,
     /// User ids of a group direct message.
     pub mpim_members: Vec<String>,
+    /// Slack's read cursor: the ts of the last message read.
+    pub last_read: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -50,4 +52,16 @@ pub struct MessageRecord {
     pub subtype: Option<String>,
     /// Bot or integration name, for messages without `user`.
     pub author_name: Option<String>,
+    /// Ts of the thread parent; equals `ts` on a parent, `None` outside threads.
+    pub thread_ts: Option<String>,
+    /// Ts of the newest reply, on a thread parent.
+    pub latest_reply: Option<String>,
+    pub reactions: Vec<ReactionRecord>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ReactionRecord {
+    pub name: String,
+    pub count: u32,
+    pub users: Vec<String>,
 }

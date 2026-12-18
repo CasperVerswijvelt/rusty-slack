@@ -89,6 +89,9 @@ fn messages(
             },
             subtype: None,
             author_name: None,
+            thread_ts: None,
+            latest_reply: None,
+            reactions: Vec::new(),
         });
         t -= match rng.below(100) {
             0..80 => 10 + rng.below(50),
@@ -111,6 +114,7 @@ fn conv(id: &str, name: &str, kind: ConversationKind) -> ConversationRecord {
         latest_ts: None,
         dm_peer: None,
         mpim_members: Vec::new(),
+        last_read: None,
     }
 }
 

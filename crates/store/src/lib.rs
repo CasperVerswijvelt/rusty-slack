@@ -4,7 +4,8 @@ mod records;
 mod schema;
 
 pub use records::{
-    ConversationKind, ConversationRecord, MessageRecord, UserRecord, WorkspaceRecord,
+    ConversationKind, ConversationRecord, MessageRecord, ReactionRecord, UserRecord,
+    WorkspaceRecord,
 };
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
@@ -19,6 +20,8 @@ pub enum Error {
     BadTs(String),
     #[error("corrupt cache row: {0}")]
     Corrupt(&'static str),
+    #[error("reactions json: {0}")]
+    Json(#[from] serde_json::Error),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -43,6 +46,32 @@ fn ts_key(ts: &str) -> Result<i64> {
     secs.checked_mul(1_000_000)
         .and_then(|s| s.checked_add(frac))
         .ok_or_else(bad)
+}
+
+/// Top-level rows: not a thread reply, or a reply also sent to the channel (D30).
+const TOP_LEVEL: &str = "(thread_ts IS NULL OR thread_ts = ts OR subtype = 'thread_broadcast')";
+
+const MESSAGE_COLS: &str = "channel, ts, user, text, edited, reply_count, subtype, author_name, \
+                            thread_ts, latest_reply, reactions";
+
+fn message_from_row(r: &rusqlite::Row) -> rusqlite::Result<MessageRecord> {
+    let reactions: String = r.get(10)?;
+    let reactions = serde_json::from_str(&reactions).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(10, rusqlite::types::Type::Text, Box::new(e))
+    })?;
+    Ok(MessageRecord {
+        channel: r.get(0)?,
+        ts: r.get(1)?,
+        user: r.get(2)?,
+        text: r.get(3)?,
+        edited: r.get(4)?,
+        reply_count: r.get(5)?,
+        subtype: r.get(6)?,
+        author_name: r.get(7)?,
+        thread_ts: r.get(8)?,
+        latest_reply: r.get(9)?,
+        reactions,
+    })
 }
 
 fn kind_to_int(k: ConversationKind) -> i64 {
@@ -137,7 +166,7 @@ impl Store {
 
     pub fn conversations(&self) -> Result<Vec<ConversationRecord>> {
         let mut st = self.conn.prepare(
-            "SELECT id, name, kind, is_private, unread, mentions, latest_ts, dm_peer, mpim_members
+            "SELECT id, name, kind, is_private, unread, mentions, latest_ts, dm_peer, mpim_members, last_read
              FROM conversations ORDER BY id",
         )?;
         let rows = st.query_map([], |r| {
@@ -158,6 +187,7 @@ impl Store {
                         .filter(|s| !s.is_empty())
                         .map(String::from)
                         .collect(),
+                    last_read: r.get(9)?,
                 },
             ))
         })?;
@@ -214,8 +244,8 @@ impl Store {
         Ok(())
     }
 
-    /// Stores a fetched history page and drops the cached messages of
-    /// `channel` that Slack no longer has: those at or after `from_ts` (the
+    /// Stores a fetched history page and drops the cached top-level messages of
+    /// `channel` that Slack no longer has (thread replies are never dropped): those at or after `from_ts` (the
     /// oldest ts fetched), or all of them when `from_ts` is `None` (the page
     /// reached the start of the history).
     pub fn replace_messages(
@@ -228,7 +258,7 @@ impl Store {
         let from = from_ts.map(ts_key).transpose()?.unwrap_or(i64::MIN);
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
-            "DELETE FROM messages WHERE channel = ?1 AND ts_key >= ?2",
+            &format!("DELETE FROM messages WHERE channel = ?1 AND ts_key >= ?2 AND {TOP_LEVEL}"),
             params![channel, from],
         )?;
         insert_messages(&tx, channel, m, &keys)?;
@@ -236,35 +266,106 @@ impl Store {
         Ok(())
     }
 
-    /// The last `limit` messages of a channel, oldest first.
+    /// The last `limit` top-level messages of a channel, oldest first.
     pub fn latest_messages(&self, channel: &str, limit: usize) -> Result<Vec<MessageRecord>> {
-        let mut st = self.conn.prepare(
-            "SELECT channel, ts, user, text, edited, reply_count, subtype, author_name FROM messages
-             WHERE channel = ?1 ORDER BY ts_key DESC LIMIT ?2",
-        )?;
-        let rows = st.query_map(params![channel, limit as i64], |r| {
-            Ok(MessageRecord {
-                channel: r.get(0)?,
-                ts: r.get(1)?,
-                user: r.get(2)?,
-                text: r.get(3)?,
-                edited: r.get(4)?,
-                reply_count: r.get(5)?,
-                subtype: r.get(6)?,
-                author_name: r.get(7)?,
-            })
-        })?;
+        self.page(channel, i64::MAX, limit)
+    }
+
+    /// Up to `limit` top-level messages strictly older than `before_ts`, oldest first.
+    pub fn messages_before(
+        &self,
+        channel: &str,
+        before_ts: &str,
+        limit: usize,
+    ) -> Result<Vec<MessageRecord>> {
+        self.page(channel, ts_key(before_ts)?, limit)
+    }
+
+    fn page(&self, channel: &str, before: i64, limit: usize) -> Result<Vec<MessageRecord>> {
+        let mut st = self.conn.prepare(&format!(
+            "SELECT {MESSAGE_COLS} FROM messages
+             WHERE channel = ?1 AND ts_key < ?2 AND {TOP_LEVEL} ORDER BY ts_key DESC LIMIT ?3"
+        ))?;
+        let rows = st.query_map(params![channel, before, limit as i64], message_from_row)?;
         let mut out: Vec<MessageRecord> = rows.collect::<std::result::Result<_, _>>()?;
         out.reverse();
         Ok(out)
+    }
+
+    /// A thread: the parent, then its replies, oldest first.
+    pub fn thread_messages(&self, channel: &str, thread_ts: &str) -> Result<Vec<MessageRecord>> {
+        let mut st = self.conn.prepare(&format!(
+            "SELECT {MESSAGE_COLS} FROM messages
+             WHERE channel = ?1 AND (ts = ?2 OR thread_ts = ?2) ORDER BY ts_key"
+        ))?;
+        let rows = st.query_map(params![channel, thread_ts], message_from_row)?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn delete_message(&self, channel: &str, ts: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM messages WHERE channel = ?1 AND ts = ?2",
+            params![channel, ts],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_last_read(&self, channel: &str, ts: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE conversations SET last_read = ?2 WHERE id = ?1",
+            params![channel, ts],
+        )?;
+        Ok(())
+    }
+
+    /// Stores an older page: drops cached top-level messages strictly between
+    /// `from_ts` and `to_ts` (the fetched range), then inserts `m`.
+    pub fn replace_range(
+        &self,
+        channel: &str,
+        m: &[MessageRecord],
+        from_ts: &str,
+        to_ts: &str,
+    ) -> Result<()> {
+        let keys: Vec<i64> = m.iter().map(|r| ts_key(&r.ts)).collect::<Result<_>>()?;
+        let (from, to) = (ts_key(from_ts)?, ts_key(to_ts)?);
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            &format!(
+                "DELETE FROM messages WHERE channel = ?1 AND ts_key > ?2 AND ts_key < ?3 AND {TOP_LEVEL}"
+            ),
+            params![channel, from, to],
+        )?;
+        insert_messages(&tx, channel, m, &keys)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Stores a fetched thread: drops cached replies of `thread_ts` that Slack
+    /// no longer has, then inserts `m` (parent and replies).
+    pub fn replace_thread(
+        &self,
+        channel: &str,
+        thread_ts: &str,
+        m: &[MessageRecord],
+    ) -> Result<()> {
+        let keys: Vec<i64> = m.iter().map(|r| ts_key(&r.ts)).collect::<Result<_>>()?;
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM messages WHERE channel = ?1 AND thread_ts = ?2 AND ts != ?2",
+            params![channel, thread_ts],
+        )?;
+        insert_messages(&tx, channel, m, &keys)?;
+        tx.commit()?;
+        Ok(())
     }
 }
 
 fn insert_conversations(tx: &Transaction, c: &[ConversationRecord]) -> Result<()> {
     let mut st = tx.prepare(
         "INSERT OR REPLACE INTO conversations
-         (id, name, kind, is_private, unread, mentions, latest_ts, dm_peer, mpim_members)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+         (id, name, kind, is_private, unread, mentions, latest_ts, dm_peer, mpim_members, last_read)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
     )?;
     for r in c {
         st.execute(params![
@@ -277,6 +378,7 @@ fn insert_conversations(tx: &Transaction, c: &[ConversationRecord]) -> Result<()
             r.latest_ts,
             r.dm_peer,
             r.mpim_members.join(","),
+            r.last_read,
         ])?;
     }
     Ok(())
@@ -291,8 +393,9 @@ fn insert_messages(
 ) -> Result<()> {
     let mut st = tx.prepare(
         "INSERT OR REPLACE INTO messages
-         (channel, ts, ts_key, user, text, edited, reply_count, subtype, author_name)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+         (channel, ts, ts_key, user, text, edited, reply_count, subtype, author_name,
+          thread_ts, latest_reply, reactions)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
     )?;
     for (r, key) in m.iter().zip(keys) {
         st.execute(params![
@@ -305,6 +408,9 @@ fn insert_messages(
             r.reply_count,
             r.subtype,
             r.author_name,
+            r.thread_ts,
+            r.latest_reply,
+            serde_json::to_string(&r.reactions)?,
         ])?;
     }
     Ok(())

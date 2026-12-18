@@ -130,7 +130,7 @@ Model: opus
 - Acceptance: tests green against wiremock; no network; existing redaction test still covers the new methods.
 
 ### T2. Store for threads, reactions, read cursor, older pages
-- [ ] Done
+- [x] Done
 
 - Files: `crates/store/src/{lib,schema,records}.rs`, `crates/store/tests/store.rs`.
 - Interface: `MessageRecord` gains `thread_ts: Option<String>`, `latest_reply: Option<String>`, `reactions: Vec<ReactionRecord { name, count: u32, users: Vec<String> }>` (JSON text column). `ConversationRecord` gains `last_read: Option<String>`. `VERSION = 3`. New: `messages_before(channel, before_ts, limit) -> Vec<MessageRecord>` (oldest first), `thread_messages(channel, thread_ts) -> Vec<MessageRecord>` (parent then replies, oldest first), `delete_message(channel, ts)`, `set_last_read(channel, ts)`. `latest_messages` and `messages_before` return top-level rows only (D30). `replace_messages` never deletes thread replies. `replace_range(channel, recs, from_ts, to_ts)` and `replace_thread(channel, thread_ts, recs)` (D30).

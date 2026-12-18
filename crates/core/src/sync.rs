@@ -517,6 +517,9 @@ async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: String) -> bo
                 reply_count: m.reply_count,
                 subtype: m.subtype,
                 author_name: m.username.or(m.bot_id),
+                thread_ts: m.thread_ts,
+                latest_reply: None,
+                reactions: Vec::new(),
             })
             .collect();
         // The page covers everything from its oldest message on, or the
@@ -673,6 +676,7 @@ fn merge(boot: &UserBoot, counts: &Counts, self_id: &str) -> (Vec<ConversationRe
                 } else {
                     Vec::new()
                 },
+                last_read: None,
             }
         })
         .collect();
