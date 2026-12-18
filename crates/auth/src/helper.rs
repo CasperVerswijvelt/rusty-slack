@@ -1,6 +1,7 @@
 //! The stdout protocol between `rusty-slack-signin` and the app.
 //! Wire format: `{"teams":[{id,name,url,token,d_cookie}]}`.
 
+use crate::local_config::is_slack_team_url;
 use crate::{Error, Result, StoredSession, parse_local_config};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -70,25 +71,30 @@ impl HelperOutput {
     }
 }
 
-/// Parses the helper's stdout. Errors never contain any of its content.
+/// Parses the helper's stdout. A team whose url is not https on Slack is
+/// skipped; no team left is an error. Errors never contain any of its content.
 pub fn parse_helper_output(stdout: &[u8]) -> Result<Vec<StoredSession>> {
     let output: HelperOutput =
         serde_json::from_slice(stdout).map_err(|_| Error::HelperOutput("not the expected JSON"))?;
-    output
-        .teams
-        .into_iter()
-        .map(|t| {
-            let team_url =
-                Url::parse(&t.url).map_err(|_| Error::HelperOutput("a team url is invalid"))?;
-            Ok(StoredSession {
-                team_id: t.id,
-                team_name: t.name,
-                team_url,
-                token: SecretString::from(t.token),
-                d_cookie: SecretString::from(t.d_cookie),
-            })
-        })
-        .collect()
+    let mut sessions = Vec::with_capacity(output.teams.len());
+    for t in output.teams {
+        let team_url =
+            Url::parse(&t.url).map_err(|_| Error::HelperOutput("a team url is invalid"))?;
+        if !is_slack_team_url(&team_url) {
+            continue;
+        }
+        sessions.push(StoredSession {
+            team_id: t.id,
+            team_name: t.name,
+            team_url,
+            token: SecretString::from(t.token),
+            d_cookie: SecretString::from(t.d_cookie),
+        });
+    }
+    if sessions.is_empty() {
+        return Err(Error::HelperOutput("no Slack teams"));
+    }
+    Ok(sessions)
 }
 
 /// Runs the sign-in helper and waits for it. Blocking: call it off the UI thread.
@@ -105,11 +111,7 @@ pub fn run_signin_helper(helper: &Path) -> Result<Vec<StoredSession>> {
         Some(1) => return Err(Error::Cancelled),
         _ => return Err(Error::HelperFailed(output.status.to_string())),
     }
-    let sessions = parse_helper_output(&output.stdout)?;
-    if sessions.is_empty() {
-        return Err(Error::HelperOutput("no teams"));
-    }
-    Ok(sessions)
+    parse_helper_output(&output.stdout)
 }
 
 /// `rusty-slack-signin` next to the current executable.

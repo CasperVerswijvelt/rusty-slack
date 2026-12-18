@@ -52,6 +52,7 @@ impl fmt::Debug for Client {
 
 impl Client {
     /// `api_base` is `<team url>/api/`; a missing trailing slash is added.
+    /// Requests are https only, except to 127.0.0.1, `[::1]` or localhost.
     ///
     /// # Panics
     /// If the HTTP client cannot be built (no TLS backend, or a user agent
@@ -66,9 +67,17 @@ impl Client {
         cookie.set_sensitive(true);
         let mut headers = HeaderMap::new();
         headers.insert(COOKIE, cookie);
+        // The form body carries the token: never follow a redirect, never send it
+        // over plain http. Loopback http is allowed for local test servers.
+        let loopback = matches!(
+            api_base.host_str(),
+            Some("127.0.0.1" | "[::1]" | "localhost")
+        );
         let http = reqwest::Client::builder()
             .user_agent(user_agent)
             .default_headers(headers)
+            .redirect(reqwest::redirect::Policy::none())
+            .https_only(!loopback)
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
             .build()

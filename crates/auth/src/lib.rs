@@ -10,7 +10,7 @@ mod user_agent;
 pub use helper::{HelperOutput, HelperTeam, helper_path, parse_helper_output, run_signin_helper};
 pub use keychain::{KeychainStore, data_dir};
 pub use local_config::{TeamToken, parse_local_config};
-pub use session::{MemoryStore, SessionStore, StoredSession};
+pub use session::{SessionStore, StoredSession};
 pub use user_agent::SAFARI_USER_AGENT;
 
 pub type Result<T> = std::result::Result<T, Error>;

@@ -1,7 +1,9 @@
 //! Sign-in helper: a web view on Slack's sign-in page. Once signed in it writes
 //! `{"teams":[{id,name,url,token,d_cookie}]}` to stdout and exits 0. Window
 //! closed: exit 1. Nothing else goes to stdout, nothing secret to stderr. It
-//! never touches the Keychain: the app saves what it prints.
+//! never touches the Keychain: the app saves what it prints. The web view uses
+//! a non-persistent data store, so nothing Slack stores reaches the disk and
+//! every sign-in starts clean.
 
 use slack_auth::{HelperOutput, SAFARI_USER_AGENT};
 use std::io::Write;
@@ -11,11 +13,14 @@ use tao::dpi::LogicalSize;
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoop};
 use tao::window::WindowBuilder;
+use url::Url;
 use wry::{WebView, WebViewBuilder};
 
 const SIGNIN_URL: &str = "https://app.slack.com/signin";
 const POLL: Duration = Duration::from_secs(1);
-const READ_LOCAL_CONFIG: &str = "localStorage.getItem('localConfig_v2')";
+const SLACK_APP_HOST: &str = "app.slack.com";
+/// The page checks its own origin too, in case it navigated since `url()`.
+const READ_LOCAL_CONFIG: &str = "location.protocol === 'https:' && location.host === 'app.slack.com' ? localStorage.getItem('localConfig_v2') : null";
 
 fn main() {
     let event_loop = EventLoop::new();
@@ -27,6 +32,8 @@ fn main() {
     let webview = WebViewBuilder::new()
         .with_url(SIGNIN_URL)
         .with_user_agent(SAFARI_USER_AGENT)
+        // macOS: WKWebsiteDataStore.nonPersistentDataStore; `cookies()` reads the same store.
+        .with_incognito(true)
         .build(&window)
         .unwrap_or_else(|e| fail(&format!("cannot open web view: {e}")));
 
@@ -34,7 +41,11 @@ fn main() {
     let local_config: Arc<Mutex<Option<String>>> = Arc::default();
 
     event_loop.run(move |event, _, control_flow| match event {
-        Event::NewEvents(StartCause::Init | StartCause::ResumeTimeReached { .. }) => {
+        Event::NewEvents(StartCause::Init) => {
+            // No poll yet: wry's `url()` panics while the view has no URL.
+            *control_flow = ControlFlow::WaitUntil(Instant::now() + POLL);
+        }
+        Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
             poll(&webview, &local_config);
             *control_flow = ControlFlow::WaitUntil(Instant::now() + POLL);
         }
@@ -61,6 +72,9 @@ fn poll(webview: &WebView, local_config: &Arc<Mutex<Option<String>>>) {
         std::process::exit(0);
     }
 
+    if !on_slack_app(webview) {
+        return;
+    }
     let slot = Arc::clone(local_config);
     let _ = webview.evaluate_script_with_callback(READ_LOCAL_CONFIG, move |result| {
         // The result is JSON: a string when the entry exists, else null or empty.
@@ -68,6 +82,15 @@ fn poll(webview: &WebView, local_config: &Arc<Mutex<Option<String>>>) {
             *slot.lock().unwrap() = Some(config);
         }
     });
+}
+
+/// Only Slack's own app page may supply `localConfig_v2`.
+fn on_slack_app(webview: &WebView) -> bool {
+    webview
+        .url()
+        .ok()
+        .and_then(|u| Url::parse(&u).ok())
+        .is_some_and(|u| u.scheme() == "https" && u.host_str() == Some(SLACK_APP_HOST))
 }
 
 /// Slack's `d` session cookie (HttpOnly, domain `.slack.com`). `cookies()`

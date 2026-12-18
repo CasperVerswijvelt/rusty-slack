@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use slack_api::{Client, ConversationKind, Error, Session};
 use url::Url;
-use wiremock::matchers::{body_string_contains, header, method, path};
+use wiremock::matchers::{any, body_string_contains, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const TOKEN: &str = "xoxc-1111-2222-test-token";
@@ -290,6 +290,49 @@ async fn user_info_parses_names() {
     assert_eq!(user.display_name.as_deref(), Some("bobby"));
     assert!(!user.is_bot);
     assert!(!user.deleted);
+}
+
+#[tokio::test]
+async fn redirect_is_not_followed() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/auth.test"))
+        .respond_with(
+            ResponseTemplate::new(302)
+                .insert_header("Location", format!("{}/elsewhere", server.uri()).as_str()),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/elsewhere"))
+        .respond_with(ok_json("auth_test.json"))
+        .expect(0)
+        .mount(&server)
+        .await;
+
+    assert!(client(&server).auth_test().await.is_err());
+}
+
+#[tokio::test]
+async fn plain_http_is_refused_except_on_loopback() {
+    // 127.0.0.2 is not on the allow list. Refused before connecting (a builder
+    // error, not a connect error), so nothing leaves the machine either way.
+    let remote = Client::new(
+        Session::new(TOKEN, COOKIE),
+        Url::parse("http://127.0.0.2:9/api/").unwrap(),
+        UA,
+    );
+    match remote.auth_test().await.unwrap_err() {
+        Error::Http(e) => assert!(e.is_builder(), "{e:?}"),
+        other => panic!("{other:?}"),
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(any())
+        .respond_with(ok_json("auth_test.json"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    client(&server).auth_test().await.unwrap();
 }
 
 fn assert_clean(what: &str, text: &str) {

@@ -144,3 +144,48 @@ fn bad_helper_output_error_never_echoes_content() {
     let text = format!("{err} {err:?}");
     assert!(!text.contains("leak"), "{text}");
 }
+
+#[test]
+fn helper_output_rejects_non_slack_team_url() {
+    let team = |id: &str, url: &str| {
+        format!(
+            r#"{{"id":"{id}","name":"N","url":"{url}","token":"xoxc-fake","d_cookie":"xoxd-fake"}}"#
+        )
+    };
+    let output = |teams: &[String]| format!(r#"{{"teams":[{}]}}"#, teams.join(","));
+
+    // Only foreign or plain http teams: nothing left, so an error.
+    let bad = output(&[
+        team("T1", "http://acme.slack.com/"),
+        team("T2", "https://evil.example.com/"),
+        team("T3", "https://slack.com.evil.example/"),
+        team("T4", "https://evilslack.com/"),
+    ]);
+    assert!(parse_helper_output(bad.as_bytes()).is_err());
+    assert!(parse_helper_output(br#"{"teams":[]}"#).is_err());
+
+    // A foreign team is skipped, the Slack ones stay.
+    let mixed = output(&[
+        team("T1", "https://evil.example.com/"),
+        team("T2", "https://acme.slack.com/"),
+        team("T3", "https://slack.com/"),
+    ]);
+    let ids: Vec<String> = parse_helper_output(mixed.as_bytes())
+        .unwrap()
+        .into_iter()
+        .map(|s| s.team_id)
+        .collect();
+    assert_eq!(ids, ["T2", "T3"]);
+
+    // The local config parser skips them the same way.
+    let config = r#"{"teams":{
+      "T1":{"id":"T1","url":"http://acme.slack.com/","token":"xoxc-fake"},
+      "T2":{"id":"T2","url":"https://evil.example.com/","token":"xoxc-fake"},
+      "T3":{"id":"T3","url":"https://acme.slack.com/","token":"xoxc-fake"}
+    }}"#;
+    let ids: Vec<String> = parse_local_config(config)
+        .into_iter()
+        .map(|t| t.id)
+        .collect();
+    assert_eq!(ids, ["T3"]);
+}
