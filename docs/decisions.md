@@ -16,3 +16,4 @@
 - 2026-12-18 · Sizes match Slack desktop at its default 100% zoom · Casper uses the default zoom
 - 2026-12-18 · Motion follows docs/motion.md (Casper's motion rules, adapted to desktop) · subtle fades and size changes, one token module, enforced by a test
 - 2026-12-18 · App display name "Rusty Slack"; icon is an original Slack-inspired mark, never Slack's logo · Slack's logo is a registered trademark
+- 2026-12-18 · App icon: "Rust hash", an original rounded # of four rust-toned capsules (crates/app/assets/icon.svg)

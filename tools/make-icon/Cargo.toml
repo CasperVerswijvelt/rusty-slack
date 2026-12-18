@@ -1,0 +1,10 @@
+[package]
+name = "make-icon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Dev tool: rasterizes crates/app/assets/icon.svg into an .iconset. Run through scripts/make-icon.
+[dependencies]
+resvg = { version = "0.47", default-features = false }

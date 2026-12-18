@@ -269,6 +269,8 @@ Model: opus
 
 ### F5. App icon "Rust hash"
 
+- [x] Done
+
 - Casper picked concept A. Commit the approved SVG as `crates/app/assets/icon.svg` (geometry and colours as given; only padding and shadow adjusted to Apple's macOS icon grid: about 10% transparent margin, subtle drop shadow).
 - `scripts/make-icon`: repeatable, generates `AppIcon.icns` (16 to 1024, with @2x) via `iconutil` and a non-Homebrew rasterizer (e.g. a small Rust bin using `resvg`, a new crate scoped to the tool). Commit the `.icns`.
 - Wire into the bundle (CFBundleIconFile) and the Rune app or window icon if supported, so the Dock shows it under `scripts/run`.
