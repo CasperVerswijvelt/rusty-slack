@@ -364,7 +364,10 @@ fn on_changed<S: SlackSource + 'static>(
         if !new.reactions.is_empty() {
             r.reactions = new.reactions.clone();
         }
-        r.files = new.files.clone();
+        // `message_replied` carries a parent without files: keep the known ones.
+        if !new.files.is_empty() {
+            r.files = new.files.clone();
+        }
         updated = Some(r.clone());
     });
     let Some(rec) = updated else {

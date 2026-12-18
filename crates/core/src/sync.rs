@@ -1420,11 +1420,33 @@ fn user_record(u: User) -> UserRecord {
         name: u.name,
         real_name: u.real_name.unwrap_or_default(),
         display_name: u.display_name.unwrap_or_default(),
-        avatar_url: u.avatar_url,
+        avatar_url: u.avatar_url.map(drop_token),
     }
 }
 
-fn file_record(f: slack_api::File) -> FileRecord {
+/// A media URL without Slack's `t` file token query parameter: fetching sends the `d`
+/// cookie, and a token must never reach SQLite or a cache key.
+fn drop_token(url: String) -> String {
+    let Ok(mut u) = url::Url::parse(&url) else {
+        return url;
+    };
+    if !u.query_pairs().any(|(k, _)| k == "t") {
+        return url;
+    }
+    let kept: Vec<(String, String)> = u
+        .query_pairs()
+        .filter(|(k, _)| k != "t")
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    if kept.is_empty() {
+        u.set_query(None);
+    } else {
+        u.query_pairs_mut().clear().extend_pairs(kept);
+    }
+    u.into()
+}
+
+pub(crate) fn file_record(f: slack_api::File) -> FileRecord {
     let thumbs = [
         (360, f.thumb_360, f.thumb_360_w, f.thumb_360_h),
         (480, f.thumb_480, f.thumb_480_w, f.thumb_480_h),
@@ -1434,7 +1456,7 @@ fn file_record(f: slack_api::File) -> FileRecord {
     .filter_map(|(size, url, w, h)| {
         Some(ThumbRecord {
             size,
-            url: url?,
+            url: drop_token(url?),
             w,
             h,
         })
@@ -1447,8 +1469,8 @@ fn file_record(f: slack_api::File) -> FileRecord {
         mimetype: f.mimetype,
         filetype: f.filetype,
         size: f.size,
-        url_private: f.url_private,
-        url_private_download: f.url_private_download,
+        url_private: f.url_private.map(drop_token),
+        url_private_download: f.url_private_download.map(drop_token),
         thumbs,
         original_w: f.original_w,
         original_h: f.original_h,
@@ -1575,5 +1597,43 @@ mod tests {
             user_message(&cache),
             "The local cache could not be read or written."
         );
+    }
+
+    #[test]
+    fn file_urls_drop_token_query() {
+        let tok = |u: &str| Some(u.to_string());
+        let f = file_record(slack_api::File {
+            id: "F1".into(),
+            url_private: tok("https://files.slack.com/files-pri/T1-F1/a.png?t=xoxe-1"),
+            url_private_download: tok("https://files.slack.com/a.png?t=xoxe-1&dl=1"),
+            thumb_360: tok("https://files.slack.com/a_360.png?t=xoxe-1"),
+            ..slack_api::File::default()
+        });
+        assert_eq!(
+            f.url_private.as_deref(),
+            Some("https://files.slack.com/files-pri/T1-F1/a.png")
+        );
+        assert_eq!(
+            f.url_private_download.as_deref(),
+            Some("https://files.slack.com/a.png?dl=1")
+        );
+        assert_eq!(f.thumbs[0].url, "https://files.slack.com/a_360.png");
+        let u = user_record(User {
+            id: "U1".into(),
+            name: "u".into(),
+            real_name: None,
+            display_name: None,
+            is_bot: false,
+            deleted: false,
+            avatar_url: tok("https://avatars.slack-edge.com/a_72.png?t=xoxe-1"),
+        });
+        assert_eq!(
+            u.avatar_url.as_deref(),
+            Some("https://avatars.slack-edge.com/a_72.png")
+        );
+        // Untouched without a token, demo keys included.
+        assert_eq!(drop_token("demo:image-wide".into()), "demo:image-wide");
+        let plain = "https://files.slack.com/a.png?x=1&y=%20";
+        assert_eq!(drop_token(plain.into()), plain);
     }
 }

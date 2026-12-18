@@ -734,6 +734,60 @@ async fn message_changed_updates_row() {
     assert_eq!(texts(&v.messages), ["one, edited", "two"]);
 }
 
+/// `message_replied` carries a partial parent without its files.
+#[tokio::test(start_paused = true)]
+async fn message_replied_keeps_files() {
+    let path = std::env::temp_dir().join(format!(
+        "rusty-slack-rt-files-{}.sqlite",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&path);
+    let store = Store::open(&path).unwrap();
+    store
+        .put_workspace(&WorkspaceRecord {
+            team_id: "T1".into(),
+            team_name: "Acme".into(),
+            team_url: "https://acme.slack.com/".into(),
+            self_user_id: ME.into(),
+        })
+        .unwrap();
+    let (f, gw) = fake();
+    let mut parent = msg(A, "U1", "one");
+    parent.files = vec![slack_api::File {
+        id: "F1".into(),
+        name: Some("spec.pdf".into()),
+        mimetype: Some("application/pdf".into()),
+        ..slack_api::File::default()
+    }];
+    f.history.lock().unwrap().insert(
+        "C1".into(),
+        HistoryPage {
+            messages: vec![msg(B, "U2", "two"), parent],
+            has_more: false,
+            next_cursor: None,
+        },
+    );
+    let r = start_on(store, f, gw).await;
+    let v = r.open("C1", 2).await;
+    assert_eq!(v.messages[0].files.len(), 1);
+
+    let mut replied = msg(A, "U1", "one");
+    replied.thread_ts = Some(A.into());
+    replied.reply_count = 2;
+    replied.latest_reply = Some(C.into());
+    r.event(Event::MessageChanged {
+        channel: "C1".into(),
+        message: replied,
+    });
+    let v = r.until(|v| v.messages[0].reply_count == 2).await;
+    assert_eq!(v.messages[0].files.len(), 1);
+    r.settle().await;
+    let check = Store::open(&path).unwrap();
+    assert_eq!(check.latest_messages("C1", 10).unwrap()[0].files.len(), 1);
+    drop(r);
+    let _ = std::fs::remove_file(&path);
+}
+
 #[tokio::test(start_paused = true)]
 async fn message_deleted_removes_row() {
     let (f, gw) = fake();

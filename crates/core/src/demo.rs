@@ -1090,3 +1090,18 @@ impl SlackSource for DemoSource {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `api_file` is the inverse of `sync::file_record` for every demo file.
+    #[test]
+    fn demo_files_round_trip() {
+        let files: Vec<FileRecord> = build().messages.into_iter().flat_map(|m| m.files).collect();
+        assert!(files.iter().any(|f| !f.thumbs.is_empty()));
+        for f in files {
+            assert_eq!(crate::sync::file_record(api_file(f.clone())), f);
+        }
+    }
+}
