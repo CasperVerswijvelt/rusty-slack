@@ -165,6 +165,7 @@ fn msg(ts: i64, user: Option<&str>, text: &str) -> MessageRecord {
         edited: false,
         reply_count: 0,
         subtype: None,
+        author_name: None,
     }
 }
 fn utc(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> i64 {
@@ -272,4 +273,25 @@ fn dm_row_uses_display_name() {
             mentions: 2
         }
     );
+}
+
+#[test]
+fn tz_from_env_then_localtime_then_utc() {
+    use std::path::Path;
+    let link = Path::new("/var/db/timezone/zoneinfo/Europe/Brussels");
+    assert_eq!(
+        tz_from(Some(":America/New_York"), Some(link)),
+        chrono_tz::America::New_York
+    );
+    assert_eq!(tz_from(Some("Asia/Tokyo"), None), chrono_tz::Asia::Tokyo);
+    assert_eq!(
+        tz_from(Some("Not/AZone"), Some(link)),
+        chrono_tz::Europe::Brussels
+    );
+    assert_eq!(tz_from(None, Some(link)), chrono_tz::Europe::Brussels);
+    assert_eq!(
+        tz_from(None, Some(Path::new("/etc/somewhere/else"))),
+        chrono_tz::Tz::UTC
+    );
+    assert_eq!(tz_from(None, None), chrono_tz::Tz::UTC);
 }

@@ -2,7 +2,7 @@
 
 use crate::demo;
 use crate::model::Model;
-use crate::source::{SlackSource, Source};
+use crate::source::{SessionClient, SlackSource, Source, api_base};
 use crate::view::{MessageRow, SidebarSection};
 use chrono_tz::Tz;
 use slack_api::{ConversationCounts, Counts, User, UserBoot};
@@ -38,7 +38,7 @@ pub enum Status {
     Offline,
     /// The session is no longer valid.
     SignedOut,
-    /// Never contains a token or cookie.
+    /// A short plain message for the user: no URL, token or cookie.
     Error(String),
 }
 
@@ -87,14 +87,21 @@ impl Core {
             Source::Demo => Self::start_demo(tz, on_change),
             Source::Session(s) => {
                 let store = open_store(&data_dir, &s.team_id);
-                let mut api = s.team_url.clone();
-                api.set_path("/api/");
+                // The team url `auth.test` last gave, else the stored one.
+                let cached = store.workspace().ok().flatten();
+                let api = cached
+                    .and_then(|w| w.team_url.parse().ok())
+                    .and_then(|u| api_base(&u))
+                    .unwrap_or_else(|| {
+                        let mut api = s.team_url.clone();
+                        api.set_path("/api/");
+                        api
+                    });
                 let session = slack_api::Session {
                     token: s.token,
                     d_cookie: s.d_cookie,
                 };
-                let client = slack_api::Client::new(session, api, slack_auth::SAFARI_USER_AGENT);
-                Self::start_with(store, client, tz, on_change)
+                Self::start_with(store, SessionClient::new(session, api), tz, on_change)
             }
         }
     }
@@ -116,6 +123,7 @@ impl Core {
             shared: core.shared.clone(),
             tz,
             syncing: AtomicBool::new(false),
+            sync_ok: AtomicBool::new(false),
         });
         std::thread::Builder::new()
             .name("slack-core".into())
@@ -206,6 +214,28 @@ enum SyncError {
     Store(#[from] slack_store::Error),
 }
 
+/// The status line text for an error: plain words, no URL or raw error.
+fn user_message(e: &SyncError) -> String {
+    use slack_api::Error as Api;
+    match e {
+        SyncError::Api(Api::Http(_)) => "Cannot reach Slack.".into(),
+        SyncError::Api(Api::RateLimited { .. }) => {
+            "Slack is rate limiting requests. Try again in a minute.".into()
+        }
+        SyncError::Api(Api::Slack { code }) => {
+            let code: String = code
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .take(60)
+                .collect();
+            format!("Slack returned an error: {code}")
+        }
+        SyncError::Api(Api::Decode(_)) => "Slack sent a reply this app cannot read.".into(),
+        SyncError::Api(Api::InvalidAuth) => "Your session has ended. Sign in again.".into(),
+        SyncError::Store(_) => "The local cache could not be read or written.".into(),
+    }
+}
+
 struct Ctx<S> {
     source: Arc<S>,
     store: Mutex<Store>,
@@ -213,6 +243,8 @@ struct Ctx<S> {
     shared: Arc<Shared>,
     tz: Tz,
     syncing: AtomicBool,
+    /// The last full sync succeeded.
+    sync_ok: AtomicBool,
 }
 
 impl<S> Ctx<S> {
@@ -232,7 +264,7 @@ impl<S> Ctx<S> {
                 SyncError::Api(
                     slack_api::Error::Http(_) | slack_api::Error::RateLimited { .. },
                 ) if !m.convs.is_empty() => Status::Offline,
-                e => Status::Error(e.to_string()),
+                e => Status::Error(user_message(&e)),
             };
         }
         self.publish();
@@ -288,6 +320,7 @@ async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, refetch_selected: bool
         return;
     }
     let r = sync_inner(&ctx).await;
+    ctx.sync_ok.store(r.is_ok(), Ordering::SeqCst);
     ctx.syncing.store(false, Ordering::SeqCst);
     if let Err(e) = r {
         return ctx.fail(e);
@@ -302,18 +335,27 @@ async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, refetch_selected: bool
 async fn sync_inner<S: SlackSource + 'static>(ctx: &Ctx<S>) -> Result<(), SyncError> {
     let src = &ctx.source;
     let auth = src.auth_test().await?;
+    // Later calls go to the team url `auth.test` gives, if it is Slack's.
+    let accepted = api_base(&auth.url);
+    if let Some(api) = &accepted {
+        src.set_api_base(api.clone());
+    }
     let (boot, counts) = tokio::try_join!(src.user_boot(), src.counts())?;
     let convs = merge(&boot, &counts, &auth.user_id);
     let me = user_record(boot.self_user);
     {
         let store = ctx.store.lock().unwrap();
+        let team_url = match accepted {
+            Some(_) => auth.url.to_string(),
+            None => store.workspace()?.map(|w| w.team_url).unwrap_or_default(),
+        };
         store.put_workspace(&WorkspaceRecord {
             team_id: auth.team_id,
             team_name: auth.team.clone(),
-            team_url: auth.url.to_string(),
+            team_url,
             self_user_id: auth.user_id,
         })?;
-        store.put_conversations(&convs)?;
+        store.replace_conversations(&convs)?;
     }
     let peers = peers(&convs).into_iter().collect();
     {
@@ -346,11 +388,15 @@ async fn open_channel<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String) {
         Ok(()) => ctx.publish(),
         Err(e) => return ctx.fail(e),
     }
-    fetch_history(&ctx, id).await;
+    if fetch_history(&ctx, id).await {
+        sync(ctx, false).await;
+    }
 }
 
-/// Fetches the latest messages and their unknown authors, then publishes.
-async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: String) {
+/// Fetches the latest messages and their unknown authors, drops cached
+/// messages Slack no longer has, then publishes. Returns true when the fetch
+/// worked but the last full sync did not: the caller should sync again.
+async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: String) -> bool {
     let r = async {
         let page = ctx
             .source
@@ -367,9 +413,22 @@ async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: String) {
                 edited: m.edited,
                 reply_count: m.reply_count,
                 subtype: m.subtype,
+                author_name: m.username.or(m.bot_id),
             })
             .collect();
-        ctx.store.lock().unwrap().put_messages(&id, &recs)?;
+        // The page covers everything from its oldest message on, or the
+        // whole history when there is no more.
+        let oldest = recs
+            .iter()
+            .map(|r| r.ts.as_str())
+            .min_by_key(|ts| ts_order(ts));
+        if !page.has_more || oldest.is_some() {
+            let from = oldest.filter(|_| page.has_more);
+            ctx.store
+                .lock()
+                .unwrap()
+                .replace_messages(&id, &recs, from)?;
+        }
         let missing = ctx.known_users(authors(&recs))?;
         let fetched = fetch_users(&ctx.source, missing).await?;
         ctx.add_users(fetched)?;
@@ -382,16 +441,29 @@ async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: String) {
         if m.selected.as_deref() == Some(id.as_str()) {
             m.messages = latest;
         }
-        if m.status == Status::Offline {
+        let resync = !ctx.sync_ok.load(Ordering::SeqCst);
+        if !resync && matches!(m.status, Status::Offline | Status::Error(_)) {
             m.status = Status::Ready;
         }
-        Ok::<(), SyncError>(())
+        Ok::<bool, SyncError>(resync)
     }
     .await;
     match r {
-        Ok(()) => ctx.publish(),
-        Err(e) => ctx.fail(e),
+        Ok(resync) => {
+            ctx.publish();
+            resync
+        }
+        Err(e) => {
+            ctx.fail(e);
+            false
+        }
     }
+}
+
+/// Numeric order of a Slack ts ("1700000000.000100").
+fn ts_order(ts: &str) -> (u64, String) {
+    let (secs, frac) = ts.split_once('.').unwrap_or((ts, ""));
+    (secs.parse().unwrap_or(0), format!("{frac:0<6}"))
 }
 
 /// `users.info` for each id, at most [`USER_FETCHES`] in flight. A user that
@@ -487,4 +559,32 @@ fn merge(boot: &UserBoot, counts: &Counts, self_id: &str) -> Vec<ConversationRec
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn error_messages_are_plain_words() {
+        let rate = SyncError::Api(slack_api::Error::RateLimited {
+            retry_after: std::time::Duration::from_secs(5),
+        });
+        assert_eq!(
+            user_message(&rate),
+            "Slack is rate limiting requests. Try again in a minute."
+        );
+        let odd = SyncError::Api(slack_api::Error::Slack {
+            code: "bad <https://x.example/?a=1>".into(),
+        });
+        assert_eq!(
+            user_message(&odd),
+            "Slack returned an error: badhttpsxexamplea1"
+        );
+        let cache = SyncError::Store(slack_store::Error::Corrupt("row"));
+        assert_eq!(
+            user_message(&cache),
+            "The local cache could not be read or written."
+        );
+    }
 }

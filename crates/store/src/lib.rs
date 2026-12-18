@@ -7,8 +7,9 @@ pub use records::{
     ConversationKind, ConversationRecord, MessageRecord, UserRecord, WorkspaceRecord,
 };
 
-use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
 use std::path::Path;
+use std::time::Duration;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -72,6 +73,7 @@ impl Store {
     }
 
     fn init(conn: Connection) -> Result<Store> {
+        conn.busy_timeout(Duration::from_secs(2))?;
         let version: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version != schema::VERSION {
             let tables: Vec<String> = conn
@@ -119,26 +121,16 @@ impl Store {
     /// Upserts by id; conversations not given are left as they are.
     pub fn put_conversations(&self, c: &[ConversationRecord]) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
-        {
-            let mut st = tx.prepare(
-                "INSERT OR REPLACE INTO conversations
-                 (id, name, kind, is_private, unread, mentions, latest_ts, dm_peer, mpim_members)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            )?;
-            for r in c {
-                st.execute(params![
-                    r.id,
-                    r.name,
-                    kind_to_int(r.kind),
-                    r.is_private,
-                    r.unread,
-                    r.mentions,
-                    r.latest_ts,
-                    r.dm_peer,
-                    r.mpim_members.join(","),
-                ])?;
-            }
-        }
+        insert_conversations(&tx, c)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Makes `c` the whole conversation set: ids not given are deleted.
+    pub fn replace_conversations(&self, c: &[ConversationRecord]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM conversations", [])?;
+        insert_conversations(&tx, c)?;
         tx.commit()?;
         Ok(())
     }
@@ -217,25 +209,29 @@ impl Store {
     pub fn put_messages(&self, channel: &str, m: &[MessageRecord]) -> Result<()> {
         let keys: Vec<i64> = m.iter().map(|r| ts_key(&r.ts)).collect::<Result<_>>()?;
         let tx = self.conn.unchecked_transaction()?;
-        {
-            let mut st = tx.prepare(
-                "INSERT OR REPLACE INTO messages
-                 (channel, ts, ts_key, user, text, edited, reply_count, subtype)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            )?;
-            for (r, key) in m.iter().zip(keys) {
-                st.execute(params![
-                    channel,
-                    r.ts,
-                    key,
-                    r.user,
-                    r.text,
-                    r.edited,
-                    r.reply_count,
-                    r.subtype
-                ])?;
-            }
-        }
+        insert_messages(&tx, channel, m, &keys)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Stores a fetched history page and drops the cached messages of
+    /// `channel` that Slack no longer has: those at or after `from_ts` (the
+    /// oldest ts fetched), or all of them when `from_ts` is `None` (the page
+    /// reached the start of the history).
+    pub fn replace_messages(
+        &self,
+        channel: &str,
+        m: &[MessageRecord],
+        from_ts: Option<&str>,
+    ) -> Result<()> {
+        let keys: Vec<i64> = m.iter().map(|r| ts_key(&r.ts)).collect::<Result<_>>()?;
+        let from = from_ts.map(ts_key).transpose()?.unwrap_or(i64::MIN);
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM messages WHERE channel = ?1 AND ts_key >= ?2",
+            params![channel, from],
+        )?;
+        insert_messages(&tx, channel, m, &keys)?;
         tx.commit()?;
         Ok(())
     }
@@ -243,7 +239,7 @@ impl Store {
     /// The last `limit` messages of a channel, oldest first.
     pub fn latest_messages(&self, channel: &str, limit: usize) -> Result<Vec<MessageRecord>> {
         let mut st = self.conn.prepare(
-            "SELECT channel, ts, user, text, edited, reply_count, subtype FROM messages
+            "SELECT channel, ts, user, text, edited, reply_count, subtype, author_name FROM messages
              WHERE channel = ?1 ORDER BY ts_key DESC LIMIT ?2",
         )?;
         let rows = st.query_map(params![channel, limit as i64], |r| {
@@ -255,10 +251,61 @@ impl Store {
                 edited: r.get(4)?,
                 reply_count: r.get(5)?,
                 subtype: r.get(6)?,
+                author_name: r.get(7)?,
             })
         })?;
         let mut out: Vec<MessageRecord> = rows.collect::<std::result::Result<_, _>>()?;
         out.reverse();
         Ok(out)
     }
+}
+
+fn insert_conversations(tx: &Transaction, c: &[ConversationRecord]) -> Result<()> {
+    let mut st = tx.prepare(
+        "INSERT OR REPLACE INTO conversations
+         (id, name, kind, is_private, unread, mentions, latest_ts, dm_peer, mpim_members)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+    )?;
+    for r in c {
+        st.execute(params![
+            r.id,
+            r.name,
+            kind_to_int(r.kind),
+            r.is_private,
+            r.unread,
+            r.mentions,
+            r.latest_ts,
+            r.dm_peer,
+            r.mpim_members.join(","),
+        ])?;
+    }
+    Ok(())
+}
+
+/// `keys` are the `ts_key`s of `m`, in order.
+fn insert_messages(
+    tx: &Transaction,
+    channel: &str,
+    m: &[MessageRecord],
+    keys: &[i64],
+) -> Result<()> {
+    let mut st = tx.prepare(
+        "INSERT OR REPLACE INTO messages
+         (channel, ts, ts_key, user, text, edited, reply_count, subtype, author_name)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+    )?;
+    for (r, key) in m.iter().zip(keys) {
+        st.execute(params![
+            channel,
+            r.ts,
+            key,
+            r.user,
+            r.text,
+            r.edited,
+            r.reply_count,
+            r.subtype,
+            r.author_name,
+        ])?;
+    }
+    Ok(())
 }

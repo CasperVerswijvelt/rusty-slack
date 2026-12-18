@@ -94,7 +94,10 @@ pub fn message_rows(
         });
         let author = match &m.user {
             Some(id) => names.user(id).unwrap_or_else(|| id.clone()),
-            None => "unknown".to_string(),
+            None => m
+                .author_name
+                .clone()
+                .unwrap_or_else(|| "unknown".to_string()),
         };
         rows.push(MessageRow {
             ts: m.ts.clone(),

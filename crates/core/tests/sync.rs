@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
 
+#[derive(Clone, Copy)]
 enum AuthResult {
     Ok,
     Revoked,
@@ -20,7 +21,12 @@ enum AuthResult {
 }
 
 struct Fake {
-    auth: AuthResult,
+    auth: Arc<Mutex<AuthResult>>,
+    auth_url: String,
+    /// API bases sync asked for, in order.
+    api_bases: Arc<Mutex<Vec<String>>>,
+    /// Channels whose history fails with this Slack error code.
+    history_errors: HashMap<String, String>,
     boot: UserBoot,
     counts: Counts,
     history: HashMap<String, HistoryPage>,
@@ -51,12 +57,13 @@ impl SlackSource for Fake {
         if let Some(g) = &self.auth_gate {
             g.acquire().await.unwrap().forget();
         }
-        match self.auth {
+        let auth = *self.auth.lock().unwrap();
+        match auth {
             AuthResult::Ok => Ok(AuthTest {
                 user_id: "U0".into(),
                 team_id: "T1".into(),
                 team: "Acme".into(),
-                url: "https://acme.slack.com/".parse().unwrap(),
+                url: self.auth_url.parse().unwrap(),
                 user: Some("me".into()),
             }),
             AuthResult::Revoked => Err(slack_api::Error::InvalidAuth),
@@ -78,11 +85,17 @@ impl SlackSource for Fake {
         if let Some(g) = &self.history_gate {
             g.acquire().await.unwrap().forget();
         }
+        if let Some(code) = self.history_errors.get(channel) {
+            return Err(slack_api::Error::Slack { code: code.clone() });
+        }
         Ok(self.history.get(channel).cloned().unwrap_or(HistoryPage {
             messages: vec![],
             has_more: false,
             next_cursor: None,
         }))
+    }
+    fn set_api_base(&self, api_base: url::Url) {
+        self.api_bases.lock().unwrap().push(api_base.to_string());
     }
     async fn user_info(&self, user: &str) -> slack_api::Result<User> {
         self.user_calls.lock().unwrap().push(user.to_string());
@@ -177,7 +190,10 @@ fn fake(auth: AuthResult) -> Fake {
         ims: vec![],
     };
     Fake {
-        auth,
+        auth: Arc::new(Mutex::new(auth)),
+        auth_url: "https://acme.slack.com/".into(),
+        api_bases: Arc::default(),
+        history_errors: HashMap::new(),
         boot,
         counts,
         history: HashMap::new(),
@@ -305,7 +321,7 @@ fn network_error_with_cache_sets_offline() {
     );
     let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
     assert!(
-        matches!(&v.status, Status::Error(m) if m.contains("HTTP")),
+        matches!(&v.status, Status::Error(m) if m == "Cannot reach Slack."),
         "{v:?}"
     );
 }
@@ -321,6 +337,7 @@ fn open_channel_shows_cache_then_fetched() {
         edited: false,
         reply_count: 0,
         subtype: None,
+        author_name: None,
     };
     store
         .put_messages(
@@ -370,6 +387,192 @@ fn open_channel_shows_cache_then_fetched() {
     );
     let calls = calls.lock().unwrap();
     assert_eq!(calls.iter().filter(|c| *c == "U9").count(), 1);
+}
+
+fn cached_msg(channel: &str, ts: &str, text: &str) -> MessageRecord {
+    MessageRecord {
+        channel: channel.into(),
+        ts: ts.into(),
+        user: Some("U1".into()),
+        text: text.into(),
+        edited: false,
+        reply_count: 0,
+        subtype: None,
+        author_name: None,
+    }
+}
+
+fn texts(v: &ViewState) -> Vec<String> {
+    v.messages
+        .iter()
+        .flat_map(|r| &r.spans)
+        .map(|s| match s {
+            Span::Text { text, .. } => text.clone(),
+            other => format!("{other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn refetch_drops_messages_deleted_on_slack() {
+    let store = cached_store();
+    store
+        .put_messages(
+            "C1",
+            &[
+                cached_msg("C1", "1700000000.000100", "very old, deleted"),
+                cached_msg("C1", "1700000060.000100", "kept"),
+                cached_msg("C1", "1700000090.000100", "deleted"),
+            ],
+        )
+        .unwrap();
+    store
+        .put_messages(
+            "C2",
+            &[
+                cached_msg("C2", "1700000000.000100", "older than the page"),
+                cached_msg("C2", "1700000060.000100", "kept"),
+                cached_msg("C2", "1700000090.000100", "deleted"),
+            ],
+        )
+        .unwrap();
+    let mut f = fake(AuthResult::Ok);
+    f.history.insert(
+        "C1".into(),
+        HistoryPage {
+            messages: vec![
+                api_msg("1700000120.000100", "U1", "fresh"),
+                api_msg("1700000060.000100", "U1", "kept"),
+            ],
+            has_more: false,
+            next_cursor: None,
+        },
+    );
+    f.history.insert(
+        "C2".into(),
+        HistoryPage {
+            messages: vec![
+                api_msg("1700000120.000100", "U1", "fresh"),
+                api_msg("1700000060.000100", "U1", "kept"),
+            ],
+            has_more: true,
+            next_cursor: Some("next".into()),
+        },
+    );
+    let (core, rx) = start(store, f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+
+    core.send(Command::OpenChannel("C1".into()));
+    let v = wait_for(&core, &rx, |v| {
+        v.selected.as_deref() == Some("C1") && texts(v).contains(&"fresh".to_string())
+    });
+    assert_eq!(texts(&v), ["kept", "fresh"]);
+
+    core.send(Command::OpenChannel("C2".into()));
+    let v = wait_for(&core, &rx, |v| {
+        v.selected.as_deref() == Some("C2") && texts(v).contains(&"fresh".to_string())
+    });
+    assert_eq!(texts(&v), ["older than the page", "kept", "fresh"]);
+}
+
+#[test]
+fn refresh_after_error_recovers_to_ready() {
+    let f = fake(AuthResult::Unreachable);
+    let auth = f.auth.clone();
+    let (core, rx) = start(Store::open_in_memory().unwrap(), f);
+    let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
+    assert_eq!(v.status, Status::Error("Cannot reach Slack.".into()));
+
+    *auth.lock().unwrap() = AuthResult::Ok;
+    core.send(Command::Refresh);
+    let v = wait_for(&core, &rx, |v| v.status == Status::Ready);
+    assert_eq!(row_names(&v, 0), ["general", "news"]);
+}
+
+#[test]
+fn history_success_clears_error() {
+    let mut f = fake(AuthResult::Ok);
+    f.history_errors
+        .insert("C1".into(), "channel_not_found".into());
+    let (core, rx) = start(cached_store(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+
+    core.send(Command::OpenChannel("C1".into()));
+    let v = wait_for(&core, &rx, |v| matches!(v.status, Status::Error(_)));
+    assert_eq!(
+        v.status,
+        Status::Error("Slack returned an error: channel_not_found".into())
+    );
+
+    core.send(Command::OpenChannel("C2".into()));
+    wait_for(&core, &rx, |v| {
+        v.selected.as_deref() == Some("C2") && v.status == Status::Ready
+    });
+}
+
+#[test]
+fn history_success_after_offline_start_runs_full_sync() {
+    let f = fake(AuthResult::Unreachable);
+    let auth = f.auth.clone();
+    let (core, rx) = start(cached_store(), f);
+    let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
+    assert_eq!(v.status, Status::Offline);
+    assert_eq!(row_names(&v, 0), ["general"]);
+
+    *auth.lock().unwrap() = AuthResult::Ok;
+    core.send(Command::OpenChannel("C1".into()));
+    let v = wait_for(&core, &rx, |v| v.status == Status::Ready);
+    assert_eq!(row_names(&v, 0), ["general", "news"]);
+    assert_eq!(v.sections[0].rows[1].mentions, 2);
+}
+
+#[test]
+fn auth_test_url_becomes_api_base_only_on_slack_https() {
+    let f = fake(AuthResult::Ok);
+    let bases = f.api_bases.clone();
+    let (core, rx) = start(cached_store(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    assert_eq!(*bases.lock().unwrap(), ["https://acme.slack.com/api/"]);
+
+    for url in [
+        "http://acme.slack.com/",
+        "https://evil.example/",
+        "https://evilslack.com/",
+        "https://slack.com.evil.example/",
+    ] {
+        let mut f = fake(AuthResult::Ok);
+        f.auth_url = url.into();
+        let bases = f.api_bases.clone();
+        let (core, rx) = start(cached_store(), f);
+        wait_for(&core, &rx, |v| v.status == Status::Ready);
+        assert!(bases.lock().unwrap().is_empty(), "{url}");
+    }
+}
+
+#[test]
+fn bot_messages_show_username_then_bot_id() {
+    let mut bot = api_msg("1700000000.000100", "x", "deployed");
+    bot.user = None;
+    bot.username = Some("Deploy bot".into());
+    bot.bot_id = Some("B1".into());
+    let mut bare = api_msg("1700000060.000100", "x", "ping");
+    bare.user = None;
+    bare.bot_id = Some("B2".into());
+    let mut f = fake(AuthResult::Ok);
+    f.history.insert(
+        "C1".into(),
+        HistoryPage {
+            messages: vec![bare, bot],
+            has_more: false,
+            next_cursor: None,
+        },
+    );
+    let (core, rx) = start(cached_store(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    core.send(Command::OpenChannel("C1".into()));
+    let v = wait_for(&core, &rx, |v| v.messages.len() == 2);
+    let authors: Vec<_> = v.messages.iter().map(|r| r.author.as_str()).collect();
+    assert_eq!(authors, ["Deploy bot", "B2"]);
 }
 
 #[derive(Default)]

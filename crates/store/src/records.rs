@@ -48,4 +48,6 @@ pub struct MessageRecord {
     pub edited: bool,
     pub reply_count: u32,
     pub subtype: Option<String>,
+    /// Bot or integration name, for messages without `user`.
+    pub author_name: Option<String>,
 }

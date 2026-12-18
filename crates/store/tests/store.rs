@@ -9,6 +9,7 @@ fn msg(ts: &str, text: &str) -> MessageRecord {
         edited: false,
         reply_count: 0,
         subtype: None,
+        author_name: None,
     }
 }
 
@@ -144,4 +145,76 @@ fn conversations_roundtrip_with_counts() {
     };
     s.put_users(std::slice::from_ref(&u)).unwrap();
     assert_eq!(s.users(&["U1".into(), "U9".into()]).unwrap(), vec![u]);
+}
+
+fn texts(s: &Store, channel: &str) -> Vec<String> {
+    s.latest_messages(channel, 100)
+        .unwrap()
+        .into_iter()
+        .map(|m| m.text)
+        .collect()
+}
+
+#[test]
+fn replace_messages_drops_missing_in_fetched_range() {
+    let s = Store::open_in_memory().unwrap();
+    s.put_messages(
+        "C1",
+        &[
+            msg("100.000001", "old kept"),
+            msg("200.000001", "deleted"),
+            msg("300.000001", "kept"),
+            msg("400.000001", "deleted too"),
+        ],
+    )
+    .unwrap();
+    s.put_messages("C2", &[msg("300.000001", "other channel")])
+        .unwrap();
+    // A page from ts 200 up: 200 and 400 are gone on Slack, 500 is new.
+    let mut bot = msg("500.000001", "new");
+    bot.user = None;
+    bot.author_name = Some("Deploy bot".into());
+    s.replace_messages(
+        "C1",
+        &[msg("300.000001", "kept"), bot.clone()],
+        Some("200.000001"),
+    )
+    .unwrap();
+    assert_eq!(texts(&s, "C1"), ["old kept", "kept", "new"]);
+    assert_eq!(
+        s.latest_messages("C1", 1).unwrap()[0]
+            .author_name
+            .as_deref(),
+        Some("Deploy bot")
+    );
+    // The whole history fetched: everything older goes too.
+    s.replace_messages("C1", &[msg("300.000001", "kept")], None)
+        .unwrap();
+    assert_eq!(texts(&s, "C1"), ["kept"]);
+    assert_eq!(texts(&s, "C2"), ["other channel"]);
+    // A bad ts writes nothing.
+    assert!(s.replace_messages("C1", &[], Some("x")).is_err());
+    assert_eq!(texts(&s, "C1"), ["kept"]);
+}
+
+#[test]
+fn replace_conversations_drops_ids_not_given() {
+    let s = Store::open_in_memory().unwrap();
+    let conv = |id: &str| ConversationRecord {
+        id: id.into(),
+        name: id.to_lowercase(),
+        kind: ConversationKind::Channel,
+        is_private: false,
+        unread: false,
+        mentions: 0,
+        latest_ts: None,
+        dm_peer: None,
+        mpim_members: vec![],
+    };
+    s.put_conversations(&[conv("C1"), conv("C2"), conv("C3")])
+        .unwrap();
+    let mut c2 = conv("C2");
+    c2.unread = true;
+    s.replace_conversations(&[c2.clone(), conv("C4")]).unwrap();
+    assert_eq!(s.conversations().unwrap(), vec![c2, conv("C4")]);
 }
