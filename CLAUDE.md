@@ -34,8 +34,8 @@ Run: `scripts/run` builds the app and the sign-in helper and starts the app. `sc
 - Full gate: `scripts/gate full`
 - Gate hooks: pre-commit runs `scripts/gate fast`; installed by `scripts/install-hooks`
 - Base branch: main
-- Merge policy: Casper merges
-- Landing: rebase on main, `scripts/gate full`, push, open the PR
+- Merge policy: no PRs during the MVP. After the review passes (A- or better) the agent merges the phase branch into main and pushes main
+- Landing: rebase on main, `scripts/gate full`, fast-forward main, push main
 - Changelog: none
 - Preview: `scripts/run` (real account) or `scripts/run --demo`
 - Pair tool: `scripts/run --demo --snap <out.png>`, output in the scratchpad
