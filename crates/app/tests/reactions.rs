@@ -252,3 +252,52 @@ fn picker_footer_shows_hovered_name() {
     hover(&mut rt, "emoji-demo-dance");
     assert_eq!(footer(&rt).as_deref(), Some(":demo-dance:"));
 }
+
+/// Picker cells built (mounted): the cell buttons, not the tabs.
+fn cells_built(rt: &Runtime<State>) -> usize {
+    rt.elements()
+        .into_iter()
+        .filter(|e| {
+            e.role == "button"
+                && e.key
+                    .as_deref()
+                    .is_some_and(|k| k.starts_with("emoji-") && !k.starts_with("emoji-tab"))
+        })
+        .count()
+}
+
+#[test]
+fn picker_builds_visible_rows_only() {
+    let (mut rt, rows) = demo_runtime();
+    open_picker_from_toolbar(&mut rt, &rows.plain);
+    let built = cells_built(&rt);
+    hover(&mut rt, "emoji-demo-ship");
+    let start = std::time::Instant::now();
+    for i in 0..20 {
+        hover(
+            &mut rt,
+            if i % 2 == 0 {
+                "emoji-demo-dance"
+            } else {
+                "emoji-demo-ship"
+            },
+        );
+    }
+    println!(
+        "picker: {built} cells built, hover frame {:?}",
+        start.elapsed() / 20
+    );
+    // 9 columns, about 10 visible rows, plus the overscan: far under the 1,900 of the full set.
+    assert!(built > 0 && built < 400, "{built} cells built");
+}
+
+#[test]
+fn picker_colon_query_shows_sections() {
+    let (mut rt, rows) = demo_runtime();
+    open_picker_from_toolbar(&mut rt, &rows.plain);
+    key(&mut rt, Key::Text(":".into()), Mods::NONE);
+    assert!(
+        info(&rt, "emoji-section-0").is_some(),
+        "sections, not a flat list"
+    );
+}

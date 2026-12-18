@@ -298,14 +298,19 @@ pub const PICKER_EMOJI: f32 = z(16.0);
 pub const PICKER_GRID_PAD_L: f32 = z(8.0);
 /// Search results drawn: 32 rows of 9. The grid scrolls.
 pub const PICKER_LIMIT: usize = 288;
-/// Category tab row (derived, not measured): 28.8 tall, icon 14.4, tab 28.8 wide.
+/// Category tab row (derived, not measured): 28.8 tall, icon 14.4, tab 25.6 wide (ten fit the
+/// 260.8 inside the 14 inset).
 pub const PICKER_TAB_H: f32 = z(28.8);
-pub const PICKER_TAB_W: f32 = z(28.8);
+pub const PICKER_TAB_W: f32 = z(25.6);
 pub const PICKER_TAB_ICON: f32 = z(14.4);
-/// Section header (derived): 22.4 tall, 10.4 bold.
-pub const PICKER_HEADER_H: f32 = z(22.4);
+/// One grid row: a cell plus the gap below. A section header is a row of the same height, so
+/// the virtualized grid has uniform rows and a tab's offset is exact.
+pub const PICKER_ROW_H: f32 = PICKER_CELL_H + PICKER_CELL_GAP;
+/// Section header (derived): a row tall, 10.4 bold.
 pub const PICKER_HEADER_FONT: f32 = z(10.4);
-/// Footer with the hovered name: 48 (Slack's 60 at 80%), emoji 20.
+/// Footer with the hovered name: 48 (Slack's 60 at 80%), emoji 16 (20 at 100%).
+/// Placeholder box of a custom emoji that has not loaded.
+pub const PICKER_PLACEHOLDER_RADIUS: f32 = z(3.2);
 pub const PICKER_FOOTER_H: f32 = z(48.0);
 pub const PICKER_FOOTER_EMOJI: f32 = z(16.0);
 

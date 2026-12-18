@@ -220,9 +220,21 @@ fn emoji_picker(rt: &mut Runtime<State>) {
     type_text(rt, "smi");
 }
 
-/// The picker from the composer's emoji button, nothing typed.
+/// The picker from the composer's emoji button, nothing typed: the custom images decoded, one
+/// of them hovered for the footer.
 fn emoji_picker_composer(rt: &mut Runtime<State>) {
     rt.click("composer-emoji");
+    rt.state
+        .set_image_cache(ImageCache::new(std::sync::Arc::new(|| {})));
+    settle_images(rt);
+    let r = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("emoji-demo-ship"))
+        .expect("a custom emoji cell")
+        .rect;
+    rt.pointer_move(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    settle_images(rt);
 }
 
 /// The composer's picker on its fifth tab, the first emoji of that section hovered.

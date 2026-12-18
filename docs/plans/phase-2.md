@@ -161,6 +161,12 @@ Behaviour: ruling 15, sizes from slack-ui.md "Emoji picker popover". No `require
 Tests: core `emoji_groups_include_custom_first`; app `picker_tab_jumps_to_section`, `picker_footer_shows_hovered_name`.
 Acceptance: `cargo test --workspace` still runs the seam tests; plain `cargo build -p rusty-slack` builds without them; critique round passes. Commit closes #9 and #13.
 
+T8 round 1 (4b449a3), grade D, fix wave open: blocker custom emoji drawn as overlapping `:name:` text in picker cells and footer; majors: 10 tabs overflow the row, grid not virtualized (about 1,900 clickable cells rebuilt on each hover), `RecordingNotifier` not behind `test-support`; minors: slack-ui.md Size row and theme.rs footer comment stale, footer re-searches instead of storing the hovered `EmojiRef`. Critique also: no active-tab state, dark hover faint, wide glyph clips.
+
+### T8b app: release `--snap` hang. Model: sonnet
+- [ ] done
+Reported by the coordinator (README work on main, ad543ea): a release binary run with `--snap` and `RUSTY_SLACK_DEMO=1` hung, wrote no PNG, and may have opened a window. Diagnose to the cause and fix: a snap finishes headless in release too, never opens a window. Test: a release-mode snap run in the fast gate or a test that pins the cause. Done together with the T8 review fix wave.
+
 ### T9 docs and close
 - [ ] done
 `docs/review-later.md`: `## Phase 2 defaults` (one line per ruling plus implementer defaults) and phase 2 live-check steps; follow-up issues (mute flag, any others) via `gh issue create`; delete this plan file. Done by the last fix wave's implementer together with landing.
@@ -206,3 +212,4 @@ Acceptance: `cargo test --workspace` still runs the seam tests; plain `cargo bui
 - T7b fix defaults · Hairline `border_strong` outline on all 12 custom swatches, not only the near-black one · alt: near-black only · cost: one condition.
 - Disk guard · All builds use `CARGO_TARGET_DIR=/Users/casper.verswijvelt/rusty-slack/target` (shared with the main checkout). Both checkouts' path crates share artifact names: after building in the other checkout, run `cargo clean -p slack-api -p slack-store -p slack-core -p slack-auth` first.
 - T8 defaults · Footer always present (empty until a hover), picker 48 taller · alt: show it only while previewing, which makes the popover jump · cost: none. Tabs stay but render disabled while searching · alt: hide them · cost: none. Tab jump is an instant `scroll_to_y` on offsets computed from the fixed row heights (Rune has no top-aligned scroll-to-key; `scroll_into_view` only reveals) · alt: sticky headers or measured offsets · cost: offsets must match the layout constants, the test pins it. "Custom" tab shown only when the workspace has custom emoji. Tab icons are one representative emoji per group. Each standard emoji appears once under its first shortcode. Search results unchanged (replace the sections).
+- T8 fix defaults · Section header row is as tall as a cell row (26.4, was 22.4) so the virtualized grid has uniform rows and tab offsets stay exact. Search results (max 288) stay unvirtualized. Groups fixed at picker open. Failed custom emoji image shows the placeholder box, not `:name:`. Active tab uses the hover fill, set from the grid's scroll offset. Wide-glyph 2 px overdraw not done: cells do not clip, so nothing clips there. `:` alone is no search. Scenes: the composer picker scene now decodes images and hovers a custom emoji.

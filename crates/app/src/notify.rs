@@ -6,8 +6,10 @@ use crate::ui::State;
 use rune::AppHandle;
 use slack_core::Notification;
 use std::ffi::OsString;
+use std::sync::Arc;
+#[cfg(feature = "test-support")]
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 
 /// Where notifications go. A click comes back through [`State::notification_clicked`].
 pub trait Notifier: Send + Sync {
@@ -26,15 +28,18 @@ impl Notifier for NoopNotifier {
 }
 
 /// Keeps what was posted, for tests. Clones share the record.
+#[cfg(feature = "test-support")]
 #[derive(Clone, Default)]
 pub struct RecordingNotifier(Arc<Mutex<Vec<Notification>>>);
 
+#[cfg(feature = "test-support")]
 impl RecordingNotifier {
     pub fn posted(&self) -> Vec<Notification> {
         self.0.lock().unwrap().clone()
     }
 }
 
+#[cfg(feature = "test-support")]
 impl Notifier for RecordingNotifier {
     fn post(&self, n: &Notification) {
         self.0.lock().unwrap().push(n.clone());

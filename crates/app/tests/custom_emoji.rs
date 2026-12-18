@@ -279,3 +279,43 @@ fn window_hidden_pauses_animation() {
     rt.frame(1.0 / 60.0);
     assert!(!rt.animated_images_paused(), "shown again plays on");
 }
+
+#[test]
+fn picker_custom_emoji_cell_draws_image() {
+    let mut rt = runtime();
+    open_design(&mut rt);
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    rt.click("composer-emoji");
+    // Frames send the requests, refresh takes the answers.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !rt
+        .elements()
+        .iter()
+        .any(|e| e.key.as_deref() == Some("emoji-image-pick-demo-dance"))
+    {
+        assert!(Instant::now() < deadline, "the image never drew");
+        std::thread::sleep(Duration::from_millis(10));
+        rt.state.refresh();
+        rt.invalidate();
+        rt.frame(0.05);
+    }
+    let all = rt.elements();
+    let image = |k: &str| {
+        all.iter()
+            .any(|e| e.key.as_deref() == Some(k) && !e.exiting)
+    };
+    assert!(
+        image("emoji-image-pick-demo-dance"),
+        "the cell draws the image"
+    );
+    assert!(
+        !all.iter()
+            .any(|e| e.text.as_deref() == Some(":demo-dance:")),
+        "no :name: text in the cell"
+    );
+    let cell = all
+        .iter()
+        .find(|e| e.key.as_deref() == Some("emoji-image-pick-demo-dance"))
+        .unwrap();
+    assert!((cell.rect[2] - z(16.0)).abs() < 0.6 && (cell.rect[3] - z(16.0)).abs() < 0.6);
+}
