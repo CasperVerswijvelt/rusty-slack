@@ -138,6 +138,7 @@ Model: opus
 - Acceptance: tests green; no Rune, no I/O.
 
 ### T5b. `slack-core` sync and demo
+- [x] Done
 Model: opus
 
 - Files: `crates/core/src/{sync,source,demo}.rs`, tests.

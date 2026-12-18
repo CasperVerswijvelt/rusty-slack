@@ -1,0 +1,490 @@
+//! Cache-first sync on its own runtime thread, and the published view.
+
+use crate::demo;
+use crate::model::Model;
+use crate::source::{SlackSource, Source};
+use crate::view::{MessageRow, SidebarSection};
+use chrono_tz::Tz;
+use slack_api::{ConversationCounts, Counts, User, UserBoot};
+use slack_store::{
+    ConversationKind, ConversationRecord, MessageRecord, Store, UserRecord, WorkspaceRecord,
+};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::task::JoinSet;
+
+/// Messages fetched and shown per conversation.
+const HISTORY_LIMIT: usize = 100;
+/// Most `users.info` requests in flight at once.
+const USER_FETCHES: usize = 4;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    OpenChannel(String),
+    /// Sync again, then refetch the selected conversation.
+    Refresh,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Status {
+    /// Showing cached data (possibly none) while the first sync runs.
+    #[default]
+    Loading,
+    Ready,
+    /// Slack is unreachable; showing cached data.
+    Offline,
+    /// The session is no longer valid.
+    SignedOut,
+    /// Never contains a token or cookie.
+    Error(String),
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ViewState {
+    pub status: Status,
+    pub workspace_name: String,
+    pub sections: Vec<SidebarSection>,
+    pub selected: Option<String>,
+    /// `#name` for channels, the peer names for DMs, empty when nothing is selected.
+    pub channel_title: String,
+    pub messages: Vec<MessageRow>,
+}
+
+struct Shared {
+    view: Mutex<Arc<ViewState>>,
+    on_change: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Shared {
+    fn publish(&self, v: ViewState) {
+        *self.view.lock().unwrap() = Arc::new(v);
+        (self.on_change)();
+    }
+}
+
+/// Owns the sync thread. Dropping it stops the thread once in-flight calls end.
+pub struct Core {
+    shared: Arc<Shared>,
+    tx: UnboundedSender<Command>,
+}
+
+impl Core {
+    /// The app's entry. A session syncs into `<data_dir>/cache-<team_id>.sqlite`
+    /// (in memory if that file cannot be opened); demo builds its data here,
+    /// so the first [`Core::view`] is complete. `on_change` runs on the sync
+    /// thread after each publish: it should only wake the UI, which then calls
+    /// [`Core::view`].
+    pub fn start(
+        data_dir: PathBuf,
+        source: Source,
+        tz: Tz,
+        on_change: impl Fn() + Send + Sync + 'static,
+    ) -> Core {
+        match source {
+            Source::Demo => Self::start_demo(tz, on_change),
+            Source::Session(s) => {
+                let store = open_store(&data_dir, &s.team_id);
+                let mut api = s.team_url.clone();
+                api.set_path("/api/");
+                let session = slack_api::Session {
+                    token: s.token,
+                    d_cookie: s.d_cookie,
+                };
+                let client = slack_api::Client::new(session, api, slack_auth::SAFARI_USER_AGENT);
+                Self::start_with(store, client, tz, on_change)
+            }
+        }
+    }
+
+    /// Syncs `source` into `store`. The first [`Core::view`] shows the cache
+    /// with status `Loading`; `on_change` is not called for it.
+    pub fn start_with<S: SlackSource + 'static>(
+        store: Store,
+        source: S,
+        tz: Tz,
+        on_change: impl Fn() + Send + Sync + 'static,
+    ) -> Core {
+        let model = load_cache(&store);
+        let (core, rx) = Self::new(model.view(tz), on_change);
+        let ctx = Arc::new(Ctx {
+            source: Arc::new(source),
+            store: Mutex::new(store),
+            model: Mutex::new(model),
+            shared: core.shared.clone(),
+            tz,
+            syncing: AtomicBool::new(false),
+        });
+        std::thread::Builder::new()
+            .name("slack-core".into())
+            .spawn(move || run(ctx, rx))
+            .expect("spawn sync thread");
+        core
+    }
+
+    fn start_demo(tz: Tz, on_change: impl Fn() + Send + Sync + 'static) -> Core {
+        let demo = demo::build();
+        let (core, mut rx) = Self::new(demo.model.view(tz), on_change);
+        let shared = core.shared.clone();
+        let demo::Demo {
+            mut model,
+            messages,
+        } = demo;
+        std::thread::Builder::new()
+            .name("slack-core-demo".into())
+            .spawn(move || {
+                while let Some(cmd) = rx.blocking_recv() {
+                    if let Command::OpenChannel(id) = cmd
+                        && let Some(msgs) = messages.get(&id)
+                    {
+                        model.selected = Some(id);
+                        model.messages = msgs.clone();
+                        shared.publish(model.view(tz));
+                    }
+                }
+            })
+            .expect("spawn demo thread");
+        core
+    }
+
+    fn new(
+        first: ViewState,
+        on_change: impl Fn() + Send + Sync + 'static,
+    ) -> (Core, UnboundedReceiver<Command>) {
+        let (tx, rx) = unbounded_channel();
+        let shared = Arc::new(Shared {
+            view: Mutex::new(Arc::new(first)),
+            on_change: Box::new(on_change),
+        });
+        (Core { shared, tx }, rx)
+    }
+
+    /// The latest published state. Cheap: clones an `Arc`.
+    pub fn view(&self) -> Arc<ViewState> {
+        self.shared.view.lock().unwrap().clone()
+    }
+
+    pub fn send(&self, cmd: Command) {
+        // Fails only once the sync thread is gone; nothing is left to do then.
+        let _ = self.tx.send(cmd);
+    }
+}
+
+fn open_store(data_dir: &Path, team_id: &str) -> Store {
+    let team: String = team_id
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
+    // A missing directory makes `Store::open` fail, which falls back below.
+    let _ = std::fs::create_dir_all(data_dir);
+    Store::open(&data_dir.join(format!("cache-{team}.sqlite")))
+        .or_else(|_| Store::open_in_memory())
+        .expect("in-memory SQLite")
+}
+
+/// The cached sidebar. An unreadable cache starts empty; sync refills it.
+fn load_cache(store: &Store) -> Model {
+    let mut m = Model::default();
+    if let Ok(Some(ws)) = store.workspace() {
+        m.workspace_name = ws.team_name;
+    }
+    m.convs = store.conversations().unwrap_or_default();
+    let peers = peers(&m.convs);
+    for u in store.users(&peers).unwrap_or_default() {
+        m.users.insert(u.id.clone(), u);
+    }
+    m
+}
+
+#[derive(Debug, thiserror::Error)]
+enum SyncError {
+    #[error(transparent)]
+    Api(#[from] slack_api::Error),
+    #[error("cache: {0}")]
+    Store(#[from] slack_store::Error),
+}
+
+struct Ctx<S> {
+    source: Arc<S>,
+    store: Mutex<Store>,
+    model: Mutex<Model>,
+    shared: Arc<Shared>,
+    tz: Tz,
+    syncing: AtomicBool,
+}
+
+impl<S> Ctx<S> {
+    fn publish(&self) {
+        let v = self.model.lock().unwrap().view(self.tz);
+        self.shared.publish(v);
+    }
+
+    /// Invalid auth signs out. A transport failure or a rate limit that
+    /// outlasted the retry shows the cache as offline, or an error when
+    /// nothing is cached. Anything else is an error.
+    fn fail(&self, e: SyncError) {
+        {
+            let mut m = self.model.lock().unwrap();
+            m.status = match e {
+                SyncError::Api(slack_api::Error::InvalidAuth) => Status::SignedOut,
+                SyncError::Api(
+                    slack_api::Error::Http(_) | slack_api::Error::RateLimited { .. },
+                ) if !m.convs.is_empty() => Status::Offline,
+                e => Status::Error(e.to_string()),
+            };
+        }
+        self.publish();
+    }
+
+    /// Loads cached users among `ids` into the model; returns the ids still unknown.
+    fn known_users(&self, ids: BTreeSet<String>) -> Result<Vec<String>, SyncError> {
+        let mut m = self.model.lock().unwrap();
+        let unknown: Vec<String> = ids
+            .into_iter()
+            .filter(|id| !m.users.contains_key(id))
+            .collect();
+        if unknown.is_empty() {
+            return Ok(unknown);
+        }
+        for u in self.store.lock().unwrap().users(&unknown)? {
+            m.users.insert(u.id.clone(), u);
+        }
+        Ok(unknown
+            .into_iter()
+            .filter(|id| !m.users.contains_key(id))
+            .collect())
+    }
+
+    fn add_users(&self, users: Vec<UserRecord>) -> Result<(), SyncError> {
+        self.store.lock().unwrap().put_users(&users)?;
+        let mut m = self.model.lock().unwrap();
+        for u in users {
+            m.users.insert(u.id.clone(), u);
+        }
+        Ok(())
+    }
+}
+
+fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedReceiver<Command>) {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    rt.block_on(async move {
+        tokio::spawn(sync(ctx.clone(), false));
+        while let Some(cmd) = rx.recv().await {
+            match cmd {
+                Command::OpenChannel(id) => tokio::spawn(open_channel(ctx.clone(), id)),
+                Command::Refresh => tokio::spawn(sync(ctx.clone(), true)),
+            };
+        }
+    });
+}
+
+async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, refetch_selected: bool) {
+    if ctx.syncing.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let r = sync_inner(&ctx).await;
+    ctx.syncing.store(false, Ordering::SeqCst);
+    if let Err(e) = r {
+        return ctx.fail(e);
+    }
+    ctx.publish();
+    let selected = ctx.model.lock().unwrap().selected.clone();
+    if refetch_selected && let Some(id) = selected {
+        fetch_history(&ctx, id).await;
+    }
+}
+
+async fn sync_inner<S: SlackSource + 'static>(ctx: &Ctx<S>) -> Result<(), SyncError> {
+    let src = &ctx.source;
+    let auth = src.auth_test().await?;
+    let (boot, counts) = tokio::try_join!(src.user_boot(), src.counts())?;
+    let convs = merge(&boot, &counts, &auth.user_id);
+    let me = user_record(boot.self_user);
+    {
+        let store = ctx.store.lock().unwrap();
+        store.put_workspace(&WorkspaceRecord {
+            team_id: auth.team_id,
+            team_name: auth.team.clone(),
+            team_url: auth.url.to_string(),
+            self_user_id: auth.user_id,
+        })?;
+        store.put_conversations(&convs)?;
+    }
+    let peers = peers(&convs).into_iter().collect();
+    {
+        let mut m = ctx.model.lock().unwrap();
+        m.workspace_name = auth.team;
+        m.convs = convs;
+    }
+    ctx.add_users(vec![me])?;
+    let missing = ctx.known_users(peers)?;
+    let fetched = fetch_users(src, missing).await?;
+    ctx.add_users(fetched)?;
+    ctx.model.lock().unwrap().status = Status::Ready;
+    Ok(())
+}
+
+async fn open_channel<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String) {
+    let cached = (|| -> Result<(), SyncError> {
+        let msgs = ctx
+            .store
+            .lock()
+            .unwrap()
+            .latest_messages(&id, HISTORY_LIMIT)?;
+        ctx.known_users(authors(&msgs))?;
+        let mut m = ctx.model.lock().unwrap();
+        m.selected = Some(id.clone());
+        m.messages = msgs;
+        Ok(())
+    })();
+    match cached {
+        Ok(()) => ctx.publish(),
+        Err(e) => return ctx.fail(e),
+    }
+    fetch_history(&ctx, id).await;
+}
+
+/// Fetches the latest messages and their unknown authors, then publishes.
+async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: String) {
+    let r = async {
+        let page = ctx
+            .source
+            .conversation_history(&id, HISTORY_LIMIT as u32, None)
+            .await?;
+        let recs: Vec<MessageRecord> = page
+            .messages
+            .into_iter()
+            .map(|m| MessageRecord {
+                channel: id.clone(),
+                ts: m.ts,
+                user: m.user,
+                text: m.text,
+                edited: m.edited,
+                reply_count: m.reply_count,
+                subtype: m.subtype,
+            })
+            .collect();
+        ctx.store.lock().unwrap().put_messages(&id, &recs)?;
+        let missing = ctx.known_users(authors(&recs))?;
+        let fetched = fetch_users(&ctx.source, missing).await?;
+        ctx.add_users(fetched)?;
+        let latest = ctx
+            .store
+            .lock()
+            .unwrap()
+            .latest_messages(&id, HISTORY_LIMIT)?;
+        let mut m = ctx.model.lock().unwrap();
+        if m.selected.as_deref() == Some(id.as_str()) {
+            m.messages = latest;
+        }
+        if m.status == Status::Offline {
+            m.status = Status::Ready;
+        }
+        Ok::<(), SyncError>(())
+    }
+    .await;
+    match r {
+        Ok(()) => ctx.publish(),
+        Err(e) => ctx.fail(e),
+    }
+}
+
+/// `users.info` for each id, at most [`USER_FETCHES`] in flight. A user that
+/// cannot be fetched is skipped (shown by id); invalid auth stops everything.
+async fn fetch_users<S: SlackSource + 'static>(
+    src: &Arc<S>,
+    ids: Vec<String>,
+) -> slack_api::Result<Vec<UserRecord>> {
+    let mut ids = ids.into_iter();
+    let mut set = JoinSet::new();
+    let mut out = Vec::new();
+    loop {
+        while set.len() < USER_FETCHES {
+            let Some(id) = ids.next() else { break };
+            let src = src.clone();
+            set.spawn(async move { src.user_info(&id).await });
+        }
+        let Some(done) = set.join_next().await else {
+            return Ok(out);
+        };
+        match done.expect("users.info task panicked") {
+            Ok(u) => out.push(user_record(u)),
+            Err(slack_api::Error::InvalidAuth) => return Err(slack_api::Error::InvalidAuth),
+            Err(_) => {}
+        }
+    }
+}
+
+fn user_record(u: User) -> UserRecord {
+    UserRecord {
+        id: u.id,
+        name: u.name,
+        real_name: u.real_name.unwrap_or_default(),
+        display_name: u.display_name.unwrap_or_default(),
+    }
+}
+
+fn authors(msgs: &[MessageRecord]) -> BTreeSet<String> {
+    msgs.iter().filter_map(|m| m.user.clone()).collect()
+}
+
+/// DM peers and group DM members.
+fn peers(convs: &[ConversationRecord]) -> Vec<String> {
+    let ids: BTreeSet<&String> = convs
+        .iter()
+        .flat_map(|c| c.dm_peer.iter().chain(&c.mpim_members))
+        .collect();
+    ids.into_iter().cloned().collect()
+}
+
+/// Sidebar conversations from boot and counts: member channels, plus DMs and
+/// group DMs that are open or unread; nothing archived. Unread state and
+/// latest ts come from counts (boot's `latest` is unreliable).
+fn merge(boot: &UserBoot, counts: &Counts, self_id: &str) -> Vec<ConversationRecord> {
+    let counts: HashMap<&str, &ConversationCounts> =
+        counts.all().map(|c| (c.id.as_str(), c)).collect();
+    let open: HashSet<&str> = boot.is_open.iter().map(String::as_str).collect();
+    let unread = |id: &str| counts.get(id).is_some_and(|n| n.has_unreads);
+    let channels = boot
+        .channels
+        .iter()
+        .filter(|c| c.is_member && !c.is_archived);
+    let dms = boot.ims.iter().chain(&boot.mpims).filter(|c| {
+        !c.is_archived && (open.is_empty() || open.contains(c.id.as_str()) || unread(&c.id))
+    });
+    channels
+        .chain(dms)
+        .map(|c| {
+            let n = counts.get(c.id.as_str());
+            let kind = match c.kind {
+                slack_api::ConversationKind::Channel => ConversationKind::Channel,
+                slack_api::ConversationKind::Im => ConversationKind::Im,
+                slack_api::ConversationKind::Mpim => ConversationKind::Mpim,
+            };
+            ConversationRecord {
+                id: c.id.clone(),
+                name: c.name.clone(),
+                kind,
+                is_private: c.is_private,
+                unread: n.is_some_and(|n| n.has_unreads),
+                mentions: n.map_or(0, |n| n.mention_count),
+                latest_ts: n.and_then(|n| n.latest.clone()),
+                dm_peer: c.user.clone(),
+                mpim_members: if kind == ConversationKind::Mpim {
+                    c.members
+                        .iter()
+                        .filter(|m| *m != self_id)
+                        .cloned()
+                        .collect()
+                } else {
+                    Vec::new()
+                },
+            }
+        })
+        .collect()
+}
