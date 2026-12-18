@@ -2,9 +2,11 @@
 
 mod icons;
 mod messages;
+pub mod motion;
 mod rail;
 mod sidebar;
 mod signin;
+mod switcher;
 pub mod theme;
 
 use rune::{AppHandle, Cx, El, col, row};
@@ -63,7 +65,15 @@ impl State {
         let app = self.app.clone();
         let core = Core::start(dir, source, tz, move || {
             if let Some(app) = &app {
-                app.update(|s, _| s.refresh());
+                app.update(|s, tx| {
+                    let before = std::mem::discriminant(&s.view.status);
+                    s.refresh();
+                    // Data arrives unprompted and would land at once. A change of status
+                    // (loading to ready, offline, error) is a swap: let it fade through.
+                    if std::mem::discriminant(&s.view.status) != before {
+                        tx.animated();
+                    }
+                });
             }
         });
         self.view = core.view();
@@ -100,6 +110,7 @@ impl State {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Follows the macOS appearance; Rune re-runs the view when it changes.
     let dark = cx.system_dark();
+    motion::Motion::sync(cx);
     let t = Theme::new(dark);
     if s.core.is_none() || s.view.status == Status::SignedOut {
         return signin::screen(s, &t);

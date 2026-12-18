@@ -1,6 +1,10 @@
 //! The message pane: channel header, status banners and the message list.
 
-use super::{State, theme::*};
+use super::{
+    State,
+    switcher::{fade_through, fade_through_slot, instant},
+    theme::*,
+};
 use rune::{
     Color, El, GrowthSpec, Link, ScrollSpec, Span as Run, Spring, TextStyle, col, el, rich, row,
     spacer, text,
@@ -30,28 +34,35 @@ pub(super) fn pane(v: &ViewState, t: &Theme) -> El {
                 ),
         )
         .child(el().w_full().h(HAIRLINE).fill(t.divider));
-    match &v.status {
-        Status::Offline => {
-            c = c.child(banner(
+    let banner = match &v.status {
+        Status::Offline => Some((
+            "banner-offline",
+            banner(
                 "banner-offline",
                 "Offline, showing cached messages",
                 t.highlight_yellow,
                 t.text_body,
                 t,
-            ));
-        }
-        Status::Error(msg) => {
-            c = c.child(banner(
-                "banner-error",
-                msg,
-                t.danger,
-                t.sidebar_selected_text,
-                t,
-            ));
-        }
-        _ => {}
-    }
-    c.child(body(v, t))
+            ),
+        )),
+        Status::Error(msg) => Some((
+            "banner-error",
+            banner("banner-error", msg, t.danger, t.sidebar_selected_text, t),
+        )),
+        _ => None,
+    };
+    c = c.child(fade_through_slot(banner.map(|(id, b)| (id.to_string(), b))).w_full());
+    c.child(
+        // Opening a channel swaps its content instantly, on purpose: Slack switches channels
+        // without a fade. State changes inside one channel (loading to messages) fade through.
+        instant(
+            format!("channel-{}", v.selected.as_deref().unwrap_or("none")),
+            body(v, t),
+        )
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0),
+    )
 }
 
 fn banner(key: &'static str, msg: &str, fill: Color, color: Color, t: &Theme) -> El {
@@ -85,32 +96,42 @@ fn banner(key: &'static str, msg: &str, fill: Color, color: Color, t: &Theme) ->
 }
 
 fn body(v: &ViewState, t: &Theme) -> El {
+    let (id, content) = body_content(v, t);
+    fade_through(id, content).w_full().grow(1.0).min_h(0.0)
+}
+
+fn body_content(v: &ViewState, t: &Theme) -> (&'static str, El) {
     if v.messages.is_empty() && v.status == Status::Loading {
-        return placeholders(t);
+        return ("loading", placeholders(t));
     }
-    let Some(selected) = &v.selected else {
-        return col().key("empty").w_full().grow(1.0).center().child(
-            text("Select a channel")
-                .font(TextStyle::new(BODY_FONT, 400.0))
-                .color(t.text_tertiary),
+    if v.selected.is_none() {
+        return (
+            "empty",
+            col().w_full().grow(1.0).center().child(
+                text("Select a channel")
+                    .font(TextStyle::new(BODY_FONT, 400.0))
+                    .color(t.text_tertiary),
+            ),
         );
-    };
+    }
     if v.messages.is_empty() && v.status == Status::Ready {
-        return col().key("no-messages").w_full().grow(1.0).center().child(
-            text("No messages yet")
-                .font(TextStyle::new(BODY_FONT, 400.0))
-                .color(t.text_tertiary),
+        return (
+            "no-messages",
+            col().w_full().grow(1.0).center().child(
+                text("No messages yet")
+                    .font(TextStyle::new(BODY_FONT, 400.0))
+                    .color(t.text_tertiary),
+            ),
         );
     }
     let t = *t;
-    // Keyed by channel: opening another one starts a fresh viewport at the bottom.
+    // Opening another channel remounts this (see `pane`): a fresh viewport at the bottom.
     // Rune wants a growth stack under a stick-bottom virtual list. `Spring::NONE`: no easing.
     let growth = GrowthSpec {
         spring: Spring::NONE,
         ..GrowthSpec::default()
     };
-    col()
-        .key(format!("list-{selected}"))
+    let list = col()
         .w_full()
         .grow(1.0)
         .scroll(ScrollSpec::stick_bottom())
@@ -126,13 +147,13 @@ fn body(v: &ViewState, t: &Theme) -> El {
                     |s: &State, i| Cow::Borrowed(s.view_state().messages[i].ts.as_str()),
                     move |s: &State, i| message(&s.view_state().messages[i], &t),
                 ),
-        )
+        );
+    ("list", list)
 }
 
 fn placeholders(t: &Theme) -> El {
     let bar = |w: f32| el().w(w).h(z(9.0)).radius(z(4.0)).fill(t.divider);
     col()
-        .key("loading")
         .w_full()
         .grow(1.0)
         .children((0..PLACEHOLDER_ROWS).map(|i| {

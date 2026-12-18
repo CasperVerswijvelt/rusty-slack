@@ -14,3 +14,4 @@
 - 2026-12-18 · Match the official Slack desktop client's UI and behaviour; differ only in being native, fast and light · users should feel at home with no relearning
 - 2026-12-18 · Phase 0 follows the system light/dark mode with Slack's default colours; custom themes come later · parity with Slack's defaults first
 - 2026-12-18 · Sizes match Slack desktop at its default 100% zoom · Casper uses the default zoom
+- 2026-12-18 · Motion follows docs/motion.md (Casper's motion rules, adapted to desktop) · subtle fades and size changes, one token module, enforced by a test
