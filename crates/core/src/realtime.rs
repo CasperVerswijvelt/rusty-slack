@@ -1,7 +1,8 @@
 //! Realtime events: the gateway's stream applied to model, store and view (D5, D7, D8,
 //! D21, D33).
 
-use crate::model::insert_sorted;
+use crate::model::{Model, Names, insert_sorted};
+use crate::notify::{Notification, NotifyCtx, should_notify};
 use crate::source::SlackSource;
 use crate::sync::{
     Ctx, SyncError, authors, conv_record, fetch_history, fetch_thread, fetch_users, records, sync,
@@ -266,7 +267,7 @@ fn on_message<S: SlackSource + 'static>(
     let Some(rec) = records(channel, vec![message]).pop() else {
         return Ok(false);
     };
-    let (to_store, conv, unknown) = {
+    let (to_store, conv, unknown, note) = {
         let mut m = ctx.model.lock().unwrap();
         if !m.convs.iter().any(|c| c.id == channel) {
             // A conversation the sidebar lacks (a new DM): sync lists it when Slack does.
@@ -285,6 +286,7 @@ fn on_message<S: SlackSource + 'static>(
             m.echoed(&rec);
         }
         m.arrived(&rec);
+        let note = notification(&mut m, &rec, ctx.source.demo_live());
         let root = rec.thread_ts.clone().filter(|t| *t != rec.ts);
         let in_channel = root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast");
         let at_latest = m.at_latest(channel);
@@ -306,7 +308,7 @@ fn on_message<S: SlackSource + 'static>(
             .into_iter()
             .filter(|u| !m.users.contains_key(u))
             .collect();
-        (to_store, conv, unknown)
+        (to_store, conv, unknown, note)
     };
     {
         let store = ctx.store.lock().unwrap();
@@ -318,7 +320,40 @@ fn on_message<S: SlackSource + 'static>(
     if !unknown.is_empty() {
         tokio::spawn(fetch_authors(ctx.clone(), unknown));
     }
+    if let Some(n) = note {
+        ctx.notify(n);
+    }
     Ok(true)
+}
+
+/// Demo live events notify at most this often.
+const DEMO_NOTIFY_EVERY: Duration = Duration::from_secs(30);
+
+/// The notification for a new message, if it earns one. The demo's live events only notify
+/// while the window is unfocused, once per [`DEMO_NOTIFY_EVERY`].
+fn notification(m: &mut Model, rec: &MessageRecord, demo: bool) -> Option<Notification> {
+    let me = m.self_id.as_deref()?;
+    let conv = m.convs.iter().find(|c| c.id == rec.channel)?;
+    let names = Names::new(&m.users, &m.convs, &m.emoji);
+    let ctx = NotifyCtx {
+        me,
+        focused: !m.unfocused,
+        open: m.selected.as_deref(),
+        conv,
+        names: &names,
+    };
+    let note = should_notify(rec, &ctx)?;
+    if demo {
+        let now = tokio::time::Instant::now();
+        let recent = m
+            .demo_notified
+            .is_some_and(|t| now.duration_since(t) < DEMO_NOTIFY_EVERY);
+        if !m.unfocused || recent {
+            return None;
+        }
+        m.demo_notified = Some(now);
+    }
+    Some(note)
 }
 
 /// Names the authors of live messages that neither the model nor the cache knows.

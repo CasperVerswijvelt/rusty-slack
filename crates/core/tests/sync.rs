@@ -135,7 +135,10 @@ impl SlackSource for Fake {
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
             .is_ok();
         if failing {
-            return Err(http_error().await);
+            // No socket: a refused connect may return after the next sync.
+            return Err(slack_api::Error::Slack {
+                code: "fatal_error".into(),
+            });
         }
         Ok(slack_api::EmojiList {
             emoji: self.emoji.iter().cloned().collect(),

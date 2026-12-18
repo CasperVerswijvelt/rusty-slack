@@ -1,0 +1,237 @@
+//! Which new messages raise a desktop notification, and what it says.
+
+use crate::model::{Names, mentions};
+use crate::mrkdwn::{NameLookup, Span, parse_mrkdwn};
+use slack_store::{ConversationKind, ConversationRecord, MessageRecord};
+
+/// The longest body, in chars, ellipsis included.
+const BODY_MAX: usize = 150;
+
+/// A notification for the app to post.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notification {
+    /// The person, the group's people, or `#channel`.
+    pub title: String,
+    /// `Author: text` in plain text.
+    pub body: String,
+    pub channel: String,
+    /// The thread's root when the message is a reply: a click opens it.
+    pub thread_ts: Option<String>,
+}
+
+/// What [`should_notify`] needs to know besides the message.
+pub(crate) struct NotifyCtx<'a> {
+    pub me: &'a str,
+    /// The window has focus.
+    pub focused: bool,
+    /// The open conversation.
+    pub open: Option<&'a str>,
+    pub conv: &'a ConversationRecord,
+    pub names: &'a Names<'a>,
+}
+
+/// A notification for `msg` of `ctx.conv`: every DM and group DM message, and in channels
+/// `@you`, `@channel`, `@here` and `@everyone`. Never your own, never the open conversation
+/// while the window has focus.
+pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Notification> {
+    if msg.user.as_deref() == Some(ctx.me) {
+        return None;
+    }
+    if ctx.focused && ctx.open == Some(msg.channel.as_str()) {
+        return None;
+    }
+    let direct = ctx.conv.kind != ConversationKind::Channel;
+    if !direct && !mentions(&msg.text, ctx.me) {
+        return None;
+    }
+    let author = msg
+        .user
+        .as_deref()
+        .and_then(|u| ctx.names.user(u))
+        .or_else(|| msg.author_name.clone())
+        .unwrap_or_else(|| "Someone".into());
+    Some(Notification {
+        title: title(ctx.conv, ctx.names),
+        body: truncate(&format!("{author}: {}", plain(&msg.text, ctx.names))),
+        channel: msg.channel.clone(),
+        thread_ts: msg.thread_ts.clone().filter(|t| *t != msg.ts),
+    })
+}
+
+fn title(conv: &ConversationRecord, names: &Names) -> String {
+    let user = |id: &String| names.user(id).unwrap_or_else(|| id.clone());
+    match conv.kind {
+        ConversationKind::Channel => format!("#{}", conv.name),
+        ConversationKind::Im => conv.dm_peer.as_ref().map_or(conv.name.clone(), user),
+        ConversationKind::Mpim if conv.mpim_members.is_empty() => conv.name.clone(),
+        ConversationKind::Mpim => conv
+            .mpim_members
+            .iter()
+            .map(user)
+            .collect::<Vec<_>>()
+            .join(", "),
+    }
+}
+
+/// `text` without mrkdwn: names for mentions, labels for links, one line.
+fn plain(text: &str, names: &Names) -> String {
+    let mut out = String::new();
+    for s in parse_mrkdwn(text, names) {
+        match s {
+            Span::Text { text, .. } | Span::CodeBlock(text) | Span::Link { text, .. } => {
+                out.push_str(&text)
+            }
+            Span::UserMention { name, .. } => out.push_str(&format!("@{name}")),
+            Span::ChannelMention { name, .. } => out.push_str(&format!("#{name}")),
+            Span::Emoji(e) => match e.unicode {
+                Some(u) => out.push_str(&u),
+                None => out.push_str(&format!(":{}:", e.name)),
+            },
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn truncate(s: &str) -> String {
+    if s.chars().count() <= BODY_MAX {
+        return s.to_string();
+    }
+    let head: String = s.chars().take(BODY_MAX - 1).collect();
+    format!("{head}…")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::custom_emoji::CustomEmoji;
+    use crate::model::Users;
+    use slack_store::UserRecord;
+
+    fn user(id: &str, name: &str) -> UserRecord {
+        UserRecord {
+            id: id.into(),
+            name: name.into(),
+            real_name: name.into(),
+            display_name: name.into(),
+            avatar_url: None,
+        }
+    }
+
+    fn conv(id: &str, name: &str, kind: ConversationKind) -> ConversationRecord {
+        ConversationRecord {
+            id: id.into(),
+            name: name.into(),
+            kind,
+            is_private: false,
+            unread: false,
+            mentions: 0,
+            latest_ts: None,
+            dm_peer: (kind == ConversationKind::Im).then(|| "U1".into()),
+            mpim_members: Vec::new(),
+            last_read: None,
+        }
+    }
+
+    fn msg(channel: &str, user: &str, text: &str) -> MessageRecord {
+        MessageRecord {
+            channel: channel.into(),
+            ts: "10.000100".into(),
+            user: Some(user.into()),
+            text: text.into(),
+            edited: false,
+            reply_count: 0,
+            subtype: None,
+            author_name: None,
+            thread_ts: None,
+            latest_reply: None,
+            reactions: Vec::new(),
+            files: Vec::new(),
+        }
+    }
+
+    /// Runs `should_notify` for `msg` in `conv`, you being U0.
+    fn run(
+        conv: &ConversationRecord,
+        msg: &MessageRecord,
+        focused: bool,
+        open: Option<&str>,
+    ) -> Option<Notification> {
+        let mut users = Users::default();
+        users.insert("U1".into(), user("U1", "Ann"));
+        users.insert("U2".into(), user("U2", "Bob"));
+        let emoji = CustomEmoji::default();
+        let convs = [conv.clone()];
+        let names = Names::new(&users, &convs, &emoji);
+        should_notify(
+            msg,
+            &NotifyCtx {
+                me: "U0",
+                focused,
+                open,
+                conv,
+                names: &names,
+            },
+        )
+    }
+
+    #[test]
+    fn notify_dm_yes_own_no() {
+        let dm = conv("D1", "", ConversationKind::Im);
+        let n = run(&dm, &msg("D1", "U1", "hi"), true, None).unwrap();
+        assert_eq!((n.title.as_str(), n.body.as_str()), ("Ann", "Ann: hi"));
+        assert_eq!((n.channel.as_str(), n.thread_ts), ("D1", None));
+        assert!(run(&dm, &msg("D1", "U0", "mine"), true, None).is_none());
+        let mut group = conv("G1", "x", ConversationKind::Mpim);
+        group.mpim_members = vec!["U1".into(), "U2".into()];
+        let n = run(&group, &msg("G1", "U2", "yo"), true, None).unwrap();
+        assert_eq!(n.title, "Ann, Bob");
+        // A thread reply carries its root.
+        let mut r = msg("D1", "U1", "re");
+        r.thread_ts = Some("5.000100".into());
+        assert_eq!(
+            run(&dm, &r, true, None).unwrap().thread_ts.as_deref(),
+            Some("5.000100")
+        );
+    }
+
+    #[test]
+    fn notify_channel_mention_only() {
+        let c = conv("C1", "general", ConversationKind::Channel);
+        assert!(run(&c, &msg("C1", "U1", "plain"), true, None).is_none());
+        assert!(run(&c, &msg("C1", "U1", "hey <@U2>"), true, None).is_none());
+        for t in [
+            "hey <@U0>",
+            "<!channel> all",
+            "<!here>",
+            "<!everyone|everyone> x",
+        ] {
+            let n = run(&c, &msg("C1", "U1", t), true, None).unwrap();
+            assert_eq!(n.title, "#general", "{t}");
+        }
+    }
+
+    #[test]
+    fn notify_open_focused_conversation_no() {
+        let dm = conv("D1", "", ConversationKind::Im);
+        let m = msg("D1", "U1", "hi");
+        assert!(run(&dm, &m, true, Some("D1")).is_none());
+        assert!(run(&dm, &m, false, Some("D1")).is_some());
+        assert!(run(&dm, &m, true, Some("C1")).is_some());
+    }
+
+    #[test]
+    fn notify_body_plain_text_truncated() {
+        let dm = conv("D1", "", ConversationKind::Im);
+        let m = msg(
+            "D1",
+            "U1",
+            "*bold* _it_ `code` <@U2> in <https://x.io|the site> :wave:\nnext",
+        );
+        let n = run(&dm, &m, true, None).unwrap();
+        assert_eq!(n.body, "Ann: bold it code @Bob in the site 👋 next");
+        let long = msg("D1", "U1", &"word ".repeat(60));
+        let n = run(&dm, &long, true, None).unwrap();
+        assert_eq!(n.body.chars().count(), 150);
+        assert!(n.body.ends_with('…'));
+    }
+}

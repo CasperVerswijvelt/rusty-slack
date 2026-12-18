@@ -1607,3 +1607,35 @@ async fn mark_unread_from_another_client_moves_cursor_back() {
     });
     r.until(|v| !row(v, "C2").unread).await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn notifications_queue_drains_once() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    assert!(r.core.take_notifications().is_empty());
+    r.event(new_message("D1", msg(C, "U1", "ping")));
+    // Your own message, and a channel message without a mention, notify nobody.
+    r.event(new_message("D1", msg(D, ME, "pong")));
+    r.event(new_message("C2", msg(D, "U1", "news")));
+    r.event(new_message("C2", msg(E, "U1", "<@U0> look")));
+    r.settle().await;
+    let got = r.core.take_notifications();
+    let titles: Vec<_> = got
+        .iter()
+        .map(|n| (n.title.as_str(), n.body.as_str()))
+        .collect();
+    assert_eq!(
+        titles,
+        [("Peer U1", "Peer U1: ping"), ("#news", "Peer U1: @me look")]
+    );
+    assert!(r.core.take_notifications().is_empty());
+    // The open conversation notifies only once the window lost focus.
+    r.open("D1", 1).await;
+    r.event(new_message("D1", msg("1700000401.000100", "U1", "open")));
+    r.settle().await;
+    assert!(r.core.take_notifications().is_empty());
+    r.send(Command::WindowFocus(false));
+    r.event(new_message("D1", msg("1700000402.000100", "U1", "away")));
+    r.settle().await;
+    assert_eq!(r.core.take_notifications().len(), 1);
+}

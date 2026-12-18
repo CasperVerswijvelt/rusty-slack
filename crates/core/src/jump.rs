@@ -1,0 +1,228 @@
+//! The "Jump to..." matcher: recents when the query is empty, else a fuzzy ranking.
+
+use crate::media::MediaKey;
+
+/// Recents an empty query lists.
+pub const JUMP_RECENTS: usize = 8;
+/// Results a search shows.
+pub const JUMP_LIMIT: usize = 10;
+
+const MATCH: i32 = 10;
+const PREFIX: i32 = 20;
+const WORD_START: i32 = 10;
+const CONSECUTIVE: i32 = 8;
+/// Taken off per skipped character between two matches.
+const GAP: i32 = 1;
+/// Recency adds up to this, the most recent first: more than a gap, less than a bonus.
+const RECENT_BOOST: i32 = 6;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JumpKind {
+    Channel,
+    PrivateChannel,
+    Dm,
+    GroupDm,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct JumpItem {
+    /// The conversation id.
+    pub id: String,
+    /// The channel name without `#`, or the people's names.
+    pub label: String,
+    pub kind: JumpKind,
+    pub avatar: Option<MediaKey>,
+    pub unread: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct JumpRow {
+    pub item: JumpItem,
+    /// Indices (in chars) of `item.label` that matched the query, ascending.
+    pub matched: Vec<usize>,
+}
+
+/// At most `limit` rows. An empty query lists the first [`JUMP_RECENTS`] of `recents` (ids,
+/// most recent first) that exist, or `items` in their order when there are none.
+pub fn jump_results(
+    query: &str,
+    items: &[JumpItem],
+    recents: &[String],
+    limit: usize,
+) -> Vec<JumpRow> {
+    let plain = |item: &JumpItem| JumpRow {
+        item: item.clone(),
+        matched: Vec::new(),
+    };
+    let query: Vec<char> = query.trim().to_lowercase().chars().collect();
+    let rank = |id: &str| recents.iter().position(|r| r == id);
+    if query.is_empty() {
+        let mut recent: Vec<_> = recents
+            .iter()
+            .filter_map(|id| items.iter().find(|i| i.id == *id))
+            .take(JUMP_RECENTS.min(limit))
+            .map(plain)
+            .collect();
+        if recent.is_empty() {
+            recent = items.iter().take(limit).map(plain).collect();
+        }
+        return recent;
+    }
+    let mut hits: Vec<(i32, usize, usize, JumpRow)> = items
+        .iter()
+        .enumerate()
+        .filter_map(|(order, item)| {
+            let (score, matched) = fuzzy(&query, &item.label)?;
+            let recent = rank(&item.id);
+            let boost = recent.map_or(0, |r| (RECENT_BOOST - r as i32).max(1));
+            let row = JumpRow {
+                item: item.clone(),
+                matched,
+            };
+            Some((score + boost, recent.unwrap_or(usize::MAX), order, row))
+        })
+        .collect();
+    hits.sort_by_key(|(score, recent, order, _)| (std::cmp::Reverse(*score), *recent, *order));
+    hits.into_iter().take(limit).map(|h| h.3).collect()
+}
+
+/// The best score of `query` (lower case) as a subsequence of `label`, and the matched char
+/// indices; `None` when it is not one. Bonuses for the label's start, the start of a word
+/// (after space, `-`, `_`, `.`) and consecutive characters.
+fn fuzzy(query: &[char], label: &str) -> Option<(i32, Vec<usize>)> {
+    let chars: Vec<char> = label.chars().collect();
+    let lower: Vec<char> = label.to_lowercase().chars().collect();
+    // Lowercasing that changes the length (rare) shifts the indices: no match then.
+    if lower.len() != chars.len() || query.len() > chars.len() {
+        return None;
+    }
+    let n = chars.len();
+    // best[j][i]: the best score with query[j] matched at chars[i], and where query[j-1] was.
+    let mut best: Vec<Vec<Option<(i32, usize)>>> = vec![vec![None; n]; query.len()];
+    for (j, &q) in query.iter().enumerate() {
+        for i in (0..n).filter(|&i| lower[i] == q) {
+            let start = i == 0;
+            let word = i > 0 && matches!(chars[i - 1], ' ' | '-' | '_' | '.');
+            let mut here = MATCH;
+            if start {
+                here += PREFIX;
+            } else if word {
+                here += WORD_START;
+            }
+            if j == 0 {
+                best[j][i] = Some((here, usize::MAX));
+                continue;
+            }
+            best[j][i] = (0..i)
+                .filter_map(|k| {
+                    let (s, _) = best[j - 1][k]?;
+                    let link = if k + 1 == i {
+                        CONSECUTIVE
+                    } else {
+                        -GAP * (i - k - 1) as i32
+                    };
+                    Some((s + here + link, k))
+                })
+                .max_by_key(|&(s, _)| s);
+        }
+    }
+    let last = query.len() - 1;
+    let (mut i, (score, mut prev)) = (0..n)
+        .filter_map(|i| best[last][i].map(|b| (i, b)))
+        .max_by_key(|&(_, (s, _))| s)?;
+    let mut matched = vec![i];
+    for j in (0..last).rev() {
+        i = prev;
+        matched.push(i);
+        prev = best[j][i]?.1;
+    }
+    matched.reverse();
+    Some((score, matched))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(id: &str, label: &str) -> JumpItem {
+        JumpItem {
+            id: id.into(),
+            label: label.into(),
+            kind: JumpKind::Channel,
+            avatar: None,
+            unread: false,
+        }
+    }
+
+    fn items() -> Vec<JumpItem> {
+        ["general", "random", "design-review", "ops", "Mia Rivera"]
+            .iter()
+            .enumerate()
+            .map(|(i, l)| item(&format!("C{i}"), l))
+            .collect()
+    }
+
+    fn ids(rows: &[JumpRow]) -> Vec<&str> {
+        rows.iter().map(|r| r.item.id.as_str()).collect()
+    }
+
+    fn recents(ids: &[&str]) -> Vec<String> {
+        ids.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn jump_empty_query_lists_recents() {
+        let many: Vec<_> = (0..12)
+            .map(|i| item(&format!("C{i}"), &format!("c{i}")))
+            .collect();
+        let rec: Vec<String> = (0..12).rev().map(|i| format!("C{i}")).collect();
+        let rows = jump_results("", &many, &rec, 10);
+        assert_eq!(rows.len(), 8);
+        assert_eq!(rows[0].item.id, "C11");
+        assert_eq!(rows[7].item.id, "C4");
+        // An id no longer in the sidebar is skipped.
+        let rows = jump_results("", &items(), &recents(&["gone", "C2"]), 10);
+        assert_eq!(ids(&rows), ["C2"]);
+    }
+
+    #[test]
+    fn jump_no_recents_falls_back_to_sidebar_order() {
+        let rows = jump_results("", &items(), &[], 3);
+        assert_eq!(ids(&rows), ["C0", "C1", "C2"]);
+    }
+
+    #[test]
+    fn jump_subsequence_and_word_start_rank() {
+        let mut all = items();
+        all.push(item("C9", "android-room"));
+        // Case-insensitive; a non-subsequence never shows.
+        let rows = jump_results("GEN", &all, &[], 10);
+        assert_eq!(ids(&rows), ["C0"]);
+        assert_eq!(rows[0].matched, [0, 1, 2]);
+        // "dr": word starts of design-review beat a scattered match in android-room.
+        let rows = jump_results("dr", &all, &[], 10);
+        assert_eq!(rows[0].item.id, "C2");
+        assert_eq!(rows[0].matched, [0, 7]);
+        assert!(ids(&rows).contains(&"C9"));
+        // A word start in the middle beats a consecutive run elsewhere in a word.
+        let rows = jump_results("rev", &all, &[], 10);
+        assert_eq!(rows[0].item.id, "C2");
+        // Prefix beats a later match.
+        let rows = jump_results("ra", &all, &[], 10);
+        assert_eq!(rows[0].item.id, "C1");
+        // The limit holds.
+        assert_eq!(jump_results("e", &all, &[], 2).len(), 2);
+    }
+
+    #[test]
+    fn jump_recent_breaks_ties() {
+        let all = vec![
+            item("A", "team-a"),
+            item("B", "team-b"),
+            item("C", "team-c"),
+        ];
+        assert_eq!(ids(&jump_results("team", &all, &[], 10)), ["A", "B", "C"]);
+        let rec = recents(&["C", "B"]);
+        assert_eq!(ids(&jump_results("team", &all, &rec, 10)), ["C", "B", "A"]);
+    }
+}

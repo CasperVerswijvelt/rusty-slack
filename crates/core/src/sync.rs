@@ -4,11 +4,13 @@ use crate::compose::encode_outgoing;
 use crate::custom_emoji::CustomEmoji;
 use crate::demo::{self, DemoSource};
 use crate::drafts::{self, Drafts, composer_key};
+use crate::jump::{JumpItem, JumpKind};
 use crate::media::{self, DownloadState, MediaCache, MediaKey, MediaOptions, MediaState};
 use crate::model::{Model, ReadState, Thread, insert_sorted};
+use crate::notify::Notification;
 use crate::realtime;
 use crate::source::{SessionClient, SlackSource, Source, api_base};
-use crate::view::{MessageRow, SidebarSection, ThreadView, ts_num};
+use crate::view::{ChannelKind, MessageRow, SidebarSection, ThreadView, ts_num};
 use chrono_tz::Tz;
 use slack_api::{ConversationCounts, Counts, User, UserBoot};
 use slack_auth::{SessionStore, StoredSession};
@@ -115,6 +117,9 @@ pub enum Command {
         key: String,
         text: String,
     },
+    /// The window gained or lost focus: a notification for the open conversation waits for
+    /// the loss.
+    WindowFocus(bool),
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, then acknowledges the ticket.
     /// Only the core can make a ticket.
     #[doc(hidden)]
@@ -177,6 +182,29 @@ pub struct ViewState {
     pub recents: Vec<String>,
 }
 
+impl ViewState {
+    /// What "Jump to..." searches: every conversation of the sidebar (channels, and the people
+    /// and groups with a direct message), in sidebar order.
+    pub fn jump_items(&self) -> Vec<JumpItem> {
+        self.sections
+            .iter()
+            .flat_map(|s| &s.rows)
+            .map(|r| JumpItem {
+                id: r.id.clone(),
+                label: r.name.clone(),
+                kind: match r.kind {
+                    ChannelKind::Channel => JumpKind::Channel,
+                    ChannelKind::PrivateChannel => JumpKind::PrivateChannel,
+                    ChannelKind::Im => JumpKind::Dm,
+                    ChannelKind::Mpim => JumpKind::GroupDm,
+                },
+                avatar: r.avatar.clone(),
+                unread: r.unread,
+            })
+            .collect()
+    }
+}
+
 struct Shared {
     view: Mutex<Arc<ViewState>>,
     on_change: Box<dyn Fn() + Send + Sync>,
@@ -184,6 +212,8 @@ struct Shared {
     /// The last [`Command::FlushDrafts`] ticket issued, and the last one done.
     flush_ticket: AtomicU64,
     flushed: (Mutex<u64>, Condvar),
+    /// Notifications waiting for [`Core::take_notifications`].
+    notifications: Mutex<Vec<Notification>>,
 }
 
 impl Shared {
@@ -435,6 +465,7 @@ impl Core {
             media: MediaCache::new(media),
             flush_ticket: AtomicU64::new(0),
             flushed: (Mutex::new(0), Condvar::new()),
+            notifications: Mutex::default(),
         });
         (Core { shared, tx }, rx)
     }
@@ -453,6 +484,11 @@ impl Core {
     /// Bumped each time an image finishes loading or fails.
     pub fn media_generation(&self) -> u64 {
         self.shared.media.generation()
+    }
+
+    /// The notifications raised since the last call, oldest first. Call it on every wake.
+    pub fn take_notifications(&self) -> Vec<Notification> {
+        std::mem::take(&mut *self.shared.notifications.lock().unwrap())
     }
 
     pub fn send(&self, cmd: Command) {
@@ -634,6 +670,12 @@ impl<S> Ctx<S> {
 
     pub fn media(&self) -> &MediaCache {
         &self.shared.media
+    }
+
+    /// Queues `n` for the app and wakes it.
+    pub fn notify(&self, n: Notification) {
+        self.shared.notifications.lock().unwrap().push(n);
+        self.wake();
     }
 
     /// Wakes the UI without a new view.
@@ -833,6 +875,9 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
                 ts,
                 file_id,
             } => media::download(&ctx, channel, ts, file_id),
+            Command::WindowFocus(focused) => {
+                ctx.model.lock().unwrap().unfocused = !focused;
+            }
             Command::DemoTick => {
                 let open = ctx.model.lock().unwrap().selected.clone();
                 ctx.source.demo_tick(open.as_deref());

@@ -1,0 +1,183 @@
+//! App settings: zoom, theme and custom sidebar colour, in `<data dir>/settings.json`. No secrets.
+
+use serde::{Deserialize, Deserializer, Serialize};
+use std::io;
+use std::path::Path;
+
+/// Zoom percentages the keys step through.
+pub const ZOOM_STEPS: [u16; 11] = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200];
+const FILE: &str = "settings.json";
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeId {
+    #[default]
+    Aubergine,
+    Clementine,
+    Banana,
+    Jade,
+    Lagoon,
+    Barbra,
+    Gray,
+    MoodIndigo,
+    Custom,
+}
+
+impl ThemeId {
+    /// The theme named `id` in the file; an unknown one is Aubergine.
+    fn from_id(id: &str) -> Self {
+        serde_json::from_value(id.into()).unwrap_or_default()
+    }
+}
+
+fn theme_or_default<'de, D: Deserializer<'de>>(d: D) -> Result<ThemeId, D::Error> {
+    Ok(ThemeId::from_id(&String::deserialize(d)?))
+}
+
+/// A colour as red, green, blue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rgb(pub u8, pub u8, pub u8);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub zoom_percent: u16,
+    #[serde(deserialize_with = "theme_or_default")]
+    pub theme: ThemeId,
+    pub custom_sidebar: Option<Rgb>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            zoom_percent: 100,
+            theme: ThemeId::default(),
+            custom_sidebar: None,
+        }
+    }
+}
+
+impl Settings {
+    /// The saved settings; defaults when the file is missing or unreadable.
+    pub fn load(dir: &Path) -> Settings {
+        let mut s: Settings = std::fs::read(dir.join(FILE))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        s.zoom_percent = s
+            .zoom_percent
+            .clamp(ZOOM_STEPS[0], ZOOM_STEPS[ZOOM_STEPS.len() - 1]);
+        s
+    }
+
+    /// Writes the file whole or not at all (temp file, then rename).
+    pub fn save(&self, dir: &Path) -> io::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        let tmp = dir.join(format!("{FILE}.tmp"));
+        std::fs::write(
+            &tmp,
+            serde_json::to_vec_pretty(self).map_err(io::Error::other)?,
+        )?;
+        std::fs::rename(&tmp, dir.join(FILE))
+    }
+
+    /// The step nearest to the current zoom (the zoom itself when it is a step).
+    fn step(&self) -> usize {
+        (0..ZOOM_STEPS.len())
+            .min_by_key(|&i| ZOOM_STEPS[i].abs_diff(self.zoom_percent))
+            .unwrap_or(0)
+    }
+
+    pub fn zoom_in(&mut self) {
+        let i = (self.step() + 1).min(ZOOM_STEPS.len() - 1);
+        self.zoom_percent = ZOOM_STEPS[i];
+    }
+
+    pub fn zoom_out(&mut self) {
+        self.zoom_percent = ZOOM_STEPS[self.step().saturating_sub(1)];
+    }
+
+    pub fn zoom_reset(&mut self) {
+        self.zoom_percent = 100;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dir(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("rs-settings-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn settings_roundtrip() {
+        let d = dir("roundtrip");
+        assert_eq!(Settings::load(&d), Settings::default());
+        let s = Settings {
+            zoom_percent: 125,
+            theme: ThemeId::MoodIndigo,
+            custom_sidebar: Some(Rgb(1, 2, 3)),
+        };
+        s.save(&d).unwrap();
+        assert_eq!(Settings::load(&d), s);
+        assert!(!d.join("settings.json.tmp").exists());
+    }
+
+    #[test]
+    fn settings_corrupt_falls_back() {
+        let d = dir("corrupt");
+        std::fs::write(d.join("settings.json"), "{ not json").unwrap();
+        assert_eq!(Settings::load(&d), Settings::default());
+    }
+
+    #[test]
+    fn settings_unknown_fields_ignored() {
+        let d = dir("unknown");
+        std::fs::write(
+            d.join("settings.json"),
+            r#"{"zoom_percent":150,"theme":"neon","future":{"a":1}}"#,
+        )
+        .unwrap();
+        let s = Settings::load(&d);
+        assert_eq!(s.zoom_percent, 150);
+        assert_eq!(s.theme, ThemeId::Aubergine);
+        std::fs::write(d.join("settings.json"), r#"{"theme":"jade","other":true}"#).unwrap();
+        let s = Settings::load(&d);
+        assert_eq!((s.theme, s.zoom_percent), (ThemeId::Jade, 100));
+    }
+
+    #[test]
+    fn zoom_steps_clamp() {
+        let mut s = Settings::default();
+        s.zoom_in();
+        assert_eq!(s.zoom_percent, 110);
+        s.zoom_out();
+        s.zoom_out();
+        assert_eq!(s.zoom_percent, 90);
+        for _ in 0..20 {
+            s.zoom_out();
+        }
+        assert_eq!(s.zoom_percent, 50);
+        for _ in 0..20 {
+            s.zoom_in();
+        }
+        assert_eq!(s.zoom_percent, 200);
+        // A value between steps snaps to the nearest first.
+        s.zoom_percent = 118;
+        s.zoom_in();
+        assert_eq!(s.zoom_percent, 150);
+        s.zoom_percent = 118;
+        s.zoom_out();
+        assert_eq!(s.zoom_percent, 110);
+        s.zoom_reset();
+        assert_eq!(s.zoom_percent, 100);
+        // A file value out of range is clamped on load.
+        let d = dir("clamp");
+        std::fs::write(d.join("settings.json"), r#"{"zoom_percent":900}"#).unwrap();
+        assert_eq!(Settings::load(&d).zoom_percent, 200);
+    }
+}

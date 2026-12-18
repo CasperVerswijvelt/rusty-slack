@@ -3732,6 +3732,7 @@ dependencies = [
  "png",
  "rusqlite",
  "secrecy",
+ "serde",
  "serde_json",
  "sha2",
  "slack-api",

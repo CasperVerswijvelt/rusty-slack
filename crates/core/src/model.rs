@@ -70,6 +70,10 @@ pub(crate) struct Model {
     pub drafts: Arc<HashMap<String, String>>,
     /// Opened conversations, most recent first.
     pub recents: Vec<String>,
+    /// The window lost focus (the app says so with `Command::WindowFocus`).
+    pub unfocused: bool,
+    /// When the demo's live events last notified.
+    pub demo_notified: Option<Instant>,
 }
 
 /// A latest-page (`thread`: `None`) or thread refetch in flight. Messages that arrive while it

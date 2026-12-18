@@ -111,7 +111,7 @@ Interfaces:
 Tests: `drafts_survive_schema_bump`, `draft_empty_text_deletes`, `draft_deleted_after_send`, `drafts_load_on_start`, `draft_save_debounced`, `flush_drafts_writes_pending`, `recents_ordered_by_open`.
 
 ### T5b core: settings, jump matcher, notification rules. Model: sonnet
-- [ ] done
+- [x] done
 Files: new `crates/core/src/{settings.rs,jump.rs,notify.rs}`, `realtime.rs`, `model.rs`, `sync.rs`, `lib.rs`, `crates/core/Cargo.toml` (serde, serde_json), tests.
 Interfaces:
 - `Settings { zoom_percent: u16, theme: ThemeId, custom_sidebar: Option<Rgb> }`, `ThemeId` an enum of the ruling 13 names plus `Custom`; `Settings::load(dir: &Path) -> Settings`, `save(&self, dir: &Path) -> io::Result<()>` (ruling 11), `ZOOM_STEPS`, `zoom_in/zoom_out/zoom_reset`.
@@ -187,3 +187,4 @@ Acceptance: `cargo test --workspace` still runs the seam tests; plain `cargo bui
 - T5a · `composer_key` (core, `drafts.rs`): channel id, or `<channel>:<root ts>`. `Command::FlushDrafts(ticket)` (hidden) carries `Core::flush_drafts` through the command queue, so it follows every `SaveDraft` sent before it; waits at most 1 s. A send deletes its draft only when the composer had no edit after the send (edit generation). Store write errors on drafts show the cache error status; recents write errors are dropped. Recents keep the newest 50 (store prunes on touch), ordered by open time, later touch wins a tie. A failed draft write stays pending (retried on the next debounce tick and at flush). An in-memory cache fallback shows "Cache unavailable: drafts will not be kept." once, after the first sync. Demo draft on #general.
 - T5a review default · A send keeps the stored draft until the post succeeds (deleted then, using the generation recorded at Send time); the app clears the composer on Send without sending SaveDraft(""). A quit during a send shows that text as a draft on next launch · alt: drop the draft at Send · cost: small.
 - Review log · T3b: round 1 two majors (emoji fetch cancel, custom-first ranking) + 4 minors, fixed in e32bd26; round 2 all fixed, grade A. Open: `emoji_list_retries_after_failure` can flake if the refused connect returns late (fix in T5b: make the fake fail deterministically).
+- Review log · T5a: round 1 one blocker (retry deleted newer draft) + one major (failed draft write lost) + 6 minors, fixed in 53e352f; round 2 all fixed, grade A.
