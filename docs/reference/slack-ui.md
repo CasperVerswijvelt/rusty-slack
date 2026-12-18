@@ -148,6 +148,147 @@ The shots show only the sticky day pill, not an in-list separator row. The in-li
 | Replies | none in the shot, so reply row heights are unmeasured. Use the channel message rules (header, continuation) |
 | Side panel | the shots do not show the side panel. In the normal layout the thread opens in a resizable panel on the right of the channel (sourced below). Phase 0 builds neither |
 
+## Phase 1 reference numbers
+
+Numbers for the phase 1 screens (thread pane, hover toolbar, reactions, "New" divider, inline edit, delete confirm, emoji picker, send button, connection banner). Convention as above: the "Doc" column is the value T6 builds (px at the shots' 80% zoom, `theme.rs` scales it by `ZOOM_SCALE` to the app's 100% build); "100%" is Slack's own value. A sourced CSS value is Slack's 100% value and Doc = 100% x 0.8. A measured value is Doc and 100% = Doc / 0.8. Statuses: measured (from shot X), sourced (URL), derived (method).
+
+Sources added here, all public and fetched without signing in (find them from `https://app.slack.com/client/`; the hashed names change with releases, so look selectors up by name):
+
+- F = `https://a.slack-edge.com/bv1-13/modern.vendor.8c45d963e27a73a5.min.css` (selectors `c-reaction`, `c-message_actions`, `c-message_kit`, `c-sk-modal`, `c-button`, `c-banner`, `p-emoji_picker`, `c-wysiwyg_container`, `p-flexpane_header`, `p-threads_flexpane`, `c-input_text`) and `https://a.slack-edge.com/bv1-13/application.2ed4fc7ec1a559e9.min.css`.
+- G = `https://a.slack-edge.com/bv1-13/modern.vendor.71a5072f4047c1a5.min.js` (the web client's own components: `BaseResizer`, `UnreadDivider`, `ConfirmationModal`, `BroadcastControls`).
+- Colour tokens used below (A light / B dark, see the Aubergine section): `surf-pry` #1d1c1d0f / #f8f8f80f, `otl-pry` #7c7a7f / #797c81, `otl-sec` #5e5d6073 / #797c8180, `base-hgl-1` #e3f8ff / #001a2d, `base-inv-hgl-1` #1264a3 / #0a77a7, `content-hgl-1` #1264a3 / #2ba5ce, `base-inv-imp` #e01e5a / #d3305d, `base-ter` #eaeaea / #212428, `base-overlay` #1d1c1db3 / #10121499, `base-inv-hgl-3` #f1b900 / #7e5800.
+- Not in the public bundles (lazy client chunks need a session): the channel message list CSS (`c-message_list__unread_divider`, `p-message_pane__unread_banner`), the thread pane width constants and the connection banner component. Those items are derived below and say from what.
+- Slack ships a "slack6 visual refresh" variant of some rules (`:where(.use-slack6-visual-refresh)`). Where it differs it is named; the shots (reaction pill 19.5 tall, composer buttons 22) match the non-refresh sizes at 80%.
+
+### Thread reply composer and checkbox row (measured from `thread-dark.png`, DM thread in the main pane)
+
+| Item | Doc | 100% | Status |
+|---|---|---|---|
+| Composer box | x 288 to 718.5, y 151.5 to 264.5 (430.5 x 113) | 538 x 141 | Measured, thread-dark (already above). Border 0.5, #797c81, fill #212428 |
+| Placeholder text | "Reply to thread...", x 298.5 (10.5 inset from the box), cap top y 193.5, baseline y 202.5, cap height 9 (12.8 pt, same as body), colour #9b9b9b | cap 11.25 | Measured, thread-dark. Strings sourced from G: "Reply to thread…" or "Reply…" |
+| Formatting strip | no divider under it. Icon glyphs 9.5 to 11.5 wide, 11.5 tall, centre y 167.5 (16 below the box top), first glyph x 298.5, pitch about 25.5 (x 298.5, 324.5, 348.5, 374, 399, 414.5, 444.5, 470, 496, 528.5, 553, 579, 605), colour #b9babd | | Measured, thread-dark |
+| Checkbox | 10.5 x 10.5 at x 299.5 to 310, y 219.5 to 230. Corner radius about 2. Unchecked: border #767676 (about 0.5 to 1), fill #3b3b3b | 13 x 13, radius 2.5 | Measured, thread-dark. Checked look not in the shot (derived: fill `base-inv-hgl-1`, white tick) |
+| Checkbox label | "Also send as direct message", x 319.5 (9.5 after the checkbox), cap top y 221.5, cap height 7.5 (10.5 pt, Slack caption 13 at 80%), secondary colour (#b9babd; antialiased peak #adaeaf) | 13 px | Measured, thread-dark. Strings for DM, group DM and channel in slack-behaviour.md |
+| Bottom row | "+" tile 21.5 x 22.5 at x 294 to 315.5, y 237 to 259.5 (fill #2e3034, radius about 6, glyph colour #b9babd); icons after it at x 347.5, 373, 409.5, 436.5, 470.5; send icon 11 wide at x 672.5 to 683.5, chevron 6 wide at x 699 to 705, both #797c81 (disabled), no tile | tile 28 x 28 | Measured, thread-dark. Tile 28 sourced: F `.c-wysiwyg_container .c-wysiwyg_container__button` is 28 x 28, margin 2, padding 2, radius 4 |
+| Row gaps | strip icon bottom y 173.5 to placeholder cap top 193.5: 20. Placeholder baseline 202.5 to checkbox top 219.5: 17. Checkbox bottom 230 to bottom-row tile top 237: 7. Tile bottom 259.5 to box bottom 264: 4.5 | | Measured, thread-dark |
+| Row centres (y) | strip 167.5, placeholder 197.5, checkbox row 224.8, bottom row 248.3. Box height 113 | | Measured, thread-dark |
+
+The channel composer's placeholder size is the same (cap 9). The composer input line height is 22.5 at 100% (18 here), F `.c-basic_container--size_medium .c-texty_input_unstyled__container { max-height: calc(var(--max-lines) * 22.5px + 16px) }`, sourced.
+
+### Thread side pane (normal layout, not in the shots)
+
+| Item | Doc | 100% | Status |
+|---|---|---|---|
+| Default width | 320 | 400 | Derived: the shots' message pane is 570 at 100% and Slack's thread pane reads about 70% of it, rounded to 400. Slack's own constant lives in a lazy client chunk (not public). Replace on a signed-in client |
+| Minimum width | 256 | 320 | Derived: a round value 80% of the default. Slack's own resizer default minimum is 180 (G `BaseResizer.defaultProps.min`), too narrow for a composer. The full strip is 319 wide at 80%, so the strip clips below the default; it is drawn disabled in phase 1 and may clip |
+| Maximum width | 576 | 720 | Sourced for the ceiling: G `BaseResizer.defaultProps` is `min:180,max:720` for every Slack column resizer. The app also clamps so the message pane keeps its own minimum (derived: the shots' pane at the 735 window, 456.5) |
+| Resize behaviour | drag edge, double click resets to the default, snaps to the default within 15, arrow keys move 10 | | Sourced: G `BaseResizer` (`onMouseDown` double click calls `onReset`, `calculateColumnWidth` snaps within 15, `onKeyDown` steps 10) |
+| Resize hit area | 6.4 wide, centred on the pane edge, 1 visible line on hover | 8 | Sourced: F `.p-resizer { width: 8px }`, `:after { width: 1px }` |
+| Header | height 35.2, padding x 12.8, bottom border 0.8 `otl-ter`, fill `ctr-sec`. Title "Thread" bold 12 (15 at 100%, line height 1.5). Channel label after it in `content-sec`, 10.4 (13 at 100%) | 44, padding 16, border 1 | Sourced: F `.p-flexpane_header` (padding 12px 16px, border-bottom 1px otl-ter), `.p-flexpane_header--thread_reply_view` (primary height 44px, title 15px bold, line height 1.5), `.p-threads_flexpane__header_channel_name` (13px, content-sec) |
+| Composer margin in the pane | 9.6 above, 12.8 left and right | 12, 16 | Sourced: F `.p-message_input_roadblock--threads_flexpane` (margin 12px 16px), derived as the composer margin |
+| Reply count separator row ("N replies") | height 19.2 (24), margin 6.4 top and bottom, count text 10.4 (13) `content-sec`, 9.6 gap (12) to the rule | | Sourced: F `.p-threads_flexpane__separator--panel` (height 24px, margin 8px 0), `__separator_count` (13px, content-sec, margin-right 12px) |
+
+### Message hover toolbar
+
+Slack's group holds quick reactions, Add reaction, Reply in thread, Forward, Save and More. D15 builds Add reaction, Reply in thread and More only.
+
+| Item | Doc | 100% | Status |
+|---|---|---|---|
+| Group box | padding 3.2, radius 9.6, height 32, 3 buttons wide 83.2 | padding 4, radius 12, height 40, 3 buttons wide 104 | Sourced: F `.c-message_actions__group` (padding 4px, radius `--sk6-radius-xlarge` 12px, flex, no gap) |
+| Button | 25.6 x 25.6, radius 9.6 (8 without the refresh: 6.4), glyph 14.4, colour #616061 | 32 x 32, glyph 18 | Sourced: F `.c-message_actions__button` (height 32px, radius large 8px or xlarge 12px with the refresh, font-size 18px, color #616061). Width 32: F `.c-icon_button` height = width = `--sk_button-size` (derived: icon button) |
+| Button hover | fill #1d1c1d0a, glyph #1d1c1d | | Sourced: F `.c-message_actions__button:hover`. Dark: derived `hover_pane` overlay (#f8f8f814) and glyph `text_strong` |
+| Border and shadow | light: 0.8 ring #1d1c1d21 plus 0 0.8 1.6 #0000000c, fill #fff. Dark: ring `otl-ter`, same drop shadow, fill `pane_bg_raised` (#212428) | ring 1, shadow 0 1px 2px | Light sourced: F `.c-message_actions__group` (`box-shadow: 0 0 0 1px #1d1c1d21, 0 1px 2px #0000000c; background: #fff`). Dark derived: Slack hard-codes the light values here; the dark ones follow the composer's fill and `otl-ter` |
+| Offset from the row | top edge 12.8 above the row's top, right edge 13.6 in from the row's right | -16 top, 17 right | Sourced: F `.c-message__actions { position: absolute; top: -16px; right: 17px }`. For continuation rows with no header (`c-message--adjacent`) top is -28 (22.4 here), so the toolbar sits inside the previous row's space |
+| Appears | at once on row hover or focus; the row fill is the hover token | | Sourced: F `.c-message_kit__actions .c-message__actions { display: inline-flex }`, no transition |
+| Row hover fill | light #f2f2f2 (`surf-pry` over white), dark #272a2e | | Sourced: F `.c-message_kit__background--hovered { background-color: surf-pry }`. This replaces the derived light guess #f8f8f8 in the Aubergine table |
+| Row gutter | padding 6.4 vertical, 16 horizontal | 8, 20 | Sourced: F (application css) `.p-message_pane_message__message .c-message_kit__gutter { padding: 8px 20px }` (the shots' 12.5 gutter is measured and wins) |
+
+### Reaction pill
+
+| Item | Doc | 100% | Status |
+|---|---|---|---|
+| Pill height | 19.5 | 24 | Measured (channel-dark: y 557 to 576.5) and sourced: F `.c-reaction { height: 24px }` |
+| Padding x | 6.5 | 8 | Measured (channel-dark: pill x 323.5, emoji x 330) and sourced: F `padding-inline: 8px` |
+| Emoji | 11.5 wide, 12 box | 15 | Measured (channel-dark: x 330 to 341.5) and sourced: F `.c-reaction .emoji-sizer { font-size: 15px }` |
+| Count font | 9.6 (digit height 7), regular, bold when own, colour `text_strong` (#f8f8f8 dark measured) | 12 px (`micro`), line height 1 | Sourced: F `.c-reaction { font-size: 12px }`, `.c-reaction--reacted { font-weight: 700 }`. Digit height measured |
+| Gap emoji to count | 3.2 | 4 | Sourced: F `gap: 4px`. Measured 4.5 including the digit's side bearing |
+| Gap between pills | 4 measured (pill 1 ends 357, pill 2 starts 361), 3.2 sourced | 4 | Sourced: F `margin-right: 4px`, `margin-bottom: 4px` (8 px right with the refresh). The measured 4 is used, since 3.2 is outside the 0.5 tolerance |
+| Radius | fully rounded | 9999 | Sourced: F |
+| Reaction bar top margin | 6.4 above the bar. The measured 19.5 from the body ascender top to the pill top (message list table) wins | 8 | Sourced: F `.c-message .c-reaction_bar { margin: 8px 0 -5px }` |
+| Fill (not own) | light #f2f2f2, dark #272a2e | | Measured (dark, channel-dark) and sourced: F `surf-pry` |
+| Hover (not own) | transparent fill, outline 0.8 `otl-pry` (#7c7a7f light, #797c81 dark) | outline 1 | Sourced: F `.c-reaction:hover` |
+| Pressed | scale 0.94 | | Sourced: F `.c-reaction:active` |
+| Own, light | fill #e3f8ff, outline 0.8 #1264a3 (outside, no layout change), count and emoji text #1264a3 bold | outline 1 | Sourced: F `.c-reaction--reacted` (`base-hgl-1`, `content-hgl-1`, `box-shadow: 0 0 0 1px base-inv-hgl-1`) |
+| Own, dark | fill #0a77a7, no outline, text #f8f8f8 bold | | Sourced: F `.sk-client-theme--dark .c-reaction--reacted` (`base-inv-hgl-1`, `content-pry`) |
+| Add-reaction pill | 26 x 19.5, fill as a normal pill, smiley-plus glyph 16 wide (colour `content-pry` light, `content-ter` dark), hover outline `otl-pry` | 24 tall, padding 8, glyph 18 | Measured (channel-dark: x 361 to 387, glyph x 367.5 to 383.5) and sourced (F `.c-reaction_add`: 24 tall, padding 8, `.c-reaction_add__fg` colours). Shown only on hover of the message in Slack; D19 shows it at the end of a row that has reactions |
+
+### "New" divider
+
+| Item | Doc | 100% | Status |
+|---|---|---|---|
+| Label text | "New" | | Sourced: G `UnreadDivider` (`t("New")`). The shots have no divider |
+| Line | 0.8 thick (1 at 100%), full width, colour #e01e5a light, #de4e2b dark | 1 | Derived from the thread variant, which Slack styles in public CSS: F `.p-threads_flexpane__separator_line__unread { border-top-color: #e01e5a }`, dark `.p-thread_separator_row_generic--dark` #de4e2b. The channel divider's own CSS is not public. This replaces the derived `new_messages_marker` guess |
+| Label | font 9.6 (12 at 100%) bold, colour as the line, fill pane background (#fff light), radius 3.2, padding 1.6 3.2 3.2, line height 6.4 | 12 px, padding 2 4 4, radius 4, line height 8 | Derived from the same thread rules (`.p-threads_flexpane__unread_divider__label`) |
+| Position | line runs from the left gutter to the label; label at the right end, 6.4 (8) from the pane's right edge; row sits between the previous message and the first unread one | | Derived: the component renders `<hr>` then the label span in a flex row (G), and the thread variant gives the rule `flex: 1` |
+| Row height | 19.2 (24), margin 6.4 above and below | 24, 8 | Derived: F `.p-threads_flexpane__separator--panel` (height 24px, margin 8px 0), used as the same row |
+
+### Inline edit field and buttons
+
+| Item | Doc | 100% | Status |
+|---|---|---|---|
+| Row while editing | fill #f2c74433 (yellow 20%): over white #fcf4da, over #1a1d21 #453f28 | | Sourced: F `.c-message_kit__background--editing` |
+| Field | the composer: border 0.8 `border_strong`, radius 6.4, fill `pane_bg_raised`, focus ring 0.8 `accent_blue` plus a 4 px (at 100%, 3.2 here) 30% halo. Replaces the body text, margin -3.2 top and 6.4 bottom | radius 8, ring 1, halo 4, margin -4 and 8 | Sourced: F `.c-message_kit__edit { margin-top: -4px; margin-bottom: 8px }`, `.c-wysiwyg_container.p-message_input__input_container_unstyled { border-radius: 8px }`, `.c-wysiwyg_container--input_focused`. Edit uses the same editor as the composer (G `MessageEdit`) |
+| Text | 12 (15), line height 18 (22.5), as the body | | Sourced: F `.c-texty_input_unstyled__container` line height 22.5 |
+| Buttons | Cancel left of Save, right aligned under the field, gap 6.4 (8), each 22.4 tall (28), min width 44.8, padding x 9.6, label 10.4 bold (13), radius 3.2 (4) | 28 tall, min 56, padding 12, 13 px | Size derived: F `.c-button--small` is the size Slack uses for in-line actions. Style sourced below. The label "Save" for the edit buttons is not confirmed (Slack uses "Save Changes" in its settings dialogs, G); D16 keeps "Save" |
+| Cancel | outline: fill `base-pry`, 0.8 border `otl-sec`, text `content-pry` bold; hover fill `base-sec` plus shadow 0 1px 3px #00000019 | | Sourced: F `.c-button--outline` |
+| Save | primary: fill `base-inv-hgl-2` (#007a5a light, #177e56 dark, the `presence_active` token), text white bold; hover overlay `base-inv-hgl-2-hover` | | Sourced: F `.c-button--primary` |
+| Disabled Save | not in D16 (empty save opens the delete confirm) | | |
+
+### Delete confirm modal
+
+Built by Slack as `ConfirmationModal` (G): Cancel (outline) and the primary action (danger), "Delete" focused on open, so Enter confirms.
+
+| Item | Doc | 100% | Status |
+|---|---|---|---|
+| Width | 416 (fits down to the window minus 22.4 each side) | 520 max | Sourced: F `.c-sk-modal--fixed { width: 100%; max-width: 520px }`. Below a 640 wide viewport the max is 324 (`.c-sk-modal--responsive`), 259 here. At the app's 1200 default window use 416 |
+| Fill, radius, shadow | fill `base-pry` (#fff, #1a1d21), radius 6.4, ring 0.8 #1d1c1d21 plus 0 14.4 38.4 #00000059 (#0000001a with the refresh) | radius 8, 0 18px 48px | Sourced: F `.c-sk-modal` |
+| Padding | 22.4 left and right (inset), title top 16, footer 19.2 top and bottom | 28, 20, 24 | Sourced: F `--sk_modal-inset: 28px`, `.c-sk-modal_title_bar { padding: 20px 28px }` (12 bottom with the refresh), `.c-sk-modal_footer { padding: 24px 28px }` |
+| Title | "Delete message", 17.6 (22 at 100%, 18 in a narrow window), weight 900, line height 1.25, `content-pry` | 22 | Sourced: F `.c-sk-modal_title_bar__text h1:only-child`, string from G. |
+| Body | "Are you sure you want to delete this message? This cannot be undone.", 12 (15), regular, line height 18 (22.5), `content-pry`, 22.4 side padding | 15 px | Sourced: F `.c-sk-modal_content_section` (padding 0 28px), G text. Slack also shows a preview of the message under the body, margin-top 16 (12.8). D16 leaves it out |
+| Footer | right aligned, buttons 6.4 apart (9.6, 12 at 100%) | gap 8 (refresh) or 12 | Sourced: F `.c-sk-modal_footer_actions>* { margin-right: 12px }` (8 with the refresh) |
+| Buttons | 28.8 tall (36), min width 64 (80), padding x 9.6, label 12 (15) bold, radius 6.4 (8) | 36 tall, min 80, 15 px | Sourced: F `.c-button--medium` |
+| Cancel | outline: fill `base-sec` in the footer with the refresh (else `base-pry`), 0.8 border `otl-sec` (`otl-ter` with the refresh), text `content-pry` bold | | Sourced: F `.c-button--outline`, `.c-sk-modal_footer .c-button--outline` |
+| Delete | danger: fill `base-inv-imp` (#e01e5a light, #d3305d dark), text white bold; hover overlay `base-inv-imp-hover` | | Sourced: F `.c-button--danger` |
+| Scrim | `base-overlay` (#1d1c1db3 light, #10121499 dark), fades in over 80 ms linear. The app's motion rule says the modal appears at once, so the scrim does too | | Sourced: F `.c-sk-overlay:before` (the 80 ms is Slack's, not used) |
+
+### Emoji picker popover
+
+| Item | Doc | 100% | Status |
+|---|---|---|---|
+| Size | 288.8 wide, 326.4 tall for the list plus search (reaction picker 349 tall, message picker 315 tall), plus a 48 footer when previewing | 361 x 408 (436 and 394), footer 60 | Sourced: F `.c-menu.p-emoji_picker { width: 361px }`, `.p-emoji_picker__content` (min and max height 408px; `--reaction-height-without-cta` 436px; `--message-height-without-cta` 394px), `.p-emoji_picker__footer { min-height: 60px }`. Max height `100vh - 200px` |
+| Box | radius 4.8, fill `ctr-sec` (#f8f8f8 light, #212428 dark), ring 0.8 #1d1c1d21 plus 0 3.2 9.6 #00000014 | radius 6, 0 4px 12px | Sourced: F `.c-menu.p-emoji_picker` |
+| Search field | 28.8 tall, radius 6.4, border 0.8 `otl-pry`, text 12 (15), padding 3.2 9.6, left icon at x 19.6 (24.5), placeholder `content-ter`; container padding 11.2 top (14), 14 sides (17.5), 5.6 bottom (7). Focus: ring 0.8 `accent_blue` plus halo | 36 tall, radius 8, font 15 | Sourced: F `input.c-input_text.p-emoji_picker__input { height: 36px }`, `.c-input_text`, `.p-emoji_picker__input_container { padding: 14px 17.5px 7px }`, `.p-emoji_picker__icon_search { left: 24.5px }` |
+| Grid cell | 28.8 x 25.6, 0.8 gap right, radius 4.8, emoji 16 (20), centred; hover and keyboard fill #9bdf58b3 (the default skin tone index; derived for the app as `hover_pane` since Slack's tint is a yellow-green accent) | 36 x 32, margin 0 1 -1 0, emoji 20 | Sourced: F `.p-emoji_picker__list_item` (width 36px, height 32px, radius 6px, font-size 20px, margin 0 1px -1px 0), `[data-color-index="0"]:hover { background: #9bdf58b3 }` |
+| Columns | 9 | | Derived: list width 361 minus 8 left padding, 4 scroller border and an 8 scrollbar is about 341, over 37 per cell gives 9.2, so 9 (F `.p-emoji_picker__list { padding: 0 0 0 8px }`) |
+| Section header | category name 10.4 (13) bold `content-sec`, 22.4 tall | | Derived, not in the public CSS (not measured) |
+| Scrollbar | overlay thumb 6 wide (as the message list) | 8 | Sourced: F `::-webkit-scrollbar { width: 8px }` |
+
+### Composer send button
+
+| Item | Doc | 100% | Status |
+|---|---|---|---|
+| Size | 22.4 x 22.4, radius 3.2, glyph 11 wide at 80% | 28 x 28, radius 4 | Sourced: F `.c-wysiwyg_container .c-wysiwyg_container__button`. Glyph measured (thread-dark, 11 wide) |
+| Enabled | fill #007a5a, glyph white; hover #148567 | | Sourced: F `.c-wysiwyg_container__button--send` (`--TextyTheme-send-bg, #007a5a`, `--TextyTheme-send-bg-hover, #148567`, fg `constants-white`). Same in both modes (no dark override in F) |
+| Disabled | no fill, no tile, glyph only: light #1d1c1db3 at 30% opacity, dark #797c81 measured (thread-dark) | | Sourced for light: F (`background: unset; color: #1d1c1db3; opacity: .3; pointer-events: none`). Dark measured. For a text-style send button F gives fill `base-ter`, text `content-sec` |
+| Send-options chevron | 6 wide at 80%, same colour as the glyph | | Measured (thread-dark). Not built in phase 1 (the app draws it disabled) |
+
+### Connection banner
+
+| Item | Doc | 100% | Status |
+|---|---|---|---|
+| Slack's banner family | min height 38.4, text margin 9.6, bold, centred | min 48, margin 12 | Sourced: F `.c-banner` (`min-height: 48px`, `.c-banner__text { margin: 12px }`). Variants: `--warning` fill `base-inv-hgl-3` (#f1b900 light, #7e5800 dark, text `content-pry`), `--urgent` `base-inv-imp`, `--neutral` `base-inv-pry`. Which variant the offline banner uses is not findable without a session (its component is in a lazy chunk) |
+| Phase 1 "Connecting to Slack" | keep the existing app banner: fill `highlight_yellow`, text `text_body` 10.5 pt, vertical padding 4 (at the 100% build), a "Try again" button only for errors | | Derived: D21 says slim and existing style. The existing banner is shorter than Slack's 48 on purpose. The warning variant is the closest Slack match for the colour |
+
 ## Colours: Casper's theme (from the shots)
 
 Sidebar, rail and title bar belong to the user theme (purple frame with a green selected row, window gradient on). Pane colours are Slack's own and match the default tokens.
@@ -206,7 +347,7 @@ Source A = `https://a.slack-edge.com/bv1-13/rollup-style-slack-kit-legacy-adapte
 | `text_tertiary` (placeholder, timestamp) | #5e5d60 | #9a9b9e | Sourced: A/B `content-ter` |
 | `border_strong` (composer) | #5e5d6073 | #797c81 | Sourced: A `otl-sec`, B `otl-pry` |
 | `divider` | #5e5d6021 | #797c814d | Sourced: A/B `otl-ter` (alpha over the pane) |
-| `hover` (message) | #f8f8f8 | #f8f8f80f over pane = #272a2e | Dark sourced (B `surf-pry`, matches the shot). Light derived: the token `surf-pry` gives #f2f2f2 but Slack's light hover reads lighter, so #f8f8f8 (`base-sec`) is the guess |
+| `hover` (message) | #f8f8f8 | #f8f8f80f over pane = #272a2e | Dark sourced (B `surf-pry`, matches the shot). Light derived: the token `surf-pry` gives #f2f2f2 but Slack's light hover reads lighter, so #f8f8f8 (`base-sec`) was the guess. Now sourced: F `.c-message_kit__background--hovered` is `surf-pry`, #f2f2f2 over white (Phase 1 reference numbers) |
 | `hover_pressed` | #4544470f / #45444721 | #f8f8f814 / #f8f8f82e | Sourced: A/B `base-pry-hover`, `base-pry-pressed` (for buttons) |
 | `hover_sidebar` (sidebar row hover overlay) | #39063a21 | #efe1f514 | Sourced for the palette, derived for the use: A/B `plt-aubergine-hover` (`aubergine-100` at 13% in light, at 8% in dark). Slack's own sidebar hover token is not published |
 | `hover_pane` (button hover overlay in the pane) | #4544470f | #f8f8f814 | Sourced: A/B `base-pry-hover` |
@@ -218,7 +359,7 @@ Source A = `https://a.slack-edge.com/bv1-13/rollup-style-slack-kit-legacy-adapte
 | `presence_active` | #007a5a | #177e56 | Sourced: A/B `base-inv-hgl-2`. The 2019 default theme string uses #2bac76 (C) |
 | `danger` (error, unread mention red) | #e01e5a | #d3305d | Sourced: A/B `base-inv-imp` |
 | `highlight_yellow` (mention highlight in message) | #fffae0 | #2f1e00 | Sourced: A/B `base-hgl-3` (the dark value is also the channel-icon tile fill in the shot) |
-| `new_messages_marker` | #cd2553 | #de4e2a | Light: C mention badge colour of the default theme string, derived as the marker. Dark: D `newMessageSeparator`. Neither confirmed on a current client |
+| `new_messages_marker` | #cd2553 | #de4e2a | Superseded: sourced #e01e5a (light) and #de4e2b (dark) from the thread "New" separator in F, see Phase 1 reference numbers. Earlier guess: C mention badge colour (light), D `newMessageSeparator` (dark) |
 | `frame` (rail, title bar) | #611f69 | #431349 | Derived: A `aubergine-80` (light) and B dark `aubergine-10`. The shots' frame top (#5f1f66, #421347) matches within 1 per channel. Solid, no gradient (the gradient is a theme preference, E) |
 | `sidebar_bg` | #efe9f0 | #211325 | Derived. Light: white 90% over `frame` (shots: #efe9ef). Dark: measured on the shots at the frame top, since the darkening overlay is not published |
 | `sidebar_text` | #5e345e | #bda9c3 | Measured on the shots. Not published. Light is about `aubergine-100` (#39063a) at 80%; dark is about B `aubergine-80` (#d8bae1) dimmed |

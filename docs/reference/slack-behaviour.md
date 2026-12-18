@@ -105,6 +105,7 @@ Not documented on a Slack help page. What public pages support, and what phase 1
 - Cmd J moves focus to the first unread message. `https://slack.com/help/articles/115003340723-Navigate-Slack-with-your-keyboard`
 - Not documented, to confirm in phase 1: a horizontal rule with a "New" label above the first message newer than the cursor, fixed at the cursor as it was when the conversation opened (it does not move while you read), gone after you leave and come back once the cursor reached the latest message.
 - Not documented: where the rule sits when the cursor is older than the loaded history (assumed: the top edge of what is loaded, with a fetch of older messages on scroll).
+- Confirmed by Slack's public web client bundle (`https://a.slack-edge.com/bv1-13/modern.vendor.*.min.js`, found from `https://app.slack.com/client/`, component `UnreadDivider`): the divider is an `<hr>` followed by a label with the text "New". Only the rule and label are confirmed, not the position rules above.
 
 ## Marking messages read
 
@@ -125,5 +126,6 @@ Not documented on a help page. Seen in the shots: a fully rounded pill with a do
 ## Other behaviours documented
 
 - Unreads view: sort (like the sidebar, alphabetical, recommended, newest activity, oldest activity), filter by sidebar section, groups collapse. `https://slack.com/help/articles/226410907-View-all-your-unread-messages`
+- Confirmed by the same public web client bundle (strings, no sign-in): the thread reply checkbox reads "Also send as direct message" in a DM, "Also send to the group" in a group DM and "Also send to #channel" (channel name bold) in a channel, with the tooltip "Choose this if you'd like your reply to post in the main conversation, too" (DM, group DM) or "... post in the channel, too". The reply field placeholder is "Reply to thread…" or "Reply…" (the shot shows "Reply to thread..."). The delete confirm is titled "Delete message" with the body "Are you sure you want to delete this message? This cannot be undone.", its primary button is "Delete" (danger type, focused on open) next to "Cancel". It also shows a preview of the message under the text.
 - Threads view lists threads you follow, unread ones first. By default you are notified of replies to all threads in one-to-one DMs, and in channels only for threads you started, replied to or were mentioned in. `https://slack.com/help/articles/115000769927-Use-threads-to-organize-discussions`
 - Activity: a numbered badge on the Activity item counts unread notifications. Filters include Unreads, Mentions and Threads. R marks an item read, C clears it. `https://slack.com/help/articles/19693583638803-Get-your-work-done-from-the-Activity-view`

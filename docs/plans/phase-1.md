@@ -99,7 +99,7 @@ Order and parallelism (D25):
 Measure frame times scrolling the message list (firehose, 10,000 messages) and the sidebar headless in a release build; find the cause (row rebuilds, text layout per frame, view clone, idle animations, frame cap below 120 Hz); fix it in the repo; name any Rune limit with the file and needed change. Acceptance: scripted benchmark p95 within 8.3 ms per list, numbers in the report. Regression test only if cheap and stable.
 
 ### R. Reference numbers for phase 1 visuals
-- [ ] Done
+- [x] Done
 
 - Files: `docs/reference/slack-ui.md` (new sections), `docs/reference/slack-behaviour.md` (confirmations only), this plan file's first commit.
 - Measure from `reference-shots/thread-dark.png` what is not yet in slack-ui.md (thread header, composer with the "Also send" checkbox row, checkbox size). Source from Slack's web CSS (`a.slack-edge.com` bundles named in slack-ui.md, public, no sign-in) and help pages, else derive and say how: thread side pane default width, min and max; message hover toolbar (size, offset, button size, radius); reaction pill (padding, emoji size, count font, own-reaction outline and fill tokens, add-reaction pill); "New" divider (line colour, label position, font); inline edit field and its buttons; delete confirm modal (width, padding, button styles); emoji picker popover (size, search field, grid cell); composer send button enabled colour; connection banner. Convert to the app's 100% build per the zoom convention in slack-ui.md.
