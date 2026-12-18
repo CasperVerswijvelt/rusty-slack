@@ -21,7 +21,7 @@ use tokio::time::Instant;
 /// Disk cache size before the oldest files go.
 pub const DEFAULT_CACHE_CAP: u64 = 300 * 1024 * 1024;
 /// Encoded bytes kept in memory.
-const MEMORY_CAP: usize = 64 * 1024 * 1024;
+pub const DEFAULT_MEMORY_CAP: usize = 64 * 1024 * 1024;
 /// Media fetches in flight at once.
 const FETCHES: usize = 6;
 /// A failed key is fetched again only after this long.
@@ -47,6 +47,8 @@ pub struct MediaOptions {
     /// The disk cache; `None` keeps media in memory only.
     pub cache_dir: Option<PathBuf>,
     pub cache_cap_bytes: u64,
+    /// Encoded bytes kept in memory before the least recently used go.
+    pub memory_cap_bytes: usize,
     /// Where downloads are saved; `None` makes every download fail.
     pub downloads_dir: Option<PathBuf>,
 }
@@ -56,6 +58,7 @@ impl Default for MediaOptions {
         MediaOptions {
             cache_dir: None,
             cache_cap_bytes: DEFAULT_CACHE_CAP,
+            memory_cap_bytes: DEFAULT_MEMORY_CAP,
             downloads_dir: None,
         }
     }
@@ -86,6 +89,7 @@ pub(crate) struct MediaCache {
     slots: Mutex<Slots>,
     generation: AtomicU64,
     fetches: Arc<Semaphore>,
+    memory_cap: usize,
     disk: Option<Arc<DiskCache>>,
     pub downloads_dir: Option<PathBuf>,
 }
@@ -96,6 +100,7 @@ impl MediaCache {
             slots: Mutex::default(),
             generation: AtomicU64::new(0),
             fetches: Arc::new(Semaphore::new(FETCHES)),
+            memory_cap: opts.memory_cap_bytes,
             disk: opts
                 .cache_dir
                 .map(|dir| Arc::new(DiskCache::new(dir, opts.cache_cap_bytes))),
@@ -137,8 +142,8 @@ impl MediaCache {
         idle
     }
 
-    /// Stores the outcome, drops the least recently used bytes over [`MEMORY_CAP`] and bumps
-    /// the generation.
+    /// Stores the outcome, drops the least recently used bytes over the memory cap (never
+    /// `key` itself) and bumps the generation.
     fn finish(&self, key: &MediaKey, bytes: Option<Arc<[u8]>>) {
         let mut s = self.slots.lock().unwrap();
         s.tick += 1;
@@ -155,7 +160,7 @@ impl MediaCache {
         if let Some(Slot::Ready { bytes, .. }) = s.map.insert(key.clone(), slot) {
             s.bytes -= bytes.len();
         }
-        if s.bytes > MEMORY_CAP {
+        if s.bytes > self.memory_cap {
             let mut ready: Vec<(u64, MediaKey)> = s
                 .map
                 .iter()
@@ -166,7 +171,7 @@ impl MediaCache {
                 .collect();
             ready.sort_unstable_by_key(|r| r.0);
             for (_, k) in ready {
-                if s.bytes <= MEMORY_CAP {
+                if s.bytes <= self.memory_cap {
                     break;
                 }
                 if let Some(Slot::Ready { bytes, .. }) = s.map.remove(&k) {
@@ -224,4 +229,58 @@ async fn load<S: SlackSource + 'static>(ctx: &Ctx<S>, key: &MediaKey) -> Option<
         let _ = tokio::task::spawn_blocking(move || disk.write(&k, &b)).await;
     }
     Some(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cache(cap: usize) -> MediaCache {
+        MediaCache::new(MediaOptions {
+            memory_cap_bytes: cap,
+            ..MediaOptions::default()
+        })
+    }
+
+    fn put(c: &MediaCache, name: &str, len: usize) {
+        let key = MediaKey(name.into());
+        assert!(c.begin(&key));
+        c.finish(&key, Some(vec![0; len].into()));
+    }
+
+    fn ready(c: &MediaCache, name: &str) -> bool {
+        matches!(c.get(&MediaKey(name.into())), Some(MediaState::Ready(_)))
+    }
+
+    #[test]
+    fn memory_lru_evicts_oldest() {
+        let c = cache(250);
+        put(&c, "a", 100);
+        put(&c, "b", 100);
+        // Using `a` makes `b` the oldest.
+        assert!(ready(&c, "a"));
+        put(&c, "c", 100);
+        assert!(!ready(&c, "b"));
+        assert!(ready(&c, "a") && ready(&c, "c"));
+        assert_eq!(c.slots.lock().unwrap().bytes, 200);
+        // Larger than the cap on its own: everything else goes, the new key stays.
+        put(&c, "big", 300);
+        assert!(ready(&c, "big"));
+        assert!(!ready(&c, "a") && !ready(&c, "c"));
+        assert_eq!(c.slots.lock().unwrap().bytes, 300);
+    }
+
+    #[test]
+    fn memory_lru_replacement_keeps_count() {
+        let c = cache(1000);
+        put(&c, "a", 100);
+        put(&c, "b", 50);
+        // A retried key replaces its bytes; a failure frees them.
+        let a = MediaKey("a".into());
+        c.finish(&a, Some(vec![0; 300].into()));
+        assert_eq!(c.slots.lock().unwrap().bytes, 350);
+        c.finish(&a, None);
+        assert_eq!(c.slots.lock().unwrap().bytes, 50);
+        assert_eq!(c.get(&a), Some(MediaState::Failed));
+    }
 }

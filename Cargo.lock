@@ -3728,6 +3728,7 @@ dependencies = [
  "emojis",
  "gif",
  "hex",
+ "libc",
  "png",
  "secrecy",
  "serde_json",

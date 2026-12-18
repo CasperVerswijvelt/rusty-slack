@@ -47,13 +47,15 @@ impl DiskCache {
         Ok(())
     }
 
-    /// Removes the least recently used files until the total fits the cap; `keep` stays.
+    /// Removes the least recently used files until the total fits the cap; `keep` and part
+    /// files (another write in flight) stay.
     fn evict(&self, keep: &Path) {
         let Ok(entries) = fs::read_dir(&self.dir) else {
             return;
         };
         let mut files: Vec<(SystemTime, u64, PathBuf)> = entries
             .flatten()
+            .filter(|e| Path::new(&e.file_name()).extension() != Some("part".as_ref()))
             .filter_map(|e| {
                 let meta = e.metadata().ok().filter(fs::Metadata::is_file)?;
                 Some((meta.modified().ok()?, meta.len(), e.path()))

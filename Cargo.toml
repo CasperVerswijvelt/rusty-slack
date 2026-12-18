@@ -39,6 +39,8 @@ sha2 = "0.10"
 hex = "0.4"
 png = "0.18"
 gif = "0.14"
+# macOS quarantine flag on downloads (setxattr).
+libc = "0.2"
 
 # Internal crates
 slack-api = { path = "crates/slack-api" }

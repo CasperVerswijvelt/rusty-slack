@@ -20,6 +20,9 @@ hex.workspace = true
 png.workspace = true
 gif.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+
 [dev-dependencies]
 serde_json.workspace = true
 secrecy.workspace = true

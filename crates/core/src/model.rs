@@ -224,12 +224,22 @@ impl Model {
         }
     }
 
-    /// Remembers the files of fetched messages of `channel`.
+    /// Remembers the files of fetched messages of `channel`; a message without files drops
+    /// its entry.
     pub fn note_files(&mut self, channel: &str, msgs: &[slack_api::Message]) {
-        for m in msgs.iter().filter(|m| !m.files.is_empty()) {
-            self.files
-                .insert((channel.to_string(), m.ts.clone()), m.files.clone());
+        for m in msgs {
+            let key = (channel.to_string(), m.ts.clone());
+            if m.files.is_empty() {
+                self.files.remove(&key);
+            } else {
+                self.files.insert(key, m.files.clone());
+            }
         }
+    }
+
+    /// Forgets the files of deleted message `ts`.
+    pub fn forget_files(&mut self, channel: &str, ts: &str) {
+        self.files.remove(&(channel.to_string(), ts.to_string()));
     }
 
     /// File `id` of message `ts` in `channel`, when that message is loaded.

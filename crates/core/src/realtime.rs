@@ -176,7 +176,11 @@ pub(crate) fn handle_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event
         Event::Message { channel, message } => on_message(ctx, &channel, message),
         Event::MessageChanged { channel, message } => on_changed(ctx, &channel, message),
         Event::MessageDeleted { channel, ts } => {
-            let removed = ctx.model.lock().unwrap().remove(&channel, &ts).is_some();
+            let removed = {
+                let mut m = ctx.model.lock().unwrap();
+                m.forget_files(&channel, &ts);
+                m.remove(&channel, &ts).is_some()
+            };
             ctx.store
                 .lock()
                 .unwrap()

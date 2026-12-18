@@ -96,7 +96,8 @@ pub enum Command {
     /// Loads an image; [`Core::media`] has it once [`Core::media_generation`] moves.
     LoadMedia(MediaKey),
     /// Saves file `file_id` of loaded message `ts` to the downloads folder;
-    /// [`ViewState::downloads`] tracks it.
+    /// [`ViewState::downloads`] tracks it. Sent again after `Done`, it saves another copy
+    /// (`name (1)`): the app disables the button once done.
     Download {
         channel: String,
         ts: String,

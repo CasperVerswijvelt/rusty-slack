@@ -15,7 +15,9 @@ mod tz;
 mod view;
 
 pub use compose::{edit_changed, edit_text, encode_outgoing, search_emoji};
-pub use media::{DEFAULT_CACHE_CAP, DownloadState, MediaKey, MediaOptions, MediaState};
+pub use media::{
+    DEFAULT_CACHE_CAP, DEFAULT_MEMORY_CAP, DownloadState, MediaKey, MediaOptions, MediaState,
+};
 pub use mrkdwn::{EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn};
 pub use realtime::Realtime;
 pub use source::{SlackSource, Source};
