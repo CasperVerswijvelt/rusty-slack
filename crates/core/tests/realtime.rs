@@ -1284,6 +1284,36 @@ async fn early_echo_with_rewritten_text_hides_pending_row() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn fallback_echo_then_failure_shows_failed_row() {
+    let (mut f, gw) = fake();
+    let gate = Arc::new(Semaphore::new(0));
+    f.post_gate = Some(gate.clone());
+    f.post_fail_texts.lock().unwrap().insert("from here".into());
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.send(send_text("C1", "from here"));
+    r.until(|v| v.messages.len() == 3).await;
+
+    // An own message sent from the phone arrives while the send is pending.
+    r.event(new_message("C1", msg(&posted_ts(5), ME, "from my phone")));
+    r.until(|v| v.messages.iter().any(|m| m.ts == posted_ts(5)))
+        .await;
+
+    // The send fails: its text stays, beside the phone message.
+    gate.add_permits(1);
+    let v = r
+        .until(|v| v.messages.iter().any(|m| m.send_state == SendState::Failed))
+        .await;
+    assert_eq!(
+        texts(&v.messages),
+        ["one", "two", "from my phone", "from here"]
+    );
+    assert_eq!(v.messages[2].ts, posted_ts(5));
+    assert_eq!(v.messages[2].send_state, SendState::Sent);
+    assert_eq!(v.messages[3].send_state, SendState::Failed);
+}
+
+#[tokio::test(start_paused = true)]
 async fn unknown_conversation_syncs_once_per_few_minutes() {
     let (f, gw) = fake();
     let calls = f.calls.clone();

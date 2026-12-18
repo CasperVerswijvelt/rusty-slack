@@ -91,6 +91,9 @@ pub(crate) struct Local {
     /// The ts of the gateway echo that arrived before Slack answered (D33): the real row is
     /// shown, so this one is hidden.
     pub echo: Option<String>,
+    /// Whether `echo` matched by text. A fallback match may be another client's message, so
+    /// a failed send then stays as a failed row instead of being dropped.
+    pub echo_by_text: bool,
 }
 
 /// A conversation's read state, to put back when a mark fails.
@@ -260,6 +263,7 @@ impl Model {
             broadcast,
             failed: false,
             echo: None,
+            echo_by_text: false,
         });
         id
     }
@@ -311,9 +315,9 @@ impl Model {
     }
 
     /// Hides the pending message the own message `rec` echoes (D33): in its conversation and
-    /// thread, the oldest unsent one with the same text, else the oldest unsent one (Slack may
-    /// rewrite the text, such as auto-linking). The echo of a message already posted changes
-    /// nothing.
+    /// thread, the oldest unsent one with the same text (links compared by what they show,
+    /// as Slack auto-links), else the oldest unsent one. The echo of a message already posted
+    /// changes nothing.
     pub fn echoed(&mut self, rec: &MessageRecord) {
         if self
             .recent_posts
@@ -329,13 +333,15 @@ impl Model {
                 && l.rec.channel == rec.channel
                 && l.rec.thread_ts.as_deref() == thread
         };
-        let at = self
+        let shown = unlinked(&rec.text);
+        let by_text = self
             .local
             .iter()
-            .position(|l| open(l) && l.rec.text == rec.text)
-            .or_else(|| self.local.iter().position(open));
+            .position(|l| open(l) && unlinked(&l.rec.text) == shown);
+        let at = by_text.or_else(|| self.local.iter().position(open));
         if let Some(i) = at {
             self.local[i].echo = Some(rec.ts.clone());
+            self.local[i].echo_by_text = by_text.is_some();
         }
     }
 
@@ -813,4 +819,22 @@ impl NameLookup for Names<'_> {
     fn channel(&self, id: &str) -> Option<String> {
         self.channels.get(id).map(|s| s.to_string())
     }
+}
+
+/// `text` with each `<target>` token shown as its target and `<target|label>` as its label, to
+/// match a sent text with its echo after Slack auto-links it.
+fn unlinked(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find('<') {
+        out.push_str(&rest[..start]);
+        let Some(len) = rest[start..].find('>') else {
+            break;
+        };
+        let inner = &rest[start + 1..start + len];
+        out.push_str(inner.split_once('|').map_or(inner, |(_, label)| label));
+        rest = &rest[start + len + 1..];
+    }
+    out.push_str(rest);
+    out
 }

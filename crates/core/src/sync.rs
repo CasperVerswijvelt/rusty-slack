@@ -721,11 +721,13 @@ async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
         Ok(msg) => msg,
         Err(e) => {
             let mut m = ctx.model.lock().unwrap();
-            // Its echo arrived: Slack has it after all.
-            if m.local_mut(id).is_some_and(|l| l.echo.is_some()) {
+            // Its echo arrived by text: Slack has it after all. A fallback echo may be another
+            // client's message, so the send fails visibly and that message stays (D29).
+            if m.local_mut(id).is_some_and(|l| l.echo_by_text) {
                 m.local.retain(|l| l.id != id);
             } else if let Some(l) = m.local_mut(id) {
                 l.failed = true;
+                l.echo = None;
             }
             drop(m);
             return match e {
