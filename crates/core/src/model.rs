@@ -316,8 +316,9 @@ impl Model {
 
     /// Hides the pending message the own message `rec` echoes (D33): in its conversation and
     /// thread, the oldest unsent one with the same text (links compared by what they show,
-    /// as Slack auto-links), else the oldest unsent one. The echo of a message already posted
-    /// changes nothing.
+    /// as Slack auto-links), else the oldest unsent one without an echo. A text match also
+    /// takes a row hidden by a fallback echo; that earlier message then shows as sent. The
+    /// echo of a message already posted changes nothing.
     pub fn echoed(&mut self, rec: &MessageRecord) {
         if self
             .recent_posts
@@ -327,18 +328,19 @@ impl Model {
             return;
         }
         let thread = rec.thread_ts.as_deref().filter(|t| *t != rec.ts);
-        let open = |l: &Local| {
-            !l.failed
-                && l.echo.is_none()
-                && l.rec.channel == rec.channel
-                && l.rec.thread_ts.as_deref() == thread
+        let unsent = |l: &Local| {
+            !l.failed && l.rec.channel == rec.channel && l.rec.thread_ts.as_deref() == thread
         };
         let shown = unlinked(&rec.text);
         let by_text = self
             .local
             .iter()
-            .position(|l| open(l) && unlinked(&l.rec.text) == shown);
-        let at = by_text.or_else(|| self.local.iter().position(open));
+            .position(|l| unsent(l) && !l.echo_by_text && unlinked(&l.rec.text) == shown);
+        let at = by_text.or_else(|| {
+            self.local
+                .iter()
+                .position(|l| unsent(l) && l.echo.is_none())
+        });
         if let Some(i) = at {
             self.local[i].echo = Some(rec.ts.clone());
             self.local[i].echo_by_text = by_text.is_some();

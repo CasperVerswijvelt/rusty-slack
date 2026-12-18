@@ -1314,6 +1314,33 @@ async fn fallback_echo_then_failure_shows_failed_row() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn own_echo_upgrades_fallback_match_then_failure_drops_row() {
+    let (mut f, gw) = fake();
+    let gate = Arc::new(Semaphore::new(0));
+    f.post_gate = Some(gate.clone());
+    f.post_fail_texts.lock().unwrap().insert("a".into());
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.send(send_text("C1", "a"));
+    r.until(|v| v.messages.len() == 3).await;
+
+    // A phone message takes the pending row by fallback, then the send's own echo arrives.
+    r.event(new_message("C1", msg(&posted_ts(5), ME, "p")));
+    r.until(|v| v.messages.iter().any(|m| m.ts == posted_ts(5)))
+        .await;
+    r.event(new_message("C1", msg(&posted_ts(6), ME, "a")));
+    r.until(|v| v.messages.iter().any(|m| m.ts == posted_ts(6)))
+        .await;
+
+    // The answer is lost after Slack took it: one "a", nothing to retry.
+    gate.add_permits(1);
+    r.settle().await;
+    let v = r.core.view();
+    assert_eq!(texts(&v.messages), ["one", "two", "p", "a"]);
+    assert!(v.messages.iter().all(|m| m.send_state == SendState::Sent));
+}
+
+#[tokio::test(start_paused = true)]
 async fn unknown_conversation_syncs_once_per_few_minutes() {
     let (f, gw) = fake();
     let calls = f.calls.clone();
