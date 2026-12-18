@@ -3,6 +3,7 @@
 use crate::compose::encode_outgoing;
 use crate::demo::{self, DemoSource};
 use crate::model::{Model, ReadState, Thread};
+use crate::realtime;
 use crate::source::{SessionClient, SlackSource, Source, api_base};
 use crate::view::{MessageRow, SidebarSection, ThreadView, ts_num};
 use chrono_tz::Tz;
@@ -17,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::watch;
 use tokio::task::JoinSet;
 
 /// Messages fetched and shown per conversation.
@@ -120,6 +122,8 @@ pub struct ViewState {
     pub composer_placeholder: String,
     /// The open thread pane.
     pub thread: Option<ThreadView>,
+    /// Show "Connecting to Slack": the live connection has been down for 3 s (D21).
+    pub connecting_banner: bool,
 }
 
 struct Shared {
@@ -357,6 +361,7 @@ fn load_cache(store: &Store) -> Model {
     if let Ok(Some(ws)) = store.workspace() {
         m.workspace_name = ws.team_name;
         m.self_id = Some(ws.self_user_id).filter(|id| !id.is_empty());
+        m.team_id = Some(ws.team_id).filter(|id| !id.is_empty());
     }
     m.convs = store.conversations().unwrap_or_default();
     let peers = peers(&m.convs);
@@ -367,7 +372,7 @@ fn load_cache(store: &Store) -> Model {
 }
 
 #[derive(Debug, thiserror::Error)]
-enum SyncError {
+pub(crate) enum SyncError {
     #[error(transparent)]
     Api(#[from] slack_api::Error),
     #[error("cache: {0}")]
@@ -402,15 +407,19 @@ fn user_message(e: &SyncError) -> String {
     }
 }
 
-struct Ctx<S> {
-    source: Arc<S>,
-    store: Mutex<Store>,
-    model: Mutex<Model>,
+pub(crate) struct Ctx<S> {
+    pub source: Arc<S>,
+    pub store: Mutex<Store>,
+    pub model: Mutex<Model>,
     shared: Arc<Shared>,
     tz: Tz,
     syncing: AtomicBool,
     /// The last full sync succeeded.
     sync_ok: AtomicBool,
+    /// The realtime stream was asked for (once per core).
+    realtime_started: AtomicBool,
+    /// Set on sign-out: the realtime stream stops.
+    pub stop: watch::Sender<bool>,
 }
 
 impl<S> Ctx<S> {
@@ -436,10 +445,12 @@ impl<S> Ctx<S> {
             tz,
             syncing: AtomicBool::new(false),
             sync_ok: AtomicBool::new(false),
+            realtime_started: AtomicBool::new(false),
+            stop: watch::Sender::new(false),
         })
     }
 
-    fn publish(&self) {
+    pub fn publish(&self) {
         let v = self.model.lock().unwrap().view(self.tz);
         self.shared.publish(v);
     }
@@ -447,7 +458,8 @@ impl<S> Ctx<S> {
     /// Invalid auth signs out. A transport failure or a rate limit that
     /// outlasted the retry shows the cache as offline, or an error when
     /// nothing is cached. Anything else is an error.
-    fn fail(&self, e: SyncError) {
+    /// Signing out also stops the realtime stream and its banner.
+    pub fn fail(&self, e: SyncError) {
         {
             let mut m = self.model.lock().unwrap();
             m.status = match e {
@@ -457,12 +469,17 @@ impl<S> Ctx<S> {
                 ) if !m.convs.is_empty() => Status::Offline,
                 e => Status::Error(user_message(&e)),
             };
+            if m.status == Status::SignedOut {
+                self.stop.send_replace(true);
+                m.connecting_banner = false;
+                m.link_gen += 1;
+            }
         }
         self.publish();
     }
 
     /// Loads cached users among `ids` into the model; returns the ids still unknown.
-    fn known_users(&self, ids: BTreeSet<String>) -> Result<Vec<String>, SyncError> {
+    pub fn known_users(&self, ids: BTreeSet<String>) -> Result<Vec<String>, SyncError> {
         let mut m = self.model.lock().unwrap();
         let unknown: Vec<String> = ids
             .into_iter()
@@ -500,7 +517,7 @@ impl<S> Ctx<S> {
         }
     }
 
-    fn add_users(&self, users: Vec<UserRecord>) -> Result<(), SyncError> {
+    pub fn add_users(&self, users: Vec<UserRecord>) -> Result<(), SyncError> {
         self.store.lock().unwrap().put_users(&users)?;
         let mut m = self.model.lock().unwrap();
         for u in users {
@@ -521,6 +538,8 @@ fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, rx: UnboundedReceiver<Command
 /// Syncs, then handles commands in order until the [`Core`] is dropped. Model changes a
 /// command makes at once happen here; Slack calls run in their own tasks.
 async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedReceiver<Command>) {
+    // The cache knows the team: connect now, so an offline start keeps retrying.
+    start_realtime(&ctx);
     tokio::spawn(sync(ctx.clone(), false));
     while let Some(cmd) = rx.recv().await {
         match cmd {
@@ -610,10 +629,11 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
             Command::ViewedLatest { channel } => {
                 let ts = {
                     let mut m = ctx.model.lock().unwrap();
-                    let ts = (m.selected.as_deref() == Some(channel.as_str()))
+                    let latest = (m.selected.as_deref() == Some(channel.as_str()))
                         .then(|| m.latest(&channel))
-                        .flatten()
-                        .filter(|ts| m.needs_mark(&channel, ts));
+                        .flatten();
+                    m.viewed = latest.clone().map(|ts| (channel.clone(), ts));
+                    let ts = latest.filter(|ts| m.needs_mark(&channel, ts));
                     let key = ts.map(|ts| (channel, ts));
                     // Once per new latest: a mark already waiting for it is not restarted.
                     if key.is_none() || m.pending_mark == key {
@@ -659,9 +679,14 @@ async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
     let msg = match r {
         Ok(msg) => msg,
         Err(e) => {
-            if let Some(l) = ctx.model.lock().unwrap().local_mut(id) {
+            let mut m = ctx.model.lock().unwrap();
+            // Its echo arrived: Slack has it after all.
+            if m.local_mut(id).is_some_and(|l| l.echo.is_some()) {
+                m.local.retain(|l| l.id != id);
+            } else if let Some(l) = m.local_mut(id) {
                 l.failed = true;
             }
+            drop(m);
             return match e {
                 slack_api::Error::InvalidAuth => ctx.fail(e.into()),
                 _ => ctx.publish(),
@@ -804,7 +829,7 @@ fn toggle_reaction<S: SlackSource + 'static>(
 }
 
 /// Adds (`add`) or removes `me` from reaction `name`; a reaction nobody has left goes away.
-fn toggle(reactions: &mut Vec<ReactionRecord>, name: &str, me: &str, add: bool) {
+pub(crate) fn toggle(reactions: &mut Vec<ReactionRecord>, name: &str, me: &str, add: bool) {
     let at = reactions.iter().position(|r| r.name == name);
     match (at, add) {
         (Some(i), true) => {
@@ -824,6 +849,9 @@ fn toggle(reactions: &mut Vec<ReactionRecord>, name: &str, me: &str, add: bool) 
             if let Some(u) = r.users.iter().position(|u| u == me) {
                 r.users.remove(u);
                 r.count = r.count.saturating_sub(1);
+            } else if r.count as usize > r.users.len() {
+                // `users` may list fewer than `count`: someone unlisted took theirs back.
+                r.count -= 1;
             }
             if r.count == 0 {
                 reactions.remove(i);
@@ -883,7 +911,20 @@ fn mark<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String
     });
 }
 
-async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, refetch_selected: bool) {
+/// Asks the source for live events once the team is known, unless signed out.
+fn start_realtime<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let Some(team) = ctx.model.lock().unwrap().team_id.clone() else {
+        return;
+    };
+    if *ctx.stop.borrow() || ctx.realtime_started.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    if let Some(rt) = ctx.source.realtime(&team) {
+        tokio::spawn(realtime::run(ctx.clone(), rt));
+    }
+}
+
+pub(crate) async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, refetch_selected: bool) {
     if ctx.syncing.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -893,6 +934,7 @@ async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, refetch_selected: bool
     if let Err(e) = r {
         return ctx.fail(e);
     }
+    start_realtime(&ctx);
     ctx.publish();
     let selected = ctx.model.lock().unwrap().selected.clone();
     if refetch_selected && let Some(id) = selected {
@@ -922,7 +964,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Ctx<S>) -> Result<(), SyncEr
             None => store.workspace()?.map(|w| w.team_url).unwrap_or_default(),
         };
         store.put_workspace(&WorkspaceRecord {
-            team_id: auth.team_id,
+            team_id: auth.team_id.clone(),
             team_name: auth.team.clone(),
             team_url,
             self_user_id: auth.user_id.clone(),
@@ -934,6 +976,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Ctx<S>) -> Result<(), SyncEr
         let mut m = ctx.model.lock().unwrap();
         m.workspace_name = auth.team;
         m.self_id = Some(auth.user_id);
+        m.team_id = Some(auth.team_id);
         m.convs = convs;
     }
     ctx.add_users(vec![me])?;
@@ -977,7 +1020,7 @@ async fn open_channel<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String) {
 /// Fetches the latest messages and their unknown authors, drops cached
 /// messages Slack no longer has, then publishes. Returns true when the fetch
 /// worked but the last full sync did not: the caller should sync again.
-async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: String) -> bool {
+pub(crate) async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: String) -> bool {
     let r = async {
         let page = ctx
             .source
@@ -1106,7 +1149,7 @@ async fn open_thread<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String
     }
 }
 
-async fn fetch_thread<S: SlackSource + 'static>(
+pub(crate) async fn fetch_thread<S: SlackSource + 'static>(
     ctx: &Ctx<S>,
     channel: &str,
     ts: &str,
@@ -1166,7 +1209,7 @@ fn cached_before(
 }
 
 /// Records of a fetched page, oldest first.
-fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<MessageRecord> {
+pub(crate) fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<MessageRecord> {
     let mut recs: Vec<MessageRecord> = msgs
         .into_iter()
         .map(|m| MessageRecord {
@@ -1197,7 +1240,7 @@ fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<MessageRecord> {
 
 /// `users.info` for each id, at most [`USER_FETCHES`] in flight. A user that
 /// cannot be fetched is skipped (shown by id); invalid auth stops everything.
-async fn fetch_users<S: SlackSource + 'static>(
+pub(crate) async fn fetch_users<S: SlackSource + 'static>(
     src: &Arc<S>,
     ids: Vec<String>,
 ) -> slack_api::Result<Vec<UserRecord>> {
@@ -1230,7 +1273,7 @@ fn user_record(u: User) -> UserRecord {
     }
 }
 
-fn authors(msgs: &[MessageRecord]) -> BTreeSet<String> {
+pub(crate) fn authors(msgs: &[MessageRecord]) -> BTreeSet<String> {
     msgs.iter().filter_map(|m| m.user.clone()).collect()
 }
 
@@ -1274,38 +1317,44 @@ fn merge(boot: &UserBoot, counts: &Counts, self_id: &str) -> (Vec<ConversationRe
     });
     let convs = channels
         .chain(dms)
-        .map(|c| {
-            let n = counts.get(c.id.as_str());
-            let kind = match c.kind {
-                slack_api::ConversationKind::Channel => ConversationKind::Channel,
-                slack_api::ConversationKind::Im => ConversationKind::Im,
-                slack_api::ConversationKind::Mpim => ConversationKind::Mpim,
-            };
-            ConversationRecord {
-                id: c.id.clone(),
-                name: c.name.clone(),
-                kind,
-                is_private: c.is_private,
-                unread: n.is_some_and(|n| n.has_unreads),
-                mentions: n.map_or(0, |n| n.mention_count),
-                latest_ts: n.and_then(|n| n.latest.clone()),
-                dm_peer: c.user.clone(),
-                mpim_members: if kind == ConversationKind::Mpim {
-                    c.members
-                        .iter()
-                        .filter(|m| *m != self_id)
-                        .cloned()
-                        .collect()
-                } else {
-                    Vec::new()
-                },
-                last_read: n
-                    .and_then(|n| n.last_read.clone())
-                    .or_else(|| c.last_read.clone()),
-            }
-        })
+        .map(|c| conv_record(c, counts.get(c.id.as_str()).copied(), self_id))
         .collect();
     (convs, unexplained)
+}
+
+/// A sidebar conversation from Slack's, with its unread state from counts when known.
+pub(crate) fn conv_record(
+    c: &slack_api::Conversation,
+    n: Option<&ConversationCounts>,
+    self_id: &str,
+) -> ConversationRecord {
+    let kind = match c.kind {
+        slack_api::ConversationKind::Channel => ConversationKind::Channel,
+        slack_api::ConversationKind::Im => ConversationKind::Im,
+        slack_api::ConversationKind::Mpim => ConversationKind::Mpim,
+    };
+    ConversationRecord {
+        id: c.id.clone(),
+        name: c.name.clone(),
+        kind,
+        is_private: c.is_private,
+        unread: n.is_some_and(|n| n.has_unreads),
+        mentions: n.map_or(0, |n| n.mention_count),
+        latest_ts: n.and_then(|n| n.latest.clone()),
+        dm_peer: c.user.clone(),
+        mpim_members: if kind == ConversationKind::Mpim {
+            c.members
+                .iter()
+                .filter(|m| *m != self_id)
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        },
+        last_read: n
+            .and_then(|n| n.last_read.clone())
+            .or_else(|| c.last_read.clone()),
+    }
 }
 
 /// Keeps the known read cursor of conversations for which Slack gave none.

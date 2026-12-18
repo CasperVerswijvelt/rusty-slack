@@ -1,0 +1,422 @@
+//! Realtime events: the gateway's stream applied to model, store and view (D5, D7, D8,
+//! D21, D33).
+
+use crate::model::insert_sorted;
+use crate::source::SlackSource;
+use crate::sync::{
+    Ctx, SyncError, authors, conv_record, fetch_history, fetch_thread, fetch_users, records, sync,
+    toggle,
+};
+use slack_api::{Event, Gateway, GatewayEvent};
+use slack_store::MessageRecord;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::mpsc::UnboundedReceiver;
+
+/// How long the connection may be down before the "Connecting to Slack" banner shows (D21).
+const BANNER_DELAY: Duration = Duration::from_secs(3);
+
+/// A stream of gateway events: the real gateway, or a channel a test or the demo feeds.
+/// Dropping it stops the gateway.
+pub struct Realtime(Inner);
+
+enum Inner {
+    Gateway(Gateway),
+    Channel(UnboundedReceiver<GatewayEvent>),
+}
+
+impl Realtime {
+    /// Events sent into the other end of `rx`.
+    pub fn from_channel(rx: UnboundedReceiver<GatewayEvent>) -> Self {
+        Realtime(Inner::Channel(rx))
+    }
+
+    pub(crate) fn gateway(gateway: Gateway) -> Self {
+        Realtime(Inner::Gateway(gateway))
+    }
+
+    /// The next event; `None` once the stream has ended. Cancel safe.
+    async fn next(&mut self) -> Option<GatewayEvent> {
+        match &mut self.0 {
+            Inner::Gateway(g) => g.next().await,
+            Inner::Channel(rx) => rx.recv().await,
+        }
+    }
+
+    /// An event already waiting, without waiting for one.
+    async fn ready(&mut self) -> Option<Option<GatewayEvent>> {
+        tokio::select! {
+            biased;
+            e = self.next() => Some(e),
+            _ = std::future::ready(()) => None,
+        }
+    }
+}
+
+/// Applies `rt` until it ends or the user signs out. Events that arrive together are applied
+/// together and published once: a publish rebuilds every row of the open conversation.
+pub(crate) async fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rt: Realtime) {
+    let mut stop = ctx.stop.subscribe();
+    went_offline(&ctx);
+    loop {
+        let first = tokio::select! {
+            e = rt.next() => e,
+            _ = stop.wait_for(|s| *s) => break,
+        };
+        let Some(first) = first else { break };
+        let mut changed = handle(&ctx, first);
+        let mut ended = false;
+        while let Some(next) = rt.ready().await {
+            match next {
+                Some(e) => changed |= handle(&ctx, e),
+                None => {
+                    ended = true;
+                    break;
+                }
+            }
+        }
+        if changed {
+            ctx.publish();
+        }
+        if ended || *stop.borrow() {
+            break;
+        }
+    }
+}
+
+/// Applies one gateway event; returns whether the view changed. Publishing is the caller's.
+fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool {
+    match e {
+        GatewayEvent::Connected => {
+            {
+                let mut m = ctx.model.lock().unwrap();
+                m.connected = true;
+                m.link_gen += 1;
+                m.connecting_banner = false;
+            }
+            tokio::spawn(catch_up(ctx.clone()));
+            true
+        }
+        GatewayEvent::Disconnected { .. } => {
+            // Retries while down keep the first timer.
+            if ctx.model.lock().unwrap().connected {
+                went_offline(ctx);
+            }
+            false
+        }
+        GatewayEvent::AuthFailed => {
+            ctx.fail(SyncError::Api(slack_api::Error::InvalidAuth));
+            false
+        }
+        GatewayEvent::Event(e) => handle_event(ctx, e),
+    }
+}
+
+/// The connection is down: the banner shows in 3 s unless it is back by then.
+fn went_offline<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let generation = {
+        let mut m = ctx.model.lock().unwrap();
+        m.connected = false;
+        m.link_gen += 1;
+        m.link_gen
+    };
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(BANNER_DELAY).await;
+        {
+            let mut m = ctx.model.lock().unwrap();
+            if m.link_gen != generation || m.connected || *ctx.stop.borrow() {
+                return;
+            }
+            m.connecting_banner = true;
+        }
+        ctx.publish();
+    });
+}
+
+/// After every (re)connect: counts, the open conversation's latest page (merged, D29) and the
+/// open thread, so no gap from the time offline stays (D5).
+async fn catch_up<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+    let counts = match ctx.source.counts().await {
+        Ok(c) => c,
+        Err(e) => return ctx.fail(e.into()),
+    };
+    let changed = ctx.model.lock().unwrap().apply_counts(&counts);
+    if let Err(e) = ctx.store.lock().unwrap().put_conversations(&changed) {
+        return ctx.fail(e.into());
+    }
+    ctx.publish();
+    let (selected, thread) = {
+        let m = ctx.model.lock().unwrap();
+        let thread = m
+            .thread
+            .as_ref()
+            .map(|t| (t.channel.clone(), t.root_ts.clone()));
+        (m.selected.clone(), thread)
+    };
+    if let Some(id) = selected
+        && fetch_history(&ctx, id).await
+    {
+        sync(ctx.clone(), false).await;
+    }
+    if let Some((channel, root)) = thread {
+        match fetch_thread(&ctx, &channel, &root).await {
+            Ok(()) => ctx.publish(),
+            Err(e) => ctx.fail(e),
+        }
+    }
+}
+
+/// Applies one Slack event to model and store; returns whether the view changed. The one
+/// entry for live events, from the gateway or simulated (demo). Publishing is the caller's.
+pub(crate) fn handle_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> bool {
+    let r = match e {
+        Event::Message { channel, message } => on_message(ctx, &channel, message),
+        Event::MessageChanged { channel, message } => on_changed(ctx, &channel, message),
+        Event::MessageDeleted { channel, ts } => {
+            let removed = ctx.model.lock().unwrap().remove(&channel, &ts).is_some();
+            ctx.store
+                .lock()
+                .unwrap()
+                .delete_message(&channel, &ts)
+                .map(|()| removed)
+                .map_err(SyncError::from)
+        }
+        Event::ReactionAdded {
+            channel,
+            ts,
+            name,
+            user,
+        } => on_reaction(ctx, &channel, &ts, &name, &user, true),
+        Event::ReactionRemoved {
+            channel,
+            ts,
+            name,
+            user,
+        } => on_reaction(ctx, &channel, &ts, &name, &user, false),
+        Event::Marked {
+            channel,
+            ts,
+            unread_count,
+            mention_count,
+        } => {
+            let conv = ctx
+                .model
+                .lock()
+                .unwrap()
+                .marked(&channel, &ts, unread_count, mention_count);
+            store_convs(ctx, conv.into_iter().collect())
+        }
+        Event::Joined { conversation } => {
+            let rec = {
+                let mut m = ctx.model.lock().unwrap();
+                let me = m.self_id.clone().unwrap_or_default();
+                let rec = conv_record(&conversation, None, &me);
+                m.joined(rec.clone());
+                rec
+            };
+            store_convs(ctx, vec![rec])
+        }
+        Event::Left { channel } => {
+            let (left, convs) = {
+                let mut m = ctx.model.lock().unwrap();
+                (m.left(&channel), m.convs.clone())
+            };
+            if left {
+                ctx.store
+                    .lock()
+                    .unwrap()
+                    .replace_conversations(&convs)
+                    .map(|()| true)
+                    .map_err(SyncError::from)
+            } else {
+                Ok(false)
+            }
+        }
+        Event::Unknown => Ok(false),
+    };
+    match r {
+        Ok(changed) => changed,
+        Err(e) => {
+            ctx.fail(e);
+            false
+        }
+    }
+}
+
+fn store_convs<S>(
+    ctx: &Ctx<S>,
+    convs: Vec<slack_store::ConversationRecord>,
+) -> Result<bool, SyncError> {
+    if convs.is_empty() {
+        return Ok(false);
+    }
+    ctx.store.lock().unwrap().put_conversations(&convs)?;
+    Ok(true)
+}
+
+/// A new message, thread reply or broadcast. Your own echo is shown once (D33).
+fn on_message<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: &str,
+    message: slack_api::Message,
+) -> Result<bool, SyncError> {
+    let Some(rec) = records(channel, vec![message]).pop() else {
+        return Ok(false);
+    };
+    let (to_store, conv, unknown) = {
+        let mut m = ctx.model.lock().unwrap();
+        if !m.convs.iter().any(|c| c.id == channel) {
+            drop(m);
+            // A conversation the sidebar lacks (a new DM): sync lists it when Slack does.
+            tokio::spawn(sync(ctx.clone(), false));
+            return Ok(false);
+        }
+        let own = m.self_id.is_some() && rec.user == m.self_id;
+        if own {
+            m.echoed(&rec);
+        }
+        let root = rec.thread_ts.clone().filter(|t| *t != rec.ts);
+        let in_channel = root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast");
+        let at_latest = m.at_latest(channel);
+        let mut to_store = vec![rec.clone()];
+        if in_channel && m.selected.as_deref() == Some(channel) {
+            insert_sorted(&mut m.messages, rec.clone());
+        }
+        if let Some(root) = &root {
+            if let Some(t) = m.thread.as_mut().filter(|t| t.is(channel, root)) {
+                insert_sorted(&mut t.messages, rec.clone());
+            }
+            to_store.extend(m.reply_added(channel, root, &rec.ts));
+        }
+        // A reply only in its thread leaves the conversation's read state alone.
+        let conv = in_channel
+            .then(|| m.count_message(&rec, at_latest))
+            .flatten();
+        let unknown: Vec<String> = authors(std::slice::from_ref(&rec))
+            .into_iter()
+            .filter(|u| !m.users.contains_key(u))
+            .collect();
+        (to_store, conv, unknown)
+    };
+    {
+        let store = ctx.store.lock().unwrap();
+        store.put_messages(channel, &to_store)?;
+        if let Some(conv) = &conv {
+            store.put_conversations(std::slice::from_ref(conv))?;
+        }
+    }
+    if !unknown.is_empty() {
+        tokio::spawn(fetch_authors(ctx.clone(), unknown));
+    }
+    Ok(true)
+}
+
+/// Names the authors of live messages that neither the model nor the cache knows.
+async fn fetch_authors<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, ids: Vec<String>) {
+    let r = async {
+        let missing = ctx.known_users(ids.into_iter().collect())?;
+        let fetched = fetch_users(&ctx.source, missing).await?;
+        ctx.add_users(fetched)
+    }
+    .await;
+    match r {
+        Ok(()) => ctx.publish(),
+        Err(e) => ctx.fail(e),
+    }
+}
+
+/// An edit, or a thread parent whose replies changed: the loaded copies take the new version.
+fn on_changed<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: &str,
+    message: slack_api::Message,
+) -> Result<bool, SyncError> {
+    let Some(new) = records(channel, vec![message]).pop() else {
+        return Ok(false);
+    };
+    let mut updated: Option<MessageRecord> = None;
+    ctx.model.lock().unwrap().update(channel, &new.ts, |r| {
+        if !new.text.is_empty() {
+            r.text = new.text.clone();
+        }
+        r.edited = new.edited || r.edited && new.text.is_empty();
+        r.reply_count = new.reply_count;
+        if new.latest_reply.is_some() {
+            r.latest_reply = new.latest_reply.clone();
+        }
+        if new.thread_ts.is_some() {
+            r.thread_ts = new.thread_ts.clone();
+        }
+        if new.user.is_some() {
+            r.user = new.user.clone();
+        }
+        // Reactions come as their own events; a version without them keeps the known ones.
+        if !new.reactions.is_empty() {
+            r.reactions = new.reactions.clone();
+        }
+        updated = Some(r.clone());
+    });
+    let Some(rec) = updated else {
+        return Ok(false);
+    };
+    ctx.store.lock().unwrap().put_messages(channel, &[rec])?;
+    Ok(true)
+}
+
+/// A reaction added or taken back; your own echo counts once.
+fn on_reaction<S>(
+    ctx: &Ctx<S>,
+    channel: &str,
+    ts: &str,
+    name: &str,
+    user: &str,
+    add: bool,
+) -> Result<bool, SyncError> {
+    let mut updated: Option<MessageRecord> = None;
+    ctx.model.lock().unwrap().update(channel, ts, |r| {
+        toggle(&mut r.reactions, name, user, add);
+        updated = Some(r.clone());
+    });
+    let Some(rec) = updated else {
+        return Ok(false);
+    };
+    ctx.store.lock().unwrap().put_messages(channel, &[rec])?;
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::demo;
+    use crate::model::Model;
+    use slack_store::Store;
+    use std::time::Instant;
+
+    /// Cost of one publish with the 10,000-message firehose open. Run with
+    /// `cargo test -p slack-core --release view_cost -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn view_cost_with_firehose_open() {
+        let data = demo::build();
+        let store = Store::open_in_memory().unwrap();
+        demo::fill(&store, &data).unwrap();
+        let mut m = Model {
+            convs: store.conversations().unwrap(),
+            ..Model::default()
+        };
+        for u in data.users.iter() {
+            m.users.insert(u.id.clone(), u.clone());
+        }
+        let msgs = store.latest_messages(demo::FIREHOSE, usize::MAX).unwrap();
+        let n = msgs.len();
+        m.open(demo::FIREHOSE.into(), msgs, false);
+        let _ = m.view(chrono_tz::UTC);
+        let runs = 20;
+        let start = Instant::now();
+        for _ in 0..runs {
+            std::hint::black_box(m.view(chrono_tz::UTC));
+        }
+        let per = start.elapsed() / runs;
+        println!("view with {n} messages: {per:?} per publish");
+    }
+}

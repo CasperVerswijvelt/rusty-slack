@@ -1,5 +1,6 @@
 //! Where data comes from: a signed-in session or generated demo data.
 
+use crate::realtime::Realtime;
 use slack_api::{AuthTest, Client, Counts, HistoryPage, Message, Result, User, UserBoot};
 use slack_auth::StoredSession;
 use std::future::Future;
@@ -66,6 +67,11 @@ pub trait SlackSource: Send + Sync {
     /// Sends later calls to `api_base` (`<team url>/api/`). Sync passes only
     /// a checked Slack https url. The default ignores it.
     fn set_api_base(&self, _api_base: Url) {}
+    /// Live events of team `team_id`, started on the current tokio runtime. Core asks once,
+    /// once the team is known. The default has none (demo, plain clients).
+    fn realtime(&self, _team_id: &str) -> Option<Realtime> {
+        None
+    }
 }
 
 impl SlackSource for Client {
@@ -233,6 +239,12 @@ impl SlackSource for SessionClient {
     }
     async fn remove_reaction(&self, channel: &str, ts: &str, name: &str) -> Result<()> {
         self.client().remove_reaction(channel, ts, name).await
+    }
+    fn realtime(&self, team_id: &str) -> Option<Realtime> {
+        let config = slack_api::GatewayConfig::new(team_id);
+        let gateway =
+            slack_api::connect(self.session.clone(), config, slack_auth::SAFARI_USER_AGENT);
+        Some(Realtime::gateway(gateway))
     }
     fn set_api_base(&self, api_base: Url) {
         let mut cur = self.client.write().unwrap();

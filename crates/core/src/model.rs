@@ -6,7 +6,8 @@ use crate::view::{
     ChannelRow, RowContext, SendState, ThreadView, broadcast_label, rows_with_local, sidebar,
     title, ts_num,
 };
-use slack_store::{ConversationRecord, MessageRecord, UserRecord};
+use slack_api::{ConversationCounts, Counts};
+use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecord};
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -31,6 +32,16 @@ pub(crate) struct Model {
     pub next_local: u64,
     /// The mark waiting out the viewing delay (D9): (channel, ts).
     pub pending_mark: Option<(String, String)>,
+    /// The team the cache belongs to, from `auth.test`: the gateway's team.
+    pub team_id: Option<String>,
+    /// The newest message the app last reported in view (`ViewedLatest`): (channel, ts).
+    pub viewed: Option<(String, String)>,
+    /// The gateway is connected.
+    pub connected: bool,
+    /// Bumped at each connection change; a pending banner timer checks it.
+    pub link_gen: u64,
+    /// Disconnected for 3 s (D21).
+    pub connecting_banner: bool,
 }
 
 /// A message being sent, or one that failed: the user's only copy of its text.
@@ -40,6 +51,9 @@ pub(crate) struct Local {
     pub rec: MessageRecord,
     pub broadcast: bool,
     pub failed: bool,
+    /// The ts of the gateway echo that arrived before Slack answered (D33): the real row is
+    /// shown, so this one is hidden.
+    pub echo: Option<String>,
 }
 
 /// A conversation's read state, to put back when a mark fails.
@@ -149,6 +163,7 @@ impl Model {
             last_own_ts,
             composer_placeholder,
             thread,
+            connecting_banner: self.connecting_banner,
         }
     }
 
@@ -160,7 +175,9 @@ impl Model {
     ) -> Vec<(&MessageRecord, u64, SendState)> {
         self.local
             .iter()
-            .filter(|l| l.rec.channel == channel && l.rec.thread_ts.as_deref() == thread)
+            .filter(|l| {
+                l.echo.is_none() && l.rec.channel == channel && l.rec.thread_ts.as_deref() == thread
+            })
             .map(|l| {
                 let state = if l.failed {
                     SendState::Failed
@@ -200,6 +217,7 @@ impl Model {
             },
             broadcast,
             failed: false,
+            echo: None,
         });
         id
     }
@@ -219,21 +237,172 @@ impl Model {
             insert_sorted(&mut self.messages, rec.clone());
         }
         let root = root?;
-        let new_reply = match self.thread.as_mut().filter(|t| t.is(&channel, &root)) {
-            Some(t) => insert_sorted(&mut t.messages, rec.clone()),
-            None => true,
-        };
-        if !new_reply {
-            return None;
+        if let Some(t) = self.thread.as_mut().filter(|t| t.is(&channel, &root)) {
+            insert_sorted(&mut t.messages, rec.clone());
         }
+        self.reply_added(&channel, &root, &rec.ts)
+    }
+
+    /// Counts reply `ts` on the loaded copies of parent `root`, once: only a reply newer than
+    /// the parent's latest raises its count. Returns the updated parent.
+    pub fn reply_added(&mut self, channel: &str, root: &str, ts: &str) -> Option<MessageRecord> {
         let mut parent = None;
-        self.update(&channel, &root, |p| {
+        self.update(channel, root, |p| {
+            if p.latest_reply
+                .as_deref()
+                .is_some_and(|l| ts_num(l) >= ts_num(ts))
+            {
+                return;
+            }
             p.reply_count += 1;
-            p.thread_ts = Some(root.clone());
-            p.latest_reply = Some(rec.ts.clone());
+            p.thread_ts = Some(root.to_string());
+            p.latest_reply = Some(ts.to_string());
             parent = Some(p.clone());
         });
         parent
+    }
+
+    /// Hides the pending message the own message `rec` echoes (D33): the oldest unsent one in
+    /// its conversation and thread, by text first.
+    pub fn echoed(&mut self, rec: &MessageRecord) {
+        let thread = rec.thread_ts.as_deref().filter(|t| *t != rec.ts);
+        let waiting = |l: &Local| {
+            !l.failed
+                && l.echo.is_none()
+                && l.rec.channel == rec.channel
+                && l.rec.thread_ts.as_deref() == thread
+        };
+        let at = self
+            .local
+            .iter()
+            .position(|l| waiting(l) && l.rec.text == rec.text)
+            .or_else(|| self.local.iter().position(waiting));
+        if let Some(i) = at {
+            self.local[i].echo = Some(rec.ts.clone());
+        }
+    }
+
+    /// `channel` is open and the app last reported its newest message in view (D9).
+    pub fn at_latest(&self, channel: &str) -> bool {
+        self.selected.as_deref() == Some(channel)
+            && self.viewed.as_ref().is_some_and(|(c, ts)| {
+                c == channel && self.messages.last().is_some_and(|m| m.ts == *ts)
+            })
+    }
+
+    /// Counts a new message of `channel` (top-level or broadcast) in the sidebar (D8): the
+    /// latest ts moves; a message of someone else after the cursor marks unread, unless the
+    /// user is at the latest of the open conversation, and raises mentions in a DM, a group DM
+    /// or for a mention of the user or everyone. Returns the conversation when it changed.
+    pub fn count_message(
+        &mut self,
+        rec: &MessageRecord,
+        at_latest: bool,
+    ) -> Option<ConversationRecord> {
+        let me = self.self_id.clone();
+        let own = me.is_some() && rec.user == me;
+        let c = self.convs.iter_mut().find(|c| c.id == rec.channel)?;
+        let before = c.clone();
+        let key = ts_num(&rec.ts);
+        if c.latest_ts.as_deref().is_none_or(|l| ts_num(l) < key) {
+            c.latest_ts = Some(rec.ts.clone());
+        }
+        let unseen = c.last_read.as_deref().is_none_or(|r| ts_num(r) < key);
+        if !own && !at_latest && unseen {
+            c.unread = true;
+            let dm = matches!(c.kind, ConversationKind::Im | ConversationKind::Mpim);
+            if dm || me.as_deref().is_some_and(|me| mentions(&rec.text, me)) {
+                c.mentions += 1;
+            }
+        }
+        (*c != before).then(|| c.clone())
+    }
+
+    /// Another client moved the read cursor of `channel` to `ts` (`*_marked`). Without counts,
+    /// it is unread while its latest message is newer. Returns the conversation.
+    pub fn marked(
+        &mut self,
+        channel: &str,
+        ts: &str,
+        unread_count: Option<u32>,
+        mention_count: Option<u32>,
+    ) -> Option<ConversationRecord> {
+        if self
+            .pending_mark
+            .as_ref()
+            .is_some_and(|(c, p)| c == channel && ts_num(p) <= ts_num(ts))
+        {
+            self.pending_mark = None;
+        }
+        let c = self.convs.iter_mut().find(|c| c.id == channel)?;
+        c.last_read = Some(ts.to_string());
+        c.unread = match unread_count {
+            Some(n) => n > 0,
+            None => c
+                .latest_ts
+                .as_deref()
+                .is_some_and(|l| ts_num(l) > ts_num(ts)),
+        };
+        c.mentions = match mention_count {
+            Some(n) => n,
+            None if c.unread => c.mentions,
+            None => 0,
+        };
+        Some(c.clone())
+    }
+
+    /// `client.counts` after a (re)connect overrides the read state of every conversation it
+    /// lists (D8). Returns the conversations that changed.
+    pub fn apply_counts(&mut self, counts: &Counts) -> Vec<ConversationRecord> {
+        let by_id: HashMap<&str, &ConversationCounts> =
+            counts.all().map(|c| (c.id.as_str(), c)).collect();
+        let mut changed = Vec::new();
+        for c in &mut self.convs {
+            let Some(n) = by_id.get(c.id.as_str()) else {
+                continue;
+            };
+            let before = c.clone();
+            c.unread = n.has_unreads;
+            c.mentions = n.mention_count;
+            if n.latest.is_some() {
+                c.latest_ts = n.latest.clone();
+            }
+            if n.last_read.is_some() {
+                c.last_read = n.last_read.clone();
+            }
+            if *c != before {
+                changed.push(c.clone());
+            }
+        }
+        changed
+    }
+
+    /// Adds a conversation the user joined; an existing one is replaced.
+    pub fn joined(&mut self, conv: ConversationRecord) {
+        match self.convs.iter_mut().find(|c| c.id == conv.id) {
+            Some(c) => *c = conv,
+            None => self.convs.push(conv),
+        }
+    }
+
+    /// Removes a conversation the user left; when open, nothing is selected any more.
+    /// Returns whether it was there.
+    pub fn left(&mut self, channel: &str) -> bool {
+        let before = self.convs.len();
+        self.convs.retain(|c| c.id != channel);
+        if self.selected.as_deref() == Some(channel) {
+            self.selected = None;
+            self.messages.clear();
+            self.divider_cursor = None;
+            self.older = Older::default();
+        }
+        if self.thread.as_ref().is_some_and(|t| t.channel == channel) {
+            self.thread = None;
+        }
+        if self.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
+            self.pending_mark = None;
+        }
+        self.convs.len() != before
     }
 
     /// Runs `f` on every loaded copy of message `ts` (channel rows and the open thread).
@@ -424,8 +593,18 @@ impl Model {
     }
 }
 
+/// Whether `text` (mrkdwn as Slack sends it) mentions `me` or everyone: `<@me>`,
+/// `<!channel>`, `<!here>` or `<!everyone>`, each also with a `|label`.
+pub(crate) fn mentions(text: &str, me: &str) -> bool {
+    let user = format!("@{me}");
+    text.split('<').skip(1).any(|t| {
+        let token = t.split(['>', '|']).next().unwrap_or("");
+        token == user || matches!(token, "!channel" | "!here" | "!everyone")
+    })
+}
+
 /// Inserts `rec` in ts order unless a message with its ts is there. Returns whether it did.
-fn insert_sorted(rows: &mut Vec<MessageRecord>, rec: MessageRecord) -> bool {
+pub(crate) fn insert_sorted(rows: &mut Vec<MessageRecord>, rec: MessageRecord) -> bool {
     if rows.iter().any(|m| m.ts == rec.ts) {
         return false;
     }

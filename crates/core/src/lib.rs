@@ -5,6 +5,7 @@ mod demo;
 mod emoji_alias;
 mod model;
 mod mrkdwn;
+mod realtime;
 mod source;
 mod sync;
 mod tz;
@@ -12,6 +13,7 @@ mod view;
 
 pub use compose::{edit_text, encode_outgoing, search_emoji};
 pub use mrkdwn::{EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn};
+pub use realtime::Realtime;
 pub use source::{SlackSource, Source};
 pub use sync::{Command, Core, Status, ViewState};
 pub use tz::{system_tz, tz_from};

@@ -1,0 +1,1043 @@
+//! Realtime events against a fake source and a channel-fed gateway. Paused tokio time, no
+//! network.
+
+use slack_api::{
+    AuthTest, Conversation, ConversationCounts, ConversationKind as ApiKind, Counts, Event,
+    GatewayEvent, HistoryPage, Message, Team, User, UserBoot,
+};
+use slack_core::*;
+use slack_store::{Store, WorkspaceRecord};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::sync::{Notify, Semaphore};
+
+const ME: &str = "U0";
+
+struct Fake {
+    boot: UserBoot,
+    counts: Arc<Mutex<Counts>>,
+    /// Latest pages by channel.
+    history: Arc<Mutex<HashMap<String, HistoryPage>>>,
+    /// `history_before` answers by (channel, latest).
+    older: HashMap<(String, String), HistoryPage>,
+    /// One `replies` page per thread ts.
+    threads: Arc<Mutex<HashMap<String, HistoryPage>>>,
+    /// Calls by method name, for refetch checks.
+    calls: Arc<Mutex<Vec<String>>>,
+    /// When set, `post_message` waits for a permit before it answers.
+    post_gate: Option<Arc<Semaphore>>,
+    /// `post_message` fails.
+    post_fails: bool,
+    posted: AtomicUsize,
+    /// Handed out once, at the first `realtime` call.
+    realtime: Mutex<Option<Realtime>>,
+    /// Team ids `realtime` was asked for.
+    realtime_teams: Arc<Mutex<Vec<String>>>,
+}
+
+impl Fake {
+    fn call(&self, c: String) {
+        self.calls.lock().unwrap().push(c);
+    }
+}
+
+fn empty_page() -> HistoryPage {
+    HistoryPage {
+        messages: vec![],
+        has_more: false,
+        next_cursor: None,
+    }
+}
+
+impl SlackSource for Fake {
+    async fn auth_test(&self) -> slack_api::Result<AuthTest> {
+        Ok(AuthTest {
+            user_id: ME.into(),
+            team_id: "T1".into(),
+            team: "Acme".into(),
+            url: "https://acme.slack.com/".parse().unwrap(),
+            user: Some("me".into()),
+        })
+    }
+    async fn user_boot(&self) -> slack_api::Result<UserBoot> {
+        Ok(self.boot.clone())
+    }
+    async fn counts(&self) -> slack_api::Result<Counts> {
+        self.call("counts".into());
+        Ok(self.counts.lock().unwrap().clone())
+    }
+    async fn conversation_history(
+        &self,
+        channel: &str,
+        _limit: u32,
+        _cursor: Option<&str>,
+    ) -> slack_api::Result<HistoryPage> {
+        self.call(format!("history {channel}"));
+        let h = self.history.lock().unwrap();
+        Ok(h.get(channel).cloned().unwrap_or_else(empty_page))
+    }
+    async fn user_info(&self, user: &str) -> slack_api::Result<User> {
+        Ok(user_of(user, &format!("Peer {user}")))
+    }
+    async fn history_before(
+        &self,
+        channel: &str,
+        latest: &str,
+        _limit: u32,
+    ) -> slack_api::Result<HistoryPage> {
+        let key = (channel.to_string(), latest.to_string());
+        Ok(self.older.get(&key).cloned().unwrap_or_else(empty_page))
+    }
+    async fn replies(
+        &self,
+        channel: &str,
+        ts: &str,
+        _limit: u32,
+        _cursor: Option<&str>,
+    ) -> slack_api::Result<HistoryPage> {
+        self.call(format!("replies {channel} {ts}"));
+        let t = self.threads.lock().unwrap();
+        Ok(t.get(ts).cloned().unwrap_or_else(empty_page))
+    }
+    async fn post_message(
+        &self,
+        channel: &str,
+        text: &str,
+        thread_ts: Option<&str>,
+        _reply_broadcast: bool,
+    ) -> slack_api::Result<Message> {
+        self.call(format!("post {channel} {text}"));
+        if let Some(g) = &self.post_gate {
+            g.acquire().await.unwrap().forget();
+        }
+        if self.post_fails {
+            return Err(slack_api::Error::Slack {
+                code: "cant_do_that".into(),
+            });
+        }
+        let n = self.posted.fetch_add(1, Ordering::SeqCst);
+        Ok(Message {
+            thread_ts: thread_ts.map(Into::into),
+            ..msg(&posted_ts(n), ME, text)
+        })
+    }
+    async fn update_message(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn delete_message(&self, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn mark(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
+        self.call(format!("mark {channel} {ts}"));
+        Ok(())
+    }
+    async fn add_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn remove_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    fn realtime(&self, team_id: &str) -> Option<Realtime> {
+        self.realtime_teams
+            .lock()
+            .unwrap()
+            .push(team_id.to_string());
+        self.realtime.lock().unwrap().take()
+    }
+}
+
+/// The ts the fake gives the `n`th posted message (from 0).
+fn posted_ts(n: usize) -> String {
+    format!("{}.000100", 1_800_000_000 + n)
+}
+
+fn user_of(id: &str, display: &str) -> User {
+    User {
+        id: id.into(),
+        name: id.to_lowercase(),
+        real_name: None,
+        display_name: Some(display.into()),
+        is_bot: false,
+        deleted: false,
+    }
+}
+
+fn api_conv(id: &str, name: &str, kind: ApiKind, peer: Option<&str>) -> Conversation {
+    Conversation {
+        id: id.into(),
+        name: name.into(),
+        kind,
+        is_private: kind != ApiKind::Channel,
+        is_archived: false,
+        is_member: true,
+        is_open: Some(true),
+        user: peer.map(Into::into),
+        members: vec![],
+        latest: None,
+        last_read: None,
+    }
+}
+
+fn msg(ts: &str, user: &str, text: &str) -> Message {
+    Message {
+        ts: ts.into(),
+        user: Some(user.into()),
+        text: text.into(),
+        edited: false,
+        reply_count: 0,
+        thread_ts: None,
+        latest_reply: None,
+        subtype: None,
+        bot_id: None,
+        username: None,
+        reactions: Vec::new(),
+    }
+}
+
+fn reply(ts: &str, root: &str, user: &str, text: &str) -> Message {
+    Message {
+        thread_ts: Some(root.into()),
+        ..msg(ts, user, text)
+    }
+}
+
+/// Newest first, as Slack returns them.
+fn page(msgs: &[(&str, &str, &str)], has_more: bool) -> HistoryPage {
+    HistoryPage {
+        messages: msgs
+            .iter()
+            .rev()
+            .map(|(ts, u, text)| msg(ts, u, text))
+            .collect(),
+        has_more,
+        next_cursor: has_more.then(|| "next".into()),
+    }
+}
+
+const A: &str = "1700000100.000100";
+const B: &str = "1700000200.000100";
+const C: &str = "1700000300.000100";
+const D: &str = "1700000400.000100";
+const E: &str = "1700000500.000100";
+
+fn counts(entries: &[(&str, bool, u32, &str, &str)]) -> Counts {
+    let c =
+        |&(id, has_unreads, mention_count, latest, last_read): &(&str, bool, u32, &str, &str)| {
+            ConversationCounts {
+                id: id.into(),
+                has_unreads,
+                mention_count,
+                latest: Some(latest.into()),
+                last_read: Some(last_read.into()),
+            }
+        };
+    Counts {
+        channels: entries
+            .iter()
+            .filter(|e| e.0.starts_with('C'))
+            .map(c)
+            .collect(),
+        mpims: entries
+            .iter()
+            .filter(|e| e.0.starts_with('G'))
+            .map(c)
+            .collect(),
+        ims: entries
+            .iter()
+            .filter(|e| e.0.starts_with('D'))
+            .map(c)
+            .collect(),
+    }
+}
+
+/// Channels C1 `general` and C2 `news`, DM D1 with U1, group DM G1 with U1 and U2; all read
+/// at B. C1 holds A and B.
+fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
+    let mut g1 = api_conv("G1", "mpdm-u1--u2-1", ApiKind::Mpim, None);
+    g1.members = vec![ME.into(), "U1".into(), "U2".into()];
+    let boot = UserBoot {
+        self_user: user_of(ME, "me"),
+        team: Team {
+            id: "T1".into(),
+            name: "Acme".into(),
+            domain: None,
+            url: None,
+        },
+        channels: vec![
+            api_conv("C1", "general", ApiKind::Channel, None),
+            api_conv("C2", "news", ApiKind::Channel, None),
+        ],
+        is_open: vec!["D1".into(), "G1".into()],
+        ims: vec![api_conv("D1", "", ApiKind::Im, Some("U1"))],
+        mpims: vec![g1],
+    };
+    let read = |id| (id, false, 0, B, B);
+    let mut history = HashMap::new();
+    history.insert(
+        "C1".to_string(),
+        page(&[(A, "U1", "one"), (B, "U2", "two")], false),
+    );
+    history.insert("D1".to_string(), page(&[(B, "U1", "hi")], false));
+    let (tx, rx) = unbounded_channel();
+    let f = Fake {
+        boot,
+        counts: Arc::new(Mutex::new(counts(&[
+            read("C1"),
+            read("C2"),
+            read("D1"),
+            read("G1"),
+        ]))),
+        history: Arc::new(Mutex::new(history)),
+        older: HashMap::new(),
+        threads: Arc::default(),
+        calls: Arc::default(),
+        post_gate: None,
+        post_fails: false,
+        posted: AtomicUsize::new(0),
+        realtime: Mutex::new(Some(Realtime::from_channel(rx))),
+        realtime_teams: Arc::default(),
+    };
+    (f, tx)
+}
+
+fn store_with_workspace() -> Store {
+    let store = Store::open_in_memory().unwrap();
+    store
+        .put_workspace(&WorkspaceRecord {
+            team_id: "T1".into(),
+            team_name: "Acme".into(),
+            team_url: "https://acme.slack.com/".into(),
+            self_user_id: ME.into(),
+        })
+        .unwrap();
+    store
+}
+
+struct Run {
+    core: Core,
+    n: Arc<Notify>,
+    gw: UnboundedSender<GatewayEvent>,
+}
+
+impl Run {
+    fn send(&self, cmd: Command) {
+        self.core.send(cmd);
+    }
+
+    fn event(&self, e: Event) {
+        self.gw.send(GatewayEvent::Event(e)).unwrap();
+    }
+
+    fn gateway(&self, e: GatewayEvent) {
+        self.gw.send(e).unwrap();
+    }
+
+    async fn until(&self, pred: impl Fn(&ViewState) -> bool) -> Arc<ViewState> {
+        let wait = async {
+            loop {
+                let v = self.core.view();
+                if pred(&v) {
+                    return v;
+                }
+                self.n.notified().await;
+            }
+        };
+        match tokio::time::timeout(Duration::from_secs(60), wait).await {
+            Ok(v) => v,
+            Err(_) => panic!("no matching publish; last view: {:?}", self.core.view()),
+        }
+    }
+
+    /// Lets every queued command and event run to the end.
+    async fn settle(&self) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    async fn open(&self, id: &str, rows: usize) -> Arc<ViewState> {
+        self.send(Command::OpenChannel(id.into()));
+        self.until(|v| v.selected.as_deref() == Some(id) && v.messages.len() == rows)
+            .await
+    }
+}
+
+/// Starts on `store` and waits for the first sync and the gateway's `Connected`.
+async fn start_on(store: Store, f: Fake, gw: UnboundedSender<GatewayEvent>) -> Run {
+    let n = Arc::new(Notify::new());
+    let notify = n.clone();
+    let core = Core::start_in_runtime(store, f, chrono_tz::Europe::Brussels, move || {
+        notify.notify_one()
+    });
+    let run = Run { core, n, gw };
+    run.until(|v| v.status == Status::Ready).await;
+    run.gateway(GatewayEvent::Connected);
+    run.settle().await;
+    run
+}
+
+async fn start(f: Fake, gw: UnboundedSender<GatewayEvent>) -> Run {
+    start_on(store_with_workspace(), f, gw).await
+}
+
+fn row<'a>(v: &'a ViewState, id: &str) -> &'a ChannelRow {
+    v.sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .find(|r| r.id == id)
+        .unwrap_or_else(|| panic!("no row {id}"))
+}
+
+fn has_row(v: &ViewState, id: &str) -> bool {
+    v.sections.iter().flat_map(|s| &s.rows).any(|r| r.id == id)
+}
+
+fn texts(rows: &[MessageRow]) -> Vec<String> {
+    rows.iter()
+        .map(|r| {
+            r.spans
+                .iter()
+                .map(|s| match s {
+                    Span::Text { text, .. } => text.clone(),
+                    other => format!("{other:?}"),
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn new_message(channel: &str, m: Message) -> Event {
+    Event::Message {
+        channel: channel.into(),
+        message: m,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn new_message_in_open_channel_appends_row() {
+    let (f, gw) = fake();
+    let teams = f.realtime_teams.clone();
+    let r = start(f, gw).await;
+    assert_eq!(*teams.lock().unwrap(), ["T1"]);
+    r.open("C1", 2).await;
+    r.event(new_message("C1", msg(C, "U1", "three")));
+    let v = r.until(|v| v.messages.len() == 3).await;
+    assert_eq!(texts(&v.messages), ["one", "two", "three"]);
+    assert_eq!(v.messages[2].author, "Peer U1");
+    // A message for a conversation the sidebar does not hold is not shown anywhere.
+    r.event(new_message("C9", msg(D, "U1", "elsewhere")));
+    r.settle().await;
+    assert_eq!(r.core.view().messages.len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn new_message_elsewhere_marks_unread() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    assert!(!row(&r.core.view(), "C2").unread);
+    r.event(new_message("C2", msg(C, "U1", "news")));
+    let v = r.until(|v| row(v, "C2").unread).await;
+    assert_eq!(
+        row(&v, "C2").mentions,
+        0,
+        "a plain channel message is no mention"
+    );
+    assert_eq!(texts(&v.messages), ["one", "two"]);
+    // Your own message elsewhere never marks unread.
+    r.event(new_message("C1", msg(D, ME, "from my phone")));
+    r.send(Command::OpenChannel("D1".into()));
+    r.until(|v| v.selected.as_deref() == Some("D1")).await;
+    r.event(new_message("C1", msg(E, ME, "again")));
+    r.settle().await;
+    assert!(!row(&r.core.view(), "C1").unread);
+}
+
+#[tokio::test(start_paused = true)]
+async fn dm_message_counts_as_mention() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.event(new_message("D1", msg(C, "U1", "ping")));
+    r.event(new_message("G1", msg(C, "U2", "group ping")));
+    r.event(new_message("G1", msg(D, "U1", "and again")));
+    let v = r
+        .until(|v| row(v, "D1").mentions == 1 && row(v, "G1").mentions == 2)
+        .await;
+    assert!(row(&v, "D1").unread && row(&v, "G1").unread);
+    // Your own message in a DM never counts.
+    r.event(new_message("D1", msg(D, ME, "pong")));
+    r.settle().await;
+    assert_eq!(row(&r.core.view(), "D1").mentions, 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn channel_message_with_self_mention_counts_mention() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    let texts = [
+        ("1700000301.000100", "hey <@U0> look"),
+        ("1700000302.000100", "<@U0|me> labelled"),
+        ("1700000303.000100", "<!channel> all"),
+        ("1700000304.000100", "<!here> here"),
+        ("1700000305.000100", "<!everyone|everyone> everyone"),
+        // None of these count.
+        ("1700000306.000100", "<@U01> someone else"),
+        ("1700000307.000100", "plain text @U0 <!subteam^S1>"),
+    ];
+    for (ts, text) in texts {
+        r.event(new_message("C2", msg(ts, "U1", text)));
+    }
+    r.settle().await;
+    assert_eq!(row(&r.core.view(), "C2").mentions, 5);
+    // Your own message never counts, mention or not.
+    r.event(new_message(
+        "C2",
+        msg("1700000308.000100", ME, "<!here> me"),
+    ));
+    r.settle().await;
+    assert_eq!(row(&r.core.view(), "C2").mentions, 5);
+}
+
+fn send_text(channel: &str, text: &str) -> Command {
+    Command::Send {
+        channel: channel.into(),
+        thread_ts: None,
+        text: text.into(),
+        broadcast: false,
+    }
+}
+
+fn own_rows(v: &ViewState, text: &str) -> usize {
+    texts(&v.messages).iter().filter(|t| *t == text).count()
+}
+
+#[tokio::test(start_paused = true)]
+async fn own_echo_before_response_does_not_duplicate() {
+    let (mut f, gw) = fake();
+    let gate = Arc::new(Semaphore::new(0));
+    f.post_gate = Some(gate.clone());
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.send(send_text("C1", "hello"));
+    let v = r.until(|v| v.messages.len() == 3).await;
+    assert_eq!(v.messages[2].send_state, SendState::Pending);
+
+    // The echo arrives while chat.postMessage has not answered.
+    r.event(new_message("C1", msg(&posted_ts(0), ME, "hello")));
+    let v = r
+        .until(|v| v.messages.last().is_some_and(|m| m.ts == posted_ts(0)))
+        .await;
+    assert_eq!(own_rows(&v, "hello"), 1, "{:?}", texts(&v.messages));
+    assert_eq!(v.messages.last().unwrap().send_state, SendState::Sent);
+
+    gate.add_permits(1);
+    r.settle().await;
+    let v = r.core.view();
+    assert_eq!(own_rows(&v, "hello"), 1, "{:?}", texts(&v.messages));
+    assert_eq!(v.messages.len(), 3);
+    assert!(v.messages.iter().all(|m| m.send_state == SendState::Sent));
+    assert_eq!(v.last_own_ts.as_deref(), Some(posted_ts(0).as_str()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn own_echo_after_response_does_not_duplicate() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.send(send_text("C1", "hello"));
+    r.until(|v| {
+        v.messages.len() == 3 && v.messages.iter().all(|m| m.send_state == SendState::Sent)
+    })
+    .await;
+    r.event(new_message("C1", msg(&posted_ts(0), ME, "hello")));
+    r.settle().await;
+    let v = r.core.view();
+    assert_eq!(v.messages.len(), 3);
+    assert_eq!(own_rows(&v, "hello"), 1);
+    assert!(!row(&v, "C1").unread);
+}
+
+#[tokio::test(start_paused = true)]
+async fn thread_reply_without_broadcast_does_not_mark_channel_unread() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.event(new_message("C2", reply(C, A, "U1", "in a thread <@U0>")));
+    r.settle().await;
+    let v = r.core.view();
+    assert!(!row(&v, "C2").unread);
+    assert_eq!(row(&v, "C2").mentions, 0);
+    // A reply also sent to the channel does.
+    let mut b = reply(D, A, "U1", "also here");
+    b.subtype = Some("thread_broadcast".into());
+    r.event(new_message("C2", b));
+    r.until(|v| row(v, "C2").unread).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn message_in_open_viewed_conversation_does_not_count_mention() {
+    let (f, gw) = fake();
+    let calls = f.calls.clone();
+    let r = start(f, gw).await;
+    r.open("D1", 1).await;
+    r.send(Command::ViewedLatest {
+        channel: "D1".into(),
+    });
+    r.event(new_message("D1", msg(C, "U1", "while you watch")));
+    let v = r.until(|v| v.messages.len() == 2).await;
+    assert_eq!(row(&v, "D1").mentions, 0);
+    assert!(!row(&v, "D1").unread);
+    // Viewing the new latest marks it read after the delay (D9).
+    r.send(Command::ViewedLatest {
+        channel: "D1".into(),
+    });
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert!(calls.lock().unwrap().contains(&format!("mark D1 {C}")));
+
+    // Not at the latest: the user never viewed D, so E counts.
+    r.event(new_message("D1", msg(D, "U1", "one")));
+    r.until(|v| v.messages.len() == 3).await;
+    r.event(new_message("D1", msg(E, "U1", "two")));
+    let v = r.until(|v| v.messages.len() == 4).await;
+    assert_eq!(row(&v, "D1").mentions, 1);
+    assert!(row(&v, "D1").unread);
+}
+
+#[tokio::test(start_paused = true)]
+async fn reconnect_refetch_keeps_older_pages_and_local_rows() {
+    let (mut f, gw) = fake();
+    f.history.lock().unwrap().insert(
+        "C1".into(),
+        page(&[(C, "U1", "three"), (D, "U2", "four")], true),
+    );
+    f.older.insert(
+        ("C1".into(), C.into()),
+        page(&[(A, "U1", "one"), (B, "U2", "two")], false),
+    );
+    f.post_fails = true;
+    let history = f.history.clone();
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.send(Command::LoadOlder);
+    r.until(|v| v.messages.len() == 4).await;
+    r.send(send_text("C1", "unsent"));
+    r.until(|v| v.messages.last().unwrap().send_state == SendState::Failed)
+        .await;
+
+    // Missed while offline: E. The latest page reaches the shown rows.
+    history.lock().unwrap().insert(
+        "C1".into(),
+        page(
+            &[(C, "U1", "three"), (D, "U2", "four"), (E, "U1", "five")],
+            true,
+        ),
+    );
+    r.gateway(GatewayEvent::Disconnected {
+        retry_in: Duration::from_secs(1),
+    });
+    r.gateway(GatewayEvent::Connected);
+    let v = r.until(|v| v.messages.len() == 6).await;
+    assert_eq!(
+        texts(&v.messages),
+        ["one", "two", "three", "four", "five", "unsent"]
+    );
+    assert_eq!(v.messages[5].send_state, SendState::Failed);
+    assert!(!v.has_older);
+}
+
+#[tokio::test(start_paused = true)]
+async fn message_changed_updates_row() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    let mut m = msg(A, "U1", "one, edited");
+    m.edited = true;
+    r.event(Event::MessageChanged {
+        channel: "C1".into(),
+        message: m,
+    });
+    let v = r.until(|v| v.messages[0].edited).await;
+    assert_eq!(texts(&v.messages), ["one, edited", "two"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn message_deleted_removes_row() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.event(Event::MessageDeleted {
+        channel: "C1".into(),
+        ts: A.into(),
+    });
+    let v = r.until(|v| v.messages.len() == 1).await;
+    assert_eq!(texts(&v.messages), ["two"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn reaction_events_update_counts_and_mine() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    let react = |user: &str, add: bool| {
+        let (channel, ts, name, user) = ("C1".into(), A.into(), "+1".into(), user.into());
+        if add {
+            Event::ReactionAdded {
+                channel,
+                ts,
+                name,
+                user,
+            }
+        } else {
+            Event::ReactionRemoved {
+                channel,
+                ts,
+                name,
+                user,
+            }
+        }
+    };
+    r.event(react("U1", true));
+    let v = r.until(|v| !v.messages[0].reactions.is_empty()).await;
+    assert_eq!(v.messages[0].reactions[0].count, 1);
+    assert!(!v.messages[0].reactions[0].mine);
+
+    r.event(react(ME, true));
+    let v = r.until(|v| v.messages[0].reactions[0].count == 2).await;
+    assert!(v.messages[0].reactions[0].mine);
+    // The same event twice counts once.
+    r.event(react(ME, true));
+    r.settle().await;
+    assert_eq!(r.core.view().messages[0].reactions[0].count, 2);
+
+    r.event(react(ME, false));
+    let v = r.until(|v| v.messages[0].reactions[0].count == 1).await;
+    assert!(!v.messages[0].reactions[0].mine);
+    r.event(react("U1", false));
+    r.until(|v| v.messages[0].reactions.is_empty()).await;
+
+    // Your own toggle and its echo count once.
+    r.send(Command::ToggleReaction {
+        channel: "C1".into(),
+        ts: A.into(),
+        name: "eyes".into(),
+    });
+    r.event(Event::ReactionAdded {
+        channel: "C1".into(),
+        ts: A.into(),
+        name: "eyes".into(),
+        user: ME.into(),
+    });
+    r.settle().await;
+    let v = r.core.view();
+    assert_eq!(v.messages[0].reactions.len(), 1);
+    assert_eq!(v.messages[0].reactions[0].count, 1);
+    assert!(v.messages[0].reactions[0].mine);
+}
+
+#[tokio::test(start_paused = true)]
+async fn marked_event_clears_unread_from_another_client() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.event(new_message("D1", msg(C, "U1", "ping")));
+    r.until(|v| row(v, "D1").mentions == 1).await;
+    r.event(Event::Marked {
+        channel: "D1".into(),
+        ts: C.into(),
+        unread_count: Some(0),
+        mention_count: Some(0),
+    });
+    let v = r.until(|v| !row(v, "D1").unread).await;
+    assert_eq!(row(&v, "D1").mentions, 0);
+
+    // Without counts: unread while the latest is newer than the cursor.
+    r.event(new_message("C2", msg(D, "U1", "<!here> two")));
+    r.event(new_message("C2", msg(E, "U1", "three")));
+    r.until(|v| row(v, "C2").mentions == 1).await;
+    r.event(Event::Marked {
+        channel: "C2".into(),
+        ts: D.into(),
+        unread_count: None,
+        mention_count: None,
+    });
+    r.settle().await;
+    assert!(row(&r.core.view(), "C2").unread);
+    r.event(Event::Marked {
+        channel: "C2".into(),
+        ts: E.into(),
+        unread_count: None,
+        mention_count: None,
+    });
+    let v = r.until(|v| !row(v, "C2").unread).await;
+    assert_eq!(row(&v, "C2").mentions, 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn joined_adds_conversation_left_removes_it() {
+    let (f, gw) = fake();
+    f.history
+        .lock()
+        .unwrap()
+        .insert("C3".into(), page(&[(A, "U1", "welcome")], false));
+    let r = start(f, gw).await;
+    r.event(Event::Joined {
+        conversation: api_conv("C3", "design", ApiKind::Channel, None),
+    });
+    let v = r.until(|v| has_row(v, "C3")).await;
+    assert_eq!(row(&v, "C3").name, "design");
+
+    r.open("C3", 1).await;
+    r.send(Command::OpenThread {
+        channel: "C3".into(),
+        ts: A.into(),
+    });
+    r.until(|v| v.thread.is_some()).await;
+    r.event(Event::Left {
+        channel: "C3".into(),
+    });
+    let v = r.until(|v| !has_row(v, "C3")).await;
+    assert_eq!(v.selected, None);
+    assert!(v.messages.is_empty());
+    assert!(v.thread.is_none());
+    assert_eq!(v.channel_title, "");
+
+    // Left elsewhere keeps the open conversation.
+    r.open("C1", 2).await;
+    r.event(Event::Left {
+        channel: "C2".into(),
+    });
+    let v = r.until(|v| !has_row(v, "C2")).await;
+    assert_eq!(v.selected.as_deref(), Some("C1"));
+}
+
+fn thread_page(root: (&str, &str), replies: &[(&str, &str)]) -> HistoryPage {
+    let mut parent = msg(root.0, "U1", root.1);
+    parent.thread_ts = Some(root.0.into());
+    parent.reply_count = replies.len() as u32;
+    parent.latest_reply = replies.last().map(|r| r.0.into());
+    HistoryPage {
+        messages: std::iter::once(parent)
+            .chain(replies.iter().map(|(ts, t)| reply(ts, root.0, "U2", t)))
+            .collect(),
+        has_more: false,
+        next_cursor: None,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn thread_reply_updates_open_thread_and_parent_count() {
+    let (f, gw) = fake();
+    let mut parent = msg(A, "U1", "one");
+    parent.thread_ts = Some(A.into());
+    parent.reply_count = 1;
+    parent.latest_reply = Some("1700000150.000100".into());
+    f.history.lock().unwrap().insert(
+        "C1".into(),
+        HistoryPage {
+            messages: vec![msg(B, "U2", "two"), parent],
+            has_more: false,
+            next_cursor: None,
+        },
+    );
+    f.threads.lock().unwrap().insert(
+        A.into(),
+        thread_page((A, "one"), &[("1700000150.000100", "r1")]),
+    );
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.send(Command::OpenThread {
+        channel: "C1".into(),
+        ts: A.into(),
+    });
+    r.until(|v| v.thread.as_ref().is_some_and(|t| t.rows.len() == 2))
+        .await;
+
+    r.event(new_message("C1", reply(C, A, "U2", "r2")));
+    let v = r
+        .until(|v| v.thread.as_ref().is_some_and(|t| t.rows.len() == 3))
+        .await;
+    let t = v.thread.as_ref().unwrap();
+    assert_eq!(texts(&t.rows), ["one", "r1", "r2"]);
+    assert_eq!(t.rows[0].reply_count, 2);
+    assert_eq!(v.messages[0].reply_count, 2);
+    assert_eq!(
+        texts(&v.messages),
+        ["one", "two"],
+        "a reply stays in the thread"
+    );
+
+    // The same reply again (a second delivery) counts once.
+    r.event(new_message("C1", reply(C, A, "U2", "r2")));
+    r.settle().await;
+    let v = r.core.view();
+    assert_eq!(v.messages[0].reply_count, 2);
+    assert_eq!(v.thread.as_ref().unwrap().rows.len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn reconnect_refetches_counts_and_open_history() {
+    let (f, gw) = fake();
+    f.threads
+        .lock()
+        .unwrap()
+        .insert(A.into(), thread_page((A, "one"), &[(C, "r1")]));
+    let calls = f.calls.clone();
+    let counts_now = f.counts.clone();
+    let history = f.history.clone();
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.send(Command::OpenThread {
+        channel: "C1".into(),
+        ts: A.into(),
+    });
+    r.until(|v| v.thread.as_ref().is_some_and(|t| t.rows.len() == 2))
+        .await;
+
+    *counts_now.lock().unwrap() = counts(&[("C2", true, 4, E, B)]);
+    history.lock().unwrap().insert(
+        "C1".into(),
+        page(
+            &[(A, "U1", "one"), (B, "U2", "two"), (D, "U1", "missed")],
+            false,
+        ),
+    );
+    calls.lock().unwrap().clear();
+    r.gateway(GatewayEvent::Disconnected {
+        retry_in: Duration::from_secs(1),
+    });
+    r.gateway(GatewayEvent::Connected);
+    let v = r
+        .until(|v| row(v, "C2").mentions == 4 && v.messages.len() == 3)
+        .await;
+    assert!(row(&v, "C2").unread);
+    assert_eq!(texts(&v.messages), ["one", "two", "missed"]);
+    let calls = calls.lock().unwrap().clone();
+    for want in ["counts", "history C1", &format!("replies C1 {A}")] {
+        assert!(calls.iter().any(|c| c == want), "{want} not in {calls:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn connecting_banner_after_three_seconds_offline() {
+    let (f, gw) = fake();
+    let n = Arc::new(Notify::new());
+    let notify = n.clone();
+    let core = Core::start_in_runtime(
+        store_with_workspace(),
+        f,
+        chrono_tz::Europe::Brussels,
+        move || notify.notify_one(),
+    );
+    let r = Run { core, n, gw };
+    let ms = |n| tokio::time::sleep(Duration::from_millis(n));
+    // Not connected yet at start.
+    ms(2900).await;
+    assert!(!r.core.view().connecting_banner);
+    ms(200).await;
+    assert!(r.core.view().connecting_banner);
+    r.gateway(GatewayEvent::Connected);
+    r.until(|v| !v.connecting_banner).await;
+
+    r.gateway(GatewayEvent::Disconnected {
+        retry_in: Duration::from_secs(1),
+    });
+    ms(1000).await;
+    // Retries do not restart the 3 s.
+    r.gateway(GatewayEvent::Disconnected {
+        retry_in: Duration::from_secs(2),
+    });
+    ms(1900).await;
+    assert!(!r.core.view().connecting_banner);
+    ms(200).await;
+    assert!(r.core.view().connecting_banner);
+
+    // Back within 3 s: no banner.
+    r.gateway(GatewayEvent::Connected);
+    r.until(|v| !v.connecting_banner).await;
+    r.gateway(GatewayEvent::Disconnected {
+        retry_in: Duration::from_secs(1),
+    });
+    ms(2000).await;
+    r.gateway(GatewayEvent::Connected);
+    ms(5000).await;
+    assert!(!r.core.view().connecting_banner);
+}
+
+#[tokio::test(start_paused = true)]
+async fn auth_failure_signs_out() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.gateway(GatewayEvent::AuthFailed);
+    let v = r.until(|v| v.status == Status::SignedOut).await;
+    assert!(!v.connecting_banner);
+    // The realtime stream is shut down.
+    r.settle().await;
+    assert!(r.gw.is_closed());
+}
+
+#[tokio::test(start_paused = true)]
+async fn events_are_written_to_store() {
+    let path = std::env::temp_dir().join(format!("rusty-slack-rt-{}.sqlite", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let store = Store::open(&path).unwrap();
+    store
+        .put_workspace(&WorkspaceRecord {
+            team_id: "T1".into(),
+            team_name: "Acme".into(),
+            team_url: "https://acme.slack.com/".into(),
+            self_user_id: ME.into(),
+        })
+        .unwrap();
+    let (f, gw) = fake();
+    let r = start_on(store, f, gw).await;
+    r.open("C1", 2).await;
+    r.event(new_message("C1", msg(C, "U1", "three")));
+    let mut edit = msg(B, "U2", "two, edited");
+    edit.edited = true;
+    r.event(Event::MessageChanged {
+        channel: "C1".into(),
+        message: edit,
+    });
+    r.event(Event::MessageDeleted {
+        channel: "C1".into(),
+        ts: A.into(),
+    });
+    r.event(Event::ReactionAdded {
+        channel: "C1".into(),
+        ts: C.into(),
+        name: "wave".into(),
+        user: "U2".into(),
+    });
+    r.event(new_message("C2", msg(D, "U1", "<!here> elsewhere")));
+    r.event(Event::Joined {
+        conversation: api_conv("C3", "design", ApiKind::Channel, None),
+    });
+    r.event(Event::Marked {
+        channel: "D1".into(),
+        ts: C.into(),
+        unread_count: Some(0),
+        mention_count: Some(0),
+    });
+    r.until(|v| has_row(v, "C3") && row(v, "C2").unread).await;
+    r.settle().await;
+
+    let check = Store::open(&path).unwrap();
+    let msgs = check.latest_messages("C1", 10).unwrap();
+    let got: Vec<(&str, &str, bool)> = msgs
+        .iter()
+        .map(|m| (m.ts.as_str(), m.text.as_str(), m.edited))
+        .collect();
+    assert_eq!(got, [(B, "two, edited", true), (C, "three", false)]);
+    assert_eq!(msgs[1].reactions[0].name, "wave");
+    assert_eq!(
+        check.latest_messages("C2", 10).unwrap()[0].text,
+        "<!here> elsewhere"
+    );
+    let convs = check.conversations().unwrap();
+    let conv = |id: &str| convs.iter().find(|c| c.id == id).unwrap().clone();
+    assert!(conv("C2").unread);
+    assert_eq!(conv("C2").mentions, 1);
+    assert_eq!(conv("C3").name, "design");
+    assert_eq!(conv("D1").last_read.as_deref(), Some(C));
+    drop(r);
+    let _ = std::fs::remove_file(&path);
+}

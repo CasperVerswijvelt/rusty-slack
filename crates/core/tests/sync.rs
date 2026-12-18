@@ -2141,9 +2141,13 @@ fn delete_writes_store_only_after_success() {
         channel: "C1".into(),
         ts: MINE.into(),
     });
-    wait_for(&core, &rx, |v| {
-        v.messages.len() == 1 && !writes.lock().unwrap().is_empty()
-    });
+    wait_for(&core, &rx, |v| v.messages.len() == 1);
+    // The call is recorded after the publish that hid the row: no publish follows it.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while writes.lock().unwrap().is_empty() {
+        assert!(Instant::now() < deadline, "delete never called");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert_eq!(
         cached(),
         [HELLO, MINE],

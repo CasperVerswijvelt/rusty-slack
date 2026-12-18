@@ -203,7 +203,7 @@ Model: opus
 - Acceptance: tests green with the fake source; no write reaches a source in demo.
 
 ### T3c. Core realtime
-- [ ] Done
+- [x] Done (handler `realtime::handle_event`; publishes coalesced per burst, view with the 10,000-message firehose open 9.9 ms release)
 Model: opus
 
 - Files: `crates/core/src/{sync,model,source}.rs` (+ `realtime.rs`), `crates/core/tests/realtime.rs`.
