@@ -5,10 +5,11 @@
 //! `rt.frame` covers the view build (when state changed), layout and the scroll animation step.
 //! It does not cover painting, which the headless Runtime does not do.
 
-use rune::{Env, GesturePhase, Runtime, WheelEvent};
+use rune::{Env, GesturePhase, ImageCache, Runtime, WheelEvent};
 use rusty_slack::ui::{self, State};
 use slack_core::Source;
-use std::time::Instant;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 const DT: f64 = 1.0 / 120.0;
 
@@ -31,7 +32,7 @@ fn pct(v: &mut [f64], p: f64) -> f64 {
 
 /// Flicks: a finger phase of small deltas, then a decaying momentum tail, one event per frame.
 /// `signs` gives the direction of each flick.
-fn scroll(rt: &mut Runtime<State>, name: &str, x: f32, y: f32, signs: &[f32]) {
+fn scroll(rt: &mut Runtime<State>, name: &str, x: f32, y: f32, signs: &[f32]) -> f64 {
     rt.pointer_move(x, y);
     for _ in 0..10 {
         rt.frame(DT);
@@ -74,6 +75,7 @@ fn scroll(rt: &mut Runtime<State>, name: &str, x: f32, y: f32, signs: &[f32]) {
         (s.remounts - before.remounts) as f64 / n,
         s.layout_nodes
     );
+    p95
 }
 
 #[test]
@@ -85,4 +87,63 @@ fn scroll_bench() {
     // Sidebar: a short window, so the demo's rows overflow and scroll.
     let mut rt = demo_runtime((1200.0, 300.0));
     scroll(&mut rt, "sidebar", 150.0, 400.0, &[-1.0, 1.0, -1.0, 1.0]);
+}
+
+/// Waits for core and the decoder: until every image asked for is decoded.
+fn settle_images(rt: &mut Runtime<State>) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        rt.state.refresh();
+        rt.invalidate();
+        rt.frame(DT);
+        if rt.state.images_settled() && !rt.state.media_requests().is_empty() {
+            return;
+        }
+        assert!(Instant::now() < deadline, "images did not load");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Ruling 16: #design (avatars on every message, an image every third) scrolls within 10% of the
+/// firehose, measured in the same run.
+#[test]
+#[ignore]
+fn design_bench() {
+    let mut rt = demo_runtime((1200.0, 800.0));
+    let firehose = scroll(
+        &mut rt,
+        "messages (#firehose)",
+        800.0,
+        400.0,
+        &[1.0, 1.0, -1.0, 1.0],
+    );
+    let mut rt = demo_runtime((1200.0, 800.0));
+    rt.click("CDEMODSN");
+    for _ in 0..200 {
+        rt.state.refresh();
+        rt.invalidate();
+        rt.frame(DT);
+        if rt.state.view_state().selected.as_deref() == Some("CDEMODSN") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // Headless tests have no waker: decode through a cache of our own.
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    for _ in 0..5 {
+        scroll(&mut rt, "#design warm-up", 800.0, 400.0, &[1.0]);
+        settle_images(&mut rt);
+    }
+    let design = scroll(
+        &mut rt,
+        "messages (#design)",
+        800.0,
+        400.0,
+        &[1.0, 1.0, -1.0, 1.0],
+    );
+    println!("#design p95 {design:.2} ms, firehose p95 {firehose:.2} ms");
+    assert!(
+        design <= 1.10 * firehose,
+        "#design p95 within 10% of #firehose"
+    );
 }

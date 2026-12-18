@@ -3,7 +3,7 @@
 use super::{
     Editing, Pane, State,
     clickable::clickable,
-    message_actions,
+    files, message_actions,
     modal::{self, Kind},
     motion::Motion,
     reactions,
@@ -12,8 +12,8 @@ use super::{
 };
 use rune::{
     Color, El, GrowthSpec, Key, KeyEvent, Link, LinkPaint, Mods, ScrollPos, ScrollSpec,
-    Span as Run, Spring, TextStyle, Tx, auto_grow, col, edit_access_opt, el, rich, row, spacer,
-    text, text_input,
+    Span as Run, Spring, SurfaceFit, TextStyle, Tx, auto_grow, col, edit_access_opt, el, rich, row,
+    spacer, text, text_input,
 };
 use slack_core::{Command, MessageRow, SendState, Span, Status, ViewState, initial, reply_label};
 use std::borrow::Cow;
@@ -242,16 +242,15 @@ pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
         c = c.child(new_divider(t).key("new-divider-row"));
     }
     let lead = if m.show_header {
-        row()
-            .size(AVATAR, AVATAR)
-            .radius(AVATAR_RADIUS)
-            .fill(t.badge_bg)
-            .center()
-            .child(
+        let tile = el().size(AVATAR, AVATAR).radius(AVATAR_RADIUS);
+        match m.avatar.as_ref().and_then(|k| s.image(k)) {
+            Some(img) => tile.pixels_fit(img.pixels(), SurfaceFit::Fill),
+            None => tile.fill(t.badge_bg).center().child(
                 text(initial(&m.author))
                     .font(TextStyle::new(BODY_FONT, 700.0))
                     .color(t.badge_text),
-            )
+            ),
+        }
     } else {
         el().w(AVATAR)
     };
@@ -291,6 +290,7 @@ pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
         None => fade_through("view", col().children(content(m, t))),
     };
     text_col = text_col.child(body.w_full());
+    text_col = text_col.children(files::files(s, m, t, pane));
     text_col = text_col.children(reactions::bar(m, t, pane));
     // In a thread the root's count is the separator row under it instead.
     if m.reply_count > 0 && pane == Pane::Channel {

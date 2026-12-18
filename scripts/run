@@ -26,7 +26,8 @@ for arg in "$@"; do
       # A snap is deterministic: no simulated events unless asked for.
       export RUSTY_SLACK_DEMO_LIVE="${RUSTY_SLACK_DEMO_LIVE:-0}"
       cargo build -p rusty-slack
-      exec "$target_dir/debug/rusty-slack" "$@"
+      # `--settle` waits for the avatars and previews (`App::settle_ready`).
+      exec "$target_dir/debug/rusty-slack" "$@" --settle
       ;;
     --tree | --script | --trace | --strip | --video | --frames | --html | --desktop)
       cargo build -p rusty-slack

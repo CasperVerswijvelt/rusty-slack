@@ -3,7 +3,7 @@
 //! each scene below. To add a scene: write a function that sets the state up and add it to
 //! `SCENES`.
 
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Env, ImageCache, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{SendState, Source};
 
@@ -27,6 +27,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("reactions", reactions),
     ("emoji-picker", emoji_picker),
     ("emoji-picker-composer", emoji_picker_composer),
+    ("design-images", design_images),
+    ("design-file-card", design_file_card),
 ];
 
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
@@ -40,6 +42,8 @@ const WHOLE_WINDOW: &[&str] = &[
     "thread-resized",
     "emoji-picker",
     "emoji-picker-composer",
+    "design-images",
+    "design-file-card",
 ];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {
@@ -266,6 +270,41 @@ fn thread_resized(rt: &mut Runtime<State>) {
     rt.pointer_move(x - 140.0, y);
     rt.frame(1.0 / 60.0);
     rt.pointer_up(x - 140.0, y);
+}
+
+/// #design with its avatars and previews decoded (a headless run has no waker: its own cache).
+fn design_images(rt: &mut Runtime<State>) {
+    open_channel(rt, "CDEMODSN");
+    rt.state
+        .set_image_cache(ImageCache::new(std::sync::Arc::new(|| {})));
+    settle_images(rt);
+}
+
+/// Frames, then waits for what they asked for, until a frame asks for nothing new.
+fn settle_images(rt: &mut Runtime<State>) {
+    for _ in 0..3 {
+        for _ in 0..40 {
+            rt.frame(0.05);
+        }
+        wait(rt, "images", |s| s.images_settled());
+    }
+}
+
+/// #design scrolled to a message with a file card.
+fn design_file_card(rt: &mut Runtime<State>) {
+    design_images(rt);
+    let ts = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .rev()
+        .find(|m| m.files.iter().any(|f| f.preview.is_none()))
+        .expect("a file card")
+        .ts
+        .clone();
+    rt.update(|_, tx| tx.scroll_into_view(ts));
+    settle_images(rt);
 }
 
 /// A few simulated events: a new message in the open channel, others turn unread.

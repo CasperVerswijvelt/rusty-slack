@@ -3,7 +3,9 @@
 mod clickable;
 mod composer;
 mod emoji_picker;
+mod files;
 mod icons;
+mod media;
 mod message_actions;
 mod messages;
 mod modal;
@@ -16,14 +18,16 @@ mod switcher;
 pub mod theme;
 mod thread;
 
-use rune::{AppHandle, Cx, El, Key, KeyEvent, Mods, TextEdit, Tx, col, row};
+use rune::{
+    AppHandle, Cx, El, Image, ImageCache, Key, KeyEvent, Mods, TextEdit, Tx, Waker, col, row,
+};
 use rune_kit::Kit;
 use rune_kit::root;
 use rune_kit::shell::{PaneState, SplitView};
 use slack_auth::{SessionStore, data_dir};
 use slack_core::{
-    Command, Core, MessageRow, SendState, Source, Status, ThreadView, ViewState, composer_key,
-    edit_changed, encode_outgoing,
+    Command, Core, MediaKey, MessageRow, SendState, Source, Status, ThreadView, ViewState,
+    composer_key, edit_changed, encode_outgoing,
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -96,6 +100,8 @@ pub struct State {
     near_top: bool,
     /// The row count an older page was last asked for: one request per page.
     older_asked: Option<usize>,
+    /// Avatars and previews: key to decoded image.
+    media: media::Media,
 }
 
 /// The inline edit field of one message.
@@ -139,6 +145,7 @@ impl State {
             reported: None,
             near_top: false,
             older_asked: None,
+            media: media::Media::default(),
         };
         if let Some(source) = source {
             s.start_core(source, tz);
@@ -156,7 +163,7 @@ impl State {
         tz: chrono_tz::Tz,
     ) -> State {
         let mut s = State::new(app, None, tz);
-        let core = Core::launch(data_dir, sessions, tz, None, s.wake());
+        let core = Core::launch(data_dir, sessions, tz, downloads_dir(), s.wake());
         s.set_core(core);
         s
     }
@@ -171,7 +178,12 @@ impl State {
                 return;
             }
         };
-        let core = Core::start(dir, source, tz, None, self.wake());
+        // The demo saves nothing.
+        let downloads = match source {
+            Source::Demo { .. } => None,
+            _ => downloads_dir(),
+        };
+        let core = Core::start(dir, source, tz, downloads, self.wake());
         self.set_core(core);
     }
 
@@ -370,6 +382,43 @@ impl State {
         if let Some(view) = self.core.as_ref().map(|c| c.view()) {
             self.take_view(view);
         }
+        if let Some(core) = &self.core {
+            self.media.refresh(core);
+        }
+    }
+
+    /// `AppSpec.setup`: a finished decode wakes the app and rebuilds the view, which then draws
+    /// the image instead of its placeholder.
+    pub fn setup(&mut self, waker: Waker) {
+        let wake = self.wake();
+        self.set_image_cache(ImageCache::new(Arc::new(move || {
+            waker();
+            wake();
+        })));
+    }
+
+    /// The cache avatars and previews decode in. Tests make their own: a headless run has no waker.
+    #[doc(hidden)]
+    pub fn set_image_cache(&mut self, cache: ImageCache) {
+        self.media.set_cache(cache);
+        self.refresh();
+    }
+
+    /// The decoded image of `key`; asks core for it the first time.
+    fn image(&self, key: &MediaKey) -> Option<Image> {
+        self.media.image(self.core.as_ref(), key)
+    }
+
+    /// Every image asked for so far is decoded or failed (`--snap` waits for it).
+    pub fn images_settled(&self) -> bool {
+        // Nothing asked yet: the first view has not been built.
+        (self.core.is_none() || !self.media.asked().is_empty()) && self.media.settled()
+    }
+
+    /// The media keys the UI asked core for, in order.
+    #[doc(hidden)]
+    pub fn media_requests(&self) -> Vec<MediaKey> {
+        self.media.asked()
     }
 
     /// The view the UI draws.
@@ -455,6 +504,11 @@ impl State {
         if self.thread_pane.is_resizing() && (width - default).abs() <= theme::THREAD_SNAP {
             self.thread_pane.set_width(default);
         }
+    }
+
+    /// The conversation `pane` shows.
+    fn pane_channel(&self, pane: Pane) -> Option<&str> {
+        pane_info(&self.view, pane).map(|p| p.channel)
     }
 
     /// The text in the open thread's reply composer.
@@ -643,6 +697,13 @@ impl State {
     }
 }
 
+/// The user's Downloads folder.
+fn downloads_dir() -> Option<PathBuf> {
+    directories::UserDirs::new()
+        .and_then(|d| d.download_dir().map(PathBuf::from))
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Downloads")))
+}
+
 /// Whether a status change fades. One that lands within `Motion::MEDIUM` of the window's start
 /// (its logical clock, which is 0 until the first frame) comes in with the window instead.
 fn status_fades(tx: &Tx) -> bool {
@@ -730,7 +791,7 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
         .sidebar(
             &s.sidebar,
             |s: &mut State| &mut s.sidebar,
-            sidebar::view(v, t),
+            sidebar::view(s, t),
         )
         .inspector(
             &s.thread_pane,

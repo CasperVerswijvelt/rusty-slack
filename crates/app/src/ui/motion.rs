@@ -22,6 +22,9 @@ impl Motion {
     /// Half of `MEDIUM`: one leg of a fade-through swap.
     pub const HALF_MEDIUM: Duration = Duration::from_micros(125_000);
 
+    /// Not motion: how long `--snap --settle` waits for the avatars and previews.
+    pub const SNAP_SETTLE: Duration = Duration::from_secs(10);
+
     /// Swaps and size changes: Material's emphasized curve, the closest single cubic Bezier Rune has
     /// to ease-in-out-cubic-emphasized (which is two segments).
     pub const CURVE: Easing = Easing::cubic(0.2, 0.0, 0.0, 1.0);

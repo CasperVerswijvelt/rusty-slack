@@ -120,7 +120,7 @@ Interfaces:
 Tests: `settings_roundtrip`, `settings_corrupt_falls_back`, `settings_unknown_fields_ignored`, `zoom_steps_clamp`, `jump_empty_query_lists_recents`, `jump_no_recents_falls_back_to_sidebar_order`, `jump_subsequence_and_word_start_rank`, `jump_recent_breaks_ties`, `notify_dm_yes_own_no`, `notify_channel_mention_only`, `notify_open_focused_conversation_no`, `notify_body_plain_text_truncated`, `notifications_queue_drains_once`.
 
 ### T4a app: media handles, avatars, previews, file cards, bench. Model: sonnet
-- [ ] done
+- [x] done
 Files: new `crates/app/src/ui/media.rs` (key -> `rune::Image` map, `ImageCache` from the `AppSpec.setup` waker, GPU budget), `crates/app/src/main.rs` (setup, `settle_ready` until visible demo images are ready for `--snap`), `ui/{messages.rs,thread.rs,sidebar.rs,mod.rs}`, `crates/app/tests/{scroll_bench.rs,media.rs}`, `docs/reference/slack-ui.md` (new rows, marked derived).
 Behaviour: missing media draws a placeholder of the final size (initial on a tinted square for avatars, an empty rounded box for previews), so nothing shifts; landing is instant (unprompted data). Requests `LoadMedia` once per key. Download button sends `Command::Download`, disabled while running, "Downloaded" when done. The bench loads the `#design` images before measuring (headless tests have no waker: load through `ImageCache` directly); ruling 16 ratio assert; numbers before and after in the report.
 Tests: `avatar_requests_media_once`, `image_preview_reserves_final_size`, `download_button_sends_command`.
@@ -188,3 +188,5 @@ Acceptance: `cargo test --workspace` still runs the seam tests; plain `cargo bui
 - T5a review default · A send keeps the stored draft until the post succeeds (deleted then, using the generation recorded at Send time); the app clears the composer on Send without sending SaveDraft(""). A quit during a send shows that text as a draft on next launch · alt: drop the draft at Send · cost: small.
 - Review log · T3b: round 1 two majors (emoji fetch cancel, custom-first ranking) + 4 minors, fixed in e32bd26; round 2 all fixed, grade A. Open: `emoji_list_retries_after_failure` can flake if the refused connect returns late (fix in T5b: make the fake fail deterministically).
 - Review log · T5a: round 1 one blocker (retry deleted newer draft) + one major (failed draft write lost) + 6 minors, fixed in 53e352f; round 2 all fixed, grade A.
+- T5b defaults · `Rgb(u8,u8,u8)` as an array in settings.json; zoom clamped 50 to 200 on load; jump items via `ViewState::jump_items()` from sidebar rows; core assumes focused until `WindowFocus(false)`; unknown author "Someone"; unknown channel title `#<id>` until synced.
+- Review log · T5b: round 1 two majors (first DM never notified, copied naming) + 3 minors, fixed in 721b92d; round 2 all fixed, grade A. Carry to T7a: a message delivered twice (same ts, e.g. after reconnect) notifies twice; skip notify when the ts is already known.

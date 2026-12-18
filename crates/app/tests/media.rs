@@ -1,0 +1,168 @@
+//! Avatars, image previews and file cards, headless on demo data (#design has an image on every
+//! third message and a PDF or zip on every tenth).
+
+use rune::{Env, ImageCache, Runtime};
+use rusty_slack::ui::{self, State, theme::z};
+use slack_core::{Command, DownloadState, MediaKey, Source};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const DESIGN: &str = "CDEMODSN";
+
+fn runtime() -> Runtime<State> {
+    let mut state = State::new(None, Some(Source::Demo { live: false }), chrono_tz::Tz::UTC);
+    state.record_commands();
+    let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
+    rt
+}
+
+fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !done(&rt.state) {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(10));
+        rt.state.refresh();
+    }
+    rt.invalidate();
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+fn open_design(rt: &mut Runtime<State>) {
+    rt.click(DESIGN);
+    wait(rt, "#design", |s| {
+        s.view_state().selected.as_deref() == Some(DESIGN)
+    });
+}
+
+fn info(rt: &Runtime<State>, key: &str) -> Option<rune::ElementInfo> {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+}
+
+/// Scrolls the list until the message `ts` is on screen, then finds element `key`.
+fn find(rt: &mut Runtime<State>, ts: &str, key: &str) -> rune::ElementInfo {
+    rt.update(|_, tx| tx.scroll_into_view(ts.to_string()));
+    for _ in 0..40 {
+        rt.frame(0.05);
+    }
+    info(rt, key).unwrap_or_else(|| panic!("no element {key}"))
+}
+
+#[test]
+fn avatar_requests_media_once() {
+    let mut rt = runtime();
+    for _ in 0..10 {
+        rt.frame(1.0 / 60.0);
+    }
+    let asked = rt.state.media_requests();
+    let avatar = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .find_map(|m| m.avatar.clone())
+        .expect("a message with an avatar");
+    assert!(asked.contains(&avatar), "the visible avatar was asked for");
+    let mut unique = asked.clone();
+    unique.sort_by(|a, b| a.0.cmp(&b.0));
+    unique.dedup();
+    assert_eq!(unique.len(), asked.len(), "each key once: {asked:?}");
+    // More frames, a rebuild and a core wake add no request.
+    rt.invalidate();
+    for _ in 0..5 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(rt.state.media_requests().len(), asked.len());
+    // Landing: the bytes decode into an image through the injected cache.
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    wait(&mut rt, "avatars", |s| s.images_settled());
+    let count = |k: &MediaKey| rt.state.media_requests().iter().filter(|x| *x == k).count();
+    assert_eq!(count(&avatar), 1);
+}
+
+#[test]
+fn image_preview_reserves_final_size() {
+    let mut rt = runtime();
+    open_design(&mut rt);
+    let (ts, key, w, h) = {
+        let v = rt.state.view_state();
+        let m = v
+            .messages
+            .iter()
+            .rev()
+            .find(|m| m.files.iter().any(|f| f.preview.is_some()))
+            .expect("an image file");
+        let f = m.files.iter().find(|f| f.preview.is_some()).unwrap();
+        let p = f.preview.as_ref().unwrap();
+        (
+            m.ts.clone(),
+            format!("preview-{}", f.id),
+            p.display_w,
+            p.display_h,
+        )
+    };
+    let size = |rt: &mut Runtime<State>| {
+        let e = find(rt, &ts, &key);
+        (e.rect[2], e.rect[3])
+    };
+    let want = (z(w as f32), z(h as f32));
+    let before = size(&mut rt);
+    assert!((before.0 - want.0).abs() < 0.6 && (before.1 - want.1).abs() < 0.6);
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    wait(&mut rt, "previews", |s| s.images_settled());
+    assert_eq!(size(&mut rt), before, "landing the image moves nothing");
+}
+
+#[test]
+fn download_button_sends_command() {
+    let mut rt = runtime();
+    open_design(&mut rt);
+    let (ts, id) = {
+        let v = rt.state.view_state();
+        let m = v
+            .messages
+            .iter()
+            .rev()
+            .find(|m| m.files.iter().any(|f| f.preview.is_none()))
+            .expect("a file card");
+        let f = m.files.iter().find(|f| f.preview.is_none()).unwrap();
+        (m.ts.clone(), f.id.clone())
+    };
+    let key = format!("download-{id}");
+    let r = find(&mut rt, &ts, &key).rect;
+    rt.pointer_move(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+    let sent = rt.state.sent_commands();
+    assert!(
+        sent.iter().any(
+            |c| matches!(c, Command::Download { channel, ts: t, file_id }
+            if channel == DESIGN && *t == ts && *file_id == id)
+        ),
+        "sent: {sent:?}"
+    );
+    // Running: disabled. Done: disabled and says so.
+    rt.state
+        .edit_view(|v| _ = v.downloads.insert(id.clone(), DownloadState::Running));
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    assert!(info(&rt, &key).expect("button").disabled);
+    rt.state
+        .edit_view(|v| _ = v.downloads.insert(id.clone(), DownloadState::Done));
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    let b = info(&rt, &key).expect("button");
+    assert!(b.disabled);
+    assert!(
+        rt.elements()
+            .into_iter()
+            .any(|e| e.text.as_deref() == Some("Downloaded"))
+    );
+}

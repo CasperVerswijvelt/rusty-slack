@@ -120,6 +120,9 @@ Which top items show is a user preference (sourced below).
 | Hover | full pane width, colour in the table |
 | Reaction pill | 19.5 tall, fully rounded, fill in colour table. Emoji and count sizes not measured |
 | Attachment / image | rounded corners, hairline border, left edge at x 323 (radius not measured) |
+| Image preview | derived, not measured: box of the image's display size (`display_w x display_h`, at most 360 wide), radius 8, hairline border, image fills the box and crops, left edge at the text column. An empty rounded box of the same size shows until it is decoded |
+| File card | derived, not measured: 360 x 56, radius 8, hairline border, icon 36 at the left, name bold at body size, `size · type` under it in the secondary size, Download button right (disabled while running, "Downloaded" when done) |
+| Sidebar DM avatar | derived, not measured: the 13 x 13 tile of the Direct message row holds the person's avatar, radius 3; the initial on a tinted tile until it is decoded |
 | Scrollbar | overlay thumb 6 wide at x 721.5 to 727.5 |
 
 Single-line header message total (avatar top to next avatar top) = 19.5 + 23 = 42.5.

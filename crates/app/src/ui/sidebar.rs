@@ -1,8 +1,8 @@
 //! The sidebar: workspace name, then the sections and rows `slack-core` ordered.
 
 use super::{State, clickable::clickable, icons, theme::*};
-use rune::{Color, El, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
-use slack_core::{ChannelKind, ChannelRow, SidebarSection, Status, ViewState, badge_text, initial};
+use rune::{Color, El, ScrollSpec, SurfaceFit, TextStyle, col, el, icon, row, spacer, text};
+use slack_core::{ChannelKind, ChannelRow, SidebarSection, Status, badge_text, initial};
 
 const PLACEHOLDER_ROWS: usize = 10;
 
@@ -10,7 +10,8 @@ const PLACEHOLDER_ROWS: usize = 10;
 const GLYPH_W: f32 = z(18.0);
 const BADGE_H: f32 = z(16.0);
 
-pub(super) fn view(v: &ViewState, t: &Theme) -> El {
+pub(super) fn view(s: &State, t: &Theme) -> El {
+    let v = s.view_state();
     col()
         .key("sidebar")
         .w_full()
@@ -30,11 +31,12 @@ pub(super) fn view(v: &ViewState, t: &Theme) -> El {
                         .color(t.sidebar_text_unread),
                 ),
         )
-        .child(rows(v, t))
+        .child(rows(s, t))
 }
 
 /// The sections, in their own scroll container so the header stays fixed.
-fn rows(v: &ViewState, t: &Theme) -> El {
+fn rows(s: &State, t: &Theme) -> El {
+    let v = s.view_state();
     let list = col()
         .key("sidebar-rows")
         .w_full()
@@ -61,7 +63,7 @@ fn rows(v: &ViewState, t: &Theme) -> El {
     list.children(
         v.sections
             .iter()
-            .map(|sec| section(sec, v.selected.as_deref(), t)),
+            .map(|sec| section(s, sec, v.selected.as_deref(), t)),
     )
 }
 
@@ -81,7 +83,7 @@ fn placeholder(i: usize, t: &Theme) -> El {
         )
 }
 
-fn section(sec: &SidebarSection, selected: Option<&str>, t: &Theme) -> El {
+fn section(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &Theme) -> El {
     col()
         .key(format!("section-{}", sec.title))
         .w_full()
@@ -101,11 +103,11 @@ fn section(sec: &SidebarSection, selected: Option<&str>, t: &Theme) -> El {
         .children(
             sec.rows
                 .iter()
-                .map(|r| channel_row(r, selected == Some(r.id.as_str()), t)),
+                .map(|r| channel_row(s, r, selected == Some(r.id.as_str()), t)),
         )
 }
 
-fn channel_row(r: &ChannelRow, selected: bool, t: &Theme) -> El {
+fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
     let color = match (selected, r.unread) {
         (true, _) => t.sidebar_selected_text,
         (false, true) => t.sidebar_text_unread,
@@ -117,24 +119,28 @@ fn channel_row(r: &ChannelRow, selected: bool, t: &Theme) -> El {
             .font(TextStyle::new(SIDEBAR_FONT, 400.0))
             .color(color),
         ChannelKind::PrivateChannel => icon(&icons::LOCK, glyph_size).color(color),
-        ChannelKind::Im | ChannelKind::Mpim => el()
-            .size(glyph_size, glyph_size)
-            .radius(z(3.0))
-            .fill(if selected {
-                t.rail_selected_tile
-            } else {
-                t.badge_bg
-            })
-            .center()
-            .child(
-                text(initial(&r.name))
-                    .font(TextStyle::new(glyph_size * 0.7, 700.0))
-                    .color(if selected {
-                        t.sidebar_selected_text
+        ChannelKind::Im | ChannelKind::Mpim => {
+            let tile = el().size(glyph_size, glyph_size).radius(z(3.0));
+            match r.avatar.as_ref().and_then(|k| s.image(k)) {
+                Some(img) => tile.pixels_fit(img.pixels(), SurfaceFit::Fill),
+                None => tile
+                    .fill(if selected {
+                        t.rail_selected_tile
                     } else {
-                        t.badge_text
-                    }),
-            ),
+                        t.badge_bg
+                    })
+                    .center()
+                    .child(
+                        text(initial(&r.name))
+                            .font(TextStyle::new(glyph_size * 0.7, 700.0))
+                            .color(if selected {
+                                t.sidebar_selected_text
+                            } else {
+                                t.badge_text
+                            }),
+                    ),
+            }
+        }
     };
     let id = r.id.clone();
     let mut line = row()
