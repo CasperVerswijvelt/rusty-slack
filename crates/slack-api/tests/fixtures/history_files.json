@@ -38,13 +38,23 @@
           "title": "Notes",
           "mimetype": "application/pdf",
           "filetype": "pdf",
-          "size": 2048,
+          "size": 1.5e6,
           "url_private": "https://files.slack.com/files-pri/T0EXAMPLE-F0PDF/notes.pdf",
           "url_private_download": "https://files.slack.com/files-pri/T0EXAMPLE-F0PDF/download/notes.pdf",
-          "thumb_360": null
+          "thumb_360": null,
+          "thumb_360_w": -5,
+          "original_w": "wide"
         },
         {
+          "id": "F0GONE",
           "mode": "tombstone"
+        },
+        {
+          "id": "F0OLD",
+          "mode": "hidden_by_limit"
+        },
+        {
+          "name": "no-id.png"
         }
       ]
     },

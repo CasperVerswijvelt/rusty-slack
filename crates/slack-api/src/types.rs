@@ -147,11 +147,13 @@ pub struct Message {
     pub bot_id: Option<String>,
     pub username: Option<String>,
     pub reactions: Vec<Reaction>,
-    /// Attached files. Entries without an id (tombstones) are left out.
+    /// Attached files. Deleted (`mode: tombstone`), hidden (`hidden_by_limit`)
+    /// and id-less entries are left out.
     pub files: Vec<File>,
 }
 
-/// A file attached to a message. All but `id` may be missing.
+/// A file attached to a message. All but `id` may be missing; a number of
+/// the wrong type reads as missing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct File {
     pub id: String,
@@ -164,7 +166,7 @@ pub struct File {
     #[serde(default)]
     pub filetype: Option<String>,
     /// Bytes.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_num")]
     pub size: Option<u64>,
     #[serde(default)]
     pub url_private: Option<String>,
@@ -177,21 +179,21 @@ pub struct File {
     #[serde(default)]
     pub thumb_720: Option<String>,
     /// Thumbnail and original sizes in px.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_num")]
     pub thumb_360_w: Option<u32>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_num")]
     pub thumb_360_h: Option<u32>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_num")]
     pub thumb_480_w: Option<u32>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_num")]
     pub thumb_480_h: Option<u32>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_num")]
     pub thumb_720_w: Option<u32>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_num")]
     pub thumb_720_h: Option<u32>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_num")]
     pub original_w: Option<u32>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_num")]
     pub original_h: Option<u32>,
 }
 
@@ -443,6 +445,10 @@ impl From<RawMessage> for Message {
             files: raw
                 .files
                 .into_iter()
+                .filter(|f| {
+                    let mode = f.get("mode").and_then(|m| m.as_str());
+                    !matches!(mode, Some("tombstone" | "hidden_by_limit"))
+                })
                 .filter_map(|f| File::deserialize(f).ok())
                 .collect(),
         }
@@ -498,6 +504,14 @@ impl From<RawUser> for User {
 /// `null` reads as the default, like an absent field.
 fn nullable<'de, D: Deserializer<'de>, T: Default + Deserialize<'de>>(d: D) -> Result<T, D::Error> {
     Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
+
+/// A non-negative integer, or none for null, a missing field or any other value.
+fn lenient_num<'de, D: Deserializer<'de>, T: TryFrom<u64>>(d: D) -> Result<Option<T>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(value
+        .and_then(|v| v.as_u64())
+        .and_then(|n| T::try_from(n).ok()))
 }
 
 /// A ts that may be a string, null, empty, or a message object with a `ts`.

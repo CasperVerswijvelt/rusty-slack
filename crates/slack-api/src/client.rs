@@ -1,10 +1,9 @@
 use std::fmt;
-use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::Arc;
+use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use reqwest::StatusCode;
-use reqwest::header::{COOKIE, HeaderMap, HeaderValue, LOCATION, RETRY_AFTER};
+use reqwest::header::{CONTENT_TYPE, COOKIE, HeaderMap, HeaderValue, LOCATION, RETRY_AFTER};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -36,8 +35,9 @@ const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(1);
 const MAX_MEDIA_REDIRECTS: usize = 3;
 /// Media hosts that get the `d` cookie: any subdomain of these.
 const SLACK_MEDIA_SUFFIXES: [&str; 3] = [".slack.com", ".slack-edge.com", ".slack-files.com"];
-/// Allowed for avatars, without the cookie.
-const GRAVATAR_HOST: &str = "secure.gravatar.com";
+/// Allowed for avatars, without the cookie: gravatar and the wp.com proxy its
+/// default-avatar redirect points to.
+const AVATAR_HOSTS: [&str; 4] = ["secure.gravatar.com", "i0.wp.com", "i1.wp.com", "i2.wp.com"];
 
 /// Slack web API client. Every call is a form POST to `<api_base><method>`
 /// with the token in the body and `Cookie: d=<d>`. Cheap to clone.
@@ -48,7 +48,6 @@ pub struct Client {
     /// redirects off (followed by hand within the allowlist).
     media_http: reqwest::Client,
     media_cookie: HeaderValue,
-    user_agent: String,
     /// The API base is loopback: a local test server.
     loopback: bool,
     api_base: Url,
@@ -99,9 +98,8 @@ impl Client {
             .expect("HTTP client");
         Self {
             http,
-            media_http: media_http(user_agent, loopback, None),
+            media_http: media_http(user_agent, loopback),
             media_cookie: cookie,
-            user_agent: user_agent.to_owned(),
             loopback,
             api_base,
             token: session.token,
@@ -115,26 +113,22 @@ impl Client {
         self
     }
 
-    /// Test seam: media requests resolve every host name to `addr`, so a
-    /// local server can stand in for Slack and gravatar hosts. Plain http is
-    /// accepted for media while the API base is loopback.
+    /// Test seam: replaces the media HTTP client (tests pass one that resolves
+    /// allowlisted host names to a local server). It must not follow redirects.
     ///
     /// # Panics
     /// If the API base is not loopback.
     #[doc(hidden)]
-    pub fn with_media_test_addr(mut self, addr: SocketAddr) -> Self {
-        assert!(
-            self.loopback,
-            "media test resolver needs a loopback API base"
-        );
-        self.media_http = media_http(&self.user_agent, true, Some(addr));
+    pub fn with_media_http(mut self, http: reqwest::Client) -> Self {
+        assert!(self.loopback, "media override needs a loopback API base");
+        self.media_http = http;
         self
     }
 
-    /// GET an image or file from a Slack media host or gravatar, at most
+    /// GET an image or file from a Slack media host or an avatar host, at most
     /// `max_bytes` long. Only Slack hosts get the `d` cookie. Redirects are
     /// followed up to 3 times, each hop checked against the allowlist.
-    pub async fn get_media(&self, url: &str, max_bytes: usize) -> Result<Vec<u8>, MediaError> {
+    pub async fn get_media(&self, url: &str, max_bytes: usize) -> Result<Media, MediaError> {
         let mut url = Url::parse(url).map_err(|_| MediaError::NotAllowed)?;
         let mut redirects = 0;
         loop {
@@ -180,7 +174,9 @@ impl Client {
                 let host = host.to_ascii_lowercase();
                 if SLACK_MEDIA_SUFFIXES.iter().any(|s| host.ends_with(s)) {
                     Ok(true)
-                } else if host == GRAVATAR_HOST || (self.loopback && host == "localhost") {
+                } else if AVATAR_HOSTS.contains(&host.as_str())
+                    || (self.loopback && host == "localhost")
+                {
                     Ok(false)
                 } else {
                     Err(MediaError::NotAllowed)
@@ -396,34 +392,37 @@ impl Client {
     }
 }
 
-/// The media HTTP client. `resolve_to` (tests only) sends every host name there.
-fn media_http(user_agent: &str, loopback: bool, resolve_to: Option<SocketAddr>) -> reqwest::Client {
-    let mut builder = reqwest::Client::builder()
+/// A downloaded image or file. `content_type` lets the caller reject Slack's
+/// HTML login page, which is served with status 200.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Media {
+    pub bytes: Vec<u8>,
+    pub content_type: Option<String>,
+}
+
+/// The media HTTP client. No total timeout: a large download may take long
+/// while it keeps progressing, so only connecting and each read are bounded.
+fn media_http(user_agent: &str, loopback: bool) -> reqwest::Client {
+    reqwest::Client::builder()
         .user_agent(user_agent)
         .redirect(reqwest::redirect::Policy::none())
         .https_only(!loopback)
         .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(60));
-    if let Some(addr) = resolve_to {
-        builder = builder.dns_resolver(Arc::new(FixedResolver(addr)));
-    }
-    builder.build().expect("HTTP client")
-}
-
-struct FixedResolver(SocketAddr);
-
-impl reqwest::dns::Resolve for FixedResolver {
-    fn resolve(&self, _name: reqwest::dns::Name) -> reqwest::dns::Resolving {
-        let addrs: reqwest::dns::Addrs = Box::new(std::iter::once(self.0));
-        Box::pin(std::future::ready(Ok(addrs)))
-    }
+        .read_timeout(Duration::from_secs(30))
+        .build()
+        .expect("HTTP client")
 }
 
 /// The body, refused past `max_bytes` by content-length and while streaming.
 async fn read_capped(
     mut response: reqwest::Response,
     max_bytes: usize,
-) -> Result<Vec<u8>, MediaError> {
+) -> Result<Media, MediaError> {
+    let content_type = response
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
     let too_large = MediaError::TooLarge { max_bytes };
     let declared = response.content_length();
     if declared.is_some_and(|n| n > max_bytes as u64) {
@@ -436,7 +435,10 @@ async fn read_capped(
         }
         body.extend_from_slice(&chunk);
     }
-    Ok(body)
+    Ok(Media {
+        bytes: body,
+        content_type,
+    })
 }
 
 /// Treats the Slack error `code` as success.

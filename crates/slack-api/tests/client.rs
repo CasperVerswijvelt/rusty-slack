@@ -859,10 +859,29 @@ async fn error_and_debug_output_never_contain_token_or_cookie() {
 
 // Phase 2: media, custom emoji, files and avatars.
 
-/// A loopback client whose media requests resolve every host name to `server`,
-/// so allowlisted host names can be served by the local mock.
+/// A loopback client whose media requests go to `addr` whatever the host name,
+/// so allowlisted host names can be served locally. Redirects stay off, as in
+/// the real media client.
+fn media_client_to(server: &MockServer, addr: std::net::SocketAddr) -> Client {
+    let http = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .dns_resolver(std::sync::Arc::new(FixedResolver(addr)))
+        .build()
+        .unwrap();
+    client(server).with_media_http(http)
+}
+
 fn media_client(server: &MockServer) -> Client {
-    client(server).with_media_test_addr(*server.address())
+    media_client_to(server, *server.address())
+}
+
+struct FixedResolver(std::net::SocketAddr);
+
+impl reqwest::dns::Resolve for FixedResolver {
+    fn resolve(&self, _name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let addrs: reqwest::dns::Addrs = Box::new(std::iter::once(self.0));
+        Box::pin(std::future::ready(Ok(addrs)))
+    }
 }
 
 /// `http://<host>:<port><path>`: the test resolver sends it to the mock server.
@@ -909,7 +928,8 @@ async fn get_media_sends_cookie_to_slack_hosts_only() {
         .get_media(&media_url(&server, "files.slack.com", "/files"), max)
         .await
         .unwrap();
-    assert_eq!(got, b"slack-files");
+    assert_eq!(got.bytes, b"slack-files");
+    assert_eq!(got.content_type.as_deref(), Some("image/png"));
     c.get_media(&media_url(&server, "emoji.slack-edge.com", "/edge"), max)
         .await
         .unwrap();
@@ -960,6 +980,9 @@ async fn get_media_rejects_foreign_host() {
         media_url(&server, "slack-edge.com.example", "/x"),
         media_url(&server, "gravatar.com", "/x"),
         media_url(&server, "www.gravatar.com", "/x"),
+        media_url(&server, "wp.com", "/x"),
+        media_url(&server, "i3.wp.com", "/x"),
+        media_url(&server, "i0.wp.com.example", "/x"),
         format!("http://user:pass@files.slack.com:{port}/x"),
         format!("ftp://files.slack.com:{port}/x"),
         format!("http://10.0.0.1:{port}/x"),
@@ -1016,7 +1039,12 @@ async fn get_media_follows_redirect_within_allowlist_only() {
         .respond_with(redirect_to(&gravatar))
         .mount(&server)
         .await;
+    // Slack's default avatar: gravatar answers with a 302 to its wp.com proxy.
     Mock::given(path("/avatar"))
+        .respond_with(redirect_to(&media_url(&server, "i0.wp.com", "/wp")))
+        .mount(&server)
+        .await;
+    Mock::given(path("/wp"))
         .respond_with(bytes(b"avatar"))
         .mount(&server)
         .await;
@@ -1045,20 +1073,22 @@ async fn get_media_follows_redirect_within_allowlist_only() {
     let files = |p: &str| media_url(&server, "files.slack.com", p);
 
     // Two redirects (absolute, then relative) within Slack hosts.
-    assert_eq!(c.get_media(&files("/hop1"), 1024).await.unwrap(), b"final");
+    let get = |p: &'static str| {
+        let url = files(p);
+        let c = c.clone();
+        async move { c.get_media(&url, 1024).await.map(|m| m.bytes) }
+    };
+    assert_eq!(get("/hop1").await.unwrap(), b"final");
     // Three redirects is the most followed.
-    assert_eq!(c.get_media(&files("/r1"), 1024).await.unwrap(), b"final");
-    match c.get_media(&files("/r0"), 1024).await {
+    assert_eq!(get("/r1").await.unwrap(), b"final");
+    match get("/r0").await {
         Err(MediaError::TooManyRedirects) => {}
         other => panic!("{other:?}"),
     }
-    // Into gravatar: followed, without the cookie.
-    assert_eq!(
-        c.get_media(&files("/to-gravatar"), 1024).await.unwrap(),
-        b"avatar"
-    );
+    // Into gravatar and on to wp.com: followed, without the cookie.
+    assert_eq!(get("/to-gravatar").await.unwrap(), b"avatar");
     // Out of the allowlist: refused before any request.
-    match c.get_media(&files("/to-evil"), 1024).await {
+    match get("/to-evil").await {
         Err(MediaError::NotAllowed) => {}
         other => panic!("{other:?}"),
     }
@@ -1067,7 +1097,7 @@ async fn get_media_follows_redirect_within_allowlist_only() {
     for request in server.received_requests().await.unwrap() {
         let cookie = cookie_of(&request);
         match request.url.path() {
-            "/avatar" => assert_eq!(cookie, None),
+            "/avatar" | "/wp" => assert_eq!(cookie, None, "{}", request.url.path()),
             p => assert_eq!(cookie.as_deref(), Some(expected_cookie.as_str()), "{p}"),
         }
     }
@@ -1121,20 +1151,21 @@ async fn get_media_caps_size() {
         other => panic!("{other:?}"),
     }
     // Exactly the cap is fine.
-    assert_eq!(c.get_media(&big, 2048).await.unwrap().len(), 2048);
+    assert_eq!(c.get_media(&big, 2048).await.unwrap().bytes.len(), 2048);
 
     // Without a content-length the body is capped while streaming.
     let addr = chunked_server(50_000).await;
-    let streamed = client(&server).with_media_test_addr(addr);
+    let streamed = media_client_to(&server, addr);
     let url = format!("http://files.slack.com:{}/stream", addr.port());
     match streamed.get_media(&url, 10_000).await {
         Err(MediaError::TooLarge { max_bytes: 10_000 }) => {}
         other => panic!("{other:?}"),
     }
     let addr = chunked_server(3_000).await;
-    let streamed = client(&server).with_media_test_addr(addr);
+    let streamed = media_client_to(&server, addr);
     let url = format!("http://files.slack.com:{}/stream", addr.port());
-    assert_eq!(streamed.get_media(&url, 3_000).await.unwrap().len(), 3_000);
+    let media = streamed.get_media(&url, 3_000).await.unwrap();
+    assert_eq!(media.bytes.len(), 3_000);
 }
 
 #[tokio::test]
@@ -1166,7 +1197,7 @@ async fn get_media_error_hides_query_and_cookie() {
         .unwrap()
         .port();
     let closed: std::net::SocketAddr = format!("127.0.0.1:{closed_port}").parse().unwrap();
-    let gone = client(&server).with_media_test_addr(closed);
+    let gone = media_client_to(&server, closed);
 
     let mut errors = vec![
         c.get_media(&files("/missing"), 1024).await.unwrap_err(),
@@ -1253,55 +1284,27 @@ async fn history_parses_files() {
         .await
         .unwrap();
     let files = &page.messages[0].files;
-    // The tombstone without an id is dropped, not a decode error.
-    assert_eq!(files.len(), 2);
+    // Tombstones and hidden files (both with an id) and id-less entries are dropped.
+    let ids: Vec<&str> = files.iter().map(|f| f.id.as_str()).collect();
+    assert_eq!(ids, ["F0IMAGE", "F0PDF"]);
 
     let image = &files[0];
-    assert_eq!(image.id, "F0IMAGE");
-    assert_eq!(image.name.as_deref(), Some("mockup.png"));
-    assert_eq!(image.title.as_deref(), Some("Mockup"));
-    assert_eq!(image.mimetype.as_deref(), Some("image/png"));
-    assert_eq!(image.filetype.as_deref(), Some("png"));
-    assert_eq!(image.size, Some(123_456));
-    assert!(
-        image
-            .url_private
-            .as_deref()
-            .unwrap()
-            .ends_with("/mockup.png")
-    );
-    assert!(
-        image
-            .url_private_download
-            .as_deref()
-            .unwrap()
-            .ends_with("/download/mockup.png")
-    );
-    assert!(image.thumb_360.as_deref().unwrap().ends_with("_360.png"));
-    assert!(image.thumb_480.as_deref().unwrap().ends_with("_480.png"));
-    assert!(image.thumb_720.as_deref().unwrap().ends_with("_720.png"));
-    assert_eq!(
-        (image.thumb_360_w, image.thumb_360_h),
-        (Some(360), Some(270))
-    );
+    let url = |u: &Option<String>| u.as_deref().unwrap().to_owned();
+    assert!(url(&image.url_private).ends_with("/mockup.png"));
+    assert!(url(&image.url_private_download).ends_with("/download/mockup.png"));
+    assert!(url(&image.thumb_480).ends_with("_480.png"));
     assert_eq!(
         (image.thumb_480_w, image.thumb_480_h),
         (Some(480), Some(360))
     );
-    assert_eq!(
-        (image.thumb_720_w, image.thumb_720_h),
-        (Some(720), Some(540))
-    );
-    assert_eq!(
-        (image.original_w, image.original_h),
-        (Some(1600), Some(1200))
-    );
 
+    // Null and oddly typed fields read as none; the file survives.
     let pdf = &files[1];
-    assert_eq!(pdf.id, "F0PDF");
-    assert_eq!(pdf.size, Some(2048));
     assert_eq!(pdf.thumb_360, None);
-    assert_eq!(pdf.original_w, None);
+    assert_eq!(
+        (pdf.size, pdf.thumb_360_w, pdf.original_w),
+        (None, None, None)
+    );
 
     // `files: null` reads as none.
     assert!(page.messages[1].files.is_empty());

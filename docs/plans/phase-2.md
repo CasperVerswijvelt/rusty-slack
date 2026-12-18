@@ -27,7 +27,7 @@ Out: uploads, file previews other than images (PDF, video), opening a DM with a 
 Each also gets one line in `docs/review-later.md`, `## Phase 2 defaults` (written in T9).
 
 1. `emoji.list` shape is public and known (`{ok, emoji: {name: url | "alias:<name>"}, cache_ts}`): no probe run. Alt: one probe run. Cost: a parser tweak if the live shape differs.
-2. Media requests send only the `d` cookie (as asked), and only to Slack hosts; GET, https only, host allowlist `*.slack.com`, `*.slack-edge.com`, `*.slack-files.com`, plus `secure.gravatar.com` without cookie; redirects followed manually only within the allowlist, max 3. Alt: also send the xoxc token as Bearer for `files.slack.com`. Cost: one header if files return the login page live.
+2. Media requests send only the `d` cookie (as asked), and only to Slack hosts; GET, https only, host allowlist `*.slack.com`, `*.slack-edge.com`, `*.slack-files.com`, plus `secure.gravatar.com` and `i0.wp.com`, `i1.wp.com`, `i2.wp.com` (gravatar's default-avatar redirect) without cookie; redirects followed manually only within the allowlist, max 3. Alt: also send the xoxc token as Bearer for `files.slack.com`. Cost: one header if files return the login page live.
 3. Disk cache: `<data dir>/media/`, file name = hex sha256 of the URL, no URL or index stored, cap 300 MB, evicted oldest-access first when a write passes the cap (access time = file mtime, touched on read). Alt: SQLite index. Cost: contained in one module.
 4. Image preview box: max 360 x 360 at 100% (aspect kept, never upscaled), radius 8, hairline border; file card 360 wide, 56 tall, radius 8, icon 36, name in bold body, size and type below. Derived, Slack's numbers not measured. Cost: constants.
 5. Custom emoji: 22 in text, 16 in reactions, picker cell as standard emoji. Unknown custom emoji still show as `:name:`.
@@ -62,7 +62,7 @@ Cross-cutting answers (plan review):
 - [x] done
 Files: `crates/slack-api/src/{client.rs,types.rs}`, `tests/client.rs`, `tests/fixtures/`; struct literals in `crates/core/src/demo.rs` and `crates/core/tests/{sync,realtime}.rs` fixed for new fields.
 Interfaces:
-- `Client::get_media(&self, url: &str, max_bytes: usize) -> Result<Vec<u8>, MediaError>` (own error type; `Error` and `user_message` unchanged). Ruling 2. Cookie only to Slack hosts; gravatar allowed without cookie. Loopback allowed only when `api_base` is loopback. reqwest errors mapped with `.without_url()`. Content-length checked and body capped.
+- `Client::get_media(&self, url: &str, max_bytes: usize) -> Result<Media, MediaError>`, `Media { bytes: Vec<u8>, content_type: Option<String> }` (own error type; `Error` and `user_message` unchanged). Ruling 2. Cookie only to Slack hosts; gravatar and wp.com allowed without cookie. Loopback allowed only when `api_base` is loopback. reqwest errors mapped with `.without_url()`. Content-length checked and body capped.
 - `Client::emoji_list(&self) -> Result<EmojiList, Error>`; `EmojiList { emoji: HashMap<String, EmojiValue> }`, `enum EmojiValue { Url(String), Alias(String) }`.
 - `RawMessage.files: Vec<RawFile>` and the matching public `Message` field; `RawProfile.image_48`, `image_72` and the public `User` field; same in `client.userBoot` users if present. `RawFile { id, name, title, mimetype, filetype, size, url_private, url_private_download, thumb_360, thumb_480, thumb_720, thumb_360_w, thumb_360_h, thumb_480_w, thumb_480_h, thumb_720_w, thumb_720_h, original_w, original_h }`, all optional but id.
 Tests: `get_media_sends_cookie_to_slack_hosts_only`, `get_media_rejects_foreign_host`, `get_media_follows_redirect_within_allowlist_only`, `get_media_caps_size`, `get_media_error_hides_query_and_cookie`, `emoji_list_parses_urls_and_aliases`, `history_parses_files`, `users_info_parses_avatar`.
@@ -173,3 +173,7 @@ Acceptance: `cargo test --workspace` still runs the seam tests; plain `cargo bui
 
 ## Rulings log (added during the run)
 
+- T1 · Media uses a second HTTP client with no default cookie; the `d` cookie is added per request, Slack hosts only, rechecked per redirect hop. Only subdomains of the Slack domains match, URLs with userinfo are refused.
+- T1 · Public type `slack_api::File`; `User.avatar_url` = `image_72`, else `image_48`. `client.userBoot` has only the self user.
+- T1 review · Gravatar default avatars redirect to `i0/i1/i2.wp.com`: allowed without cookie. `get_media` returns `Media { bytes, content_type }` so T2 can reject Slack's HTML login page. Media timeout is connect + idle read, not total.
+- T1 review followup · cookie goes to any `*.slack.com` host incl. other workspaces' subdomains (ruling 2 as written) · alt: restrict to the team's own host plus files/edge hosts · cost: small.
