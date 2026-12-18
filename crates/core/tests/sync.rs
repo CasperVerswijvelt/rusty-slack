@@ -65,6 +65,9 @@ struct Fake {
     /// When set, every write waits for a permit after it is recorded.
     write_gate: Option<Arc<Semaphore>>,
     posted: Arc<AtomicUsize>,
+    /// `emoji.list` fails this many more times, then answers `emoji`.
+    emoji_failures: Arc<AtomicUsize>,
+    emoji: Vec<(String, slack_api::EmojiValue)>,
 }
 
 impl Fake {
@@ -125,6 +128,18 @@ impl SlackSource for Fake {
             return Err(slack_api::Error::Decode(e));
         }
         Ok(self.boot.clone())
+    }
+    async fn emoji_list(&self) -> slack_api::Result<slack_api::EmojiList> {
+        let failing = self
+            .emoji_failures
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok();
+        if failing {
+            return Err(http_error().await);
+        }
+        Ok(slack_api::EmojiList {
+            emoji: self.emoji.iter().cloned().collect(),
+        })
     }
     async fn counts(&self) -> slack_api::Result<Counts> {
         let now = self.counts_now.lock().unwrap().clone();
@@ -380,6 +395,8 @@ fn fake(auth: AuthResult) -> Fake {
         write_errors: Arc::default(),
         write_gate: None,
         posted: Arc::default(),
+        emoji_failures: Arc::default(),
+        emoji: vec![],
     }
 }
 
@@ -676,6 +693,32 @@ fn refresh_after_error_recovers_to_ready() {
     core.send(Command::Refresh);
     let v = wait_for(&core, &rx, |v| v.status == Status::Ready);
     assert_eq!(row_names(&v, 0), ["general", "news"]);
+}
+
+#[test]
+fn emoji_list_retries_after_failure() {
+    let mut f = fake(AuthResult::Ok);
+    f.emoji_failures = Arc::new(AtomicUsize::new(1));
+    f.emoji = vec![(
+        "party".into(),
+        slack_api::EmojiValue::Url(
+            "https://emoji.slack-edge.com/T/party/1.png?t=xoxe-secret".into(),
+        ),
+    )];
+    let (core, rx) = start(Store::open_in_memory().unwrap(), f);
+    // The sidebar does not wait for the failed list.
+    let v = wait_for(&core, &rx, |v| v.status == Status::Ready);
+    assert!(v.custom_emoji.is_empty());
+
+    core.send(Command::Refresh);
+    let v = wait_for(&core, &rx, |v| !v.custom_emoji.is_empty());
+    // The file token never reaches the key.
+    assert_eq!(
+        v.custom_emoji.resolve("party"),
+        Some(CustomTarget::Image(MediaKey(
+            "https://emoji.slack-edge.com/T/party/1.png".into()
+        )))
+    );
 }
 
 #[test]

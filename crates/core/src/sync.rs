@@ -1143,7 +1143,7 @@ pub(crate) async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, refetch_sel
     }
 }
 
-async fn sync_inner<S: SlackSource + 'static>(ctx: &Ctx<S>) -> Result<(), SyncError> {
+async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), SyncError> {
     let src = &ctx.source;
     let auth = src.auth_test().await?;
     // Later calls go to the team url `auth.test` gives, if it is Slack's.
@@ -1151,10 +1151,9 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Ctx<S>) -> Result<(), SyncEr
     if let Some(api) = &accepted {
         src.set_api_base(api.clone());
     }
-    let (boot, counts, ()) = tokio::try_join!(src.user_boot(), src.counts(), async {
-        refresh_emoji(ctx).await;
-        Ok::<(), slack_api::Error>(())
-    })?;
+    // Off the critical path: the sidebar does not wait for it, a failed sync does not drop it.
+    tokio::spawn(refresh_emoji(ctx.clone()));
+    let (boot, counts) = tokio::try_join!(src.user_boot(), src.counts())?;
     let (mut convs, unexplained) = merge(&boot, &counts, &auth.user_id);
     if convs.is_empty() && unexplained {
         return Err(SyncError::Unreadable);
@@ -1193,9 +1192,9 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Ctx<S>) -> Result<(), SyncEr
     Ok(())
 }
 
-/// Fetches `emoji.list` once per launch into the cache and the model. A failure keeps what
-/// the cache had and tries again at the next sync.
-async fn refresh_emoji<S: SlackSource + 'static>(ctx: &Ctx<S>) {
+/// Fetches `emoji.list` once per launch into the cache and the model. The flag stays set
+/// only after a success: a failure keeps what the cache had and tries again at the next sync.
+async fn refresh_emoji<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     if ctx.emoji_fetched.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -1217,6 +1216,7 @@ async fn refresh_emoji<S: SlackSource + 'static>(ctx: &Ctx<S>) {
         .lock()
         .unwrap()
         .set_emoji(CustomEmoji::from_pairs(pairs));
+    ctx.publish();
 }
 
 async fn open_channel<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String) {

@@ -71,9 +71,14 @@ fn skin_tone(s: &str) -> Option<emojis::SkinTone> {
     })
 }
 
+/// The standard emoji `name` stands for, by shortcode or Slack alias.
+pub(crate) fn standard(name: &str) -> Option<&'static emojis::Emoji> {
+    emojis::get_by_shortcode(name)
+        .or_else(|| emojis::get_by_shortcode(emoji_alias::canonical(name)))
+}
+
 fn unicode(base: &str, tone: Option<emojis::SkinTone>) -> Option<String> {
-    let e = emojis::get_by_shortcode(base)
-        .or_else(|| emojis::get_by_shortcode(emoji_alias::canonical(base)))?;
+    let e = standard(base)?;
     let e = tone.and_then(|t| e.with_skin_tone(t)).unwrap_or(e);
     Some(e.as_str().to_string())
 }

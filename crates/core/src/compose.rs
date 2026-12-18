@@ -95,10 +95,29 @@ pub fn edit_changed(original_raw: &str, new_text: &str) -> bool {
     encode_outgoing(new_text).as_deref() != Some(original_raw.trim())
 }
 
-/// Custom emoji, then standard ones, whose shortcode contains `query` (case-insensitive,
-/// colons ignored): those starting with it first, then alphabetical. Each standard emoji once,
-/// under its best matching shortcode. An empty query gives the first `limit` in the emoji
-/// set's own order after the custom ones.
+/// How well `name` (lower case) matches `q`: 0 exact, 1 prefix, 2 a word start, 3 contains.
+fn tier(name: &str, q: &str) -> Option<u8> {
+    if name == q {
+        return Some(0);
+    }
+    if name.starts_with(q) {
+        return Some(1);
+    }
+    let word_start = name
+        .match_indices(q)
+        .any(|(i, _)| name[..i].ends_with(['_', '-', '+']));
+    if word_start {
+        Some(2)
+    } else {
+        name.contains(q).then_some(3)
+    }
+}
+
+/// Custom and standard emoji whose shortcode contains `query` (case-insensitive, colons
+/// ignored), ranked across both sets: exact, prefix, word start, contains; within a tier
+/// custom first, then alphabetical. Each standard emoji once, under its best matching
+/// shortcode. An empty query gives the standard emoji in the set's own order, then at most a
+/// third of `limit` custom ones.
 pub fn search_emoji(query: &str, limit: usize, custom: &CustomEmoji) -> Vec<EmojiRef> {
     let q = query.trim().trim_matches(':').to_lowercase();
     let emoji = |name: &str, e: &emojis::Emoji| EmojiRef {
@@ -106,34 +125,28 @@ pub fn search_emoji(query: &str, limit: usize, custom: &CustomEmoji) -> Vec<Emoj
         unicode: Some(e.as_str().to_string()),
         custom: None,
     };
-    let mut out = custom.search(&q);
-    out.truncate(limit);
-    let limit = limit - out.len();
+    let found_custom = custom.search(&q);
     if q.is_empty() {
-        out.extend(
-            emojis::iter()
-                .filter_map(|e| Some(emoji(e.shortcode()?, e)))
-                .take(limit),
-        );
+        let reserved = found_custom.len().min(limit / 3);
+        let mut out: Vec<EmojiRef> = emojis::iter()
+            .filter_map(|e| Some(emoji(e.shortcode()?, e)))
+            .take(limit - reserved)
+            .collect();
+        out.extend(found_custom.into_iter().take(reserved).map(|(_, r)| r));
         return out;
     }
-    let mut found: Vec<(bool, &str, &emojis::Emoji)> = emojis::iter()
-        .filter_map(|e| {
-            let mut codes = e.shortcodes().filter(|s| s.contains(&q));
-            let first = codes.next()?;
-            let best = std::iter::once(first)
-                .chain(codes)
-                .find(|s| s.starts_with(&q))
-                .unwrap_or(first);
-            Some((!best.starts_with(&q), best, e))
-        })
+    // (tier, standard, name, ref)
+    let mut found: Vec<(u8, bool, String, EmojiRef)> = found_custom
+        .into_iter()
+        .filter_map(|(low, r)| Some((tier(low, &q)?, false, low.to_string(), r)))
         .collect();
-    found.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
-    out.extend(
-        found
-            .into_iter()
-            .take(limit)
-            .map(|(_, name, e)| emoji(name, e)),
-    );
-    out
+    found.extend(emojis::iter().filter_map(|e| {
+        let (t, best) = e
+            .shortcodes()
+            .filter_map(|s| Some((tier(s, &q)?, s)))
+            .min()?;
+        Some((t, true, best.to_string(), emoji(best, e)))
+    }));
+    found.sort_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)));
+    found.into_iter().take(limit).map(|f| f.3).collect()
 }

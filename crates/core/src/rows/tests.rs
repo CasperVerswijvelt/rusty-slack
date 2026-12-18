@@ -354,3 +354,42 @@ fn rows_rebuild_when_emoji_list_arrives() {
     )]));
     assert!(custom(&mut m), "the row was built again with the list");
 }
+
+#[test]
+fn custom_reaction_row_carries_the_image() {
+    let mut m = Model {
+        self_id: Some(ME.into()),
+        convs: vec![conv(CH, "general")],
+        ..Model::default()
+    };
+    m.set_emoji(CustomEmoji::from_pairs([
+        ("a".to_string(), "alias:b".to_string()),
+        (
+            "b".to_string(),
+            "https://emoji.slack-edge.com/T/b/1.png".to_string(),
+        ),
+    ]));
+    let mut r = rec(1_700_000_000, "U1", "hi");
+    r.reactions = vec![
+        slack_store::ReactionRecord {
+            name: "a".into(),
+            count: 1,
+            users: vec![],
+        },
+        slack_store::ReactionRecord {
+            name: "thumbsup".into(),
+            count: 1,
+            users: vec![],
+        },
+    ];
+    m.open(CH.into(), vec![r], false);
+    let v = m.view(chrono_tz::Europe::Brussels);
+    let reactions = &v.messages[0].reactions;
+    assert_eq!(
+        reactions[0].emoji.custom,
+        Some(crate::media::MediaKey(
+            "https://emoji.slack-edge.com/T/b/1.png".into()
+        ))
+    );
+    assert!(reactions[1].emoji.custom.is_none() && reactions[1].emoji.unicode.is_some());
+}

@@ -802,9 +802,6 @@ fn custom_emoji_alias_chain_resolves() {
         e.custom,
         Some(MediaKey("https://emoji.slack-edge.com/T/c/1.png".into()))
     );
-    // Reactions resolve the same way.
-    let r = emoji_ref_with_names("a", &names);
-    assert_eq!(r, e);
     // Six hops are one too many.
     let long = Custom(custom(&[
         ("h0", "alias:h1"),
@@ -817,18 +814,6 @@ fn custom_emoji_alias_chain_resolves() {
     ]));
     assert!(emoji_of(&long, ":h0:").is_none());
     assert!(emoji_of(&long, ":h1:").is_some());
-}
-
-fn emoji_ref_with_names(name: &str, names: &Custom) -> EmojiRef {
-    let target = names.custom_emoji(name);
-    match target {
-        Some(CustomTarget::Image(k)) => EmojiRef {
-            name: name.into(),
-            unicode: None,
-            custom: Some(k),
-        },
-        _ => emoji_ref(name),
-    }
 }
 
 #[test]
@@ -857,13 +842,41 @@ fn search_emoji_includes_custom() {
         ("vibing", "alias:demo-dance"),
         ("xbroken", "alias:alias-cycle"),
     ]);
-    let found = search_emoji("dance", 10, &c);
+    let found = search_emoji("demo", 10, &c);
     assert_eq!(found[0].name, "demo-dance");
     assert!(found[0].custom.is_some());
     assert!(search_emoji("vib", 10, &c)[0].custom.is_some());
     assert!(search_emoji("xbroken", 10, &c).is_empty());
-    // Custom first, then standard; the limit covers both.
+    // Standard first; a third of the limit is kept for custom.
     let all = search_emoji("", 3, &c);
     assert_eq!(all.len(), 3);
-    assert!(all[0].custom.is_some() && all[1].custom.is_some() && all[2].custom.is_none());
+    assert!(all[0].custom.is_none() && all[1].custom.is_none() && all[2].custom.is_some());
+}
+
+#[test]
+fn search_ranks_exact_standard_over_custom_contains() {
+    let c = custom(&[("partysmile", "https://emoji.slack-edge.com/T/p/1.png")]);
+    let found = search_emoji("smile", 5, &c);
+    assert_eq!(found[0].name, "smile");
+    assert!(found[0].custom.is_none());
+    // Custom wins a tie within a tier.
+    let c = custom(&[("smile", "https://emoji.slack-edge.com/T/s/1.png")]);
+    assert!(search_emoji("smile", 5, &c)[0].custom.is_some());
+}
+
+#[test]
+fn search_keeps_standard_with_many_custom() {
+    let c = CustomEmoji::from_pairs((0..300).map(|i| {
+        (
+            format!("zzcat{i}"),
+            "https://emoji.slack-edge.com/T/c/1.png".to_string(),
+        )
+    }));
+    let found = search_emoji("cat", 20, &c);
+    assert_eq!(found[0].name, "cat");
+    assert!(found.iter().filter(|e| e.custom.is_none()).count() > 1);
+    let empty = search_emoji("", 30, &c);
+    assert_eq!(empty.len(), 30);
+    assert_eq!(empty.iter().filter(|e| e.custom.is_some()).count(), 10);
+    assert!(empty[0].custom.is_none());
 }
