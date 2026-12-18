@@ -541,3 +541,31 @@ fn search_emoji_matches_shortcode_substring() {
     unique.dedup();
     assert_eq!(unique.len(), 10);
 }
+
+#[test]
+fn rows_carry_their_thread_root() {
+    let parent = MessageRecord {
+        thread_ts: Some("1000.000100".into()),
+        reply_count: 1,
+        ..msg(1000, Some("U1"), "parent")
+    };
+    let broadcast = MessageRecord {
+        thread_ts: Some("1000.000100".into()),
+        subtype: Some("thread_broadcast".into()),
+        ..msg(1010, Some("U2"), "also here")
+    };
+    let plain = msg(1020, Some("U2"), "plain");
+    let rows = rows_for(&[parent, broadcast, plain], None);
+    let roots: Vec<_> = rows.iter().map(|r| r.thread_ts.as_deref()).collect();
+    assert_eq!(roots, [Some("1000.000100"), Some("1000.000100"), None]);
+}
+
+#[test]
+fn edit_changed_compares_what_would_be_sent() {
+    let raw = "a &lt; b &amp; <@U1>";
+    assert!(!edit_changed(raw, &edit_text(raw)));
+    assert!(!edit_changed(raw, "  a < b & <@U1>\n"));
+    assert!(edit_changed(raw, "a < b & <@U2>"));
+    assert!(edit_changed(raw, "a &lt; b & <@U1>"));
+    assert!(edit_changed(raw, "  "));
+}

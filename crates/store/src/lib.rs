@@ -342,18 +342,23 @@ impl Store {
     }
 
     /// Stores a fetched thread: drops cached replies of `thread_ts` that Slack
-    /// no longer has, then inserts `m` (parent and replies).
+    /// no longer has, then inserts `m` (parent and replies). `upto`: the newest reply fetched
+    /// when the fetch stopped early; replies after it stay. `None`: the whole thread was
+    /// fetched. Broadcast replies stay: the channel history owns them.
     pub fn replace_thread(
         &self,
         channel: &str,
         thread_ts: &str,
         m: &[MessageRecord],
+        upto: Option<&str>,
     ) -> Result<()> {
         let keys: Vec<i64> = m.iter().map(|r| ts_key(&r.ts)).collect::<Result<_>>()?;
+        let upto = upto.map(ts_key).transpose()?.unwrap_or(i64::MAX);
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
-            "DELETE FROM messages WHERE channel = ?1 AND thread_ts = ?2 AND ts != ?2",
-            params![channel, thread_ts],
+            "DELETE FROM messages WHERE channel = ?1 AND thread_ts = ?2 AND ts != ?2
+             AND ts_key <= ?3 AND (subtype IS NULL OR subtype != 'thread_broadcast')",
+            params![channel, thread_ts, upto],
         )?;
         insert_messages(&tx, channel, m, &keys)?;
         tx.commit()?;

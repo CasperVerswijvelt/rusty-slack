@@ -2,7 +2,7 @@
 
 use crate::compose::encode_outgoing;
 use crate::demo::{self, DemoSource};
-use crate::model::{Model, ReadState, Thread};
+use crate::model::{Model, ReadState, Thread, insert_sorted};
 use crate::realtime;
 use crate::source::{SessionClient, SlackSource, Source, api_base};
 use crate::view::{MessageRow, SidebarSection, ThreadView, ts_num};
@@ -819,32 +819,26 @@ fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: Stri
 }
 
 /// Adds or removes the signed-in user's reaction at once; stores it once Slack confirms,
-/// puts the old reactions back if not.
+/// undoes it if not.
 fn toggle_reaction<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
     ts: String,
     name: String,
 ) {
-    let mut before = None;
-    let add;
-    {
+    let (me, add) = {
         let mut m = ctx.model.lock().unwrap();
         let Some(me) = m.self_id.clone() else { return };
-        let Some(add_it) = m.find(&channel, &ts).map(|r| {
+        let Some(add) = m.find(&channel, &ts).map(|r| {
             !r.reactions
                 .iter()
                 .any(|r| r.name == name && r.users.contains(&me))
         }) else {
             return;
         };
-        add = add_it;
-        m.update(&channel, &ts, |r| {
-            before = Some(r.reactions.clone());
-            toggle(&mut r.reactions, &name, &me, add);
-        });
-    }
-    let Some(before) = before else { return };
+        m.update(&channel, &ts, |r| toggle(&mut r.reactions, &name, &me, add));
+        (me, add)
+    };
     ctx.publish();
     let ctx = ctx.clone();
     tokio::spawn(async move {
@@ -861,7 +855,16 @@ fn toggle_reaction<S: SlackSource + 'static>(
                 ctx.store_message(rec);
             }
             Err(e) => {
-                m.update(&channel, &ts, |r| r.reactions = before.clone());
+                // Undoes this toggle only: other reactions changed meanwhile stay.
+                m.update(&channel, &ts, |r| {
+                    let listed = r
+                        .reactions
+                        .iter()
+                        .any(|x| x.name == name && x.users.contains(&me));
+                    if listed == add {
+                        toggle(&mut r.reactions, &name, &me, !add);
+                    }
+                });
                 drop(m);
                 ctx.fail(e.into());
             }
@@ -1059,9 +1062,11 @@ async fn open_channel<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String) {
 }
 
 /// Fetches the latest messages and their unknown authors, drops cached
-/// messages Slack no longer has, then publishes. Returns true when the fetch
-/// worked but the last full sync did not: the caller should sync again.
+/// messages Slack no longer has, then publishes. Messages that arrive meanwhile stay (D29).
+/// Returns true when the fetch worked but the last full sync did not: the caller should sync
+/// again.
 pub(crate) async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: String) -> bool {
+    let fetch = ctx.model.lock().unwrap().begin_fetch(&id, None);
     let r = async {
         let page = ctx
             .source
@@ -1071,11 +1076,13 @@ pub(crate) async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: St
         // The page covers everything from its oldest message on, or the
         // whole history when there is no more.
         let oldest = recs.first();
+        let arrived = ctx.model.lock().unwrap().arrivals(fetch, &recs);
         let cached_older = {
             let store = ctx.store.lock().unwrap();
             if !page.has_more || oldest.is_some() {
                 let from = oldest.map(|m| m.ts.as_str()).filter(|_| page.has_more);
-                store.replace_messages(&id, &recs, from)?;
+                let all: Vec<_> = recs.iter().chain(&arrived).cloned().collect();
+                store.replace_messages(&id, &all, from)?;
             }
             cached_before(&store, &id, oldest)?
         };
@@ -1084,7 +1091,8 @@ pub(crate) async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: St
         ctx.add_users(fetched)?;
         let mut m = ctx.model.lock().unwrap();
         if m.selected.as_deref() == Some(id.as_str()) {
-            m.merge_latest(recs, page.has_more, cached_older);
+            let arrived = m.arrivals(fetch, &recs);
+            m.merge_latest(recs, page.has_more, cached_older, arrived);
         }
         let resync = !ctx.sync_ok.load(Ordering::SeqCst);
         if !resync && matches!(m.status, Status::Offline | Status::Error(_)) {
@@ -1093,6 +1101,7 @@ pub(crate) async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: St
         Ok::<bool, SyncError>(resync)
     }
     .await;
+    ctx.model.lock().unwrap().end_fetch(fetch);
     match r {
         Ok(resync) => {
             ctx.publish();
@@ -1190,16 +1199,29 @@ async fn open_thread<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String
     }
 }
 
+/// Fetches all of thread `ts` (D31) and stores it (D30). Replies that arrive meanwhile stay.
 pub(crate) async fn fetch_thread<S: SlackSource + 'static>(
     ctx: &Ctx<S>,
     channel: &str,
     ts: &str,
 ) -> Result<(), SyncError> {
+    let fetch = ctx.model.lock().unwrap().begin_fetch(channel, Some(ts));
+    let r = fetch_thread_inner(ctx, channel, ts, fetch).await;
+    ctx.model.lock().unwrap().end_fetch(fetch);
+    r
+}
+
+async fn fetch_thread_inner<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    channel: &str,
+    ts: &str,
+    fetch: u64,
+) -> Result<(), SyncError> {
     let mut msgs = Vec::new();
     let mut seen = HashSet::new();
     let mut replies = 0;
     let mut cursor: Option<String> = None;
-    loop {
+    let more = loop {
         let page = ctx
             .source
             .replies(channel, ts, THREAD_PAGE, cursor.as_deref())
@@ -1213,9 +1235,9 @@ pub(crate) async fn fetch_thread<S: SlackSource + 'static>(
         }
         match page.next_cursor {
             Some(next) if page.has_more && replies < THREAD_CAP => cursor = Some(next),
-            _ => break,
+            _ => break page.has_more,
         }
-    }
+    };
     let mut recs = records(channel, msgs);
     let mut kept = 0;
     recs.retain(|m| {
@@ -1223,16 +1245,24 @@ pub(crate) async fn fetch_thread<S: SlackSource + 'static>(
         kept += usize::from(reply);
         !reply || kept <= THREAD_CAP
     });
+    // Stopped at the cap: replies after the newest kept one stay cached.
+    let upto = (more || kept > THREAD_CAP).then(|| recs.last().map_or(ts, |m| m.ts.as_str()));
+    let arrived = ctx.model.lock().unwrap().arrivals(fetch, &recs);
+    let all: Vec<_> = recs.iter().chain(&arrived).cloned().collect();
     ctx.store
         .lock()
         .unwrap()
-        .replace_thread(channel, ts, &recs)?;
+        .replace_thread(channel, ts, &all, upto)?;
     let missing = ctx.known_users(authors(&recs))?;
     let fetched = fetch_users(&ctx.source, missing).await?;
     ctx.add_users(fetched)?;
     let mut m = ctx.model.lock().unwrap();
+    let arrived = m.arrivals(fetch, &recs);
     if let Some(t) = m.thread.as_mut().filter(|t| t.is(channel, ts)) {
         t.messages.set(recs);
+        for rec in arrived {
+            insert_sorted(&mut t.messages, rec);
+        }
     }
     Ok(())
 }

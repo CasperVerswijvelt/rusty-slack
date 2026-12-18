@@ -273,3 +273,5 @@ Model: opus
 ## Review log
 
 (rounds, grades, findings and how each closed)
+
+- Round 1 (head 05426b0): 2 blockers, 5 majors, minors; full gate green (224 tests). Fix wave 1 part 1 (core): commit "Review round 1 fixes, part 1: core, store, api"; refetches keep messages that arrive meanwhile, late echoes match by posted ts, reaction revert undoes one toggle, `MessageRow.thread_ts`, `edit_changed`.

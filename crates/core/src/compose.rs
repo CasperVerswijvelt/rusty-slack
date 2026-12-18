@@ -88,6 +88,12 @@ pub fn edit_text(raw: &str) -> String {
     out
 }
 
+/// Whether saving `new_text` (as typed in the edit field) changes the message whose raw text is
+/// `original_raw`: what would be sent differs. Blank text counts as a change.
+pub fn edit_changed(original_raw: &str, new_text: &str) -> bool {
+    encode_outgoing(new_text).as_deref() != Some(original_raw.trim())
+}
+
 /// Standard emoji whose shortcode contains `query` (case-insensitive, colons ignored): those
 /// starting with it first, then alphabetical. Each emoji once, under its best matching
 /// shortcode. An empty query gives the first `limit` in the emoji set's own order.

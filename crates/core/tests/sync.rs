@@ -2507,3 +2507,58 @@ async fn viewed_latest_skips_when_already_read() {
     tokio::time::sleep(Duration::from_secs(5)).await;
     assert!(writes.lock().unwrap().is_empty());
 }
+
+#[test]
+fn toggle_reaction_reverts_on_error() {
+    let gate = Arc::new(Semaphore::new(0));
+    let mut f = writes_fake();
+    f.write_gate = Some(gate.clone());
+    f.write_errors.lock().unwrap().insert("react");
+    let (core, rx) = ready_on(Store::open_in_memory().unwrap(), f, "C1", 2);
+    let pills = |v: &ViewState| -> Vec<(String, u32, bool)> {
+        v.messages[0]
+            .reactions
+            .iter()
+            .map(|r| (r.emoji.name.clone(), r.count, r.mine))
+            .collect()
+    };
+    for name in ["+1", "tada"] {
+        core.send(Command::ToggleReaction {
+            channel: "C1".into(),
+            ts: HELLO.into(),
+            name: name.into(),
+        });
+    }
+    let v = wait_for(&core, &rx, |v| v.messages[0].reactions.len() == 2);
+    assert_eq!(
+        pills(&v),
+        [("+1".to_string(), 2, true), ("tada".to_string(), 1, true)]
+    );
+    gate.add_permits(2);
+    let v = wait_for(&core, &rx, |v| {
+        v.messages[0].reactions.len() == 1 && v.messages[0].reactions[0].count == 1
+    });
+    assert_eq!(pills(&v), [("+1".to_string(), 1, false)]);
+    assert!(matches!(v.status, Status::Error(_)), "{:?}", v.status);
+}
+
+#[test]
+fn mark_read_reverts_on_error() {
+    let gate = Arc::new(Semaphore::new(0));
+    let mut f = writes_fake();
+    f.write_gate = Some(gate.clone());
+    f.write_errors.lock().unwrap().insert("mark");
+    f.history.insert(
+        "C2".into(),
+        page(&[("1700000500.000100", "U2", "b")], false),
+    );
+    let (core, rx) = ready_on(Store::open_in_memory().unwrap(), f, "C2", 1);
+    core.send(Command::MarkRead {
+        channel: "C2".into(),
+    });
+    wait_for(&core, &rx, |v| !c2_row(v).unread);
+    gate.add_permits(1);
+    let v = wait_for(&core, &rx, |v| c2_row(v).unread);
+    assert_eq!(c2_row(&v).mentions, 2);
+    assert!(matches!(v.status, Status::Error(_)), "{:?}", v.status);
+}

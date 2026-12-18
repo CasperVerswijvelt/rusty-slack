@@ -463,6 +463,7 @@ fn replace_thread_drops_replies_deleted_elsewhere() {
             reply("300.000001", "200.000001", "r1"),
             reply("600.000001", "200.000001", "r3"),
         ],
+        None,
     )
     .unwrap();
     let got: Vec<_> = s
@@ -474,4 +475,41 @@ fn replace_thread_drops_replies_deleted_elsewhere() {
     assert_eq!(got, ["parent v2", "r1", "r3"]);
     assert_eq!(s.thread_messages("C1", "150.000001").unwrap().len(), 1);
     assert_eq!(texts(&s, "C1"), ["parent v2", "top"]);
+}
+
+#[test]
+fn replace_thread_keeps_rows_beyond_fetched_range_and_broadcasts() {
+    let s = Store::open_in_memory().unwrap();
+    let mut broadcast = reply("350.000001", "200.000001", "broadcast");
+    broadcast.subtype = Some("thread_broadcast".into());
+    s.put_messages(
+        "C1",
+        &[
+            parent("200.000001", "parent"),
+            reply("300.000001", "200.000001", "r1"),
+            broadcast,
+            reply("400.000001", "200.000001", "deleted"),
+            reply("700.000001", "200.000001", "past the cap"),
+        ],
+    )
+    .unwrap();
+    // A capped fetch: replies up to 500 only.
+    s.replace_thread(
+        "C1",
+        "200.000001",
+        &[
+            parent("200.000001", "parent"),
+            reply("300.000001", "200.000001", "r1"),
+            reply("500.000001", "200.000001", "r2"),
+        ],
+        Some("500.000001"),
+    )
+    .unwrap();
+    let got: Vec<_> = s
+        .thread_messages("C1", "200.000001")
+        .unwrap()
+        .into_iter()
+        .map(|m| m.text)
+        .collect();
+    assert_eq!(got, ["parent", "r1", "broadcast", "r2", "past the cap"]);
 }

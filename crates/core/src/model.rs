@@ -8,7 +8,11 @@ use crate::view::{
 };
 use slack_api::{ConversationCounts, Counts};
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecord};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use tokio::time::Instant;
+
+/// How many posted messages are remembered to recognise their late echo (D33).
+const RECENT_POSTS: usize = 64;
 
 #[derive(Default)]
 pub(crate) struct Model {
@@ -44,6 +48,37 @@ pub(crate) struct Model {
     pub link_gen: u64,
     /// Disconnected for 3 s (D21).
     pub connecting_banner: bool,
+    /// Refetches in flight, with the messages that arrived meanwhile (D29).
+    pub fetches: Vec<Fetch>,
+    pub next_fetch: u64,
+    /// Messages Slack confirmed posting, newest last: (channel, ts). A later echo of one of
+    /// them changes nothing (D33).
+    pub recent_posts: VecDeque<(String, String)>,
+    /// When a message last asked for a sync for a conversation the sidebar lacks, by id.
+    pub unknown_synced: HashMap<String, Instant>,
+}
+
+/// A latest-page (`thread`: `None`) or thread refetch in flight. Messages that arrive while it
+/// runs are kept, whatever the fetched page holds.
+pub(crate) struct Fetch {
+    id: u64,
+    channel: String,
+    thread: Option<String>,
+    arrived: Vec<MessageRecord>,
+}
+
+impl Fetch {
+    /// Whether `rec` belongs to what this fetch replaces.
+    fn covers(&self, rec: &MessageRecord) -> bool {
+        if rec.channel != self.channel {
+            return false;
+        }
+        let root = rec.thread_ts.as_deref().filter(|t| *t != rec.ts);
+        match &self.thread {
+            None => root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast"),
+            Some(t) => root == Some(t.as_str()),
+        }
+    }
 }
 
 /// A message being sent, or one that failed: the user's only copy of its text.
@@ -237,6 +272,12 @@ impl Model {
     /// it is already there (D33). Returns the thread parent whose reply count went up.
     pub fn posted(&mut self, id: u64, rec: MessageRecord) -> Option<MessageRecord> {
         self.local.retain(|l| l.id != id);
+        if self.recent_posts.len() == RECENT_POSTS {
+            self.recent_posts.pop_front();
+        }
+        self.recent_posts
+            .push_back((rec.channel.clone(), rec.ts.clone()));
+        self.arrived(&rec);
         let channel = rec.channel.clone();
         let root = rec.thread_ts.clone().filter(|t| *t != rec.ts);
         let in_channel = root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast");
@@ -270,23 +311,63 @@ impl Model {
     }
 
     /// Hides the pending message the own message `rec` echoes (D33): the oldest unsent one in
-    /// its conversation and thread, by text first.
+    /// its conversation and thread with the same text. The echo of a message already posted
+    /// changes nothing.
     pub fn echoed(&mut self, rec: &MessageRecord) {
+        if self
+            .recent_posts
+            .iter()
+            .any(|(c, ts)| *c == rec.channel && *ts == rec.ts)
+        {
+            return;
+        }
         let thread = rec.thread_ts.as_deref().filter(|t| *t != rec.ts);
-        let waiting = |l: &Local| {
+        let at = self.local.iter().position(|l| {
             !l.failed
                 && l.echo.is_none()
                 && l.rec.channel == rec.channel
                 && l.rec.thread_ts.as_deref() == thread
-        };
-        let at = self
-            .local
-            .iter()
-            .position(|l| waiting(l) && l.rec.text == rec.text)
-            .or_else(|| self.local.iter().position(waiting));
+                && l.rec.text == rec.text
+        });
         if let Some(i) = at {
             self.local[i].echo = Some(rec.ts.clone());
         }
+    }
+
+    /// Starts a refetch of `channel`'s latest page (`thread`: `None`) or of a thread; returns
+    /// its id for [`Model::arrivals`] and [`Model::end_fetch`].
+    pub fn begin_fetch(&mut self, channel: &str, thread: Option<&str>) -> u64 {
+        self.next_fetch += 1;
+        self.fetches.push(Fetch {
+            id: self.next_fetch,
+            channel: channel.to_string(),
+            thread: thread.map(str::to_string),
+            arrived: Vec::new(),
+        });
+        self.next_fetch
+    }
+
+    /// A message that arrived live (an event or your own post): refetches in flight keep it.
+    pub fn arrived(&mut self, rec: &MessageRecord) {
+        for f in self.fetches.iter_mut().filter(|f| f.covers(rec)) {
+            f.arrived.retain(|r| r.ts != rec.ts);
+            f.arrived.push(rec.clone());
+        }
+    }
+
+    /// The messages that arrived since refetch `id` began, not in `page`.
+    pub fn arrivals(&self, id: u64, page: &[MessageRecord]) -> Vec<MessageRecord> {
+        self.fetches
+            .iter()
+            .filter(|f| f.id == id)
+            .flat_map(|f| &f.arrived)
+            .filter(|r| page.iter().all(|p| p.ts != r.ts))
+            .cloned()
+            .collect()
+    }
+
+    pub fn end_fetch(&mut self, id: u64) {
+        self.fetches.retain(|f| f.id != id);
     }
 
     /// The open list of `channel` left its newest message: not at the latest until the next
@@ -353,6 +434,13 @@ impl Model {
             self.pending_mark = None;
         }
         let c = self.convs.iter_mut().find(|c| c.id == channel)?;
+        // A late echo of an older cursor: the newer one stands.
+        if c.last_read
+            .as_deref()
+            .is_some_and(|r| ts_num(r) > ts_num(ts))
+        {
+            return None;
+        }
         c.last_read = Some(ts.to_string());
         c.unread = match unread_count {
             Some(n) => n > 0,
@@ -431,6 +519,15 @@ impl Model {
         ts: &str,
         mut f: impl FnMut(&mut MessageRecord),
     ) -> bool {
+        // Copies kept for refetches first, so a value `f` captures ends with a loaded copy.
+        for r in self
+            .fetches
+            .iter_mut()
+            .flat_map(|f| &mut f.arrived)
+            .filter(|r| r.channel == channel && r.ts == ts)
+        {
+            f(r);
+        }
         let mut found = false;
         if self.selected.as_deref() == Some(channel) {
             found |= self.messages.update(ts, &mut f);
@@ -459,6 +556,9 @@ impl Model {
     /// Removes every loaded copy of message `ts`; returns it and whether it was in the
     /// channel rows and in the thread, to put back with [`Model::restore`].
     pub fn remove(&mut self, channel: &str, ts: &str) -> Option<(MessageRecord, bool, bool)> {
+        for f in &mut self.fetches {
+            f.arrived.retain(|r| r.channel != channel || r.ts != ts);
+        }
         let mut found = None;
         let take = |rows: &mut Messages| {
             let at = rows.iter().position(|m| m.ts == ts)?;
@@ -569,26 +669,33 @@ impl Model {
 
     /// Merges the fetched latest page (oldest first) into the shown rows (D29): rows older
     /// than the page stay when the page reaches them; otherwise the page replaces them.
-    /// `cached_older`: the cache holds rows older than the page.
-    pub fn merge_latest(&mut self, page: Vec<MessageRecord>, has_more: bool, cached_older: bool) {
+    /// `cached_older`: the cache holds rows older than the page. `arrived`: messages that came
+    /// in while the page was fetched; they stay.
+    pub fn merge_latest(
+        &mut self,
+        page: Vec<MessageRecord>,
+        has_more: bool,
+        cached_older: bool,
+        arrived: Vec<MessageRecord>,
+    ) {
         if !has_more {
             // The whole history.
             self.messages.set(page);
             self.older.cached = false;
             self.older.on_server = false;
-            return;
+        } else if let Some(from) = page.first().map(|m| ts_num(&m.ts)) {
+            let reaches = self.messages.last().is_some_and(|m| ts_num(&m.ts) >= from);
+            if reaches {
+                let keep = self.messages.partition_point(|m| ts_num(&m.ts) < from);
+                self.messages.splice(keep..self.messages.len(), page);
+            } else {
+                self.messages.set(page);
+                self.older.cached = cached_older;
+                self.older.on_server = true;
+            }
         }
-        let Some(from) = page.first().map(|m| ts_num(&m.ts)) else {
-            return;
-        };
-        let reaches = self.messages.last().is_some_and(|m| ts_num(&m.ts) >= from);
-        if reaches {
-            let keep = self.messages.partition_point(|m| ts_num(&m.ts) < from);
-            self.messages.splice(keep..self.messages.len(), page);
-        } else {
-            self.messages.set(page);
-            self.older.cached = cached_older;
-            self.older.on_server = true;
+        for rec in arrived {
+            insert_sorted(&mut self.messages, rec);
         }
     }
 

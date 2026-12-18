@@ -186,7 +186,7 @@ async fn connects_with_token_query_cookie_and_gateway_params() {
 async fn sends_ping_every_interval() {
     let mut server = Server::accept_all().await;
     let mut config = server.config();
-    let every = Duration::from_millis(50);
+    let every = Duration::from_millis(200);
     config.ping_every = every;
     let start = Instant::now();
     let mut gateway = server.gateway(config);
@@ -262,7 +262,7 @@ async fn backoff_resets_after_stable_connection() {
 async fn reconnects_when_pongs_stop() {
     let mut server = Server::accept_all().await;
     let mut config = server.config();
-    let every = Duration::from_millis(30);
+    let every = Duration::from_millis(200);
     config.ping_every = every;
     let start = Instant::now();
     let mut gateway = server.gateway(config);

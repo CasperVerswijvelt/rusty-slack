@@ -15,6 +15,8 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 /// How long the connection may be down before the "Connecting to Slack" banner shows (D21).
 const BANNER_DELAY: Duration = Duration::from_secs(3);
+/// Messages for a conversation the sidebar lacks ask for a sync at most this often, per id.
+const UNKNOWN_SYNC_EVERY: Duration = Duration::from_secs(180);
 
 /// A stream of gateway events: the real gateway, or a channel a test or the demo feeds.
 /// Dropping it stops the gateway.
@@ -267,15 +269,22 @@ fn on_message<S: SlackSource + 'static>(
     let (to_store, conv, unknown) = {
         let mut m = ctx.model.lock().unwrap();
         if !m.convs.iter().any(|c| c.id == channel) {
-            drop(m);
             // A conversation the sidebar lacks (a new DM): sync lists it when Slack does.
-            tokio::spawn(sync(ctx.clone(), false));
+            let now = tokio::time::Instant::now();
+            m.unknown_synced
+                .retain(|_, at| now.duration_since(*at) < UNKNOWN_SYNC_EVERY);
+            if !m.unknown_synced.contains_key(channel) {
+                m.unknown_synced.insert(channel.to_string(), now);
+                drop(m);
+                tokio::spawn(sync(ctx.clone(), false));
+            }
             return Ok(false);
         }
         let own = m.self_id.is_some() && rec.user == m.self_id;
         if own {
             m.echoed(&rec);
         }
+        m.arrived(&rec);
         let root = rec.thread_ts.clone().filter(|t| *t != rec.ts);
         let in_channel = root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast");
         let at_latest = m.at_latest(channel);
@@ -374,10 +383,21 @@ fn on_reaction<S>(
     add: bool,
 ) -> Result<bool, SyncError> {
     let mut updated: Option<MessageRecord> = None;
-    ctx.model.lock().unwrap().update(channel, ts, |r| {
+    let mut m = ctx.model.lock().unwrap();
+    let own = m.self_id.as_deref() == Some(user);
+    m.update(channel, ts, |r| {
+        let listed = r
+            .reactions
+            .iter()
+            .any(|x| x.name == name && x.users.iter().any(|u| u == user));
+        // The echo of your own change, already applied.
+        if own && listed == add {
+            return;
+        }
         toggle(&mut r.reactions, name, user, add);
         updated = Some(r.clone());
     });
+    drop(m);
     let Some(rec) = updated else {
         return Ok(false);
     };

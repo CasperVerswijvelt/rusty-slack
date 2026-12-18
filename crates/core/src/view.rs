@@ -46,6 +46,9 @@ pub struct MessageRow {
     pub edit_text: Option<String>,
     /// A thread reply also sent to the channel.
     pub broadcast: bool,
+    /// The ts of the thread's root when the message starts a thread or is in one (for a
+    /// broadcast, its parent's); `None` otherwise.
+    pub thread_ts: Option<String>,
     /// The "New" divider sits above this row.
     pub new_divider: bool,
     pub send_state: SendState,
@@ -266,6 +269,7 @@ pub(crate) fn build_row(
         is_own: is_own(m, ctx),
         edit_text: is_own(m, ctx).then(|| edit_text(&m.text)),
         broadcast: m.subtype.as_deref() == Some("thread_broadcast"),
+        thread_ts: m.thread_ts.clone(),
         new_divider,
         send_state: pending.map_or(SendState::Sent, |l| l.1),
         local_id: pending.map(|l| l.0),

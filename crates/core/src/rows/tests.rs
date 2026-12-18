@@ -194,7 +194,7 @@ fn step(rng: &mut Rng, m: &mut Model, removed: &mut Vec<MessageRecord>) {
             if rng.below(2) == 0 {
                 page.pop();
             }
-            m.merge_latest(page, true, false);
+            m.merge_latest(page, true, false, Vec::new());
         }
         13 => {
             let id = rng.pick(&USERS);

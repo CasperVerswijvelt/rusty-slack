@@ -7,7 +7,7 @@ use slack_api::{
 };
 use slack_core::*;
 use slack_store::{Store, WorkspaceRecord};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -31,11 +31,27 @@ struct Fake {
     post_gate: Option<Arc<Semaphore>>,
     /// `post_message` fails.
     post_fails: bool,
+    /// `post_message` fails for these texts.
+    post_fail_texts: Arc<Mutex<HashSet<String>>>,
+    /// When set, `conversation_history` waits for a permit after it is recorded.
+    history_gate: Gate,
+    /// When set, `replies` waits for a permit after it is recorded.
+    replies_gate: Gate,
     posted: AtomicUsize,
     /// Handed out once, at the first `realtime` call.
     realtime: Mutex<Option<Realtime>>,
     /// Team ids `realtime` was asked for.
     realtime_teams: Arc<Mutex<Vec<String>>>,
+}
+
+/// A gate a test can put up after start: calls wait for a permit while it is set.
+type Gate = Arc<Mutex<Option<Arc<Semaphore>>>>;
+
+async fn pass(gate: &Gate) {
+    let g = gate.lock().unwrap().clone();
+    if let Some(g) = g {
+        g.acquire().await.unwrap().forget();
+    }
 }
 
 impl Fake {
@@ -76,6 +92,7 @@ impl SlackSource for Fake {
         _cursor: Option<&str>,
     ) -> slack_api::Result<HistoryPage> {
         self.call(format!("history {channel}"));
+        pass(&self.history_gate).await;
         let h = self.history.lock().unwrap();
         Ok(h.get(channel).cloned().unwrap_or_else(empty_page))
     }
@@ -99,6 +116,7 @@ impl SlackSource for Fake {
         _cursor: Option<&str>,
     ) -> slack_api::Result<HistoryPage> {
         self.call(format!("replies {channel} {ts}"));
+        pass(&self.replies_gate).await;
         let t = self.threads.lock().unwrap();
         Ok(t.get(ts).cloned().unwrap_or_else(empty_page))
     }
@@ -113,7 +131,7 @@ impl SlackSource for Fake {
         if let Some(g) = &self.post_gate {
             g.acquire().await.unwrap().forget();
         }
-        if self.post_fails {
+        if self.post_fails || self.post_fail_texts.lock().unwrap().contains(text) {
             return Err(slack_api::Error::Slack {
                 code: "cant_do_that".into(),
             });
@@ -296,6 +314,9 @@ fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         calls: Arc::default(),
         post_gate: None,
         post_fails: false,
+        post_fail_texts: Arc::default(),
+        history_gate: Arc::default(),
+        replies_gate: Arc::default(),
         posted: AtomicUsize::new(0),
         realtime: Mutex::new(Some(Realtime::from_channel(rx))),
         realtime_teams: Arc::default(),
@@ -1072,4 +1093,246 @@ async fn events_are_written_to_store() {
     assert_eq!(conv("D1").last_read.as_deref(), Some(C));
     drop(r);
     let _ = std::fs::remove_file(&path);
+}
+
+/// Holds every call behind `gate` from now on.
+fn hold(gate: &Gate) {
+    *gate.lock().unwrap() = Some(Arc::new(Semaphore::new(0)));
+}
+
+/// Lets held calls go and stops holding.
+fn release(gate: &Gate) {
+    if let Some(s) = gate.lock().unwrap().take() {
+        s.add_permits(100);
+    }
+}
+
+/// Waits until the fake recorded `want`.
+async fn called(r: &Run, calls: &Arc<Mutex<Vec<String>>>, want: &str) {
+    for _ in 0..200 {
+        if calls.lock().unwrap().iter().any(|c| c == want) {
+            return;
+        }
+        r.settle().await;
+    }
+    panic!("{want} never called: {:?}", calls.lock().unwrap());
+}
+
+async fn reconnect(r: &Run) {
+    r.gateway(GatewayEvent::Disconnected {
+        retry_in: Duration::from_secs(1),
+    });
+    r.gateway(GatewayEvent::Connected);
+}
+
+/// Opens `id` again with its refetch held: the view shows what the cache holds.
+async fn cached_rows(r: &Run, gate: &Gate, id: &str) -> Vec<String> {
+    r.open("C2", 0).await;
+    hold(gate);
+    r.send(Command::OpenChannel(id.into()));
+    let v = r.until(|v| v.selected.as_deref() == Some(id)).await;
+    release(gate);
+    texts(&v.messages)
+}
+
+#[tokio::test(start_paused = true)]
+async fn refetch_keeps_message_arriving_during_fetch() {
+    let (f, gw) = fake();
+    let (calls, gate) = (f.calls.clone(), f.history_gate.clone());
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    hold(&gate);
+    calls.lock().unwrap().clear();
+    reconnect(&r).await;
+    called(&r, &calls, "history C1").await;
+
+    // Slack's page, already read, lacks it.
+    r.event(new_message("C1", msg(C, "U1", "three")));
+    r.until(|v| v.messages.len() == 3).await;
+    release(&gate);
+    r.settle().await;
+    assert_eq!(texts(&r.core.view().messages), ["one", "two", "three"]);
+    assert_eq!(cached_rows(&r, &gate, "C1").await, ["one", "two", "three"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn refetch_keeps_own_post_during_fetch() {
+    let (f, gw) = fake();
+    let (calls, gate) = (f.calls.clone(), f.history_gate.clone());
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    hold(&gate);
+    calls.lock().unwrap().clear();
+    r.send(Command::Refresh);
+    called(&r, &calls, "history C1").await;
+
+    r.send(send_text("C1", "sent now"));
+    r.until(|v| {
+        v.messages.len() == 3 && v.messages.iter().all(|m| m.send_state == SendState::Sent)
+    })
+    .await;
+    release(&gate);
+    r.settle().await;
+    assert_eq!(texts(&r.core.view().messages), ["one", "two", "sent now"]);
+    assert_eq!(
+        cached_rows(&r, &gate, "C1").await,
+        ["one", "two", "sent now"]
+    );
+}
+
+fn thread_rows(v: &ViewState) -> Vec<String> {
+    texts(&v.thread.as_ref().expect("a thread").rows)
+}
+
+#[tokio::test(start_paused = true)]
+async fn thread_refetch_keeps_reply_arriving_during_fetch() {
+    let (f, gw) = fake();
+    f.threads.lock().unwrap().insert(
+        A.into(),
+        thread_page((A, "one"), &[("1700000150.000100", "r1")]),
+    );
+    let (calls, gate) = (f.calls.clone(), f.replies_gate.clone());
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    let open_thread = || Command::OpenThread {
+        channel: "C1".into(),
+        ts: A.into(),
+    };
+    r.send(open_thread());
+    r.until(|v| v.thread.as_ref().is_some_and(|t| t.rows.len() == 2))
+        .await;
+    hold(&gate);
+    calls.lock().unwrap().clear();
+    reconnect(&r).await;
+    called(&r, &calls, &format!("replies C1 {A}")).await;
+
+    r.event(new_message("C1", reply(C, A, "U2", "r2")));
+    r.until(|v| v.thread.as_ref().is_some_and(|t| t.rows.len() == 3))
+        .await;
+    release(&gate);
+    r.settle().await;
+    assert_eq!(thread_rows(&r.core.view()), ["one", "r1", "r2"]);
+
+    // Stored too: reopened with the refetch held, the cache shows it.
+    r.send(Command::CloseThread);
+    r.until(|v| v.thread.is_none()).await;
+    hold(&gate);
+    r.send(open_thread());
+    let v = r.until(|v| v.thread.is_some()).await;
+    release(&gate);
+    assert_eq!(thread_rows(&v), ["one", "r1", "r2"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn late_echo_with_two_in_flight_keeps_second_pending_and_its_failure() {
+    let (mut f, gw) = fake();
+    let gate = Arc::new(Semaphore::new(0));
+    f.post_gate = Some(gate.clone());
+    f.post_fail_texts.lock().unwrap().insert("second".into());
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.send(send_text("C1", "first"));
+    r.send(send_text("C1", "second"));
+    r.until(|v| v.messages.len() == 4).await;
+
+    // "first" is answered; its echo comes after the answer.
+    gate.add_permits(1);
+    r.until(|v| v.messages.iter().any(|m| m.ts == posted_ts(0)))
+        .await;
+    r.event(new_message("C1", msg(&posted_ts(0), ME, "first")));
+    r.settle().await;
+    let v = r.core.view();
+    assert_eq!(texts(&v.messages), ["one", "two", "first", "second"]);
+    assert_eq!(v.messages[3].send_state, SendState::Pending);
+
+    // "second" fails: its text stays.
+    gate.add_permits(1);
+    let v = r
+        .until(|v| v.messages.last().unwrap().send_state == SendState::Failed)
+        .await;
+    assert_eq!(texts(&v.messages), ["one", "two", "first", "second"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn unknown_conversation_syncs_once_per_few_minutes() {
+    let (f, gw) = fake();
+    let calls = f.calls.clone();
+    let r = start(f, gw).await;
+    calls.lock().unwrap().clear();
+    let syncs = || {
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| *c == "counts")
+            .count()
+    };
+    for ts in [C, D, E] {
+        r.event(new_message("C9", msg(ts, "U1", "new dm")));
+        r.settle().await;
+    }
+    assert_eq!(syncs(), 1);
+    tokio::time::sleep(Duration::from_secs(301)).await;
+    r.event(new_message("C9", msg("1700000600.000100", "U1", "later")));
+    r.settle().await;
+    assert_eq!(syncs(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn own_reaction_removal_echo_counts_once() {
+    let (f, gw) = fake();
+    let mut a = msg(A, "U1", "one");
+    // Slack lists only some of the users who reacted.
+    a.reactions = vec![slack_api::Reaction {
+        name: "+1".into(),
+        count: 3,
+        users: vec!["U1".into(), ME.into()],
+    }];
+    f.history.lock().unwrap().insert(
+        "C1".into(),
+        HistoryPage {
+            messages: vec![msg(B, "U2", "two"), a],
+            has_more: false,
+            next_cursor: None,
+        },
+    );
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.send(Command::ToggleReaction {
+        channel: "C1".into(),
+        ts: A.into(),
+        name: "+1".into(),
+    });
+    r.until(|v| v.messages[0].reactions[0].count == 2).await;
+    r.event(Event::ReactionRemoved {
+        channel: "C1".into(),
+        ts: A.into(),
+        name: "+1".into(),
+        user: ME.into(),
+    });
+    r.settle().await;
+    let v = r.core.view();
+    assert_eq!(v.messages[0].reactions[0].count, 2);
+    assert!(!v.messages[0].reactions[0].mine);
+}
+
+#[tokio::test(start_paused = true)]
+async fn older_marked_echo_keeps_read_state() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.event(new_message("C2", msg(D, "U1", "one")));
+    r.event(new_message("C2", msg(E, "U1", "two")));
+    r.until(|v| row(v, "C2").unread).await;
+    let marked = |ts: &str| Event::Marked {
+        channel: "C2".into(),
+        ts: ts.into(),
+        unread_count: None,
+        mention_count: None,
+    };
+    r.event(marked(E));
+    r.until(|v| !row(v, "C2").unread).await;
+    // An older cursor arrives late.
+    r.event(marked(D));
+    r.settle().await;
+    assert!(!row(&r.core.view(), "C2").unread);
 }
