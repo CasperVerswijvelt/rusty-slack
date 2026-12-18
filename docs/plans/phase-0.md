@@ -14,13 +14,18 @@ In:
 
 Out (later phases, in this order unless Casper reorders):
 - Phase 1: realtime gateway, send/edit/delete, mark read, threads, reactions, older-history paging.
-- Phase 2: inline images and files, custom emoji, notifications, Cmd+K switcher, drafts.
+- Phase 2: inline images and files, custom emoji, notifications, Cmd+K switcher, drafts, custom themes (such as Casper's purple and green).
 - Phase 3: search, multi-workspace and team picker, presence, typing, Windows and Linux.
 - Not planned: huddles and calls.
 
 ## Rulings and defaults
 
-- Look is provisional in phase 0: a plain Slack-like two-pane layout. The MVP look gets a mockup for Casper before phase 1 builds on it (default).
+- T6 follows Slack desktop's layout and message look, measured from reference shots (see T6 ref). Behaviour parity (shortcuts, unread rules) is planned in phase 1.
+- Ruling (Casper): stay close to the official Slack desktop client's UI and behaviour; differ only in being native, fast and light.
+- Ruling (Casper): phase 0 supports light and dark mode, following the macOS appearance through Rune's `system_dark`, with Slack's default Aubergine colours per mode. Colours are theme tokens in one place in `crates/app`, each with a light and a dark value from `docs/reference/slack-ui.md`. Casper's own purple and green theme in the shots is recorded as "Casper's theme" only.
+- Phase 0 builds the workspace rail, the sidebar and the read-only message list. Composer and thread panel are measured in T6 ref for later phases, not built.
+- Default: `rune-kit` (same Rune git repo and pinned rev) may be added to `crates/app` by T6 for `rune_kit::shell::SplitView`; T1 found it is a separate crate.
+- Default: T6 also fixes two T1 script gaps: the pre-commit hook gates the main checkout instead of the committing worktree, and `scripts/gate fast` clippy skips the `signin` feature (the helper is never linted).
 - Sidebar order: channels alphabetical, then DMs and group DMs by most recent activity. Unread rows bold, mention count as a badge (default).
 - Message grouping: same author within 5 minutes hides the header. Day separator when the local date changes (default).
 - Opening a channel: cached messages at once, fetch the latest 100, scroll to the bottom (default).
@@ -36,7 +41,7 @@ Root `[workspace.dependencies]`, used per crate as listed: `rune` (git, pinned r
 
 ## Tasks
 
-Order: T1. Then T2, T3, T4, T5a in parallel (disjoint crates or modules, own worktrees). Then T5b. Then T6.
+Order: T1. Then T2, T3, T4, T5a in parallel (disjoint crates or modules, own worktrees). Then T5b. Then T6 ref, then T6.
 
 ### T1. Workspace, gates, boundary rule
 - [x] Done
@@ -167,6 +172,16 @@ Model: opus
 - Tests: `start_publishes_cache_then_network`, `invalid_auth_sets_signed_out`, `network_error_with_cache_sets_offline`, `open_channel_shows_cache_then_fetched`, `demo_start_is_complete_and_selects_firehose`.
 - Acceptance: tests green with the fake source; no Rune.
 
+### T6 ref. Slack desktop reference
+- [x] Done
+
+- Files: `docs/reference/slack-ui.md`, `docs/reference/slack-behaviour.md`, `.gitignore` (`/reference-shots/`), two decision lines in `docs/decisions.md` (UI parity, light/dark with default colours).
+- Input: Casper's shots in `reference-shots/` (gitignored, never committed, real workspace content): `channel-dark.png` (Retina 2x, 1470x1720 px = 735x860 pt), `thread-dark.png` (thread opened full width), `channel-light.png`. Sidebar uses Casper's own theme (purple, green selected row).
+- `slack-ui.md`: window size and scale; every column width (rail, sidebar, message pane); row heights (sidebar row, message with and without header, day separator); avatar size; font sizes and weights; paddings; in px at 1x with axis names. Colours: Casper's theme from the shots, and Slack's default Aubergine light and dark from public sources. Layout notes for the workspace rail (Home, DMs, Activity, Files, More), sidebar sections (Unread messages, Threads, Drafts & sent, Starred, Channels, Direct messages), the thread side panel, the composer. Only numbers and structure: no names or message text from the shots.
+- `slack-behaviour.md` (for phase 1): keyboard shortcuts, the "New messages" divider, marking read, the "Unread mentions" jump pill.
+- Every source has a URL.
+- Acceptance: both docs exist with numbers in px at 1x; `git check-ignore reference-shots/x.png` succeeds; no shot is tracked.
+
 ### T6. `rusty-slack` app
 
 - Files: `crates/app/src/{main,ui/*}.rs`, `scripts/gate` (fill the snap smoke).
@@ -179,7 +194,9 @@ Model: opus
 - Test: `opening_a_channel_shows_its_messages`, Rune `Runtime` harness on demo data.
 - Measure and report (baseline, no budget yet): idle RSS in demo mode with `#firehose` open, cold start to first frame, frame time while scrolling (report "unmeasured" if Rune has no frame stats).
 - Report Rune gaps found: variable-height rows, colour emoji, links in `rich()`, cross-thread wakeups. A gap is a finding, never a workaround in `slack-core`.
-- Acceptance: demo snap shows the sidebar and `#firehose`; `scripts/gate full` green including the snap smoke; numbers reported.
+- Layout and colours from `docs/reference/slack-ui.md` (depends on T6 ref): workspace rail, sidebar, message list; theme tokens with light and dark values in one place; follows `system_dark`.
+- Test `demo_snaps_light_and_dark` if Rune can force the appearance headless; otherwise report how both modes were checked.
+- Acceptance: demo snaps in light and dark show the rail, the sidebar and `#firehose`; a script compares the demo snap against `docs/reference/slack-ui.md` (column widths, row heights, avatar size within 1 px); `scripts/gate full` green including the snap smoke; numbers reported.
 
 ## Checks
 

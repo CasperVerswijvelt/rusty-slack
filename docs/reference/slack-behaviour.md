@@ -1,0 +1,129 @@
+# Slack desktop behaviour reference
+
+For phase 1. Mac shortcuts only (Windows and Linux replace Cmd with Ctrl and Option with Alt). Every section names its source. What Slack does not publish is marked "not documented", with what it rests on.
+
+## Keyboard shortcuts
+
+Source: `https://slack.com/help/articles/201374536-Slack-keyboard-shortcuts` and, for navigation, `https://slack.com/help/articles/115003340723-Navigate-Slack-with-your-keyboard`. `*` varies by keyboard layout. `**` only works in the desktop app.
+
+### Basics
+
+| Action | Shortcut |
+|---|---|
+| Compose a new message | Cmd N, Cmd Shift K |
+| Unsend a message | Cmd Z |
+| Set your status | Cmd Shift Y |
+| Open preferences** | Cmd , |
+| Resize the left sidebar | Left or Right arrow (after F6 to focus it) |
+| Hide the right sidebar | Cmd . |
+| Create a canvas | Cmd Shift N |
+| Upload a file** | Cmd O |
+| Search | Cmd K or Cmd G |
+| Search in the current conversation | Cmd F |
+| Start, join, leave or end a huddle | Cmd Shift H |
+| Close window | Cmd W |
+| Reopen last closed window | Cmd Shift W |
+| Open the People view | Cmd Shift E |
+| Toggle full screen | Ctrl Cmd F |
+| Quit** | Cmd Q |
+
+### Navigate
+
+| Action | Shortcut |
+|---|---|
+| Jump to a conversation (quick switcher) | Cmd K |
+| Jump to the most recent unread message in a conversation** | Cmd J |
+| Previous or next unread channel or DM | Option Shift Up, Option Shift Down |
+| Previous or next channel or DM in the sidebar | Option Up, Option Down |
+| Back, forward in history | Cmd [, Cmd ] |
+| Open Home | Ctrl 1 |
+| Browse DMs | Cmd Shift K |
+| Open Activity** | Cmd Shift M |
+| Open More | Ctrl 0 |
+| Open Threads** | Cmd Shift T |
+| Browse channels** | Cmd Shift L |
+| Open conversation details | Cmd Shift I |
+| Focus next, previous section | F6, Shift F6 |
+| Expand or collapse all sidebar sections | Option click |
+| Open in a new window | focus the sidebar item, Cmd Enter |
+| Open the Unreads view | Cmd Shift A |
+| Switch workspace | Cmd [number] (number shown on hover in the rail), Ctrl Tab, Ctrl Shift Tab |
+| Expand or collapse the workspace switcher | Cmd Shift S |
+
+### Read and unread
+
+| Action | Shortcut |
+|---|---|
+| Mark all messages in the current conversation as read | Esc (not while typing, no menu open) |
+| Mark all messages as read | Shift Esc |
+| Mark a message as unread | Option click |
+| Mark all messages above the focused one as unread | U (message focused) |
+| Unreads view: move between messages | Up, Down |
+| Unreads view: mark a group as read | Esc |
+| Unreads view: open or collapse a group | Left, Right |
+
+### Reading a conversation
+
+Source: the navigation page above. From the empty message field press Up to start moving between messages, then: Page Up or Page Down, Home (oldest), End (most recent), Cmd J (first unread), Fn Shift Up or Down (start of the previous or next day), Space (scroll), Right (enter the message's thread), Left (back from a thread).
+
+### Message actions (message focused)
+
+| Action | Key |
+|---|---|
+| Edit your message | E |
+| Delete your message | Delete |
+| Open or reply to thread | T or Right |
+| Forward | F |
+| Pin or unpin | P |
+| Save | A |
+| Mark unread | U |
+| Remind me | M |
+| React | R |
+
+Source: shortcuts page, "Take actions on messages". Pressing Up in the empty field edits the last message you sent (a preference makes it focus the last visible message instead).
+
+### Format messages (cursor in the message field)
+
+| Action | Shortcut |
+|---|---|
+| New line | Shift Enter |
+| Bold, italic, underline | Cmd B, Cmd I, Cmd U |
+| Strikethrough | Cmd Shift X |
+| Link | Cmd Shift U |
+| Quote | Cmd Shift 9 |
+| Code, code block | Cmd Shift C, Cmd Option Shift C |
+| Bulleted list, numbered list | Cmd Shift 8, Cmd Shift 7 |
+| Apply markdown | Cmd Shift F |
+| Undo formatting | Cmd Z |
+
+## "New messages" divider
+
+Not documented on a Slack help page. What public pages support, and what phase 1 confirms on a live workspace:
+
+- Slack keeps one read cursor per conversation. Messages after it are unread. The public API names it: `conversations.mark` "Sets the read cursor in a channel" with `channel` and `ts` (the message to mark as most recently seen). `https://docs.slack.dev/reference/methods/conversations.mark`
+- A conversation with unread messages is bold in the sidebar. `https://slack.com/help/articles/201457107-Send-schedule-and-draft-messages`
+- Cmd J moves focus to the first unread message. `https://slack.com/help/articles/115003340723-Navigate-Slack-with-your-keyboard`
+- Not documented, to confirm in phase 1: a horizontal rule with a "New" label above the first message newer than the cursor, fixed at the cursor as it was when the conversation opened (it does not move while you read), gone after you leave and come back once the cursor reached the latest message.
+- Not documented: where the rule sits when the cursor is older than the loaded history (assumed: the top edge of what is loaded, with a fetch of older messages on scroll).
+
+## Marking messages read
+
+Documented:
+
+- Esc marks the current conversation read when you are not typing and no menu is open. Shift Esc marks everything read. `https://slack.com/help/articles/115003340723-Navigate-Slack-with-your-keyboard`
+- Option click on a message, the message menu "Mark unread", or U marks it unread to come back later. `https://slack.com/help/articles/201374536-Slack-keyboard-shortcuts`, `https://slack.com/help/articles/201457107-Send-schedule-and-draft-messages`
+- In the Unreads view, "Mark as Read" clears a conversation, "Mark All Messages Read" clears all, and Undo restores them. `https://slack.com/help/articles/226410907-View-all-your-unread-messages`
+- Replying to a message in Activity marks it read. `https://slack.com/help/articles/19693583638803-Get-your-work-done-from-the-Activity-view`
+- The read cursor is written with `conversations.mark`. `https://docs.slack.dev/reference/methods/conversations.mark`
+
+Not documented (confirm when building phase 1): when the cursor advances on its own. The working assumption is: conversation open, window focused and the list scrolled to the bottom, after a short delay. Phase 0 never writes the cursor (read-only).
+
+## "Unread mentions" jump pill
+
+Not documented on a help page. Seen in the shots: a fully rounded pill with a down arrow and the label "Unread mentions", floating over the bottom of the sidebar list (122.5 x 22 at x 100, 7 above the sidebar card bottom, see `slack-ui.md`). Assumed behaviour, to confirm: it appears when a conversation with an unread mention is below the visible part of the sidebar, and a click scrolls the sidebar to it. An up variant for mentions above the visible part is expected but not in the shots. Mention counts per conversation come from `client.counts` (`mention_count`, see the T2 plan).
+
+## Other behaviours documented
+
+- Unreads view: sort (like the sidebar, alphabetical, recommended, newest activity, oldest activity), filter by sidebar section, groups collapse. `https://slack.com/help/articles/226410907-View-all-your-unread-messages`
+- Threads view lists threads you follow, unread ones first. By default you are notified of replies to all threads in one-to-one DMs, and in channels only for threads you started, replied to or were mentioned in. `https://slack.com/help/articles/115000769927-Use-threads-to-organize-discussions`
+- Activity: a numbered badge on the Activity item counts unread notifications. Filters include Unreads, Mentions and Threads. R marks an item read, C clears it. `https://slack.com/help/articles/19693583638803-Get-your-work-done-from-the-Activity-view`

@@ -3,3 +3,4 @@
 .claude/settings.local.json
 *.db
 *.sqlite
+/reference-shots/

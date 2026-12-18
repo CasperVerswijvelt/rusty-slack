@@ -11,3 +11,5 @@
 - 2026-12-18 · Load unread state and mention counts with the web-only `client.counts` · one call for every conversation; undocumented, same lenient parsing
 - 2026-12-18 · Never call `users.list`; resolve users one by one with `users.info` and cache them · `users.list` with a session token can trigger logouts on Enterprise Grid
 - 2026-12-18 · Session format: Keychain item with service `rusty-slack`, account = team id, secret = JSON `{token, d_cookie}`; team id, name and url (no secrets) in `<data dir>/sessions.json` (macOS `~/Library/Application Support/rusty-slack`), whose order is the session order · secrets stay in the Keychain, the list stays readable without a Keychain prompt
+- 2026-12-18 · Match the official Slack desktop client's UI and behaviour; differ only in being native, fast and light · users should feel at home with no relearning
+- 2026-12-18 · Phase 0 follows the system light/dark mode with Slack's default colours; custom themes come later · parity with Slack's defaults first
