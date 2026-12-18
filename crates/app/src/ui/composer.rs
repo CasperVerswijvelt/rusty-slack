@@ -93,17 +93,11 @@ fn build(s: &State, t: &Theme, pane: Pane, id: String, also_send: Option<&str>) 
                 return true;
             }
             let up = ev.key == Key::Up && ev.mods == Mods::NONE;
-            if up && s.composers.get(&key).is_none_or(|e| e.text.is_empty()) && s.has_own(pane) {
-                s.edit_last_own(pane, tx);
-                return true;
-            }
-            false
+            up && s.composers.get(&key).is_none_or(|e| e.text.is_empty())
+                && s.edit_last_own(pane, tx)
         })
         .on_edit(edit_access(move |s: &mut State| s.composer_mut(&id)))
-        .on_submit(move |s: &mut State, tx: &mut Tx| match pane {
-            Pane::Channel => s.submit_composer(tx),
-            Pane::Thread => s.submit_thread(tx),
-        });
+        .on_submit(move |s: &mut State, tx: &mut Tx| s.submit(pane, tx));
     let input = col()
         .w_full()
         .px(COMPOSER_INSET)
@@ -312,10 +306,7 @@ fn bottom_row(t: &Theme, can_send: bool, pane: Pane) -> El {
     let send = clickable_tx(
         tile,
         t.hover_send,
-        can_send.then_some(move |s: &mut State, tx: &mut Tx| match pane {
-            Pane::Channel => s.submit_composer(tx),
-            Pane::Thread => s.submit_thread(tx),
-        }),
+        can_send.then_some(move |s: &mut State, tx: &mut Tx| s.submit(pane, tx)),
     );
     row()
         .w_full()

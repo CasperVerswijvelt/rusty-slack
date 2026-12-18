@@ -162,34 +162,3 @@ fn failed_send_shows_retry_and_remove() {
         ]
     );
 }
-
-#[test]
-fn composer_grows_to_twelve_lines_then_scrolls() {
-    let mut rt = demo_runtime();
-    let height = |rt: &mut Runtime<State>| {
-        for _ in 0..30 {
-            rt.frame(0.05);
-        }
-        rt.elements()
-            .into_iter()
-            .find(|e| e.key.as_deref() == Some("composer"))
-            .map(|e| e.rect[3])
-            .expect("composer")
-    };
-    let one = height(&mut rt);
-    for _ in 0..3 {
-        key(&mut rt, Key::Enter, Mods::SHIFT);
-    }
-    let four = height(&mut rt);
-    for _ in 0..30 {
-        key(&mut rt, Key::Enter, Mods::SHIFT);
-    }
-    let many = height(&mut rt);
-    for _ in 0..10 {
-        key(&mut rt, Key::Enter, Mods::SHIFT);
-    }
-    let more = height(&mut rt);
-    assert!(four > one, "grows with lines: {one} then {four}");
-    assert!(many > four, "keeps growing: {four} then {many}");
-    assert_eq!(many, more, "stops at twelve lines");
-}

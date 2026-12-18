@@ -3,7 +3,9 @@
 //! Opened from a message (the toolbar's Add reaction or the add pill) it adds your reaction;
 //! opened from a composer it inserts `:name:` at the caret.
 
-use super::{Pane, State, clickable::clickable, icons, reactions, switcher::appear_now, theme::*};
+use super::{
+    Pane, State, clickable::clickable, icons, pane_info, reactions, switcher::appear_now, theme::*,
+};
 use rune::{
     El, ScrollSpec, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, text, text_input,
 };
@@ -34,6 +36,14 @@ impl Picker {
     /// The message the picker is for, in `pane`.
     pub fn is_for(&self, pane: Pane, ts: &str) -> bool {
         matches!(&self.target, Target::Message { pane: p, ts: t } if *p == pane && t == ts)
+    }
+
+    /// The message the picker is for, with its pane.
+    pub fn message(&self) -> Option<(Pane, &str)> {
+        match &self.target {
+            Target::Message { pane, ts } => Some((*pane, ts)),
+            Target::Composer(_) => None,
+        }
     }
 
     /// The list the picker belongs to.
@@ -70,7 +80,7 @@ impl State {
         match p.target {
             Target::Message { ts, .. } => self.toggle_reaction(&ts, name),
             Target::Composer(_) => {
-                if let Some(id) = self.composer_id(pane) {
+                if let Some(id) = pane_info(&self.view, pane).map(|p| p.id) {
                     self.composer_mut(&id).insert(&format!(":{name}:"));
                 }
             }
@@ -80,8 +90,12 @@ impl State {
 
     /// Enter in the search field: the first match.
     fn pick_first(&mut self) {
-        let query = self.picker.as_ref().map(|p| p.search.text.clone());
-        if let Some(first) = query.and_then(|q| search_emoji(&q, 1).into_iter().next()) {
+        let query = self
+            .picker
+            .as_ref()
+            .map(|p| p.search.text.trim().to_string());
+        let first = query.filter(|q| !q.is_empty());
+        if let Some(first) = first.and_then(|q| search_emoji(&q, 1).into_iter().next()) {
             self.pick_emoji(&first.name);
         }
     }

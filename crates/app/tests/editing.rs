@@ -319,3 +319,32 @@ fn toolbar_shows_on_hover_and_fades_out() {
     settle(&mut rt);
     assert!(info(&rt, &toolbar).unwrap().opacity < 0.01);
 }
+
+#[test]
+fn edit_and_menu_close_when_message_is_deleted() {
+    let (mut rt, rows) = demo_runtime();
+    // The menu of your message, then the message goes (a realtime delete).
+    hover(&mut rt, &rows.own);
+    rt.click(&format!("more-{}", rows.own));
+    settle(&mut rt);
+    assert!(rt.state.overlay_open());
+    let without = |rt: &Runtime<State>| {
+        let mut v = rt.state.view_state().clone();
+        v.messages.retain(|m| m.ts != rows.own);
+        v.last_own_ts = None;
+        Arc::new(v)
+    };
+    let next = without(&rt);
+    rt.state.publish_view(next);
+    assert!(!rt.state.overlay_open(), "the menu closed with its message");
+
+    // The same for a message being edited.
+    let (mut rt, rows) = demo_runtime();
+    key(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.editing(), Some(rows.own.as_str()));
+    let mut v = rt.state.view_state().clone();
+    v.messages.retain(|m| m.ts != rows.own);
+    rt.state.publish_view(Arc::new(v));
+    assert_eq!(rt.state.editing(), None);
+}

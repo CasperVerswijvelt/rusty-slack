@@ -85,8 +85,9 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
             button(format!("reply-{ts}"), "Reply in thread", &icons::REPLY),
             t.hover_pane,
             Some({
-                let ts = ts.clone();
-                move |s: &mut State| s.open_thread(&ts)
+                // A broadcast reply opens its parent's thread.
+                let root = m.thread_ts.clone().unwrap_or_else(|| ts.clone());
+                move |s: &mut State| s.open_thread(&root)
             }),
         ));
     }

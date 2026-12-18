@@ -23,7 +23,7 @@ Rules:
 - Tests never touch the network. HTTP is tested against a local mock server with recorded fixtures.
 - Toolchain is pinned in `rust-toolchain.toml` (Rune needs 1.99.1). Rune is a git dependency pinned to a rev; bump it deliberately in its own commit.
 
-Run: `scripts/run` builds the app and the sign-in helper and starts the app. `scripts/run --demo` runs on generated data with no account. Headless capture: `scripts/run --demo --snap <file.png>`, with `--theme light|dark` to pick the appearance. Agents run headless only: `scripts/run` refuses a window under Claude Code (`CLAUDECODE` set). Shape probe with the stored session (read calls only, prints no values): `cargo run -p slack-probe [-- --history]`.
+Run: `scripts/run` builds the app and the sign-in helper and starts the app. `scripts/run --demo` runs on generated data with no account. Headless capture: `scripts/run --demo --snap <file.png>`, with `--theme light|dark` to pick the appearance. Agents run headless only: `scripts/run` refuses a window under Claude Code (`CLAUDECODE` set). `RUSTY_SLACK_DEMO_LIVE` controls simulated realtime events in demo: on unless `0`; `--snap` defaults it to off and `scripts/gate` sets it off. Shape probe with the stored session (read calls only, prints no values): `cargo run -p slack-probe [-- --history]`.
 
 ## Workflow contract
 

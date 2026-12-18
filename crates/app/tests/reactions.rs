@@ -175,6 +175,15 @@ fn picker_filters_and_enter_picks_first() {
 }
 
 #[test]
+fn picker_enter_with_blank_query_does_nothing() {
+    let (mut rt, rows) = demo_runtime();
+    open_picker_from_toolbar(&mut rt, &rows.plain);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert!(rt.state.sent_commands().is_empty());
+    assert!(rt.state.overlay_open(), "the picker stays open");
+}
+
+#[test]
 fn picker_esc_closes() {
     let (mut rt, rows) = demo_runtime();
     open_picker_from_toolbar(&mut rt, &rows.plain);

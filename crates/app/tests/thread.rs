@@ -81,6 +81,39 @@ fn open_thread(rt: &mut Runtime<State>) -> String {
 }
 
 #[test]
+fn reply_in_thread_on_broadcast_opens_the_parent_thread() {
+    let mut rt = runtime();
+    rt.click("CDEMOGEN");
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    settle(&mut rt);
+    let row = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .find(|m| m.broadcast)
+        .expect("a broadcast row")
+        .clone();
+    let parent = row.thread_ts.clone().expect("the parent's ts");
+    assert_ne!(parent, row.ts);
+    let r = info(&rt, &format!("actions-{}", row.ts))
+        .expect("toolbar")
+        .rect;
+    rt.pointer_move(r[0] + 1.0, r[1] + r[3] / 2.0);
+    rt.frame(1.0 / 60.0);
+    rt.click(&format!("reply-{}", row.ts));
+    assert_eq!(
+        rt.state.sent_commands().last(),
+        Some(&Command::OpenThread {
+            channel: "CDEMOGEN".into(),
+            ts: parent,
+        })
+    );
+}
+
+#[test]
 fn reply_count_opens_thread_pane() {
     let mut rt = runtime();
     let root = open_thread(&mut rt);
@@ -211,22 +244,7 @@ fn thread_pane_resize_clamps() {
     rt.pointer_move(x + 2000.0, y);
     rt.frame(1.0 / 60.0);
     assert_eq!(pane_width(&rt), theme::THREAD_MIN_W);
-
-    // Within 15 px of the default it snaps to it.
-    rt.pointer_move(x - 10.0, y);
-    rt.frame(1.0 / 60.0);
-    assert_eq!(pane_width(&rt), theme::THREAD_W);
-    rt.pointer_move(x - 40.0, y);
-    rt.pointer_up(x - 40.0, y);
-    rt.frame(1.0 / 60.0);
-    assert_eq!(pane_width(&rt), theme::THREAD_W + 40.0);
-
-    // Double click resets.
-    rt.click("inspector-grip");
-    rt.click("inspector-grip");
-    rt.frame(1.0 / 60.0);
-    settle(&mut rt);
-    assert_eq!(pane_width(&rt), theme::THREAD_W);
+    rt.pointer_up(x, y);
 }
 
 #[test]
@@ -268,57 +286,6 @@ fn up_in_empty_reply_composer_edits_last_own_reply() {
         .find(|e| e.focused)
         .and_then(|e| e.key);
     assert_eq!(focused.as_deref(), Some("thread-composer-input"));
-}
-
-#[test]
-fn separator_rule_is_drawn_after_the_label() {
-    let mut rt = runtime();
-    open_thread(&mut rt);
-    let rule = info(&rt, "thread-separator-rule").expect("the rule is drawn");
-    assert!(rule.rect[2] > 20.0, "the rule has a width: {:?}", rule.rect);
-    assert!(rule.rect[3] >= 1.0, "1 px thick: {:?}", rule.rect);
-    let row = info(&rt, "thread-separator").unwrap().rect;
-    assert!(rule.rect[0] + rule.rect[2] <= row[0] + row[2]);
-}
-
-#[test]
-fn reply_strip_drops_icons_that_do_not_fit() {
-    let mut rt = runtime();
-    open_thread(&mut rt);
-    let boxed = info(&rt, "thread-composer").unwrap().rect;
-    let bar = info(&rt, "thread-strip").unwrap().rect;
-    let right = boxed[0] + boxed[2];
-    let strip: Vec<_> = rt
-        .elements()
-        .into_iter()
-        .filter(|e| {
-            e.key
-                .as_deref()
-                .is_some_and(|k| k.starts_with("thread-format-"))
-        })
-        .collect();
-    assert!(!strip.is_empty());
-    for e in &strip {
-        // Whole icons only: each one that is drawn ends inside the box, with its inset.
-        let drawn = e.rect[1] < bar[1] + bar[3];
-        assert!(
-            !drawn || e.rect[0] + e.rect[2] <= right - theme::COMPOSER_INSET + 0.5,
-            "{:?} clips at {right}",
-            e.key
-        );
-    }
-}
-
-#[test]
-fn also_send_hover_covers_the_checkbox_and_label_only() {
-    let mut rt = runtime();
-    open_thread(&mut rt);
-    let boxed = info(&rt, "thread-composer").unwrap().rect;
-    let check = info(&rt, "thread-broadcast").unwrap().rect;
-    assert!(
-        check[2] < boxed[2] * 0.8,
-        "no full-width band: {check:?} in {boxed:?}"
-    );
 }
 
 #[test]

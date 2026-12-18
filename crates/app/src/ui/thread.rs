@@ -9,8 +9,10 @@ use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, col, el, icon, row, sp
 use slack_core::{ThreadView, reply_label};
 use std::borrow::Cow;
 
-/// Key of the reply list's scroll viewport.
-pub(super) const LIST_KEY: &str = "thread-list";
+/// Key of the reply list's scroll viewport: one per thread, so each opens at its newest reply.
+pub(super) fn list_key(root: &str) -> String {
+    format!("thread-list-{root}")
+}
 
 /// The pane's content. It stays while the pane closes (the thread that just closed is drawn),
 /// and is empty until the first thread opens.
@@ -76,7 +78,7 @@ fn body(s: &State, thread: &ThreadView, t: &Theme) -> El {
             .children(root.map(|m| messages::message(s, m, t, Pane::Thread).key(row_key(&m.ts))));
         ("loading", rows)
     } else {
-        ("list", list(thread.rows.len(), t))
+        ("list", list(&thread.root_ts, thread.rows.len(), t))
     };
     fade_through(id, content).w_full().grow(1.0).min_h(0.0)
 }
@@ -85,7 +87,7 @@ fn row_key(ts: &str) -> String {
     format!("thread-{ts}")
 }
 
-fn list(count: usize, t: &Theme) -> El {
+fn list(root: &str, count: usize, t: &Theme) -> El {
     let t = *t;
     let growth = GrowthSpec {
         spring: Spring::NONE,
@@ -94,7 +96,7 @@ fn list(count: usize, t: &Theme) -> El {
     col()
         .w_full()
         .grow(1.0)
-        .key(LIST_KEY)
+        .key(list_key(root))
         .scroll(ScrollSpec::stick_bottom())
         .child(
             col()
