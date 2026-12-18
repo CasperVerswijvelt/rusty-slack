@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Usage: scripts/gate fast|full. Agents wrap the whole command in heavy-slot.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fast() {
+  cargo fmt --all --check
+  cargo clippy --workspace --all-targets -- -D warnings
+}
+
+case "${1:-}" in
+  fast) fast ;;
+  full)
+    fast
+    cargo test --workspace
+    if [ "${RUSTY_SLACK_SKIP_SNAP:-}" = "1" ]; then
+      echo "demo snap smoke: skipped (RUSTY_SLACK_SKIP_SNAP=1)"
+    else
+      echo "demo snap smoke: skipped (placeholder until T6)"
+    fi
+    ;;
+  *) echo "usage: scripts/gate fast|full" >&2; exit 2 ;;
+esac

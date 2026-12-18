@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Usage: scripts/run [--demo] [app args]. Builds the app and the sign-in helper, runs the app.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+if [ "${1:-}" = "--demo" ]; then
+  export RUSTY_SLACK_DEMO=1
+  shift
+fi
+
+cargo build -p rusty-slack
+cargo build -p slack-auth --features signin --bin rusty-slack-signin
+
+target_dir="${CARGO_TARGET_DIR:-target}"
+exec "$target_dir/debug/rusty-slack" "$@"

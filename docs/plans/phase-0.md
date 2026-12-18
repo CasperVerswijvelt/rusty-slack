@@ -39,6 +39,7 @@ Root `[workspace.dependencies]`, used per crate as listed: `rune` (git, pinned r
 Order: T1. Then T2, T3, T4, T5a in parallel (disjoint crates or modules, own worktrees). Then T5b. Then T6.
 
 ### T1. Workspace, gates, boundary rule
+- [x] Done
 
 - Files: `Cargo.toml` (workspace, edition 2024, `resolver = "3"`), `Cargo.lock`, `rust-toolchain.toml` (`1.99.1`, rustfmt, clippy), `crates/{slack-api,store,core,auth,app}` skeletons with the package names from CLAUDE.md and the dependencies above, `scripts/gate`, `scripts/run`, `scripts/install-hooks`, `.github/workflows/ci.yml` (macOS runner, `scripts/gate full`), `crates/app/tests/ui_boundary.rs`.
 - Rune: `rune = { git = "https://github.com/anomalyco/rune", rev = "<current dev head sha>" }`, only in `crates/app`. App `main` opens an empty Rune window titled "rusty-slack".
