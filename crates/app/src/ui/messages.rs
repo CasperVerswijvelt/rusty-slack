@@ -235,7 +235,7 @@ fn message(s: &State, m: &MessageRow, t: &Theme) -> El {
     // The text swaps for the edit field and back (D16).
     let editing = s.editing.as_ref().filter(|e| e.ts == m.ts);
     let body = match editing {
-        Some(e) => fade_through("edit", edit_box(e, t)),
+        Some(e) => fade_through("edit", edit_box(e, m.show_header, t)),
         None => fade_through("view", col().children(content(m, t))),
     };
     text_col = text_col.child(body.w_full());
@@ -262,6 +262,9 @@ fn message(s: &State, m: &MessageRow, t: &Theme) -> El {
         .fill(Color::TRANSPARENT);
     let backdrop = if editing.is_some() {
         backdrop.fill(t.row_editing)
+    } else if s.menu.as_deref() == Some(m.ts.as_str()) {
+        // The pointer is on the open menu, so the row keeps its hover fill itself.
+        backdrop.fill(t.row_hover)
     } else {
         backdrop.group_fill(t.row_hover)
     };
@@ -287,7 +290,7 @@ fn message(s: &State, m: &MessageRow, t: &Theme) -> El {
 
 /// The edit field with Cancel and Save under it (D16): Enter saves, Shift+Enter is a new line,
 /// Esc cancels. Replaces the message text.
-fn edit_box(e: &Editing, t: &Theme) -> El {
+fn edit_box(e: &Editing, show_header: bool, t: &Theme) -> El {
     let field = text_input(&e.edit, TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
         .key("edit-input")
         .color(t.text_body)
@@ -334,12 +337,23 @@ fn edit_box(e: &Editing, t: &Theme) -> El {
             t,
             |s: &mut State, tx| s.save_edit(tx),
         ));
+    // The halo is a second ring on a wrapper, outside the field's own ring.
+    let halo = col()
+        .w_full()
+        .radius(EDIT_RADIUS)
+        .focus_within_ring(EDIT_HALO, z(0.8), t.accent_halo)
+        .child(boxed);
+    let top = if show_header {
+        EDIT_MARGIN_TOP
+    } else {
+        EDIT_MARGIN_TOP_CONTINUATION
+    };
     col()
         .w_full()
-        .mt(EDIT_MARGIN_TOP)
+        .mt(top)
         .mb(EDIT_MARGIN_BOTTOM)
         .gap(EDIT_BUTTON_GAP)
-        .child(boxed)
+        .child(halo)
         .child(buttons)
 }
 

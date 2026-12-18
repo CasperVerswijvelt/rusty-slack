@@ -134,9 +134,9 @@ The shots show only the sticky day pill, not an in-list separator row. The in-li
 |---|---|
 | Box | x 291 to 715.5 (425 wide), y 743 to 837 (94 tall), radius about 6, 0.5 border |
 | Margins | 16 from the pane's left edge, 16 right, 19.5 above the card bottom |
-| Formatting strip (top row) | 31 tall (y 743.5 to 774.5), icons about 12, pitch 25 (bold, italic, underline, strike, paragraph, link, ordered list, bullet list, quote, code, code block, block). Separators 1 wide between groups |
+| Formatting strip (top row) | 31 tall (y 743.5 to 774.5), icons about 12 wide and 11.5 tall (14.4 px built), pitch 25. Groups 5, 3, 4 with a 1 wide separator after the paragraph icon and after Bullet list (channel-dark.png): bold, italic, underline, strike, paragraph with a small chevron | link, ordered list, bullet list | quote, code, code block, block |
 | Input area | placeholder 12.8 pt at baseline y 789.5, secondary colour |
-| Bottom row | centre y 820. "+" button, "Aa", emoji, mention, then video, mic, then slash, send at the far right (disabled grey) with a chevron |
+| Bottom row | centre y 820. "+" button, "Aa" underlined, emoji, mention, separator, video, mic, separator, slash icon in an outlined box, send at the far right (disabled grey) with a chevron |
 
 ### Thread (shot: opened full width in the main pane)
 

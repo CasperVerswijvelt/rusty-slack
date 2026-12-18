@@ -4,15 +4,28 @@ use rune::Icon;
 
 macro_rules! line_icon {
     ($name:ident, $id:literal, $body:literal) => {
+        line_icon!($name, $id, $body, "1.8");
+    };
+    ($name:ident, $id:literal, $body:literal, $stroke:literal) => {
         pub static $name: Icon = Icon {
             name: $id,
             view: 24.0,
             body: concat!(
-                r#"<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">"#,
+                r#"<g fill="none" stroke="currentColor" stroke-width=""#,
+                $stroke,
+                r#"" stroke-linejoin="round" stroke-linecap="round">"#,
                 $body,
                 "</g>"
             ),
         };
+    };
+}
+
+/// A formatting strip icon: the strip draws these at 21.25 px, where stroke 2.25 is the 2 px stem
+/// of Slack's glyphs (slack-ui.md "Composer (channel)").
+macro_rules! strip_icon {
+    ($name:ident, $id:literal, $body:literal) => {
+        line_icon!($name, $id, $body, "2.25");
     };
 }
 
@@ -44,57 +57,57 @@ line_icon!(
 );
 
 // Composer: formatting strip and bottom row (drawn disabled except Send and emoji).
-line_icon!(
+strip_icon!(
     BOLD,
     "rs-bold",
-    r#"<path d="M5 4h8a3.5 3.5 0 0 1 0 7H5zM5 11h9a3.5 3.5 0 0 1 0 7H5z"/>"#
+    r#"<path d="M5.5 4h6.5a3.25 3.25 0 0 1 0 6.5H5.5zM5.5 10.5h7a3.75 3.75 0 0 1 0 7.5H5.5z"/>"#
 );
-line_icon!(
+strip_icon!(
     ITALIC,
     "rs-italic",
     r#"<path d="M10 4h8M6 20h8M15 4 9 20"/>"#
 );
-line_icon!(
+strip_icon!(
     UNDERLINE,
     "rs-underline",
     r#"<path d="M7 4v7a5 5 0 0 0 10 0V4M5 21h14"/>"#
 );
-line_icon!(
+strip_icon!(
     STRIKE,
     "rs-strike",
     r#"<path d="M4 12h16M16 7a4 3 0 0 0-4-2c-3 0-4.5 1.3-4.5 3 0 1.5 1 2.5 4.5 4s4.5 2.5 4.5 4-1.5 3-4.5 3a5 3.5 0 0 1-5-2"/>"#
 );
-line_icon!(
+strip_icon!(
     LINK,
     "rs-link",
     r#"<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>"#
 );
-line_icon!(
+strip_icon!(
     LIST_ORDERED,
     "rs-list-ordered",
     r#"<path d="M11 6h9M11 12h9M11 18h9M4 5l1.5-1v5M4 14h3l-3 4h3"/>"#
 );
-line_icon!(
+strip_icon!(
     LIST_BULLET,
     "rs-list-bullet",
     r#"<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>"#
 );
-line_icon!(QUOTE, "rs-quote", r#"<path d="M4 4v16M9 8h11M9 16h8"/>"#);
-line_icon!(CODE, "rs-code", r#"<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>"#);
-line_icon!(
+strip_icon!(QUOTE, "rs-quote", r#"<path d="M4 4v16M9 8h11M9 16h8"/>"#);
+strip_icon!(CODE, "rs-code", r#"<path d="m9 7-5 5 5 5M15 7l5 5-5 5"/>"#);
+strip_icon!(
     CODE_BLOCK,
     "rs-code-block",
-    r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 9-3 3 3 3M14 9l3 3-3 3"/>"#
+    r#"<rect x="4.5" y="5" width="15" height="14" rx="2"/><path d="m10.5 9.5-2.5 2.5 2.5 2.5M13.5 9.5l2.5 2.5-2.5 2.5"/>"#
 );
-line_icon!(
+strip_icon!(
     PARAGRAPH,
     "rs-paragraph",
     r#"<path d="M13 4v16M17 4v16M17 4H9.5a4.5 4.5 0 0 0 0 9H13"/>"#
 );
-line_icon!(
+strip_icon!(
     BLOCK,
     "rs-block",
-    r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h6"/>"#
+    r#"<rect x="4.5" y="5" width="15" height="14" rx="2"/><path d="M8 10h8M8 14h5"/>"#
 );
 line_icon!(PLUS, "rs-plus", r#"<path d="M12 5v14M5 12h14"/>"#);
 line_icon!(
@@ -117,7 +130,11 @@ line_icon!(
     "rs-mic",
     r#"<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>"#
 );
-line_icon!(SLASH, "rs-slash", r#"<path d="M16 4 8 20"/>"#);
+line_icon!(
+    SLASH,
+    "rs-slash",
+    r#"<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M14.5 7 9.5 17"/>"#
+);
 line_icon!(SEND, "rs-send", r#"<path d="M3 4l18 8-18 8 3-8zM6 12h8"/>"#);
 line_icon!(
     CHEVRON_DOWN,

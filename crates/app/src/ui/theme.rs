@@ -101,9 +101,11 @@ pub const COMPOSER_MARGIN_B: f32 = z(19.5);
 pub const COMPOSER_RADIUS: f32 = z(6.0);
 /// Formatting strip height: 31.
 pub const COMPOSER_STRIP_H: f32 = z(31.0);
-/// Formatting strip glyphs: 9.5 to 11.5 wide and 11.5 tall as drawn (12 to 14 px). The icons
-/// draw in about three quarters of their box, so the box is 14.5 (18 px).
-pub const COMPOSER_STRIP_ICON: f32 = z(14.5);
+/// Formatting strip glyphs: 9.5 to 11.5 wide and 11.5 tall as drawn (11.5 x 1.25 = 14.4 px). The
+/// strip icons draw 14 of 24 units tall plus the stroke, so the box is 17 (21.25 px).
+pub const COMPOSER_STRIP_ICON: f32 = z(17.0);
+/// The chevron after the paragraph icon.
+pub const COMPOSER_STRIP_CHEVRON: f32 = z(8.0);
 /// Formatting strip glyph pitch: 25, so the gap is the pitch less the glyph.
 pub const COMPOSER_STRIP_GAP: f32 = z(25.0) - COMPOSER_STRIP_ICON;
 /// Group separator in the strip: 1 wide, a little shorter than the strip (derived).
@@ -156,6 +158,11 @@ pub const TOOLBAR_RING: f32 = z(0.8);
 pub const EDIT_RADIUS: f32 = z(6.4);
 /// The field replaces the body: 3.2 above it and 6.4 below.
 pub const EDIT_MARGIN_TOP: f32 = -z(3.2);
+/// The same margin under a row with no header line, where the field has fill above it instead:
+/// the row's own top padding (3.15) is the 4 px of fill.
+pub const EDIT_MARGIN_TOP_CONTINUATION: f32 = 0.0;
+/// Halo around the focused edit field: 3.2 wide, starting outside the 0.8 ring.
+pub const EDIT_HALO: f32 = z(3.2);
 pub const EDIT_MARGIN_BOTTOM: f32 = z(6.4);
 /// Field padding (as the composer input).
 pub const EDIT_PAD_X: f32 = z(9.6);
@@ -278,6 +285,8 @@ tokens! {
     tile_bg: Tok::solid(0xf2f2f2, 0x2e3034),
     /// Message row under the pointer: F `surf-pry` over the pane.
     row_hover: Tok { light: 0x1d1c1d0f, dark: 0xf8f8f80f },
+    /// The 4 px halo around a focused edit field: `accent_blue` at 30%.
+    accent_halo: Tok { light: 0x1264a34d, dark: 0x0a77a74d },
     /// Message row being edited: F yellow at 20%.
     row_editing: Tok { light: 0xf2c74433, dark: 0xf2c74433 },
     /// Hover toolbar and menus: light white, dark the composer's fill.

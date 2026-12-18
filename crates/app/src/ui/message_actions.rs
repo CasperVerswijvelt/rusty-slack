@@ -15,7 +15,7 @@ use rune_kit::{FloatingPlacement, Placement};
 use slack_core::MessageRow;
 use std::time::Duration;
 
-/// Key of the More button of message `ts`: the menu opens next to it.
+/// Key of the More button of message `ts`.
 fn more_key(ts: &str) -> String {
     format!("more-{ts}")
 }
@@ -70,8 +70,15 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme) -> Option<El> {
             }),
         ));
     if m.is_own {
+        let more = button(more_key(&ts), "More", &icons::MORE);
+        // Pressed while its menu is open.
+        let more = if s.menu.as_deref() == Some(ts.as_str()) {
+            more.fill(t.hover_pane)
+        } else {
+            more
+        };
         group = group.child(clickable(
-            button(more_key(&ts), "More", &icons::MORE),
+            more,
             t.hover_pane,
             Some({
                 let ts = ts.clone();
@@ -135,7 +142,9 @@ pub(super) fn menu(s: &State, t: &Theme) -> Option<El> {
         // Esc and a press outside close it.
         .modal(true, |s: &mut State| s.menu = None);
     let placed = FloatingPlacement::new(Placement::BottomEnd)
-        .gap(MENU_GAP)
-        .apply(surface, &more_key(&ts));
+        // Anchored to the toolbar, so its right edges line up; the gap is the old one from the
+        // More button less the toolbar padding.
+        .gap(MENU_GAP - TOOLBAR_PAD)
+        .apply(surface, &format!("actions-{ts}"));
     Some(appear_now(placed))
 }

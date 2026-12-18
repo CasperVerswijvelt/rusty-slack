@@ -11,26 +11,28 @@ use super::{
     theme::*,
 };
 use rune::{
-    El, Icon, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, auto_grow, col, edit_access, el, icon,
-    row, spacer, text, text_input,
+    El, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, auto_grow, col, edit_access, el,
+    icon, rich, row, spacer, text_input,
 };
 use slack_core::encode_outgoing;
 
-/// The formatting strip in its groups, 12 icons (slack-ui.md "Composer (channel)"), all disabled.
-static STRIP: [&[(&str, &Icon)]; 4] = [
+/// The formatting strip in its groups 5|3|4, 12 icons (slack-ui.md "Composer (channel)"), all
+/// disabled. The paragraph icon carries a small chevron.
+static STRIP: [&[(&str, &Icon)]; 3] = [
     &[
         ("bold", &icons::BOLD),
         ("italic", &icons::ITALIC),
         ("underline", &icons::UNDERLINE),
         ("strike", &icons::STRIKE),
+        ("paragraph", &icons::PARAGRAPH),
     ],
-    &[("paragraph", &icons::PARAGRAPH), ("link", &icons::LINK)],
     &[
+        ("link", &icons::LINK),
         ("ordered", &icons::LIST_ORDERED),
         ("bullet", &icons::LIST_BULLET),
-        ("quote", &icons::QUOTE),
     ],
     &[
+        ("quote", &icons::QUOTE),
         ("code", &icons::CODE),
         ("code-block", &icons::CODE_BLOCK),
         ("block", &icons::BLOCK),
@@ -105,21 +107,29 @@ fn strip(t: &Theme) -> El {
         .center_y();
     for (i, group) in STRIP.iter().enumerate() {
         if i > 0 {
-            r = r.child(el().w(1.0).h(COMPOSER_STRIP_SEPARATOR_H).fill(t.divider));
+            r = r.child(separator(t));
         }
         r = r.children(group.iter().map(|(name, glyph)| {
-            clickable(
-                row()
-                    .key(format!("format-{name}"))
-                    .role("button")
-                    .label(*name)
-                    .child(icon(glyph, COMPOSER_STRIP_ICON).color(t.text_secondary)),
-                t.hover_pane,
-                DISABLED,
-            )
+            let mut b = row()
+                .key(format!("format-{name}"))
+                .role("button")
+                .label(*name)
+                .center_y()
+                .child(icon(glyph, COMPOSER_STRIP_ICON).color(t.text_secondary));
+            if *name == "paragraph" {
+                b = b.child(
+                    icon(&icons::CHEVRON_DOWN, COMPOSER_STRIP_CHEVRON).color(t.text_secondary),
+                );
+            }
+            clickable(b, t.hover_pane, DISABLED)
         }));
     }
     r
+}
+
+/// The 1 px divider between button groups, in the strip and the bottom row.
+fn separator(t: &Theme) -> El {
+    el().w(1.0).h(COMPOSER_STRIP_SEPARATOR_H).fill(t.divider)
 }
 
 /// A square bottom-row button around `content`, disabled (no action yet).
@@ -183,7 +193,7 @@ fn bottom_row(t: &Theme, can_send: bool) -> El {
         .child(plus_button(glyph(&icons::PLUS), t))
         .child(disabled_button(
             "composer-aa",
-            text("Aa")
+            rich("Aa", vec![Span::new(0, 2).underline(t.text_secondary)])
                 .font(TextStyle::new(SIDEBAR_FONT, 600.0))
                 .color(t.text_secondary),
             t,
@@ -195,8 +205,10 @@ fn bottom_row(t: &Theme, can_send: bool) -> El {
             glyph(&icons::MENTION),
             t,
         ))
+        .child(separator(t))
         .child(disabled_button("composer-video", glyph(&icons::VIDEO), t))
         .child(disabled_button("composer-mic", glyph(&icons::MIC), t))
+        .child(separator(t))
         .child(disabled_button("composer-slash", glyph(&icons::SLASH), t))
         .child(spacer())
         .child(send)
