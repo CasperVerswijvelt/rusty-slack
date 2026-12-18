@@ -2,8 +2,6 @@
 //! `docs/reference/slack-ui.md` ("Default theme: Aubergine"), a light and a dark value each.
 //! Geometry: `slack-ui.md` measurements scaled by [`ZOOM_SCALE`].
 
-#![allow(dead_code, reason = "T6b and T6c draw the rest")]
-
 use rune::Color;
 
 /// The reference shots were taken at about 80% Slack zoom. We build at Slack's 100%, so every
@@ -11,7 +9,7 @@ use rune::Color;
 pub const ZOOM_SCALE: f32 = 1.0 / 0.8;
 
 /// A measured length from `slack-ui.md` at the build zoom.
-const fn z(v: f32) -> f32 {
+pub const fn z(v: f32) -> f32 {
     v * ZOOM_SCALE
 }
 

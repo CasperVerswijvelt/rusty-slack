@@ -186,6 +186,7 @@ Model: opus
 
 ### T6. `rusty-slack` app
 - [x] T6a done
+- [x] T6b done
 
 - Files: `crates/app/src/{main,ui/*}.rs`, `scripts/gate` (fill the snap smoke).
 - UI task check:

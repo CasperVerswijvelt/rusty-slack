@@ -11,4 +11,7 @@ mod view;
 pub use mrkdwn::{NameLookup, Span, TextStyle, parse_mrkdwn};
 pub use source::{SlackSource, Source};
 pub use sync::{Command, Core, Status, ViewState};
-pub use view::{ChannelKind, ChannelRow, MessageRow, SidebarSection, message_rows, sidebar};
+pub use view::{
+    ChannelKind, ChannelRow, MessageRow, SidebarSection, badge_text, initial, message_rows,
+    reply_label, sidebar,
+};

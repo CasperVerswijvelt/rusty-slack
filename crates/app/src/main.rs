@@ -1,9 +1,7 @@
 //! Rune UI only: draws `slack-core` view data and sends commands.
 
-mod ui;
-
-use chrono_tz::Tz;
 use rune::{App, AppSpec};
+use rusty_slack::{system_tz, ui};
 use slack_auth::{KeychainStore, SessionStore};
 use slack_core::Source;
 
@@ -17,19 +15,6 @@ fn pick_source() -> Option<Source> {
     sessions.into_iter().next().map(Source::Session)
 }
 
-/// The system zone: `TZ`, else the `/etc/localtime` link target, else UTC.
-pub fn system_tz() -> Tz {
-    let from_env = std::env::var("TZ")
-        .ok()
-        .and_then(|z| z.trim_start_matches(':').parse().ok());
-    let from_link = || {
-        let target = std::fs::read_link("/etc/localtime").ok()?;
-        let target = target.to_string_lossy();
-        target.split_once("zoneinfo/")?.1.parse().ok()
-    };
-    from_env.or_else(from_link).unwrap_or(Tz::UTC)
-}
-
 fn main() {
     let app = App::new(AppSpec::without_init(
         "rusty-slack",
@@ -37,6 +22,6 @@ fn main() {
         ui::view,
     ));
     let handle = app.handle();
-    app.init(move || ui::State::new(handle, pick_source(), system_tz()))
+    app.init(move || ui::State::new(Some(handle), pick_source(), system_tz()))
         .run();
 }

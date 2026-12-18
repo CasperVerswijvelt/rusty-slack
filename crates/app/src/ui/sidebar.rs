@@ -1,0 +1,136 @@
+//! The sidebar: workspace name, then the sections and rows `slack-core` ordered.
+
+use super::{State, icons, theme::*};
+use rune::{El, TextStyle, col, el, icon, row, spacer, text};
+use slack_core::{ChannelKind, ChannelRow, SidebarSection, ViewState, badge_text, initial};
+
+/// The glyph column before a row's name (`CHANNEL_TEXT_INSET` less the row's own icon start).
+const GLYPH_W: f32 = z(18.0);
+const BADGE_H: f32 = z(16.0);
+
+pub(super) fn view(v: &ViewState, t: &Theme) -> El {
+    col()
+        .key("sidebar")
+        .w_full()
+        .h_full()
+        .fill(t.sidebar_bg)
+        .px(SIDEBAR_MARGIN)
+        .child(
+            row()
+                .key("workspace-header")
+                .w_full()
+                .h(WORKSPACE_HEADER_H)
+                .center_y()
+                .pl(WORKSPACE_NAME_INSET - SIDEBAR_MARGIN)
+                .child(
+                    text(v.workspace_name.clone())
+                        .font(TextStyle::new(WORKSPACE_NAME_FONT, 700.0))
+                        .color(t.sidebar_text_unread),
+                ),
+        )
+        .children(
+            v.sections
+                .iter()
+                .map(|sec| section(sec, v.selected.as_deref(), t)),
+        )
+}
+
+fn section(sec: &SidebarSection, selected: Option<&str>, t: &Theme) -> El {
+    col()
+        .key(format!("section-{}", sec.title))
+        .w_full()
+        .child(
+            row()
+                .w_full()
+                .h(SECTION_HEADER_H)
+                .mt(SECTION_HEADER_GAP)
+                .center_y()
+                .pl(CHANNEL_TEXT_INSET - GLYPH_W)
+                .child(
+                    text(sec.title.clone())
+                        .font(TextStyle::new(SIDEBAR_FONT, 400.0))
+                        .color(t.sidebar_text),
+                ),
+        )
+        .children(
+            sec.rows
+                .iter()
+                .map(|r| channel_row(r, selected == Some(r.id.as_str()), t)),
+        )
+}
+
+fn channel_row(r: &ChannelRow, selected: bool, t: &Theme) -> El {
+    let color = match (selected, r.unread) {
+        (true, _) => t.sidebar_selected_text,
+        (false, true) => t.sidebar_text_unread,
+        (false, false) => t.sidebar_text,
+    };
+    let glyph_size = z(13.0);
+    let glyph = match r.kind {
+        ChannelKind::Channel => text("#")
+            .font(TextStyle::new(SIDEBAR_FONT, 400.0))
+            .color(color),
+        ChannelKind::PrivateChannel => icon(&icons::LOCK, glyph_size).color(color),
+        ChannelKind::Im | ChannelKind::Mpim => el()
+            .size(glyph_size, glyph_size)
+            .radius(z(3.0))
+            .fill(if selected {
+                t.rail_selected_tile
+            } else {
+                t.badge_bg
+            })
+            .center()
+            .child(
+                text(initial(&r.name))
+                    .font(TextStyle::new(glyph_size * 0.7, 700.0))
+                    .color(if selected {
+                        t.sidebar_selected_text
+                    } else {
+                        t.badge_text
+                    }),
+            ),
+    };
+    let id = r.id.clone();
+    let mut line = row()
+        .key(r.id.clone())
+        .role("button")
+        .w_full()
+        .h(SIDEBAR_ROW_H)
+        .center_y()
+        .pl(CHANNEL_TEXT_INSET - GLYPH_W)
+        .pr(z(8.0))
+        .radius(SIDEBAR_ROW_RADIUS)
+        .focusable(true)
+        .on_press(move |s: &mut State| s.open_channel(&id))
+        .child(row().w(GLYPH_W).center_y().child(glyph))
+        .child(
+            text(r.name.clone())
+                .font(TextStyle::new(
+                    SIDEBAR_FONT,
+                    if r.unread { 700.0 } else { 400.0 },
+                ))
+                .color(color)
+                .truncate(),
+        )
+        .child(spacer());
+    if selected {
+        line = line.fill(t.sidebar_selected_bg);
+    }
+    if r.mentions > 0 {
+        line = line.child(
+            row()
+                .h(BADGE_H)
+                .min_w(BADGE_H)
+                .px(z(5.0))
+                .radius(BADGE_H / 2.0)
+                .fill(t.danger)
+                .center()
+                .child(
+                    text(badge_text(r.mentions))
+                        .font(TextStyle::new(z(10.0), 700.0))
+                        .color(t.sidebar_selected_text),
+                ),
+        );
+    }
+    line
+}

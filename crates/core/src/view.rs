@@ -39,6 +39,31 @@ pub struct MessageRow {
     pub reply_count: u32,
 }
 
+/// Mention badge text: the count, "99+" above 99.
+pub fn badge_text(mentions: u32) -> String {
+    if mentions > 99 {
+        "99+".into()
+    } else {
+        mentions.to_string()
+    }
+}
+
+/// "1 reply" or "N replies".
+pub fn reply_label(count: u32) -> String {
+    if count == 1 {
+        "1 reply".into()
+    } else {
+        format!("{count} replies")
+    }
+}
+
+/// The avatar placeholder letter: the first letter or digit of `name`, upper case ("?" if none).
+pub fn initial(name: &str) -> String {
+    name.chars()
+        .find(|c| c.is_alphanumeric())
+        .map_or_else(|| "?".into(), |c| c.to_uppercase().collect())
+}
+
 const GROUP_SECS: i64 = 5 * 60;
 
 fn ts_secs(ts: &str) -> i64 {
@@ -162,4 +187,30 @@ pub fn sidebar(convs: &[ConversationRecord], names: &impl NameLookup) -> Vec<Sid
         });
     }
     sections
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn badge_text_caps_at_99() {
+        assert_eq!(badge_text(3), "3");
+        assert_eq!(badge_text(99), "99");
+        assert_eq!(badge_text(100), "99+");
+    }
+
+    #[test]
+    fn reply_label_pluralises() {
+        assert_eq!(reply_label(1), "1 reply");
+        assert_eq!(reply_label(4), "4 replies");
+    }
+
+    #[test]
+    fn initial_is_first_letter_upper() {
+        assert_eq!(initial("ada"), "A");
+        assert_eq!(initial("  \u{e9}mile"), "\u{c9}");
+        assert_eq!(initial("@@"), "?");
+        assert_eq!(initial(""), "?");
+    }
 }
