@@ -69,7 +69,7 @@ Tests: `get_media_sends_cookie_to_slack_hosts_only`, `get_media_rejects_foreign_
 Acceptance: green, no real network, no secret or URL query in any error text.
 
 ### T2 core: media loader, disk cache, downloads, demo media. Model: opus
-- [ ] done
+- [x] done
 Files: new `crates/core/src/media.rs` (submodules if large), `crates/core/src/demo_media.rs`, `source.rs`, `sync.rs`, `lib.rs`, `crates/core/Cargo.toml` (sha2, hex, png, gif as normal deps), tests.
 Interfaces:
 - `SlackSource::get_media(url, max_bytes)` (default error).
@@ -177,3 +177,4 @@ Acceptance: `cargo test --workspace` still runs the seam tests; plain `cargo bui
 - T1 · Public type `slack_api::File`; `User.avatar_url` = `image_72`, else `image_48`. `client.userBoot` has only the self user.
 - T1 review · Gravatar default avatars redirect to `i0/i1/i2.wp.com`: allowed without cookie. `get_media` returns `Media { bytes, content_type }` so T2 can reject Slack's HTML login page. Media timeout is connect + idle read, not total.
 - T1 review followup · cookie goes to any `*.slack.com` host incl. other workspaces' subdomains (ruling 2 as written) · alt: restrict to the team's own host plus files/edge hosts · cost: small.
+- Review log · T1: round 1 one major (tombstones) + 5 minors, fixed in 348c55b; round 2 all fixed, grade A.

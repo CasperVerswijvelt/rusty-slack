@@ -263,6 +263,10 @@ fn on_message<S: SlackSource + 'static>(
     channel: &str,
     message: slack_api::Message,
 ) -> Result<bool, SyncError> {
+    ctx.model
+        .lock()
+        .unwrap()
+        .note_files(channel, std::slice::from_ref(&message));
     let Some(rec) = records(channel, vec![message]).pop() else {
         return Ok(false);
     };
@@ -341,6 +345,10 @@ fn on_changed<S: SlackSource + 'static>(
     channel: &str,
     message: slack_api::Message,
 ) -> Result<bool, SyncError> {
+    ctx.model
+        .lock()
+        .unwrap()
+        .note_files(channel, std::slice::from_ref(&message));
     let Some(new) = records(channel, vec![message]).pop() else {
         return Ok(false);
     };

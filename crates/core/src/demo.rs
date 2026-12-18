@@ -766,6 +766,19 @@ impl SlackSource for DemoSource {
         self.tick(open);
     }
 
+    async fn get_media(
+        &self,
+        url: &str,
+        _max_bytes: usize,
+    ) -> Result<slack_api::Media, slack_api::MediaError> {
+        let (bytes, content_type) =
+            crate::demo_media::generate(url).ok_or(slack_api::MediaError::Status(404))?;
+        Ok(slack_api::Media {
+            bytes,
+            content_type: Some(content_type.into()),
+        })
+    }
+
     async fn post_message(
         &self,
         channel: &str,

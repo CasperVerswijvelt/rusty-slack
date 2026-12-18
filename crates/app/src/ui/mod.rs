@@ -156,7 +156,7 @@ impl State {
         tz: chrono_tz::Tz,
     ) -> State {
         let mut s = State::new(app, None, tz);
-        let core = Core::launch(data_dir, sessions, tz, s.wake());
+        let core = Core::launch(data_dir, sessions, tz, None, s.wake());
         s.set_core(core);
         s
     }
@@ -171,7 +171,7 @@ impl State {
                 return;
             }
         };
-        let core = Core::start(dir, source, tz, self.wake());
+        let core = Core::start(dir, source, tz, None, self.wake());
         self.set_core(core);
     }
 

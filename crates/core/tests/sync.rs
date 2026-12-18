@@ -413,9 +413,15 @@ fn cached_store() -> Store {
 fn start(store: Store, fake: Fake) -> (Core, Receiver<()>) {
     let (tx, rx) = channel();
     let tx = Mutex::new(tx);
-    let core = Core::start_with(store, fake, chrono_tz::Europe::Brussels, move || {
-        let _ = tx.lock().unwrap().send(());
-    });
+    let core = Core::start_with(
+        store,
+        fake,
+        chrono_tz::Europe::Brussels,
+        MediaOptions::default(),
+        move || {
+            let _ = tx.lock().unwrap().send(());
+        },
+    );
     (core, rx)
 }
 
@@ -916,7 +922,7 @@ fn cached_state_shows_before_session_loads() {
     let (tx, rx) = channel();
     let tx = Mutex::new(tx);
     let started = Instant::now();
-    let core = Core::launch(dir.clone(), sessions, chrono_tz::UTC, move || {
+    let core = Core::launch(dir.clone(), sessions, chrono_tz::UTC, None, move || {
         let _ = tx.lock().unwrap().send(());
     });
     assert!(
@@ -983,9 +989,15 @@ fn temp_dir(name: &str) -> std::path::PathBuf {
 fn launch(dir: &std::path::Path, sessions: ScriptedSessions) -> (Core, Receiver<()>) {
     let (tx, rx) = channel();
     let tx = Mutex::new(tx);
-    let core = Core::launch(dir.to_path_buf(), sessions, chrono_tz::UTC, move || {
-        let _ = tx.lock().unwrap().send(());
-    });
+    let core = Core::launch(
+        dir.to_path_buf(),
+        sessions,
+        chrono_tz::UTC,
+        None,
+        move || {
+            let _ = tx.lock().unwrap().send(());
+        },
+    );
     (core, rx)
 }
 
@@ -1069,6 +1081,7 @@ fn launch_switches_to_the_team_whose_session_loads() {
         dir.clone(),
         sessions,
         chrono_tz::UTC,
+        None,
         move || {
             if let Some(core) = cell2.get().and_then(std::sync::Weak::upgrade) {
                 seen2.lock().unwrap().push(core.view());
@@ -1121,6 +1134,7 @@ fn demo_start_is_complete_and_selects_firehose() {
         std::env::temp_dir(),
         Source::Demo { live: false },
         chrono_tz::Europe::Brussels,
+        None,
         move || {
             let _ = tx.lock().unwrap().send(());
         },
@@ -1768,6 +1782,7 @@ fn start_demo() -> (Core, Receiver<()>) {
         std::env::temp_dir(),
         Source::Demo { live: false },
         chrono_tz::Europe::Brussels,
+        None,
         move || {
             let _ = tx.lock().unwrap().send(());
         },
@@ -2420,9 +2435,13 @@ fn demo_writes_apply_locally() {
 fn start_here(store: Store, f: Fake) -> (Core, Arc<tokio::sync::Notify>) {
     let n = Arc::new(tokio::sync::Notify::new());
     let notify = n.clone();
-    let core = Core::start_in_runtime(store, f, chrono_tz::Europe::Brussels, move || {
-        notify.notify_one()
-    });
+    let core = Core::start_in_runtime(
+        store,
+        f,
+        chrono_tz::Europe::Brussels,
+        MediaOptions::default(),
+        move || notify.notify_one(),
+    );
     (core, n)
 }
 

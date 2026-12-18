@@ -1,7 +1,9 @@
 //! Where data comes from: a signed-in session or generated demo data.
 
 use crate::realtime::Realtime;
-use slack_api::{AuthTest, Client, Counts, HistoryPage, Message, Result, User, UserBoot};
+use slack_api::{
+    AuthTest, Client, Counts, HistoryPage, Media, MediaError, Message, Result, User, UserBoot,
+};
 use slack_auth::StoredSession;
 use std::future::Future;
 use std::sync::RwLock;
@@ -64,6 +66,14 @@ pub trait SlackSource: Send + Sync {
         ts: &str,
         name: &str,
     ) -> impl Future<Output = Result<()>> + Send;
+    /// An image or file, at most `max_bytes` long. The default has none.
+    fn get_media(
+        &self,
+        _url: &str,
+        _max_bytes: usize,
+    ) -> impl Future<Output = std::result::Result<Media, MediaError>> + Send {
+        async { Err(MediaError::NotAllowed) }
+    }
     /// Sends later calls to `api_base` (`<team url>/api/`). Sync passes only
     /// a checked Slack https url. The default ignores it.
     fn set_api_base(&self, _api_base: Url) {}
@@ -157,6 +167,13 @@ impl SlackSource for Client {
     ) -> impl Future<Output = Result<()>> + Send {
         Client::remove_reaction(self, channel, ts, name)
     }
+    fn get_media(
+        &self,
+        url: &str,
+        max_bytes: usize,
+    ) -> impl Future<Output = std::result::Result<Media, MediaError>> + Send {
+        Client::get_media(self, url, max_bytes)
+    }
 }
 
 /// A session client whose API base can move to the one `auth.test` reports.
@@ -245,6 +262,13 @@ impl SlackSource for SessionClient {
     }
     async fn remove_reaction(&self, channel: &str, ts: &str, name: &str) -> Result<()> {
         self.client().remove_reaction(channel, ts, name).await
+    }
+    async fn get_media(
+        &self,
+        url: &str,
+        max_bytes: usize,
+    ) -> std::result::Result<Media, MediaError> {
+        self.client().get_media(url, max_bytes).await
     }
     fn realtime(&self, team_id: &str) -> Option<Realtime> {
         let config = slack_api::GatewayConfig::new(team_id);

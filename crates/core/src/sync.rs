@@ -2,6 +2,7 @@
 
 use crate::compose::encode_outgoing;
 use crate::demo::{self, DemoSource};
+use crate::media::{self, DownloadState, MediaCache, MediaKey, MediaOptions, MediaState};
 use crate::model::{Model, ReadState, Thread, insert_sorted};
 use crate::realtime;
 use crate::source::{SessionClient, SlackSource, Source, api_base};
@@ -92,6 +93,15 @@ pub enum Command {
     DiscardFailed {
         local_id: u64,
     },
+    /// Loads an image; [`Core::media`] has it once [`Core::media_generation`] moves.
+    LoadMedia(MediaKey),
+    /// Saves file `file_id` of loaded message `ts` to the downloads folder;
+    /// [`ViewState::downloads`] tracks it.
+    Download {
+        channel: String,
+        ts: String,
+        file_id: String,
+    },
     /// Demo only: emits the next simulated event at once, live or not (tests and scene snaps).
     /// Other sources ignore it.
     #[doc(hidden)]
@@ -135,11 +145,14 @@ pub struct ViewState {
     pub thread: Option<ThreadView>,
     /// Show "Connecting to Slack": the live connection has been down for 3 s (D21).
     pub connecting_banner: bool,
+    /// Downloads by file id.
+    pub downloads: HashMap<String, DownloadState>,
 }
 
 struct Shared {
     view: Mutex<Arc<ViewState>>,
     on_change: Box<dyn Fn() + Send + Sync>,
+    media: MediaCache,
 }
 
 impl Shared {
@@ -157,19 +170,25 @@ pub struct Core {
 
 impl Core {
     /// The app's entry. A session syncs into `<data_dir>/cache-<team_id>.sqlite`
-    /// (in memory if that file cannot be opened); demo builds its data here,
-    /// so the first [`Core::view`] is complete. `on_change` runs on the sync
-    /// thread after each publish: it should only wake the UI, which then calls
-    /// [`Core::view`].
+    /// (in memory if that file cannot be opened) and caches media in `<data_dir>/media`; demo
+    /// builds its data here, so the first [`Core::view`] is complete, and keeps media in
+    /// memory. Downloads go to `downloads`; with none they fail. `on_change` runs on the sync
+    /// thread after each publish and media arrival: it should only wake the UI, which then
+    /// calls [`Core::view`].
     pub fn start(
         data_dir: PathBuf,
         source: Source,
         tz: Tz,
+        downloads: Option<PathBuf>,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
         match source {
             Source::Demo { live } => {
-                let (core, ctx, rx) = Self::demo(live, tz, on_change);
+                let media = MediaOptions {
+                    downloads_dir: downloads,
+                    ..MediaOptions::default()
+                };
+                let (core, ctx, rx) = Self::demo(live, tz, media, on_change);
                 std::thread::Builder::new()
                     .name("slack-core".into())
                     .spawn(move || run(ctx, rx))
@@ -179,7 +198,13 @@ impl Core {
             Source::Session(s) => {
                 let store = open_store(&data_dir, &s.team_id);
                 let client = session_client(&store, s);
-                Self::start_with(store, client, tz, on_change)
+                Self::start_with(
+                    store,
+                    client,
+                    tz,
+                    media_options(&data_dir, downloads),
+                    on_change,
+                )
             }
         }
     }
@@ -189,14 +214,17 @@ impl Core {
     /// without the Keychain) is published first, then the session is read (which may wait on a
     /// Keychain prompt) and sync starts on the first team that has one; its cache replaces the
     /// preview when that is another team. No session publishes [`Status::NoSession`]; a failed
-    /// read publishes an error and reads again on [`Command::Refresh`].
+    /// read publishes an error and reads again on [`Command::Refresh`]. Media and downloads
+    /// as in [`Core::start`].
     pub fn launch(
         data_dir: PathBuf,
         sessions: impl SessionStore + Send + 'static,
         tz: Tz,
+        downloads: Option<PathBuf>,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
-        let (core, mut rx) = Self::new(ViewState::default(), on_change);
+        let media = media_options(&data_dir, downloads);
+        let (core, mut rx) = Self::new(ViewState::default(), media, on_change);
         let shared = core.shared.clone();
         std::thread::Builder::new()
             .name("slack-core".into())
@@ -256,16 +284,17 @@ impl Core {
         core
     }
 
-    /// Syncs `source` into `store`. The first [`Core::view`] shows the cache
-    /// with status `Loading`; `on_change` is not called for it.
+    /// Syncs `source` into `store`, media and downloads per `media`. The first [`Core::view`]
+    /// shows the cache with status `Loading`; `on_change` is not called for it.
     pub fn start_with<S: SlackSource + 'static>(
         store: Store,
         source: S,
         tz: Tz,
+        media: MediaOptions,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
         let mut model = load_cache(&store);
-        let (core, rx) = Self::new(model.view(tz), on_change);
+        let (core, rx) = Self::new(model.view(tz), media, on_change);
         let ctx = Ctx::new(store, model, source, core.shared.clone(), tz);
         std::thread::Builder::new()
             .name("slack-core".into())
@@ -282,7 +311,7 @@ impl Core {
         tz: Tz,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
-        let (core, ctx, rx) = Self::demo(live, tz, on_change);
+        let (core, ctx, rx) = Self::demo(live, tz, MediaOptions::default(), on_change);
         tokio::spawn(serve(ctx, rx));
         core
     }
@@ -294,10 +323,11 @@ impl Core {
         store: Store,
         source: S,
         tz: Tz,
+        media: MediaOptions,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
         let mut model = load_cache(&store);
-        let (core, rx) = Self::new(model.view(tz), on_change);
+        let (core, rx) = Self::new(model.view(tz), media, on_change);
         let ctx = Ctx::new(store, model, source, core.shared.clone(), tz);
         tokio::spawn(serve(ctx, rx));
         core
@@ -308,6 +338,7 @@ impl Core {
     fn demo(
         live: bool,
         tz: Tz,
+        media: MediaOptions,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> (Core, Arc<Ctx<DemoSource>>, UnboundedReceiver<Command>) {
         let data = demo::build();
@@ -328,19 +359,21 @@ impl Core {
         model.open(demo::FIREHOSE.into(), msgs, false);
         // The whole history is shown.
         model.older.on_server = false;
-        let (core, rx) = Self::new(model.view(tz), on_change);
+        let (core, rx) = Self::new(model.view(tz), media, on_change);
         let ctx = Ctx::new(store, model, source, core.shared.clone(), tz);
         (core, ctx, rx)
     }
 
     fn new(
         first: ViewState,
+        media: MediaOptions,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> (Core, UnboundedReceiver<Command>) {
         let (tx, rx) = unbounded_channel();
         let shared = Arc::new(Shared {
             view: Mutex::new(Arc::new(first)),
             on_change: Box::new(on_change),
+            media: MediaCache::new(media),
         });
         (Core { shared, tx }, rx)
     }
@@ -348,6 +381,17 @@ impl Core {
     /// The latest published state. Cheap: clones an `Arc`.
     pub fn view(&self) -> Arc<ViewState> {
         self.shared.view.lock().unwrap().clone()
+    }
+
+    /// The state of an image asked for with [`Command::LoadMedia`]; `None` when not asked
+    /// for, or dropped from memory since (ask again).
+    pub fn media(&self, key: &MediaKey) -> Option<MediaState> {
+        self.shared.media.get(key)
+    }
+
+    /// Bumped each time an image finishes loading or fails.
+    pub fn media_generation(&self) -> u64 {
+        self.shared.media.generation()
     }
 
     pub fn send(&self, cmd: Command) {
@@ -372,6 +416,15 @@ fn session_client(store: &Store, s: StoredSession) -> SessionClient {
         d_cookie: s.d_cookie,
     };
     SessionClient::new(session, api)
+}
+
+/// Media cached in `<data_dir>/media`; memory only without a data dir (demo).
+fn media_options(data_dir: &Path, downloads: Option<PathBuf>) -> MediaOptions {
+    MediaOptions {
+        cache_dir: (!data_dir.as_os_str().is_empty()).then(|| data_dir.join("media")),
+        downloads_dir: downloads,
+        ..MediaOptions::default()
+    }
 }
 
 fn open_store(data_dir: &Path, team_id: &str) -> Store {
@@ -484,6 +537,15 @@ impl<S> Ctx<S> {
     pub fn publish(&self) {
         let v = self.model.lock().unwrap().view(self.tz);
         self.shared.publish(v);
+    }
+
+    pub fn media(&self) -> &MediaCache {
+        &self.shared.media
+    }
+
+    /// Wakes the UI without a new view.
+    pub fn wake(&self) {
+        (self.shared.on_change)();
     }
 
     /// Invalid auth signs out. A transport failure or a rate limit that
@@ -660,6 +722,12 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
                     mark(&ctx, channel, ts);
                 }
             }
+            Command::LoadMedia(key) => media::request(&ctx, key),
+            Command::Download {
+                channel,
+                ts,
+                file_id,
+            } => media::download(&ctx, channel, ts, file_id),
             Command::DemoTick => {
                 let open = ctx.model.lock().unwrap().selected.clone();
                 ctx.source.demo_tick(open.as_deref());
@@ -1081,6 +1149,7 @@ pub(crate) async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: St
             .source
             .conversation_history(&id, HISTORY_LIMIT as u32, None)
             .await?;
+        ctx.model.lock().unwrap().note_files(&id, &page.messages);
         let recs = records(&id, page.messages);
         // The page covers everything from its oldest message on, or the
         // whole history when there is no more.
@@ -1166,6 +1235,7 @@ async fn older_page<S: SlackSource + 'static>(
             return Err(e.into());
         }
     };
+    ctx.model.lock().unwrap().note_files(id, &page.messages);
     let recs = records(id, page.messages);
     let more = page.has_more && !recs.is_empty();
     let cached_older = {
@@ -1247,6 +1317,7 @@ async fn fetch_thread_inner<S: SlackSource + 'static>(
             _ => break page.has_more,
         }
     };
+    ctx.model.lock().unwrap().note_files(channel, &msgs);
     let mut recs = records(channel, msgs);
     let mut kept = 0;
     recs.retain(|m| {

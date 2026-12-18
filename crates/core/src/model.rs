@@ -1,5 +1,6 @@
 //! In-memory state behind the view, and name lookup from it.
 
+use crate::media::DownloadState;
 use crate::mrkdwn::NameLookup;
 use crate::rows::{Messages, RowKey};
 use crate::sync::{Status, ViewState};
@@ -56,6 +57,10 @@ pub(crate) struct Model {
     pub recent_posts: VecDeque<(String, String)>,
     /// When a message last asked for a sync for a conversation the sidebar lacks, by id.
     pub unknown_synced: HashMap<String, Instant>,
+    /// Files of fetched messages, by (channel, ts), for downloads.
+    pub files: HashMap<(String, String), Vec<slack_api::File>>,
+    /// Downloads by file id.
+    pub downloads: HashMap<String, DownloadState>,
 }
 
 /// A latest-page (`thread`: `None`) or thread refetch in flight. Messages that arrive while it
@@ -215,7 +220,25 @@ impl Model {
             composer_placeholder,
             thread,
             connecting_banner: self.connecting_banner,
+            downloads: self.downloads.clone(),
         }
+    }
+
+    /// Remembers the files of fetched messages of `channel`.
+    pub fn note_files(&mut self, channel: &str, msgs: &[slack_api::Message]) {
+        for m in msgs.iter().filter(|m| !m.files.is_empty()) {
+            self.files
+                .insert((channel.to_string(), m.ts.clone()), m.files.clone());
+        }
+    }
+
+    /// File `id` of message `ts` in `channel`, when that message is loaded.
+    pub fn file(&self, channel: &str, ts: &str, id: &str) -> Option<&slack_api::File> {
+        self.find(channel, ts)?;
+        self.files
+            .get(&(channel.to_string(), ts.to_string()))?
+            .iter()
+            .find(|f| f.id == id)
     }
 
     /// Bumps the channel names count when a name the rows may show changed.

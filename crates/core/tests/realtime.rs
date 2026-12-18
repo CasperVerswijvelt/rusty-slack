@@ -405,9 +405,13 @@ impl Run {
 async fn start_on(store: Store, f: Fake, gw: UnboundedSender<GatewayEvent>) -> Run {
     let n = Arc::new(Notify::new());
     let notify = n.clone();
-    let core = Core::start_in_runtime(store, f, chrono_tz::Europe::Brussels, move || {
-        notify.notify_one()
-    });
+    let core = Core::start_in_runtime(
+        store,
+        f,
+        chrono_tz::Europe::Brussels,
+        MediaOptions::default(),
+        move || notify.notify_one(),
+    );
     let run = Run { core, n, gw };
     run.until(|v| v.status == Status::Ready).await;
     run.gateway(GatewayEvent::Connected);
@@ -995,6 +999,7 @@ async fn connecting_banner_after_three_seconds_offline() {
         store_with_workspace(),
         f,
         chrono_tz::Europe::Brussels,
+        MediaOptions::default(),
         move || notify.notify_one(),
     );
     let r = Run { core, n, gw };
