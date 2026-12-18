@@ -13,8 +13,8 @@ struct Stat {
     falses: usize,
 }
 
-/// One line per key path, sorted. Array items share the path `name[]`. A key that is not a plain
-/// lower-case field name (an id or a name used as a map key) shows as `<key>`.
+/// One line per key path, sorted. Array items share the path `name[]`. The keys of a map-like
+/// object (ids, names, handles or hashes used as keys) all show as `<key>`.
 pub fn shape(v: &Value) -> String {
     let mut stats = BTreeMap::new();
     walk(v, String::new(), &mut stats);
@@ -63,21 +63,48 @@ fn walk(v: &Value, path: String, stats: &mut BTreeMap<String, Stat>) {
             }
         }
         Value::Object(m) => {
+            let map = is_map(m);
             for (k, item) in m {
                 let sep = if path.is_empty() { "" } else { "." };
-                walk(item, format!("{path}{sep}{}", key(k)), stats);
+                let k = if map { "<key>" } else { k.as_str() };
+                walk(item, format!("{path}{sep}{k}"), stats);
             }
         }
         _ => {}
     }
 }
 
-fn key(k: &str) -> &str {
-    let plain = k.len() <= 40
-        && k.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
-        && k.chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-    if plain { k } else { "<key>" }
+/// Whether `m` reads as a map (data as keys) rather than a fixed field set. Errs towards a map:
+/// a hidden field name costs a little insight, a printed key may be a name or a handle.
+fn is_map(m: &serde_json::Map<String, Value>) -> bool {
+    // A field name is short, lower case, starts with a letter or `_`, holds no digit and is
+    // not a hex hash.
+    let odd_key = |k: &str| {
+        k.len() > 40
+            || !k.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
+            || !k.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+            || (k.len() >= 16 && k.chars().all(|c| c.is_ascii_hexdigit()))
+    };
+    if m.keys().any(|k| odd_key(k)) {
+        return true;
+    }
+    // Values of one shape: objects with the same fields from 2 keys on, other kinds from 4.
+    let mut values = m.values();
+    let Some(first) = values.next() else {
+        return false;
+    };
+    let same = values.all(|v| same_shape(first, v));
+    match first {
+        Value::Object(_) => same && m.len() >= 2,
+        _ => same && m.len() >= 4,
+    }
+}
+
+fn same_shape(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Object(a), Value::Object(b)) => a.keys().eq(b.keys()),
+        _ => std::mem::discriminant(a) == std::mem::discriminant(b),
+    }
 }
 
 /// A Slack error code kept to its plain characters.
@@ -128,6 +155,55 @@ mod tests {
         assert!(out.contains("channels[].members[]: string x2"), "{out}");
         assert!(out.contains("channels_priority.<key>: number x2"), "{out}");
         assert!(out.contains("ims: array x1 (len 0..0)"), "{out}");
+    }
+
+    /// Map keys that look like field names (channel names, handles, emoji names, hashes) never
+    /// print; real field names still do.
+    #[test]
+    fn shape_hides_map_keys_that_look_like_fields() {
+        let hex = "0123456789abcdef0123456789abcdef01234567";
+        let v: Value = serde_json::from_str(&format!(
+            r#"{{"ok": true,
+                "channels": [{{"id": "C1", "name": "n", "is_member": true, "is_archived": false}}],
+                "channels_priority": {{"project_apollo": 0.5, "general": 1, "random": 2, "launch": 3}},
+                "handles": {{"jdoe": {{"id": "U1"}}, "asmith": {{"id": "U2"}}}},
+                "emoji": {{"party_parrot": "https://e/1", "shipit": "https://e/2",
+                          "thumbsup_all": "https://e/3", "blobwave": "alias:wave"}},
+                "hashes": {{"{hex}": true}},
+                "digests": {{"deadbeefcafebabefacade": 1, "id": 2}},
+                "team": {{"id": "T1", "name": "n", "domain": "d", "is_verified": false}}}}"#
+        ))
+        .unwrap();
+        let out = shape(&v);
+        println!("{out}");
+        for leak in [
+            "project_apollo",
+            "general",
+            "random",
+            "launch",
+            "jdoe",
+            "asmith",
+            "party_parrot",
+            "shipit",
+            "thumbsup_all",
+            "blobwave",
+            hex,
+            "deadbeef",
+        ] {
+            assert!(!out.contains(leak), "{leak} in:\n{out}");
+        }
+        for field in [
+            "channels[].is_member",
+            "channels[].is_archived",
+            "channels_priority.<key>",
+            "emoji.<key>",
+            "hashes.<key>",
+            "digests.<key>",
+            "team.domain",
+            "team.is_verified",
+        ] {
+            assert!(out.contains(field), "{field} missing in:\n{out}");
+        }
     }
 
     #[test]

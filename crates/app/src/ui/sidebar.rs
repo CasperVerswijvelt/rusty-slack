@@ -43,6 +43,21 @@ fn rows(v: &ViewState, t: &Theme) -> El {
     if v.sections.is_empty() && v.status == Status::Loading {
         return list.children((0..PLACEHOLDER_ROWS).map(|i| placeholder(i, t)));
     }
+    if v.sections.is_empty() && v.status == Status::Ready {
+        return list.child(
+            row()
+                .key("sidebar-empty")
+                .w_full()
+                .h(SIDEBAR_ROW_H)
+                .center_y()
+                .pl(CHANNEL_TEXT_INSET - GLYPH_W)
+                .child(
+                    text("No conversations yet")
+                        .font(TextStyle::new(SIDEBAR_FONT, 400.0))
+                        .color(t.sidebar_text),
+                ),
+        );
+    }
     list.children(
         v.sections
             .iter()

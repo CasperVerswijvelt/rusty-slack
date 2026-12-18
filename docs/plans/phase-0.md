@@ -292,7 +292,7 @@ Round 1 at b89e355 (F1 86fa189, F2 b89e355). Major: sign-in note (cancelled, fai
 
 ### F8. Sidebar resize limits
 - [x] Done
-- From Casper's live check: dragging the sidebar fully closed left no way to reopen it. Drag clamps to Slack's min and max widths; Cmd+Shift+D hides and shows it over `Motion::MEDIUM`; nothing persists the width, so a relaunch recovers.
+- From Casper's live check: dragging the sidebar fully closed left no way to reopen it. Drag stops at a min and max width from Rune's pane range (`PaneState::range`); the limits are derived, not Slack's measured values. Cmd+Shift+D hides and shows it over `Motion::MEDIUM`; nothing persists the width, so a relaunch recovers.
 
 ### F7. Real workspace shows no channels; startup blocks 9 s
 Model: opus

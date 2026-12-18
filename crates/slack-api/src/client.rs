@@ -133,7 +133,8 @@ impl Client {
         Ok(w.user)
     }
 
-    /// Any read method's reply as plain JSON, for tools that inspect a reply's shape.
+    /// Any read method's reply as plain JSON. Exists for the dev probe (`tools/slack-probe`).
+    #[doc(hidden)]
     pub async fn raw(&self, method: &str, params: &[(&str, &str)]) -> Result<serde_json::Value> {
         self.call(method, params).await
     }

@@ -3639,6 +3639,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "emojis",
+ "secrecy",
  "serde_json",
  "slack-api",
  "slack-auth",

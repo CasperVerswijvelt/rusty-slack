@@ -628,10 +628,21 @@ fn sidebar_shows_before_peers_resolve() {
     let mut f = fake(AuthResult::Ok);
     let gate = Arc::new(Semaphore::new(0));
     f.user_gate = Some(gate.clone());
-    let (core, rx) = start(Store::open_in_memory().unwrap(), f);
+    // A peer already in the cache shows by name in that first publish.
+    let store = Store::open_in_memory().unwrap();
+    store
+        .put_users(&[slack_store::UserRecord {
+            id: "U1".into(),
+            name: "u1".into(),
+            real_name: String::new(),
+            display_name: "Cached U1".into(),
+        }])
+        .unwrap();
+    let (core, rx) = start(store, f);
     let v = wait_for(&core, &rx, |v| v.sections.len() == 2);
     assert_eq!(v.status, Status::Loading);
     assert_eq!(row_names(&v, 0), ["general", "news"]);
+    assert!(row_names(&v, 1).contains(&"Cached U1".to_string()), "{v:?}");
     gate.add_permits(6);
     wait_for(&core, &rx, |v| v.status == Status::Ready);
 }
@@ -647,14 +658,36 @@ fn decode_failure_sets_error_status() {
         Status::Error("Slack sent a reply this app cannot read.".into())
     );
     assert_eq!(row_names(&v, 0), ["general"], "cache kept");
+}
 
-    // A reply that lists conversations but yields none to show is an error too, never an
-    // empty sidebar, and the cache stays.
+/// Every conversation is hidden by an explicit flag (left, archived, closed with no unreads):
+/// a valid empty sidebar, not an error.
+#[test]
+fn explicitly_hidden_conversations_leave_an_empty_sidebar() {
     let mut f = fake(AuthResult::Ok);
-    for c in &mut f.boot.channels {
-        c.is_member = false;
+    f.boot.channels[0].is_member = false;
+    f.boot.channels[1].is_archived = true;
+    f.boot.is_open.clear();
+    for c in &mut f.boot.ims {
+        c.is_open = Some(false);
     }
-    f.boot.ims.clear();
+    f.counts.channels.clear();
+    let (core, rx) = start(cached_store(), f);
+    let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
+    assert_eq!(v.status, Status::Ready);
+    assert!(v.sections.is_empty(), "{:?}", v.sections);
+}
+
+/// Conversations dropped for lack of any field this app reads (a DM without its own open
+/// flag while others carry one): the reply's shape is unknown, so an error, and the cache stays.
+#[test]
+fn conversations_dropped_for_an_unknown_shape_are_an_error() {
+    let mut f = fake(AuthResult::Ok);
+    f.boot.channels.clear();
+    f.boot.is_open.clear();
+    f.boot.ims.truncate(2);
+    f.boot.ims[0].is_open = Some(false);
+    f.boot.ims[1].is_open = None;
     let (core, rx) = start(cached_store(), f);
     let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
     assert_eq!(
@@ -733,6 +766,162 @@ fn cached_state_shows_before_session_loads() {
     release.send(()).unwrap();
     let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
     assert_eq!(v.status, Status::NoSession);
+    drop(core);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A session store that lists `teams` and answers each `load_all` with the next of `loads`
+/// (the last repeats), after `gate` lets it go when set.
+struct ScriptedSessions {
+    teams: Vec<String>,
+    loads: Mutex<Vec<slack_auth::Result<Vec<slack_auth::StoredSession>>>>,
+    gate: Option<Mutex<Receiver<()>>>,
+    calls: Arc<AtomicUsize>,
+}
+
+impl slack_auth::SessionStore for ScriptedSessions {
+    fn save(&self, _: &slack_auth::StoredSession) -> slack_auth::Result<()> {
+        Ok(())
+    }
+    fn load_all(&self) -> slack_auth::Result<Vec<slack_auth::StoredSession>> {
+        if let Some(g) = &self.gate {
+            let _ = g.lock().unwrap().recv_timeout(Duration::from_secs(10));
+        }
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let mut loads = self.loads.lock().unwrap();
+        if loads.len() > 1 {
+            return loads.remove(0);
+        }
+        match &loads[0] {
+            Ok(s) => Ok(s.clone()),
+            Err(_) => Err(slack_auth::Error::Keychain("denied".into())),
+        }
+    }
+    fn delete(&self, _: &str) -> slack_auth::Result<()> {
+        Ok(())
+    }
+    fn team_ids(&self) -> slack_auth::Result<Vec<String>> {
+        Ok(self.teams.clone())
+    }
+}
+
+fn temp_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("slack-core-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn launch(dir: &std::path::Path, sessions: ScriptedSessions) -> (Core, Receiver<()>) {
+    let (tx, rx) = channel();
+    let tx = Mutex::new(tx);
+    let core = Core::launch(dir.to_path_buf(), sessions, chrono_tz::UTC, move || {
+        let _ = tx.lock().unwrap().send(());
+    });
+    (core, rx)
+}
+
+/// A denied or failed Keychain read is an error with a retry, never the sign-in screen (which
+/// could overwrite a session that still exists). "Try again" reads the Keychain again.
+#[test]
+fn keychain_read_failure_is_an_error_not_sign_in() {
+    let dir = temp_dir("keychain-fail");
+    let calls = Arc::new(AtomicUsize::new(0));
+    let sessions = ScriptedSessions {
+        teams: vec![],
+        loads: Mutex::new(vec![
+            Err(slack_auth::Error::Keychain("denied".into())),
+            Ok(vec![]),
+        ]),
+        gate: None,
+        calls: calls.clone(),
+    };
+    let (core, rx) = launch(&dir, sessions);
+    let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
+    assert_eq!(
+        v.status,
+        Status::Error("Could not read your saved Slack session from the Keychain.".into())
+    );
+
+    core.send(Command::Refresh);
+    let v = wait_for(&core, &rx, |v| v.status == Status::NoSession);
+    assert_eq!(v.status, Status::NoSession);
+    assert_eq!(calls.load(Ordering::SeqCst), 2, "retried the Keychain read");
+    drop(core);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn cache_with(dir: &std::path::Path, team: &str, id: &str, name: &str) {
+    let cache = Store::open(&dir.join(format!("cache-{team}.sqlite"))).unwrap();
+    cache
+        .put_conversations(&[ConversationRecord {
+            id: id.into(),
+            name: name.into(),
+            kind: ConversationKind::Channel,
+            is_private: false,
+            unread: false,
+            mentions: 0,
+            latest_ts: None,
+            dm_peer: None,
+            mpim_members: vec![],
+        }])
+        .unwrap();
+}
+
+/// sessions.json lists A then B but only B has a Keychain item: B's cache replaces A's preview
+/// before B syncs, and a channel of A opened during the preview never reaches B's Core.
+#[test]
+fn launch_switches_to_the_team_whose_session_loads() {
+    let dir = temp_dir("launch-switch");
+    cache_with(&dir, "TA", "CA1", "alpha-room");
+    cache_with(&dir, "TB", "CB1", "beta-room");
+    let session_b = slack_auth::StoredSession {
+        team_id: "TB".into(),
+        team_name: "Beta".into(),
+        // A closed local port: sync fails at once, never the network.
+        team_url: "http://127.0.0.1:1/".parse().unwrap(),
+        token: secrecy::SecretString::from("t"),
+        d_cookie: secrecy::SecretString::from("d"),
+    };
+    let (release, wait) = channel();
+    let sessions = ScriptedSessions {
+        teams: vec!["TA".into(), "TB".into()],
+        loads: Mutex::new(vec![Ok(vec![session_b])]),
+        gate: Some(Mutex::new(wait)),
+        calls: Arc::default(),
+    };
+    // Every published view, in order.
+    let seen: Arc<Mutex<Vec<Arc<ViewState>>>> = Arc::default();
+    let cell: Arc<std::sync::OnceLock<std::sync::Weak<Core>>> = Arc::default();
+    let (tx, rx) = channel();
+    let tx = Mutex::new(tx);
+    let (seen2, cell2) = (seen.clone(), cell.clone());
+    let core = Arc::new(Core::launch(
+        dir.clone(),
+        sessions,
+        chrono_tz::UTC,
+        move || {
+            if let Some(core) = cell2.get().and_then(std::sync::Weak::upgrade) {
+                seen2.lock().unwrap().push(core.view());
+            }
+            let _ = tx.lock().unwrap().send(());
+        },
+    ));
+    cell.set(Arc::downgrade(&core)).unwrap();
+
+    let v = wait_for(&core, &rx, |v| !v.sections.is_empty());
+    assert_eq!(row_names(&v, 0), ["alpha-room"], "A's cache previews");
+    core.send(Command::OpenChannel("CA1".into()));
+
+    release.send(()).unwrap();
+    let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
+    assert_eq!(row_names(&v, 0), ["beta-room"]);
+    let switched = seen.lock().unwrap().iter().any(|v| {
+        v.status == Status::Loading && !v.sections.is_empty() && row_names(v, 0) == ["beta-room"]
+    });
+    assert!(switched, "B's cache published before its sync ended");
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(core.view().selected, None, "A's channel never opened in B");
     drop(core);
     let _ = std::fs::remove_dir_all(&dir);
 }

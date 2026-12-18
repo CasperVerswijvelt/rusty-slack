@@ -21,6 +21,8 @@ use tokio::task::JoinSet;
 const HISTORY_LIMIT: usize = 100;
 /// Most `users.info` requests in flight at once.
 const USER_FETCHES: usize = 4;
+/// Shown when the Keychain would not give the saved session (denied or failed).
+const KEYCHAIN_UNREADABLE: &str = "Could not read your saved Slack session from the Keychain.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -39,7 +41,7 @@ pub enum Status {
     Offline,
     /// The session is no longer valid.
     SignedOut,
-    /// No stored session (or the Keychain would not give it): sign in.
+    /// No stored session: sign in. A failed Keychain read is an [`Status::Error`] instead.
     NoSession,
     /// A short plain message for the user: no URL, token or cookie.
     Error(String),
@@ -99,14 +101,16 @@ impl Core {
     /// The signed-in app's entry. Returns at once with status `Loading`; everything that can
     /// block runs on the sync thread. There the cache of the first team in `sessions` (known
     /// without the Keychain) is published first, then the session is read (which may wait on a
-    /// Keychain prompt) and sync starts. No readable session publishes [`Status::NoSession`].
+    /// Keychain prompt) and sync starts on the first team that has one; its cache replaces the
+    /// preview when that is another team. No session publishes [`Status::NoSession`]; a failed
+    /// read publishes an error and reads again on [`Command::Refresh`].
     pub fn launch(
         data_dir: PathBuf,
         sessions: impl SessionStore + Send + 'static,
         tz: Tz,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
-        let (core, rx) = Self::new(ViewState::default(), on_change);
+        let (core, mut rx) = Self::new(ViewState::default(), on_change);
         let shared = core.shared.clone();
         std::thread::Builder::new()
             .name("slack-core".into())
@@ -120,17 +124,42 @@ impl Core {
                     }
                     (t, store, model)
                 });
-                // Errors carry no secrets; a Keychain failure shows the sign-in screen.
-                let Some(s) = sessions.load_all().ok().and_then(|s| s.into_iter().next()) else {
+                // Errors carry no secrets. A failed read is not "no session": signing in again
+                // could replace a session that still exists.
+                let first = loop {
+                    if let Ok(s) = sessions.load_all() {
+                        break s.into_iter().next();
+                    }
+                    let preview = |status| {
+                        let mut v = cached.as_ref().map(|c| c.2.view(tz)).unwrap_or_default();
+                        v.status = status;
+                        v
+                    };
+                    shared.publish(preview(Status::Error(KEYCHAIN_UNREADABLE.into())));
+                    // Only "Try again" reads again; nothing else can run without a session.
+                    loop {
+                        match rx.blocking_recv() {
+                            Some(Command::Refresh) => break,
+                            Some(Command::OpenChannel(_)) => {}
+                            None => return,
+                        }
+                    }
+                    shared.publish(preview(Status::Loading));
+                };
+                let Some(s) = first else {
                     let mut model = cached.map(|c| c.2).unwrap_or_default();
                     model.status = Status::NoSession;
                     return shared.publish(model.view(tz));
                 };
                 let (store, model) = match cached {
                     Some((t, store, model)) if t == s.team_id => (store, model),
-                    _ => {
+                    previewed => {
                         let store = open_store(&data_dir, &s.team_id);
                         let model = load_cache(&store);
+                        // Another team than the preview: show its cache now, not after sync.
+                        if previewed.is_some() {
+                            shared.publish(model.view(tz));
+                        }
                         (store, model)
                     }
                 };
@@ -257,8 +286,9 @@ enum SyncError {
     Api(#[from] slack_api::Error),
     #[error("cache: {0}")]
     Store(#[from] slack_store::Error),
-    /// Boot listed conversations but none made it into the sidebar: the reply's shape is not
-    /// what this app reads. Shown as an error, never as an empty sidebar.
+    /// Boot listed conversations, none made it into the sidebar, and some were dropped for lack
+    /// of any field this app reads: the reply's shape is unknown. Shown as an error, never as an
+    /// empty sidebar.
     #[error("no conversation in the reply could be read")]
     Unreadable,
 }
@@ -351,6 +381,10 @@ impl<S> Ctx<S> {
             .collect())
     }
 
+    fn has_conversation(&self, id: &str) -> bool {
+        self.model.lock().unwrap().convs.iter().any(|c| c.id == id)
+    }
+
     fn add_users(&self, users: Vec<UserRecord>) -> Result<(), SyncError> {
         self.store.lock().unwrap().put_users(&users)?;
         let mut m = self.model.lock().unwrap();
@@ -370,6 +404,8 @@ fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedReceiver<Com
         tokio::spawn(sync(ctx.clone(), false));
         while let Some(cmd) = rx.recv().await {
             match cmd {
+                // Only a row of this sidebar: a click on another team's preview never lands here.
+                Command::OpenChannel(id) if !ctx.has_conversation(&id) => continue,
                 Command::OpenChannel(id) => tokio::spawn(open_channel(ctx.clone(), id)),
                 Command::Refresh => tokio::spawn(sync(ctx.clone(), true)),
             };
@@ -403,8 +439,8 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Ctx<S>) -> Result<(), SyncEr
         src.set_api_base(api.clone());
     }
     let (boot, counts) = tokio::try_join!(src.user_boot(), src.counts())?;
-    let convs = merge(&boot, &counts, &auth.user_id);
-    if convs.is_empty() && boot.all().next().is_some() {
+    let (convs, unexplained) = merge(&boot, &counts, &auth.user_id);
+    if convs.is_empty() && unexplained {
         return Err(SyncError::Unreadable);
     }
     let me = user_record(boot.self_user);
@@ -428,10 +464,10 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Ctx<S>) -> Result<(), SyncEr
         m.workspace_name = auth.team;
         m.convs = convs;
     }
-    // The sidebar shows now; DM names fill in once their users resolve.
-    ctx.publish();
     ctx.add_users(vec![me])?;
     let missing = ctx.known_users(peers)?;
+    // The sidebar shows now with the peers the cache knows; the rest fill in once fetched.
+    ctx.publish();
     let fetched = fetch_users(src, missing).await?;
     ctx.add_users(fetched)?;
     ctx.model.lock().unwrap().status = Status::Ready;
@@ -585,22 +621,32 @@ fn peers(convs: &[ConversationRecord]) -> Vec<String> {
 /// group DMs that are open or unread; nothing archived. A DM is open when boot's
 /// `is_open` list names it or its own `is_open` is true; with neither known, all
 /// show. Unread state and latest ts come from counts (boot's `latest` is unreliable).
-fn merge(boot: &UserBoot, counts: &Counts, self_id: &str) -> Vec<ConversationRecord> {
+///
+/// Also returns whether a conversation was dropped without an explicit reason (`is_member`
+/// false, archived, or closed by its own `is_open` or boot's open list): a sign of a reply
+/// shape this app does not know.
+fn merge(boot: &UserBoot, counts: &Counts, self_id: &str) -> (Vec<ConversationRecord>, bool) {
     let counts: HashMap<&str, &ConversationCounts> =
         counts.all().map(|c| (c.id.as_str(), c)).collect();
     let open: HashSet<&str> = boot.is_open.iter().map(String::as_str).collect();
     let dms = || boot.ims.iter().chain(&boot.mpims);
     let open_known = !open.is_empty() || dms().any(|c| c.is_open.is_some());
     let unread = |id: &str| counts.get(id).is_some_and(|n| n.has_unreads);
+    let mut unexplained = false;
     let channels = boot
         .channels
         .iter()
         .filter(|c| c.is_member && !c.is_archived);
     let dms = dms().filter(|c| {
         let is_open = open.contains(c.id.as_str()) || c.is_open == Some(true);
-        !c.is_archived && (!open_known || is_open || unread(&c.id))
+        let keep = !c.is_archived && (!open_known || is_open || unread(&c.id));
+        let closed = c.is_open == Some(false) || !open.is_empty();
+        if !keep && !c.is_archived && !closed {
+            unexplained = true;
+        }
+        keep
     });
-    channels
+    let convs = channels
         .chain(dms)
         .map(|c| {
             let n = counts.get(c.id.as_str());
@@ -629,7 +675,8 @@ fn merge(boot: &UserBoot, counts: &Counts, self_id: &str) -> Vec<ConversationRec
                 },
             }
         })
-        .collect()
+        .collect();
+    (convs, unexplained)
 }
 
 #[cfg(test)]

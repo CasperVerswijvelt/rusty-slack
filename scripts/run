@@ -3,9 +3,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+demo=0
 if [ "${1:-}" = "--demo" ]; then
   export RUSTY_SLACK_DEMO=1
+  demo=1
   shift
+fi
+
+# An agent (Claude Code sets CLAUDECODE) never reads the Keychain or uses Casper's session.
+if [ -n "${CLAUDECODE:-}" ] && [ "$demo" != "1" ] && [ "${RUSTY_SLACK_ALLOW_SESSION:-}" != "1" ]; then
+  echo "scripts/run: agents run on demo data only (add --demo); RUSTY_SLACK_ALLOW_SESSION=1 overrides" >&2
+  exit 2
 fi
 
 target_dir="${CARGO_TARGET_DIR:-target}"
@@ -23,7 +31,7 @@ done
 
 # An agent (Claude Code sets CLAUDECODE) never opens a window on Casper's desktop.
 if [ -n "${CLAUDECODE:-}" ] && [ "${RUSTY_SLACK_ALLOW_WINDOW:-}" != "1" ]; then
-  echo "scripts/run: agents run headless only (add --snap <file.png>); RUSTY_SLACK_ALLOW_WINDOW=1 overrides" >&2
+  echo "scripts/run: agents run headless only (add --demo --snap <file.png>); RUSTY_SLACK_ALLOW_WINDOW=1 overrides" >&2
   exit 2
 fi
 

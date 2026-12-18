@@ -2,7 +2,6 @@
 
 mod demo;
 mod emoji_alias;
-pub mod layout;
 mod model;
 mod mrkdwn;
 mod source;

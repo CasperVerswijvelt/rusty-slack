@@ -14,7 +14,6 @@ use rune::{AppHandle, Cx, El, KeyEvent, Tx, col, row};
 use rune_kit::Kit;
 use rune_kit::shell::{PaneState, SplitView};
 use slack_auth::{SessionStore, data_dir};
-use slack_core::layout::clamp_sidebar_width;
 use slack_core::{Command, Core, Source, Status, ViewState};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -175,13 +174,6 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
         )
         .pane_motion(motion::Motion::pane())
         .reduced_motion(motion::Motion::reduced())
-        .on_sidebar_width_change(|s: &mut State, w| {
-            s.sidebar.set_width(clamp_sidebar_width(
-                w,
-                theme::SIDEBAR_MIN_W,
-                theme::SIDEBAR_MAX_W,
-            ));
-        })
         .titlebar(false)
         .flat_main(true)
         .background(Some(t.sidebar_bg))
