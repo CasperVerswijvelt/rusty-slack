@@ -1,8 +1,10 @@
 //! The sidebar: workspace name, then the sections and rows `slack-core` ordered.
 
 use super::{State, icons, theme::*};
-use rune::{El, TextStyle, col, el, icon, row, spacer, text};
-use slack_core::{ChannelKind, ChannelRow, SidebarSection, ViewState, badge_text, initial};
+use rune::{El, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
+use slack_core::{ChannelKind, ChannelRow, SidebarSection, Status, ViewState, badge_text, initial};
+
+const PLACEHOLDER_ROWS: usize = 10;
 
 /// The glyph column before a row's name (`CHANNEL_TEXT_INSET` less the row's own icon start).
 const GLYPH_W: f32 = z(18.0);
@@ -28,10 +30,39 @@ pub(super) fn view(v: &ViewState, t: &Theme) -> El {
                         .color(t.sidebar_text_unread),
                 ),
         )
-        .children(
-            v.sections
-                .iter()
-                .map(|sec| section(sec, v.selected.as_deref(), t)),
+        .child(rows(v, t))
+}
+
+/// The sections, in their own scroll container so the header stays fixed.
+fn rows(v: &ViewState, t: &Theme) -> El {
+    let list = col()
+        .key("sidebar-rows")
+        .w_full()
+        .grow(1.0)
+        .scroll(ScrollSpec::default());
+    if v.sections.is_empty() && v.status == Status::Loading {
+        return list.children((0..PLACEHOLDER_ROWS).map(|i| placeholder(i, t)));
+    }
+    list.children(
+        v.sections
+            .iter()
+            .map(|sec| section(sec, v.selected.as_deref(), t)),
+    )
+}
+
+fn placeholder(i: usize, t: &Theme) -> El {
+    row()
+        .key(format!("sidebar-placeholder-{i}"))
+        .w_full()
+        .h(SIDEBAR_ROW_H)
+        .center_y()
+        .pl(CHANNEL_TEXT_INSET - GLYPH_W)
+        .child(
+            el().w(z(60.0 + 20.0 * (i % 4) as f32))
+                .h(z(9.0))
+                .radius(z(4.0))
+                .fill(t.badge_bg)
+                .opacity(0.3),
         )
 }
 

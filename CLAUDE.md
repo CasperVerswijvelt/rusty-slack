@@ -21,7 +21,7 @@ Rules:
 - Tests never touch the network. HTTP is tested against a local mock server with recorded fixtures.
 - Toolchain is pinned in `rust-toolchain.toml` (Rune needs 1.99.1). Rune is a git dependency pinned to a rev; bump it deliberately in its own commit.
 
-Run: `scripts/run` builds the app and the sign-in helper and starts the app. `scripts/run --demo` runs on generated data with no account. Headless capture: `scripts/run --demo --snap <file.png>`.
+Run: `scripts/run` builds the app and the sign-in helper and starts the app. `scripts/run --demo` runs on generated data with no account. Headless capture: `scripts/run --demo --snap <file.png>`, with `--theme light|dark` to pick the appearance.
 
 ## Workflow contract
 

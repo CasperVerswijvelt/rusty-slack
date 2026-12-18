@@ -1,11 +1,14 @@
 //! The sign-in screen and the helper run behind its button.
 
-use super::{Signin, State, theme::Theme};
+use super::{
+    Signin, State,
+    theme::{Theme, z},
+};
 use rune::{El, TextStyle, col, row, text};
 use slack_auth::{
     Error, KeychainStore, SessionStore, StoredSession, helper_path, run_signin_helper,
 };
-use slack_core::Source;
+use slack_core::{Source, Status};
 
 impl State {
     /// Runs the helper off the UI thread, saves the sessions, then starts `Core` on the first team.
@@ -40,9 +43,9 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
     let mut button = row()
         .key("sign-in")
         .role("button")
-        .px(24.0)
-        .py(10.0)
-        .radius(6.0)
+        .px(z(24.0))
+        .py(z(10.0))
+        .radius(z(6.0))
         .fill(t.accent_blue)
         .child(
             text(if running {
@@ -52,7 +55,7 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
             } else {
                 "Try again"
             })
-            .font(TextStyle::new(13.0, 600.0))
+            .font(TextStyle::new(z(13.0), 600.0))
             .color(t.sidebar_selected_text),
         );
     if running {
@@ -63,6 +66,10 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
     let note = match &s.signin {
         Signin::Cancelled => Some(("Sign-in cancelled.".to_string(), t.text_secondary)),
         Signin::Failed(e) => Some((format!("Sign-in failed: {e}"), t.danger)),
+        Signin::Idle | Signin::Running if s.view_state().status == Status::SignedOut => Some((
+            "Your Slack session has ended. Sign in again.".to_string(),
+            t.text_secondary,
+        )),
         Signin::Idle | Signin::Running => None,
     };
     let mut c = col()
@@ -71,13 +78,19 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
         .h_full()
         .fill(t.pane_bg)
         .center()
-        .gap(12.0)
+        .gap(z(12.0))
         .child(
             text("rusty-slack")
-                .font(TextStyle::new(22.0, 700.0))
+                .font(TextStyle::new(z(22.0), 700.0))
                 .color(t.text_strong),
         )
-        .child(button);
+        .child(button)
+        .child(
+            text("A Slack sign-in window opens.")
+                .key("sign-in-hint")
+                .font(TextStyle::new(z(11.0), 400.0))
+                .color(t.text_tertiary),
+        );
     if let Some((msg, color)) = note {
         c = c.child(text(msg).key("sign-in-note").color(color));
     }

@@ -63,3 +63,41 @@ fn opening_a_channel_shows_its_messages() {
         shown.len()
     );
 }
+
+/// The sidebar scrolls: in a short window a row below the fold comes into view by wheel.
+#[test]
+fn sidebar_rows_scroll_in_a_short_window() {
+    let state = State::new(None, Some(Source::Demo), chrono_tz::Tz::UTC);
+    let mut rt = Runtime::new(state, ui::view, (1200.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    let last = rt
+        .state
+        .view_state()
+        .sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .last()
+        .expect("a sidebar row")
+        .id
+        .clone();
+    let top = |rt: &Runtime<State>| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(last.as_str()))
+            .map(|e| e.rect[1])
+    };
+    let before = top(&rt).expect("last row laid out");
+    assert!(
+        before > 200.0,
+        "the last row starts below the fold: {before}"
+    );
+    for _ in 0..40 {
+        rt.wheel(100.0, 120.0, -100.0);
+        rt.frame(1.0 / 60.0);
+    }
+    let after = top(&rt).expect("last row still laid out");
+    assert!(
+        after < 200.0,
+        "wheel brings the last row into view: {after}"
+    );
+}

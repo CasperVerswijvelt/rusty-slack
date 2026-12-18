@@ -3,7 +3,7 @@
 use super::{State, theme::*};
 use rune::{
     Color, El, GrowthSpec, Link, ScrollSpec, Span as Run, Spring, TextStyle, col, el, rich, row,
-    text,
+    spacer, text,
 };
 use slack_core::{MessageRow, Span, Status, ViewState, initial, reply_label};
 use std::borrow::Cow;
@@ -37,6 +37,7 @@ pub(super) fn pane(v: &ViewState, t: &Theme) -> El {
                 "Offline, showing cached messages",
                 t.highlight_yellow,
                 t.text_body,
+                t,
             ));
         }
         Status::Error(msg) => {
@@ -45,6 +46,7 @@ pub(super) fn pane(v: &ViewState, t: &Theme) -> El {
                 msg,
                 t.danger,
                 t.sidebar_selected_text,
+                t,
             ));
         }
         _ => {}
@@ -52,17 +54,33 @@ pub(super) fn pane(v: &ViewState, t: &Theme) -> El {
     c.child(body(v, t))
 }
 
-fn banner(key: &'static str, msg: &str, fill: Color, color: Color) -> El {
+fn banner(key: &'static str, msg: &str, fill: Color, color: Color, t: &Theme) -> El {
+    let font = TextStyle::new(SECONDARY_FONT, 400.0);
     row()
         .key(key)
         .w_full()
         .px(GUTTER)
         .py(z(4.0))
+        .gap(z(12.0))
+        .center_y()
         .fill(fill)
+        .child(text(msg.to_string()).font(font).color(color))
+        .child(spacer())
         .child(
-            text(msg.to_string())
-                .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(color),
+            row()
+                .key(format!("{key}-retry"))
+                .role("button")
+                .px(z(8.0))
+                .py(z(2.0))
+                .radius(z(4.0))
+                .fill(t.pane_bg)
+                .focusable(true)
+                .on_press(|s: &mut State| s.retry())
+                .child(
+                    text("Try again")
+                        .font(TextStyle::new(SECONDARY_FONT, 600.0))
+                        .color(t.text_strong),
+                ),
         )
 }
 
@@ -77,6 +95,13 @@ fn body(v: &ViewState, t: &Theme) -> El {
                 .color(t.text_tertiary),
         );
     };
+    if v.messages.is_empty() && v.status == Status::Ready {
+        return col().key("no-messages").w_full().grow(1.0).center().child(
+            text("No messages yet")
+                .font(TextStyle::new(BODY_FONT, 400.0))
+                .color(t.text_tertiary),
+        );
+    }
     let t = *t;
     // Keyed by channel: opening another one starts a fresh viewport at the bottom.
     // Rune wants a growth stack under a stick-bottom virtual list. `Spring::NONE`: no easing.

@@ -82,6 +82,13 @@ impl State {
         &self.view
     }
 
+    /// Asks `Core` to sync again (the "Try again" buttons).
+    pub fn retry(&self) {
+        if let Some(core) = &self.core {
+            core.send(Command::Refresh);
+        }
+    }
+
     /// Asks `Core` to open a channel; the result arrives through the wake-up.
     pub fn open_channel(&self, id: &str) {
         if let Some(core) = &self.core {
@@ -113,7 +120,8 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
         .flat_main(true)
         .background(Some(t.sidebar_bg))
         .build(&kit)
-        .grow(1.0);
+        .grow(1.0)
+        .min_h(0.0);
 
     col()
         .w_full()
@@ -131,6 +139,7 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
             row()
                 .w_full()
                 .grow(1.0)
+                .min_h(0.0)
                 .child(rail::view(v, t))
                 .child(split),
         )
