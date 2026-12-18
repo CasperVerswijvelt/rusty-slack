@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "emoji": {
+    "party-blob": "https://emoji.slack-edge.com/T0EXAMPLE/party-blob/0123abcd.gif",
+    "ship-it": "https://emoji.slack-edge.com/T0EXAMPLE/ship-it/4567efab.png",
+    "blob-dance": "alias:party-blob",
+    "yes": "alias:+1"
+  },
+  "cache_ts": "1700000000.000000"
+}

@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use slack_api::{Client, ConversationKind, Error, Reaction, Session};
+use slack_api::{Client, ConversationKind, EmojiValue, Error, MediaError, Reaction, Session};
 use url::Url;
 use wiremock::matchers::{any, body_string_contains, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -855,4 +855,481 @@ async fn error_and_debug_output_never_contain_token_or_cookie() {
             source = s.source();
         }
     }
+}
+
+// Phase 2: media, custom emoji, files and avatars.
+
+/// A loopback client whose media requests resolve every host name to `server`,
+/// so allowlisted host names can be served by the local mock.
+fn media_client(server: &MockServer) -> Client {
+    client(server).with_media_test_addr(*server.address())
+}
+
+/// `http://<host>:<port><path>`: the test resolver sends it to the mock server.
+fn media_url(server: &MockServer, host: &str, path_and_query: &str) -> String {
+    format!("http://{host}:{}{path_and_query}", server.address().port())
+}
+
+fn bytes(body: &[u8]) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_raw(body.to_vec(), "image/png")
+}
+
+fn redirect_to(location: &str) -> ResponseTemplate {
+    ResponseTemplate::new(302).insert_header("Location", location)
+}
+
+fn cookie_of(request: &wiremock::Request) -> Option<String> {
+    request
+        .headers
+        .get("cookie")
+        .map(|v| v.to_str().unwrap().to_owned())
+}
+
+#[tokio::test]
+async fn get_media_sends_cookie_to_slack_hosts_only() {
+    let server = MockServer::start().await;
+    for (p, body) in [
+        ("/files", b"slack-files".as_slice()),
+        ("/edge", b"slack-edge"),
+        ("/slackfiles", b"slack-files-com"),
+        ("/gravatar", b"gravatar"),
+        ("/loopback", b"loopback"),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(p))
+            .respond_with(bytes(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+
+    let c = media_client(&server);
+    let max = 1024;
+    let got = c
+        .get_media(&media_url(&server, "files.slack.com", "/files"), max)
+        .await
+        .unwrap();
+    assert_eq!(got, b"slack-files");
+    c.get_media(&media_url(&server, "emoji.slack-edge.com", "/edge"), max)
+        .await
+        .unwrap();
+    c.get_media(
+        &media_url(&server, "a.b.slack-files.com", "/slackfiles"),
+        max,
+    )
+    .await
+    .unwrap();
+    c.get_media(&media_url(&server, "secure.gravatar.com", "/gravatar"), max)
+        .await
+        .unwrap();
+    // Loopback is allowed because the API base is loopback.
+    c.get_media(&format!("{}/loopback", server.uri()), max)
+        .await
+        .unwrap();
+
+    let expected_cookie = format!("d={COOKIE}");
+    for request in server.received_requests().await.unwrap() {
+        assert_eq!(request.method.as_str(), "GET");
+        let p = request.url.path();
+        let slack = matches!(p, "/files" | "/edge" | "/slackfiles");
+        assert_eq!(
+            cookie_of(&request).as_deref(),
+            slack.then_some(expected_cookie.as_str()),
+            "{p}"
+        );
+        assert!(request.headers.get("authorization").is_none(), "{p}");
+        assert!(!request.url.as_str().contains(TOKEN), "{p}");
+        assert!(request.body.is_empty(), "{p}");
+    }
+}
+
+#[tokio::test]
+async fn get_media_rejects_foreign_host() {
+    let server = MockServer::start().await;
+    Mock::given(any())
+        .respond_with(bytes(b"nope"))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let c = media_client(&server);
+    let port = server.address().port();
+    let rejected = [
+        media_url(&server, "evil.example.com", "/x"),
+        media_url(&server, "slack.com.evil.example", "/x"),
+        media_url(&server, "evilslack.com", "/x"),
+        media_url(&server, "slack-edge.com.example", "/x"),
+        media_url(&server, "gravatar.com", "/x"),
+        media_url(&server, "www.gravatar.com", "/x"),
+        format!("http://user:pass@files.slack.com:{port}/x"),
+        format!("ftp://files.slack.com:{port}/x"),
+        format!("http://10.0.0.1:{port}/x"),
+        format!("http://127.0.0.2:{port}/x"),
+        "not a url".to_owned(),
+        "file:///etc/passwd".to_owned(),
+    ];
+    for url in &rejected {
+        match c.get_media(url, 1024).await {
+            Err(MediaError::NotAllowed) => {}
+            other => panic!("{url}: {other:?}"),
+        }
+    }
+
+    // A client for a real (https) workspace refuses plain http and loopback
+    // before connecting.
+    let remote = Client::new(
+        Session::new(TOKEN, COOKIE),
+        Url::parse("https://example-team.slack.com/api/").unwrap(),
+        UA,
+    );
+    for url in [
+        "http://files.slack.com/x".to_owned(),
+        format!("https://127.0.0.1:{port}/x"),
+        format!("https://localhost:{port}/x"),
+        format!("https://[::1]:{port}/x"),
+    ] {
+        match remote.get_media(&url, 1024).await {
+            Err(MediaError::NotAllowed) => {}
+            other => panic!("{url}: {other:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn get_media_follows_redirect_within_allowlist_only() {
+    let server = MockServer::start().await;
+    let edge = media_url(&server, "files-edge.slack-edge.com", "/hop2");
+    let gravatar = media_url(&server, "secure.gravatar.com", "/avatar");
+    let evil = media_url(&server, "evil.example.com", "/steal");
+    Mock::given(path("/hop1"))
+        .respond_with(redirect_to(&edge))
+        .mount(&server)
+        .await;
+    Mock::given(path("/hop2"))
+        .respond_with(redirect_to("/final"))
+        .mount(&server)
+        .await;
+    Mock::given(path("/final"))
+        .respond_with(bytes(b"final"))
+        .mount(&server)
+        .await;
+    Mock::given(path("/to-gravatar"))
+        .respond_with(redirect_to(&gravatar))
+        .mount(&server)
+        .await;
+    Mock::given(path("/avatar"))
+        .respond_with(bytes(b"avatar"))
+        .mount(&server)
+        .await;
+    Mock::given(path("/to-evil"))
+        .respond_with(redirect_to(&evil))
+        .mount(&server)
+        .await;
+    Mock::given(path("/steal"))
+        .respond_with(bytes(b"stolen"))
+        .expect(0)
+        .mount(&server)
+        .await;
+    // r0 -> r1 -> r2 -> r3 -> final: four redirects, one too many.
+    for n in 0..3 {
+        Mock::given(path(format!("/r{n}").as_str()))
+            .respond_with(redirect_to(&format!("/r{}", n + 1)))
+            .mount(&server)
+            .await;
+    }
+    Mock::given(path("/r3"))
+        .respond_with(redirect_to("/final"))
+        .mount(&server)
+        .await;
+
+    let c = media_client(&server);
+    let files = |p: &str| media_url(&server, "files.slack.com", p);
+
+    // Two redirects (absolute, then relative) within Slack hosts.
+    assert_eq!(c.get_media(&files("/hop1"), 1024).await.unwrap(), b"final");
+    // Three redirects is the most followed.
+    assert_eq!(c.get_media(&files("/r1"), 1024).await.unwrap(), b"final");
+    match c.get_media(&files("/r0"), 1024).await {
+        Err(MediaError::TooManyRedirects) => {}
+        other => panic!("{other:?}"),
+    }
+    // Into gravatar: followed, without the cookie.
+    assert_eq!(
+        c.get_media(&files("/to-gravatar"), 1024).await.unwrap(),
+        b"avatar"
+    );
+    // Out of the allowlist: refused before any request.
+    match c.get_media(&files("/to-evil"), 1024).await {
+        Err(MediaError::NotAllowed) => {}
+        other => panic!("{other:?}"),
+    }
+
+    let expected_cookie = format!("d={COOKIE}");
+    for request in server.received_requests().await.unwrap() {
+        let cookie = cookie_of(&request);
+        match request.url.path() {
+            "/avatar" => assert_eq!(cookie, None),
+            p => assert_eq!(cookie.as_deref(), Some(expected_cookie.as_str()), "{p}"),
+        }
+    }
+}
+
+/// Serves one chunked response (no content-length) of `total` bytes.
+async fn chunked_server(total: usize) -> std::net::SocketAddr {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 4096];
+        let _ = socket.read(&mut buf).await;
+        let head =
+            "HTTP/1.1 200 OK\r\ncontent-type: image/png\r\ntransfer-encoding: chunked\r\n\r\n";
+        if socket.write_all(head.as_bytes()).await.is_err() {
+            return;
+        }
+        let chunk = vec![b'x'; 1000];
+        let mut sent = 0;
+        while sent < total {
+            let n = chunk.len().min(total - sent);
+            let frame = format!("{n:x}\r\n");
+            if socket.write_all(frame.as_bytes()).await.is_err()
+                || socket.write_all(&chunk[..n]).await.is_err()
+                || socket.write_all(b"\r\n").await.is_err()
+            {
+                return;
+            }
+            sent += n;
+        }
+        let _ = socket.write_all(b"0\r\n\r\n").await;
+    });
+    addr
+}
+
+#[tokio::test]
+async fn get_media_caps_size() {
+    let server = MockServer::start().await;
+    Mock::given(path("/big"))
+        .respond_with(bytes(&[7u8; 2048]))
+        .mount(&server)
+        .await;
+    let c = media_client(&server);
+    let big = media_url(&server, "files.slack.com", "/big");
+
+    // Refused by content-length.
+    match c.get_media(&big, 2047).await {
+        Err(MediaError::TooLarge { max_bytes: 2047 }) => {}
+        other => panic!("{other:?}"),
+    }
+    // Exactly the cap is fine.
+    assert_eq!(c.get_media(&big, 2048).await.unwrap().len(), 2048);
+
+    // Without a content-length the body is capped while streaming.
+    let addr = chunked_server(50_000).await;
+    let streamed = client(&server).with_media_test_addr(addr);
+    let url = format!("http://files.slack.com:{}/stream", addr.port());
+    match streamed.get_media(&url, 10_000).await {
+        Err(MediaError::TooLarge { max_bytes: 10_000 }) => {}
+        other => panic!("{other:?}"),
+    }
+    let addr = chunked_server(3_000).await;
+    let streamed = client(&server).with_media_test_addr(addr);
+    let url = format!("http://files.slack.com:{}/stream", addr.port());
+    assert_eq!(streamed.get_media(&url, 3_000).await.unwrap().len(), 3_000);
+}
+
+#[tokio::test]
+async fn get_media_error_hides_query_and_cookie() {
+    const QUERY: &str = "secret-query-value";
+    let server = MockServer::start().await;
+    Mock::given(path("/missing"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    Mock::given(path("/big"))
+        .respond_with(bytes(&[0u8; 100]))
+        .mount(&server)
+        .await;
+    Mock::given(path("/loop"))
+        .respond_with(redirect_to(&format!("/loop?t={QUERY}")))
+        .mount(&server)
+        .await;
+    Mock::given(path("/no-location"))
+        .respond_with(ResponseTemplate::new(302))
+        .mount(&server)
+        .await;
+    let c = media_client(&server);
+    let files = |p: &str| media_url(&server, "files.slack.com", &format!("{p}?t={QUERY}"));
+
+    let closed_port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let closed: std::net::SocketAddr = format!("127.0.0.1:{closed_port}").parse().unwrap();
+    let gone = client(&server).with_media_test_addr(closed);
+
+    let mut errors = vec![
+        c.get_media(&files("/missing"), 1024).await.unwrap_err(),
+        c.get_media(&files("/big"), 10).await.unwrap_err(),
+        c.get_media(&files("/loop"), 1024).await.unwrap_err(),
+        c.get_media(&files("/no-location"), 1024).await.unwrap_err(),
+        c.get_media(
+            &media_url(&server, "evil.example.com", &format!("/x?t={QUERY}")),
+            1024,
+        )
+        .await
+        .unwrap_err(),
+    ];
+    let transport = gone
+        .get_media(
+            &format!("http://files.slack.com:{closed_port}/x?t={QUERY}"),
+            1024,
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(transport, MediaError::Http(_)), "{transport:?}");
+    errors.push(transport);
+    assert!(
+        matches!(errors[0], MediaError::Status(404)),
+        "{:?}",
+        errors[0]
+    );
+
+    for e in &errors {
+        let mut texts = vec![e.to_string(), format!("{e:?}")];
+        let mut source = std::error::Error::source(e);
+        while let Some(s) = source {
+            texts.push(format!("{s} {s:?}"));
+            source = s.source();
+        }
+        for text in texts {
+            assert_clean("media error", &text);
+            assert!(!text.contains(QUERY), "media error leaks the query: {text}");
+            assert!(
+                !text.contains("slack.com"),
+                "media error leaks the URL: {text}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn emoji_list_parses_urls_and_aliases() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/emoji.list"))
+        .and(body_string_contains(format!("token={TOKEN}").as_str()))
+        .respond_with(ok_json("emoji_list.json"))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let list = client(&server).emoji_list().await.unwrap();
+    assert_eq!(list.emoji.len(), 4);
+    assert_eq!(
+        list.emoji["party-blob"],
+        EmojiValue::Url(
+            "https://emoji.slack-edge.com/T0EXAMPLE/party-blob/0123abcd.gif".to_owned()
+        )
+    );
+    assert!(matches!(&list.emoji["ship-it"], EmojiValue::Url(u) if u.ends_with(".png")));
+    assert_eq!(
+        list.emoji["blob-dance"],
+        EmojiValue::Alias("party-blob".to_owned())
+    );
+    assert_eq!(list.emoji["yes"], EmojiValue::Alias("+1".to_owned()));
+}
+
+#[tokio::test]
+async fn history_parses_files() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/conversations.history"))
+        .respond_with(ok_json("history_files.json"))
+        .mount(&server)
+        .await;
+
+    let page = client(&server)
+        .conversation_history("C0DESIGN", 10, None)
+        .await
+        .unwrap();
+    let files = &page.messages[0].files;
+    // The tombstone without an id is dropped, not a decode error.
+    assert_eq!(files.len(), 2);
+
+    let image = &files[0];
+    assert_eq!(image.id, "F0IMAGE");
+    assert_eq!(image.name.as_deref(), Some("mockup.png"));
+    assert_eq!(image.title.as_deref(), Some("Mockup"));
+    assert_eq!(image.mimetype.as_deref(), Some("image/png"));
+    assert_eq!(image.filetype.as_deref(), Some("png"));
+    assert_eq!(image.size, Some(123_456));
+    assert!(
+        image
+            .url_private
+            .as_deref()
+            .unwrap()
+            .ends_with("/mockup.png")
+    );
+    assert!(
+        image
+            .url_private_download
+            .as_deref()
+            .unwrap()
+            .ends_with("/download/mockup.png")
+    );
+    assert!(image.thumb_360.as_deref().unwrap().ends_with("_360.png"));
+    assert!(image.thumb_480.as_deref().unwrap().ends_with("_480.png"));
+    assert!(image.thumb_720.as_deref().unwrap().ends_with("_720.png"));
+    assert_eq!(
+        (image.thumb_360_w, image.thumb_360_h),
+        (Some(360), Some(270))
+    );
+    assert_eq!(
+        (image.thumb_480_w, image.thumb_480_h),
+        (Some(480), Some(360))
+    );
+    assert_eq!(
+        (image.thumb_720_w, image.thumb_720_h),
+        (Some(720), Some(540))
+    );
+    assert_eq!(
+        (image.original_w, image.original_h),
+        (Some(1600), Some(1200))
+    );
+
+    let pdf = &files[1];
+    assert_eq!(pdf.id, "F0PDF");
+    assert_eq!(pdf.size, Some(2048));
+    assert_eq!(pdf.thumb_360, None);
+    assert_eq!(pdf.original_w, None);
+
+    // `files: null` reads as none.
+    assert!(page.messages[1].files.is_empty());
+}
+
+#[tokio::test]
+async fn users_info_parses_avatar() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/users.info"))
+        .respond_with(ok_json("user_info.json"))
+        .mount(&server)
+        .await;
+    Mock::given(path("/api/client.userBoot"))
+        .respond_with(ok_json("user_boot_real.json"))
+        .mount(&server)
+        .await;
+
+    let c = client(&server);
+    let user = c.user_info("U0BOB").await.unwrap();
+    // The 72 px image (36 px avatar at 2x) wins over the 48 px one.
+    assert_eq!(
+        user.avatar_url.as_deref(),
+        Some("https://avatars.slack-edge.com/2023-01-01/0000_bob_72.png")
+    );
+    // The userBoot self user carries its avatar too.
+    let boot = c.user_boot().await.unwrap();
+    assert_eq!(
+        boot.self_user.avatar_url.as_deref(),
+        Some("https://avatars.example.invalid/72.png")
+    );
 }

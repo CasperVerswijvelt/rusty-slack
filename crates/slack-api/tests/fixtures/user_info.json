@@ -11,7 +11,8 @@
       "real_name": "Bob Example",
       "display_name": "bobby",
       "status_text": "",
-      "image_48": "https://example.invalid/bob.png"
+      "image_48": "https://avatars.slack-edge.com/2023-01-01/0000_bob_48.png",
+      "image_72": "https://avatars.slack-edge.com/2023-01-01/0000_bob_72.png"
     },
     "is_bot": false,
     "updated": 1700000000

@@ -3,6 +3,8 @@
 //! presence is not certain (modelled on korotovsky/slack-mcp-server and
 //! wee-slack). A field sent as `null` reads as its default.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Deserializer};
 use url::Url;
 
@@ -145,6 +147,77 @@ pub struct Message {
     pub bot_id: Option<String>,
     pub username: Option<String>,
     pub reactions: Vec<Reaction>,
+    /// Attached files. Entries without an id (tombstones) are left out.
+    pub files: Vec<File>,
+}
+
+/// A file attached to a message. All but `id` may be missing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct File {
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub mimetype: Option<String>,
+    #[serde(default)]
+    pub filetype: Option<String>,
+    /// Bytes.
+    #[serde(default)]
+    pub size: Option<u64>,
+    #[serde(default)]
+    pub url_private: Option<String>,
+    #[serde(default)]
+    pub url_private_download: Option<String>,
+    #[serde(default)]
+    pub thumb_360: Option<String>,
+    #[serde(default)]
+    pub thumb_480: Option<String>,
+    #[serde(default)]
+    pub thumb_720: Option<String>,
+    /// Thumbnail and original sizes in px.
+    #[serde(default)]
+    pub thumb_360_w: Option<u32>,
+    #[serde(default)]
+    pub thumb_360_h: Option<u32>,
+    #[serde(default)]
+    pub thumb_480_w: Option<u32>,
+    #[serde(default)]
+    pub thumb_480_h: Option<u32>,
+    #[serde(default)]
+    pub thumb_720_w: Option<u32>,
+    #[serde(default)]
+    pub thumb_720_h: Option<u32>,
+    #[serde(default)]
+    pub original_w: Option<u32>,
+    #[serde(default)]
+    pub original_h: Option<u32>,
+}
+
+/// `emoji.list`: the team's custom emoji by name (without colons).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct EmojiList {
+    #[serde(default, deserialize_with = "nullable")]
+    pub emoji: HashMap<String, EmojiValue>,
+}
+
+/// One `emoji.list` entry: an image URL, or `alias:<name>` of another emoji
+/// (custom or standard).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(from = "String")]
+pub enum EmojiValue {
+    Url(String),
+    Alias(String),
+}
+
+impl From<String> for EmojiValue {
+    fn from(s: String) -> Self {
+        match s.strip_prefix("alias:") {
+            Some(name) => Self::Alias(name.to_owned()),
+            None => Self::Url(s),
+        }
+    }
 }
 
 /// One emoji reaction on a message. `users` may hold fewer ids than `count`.
@@ -170,6 +243,8 @@ pub struct User {
     pub display_name: Option<String>,
     pub is_bot: bool,
     pub deleted: bool,
+    /// Profile image, 72 px (falls back to 48 px).
+    pub avatar_url: Option<String>,
 }
 
 // Wire shapes.
@@ -347,6 +422,8 @@ struct RawMessage {
     username: Option<String>,
     #[serde(default, deserialize_with = "nullable")]
     reactions: Vec<Reaction>,
+    #[serde(default, deserialize_with = "nullable")]
+    files: Vec<serde_json::Value>,
 }
 
 impl From<RawMessage> for Message {
@@ -363,6 +440,11 @@ impl From<RawMessage> for Message {
             bot_id: raw.bot_id,
             username: raw.username,
             reactions: raw.reactions,
+            files: raw
+                .files
+                .into_iter()
+                .filter_map(|f| File::deserialize(f).ok())
+                .collect(),
         }
     }
 }
@@ -388,14 +470,19 @@ struct RawProfile {
     real_name: Option<String>,
     #[serde(default)]
     display_name: Option<String>,
+    #[serde(default)]
+    image_48: Option<String>,
+    #[serde(default)]
+    image_72: Option<String>,
 }
 
 impl From<RawUser> for User {
     fn from(raw: RawUser) -> Self {
         let non_empty = |s: Option<String>| s.filter(|s| !s.is_empty());
-        let (profile_real, display) = raw
-            .profile
-            .map_or((None, None), |p| (p.real_name, p.display_name));
+        let (profile_real, display, avatar) = raw.profile.map_or((None, None, None), |p| {
+            let avatar = non_empty(p.image_72).or_else(|| non_empty(p.image_48));
+            (p.real_name, p.display_name, avatar)
+        });
         Self {
             id: raw.id,
             name: raw.name,
@@ -403,6 +490,7 @@ impl From<RawUser> for User {
             display_name: non_empty(display),
             is_bot: raw.is_bot,
             deleted: raw.deleted,
+            avatar_url: avatar,
         }
     }
 }

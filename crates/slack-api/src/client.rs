@@ -1,15 +1,17 @@
 use std::fmt;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::StatusCode;
-use reqwest::header::{COOKIE, HeaderMap, HeaderValue, RETRY_AFTER};
+use reqwest::header::{COOKIE, HeaderMap, HeaderValue, LOCATION, RETRY_AFTER};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use url::Url;
+use url::{Host, Url};
 
-use crate::error::{Error, Result};
-use crate::types::{AuthTest, Counts, HistoryPage, Message, User, UserBoot};
+use crate::error::{Error, MediaError, Result};
+use crate::types::{AuthTest, Counts, EmojiList, HistoryPage, Message, User, UserBoot};
 
 /// A Slack web session. `Debug` prints `[REDACTED]` for both secrets.
 #[derive(Debug, Clone)]
@@ -30,12 +32,25 @@ impl Session {
 const DEFAULT_MAX_RETRY_WAIT: Duration = Duration::from_secs(60);
 /// Used when a rate limit response has no usable `Retry-After`.
 const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(1);
+/// Media redirects followed before giving up.
+const MAX_MEDIA_REDIRECTS: usize = 3;
+/// Media hosts that get the `d` cookie: any subdomain of these.
+const SLACK_MEDIA_SUFFIXES: [&str; 3] = [".slack.com", ".slack-edge.com", ".slack-files.com"];
+/// Allowed for avatars, without the cookie.
+const GRAVATAR_HOST: &str = "secure.gravatar.com";
 
 /// Slack web API client. Every call is a form POST to `<api_base><method>`
 /// with the token in the body and `Cookie: d=<d>`. Cheap to clone.
 #[derive(Clone)]
 pub struct Client {
     http: reqwest::Client,
+    /// For media: no default cookie (it is added per request for Slack hosts),
+    /// redirects off (followed by hand within the allowlist).
+    media_http: reqwest::Client,
+    media_cookie: HeaderValue,
+    user_agent: String,
+    /// The API base is loopback: a local test server.
+    loopback: bool,
     api_base: Url,
     token: SecretString,
     max_retry_wait: Duration,
@@ -66,7 +81,7 @@ impl Client {
             .expect("d cookie is not a valid header value");
         cookie.set_sensitive(true);
         let mut headers = HeaderMap::new();
-        headers.insert(COOKIE, cookie);
+        headers.insert(COOKIE, cookie.clone());
         // The form body carries the token: never follow a redirect, never send it
         // over plain http. Loopback http is allowed for local test servers.
         let loopback = matches!(
@@ -84,6 +99,10 @@ impl Client {
             .expect("HTTP client");
         Self {
             http,
+            media_http: media_http(user_agent, loopback, None),
+            media_cookie: cookie,
+            user_agent: user_agent.to_owned(),
+            loopback,
             api_base,
             token: session.token,
             max_retry_wait: DEFAULT_MAX_RETRY_WAIT,
@@ -94,6 +113,88 @@ impl Client {
     pub fn with_max_retry_wait(mut self, max: Duration) -> Self {
         self.max_retry_wait = max;
         self
+    }
+
+    /// Test seam: media requests resolve every host name to `addr`, so a
+    /// local server can stand in for Slack and gravatar hosts. Plain http is
+    /// accepted for media while the API base is loopback.
+    ///
+    /// # Panics
+    /// If the API base is not loopback.
+    #[doc(hidden)]
+    pub fn with_media_test_addr(mut self, addr: SocketAddr) -> Self {
+        assert!(
+            self.loopback,
+            "media test resolver needs a loopback API base"
+        );
+        self.media_http = media_http(&self.user_agent, true, Some(addr));
+        self
+    }
+
+    /// GET an image or file from a Slack media host or gravatar, at most
+    /// `max_bytes` long. Only Slack hosts get the `d` cookie. Redirects are
+    /// followed up to 3 times, each hop checked against the allowlist.
+    pub async fn get_media(&self, url: &str, max_bytes: usize) -> Result<Vec<u8>, MediaError> {
+        let mut url = Url::parse(url).map_err(|_| MediaError::NotAllowed)?;
+        let mut redirects = 0;
+        loop {
+            let with_cookie = self.media_host_rule(&url)?;
+            let mut request = self.media_http.get(url.clone());
+            if with_cookie {
+                request = request.header(COOKIE, self.media_cookie.clone());
+            }
+            let response = request.send().await?;
+            let status = response.status();
+            if status.is_redirection() {
+                let location = response
+                    .headers()
+                    .get(LOCATION)
+                    .and_then(|v| v.to_str().ok())
+                    .ok_or(MediaError::Status(status.as_u16()))?;
+                if redirects == MAX_MEDIA_REDIRECTS {
+                    return Err(MediaError::TooManyRedirects);
+                }
+                redirects += 1;
+                url = url.join(location).map_err(|_| MediaError::NotAllowed)?;
+                continue;
+            }
+            if !status.is_success() {
+                return Err(MediaError::Status(status.as_u16()));
+            }
+            return read_capped(response, max_bytes).await;
+        }
+    }
+
+    /// Whether `url` may be fetched, and if so whether it gets the cookie.
+    fn media_host_rule(&self, url: &Url) -> Result<bool, MediaError> {
+        let scheme_ok = match url.scheme() {
+            "https" => true,
+            "http" => self.loopback,
+            _ => false,
+        };
+        if !scheme_ok || !url.username().is_empty() || url.password().is_some() {
+            return Err(MediaError::NotAllowed);
+        }
+        match url.host() {
+            Some(Host::Domain(host)) => {
+                let host = host.to_ascii_lowercase();
+                if SLACK_MEDIA_SUFFIXES.iter().any(|s| host.ends_with(s)) {
+                    Ok(true)
+                } else if host == GRAVATAR_HOST || (self.loopback && host == "localhost") {
+                    Ok(false)
+                } else {
+                    Err(MediaError::NotAllowed)
+                }
+            }
+            Some(Host::Ipv4(ip)) if self.loopback && ip == Ipv4Addr::LOCALHOST => Ok(false),
+            Some(Host::Ipv6(ip)) if self.loopback && ip.is_loopback() => Ok(false),
+            _ => Err(MediaError::NotAllowed),
+        }
+    }
+
+    /// Web method `emoji.list`: the team's custom emoji.
+    pub async fn emoji_list(&self) -> Result<EmojiList> {
+        self.call("emoji.list", &[]).await
     }
 
     pub async fn auth_test(&self) -> Result<AuthTest> {
@@ -293,6 +394,49 @@ impl Client {
         }
         Ok(serde_json::from_slice(&body)?)
     }
+}
+
+/// The media HTTP client. `resolve_to` (tests only) sends every host name there.
+fn media_http(user_agent: &str, loopback: bool, resolve_to: Option<SocketAddr>) -> reqwest::Client {
+    let mut builder = reqwest::Client::builder()
+        .user_agent(user_agent)
+        .redirect(reqwest::redirect::Policy::none())
+        .https_only(!loopback)
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(60));
+    if let Some(addr) = resolve_to {
+        builder = builder.dns_resolver(Arc::new(FixedResolver(addr)));
+    }
+    builder.build().expect("HTTP client")
+}
+
+struct FixedResolver(SocketAddr);
+
+impl reqwest::dns::Resolve for FixedResolver {
+    fn resolve(&self, _name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let addrs: reqwest::dns::Addrs = Box::new(std::iter::once(self.0));
+        Box::pin(std::future::ready(Ok(addrs)))
+    }
+}
+
+/// The body, refused past `max_bytes` by content-length and while streaming.
+async fn read_capped(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>, MediaError> {
+    let too_large = MediaError::TooLarge { max_bytes };
+    let declared = response.content_length();
+    if declared.is_some_and(|n| n > max_bytes as u64) {
+        return Err(too_large);
+    }
+    let mut body = Vec::with_capacity(declared.map_or(0, |n| n as usize));
+    while let Some(chunk) = response.chunk().await? {
+        if body.len() + chunk.len() > max_bytes {
+            return Err(too_large);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 /// Treats the Slack error `code` as success.

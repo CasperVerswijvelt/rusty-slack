@@ -706,6 +706,7 @@ fn api_message(m: MessageRecord) -> Message {
                 users: r.users,
             })
             .collect(),
+        files: Vec::new(),
     }
 }
 
@@ -718,6 +719,7 @@ fn api_user(u: UserRecord) -> slack_api::User {
         display_name: some(u.display_name),
         is_bot: false,
         deleted: false,
+        avatar_url: None,
     }
 }
 

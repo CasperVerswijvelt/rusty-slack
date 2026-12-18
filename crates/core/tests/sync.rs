@@ -277,6 +277,7 @@ fn user(id: &str, display: &str) -> User {
         display_name: Some(display.into()),
         is_bot: false,
         deleted: false,
+        avatar_url: None,
     }
 }
 
@@ -309,6 +310,7 @@ fn api_msg(ts: &str, user: &str, text: &str) -> Message {
         bot_id: None,
         username: None,
         reactions: Vec::new(),
+        files: Vec::new(),
     }
 }
 

@@ -40,3 +40,28 @@ impl Error {
         }
     }
 }
+
+/// A failed media download ([`crate::Client::get_media`]). No variant carries
+/// the URL (its query may hold a signature), the token or the cookie.
+#[derive(Debug, thiserror::Error)]
+pub enum MediaError {
+    /// Not an https URL on an allowed host, or a redirect leaving the allowlist.
+    #[error("media URL is not allowed")]
+    NotAllowed,
+    #[error("too many media redirects")]
+    TooManyRedirects,
+    #[error("media is larger than {max_bytes} bytes")]
+    TooLarge { max_bytes: usize },
+    /// An unexpected HTTP status, or a redirect without a usable `Location`.
+    #[error("media request failed with HTTP status {0}")]
+    Status(u16),
+    /// Transport failure. The URL is stripped.
+    #[error("media request failed: {0}")]
+    Http(reqwest::Error),
+}
+
+impl From<reqwest::Error> for MediaError {
+    fn from(e: reqwest::Error) -> Self {
+        Self::Http(e.without_url())
+    }
+}

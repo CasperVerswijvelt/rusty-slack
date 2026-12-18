@@ -1,0 +1,60 @@
+{
+  "ok": true,
+  "messages": [
+    {
+      "type": "message",
+      "user": "U0BOB",
+      "text": "Mockups attached",
+      "ts": "1700000500.000500",
+      "files": [
+        {
+          "id": "F0IMAGE",
+          "created": 1700000500,
+          "name": "mockup.png",
+          "title": "Mockup",
+          "mimetype": "image/png",
+          "filetype": "png",
+          "pretty_type": "PNG",
+          "user": "U0BOB",
+          "mode": "hosted",
+          "size": 123456,
+          "url_private": "https://files.slack.com/files-pri/T0EXAMPLE-F0IMAGE/mockup.png",
+          "url_private_download": "https://files.slack.com/files-pri/T0EXAMPLE-F0IMAGE/download/mockup.png",
+          "thumb_360": "https://files.slack.com/files-tmb/T0EXAMPLE-F0IMAGE-aa/mockup_360.png",
+          "thumb_360_w": 360,
+          "thumb_360_h": 270,
+          "thumb_480": "https://files.slack.com/files-tmb/T0EXAMPLE-F0IMAGE-aa/mockup_480.png",
+          "thumb_480_w": 480,
+          "thumb_480_h": 360,
+          "thumb_720": "https://files.slack.com/files-tmb/T0EXAMPLE-F0IMAGE-aa/mockup_720.png",
+          "thumb_720_w": 720,
+          "thumb_720_h": 540,
+          "original_w": 1600,
+          "original_h": 1200
+        },
+        {
+          "id": "F0PDF",
+          "name": "notes.pdf",
+          "title": "Notes",
+          "mimetype": "application/pdf",
+          "filetype": "pdf",
+          "size": 2048,
+          "url_private": "https://files.slack.com/files-pri/T0EXAMPLE-F0PDF/notes.pdf",
+          "url_private_download": "https://files.slack.com/files-pri/T0EXAMPLE-F0PDF/download/notes.pdf",
+          "thumb_360": null
+        },
+        {
+          "mode": "tombstone"
+        }
+      ]
+    },
+    {
+      "type": "message",
+      "user": "U0ALICE",
+      "text": "No files here",
+      "ts": "1700000400.000400",
+      "files": null
+    }
+  ],
+  "has_more": false
+}
