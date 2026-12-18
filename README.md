@@ -1,4 +1,4 @@
-# rusty-slack
+# Rusty Slack
 
 An unofficial native Slack client written in Rust, inspired by [rusty-teams](https://github.com/danieldaeschle/rusty-teams).
 

@@ -113,7 +113,7 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
         .center()
         .gap(z(12.0))
         .child(
-            text("rusty-slack")
+            text("Rusty Slack")
                 .font(TextStyle::new(z(22.0), 700.0))
                 .color(t.text_strong),
         )

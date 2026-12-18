@@ -261,6 +261,8 @@ Model: opus
 
 ### F4. Display name "Rusty Slack"
 
+- [x] Done
+
 - Ruling (Casper): display name "Rusty Slack" for the window title, `Rusty Slack.app` (CFBundleName, CFBundleDisplayName), the menu bar app menu, the sign-in screen, the README title. Unchanged: repo, crate and binary names (`rusty-slack`, `rusty-slack-signin`), Keychain service (changing it signs Casper out).
 - Decision line: `- 2026-12-18 · App display name "Rusty Slack"; icon is an original Slack-inspired mark, never Slack's logo · Slack's logo is a registered trademark`
 - No icon now (Casper picks from mockups later). Runs after F3.

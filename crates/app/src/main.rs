@@ -17,7 +17,7 @@ fn pick_source() -> Option<Source> {
 
 fn main() {
     let app = App::new(AppSpec::without_init(
-        "rusty-slack",
+        "Rusty Slack",
         (1200.0, 800.0),
         ui::view,
     ));
