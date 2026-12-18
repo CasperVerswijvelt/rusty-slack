@@ -2,7 +2,9 @@
 //! ranks is `slack_core::jump_results`; this draws the rows and moves the selection. It shows at
 //! once and fades out over `Motion::SHORT`, like every popover.
 
-use super::{Pane, State, avatar, clickable::clickable, icons, switcher::appear_now, theme::*};
+use super::{
+    Pane, State, Status, avatar, clickable::clickable, icons, switcher::appear_now, theme::*,
+};
 use rune::{
     Color, El, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon,
     rich, row, text, text_input,
@@ -44,7 +46,10 @@ impl Jump {
 impl State {
     /// Opens the switcher with an empty, focused field (Cmd+K).
     pub(super) fn open_switcher(&mut self, tx: &mut Tx) {
-        if self.jump.is_some() {
+        // Not over a modal, and only with a workspace on screen (not sign-in).
+        let signed_out = self.core.is_none()
+            || matches!(self.view.status, Status::SignedOut | Status::NoSession);
+        if self.jump.is_some() || self.confirm_delete.is_some() || signed_out {
             return;
         }
         self.menu = None;
@@ -201,8 +206,10 @@ fn result_row(s: &State, t: &Theme, r: &JumpRow, selected: bool) -> El {
     let (ink, fill) = if selected {
         (Color::WHITE, t.accent_blue)
     } else {
-        (t.text_body, Color::TRANSPARENT)
+        (t.text_secondary, Color::TRANSPARENT)
     };
+    // A match is bold and, off the selected row, in the stronger ink.
+    let hit = if selected { ink } else { t.text_strong };
     let glyph = match r.item.kind {
         JumpKind::Channel => text("#").font(TextStyle::new(MARK, 400.0)).color(ink),
         JumpKind::PrivateChannel => icon(&icons::LOCK, MARK).color(ink),
@@ -216,14 +223,12 @@ fn result_row(s: &State, t: &Theme, r: &JumpRow, selected: bool) -> El {
             (t.badge_text, t.badge_bg),
         ),
     };
-    // Matched characters are bold, the rest regular, so a match shows on an unread or selected row
-    // too.
     let label = r.item.label.as_str();
     let byte = |ci: usize| label.char_indices().nth(ci).map_or(label.len(), |(b, _)| b);
     let spans: Vec<Span> = r
         .matched
         .iter()
-        .map(|&ci| Span::new(byte(ci), byte(ci + 1)).bold())
+        .map(|&ci| Span::new(byte(ci), byte(ci + 1)).bold().color(hit))
         .collect();
     let id = r.item.id.clone();
     let line = row()

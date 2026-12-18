@@ -34,6 +34,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("design-file-card-disabled", design_file_card_disabled),
     ("switcher-query", switcher_query),
     ("switcher-recents", switcher_recents),
+    ("switcher-zoom-recents", switcher_zoom_recents),
     ("sidebar-draft", |_| {}),
     ("zoom-125", zoom_125),
 ];
@@ -56,6 +57,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "design-file-card-disabled",
     "switcher-query",
     "switcher-recents",
+    "switcher-zoom-recents",
     "sidebar-draft",
     "zoom-125",
 ];
@@ -397,6 +399,13 @@ fn switcher_query(rt: &mut Runtime<State>) {
 fn switcher_recents(rt: &mut Runtime<State>) {
     open_channel(rt, "CDEMOENG");
     cmd(rt, 'k');
+}
+
+/// 125 % zoom, eight recents: the modal must fit the window.
+fn switcher_zoom_recents(rt: &mut Runtime<State>) {
+    cmd(rt, '=');
+    cmd(rt, '=');
+    switcher_recents(rt);
 }
 
 /// Cmd = twice: 125 %.

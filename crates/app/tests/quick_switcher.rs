@@ -113,3 +113,44 @@ fn jump_to_open_conversation_refocuses_composer() {
     assert!(!has_key(&rt, "quick-switcher"));
     assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
 }
+
+#[test]
+fn cmd_k_ignored_while_delete_confirm_open() {
+    let mut rt = demo_runtime();
+    rt.on_key = Some(ui::on_key);
+    let mut ts = String::new();
+    rt.state.edit_view(|v| {
+        let m = std::sync::Arc::make_mut(v.messages.last_mut().expect("a message"));
+        m.is_own = true;
+        ts = m.ts.clone();
+    });
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+    let r = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(ts.as_str()))
+        .expect("row")
+        .rect;
+    rt.pointer_move(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    rt.frame(1.0 / 60.0);
+    rt.click(&format!("more-{ts}"));
+    rt.click("menu-delete");
+    rt.frame(1.0 / 60.0);
+    assert!(has_key(&rt, "delete-confirm"), "the confirm is open");
+    key(&mut rt, Key::Command('k'), Mods::CMD);
+    assert!(!has_key(&rt, "quick-switcher"));
+    assert!(has_key(&rt, "delete-confirm"));
+}
+
+#[test]
+fn cmd_k_ignored_on_sign_in() {
+    let state = State::new(None, None, chrono_tz::Tz::UTC);
+    let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
+    rt.on_key = Some(ui::on_key);
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
+    key(&mut rt, Key::Command('k'), Mods::CMD);
+    assert!(!has_key(&rt, "quick-switcher"));
+}

@@ -166,5 +166,5 @@ line_icon!(
 line_icon!(
     PENCIL,
     "rs-pencil",
-    r#"<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>"#
+    r#"<g transform="translate(4 0)"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></g>"#
 );
