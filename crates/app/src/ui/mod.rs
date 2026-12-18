@@ -12,13 +12,16 @@ mod sidebar;
 mod signin;
 mod switcher;
 pub mod theme;
+mod thread;
 
 use rune::{AppHandle, Cx, El, Key, KeyEvent, Mods, TextEdit, Tx, col, row};
 use rune_kit::Kit;
 use rune_kit::root;
 use rune_kit::shell::{PaneState, SplitView};
 use slack_auth::{SessionStore, data_dir};
-use slack_core::{Command, Core, SendState, Source, Status, ViewState, encode_outgoing};
+use slack_core::{
+    Command, Core, MessageRow, SendState, Source, Status, ThreadView, ViewState, encode_outgoing,
+};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -30,6 +33,24 @@ pub(crate) enum Signin {
     Running,
     Cancelled,
     Failed(String),
+}
+
+/// Which message list a row, an edit or a menu belongs to. The root of an open thread is in both
+/// lists, so each one scopes its element keys and its edit state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pane {
+    Channel,
+    Thread,
+}
+
+impl Pane {
+    /// Prefix of the element keys of this pane's rows and composer.
+    pub(crate) fn prefix(self) -> &'static str {
+        match self {
+            Pane::Channel => "",
+            Pane::Thread => "thread-",
+        }
+    }
 }
 
 pub struct State {
@@ -49,10 +70,16 @@ pub struct State {
     sent_reads: Vec<Command>,
     /// The message being edited in place (D16).
     editing: Option<Editing>,
-    /// The ts of the message whose More menu is open.
-    menu: Option<String>,
-    /// The message the delete confirm asks about: `(channel, ts)`.
-    confirm_delete: Option<(String, String)>,
+    /// The message whose More menu is open.
+    menu: Option<(Pane, String)>,
+    /// The message the delete confirm asks about: `(list, channel, ts)`.
+    confirm_delete: Option<(Pane, String, String)>,
+    /// The thread pane: right of the channel, opens with the thread and closes with it.
+    thread_pane: PaneState,
+    /// The thread that just closed, drawn while the pane closes.
+    thread_closing: Option<ThreadView>,
+    /// The "Also send" checkbox of the reply composer.
+    thread_broadcast: bool,
     /// The window is the active one. Rune reports changes; until it does, it counts as focused.
     window_focused: bool,
     /// Whether the message list shows its bottom, as the list last reported it.
@@ -68,6 +95,7 @@ pub struct State {
 
 /// The inline edit field of one message.
 struct Editing {
+    pane: Pane,
     ts: String,
     /// What the field started with: saving it unchanged sends nothing.
     original: String,
@@ -92,6 +120,14 @@ impl State {
             editing: None,
             menu: None,
             confirm_delete: None,
+            // Closed until a thread opens. Dragging stops at the limits; the edge snaps to the
+            // default (`thread_width_changed`).
+            thread_pane: PaneState::new(theme::THREAD_W)
+                .range(theme::THREAD_MIN_W, theme::THREAD_MAX_W)
+                .auto_collapse(false)
+                .collapsed(),
+            thread_closing: None,
+            thread_broadcast: false,
             window_focused: true,
             at_bottom: None,
             reported: None,
@@ -161,9 +197,62 @@ impl State {
         {
             self.near_top = false;
         }
+        self.track_thread(&view);
         self.view = view;
         self.report_read();
         self.load_older_if_needed();
+    }
+
+    /// The thread pane follows the view's thread: it opens with one and closes without. A thread
+    /// that opens gets its reply composer focused; one that closes is drawn while the pane closes.
+    fn track_thread(&mut self, next: &ViewState) {
+        let id = |v: &ViewState| {
+            v.thread
+                .as_ref()
+                .map(|t| (t.channel.clone(), t.root_ts.clone()))
+        };
+        if id(next) != id(&self.view) {
+            // An edit, menu or confirm in the old thread goes with it.
+            if self
+                .editing
+                .as_ref()
+                .is_some_and(|e| e.pane == Pane::Thread)
+            {
+                self.editing = None;
+            }
+            if self.menu.as_ref().is_some_and(|m| m.0 == Pane::Thread) {
+                self.menu = None;
+            }
+            if self
+                .confirm_delete
+                .as_ref()
+                .is_some_and(|c| c.0 == Pane::Thread)
+            {
+                self.confirm_delete = None;
+            }
+            self.thread_broadcast = false;
+            self.thread_closing = if next.thread.is_none() {
+                self.view.thread.clone()
+            } else {
+                None
+            };
+            if let Some((channel, root)) = id(&self.view) {
+                self.composer_mut(&thread_composer_id(&channel, &root))
+                    .focused = false;
+            }
+            if let Some((channel, root)) = id(next) {
+                self.composer_mut(&channel).focused = false;
+                self.composer_mut(&thread_composer_id(&channel, &root))
+                    .focused = true;
+            } else if let Some(channel) = next
+                .selected
+                .as_ref()
+                .filter(|c| Some(*c) == self.view.selected.as_ref())
+            {
+                self.composer_mut(channel).focused = true;
+            }
+        }
+        self.thread_pane.set_open(next.thread.is_some());
     }
 
     /// The list reached or left its bottom.
@@ -229,10 +318,16 @@ impl State {
         let Some(channel) = self.view.selected.clone() else {
             return false;
         };
-        let typing = self
-            .composers
-            .get(&channel)
-            .is_some_and(|c| c.focused && !c.text.is_empty());
+        let thread = self
+            .view
+            .thread
+            .as_ref()
+            .map(|t| thread_composer_id(&t.channel, &t.root_ts));
+        let typing = [Some(channel.clone()), thread].iter().flatten().any(|id| {
+            self.composers
+                .get(id)
+                .is_some_and(|c| c.focused && !c.text.is_empty())
+        });
         if typing || self.editing.is_some() || self.overlay_open() {
             return false;
         }
@@ -320,6 +415,73 @@ impl State {
         tx.scroll_to_bottom_instant(messages::LIST_KEY);
     }
 
+    /// The open thread, or the one that is closing.
+    fn thread_shown(&self) -> Option<&ThreadView> {
+        self.view.thread.as_ref().or(self.thread_closing.as_ref())
+    }
+
+    /// Enter or the Send button of the reply composer: a reply in the thread, also in the channel
+    /// when the box is checked. The box is unchecked again afterwards.
+    fn submit_thread(&mut self, tx: &mut Tx) {
+        let Some((channel, root)) = self
+            .view
+            .thread
+            .as_ref()
+            .map(|t| (t.channel.clone(), t.root_ts.clone()))
+        else {
+            return;
+        };
+        let edit = self.composer_mut(&thread_composer_id(&channel, &root));
+        if encode_outgoing(&edit.text).is_none() {
+            return;
+        }
+        let text = edit.text.clone();
+        edit.clear();
+        let broadcast = std::mem::take(&mut self.thread_broadcast);
+        self.command(Command::Send {
+            channel,
+            thread_ts: Some(root),
+            text,
+            broadcast,
+        });
+        tx.scroll_to_bottom_instant(thread::LIST_KEY);
+    }
+
+    /// Closes the thread pane (the X, Cmd+.): `Core` drops the thread and the pane follows.
+    fn close_thread(&mut self) -> bool {
+        if self.view.thread.is_none() {
+            return false;
+        }
+        self.command(Command::CloseThread);
+        true
+    }
+
+    /// The edge of the thread pane moved by a user resize. A drag within `THREAD_SNAP` of the
+    /// default width snaps to it (Slack's `BaseResizer`); arrow keys and double click do not.
+    fn thread_width_changed(&mut self, width: f32) {
+        let default = self.thread_pane.default_width();
+        if self.thread_pane.is_resizing() && (width - default).abs() <= theme::THREAD_SNAP {
+            self.thread_pane.set_width(default);
+        }
+    }
+
+    /// The text in the open thread's reply composer.
+    #[doc(hidden)]
+    pub fn thread_composer_text(&self) -> &str {
+        let Some(t) = &self.view.thread else {
+            return "";
+        };
+        self.composers
+            .get(&thread_composer_id(&t.channel, &t.root_ts))
+            .map_or("", |e| e.text.as_str())
+    }
+
+    /// Takes `view` as `Core`'s next publish, as `refresh` would. For tests.
+    #[doc(hidden)]
+    pub fn publish_view(&mut self, view: Arc<ViewState>) {
+        self.take_view(view);
+    }
+
     /// Whether a menu or modal of the app is open (D36): Esc belongs to it, not to the list.
     pub fn overlay_open(&self) -> bool {
         self.menu.is_some() || self.confirm_delete.is_some()
@@ -337,7 +499,7 @@ impl State {
         self.editing.as_ref().map(|e| e.edit.text.as_str())
     }
 
-    /// Opens the message's thread (the pane itself arrives with A4).
+    /// Opens the message's thread.
     fn open_thread(&mut self, ts: &str) {
         if let Some(channel) = self.view.selected.clone() {
             self.command(Command::OpenThread {
@@ -347,15 +509,20 @@ impl State {
         }
     }
 
-    /// Edits message `ts` in place if it is yours and sent. Brings its row into view.
-    fn start_edit(&mut self, ts: &str, tx: &mut Tx) {
-        let Some(text) = self
-            .view
-            .messages
-            .iter()
+    /// The sent message `ts` of `pane`'s list.
+    fn message_in(&self, pane: Pane, ts: &str) -> Option<&MessageRow> {
+        let rows = match pane {
+            Pane::Channel => &self.view.messages,
+            Pane::Thread => &self.view.thread.as_ref()?.rows,
+        };
+        rows.iter()
+            .map(|m| &**m)
             .find(|m| m.ts == ts && m.send_state == SendState::Sent)
-            .and_then(|m| m.edit_text.clone())
-        else {
+    }
+
+    /// Edits message `ts` of `pane` in place if it is yours and sent. Brings its row into view.
+    fn start_edit(&mut self, pane: Pane, ts: &str, tx: &mut Tx) {
+        let Some(text) = self.message_in(pane, ts).and_then(|m| m.edit_text.clone()) else {
             return;
         };
         let mut edit = TextEdit::new(text.clone());
@@ -363,17 +530,38 @@ impl State {
         edit.focused = true;
         self.menu = None;
         self.editing = Some(Editing {
+            pane,
             ts: ts.to_string(),
             original: text,
             edit,
         });
-        tx.scroll_into_view(ts.to_string());
+        tx.scroll_into_view(format!("{}{ts}", pane.prefix()));
     }
 
-    /// Up in an empty composer: edit your newest message.
-    fn edit_last_own(&mut self, tx: &mut Tx) {
-        if let Some(ts) = self.view.last_own_ts.clone() {
-            self.start_edit(&ts, tx);
+    /// Whether `pane`'s list has a message of yours to edit with Up.
+    fn has_own(&self, pane: Pane) -> bool {
+        match pane {
+            Pane::Channel => self.view.last_own_ts.is_some(),
+            Pane::Thread => self
+                .view
+                .thread
+                .as_ref()
+                .is_some_and(|t| t.last_own_ts.is_some()),
+        }
+    }
+
+    /// Up in an empty composer: edit your newest message there.
+    fn edit_last_own(&mut self, pane: Pane, tx: &mut Tx) {
+        let ts = match pane {
+            Pane::Channel => self.view.last_own_ts.clone(),
+            Pane::Thread => self
+                .view
+                .thread
+                .as_ref()
+                .and_then(|t| t.last_own_ts.clone()),
+        };
+        if let Some(ts) = ts {
+            self.start_edit(pane, &ts, tx);
         }
     }
 
@@ -383,9 +571,10 @@ impl State {
         let (Some(channel), Some(e)) = (self.view.selected.clone(), &self.editing) else {
             return;
         };
+        let pane = e.pane;
         if encode_outgoing(&e.edit.text).is_none() {
             let ts = e.ts.clone();
-            self.ask_delete(channel, ts, tx);
+            self.ask_delete(pane, channel, ts, tx);
             return;
         }
         let (ts, text) = (e.ts.clone(), e.edit.text.clone());
@@ -393,44 +582,53 @@ impl State {
             self.command(Command::Edit { channel, ts, text });
         }
         self.editing = None;
-        self.focus_composer();
+        self.focus_composer(pane);
     }
 
     fn cancel_edit(&mut self) {
-        self.editing = None;
-        self.focus_composer();
+        let pane = self.editing.take().map_or(Pane::Channel, |e| e.pane);
+        self.focus_composer(pane);
     }
 
-    fn focus_composer(&mut self) {
-        if let Some(id) = self.view.selected.clone() {
+    /// Focuses the composer under `pane`'s list.
+    fn focus_composer(&mut self, pane: Pane) {
+        let id = match pane {
+            Pane::Channel => self.view.selected.clone(),
+            Pane::Thread => self
+                .view
+                .thread
+                .as_ref()
+                .map(|t| thread_composer_id(&t.channel, &t.root_ts)),
+        };
+        if let Some(id) = id {
             self.composer_mut(&id).focused = true;
         }
     }
 
     /// Opens the delete confirm, with Delete focused so Enter confirms.
-    fn ask_delete(&mut self, channel: String, ts: String, tx: &mut Tx) {
+    fn ask_delete(&mut self, pane: Pane, channel: String, ts: String, tx: &mut Tx) {
         self.menu = None;
-        self.confirm_delete = Some((channel, ts));
+        self.confirm_delete = Some((pane, channel, ts));
         tx.focus(modal::DELETE_KEY, true);
     }
 
     fn delete_confirmed(&mut self) {
-        if let Some((channel, ts)) = self.confirm_delete.take() {
+        if let Some((pane, channel, ts)) = self.confirm_delete.take() {
             if self.editing.as_ref().is_some_and(|e| e.ts == ts) {
                 self.editing = None;
             }
             self.command(Command::Delete { channel, ts });
-            self.focus_composer();
+            self.focus_composer(pane);
         }
     }
 
     /// Closes the delete confirm; an edit it came from stays open.
     fn cancel_delete(&mut self) {
-        self.confirm_delete = None;
+        let pane = self.confirm_delete.take().map_or(Pane::Channel, |c| c.0);
         if let Some(e) = &mut self.editing {
             e.edit.focused = true;
         } else {
-            self.focus_composer();
+            self.focus_composer(pane);
         }
     }
 
@@ -486,11 +684,26 @@ fn status_fades(tx: &Tx) -> bool {
     tx.clock() >= motion::Motion::MEDIUM.as_secs_f64()
 }
 
-/// Cmd+Shift+D (Slack's "Hide sidebar") shows or hides the sidebar.
+/// Cmd+. closes the thread pane.
+fn hide_right_sidebar(s: &mut State, ev: &KeyEvent) -> bool {
+    let m = ev.mods;
+    ev.is_command('.') && !m.shift && !m.alt && !m.ctrl && s.close_thread()
+}
+
+/// The composer text key of a thread: no channel id holds a colon.
+fn thread_composer_id(channel: &str, root_ts: &str) -> String {
+    format!("{channel}:{root_ts}")
+}
+
+/// Cmd+Shift+D (Slack's "Hide sidebar") shows or hides the sidebar; Cmd+. (Slack's "Hide the
+/// right sidebar") closes the thread pane.
 pub fn on_key(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
     let m = ev.mods;
     if ev.key == Key::Escape && m == Mods::NONE {
         return s.mark_read_on_esc();
+    }
+    if hide_right_sidebar(s, ev) {
+        return true;
     }
     if ev.is_command('d') && m.shift && !m.alt && !m.ctrl {
         s.sidebar.toggle();
@@ -519,6 +732,15 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
             |s: &mut State| &mut s.sidebar,
             sidebar::view(v, t),
         )
+        .inspector(
+            &s.thread_pane,
+            |s: &mut State| &mut s.thread_pane,
+            thread::view(s, t),
+        )
+        .on_inspector_width_change(|s: &mut State, w| s.thread_width_changed(w))
+        .grip_step(theme::THREAD_KEY_STEP, theme::THREAD_KEY_STEP * 4.0)
+        .grip_tab_stop(true)
+        .main_min_width(theme::MAIN_MIN_W)
         .pane_motion(motion::Motion::pane())
         .reduced_motion(motion::Motion::reduced())
         .titlebar(false)
@@ -532,6 +754,8 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
         .w_full()
         .h_full()
         .fill(t.pane_bg)
+        // Whatever has focus, Cmd+. closes the thread pane.
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| hide_right_sidebar(s, ev))
         .child(
             row()
                 .key("title-bar")

@@ -251,7 +251,7 @@ Model: opus
 - Acceptance: tests green, critique pass.
 
 ### A4. Thread pane
-- [ ] Done
+- [x] Done
 
 - Files: `crates/app/src/ui/{thread.rs (new), mod.rs, messages.rs, composer.rs}`, `crates/app/tests/thread.rs`, scenes.
 - UI check: goal: read and answer a thread beside the channel. Opens from "N replies" or Reply in thread; size change over `MEDIUM`; header "Thread" + channel label + close X; root message, replies, composer "Reply..." with the broadcast checkbox (label from `broadcast_label`); Up edits your last reply; resize by drag (layout follows the pointer, no animation); Cmd+. and X close it. States: loading (root shown, replies fade in), empty, long (scrolls).

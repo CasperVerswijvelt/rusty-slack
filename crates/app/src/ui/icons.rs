@@ -142,6 +142,14 @@ line_icon!(
     r#"<path d="m6 9 6 6 6-6"/>"#
 );
 
+line_icon!(
+    CHECK,
+    "rs-check",
+    r#"<path d="m5 12.5 4.5 4.5L19 7.5"/>"#,
+    "3"
+);
+line_icon!(CLOSE, "rs-close", r#"<path d="m6 6 12 12M18 6 6 18"/>"#);
+
 // Message hover toolbar and menu.
 line_icon!(REPLY, "rs-reply", r#"<path d="M4 5h16v11H11l-5 4v-4H4z"/>"#);
 line_icon!(

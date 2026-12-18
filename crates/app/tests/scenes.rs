@@ -21,11 +21,21 @@ const SCENES: &[(&str, Scene)] = &[
     ("connecting-banner", connecting_banner),
     ("older-loaded", older_loaded),
     ("live-event", live_event),
+    ("thread-open", thread_open),
+    ("thread-broadcast-checked", thread_broadcast_checked),
+    ("thread-resized", thread_resized),
 ];
 
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
-const WHOLE_WINDOW: &[&str] = &["more-menu", "delete-confirm", "live-event"];
+const WHOLE_WINDOW: &[&str] = &[
+    "more-menu",
+    "delete-confirm",
+    "live-event",
+    "thread-open",
+    "thread-broadcast-checked",
+    "thread-resized",
+];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {
     rt.key(KeyEvent {
@@ -176,6 +186,43 @@ fn older_loaded(rt: &mut Runtime<State>) {
     for _ in 0..10 {
         rt.frame(1.0 / 60.0);
     }
+}
+
+/// #general with its thread open beside it, opened from the "N replies" label.
+fn thread_open(rt: &mut Runtime<State>) {
+    open_channel(rt, "CDEMOGEN");
+    let root = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .find(|m| m.reply_count > 0)
+        .expect("a thread root")
+        .ts
+        .clone();
+    rt.click(&format!("replies-{root}"));
+    wait(rt, "the thread", |s| s.view_state().thread.is_some());
+    for _ in 0..40 {
+        rt.frame(0.05);
+    }
+}
+
+/// A reply typed, "Also send" checked.
+fn thread_broadcast_checked(rt: &mut Runtime<State>) {
+    thread_open(rt);
+    type_text(rt, "Thanks, picking this up now.");
+    rt.click("thread-broadcast");
+}
+
+/// The thread pane dragged wider by hand.
+fn thread_resized(rt: &mut Runtime<State>) {
+    thread_open(rt);
+    let (x, y) = center(rt, "inspector-grip");
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_move(x - 140.0, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(x - 140.0, y);
 }
 
 /// A few simulated events: a new message in the open channel, others turn unread.

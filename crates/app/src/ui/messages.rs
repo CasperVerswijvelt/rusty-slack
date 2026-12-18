@@ -1,7 +1,7 @@
 //! The message pane: channel header, status banners and the message list.
 
 use super::{
-    Editing, State,
+    Editing, Pane, State,
     clickable::clickable,
     message_actions,
     modal::{self, Kind},
@@ -10,8 +10,9 @@ use super::{
     theme::*,
 };
 use rune::{
-    Color, El, GrowthSpec, Key, KeyEvent, Link, LinkPaint, Mods, ScrollSpec, Span as Run, Spring,
-    TextStyle, Tx, auto_grow, col, edit_access_opt, el, rich, row, spacer, text, text_input,
+    Color, El, GrowthSpec, Key, KeyEvent, Link, LinkPaint, Mods, ScrollPos, ScrollSpec,
+    Span as Run, Spring, TextStyle, Tx, auto_grow, col, edit_access_opt, el, rich, row, spacer,
+    text, text_input,
 };
 use slack_core::{Command, MessageRow, SendState, Span, Status, ViewState, initial, reply_label};
 use std::borrow::Cow;
@@ -180,21 +181,25 @@ fn body_content(v: &ViewState, t: &Theme) -> (&'static str, El) {
             s.list_at_bottom(at);
             false
         })
-        .on_near_top_if(LOAD_OLDER_DISTANCE, |s: &mut State, near| {
-            s.list_near_top(near);
-            false
+        // Near the top is read from the offset, not from Rune's flip report: after an older page
+        // lands the offset changes again, so a short page that leaves the list near the top
+        // asks for the next one.
+        .on_scroll_offset_state(|s: &mut State, pos: ScrollPos, tx: &mut Tx| {
+            s.list_near_top(pos.offset[1] < LOAD_OLDER_DISTANCE);
+            tx.live_only();
         })
         .child(
             col()
                 .key("rows")
                 .w_full()
+                .pb(LIST_BOTTOM_PAD)
                 .growth(growth)
                 .selection_group(true)
                 .virtual_rows(
                     v.messages.len(),
                     MESSAGE_HEADER_H,
                     |s: &State, i| Cow::Borrowed(s.view_state().messages[i].ts.as_str()),
-                    move |s: &State, i| message(s, &s.view_state().messages[i], &t),
+                    move |s: &State, i| message(s, &s.view_state().messages[i], &t, Pane::Channel),
                 ),
         );
     ("list", list)
@@ -226,7 +231,8 @@ fn placeholders(t: &Theme) -> El {
         }))
 }
 
-fn message(s: &State, m: &MessageRow, t: &Theme) -> El {
+/// One message row of `pane`'s list.
+pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
     let mut c = col().w_full();
     if let Some(day) = &m.day_separator {
         c = c.child(day_separator(day, t).key("day-separator"));
@@ -266,19 +272,27 @@ fn message(s: &State, m: &MessageRow, t: &Theme) -> El {
                 ),
         );
     }
+    // A reply also sent to the channel says where it came from (D22).
+    if m.broadcast && pane == Pane::Channel {
+        text_col = text_col.child(
+            text("replied to a thread")
+                .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                .color(t.text_tertiary),
+        );
+    }
     // The text swaps for the edit field and back (D16).
-    let editing = s.editing.as_ref().filter(|e| e.ts == m.ts);
+    let editing = s
+        .editing
+        .as_ref()
+        .filter(|e| e.pane == pane && e.ts == m.ts);
     let body = match editing {
         Some(e) => fade_through("edit", edit_box(e, m.show_header, t)),
         None => fade_through("view", col().children(content(m, t))),
     };
     text_col = text_col.child(body.w_full());
-    if m.reply_count > 0 {
-        text_col = text_col.child(
-            text(reply_label(m.reply_count))
-                .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                .color(t.link),
-        );
+    // In a thread the root's count is the separator row under it instead.
+    if m.reply_count > 0 && pane == Pane::Channel {
+        text_col = text_col.child(replies_link(m, t));
     }
     if let (SendState::Failed, Some(id)) = (m.send_state, m.local_id) {
         text_col = text_col.child(failed_line(id, t));
@@ -296,7 +310,11 @@ fn message(s: &State, m: &MessageRow, t: &Theme) -> El {
         .fill(Color::TRANSPARENT);
     let backdrop = if editing.is_some() {
         backdrop.fill(t.row_editing)
-    } else if s.menu.as_deref() == Some(m.ts.as_str()) {
+    } else if s
+        .menu
+        .as_ref()
+        .is_some_and(|menu| menu.0 == pane && menu.1 == m.ts)
+    {
         // The pointer is on the open menu, so the row keeps its hover fill itself.
         backdrop.fill(t.row_hover)
     } else {
@@ -314,12 +332,30 @@ fn message(s: &State, m: &MessageRow, t: &Theme) -> El {
         .child(backdrop)
         .child(lead)
         .child(text_col)
-        .children(message_actions::toolbar(s, m, t));
+        .children(message_actions::toolbar(s, m, t, pane));
     // Sending: dimmed until the real message replaces it (D7).
     if m.send_state == SendState::Pending {
         line = line.opacity(PENDING_OPACITY);
     }
     c.child(line.key("line"))
+}
+
+/// "N replies" under a thread's root: opens the thread pane.
+fn replies_link(m: &MessageRow, t: &Theme) -> El {
+    let ts = m.ts.clone();
+    clickable(
+        row()
+            .key(format!("replies-{}", m.ts))
+            .role("button")
+            .radius(z(3.0))
+            .child(
+                text(reply_label(m.reply_count))
+                    .font(TextStyle::new(SECONDARY_FONT, 600.0))
+                    .color(t.link),
+            ),
+        t.hover_pane,
+        Some(move |s: &mut State| s.open_thread(&ts)),
+    )
 }
 
 /// The edit field with Cancel and Save under it (D16): Enter saves, Shift+Enter is a new line,

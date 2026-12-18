@@ -71,6 +71,9 @@ pub const CHANNEL_TITLE_FONT: f32 = z(14.0);
 pub const CHANNEL_TITLE_INSET: f32 = z(14.5);
 /// "Message pane, Message list", Left gutter: 12.5.
 pub const GUTTER: f32 = z(12.5);
+/// Space under the last message row, above the composer: 24.2 from the last row's bottom edge to
+/// the composer top in channel-dark.png, less the row's own 3.15 bottom padding.
+pub const LIST_BOTTOM_PAD: f32 = z(21.0);
 /// "Message pane, Message list", Avatar: 29 x 29.
 pub const AVATAR: f32 = z(29.0);
 /// "Message pane, Message list", Avatar: corner radius about 6.
@@ -104,6 +107,42 @@ pub const NEW_DIVIDER_RADIUS: f32 = z(3.2);
 pub const NEW_DIVIDER_RIGHT: f32 = z(6.4);
 /// Older messages load when the list is within about one screen of its top (D20).
 pub const LOAD_OLDER_DISTANCE: f32 = 800.0;
+
+// Thread side pane ("Thread side pane"). Widths are the doc column, so they come out as 400 default,
+// 320 minimum and 720 maximum at the 100% build.
+pub const THREAD_W: f32 = z(320.0);
+pub const THREAD_MIN_W: f32 = z(256.0);
+pub const THREAD_MAX_W: f32 = z(576.0);
+/// Dragging within this many screen points of the default snaps to it (Slack's `BaseResizer`).
+pub const THREAD_SNAP: f32 = 15.0;
+/// One arrow key press moves the edge this far (Slack's `BaseResizer`).
+pub const THREAD_KEY_STEP: f32 = 10.0;
+/// The channel pane keeps at least this much before the thread pane steps aside (derived).
+pub const MAIN_MIN_W: f32 = z(256.0);
+/// Header: 35.2 tall, padding 12.8, 0.8 rule underneath, "Thread" bold 12, channel label 10.4.
+pub const THREAD_HEADER_H: f32 = z(35.2);
+pub const THREAD_HEADER_PAD_X: f32 = z(12.8);
+pub const THREAD_HEADER_RULE: f32 = z(0.8);
+pub const THREAD_TITLE_FONT: f32 = z(12.0);
+pub const THREAD_CHANNEL_FONT: f32 = z(10.4);
+pub const THREAD_CLOSE_BUTTON: f32 = z(22.4);
+pub const THREAD_CLOSE_GLYPH: f32 = z(12.0);
+/// The "N replies" separator row: 19.2 tall, 6.4 above and below, count 10.4, 9.6 gap to the rule.
+pub const THREAD_SEPARATOR_H: f32 = z(19.2);
+pub const THREAD_SEPARATOR_MARGIN: f32 = z(6.4);
+pub const THREAD_SEPARATOR_GAP: f32 = z(9.6);
+/// Reply composer margin: 9.6 above, 12.8 left and right.
+pub const THREAD_COMPOSER_MARGIN_TOP: f32 = z(9.6);
+pub const THREAD_COMPOSER_MARGIN_X: f32 = z(12.8);
+/// "Also send" checkbox row: box 10.5 with radius 2, label 10.5 a gap of 9.5 after it. Row centre
+/// 73.3 below the box top and bottom row centre 96.8 in a 113 tall box (thread-dark, measured),
+/// which makes the padding 6.25 above and 2.25 below.
+pub const CHECKBOX: f32 = z(10.5);
+pub const CHECKBOX_RADIUS: f32 = z(2.0);
+pub const CHECKBOX_LABEL_FONT: f32 = z(10.5);
+pub const CHECKBOX_GAP: f32 = z(9.5);
+pub const CHECKBOX_ROW_PAD_TOP: f32 = z(6.25);
+pub const CHECKBOX_ROW_PAD_BOTTOM: f32 = z(2.25);
 
 // Composer ("Composer (channel)", "Composer send button", "Thread reply composer and checkbox row").
 /// Margin left and right of the box: 16.
@@ -318,6 +357,9 @@ tokens! {
     /// Rail count, "Unread mentions" pill.
     badge_bg: Tok::solid(0x83388a, 0xcfa1de),
     badge_text: Tok::solid(0xf9edff, 0x200221),
+    /// Unchecked checkbox: dark measured (thread-dark), light derived.
+    checkbox_border: Tok::solid(0x868686, 0x767676),
+    checkbox_fill: Tok::solid(0xffffff, 0x3b3b3b),
     /// Hover overlay on a sidebar row: A/B `plt-aubergine-hover`.
     hover_sidebar: Tok { light: 0x39063a21, dark: 0xefe1f514 },
     /// Hover overlay on a control in the pane: A/B `base-pry-hover`.

@@ -3,18 +3,20 @@
 //! `TextEdit` per conversation; what to send and whether Send is enabled come from `slack-core`.
 
 use super::{
-    State,
+    Pane, State,
     clickable::{DISABLED, clickable, clickable_tx},
     icons,
     motion::Motion,
     switcher::instant,
     theme::*,
+    thread_composer_id,
 };
 use rune::{
     El, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, auto_grow, col, edit_access, el,
-    icon, rich, row, spacer, text_input,
+    icon, rich, row, spacer, text, text_input,
 };
 use slack_core::encode_outgoing;
+use std::time::Duration;
 
 /// The formatting strip in its groups 5|3|4, 12 icons (slack-ui.md "Composer (channel)"), all
 /// disabled. The paragraph icon carries a small chevron.
@@ -41,10 +43,24 @@ static STRIP: [&[(&str, &Icon)]; 3] = [
 
 /// The composer of the open conversation, `None` while none is open.
 pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
+    let id = s.view_state().selected.clone()?;
+    Some(build(s, t, Pane::Channel, id, None))
+}
+
+/// The reply composer of the thread pane: the same box with the "Also send" row, `None` while no
+/// thread was opened.
+pub(super) fn thread_view(s: &State, t: &Theme) -> Option<El> {
+    let thread = s.thread_shown()?;
+    let id = thread_composer_id(&thread.channel, &thread.root_ts);
+    Some(build(s, t, Pane::Thread, id, Some(&thread.broadcast_label)))
+}
+
+/// One composer. `id` keys its text in `State`; `also_send` is the label of the broadcast
+/// checkbox row of a reply composer.
+fn build(s: &State, t: &Theme, pane: Pane, id: String, also_send: Option<&str>) -> El {
     let v = s.view_state();
-    let id = v.selected.as_deref()?;
     let fallback;
-    let edit = match s.composers.get(id) {
+    let edit = match s.composers.get(&id) {
         Some(e) => e,
         None => {
             fallback = TextEdit::default();
@@ -52,30 +68,41 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         }
     };
     let can_send = encode_outgoing(&edit.text).is_some();
+    let pre = pane.prefix();
+    let (placeholder, label) = match pane {
+        Pane::Channel => (
+            v.composer_placeholder.clone(),
+            format!("Message {}", v.channel_title),
+        ),
+        Pane::Thread => ("Reply...".to_string(), "Reply in thread".to_string()),
+    };
 
-    let channel = id.to_string();
+    let key = id.clone();
     let field = text_input(edit, TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
-        .key("composer-input")
+        .key(format!("{pre}composer-input"))
         .color(t.text_body)
-        .placeholder(v.composer_placeholder.clone(), t.text_tertiary)
+        .placeholder(placeholder, t.text_tertiary)
         .no_focus_ring()
-        .label(format!("Message {}", v.channel_title))
+        .label(label)
         // Up in an empty composer edits your newest message. Esc keeps the focus; in an empty
         // composer it marks the conversation read.
-        .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+        .on_key_preview(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             if ev.key == Key::Escape && ev.mods == Mods::NONE {
                 s.mark_read_on_esc();
                 return true;
             }
             let up = ev.key == Key::Up && ev.mods == Mods::NONE;
-            if up && s.composer_text().is_empty() && s.view_state().last_own_ts.is_some() {
-                s.edit_last_own(tx);
+            if up && s.composers.get(&key).is_none_or(|e| e.text.is_empty()) && s.has_own(pane) {
+                s.edit_last_own(pane, tx);
                 return true;
             }
             false
         })
-        .on_edit(edit_access(move |s: &mut State| s.composer_mut(&channel)))
-        .on_submit(|s: &mut State, tx: &mut Tx| s.submit_composer(tx));
+        .on_edit(edit_access(move |s: &mut State| s.composer_mut(&id)))
+        .on_submit(move |s: &mut State, tx: &mut Tx| match pane {
+            Pane::Channel => s.submit_composer(tx),
+            Pane::Thread => s.submit_thread(tx),
+        });
     let input = col()
         .w_full()
         .px(COMPOSER_INSET)
@@ -83,40 +110,105 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .child(auto_grow(field, 1, COMPOSER_MAX_LINES).frame_motion(Motion::size(Motion::MEDIUM)));
 
     let boxed = col()
-        .key("composer")
+        .key(format!("{pre}composer"))
         .w_full()
         .radius(COMPOSER_RADIUS)
         .border(HAIRLINE, t.composer_border)
         .fill(t.pane_bg_raised)
         .focus_within_ring(z(0.8), 0.0, t.accent_blue)
         .frame_motion(Motion::size(Motion::MEDIUM))
-        .child(strip(t))
+        .child(strip(t, pre))
         .child(input)
-        .child(bottom_row(t, can_send));
-    let outer = col()
-        .w_full()
-        .px(COMPOSER_MARGIN_X)
-        .pb(COMPOSER_MARGIN_B)
-        .child(boxed);
+        .children(also_send.map(|label| also_send_row(s.thread_broadcast, label, t)))
+        .child(bottom_row(t, can_send, pane));
+    let outer = match pane {
+        Pane::Channel => col()
+            .w_full()
+            .px(COMPOSER_MARGIN_X)
+            .pb(COMPOSER_MARGIN_B)
+            .child(boxed),
+        Pane::Thread => col()
+            .w_full()
+            .px(THREAD_COMPOSER_MARGIN_X)
+            .py(THREAD_COMPOSER_MARGIN_TOP)
+            .child(boxed),
+    };
     // Another conversation brings its own composer, whole, with no swap.
-    Some(instant(format!("composer-{id}"), outer).w_full())
+    let which = match pane {
+        Pane::Channel => v.selected.as_deref().unwrap_or_default().to_string(),
+        Pane::Thread => s
+            .thread_shown()
+            .map(|t| t.root_ts.clone())
+            .unwrap_or_default(),
+    };
+    instant(format!("{pre}composer-{which}"), outer).w_full()
 }
 
-fn strip(t: &Theme) -> El {
+/// The "Also send ..." checkbox row of a reply composer (slack-ui.md "Thread reply composer and
+/// checkbox row"). The label comes from `slack-core`.
+fn also_send_row(checked: bool, label: &str, t: &Theme) -> El {
+    // The checked look fades in over the empty box.
+    let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
+    let on = if checked { 1.0 } else { 0.0 };
+    let boxed = el()
+        .size(CHECKBOX, CHECKBOX)
+        .radius(CHECKBOX_RADIUS)
+        .fill(t.checkbox_fill)
+        .border(1.0, t.checkbox_border)
+        .child(
+            row()
+                .pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
+                .radius(CHECKBOX_RADIUS)
+                .fill(t.accent_blue)
+                .center()
+                .opacity(on)
+                .opacity_motion(fade)
+                .child(icon(&icons::CHECK, CHECKBOX * 0.8).color(t.send_text)),
+        );
+    clickable(
+        row()
+            .key("thread-broadcast")
+            .role("checkbox")
+            .label(label.to_string())
+            .checked(checked)
+            .w_full()
+            .px(COMPOSER_INSET)
+            .pt(CHECKBOX_ROW_PAD_TOP)
+            .pb(CHECKBOX_ROW_PAD_BOTTOM)
+            .gap(CHECKBOX_GAP)
+            .center_y()
+            .child(boxed)
+            .child(
+                text(label.to_string())
+                    .font(TextStyle::new(CHECKBOX_LABEL_FONT, 400.0))
+                    .color(t.text_secondary),
+            ),
+        t.hover_pane,
+        // The focus goes back to the reply field, so Enter still sends.
+        Some(|s: &mut State| {
+            s.thread_broadcast = !s.thread_broadcast;
+            s.focus_composer(Pane::Thread);
+        }),
+    )
+}
+
+fn strip(t: &Theme, pre: &str) -> El {
     let mut r = row()
         .w_full()
         .h(COMPOSER_STRIP_H)
         .pl(COMPOSER_STRIP_PAD_L)
         .pr(COMPOSER_INSET)
         .gap(COMPOSER_STRIP_GAP)
-        .center_y();
+        .center_y()
+        // The strip is wider than a narrow pane: it clips inside the box.
+        .clip_soft(0.0);
     for (i, group) in STRIP.iter().enumerate() {
         if i > 0 {
             r = r.child(separator(t));
         }
         r = r.children(group.iter().map(|(name, glyph)| {
             let mut b = row()
-                .key(format!("format-{name}"))
+                .key(format!("{pre}format-{name}"))
                 .role("button")
                 .label(*name)
                 .center_y()
@@ -138,10 +230,10 @@ fn separator(t: &Theme) -> El {
 }
 
 /// A square bottom-row button around `content`, disabled (no action yet).
-fn disabled_button(key: &str, content: El, t: &Theme) -> El {
+fn disabled_button(key: String, content: El, t: &Theme) -> El {
     clickable(
         row()
-            .key(key.to_string())
+            .key(key)
             .role("button")
             .size(COMPOSER_BUTTON, COMPOSER_BUTTON)
             .radius(COMPOSER_BUTTON_RADIUS)
@@ -153,10 +245,10 @@ fn disabled_button(key: &str, content: El, t: &Theme) -> El {
 }
 
 /// The "+" button: the one tile with a fill (slack-ui.md "Thread reply composer", bottom row).
-fn plus_button(content: El, t: &Theme) -> El {
+fn plus_button(pre: &str, content: El, t: &Theme) -> El {
     clickable(
         row()
-            .key("composer-plus")
+            .key(format!("{pre}composer-plus"))
             .role("button")
             .label("Attach")
             .size(COMPOSER_PLUS_W, COMPOSER_PLUS_H)
@@ -169,11 +261,12 @@ fn plus_button(content: El, t: &Theme) -> El {
     )
 }
 
-fn bottom_row(t: &Theme, can_send: bool) -> El {
+fn bottom_row(t: &Theme, can_send: bool, pane: Pane) -> El {
+    let pre = pane.prefix();
     let glyph = |i: &'static Icon| icon(i, COMPOSER_GLYPH * 1.4).color(t.text_secondary);
     // The send button: filled and live with text to send, a bare dim glyph without.
     let tile = row()
-        .key("composer-send")
+        .key(format!("{pre}composer-send"))
         .role("button")
         .size(COMPOSER_BUTTON, COMPOSER_BUTTON)
         .radius(COMPOSER_BUTTON_RADIUS)
@@ -187,7 +280,10 @@ fn bottom_row(t: &Theme, can_send: bool) -> El {
     let send = clickable_tx(
         tile,
         t.hover_send,
-        can_send.then_some(|s: &mut State, tx: &mut Tx| s.submit_composer(tx)),
+        can_send.then_some(move |s: &mut State, tx: &mut Tx| match pane {
+            Pane::Channel => s.submit_composer(tx),
+            Pane::Thread => s.submit_thread(tx),
+        }),
     );
     row()
         .w_full()
@@ -195,30 +291,46 @@ fn bottom_row(t: &Theme, can_send: bool) -> El {
         .px(COMPOSER_INSET)
         .gap(COMPOSER_BUTTON_GAP)
         .center_y()
-        .child(plus_button(glyph(&icons::PLUS), t))
+        .child(plus_button(pre, glyph(&icons::PLUS), t))
         .child(disabled_button(
-            "composer-aa",
+            format!("{pre}composer-aa"),
             rich("Aa", vec![Span::new(0, 2).underline(t.text_secondary)])
                 .font(TextStyle::new(SIDEBAR_FONT, 600.0))
                 .color(t.text_secondary),
             t,
         ))
         // The emoji picker arrives with A5.
-        .child(disabled_button("composer-emoji", glyph(&icons::EMOJI), t))
         .child(disabled_button(
-            "composer-mention",
+            format!("{pre}composer-emoji"),
+            glyph(&icons::EMOJI),
+            t,
+        ))
+        .child(disabled_button(
+            format!("{pre}composer-mention"),
             glyph(&icons::MENTION),
             t,
         ))
         .child(separator(t))
-        .child(disabled_button("composer-video", glyph(&icons::VIDEO), t))
-        .child(disabled_button("composer-mic", glyph(&icons::MIC), t))
+        .child(disabled_button(
+            format!("{pre}composer-video"),
+            glyph(&icons::VIDEO),
+            t,
+        ))
+        .child(disabled_button(
+            format!("{pre}composer-mic"),
+            glyph(&icons::MIC),
+            t,
+        ))
         .child(separator(t))
-        .child(disabled_button("composer-slash", glyph(&icons::SLASH), t))
+        .child(disabled_button(
+            format!("{pre}composer-slash"),
+            glyph(&icons::SLASH),
+            t,
+        ))
         .child(spacer())
         .child(send)
         .child(disabled_button(
-            "composer-send-options",
+            format!("{pre}composer-send-options"),
             icon(&icons::CHEVRON_DOWN, z(8.0)).color(t.send_disabled),
             t,
         ))

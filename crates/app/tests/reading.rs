@@ -254,3 +254,28 @@ fn connecting_banner_follows_state() {
     settle(&mut rt);
     assert!(info(&rt, "banner-connecting").is_none());
 }
+
+/// A page shorter than one screen leaves the list still near the top. Rune reports that only on
+/// a change, so the next page has to be asked for by looking at the position again.
+#[test]
+fn short_older_page_keeps_loading() {
+    let mut rt = runtime();
+    open(&mut rt, "CDEMOGEN");
+    let all = rt.state.view_state().messages.clone();
+    let n = all.len();
+    let publish = |rt: &mut Runtime<State>, from: usize| {
+        let mut v = rt.state.view_state().clone();
+        v.messages = all[from..].to_vec();
+        v.has_older = true;
+        rt.state.publish_view(std::sync::Arc::new(v));
+        rt.invalidate();
+        settle(rt);
+    };
+    // Eighteen rows, scrolled to the bottom: within one screen of the top.
+    publish(&mut rt, n - 18);
+    assert_eq!(count(&rt, is_older), 1);
+    // A page of two rows lands above them: still within one screen, so Rune reports no change
+    // and the next page has to be asked for from the new position.
+    publish(&mut rt, n - 20);
+    assert_eq!(count(&rt, is_older), 2);
+}

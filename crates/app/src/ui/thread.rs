@@ -1,0 +1,148 @@
+//! The thread pane, right of the channel: header, the root and its replies, and the reply
+//! composer. Numbers in `slack-ui.md` ("Thread side pane"). The pane itself (width, drag, open and
+//! close motion) is the `SplitView` inspector in `mod.rs`.
+
+use super::{
+    Pane, State, clickable::clickable, composer, icons, messages, switcher::fade_through, theme::*,
+};
+use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, col, el, icon, row, spacer, text};
+use slack_core::{ThreadView, reply_label};
+use std::borrow::Cow;
+
+/// Key of the reply list's scroll viewport.
+pub(super) const LIST_KEY: &str = "thread-list";
+
+/// The pane's content. It stays while the pane closes (the thread that just closed is drawn),
+/// and is empty until the first thread opens.
+pub(super) fn view(s: &State, t: &Theme) -> El {
+    let pane = col().key("thread").w_full().h_full().fill(t.pane_bg);
+    let Some(thread) = s.thread_shown() else {
+        return pane;
+    };
+    pane.child(header(thread, t))
+        .child(el().w_full().h(THREAD_HEADER_RULE).fill(t.divider))
+        .child(body(s, thread, t))
+        .children(composer::thread_view(s, t))
+}
+
+/// "Thread" in bold, the conversation after it in the secondary colour, and the close button.
+fn header(thread: &ThreadView, t: &Theme) -> El {
+    row()
+        .key("thread-header")
+        .w_full()
+        .h(THREAD_HEADER_H)
+        .px(THREAD_HEADER_PAD_X)
+        .gap(z(8.0))
+        .center_y()
+        .child(
+            text("Thread")
+                .font(TextStyle::new(THREAD_TITLE_FONT, 700.0))
+                .color(t.text_strong),
+        )
+        .child(
+            text(thread.title.clone())
+                .font(TextStyle::new(THREAD_CHANNEL_FONT, 400.0))
+                .color(t.text_secondary)
+                .truncate(),
+        )
+        .child(spacer())
+        .child(clickable(
+            row()
+                .key("thread-close")
+                .role("button")
+                .label("Close thread")
+                .size(THREAD_CLOSE_BUTTON, THREAD_CLOSE_BUTTON)
+                .radius(TOOLBAR_BUTTON_RADIUS)
+                .center()
+                .child(icon(&icons::CLOSE, THREAD_CLOSE_GLYPH).color(t.toolbar_glyph)),
+            t.hover_pane,
+            Some(|s: &mut State| {
+                s.close_thread();
+            }),
+        ))
+}
+
+/// The root and the replies. Until the replies are in, the root alone (from the channel list);
+/// the replies fade in when they arrive.
+fn body(s: &State, thread: &ThreadView, t: &Theme) -> El {
+    let (id, content) = if thread.rows.is_empty() {
+        let root = s
+            .view_state()
+            .messages
+            .iter()
+            .find(|m| m.ts == thread.root_ts);
+        let rows = col()
+            .w_full()
+            .children(root.map(|m| messages::message(s, m, t, Pane::Thread).key(row_key(&m.ts))));
+        ("loading", rows)
+    } else {
+        ("list", list(thread.rows.len(), t))
+    };
+    fade_through(id, content).w_full().grow(1.0).min_h(0.0)
+}
+
+fn row_key(ts: &str) -> String {
+    format!("thread-{ts}")
+}
+
+fn list(count: usize, t: &Theme) -> El {
+    let t = *t;
+    let growth = GrowthSpec {
+        spring: Spring::NONE,
+        ..GrowthSpec::default()
+    };
+    col()
+        .w_full()
+        .grow(1.0)
+        .key(LIST_KEY)
+        .scroll(ScrollSpec::stick_bottom())
+        .child(
+            col()
+                .key("thread-rows")
+                .w_full()
+                .pb(LIST_BOTTOM_PAD)
+                .growth(growth)
+                .selection_group(true)
+                .virtual_rows(
+                    count,
+                    MESSAGE_HEADER_H,
+                    |s: &State, i| match s.thread_shown() {
+                        Some(th) => Cow::Owned(row_key(&th.rows[i].ts)),
+                        None => Cow::Borrowed(""),
+                    },
+                    move |s: &State, i| {
+                        let Some(th) = s.thread_shown() else {
+                            return el();
+                        };
+                        let row = messages::message(s, &th.rows[i], &t, Pane::Thread);
+                        // The count of replies sits between the root and them.
+                        if i == 0 && th.rows.len() > 1 {
+                            col()
+                                .w_full()
+                                .child(row)
+                                .child(separator(th.rows.len() as u32 - 1, &t))
+                        } else {
+                            row
+                        }
+                    },
+                ),
+        )
+}
+
+/// "N replies" and a rule, under the root.
+fn separator(replies: u32, t: &Theme) -> El {
+    row()
+        .key("thread-separator")
+        .w_full()
+        .h(THREAD_SEPARATOR_H)
+        .my(THREAD_SEPARATOR_MARGIN)
+        .px(GUTTER)
+        .gap(THREAD_SEPARATOR_GAP)
+        .center_y()
+        .child(
+            text(reply_label(replies))
+                .font(TextStyle::new(THREAD_CHANNEL_FONT, 400.0))
+                .color(t.text_tertiary),
+        )
+        .child(el().grow(1.0).h(HAIRLINE).fill(t.divider))
+}
