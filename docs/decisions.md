@@ -7,3 +7,6 @@
 - 2026-12-18 · Public repo CasperVerswijvelt/rusty-slack, MIT licensed
 - 2026-12-18 · Sign-in runs in a separate helper process (`rusty-slack-signin`, wry) that hands the session to the app over a pipe; only the app writes the Keychain · avoids mixing wry's and Rune's event loops
 - 2026-12-18 · The SQLite cache is disposable: a schema change bumps a version and refetches, no data migrations · nothing in it is user-authored except drafts, which come later
+- 2026-12-18 · Load the self user, team and conversation list with the web-only `client.userBoot` · one call gives what the web client starts with; undocumented, so fields are optional and unknown fields ignored
+- 2026-12-18 · Load unread state and mention counts with the web-only `client.counts` · one call for every conversation; undocumented, same lenient parsing
+- 2026-12-18 · Never call `users.list`; resolve users one by one with `users.info` and cache them · `users.list` with a session token can trigger logouts on Enterprise Grid

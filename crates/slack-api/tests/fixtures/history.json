@@ -1,0 +1,53 @@
+{
+  "ok": true,
+  "messages": [
+    {
+      "type": "message",
+      "user": "U0BOB",
+      "text": "Lunch at *noon*?",
+      "ts": "1700000400.000400",
+      "edited": {
+        "user": "U0BOB",
+        "ts": "1700000410.000000"
+      },
+      "team": "T0EXAMPLE",
+      "blocks": [
+        {
+          "type": "rich_text",
+          "block_id": "x1",
+          "elements": []
+        }
+      ]
+    },
+    {
+      "type": "message",
+      "user": "U0ALICE",
+      "text": "Kickoff thread",
+      "ts": "1700000300.000300",
+      "thread_ts": "1700000300.000300",
+      "reply_count": 3,
+      "reply_users_count": 2,
+      "latest_reply": "1700000350.000000"
+    },
+    {
+      "type": "message",
+      "subtype": "channel_join",
+      "user": "U0CAROL",
+      "text": "<@U0CAROL> has joined the channel",
+      "ts": "1700000200.000200"
+    },
+    {
+      "type": "message",
+      "subtype": "bot_message",
+      "bot_id": "B0DEPLOY",
+      "username": "deploybot",
+      "text": "Deploy finished",
+      "ts": "1700000100.000100"
+    }
+  ],
+  "has_more": true,
+  "pin_count": 0,
+  "response_metadata": {
+    "next_cursor": "bmV4dF90czoxNzAwMDAwMDAw"
+  }
+}

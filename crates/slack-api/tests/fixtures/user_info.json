@@ -1,0 +1,19 @@
+{
+  "ok": true,
+  "user": {
+    "id": "U0BOB",
+    "team_id": "T0EXAMPLE",
+    "name": "bob",
+    "deleted": false,
+    "real_name": "Bob Example",
+    "tz": "Europe/Brussels",
+    "profile": {
+      "real_name": "Bob Example",
+      "display_name": "bobby",
+      "status_text": "",
+      "image_48": "https://example.invalid/bob.png"
+    },
+    "is_bot": false,
+    "updated": 1700000000
+  }
+}

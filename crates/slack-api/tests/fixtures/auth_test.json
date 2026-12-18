@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "url": "https://example-team.slack.com/",
+  "team": "Example Team",
+  "user": "alice",
+  "team_id": "T0EXAMPLE",
+  "user_id": "U0ALICE",
+  "is_enterprise_install": false
+}

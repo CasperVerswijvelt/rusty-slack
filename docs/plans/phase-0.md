@@ -49,6 +49,7 @@ Order: T1. Then T2, T3, T4, T5a in parallel (disjoint crates or modules, own wor
 - Acceptance: `scripts/gate full` green; `scripts/run` builds both binaries; the hook rejects a commit with bad formatting.
 
 ### T2. `slack-api` read client
+- [x] Done
 Model: opus
 
 - Files: `crates/slack-api/src/{lib,client,types,error}.rs`, `crates/slack-api/tests/*.rs`, synthetic fixtures in `crates/slack-api/tests/fixtures/` (no real workspace data). One line per web-only method in `docs/decisions.md` (`client.userBoot`, `client.counts`) and one for the `users.list` ban.

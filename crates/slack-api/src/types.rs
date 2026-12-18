@@ -1,0 +1,372 @@
+//! Response types. Unknown fields are ignored; fields of the undocumented
+//! `client.userBoot` and `client.counts` methods are optional where their
+//! presence is not certain (modelled on korotovsky/slack-mcp-server and
+//! wee-slack).
+
+use serde::{Deserialize, Deserializer};
+use url::Url;
+
+/// `auth.test`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AuthTest {
+    pub user_id: String,
+    pub team_id: String,
+    /// Team name.
+    pub team: String,
+    /// Team URL, such as `https://example.slack.com/`. The API base is `<url>api/`.
+    pub url: Url,
+    /// Own user name (handle).
+    #[serde(default)]
+    pub user: Option<String>,
+}
+
+/// `client.userBoot`: the signed-in user, the team and the conversations the
+/// web client starts with.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(from = "RawUserBoot")]
+pub struct UserBoot {
+    pub self_user: User,
+    pub team: Team,
+    /// Public and private channels, without group DMs.
+    pub channels: Vec<Conversation>,
+    pub ims: Vec<Conversation>,
+    /// Group DMs.
+    pub mpims: Vec<Conversation>,
+    /// Ids of DMs and group DMs that are open in the sidebar.
+    pub is_open: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Team {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub domain: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ConversationKind {
+    /// Public or private channel.
+    Channel,
+    /// Direct message with one user.
+    Im,
+    /// Group direct message.
+    Mpim,
+}
+
+/// A channel, DM or group DM from `client.userBoot`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Conversation {
+    pub id: String,
+    /// Channel name. Empty for DMs; group DMs carry Slack's `mpdm-...` name.
+    pub name: String,
+    pub kind: ConversationKind,
+    pub is_private: bool,
+    pub is_archived: bool,
+    /// Always true for DMs.
+    pub is_member: bool,
+    /// The other user of a DM.
+    pub user: Option<String>,
+    /// Members of a group DM, self included. Usually empty for channels.
+    pub members: Vec<String>,
+    /// Latest message ts. wee-slack reports this as unreliable in
+    /// `client.userBoot`; prefer [`ConversationCounts::latest`].
+    pub latest: Option<String>,
+    pub last_read: Option<String>,
+}
+
+/// `client.counts`: unread state per conversation.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Counts {
+    #[serde(default)]
+    pub channels: Vec<ConversationCounts>,
+    #[serde(default)]
+    pub mpims: Vec<ConversationCounts>,
+    #[serde(default)]
+    pub ims: Vec<ConversationCounts>,
+}
+
+impl Counts {
+    /// Channels, group DMs and DMs together.
+    pub fn all(&self) -> impl Iterator<Item = &ConversationCounts> {
+        self.channels.iter().chain(&self.mpims).chain(&self.ims)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ConversationCounts {
+    pub id: String,
+    #[serde(default)]
+    pub has_unreads: bool,
+    #[serde(default)]
+    pub mention_count: u32,
+    #[serde(default, deserialize_with = "opt_ts")]
+    pub latest: Option<String>,
+    #[serde(default, deserialize_with = "opt_ts")]
+    pub last_read: Option<String>,
+}
+
+/// One page of `conversations.history`, newest message first.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(from = "RawHistory")]
+pub struct HistoryPage {
+    pub messages: Vec<Message>,
+    pub has_more: bool,
+    /// Cursor for the next (older) page; `None` on the last page.
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(from = "RawMessage")]
+pub struct Message {
+    pub ts: String,
+    /// Author. `None` for bot messages, which carry `bot_id` and `username`.
+    pub user: Option<String>,
+    pub text: String,
+    pub edited: bool,
+    pub reply_count: u32,
+    pub thread_ts: Option<String>,
+    /// `channel_join`, `bot_message` and so on. `None` for a plain message.
+    pub subtype: Option<String>,
+    pub bot_id: Option<String>,
+    pub username: Option<String>,
+}
+
+/// A user from `users.info`, or the signed-in user from `client.userBoot`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(from = "RawUser")]
+pub struct User {
+    pub id: String,
+    /// Handle.
+    pub name: String,
+    pub real_name: Option<String>,
+    /// Profile display name; `None` when unset.
+    pub display_name: Option<String>,
+    pub is_bot: bool,
+    pub deleted: bool,
+}
+
+// Wire shapes.
+
+#[derive(Deserialize)]
+struct RawUserBoot {
+    #[serde(rename = "self")]
+    self_user: User,
+    team: Team,
+    #[serde(default)]
+    channels: Vec<RawChannel>,
+    #[serde(default)]
+    ims: Vec<RawIm>,
+    #[serde(default)]
+    is_open: Vec<String>,
+}
+
+impl From<RawUserBoot> for UserBoot {
+    fn from(raw: RawUserBoot) -> Self {
+        let (mpims, channels) = raw
+            .channels
+            .into_iter()
+            .map(Conversation::from)
+            .partition(|c| c.kind == ConversationKind::Mpim);
+        Self {
+            self_user: raw.self_user,
+            team: raw.team,
+            channels,
+            ims: raw.ims.into_iter().map(Conversation::from).collect(),
+            mpims,
+            is_open: raw.is_open,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RawChannel {
+    id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    is_mpim: bool,
+    #[serde(default)]
+    is_private: bool,
+    #[serde(default)]
+    is_archived: bool,
+    #[serde(default)]
+    is_member: bool,
+    #[serde(default)]
+    members: Vec<String>,
+    #[serde(default, deserialize_with = "opt_ts")]
+    latest: Option<String>,
+    #[serde(default, deserialize_with = "opt_ts")]
+    last_read: Option<String>,
+}
+
+impl From<RawChannel> for Conversation {
+    fn from(raw: RawChannel) -> Self {
+        Self {
+            id: raw.id,
+            name: raw.name,
+            kind: if raw.is_mpim {
+                ConversationKind::Mpim
+            } else {
+                ConversationKind::Channel
+            },
+            is_private: raw.is_private || raw.is_mpim,
+            is_archived: raw.is_archived,
+            is_member: raw.is_member,
+            user: None,
+            members: raw.members,
+            latest: raw.latest,
+            last_read: raw.last_read,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RawIm {
+    id: String,
+    #[serde(default)]
+    user: Option<String>,
+    #[serde(default)]
+    is_archived: bool,
+    #[serde(default, deserialize_with = "opt_ts")]
+    latest: Option<String>,
+    #[serde(default, deserialize_with = "opt_ts")]
+    last_read: Option<String>,
+}
+
+impl From<RawIm> for Conversation {
+    fn from(raw: RawIm) -> Self {
+        Self {
+            id: raw.id,
+            name: String::new(),
+            kind: ConversationKind::Im,
+            is_private: true,
+            is_archived: raw.is_archived,
+            is_member: true,
+            user: raw.user,
+            members: Vec::new(),
+            latest: raw.latest,
+            last_read: raw.last_read,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RawHistory {
+    #[serde(default)]
+    messages: Vec<Message>,
+    #[serde(default)]
+    has_more: bool,
+    #[serde(default)]
+    response_metadata: Option<RawMetadata>,
+}
+
+#[derive(Deserialize)]
+struct RawMetadata {
+    #[serde(default)]
+    next_cursor: Option<String>,
+}
+
+impl From<RawHistory> for HistoryPage {
+    fn from(raw: RawHistory) -> Self {
+        Self {
+            messages: raw.messages,
+            has_more: raw.has_more,
+            next_cursor: raw
+                .response_metadata
+                .and_then(|m| m.next_cursor)
+                .filter(|c| !c.is_empty()),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RawMessage {
+    ts: String,
+    #[serde(default)]
+    user: Option<String>,
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    edited: Option<serde::de::IgnoredAny>,
+    #[serde(default)]
+    reply_count: u32,
+    #[serde(default)]
+    thread_ts: Option<String>,
+    #[serde(default)]
+    subtype: Option<String>,
+    #[serde(default)]
+    bot_id: Option<String>,
+    #[serde(default)]
+    username: Option<String>,
+}
+
+impl From<RawMessage> for Message {
+    fn from(raw: RawMessage) -> Self {
+        Self {
+            ts: raw.ts,
+            user: raw.user,
+            text: raw.text,
+            edited: raw.edited.is_some(),
+            reply_count: raw.reply_count,
+            thread_ts: raw.thread_ts,
+            subtype: raw.subtype,
+            bot_id: raw.bot_id,
+            username: raw.username,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RawUser {
+    id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    real_name: Option<String>,
+    #[serde(default)]
+    is_bot: bool,
+    #[serde(default)]
+    deleted: bool,
+    #[serde(default)]
+    profile: Option<RawProfile>,
+}
+
+#[derive(Deserialize)]
+struct RawProfile {
+    #[serde(default)]
+    real_name: Option<String>,
+    #[serde(default)]
+    display_name: Option<String>,
+}
+
+impl From<RawUser> for User {
+    fn from(raw: RawUser) -> Self {
+        let non_empty = |s: Option<String>| s.filter(|s| !s.is_empty());
+        let (profile_real, display) = raw
+            .profile
+            .map_or((None, None), |p| (p.real_name, p.display_name));
+        Self {
+            id: raw.id,
+            name: raw.name,
+            real_name: non_empty(raw.real_name).or_else(|| non_empty(profile_real)),
+            display_name: non_empty(display),
+            is_bot: raw.is_bot,
+            deleted: raw.deleted,
+        }
+    }
+}
+
+/// A ts that may be a string, null, empty, or a message object with a `ts`.
+fn opt_ts<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(s) if !s.is_empty() => Some(s),
+        serde_json::Value::Object(mut m) => match m.remove("ts") {
+            Some(serde_json::Value::String(s)) if !s.is_empty() => Some(s),
+            _ => None,
+        },
+        _ => None,
+    })
+}
