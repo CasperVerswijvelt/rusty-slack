@@ -1,0 +1,429 @@
+//! The message pane: channel header, status banners and the message list.
+
+use super::{
+    State,
+    clickable::clickable,
+    motion::Motion,
+    switcher::{fade_through, fade_through_slot, instant},
+    theme::*,
+};
+use rune::{
+    Color, El, GrowthSpec, Link, LinkPaint, ScrollSpec, Span as Run, Spring, TextStyle, col, el,
+    rich, row, spacer, text,
+};
+use slack_core::{MessageRow, Span, Status, ViewState, initial, reply_label};
+use std::borrow::Cow;
+
+const PLACEHOLDER_ROWS: usize = 8;
+
+pub(super) fn pane(v: &ViewState, t: &Theme) -> El {
+    let mut c = col()
+        .key("pane")
+        .w_full()
+        .h_full()
+        .fill(t.pane_bg)
+        .child(
+            row()
+                .key("channel-header")
+                .w_full()
+                .h(CHANNEL_HEADER_H)
+                .center_y()
+                .pl(CHANNEL_TITLE_INSET)
+                .child(
+                    text(v.channel_title.clone())
+                        .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))
+                        .color(t.text_strong),
+                ),
+        )
+        .child(el().w_full().h(HAIRLINE).fill(t.divider));
+    let banner = match &v.status {
+        Status::Offline => Some((
+            "banner-offline",
+            banner(
+                "banner-offline",
+                "Offline, showing cached messages",
+                t.highlight_yellow,
+                t.text_body,
+                t,
+            ),
+        )),
+        Status::Error(msg) => Some((
+            "banner-error",
+            banner("banner-error", msg, t.danger, t.sidebar_selected_text, t),
+        )),
+        _ => None,
+    };
+    c = c.child(
+        fade_through_slot(banner.map(|(id, b)| (id.to_string(), b)))
+            .key("banner-slot")
+            .w_full(),
+    );
+    c.child(
+        // Opening a channel swaps its content instantly, on purpose: Slack switches channels
+        // without a fade. State changes inside one channel (loading to messages) fade through.
+        instant(
+            format!("channel-{}", v.selected.as_deref().unwrap_or("none")),
+            body(v, t),
+        )
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        // Moves with the banner above it: same start, curve and duration.
+        .frame_motion(Motion::size(Motion::MEDIUM)),
+    )
+}
+
+fn banner(key: &'static str, msg: &str, fill: Color, color: Color, t: &Theme) -> El {
+    let font = TextStyle::new(SECONDARY_FONT, 400.0);
+    row()
+        .key(key)
+        .w_full()
+        .px(GUTTER)
+        .py(z(4.0))
+        .gap(z(12.0))
+        .center_y()
+        .fill(fill)
+        .child(text(msg.to_string()).font(font).color(color))
+        .child(spacer())
+        .child(clickable(
+            row()
+                .key(format!("{key}-retry"))
+                .role("button")
+                .px(z(8.0))
+                .py(z(2.0))
+                .radius(z(4.0))
+                .fill(t.pane_bg)
+                .child(
+                    text("Try again")
+                        .font(TextStyle::new(SECONDARY_FONT, 600.0))
+                        .color(t.text_strong),
+                ),
+            t.hover_pane,
+            Some(|s: &mut State| s.retry()),
+        ))
+}
+
+fn body(v: &ViewState, t: &Theme) -> El {
+    let (id, content) = body_content(v, t);
+    fade_through(id, content).w_full().grow(1.0).min_h(0.0)
+}
+
+fn body_content(v: &ViewState, t: &Theme) -> (&'static str, El) {
+    if v.messages.is_empty() && v.status == Status::Loading {
+        return ("loading", placeholders(t));
+    }
+    if v.selected.is_none() {
+        return (
+            "empty",
+            col().w_full().grow(1.0).center().child(
+                text("Select a channel")
+                    .font(TextStyle::new(BODY_FONT, 400.0))
+                    .color(t.text_tertiary),
+            ),
+        );
+    }
+    if v.messages.is_empty() && v.status == Status::Ready {
+        return (
+            "no-messages",
+            col().w_full().grow(1.0).center().child(
+                text("No messages yet")
+                    .font(TextStyle::new(BODY_FONT, 400.0))
+                    .color(t.text_tertiary),
+            ),
+        );
+    }
+    let t = *t;
+    // Opening another channel remounts this (see `pane`): a fresh viewport at the bottom.
+    // Rune wants a growth stack under a stick-bottom virtual list. `Spring::NONE`: no easing.
+    let growth = GrowthSpec {
+        spring: Spring::NONE,
+        ..GrowthSpec::default()
+    };
+    let list = col()
+        .w_full()
+        .grow(1.0)
+        .scroll(ScrollSpec::stick_bottom())
+        .child(
+            col()
+                .key("rows")
+                .w_full()
+                .growth(growth)
+                .selection_group(true)
+                .virtual_rows(
+                    v.messages.len(),
+                    MESSAGE_HEADER_H,
+                    |s: &State, i| Cow::Borrowed(s.view_state().messages[i].ts.as_str()),
+                    move |s: &State, i| message(&s.view_state().messages[i], &t),
+                ),
+        );
+    ("list", list)
+}
+
+fn placeholders(t: &Theme) -> El {
+    let bar = |w: f32| el().w(w).h(z(9.0)).radius(z(4.0)).fill(t.divider);
+    col()
+        .w_full()
+        .grow(1.0)
+        .children((0..PLACEHOLDER_ROWS).map(|i| {
+            row()
+                .key(format!("placeholder-{i}"))
+                .w_full()
+                .h(MESSAGE_HEADER_H)
+                .pl(GUTTER)
+                .gap(AVATAR_GAP)
+                .child(
+                    el().size(AVATAR, AVATAR)
+                        .radius(AVATAR_RADIUS)
+                        .fill(t.divider),
+                )
+                .child(
+                    col()
+                        .gap(z(6.0))
+                        .child(bar(z(90.0)))
+                        .child(bar(z(220.0 + 30.0 * (i % 3) as f32))),
+                )
+        }))
+}
+
+fn message(m: &MessageRow, t: &Theme) -> El {
+    let mut c = col().w_full();
+    if let Some(day) = &m.day_separator {
+        c = c.child(day_separator(day, t));
+    }
+    let lead = if m.show_header {
+        row()
+            .size(AVATAR, AVATAR)
+            .radius(AVATAR_RADIUS)
+            .fill(t.badge_bg)
+            .center()
+            .child(
+                text(initial(&m.author))
+                    .font(TextStyle::new(BODY_FONT, 700.0))
+                    .color(t.badge_text),
+            )
+    } else {
+        el().w(AVATAR)
+    };
+    let mut text_col = col().grow(1.0).shrink();
+    if m.show_header {
+        text_col = text_col.child(
+            row()
+                .gap(TIMESTAMP_GAP)
+                .center_y()
+                .child(
+                    text(m.author.clone())
+                        .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
+                        .color(t.text_strong),
+                )
+                .child(
+                    text(m.time_label.clone())
+                        .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
+                        .color(t.text_tertiary),
+                ),
+        );
+    }
+    text_col = text_col.children(content(m, t));
+    if m.reply_count > 0 {
+        text_col = text_col.child(
+            text(reply_label(m.reply_count))
+                .font(TextStyle::new(SECONDARY_FONT, 600.0))
+                .color(t.link),
+        );
+    }
+    let (top, bottom) = if m.show_header {
+        (z(6.5), 0.0)
+    } else {
+        (z(3.15), z(3.15))
+    };
+    c.child(
+        row()
+            .w_full()
+            .items_start()
+            .px(GUTTER)
+            .gap(AVATAR_GAP)
+            .pt(top)
+            .pb(bottom)
+            .child(lead)
+            .child(text_col),
+    )
+}
+
+fn day_separator(day: &str, t: &Theme) -> El {
+    let rule = || el().grow(1.0).h(HAIRLINE).fill(t.divider);
+    row()
+        .w_full()
+        .h(DAY_SEPARATOR_H)
+        .px(GUTTER)
+        .gap(z(8.0))
+        .center_y()
+        .child(rule())
+        .child(
+            row()
+                .px(z(12.0))
+                .py(z(4.0))
+                .radius(z(14.0))
+                .border(1.0, t.divider)
+                .child(
+                    text(day.to_string())
+                        .font(TextStyle::new(SIDEBAR_FONT, 700.0))
+                        .color(t.text_strong),
+                ),
+        )
+        .child(rule())
+}
+
+/// The inline spans of one message, collected into one `rich()` text.
+#[derive(Default)]
+struct Inline {
+    text: String,
+    runs: Vec<Run>,
+    links: Vec<Link>,
+}
+
+impl Inline {
+    fn push(&mut self, s: &str, style: impl FnOnce(Run) -> Run) {
+        let start = self.text.len();
+        self.text.push_str(s);
+        if !s.is_empty() {
+            self.runs.push(style(Run::new(start, self.text.len())));
+        }
+    }
+
+    fn flush(&mut self, t: &Theme, out: &mut Vec<El>) {
+        if self.text.is_empty() {
+            return;
+        }
+        let this = std::mem::take(self);
+        let mut e = rich(this.text, this.runs)
+            .font(TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
+            .color(t.text_body)
+            .selectable(true);
+        if !this.links.is_empty() {
+            for l in this.links {
+                e = e.link(l);
+            }
+            // The link id is the address.
+            e = e.on_link(|_: &mut State, url, tx| {
+                let _ = tx.open_url(url);
+            });
+        }
+        out.push(e);
+    }
+}
+
+/// Inline spans as `rich()` text; a code block ends the run and is a box of its own.
+fn content(m: &MessageRow, t: &Theme) -> Vec<El> {
+    let mut out = Vec::new();
+    let mut cur = Inline::default();
+    for span in &m.spans {
+        match span {
+            Span::Text { text, style } => {
+                let (t, style) = (*t, *style);
+                cur.push(text, |mut r| {
+                    if style.bold {
+                        r = r.weight(700.0);
+                    }
+                    if style.italic {
+                        r = r.italic();
+                    }
+                    if style.code {
+                        r = r.mono().color(t.danger).bg(t.divider, 2.0);
+                    }
+                    // Rune spans have no strike-through: dim the text instead.
+                    if style.strike {
+                        r = r.color(t.text_tertiary);
+                    }
+                    r
+                });
+            }
+            Span::CodeBlock(code) => {
+                cur.flush(t, &mut out);
+                out.push(
+                    col()
+                        .w_full()
+                        .my(z(3.0))
+                        .px(z(8.0))
+                        .py(z(8.0))
+                        .radius(z(4.0))
+                        .fill(t.pane_bg_raised)
+                        .border(1.0, t.divider)
+                        .child(
+                            text(code.trim_end_matches('\n').to_string())
+                                .font(TextStyle::new(BODY_FONT * 0.92, 400.0).mono())
+                                .color(t.text_body)
+                                .selectable(true),
+                        ),
+                );
+            }
+            Span::Link { url, text } => {
+                let c = t.link;
+                let start = cur.text.len();
+                cur.push(text, |r| r.color(c));
+                let end = cur.text.len();
+                cur.links.push(
+                    Link::new(start..end, url.clone())
+                        .href(url.clone())
+                        .hover(LinkPaint::new().underline(c)),
+                );
+            }
+            Span::UserMention { name, .. } => mention(&mut cur, format!("@{name}"), t),
+            Span::ChannelMention { name, .. } => mention(&mut cur, format!("#{name}"), t),
+            Span::Emoji { name, unicode } => {
+                let s = unicode.clone().unwrap_or_else(|| format!(":{name}:"));
+                cur.push(&s, |r| r);
+            }
+        }
+    }
+    if m.edited {
+        let c = t.text_tertiary;
+        cur.push(" (edited)", |r| r.color(c).size(SECONDARY_FONT));
+    }
+    cur.flush(t, &mut out);
+    out
+}
+
+fn mention(cur: &mut Inline, label: String, t: &Theme) {
+    let (c, bg) = (t.link, t.highlight_yellow);
+    cur.push(&label, |r| r.color(c).bg(bg, 2.0));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Runtime};
+
+    /// The body keeps touching the banner while the banner appears: same start, curve and duration.
+    #[test]
+    fn body_moves_with_the_banner() {
+        let view = |v: &ViewState, _: &mut rune::Cx<ViewState>| pane(v, &Theme::new(true));
+        let mut rt = Runtime::new(
+            ViewState::default(),
+            view,
+            (800.0, 600.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        let rect = |rt: &Runtime<ViewState>, key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .map(|e| e.rect)
+        };
+        rt.update(|v, tx| {
+            v.status = Status::Offline;
+            tx.animated();
+        });
+        rt.frame(0.0);
+        for step in 0..3 {
+            let banner = rect(&rt, "banner-slot");
+            let body = rect(&rt, "channel-none").expect("body");
+            println!("step {step}: banner {banner:?} body {body:?}");
+            let b = banner.expect("slot");
+            assert!(
+                (b[1] + b[3] - body[1]).abs() < 1.0,
+                "body touches the banner slot: {b:?} {body:?}"
+            );
+            rt.frame(0.1);
+        }
+    }
+}

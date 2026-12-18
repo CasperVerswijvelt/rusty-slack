@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Usage: scripts/run [--demo] [app args]. Builds the app and the sign-in helper, runs the app.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+demo=0
+if [ "${1:-}" = "--demo" ]; then
+  export RUSTY_SLACK_DEMO=1
+  demo=1
+  shift
+fi
+
+# An agent (Claude Code sets CLAUDECODE) never reads the Keychain or uses Casper's session.
+if [ -n "${CLAUDECODE:-}" ] && [ "$demo" != "1" ] && [ "${RUSTY_SLACK_ALLOW_SESSION:-}" != "1" ]; then
+  echo "scripts/run: agents run on demo data only (add --demo); RUSTY_SLACK_ALLOW_SESSION=1 overrides" >&2
+  exit 2
+fi
+
+target_dir="${CARGO_TARGET_DIR:-target}"
+
+# Headless tooling (`--snap` and friends) runs the plain binary, never the bundle: no window,
+# no Dock icon, no activation.
+for arg in "$@"; do
+  case "$arg" in
+    --snap | --tree | --script | --trace | --strip | --video | --frames | --html | --desktop)
+      cargo build -p rusty-slack
+      exec "$target_dir/debug/rusty-slack" "$@"
+      ;;
+  esac
+done
+
+# An agent (Claude Code sets CLAUDECODE) never opens a window on Casper's desktop.
+if [ -n "${CLAUDECODE:-}" ] && [ "${RUSTY_SLACK_ALLOW_WINDOW:-}" != "1" ]; then
+  echo "scripts/run: agents run headless only (add --demo --snap <file.png>); RUSTY_SLACK_ALLOW_WINDOW=1 overrides" >&2
+  exit 2
+fi
+
+cargo build -p rusty-slack
+cargo build -p slack-auth --features signin --bin rusty-slack-signin
+
+# macOS: run from `Rusty Slack.app` so the menu bar and Dock show the display name.
+# Both binaries sit in Contents/MacOS, so the app finds `rusty-slack-signin` next to itself.
+if [ "$(uname)" = "Darwin" ]; then
+  version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+  app="$target_dir/debug/Rusty Slack.app"
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+  cp crates/app/assets/AppIcon.icns "$app/Contents/Resources/"
+  # Remove first: overwriting a binary in place keeps its inode, and macOS then kills the rebuilt
+  # binary at launch (it cached the old code signature).
+  for bin in rusty-slack rusty-slack-signin; do
+    rm -f "$app/Contents/MacOS/$bin"
+    cp "$target_dir/debug/$bin" "$app/Contents/MacOS/$bin"
+  done
+  cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Rusty Slack</string>
+  <key>CFBundleDisplayName</key><string>Rusty Slack</string>
+  <key>CFBundleIdentifier</key><string>be.verswijvelt.rusty-slack</string>
+  <key>CFBundleExecutable</key><string>rusty-slack</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$version</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+PLIST
+  exec "$app/Contents/MacOS/rusty-slack" "$@"
+fi
+exec "$target_dir/debug/rusty-slack" "$@"

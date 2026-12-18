@@ -1,0 +1,311 @@
+//! SQLite cache. Disposable: a schema version change drops and recreates everything.
+
+mod records;
+mod schema;
+
+pub use records::{
+    ConversationKind, ConversationRecord, MessageRecord, UserRecord, WorkspaceRecord,
+};
+
+use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
+use std::path::Path;
+use std::time::Duration;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("sqlite: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("invalid message ts: {0:?}")]
+    BadTs(String),
+    #[error("corrupt cache row: {0}")]
+    Corrupt(&'static str),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+pub struct Store {
+    conn: Connection,
+}
+
+/// Slack ts ("1700000000.000100") as microseconds, so ordering is numeric.
+fn ts_key(ts: &str) -> Result<i64> {
+    let bad = || Error::BadTs(ts.to_string());
+    let (secs, frac) = ts.split_once('.').unwrap_or((ts, ""));
+    if frac.len() > 6 {
+        return Err(bad());
+    }
+    let secs: i64 = secs.parse().map_err(|_| bad())?;
+    let frac: i64 = if frac.is_empty() {
+        0
+    } else {
+        format!("{frac:0<6}").parse().map_err(|_| bad())?
+    };
+    secs.checked_mul(1_000_000)
+        .and_then(|s| s.checked_add(frac))
+        .ok_or_else(bad)
+}
+
+fn kind_to_int(k: ConversationKind) -> i64 {
+    match k {
+        ConversationKind::Channel => 0,
+        ConversationKind::Im => 1,
+        ConversationKind::Mpim => 2,
+    }
+}
+
+fn kind_from_int(i: i64) -> Result<ConversationKind> {
+    match i {
+        0 => Ok(ConversationKind::Channel),
+        1 => Ok(ConversationKind::Im),
+        2 => Ok(ConversationKind::Mpim),
+        _ => Err(Error::Corrupt("conversation kind")),
+    }
+}
+
+impl Store {
+    /// Opens or creates the cache file. A different schema version resets it.
+    pub fn open(path: &Path) -> Result<Store> {
+        Self::init(Connection::open(path)?)
+    }
+
+    pub fn open_in_memory() -> Result<Store> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(conn: Connection) -> Result<Store> {
+        conn.busy_timeout(Duration::from_secs(2))?;
+        let version: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version != schema::VERSION {
+            let tables: Vec<String> = conn
+                .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")?
+                .query_map([], |r| r.get(0))?
+                .collect::<std::result::Result<_, _>>()?;
+            let tx = conn.unchecked_transaction()?;
+            for t in tables {
+                tx.execute_batch(&format!("DROP TABLE \"{t}\""))?;
+            }
+            tx.execute_batch(schema::SQL)?;
+            tx.commit()?;
+            conn.pragma_update(None, "user_version", schema::VERSION)?;
+        }
+        Ok(Store { conn })
+    }
+
+    pub fn put_workspace(&self, w: &WorkspaceRecord) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO workspace (id, team_id, team_name, team_url, self_user_id)
+             VALUES (1, ?1, ?2, ?3, ?4)",
+            params![w.team_id, w.team_name, w.team_url, w.self_user_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn workspace(&self) -> Result<Option<WorkspaceRecord>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT team_id, team_name, team_url, self_user_id FROM workspace WHERE id = 1",
+                [],
+                |r| {
+                    Ok(WorkspaceRecord {
+                        team_id: r.get(0)?,
+                        team_name: r.get(1)?,
+                        team_url: r.get(2)?,
+                        self_user_id: r.get(3)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Upserts by id; conversations not given are left as they are.
+    pub fn put_conversations(&self, c: &[ConversationRecord]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        insert_conversations(&tx, c)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Makes `c` the whole conversation set: ids not given are deleted.
+    pub fn replace_conversations(&self, c: &[ConversationRecord]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM conversations", [])?;
+        insert_conversations(&tx, c)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn conversations(&self) -> Result<Vec<ConversationRecord>> {
+        let mut st = self.conn.prepare(
+            "SELECT id, name, kind, is_private, unread, mentions, latest_ts, dm_peer, mpim_members
+             FROM conversations ORDER BY id",
+        )?;
+        let rows = st.query_map([], |r| {
+            let members: String = r.get(8)?;
+            Ok((
+                r.get::<_, i64>(2)?,
+                ConversationRecord {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    kind: ConversationKind::Channel,
+                    is_private: r.get(3)?,
+                    unread: r.get(4)?,
+                    mentions: r.get(5)?,
+                    latest_ts: r.get(6)?,
+                    dm_peer: r.get(7)?,
+                    mpim_members: members
+                        .split(',')
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                        .collect(),
+                },
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (kind, mut rec) = row?;
+            rec.kind = kind_from_int(kind)?;
+            out.push(rec);
+        }
+        Ok(out)
+    }
+
+    pub fn put_users(&self, u: &[UserRecord]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        {
+            let mut st = tx.prepare(
+                "INSERT OR REPLACE INTO users (id, name, real_name, display_name)
+                 VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            for r in u {
+                st.execute(params![r.id, r.name, r.real_name, r.display_name])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Cached users among `ids`; unknown ids are skipped.
+    pub fn users(&self, ids: &[String]) -> Result<Vec<UserRecord>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let marks = vec!["?"; ids.len()].join(",");
+        let mut st = self.conn.prepare(&format!(
+            "SELECT id, name, real_name, display_name FROM users WHERE id IN ({marks}) ORDER BY id"
+        ))?;
+        let rows = st.query_map(params_from_iter(ids), |r| {
+            Ok(UserRecord {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                real_name: r.get(2)?,
+                display_name: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Upserts by (channel, ts). The `channel` argument wins over each record's field.
+    pub fn put_messages(&self, channel: &str, m: &[MessageRecord]) -> Result<()> {
+        let keys: Vec<i64> = m.iter().map(|r| ts_key(&r.ts)).collect::<Result<_>>()?;
+        let tx = self.conn.unchecked_transaction()?;
+        insert_messages(&tx, channel, m, &keys)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Stores a fetched history page and drops the cached messages of
+    /// `channel` that Slack no longer has: those at or after `from_ts` (the
+    /// oldest ts fetched), or all of them when `from_ts` is `None` (the page
+    /// reached the start of the history).
+    pub fn replace_messages(
+        &self,
+        channel: &str,
+        m: &[MessageRecord],
+        from_ts: Option<&str>,
+    ) -> Result<()> {
+        let keys: Vec<i64> = m.iter().map(|r| ts_key(&r.ts)).collect::<Result<_>>()?;
+        let from = from_ts.map(ts_key).transpose()?.unwrap_or(i64::MIN);
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM messages WHERE channel = ?1 AND ts_key >= ?2",
+            params![channel, from],
+        )?;
+        insert_messages(&tx, channel, m, &keys)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The last `limit` messages of a channel, oldest first.
+    pub fn latest_messages(&self, channel: &str, limit: usize) -> Result<Vec<MessageRecord>> {
+        let mut st = self.conn.prepare(
+            "SELECT channel, ts, user, text, edited, reply_count, subtype, author_name FROM messages
+             WHERE channel = ?1 ORDER BY ts_key DESC LIMIT ?2",
+        )?;
+        let rows = st.query_map(params![channel, limit as i64], |r| {
+            Ok(MessageRecord {
+                channel: r.get(0)?,
+                ts: r.get(1)?,
+                user: r.get(2)?,
+                text: r.get(3)?,
+                edited: r.get(4)?,
+                reply_count: r.get(5)?,
+                subtype: r.get(6)?,
+                author_name: r.get(7)?,
+            })
+        })?;
+        let mut out: Vec<MessageRecord> = rows.collect::<std::result::Result<_, _>>()?;
+        out.reverse();
+        Ok(out)
+    }
+}
+
+fn insert_conversations(tx: &Transaction, c: &[ConversationRecord]) -> Result<()> {
+    let mut st = tx.prepare(
+        "INSERT OR REPLACE INTO conversations
+         (id, name, kind, is_private, unread, mentions, latest_ts, dm_peer, mpim_members)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+    )?;
+    for r in c {
+        st.execute(params![
+            r.id,
+            r.name,
+            kind_to_int(r.kind),
+            r.is_private,
+            r.unread,
+            r.mentions,
+            r.latest_ts,
+            r.dm_peer,
+            r.mpim_members.join(","),
+        ])?;
+    }
+    Ok(())
+}
+
+/// `keys` are the `ts_key`s of `m`, in order.
+fn insert_messages(
+    tx: &Transaction,
+    channel: &str,
+    m: &[MessageRecord],
+    keys: &[i64],
+) -> Result<()> {
+    let mut st = tx.prepare(
+        "INSERT OR REPLACE INTO messages
+         (channel, ts, ts_key, user, text, edited, reply_count, subtype, author_name)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+    )?;
+    for (r, key) in m.iter().zip(keys) {
+        st.execute(params![
+            channel,
+            r.ts,
+            key,
+            r.user,
+            r.text,
+            r.edited,
+            r.reply_count,
+            r.subtype,
+            r.author_name,
+        ])?;
+    }
+    Ok(())
+}

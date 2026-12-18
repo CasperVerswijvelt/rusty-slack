@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Usage: scripts/check-snap <demo-snap.png>...
+
+Measures a `scripts/run --demo --snap` capture by pixel scan and compares each length with the
+`docs/reference/slack-ui.md` value times ZOOM_SCALE (read from theme.rs). Tolerance 1 px at 1x.
+Exits non-zero on a miss. Standard library only.
+"""
+import re
+import struct
+import sys
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TOLERANCE = 1.0
+SELECTED = (0x11, 0x64, 0xA3)  # `sidebar_selected_bg`, the same in both modes
+
+# Expected values: (name, regex over docs/reference/slack-ui.md naming the row it reads).
+DOC_VALUES = [
+    ("rail width", r"\| Workspace rail \| x 0 to (\d+(?:\.\d+)?)"),
+    ("sidebar width", r"\| Sidebar card \| x [\d.]+ to [\d.]+ \((\d+(?:\.\d+)?) wide\)"),
+    ("sidebar row height", r"\| Row height \| (\d+(?:\.\d+)?)"),
+    ("avatar size", r"\| Avatar \| (\d+(?:\.\d+)?) x"),
+    ("message row, with header", r"avatar top to next avatar top\) = [\d.+ ]+= (\d+(?:\.\d+)?)"),
+    ("message row, continuation", r"row pitch (\d+(?:\.\d+)?) for a one-line message"),
+]
+# Read from the same doc, used only to place the scan columns.
+DOC_INPUTS = {
+    "gutter": r"\| Left gutter \| (\d+(?:\.\d+)?)",
+    "gap": r"\| Avatar to text gap \| (\d+(?:\.\d+)?)",
+}
+
+
+def read_png(path):
+    data = Path(path).read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", "not a PNG"
+    pos, idat = 8, b""
+    while pos < len(data):
+        n, kind = struct.unpack(">I4s", data[pos : pos + 8])
+        body = data[pos + 8 : pos + 8 + n]
+        if kind == b"IHDR":
+            w, h, depth, ctype, _, _, interlace = struct.unpack(">IIBBBBB", body)
+            assert depth == 8 and ctype in (2, 6) and interlace == 0, "need 8-bit RGB(A)"
+        elif kind == b"IDAT":
+            idat += body
+        pos += 12 + n
+    bpp = 3 if ctype == 2 else 4
+    raw, stride = zlib.decompress(idat), w * bpp
+    rows, prev = [], bytearray(stride)
+    for y in range(h):
+        f = raw[y * (stride + 1)]
+        cur = bytearray(raw[y * (stride + 1) + 1 : (y + 1) * (stride + 1)])
+        for i in range(stride):
+            a = cur[i - bpp] if i >= bpp else 0
+            b = prev[i]
+            c = prev[i - bpp] if i >= bpp else 0
+            if f == 1:
+                cur[i] = (cur[i] + a) & 255
+            elif f == 2:
+                cur[i] = (cur[i] + b) & 255
+            elif f == 3:
+                cur[i] = (cur[i] + (a + b) // 2) & 255
+            elif f == 4:
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if pa <= pb and pa <= pc else b if pb <= pc else c
+                cur[i] = (cur[i] + pr) & 255
+        rows.append(cur)
+        prev = cur
+    return w, h, bpp, rows
+
+
+class Snap:
+    def __init__(self, path, scale):
+        self.w, self.h, self.bpp, self.rows = read_png(path)
+        self.scale = scale  # device px per pt
+
+    def px(self, x, y):  # x, y in pt
+        i = int(x * self.scale) * self.bpp
+        r = self.rows[int(y * self.scale)]
+        return (r[i], r[i + 1], r[i + 2])
+
+    def runs_down(self, x, pred):
+        """Vertical runs (top pt, height pt) at column x where pred(pixel) holds."""
+        out, start = [], None
+        for dy in range(self.h):
+            ok = pred(self.px(x, dy / self.scale))
+            if ok and start is None:
+                start = dy
+            if not ok and start is not None:
+                out.append((start / self.scale, (dy - start) / self.scale))
+                start = None
+        return out
+
+
+def near(a, b, tol=6):
+    return all(abs(p - q) <= tol for p, q in zip(a, b))
+
+
+def measure(path, scale, zoom, inp):
+    s = Snap(path, scale)
+    wpt, hpt = s.w / scale, s.h / scale
+    step = 1 / scale
+    y = hpt - 100  # below every list: the rail and the sidebar are empty here
+    rail, pane = s.px(2, y), s.px(wpt - 4, 50)
+    x = 0.0
+    while near(s.px(x, y), rail, 2):
+        x += step
+    rail_w = x
+    while not near(s.px(x, y), pane, 2):
+        x += step
+    sidebar_w = x - rail_w
+    pane_x = x
+    # Selected row: its fill at a column right of the label and left of the badges.
+    sel = s.runs_down(pane_x - 30, lambda p: near(p, SELECTED, 2))
+    sel = [r for r in sel if r[1] > 10]
+    assert sel, "no selected sidebar row found"
+    # Avatars: ink in a column inside the avatar, clear of its rounded corners and its letter.
+    avatar_left = pane_x + inp["gutter"] * zoom
+    runs = s.runs_down(avatar_left + 9, lambda p: not near(p, pane, 2))
+    runs = [r for r in runs if r[0] > 100 and 15 < r[1] < 60]  # below the headers
+    runs = [r for r in runs if r[1] >= max(h for _, h in runs) - 0.5]  # not clipped by the scroll edge
+    assert len(runs) >= 3, "found %d avatars" % len(runs)
+    # Header row: the smallest avatar top to avatar top pitch is a one-line message.
+    header = min(b[0] - a[0] for a, b in zip(runs, runs[1:]))
+    # Continuation row: the commonest line pitch between header-row pitch and wrapped lines.
+    text_x = avatar_left + (29 + inp["gap"]) * zoom + 1
+    ink = lambda yy: any(
+        not near(s.px(text_x + dx, yy), pane, 2) for dx in range(0, 300, 2)
+    )
+    tops, inside = [], False
+    for k in range(int(100 * scale), s.h):
+        on = ink(k / scale)
+        if on and not inside:
+            tops.append(k / scale)
+        inside = on
+    pitches = {}
+    for a, b in zip(tops, tops[1:]):
+        if 25 < b - a < 45:
+            pitches[round((b - a) * 2) / 2] = pitches.get(round((b - a) * 2) / 2, 0) + 1
+    assert pitches, "no continuation rows found"
+    cont = max(pitches, key=lambda k: (pitches[k], k))
+    return {
+        "rail width": rail_w,
+        "sidebar width": sidebar_w,
+        "sidebar row height": sel[0][1],
+        "avatar size": max(h for _, h in runs),
+        "message row, with header": header,
+        "message row, continuation": cont,
+    }
+
+
+def main(paths):
+    doc = (ROOT / "docs/reference/slack-ui.md").read_text()
+    theme = (ROOT / "crates/app/src/ui/theme.rs").read_text()
+    m = re.search(r"ZOOM_SCALE: f32 = 1\.0 / (\d+(?:\.\d+)?)", theme)
+    zoom = 1.0 / float(m.group(1))
+
+    def find(name, rx):
+        m = re.search(rx, doc)
+        if not m:
+            sys.exit("check-snap: slack-ui.md has no row for %s" % name)
+        return float(m.group(1))
+
+    expected = {n: find(n, rx) * zoom for n, rx in DOC_VALUES}
+    inp = {n: find(n, rx) for n, rx in DOC_INPUTS.items()}
+    failed = False
+    for path in paths:
+        print(path)
+        # `scripts/run --demo --snap` renders at scale 2.
+        got = measure(path, 2, zoom, inp)
+        for name, _ in DOC_VALUES:
+            ok = abs(got[name] - expected[name]) <= TOLERANCE
+            failed |= not ok
+            print(
+                "  %-27s measured %7.2f  expected %7.2f  %s"
+                % (name, got[name], expected[name], "ok" if ok else "MISS")
+            )
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    main(sys.argv[1:])

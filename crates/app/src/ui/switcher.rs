@@ -1,0 +1,44 @@
+//! Fade-through content swap: the old content fades out over the first half of the swap, the new
+//! one fades in over the second half, and the size eases over the whole swap.
+
+use super::motion::Motion;
+use rune::{El, Transition, col};
+use std::time::Duration;
+
+const HALF: Duration = Motion::HALF_MEDIUM;
+
+/// Wraps `content` so that a change of `id` fades through. The content's root takes the key `id`.
+/// The caller sizes the returned element (and gives anything that resizes with the content,
+/// such as a button around it, `frame_motion(Motion::size(Motion::MEDIUM))`).
+pub(super) fn fade_through(id: impl Into<String>, content: El) -> El {
+    fade_through_slot(Some((id.into(), content)))
+}
+
+/// A slot that can also be empty: content appearing or disappearing fades like a swap.
+pub(super) fn fade_through_slot(content: Option<(String, El)>) -> El {
+    let slot = col().frame_motion(Motion::size(Motion::MEDIUM));
+    let Some((id, content)) = content else {
+        return slot;
+    };
+    slot.child(
+        content
+            .key(id)
+            .transition(Transition::opacity())
+            .transition_opacity_motion(
+                Motion::fade(HALF, Duration::ZERO),
+                Motion::fade(HALF, Duration::ZERO),
+            )
+            .enter_delay(Motion::fade_of(HALF).as_secs_f32()),
+    )
+}
+
+/// A deliberate instant swap: the new content, and everything in it, shows whole the frame the id
+/// changes, and the old content is gone at once. Later changes inside it animate as usual.
+pub(super) fn instant(id: impl Into<String>, content: El) -> El {
+    col().child(
+        content
+            .key(id.into())
+            .transition(Transition::none())
+            .mount_whole(),
+    )
+}

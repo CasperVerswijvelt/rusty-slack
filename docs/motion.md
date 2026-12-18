@@ -1,0 +1,46 @@
+# Motion
+
+Casper's motion rules were written for a mobile app. They are adapted here to a Mac desktop app. Tokens live in `crates/app/src/ui/motion.rs` (`Motion`) and nowhere else; the test `no_literal_durations_outside_motion` enforces it.
+
+## Rules
+
+- Anything that appears, disappears, swaps or changes size animates subtly: a fade or a size change of 150 to 300 ms. Nothing slides inside a page; only content the user drags may slide.
+- Content swaps fade through, not cross-fade: the old content fades out over the first half of 250 ms, the new content fades in over the second half, and the size eases over the full 250 ms. `ui/switcher.rs` is the one component for it (`fade_through`, `fade_through_slot`; `instant` for a deliberate instant swap).
+- Things that move together share one start and one curve (a button and its label, a banner and the list below it).
+- Content that lands while its screen is still appearing comes in with it (instant). A slow load still fades from loading to content.
+- A control keeps its place in the tree, so enabling and disabling it fades (opacity), it is not swapped out.
+- Any motion the user did not ask for (auto-scroll, auto-focus, implicit motion) goes to Casper as a question. Never just add it.
+
+### Desktop specifics
+
+- Window resize and live dragging of a split or sidebar: layout never animates, it follows the pointer instantly (no smear).
+- Hover: the background fades in over `SHORT` and out over `SHORT`.
+- Context menus, popovers and tooltips match native macOS: they appear at once and fade out over `SHORT`. No invented scale or slide.
+- Opening a channel or DM swaps its content instantly, on purpose: Slack does not fade between channels. Later panels, such as the thread panel, open as a size change over `MEDIUM`, with their content fading through.
+- Scrolling is native momentum only. Never add scroll animations; the auto-scroll question rule above still applies.
+- Live feel is judged on the Mac, not on a phone.
+
+## Tokens
+
+| Duration | Value | Use |
+|---|---|---|
+| `INSTANT` | 1 µs | no animation, still on the animation path |
+| `SHORT` | 150 ms | hover, icons, enabling and disabling, fade-out of menus and tooltips |
+| `MEDIUM` | 250 ms | content swaps and size changes (panels) |
+| `HALF_MEDIUM` | 125 ms | one leg of a swap (out or in) |
+
+| Curve | Easing | Use |
+|---|---|---|
+| `CURVE` | cubic (0.2, 0, 0, 1), emphasized | swaps and sizes |
+| `FADE` | ease-in-out | opacity |
+
+`CURVE` is a single cubic Bezier, the closest Rune has to ease-in-out-cubic-emphasized (two segments). The mobile tokens `MOVE`, `MOVE_CURVE` (hero movement) and `FOLLOW` (keyboard inset) are removed: nothing on desktop moves or follows that way.
+
+## Reduce motion
+
+Follows the macOS "Reduce motion" setting, read from Rune (`Cx::system_reduced_motion`) at the top of the root view. Fades keep their duration; size changes jump to their end. Every duration goes through `Motion::fade_of` or `Motion::move_of`.
+
+## Rune notes
+
+- Rune plays a presence transition only for a commit an input in the window caused. Data that arrives unprompted lands at once, so the wake-up that publishes a status change and the sign-in result call `Tx::animated`. A status change that lands within `MEDIUM` of the window's start (`Tx::clock`) does not, so it comes in with the window.
+- The swap uses `transition_opacity_motion` (exit over 0 to 125 ms, enter delayed by `enter_delay(125 ms)`) and `frame_motion` for the size. An exiting element leaves layout at once, so the container takes its new size straight away and eases its drawn frame. Whatever sits beside it (the message body under a banner, a column around a note) gets the same `frame_motion(Motion::size(Motion::MEDIUM))`, so both move from the same start on the same curve.

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Usage: scripts/make-icon. Rasterizes crates/app/assets/icon.svg (tools/make-icon, resvg) into
+# crates/app/assets/AppIcon.icns via iconutil. macOS only. The .icns is committed.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+assets=crates/app/assets
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+cargo run -q -p make-icon -- "$assets/icon.svg" "$work/AppIcon.iconset"
+iconutil -c icns "$work/AppIcon.iconset" -o "$assets/AppIcon.icns"
+echo "wrote $assets/AppIcon.icns"

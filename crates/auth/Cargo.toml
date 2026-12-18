@@ -1,0 +1,26 @@
+[package]
+name = "slack-auth"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+secrecy.workspace = true
+url.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# apple-native: without it keyring 3 falls back to an in-memory mock on macOS.
+keyring = { workspace = true, features = ["apple-native"] }
+directories.workspace = true
+thiserror.workspace = true
+wry = { workspace = true, optional = true }
+tao = { workspace = true, optional = true }
+
+[features]
+signin = ["dep:wry", "dep:tao"]
+
+[[bin]]
+name = "rusty-slack-signin"
+path = "src/bin/rusty-slack-signin.rs"
+required-features = ["signin"]

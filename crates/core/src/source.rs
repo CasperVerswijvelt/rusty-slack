@@ -1,0 +1,131 @@
+//! Where data comes from: a signed-in session or generated demo data.
+
+use slack_api::{AuthTest, Client, Counts, HistoryPage, Result, User, UserBoot};
+use slack_auth::StoredSession;
+use std::future::Future;
+use std::sync::RwLock;
+use url::Url;
+
+/// The Slack read calls sync needs. Implemented for [`slack_api::Client`];
+/// tests implement it with a fake. Implementors may write `async fn`.
+pub trait SlackSource: Send + Sync {
+    fn auth_test(&self) -> impl Future<Output = Result<AuthTest>> + Send;
+    fn user_boot(&self) -> impl Future<Output = Result<UserBoot>> + Send;
+    fn counts(&self) -> impl Future<Output = Result<Counts>> + Send;
+    fn conversation_history(
+        &self,
+        channel: &str,
+        limit: u32,
+        cursor: Option<&str>,
+    ) -> impl Future<Output = Result<HistoryPage>> + Send;
+    fn user_info(&self, user: &str) -> impl Future<Output = Result<User>> + Send;
+    /// Sends later calls to `api_base` (`<team url>/api/`). Sync passes only
+    /// a checked Slack https url. The default ignores it.
+    fn set_api_base(&self, _api_base: Url) {}
+}
+
+impl SlackSource for Client {
+    fn auth_test(&self) -> impl Future<Output = Result<AuthTest>> + Send {
+        Client::auth_test(self)
+    }
+    fn user_boot(&self) -> impl Future<Output = Result<UserBoot>> + Send {
+        Client::user_boot(self)
+    }
+    fn counts(&self) -> impl Future<Output = Result<Counts>> + Send {
+        Client::counts(self)
+    }
+    fn conversation_history(
+        &self,
+        channel: &str,
+        limit: u32,
+        cursor: Option<&str>,
+    ) -> impl Future<Output = Result<HistoryPage>> + Send {
+        Client::conversation_history(self, channel, limit, cursor)
+    }
+    fn user_info(&self, user: &str) -> impl Future<Output = Result<User>> + Send {
+        Client::user_info(self, user)
+    }
+}
+
+/// A session client whose API base can move to the one `auth.test` reports.
+pub(crate) struct SessionClient {
+    session: slack_api::Session,
+    /// The current base and a client for it.
+    client: RwLock<(Url, Client)>,
+}
+
+impl SessionClient {
+    pub fn new(session: slack_api::Session, api_base: Url) -> Self {
+        let client = Self::build(&session, api_base.clone());
+        Self {
+            session,
+            client: RwLock::new((api_base, client)),
+        }
+    }
+
+    fn build(session: &slack_api::Session, api_base: Url) -> Client {
+        Client::new(session.clone(), api_base, slack_auth::SAFARI_USER_AGENT)
+    }
+
+    /// The current client. Cheap: the HTTP client is shared.
+    fn client(&self) -> Client {
+        self.client.read().unwrap().1.clone()
+    }
+}
+
+impl SlackSource for SessionClient {
+    async fn auth_test(&self) -> Result<AuthTest> {
+        self.client().auth_test().await
+    }
+    async fn user_boot(&self) -> Result<UserBoot> {
+        self.client().user_boot().await
+    }
+    async fn counts(&self) -> Result<Counts> {
+        self.client().counts().await
+    }
+    async fn conversation_history(
+        &self,
+        channel: &str,
+        limit: u32,
+        cursor: Option<&str>,
+    ) -> Result<HistoryPage> {
+        self.client()
+            .conversation_history(channel, limit, cursor)
+            .await
+    }
+    async fn user_info(&self, user: &str) -> Result<User> {
+        self.client().user_info(user).await
+    }
+    fn set_api_base(&self, api_base: Url) {
+        let mut cur = self.client.write().unwrap();
+        if cur.0 != api_base {
+            let client = Self::build(&self.session, api_base.clone());
+            *cur = (api_base, client);
+        }
+    }
+}
+
+/// `<team url>/api/` when `team_url` is plain https on slack.com or a
+/// subdomain of it; `None` otherwise.
+pub(crate) fn api_base(team_url: &Url) -> Option<Url> {
+    let host = team_url.host_str()?;
+    let slack = host == "slack.com" || host.ends_with(".slack.com");
+    let plain = team_url.username().is_empty()
+        && team_url.password().is_none()
+        && team_url.port().is_none();
+    if team_url.scheme() != "https" || !slack || !plain {
+        return None;
+    }
+    let mut api = team_url.clone();
+    api.set_path("/api/");
+    api.set_query(None);
+    api.set_fragment(None);
+    Some(api)
+}
+
+/// What [`crate::Core::start`] runs on.
+pub enum Source {
+    Session(StoredSession),
+    /// Generated data: no account, no network, no cache file.
+    Demo,
+}

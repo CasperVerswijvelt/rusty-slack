@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Usage: scripts/gate fast|full. Agents wrap the whole command in heavy-slot.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fast() {
+  cargo fmt --all --check
+  cargo clippy --workspace --all-targets -- -D warnings
+  # The sign-in helper is behind a feature the workspace run skips.
+  cargo clippy -p slack-auth --all-targets --features signin -- -D warnings
+}
+
+case "${1:-}" in
+  fast) fast ;;
+  full)
+    fast
+    cargo test --workspace
+    if [ "${RUSTY_SLACK_SKIP_SNAP:-}" = "1" ]; then
+      echo "demo snap smoke: skipped (RUSTY_SLACK_SKIP_SNAP=1)"
+    else
+      # Demo snaps in both appearances, then the geometry check against docs/reference/slack-ui.md.
+      cargo build -p rusty-slack
+      snaps="$(mktemp -d)"
+      trap 'rm -rf "$snaps"' EXIT
+      target_dir="${CARGO_TARGET_DIR:-target}"
+      for theme in light dark; do
+        RUSTY_SLACK_DEMO=1 "$target_dir/debug/rusty-slack" --snap "$snaps/demo-$theme.png" --theme "$theme"
+      done
+      scripts/check-snap "$snaps/demo-light.png" "$snaps/demo-dark.png"
+    fi
+    ;;
+  *) echo "usage: scripts/gate fast|full" >&2; exit 2 ;;
+esac

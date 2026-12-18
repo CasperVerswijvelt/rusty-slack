@@ -1,0 +1,21 @@
+[package]
+name = "slack-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+slack-api.workspace = true
+slack-store.workspace = true
+slack-auth.workspace = true
+tokio.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+emojis.workspace = true
+thiserror.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+secrecy.workspace = true

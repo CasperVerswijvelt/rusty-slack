@@ -1,0 +1,19 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  gate:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Gate
+        env:
+          # Unverified that a GitHub-hosted macOS runner gives Rune a Metal device for
+          # `--snap` (Rune's own CI uses Blacksmith macOS runners). Drop this once a run proves it.
+          RUSTY_SLACK_SKIP_SNAP: "1"
+        run: scripts/gate full

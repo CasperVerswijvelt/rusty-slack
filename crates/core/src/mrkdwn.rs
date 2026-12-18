@@ -1,0 +1,262 @@
+//! Slack mrkdwn to spans.
+
+use crate::emoji_alias;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TextStyle {
+    pub bold: bool,
+    pub italic: bool,
+    pub strike: bool,
+    pub code: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Span {
+    Text {
+        text: String,
+        style: TextStyle,
+    },
+    CodeBlock(String),
+    Link {
+        url: String,
+        text: String,
+    },
+    UserMention {
+        id: String,
+        name: String,
+    },
+    ChannelMention {
+        id: String,
+        name: String,
+    },
+    Emoji {
+        name: String,
+        unicode: Option<String>,
+    },
+}
+
+pub trait NameLookup {
+    fn user(&self, id: &str) -> Option<String>;
+    fn channel(&self, id: &str) -> Option<String>;
+}
+
+pub fn parse_mrkdwn(text: &str, names: &impl NameLookup) -> Vec<Span> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = Out::default();
+    parse(&chars, TextStyle::default(), names, &mut out);
+    out.flush(TextStyle::default());
+    out.spans
+}
+
+#[derive(Default)]
+struct Out {
+    spans: Vec<Span>,
+    buf: String,
+    buf_style: TextStyle,
+}
+
+impl Out {
+    fn text(&mut self, s: &str, style: TextStyle) {
+        if self.buf_style != style {
+            self.flush(self.buf_style);
+            self.buf_style = style;
+        }
+        self.buf.push_str(s);
+    }
+    fn flush(&mut self, _style: TextStyle) {
+        if self.buf.is_empty() {
+            return;
+        }
+        let text = unescape(&std::mem::take(&mut self.buf));
+        self.spans.push(Span::Text {
+            text,
+            style: self.buf_style,
+        });
+    }
+    fn push(&mut self, span: Span) {
+        self.flush(self.buf_style);
+        self.spans.push(span);
+    }
+}
+
+fn unescape(s: &str) -> String {
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+fn find(chars: &[char], from: usize, pat: &str) -> Option<usize> {
+    let p: Vec<char> = pat.chars().collect();
+    (from..chars.len().checked_sub(p.len())? + 1).find(|&i| chars[i..i + p.len()] == p[..])
+}
+
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric()
+}
+
+fn parse(chars: &[char], style: TextStyle, names: &impl NameLookup, out: &mut Out) {
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let rest = &chars[i..];
+        if rest.starts_with(&['`', '`', '`']) {
+            if let Some(end) = find(chars, i + 3, "```") {
+                let body: String = chars[i + 3..end].iter().collect();
+                let body = body.strip_prefix('\n').unwrap_or(&body);
+                out.push(Span::CodeBlock(unescape(body)));
+                i = end + 3;
+                continue;
+            }
+        } else if c == '`'
+            && let Some(end) = find(chars, i + 1, "`")
+            && end > i + 1
+        {
+            let body: String = chars[i + 1..end].iter().collect();
+            out.text(
+                &body,
+                TextStyle {
+                    code: true,
+                    ..style
+                },
+            );
+            i = end + 1;
+            continue;
+        } else if c == '<'
+            && let Some(end) = find(chars, i + 1, ">")
+        {
+            let inner: String = chars[i + 1..end].iter().collect();
+            if let Some(span) = token(&inner, names) {
+                match span {
+                    Span::Text { text, .. } => out.text(&text, style),
+                    other => out.push(other),
+                }
+                i = end + 1;
+                continue;
+            }
+        } else if matches!(c, '*' | '_' | '~')
+            && let Some(end) = closing(chars, i)
+        {
+            let mut inner = style;
+            match c {
+                '*' => inner.bold = true,
+                '_' => inner.italic = true,
+                _ => inner.strike = true,
+            }
+            parse(&chars[i + 1..end], inner, names, out);
+            i = end + 1;
+            continue;
+        } else if c == ':'
+            && let Some((span, len)) = emoji(rest)
+        {
+            out.push(span);
+            i += len;
+            continue;
+        }
+        let mut b = [0; 4];
+        out.text(c.encode_utf8(&mut b), style);
+        i += 1;
+    }
+}
+
+/// Index of the marker closing the one at `open`, on the same line.
+fn closing(chars: &[char], open: usize) -> Option<usize> {
+    let m = chars[open];
+    if open > 0 && is_word(chars[open - 1]) {
+        return None;
+    }
+    if chars
+        .get(open + 1)
+        .is_none_or(|c| c.is_whitespace() || *c == m)
+    {
+        return None;
+    }
+    let mut j = open + 2;
+    while j < chars.len() && chars[j] != '\n' {
+        if chars[j] == m
+            && !chars[j - 1].is_whitespace()
+            && chars.get(j + 1).is_none_or(|c| !is_word(*c))
+        {
+            return Some(j);
+        }
+        j += 1;
+    }
+    None
+}
+
+fn token(inner: &str, names: &impl NameLookup) -> Option<Span> {
+    let (head, label) = match inner.split_once('|') {
+        Some((h, l)) => (h, Some(l)),
+        None => (inner, None),
+    };
+    if let Some(id) = head.strip_prefix('@') {
+        let name = names.user(id).or_else(|| label.map(str::to_string));
+        return Some(Span::UserMention {
+            id: id.into(),
+            name: name.unwrap_or_else(|| id.into()),
+        });
+    }
+    if let Some(id) = head.strip_prefix('#') {
+        let name = names.channel(id).or_else(|| label.map(str::to_string));
+        return Some(Span::ChannelMention {
+            id: id.into(),
+            name: name.unwrap_or_else(|| id.into()),
+        });
+    }
+    if let Some(cmd) = head.strip_prefix('!') {
+        let text = match label {
+            Some(l) => l.to_string(),
+            None if cmd.contains('^') => return None,
+            None => format!("@{cmd}"),
+        };
+        return Some(Span::Text {
+            text,
+            style: TextStyle::default(),
+        });
+    }
+    if head.contains(':') && !head.contains(char::is_whitespace) {
+        let url = unescape(head);
+        let text = label.map(unescape).unwrap_or_else(|| url.clone());
+        return Some(Span::Link { url, text });
+    }
+    None
+}
+
+fn emoji(rest: &[char]) -> Option<(Span, usize)> {
+    let name_len = rest[1..]
+        .iter()
+        .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '+' | '-'))
+        .count();
+    if name_len == 0 || rest.get(name_len + 1) != Some(&':') {
+        return None;
+    }
+    let name: String = rest[1..=name_len].iter().collect();
+    let mut len = name_len + 2;
+    let tail: String = rest[len..].iter().take(13).collect();
+    let mut tone = None;
+    if let Some(d) = tail
+        .strip_prefix(":skin-tone-")
+        .and_then(|t| t.strip_suffix(':'))
+        .and_then(|t| t.chars().next())
+        && let Some(n) = d.to_digit(10)
+        && (2..=6).contains(&n)
+    {
+        tone = Some(match n {
+            2 => emojis::SkinTone::Light,
+            3 => emojis::SkinTone::MediumLight,
+            4 => emojis::SkinTone::Medium,
+            5 => emojis::SkinTone::MediumDark,
+            _ => emojis::SkinTone::Dark,
+        });
+        len += 13;
+    }
+    let e = emojis::get_by_shortcode(&name)
+        .or_else(|| emojis::get_by_shortcode(emoji_alias::canonical(&name)))?;
+    let e = tone.and_then(|t| e.with_skin_tone(t)).unwrap_or(e);
+    Some((
+        Span::Emoji {
+            name,
+            unicode: Some(e.as_str().to_string()),
+        },
+        len,
+    ))
+}
