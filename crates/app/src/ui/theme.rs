@@ -259,6 +259,9 @@ pub const MODAL_BUTTON_GAP: f32 = z(9.6);
 pub const REACTION_H: f32 = z(19.5);
 pub const REACTION_PAD_X: f32 = z(6.5);
 pub const REACTION_EMOJI: f32 = z(12.0);
+/// Custom emoji image: 22 px in message text and 16 px in a pill at 100% (`z` of the 80% measure).
+pub const EMOJI_TEXT_IMAGE: f32 = z(17.6);
+pub const EMOJI_PILL_IMAGE: f32 = z(12.8);
 pub const REACTION_COUNT_FONT: f32 = z(9.6);
 pub const REACTION_GAP: f32 = z(3.2);
 pub const REACTION_BAR_GAP: f32 = z(3.2);

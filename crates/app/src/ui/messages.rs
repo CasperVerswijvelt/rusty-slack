@@ -11,9 +11,9 @@ use super::{
     theme::*,
 };
 use rune::{
-    Color, El, GrowthSpec, Key, KeyEvent, Link, LinkPaint, Mods, ScrollPos, ScrollSpec,
-    Span as Run, Spring, TextStyle, Tx, auto_grow, col, edit_access_opt, el, rich, row, spacer,
-    text, text_input,
+    Color, El, GrowthSpec, InlineAlign, InlineBox, Key, KeyEvent, Link, LinkPaint, Mods, ScrollPos,
+    ScrollSpec, Span as Run, Spring, TextStyle, Tx, auto_grow, col, edit_access_opt, el, rich, row,
+    spacer, text, text_input,
 };
 use slack_core::{Command, MessageRow, SendState, Span, Status, ViewState, initial, reply_label};
 use std::borrow::Cow;
@@ -287,11 +287,11 @@ pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
         .filter(|e| e.pane == pane && e.ts == m.ts);
     let body = match editing {
         Some(e) => fade_through("edit", edit_box(e, m.show_header, t)),
-        None => fade_through("view", col().children(content(m, t))),
+        None => fade_through("view", col().children(content(s, m, t))),
     };
     text_col = text_col.child(body.w_full());
     text_col = text_col.children(files::files(s, m, t, pane));
-    text_col = text_col.children(reactions::bar(m, t, pane));
+    text_col = text_col.children(reactions::bar(s, m, t, pane));
     // In a thread the root's count is the separator row under it instead.
     if m.reply_count > 0 && pane == Pane::Channel {
         text_col = text_col.child(replies_link(m, t));
@@ -518,6 +518,8 @@ struct Inline {
     text: String,
     runs: Vec<Run>,
     links: Vec<Link>,
+    /// Custom emoji images: the byte offset each sits before.
+    images: Vec<(usize, El)>,
 }
 
 impl Inline {
@@ -530,7 +532,7 @@ impl Inline {
     }
 
     fn flush(&mut self, t: &Theme, out: &mut Vec<El>) {
-        if self.text.is_empty() {
+        if self.text.is_empty() && self.images.is_empty() {
             return;
         }
         let this = std::mem::take(self);
@@ -547,12 +549,19 @@ impl Inline {
                 let _ = tx.open_url(url);
             });
         }
+        for (at, img) in this.images {
+            e = e.inline(
+                at,
+                InlineBox::new(EMOJI_TEXT_IMAGE, EMOJI_TEXT_IMAGE).align(InlineAlign::TextCenter),
+                img,
+            );
+        }
         out.push(e);
     }
 }
 
 /// Inline spans as `rich()` text; a code block ends the run and is a box of its own.
-fn content(m: &MessageRow, t: &Theme) -> Vec<El> {
+fn content(s: &State, m: &MessageRow, t: &Theme) -> Vec<El> {
     let mut out = Vec::new();
     let mut cur = Inline::default();
     for span in &m.spans {
@@ -609,8 +618,13 @@ fn content(m: &MessageRow, t: &Theme) -> Vec<El> {
             Span::UserMention { name, .. } => mention(&mut cur, format!("@{name}"), t),
             Span::ChannelMention { name, .. } => mention(&mut cur, format!("#{name}"), t),
             Span::Emoji(e) => {
-                let s = e.unicode.clone().unwrap_or_else(|| format!(":{}:", e.name));
-                cur.push(&s, |r| r);
+                match reactions::custom(s, e, EMOJI_TEXT_IMAGE, &format!("text-{}", m.ts)) {
+                    Some(img) if e.unicode.is_none() => cur.images.push((cur.text.len(), img)),
+                    _ => {
+                        let name = e.unicode.clone().unwrap_or_else(|| format!(":{}:", e.name));
+                        cur.push(&name, |r| r);
+                    }
+                }
             }
         }
     }

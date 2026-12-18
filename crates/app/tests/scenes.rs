@@ -29,6 +29,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("emoji-picker-composer", emoji_picker_composer),
     ("design-images", design_images),
     ("design-file-card", design_file_card),
+    ("design-emoji", design_emoji),
+    ("design-emoji-reaction", design_emoji_reaction),
     ("design-file-card-disabled", design_file_card_disabled),
 ];
 
@@ -45,6 +47,8 @@ const WHOLE_WINDOW: &[&str] = &[
     "emoji-picker-composer",
     "design-images",
     "design-file-card",
+    "design-emoji",
+    "design-emoji-reaction",
     "design-file-card-disabled",
 ];
 
@@ -303,6 +307,44 @@ fn design_file_card(rt: &mut Runtime<State>) {
         .rev()
         .find(|m| m.files.iter().any(|f| f.preview.is_none()))
         .expect("a file card")
+        .ts
+        .clone();
+    rt.update(|_, tx| tx.scroll_into_view(ts));
+    settle_images(rt);
+}
+
+/// #design scrolled to a message with a custom emoji in its text.
+fn design_emoji(rt: &mut Runtime<State>) {
+    design_images(rt);
+    let ts = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .rev()
+        .find(|m| {
+            m.spans
+                .iter()
+                .any(|s| matches!(s, slack_core::Span::Emoji(e) if e.custom.is_some()))
+        })
+        .expect("a message with a custom emoji")
+        .ts
+        .clone();
+    rt.update(|_, tx| tx.scroll_into_view(ts));
+    settle_images(rt);
+}
+
+/// #design scrolled to a message with a custom emoji reaction.
+fn design_emoji_reaction(rt: &mut Runtime<State>) {
+    design_images(rt);
+    let ts = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .rev()
+        .find(|m| m.reactions.iter().any(|r| r.emoji.custom.is_some()))
+        .expect("a custom emoji reaction")
         .ts
         .clone();
     rt.update(|_, tx| tx.scroll_into_view(ts));

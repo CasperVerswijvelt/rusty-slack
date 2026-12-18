@@ -4,7 +4,7 @@
 use super::{
     Pane, State, clickable::clickable, emoji_picker::Target, icons, motion::Motion, theme::*,
 };
-use rune::{Color, El, TextStyle, Transition, icon, row, text};
+use rune::{Color, El, SurfaceFit, TextStyle, Transition, el, icon, row, text};
 use slack_core::{Command, EmojiRef, MessageRow, ReactionRow};
 use std::time::Duration;
 
@@ -13,8 +13,8 @@ pub(super) fn add_key(pane: Pane, ts: &str) -> String {
     format!("{}add-reaction-{ts}", pane.prefix())
 }
 
-/// One emoji at `size`. A custom emoji (no unicode) is its `:name:` as text until phase 2 draws
-/// an image here.
+/// One emoji at `size`. A custom emoji (no unicode) is its `:name:` as text until the
+/// picker's cell; pills and message text draw its image through `custom`.
 pub(super) fn emoji(e: &EmojiRef, size: f32, color: Color) -> El {
     match &e.unicode {
         Some(u) => text(u.clone())
@@ -26,8 +26,25 @@ pub(super) fn emoji(e: &EmojiRef, size: f32, color: Color) -> El {
     }
 }
 
+/// A custom emoji at `size` square: its image once decoded, an empty box of the same size until
+/// then (landing moves nothing). `None` for an unknown or failed one: the caller draws `:name:`.
+/// `scope` keeps the element keys unique.
+pub(super) fn custom(s: &State, e: &EmojiRef, size: f32, scope: &str) -> Option<El> {
+    let key = e.custom.as_ref()?;
+    if s.image_failed(key) {
+        return None;
+    }
+    let b = el().size(size, size);
+    Some(match s.image(key) {
+        Some(img) => b
+            .key(format!("emoji-image-{scope}-{}", e.name))
+            .pixels_fit(img.pixels(), SurfaceFit::Fit),
+        None => b.key(format!("emoji-box-{scope}-{}", e.name)),
+    })
+}
+
 /// The pill row of `m`, `None` without reactions.
-pub(super) fn bar(m: &MessageRow, t: &Theme, pane: Pane) -> Option<El> {
+pub(super) fn bar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Option<El> {
     if m.reactions.is_empty() {
         return None;
     }
@@ -40,7 +57,7 @@ pub(super) fn bar(m: &MessageRow, t: &Theme, pane: Pane) -> Option<El> {
         .mt(REACTION_BAR_TOP);
     for rr in &m.reactions {
         r = r.child(
-            pill(m, rr, t, pane)
+            pill(s, m, rr, t, pane)
                 .transition(Transition::opacity())
                 .transition_opacity_motion(fade, fade),
         );
@@ -59,7 +76,7 @@ fn pill_base(t: &Theme) -> El {
         .center_y()
 }
 
-fn pill(m: &MessageRow, rr: &ReactionRow, t: &Theme, pane: Pane) -> El {
+fn pill(s: &State, m: &MessageRow, rr: &ReactionRow, t: &Theme, pane: Pane) -> El {
     let (count_color, weight) = if rr.mine {
         (t.reaction_own_text, 700.0)
     } else {
@@ -80,7 +97,15 @@ fn pill(m: &MessageRow, rr: &ReactionRow, t: &Theme, pane: Pane) -> El {
             if rr.mine { "you reacted" } else { "react" }
         ))
         .gap(REACTION_GAP)
-        .child(emoji(&rr.emoji, REACTION_EMOJI, count_color))
+        .child(
+            custom(
+                s,
+                &rr.emoji,
+                EMOJI_PILL_IMAGE,
+                &format!("reaction-{}", m.ts),
+            )
+            .unwrap_or_else(|| emoji(&rr.emoji, REACTION_EMOJI, count_color)),
+        )
         .child(
             text(rr.count.to_string())
                 .font(TextStyle::new(REACTION_COUNT_FONT, weight).lh(REACTION_COUNT_FONT))

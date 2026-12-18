@@ -240,6 +240,14 @@ impl Media {
         self.images.borrow().get(key)?.img.size()
     }
 
+    /// `key` failed to load or decode and is not due a retry yet.
+    pub(super) fn is_failed(&self, key: &MediaKey) -> bool {
+        self.failed
+            .borrow()
+            .get(key)
+            .is_some_and(|at| at.elapsed() < MEDIA_RETRY_AFTER)
+    }
+
     pub(super) fn handles(&self) -> usize {
         self.images.borrow().len()
     }

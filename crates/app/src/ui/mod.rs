@@ -437,6 +437,11 @@ impl State {
         })
     }
 
+    /// `key` failed and is not due a retry: its placeholder stays.
+    fn image_failed(&self, key: &MediaKey) -> bool {
+        self.media.is_failed(key)
+    }
+
     /// Nothing is waiting on core or the decoder, and the first data is in (`--snap` waits for it).
     pub fn images_settled(&self) -> bool {
         (self.core.is_none() || self.view.status != Status::Loading) && self.media.settled()
@@ -808,6 +813,11 @@ fn pane_info(v: &ViewState, pane: Pane) -> Option<PaneInfo<'_>> {
             }
         }
     })
+}
+
+/// A hidden or covered window holds animated emoji and images on their frame; shown, they play.
+pub fn on_visibility(_: &mut State, visible: bool, tx: &mut Tx) {
+    tx.set_animated_images_paused(!visible);
 }
 
 /// Cmd+Shift+D (Slack's "Hide sidebar") shows or hides the sidebar; Cmd+. (Slack's "Hide the

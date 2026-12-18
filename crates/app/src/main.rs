@@ -30,6 +30,7 @@ fn main() {
             Err(_) => ui::State::new(handle, None, tz),
         }
     })
+    .on_visibility(ui::on_visibility)
     // `--snap` waits for the visible avatars and previews.
     .settle_ready(ui::motion::Motion::SNAP_SETTLE, |s: &ui::State| {
         s.images_settled()
