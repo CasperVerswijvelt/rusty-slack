@@ -339,6 +339,8 @@ pub(crate) fn fill(store: &Store, data: &Data) -> slack_store::Result<()> {
 /// The demo's Slack: answers from its own in-memory store. Never touches the network.
 pub(crate) struct DemoSource {
     store: Mutex<Store>,
+    /// The ts of the last message written here: each new one is later.
+    last_ts: Mutex<(i64, u32)>,
     /// Simulated events (D23); emitted from T3d on.
     #[allow(dead_code)]
     live: bool,
@@ -350,6 +352,7 @@ impl DemoSource {
         fill(&store, data).expect("demo data");
         DemoSource {
             store: Mutex::new(store),
+            last_ts: Mutex::new((0, 0)),
             live,
         }
     }
@@ -387,6 +390,40 @@ impl DemoSource {
 
     fn convs(&self) -> slack_api::Result<Vec<ConversationRecord>> {
         self.read(Store::conversations)
+    }
+
+    /// A ts for a new message: now, and later than any message written before.
+    fn next_ts(&self) -> String {
+        let now = Utc::now();
+        let mut last = self.last_ts.lock().unwrap();
+        let now = (now.timestamp(), now.timestamp_subsec_micros());
+        *last = if now > *last {
+            now
+        } else if last.1 < 999_999 {
+            (last.0, last.1 + 1)
+        } else {
+            (last.0 + 1, 0)
+        };
+        format!("{}.{:06}", last.0, last.1)
+    }
+
+    /// Changes message `ts` of `channel` in the demo store.
+    fn change(
+        &self,
+        channel: &str,
+        ts: &str,
+        f: impl FnOnce(&mut MessageRecord),
+    ) -> slack_api::Result<()> {
+        let found = self.read(|s| s.thread_messages(channel, ts))?;
+        let mut m =
+            found
+                .into_iter()
+                .find(|m| m.ts == ts)
+                .ok_or_else(|| slack_api::Error::Slack {
+                    code: "message_not_found".into(),
+                })?;
+        f(&mut m);
+        self.read(|s| s.put_messages(channel, &[m]))
     }
 }
 
@@ -451,7 +488,87 @@ fn api_conv(c: ConversationRecord) -> Conversation {
     }
 }
 
+/// Writes apply to the demo store only (D23): nothing leaves the process.
 impl SlackSource for DemoSource {
+    async fn post_message(
+        &self,
+        channel: &str,
+        text: &str,
+        thread_ts: Option<&str>,
+        reply_broadcast: bool,
+    ) -> slack_api::Result<Message> {
+        let rec = MessageRecord {
+            channel: channel.into(),
+            ts: self.next_ts(),
+            user: Some(SELF.into()),
+            text: text.into(),
+            edited: false,
+            reply_count: 0,
+            subtype: (thread_ts.is_some() && reply_broadcast).then(|| BROADCAST.into()),
+            author_name: None,
+            thread_ts: thread_ts.map(Into::into),
+            latest_reply: None,
+            reactions: Vec::new(),
+        };
+        self.read(|s| s.put_messages(channel, std::slice::from_ref(&rec)))?;
+        if let Some(root) = thread_ts {
+            self.change(channel, root, |p| {
+                p.reply_count += 1;
+                p.thread_ts = Some(root.into());
+                p.latest_reply = Some(rec.ts.clone());
+            })?;
+        }
+        Ok(api_message(rec))
+    }
+
+    async fn update_message(&self, channel: &str, ts: &str, text: &str) -> slack_api::Result<()> {
+        self.change(channel, ts, |m| {
+            m.text = text.into();
+            m.edited = true;
+        })
+    }
+
+    async fn delete_message(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
+        self.read(|s| s.delete_message(channel, ts))
+    }
+
+    async fn mark(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
+        let Some(mut c) = self.convs()?.into_iter().find(|c| c.id == channel) else {
+            return Err(slack_api::Error::Slack {
+                code: "channel_not_found".into(),
+            });
+        };
+        c.unread = false;
+        c.mentions = 0;
+        c.last_read = Some(ts.into());
+        self.read(|s| s.put_conversations(&[c]))
+    }
+
+    async fn add_reaction(&self, channel: &str, ts: &str, name: &str) -> slack_api::Result<()> {
+        self.change(channel, ts, |m| {
+            match m.reactions.iter_mut().find(|r| r.name == name) {
+                Some(r) if r.users.iter().any(|u| u == SELF) => {}
+                Some(r) => {
+                    r.users.push(SELF.into());
+                    r.count += 1;
+                }
+                None => m.reactions.push(reaction(name, &[SELF])),
+            }
+        })
+    }
+
+    async fn remove_reaction(&self, channel: &str, ts: &str, name: &str) -> slack_api::Result<()> {
+        self.change(channel, ts, |m| {
+            if let Some(r) = m.reactions.iter_mut().find(|r| r.name == name)
+                && let Some(i) = r.users.iter().position(|u| u == SELF)
+            {
+                r.users.remove(i);
+                r.count = r.count.saturating_sub(1);
+            }
+            m.reactions.retain(|r| r.count > 0);
+        })
+    }
+
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
         Ok(AuthTest {
             user_id: SELF.into(),

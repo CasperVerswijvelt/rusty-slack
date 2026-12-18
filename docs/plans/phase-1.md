@@ -76,12 +76,14 @@ From the plan review (defaults taken):
 - D35. A1 does not edit `crates/core`; a gap it finds goes to the next core task (T3c runs alongside A1).
 - D36. Esc "no menu open" means none of the app's picker, More menu or modal is open (app UI state).
 - D37. T0 measures build and layout per frame headless; frame pacing (display link, 120 Hz) is read from Rune's code and reported as a named Rune limit if it caps, since a headless run cannot show it.
+- D38. Opening another conversation closes the open thread pane.
+- D39. Casper is away (his words: "Even after phase 1, just keep going and take defaults for your decisions, we can then go over them when i get back."). Questions become defaults; each is recorded in `docs/review-later.md` at close, with the deferred live check list.
 
 Decide yourself (implementers): module layout inside a crate, error shapes beyond the listed ones, private helper names, fixture contents, test helper code, colours and spacing that R does not cover (pick the nearest Slack token and say so).
 
 ## Open questions
 
-- Q1 (for Casper, not blocking): may an agent run `slack-probe` once against the gateway to record event shapes (read-only, shapes only)? It reads the Keychain, so macOS may prompt. Default meanwhile: D4, lenient parsing from public shapes. Cost of waiting: an event whose real shape differs is ignored until fixed. A yes needs a small task first: `slack-probe` has no gateway mode yet (add `--gateway`: connect, read 60 s, print event types, field names and counts, disconnect).
+- Q1 (default taken, D39): `slack-probe` is not run against the gateway; nobody is present for a Keychain prompt. It reads the Keychain, so macOS may prompt. Default meanwhile: D4, lenient parsing from public shapes. Cost of waiting: an event whose real shape differs is ignored until fixed. A yes needs a small task first: `slack-probe` has no gateway mode yet (add `--gateway`: connect, read 60 s, print event types, field names and counts, disconnect).
 
 ## Tasks
 
@@ -192,7 +194,7 @@ Model: opus
 - Acceptance: tests green; demo snaps unchanged in look apart from the new data (reactions, reply counts) and still pass `scripts/check-snap`.
 
 ### T3b. Core writes and mark read
-- [ ] Done
+- [x] Done
 Model: opus
 
 - Files: `crates/core/src/{sync,model,view,source,demo}.rs` (+ `compose.rs` for outgoing text), `crates/core/tests/sync.rs`.

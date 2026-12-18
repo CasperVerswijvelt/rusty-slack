@@ -1,12 +1,12 @@
 //! Where data comes from: a signed-in session or generated demo data.
 
-use slack_api::{AuthTest, Client, Counts, HistoryPage, Result, User, UserBoot};
+use slack_api::{AuthTest, Client, Counts, HistoryPage, Message, Result, User, UserBoot};
 use slack_auth::StoredSession;
 use std::future::Future;
 use std::sync::RwLock;
 use url::Url;
 
-/// The Slack read calls sync needs. Implemented for [`slack_api::Client`];
+/// The Slack calls sync needs. Implemented for [`slack_api::Client`];
 /// tests implement it with a fake. Implementors may write `async fn`.
 pub trait SlackSource: Send + Sync {
     fn auth_test(&self) -> impl Future<Output = Result<AuthTest>> + Send;
@@ -34,6 +34,35 @@ pub trait SlackSource: Send + Sync {
         limit: u32,
         cursor: Option<&str>,
     ) -> impl Future<Output = Result<HistoryPage>> + Send;
+    /// `chat.postMessage` with escaped plain `text`; returns the posted message.
+    fn post_message(
+        &self,
+        channel: &str,
+        text: &str,
+        thread_ts: Option<&str>,
+        reply_broadcast: bool,
+    ) -> impl Future<Output = Result<Message>> + Send;
+    fn update_message(
+        &self,
+        channel: &str,
+        ts: &str,
+        text: &str,
+    ) -> impl Future<Output = Result<()>> + Send;
+    fn delete_message(&self, channel: &str, ts: &str) -> impl Future<Output = Result<()>> + Send;
+    /// Moves the read cursor of `channel` to `ts`.
+    fn mark(&self, channel: &str, ts: &str) -> impl Future<Output = Result<()>> + Send;
+    fn add_reaction(
+        &self,
+        channel: &str,
+        ts: &str,
+        name: &str,
+    ) -> impl Future<Output = Result<()>> + Send;
+    fn remove_reaction(
+        &self,
+        channel: &str,
+        ts: &str,
+        name: &str,
+    ) -> impl Future<Output = Result<()>> + Send;
     /// Sends later calls to `api_base` (`<team url>/api/`). Sync passes only
     /// a checked Slack https url. The default ignores it.
     fn set_api_base(&self, _api_base: Url) {}
@@ -76,6 +105,45 @@ impl SlackSource for Client {
         cursor: Option<&str>,
     ) -> impl Future<Output = Result<HistoryPage>> + Send {
         Client::replies(self, channel, ts, limit, cursor)
+    }
+    fn post_message(
+        &self,
+        channel: &str,
+        text: &str,
+        thread_ts: Option<&str>,
+        reply_broadcast: bool,
+    ) -> impl Future<Output = Result<Message>> + Send {
+        Client::post_message(self, channel, text, thread_ts, reply_broadcast)
+    }
+    fn update_message(
+        &self,
+        channel: &str,
+        ts: &str,
+        text: &str,
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::update_message(self, channel, ts, text)
+    }
+    fn delete_message(&self, channel: &str, ts: &str) -> impl Future<Output = Result<()>> + Send {
+        Client::delete_message(self, channel, ts)
+    }
+    fn mark(&self, channel: &str, ts: &str) -> impl Future<Output = Result<()>> + Send {
+        Client::mark(self, channel, ts)
+    }
+    fn add_reaction(
+        &self,
+        channel: &str,
+        ts: &str,
+        name: &str,
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::add_reaction(self, channel, ts, name)
+    }
+    fn remove_reaction(
+        &self,
+        channel: &str,
+        ts: &str,
+        name: &str,
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::remove_reaction(self, channel, ts, name)
     }
 }
 
@@ -139,6 +207,32 @@ impl SlackSource for SessionClient {
         cursor: Option<&str>,
     ) -> Result<HistoryPage> {
         self.client().replies(channel, ts, limit, cursor).await
+    }
+    async fn post_message(
+        &self,
+        channel: &str,
+        text: &str,
+        thread_ts: Option<&str>,
+        reply_broadcast: bool,
+    ) -> Result<Message> {
+        self.client()
+            .post_message(channel, text, thread_ts, reply_broadcast)
+            .await
+    }
+    async fn update_message(&self, channel: &str, ts: &str, text: &str) -> Result<()> {
+        self.client().update_message(channel, ts, text).await
+    }
+    async fn delete_message(&self, channel: &str, ts: &str) -> Result<()> {
+        self.client().delete_message(channel, ts).await
+    }
+    async fn mark(&self, channel: &str, ts: &str) -> Result<()> {
+        self.client().mark(channel, ts).await
+    }
+    async fn add_reaction(&self, channel: &str, ts: &str, name: &str) -> Result<()> {
+        self.client().add_reaction(channel, ts, name).await
+    }
+    async fn remove_reaction(&self, channel: &str, ts: &str, name: &str) -> Result<()> {
+        self.client().remove_reaction(channel, ts, name).await
     }
     fn set_api_base(&self, api_base: Url) {
         let mut cur = self.client.write().unwrap();

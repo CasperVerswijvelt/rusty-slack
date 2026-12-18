@@ -45,6 +45,9 @@ pub struct MessageRow {
     /// The "New" divider sits above this row.
     pub new_divider: bool,
     pub send_state: SendState,
+    /// Set on a pending or failed row: the id for [`crate::Command::RetrySend`] and
+    /// [`crate::Command::DiscardFailed`].
+    pub local_id: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -156,14 +159,31 @@ pub fn message_rows(
     tz: chrono_tz::Tz,
     ctx: RowContext,
 ) -> Vec<MessageRow> {
-    let mut rows = Vec::with_capacity(msgs.len());
+    rows_with_local(msgs, &[], names, tz, ctx)
+}
+
+/// Rows for `msgs` (chronological), then for `local`: messages not sent yet, each with its
+/// local id and state. Local rows never carry the "New" divider.
+pub(crate) fn rows_with_local(
+    msgs: &[MessageRecord],
+    local: &[(&MessageRecord, u64, SendState)],
+    names: &impl NameLookup,
+    tz: chrono_tz::Tz,
+    ctx: RowContext,
+) -> Vec<MessageRow> {
+    let mut rows = Vec::with_capacity(msgs.len() + local.len());
     let mut prev: Option<(&MessageRecord, i64, chrono::NaiveDate)> = None;
     let is_own = |m: &MessageRecord| ctx.self_id.is_some() && m.user.as_deref() == ctx.self_id;
     // The first message after the cursor that is not your own; none once found.
     let mut divider_after = ctx.read_cursor.map(ts_num);
-    for m in msgs {
+    let all = msgs
+        .iter()
+        .map(|m| (m, None))
+        .chain(local.iter().map(|&(m, id, state)| (m, Some((id, state)))));
+    for (m, pending) in all {
         let own = is_own(m);
-        let new_divider = !own && divider_after.is_some_and(|cursor| ts_num(&m.ts) > cursor);
+        let new_divider =
+            pending.is_none() && !own && divider_after.is_some_and(|cursor| ts_num(&m.ts) > cursor);
         if new_divider {
             divider_after = None;
         }
@@ -207,7 +227,8 @@ pub fn message_rows(
             is_own: own,
             broadcast: m.subtype.as_deref() == Some("thread_broadcast"),
             new_divider,
-            send_state: SendState::Sent,
+            send_state: pending.map_or(SendState::Sent, |l| l.1),
+            local_id: pending.map(|l| l.0),
         });
         prev = Some((m, secs, date));
     }

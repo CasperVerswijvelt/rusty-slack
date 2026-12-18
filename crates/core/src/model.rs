@@ -3,7 +3,8 @@
 use crate::mrkdwn::NameLookup;
 use crate::sync::{Status, ViewState};
 use crate::view::{
-    ChannelRow, RowContext, ThreadView, broadcast_label, message_rows, sidebar, title, ts_num,
+    ChannelRow, RowContext, SendState, ThreadView, broadcast_label, rows_with_local, sidebar,
+    title, ts_num,
 };
 use slack_store::{ConversationRecord, MessageRecord, UserRecord};
 use std::collections::HashMap;
@@ -25,7 +26,24 @@ pub(crate) struct Model {
     pub older: Older,
     /// The open thread pane.
     pub thread: Option<Thread>,
+    /// Messages not sent yet, of every conversation (D7, D29), oldest first.
+    pub local: Vec<Local>,
+    pub next_local: u64,
+    /// The mark waiting out the viewing delay (D9): (channel, ts).
+    pub pending_mark: Option<(String, String)>,
 }
+
+/// A message being sent, or one that failed: the user's only copy of its text.
+pub(crate) struct Local {
+    pub id: u64,
+    /// `ts`: when it was written; `text`: as it will be sent; `user`: the signed-in user.
+    pub rec: MessageRecord,
+    pub broadcast: bool,
+    pub failed: bool,
+}
+
+/// A conversation's read state, to put back when a mark fails.
+pub(crate) type ReadState = (bool, u32, Option<String>);
 
 /// An open thread: the parent, then its replies, oldest first.
 pub(crate) struct Thread {
@@ -89,6 +107,11 @@ impl Model {
             read_cursor: self.divider_cursor.as_deref(),
         };
         let last_own_ts = last_own(&self.messages, ctx.self_id);
+        let channel_local = self
+            .selected
+            .as_deref()
+            .map(|id| self.local_rows(id, None))
+            .unwrap_or_default();
         let thread = self.thread.as_ref().map(|t| {
             let conv = row(&t.channel);
             ThreadView {
@@ -96,8 +119,9 @@ impl Model {
                 root_ts: t.root_ts.clone(),
                 title: conv.map(title).unwrap_or_default(),
                 // No "New" divider in a thread.
-                rows: message_rows(
+                rows: rows_with_local(
                     &t.messages,
+                    &self.local_rows(&t.channel, Some(&t.root_ts)),
                     &names,
                     tz,
                     RowContext {
@@ -120,11 +144,230 @@ impl Model {
             sections,
             selected: self.selected.clone(),
             channel_title,
-            messages: message_rows(&self.messages, &names, tz, ctx),
+            messages: rows_with_local(&self.messages, &channel_local, &names, tz, ctx),
             has_older: self.has_older(),
             last_own_ts,
             composer_placeholder,
             thread,
+        }
+    }
+
+    /// Local rows of a conversation (`thread`: `None`) or of one of its threads.
+    fn local_rows(
+        &self,
+        channel: &str,
+        thread: Option<&str>,
+    ) -> Vec<(&MessageRecord, u64, SendState)> {
+        self.local
+            .iter()
+            .filter(|l| l.rec.channel == channel && l.rec.thread_ts.as_deref() == thread)
+            .map(|l| {
+                let state = if l.failed {
+                    SendState::Failed
+                } else {
+                    SendState::Pending
+                };
+                (&l.rec, l.id, state)
+            })
+            .collect()
+    }
+
+    /// Adds a pending message; returns its local id.
+    pub fn add_local(
+        &mut self,
+        channel: String,
+        thread_ts: Option<String>,
+        text: String,
+        broadcast: bool,
+        ts: String,
+    ) -> u64 {
+        self.next_local += 1;
+        let id = self.next_local;
+        self.local.push(Local {
+            id,
+            rec: MessageRecord {
+                channel,
+                ts,
+                user: self.self_id.clone(),
+                text,
+                edited: false,
+                reply_count: 0,
+                subtype: None,
+                author_name: None,
+                thread_ts,
+                latest_reply: None,
+                reactions: Vec::new(),
+            },
+            broadcast,
+            failed: false,
+        });
+        id
+    }
+
+    pub fn local_mut(&mut self, id: u64) -> Option<&mut Local> {
+        self.local.iter_mut().find(|l| l.id == id)
+    }
+
+    /// Replaces local message `id` with `rec`, the message Slack posted. Shown once even when
+    /// it is already there (D33). Returns the thread parent whose reply count went up.
+    pub fn posted(&mut self, id: u64, rec: MessageRecord) -> Option<MessageRecord> {
+        self.local.retain(|l| l.id != id);
+        let channel = rec.channel.clone();
+        let root = rec.thread_ts.clone().filter(|t| *t != rec.ts);
+        let in_channel = root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast");
+        if in_channel && self.selected.as_deref() == Some(channel.as_str()) {
+            insert_sorted(&mut self.messages, rec.clone());
+        }
+        let root = root?;
+        let new_reply = match self.thread.as_mut().filter(|t| t.is(&channel, &root)) {
+            Some(t) => insert_sorted(&mut t.messages, rec.clone()),
+            None => true,
+        };
+        if !new_reply {
+            return None;
+        }
+        let mut parent = None;
+        self.update(&channel, &root, |p| {
+            p.reply_count += 1;
+            p.thread_ts = Some(root.clone());
+            p.latest_reply = Some(rec.ts.clone());
+            parent = Some(p.clone());
+        });
+        parent
+    }
+
+    /// Runs `f` on every loaded copy of message `ts` (channel rows and the open thread).
+    /// Returns whether one was found.
+    pub fn update(
+        &mut self,
+        channel: &str,
+        ts: &str,
+        mut f: impl FnMut(&mut MessageRecord),
+    ) -> bool {
+        let mut found = false;
+        let channel_rows =
+            (self.selected.as_deref() == Some(channel)).then_some(&mut self.messages);
+        let thread_rows = self
+            .thread
+            .as_mut()
+            .filter(|t| t.channel == channel)
+            .map(|t| &mut t.messages);
+        for rows in channel_rows.into_iter().chain(thread_rows) {
+            for m in rows.iter_mut().filter(|m| m.ts == ts) {
+                f(m);
+                found = true;
+            }
+        }
+        found
+    }
+
+    /// A loaded copy of message `ts`.
+    pub fn find(&self, channel: &str, ts: &str) -> Option<&MessageRecord> {
+        let channel_rows = (self.selected.as_deref() == Some(channel)).then_some(&self.messages);
+        let thread_rows = self
+            .thread
+            .as_ref()
+            .filter(|t| t.channel == channel)
+            .map(|t| &t.messages);
+        channel_rows
+            .into_iter()
+            .chain(thread_rows)
+            .flat_map(|rows| rows.iter())
+            .find(|m| m.ts == ts)
+    }
+
+    /// Removes every loaded copy of message `ts`; returns it and whether it was in the
+    /// channel rows and in the thread, to put back with [`Model::restore`].
+    pub fn remove(&mut self, channel: &str, ts: &str) -> Option<(MessageRecord, bool, bool)> {
+        let mut found = None;
+        let take = |rows: &mut Vec<MessageRecord>| {
+            let at = rows.iter().position(|m| m.ts == ts)?;
+            Some(rows.remove(at))
+        };
+        let mut in_channel = false;
+        if self.selected.as_deref() == Some(channel)
+            && let Some(m) = take(&mut self.messages)
+        {
+            in_channel = true;
+            found = Some(m);
+        }
+        let mut in_thread = false;
+        if let Some(t) = self.thread.as_mut().filter(|t| t.channel == channel)
+            && let Some(m) = take(&mut t.messages)
+        {
+            in_thread = true;
+            found = Some(m);
+        }
+        found.map(|m| (m, in_channel, in_thread))
+    }
+
+    /// Puts back a message [`Model::remove`] took, where it still fits.
+    pub fn restore(&mut self, rec: MessageRecord, in_channel: bool, in_thread: bool) {
+        let channel = rec.channel.clone();
+        if in_channel && self.selected.as_deref() == Some(channel.as_str()) {
+            insert_sorted(&mut self.messages, rec.clone());
+        }
+        if in_thread
+            && let Some(t) = self.thread.as_mut().filter(|t| t.channel == channel)
+            && (t.root_ts == rec.ts || rec.thread_ts.as_deref() == Some(t.root_ts.as_str()))
+        {
+            insert_sorted(&mut t.messages, rec);
+        }
+    }
+
+    /// The newest message of `channel` as far as known: the last loaded one when it is open,
+    /// else the latest ts from counts.
+    pub fn latest(&self, channel: &str) -> Option<String> {
+        if self.selected.as_deref() == Some(channel)
+            && let Some(m) = self.messages.last()
+        {
+            return Some(m.ts.clone());
+        }
+        self.convs
+            .iter()
+            .find(|c| c.id == channel)?
+            .latest_ts
+            .clone()
+    }
+
+    /// Whether marking `channel` read at `ts` changes anything: it is unread, has mentions,
+    /// or its cursor is older than `ts`.
+    pub fn needs_mark(&self, channel: &str, ts: &str) -> bool {
+        self.convs
+            .iter()
+            .find(|c| c.id == channel)
+            .is_some_and(|c| {
+                c.unread
+                    || c.mentions > 0
+                    || c.last_read
+                        .as_deref()
+                        .is_none_or(|r| ts_num(r) < ts_num(ts))
+            })
+    }
+
+    /// Marks `channel` read up to `ts`: no unread, no mentions. Returns the state before.
+    pub fn mark(&mut self, channel: &str, ts: &str) -> Option<ReadState> {
+        let c = self.convs.iter_mut().find(|c| c.id == channel)?;
+        let before = (c.unread, c.mentions, c.last_read.clone());
+        c.unread = false;
+        c.mentions = 0;
+        if c.last_read
+            .as_deref()
+            .is_none_or(|r| ts_num(r) < ts_num(ts))
+        {
+            c.last_read = Some(ts.to_string());
+        }
+        Some(before)
+    }
+
+    /// Undoes [`Model::mark`] at `ts` when nothing moved the cursor since.
+    pub fn unmark(&mut self, channel: &str, ts: &str, before: ReadState) {
+        if let Some(c) = self
+            .convs
+            .iter_mut()
+            .find(|c| c.id == channel && c.last_read.as_deref() == Some(ts))
+        {
+            (c.unread, c.mentions, c.last_read) = before;
         }
     }
 
@@ -179,6 +422,17 @@ impl Model {
         self.messages.splice(0..0, page);
         true
     }
+}
+
+/// Inserts `rec` in ts order unless a message with its ts is there. Returns whether it did.
+fn insert_sorted(rows: &mut Vec<MessageRecord>, rec: MessageRecord) -> bool {
+    if rows.iter().any(|m| m.ts == rec.ts) {
+        return false;
+    }
+    let key = ts_num(&rec.ts);
+    let at = rows.partition_point(|m| ts_num(&m.ts) <= key);
+    rows.insert(at, rec);
+    true
 }
 
 /// Names from cached users and conversations. A user shows as display name,

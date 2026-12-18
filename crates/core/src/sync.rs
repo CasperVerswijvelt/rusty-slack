@@ -1,7 +1,8 @@
 //! Cache-first sync on its own runtime thread, and the published view.
 
+use crate::compose::encode_outgoing;
 use crate::demo::{self, DemoSource};
-use crate::model::{Model, Thread};
+use crate::model::{Model, ReadState, Thread};
 use crate::source::{SessionClient, SlackSource, Source, api_base};
 use crate::view::{MessageRow, SidebarSection, ThreadView, ts_num};
 use chrono_tz::Tz;
@@ -26,6 +27,8 @@ const THREAD_PAGE: u32 = 200;
 const THREAD_CAP: usize = 1000;
 /// Most `users.info` requests in flight at once.
 const USER_FETCHES: usize = 4;
+/// How long the newest message must stay in view before it counts as read (D9).
+const VIEWED_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
 /// Shown when the Keychain would not give the saved session (denied or failed).
 const KEYCHAIN_UNREADABLE: &str = "Could not read your saved Slack session from the Keychain.";
 
@@ -42,6 +45,46 @@ pub enum Command {
         ts: String,
     },
     CloseThread,
+    /// Sends `text` as typed (escaped here); blank text is ignored. With `thread_ts`, a reply
+    /// in that thread, `broadcast` also posting it to the conversation.
+    Send {
+        channel: String,
+        thread_ts: Option<String>,
+        text: String,
+        broadcast: bool,
+    },
+    /// Replaces the text of message `ts` with `text` as typed.
+    Edit {
+        channel: String,
+        ts: String,
+        text: String,
+    },
+    Delete {
+        channel: String,
+        ts: String,
+    },
+    /// Adds the signed-in user's reaction `name` to message `ts`, or removes it.
+    ToggleReaction {
+        channel: String,
+        ts: String,
+        name: String,
+    },
+    /// Marks the conversation read up to its newest message, at once (Esc).
+    MarkRead {
+        channel: String,
+    },
+    /// The open conversation shows its newest message: marked read after a second (D9).
+    ViewedLatest {
+        channel: String,
+    },
+    /// Sends a failed message again.
+    RetrySend {
+        local_id: u64,
+    },
+    /// Drops a failed message.
+    DiscardFailed {
+        local_id: u64,
+    },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -206,6 +249,22 @@ impl Core {
             .name("slack-core".into())
             .spawn(move || run(ctx, rx))
             .expect("spawn sync thread");
+        core
+    }
+
+    /// [`Core::start_with`] on the current tokio runtime instead of a thread of its own, so a
+    /// test can drive its timers with paused time. Panics outside a runtime.
+    #[doc(hidden)]
+    pub fn start_in_runtime<S: SlackSource + 'static>(
+        store: Store,
+        source: S,
+        tz: Tz,
+        on_change: impl Fn() + Send + Sync + 'static,
+    ) -> Core {
+        let model = load_cache(&store);
+        let (core, rx) = Self::new(model.view(tz), on_change);
+        let ctx = Ctx::new(store, model, source, core.shared.clone(), tz);
+        tokio::spawn(serve(ctx, rx));
         core
     }
 
@@ -425,6 +484,22 @@ impl<S> Ctx<S> {
         self.model.lock().unwrap().convs.iter().any(|c| c.id == id)
     }
 
+    /// Stores a message Slack confirmed a change of, then publishes.
+    fn store_message(&self, rec: Option<MessageRecord>) {
+        let stored = match &rec {
+            Some(rec) => self
+                .store
+                .lock()
+                .unwrap()
+                .put_messages(&rec.channel, std::slice::from_ref(rec)),
+            None => Ok(()),
+        };
+        match stored {
+            Ok(()) => self.publish(),
+            Err(e) => self.fail(e.into()),
+        }
+    }
+
     fn add_users(&self, users: Vec<UserRecord>) -> Result<(), SyncError> {
         self.store.lock().unwrap().put_users(&users)?;
         let mut m = self.model.lock().unwrap();
@@ -435,34 +510,375 @@ impl<S> Ctx<S> {
     }
 }
 
-fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedReceiver<Command>) {
+fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, rx: UnboundedReceiver<Command>) {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("tokio runtime");
-    rt.block_on(async move {
-        tokio::spawn(sync(ctx.clone(), false));
-        while let Some(cmd) = rx.recv().await {
-            match cmd {
-                // Only a row of this sidebar: a click on another team's preview never lands here.
-                Command::OpenChannel(id) if !ctx.has_conversation(&id) => continue,
-                Command::OpenChannel(id) => tokio::spawn(open_channel(ctx.clone(), id)),
-                Command::Refresh => tokio::spawn(sync(ctx.clone(), true)),
-                // Checked here, in order, so a burst of requests fetches one page.
-                Command::LoadOlder => match ctx.begin_older() {
-                    Some((id, oldest)) => tokio::spawn(load_older(ctx.clone(), id, oldest)),
-                    None => continue,
-                },
-                Command::OpenThread { channel, .. } if !ctx.has_conversation(&channel) => continue,
-                Command::OpenThread { channel, ts } => {
-                    tokio::spawn(open_thread(ctx.clone(), channel, ts))
+    rt.block_on(serve(ctx, rx));
+}
+
+/// Syncs, then handles commands in order until the [`Core`] is dropped. Model changes a
+/// command makes at once happen here; Slack calls run in their own tasks.
+async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedReceiver<Command>) {
+    tokio::spawn(sync(ctx.clone(), false));
+    while let Some(cmd) = rx.recv().await {
+        match cmd {
+            // Only a row of this sidebar: a click on another team's preview never lands here.
+            Command::OpenChannel(id) if !ctx.has_conversation(&id) => {}
+            Command::OpenChannel(id) => {
+                tokio::spawn(open_channel(ctx.clone(), id));
+            }
+            Command::Refresh => {
+                tokio::spawn(sync(ctx.clone(), true));
+            }
+            // Checked here, in order, so a burst of requests fetches one page.
+            Command::LoadOlder => {
+                if let Some((id, oldest)) = ctx.begin_older() {
+                    tokio::spawn(load_older(ctx.clone(), id, oldest));
                 }
-                Command::CloseThread => {
-                    ctx.model.lock().unwrap().thread = None;
-                    ctx.publish();
+            }
+            Command::OpenThread { channel, .. } if !ctx.has_conversation(&channel) => {}
+            Command::OpenThread { channel, ts } => {
+                tokio::spawn(open_thread(ctx.clone(), channel, ts));
+            }
+            Command::CloseThread => {
+                ctx.model.lock().unwrap().thread = None;
+                ctx.publish();
+            }
+            Command::Send { channel, .. } if !ctx.has_conversation(&channel) => {}
+            Command::Send {
+                channel,
+                thread_ts,
+                text,
+                broadcast,
+            } => {
+                let Some(text) = encode_outgoing(&text) else {
                     continue;
+                };
+                let id = ctx.model.lock().unwrap().add_local(
+                    channel,
+                    thread_ts,
+                    text,
+                    broadcast,
+                    now_ts(),
+                );
+                ctx.publish();
+                tokio::spawn(post(ctx.clone(), id));
+            }
+            Command::RetrySend { local_id } => {
+                let retry = ctx
+                    .model
+                    .lock()
+                    .unwrap()
+                    .local_mut(local_id)
+                    .filter(|l| l.failed)
+                    .map(|l| l.failed = false)
+                    .is_some();
+                if retry {
+                    ctx.publish();
+                    tokio::spawn(post(ctx.clone(), local_id));
                 }
+            }
+            Command::DiscardFailed { local_id } => {
+                let mut m = ctx.model.lock().unwrap();
+                let before = m.local.len();
+                m.local.retain(|l| l.id != local_id || !l.failed);
+                let changed = m.local.len() != before;
+                drop(m);
+                if changed {
+                    ctx.publish();
+                }
+            }
+            Command::Edit { channel, ts, text } => edit(&ctx, channel, ts, text),
+            Command::Delete { channel, ts } => delete(&ctx, channel, ts),
+            Command::ToggleReaction { channel, ts, name } => {
+                toggle_reaction(&ctx, channel, ts, name)
+            }
+            Command::MarkRead { channel } => {
+                let ts = {
+                    let mut m = ctx.model.lock().unwrap();
+                    if m.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
+                        m.pending_mark = None;
+                    }
+                    m.latest(&channel).filter(|ts| m.needs_mark(&channel, ts))
+                };
+                if let Some(ts) = ts {
+                    mark(&ctx, channel, ts);
+                }
+            }
+            Command::ViewedLatest { channel } => {
+                let ts = {
+                    let mut m = ctx.model.lock().unwrap();
+                    let ts = (m.selected.as_deref() == Some(channel.as_str()))
+                        .then(|| m.latest(&channel))
+                        .flatten()
+                        .filter(|ts| m.needs_mark(&channel, ts));
+                    let key = ts.map(|ts| (channel, ts));
+                    // Once per new latest: a mark already waiting for it is not restarted.
+                    if key.is_none() || m.pending_mark == key {
+                        continue;
+                    }
+                    m.pending_mark = key.clone();
+                    key
+                };
+                if let Some((channel, ts)) = ts {
+                    tokio::spawn(mark_after_delay(ctx.clone(), channel, ts));
+                }
+            }
+        }
+    }
+}
+
+/// Now as a Slack ts: the time label of a message being sent.
+fn now_ts() -> String {
+    let now = chrono::Utc::now();
+    format!("{}.{:06}", now.timestamp(), now.timestamp_subsec_micros())
+}
+
+/// Posts local message `id`. Sent, it becomes the posted message in the model and the store;
+/// failed, it stays as a failed row (signed out on invalid auth).
+async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
+    let Some((channel, thread_ts, text, broadcast)) = ({
+        let mut m = ctx.model.lock().unwrap();
+        m.local_mut(id).map(|l| {
+            (
+                l.rec.channel.clone(),
+                l.rec.thread_ts.clone(),
+                l.rec.text.clone(),
+                l.broadcast,
+            )
+        })
+    }) else {
+        return;
+    };
+    let r = ctx
+        .source
+        .post_message(&channel, &text, thread_ts.as_deref(), broadcast)
+        .await;
+    let msg = match r {
+        Ok(msg) => msg,
+        Err(e) => {
+            if let Some(l) = ctx.model.lock().unwrap().local_mut(id) {
+                l.failed = true;
+            }
+            return match e {
+                slack_api::Error::InvalidAuth => ctx.fail(e.into()),
+                _ => ctx.publish(),
             };
+        }
+    };
+    let Some(mut rec) = records(&channel, vec![msg]).pop() else {
+        return;
+    };
+    if rec.thread_ts.is_none() {
+        rec.thread_ts = thread_ts;
+    }
+    if rec.user.is_none() {
+        rec.user = ctx.model.lock().unwrap().self_id.clone();
+    }
+    let parent = ctx.model.lock().unwrap().posted(id, rec.clone());
+    let stored = ctx.store.lock().unwrap().put_messages(
+        &channel,
+        &[rec].into_iter().chain(parent).collect::<Vec<_>>(),
+    );
+    match stored {
+        Ok(()) => ctx.publish(),
+        Err(e) => ctx.fail(e.into()),
+    }
+}
+
+/// Shows the new text at once; stores it once Slack confirms, puts the old text back if not.
+fn edit<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String, text: String) {
+    let Some(text) = encode_outgoing(&text) else {
+        return;
+    };
+    let mut before = None;
+    ctx.model.lock().unwrap().update(&channel, &ts, |m| {
+        before = Some((m.text.clone(), m.edited));
+        m.text = text.clone();
+        m.edited = true;
+    });
+    let Some((old_text, old_edited)) = before else {
+        return;
+    };
+    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let r = ctx.source.update_message(&channel, &ts, &text).await;
+        let mut m = ctx.model.lock().unwrap();
+        match r {
+            Ok(()) => {
+                let rec = m.find(&channel, &ts).cloned();
+                drop(m);
+                ctx.store_message(rec);
+            }
+            Err(e) => {
+                m.update(&channel, &ts, |r| {
+                    if r.text == text {
+                        r.text = old_text.clone();
+                        r.edited = old_edited;
+                    }
+                });
+                drop(m);
+                ctx.fail(e.into());
+            }
+        }
+    });
+}
+
+/// Hides the message at once; deletes it from the store once Slack confirms (D33), puts it
+/// back if not.
+fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String) {
+    let Some((rec, in_channel, in_thread)) = ctx.model.lock().unwrap().remove(&channel, &ts) else {
+        return;
+    };
+    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        match ctx.source.delete_message(&channel, &ts).await {
+            Ok(()) => match ctx.store.lock().unwrap().delete_message(&channel, &ts) {
+                Ok(()) => ctx.publish(),
+                Err(e) => ctx.fail(e.into()),
+            },
+            Err(e) => {
+                ctx.model
+                    .lock()
+                    .unwrap()
+                    .restore(rec, in_channel, in_thread);
+                ctx.fail(e.into());
+            }
+        }
+    });
+}
+
+/// Adds or removes the signed-in user's reaction at once; stores it once Slack confirms,
+/// puts the old reactions back if not.
+fn toggle_reaction<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    ts: String,
+    name: String,
+) {
+    let mut before = None;
+    let add;
+    {
+        let mut m = ctx.model.lock().unwrap();
+        let Some(me) = m.self_id.clone() else { return };
+        let Some(add_it) = m.find(&channel, &ts).map(|r| {
+            !r.reactions
+                .iter()
+                .any(|r| r.name == name && r.users.contains(&me))
+        }) else {
+            return;
+        };
+        add = add_it;
+        m.update(&channel, &ts, |r| {
+            before = Some(r.reactions.clone());
+            toggle(&mut r.reactions, &name, &me, add);
+        });
+    }
+    let Some(before) = before else { return };
+    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let r = if add {
+            ctx.source.add_reaction(&channel, &ts, &name).await
+        } else {
+            ctx.source.remove_reaction(&channel, &ts, &name).await
+        };
+        let mut m = ctx.model.lock().unwrap();
+        match r {
+            Ok(()) => {
+                let rec = m.find(&channel, &ts).cloned();
+                drop(m);
+                ctx.store_message(rec);
+            }
+            Err(e) => {
+                m.update(&channel, &ts, |r| r.reactions = before.clone());
+                drop(m);
+                ctx.fail(e.into());
+            }
+        }
+    });
+}
+
+/// Adds (`add`) or removes `me` from reaction `name`; a reaction nobody has left goes away.
+fn toggle(reactions: &mut Vec<ReactionRecord>, name: &str, me: &str, add: bool) {
+    let at = reactions.iter().position(|r| r.name == name);
+    match (at, add) {
+        (Some(i), true) => {
+            let r = &mut reactions[i];
+            if !r.users.iter().any(|u| u == me) {
+                r.users.push(me.to_string());
+                r.count += 1;
+            }
+        }
+        (None, true) => reactions.push(ReactionRecord {
+            name: name.to_string(),
+            count: 1,
+            users: vec![me.to_string()],
+        }),
+        (Some(i), false) => {
+            let r = &mut reactions[i];
+            if let Some(u) = r.users.iter().position(|u| u == me) {
+                r.users.remove(u);
+                r.count = r.count.saturating_sub(1);
+            }
+            if r.count == 0 {
+                reactions.remove(i);
+            }
+        }
+        (None, false) => {}
+    }
+}
+
+/// Marks `channel` read at `ts` after [`VIEWED_DELAY`], unless another mark replaced this one
+/// or the conversation closed meanwhile.
+async fn mark_after_delay<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, ts: String) {
+    tokio::time::sleep(VIEWED_DELAY).await;
+    {
+        let mut m = ctx.model.lock().unwrap();
+        let key = (channel.clone(), ts.clone());
+        if m.pending_mark.as_ref() != Some(&key) {
+            return;
+        }
+        m.pending_mark = None;
+        if m.selected.as_deref() != Some(channel.as_str()) || !m.needs_mark(&channel, &ts) {
+            return;
+        }
+    }
+    mark(&ctx, channel, ts);
+}
+
+/// Marks `channel` read up to `ts` at once; stores the cursor once Slack confirms, puts the
+/// read state back if not.
+fn mark<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String) {
+    let Some(before): Option<ReadState> = ctx.model.lock().unwrap().mark(&channel, &ts) else {
+        return;
+    };
+    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        match ctx.source.mark(&channel, &ts).await {
+            Ok(()) => {
+                let conv = {
+                    let m = ctx.model.lock().unwrap();
+                    m.convs.iter().find(|c| c.id == channel).cloned()
+                };
+                let stored = match conv {
+                    Some(conv) => ctx.store.lock().unwrap().put_conversations(&[conv]),
+                    None => Ok(()),
+                };
+                match stored {
+                    Ok(()) => ctx.publish(),
+                    Err(e) => ctx.fail(e.into()),
+                }
+            }
+            Err(e) => {
+                ctx.model.lock().unwrap().unmark(&channel, &ts, before);
+                ctx.fail(e.into());
+            }
         }
     });
 }
@@ -543,7 +959,10 @@ async fn open_channel<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String) {
             (msgs, older)
         };
         ctx.known_users(authors(&msgs))?;
-        ctx.model.lock().unwrap().open(id.clone(), msgs, older);
+        let mut m = ctx.model.lock().unwrap();
+        m.open(id.clone(), msgs, older);
+        // Another conversation closes the thread pane (D38).
+        m.thread = None;
         Ok(())
     })();
     match cached {
