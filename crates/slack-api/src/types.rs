@@ -251,6 +251,17 @@ impl From<RawChannel> for Conversation {
     }
 }
 
+/// A conversation object from a realtime event (`channel_joined`, `group_joined`).
+/// `None` when it lacks an id.
+pub(crate) fn conversation_from_event(value: &serde_json::Value) -> Option<Conversation> {
+    let is_im = value.get("is_im").and_then(serde_json::Value::as_bool) == Some(true);
+    if is_im {
+        RawIm::deserialize(value).ok().map(Conversation::from)
+    } else {
+        RawChannel::deserialize(value).ok().map(Conversation::from)
+    }
+}
+
 #[derive(Deserialize)]
 struct RawIm {
     id: String,

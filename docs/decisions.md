@@ -18,3 +18,4 @@
 - 2026-12-18 · App display name "Rusty Slack"; icon is an original Slack-inspired mark, never Slack's logo · Slack's logo is a registered trademark
 - 2026-12-18 · App icon: "Rust hash", an original rounded # of four rust-toned capsules (crates/app/assets/icon.svg)
 - 2026-12-18 · Unbuilt controls show as disabled (dimmed, no hover, arrow cursor) until they work · visible at a glance what is clickable
+- 2026-12-18 · Realtime over the web client gateway: `wss://wss-primary.slack.com/` with `gateway_server=<TEAMID>-1`, the xoxc token in the query and the `d` cookie; ping every 10 s, reconnect with jittered backoff, lenient event parsing · the socket Slack's own clients use with a session token; web-only and undocumented, so it can change without notice

@@ -29,6 +29,11 @@ emojis = "0.7"
 wry = "0.53"
 tao = "0.34"
 wiremock = "0.6"
+# Realtime gateway. rustls on the ring provider with webpki roots, as reqwest: no aws-lc-rs, no native TLS.
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 
 # Internal crates
 slack-api = { path = "crates/slack-api" }

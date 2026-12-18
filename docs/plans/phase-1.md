@@ -138,7 +138,7 @@ Model: opus
 - Acceptance: tests green; no secret fields. Sonnet: the cache is disposable (version bump, no migration).
 
 ### T1b. Realtime gateway client
-- [ ] Done
+- [x] Done
 Model: opus
 
 - Files: `Cargo.toml` (workspace dep `tokio-tungstenite`, rustls), `crates/slack-api/Cargo.toml`, `crates/slack-api/src/gateway.rs` (+ `gateway/events.rs` if useful), `crates/slack-api/tests/gateway.rs`, `docs/decisions.md` (one line: realtime over the web client gateway, D2 and D3).
