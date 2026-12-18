@@ -388,11 +388,12 @@ fn on_reaction<S>(
 #[cfg(test)]
 mod tests {
     use crate::demo;
-    use crate::model::Model;
+    use crate::model::{Model, insert_sorted};
     use slack_store::Store;
     use std::time::Instant;
 
-    /// Cost of one publish with the 10,000-message firehose open. Run with
+    /// Cost of one publish with the 10,000-message firehose open and one new message, after
+    /// the first full build. Run with
     /// `cargo test -p slack-core --release view_cost -- --ignored --nocapture`.
     #[test]
     #[ignore]
@@ -409,14 +410,25 @@ mod tests {
         }
         let msgs = store.latest_messages(demo::FIREHOSE, usize::MAX).unwrap();
         let n = msgs.len();
+        let mut last = msgs.last().unwrap().clone();
         m.open(demo::FIREHOSE.into(), msgs, false);
-        let _ = m.view(chrono_tz::UTC);
-        let runs = 20;
         let start = Instant::now();
-        for _ in 0..runs {
+        let _ = m.view(chrono_tz::UTC);
+        println!("first view with {n} messages: {:?}", start.elapsed());
+        let runs = 20u32;
+        let mut spent = std::time::Duration::ZERO;
+        for i in 0..runs {
+            let (secs, _) = last.ts.split_once('.').unwrap();
+            last.ts = format!("{}.000100", secs.parse::<i64>().unwrap() + 60);
+            last.text = format!("new message {i} with <@{}>", data.users[0].id);
+            insert_sorted(&mut m.messages, last.clone());
+            let start = Instant::now();
             std::hint::black_box(m.view(chrono_tz::UTC));
+            spent += start.elapsed();
         }
-        let per = start.elapsed() / runs;
-        println!("view with {n} messages: {per:?} per publish");
+        println!(
+            "view with {n} messages and one new: {:?} per publish",
+            spent / runs
+        );
     }
 }

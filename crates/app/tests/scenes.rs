@@ -41,7 +41,7 @@ fn composer_text(rt: &mut Runtime<State>) {
 
 fn failed_send(rt: &mut Runtime<State>) {
     rt.state.edit_view(|v| {
-        let m = v.messages.last_mut().expect("a message");
+        let m = std::sync::Arc::make_mut(v.messages.last_mut().expect("a message"));
         m.is_own = true;
         m.send_state = SendState::Failed;
         m.local_id = Some(7);
@@ -49,7 +49,7 @@ fn failed_send(rt: &mut Runtime<State>) {
     // A pending row above it, dimmed.
     rt.state.edit_view(|v| {
         let n = v.messages.len();
-        let m = &mut v.messages[n - 2];
+        let m = std::sync::Arc::make_mut(&mut v.messages[n - 2]);
         m.is_own = true;
         m.send_state = SendState::Pending;
         m.local_id = Some(6);

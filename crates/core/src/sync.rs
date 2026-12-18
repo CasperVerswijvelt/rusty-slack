@@ -79,6 +79,11 @@ pub enum Command {
     ViewedLatest {
         channel: String,
     },
+    /// The open conversation's list left its newest message: not at the latest (D8, D9)
+    /// until the next [`Command::ViewedLatest`].
+    ScrolledAway {
+        channel: String,
+    },
     /// Sends a failed message again.
     RetrySend {
         local_id: u64,
@@ -117,7 +122,9 @@ pub struct ViewState {
     pub selected: Option<String>,
     /// `#name` for channels, the peer names for DMs, empty when nothing is selected.
     pub channel_title: String,
-    pub messages: Vec<MessageRow>,
+    /// Rows of the open conversation, oldest first. Unchanged rows are shared with earlier
+    /// views, so a publish costs what changed.
+    pub messages: Vec<Arc<MessageRow>>,
     /// Older messages exist before the first of `messages` (D32).
     pub has_older: bool,
     /// The newest sent message of the signed-in user among `messages`.
@@ -195,9 +202,9 @@ impl Core {
             .name("slack-core".into())
             .spawn(move || {
                 let team = sessions.team_ids().ok().and_then(|t| t.into_iter().next());
-                let cached = team.map(|t| {
+                let mut cached = team.map(|t| {
                     let store = open_store(&data_dir, &t);
-                    let model = load_cache(&store);
+                    let mut model = load_cache(&store);
                     if !model.convs.is_empty() {
                         shared.publish(model.view(tz));
                     }
@@ -209,8 +216,8 @@ impl Core {
                     if let Ok(s) = sessions.load_all() {
                         break s.into_iter().next();
                     }
-                    let preview = |status| {
-                        let mut v = cached.as_ref().map(|c| c.2.view(tz)).unwrap_or_default();
+                    let mut preview = |status| {
+                        let mut v = cached.as_mut().map(|c| c.2.view(tz)).unwrap_or_default();
                         v.status = status;
                         v
                     };
@@ -234,7 +241,7 @@ impl Core {
                     Some((t, store, model)) if t == s.team_id => (store, model),
                     previewed => {
                         let store = open_store(&data_dir, &s.team_id);
-                        let model = load_cache(&store);
+                        let mut model = load_cache(&store);
                         // Another team than the preview: show its cache now, not after sync.
                         if previewed.is_some() {
                             shared.publish(model.view(tz));
@@ -257,7 +264,7 @@ impl Core {
         tz: Tz,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
-        let model = load_cache(&store);
+        let mut model = load_cache(&store);
         let (core, rx) = Self::new(model.view(tz), on_change);
         let ctx = Ctx::new(store, model, source, core.shared.clone(), tz);
         std::thread::Builder::new()
@@ -289,7 +296,7 @@ impl Core {
         tz: Tz,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
-        let model = load_cache(&store);
+        let mut model = load_cache(&store);
         let (core, rx) = Self::new(model.view(tz), on_change);
         let ctx = Ctx::new(store, model, source, core.shared.clone(), tz);
         tokio::spawn(serve(ctx, rx));
@@ -656,6 +663,9 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
             Command::DemoTick => {
                 let open = ctx.model.lock().unwrap().selected.clone();
                 ctx.source.demo_tick(open.as_deref());
+            }
+            Command::ScrolledAway { channel } => {
+                ctx.model.lock().unwrap().scrolled_away(&channel);
             }
             Command::ViewedLatest { channel } => {
                 let ts = {
@@ -1166,7 +1176,7 @@ async fn open_thread<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String
         ctx.model.lock().unwrap().thread = Some(Thread {
             channel: channel.clone(),
             root_ts: ts.clone(),
-            messages: msgs,
+            messages: msgs.into(),
         });
         Ok(())
     })();
@@ -1222,7 +1232,7 @@ pub(crate) async fn fetch_thread<S: SlackSource + 'static>(
     ctx.add_users(fetched)?;
     let mut m = ctx.model.lock().unwrap();
     if let Some(t) = m.thread.as_mut().filter(|t| t.is(channel, ts)) {
-        t.messages = recs;
+        t.messages.set(recs);
     }
     Ok(())
 }

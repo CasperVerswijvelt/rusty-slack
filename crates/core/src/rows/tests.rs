@@ -1,0 +1,321 @@
+use crate::model::{Model, Names, Thread, insert_sorted, local_rows};
+use crate::sync::toggle;
+use crate::view::{RowContext, rows_with_local};
+use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecord};
+
+const CH: &str = "C1";
+const ME: &str = "U0";
+const USERS: [&str; 3] = [ME, "U1", "U2"];
+const TEXTS: [&str; 6] = [
+    "hello",
+    "*bold* <@U1>",
+    "see <#C2>",
+    ":smile: ok",
+    "<@U0> ping",
+    "`code` and _it_",
+];
+/// Seconds between messages: grouped, ungrouped, another day.
+const GAPS: [i64; 6] = [1, 30, 200, 400, 3_600, 90_000];
+
+/// xorshift64: deterministic per seed.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+    fn pick<'a>(&mut self, of: &[&'a str]) -> &'a str {
+        of[self.below(of.len())]
+    }
+}
+
+fn conv(id: &str, name: &str) -> ConversationRecord {
+    ConversationRecord {
+        id: id.into(),
+        name: name.into(),
+        kind: ConversationKind::Channel,
+        is_private: false,
+        unread: false,
+        mentions: 0,
+        latest_ts: None,
+        dm_peer: None,
+        mpim_members: Vec::new(),
+        last_read: None,
+    }
+}
+
+fn user(id: &str, display: &str) -> UserRecord {
+    UserRecord {
+        id: id.into(),
+        name: id.to_lowercase(),
+        real_name: String::new(),
+        display_name: display.into(),
+    }
+}
+
+fn rec(secs: i64, user: &str, text: &str) -> MessageRecord {
+    MessageRecord {
+        channel: CH.into(),
+        ts: format!("{secs}.000100"),
+        user: Some(user.into()),
+        text: text.into(),
+        edited: false,
+        reply_count: 0,
+        subtype: None,
+        author_name: None,
+        thread_ts: None,
+        latest_reply: None,
+        reactions: Vec::new(),
+    }
+}
+
+fn secs(ts: &str) -> i64 {
+    ts.split('.').next().unwrap().parse().unwrap()
+}
+
+/// Newest second among loaded and local messages.
+fn newest(m: &Model) -> i64 {
+    let loaded = m.messages.iter().map(|r| secs(&r.ts));
+    let local = m.local.iter().map(|l| secs(&l.rec.ts));
+    loaded.chain(local).max().unwrap_or(1_700_000_000)
+}
+
+fn random_rec(rng: &mut Rng, secs: i64) -> MessageRecord {
+    rec(secs, rng.pick(&USERS), rng.pick(&TEXTS))
+}
+
+fn random_ts(rng: &mut Rng, m: &Model) -> Option<String> {
+    (!m.messages.is_empty()).then(|| m.messages[rng.below(m.messages.len())].ts.clone())
+}
+
+/// One random change of the kinds the model sees.
+fn step(rng: &mut Rng, m: &mut Model, removed: &mut Vec<MessageRecord>) {
+    match rng.below(16) {
+        0 | 1 => {
+            let at = newest(m) + GAPS[rng.below(GAPS.len())];
+            let r = random_rec(rng, at);
+            insert_sorted(&mut m.messages, r);
+        }
+        2 => {
+            if let Some(ts) = random_ts(rng, m) {
+                let text = rng.pick(&TEXTS);
+                m.update(CH, &ts, |r| {
+                    r.text = format!("{text} (edited)");
+                    r.edited = true;
+                });
+            }
+        }
+        3 => {
+            if let Some(ts) = random_ts(rng, m)
+                && let Some((r, _, _)) = m.remove(CH, &ts)
+            {
+                removed.push(r);
+            }
+        }
+        4 => {
+            if let Some(r) = removed.pop() {
+                m.restore(r, true, false);
+            }
+        }
+        5 => {
+            if let Some(ts) = random_ts(rng, m) {
+                let who = rng.pick(&USERS);
+                let name = rng.pick(&["+1", "smile", "tada"]);
+                let add = rng.below(2) == 0;
+                m.update(CH, &ts, |r| toggle(&mut r.reactions, name, who, add));
+            }
+        }
+        6 => {
+            let Some(first) = m.messages.first().map(|r| r.ts.clone()) else {
+                return;
+            };
+            let mut at = secs(&first);
+            let mut page = Vec::new();
+            for _ in 0..1 + rng.below(5) {
+                at -= GAPS[rng.below(GAPS.len())];
+                page.push(random_rec(rng, at));
+            }
+            page.reverse();
+            m.prepend(&first, page);
+        }
+        7 => {
+            let at = newest(m) + GAPS[rng.below(3)];
+            m.add_local(
+                CH.into(),
+                None,
+                rng.pick(&TEXTS).into(),
+                false,
+                format!("{at}.000100"),
+            );
+        }
+        8 => {
+            if let Some(l) = m.local.iter_mut().find(|l| l.echo.is_none()) {
+                l.failed = !l.failed;
+            }
+        }
+        9 => {
+            let Some((id, text)) = m.local.first().map(|l| (l.id, l.rec.text.clone())) else {
+                return;
+            };
+            let at = newest(m) + 1;
+            m.posted(id, rec(at, ME, &text));
+        }
+        10 => {
+            // The own echo before Slack answered (D33).
+            let Some(text) = m.local.first().map(|l| l.rec.text.clone()) else {
+                return;
+            };
+            let r = rec(newest(m) + 1, ME, &text);
+            m.echoed(&r);
+            insert_sorted(&mut m.messages, r);
+        }
+        11 => {
+            m.divider_cursor = match rng.below(3) {
+                0 => None,
+                1 => Some("1600000000.000000".into()),
+                _ => random_ts(rng, m),
+            };
+        }
+        12 => {
+            // A refetched latest page that reaches the shown rows, one message changed.
+            let n = m.messages.len();
+            if n < 2 {
+                return;
+            }
+            let k = 1 + rng.below(n.min(6));
+            let mut page = m.messages[n - k..].to_vec();
+            page[0].text = rng.pick(&TEXTS).into();
+            if rng.below(2) == 0 {
+                page.pop();
+            }
+            m.merge_latest(page, true, false);
+        }
+        13 => {
+            let id = rng.pick(&USERS);
+            let name = format!("{id} {}", rng.below(3));
+            m.users.insert(id.into(), user(id, &name));
+        }
+        14 => {
+            let name = rng.pick(&["news", "updates"]);
+            m.convs[1].name = name.into();
+        }
+        _ => {
+            // Open a thread on a message, or reply in the open one.
+            let open = m.thread.as_ref().map(|t| t.root_ts.clone());
+            match (open, random_ts(rng, m)) {
+                (None, Some(root)) => {
+                    let parent = m.find(CH, &root).cloned().unwrap();
+                    m.thread = Some(Thread {
+                        channel: CH.into(),
+                        root_ts: root,
+                        messages: vec![parent].into(),
+                    });
+                }
+                (Some(root), _) => {
+                    let at = newest(m) + GAPS[rng.below(3)];
+                    let mut r = random_rec(rng, at);
+                    r.thread_ts = Some(root.clone());
+                    if let Some(t) = m.thread.as_mut() {
+                        insert_sorted(&mut t.messages, r.clone());
+                    }
+                    m.reply_added(CH, &root, &r.ts);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+#[test]
+fn incremental_rows_match_full_rebuild() {
+    for seed in 1..=5u64 {
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ seed);
+        let mut m = Model {
+            self_id: Some(ME.into()),
+            convs: vec![conv(CH, "general"), conv("C2", "news")],
+            ..Model::default()
+        };
+        for id in USERS {
+            m.users.insert(id.into(), user(id, &format!("{id} name")));
+        }
+        let mut at = 1_700_000_000;
+        let first: Vec<_> = (0..30)
+            .map(|_| {
+                at += GAPS[rng.below(GAPS.len())];
+                random_rec(&mut rng, at)
+            })
+            .collect();
+        m.open(CH.into(), first, false);
+        m.divider_cursor = Some(m.messages[10].ts.clone());
+        let mut removed = Vec::new();
+        for i in 0..300 {
+            step(&mut rng, &mut m, &mut removed);
+            let tz = if i % 50 == 49 {
+                chrono_tz::America::New_York
+            } else {
+                chrono_tz::Europe::Brussels
+            };
+            let v = m.view(tz);
+            let names = Names::new(&m.users, &m.convs);
+            let ctx = RowContext {
+                self_id: m.self_id.as_deref(),
+                read_cursor: m.divider_cursor.as_deref(),
+            };
+            let full = rows_with_local(
+                &m.messages,
+                &local_rows(&m.local, CH, None),
+                &names,
+                tz,
+                ctx,
+            );
+            let got: Vec<_> = v.messages.iter().map(|r| (**r).clone()).collect();
+            assert_eq!(got, full, "seed {seed}, step {i}");
+            if let Some(t) = &m.thread {
+                let ctx = RowContext {
+                    read_cursor: None,
+                    ..ctx
+                };
+                let local = local_rows(&m.local, CH, Some(&t.root_ts));
+                let full = rows_with_local(&t.messages, &local, &names, tz, ctx);
+                let got: Vec<_> = v
+                    .thread
+                    .unwrap()
+                    .rows
+                    .iter()
+                    .map(|r| (**r).clone())
+                    .collect();
+                assert_eq!(got, full, "thread, seed {seed}, step {i}");
+            }
+        }
+    }
+}
+
+#[test]
+fn unchanged_rows_are_shared_between_views() {
+    let mut m = Model {
+        self_id: Some(ME.into()),
+        convs: vec![conv(CH, "general")],
+        ..Model::default()
+    };
+    let msgs = (0..5)
+        .map(|i| rec(1_700_000_000 + i * 1000, "U1", "hi"))
+        .collect();
+    m.open(CH.into(), msgs, false);
+    let tz = chrono_tz::UTC;
+    let before = m.view(tz).messages;
+    insert_sorted(&mut m.messages, rec(1_700_010_000, "U1", "new"));
+    let after = m.view(tz).messages;
+    assert_eq!(after.len(), 6);
+    for i in 0..5 {
+        assert!(
+            std::sync::Arc::ptr_eq(&before[i], &after[i]),
+            "row {i} rebuilt"
+        );
+    }
+}

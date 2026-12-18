@@ -219,6 +219,13 @@ Model: opus
 - Tests: `demo_tick_delivers_events_through_realtime_path`, `demo_live_off_emits_nothing`, `demo_ticks_are_deterministic`.
 - Acceptance: tests green; `scripts/run --demo --snap` output unchanged with live off.
 
+### T3e. Incremental view rows
+- [x] Done
+Model: opus
+
+- Message rows are kept per loaded message (`rows::Messages`) and shared as `Arc<MessageRow>`; a publish builds only rows whose message, previous message or divider changed (`incremental_rows_match_full_rebuild`). `Command::ScrolledAway` ends "at the latest" and drops a waiting mark (`scrolled_away_message_counts_mention_and_no_auto_mark`).
+- Publish with the 10,000-message firehose open and one new message: release 9.5 ms to 0.03 ms, dev 53 ms to 0.17 ms (first build unchanged: 11 ms release, 56 ms dev).
+
 ### A1. Composer
 - [x] Done
 

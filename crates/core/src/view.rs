@@ -3,6 +3,7 @@
 use crate::mrkdwn::{EmojiRef, NameLookup, Span, emoji_ref, parse_mrkdwn};
 use chrono::{DateTime, TimeZone};
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChannelKind {
@@ -73,7 +74,8 @@ pub struct ThreadView {
     pub root_ts: String,
     /// The conversation as the header names it after "Thread": "#name" or the person's name.
     pub title: String,
-    pub rows: Vec<MessageRow>,
+    /// Shared with earlier views while unchanged.
+    pub rows: Vec<Arc<MessageRow>>,
     /// The label of the composer's "Also send" checkbox.
     pub broadcast_label: String,
     /// The newest reply (or parent) of the signed-in user.
@@ -172,8 +174,7 @@ pub(crate) fn rows_with_local(
     ctx: RowContext,
 ) -> Vec<MessageRow> {
     let mut rows = Vec::with_capacity(msgs.len() + local.len());
-    let mut prev: Option<(&MessageRecord, i64, chrono::NaiveDate)> = None;
-    let is_own = |m: &MessageRecord| ctx.self_id.is_some() && m.user.as_deref() == ctx.self_id;
+    let mut prev: Option<&MessageRecord> = None;
     // The first message after the cursor that is not your own; none once found.
     let mut divider_after = ctx.read_cursor.map(ts_num);
     let all = msgs
@@ -181,58 +182,90 @@ pub(crate) fn rows_with_local(
         .map(|m| (m, None))
         .chain(local.iter().map(|&(m, id, state)| (m, Some((id, state)))));
     for (m, pending) in all {
-        let own = is_own(m);
-        let new_divider =
-            pending.is_none() && !own && divider_after.is_some_and(|cursor| ts_num(&m.ts) > cursor);
+        let new_divider = pending.is_none()
+            && !is_own(m, ctx)
+            && divider_after.is_some_and(|cursor| ts_num(&m.ts) > cursor);
         if new_divider {
             divider_after = None;
         }
-        let secs = ts_secs(&m.ts);
-        let local: DateTime<chrono_tz::Tz> = tz
-            .timestamp_opt(secs, 0)
-            .single()
-            .unwrap_or_else(|| tz.timestamp_opt(0, 0).unwrap());
-        let date = local.date_naive();
-        let new_day = prev.is_none_or(|(_, _, d)| d != date);
-        let same_author = prev.is_some_and(|(p, psecs, _)| {
-            m.user.is_some() && p.user == m.user && secs - psecs <= GROUP_SECS
-        });
-        let author = match &m.user {
-            Some(id) => names.user(id).unwrap_or_else(|| id.clone()),
-            None => m
-                .author_name
-                .clone()
-                .unwrap_or_else(|| "unknown".to_string()),
-        };
-        rows.push(MessageRow {
-            ts: m.ts.clone(),
-            author,
-            time_label: local.format("%H:%M").to_string(),
-            day_separator: new_day.then(|| local.format("%A, %B %-d, %Y").to_string()),
-            show_header: new_day || !same_author,
-            spans: parse_mrkdwn(&m.text, names),
-            edited: m.edited,
-            reply_count: m.reply_count,
-            reactions: m
-                .reactions
-                .iter()
-                .map(|r| ReactionRow {
-                    emoji: emoji_ref(&r.name),
-                    count: r.count,
-                    mine: ctx
-                        .self_id
-                        .is_some_and(|me| r.users.iter().any(|u| u == me)),
-                })
-                .collect(),
-            is_own: own,
-            broadcast: m.subtype.as_deref() == Some("thread_broadcast"),
-            new_divider,
-            send_state: pending.map_or(SendState::Sent, |l| l.1),
-            local_id: pending.map(|l| l.0),
-        });
-        prev = Some((m, secs, date));
+        rows.push(build_row(m, prev, names, tz, ctx, new_divider, pending));
+        prev = Some(m);
     }
     rows
+}
+
+fn is_own(m: &MessageRecord, ctx: RowContext) -> bool {
+    ctx.self_id.is_some() && m.user.as_deref() == ctx.self_id
+}
+
+/// The index of the message the "New" divider sits above: the first after the cursor that is
+/// not your own. `msgs` is in ts order, as [`rows_with_local`] walks it.
+pub(crate) fn divider_index(msgs: &[MessageRecord], ctx: RowContext) -> Option<usize> {
+    let cursor = ts_num(ctx.read_cursor?);
+    let from = msgs.partition_point(|m| ts_num(&m.ts) <= cursor);
+    msgs[from..]
+        .iter()
+        .position(|m| !is_own(m, ctx))
+        .map(|i| from + i)
+}
+
+/// The local time of a ts.
+fn local_time(ts: &str, tz: chrono_tz::Tz) -> DateTime<chrono_tz::Tz> {
+    tz.timestamp_opt(ts_secs(ts), 0)
+        .single()
+        .unwrap_or_else(|| tz.timestamp_opt(0, 0).unwrap())
+}
+
+/// The row of `m`, which follows `prev`. `pending`: its local id and state when not sent yet.
+pub(crate) fn build_row(
+    m: &MessageRecord,
+    prev: Option<&MessageRecord>,
+    names: &impl NameLookup,
+    tz: chrono_tz::Tz,
+    ctx: RowContext,
+    new_divider: bool,
+    pending: Option<(u64, SendState)>,
+) -> MessageRow {
+    let secs = ts_secs(&m.ts);
+    let local = local_time(&m.ts, tz);
+    let date = local.date_naive();
+    let new_day = prev.is_none_or(|p| local_time(&p.ts, tz).date_naive() != date);
+    let same_author = prev.is_some_and(|p| {
+        m.user.is_some() && p.user == m.user && secs - ts_secs(&p.ts) <= GROUP_SECS
+    });
+    let author = match &m.user {
+        Some(id) => names.user(id).unwrap_or_else(|| id.clone()),
+        None => m
+            .author_name
+            .clone()
+            .unwrap_or_else(|| "unknown".to_string()),
+    };
+    MessageRow {
+        ts: m.ts.clone(),
+        author,
+        time_label: local.format("%H:%M").to_string(),
+        day_separator: new_day.then(|| local.format("%A, %B %-d, %Y").to_string()),
+        show_header: new_day || !same_author,
+        spans: parse_mrkdwn(&m.text, names),
+        edited: m.edited,
+        reply_count: m.reply_count,
+        reactions: m
+            .reactions
+            .iter()
+            .map(|r| ReactionRow {
+                emoji: emoji_ref(&r.name),
+                count: r.count,
+                mine: ctx
+                    .self_id
+                    .is_some_and(|me| r.users.iter().any(|u| u == me)),
+            })
+            .collect(),
+        is_own: is_own(m, ctx),
+        broadcast: m.subtype.as_deref() == Some("thread_broadcast"),
+        new_divider,
+        send_state: pending.map_or(SendState::Sent, |l| l.1),
+        local_id: pending.map(|l| l.0),
+    }
 }
 
 fn ts_key(ts: &Option<String>) -> (i64, i64) {

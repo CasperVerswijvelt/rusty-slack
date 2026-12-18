@@ -136,7 +136,7 @@ fn composer_text_is_kept_per_conversation() {
 fn failed_send_shows_retry_and_remove() {
     let mut rt = demo_runtime();
     rt.state.edit_view(|v| {
-        let m = v.messages.last_mut().expect("a message");
+        let m = std::sync::Arc::make_mut(v.messages.last_mut().expect("a message"));
         m.is_own = true;
         m.send_state = SendState::Failed;
         m.local_id = Some(7);

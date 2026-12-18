@@ -393,7 +393,7 @@ fn has_row(v: &ViewState, id: &str) -> bool {
     v.sections.iter().flat_map(|s| &s.rows).any(|r| r.id == id)
 }
 
-fn texts(rows: &[MessageRow]) -> Vec<String> {
+fn texts(rows: &[Arc<MessageRow>]) -> Vec<String> {
     rows.iter()
         .map(|r| {
             r.spans
@@ -601,6 +601,38 @@ async fn message_in_open_viewed_conversation_does_not_count_mention() {
     let v = r.until(|v| v.messages.len() == 4).await;
     assert_eq!(row(&v, "D1").mentions, 1);
     assert!(row(&v, "D1").unread);
+}
+
+#[tokio::test(start_paused = true)]
+async fn scrolled_away_message_counts_mention_and_no_auto_mark() {
+    let (f, gw) = fake();
+    let calls = f.calls.clone();
+    let r = start(f, gw).await;
+    r.open("D1", 1).await;
+    r.send(Command::ViewedLatest {
+        channel: "D1".into(),
+    });
+    r.send(Command::ScrolledAway {
+        channel: "D1".into(),
+    });
+    r.event(new_message("D1", msg(C, "U1", "while you read older")));
+    let v = r.until(|v| v.messages.len() == 2).await;
+    assert_eq!(row(&v, "D1").mentions, 1);
+    assert!(row(&v, "D1").unread);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert!(!calls.lock().unwrap().iter().any(|c| c.starts_with("mark")));
+
+    // Leaving the bottom within the viewing delay cancels the waiting mark (D9).
+    r.send(Command::ViewedLatest {
+        channel: "D1".into(),
+    });
+    r.settle().await;
+    r.send(Command::ScrolledAway {
+        channel: "D1".into(),
+    });
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert!(!calls.lock().unwrap().iter().any(|c| c.starts_with("mark")));
+    assert!(row(&r.core.view(), "D1").unread);
 }
 
 #[tokio::test(start_paused = true)]

@@ -6,6 +6,7 @@ mod emoji_alias;
 mod model;
 mod mrkdwn;
 mod realtime;
+mod rows;
 mod source;
 mod sync;
 mod tz;
