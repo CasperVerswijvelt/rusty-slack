@@ -10,6 +10,7 @@ publish = false
 
 [workspace.dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "f3cee293cb21811a1c86791a64a5d9657577ac18" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "f3cee293cb21811a1c86791a64a5d9657577ac18" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 serde = { version = "1", features = ["derive"] }

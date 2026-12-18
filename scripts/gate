@@ -6,6 +6,8 @@ cd "$(dirname "$0")/.."
 fast() {
   cargo fmt --all --check
   cargo clippy --workspace --all-targets -- -D warnings
+  # The sign-in helper is behind a feature the workspace run skips.
+  cargo clippy -p slack-auth --all-targets --features signin -- -D warnings
 }
 
 case "${1:-}" in

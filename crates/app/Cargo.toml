@@ -7,10 +7,12 @@ publish.workspace = true
 
 [dependencies]
 rune.workspace = true
+rune-kit.workspace = true
 slack-core.workspace = true
 slack-auth.workspace = true
 tokio.workspace = true
 directories.workspace = true
+chrono-tz.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

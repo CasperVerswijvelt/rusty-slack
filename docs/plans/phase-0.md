@@ -25,6 +25,8 @@ Out (later phases, in this order unless Casper reorders):
 - Ruling (Casper): phase 0 supports light and dark mode, following the macOS appearance through Rune's `system_dark`, with Slack's default Aubergine colours per mode. Colours are theme tokens in one place in `crates/app`, each with a light and a dark value from `docs/reference/slack-ui.md`. Casper's own purple and green theme in the shots is recorded as "Casper's theme" only.
 - Phase 0 builds the workspace rail, the sidebar and the read-only message list. Composer and thread panel are measured in T6 ref for later phases, not built.
 - Default: `rune-kit` (same Rune git repo and pinned rev) may be added to `crates/app` by T6 for `rune_kit::shell::SplitView`; T1 found it is a separate crate.
+- Default (open for Casper): the shots look like Slack at about 80% zoom (sidebar row 22.5 px vs Slack's 28). T6 builds at Slack's 100% size: geometry = `slack-ui.md` value / 0.8, through one zoom constant in the theme module, so 80% is a one-line change. The snap check scales the reference the same way.
+- T6 is split into T6a (scripts, theme tokens, app shell and Core wiring), T6b (sidebar, rail, message list, states, sign-in screen, test), T6c (snaps, compare script, gate smoke, CI, numbers, Rune gaps). One review and one full gate for the branch.
 - Default: T6 also fixes two T1 script gaps: the pre-commit hook gates the main checkout instead of the committing worktree, and `scripts/gate fast` clippy skips the `signin` feature (the helper is never linted).
 - Sidebar order: channels alphabetical, then DMs and group DMs by most recent activity. Unread rows bold, mention count as a badge (default).
 - Message grouping: same author within 5 minutes hides the header. Day separator when the local date changes (default).
@@ -183,6 +185,7 @@ Model: opus
 - Acceptance: both docs exist with numbers in px at 1x; `git check-ignore reference-shots/x.png` succeeds; no shot is tracked.
 
 ### T6. `rusty-slack` app
+- [x] T6a done
 
 - Files: `crates/app/src/{main,ui/*}.rs`, `scripts/gate` (fill the snap smoke).
 - UI task check:

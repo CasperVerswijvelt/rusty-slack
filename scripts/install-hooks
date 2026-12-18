@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
-# Installs the git pre-commit hook that runs the fast gate.
+# Installs the git pre-commit hook that runs the fast gate of the checkout being committed.
 set -euo pipefail
 root="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 hook="$(git -C "$root" rev-parse --git-path hooks/pre-commit)"
 case "$hook" in /*) ;; *) hook="$root/$hook" ;; esac
 mkdir -p "$(dirname "$hook")"
-printf '#!/usr/bin/env bash\nexec "%s/scripts/gate" fast\n' "$root" > "$hook"
+cat > "$hook" <<'HOOK'
+#!/usr/bin/env bash
+# The hook is shared by every worktree: gate the one being committed.
+top="$(git rev-parse --show-toplevel)"
+exec "$top/scripts/gate" fast
+HOOK
 chmod +x "$hook"
 echo "installed $hook"
