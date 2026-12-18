@@ -226,12 +226,17 @@ impl State {
     }
 
     fn set_core(&mut self, core: Core) {
+        self.jump = None;
         self.take_view(core.view());
         self.core = Some(core);
     }
 
     /// Takes a published view. A conversation that just opened gets its composer focused (D18).
     fn take_view(&mut self, view: Arc<ViewState>) {
+        // The sign-in screen takes over: nothing of the old workspace stays open behind it.
+        if matches!(view.status, Status::SignedOut | Status::NoSession) {
+            self.jump = None;
+        }
         if view.selected != self.view.selected {
             // An edit, menu or confirm belongs to the conversation it was opened in.
             self.editing = None;

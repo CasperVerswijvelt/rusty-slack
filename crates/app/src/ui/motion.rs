@@ -25,6 +25,12 @@ impl Motion {
     /// Not motion: how long `--snap --settle` waits for the avatars and previews.
     pub const SNAP_SETTLE: Duration = Duration::from_secs(10);
 
+    /// Not motion: how long the quit hook may flush drafts before the app exits.
+    pub const QUIT_CLEANUP: Duration = Duration::from_secs(3);
+
+    /// Not motion: how far past the media retry interval a failure is aged by `expire_failures`.
+    pub const RETRY_MARGIN: Duration = Duration::from_secs(1);
+
     /// Swaps and size changes: Material's emphasized curve, the closest single cubic Bezier Rune has
     /// to ease-in-out-cubic-emphasized (which is two segments).
     pub const CURVE: Easing = Easing::cubic(0.2, 0.0, 0.0, 1.0);

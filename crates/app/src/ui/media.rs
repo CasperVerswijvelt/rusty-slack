@@ -16,7 +16,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// Decoded textures kept on the GPU across frames: a screenful of previews and avatars.
 const GPU_RESIDENT: u64 = 128 * 1024 * 1024;
@@ -258,7 +258,7 @@ impl Media {
     /// Makes every failure due a retry (tests).
     pub(super) fn expire_failures(&self) {
         let old = Instant::now()
-            .checked_sub(MEDIA_RETRY_AFTER + Duration::from_secs(1))
+            .checked_sub(MEDIA_RETRY_AFTER + super::motion::Motion::RETRY_MARGIN)
             .expect("clock is past the retry interval");
         for at in self.failed.borrow_mut().values_mut() {
             *at = old;

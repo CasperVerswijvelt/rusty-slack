@@ -297,6 +297,8 @@ fn up_in_empty_reply_composer_edits_last_own_reply() {
 fn composer_emoji_button_inserts_in_the_reply() {
     let mut rt = runtime();
     open_thread(&mut rt);
+    // The demo prefills a channel draft: it must stay as it is.
+    let channel_draft = rt.state.composer_text().to_string();
     key(&mut rt, Key::Text("ok ".into()), Mods::NONE);
     rt.click("thread-composer-emoji");
     settle(&mut rt);
@@ -306,5 +308,5 @@ fn composer_emoji_button_inserts_in_the_reply() {
         .clone();
     key(&mut rt, Key::Enter, Mods::NONE);
     assert_eq!(rt.state.thread_composer_text(), format!("ok :{first}:"));
-    assert_eq!(rt.state.composer_text(), "");
+    assert_eq!(rt.state.composer_text(), channel_draft);
 }

@@ -152,5 +152,22 @@ fn cmd_k_ignored_on_sign_in() {
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);
     key(&mut rt, Key::Command('k'), Mods::CMD);
+    assert!(!rt.state.overlay_open(), "no switcher state on sign-in");
     assert!(!has_key(&rt, "quick-switcher"));
+}
+
+#[test]
+fn switcher_closed_after_session_expires() {
+    let mut rt = demo_runtime();
+    rt.on_key = Some(ui::on_key);
+    key(&mut rt, Key::Command('k'), Mods::CMD);
+    assert!(rt.state.overlay_open());
+    let ready = std::sync::Arc::new(rt.state.view_state().clone());
+    let mut out = rt.state.view_state().clone();
+    out.status = slack_core::Status::SignedOut;
+    rt.state.publish_view(std::sync::Arc::new(out));
+    assert!(!rt.state.overlay_open(), "closed when sign-in takes over");
+    // Signing in again must not bring the old switcher back.
+    rt.state.publish_view(ready);
+    assert!(!rt.state.overlay_open());
 }
