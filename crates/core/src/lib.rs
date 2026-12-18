@@ -24,6 +24,7 @@ pub use source::{SlackSource, Source};
 pub use sync::{Command, Core, Status, ViewState};
 pub use tz::{system_tz, tz_from};
 pub use view::{
-    ChannelKind, ChannelRow, MessageRow, ReactionRow, RowContext, SendState, SidebarSection,
-    ThreadView, badge_text, initial, message_rows, reply_label, sidebar,
+    ChannelKind, ChannelRow, FileRow, ImagePreview, MessageRow, ReactionRow, RowContext, SendState,
+    SidebarSection, ThreadView, badge_text, initial, message_rows, reply_label, sidebar,
+    size_label,
 };

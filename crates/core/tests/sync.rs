@@ -522,6 +522,7 @@ fn open_channel_shows_cache_then_fetched() {
         thread_ts: None,
         latest_reply: None,
         reactions: vec![],
+        files: vec![],
     };
     store
         .put_messages(
@@ -586,6 +587,7 @@ fn cached_msg(channel: &str, ts: &str, text: &str) -> MessageRecord {
         thread_ts: None,
         latest_reply: None,
         reactions: vec![],
+        files: vec![],
     }
 }
 
@@ -809,6 +811,7 @@ fn sidebar_shows_before_peers_resolve() {
             name: "u1".into(),
             real_name: String::new(),
             display_name: "Cached U1".into(),
+            avatar_url: None,
         }])
         .unwrap();
     let (core, rx) = start(store, f);
@@ -1144,7 +1147,7 @@ fn demo_start_is_complete_and_selects_firehose() {
     assert_eq!(v.channel_title, "#firehose");
     assert_eq!(v.messages.len(), 10_000);
     assert_eq!(v.sections.len(), 2);
-    assert_eq!(v.sections[0].rows.len(), 4);
+    assert_eq!(v.sections[0].rows.len(), 5);
     assert_eq!(v.sections[1].rows.len(), 3);
     let firehose = v.sections[0]
         .rows
@@ -1825,6 +1828,63 @@ fn demo_runs_through_the_normal_loop() {
     core.send(Command::OpenChannel(general.clone()));
     let v = wait_for(&core, &rx, |v| v.status == Status::Ready);
     assert_eq!(v.workspace_name, "Demo workspace");
+}
+
+#[test]
+fn demo_design_channel_has_images() {
+    let (core, rx) = start_demo();
+    let v = core.view();
+    // Every DM row shows its person's avatar.
+    let dms: Vec<_> = v.sections[1]
+        .rows
+        .iter()
+        .filter(|r| r.kind == ChannelKind::Im)
+        .collect();
+    assert!(!dms.is_empty());
+    for r in dms {
+        let key = r.avatar.as_ref().expect("dm avatar");
+        assert!(key.0.starts_with("demo:avatar-"), "{key:?}");
+    }
+    let design = demo_id(&v, "design");
+    core.send(Command::OpenChannel(design.clone()));
+    let v = wait_for(&core, &rx, |v| {
+        v.selected.as_deref() == Some(&design) && !v.messages.is_empty()
+    });
+    assert!(v.messages.iter().all(|r| {
+        r.avatar
+            .as_ref()
+            .is_some_and(|k| k.0.starts_with("demo:avatar-"))
+    }));
+    let images: Vec<_> = v
+        .messages
+        .iter()
+        .flat_map(|r| &r.files)
+        .filter_map(|f| f.preview.as_ref())
+        .collect();
+    let cards = v
+        .messages
+        .iter()
+        .flat_map(|r| &r.files)
+        .filter(|f| f.preview.is_none())
+        .count();
+    let n = v.messages.len();
+    assert!(images.len() >= n / 3 - 1, "{} images in {n}", images.len());
+    assert!(cards >= n / 10 - 1, "{cards} cards in {n}");
+    let mut kinds: Vec<&str> = images.iter().map(|p| p.key.0.as_str()).collect();
+    kinds.sort();
+    kinds.dedup();
+    assert_eq!(
+        kinds,
+        [
+            "demo:image-landscape",
+            "demo:image-portrait",
+            "demo:image-square",
+            "demo:image-wide"
+        ]
+    );
+    for p in images {
+        assert!(p.display_w <= 360 && p.display_h <= 360 && p.display_w.max(p.display_h) == 360);
+    }
 }
 
 #[test]

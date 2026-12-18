@@ -5,7 +5,7 @@ use slack_api::{
     HistoryPage, Media, MediaError, Message, Team, User, UserBoot,
 };
 use slack_core::*;
-use slack_store::{Store, WorkspaceRecord};
+use slack_store::{FileRecord, MessageRecord, Store, WorkspaceRecord};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -213,11 +213,14 @@ struct Run {
 
 impl Run {
     async fn start(f: Fake, media: MediaOptions) -> Run {
+        Run::start_on(store(), f, media).await
+    }
+
+    async fn start_on(store: Store, f: Fake, media: MediaOptions) -> Run {
         let n = Arc::new(Notify::new());
         let notify = n.clone();
-        let core = Core::start_in_runtime(store(), f, chrono_tz::UTC, media, move || {
-            notify.notify_one()
-        });
+        let core =
+            Core::start_in_runtime(store, f, chrono_tz::UTC, media, move || notify.notify_one());
         let run = Run { core, n };
         run.until(|_, v| v.status == Status::Ready).await;
         run
@@ -477,6 +480,73 @@ async fn download_writes_to_given_dir() {
     assert_eq!(download(&run, "F9").await, DownloadState::Failed);
     assert_eq!(names(&dir), ["report (1).pdf", "report.pdf"]);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn download_finds_stored_message() {
+    let dir = temp_dir("stored");
+    let url = "https://files.slack.com/files-pri/T1-F1/download/notes.txt";
+    let s = store();
+    s.put_messages(
+        "C1",
+        &[MessageRecord {
+            channel: "C1".into(),
+            ts: TS.into(),
+            user: Some(ME.into()),
+            text: "cached".into(),
+            edited: false,
+            reply_count: 0,
+            subtype: None,
+            author_name: None,
+            thread_ts: None,
+            latest_reply: None,
+            reactions: vec![],
+            files: vec![FileRecord {
+                id: "F1".into(),
+                name: Some("notes.txt".into()),
+                mimetype: Some("text/plain".into()),
+                url_private_download: Some(url.into()),
+                ..FileRecord::default()
+            }],
+        }],
+    )
+    .unwrap();
+    let f = Fake {
+        media: [(url.to_string(), (b"notes".to_vec(), None))].into(),
+        ..Fake::default()
+    };
+    let run = Run::start_on(
+        s,
+        f,
+        MediaOptions {
+            downloads_dir: Some(dir.clone()),
+            ..MediaOptions::default()
+        },
+    )
+    .await;
+    // The conversation is not open: the file is found in the cache.
+    assert_eq!(download(&run, "F1").await, DownloadState::Done);
+    assert_eq!(std::fs::read(dir.join("notes.txt")).unwrap(), b"notes");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn media_arrival_keeps_message_rows() {
+    let url = "https://files.slack.com/a.png";
+    let f = Fake {
+        media: [png(url, b"img")].into(),
+        files: vec![file("F1", "f.pdf", url)],
+        ..Fake::default()
+    };
+    let run = Run::start(f, MediaOptions::default()).await;
+    run.core.send(Command::OpenChannel("C1".into()));
+    run.until(|_, v| v.messages.len() == 1).await;
+    let before = run.core.view().messages[0].clone();
+    let g0 = run.core.media_generation();
+    run.core.send(Command::LoadMedia(key(url)));
+    assert!(matches!(run.settled(&key(url)).await, MediaState::Ready(_)));
+    assert!(run.core.media_generation() > g0);
+    assert!(Arc::ptr_eq(&before, &run.core.view().messages[0]));
 }
 
 #[tokio::test]

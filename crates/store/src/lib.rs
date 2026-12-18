@@ -4,8 +4,8 @@ mod records;
 mod schema;
 
 pub use records::{
-    ConversationKind, ConversationRecord, MessageRecord, ReactionRecord, UserRecord,
-    WorkspaceRecord,
+    ConversationKind, ConversationRecord, FileRecord, MessageRecord, ReactionRecord, ThumbRecord,
+    UserRecord, WorkspaceRecord,
 };
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
@@ -20,7 +20,7 @@ pub enum Error {
     BadTs(String),
     #[error("corrupt cache row: {0}")]
     Corrupt(&'static str),
-    #[error("reactions json: {0}")]
+    #[error("reactions or files json: {0}")]
     Json(#[from] serde_json::Error),
 }
 
@@ -52,13 +52,17 @@ fn ts_key(ts: &str) -> Result<i64> {
 const TOP_LEVEL: &str = "(thread_ts IS NULL OR thread_ts = ts OR subtype = 'thread_broadcast')";
 
 const MESSAGE_COLS: &str = "channel, ts, user, text, edited, reply_count, subtype, author_name, \
-                            thread_ts, latest_reply, reactions";
+                            thread_ts, latest_reply, reactions, files";
+
+/// Column `i` read as JSON.
+fn json_col<T: serde::de::DeserializeOwned>(r: &rusqlite::Row, i: usize) -> rusqlite::Result<T> {
+    let text: String = r.get(i)?;
+    serde_json::from_str(&text).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, Box::new(e))
+    })
+}
 
 fn message_from_row(r: &rusqlite::Row) -> rusqlite::Result<MessageRecord> {
-    let reactions: String = r.get(10)?;
-    let reactions = serde_json::from_str(&reactions).map_err(|e| {
-        rusqlite::Error::FromSqlConversionFailure(10, rusqlite::types::Type::Text, Box::new(e))
-    })?;
     Ok(MessageRecord {
         channel: r.get(0)?,
         ts: r.get(1)?,
@@ -70,7 +74,8 @@ fn message_from_row(r: &rusqlite::Row) -> rusqlite::Result<MessageRecord> {
         author_name: r.get(7)?,
         thread_ts: r.get(8)?,
         latest_reply: r.get(9)?,
-        reactions,
+        reactions: json_col(r, 10)?,
+        files: json_col(r, 11)?,
     })
 }
 
@@ -204,11 +209,17 @@ impl Store {
         let tx = self.conn.unchecked_transaction()?;
         {
             let mut st = tx.prepare(
-                "INSERT OR REPLACE INTO users (id, name, real_name, display_name)
-                 VALUES (?1, ?2, ?3, ?4)",
+                "INSERT OR REPLACE INTO users (id, name, real_name, display_name, avatar_url)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
             )?;
             for r in u {
-                st.execute(params![r.id, r.name, r.real_name, r.display_name])?;
+                st.execute(params![
+                    r.id,
+                    r.name,
+                    r.real_name,
+                    r.display_name,
+                    r.avatar_url
+                ])?;
             }
         }
         tx.commit()?;
@@ -222,7 +233,7 @@ impl Store {
         }
         let marks = vec!["?"; ids.len()].join(",");
         let mut st = self.conn.prepare(&format!(
-            "SELECT id, name, real_name, display_name FROM users WHERE id IN ({marks}) ORDER BY id"
+            "SELECT id, name, real_name, display_name, avatar_url FROM users WHERE id IN ({marks}) ORDER BY id"
         ))?;
         let rows = st.query_map(params_from_iter(ids), |r| {
             Ok(UserRecord {
@@ -230,6 +241,7 @@ impl Store {
                 name: r.get(1)?,
                 real_name: r.get(2)?,
                 display_name: r.get(3)?,
+                avatar_url: r.get(4)?,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -300,6 +312,18 @@ impl Store {
         ))?;
         let rows = st.query_map(params![channel, thread_ts], message_from_row)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Message `ts` of `channel`, reply or not.
+    pub fn message(&self, channel: &str, ts: &str) -> Result<Option<MessageRecord>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!("SELECT {MESSAGE_COLS} FROM messages WHERE channel = ?1 AND ts = ?2"),
+                params![channel, ts],
+                message_from_row,
+            )
+            .optional()?)
     }
 
     pub fn delete_message(&self, channel: &str, ts: &str) -> Result<()> {
@@ -399,8 +423,8 @@ fn insert_messages(
     let mut st = tx.prepare(
         "INSERT OR REPLACE INTO messages
          (channel, ts, ts_key, user, text, edited, reply_count, subtype, author_name,
-          thread_ts, latest_reply, reactions)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+          thread_ts, latest_reply, reactions, files)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
     )?;
     for (r, key) in m.iter().zip(keys) {
         st.execute(params![
@@ -416,6 +440,7 @@ fn insert_messages(
             r.thread_ts,
             r.latest_reply,
             serde_json::to_string(&r.reactions)?,
+            serde_json::to_string(&r.files)?,
         ])?;
     }
     Ok(())

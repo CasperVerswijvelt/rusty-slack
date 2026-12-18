@@ -63,6 +63,10 @@ fn unicode(base: &str, tone: Option<emojis::SkinTone>) -> Option<String> {
 pub trait NameLookup {
     fn user(&self, id: &str) -> Option<String>;
     fn channel(&self, id: &str) -> Option<String>;
+    /// The user's profile image URL.
+    fn avatar(&self, _id: &str) -> Option<String> {
+        None
+    }
 }
 
 pub fn parse_mrkdwn(text: &str, names: &impl NameLookup) -> Vec<Span> {

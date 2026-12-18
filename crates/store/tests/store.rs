@@ -13,6 +13,7 @@ fn msg(ts: &str, text: &str) -> MessageRecord {
         thread_ts: None,
         latest_reply: None,
         reactions: vec![],
+        files: vec![],
     }
 }
 
@@ -148,6 +149,7 @@ fn conversations_roundtrip_with_counts() {
         name: "a".into(),
         real_name: "A B".into(),
         display_name: "ab".into(),
+        avatar_url: Some("https://avatars.slack-edge.com/a_72.png".into()),
     };
     s.put_users(std::slice::from_ref(&u)).unwrap();
     assert_eq!(s.users(&["U1".into(), "U9".into()]).unwrap(), vec![u]);
@@ -241,7 +243,7 @@ fn parent(ts: &str, text: &str) -> MessageRecord {
 }
 
 #[test]
-fn schema_v2_cache_resets_to_v3() {
+fn old_schema_cache_resets() {
     let path = std::env::temp_dir().join(format!("slack-store-v2-{}.sqlite", std::process::id()));
     let _ = std::fs::remove_file(&path);
     {
@@ -262,7 +264,7 @@ fn schema_v2_cache_resets_to_v3() {
     let v: i32 = c
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 3);
+    assert_eq!(v, 4);
     drop(c);
     let _ = std::fs::remove_file(&path);
 }
@@ -512,4 +514,58 @@ fn replace_thread_keeps_rows_beyond_fetched_range_and_broadcasts() {
         .map(|m| m.text)
         .collect();
     assert_eq!(got, ["parent", "r1", "broadcast", "r2", "past the cap"]);
+}
+
+#[test]
+fn files_survive_store_roundtrip() {
+    let s = Store::open_in_memory().unwrap();
+    let mut m = parent("100.000001", "see attached");
+    m.files = vec![
+        FileRecord {
+            id: "F1".into(),
+            name: Some("shot.png".into()),
+            title: Some("Shot".into()),
+            mimetype: Some("image/png".into()),
+            filetype: Some("png".into()),
+            size: Some(1_234_567),
+            url_private: Some("https://files.slack.com/files-pri/T1-F1/shot.png".into()),
+            url_private_download: Some(
+                "https://files.slack.com/files-pri/T1-F1/download/shot.png".into(),
+            ),
+            thumbs: vec![
+                ThumbRecord {
+                    size: 360,
+                    url: "https://files.slack.com/t360.png".into(),
+                    w: Some(360),
+                    h: Some(270),
+                },
+                ThumbRecord {
+                    size: 720,
+                    url: "https://files.slack.com/t720.png".into(),
+                    w: None,
+                    h: None,
+                },
+            ],
+            original_w: Some(1440),
+            original_h: Some(1080),
+        },
+        FileRecord {
+            id: "F2".into(),
+            ..FileRecord::default()
+        },
+    ];
+    let mut r = reply("100.000002", "100.000001", "and this");
+    r.files = vec![FileRecord {
+        id: "F3".into(),
+        filetype: Some("pdf".into()),
+        ..FileRecord::default()
+    }];
+    s.put_messages("C1", &[m.clone(), r.clone()]).unwrap();
+    assert_eq!(s.latest_messages("C1", 1).unwrap(), vec![m.clone()]);
+    assert_eq!(
+        s.thread_messages("C1", "100.000001").unwrap(),
+        vec![m.clone(), r.clone()]
+    );
+    assert_eq!(s.message("C1", "100.000002").unwrap(), Some(r));
+    assert_eq!(s.message("C1", "9.000001").unwrap(), None);
 }

@@ -57,8 +57,6 @@ pub(crate) struct Model {
     pub recent_posts: VecDeque<(String, String)>,
     /// When a message last asked for a sync for a conversation the sidebar lacks, by id.
     pub unknown_synced: HashMap<String, Instant>,
-    /// Files of fetched messages, by (channel, ts), for downloads.
-    pub files: HashMap<(String, String), Vec<slack_api::File>>,
     /// Downloads by file id.
     pub downloads: HashMap<String, DownloadState>,
 }
@@ -224,33 +222,6 @@ impl Model {
         }
     }
 
-    /// Remembers the files of fetched messages of `channel`; a message without files drops
-    /// its entry.
-    pub fn note_files(&mut self, channel: &str, msgs: &[slack_api::Message]) {
-        for m in msgs {
-            let key = (channel.to_string(), m.ts.clone());
-            if m.files.is_empty() {
-                self.files.remove(&key);
-            } else {
-                self.files.insert(key, m.files.clone());
-            }
-        }
-    }
-
-    /// Forgets the files of deleted message `ts`.
-    pub fn forget_files(&mut self, channel: &str, ts: &str) {
-        self.files.remove(&(channel.to_string(), ts.to_string()));
-    }
-
-    /// File `id` of message `ts` in `channel`, when that message is loaded.
-    pub fn file(&self, channel: &str, ts: &str, id: &str) -> Option<&slack_api::File> {
-        self.find(channel, ts)?;
-        self.files
-            .get(&(channel.to_string(), ts.to_string()))?
-            .iter()
-            .find(|f| f.id == id)
-    }
-
     /// Bumps the channel names count when a name the rows may show changed.
     fn track_channel_names(&mut self) {
         let now = self
@@ -294,6 +265,7 @@ impl Model {
                 thread_ts,
                 latest_reply: None,
                 reactions: Vec::new(),
+                files: Vec::new(),
             },
             broadcast,
             failed: false,
@@ -870,6 +842,9 @@ impl NameLookup for Names<'_> {
     }
     fn channel(&self, id: &str) -> Option<String> {
         self.channels.get(id).map(|s| s.to_string())
+    }
+    fn avatar(&self, id: &str) -> Option<String> {
+        self.users.get(id)?.avatar_url.clone()
     }
 }
 

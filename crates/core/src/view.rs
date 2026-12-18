@@ -1,9 +1,10 @@
 //! Rows ready to draw.
 
 use crate::compose::edit_text;
+use crate::media::MediaKey;
 use crate::mrkdwn::{EmojiRef, NameLookup, Span, emoji_ref, parse_mrkdwn};
 use chrono::{DateTime, TimeZone};
-use slack_store::{ConversationKind, ConversationRecord, MessageRecord};
+use slack_store::{ConversationKind, ConversationRecord, FileRecord, MessageRecord};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +22,8 @@ pub struct ChannelRow {
     pub kind: ChannelKind,
     pub unread: bool,
     pub mentions: u32,
+    /// A direct message's person.
+    pub avatar: Option<MediaKey>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -40,6 +43,9 @@ pub struct MessageRow {
     pub edited: bool,
     pub reply_count: u32,
     pub reactions: Vec<ReactionRow>,
+    /// The author's profile image.
+    pub avatar: Option<MediaKey>,
+    pub files: Vec<FileRow>,
     /// Written by the signed-in user.
     pub is_own: bool,
     /// Your own message only: what the edit field starts with ([`crate::edit_text`] of the raw text).
@@ -63,6 +69,27 @@ pub struct ReactionRow {
     pub count: u32,
     /// The signed-in user reacted with it.
     pub mine: bool,
+}
+
+/// A file attached to a message: an image preview, or a card with name, size and type.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FileRow {
+    pub id: String,
+    pub name: String,
+    /// "1.2 MB"; empty when the size is not known.
+    pub size_label: String,
+    /// "PDF", "PNG", "Zip".
+    pub kind_label: String,
+    /// Set for an image that can be shown inline.
+    pub preview: Option<ImagePreview>,
+}
+
+/// An inline image: what to load and the box it is drawn in, in logical px at 100% zoom.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImagePreview {
+    pub key: MediaKey,
+    pub display_w: u32,
+    pub display_h: u32,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -269,6 +296,12 @@ pub(crate) fn build_row(
                     .is_some_and(|me| r.users.iter().any(|u| u == me)),
             })
             .collect(),
+        avatar: m
+            .user
+            .as_deref()
+            .and_then(|u| names.avatar(u))
+            .map(MediaKey),
+        files: m.files.iter().map(file_row).collect(),
         is_own: is_own(m, ctx),
         edit_text: is_own(m, ctx).then(|| edit_text(&m.text)),
         broadcast: m.subtype.as_deref() == Some("thread_broadcast"),
@@ -293,6 +326,7 @@ pub fn sidebar(convs: &[ConversationRecord], names: &impl NameLookup) -> Vec<Sid
         kind,
         unread: c.unread,
         mentions: c.mentions,
+        avatar: None,
     };
     let mut channels: Vec<_> = convs
         .iter()
@@ -331,7 +365,14 @@ pub fn sidebar(convs: &[ConversationRecord], names: &impl NameLookup) -> Vec<Sid
                     Some(p) => names.user(p).unwrap_or_else(|| p.clone()),
                     None => c.name.clone(),
                 };
-                row(c, name, ChannelKind::Im)
+                ChannelRow {
+                    avatar: c
+                        .dm_peer
+                        .as_deref()
+                        .and_then(|p| names.avatar(p))
+                        .map(MediaKey),
+                    ..row(c, name, ChannelKind::Im)
+                }
             }
             _ => {
                 let name = if c.mpim_members.is_empty() {
@@ -355,6 +396,129 @@ pub fn sidebar(convs: &[ConversationRecord], names: &impl NameLookup) -> Vec<Sid
         });
     }
     sections
+}
+
+/// The largest image preview box side (ruling 4).
+const PREVIEW_MAX: u32 = 360;
+
+fn file_row(f: &FileRecord) -> FileRow {
+    let name = [&f.title, &f.name]
+        .into_iter()
+        .flatten()
+        .find(|s| !s.trim().is_empty())
+        .cloned()
+        .unwrap_or_else(|| "Untitled".into());
+    FileRow {
+        id: f.id.clone(),
+        name,
+        size_label: f.size.map(size_label).unwrap_or_default(),
+        kind_label: kind_label(f.filetype.as_deref(), f.mimetype.as_deref()).into(),
+        preview: preview(f),
+    }
+}
+
+/// Mimetypes shown inline from the original when Slack gave no thumbnail.
+const INLINE: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+/// The preview of an image file: the image fit in a [`PREVIEW_MAX`] square, never upscaled,
+/// drawn from the smallest thumbnail that covers that box at 2x, else the largest one.
+fn preview(f: &FileRecord) -> Option<ImagePreview> {
+    let mime = f.mimetype.as_deref()?;
+    if !mime.starts_with("image/") {
+        return None;
+    }
+    let largest = f.thumbs.iter().max_by_key(|t| t.size);
+    let (w, h) = match (f.original_w, f.original_h) {
+        (Some(w), Some(h)) => (w, h),
+        _ => largest.and_then(|t| t.w.zip(t.h))?,
+    };
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let scale = (PREVIEW_MAX as f64 / w.max(h) as f64).min(1.0);
+    let display_w = ((w as f64 * scale).round() as u32).max(1);
+    let display_h = ((h as f64 * scale).round() as u32).max(1);
+    let covers = |t: &&slack_store::ThumbRecord| {
+        t.w.is_some_and(|tw| tw >= 2 * display_w) && t.h.is_some_and(|th| th >= 2 * display_h)
+    };
+    let url = f
+        .thumbs
+        .iter()
+        .filter(covers)
+        .min_by_key(|t| t.size)
+        .or(largest)
+        .map(|t| t.url.clone())
+        .or_else(|| f.url_private.clone().filter(|_| INLINE.contains(&mime)))?;
+    Some(ImagePreview {
+        key: MediaKey(url),
+        display_w,
+        display_h,
+    })
+}
+
+/// A file size as Slack shows it: "340 KB", "1.2 MB" (1024-based, one decimal below 10).
+pub fn size_label(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut v = bytes as f64;
+    let mut unit = 0;
+    while v >= 1024.0 && unit < UNITS.len() - 1 {
+        v /= 1024.0;
+        unit += 1;
+    }
+    if unit > 0 && v < 10.0 {
+        let tenths = (v * 10.0).round() / 10.0;
+        if tenths < 10.0 {
+            let text = format!("{tenths:.1}");
+            let text = text.strip_suffix(".0").unwrap_or(&text);
+            return format!("{text} {}", UNITS[unit]);
+        }
+    }
+    let mut n = v.round();
+    if n >= 1024.0 && unit < UNITS.len() - 1 {
+        n = 1.0;
+        unit += 1;
+    }
+    format!("{} {}", n as u64, UNITS[unit])
+}
+
+/// A short file type label from Slack's `filetype`, else the mimetype's family.
+fn kind_label(filetype: Option<&str>, mimetype: Option<&str>) -> &'static str {
+    let known = match filetype.unwrap_or("") {
+        "pdf" => "PDF",
+        "png" => "PNG",
+        "jpg" | "jpeg" => "JPEG",
+        "gif" => "GIF",
+        "webp" => "WebP",
+        "heic" => "HEIC",
+        "svg" => "SVG",
+        "zip" => "Zip",
+        "gzip" | "tgz" => "GZip",
+        "doc" | "docx" => "Word Document",
+        "xls" | "xlsx" => "Excel Spreadsheet",
+        "ppt" | "pptx" => "PowerPoint Presentation",
+        "key" => "Keynote",
+        "pages" => "Pages",
+        "numbers" => "Numbers",
+        "mp4" => "MP4",
+        "mov" => "QuickTime",
+        "mp3" => "MP3",
+        "csv" => "CSV",
+        "json" => "JSON",
+        "html" => "HTML",
+        "markdown" | "md" => "Markdown",
+        "text" | "txt" => "Plain Text",
+        _ => "",
+    };
+    if !known.is_empty() {
+        return known;
+    }
+    match mimetype.and_then(|m| m.split('/').next()) {
+        Some("image") => "Image",
+        Some("video") => "Video",
+        Some("audio") => "Audio",
+        Some("text") => "Text",
+        _ => "File",
+    }
 }
 
 #[cfg(test)]

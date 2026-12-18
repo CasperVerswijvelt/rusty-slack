@@ -11,8 +11,8 @@ use chrono_tz::Tz;
 use slack_api::{ConversationCounts, Counts, User, UserBoot};
 use slack_auth::{SessionStore, StoredSession};
 use slack_store::{
-    ConversationKind, ConversationRecord, MessageRecord, ReactionRecord, Store, UserRecord,
-    WorkspaceRecord,
+    ConversationKind, ConversationRecord, FileRecord, MessageRecord, ReactionRecord, Store,
+    ThumbRecord, UserRecord, WorkspaceRecord,
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -1150,7 +1150,6 @@ pub(crate) async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: St
             .source
             .conversation_history(&id, HISTORY_LIMIT as u32, None)
             .await?;
-        ctx.model.lock().unwrap().note_files(&id, &page.messages);
         let recs = records(&id, page.messages);
         // The page covers everything from its oldest message on, or the
         // whole history when there is no more.
@@ -1236,7 +1235,6 @@ async fn older_page<S: SlackSource + 'static>(
             return Err(e.into());
         }
     };
-    ctx.model.lock().unwrap().note_files(id, &page.messages);
     let recs = records(id, page.messages);
     let more = page.has_more && !recs.is_empty();
     let cached_older = {
@@ -1318,7 +1316,6 @@ async fn fetch_thread_inner<S: SlackSource + 'static>(
             _ => break page.has_more,
         }
     };
-    ctx.model.lock().unwrap().note_files(channel, &msgs);
     let mut recs = records(channel, msgs);
     let mut kept = 0;
     recs.retain(|m| {
@@ -1384,6 +1381,7 @@ pub(crate) fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<Messa
                     users: r.users,
                 })
                 .collect(),
+            files: m.files.into_iter().map(file_record).collect(),
         })
         .collect();
     recs.sort_by_key(|m| ts_num(&m.ts));
@@ -1422,6 +1420,38 @@ fn user_record(u: User) -> UserRecord {
         name: u.name,
         real_name: u.real_name.unwrap_or_default(),
         display_name: u.display_name.unwrap_or_default(),
+        avatar_url: u.avatar_url,
+    }
+}
+
+fn file_record(f: slack_api::File) -> FileRecord {
+    let thumbs = [
+        (360, f.thumb_360, f.thumb_360_w, f.thumb_360_h),
+        (480, f.thumb_480, f.thumb_480_w, f.thumb_480_h),
+        (720, f.thumb_720, f.thumb_720_w, f.thumb_720_h),
+    ]
+    .into_iter()
+    .filter_map(|(size, url, w, h)| {
+        Some(ThumbRecord {
+            size,
+            url: url?,
+            w,
+            h,
+        })
+    })
+    .collect();
+    FileRecord {
+        id: f.id,
+        name: f.name,
+        title: f.title,
+        mimetype: f.mimetype,
+        filetype: f.filetype,
+        size: f.size,
+        url_private: f.url_private,
+        url_private_download: f.url_private_download,
+        thumbs,
+        original_w: f.original_w,
+        original_h: f.original_h,
     }
 }
 

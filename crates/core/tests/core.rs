@@ -1,6 +1,8 @@
 use chrono::{TimeZone, Utc};
 use slack_core::*;
-use slack_store::{ConversationKind, ConversationRecord, MessageRecord, ReactionRecord};
+use slack_store::{
+    ConversationKind, ConversationRecord, FileRecord, MessageRecord, ReactionRecord, ThumbRecord,
+};
 
 struct Names;
 impl NameLookup for Names {
@@ -13,6 +15,9 @@ impl NameLookup for Names {
     }
     fn channel(&self, id: &str) -> Option<String> {
         (id == "C1").then(|| "general".into())
+    }
+    fn avatar(&self, id: &str) -> Option<String> {
+        (id == "U2").then(|| "https://avatars.slack-edge.com/bob_72.png".into())
     }
 }
 
@@ -171,6 +176,7 @@ fn msg(ts: i64, user: Option<&str>, text: &str) -> MessageRecord {
         thread_ts: None,
         latest_reply: None,
         reactions: vec![],
+        files: vec![],
     }
 }
 fn utc(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> i64 {
@@ -438,7 +444,8 @@ fn dm_row_uses_display_name() {
             name: "Bob B".into(),
             kind: ChannelKind::Im,
             unread: true,
-            mentions: 2
+            mentions: 2,
+            avatar: Some(MediaKey("https://avatars.slack-edge.com/bob_72.png".into())),
         }
     );
 }
@@ -568,4 +575,184 @@ fn edit_changed_compares_what_would_be_sent() {
     assert!(edit_changed(raw, "a < b & <@U2>"));
     assert!(edit_changed(raw, "a &lt; b & <@U1>"));
     assert!(edit_changed(raw, "  "));
+}
+
+#[test]
+fn row_has_avatar_key() {
+    let rows = rows_for(
+        &[
+            msg(1000, Some("U2"), "known"),
+            msg(1010, Some("U1"), "no avatar"),
+            msg(1020, None, "bot"),
+        ],
+        None,
+    );
+    let keys: Vec<_> = rows.iter().map(|r| r.avatar.clone()).collect();
+    assert_eq!(
+        keys,
+        [
+            Some(MediaKey("https://avatars.slack-edge.com/bob_72.png".into())),
+            None,
+            None
+        ]
+    );
+}
+
+/// An image file of `w` x `h` px with Slack's thumbnails up to `largest` px.
+fn image(id: &str, w: u32, h: u32, largest: u32) -> FileRecord {
+    let thumbs = [360, 480, 720]
+        .into_iter()
+        .filter(|&s| s <= largest)
+        .map(|s| {
+            // A thumbnail fits an `s` square and is never larger than the image.
+            let scale = (s as f64 / w.max(h) as f64).min(1.0);
+            ThumbRecord {
+                size: s,
+                url: format!("https://files.slack.com/{id}_{s}.png"),
+                w: Some((w as f64 * scale).round() as u32),
+                h: Some((h as f64 * scale).round() as u32),
+            }
+        })
+        .collect();
+    FileRecord {
+        id: id.into(),
+        name: Some(format!("{id}.png")),
+        title: Some(format!("{id}.png")),
+        mimetype: Some("image/png".into()),
+        filetype: Some("png".into()),
+        size: Some(345_678),
+        url_private: Some(format!("https://files.slack.com/{id}.png")),
+        url_private_download: Some(format!("https://files.slack.com/download/{id}.png")),
+        thumbs,
+        original_w: Some(w),
+        original_h: Some(h),
+    }
+}
+
+fn file_rows(files: Vec<FileRecord>) -> Vec<FileRow> {
+    let m = MessageRecord {
+        files,
+        ..msg(1000, Some("U1"), "")
+    };
+    rows_for(&[m], None).remove(0).files
+}
+
+fn preview(f: &FileRow) -> (String, u32, u32) {
+    let p = f.preview.as_ref().expect("a preview");
+    (p.key.0.clone(), p.display_w, p.display_h)
+}
+
+#[test]
+fn image_file_preview_box_fits_360() {
+    let rows = file_rows(vec![
+        image("land", 1440, 1080, 720),
+        image("tall", 1080, 1440, 720),
+        image("wide", 1920, 400, 720),
+        // 2x the box is 720 x 480: no thumbnail covers it, the largest is used.
+        image("mid", 600, 400, 480),
+    ]);
+    let got: Vec<_> = rows.iter().map(preview).collect();
+    assert_eq!(
+        got,
+        [
+            ("https://files.slack.com/land_720.png".into(), 360, 270),
+            ("https://files.slack.com/tall_720.png".into(), 270, 360),
+            // 2x is 720 x 150: the 720 thumbnail (720 x 150) covers it.
+            ("https://files.slack.com/wide_720.png".into(), 360, 75),
+            ("https://files.slack.com/mid_480.png".into(), 360, 240),
+        ]
+    );
+    assert_eq!(rows[0].id, "land");
+    assert_eq!(rows[0].name, "land.png");
+    assert_eq!(rows[0].kind_label, "PNG");
+    assert_eq!(rows[0].size_label, "338 KB");
+}
+
+#[test]
+fn preview_never_upscales() {
+    let rows = file_rows(vec![
+        image("small", 200, 100, 360),
+        // Thumbnails are never larger than the image: none covers 2x, the largest is used.
+        image("half", 150, 150, 720),
+    ]);
+    let got: Vec<_> = rows.iter().map(preview).collect();
+    assert_eq!(
+        got,
+        [
+            ("https://files.slack.com/small_360.png".into(), 200, 100),
+            ("https://files.slack.com/half_720.png".into(), 150, 150),
+        ]
+    );
+}
+
+#[test]
+fn non_image_file_has_no_preview() {
+    let pdf = FileRecord {
+        id: "F1".into(),
+        name: Some("report.pdf".into()),
+        title: Some("Q3 report".into()),
+        mimetype: Some("application/pdf".into()),
+        filetype: Some("pdf".into()),
+        size: Some(1_258_291),
+        ..FileRecord::default()
+    };
+    let zip = FileRecord {
+        id: "F2".into(),
+        name: Some("assets.zip".into()),
+        mimetype: Some("application/zip".into()),
+        filetype: Some("zip".into()),
+        ..FileRecord::default()
+    };
+    // An image without any size known cannot reserve its box: a card.
+    let no_size = FileRecord {
+        original_w: None,
+        original_h: None,
+        thumbs: vec![],
+        ..image("u", 1, 1, 0)
+    };
+    let rows = file_rows(vec![pdf, zip, no_size]);
+    assert!(rows.iter().all(|r| r.preview.is_none()));
+    assert_eq!(rows[0].name, "Q3 report");
+    assert_eq!(rows[0].kind_label, "PDF");
+    assert_eq!(rows[0].size_label, "1.2 MB");
+    assert_eq!(rows[1].name, "assets.zip");
+    assert_eq!(rows[1].kind_label, "Zip");
+    assert_eq!(rows[1].size_label, "");
+    assert_eq!(rows[2].kind_label, "PNG");
+}
+
+#[test]
+fn kind_label_from_filetype_then_mimetype() {
+    let kind = |filetype: Option<&str>, mime: Option<&str>| {
+        file_rows(vec![FileRecord {
+            id: "F".into(),
+            filetype: filetype.map(Into::into),
+            mimetype: mime.map(Into::into),
+            ..FileRecord::default()
+        }])
+        .remove(0)
+        .kind_label
+    };
+    assert_eq!(kind(Some("docx"), None), "Word Document");
+    assert_eq!(kind(Some("jpg"), Some("image/jpeg")), "JPEG");
+    assert_eq!(kind(Some("weird"), Some("video/x-thing")), "Video");
+    assert_eq!(kind(None, Some("audio/mpeg")), "Audio");
+    assert_eq!(
+        kind(Some("binary"), Some("application/octet-stream")),
+        "File"
+    );
+    assert_eq!(kind(None, None), "File");
+}
+
+#[test]
+fn size_label_formats() {
+    assert_eq!(size_label(0), "0 B");
+    assert_eq!(size_label(999), "999 B");
+    assert_eq!(size_label(1_024), "1 KB");
+    assert_eq!(size_label(348_160), "340 KB");
+    assert_eq!(size_label(1_048_575), "1 MB");
+    assert_eq!(size_label(1_258_291), "1.2 MB");
+    assert_eq!(size_label(10_485_760), "10 MB");
+    assert_eq!(size_label(15_938_355), "15 MB");
+    assert_eq!(size_label(2_254_857_830), "2.1 GB");
 }

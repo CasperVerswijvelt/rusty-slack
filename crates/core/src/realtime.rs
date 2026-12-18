@@ -176,11 +176,7 @@ pub(crate) fn handle_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event
         Event::Message { channel, message } => on_message(ctx, &channel, message),
         Event::MessageChanged { channel, message } => on_changed(ctx, &channel, message),
         Event::MessageDeleted { channel, ts } => {
-            let removed = {
-                let mut m = ctx.model.lock().unwrap();
-                m.forget_files(&channel, &ts);
-                m.remove(&channel, &ts).is_some()
-            };
+            let removed = ctx.model.lock().unwrap().remove(&channel, &ts).is_some();
             ctx.store
                 .lock()
                 .unwrap()
@@ -267,10 +263,6 @@ fn on_message<S: SlackSource + 'static>(
     channel: &str,
     message: slack_api::Message,
 ) -> Result<bool, SyncError> {
-    ctx.model
-        .lock()
-        .unwrap()
-        .note_files(channel, std::slice::from_ref(&message));
     let Some(rec) = records(channel, vec![message]).pop() else {
         return Ok(false);
     };
@@ -349,10 +341,6 @@ fn on_changed<S: SlackSource + 'static>(
     channel: &str,
     message: slack_api::Message,
 ) -> Result<bool, SyncError> {
-    ctx.model
-        .lock()
-        .unwrap()
-        .note_files(channel, std::slice::from_ref(&message));
     let Some(new) = records(channel, vec![message]).pop() else {
         return Ok(false);
     };
@@ -376,6 +364,7 @@ fn on_changed<S: SlackSource + 'static>(
         if !new.reactions.is_empty() {
             r.reactions = new.reactions.clone();
         }
+        r.files = new.files.clone();
         updated = Some(r.clone());
     });
     let Some(rec) = updated else {

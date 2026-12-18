@@ -56,6 +56,7 @@ fn user(id: &str, display: &str) -> UserRecord {
         name: id.to_lowercase(),
         real_name: String::new(),
         display_name: display.into(),
+        avatar_url: None,
     }
 }
 
@@ -72,6 +73,7 @@ fn rec(secs: i64, user: &str, text: &str) -> MessageRecord {
         thread_ts: None,
         latest_reply: None,
         reactions: Vec::new(),
+        files: vec![],
     }
 }
 

@@ -10,8 +10,8 @@ use slack_api::{
     Team,
 };
 use slack_store::{
-    ConversationKind, ConversationRecord, MessageRecord, ReactionRecord, Store, UserRecord,
-    WorkspaceRecord,
+    ConversationKind, ConversationRecord, FileRecord, MessageRecord, ReactionRecord, Store,
+    ThumbRecord, UserRecord, WorkspaceRecord,
 };
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -123,6 +123,7 @@ fn messages(
             thread_ts: None,
             latest_reply: None,
             reactions: Vec::new(),
+            files: Vec::new(),
         });
         t -= match rng.below(100) {
             0..80 => 10 + rng.below(50),
@@ -184,6 +185,13 @@ pub(crate) fn build() -> Data {
             90,
         ),
         (random, 25, all.clone(), 2, 30),
+        (
+            conv(DESIGN, "design", Channel),
+            DESIGN_COUNT,
+            all.clone(),
+            8,
+            120,
+        ),
         (firehose, FIREHOSE_COUNT, all.clone(), 3, 0),
         (engineering, 30, all.clone(), 4, 240),
         (ada, 12, vec!["UDEMO0", "UDEMO1"], 5, 5),
@@ -216,6 +224,9 @@ pub(crate) fn build() -> Data {
                 reaction("party_parrot", &["UDEMO2"]),
             ];
         }
+        if c.id == DESIGN {
+            attach_files(&mut top);
+        }
         let replies = decorate(&mut top, &authors, seed, plain_tail, broadcast_in);
         if c.unread {
             // The read cursor: unread messages follow it, so the "New" divider shows.
@@ -246,11 +257,13 @@ pub(crate) fn build() -> Data {
     }
     let users = USERS
         .iter()
-        .map(|&(id, name, real, display)| UserRecord {
+        .enumerate()
+        .map(|(n, &(id, name, real, display))| UserRecord {
             id: id.into(),
             name: name.into(),
             real_name: real.into(),
             display_name: display.into(),
+            avatar_url: Some(format!("demo:avatar-{n}")),
         })
         .collect();
     Data {
@@ -261,6 +274,68 @@ pub(crate) fn build() -> Data {
 }
 
 const BROADCAST: &str = "thread_broadcast";
+/// #design: image-heavy, for previews, file cards and the scroll bench (ruling 16).
+const DESIGN: &str = "CDEMODSN";
+const DESIGN_COUNT: usize = 300;
+/// Demo images (`demo_media`): name and size in px.
+const IMAGES: [(&str, u32, u32); 4] = [
+    ("landscape", 720, 540),
+    ("wide", 720, 405),
+    ("portrait", 480, 640),
+    ("square", 600, 600),
+];
+
+/// An image on every third message (cycling through [`IMAGES`]) and a PDF or zip on every
+/// tenth. Images download as their PNG; the PDF and zip have no bytes, so theirs fails.
+fn attach_files(top: &mut [MessageRecord]) {
+    for (i, m) in top.iter_mut().enumerate() {
+        if i % 3 == 0 {
+            let (kind, w, h) = IMAGES[(i / 3) % IMAGES.len()];
+            let key = format!("demo:image-{kind}");
+            let name = format!("{kind}-{i}.png");
+            m.files.push(FileRecord {
+                id: format!("FDEMO{i}I"),
+                name: Some(name.clone()),
+                title: Some(name),
+                mimetype: Some("image/png".into()),
+                filetype: Some("png".into()),
+                size: Some(180_000 + 937 * i as u64),
+                url_private: Some(key.clone()),
+                url_private_download: Some(key.clone()),
+                thumbs: vec![ThumbRecord {
+                    size: 720,
+                    url: key,
+                    w: Some(w),
+                    h: Some(h),
+                }],
+                original_w: Some(w),
+                original_h: Some(h),
+            });
+        }
+        if i % 10 == 0 {
+            let (name, mime, filetype) = if (i / 10) % 2 == 0 {
+                (
+                    format!("Design spec v{}.pdf", i / 10),
+                    "application/pdf",
+                    "pdf",
+                )
+            } else {
+                (format!("icons-{i}.zip"), "application/zip", "zip")
+            };
+            m.files.push(FileRecord {
+                id: format!("FDEMO{i}F"),
+                name: Some(name.clone()),
+                title: Some(name.clone()),
+                mimetype: Some(mime.into()),
+                filetype: Some(filetype.into()),
+                size: Some(1_250_000 + 40_000 * i as u64),
+                url_private: Some(format!("demo:file-{name}")),
+                url_private_download: Some(format!("demo:file-{name}")),
+                ..FileRecord::default()
+            });
+        }
+    }
+}
 const GENERAL: &str = "CDEMOGEN";
 /// #general holds a few pages of history, so older pages load in the demo.
 const GENERAL_COUNT: usize = 260;
@@ -321,6 +396,7 @@ fn decorate(
                 thread_ts: Some(m.ts.clone()),
                 latest_reply: None,
                 reactions: Vec::new(),
+                files: Vec::new(),
             });
         }
         m.latest_reply = replies.last().map(|r| r.ts.clone());
@@ -544,6 +620,7 @@ impl DemoSource {
             thread_ts: thread.map(|t| t.0.into()),
             latest_reply: None,
             reactions: Vec::new(),
+            files: Vec::new(),
         };
         self.read(|s| s.put_messages(&conv.id, std::slice::from_ref(&rec)))
             .ok()?;
@@ -706,7 +783,33 @@ fn api_message(m: MessageRecord) -> Message {
                 users: r.users,
             })
             .collect(),
-        files: Vec::new(),
+        files: m.files.into_iter().map(api_file).collect(),
+    }
+}
+
+fn api_file(f: FileRecord) -> slack_api::File {
+    let thumb = |size: u32| f.thumbs.iter().find(|t| t.size == size).cloned();
+    let (t360, t480, t720) = (thumb(360), thumb(480), thumb(720));
+    slack_api::File {
+        thumb_360_w: t360.as_ref().and_then(|t| t.w),
+        thumb_360_h: t360.as_ref().and_then(|t| t.h),
+        thumb_360: t360.map(|t| t.url),
+        thumb_480_w: t480.as_ref().and_then(|t| t.w),
+        thumb_480_h: t480.as_ref().and_then(|t| t.h),
+        thumb_480: t480.map(|t| t.url),
+        thumb_720_w: t720.as_ref().and_then(|t| t.w),
+        thumb_720_h: t720.as_ref().and_then(|t| t.h),
+        thumb_720: t720.map(|t| t.url),
+        id: f.id,
+        name: f.name,
+        title: f.title,
+        mimetype: f.mimetype,
+        filetype: f.filetype,
+        size: f.size,
+        url_private: f.url_private,
+        url_private_download: f.url_private_download,
+        original_w: f.original_w,
+        original_h: f.original_h,
     }
 }
 
@@ -719,7 +822,7 @@ fn api_user(u: UserRecord) -> slack_api::User {
         display_name: some(u.display_name),
         is_bot: false,
         deleted: false,
-        avatar_url: None,
+        avatar_url: u.avatar_url,
     }
 }
 
@@ -798,6 +901,7 @@ impl SlackSource for DemoSource {
             thread_ts: thread_ts.map(Into::into),
             latest_reply: None,
             reactions: Vec::new(),
+            files: Vec::new(),
         };
         self.read(|s| s.put_messages(channel, std::slice::from_ref(&rec)))?;
         if let Some(root) = thread_ts {

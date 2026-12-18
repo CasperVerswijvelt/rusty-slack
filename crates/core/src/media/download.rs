@@ -21,7 +21,7 @@ pub enum DownloadState {
     Failed,
 }
 
-/// Downloads file `file_id` of loaded message `ts` in `channel`. A file not on a loaded
+/// Downloads file `file_id` of message `ts` in `channel`, loaded or cached. A file on no such
 /// message, or no downloads folder, fails at once.
 pub(crate) fn start<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
@@ -29,12 +29,22 @@ pub(crate) fn start<S: SlackSource + 'static>(
     ts: String,
     file_id: String,
 ) {
+    let loaded = ctx
+        .model
+        .lock()
+        .unwrap()
+        .find(&channel, &ts)
+        .map(|r| r.files.clone());
+    let files = loaded.or_else(|| {
+        let stored = ctx.store.lock().unwrap().message(&channel, &ts);
+        stored.ok().flatten().map(|r| r.files)
+    });
+    let file = files.and_then(|fs| fs.into_iter().find(|f| f.id == file_id));
     let job = {
         let mut m = ctx.model.lock().unwrap();
         if m.downloads.get(&file_id) == Some(&DownloadState::Running) {
             return;
         }
-        let file = m.file(&channel, &ts, &file_id).cloned();
         let job = file
             .zip(ctx.media().downloads_dir.clone())
             .and_then(|(f, dir)| {

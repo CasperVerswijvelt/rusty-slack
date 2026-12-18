@@ -39,6 +39,8 @@ pub struct UserRecord {
     pub name: String,
     pub real_name: String,
     pub display_name: String,
+    /// Profile image URL.
+    pub avatar_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -57,6 +59,7 @@ pub struct MessageRecord {
     /// Ts of the newest reply, on a thread parent.
     pub latest_reply: Option<String>,
     pub reactions: Vec<ReactionRecord>,
+    pub files: Vec<FileRecord>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -64,4 +67,45 @@ pub struct ReactionRecord {
     pub name: String,
     pub count: u32,
     pub users: Vec<String>,
+}
+
+/// A file attached to a message. All but `id` may be missing.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FileRecord {
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub mimetype: Option<String>,
+    #[serde(default)]
+    pub filetype: Option<String>,
+    /// Bytes.
+    #[serde(default)]
+    pub size: Option<u64>,
+    #[serde(default)]
+    pub url_private: Option<String>,
+    #[serde(default)]
+    pub url_private_download: Option<String>,
+    /// Thumbnails, smallest first.
+    #[serde(default)]
+    pub thumbs: Vec<ThumbRecord>,
+    /// Image size in px.
+    #[serde(default)]
+    pub original_w: Option<u32>,
+    #[serde(default)]
+    pub original_h: Option<u32>,
+}
+
+/// A file thumbnail: Slack's `thumb_<size>`, which fits a `size` px square.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ThumbRecord {
+    pub size: u32,
+    pub url: String,
+    /// Its size in px, when Slack gave it.
+    #[serde(default)]
+    pub w: Option<u32>,
+    #[serde(default)]
+    pub h: Option<u32>,
 }
