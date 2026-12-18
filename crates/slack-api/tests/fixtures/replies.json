@@ -1,0 +1,37 @@
+{
+  "ok": true,
+  "messages": [
+    {
+      "type": "message",
+      "user": "U0ALICE",
+      "text": "Kickoff thread",
+      "ts": "1700000300.000300",
+      "thread_ts": "1700000300.000300",
+      "reply_count": 2,
+      "reply_users_count": 2,
+      "latest_reply": "1700000350.000000",
+      "reactions": [{"name": "eyes", "count": 1, "users": ["U0BOB"]}]
+    },
+    {
+      "type": "message",
+      "user": "U0BOB",
+      "text": "First reply",
+      "ts": "1700000310.000000",
+      "thread_ts": "1700000300.000300",
+      "parent_user_id": "U0ALICE"
+    },
+    {
+      "type": "message",
+      "subtype": "thread_broadcast",
+      "user": "U0CAROL",
+      "text": "Second reply, also in channel",
+      "ts": "1700000350.000000",
+      "thread_ts": "1700000300.000300",
+      "parent_user_id": "U0ALICE"
+    }
+  ],
+  "has_more": true,
+  "response_metadata": {
+    "next_cursor": "cmVwbHlfY3Vyc29y"
+  }
+}

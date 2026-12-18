@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use url::Url;
 
 use crate::error::{Error, Result};
-use crate::types::{AuthTest, Counts, HistoryPage, User, UserBoot};
+use crate::types::{AuthTest, Counts, HistoryPage, Message, User, UserBoot};
 
 /// A Slack web session. `Debug` prints `[REDACTED]` for both secrets.
 #[derive(Debug, Clone)]
@@ -133,10 +133,116 @@ impl Client {
         Ok(w.user)
     }
 
+    /// `conversations.history` older than `latest`, which is left out.
+    pub async fn history_before(
+        &self,
+        channel: &str,
+        latest: &str,
+        limit: u32,
+    ) -> Result<HistoryPage> {
+        let limit = limit.to_string();
+        let params = [
+            ("channel", channel),
+            ("latest", latest),
+            ("inclusive", "false"),
+            ("limit", limit.as_str()),
+        ];
+        self.call("conversations.history", &params).await
+    }
+
+    /// `conversations.replies`: the thread parent, then its replies oldest first.
+    pub async fn replies(
+        &self,
+        channel: &str,
+        ts: &str,
+        limit: u32,
+        cursor: Option<&str>,
+    ) -> Result<HistoryPage> {
+        let limit = limit.to_string();
+        let mut params = vec![("channel", channel), ("ts", ts), ("limit", limit.as_str())];
+        if let Some(cursor) = cursor {
+            params.push(("cursor", cursor));
+        }
+        self.call("conversations.replies", &params).await
+    }
+
+    /// `chat.postMessage` with plain `text`, already escaped by the caller.
+    /// `reply_broadcast` is only sent with a `thread_ts`. Returns the posted message.
+    pub async fn post_message(
+        &self,
+        channel: &str,
+        text: &str,
+        thread_ts: Option<&str>,
+        reply_broadcast: bool,
+    ) -> Result<Message> {
+        #[derive(Deserialize)]
+        struct Posted {
+            #[serde(default)]
+            ts: Option<String>,
+            message: serde_json::Map<String, serde_json::Value>,
+        }
+        let mut params = vec![("channel", channel), ("text", text)];
+        if let Some(thread_ts) = thread_ts {
+            params.push(("thread_ts", thread_ts));
+            if reply_broadcast {
+                params.push(("reply_broadcast", "true"));
+            }
+        }
+        let mut posted: Posted = self.call("chat.postMessage", &params).await?;
+        if !posted.message.contains_key("ts")
+            && let Some(ts) = posted.ts
+        {
+            posted.message.insert("ts".into(), ts.into());
+        }
+        Ok(serde_json::from_value(posted.message.into())?)
+    }
+
+    /// `chat.update` with new plain text.
+    pub async fn update_message(&self, channel: &str, ts: &str, text: &str) -> Result<()> {
+        let params = [("channel", channel), ("ts", ts), ("text", text)];
+        self.call_ok("chat.update", &params).await
+    }
+
+    pub async fn delete_message(&self, channel: &str, ts: &str) -> Result<()> {
+        self.call_ok("chat.delete", &[("channel", channel), ("ts", ts)])
+            .await
+    }
+
+    /// `conversations.mark`: moves the read cursor to `ts`.
+    pub async fn mark(&self, channel: &str, ts: &str) -> Result<()> {
+        self.call_ok("conversations.mark", &[("channel", channel), ("ts", ts)])
+            .await
+    }
+
+    /// `reactions.add`. A reaction that is already there counts as added.
+    pub async fn add_reaction(&self, channel: &str, ts: &str, name: &str) -> Result<()> {
+        let params = [("channel", channel), ("timestamp", ts), ("name", name)];
+        ok_if_code(
+            self.call_ok("reactions.add", &params).await,
+            "already_reacted",
+        )
+    }
+
+    /// `reactions.remove`. A reaction that is already gone counts as removed.
+    pub async fn remove_reaction(&self, channel: &str, ts: &str, name: &str) -> Result<()> {
+        let params = [("channel", channel), ("timestamp", ts), ("name", name)];
+        ok_if_code(
+            self.call_ok("reactions.remove", &params).await,
+            "no_reaction",
+        )
+    }
+
     /// Any read method's reply as plain JSON. Exists for the dev probe (`tools/slack-probe`).
     #[doc(hidden)]
     pub async fn raw(&self, method: &str, params: &[(&str, &str)]) -> Result<serde_json::Value> {
         self.call(method, params).await
+    }
+
+    /// A call whose reply carries nothing past `ok`.
+    async fn call_ok(&self, method: &str, params: &[(&str, &str)]) -> Result<()> {
+        self.call::<serde::de::IgnoredAny>(method, params)
+            .await
+            .map(drop)
     }
 
     /// One call, retried once after a rate limit.
@@ -186,5 +292,13 @@ impl Client {
             return Err(Error::from_code(envelope.error, retry_after));
         }
         Ok(serde_json::from_slice(&body)?)
+    }
+}
+
+/// Treats the Slack error `code` as success.
+fn ok_if_code(result: Result<()>, code: &str) -> Result<()> {
+    match result {
+        Err(Error::Slack { code: c }) if c == code => Ok(()),
+        other => other,
     }
 }

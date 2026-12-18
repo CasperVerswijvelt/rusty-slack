@@ -27,7 +27,11 @@
       "thread_ts": "1700000300.000300",
       "reply_count": 3,
       "reply_users_count": 2,
-      "latest_reply": "1700000350.000000"
+      "latest_reply": "1700000350.000000",
+      "reactions": [
+        {"name": "+1", "count": 3, "users": ["U0ALICE", "U0BOB", "U0CAROL"]},
+        {"name": "white_check_mark::skin-tone-2", "count": 1, "users": ["U0BOB"]}
+      ]
     },
     {
       "type": "message",

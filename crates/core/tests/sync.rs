@@ -160,9 +160,11 @@ fn api_msg(ts: &str, user: &str, text: &str) -> Message {
         edited: false,
         reply_count: 0,
         thread_ts: None,
+        latest_reply: None,
         subtype: None,
         bot_id: None,
         username: None,
+        reactions: Vec::new(),
     }
 }
 

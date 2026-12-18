@@ -117,7 +117,8 @@ pub struct ConversationCounts {
     pub last_read: Option<String>,
 }
 
-/// One page of `conversations.history`, newest message first.
+/// One page of `conversations.history` (newest message first) or of
+/// `conversations.replies` (parent first, then replies oldest first).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(from = "RawHistory")]
 pub struct HistoryPage {
@@ -137,10 +138,24 @@ pub struct Message {
     pub edited: bool,
     pub reply_count: u32,
     pub thread_ts: Option<String>,
+    /// Ts of the newest reply, on a thread parent.
+    pub latest_reply: Option<String>,
     /// `channel_join`, `bot_message` and so on. `None` for a plain message.
     pub subtype: Option<String>,
     pub bot_id: Option<String>,
     pub username: Option<String>,
+    pub reactions: Vec<Reaction>,
+}
+
+/// One emoji reaction on a message. `users` may hold fewer ids than `count`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Reaction {
+    /// Emoji name without colons, such as `+1` or `wave::skin-tone-2`.
+    pub name: String,
+    #[serde(default, deserialize_with = "nullable")]
+    pub count: u32,
+    #[serde(default, deserialize_with = "nullable")]
+    pub users: Vec<String>,
 }
 
 /// A user from `users.info`, or the signed-in user from `client.userBoot`.
@@ -311,12 +326,16 @@ struct RawMessage {
     reply_count: u32,
     #[serde(default)]
     thread_ts: Option<String>,
+    #[serde(default, deserialize_with = "opt_ts")]
+    latest_reply: Option<String>,
     #[serde(default)]
     subtype: Option<String>,
     #[serde(default)]
     bot_id: Option<String>,
     #[serde(default)]
     username: Option<String>,
+    #[serde(default, deserialize_with = "nullable")]
+    reactions: Vec<Reaction>,
 }
 
 impl From<RawMessage> for Message {
@@ -328,9 +347,11 @@ impl From<RawMessage> for Message {
             edited: raw.edited.is_some(),
             reply_count: raw.reply_count,
             thread_ts: raw.thread_ts,
+            latest_reply: raw.latest_reply,
             subtype: raw.subtype,
             bot_id: raw.bot_id,
             username: raw.username,
+            reactions: raw.reactions,
         }
     }
 }

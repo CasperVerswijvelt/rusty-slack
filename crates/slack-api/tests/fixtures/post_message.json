@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "channel": "C0GENERAL",
+  "ts": "1700000500.000500",
+  "message": {
+    "type": "message",
+    "user": "U0ALICE",
+    "text": "Hello &amp; welcome",
+    "ts": "1700000500.000500",
+    "thread_ts": "1700000300.000300",
+    "team": "T0EXAMPLE"
+  }
+}

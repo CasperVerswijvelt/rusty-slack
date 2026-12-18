@@ -106,7 +106,7 @@ Measure frame times scrolling the message list (firehose, 10,000 messages) and t
 - Acceptance: every item has a number with unit and axis, and a status (measured, sourced with URL, derived with method). No secrets, nothing from Casper's workspace beyond the shots' geometry.
 
 ### T1a. slack-api writes and reads for phase 1
-- [ ] Done
+- [x] Done
 Model: opus
 
 - Files: `crates/slack-api/src/{client,types}.rs`, `crates/slack-api/tests/client.rs`, synthetic fixtures.
