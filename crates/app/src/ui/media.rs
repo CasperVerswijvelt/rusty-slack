@@ -16,7 +16,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Decoded textures kept on the GPU across frames: a screenful of previews and avatars.
 const GPU_RESIDENT: u64 = 128 * 1024 * 1024;
@@ -138,8 +138,8 @@ impl Media {
                 self.evict();
                 return None;
             }
+            // A failed key stays failed while its retry runs: callers keep the fallback.
             v.insert(Ask { generation, retry });
-            self.failed.borrow_mut().remove(key);
             send();
         }
         None
@@ -178,6 +178,7 @@ impl Media {
                         img.warm();
                         let used = self.tick.get();
                         let epoch = self.epoch.get();
+                        self.failed.borrow_mut().remove(key);
                         self.images
                             .borrow_mut()
                             .insert(key.clone(), Loaded { img, used, epoch });
@@ -246,6 +247,21 @@ impl Media {
             .borrow()
             .get(key)
             .is_some_and(|at| at.elapsed() < MEDIA_RETRY_AFTER)
+    }
+
+    /// `key` failed and has not loaded since, even when its retry is under way.
+    pub(super) fn has_failed(&self, key: &MediaKey) -> bool {
+        self.failed.borrow().contains_key(key)
+    }
+
+    /// Makes every failure due a retry (tests).
+    pub(super) fn expire_failures(&self) {
+        let old = Instant::now()
+            .checked_sub(MEDIA_RETRY_AFTER + Duration::from_secs(1))
+            .expect("clock is past the retry interval");
+        for at in self.failed.borrow_mut().values_mut() {
+            *at = old;
+        }
     }
 
     pub(super) fn handles(&self) -> usize {

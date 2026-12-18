@@ -3,7 +3,7 @@
 
 use rune::{Env, ImageCache, Runtime};
 use rusty_slack::ui::{self, State, theme::z};
-use slack_core::{EmojiRef, Source, Span};
+use slack_core::{EmojiRef, MediaKey, Source, Span};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -52,10 +52,17 @@ fn show(rt: &mut Runtime<State>, ts: &str) {
     }
 }
 
+/// The element whose key is `key` plus the `-<position>` suffix of its box.
 fn find(rt: &Runtime<State>, key: &str) -> Option<rune::ElementInfo> {
+    let at = |k: &str| {
+        k.strip_prefix(key).is_some_and(|r| {
+            r.strip_prefix('-')
+                .is_some_and(|n| n.parse::<usize>().is_ok())
+        })
+    };
     rt.elements()
         .into_iter()
-        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+        .find(|e| e.key.as_deref().is_some_and(at) && !e.exiting)
 }
 
 /// The newest message with `:demo-dance:` in its text, and the newest with a reaction on it.
@@ -118,6 +125,78 @@ fn custom_emoji_renders_image_when_ready() {
             (was[0], was[2], was[3]),
             "landing the image moves nothing"
         );
+        if *scope == "reaction" {
+            // Centred on the pill's cross axis, like the standard glyph.
+            let pill = find_exact(&rt, &format!("reaction-{ts}-demo-dance")).expect("the pill");
+            let (img_mid, pill_mid) = (
+                e.rect[1] + e.rect[3] / 2.0,
+                pill.rect[1] + pill.rect[3] / 2.0,
+            );
+            assert!(
+                (img_mid - pill_mid).abs() < 0.6,
+                "image at {img_mid}, pill at {pill_mid}"
+            );
+        }
+    }
+}
+
+fn find_exact(rt: &Runtime<State>, key: &str) -> Option<rune::ElementInfo> {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+}
+
+#[test]
+fn failed_custom_emoji_keeps_name_during_retry() {
+    let mut rt = runtime();
+    open_design(&mut rt);
+    let (ts, _) = with_emoji(&rt);
+    let bad = MediaKey("demo:corrupt".into());
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    // A refresh rebuilds the view from core, so the edit is made again before each draw.
+    let draw = |rt: &mut Runtime<State>| {
+        rt.state.edit_view(|v| {
+            let m = v.messages.iter_mut().find(|m| m.ts == ts).unwrap();
+            let m = std::sync::Arc::make_mut(m);
+            m.spans = vec![Span::Emoji(EmojiRef {
+                name: "broken".into(),
+                unicode: None,
+                custom: Some(bad.clone()),
+            })];
+        });
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        show(rt, &ts);
+    };
+    let shows_name = |rt: &Runtime<State>| {
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref().is_some_and(|t| t.contains(":broken:")))
+    };
+    draw(&mut rt);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while rt.state.image_counts().1 == 0 {
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for the failure"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+        rt.state.refresh();
+        draw(&mut rt);
+    }
+    assert!(shows_name(&rt) && find(&rt, "emoji-box-text").is_none());
+    // The retry is due: it runs (core still holds the bytes, so no new ask) while the name
+    // stays, with no empty box in between.
+    rt.state.expire_image_failures();
+    for _ in 0..30 {
+        draw(&mut rt);
+        assert!(shows_name(&rt), "the name stays during the retry");
+        assert!(
+            find(&rt, &format!("emoji-box-text-{ts}-broken")).is_none(),
+            "no empty box"
+        );
+        rt.state.refresh();
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 

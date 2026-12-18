@@ -618,9 +618,11 @@ fn content(s: &State, m: &MessageRow, t: &Theme) -> Vec<El> {
             Span::UserMention { name, .. } => mention(&mut cur, format!("@{name}"), t),
             Span::ChannelMention { name, .. } => mention(&mut cur, format!("#{name}"), t),
             Span::Emoji(e) => {
-                match reactions::custom(s, e, EMOJI_TEXT_IMAGE, &format!("text-{}", m.ts)) {
-                    Some(img) if e.unicode.is_none() => cur.images.push((cur.text.len(), img)),
-                    _ => {
+                let at = cur.text.len();
+                let scope = format!("text-{}", m.ts);
+                match reactions::custom(s, e, EMOJI_TEXT_IMAGE, &scope, at) {
+                    Some(img) => cur.images.push((at, img)),
+                    None => {
                         let name = e.unicode.clone().unwrap_or_else(|| format!(":{}:", e.name));
                         cur.push(&name, |r| r);
                     }

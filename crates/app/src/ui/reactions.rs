@@ -13,8 +13,8 @@ pub(super) fn add_key(pane: Pane, ts: &str) -> String {
     format!("{}add-reaction-{ts}", pane.prefix())
 }
 
-/// One emoji at `size`. A custom emoji (no unicode) is its `:name:` as text until the
-/// picker's cell; pills and message text draw its image through `custom`.
+/// One emoji as text: the unicode character at `size`, or `:name:` for a custom emoji. Pills
+/// and message text draw a custom emoji's image through `custom` and fall back to this.
 pub(super) fn emoji(e: &EmojiRef, size: f32, color: Color) -> El {
     match &e.unicode {
         Some(u) => text(u.clone())
@@ -27,19 +27,27 @@ pub(super) fn emoji(e: &EmojiRef, size: f32, color: Color) -> El {
 }
 
 /// A custom emoji at `size` square: its image once decoded, an empty box of the same size until
-/// then (landing moves nothing). `None` for an unknown or failed one: the caller draws `:name:`.
-/// `scope` keeps the element keys unique.
-pub(super) fn custom(s: &State, e: &EmojiRef, size: f32, scope: &str) -> Option<El> {
+/// then (landing moves nothing). `None` for an unknown one, and for one that failed and has not
+/// loaded since (also while its retry runs): the caller draws `:name:`. `scope` and `at` (the
+/// emoji's position in its parent) keep the element keys unique.
+pub(super) fn custom(s: &State, e: &EmojiRef, size: f32, scope: &str, at: usize) -> Option<El> {
     let key = e.custom.as_ref()?;
     if s.image_failed(key) {
         return None;
     }
-    let b = el().size(size, size);
-    Some(match s.image(key) {
+    let img = s.image(key);
+    if img.is_none() && s.image_has_failed(key) {
+        return None;
+    }
+    let b = el()
+        .size(size, size)
+        .role("img")
+        .label(format!(":{}:", e.name));
+    Some(match img {
         Some(img) => b
-            .key(format!("emoji-image-{scope}-{}", e.name))
+            .key(format!("emoji-image-{scope}-{}-{at}", e.name))
             .pixels_fit(img.pixels(), SurfaceFit::Fit),
-        None => b.key(format!("emoji-box-{scope}-{}", e.name)),
+        None => b.key(format!("emoji-box-{scope}-{}-{at}", e.name)),
     })
 }
 
@@ -55,9 +63,9 @@ pub(super) fn bar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Option<El
         .flex_wrap()
         .gap(REACTION_BAR_GAP)
         .mt(REACTION_BAR_TOP);
-    for rr in &m.reactions {
+    for (i, rr) in m.reactions.iter().enumerate() {
         r = r.child(
-            pill(s, m, rr, t, pane)
+            pill(s, m, rr, t, pane, i)
                 .transition(Transition::opacity())
                 .transition_opacity_motion(fade, fade),
         );
@@ -76,7 +84,7 @@ fn pill_base(t: &Theme) -> El {
         .center_y()
 }
 
-fn pill(s: &State, m: &MessageRow, rr: &ReactionRow, t: &Theme, pane: Pane) -> El {
+fn pill(s: &State, m: &MessageRow, rr: &ReactionRow, t: &Theme, pane: Pane, at: usize) -> El {
     let (count_color, weight) = if rr.mine {
         (t.reaction_own_text, 700.0)
     } else {
@@ -103,6 +111,7 @@ fn pill(s: &State, m: &MessageRow, rr: &ReactionRow, t: &Theme, pane: Pane) -> E
                 &rr.emoji,
                 EMOJI_PILL_IMAGE,
                 &format!("reaction-{}", m.ts),
+                at,
             )
             .unwrap_or_else(|| emoji(&rr.emoji, REACTION_EMOJI, count_color)),
         )

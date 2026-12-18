@@ -442,6 +442,17 @@ impl State {
         self.media.is_failed(key)
     }
 
+    /// `key` failed and has not loaded since, retry or not: its `:name:` stays.
+    fn image_has_failed(&self, key: &MediaKey) -> bool {
+        self.media.has_failed(key)
+    }
+
+    /// Makes failed images due a retry. For tests.
+    #[doc(hidden)]
+    pub fn expire_image_failures(&self) {
+        self.media.expire_failures();
+    }
+
     /// Nothing is waiting on core or the decoder, and the first data is in (`--snap` waits for it).
     pub fn images_settled(&self) -> bool {
         (self.core.is_none() || self.view.status != Status::Loading) && self.media.settled()
