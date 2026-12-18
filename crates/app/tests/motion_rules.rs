@@ -3,17 +3,22 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Rune animation calls whose first argument is a duration or delay. A number written right after
-/// the opening bracket is a literal.
+/// Rune animation calls whose first argument is a duration or delay, and `Spring` constructors.
+/// A number written right after the opening bracket is a literal.
 const ANIMATION_CALLS: &[&str] = &[
     "Curve::tween(",
     "Curve::linear(",
     "Curve::ease_in_out(",
     "Curve::tween_proportional(",
+    "Spring::new(",
+    "Spring {",
     ".enter_delay(",
     ".exit_delay(",
     ".delay(",
 ];
+
+/// Field assignments (`a.delay = 0.1`, `delay: 0.1`) whose value is a number.
+const TIMING_FIELDS: &[&str] = &["delay =", "delay:", "duration =", "duration:"];
 
 fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).unwrap() {
@@ -26,25 +31,64 @@ fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// What is wrong with this line, if anything.
-fn violation(line: &str) -> Option<String> {
-    if line.trim_start().starts_with("//") {
-        return None;
+/// The code of `src` as one string: comments dropped, whitespace (rustfmt line breaks too) collapsed
+/// to single spaces, each char with its 1-based source line.
+fn flatten(src: &str) -> (String, Vec<usize>) {
+    let mut flat = String::new();
+    let mut lines = Vec::new();
+    for (i, line) in src.lines().enumerate() {
+        let code = line.split("//").next().unwrap_or("");
+        for word in code.split_whitespace() {
+            if !flat.is_empty() {
+                flat.push(' ');
+                lines.push(i + 1);
+            }
+            for _ in word.chars() {
+                lines.push(i + 1);
+            }
+            flat.push_str(word);
+        }
     }
+    (flat, lines)
+}
+
+fn starts_with_number(s: &str) -> bool {
+    s.trim_start().starts_with(|c: char| c.is_ascii_digit())
+}
+
+/// `(line, what)` for each duration literal in `src`.
+fn violations(src: &str) -> Vec<(usize, String)> {
+    let (flat, lines) = flatten(src);
+    let mut out = Vec::new();
+    let mut at = |i: usize, what: String| out.push((lines[flat[..i].chars().count()], what));
     for pat in ["Duration::from_", "Duration::new("] {
-        if line.contains(pat) {
-            return Some(format!("`{pat}`"));
+        for (i, _) in flat.match_indices(pat) {
+            at(i, format!("`{pat}`"));
         }
     }
     for call in ANIMATION_CALLS {
-        for (at, _) in line.match_indices(call) {
-            let arg = line[at + call.len()..].trim_start();
-            if arg.starts_with(|c: char| c.is_ascii_digit()) {
-                return Some(format!("a literal passed to `{call}`"));
+        for (i, _) in flat.match_indices(call) {
+            let rest = &flat[i + call.len()..];
+            // A struct literal holds literals anywhere before its closing brace.
+            let hit = if call.ends_with('{') {
+                let body = rest.split('}').next().unwrap_or("");
+                body.split(':').skip(1).any(starts_with_number)
+            } else {
+                starts_with_number(rest)
+            };
+            if hit {
+                at(i, format!("a literal in `{call}`"));
             }
         }
     }
-    None
+    for field in TIMING_FIELDS {
+        for (i, _) in flat.match_indices(field) {
+            if starts_with_number(&flat[i + field.len()..]) {
+                at(i, format!("a literal assigned by `{field}`"));
+            }
+        }
+    }
+    out
 }
 
 #[test]
@@ -56,11 +100,9 @@ fn no_literal_durations_outside_motion() {
     let mut found = Vec::new();
     for file in files.iter().filter(|f| **f != motion) {
         let text = fs::read_to_string(file).unwrap();
-        for (i, line) in text.lines().enumerate() {
-            if let Some(what) = violation(line) {
-                let rel = file.strip_prefix(&src).unwrap().display();
-                found.push(format!("{rel}:{}: {what}", i + 1));
-            }
+        for (line, what) in violations(&text) {
+            let rel = file.strip_prefix(&src).unwrap().display();
+            found.push(format!("{rel}:{line}: {what}"));
         }
     }
     assert!(
@@ -72,9 +114,28 @@ fn no_literal_durations_outside_motion() {
 
 #[test]
 fn the_rule_catches_literals() {
-    assert!(violation("let d = Duration::from_millis(5);").is_some());
-    assert!(violation("x.enter_delay(0.1)").is_some());
-    assert!(violation("Curve::tween(0.25, e)").is_some());
-    assert!(violation("x.enter_delay(Motion::fade_of(d).as_secs_f32())").is_none());
-    assert!(violation("// Duration::from_millis(5)").is_none());
+    let bad = |src: &str| !violations(src).is_empty();
+    assert!(bad("let d = Duration::from_millis(5);"));
+    assert!(bad("x.enter_delay(0.1)"));
+    assert!(bad("Curve::tween(0.25, e)"));
+    // Arguments rustfmt wrapped onto the next line.
+    assert!(bad("Curve::tween(\n        0.3,\n        e,\n    )"));
+    assert!(bad("x.exit_delay(\n    0.1,\n)"));
+    // Springs and fields.
+    assert!(bad("Spring::new(120.0, 14.0)"));
+    assert!(bad("Spring::new(\n    120.0,\n    14.0,\n)"));
+    assert!(bad("Spring { stiffness: 120.0, damping: 14.0 }"));
+    assert!(bad("Spring {\n    stiffness: k,\n    damping: 14.0,\n}"));
+    assert!(bad("a.delay = 0.1;"));
+    assert!(bad("a.delay =\n    0.1;"));
+    assert!(bad("Anim { delay: 0.1, ..d }"));
+    assert!(bad("Anim { duration:\n 0.2 }"));
+    // Clean code.
+    assert!(!bad("x.enter_delay(Motion::fade_of(d).as_secs_f32())"));
+    assert!(!bad("// Duration::from_millis(5)"));
+    assert!(!bad("x.y(); // Curve::tween(0.3, e)"));
+    assert!(!bad("spring: Spring::NONE,"));
+    assert!(!bad("Spring { stiffness: k, damping: d }"));
+    assert!(!bad("a.delay = delay.as_secs_f32();"));
+    assert_eq!(violations("a\nb\n  x.enter_delay(\n 0.1)")[0].0, 3);
 }

@@ -3,7 +3,7 @@
 use super::{
     Signin, State,
     motion::Motion,
-    switcher::fade_through,
+    switcher::{fade_through, fade_through_slot},
     theme::{Theme, z},
 };
 use rune::{El, TextStyle, col, row, text};
@@ -20,13 +20,20 @@ impl State {
         let Some(app) = self.app.clone() else { return };
         std::thread::spawn(move || {
             let result = run_signin_helper(&helper_path()).and_then(save_sessions);
-            app.update(move |s, _| match result {
+            // The result arrives unprompted, so the note asks for its fade (`Tx::animated`).
+            app.update(move |s, tx| match result {
                 Ok(first) => {
                     s.signin = Signin::Idle;
                     s.start_core(Source::Session(first), crate::system_tz());
                 }
-                Err(Error::Cancelled) => s.signin = Signin::Cancelled,
-                Err(e) => s.signin = Signin::Failed(e.to_string()),
+                Err(Error::Cancelled) => {
+                    s.signin = Signin::Cancelled;
+                    tx.animated();
+                }
+                Err(e) => {
+                    s.signin = Signin::Failed(e.to_string());
+                    tx.animated();
+                }
             });
         });
     }
@@ -73,15 +80,25 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
         button = button.focusable(true).on_press(|s: &mut State| s.sign_in());
     }
     let note = match &s.signin {
-        Signin::Cancelled => Some(("Sign-in cancelled.".to_string(), t.text_secondary)),
-        Signin::Failed(e) => Some((format!("Sign-in failed: {e}"), t.danger)),
+        Signin::Cancelled => Some((
+            "note-cancelled",
+            "Sign-in cancelled.".to_string(),
+            t.text_secondary,
+        )),
+        Signin::Failed(e) => Some(("note-failed", format!("Sign-in failed: {e}"), t.danger)),
         Signin::Idle | Signin::Running if s.view_state().status == Status::SignedOut => Some((
+            "note-ended",
             "Your Slack session has ended. Sign in again.".to_string(),
             t.text_secondary,
         )),
         Signin::Idle | Signin::Running => None,
     };
-    let mut c = col()
+    // The note's slot fades it through and eases the column's size with it. The gap above the note
+    // is the note's own padding, so an empty slot adds no space.
+    let note = fade_through_slot(
+        note.map(|(id, msg, color)| (id.to_string(), text(msg).pt(z(12.0)).color(color))),
+    );
+    col()
         .key("sign-in-screen")
         .w_full()
         .h_full()
@@ -95,15 +112,15 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
         )
         .child(button)
         .child(
-            text("A Slack sign-in window opens.")
-                .key("sign-in-hint")
-                .font(TextStyle::new(z(11.0), 400.0))
-                .color(t.text_tertiary),
-        );
-    if let Some((msg, color)) = note {
-        c = c.child(text(msg).key("sign-in-note").color(color));
-    }
-    c
+            col()
+                .child(
+                    text("A Slack sign-in window opens.")
+                        .key("sign-in-hint")
+                        .font(TextStyle::new(z(11.0), 400.0))
+                        .color(t.text_tertiary),
+                )
+                .child(note),
+        )
 }
 
 #[cfg(test)]
@@ -176,6 +193,53 @@ mod tests {
         assert!(
             (t250.width - t250.target).abs() < 0.5,
             "button at its target at 250 ms"
+        );
+    }
+
+    /// The note after a cancel fades in over the second half of 250 ms and the column eases with it.
+    #[test]
+    fn signin_note_fades_in_and_the_column_eases() {
+        let state = State::new(None, None, chrono_tz::Tz::UTC);
+        let mut rt = Runtime::new(
+            state,
+            super::super::view,
+            (800.0, 600.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        let button_y = |rt: &Runtime<State>| {
+            rt.elements()
+                .iter()
+                .find(|e| e.key.as_deref() == Some("sign-in"))
+                .map(|e| e.rect[1])
+                .expect("button")
+        };
+        let note = |rt: &Runtime<State>| {
+            rt.elements()
+                .iter()
+                .find(|e| e.text.as_deref() == Some("Sign-in cancelled."))
+                .map_or(0.0, |e| e.opacity)
+        };
+        let y0 = button_y(&rt);
+        rt.update(|s, tx| {
+            s.signin = Signin::Cancelled;
+            tx.animated();
+        });
+        rt.frame(0.0);
+        assert!(note(&rt) < 0.01, "note not shown at 0 ms");
+        let y_start = button_y(&rt);
+        rt.frame(0.125);
+        let n125 = note(&rt);
+        let y_mid = button_y(&rt);
+        rt.frame(0.125);
+        let n250 = note(&rt);
+        let y_end = button_y(&rt);
+        println!("note 125 ms {n125}, 250 ms {n250}; button y {y0} {y_start} {y_mid} {y_end}");
+        assert!(n125 < 0.02, "note hidden at 125 ms: {n125}");
+        assert!(n250 > 0.99, "note whole at 250 ms: {n250}");
+        assert!(
+            (y_start - y0).abs() < 1.0 && y_mid < y_start && y_end < y_mid,
+            "column eases up: {y0} {y_start} {y_mid} {y_end}"
         );
     }
 }

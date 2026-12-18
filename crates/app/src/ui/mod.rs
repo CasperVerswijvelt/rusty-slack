@@ -9,7 +9,7 @@ mod signin;
 mod switcher;
 pub mod theme;
 
-use rune::{AppHandle, Cx, El, col, row};
+use rune::{AppHandle, Cx, El, Tx, col, row};
 use rune_kit::Kit;
 use rune_kit::shell::{PaneState, SplitView};
 use slack_auth::data_dir;
@@ -69,8 +69,9 @@ impl State {
                     let before = std::mem::discriminant(&s.view.status);
                     s.refresh();
                     // Data arrives unprompted and would land at once. A change of status
-                    // (loading to ready, offline, error) is a swap: let it fade through.
-                    if std::mem::discriminant(&s.view.status) != before {
+                    // (loading to ready, offline, error) is a swap: let it fade through,
+                    // unless it lands while the window is still appearing.
+                    if std::mem::discriminant(&s.view.status) != before && status_fades(tx) {
                         tx.animated();
                     }
                 });
@@ -105,6 +106,12 @@ impl State {
             core.send(Command::OpenChannel(id.to_string()));
         }
     }
+}
+
+/// Whether a status change fades. One that lands within `Motion::MEDIUM` of the window's start
+/// (its logical clock, which is 0 until the first frame) comes in with the window instead.
+fn status_fades(tx: &Tx) -> bool {
+    tx.clock() >= motion::Motion::MEDIUM.as_secs_f64()
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -154,4 +161,28 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
                 .child(rail::view(v, t))
                 .child(split),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Runtime};
+
+    /// A status change fades only once the window has been up for `Motion::MEDIUM`.
+    #[test]
+    fn status_changes_landing_with_the_window_do_not_fade() {
+        let state = State::new(None, None, chrono_tz::Tz::UTC);
+        let mut rt = Runtime::new(state, view, (800.0, 600.0), Env::new(true, 1.0));
+        let fades = |rt: &mut Runtime<State>| {
+            let mut out = false;
+            rt.update(|_, tx| out = status_fades(tx));
+            out
+        };
+        assert!(!fades(&mut rt), "before the first frame");
+        rt.frame(0.0);
+        rt.frame(0.1);
+        assert!(!fades(&mut rt), "100 ms in");
+        rt.frame(0.2);
+        assert!(fades(&mut rt), "300 ms in");
+    }
 }

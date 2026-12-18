@@ -20,6 +20,7 @@ Casper's motion rules, adapted to a Mac desktop app (no sheets, no keyboard inse
 | `INSTANT` | 1 µs | no animation, still on the animation path |
 | `SHORT` | 150 ms | icons, menus, enabling and disabling |
 | `MEDIUM` | 250 ms | content swaps and size changes |
+| `HALF_MEDIUM` | 125 ms | one leg of a swap (out or in) |
 | `MOVE` | 400 ms | hero movement |
 
 | Curve | Easing | Use |
@@ -37,5 +38,5 @@ Follows the macOS setting, read from Rune (`Cx::system_reduced_motion`) at the t
 
 ## Rune notes
 
-- Rune plays a presence transition only for a commit an input in the window caused. Data that arrives unprompted lands at once, so the wake-up that publishes a status change calls `Tx::animated`.
-- The swap uses `transition_opacity_motion` (exit over 0 to 125 ms, enter delayed by `enter_delay(125 ms)`) and `frame_motion` for the size. An exiting element leaves layout at once, so the container takes its new size straight away and eases its drawn frame.
+- Rune plays a presence transition only for a commit an input in the window caused. Data that arrives unprompted lands at once, so the wake-up that publishes a status change and the sign-in result call `Tx::animated`. A status change that lands within `MEDIUM` of the window's start (`Tx::clock`) does not, so it comes in with the window.
+- The swap uses `transition_opacity_motion` (exit over 0 to 125 ms, enter delayed by `enter_delay(125 ms)`) and `frame_motion` for the size. An exiting element leaves layout at once, so the container takes its new size straight away and eases its drawn frame. Whatever sits beside it (the message body under a banner, a column around a note) gets the same `frame_motion(Motion::size(Motion::MEDIUM))`, so both move from the same start on the same curve.

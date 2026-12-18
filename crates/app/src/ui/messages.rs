@@ -2,6 +2,7 @@
 
 use super::{
     State,
+    motion::Motion,
     switcher::{fade_through, fade_through_slot, instant},
     theme::*,
 };
@@ -51,7 +52,11 @@ pub(super) fn pane(v: &ViewState, t: &Theme) -> El {
         )),
         _ => None,
     };
-    c = c.child(fade_through_slot(banner.map(|(id, b)| (id.to_string(), b))).w_full());
+    c = c.child(
+        fade_through_slot(banner.map(|(id, b)| (id.to_string(), b)))
+            .key("banner-slot")
+            .w_full(),
+    );
     c.child(
         // Opening a channel swaps its content instantly, on purpose: Slack switches channels
         // without a fade. State changes inside one channel (loading to messages) fade through.
@@ -61,7 +66,9 @@ pub(super) fn pane(v: &ViewState, t: &Theme) -> El {
         )
         .w_full()
         .grow(1.0)
-        .min_h(0.0),
+        .min_h(0.0)
+        // Moves with the banner above it: same start, curve and duration.
+        .frame_motion(Motion::size(Motion::MEDIUM)),
     )
 }
 
@@ -374,4 +381,45 @@ fn content(m: &MessageRow, t: &Theme) -> Vec<El> {
 fn mention(cur: &mut Inline, label: String, t: &Theme) {
     let (c, bg) = (t.link, t.highlight_yellow);
     cur.push(&label, |r| r.color(c).bg(bg, 2.0));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Runtime};
+
+    /// The body keeps touching the banner while the banner appears: same start, curve and duration.
+    #[test]
+    fn body_moves_with_the_banner() {
+        let view = |v: &ViewState, _: &mut rune::Cx<ViewState>| pane(v, &Theme::new(true));
+        let mut rt = Runtime::new(
+            ViewState::default(),
+            view,
+            (800.0, 600.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        let rect = |rt: &Runtime<ViewState>, key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .map(|e| e.rect)
+        };
+        rt.update(|v, tx| {
+            v.status = Status::Offline;
+            tx.animated();
+        });
+        rt.frame(0.0);
+        for step in 0..3 {
+            let banner = rect(&rt, "banner-slot");
+            let body = rect(&rt, "channel-none").expect("body");
+            println!("step {step}: banner {banner:?} body {body:?}");
+            let b = banner.expect("slot");
+            assert!(
+                (b[1] + b[3] - body[1]).abs() < 1.0,
+                "body touches the banner slot: {b:?} {body:?}"
+            );
+            rt.frame(0.1);
+        }
+    }
 }
