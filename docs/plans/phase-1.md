@@ -243,7 +243,7 @@ Model: opus
 - Acceptance: tests green, critique pass.
 
 ### A3. Read state, divider, older history, connection banner
-- [ ] Done
+- [x] Done
 
 - Files: `crates/app/src/ui/{messages.rs, mod.rs}`, `crates/app/tests/reading.rs`, scenes.
 - UI check: goal: see what is new and catch up. Esc (not in a field with text, no menu open) sends `MarkRead`. At the bottom, `ViewedLatest`. Top within one screen sends `LoadOlder` once per page, position kept (D20). Divider from `new_divider`. Banner from `connecting_banner`, fades in and out. Simulated demo events visible live.

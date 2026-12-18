@@ -60,8 +60,13 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .placeholder(v.composer_placeholder.clone(), t.text_tertiary)
         .no_focus_ring()
         .label(format!("Message {}", v.channel_title))
-        // Up in an empty composer edits your newest message.
+        // Up in an empty composer edits your newest message. Esc keeps the focus; in an empty
+        // composer it marks the conversation read.
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            if ev.key == Key::Escape && ev.mods == Mods::NONE {
+                s.mark_read_on_esc();
+                return true;
+            }
             let up = ev.key == Key::Up && ev.mods == Mods::NONE;
             if up && s.composer_text().is_empty() && s.view_state().last_own_ts.is_some() {
                 s.edit_last_own(tx);

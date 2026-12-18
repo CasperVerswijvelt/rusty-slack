@@ -52,12 +52,32 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
                 "Offline, showing cached messages",
                 t.highlight_yellow,
                 t.text_body,
+                true,
                 t,
             ),
         )),
         Status::Error(msg) => Some((
             "banner-error",
-            banner("banner-error", msg, t.danger, t.sidebar_selected_text, t),
+            banner(
+                "banner-error",
+                msg,
+                t.danger,
+                t.sidebar_selected_text,
+                true,
+                t,
+            ),
+        )),
+        // The live connection is down: the same banner, no button (D21).
+        _ if v.connecting_banner => Some((
+            "banner-connecting",
+            banner(
+                "banner-connecting",
+                "Connecting to Slack",
+                t.highlight_yellow,
+                t.text_body,
+                false,
+                t,
+            ),
         )),
         _ => None,
     };
@@ -82,9 +102,9 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
     c.children(composer)
 }
 
-fn banner(key: &'static str, msg: &str, fill: Color, color: Color, t: &Theme) -> El {
+fn banner(key: &'static str, msg: &str, fill: Color, color: Color, retry: bool, t: &Theme) -> El {
     let font = TextStyle::new(SECONDARY_FONT, 400.0);
-    row()
+    let bar = row()
         .key(key)
         .w_full()
         .px(GUTTER)
@@ -92,24 +112,26 @@ fn banner(key: &'static str, msg: &str, fill: Color, color: Color, t: &Theme) ->
         .gap(z(12.0))
         .center_y()
         .fill(fill)
-        .child(text(msg.to_string()).font(font).color(color))
-        .child(spacer())
-        .child(clickable(
-            row()
-                .key(format!("{key}-retry"))
-                .role("button")
-                .px(z(8.0))
-                .py(z(2.0))
-                .radius(z(4.0))
-                .fill(t.pane_bg)
-                .child(
-                    text("Try again")
-                        .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                        .color(t.text_strong),
-                ),
-            t.hover_pane,
-            Some(|s: &mut State| s.retry()),
-        ))
+        .child(text(msg.to_string()).font(font).color(color));
+    if !retry {
+        return bar;
+    }
+    bar.child(spacer()).child(clickable(
+        row()
+            .key(format!("{key}-retry"))
+            .role("button")
+            .px(z(8.0))
+            .py(z(2.0))
+            .radius(z(4.0))
+            .fill(t.pane_bg)
+            .child(
+                text("Try again")
+                    .font(TextStyle::new(SECONDARY_FONT, 600.0))
+                    .color(t.text_strong),
+            ),
+        t.hover_pane,
+        Some(|s: &mut State| s.retry()),
+    ))
 }
 
 fn body(v: &ViewState, t: &Theme) -> El {
@@ -153,6 +175,15 @@ fn body_content(v: &ViewState, t: &Theme) -> (&'static str, El) {
         .grow(1.0)
         .key(LIST_KEY)
         .scroll(ScrollSpec::stick_bottom())
+        // Reports on a change only, and never rebuilds the view.
+        .on_at_bottom_if(|s: &mut State, at| {
+            s.list_at_bottom(at);
+            false
+        })
+        .on_near_top_if(LOAD_OLDER_DISTANCE, |s: &mut State, near| {
+            s.list_near_top(near);
+            false
+        })
         .child(
             col()
                 .key("rows")
@@ -198,7 +229,10 @@ fn placeholders(t: &Theme) -> El {
 fn message(s: &State, m: &MessageRow, t: &Theme) -> El {
     let mut c = col().w_full();
     if let Some(day) = &m.day_separator {
-        c = c.child(day_separator(day, t));
+        c = c.child(day_separator(day, t).key("day-separator"));
+    }
+    if m.new_divider {
+        c = c.child(new_divider(t).key("new-divider-row"));
     }
     let lead = if m.show_header {
         row()
@@ -285,7 +319,7 @@ fn message(s: &State, m: &MessageRow, t: &Theme) -> El {
     if m.send_state == SendState::Pending {
         line = line.opacity(PENDING_OPACITY);
     }
-    c.child(line)
+    c.child(line.key("line"))
 }
 
 /// The edit field with Cancel and Save under it (D16): Enter saves, Shift+Enter is a new line,
@@ -410,6 +444,33 @@ fn day_separator(day: &str, t: &Theme) -> El {
                 ),
         )
         .child(rule())
+}
+
+/// The red line with its "New" label at the right end, above the first unread message. The row
+/// below keeps its own header or continuation look.
+fn new_divider(t: &Theme) -> El {
+    let line = row()
+        .key("new-divider")
+        .w_full()
+        .h(NEW_DIVIDER_H)
+        .pl(GUTTER)
+        .pr(NEW_DIVIDER_RIGHT)
+        .center_y()
+        .child(el().grow(1.0).h(NEW_DIVIDER_LINE).fill(t.new_marker))
+        .child(
+            row()
+                .px(NEW_DIVIDER_PAD_X)
+                .pt(NEW_DIVIDER_PAD_TOP)
+                .pb(NEW_DIVIDER_PAD_BOTTOM)
+                .radius(NEW_DIVIDER_RADIUS)
+                .fill(t.pane_bg)
+                .child(
+                    text("New")
+                        .font(TextStyle::new(NEW_DIVIDER_FONT, 700.0))
+                        .color(t.new_marker),
+                ),
+        );
+    col().w_full().py(NEW_DIVIDER_MARGIN).child(line)
 }
 
 /// The inline spans of one message, collected into one `rich()` text.

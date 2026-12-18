@@ -91,6 +91,19 @@ pub const SECONDARY_FONT: f32 = z(10.5);
 pub const MESSAGE_HEADER_H: f32 = z(42.5);
 /// "Message pane, Day separator": in-list row height 40 (derived, unmeasured).
 pub const DAY_SEPARATOR_H: f32 = z(40.0);
+/// "New" divider ("\"New\" divider"): row 19.2 tall with 6.4 above and below; line 0.8 thick;
+/// label 9.6 bold, padding 1.6 3.2 3.2, radius 3.2, 6.4 from the pane's right edge.
+pub const NEW_DIVIDER_H: f32 = z(19.2);
+pub const NEW_DIVIDER_MARGIN: f32 = z(6.4);
+pub const NEW_DIVIDER_LINE: f32 = z(0.8);
+pub const NEW_DIVIDER_FONT: f32 = z(9.6);
+pub const NEW_DIVIDER_PAD_X: f32 = z(3.2);
+pub const NEW_DIVIDER_PAD_TOP: f32 = z(1.6);
+pub const NEW_DIVIDER_PAD_BOTTOM: f32 = z(3.2);
+pub const NEW_DIVIDER_RADIUS: f32 = z(3.2);
+pub const NEW_DIVIDER_RIGHT: f32 = z(6.4);
+/// Older messages load when the list is within about one screen of its top (D20).
+pub const LOAD_OLDER_DISTANCE: f32 = 800.0;
 
 // Composer ("Composer (channel)", "Composer send button", "Thread reply composer and checkbox row").
 /// Margin left and right of the box: 16.
@@ -257,6 +270,9 @@ tokens! {
     link: Tok::solid(0x1264a3, 0x2ba5ce),
     /// Focus ring, primary button.
     accent_blue: Tok::solid(0x1264a3, 0x0a77a7),
+    /// "New" divider line and label: F `.p-threads_flexpane__separator_line__unread`, dark
+    /// `.p-thread_separator_row_generic--dark`.
+    new_marker: Tok::solid(0xe01e5a, 0xde4e2b),
     /// Error, unread mention red.
     danger: Tok::solid(0xe01e5a, 0xd3305d),
     /// Mention highlight in a message.

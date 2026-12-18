@@ -13,7 +13,7 @@ mod signin;
 mod switcher;
 pub mod theme;
 
-use rune::{AppHandle, Cx, El, KeyEvent, TextEdit, Tx, col, row};
+use rune::{AppHandle, Cx, El, Key, KeyEvent, Mods, TextEdit, Tx, col, row};
 use rune_kit::Kit;
 use rune_kit::root;
 use rune_kit::shell::{PaneState, SplitView};
@@ -44,12 +44,26 @@ pub struct State {
     composers: HashMap<String, TextEdit>,
     /// Every command sent to `Core`, when a test asked for the record.
     sent: Option<Vec<Command>>,
+    /// The read-position reports (`ViewedLatest`, `ScrolledAway`), kept apart so a test of
+    /// something else is not bothered by the list's own reports.
+    sent_reads: Vec<Command>,
     /// The message being edited in place (D16).
     editing: Option<Editing>,
     /// The ts of the message whose More menu is open.
     menu: Option<String>,
     /// The message the delete confirm asks about: `(channel, ts)`.
     confirm_delete: Option<(String, String)>,
+    /// The window is the active one. Rune reports changes; until it does, it counts as focused.
+    window_focused: bool,
+    /// Whether the message list shows its bottom, as the list last reported it.
+    at_bottom: Option<bool>,
+    /// What the open conversation was last told: `Some(ts)` for viewing the latest, `None` for
+    /// away from it. Each is sent on a change only.
+    reported: Option<(String, Option<String>)>,
+    /// The message list is within one screen of its top.
+    near_top: bool,
+    /// The row count an older page was last asked for: one request per page.
+    older_asked: Option<usize>,
 }
 
 /// The inline edit field of one message.
@@ -74,9 +88,15 @@ impl State {
             signin: Signin::Idle,
             composers: HashMap::new(),
             sent: None,
+            sent_reads: Vec::new(),
             editing: None,
             menu: None,
             confirm_delete: None,
+            window_focused: true,
+            at_bottom: None,
+            reported: None,
+            near_top: false,
+            older_asked: None,
         };
         if let Some(source) = source {
             s.start_core(source, tz);
@@ -125,11 +145,99 @@ impl State {
             self.editing = None;
             self.menu = None;
             self.confirm_delete = None;
+            // The list is a new one: it reports again.
+            self.at_bottom = None;
+            self.reported = None;
+            self.near_top = false;
+            self.older_asked = None;
             if let Some(id) = &view.selected {
                 self.composer_mut(id).focused = true;
             }
         }
+        // Older rows arrived above: the list keeps the same message in place, so it is no longer
+        // near the top, whatever it last reported (it reports again only on a change).
+        if self.view.messages.first().map(|m| &m.ts) != view.messages.first().map(|m| &m.ts)
+            && self.view.selected == view.selected
+        {
+            self.near_top = false;
+        }
         self.view = view;
+        self.report_read();
+        self.load_older_if_needed();
+    }
+
+    /// The list reached or left its bottom.
+    fn list_at_bottom(&mut self, at: bool) {
+        self.at_bottom = Some(at);
+        self.report_read();
+    }
+
+    /// The list came within, or left, one screen of its top.
+    fn list_near_top(&mut self, near: bool) {
+        self.near_top = near;
+        if !near {
+            self.older_asked = None;
+        }
+        self.load_older_if_needed();
+    }
+
+    fn window_focus(&mut self, focused: bool) {
+        self.window_focused = focused;
+        self.report_read();
+    }
+
+    /// Tells `Core` whether the open conversation shows its newest message: only when that
+    /// changes, and never "viewing" while the window is not focused (D9).
+    fn report_read(&mut self) {
+        let (Some(channel), Some(at)) = (self.view.selected.clone(), self.at_bottom) else {
+            return;
+        };
+        let latest = self
+            .view
+            .messages
+            .iter()
+            .rev()
+            .find(|m| m.send_state == SendState::Sent)
+            .map(|m| m.ts.clone());
+        let viewing = at && self.window_focused;
+        if viewing && latest.is_none() {
+            return;
+        }
+        let state = (channel.clone(), viewing.then_some(latest).flatten());
+        if self.reported.as_ref() == Some(&state) {
+            return;
+        }
+        self.reported = Some(state);
+        self.command(if viewing {
+            Command::ViewedLatest { channel }
+        } else {
+            Command::ScrolledAway { channel }
+        });
+    }
+
+    /// Near the top with older messages out there: asks for the page, once per row count (D20).
+    fn load_older_if_needed(&mut self) {
+        let rows = self.view.messages.len();
+        if self.near_top && self.view.has_older && self.older_asked != Some(rows) {
+            self.older_asked = Some(rows);
+            self.command(Command::LoadOlder);
+        }
+    }
+
+    /// Esc outside a field with text and with nothing open: marks the conversation read.
+    fn mark_read_on_esc(&mut self) -> bool {
+        let Some(channel) = self.view.selected.clone() else {
+            return false;
+        };
+        let typing = self
+            .composers
+            .get(&channel)
+            .is_some_and(|c| c.focused && !c.text.is_empty());
+        if typing || self.editing.is_some() || self.overlay_open() {
+            return false;
+        }
+        self.command(Command::MarkRead { channel });
+        true
     }
 
     /// Wakes the UI through `AppHandle` (callable from any thread) to take `Core`'s latest view.
@@ -168,8 +276,16 @@ impl State {
         if let Some(core) = &self.core {
             core.send(cmd.clone());
         }
+        let reads = matches!(
+            cmd,
+            Command::ViewedLatest { .. } | Command::ScrolledAway { .. }
+        );
         if let Some(sent) = &mut self.sent {
-            sent.push(cmd);
+            if reads {
+                self.sent_reads.push(cmd);
+            } else {
+                sent.push(cmd);
+            }
         }
     }
 
@@ -330,7 +446,14 @@ impl State {
         self.sent = Some(Vec::new());
     }
 
-    /// The commands recorded since [`State::record_commands`].
+    /// The read-position reports recorded since [`State::record_commands`].
+    #[doc(hidden)]
+    pub fn sent_reads(&self) -> &[Command] {
+        &self.sent_reads
+    }
+
+    /// The commands recorded since [`State::record_commands`], except the read-position
+    /// reports ([`State::sent_reads`]).
     #[doc(hidden)]
     pub fn sent_commands(&self) -> &[Command] {
         self.sent.as_deref().unwrap_or_default()
@@ -341,6 +464,12 @@ impl State {
     #[doc(hidden)]
     pub fn edit_view(&mut self, f: impl FnOnce(&mut ViewState)) {
         f(Arc::make_mut(&mut self.view));
+    }
+
+    /// Demo only: the next simulated event at once (scene snaps).
+    #[doc(hidden)]
+    pub fn demo_tick(&mut self) {
+        self.command(Command::DemoTick);
     }
 
     /// Asks `Core` to open a channel; the result arrives through the wake-up.
@@ -360,6 +489,9 @@ fn status_fades(tx: &Tx) -> bool {
 /// Cmd+Shift+D (Slack's "Hide sidebar") shows or hides the sidebar.
 pub fn on_key(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
     let m = ev.mods;
+    if ev.key == Key::Escape && m == Mods::NONE {
+        return s.mark_read_on_esc();
+    }
     if ev.is_command('d') && m.shift && !m.alt && !m.ctrl {
         s.sidebar.toggle();
         return true;
@@ -422,6 +554,7 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
             .into_iter()
             .chain(modal::delete_confirm(s, t)),
     )
+    .on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
 }
 
 #[cfg(test)]

@@ -17,10 +17,15 @@ const SCENES: &[(&str, Scene)] = &[
     ("more-menu", more_menu),
     ("inline-edit", inline_edit),
     ("delete-confirm", delete_confirm),
+    ("new-divider", new_divider),
+    ("connecting-banner", connecting_banner),
+    ("older-loaded", older_loaded),
+    ("live-event", live_event),
 ];
 
-/// Scenes with a layer above the pane (menu, modal) are shot as the whole window.
-const WHOLE_WINDOW: &[&str] = &["more-menu", "delete-confirm"];
+/// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
+/// as the whole window.
+const WHOLE_WINDOW: &[&str] = &["more-menu", "delete-confirm", "live-event"];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {
     rt.key(KeyEvent {
@@ -121,6 +126,65 @@ fn delete_confirm(rt: &mut Runtime<State>) {
     hover_row(rt, &ts);
     rt.click(&format!("more-{ts}"));
     rt.click("menu-delete");
+}
+
+/// Takes `Core`'s publishes until `done` holds, then draws them.
+fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !done(&rt.state) {
+        assert!(std::time::Instant::now() < deadline, "timed out: {what}");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        rt.state.refresh();
+    }
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+}
+
+fn open_channel(rt: &mut Runtime<State>, id: &'static str) {
+    rt.click(id);
+    wait(rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some(id)
+    });
+    for _ in 0..40 {
+        rt.frame(0.05);
+    }
+}
+
+/// A channel whose last unread messages sit under the red "New" line.
+fn new_divider(rt: &mut Runtime<State>) {
+    open_channel(rt, "CDEMOENG");
+}
+
+fn connecting_banner(rt: &mut Runtime<State>) {
+    rt.state.edit_view(|v| v.connecting_banner = true);
+}
+
+/// Scrolled to the top of #general until the next page was prepended.
+fn older_loaded(rt: &mut Runtime<State>) {
+    open_channel(rt, "CDEMOGEN");
+    let n = rt.state.view_state().messages.len();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while rt.state.view_state().messages.len() == n {
+        assert!(std::time::Instant::now() < deadline, "no older page");
+        rt.wheel(600.0, 300.0, 400.0);
+        rt.frame(1.0 / 60.0);
+        rt.state.refresh();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    rt.invalidate();
+    for _ in 0..10 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+/// A few simulated events: a new message in the open channel, others turn unread.
+fn live_event(rt: &mut Runtime<State>) {
+    let n = rt.state.view_state().messages.len();
+    for _ in 0..6 {
+        rt.state.demo_tick();
+    }
+    wait(rt, "live events", |s| s.view_state().messages.len() > n);
 }
 
 fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
