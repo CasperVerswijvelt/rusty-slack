@@ -2,9 +2,7 @@
 //! ranks is `slack_core::jump_results`; this draws the rows and moves the selection. It shows at
 //! once and fades out over `Motion::SHORT`, like every popover.
 
-use super::{
-    Pane, State, Status, avatar, clickable::clickable, icons, switcher::appear_now, theme::*,
-};
+use super::{Pane, State, avatar, clickable::clickable, icons, switcher::appear_now, theme::*};
 use rune::{
     Color, El, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon,
     rich, row, text, text_input,
@@ -46,31 +44,13 @@ impl Jump {
 impl State {
     /// Opens the switcher with an empty, focused field (Cmd+K).
     pub(super) fn open_switcher(&mut self, tx: &mut Tx) {
-        // Not over a modal, and only with a workspace on screen (not sign-in).
-        let signed_out = self.core.is_none()
-            || matches!(self.view.status, Status::SignedOut | Status::NoSession);
-        if self.jump.is_some()
-            || self.confirm_delete.is_some()
-            || self.prefs.is_some()
-            || signed_out
-        {
+        let Some(from) = self.begin_modal() else {
             return;
-        }
-        self.menu = None;
-        self.picker = None;
-        let thread_focused = super::pane_info(&self.view, Pane::Thread)
-            .is_some_and(|p| self.composers.get(&p.id).is_some_and(|c| c.focused));
-        for c in self.composers.values_mut() {
-            c.focused = false;
-        }
+        };
         self.jump = Some(Jump {
             query: TextEdit::default(),
             selected: 0,
-            from: if thread_focused {
-                Pane::Thread
-            } else {
-                Pane::Channel
-            },
+            from,
         });
         tx.focus(INPUT_KEY, true);
     }

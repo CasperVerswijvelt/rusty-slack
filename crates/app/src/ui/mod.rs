@@ -797,6 +797,33 @@ impl State {
         self.focus_composer(pane);
     }
 
+    /// Starts a top-level modal (Cmd+K, Cmd+,): `None` over another modal or the sign-in screen.
+    /// Otherwise closes the menu and picker, drops the composer focus and returns the pane that
+    /// had it, to give it back on close.
+    fn begin_modal(&mut self) -> Option<Pane> {
+        let signed_out = self.core.is_none()
+            || matches!(self.view.status, Status::SignedOut | Status::NoSession);
+        if signed_out
+            || self.jump.is_some()
+            || self.confirm_delete.is_some()
+            || self.prefs.is_some()
+        {
+            return None;
+        }
+        self.menu = None;
+        self.picker = None;
+        let thread_focused = pane_info(&self.view, Pane::Thread)
+            .is_some_and(|p| self.composers.get(&p.id).is_some_and(|c| c.focused));
+        for c in self.composers.values_mut() {
+            c.focused = false;
+        }
+        Some(if thread_focused {
+            Pane::Thread
+        } else {
+            Pane::Channel
+        })
+    }
+
     /// Focuses the composer under `pane`'s list.
     fn focus_composer(&mut self, pane: Pane) {
         if let Some(p) = pane_info(&self.view, pane) {

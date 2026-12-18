@@ -83,12 +83,13 @@ impl Notifier for RealNotifier {
     }
 }
 
-/// Whether this run may post to the system: `CLAUDECODE` unset, no `--snap`, and `RUNE_NOTIFY`
-/// not `memory` (Rune's headless mode).
+/// Whether this run may post to the system: `CLAUDECODE` unset, no `--snap`, `RUNE_NOTIFY` not
+/// `memory`, and Rune not headless.
 pub fn real_allowed(env: impl Fn(&str) -> Option<OsString>, args: &[String]) -> bool {
     env("CLAUDECODE").is_none()
         && !env("RUNE_NOTIFY").is_some_and(|v| v == "memory")
         && !args.iter().any(|a| a == "--snap")
+        && !rune_notify::is_headless()
 }
 
 /// The notifier for this run: real only when [`real_allowed`] and there is a window handle to

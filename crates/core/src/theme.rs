@@ -52,24 +52,6 @@ pub struct Palette {
     pub rail_hover: u32,
 }
 
-impl Palette {
-    /// Every value by name, for listing and checks.
-    pub fn values(&self) -> [(&'static str, u32); 10] {
-        [
-            ("frame", self.frame),
-            ("frame_dark", self.frame_dark),
-            ("sidebar_bg", self.sidebar_bg),
-            ("sidebar_text", self.sidebar_text),
-            ("sidebar_text_strong", self.sidebar_text_strong),
-            ("hover", self.hover),
-            ("selected_bg", self.selected_bg),
-            ("selected_text", self.selected_text),
-            ("rail_selected_tile", self.rail_selected_tile),
-            ("rail_hover", self.rail_hover),
-        ]
-    }
-}
-
 impl ThemeId {
     /// The name Slack shows.
     pub fn name(self) -> &'static str {
@@ -277,10 +259,18 @@ fn from_sidebar(bg: Rgb) -> Palette {
     }
 }
 
+/// What the app shows for these settings: `Custom` with no colour is Aubergine.
+pub fn effective_theme(id: ThemeId, custom: Option<Rgb>) -> ThemeId {
+    match (id, custom) {
+        (ThemeId::Custom, None) => ThemeId::Aubergine,
+        (id, _) => id,
+    }
+}
+
 /// The palette of `id`. `Custom` with no colour saved is Aubergine.
 pub fn palette(id: ThemeId, custom: Option<Rgb>) -> Palette {
-    match (id, custom) {
-        (ThemeId::Aubergine, _) | (ThemeId::Custom, None) => AUBERGINE,
+    match (effective_theme(id, custom), custom) {
+        (ThemeId::Aubergine, _) => AUBERGINE,
         (ThemeId::Custom, Some(c)) => from_sidebar(c),
         (id, _) => from_frame(seed(id)),
     }
@@ -289,6 +279,21 @@ pub fn palette(id: ThemeId, custom: Option<Rgb>) -> Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn values(p: &Palette) -> [(&'static str, u32); 10] {
+        [
+            ("frame", p.frame),
+            ("frame_dark", p.frame_dark),
+            ("sidebar_bg", p.sidebar_bg),
+            ("sidebar_text", p.sidebar_text),
+            ("sidebar_text_strong", p.sidebar_text_strong),
+            ("hover", p.hover),
+            ("selected_bg", p.selected_bg),
+            ("selected_text", p.selected_text),
+            ("rail_selected_tile", p.rail_selected_tile),
+            ("rail_hover", p.rail_hover),
+        ]
+    }
 
     fn rgb(v: u32) -> Rgb {
         Rgb((v >> 24) as u8, (v >> 16) as u8, (v >> 8) as u8)
@@ -336,7 +341,7 @@ mod tests {
     fn presets_have_all_tokens() {
         for id in PRESETS {
             let p = palette(id, None);
-            for (name, v) in p.values() {
+            for (name, v) in values(&p) {
                 assert_ne!(v, 0, "{} {name}", id.name());
             }
             // Solid values are opaque; overlays are translucent.

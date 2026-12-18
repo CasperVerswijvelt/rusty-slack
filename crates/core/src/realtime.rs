@@ -338,12 +338,24 @@ fn on_message<S: SlackSource + 'static>(
 /// Demo live events notify at most this often.
 const DEMO_NOTIFY_EVERY: Duration = Duration::from_secs(30);
 
-/// How many notified messages are remembered, to notify a redelivered one once.
+/// How many seen messages are remembered, so a redelivered one does not notify.
 const NOTIFIED_KEPT: usize = 256;
 
 /// The notification for a new message, if it earns one. The demo's live events only notify
 /// while the window is unfocused, once per [`DEMO_NOTIFY_EVERY`].
 fn notification(m: &mut Model, rec: &MessageRecord, demo: bool) -> Option<Notification> {
+    // Every message seen is remembered, so a redelivery never notifies, whatever the first
+    // arrival decided.
+    if m.notified
+        .iter()
+        .any(|(c, t)| *c == rec.channel && *t == rec.ts)
+    {
+        return None;
+    }
+    if m.notified.len() >= NOTIFIED_KEPT {
+        m.notified.pop_front();
+    }
+    m.notified.push_back((rec.channel.clone(), rec.ts.clone()));
     let me = m.self_id.as_deref()?;
     let names = Names::new(&m.users, &m.convs, &m.emoji);
     let stub;
@@ -362,16 +374,6 @@ fn notification(m: &mut Model, rec: &MessageRecord, demo: bool) -> Option<Notifi
         names: &names,
     };
     let note = should_notify(rec, &ctx)?;
-    if m.notified
-        .iter()
-        .any(|(c, t)| *c == rec.channel && *t == rec.ts)
-    {
-        return None;
-    }
-    if m.notified.len() >= NOTIFIED_KEPT {
-        m.notified.pop_front();
-    }
-    m.notified.push_back((rec.channel.clone(), rec.ts.clone()));
     if demo {
         let now = tokio::time::Instant::now();
         let recent = m

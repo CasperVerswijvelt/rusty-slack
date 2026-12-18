@@ -1671,3 +1671,19 @@ async fn duplicate_message_notifies_once() {
     r.settle().await;
     assert_eq!(r.core.take_notifications().len(), 2);
 }
+
+#[tokio::test(start_paused = true)]
+async fn notify_redelivered_seen_message_no() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.open("D1", 1).await;
+    // Seen in the focused open conversation: no notification.
+    r.event(new_message("D1", msg("1700000401.000100", "U1", "open")));
+    r.settle().await;
+    assert!(r.core.take_notifications().is_empty());
+    // Delivered again after the focus is lost (as after a reconnect): still none.
+    r.send(Command::WindowFocus(false));
+    r.event(new_message("D1", msg("1700000401.000100", "U1", "open")));
+    r.settle().await;
+    assert!(r.core.take_notifications().is_empty());
+}

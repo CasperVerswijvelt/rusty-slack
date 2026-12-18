@@ -3,12 +3,12 @@
 //! Sizes are derived (`slack-ui.md`, "Preferences modal"). It shows at once and fades out over
 //! `Motion::SHORT`, like every modal.
 
-use super::{Pane, State, Status, clickable::clickable, icons, switcher::appear_now, theme::*};
+use super::{Pane, State, clickable::clickable, icons, switcher::appear_now, theme::*};
 use rune::{
     Color, El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row,
     spacer, text, text_input,
 };
-use slack_core::{CUSTOM_SWATCHES, PRESETS, Rgb, Settings, ThemeId, palette};
+use slack_core::{CUSTOM_SWATCHES, PRESETS, Rgb, Settings, ThemeId, effective_theme, palette};
 
 /// Key of the custom colour field.
 pub(super) const HEX_KEY: &str = "prefs-hex";
@@ -43,23 +43,9 @@ pub(super) struct Prefs {
 impl State {
     /// Opens Preferences (Cmd+,).
     pub(super) fn open_prefs(&mut self) {
-        // Not over a modal, and only with a workspace on screen (not sign-in).
-        let signed_out = self.core.is_none()
-            || matches!(self.view.status, Status::SignedOut | Status::NoSession);
-        if self.jump.is_some()
-            || self.confirm_delete.is_some()
-            || self.prefs.is_some()
-            || signed_out
-        {
+        let Some(from) = self.begin_modal() else {
             return;
-        }
-        self.menu = None;
-        self.picker = None;
-        let thread_focused = super::pane_info(&self.view, Pane::Thread)
-            .is_some_and(|p| self.composers.get(&p.id).is_some_and(|c| c.focused));
-        for c in self.composers.values_mut() {
-            c.focused = false;
-        }
+        };
         let hex = self
             .settings
             .custom_sidebar
@@ -68,11 +54,7 @@ impl State {
         self.prefs = Some(Prefs {
             hex: TextEdit::new(hex),
             error: false,
-            from: if thread_focused {
-                Pane::Thread
-            } else {
-                Pane::Channel
-            },
+            from,
         });
     }
 
@@ -93,6 +75,10 @@ impl State {
             p.hex = TextEdit::new(c.to_hex());
             p.error = false;
         }
+        self.save_custom(c);
+    }
+
+    fn save_custom(&mut self, c: Rgb) {
         self.change_settings(|s: &mut Settings| {
             s.theme = ThemeId::Custom;
             s.custom_sidebar = Some(c);
@@ -105,10 +91,7 @@ impl State {
         match Rgb::from_hex(&p.hex.text) {
             Some(c) => {
                 p.error = false;
-                self.change_settings(|s: &mut Settings| {
-                    s.theme = ThemeId::Custom;
-                    s.custom_sidebar = Some(c);
-                });
+                self.save_custom(c);
             }
             None => p.error = !p.hex.text.trim().is_empty(),
         }
@@ -212,28 +195,15 @@ fn heading(t: &Theme, label: &str) -> El {
         .color(t.text_strong)
 }
 
-/// What the app currently shows as a theme: `Custom` with no colour is Aubergine.
-fn current(s: &Settings) -> ThemeId {
-    match (s.theme, s.custom_sidebar) {
-        (ThemeId::Custom, None) => ThemeId::Aubergine,
-        (id, _) => id,
-    }
-}
-
-/// A frame strip and a sidebar field, for a palette's look in this appearance.
-fn preview(t: &Theme, dark: bool, frame: u32, sidebar: u32, w: f32, h: f32) -> El {
-    let sidebar = if dark {
-        t.sidebar_bg
-    } else {
-        Color::srgba(sidebar)
-    };
+/// A frame strip and a sidebar field: a palette's own colours.
+fn preview(frame: u32, sidebar: u32, w: f32, h: f32) -> El {
     row()
         .w(w)
         .h(h)
         .radius(PREVIEW_RADIUS)
         .clip_rounded(PREVIEW_RADIUS)
         .child(el().w(PREVIEW_FRAME_W).h_full().fill(Color::srgba(frame)))
-        .child(el().grow(1.0).h_full().fill(sidebar))
+        .child(el().grow(1.0).h_full().fill(Color::srgba(sidebar)))
 }
 
 fn ring(on: bool, t: &Theme) -> Color {
@@ -243,7 +213,7 @@ fn ring(on: bool, t: &Theme) -> Color {
 /// One preset: a preview and its name.
 fn tile(s: &State, t: &Theme, dark: bool, id: ThemeId) -> El {
     let p = palette(id, None);
-    let on = current(&s.settings) == id;
+    let on = effective_theme(s.settings.theme, s.settings.custom_sidebar) == id;
     let frame = if dark { p.frame_dark } else { p.frame };
     let body = col()
         .key(format!("theme-{}", format!("{id:?}").to_lowercase()))
@@ -258,14 +228,7 @@ fn tile(s: &State, t: &Theme, dark: bool, id: ThemeId) -> El {
                 .border(RING, ring(on, t))
                 .px(RING)
                 .py(RING)
-                .child(preview(
-                    t,
-                    dark,
-                    frame,
-                    p.sidebar_bg,
-                    TILE_W - 4.0 * RING,
-                    PREVIEW_H,
-                )),
+                .child(preview(frame, p.sidebar_bg, TILE_W - 4.0 * RING, PREVIEW_H)),
         )
         .child(
             text(id.name())
@@ -330,6 +293,7 @@ fn custom(s: &State, p: &Prefs, t: &Theme) -> El {
                     .child(
                         el().size(SWATCH - 2.0 * RING, SWATCH - 2.0 * RING)
                             .radius(6.0)
+                            .border(1.0, t.border_strong)
                             .fill(Color::srgba(u32::from_be_bytes([c.0, c.1, c.2, 255]))),
                     ),
                 Color::TRANSPARENT,
