@@ -94,7 +94,7 @@ Order and parallelism (D25):
 - One `my-review` over the whole branch, then the landing step.
 
 ### T0. Scroll smoothness
-- [ ] Done (started before the plan was committed; lands without ticking, the orchestrator ticks it)
+- [x] Done (dbc4257: cause was the unoptimised dev profile; deps now build at opt-level 3; release p95 0.46 ms messages, 0.01 ms sidebar, headless build+layout only; pacing uncapped, CADisplayLink with ProMotion)
 
 Measure frame times scrolling the message list (firehose, 10,000 messages) and the sidebar headless in a release build; find the cause (row rebuilds, text layout per frame, view clone, idle animations, frame cap below 120 Hz); fix it in the repo; name any Rune limit with the file and needed change. Acceptance: scripted benchmark p95 within 8.3 ms per list, numbers in the report. Regression test only if cheap and stable.
 
@@ -166,7 +166,7 @@ Model: opus
 - Acceptance: tests green, no network, deterministic (no wall-clock sleeps longer than the configured test intervals).
 
 ### T3a1. Core read side: self id, rows, divider, older pages
-- [ ] Done
+- [x] Done
 Model: opus
 
 - Files: `crates/core/src/{sync,model,view,mrkdwn,source,lib}.rs`, `crates/core/tests/{core,sync}.rs`, the app's `Span::Emoji` match only.

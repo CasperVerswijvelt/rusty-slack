@@ -1,6 +1,6 @@
 //! Rows ready to draw.
 
-use crate::mrkdwn::{NameLookup, Span, parse_mrkdwn};
+use crate::mrkdwn::{EmojiRef, NameLookup, Span, emoji_ref, parse_mrkdwn};
 use chrono::{DateTime, TimeZone};
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord};
 
@@ -37,6 +37,38 @@ pub struct MessageRow {
     pub spans: Vec<Span>,
     pub edited: bool,
     pub reply_count: u32,
+    pub reactions: Vec<ReactionRow>,
+    /// Written by the signed-in user.
+    pub is_own: bool,
+    /// A thread reply also sent to the channel.
+    pub broadcast: bool,
+    /// The "New" divider sits above this row.
+    pub new_divider: bool,
+    pub send_state: SendState,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReactionRow {
+    pub emoji: EmojiRef,
+    pub count: u32,
+    /// The signed-in user reacted with it.
+    pub mine: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SendState {
+    #[default]
+    Sent,
+    Pending,
+    Failed,
+}
+
+/// Who reads the rows, and their read cursor for the "New" divider.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RowContext<'a> {
+    pub self_id: Option<&'a str>,
+    /// The cursor as it was when the conversation opened. `None`: no divider.
+    pub read_cursor: Option<&'a str>,
 }
 
 /// Mention badge text: the count, "99+" above 99.
@@ -73,15 +105,35 @@ fn ts_secs(ts: &str) -> i64 {
         .unwrap_or(0)
 }
 
+/// Numeric order of a Slack ts: seconds, then microseconds ("1.5" is "1.500000").
+pub(crate) fn ts_num(ts: &str) -> (i64, u32) {
+    let (secs, frac) = ts.split_once('.').unwrap_or((ts, ""));
+    let mut micros = 0u32;
+    for i in 0..6 {
+        let d = frac.as_bytes().get(i).map_or(0, |b| b.wrapping_sub(b'0'));
+        micros = micros * 10 + u32::from(d.min(9));
+    }
+    (secs.parse().unwrap_or(0), micros)
+}
+
 /// Rows for messages in chronological order.
 pub fn message_rows(
     msgs: &[MessageRecord],
     names: &impl NameLookup,
     tz: chrono_tz::Tz,
+    ctx: RowContext,
 ) -> Vec<MessageRow> {
     let mut rows = Vec::with_capacity(msgs.len());
     let mut prev: Option<(&MessageRecord, i64, chrono::NaiveDate)> = None;
+    let is_own = |m: &MessageRecord| ctx.self_id.is_some() && m.user.as_deref() == ctx.self_id;
+    // The first message after the cursor that is not your own; none once found.
+    let mut divider_after = ctx.read_cursor.map(ts_num);
     for m in msgs {
+        let own = is_own(m);
+        let new_divider = !own && divider_after.is_some_and(|cursor| ts_num(&m.ts) > cursor);
+        if new_divider {
+            divider_after = None;
+        }
         let secs = ts_secs(&m.ts);
         let local: DateTime<chrono_tz::Tz> = tz
             .timestamp_opt(secs, 0)
@@ -108,6 +160,21 @@ pub fn message_rows(
             spans: parse_mrkdwn(&m.text, names),
             edited: m.edited,
             reply_count: m.reply_count,
+            reactions: m
+                .reactions
+                .iter()
+                .map(|r| ReactionRow {
+                    emoji: emoji_ref(&r.name),
+                    count: r.count,
+                    mine: ctx
+                        .self_id
+                        .is_some_and(|me| r.users.iter().any(|u| u == me)),
+                })
+                .collect(),
+            is_own: own,
+            broadcast: m.subtype.as_deref() == Some("thread_broadcast"),
+            new_divider,
+            send_state: SendState::Sent,
         });
         prev = Some((m, secs, date));
     }

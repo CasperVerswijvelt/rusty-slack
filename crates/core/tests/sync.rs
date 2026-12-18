@@ -30,6 +30,14 @@ struct Fake {
     boot: UserBoot,
     counts: Counts,
     history: HashMap<String, HistoryPage>,
+    /// `history_before` answers by (channel, latest).
+    older: HashMap<(String, String), HistoryPage>,
+    /// `history_before` calls as "channel latest".
+    older_calls: Arc<Mutex<Vec<String>>>,
+    /// Pages here win over `history`.
+    history_now: Arc<Mutex<HashMap<String, HistoryPage>>>,
+    /// When set, `counts` answers this instead of `counts`.
+    counts_now: Arc<Mutex<Option<Counts>>>,
     users: HashMap<String, User>,
     /// `client.userBoot` answers with a reply that does not decode.
     boot_undecodable: bool,
@@ -82,7 +90,25 @@ impl SlackSource for Fake {
         Ok(self.boot.clone())
     }
     async fn counts(&self) -> slack_api::Result<Counts> {
-        Ok(self.counts.clone())
+        let now = self.counts_now.lock().unwrap().clone();
+        Ok(now.unwrap_or_else(|| self.counts.clone()))
+    }
+    async fn history_before(
+        &self,
+        channel: &str,
+        latest: &str,
+        _limit: u32,
+    ) -> slack_api::Result<HistoryPage> {
+        self.older_calls
+            .lock()
+            .unwrap()
+            .push(format!("{channel} {latest}"));
+        let key = (channel.to_string(), latest.to_string());
+        Ok(self.older.get(&key).cloned().unwrap_or(HistoryPage {
+            messages: vec![],
+            has_more: false,
+            next_cursor: None,
+        }))
     }
     async fn conversation_history(
         &self,
@@ -95,6 +121,9 @@ impl SlackSource for Fake {
         }
         if let Some(code) = self.history_errors.get(channel) {
             return Err(slack_api::Error::Slack { code: code.clone() });
+        }
+        if let Some(p) = self.history_now.lock().unwrap().get(channel) {
+            return Ok(p.clone());
         }
         Ok(self.history.get(channel).cloned().unwrap_or(HistoryPage {
             messages: vec![],
@@ -211,6 +240,10 @@ fn fake(auth: AuthResult) -> Fake {
         boot,
         counts,
         history: HashMap::new(),
+        older: HashMap::new(),
+        older_calls: Arc::default(),
+        history_now: Arc::default(),
+        counts_now: Arc::default(),
         users: peers
             .iter()
             .map(|p| (p.to_string(), user(p, &format!("Peer {p}"))))
@@ -1003,9 +1036,9 @@ fn demo_start_is_complete_and_selects_firehose() {
                     k.user_unknown |= id == name;
                 }
                 Span::ChannelMention { id, name } => k.channel |= id != name,
-                Span::Emoji { name, unicode } => {
-                    k.emoji |= unicode.is_some();
-                    k.emoji_alias |= name == "thumbsup" && unicode.is_some();
+                Span::Emoji(e) => {
+                    k.emoji |= e.unicode.is_some();
+                    k.emoji_alias |= e.name == "thumbsup" && e.unicode.is_some();
                 }
             }
         }
@@ -1048,4 +1081,302 @@ fn demo_start_is_complete_and_selects_firehose() {
     let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some(&general));
     assert_eq!(v.channel_title, "#general");
     assert!(!v.messages.is_empty() && v.messages.len() < 10_000);
+}
+
+fn page(msgs: &[(&str, &str, &str)], has_more: bool) -> HistoryPage {
+    // Newest first, as Slack returns them.
+    HistoryPage {
+        messages: msgs
+            .iter()
+            .rev()
+            .map(|(ts, u, text)| api_msg(ts, u, text))
+            .collect(),
+        has_more,
+        next_cursor: has_more.then(|| "next".into()),
+    }
+}
+
+fn open(core: &Core, rx: &Receiver<()>, id: &str, n: usize) -> Arc<ViewState> {
+    core.send(Command::OpenChannel(id.into()));
+    wait_for(core, rx, |v| {
+        v.selected.as_deref() == Some(id) && v.messages.len() == n
+    })
+}
+
+fn counts_for(id: &str, last_read: Option<&str>) -> Counts {
+    Counts {
+        channels: vec![ConversationCounts {
+            id: id.into(),
+            has_unreads: last_read != Some("1700000300.000100"),
+            mention_count: 0,
+            latest: Some("1700000300.000100".into()),
+            last_read: last_read.map(Into::into),
+        }],
+        mpims: vec![],
+        ims: vec![],
+    }
+}
+
+/// C1 with four messages, of which the latest page holds the newest two.
+fn paged_fake() -> Fake {
+    let mut f = fake(AuthResult::Ok);
+    f.history.insert(
+        "C1".into(),
+        page(
+            &[
+                ("1700000200.000100", "U1", "three"),
+                ("1700000300.000100", "U2", "four"),
+            ],
+            true,
+        ),
+    );
+    f.older.insert(
+        ("C1".into(), "1700000200.000100".into()),
+        page(
+            &[
+                ("1700000000.000100", "U1", "one"),
+                ("1700000100.000100", "U2", "two"),
+            ],
+            false,
+        ),
+    );
+    f
+}
+
+#[test]
+fn older_page_prepends_and_tracks_has_older() {
+    let (core, rx) = start(Store::open_in_memory().unwrap(), paged_fake());
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    let v = open(&core, &rx, "C1", 2);
+    assert!(v.has_older);
+
+    core.send(Command::LoadOlder);
+    let v = wait_for(&core, &rx, |v| v.messages.len() == 4);
+    assert_eq!(texts(&v), ["one", "two", "three", "four"]);
+    assert!(!v.has_older);
+}
+
+#[test]
+fn load_older_without_more_is_noop() {
+    let mut f = fake(AuthResult::Ok);
+    f.history.insert(
+        "C1".into(),
+        page(&[("1700000200.000100", "U1", "only")], false),
+    );
+    let calls = f.older_calls.clone();
+    let (core, rx) = start(Store::open_in_memory().unwrap(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    core.send(Command::OpenChannel("C1".into()));
+    let v = wait_for(&core, &rx, |v| {
+        v.selected.as_deref() == Some("C1") && !v.messages.is_empty() && !v.has_older
+    });
+    assert_eq!(texts(&v), ["only"]);
+
+    core.send(Command::LoadOlder);
+    // Commands run in order: once C2 shows, LoadOlder was handled.
+    core.send(Command::OpenChannel("C2".into()));
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+    assert!(calls.lock().unwrap().is_empty());
+}
+
+#[test]
+fn refetch_latest_keeps_older_pages() {
+    let f = paged_fake();
+    let history_now = f.history_now.clone();
+    let calls = f.older_calls.clone();
+    let (core, rx) = start(Store::open_in_memory().unwrap(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    open(&core, &rx, "C1", 2);
+    core.send(Command::LoadOlder);
+    wait_for(&core, &rx, |v| v.messages.len() == 4);
+
+    // The refetched latest page overlaps what is shown and brings one new message.
+    history_now.lock().unwrap().insert(
+        "C1".into(),
+        page(
+            &[
+                ("1700000200.000100", "U1", "three"),
+                ("1700000300.000100", "U2", "four"),
+                ("1700000400.000100", "U2", "five"),
+            ],
+            true,
+        ),
+    );
+    core.send(Command::Refresh);
+    let v = wait_for(&core, &rx, |v| v.messages.len() == 5);
+    assert_eq!(texts(&v), ["one", "two", "three", "four", "five"]);
+    assert!(!v.has_older, "the start of the history stays known");
+    core.send(Command::LoadOlder);
+    core.send(Command::OpenChannel("C2".into()));
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+    assert_eq!(calls.lock().unwrap().len(), 1);
+}
+
+fn unread_fake(last_read: &str) -> Fake {
+    let mut f = fake(AuthResult::Ok);
+    f.counts = counts_for("C1", Some(last_read));
+    f.history.insert(
+        "C1".into(),
+        page(
+            &[
+                ("1700000100.000100", "U1", "read"),
+                ("1700000200.000100", "U2", "new"),
+                ("1700000300.000100", "U1", "newer"),
+            ],
+            false,
+        ),
+    );
+    f
+}
+
+fn divider_at(v: &ViewState) -> Option<usize> {
+    v.messages.iter().position(|r| r.new_divider)
+}
+
+#[test]
+fn new_divider_stays_fixed_while_cursor_advances() {
+    let f = unread_fake("1700000100.000100");
+    let counts_now = f.counts_now.clone();
+    let (core, rx) = start(Store::open_in_memory().unwrap(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    let v = open(&core, &rx, "C1", 3);
+    assert_eq!(divider_at(&v), Some(1));
+
+    *counts_now.lock().unwrap() = Some(counts_for("C1", Some("1700000300.000100")));
+    core.send(Command::Refresh);
+    let v = wait_for(&core, &rx, |v| {
+        v.sections[0].rows.iter().any(|r| r.id == "C1" && !r.unread)
+    });
+    assert_eq!(divider_at(&v), Some(1));
+}
+
+#[test]
+fn new_divider_gone_after_reopen_when_caught_up() {
+    let f = unread_fake("1700000100.000100");
+    let counts_now = f.counts_now.clone();
+    let (core, rx) = start(Store::open_in_memory().unwrap(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    let v = open(&core, &rx, "C1", 3);
+    assert_eq!(divider_at(&v), Some(1));
+
+    core.send(Command::OpenChannel("C2".into()));
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+    *counts_now.lock().unwrap() = Some(counts_for("C1", Some("1700000300.000100")));
+    core.send(Command::Refresh);
+    wait_for(&core, &rx, |v| {
+        v.sections[0].rows.iter().any(|r| r.id == "C1" && !r.unread)
+    });
+    let v = open(&core, &rx, "C1", 3);
+    assert_eq!(divider_at(&v), None);
+}
+
+#[test]
+fn last_read_kept_when_counts_lack_it() {
+    let dir = temp_dir("last-read-kept");
+    let path = dir.join("cache.sqlite");
+    let store = Store::open(&path).unwrap();
+    let c1 = ConversationRecord {
+        id: "C1".into(),
+        name: "general".into(),
+        kind: ConversationKind::Channel,
+        is_private: false,
+        unread: true,
+        mentions: 0,
+        latest_ts: None,
+        dm_peer: None,
+        mpim_members: vec![],
+        last_read: Some("1700000100.000100".into()),
+    };
+    store.put_conversations(std::slice::from_ref(&c1)).unwrap();
+    let mut f = unread_fake("1700000100.000100");
+    // Counts know C1 but give no cursor; boot gives none either.
+    f.counts = counts_for("C1", None);
+    // C2's cursor comes from boot.
+    f.boot.channels[1].last_read = Some("1700000050.000100".into());
+    let (core, rx) = start(store, f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    let v = open(&core, &rx, "C1", 3);
+    assert_eq!(divider_at(&v), Some(1));
+
+    let convs = Store::open(&path).unwrap().conversations().unwrap();
+    let last_read = |id: &str| {
+        convs
+            .iter()
+            .find(|c| c.id == id)
+            .and_then(|c| c.last_read.clone())
+    };
+    assert_eq!(last_read("C1"), c1.last_read);
+    assert_eq!(last_read("C2").as_deref(), Some("1700000050.000100"));
+    drop(core);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn counts_cursor_wins_over_boot() {
+    let mut f = unread_fake("1700000100.000100");
+    f.boot.channels[0].last_read = Some("1700000300.000100".into());
+    let (core, rx) = start(Store::open_in_memory().unwrap(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    let v = open(&core, &rx, "C1", 3);
+    assert_eq!(divider_at(&v), Some(1));
+}
+
+#[test]
+fn placeholder_names_channel_or_person() {
+    let mut f = fake(AuthResult::Ok);
+    f.history.insert(
+        "D1".into(),
+        page(&[("1700000100.000100", "U1", "hi")], false),
+    );
+    let (core, rx) = start(Store::open_in_memory().unwrap(), f);
+    let v = wait_for(&core, &rx, |v| v.status == Status::Ready);
+    assert_eq!(v.composer_placeholder, "");
+    core.send(Command::OpenChannel("C1".into()));
+    let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C1"));
+    assert_eq!(v.composer_placeholder, "Message #general");
+    let v = open(&core, &rx, "D1", 1);
+    assert_eq!(v.composer_placeholder, "Message Peer U1");
+}
+
+#[test]
+fn self_id_loaded_from_cache_and_auth_test() {
+    let store = cached_store();
+    store
+        .put_workspace(&WorkspaceRecord {
+            team_id: "T1".into(),
+            team_name: "Acme cached".into(),
+            team_url: "https://acme.slack.com/".into(),
+            self_user_id: "UC".into(),
+        })
+        .unwrap();
+    store
+        .put_messages(
+            "C1",
+            &[
+                MessageRecord {
+                    user: Some("UC".into()),
+                    ..cached_msg("C1", "1700000000.000100", "cached self")
+                },
+                MessageRecord {
+                    user: Some("U0".into()),
+                    ..cached_msg("C1", "1700000060.000100", "auth self")
+                },
+            ],
+        )
+        .unwrap();
+    let auth_gate = Arc::new(Semaphore::new(0));
+    let history_gate = Arc::new(Semaphore::new(0));
+    let mut f = fake(AuthResult::Ok);
+    f.auth_gate = Some(auth_gate.clone());
+    f.history_gate = Some(history_gate);
+    let (core, rx) = start(store, f);
+    let v = open(&core, &rx, "C1", 2);
+    let own: Vec<_> = v.messages.iter().map(|r| r.is_own).collect();
+    assert_eq!(own, [true, false]);
+    assert_eq!(v.last_own_ts.as_deref(), Some("1700000000.000100"));
+
+    auth_gate.add_permits(1);
+    let v = wait_for(&core, &rx, |v| v.messages.get(1).is_some_and(|r| r.is_own));
+    assert!(!v.messages[0].is_own);
+    assert_eq!(v.last_own_ts.as_deref(), Some("1700000060.000100"));
 }

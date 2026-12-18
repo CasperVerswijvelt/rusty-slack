@@ -186,6 +186,8 @@ pub(crate) fn build() -> Demo {
         users,
         selected: Some(FIREHOSE.into()),
         messages: msgs[FIREHOSE].clone(),
+        self_id: Some(USERS[0].0.into()),
+        ..Model::default()
     };
     Demo {
         model,

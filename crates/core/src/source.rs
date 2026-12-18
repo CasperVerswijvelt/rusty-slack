@@ -19,6 +19,13 @@ pub trait SlackSource: Send + Sync {
         cursor: Option<&str>,
     ) -> impl Future<Output = Result<HistoryPage>> + Send;
     fn user_info(&self, user: &str) -> impl Future<Output = Result<User>> + Send;
+    /// Up to `limit` messages older than `latest` (left out), newest first.
+    fn history_before(
+        &self,
+        channel: &str,
+        latest: &str,
+        limit: u32,
+    ) -> impl Future<Output = Result<HistoryPage>> + Send;
     /// Sends later calls to `api_base` (`<team url>/api/`). Sync passes only
     /// a checked Slack https url. The default ignores it.
     fn set_api_base(&self, _api_base: Url) {}
@@ -44,6 +51,14 @@ impl SlackSource for Client {
     }
     fn user_info(&self, user: &str) -> impl Future<Output = Result<User>> + Send {
         Client::user_info(self, user)
+    }
+    fn history_before(
+        &self,
+        channel: &str,
+        latest: &str,
+        limit: u32,
+    ) -> impl Future<Output = Result<HistoryPage>> + Send {
+        Client::history_before(self, channel, latest, limit)
     }
 }
 
@@ -95,6 +110,9 @@ impl SlackSource for SessionClient {
     }
     async fn user_info(&self, user: &str) -> Result<User> {
         self.client().user_info(user).await
+    }
+    async fn history_before(&self, channel: &str, latest: &str, limit: u32) -> Result<HistoryPage> {
+        self.client().history_before(channel, latest, limit).await
     }
     fn set_api_base(&self, api_base: Url) {
         let mut cur = self.client.write().unwrap();

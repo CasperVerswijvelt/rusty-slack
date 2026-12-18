@@ -3,12 +3,13 @@
 use crate::demo;
 use crate::model::Model;
 use crate::source::{SessionClient, SlackSource, Source, api_base};
-use crate::view::{MessageRow, SidebarSection};
+use crate::view::{MessageRow, SidebarSection, ts_num};
 use chrono_tz::Tz;
 use slack_api::{ConversationCounts, Counts, User, UserBoot};
 use slack_auth::{SessionStore, StoredSession};
 use slack_store::{
-    ConversationKind, ConversationRecord, MessageRecord, Store, UserRecord, WorkspaceRecord,
+    ConversationKind, ConversationRecord, MessageRecord, ReactionRecord, Store, UserRecord,
+    WorkspaceRecord,
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -29,6 +30,8 @@ pub enum Command {
     OpenChannel(String),
     /// Sync again, then refetch the selected conversation.
     Refresh,
+    /// Load the page before the oldest shown message, when `has_older`.
+    LoadOlder,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -56,6 +59,12 @@ pub struct ViewState {
     /// `#name` for channels, the peer names for DMs, empty when nothing is selected.
     pub channel_title: String,
     pub messages: Vec<MessageRow>,
+    /// Older messages exist before the first of `messages` (D32).
+    pub has_older: bool,
+    /// The newest sent message of the signed-in user among `messages`.
+    pub last_own_ts: Option<String>,
+    /// "Message #name" or "Message <name>"; empty when nothing is selected.
+    pub composer_placeholder: String,
 }
 
 struct Shared {
@@ -140,7 +149,7 @@ impl Core {
                     loop {
                         match rx.blocking_recv() {
                             Some(Command::Refresh) => break,
-                            Some(Command::OpenChannel(_)) => {}
+                            Some(_) => {}
                             None => return,
                         }
                     }
@@ -203,8 +212,8 @@ impl Core {
                     if let Command::OpenChannel(id) = cmd
                         && let Some(msgs) = messages.get(&id)
                     {
-                        model.selected = Some(id);
-                        model.messages = msgs.clone();
+                        model.open(id, msgs.clone(), false);
+                        model.older.on_server = false;
                         shared.publish(model.view(tz));
                     }
                 }
@@ -271,6 +280,7 @@ fn load_cache(store: &Store) -> Model {
     let mut m = Model::default();
     if let Ok(Some(ws)) = store.workspace() {
         m.workspace_name = ws.team_name;
+        m.self_id = Some(ws.self_user_id).filter(|id| !id.is_empty());
     }
     m.convs = store.conversations().unwrap_or_default();
     let peers = peers(&m.convs);
@@ -328,6 +338,19 @@ struct Ctx<S> {
 }
 
 impl<S> Ctx<S> {
+    /// The selected conversation and its oldest shown ts, when an older page may exist and
+    /// none is loading. Marks it loading.
+    fn begin_older(&self) -> Option<(String, String)> {
+        let mut m = self.model.lock().unwrap();
+        if m.older.loading || !m.has_older() {
+            return None;
+        }
+        let id = m.selected.clone()?;
+        let oldest = m.messages.first()?.ts.clone();
+        m.older.loading = true;
+        Some((id, oldest))
+    }
+
     fn new(store: Store, model: Model, source: S, shared: Arc<Shared>, tz: Tz) -> Arc<Self> {
         Arc::new(Ctx {
             source: Arc::new(source),
@@ -408,6 +431,11 @@ fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedReceiver<Com
                 Command::OpenChannel(id) if !ctx.has_conversation(&id) => continue,
                 Command::OpenChannel(id) => tokio::spawn(open_channel(ctx.clone(), id)),
                 Command::Refresh => tokio::spawn(sync(ctx.clone(), true)),
+                // Checked here, in order, so a burst of requests fetches one page.
+                Command::LoadOlder => match ctx.begin_older() {
+                    Some((id, oldest)) => tokio::spawn(load_older(ctx.clone(), id, oldest)),
+                    None => continue,
+                },
             };
         }
     });
@@ -439,10 +467,11 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Ctx<S>) -> Result<(), SyncEr
         src.set_api_base(api.clone());
     }
     let (boot, counts) = tokio::try_join!(src.user_boot(), src.counts())?;
-    let (convs, unexplained) = merge(&boot, &counts, &auth.user_id);
+    let (mut convs, unexplained) = merge(&boot, &counts, &auth.user_id);
     if convs.is_empty() && unexplained {
         return Err(SyncError::Unreadable);
     }
+    keep_last_read(&mut convs, &ctx.model.lock().unwrap().convs);
     let me = user_record(boot.self_user);
     {
         let store = ctx.store.lock().unwrap();
@@ -454,7 +483,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Ctx<S>) -> Result<(), SyncEr
             team_id: auth.team_id,
             team_name: auth.team.clone(),
             team_url,
-            self_user_id: auth.user_id,
+            self_user_id: auth.user_id.clone(),
         })?;
         store.replace_conversations(&convs)?;
     }
@@ -462,6 +491,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Ctx<S>) -> Result<(), SyncEr
     {
         let mut m = ctx.model.lock().unwrap();
         m.workspace_name = auth.team;
+        m.self_id = Some(auth.user_id);
         m.convs = convs;
     }
     ctx.add_users(vec![me])?;
@@ -476,15 +506,18 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Ctx<S>) -> Result<(), SyncEr
 
 async fn open_channel<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String) {
     let cached = (|| -> Result<(), SyncError> {
-        let msgs = ctx
-            .store
-            .lock()
-            .unwrap()
-            .latest_messages(&id, HISTORY_LIMIT)?;
+        // Open again: keep what is loaded and the divider, refetch only.
+        if ctx.model.lock().unwrap().selected.as_deref() == Some(id.as_str()) {
+            return Ok(());
+        }
+        let (msgs, older) = {
+            let store = ctx.store.lock().unwrap();
+            let msgs = store.latest_messages(&id, HISTORY_LIMIT)?;
+            let older = cached_before(&store, &id, msgs.first())?;
+            (msgs, older)
+        };
         ctx.known_users(authors(&msgs))?;
-        let mut m = ctx.model.lock().unwrap();
-        m.selected = Some(id.clone());
-        m.messages = msgs;
+        ctx.model.lock().unwrap().open(id.clone(), msgs, older);
         Ok(())
     })();
     match cached {
@@ -505,47 +538,24 @@ async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: String) -> bo
             .source
             .conversation_history(&id, HISTORY_LIMIT as u32, None)
             .await?;
-        let recs: Vec<MessageRecord> = page
-            .messages
-            .into_iter()
-            .map(|m| MessageRecord {
-                channel: id.clone(),
-                ts: m.ts,
-                user: m.user,
-                text: m.text,
-                edited: m.edited,
-                reply_count: m.reply_count,
-                subtype: m.subtype,
-                author_name: m.username.or(m.bot_id),
-                thread_ts: m.thread_ts,
-                latest_reply: None,
-                reactions: Vec::new(),
-            })
-            .collect();
+        let recs = records(&id, page.messages);
         // The page covers everything from its oldest message on, or the
         // whole history when there is no more.
-        let oldest = recs
-            .iter()
-            .map(|r| r.ts.as_str())
-            .min_by_key(|ts| ts_order(ts));
-        if !page.has_more || oldest.is_some() {
-            let from = oldest.filter(|_| page.has_more);
-            ctx.store
-                .lock()
-                .unwrap()
-                .replace_messages(&id, &recs, from)?;
-        }
+        let oldest = recs.first();
+        let cached_older = {
+            let store = ctx.store.lock().unwrap();
+            if !page.has_more || oldest.is_some() {
+                let from = oldest.map(|m| m.ts.as_str()).filter(|_| page.has_more);
+                store.replace_messages(&id, &recs, from)?;
+            }
+            cached_before(&store, &id, oldest)?
+        };
         let missing = ctx.known_users(authors(&recs))?;
         let fetched = fetch_users(&ctx.source, missing).await?;
         ctx.add_users(fetched)?;
-        let latest = ctx
-            .store
-            .lock()
-            .unwrap()
-            .latest_messages(&id, HISTORY_LIMIT)?;
         let mut m = ctx.model.lock().unwrap();
         if m.selected.as_deref() == Some(id.as_str()) {
-            m.messages = latest;
+            m.merge_latest(recs, page.has_more, cached_older);
         }
         let resync = !ctx.sync_ok.load(Ordering::SeqCst);
         if !resync && matches!(m.status, Status::Offline | Status::Error(_)) {
@@ -566,10 +576,109 @@ async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: String) -> bo
     }
 }
 
-/// Numeric order of a Slack ts ("1700000000.000100").
-fn ts_order(ts: &str) -> (u64, String) {
-    let (secs, frac) = ts.split_once('.').unwrap_or((ts, ""));
-    (secs.parse().unwrap_or(0), format!("{frac:0<6}"))
+/// The page before `oldest`, the oldest shown message: from Slack, else (offline) from the
+/// cache. Prepended only while the shown rows still start there.
+async fn load_older<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String, oldest: String) {
+    let r = older_page(&ctx, &id, &oldest).await;
+    {
+        let mut m = ctx.model.lock().unwrap();
+        if m.selected.as_deref() == Some(id.as_str()) {
+            m.older.loading = false;
+        }
+    }
+    match r {
+        Ok(()) => ctx.publish(),
+        Err(e) => ctx.fail(e),
+    }
+}
+
+async fn older_page<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    id: &str,
+    oldest: &str,
+) -> Result<(), SyncError> {
+    let limit = HISTORY_LIMIT as u32;
+    let page = match ctx.source.history_before(id, oldest, limit).await {
+        Ok(page) => page,
+        Err(e) => {
+            // Show what the cache has; Slack is not asked again until the conversation reopens.
+            let (recs, cached_older) = {
+                let store = ctx.store.lock().unwrap();
+                let recs = store.messages_before(id, oldest, HISTORY_LIMIT)?;
+                let cached_older = cached_before(&store, id, recs.first())?;
+                (recs, cached_older)
+            };
+            ctx.known_users(authors(&recs))?;
+            let mut m = ctx.model.lock().unwrap();
+            if m.selected.as_deref() == Some(id) {
+                m.older.on_server = false;
+                if m.prepend(oldest, recs) {
+                    m.older.cached = cached_older;
+                }
+            }
+            return Err(e.into());
+        }
+    };
+    let recs = records(id, page.messages);
+    let more = page.has_more && !recs.is_empty();
+    let cached_older = {
+        let store = ctx.store.lock().unwrap();
+        // Without more, the page reaches the start: nothing older stays cached.
+        let from = recs.first().filter(|_| more).map_or("0", |m| m.ts.as_str());
+        store.replace_range(id, &recs, from, oldest)?;
+        more && cached_before(&store, id, recs.first())?
+    };
+    let missing = ctx.known_users(authors(&recs))?;
+    let fetched = fetch_users(&ctx.source, missing).await?;
+    ctx.add_users(fetched)?;
+    let mut m = ctx.model.lock().unwrap();
+    if m.selected.as_deref() == Some(id) && m.prepend(oldest, recs) {
+        m.older.on_server = more;
+        m.older.cached = cached_older;
+    }
+    Ok(())
+}
+
+/// Whether the cache holds top-level messages of `id` older than `first`.
+fn cached_before(
+    store: &Store,
+    id: &str,
+    first: Option<&MessageRecord>,
+) -> Result<bool, SyncError> {
+    Ok(match first {
+        Some(m) => !store.messages_before(id, &m.ts, 1)?.is_empty(),
+        None => false,
+    })
+}
+
+/// Records of a fetched page, oldest first.
+fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<MessageRecord> {
+    let mut recs: Vec<MessageRecord> = msgs
+        .into_iter()
+        .map(|m| MessageRecord {
+            channel: channel.to_string(),
+            ts: m.ts,
+            user: m.user,
+            text: m.text,
+            edited: m.edited,
+            reply_count: m.reply_count,
+            subtype: m.subtype,
+            author_name: m.username.or(m.bot_id),
+            thread_ts: m.thread_ts,
+            latest_reply: m.latest_reply,
+            reactions: m
+                .reactions
+                .into_iter()
+                .map(|r| ReactionRecord {
+                    name: r.name,
+                    count: r.count,
+                    users: r.users,
+                })
+                .collect(),
+        })
+        .collect();
+    recs.sort_by_key(|m| ts_num(&m.ts));
+    recs
 }
 
 /// `users.info` for each id, at most [`USER_FETCHES`] in flight. A user that
@@ -676,11 +785,24 @@ fn merge(boot: &UserBoot, counts: &Counts, self_id: &str) -> (Vec<ConversationRe
                 } else {
                     Vec::new()
                 },
-                last_read: None,
+                last_read: n
+                    .and_then(|n| n.last_read.clone())
+                    .or_else(|| c.last_read.clone()),
             }
         })
         .collect();
     (convs, unexplained)
+}
+
+/// Keeps the known read cursor of conversations for which Slack gave none.
+fn keep_last_read(convs: &mut [ConversationRecord], known: &[ConversationRecord]) {
+    let known: HashMap<&str, &String> = known
+        .iter()
+        .filter_map(|c| Some((c.id.as_str(), c.last_read.as_ref()?)))
+        .collect();
+    for c in convs.iter_mut().filter(|c| c.last_read.is_none()) {
+        c.last_read = known.get(c.id.as_str()).map(|ts| (*ts).clone());
+    }
 }
 
 #[cfg(test)]

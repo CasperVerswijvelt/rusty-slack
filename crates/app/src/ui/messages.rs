@@ -368,8 +368,8 @@ fn content(m: &MessageRow, t: &Theme) -> Vec<El> {
             }
             Span::UserMention { name, .. } => mention(&mut cur, format!("@{name}"), t),
             Span::ChannelMention { name, .. } => mention(&mut cur, format!("#{name}"), t),
-            Span::Emoji { name, unicode } => {
-                let s = unicode.clone().unwrap_or_else(|| format!(":{name}:"));
+            Span::Emoji(e) => {
+                let s = e.unicode.clone().unwrap_or_else(|| format!(":{}:", e.name));
                 cur.push(&s, |r| r);
             }
         }

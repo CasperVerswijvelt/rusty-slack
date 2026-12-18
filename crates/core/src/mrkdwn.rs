@@ -12,27 +12,52 @@ pub struct TextStyle {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Span {
-    Text {
-        text: String,
-        style: TextStyle,
-    },
+    Text { text: String, style: TextStyle },
     CodeBlock(String),
-    Link {
-        url: String,
-        text: String,
-    },
-    UserMention {
-        id: String,
-        name: String,
-    },
-    ChannelMention {
-        id: String,
-        name: String,
-    },
-    Emoji {
-        name: String,
-        unicode: Option<String>,
-    },
+    Link { url: String, text: String },
+    UserMention { id: String, name: String },
+    ChannelMention { id: String, name: String },
+    Emoji(EmojiRef),
+}
+
+/// An emoji in text or in a reaction. `name` is Slack's, without colons and with
+/// any skin tone (`+1::skin-tone-3`). `unicode` is `None` for a custom emoji,
+/// which draws as `:name:` until custom emoji resolve by name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmojiRef {
+    pub name: String,
+    pub unicode: Option<String>,
+}
+
+/// The emoji for a Slack emoji name, such as a reaction's.
+pub fn emoji_ref(name: &str) -> EmojiRef {
+    let (base, tone) = match name.split_once("::") {
+        Some((base, tone)) => (base, skin_tone(tone)),
+        None => (name, None),
+    };
+    EmojiRef {
+        name: name.to_string(),
+        unicode: unicode(base, tone),
+    }
+}
+
+/// `skin-tone-2` to `skin-tone-6`.
+fn skin_tone(s: &str) -> Option<emojis::SkinTone> {
+    Some(match s.strip_prefix("skin-tone-")? {
+        "2" => emojis::SkinTone::Light,
+        "3" => emojis::SkinTone::MediumLight,
+        "4" => emojis::SkinTone::Medium,
+        "5" => emojis::SkinTone::MediumDark,
+        "6" => emojis::SkinTone::Dark,
+        _ => return None,
+    })
+}
+
+fn unicode(base: &str, tone: Option<emojis::SkinTone>) -> Option<String> {
+    let e = emojis::get_by_shortcode(base)
+        .or_else(|| emojis::get_by_shortcode(emoji_alias::canonical(base)))?;
+    let e = tone.and_then(|t| e.with_skin_tone(t)).unwrap_or(e);
+    Some(e.as_str().to_string())
 }
 
 pub trait NameLookup {
@@ -229,34 +254,21 @@ fn emoji(rest: &[char]) -> Option<(Span, usize)> {
     if name_len == 0 || rest.get(name_len + 1) != Some(&':') {
         return None;
     }
-    let name: String = rest[1..=name_len].iter().collect();
+    let base: String = rest[1..=name_len].iter().collect();
     let mut len = name_len + 2;
+    // A skin tone follows as `:skin-tone-N:`, which Slack names `base::skin-tone-N`.
     let tail: String = rest[len..].iter().take(13).collect();
-    let mut tone = None;
-    if let Some(d) = tail
-        .strip_prefix(":skin-tone-")
+    let tone = tail
+        .strip_prefix(':')
         .and_then(|t| t.strip_suffix(':'))
-        .and_then(|t| t.chars().next())
-        && let Some(n) = d.to_digit(10)
-        && (2..=6).contains(&n)
-    {
-        tone = Some(match n {
-            2 => emojis::SkinTone::Light,
-            3 => emojis::SkinTone::MediumLight,
-            4 => emojis::SkinTone::Medium,
-            5 => emojis::SkinTone::MediumDark,
-            _ => emojis::SkinTone::Dark,
-        });
-        len += 13;
-    }
-    let e = emojis::get_by_shortcode(&name)
-        .or_else(|| emojis::get_by_shortcode(emoji_alias::canonical(&name)))?;
-    let e = tone.and_then(|t| e.with_skin_tone(t)).unwrap_or(e);
-    Some((
-        Span::Emoji {
-            name,
-            unicode: Some(e.as_str().to_string()),
-        },
-        len,
-    ))
+        .filter(|t| skin_tone(t).is_some());
+    let name = match tone {
+        Some(t) => {
+            len += 13;
+            format!("{base}::{t}")
+        }
+        None => base,
+    };
+    let e = emoji_ref(&name);
+    e.unicode.is_some().then_some((Span::Emoji(e), len))
 }
