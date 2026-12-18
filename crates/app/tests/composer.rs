@@ -120,9 +120,9 @@ fn composer_text_is_kept_per_conversation() {
     let mut rt = demo_runtime();
     type_text(&mut rt, "draft one");
     let first = rt.state.view_state().selected.clone().unwrap();
-    rt.click("CDEMOGEN");
+    rt.click("CDEMOENG");
     wait_for(&mut rt, "the channel", |s| {
-        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+        s.view_state().selected.as_deref() == Some("CDEMOENG")
     });
     assert_eq!(rt.state.composer_text(), "");
     rt.click(&first);

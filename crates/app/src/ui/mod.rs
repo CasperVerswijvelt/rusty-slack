@@ -11,6 +11,7 @@ mod message_actions;
 mod messages;
 mod modal;
 pub mod motion;
+mod quick_switcher;
 mod rail;
 mod reactions;
 mod sidebar;
@@ -27,8 +28,8 @@ use rune_kit::root;
 use rune_kit::shell::{PaneState, SplitView};
 use slack_auth::{SessionStore, data_dir};
 use slack_core::{
-    Command, Core, MediaKey, MediaState, MessageRow, SendState, Source, Status, ThreadView,
-    ViewState, composer_key, edit_changed, encode_outgoing,
+    Command, Core, MediaKey, MediaState, MessageRow, SendState, Settings, Source, Status,
+    ThreadView, ViewState, composer_key, edit_changed, encode_outgoing,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -107,6 +108,14 @@ pub struct State {
     older_asked: Option<usize>,
     /// Avatars and previews: key to decoded image.
     media: media::Media,
+    /// The Cmd+K switcher, while open.
+    jump: Option<quick_switcher::Jump>,
+    /// Zoom (and later theme): defaults until `launch` loads the file.
+    settings: Settings,
+    /// Where `settings` are saved; `None` in the demo, snaps and tests.
+    settings_dir: Option<PathBuf>,
+    /// The `SaveDraft` commands sent, when a test asked for the record.
+    sent_drafts: Vec<Command>,
 }
 
 /// The inline edit field of one message.
@@ -163,6 +172,10 @@ impl State {
             near_top: false,
             older_asked: None,
             media: media::Media::default(),
+            jump: None,
+            settings: Settings::default(),
+            settings_dir: None,
+            sent_drafts: Vec::new(),
         };
         if let Some(source) = source {
             s.start_core(source, tz, downloads);
@@ -180,6 +193,8 @@ impl State {
         tz: chrono_tz::Tz,
     ) -> State {
         let mut s = State::new(app, None, tz);
+        s.settings = Settings::load(&data_dir);
+        s.settings_dir = Some(data_dir.clone());
         let core = Core::launch(data_dir, sessions, tz, downloads_dir(), s.wake());
         s.set_core(core);
         s
@@ -222,7 +237,7 @@ impl State {
             self.near_top = false;
             self.older_asked = None;
             if let Some(id) = &view.selected {
-                self.composer_mut(id).focused = true;
+                self.composer_with(id, &view.drafts).focused = true;
             }
         }
         // Older rows arrived above: the list keeps the same message in place, so it is no longer
@@ -280,15 +295,15 @@ impl State {
                     .focused = false;
             }
             if let Some((channel, root)) = id(next) {
-                self.composer_mut(&channel).focused = false;
-                self.composer_mut(&composer_key(&channel, Some(&root)))
+                self.composer_with(&channel, &next.drafts).focused = false;
+                self.composer_with(&composer_key(&channel, Some(&root)), &next.drafts)
                     .focused = true;
             } else if let Some(channel) = next
                 .selected
                 .as_ref()
                 .filter(|c| Some(*c) == self.view.selected.as_ref())
             {
-                self.composer_mut(channel).focused = true;
+                self.composer_with(channel, &next.drafts).focused = true;
             }
         }
         self.thread_pane.set_open(next.thread.is_some());
@@ -497,8 +512,11 @@ impl State {
             cmd,
             Command::ViewedLatest { .. } | Command::ScrolledAway { .. }
         );
+        let draft = matches!(cmd, Command::SaveDraft { .. });
         if let Some(sent) = &mut self.sent {
-            if reads {
+            if draft {
+                self.sent_drafts.push(cmd);
+            } else if reads {
                 self.sent_reads.push(cmd);
             } else {
                 sent.push(cmd);
@@ -511,9 +529,64 @@ impl State {
         self.command(Command::Refresh);
     }
 
-    /// The composer text of conversation `id`.
+    /// The composer of conversation `id`. A new one starts with the view's draft; one that
+    /// exists is never touched, so live typing is not overwritten.
     fn composer_mut(&mut self, id: &str) -> &mut TextEdit {
-        self.composers.entry(id.to_string()).or_default()
+        let drafts = self.view.drafts.clone();
+        self.composer_with(id, &drafts)
+    }
+
+    /// As [`State::composer_mut`], with the drafts of a view not yet taken.
+    fn composer_with(&mut self, id: &str, drafts: &HashMap<String, String>) -> &mut TextEdit {
+        self.composers.entry(id.to_string()).or_insert_with(|| {
+            let mut edit = TextEdit::new(drafts.get(id).cloned().unwrap_or_default());
+            edit.set_caret(edit.text.len());
+            edit
+        })
+    }
+
+    /// The composer `id` changed: its text is the draft, saved by core after a pause.
+    fn draft_edited(&mut self, id: &str) {
+        let text = self.composers.get(id).map(|e| e.text.clone());
+        if let Some(text) = text {
+            self.command(Command::SaveDraft {
+                key: id.to_string(),
+                text,
+            });
+        }
+    }
+
+    /// Writes the drafts still waiting out their delay (quit).
+    pub fn flush_drafts(&self) {
+        if let Some(core) = &self.core {
+            core.flush_drafts();
+        }
+    }
+
+    /// The zoom in percent.
+    pub fn zoom_percent(&self) -> u16 {
+        self.settings.zoom_percent
+    }
+
+    /// Where the settings are saved. For tests: the demo and snaps keep none.
+    #[doc(hidden)]
+    pub fn set_settings_dir(&mut self, dir: PathBuf) {
+        self.settings_dir = Some(dir);
+    }
+
+    /// Steps the zoom (or resets it) and saves the settings.
+    fn change_zoom(&mut self, f: impl FnOnce(&mut Settings)) {
+        f(&mut self.settings);
+        if let Some(dir) = &self.settings_dir {
+            // A write that fails leaves the zoom for this run only.
+            let _ = self.settings.save(dir);
+        }
+    }
+
+    /// The `SaveDraft` commands recorded since [`State::record_commands`].
+    #[doc(hidden)]
+    pub fn sent_drafts(&self) -> &[Command] {
+        &self.sent_drafts
     }
 
     /// Enter or the Send button of `pane`'s composer: sends its text and clears it. Blank text
@@ -587,7 +660,10 @@ impl State {
 
     /// Whether a menu or modal of the app is open (D36): Esc belongs to it, not to the list.
     pub fn overlay_open(&self) -> bool {
-        self.menu.is_some() || self.picker.is_some() || self.confirm_delete.is_some()
+        self.menu.is_some()
+            || self.picker.is_some()
+            || self.confirm_delete.is_some()
+            || self.jump.is_some()
     }
 
     /// The ts of the message being edited in place.
@@ -786,6 +862,26 @@ fn hide_right_sidebar(s: &mut State, ev: &KeyEvent) -> bool {
     ev.is_command('.') && !m.shift && !m.alt && !m.ctrl && s.close_thread()
 }
 
+/// Keys that work whatever has focus: Cmd+K opens the switcher, Cmd = / + / - / 0 zoom.
+fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let m = ev.mods;
+    if !m.cmd || m.alt || m.ctrl {
+        return false;
+    }
+    if ev.is_command('k') && !m.shift {
+        s.open_switcher(tx);
+    } else if ev.is_command('=') || ev.is_command('+') {
+        s.change_zoom(Settings::zoom_in);
+    } else if ev.is_command('-') {
+        s.change_zoom(Settings::zoom_out);
+    } else if ev.is_command('0') {
+        s.change_zoom(Settings::zoom_reset);
+    } else {
+        return false;
+    }
+    true
+}
+
 /// What one pane's list and composer are about.
 struct PaneInfo<'a> {
     channel: &'a str,
@@ -851,6 +947,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Follows the macOS appearance; Rune re-runs the view when it changes.
     let dark = cx.system_dark();
+    cx.zoom(f32::from(s.settings.zoom_percent) / 100.0);
     motion::Motion::sync(cx);
     let t = Theme::new(dark);
     if s.core.is_none() || matches!(s.view.status, Status::SignedOut | Status::NoSession) {
@@ -890,8 +987,10 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
         .w_full()
         .h_full()
         .fill(t.pane_bg)
-        // Whatever has focus, Cmd+. closes the thread pane.
-        .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| hide_right_sidebar(s, ev))
+        // Whatever has focus, Cmd+. closes the thread pane and the global keys work.
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            hide_right_sidebar(s, ev) || global_keys(s, ev, tx)
+        })
         .child(
             row()
                 .key("title-bar")
@@ -913,7 +1012,8 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
         message_actions::menu(s, t)
             .into_iter()
             .chain(emoji_picker::popover(s, t))
-            .chain(modal::delete_confirm(s, t)),
+            .chain(modal::delete_confirm(s, t))
+            .chain(quick_switcher::modal(s, t)),
     )
     .on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
 }

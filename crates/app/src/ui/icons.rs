@@ -162,3 +162,9 @@ line_icon!(
     "rs-emoji-add",
     r#"<circle cx="11" cy="12" r="8"/><path d="M7.5 14a4 4 0 0 0 7 0M8.5 10v.5M13.5 10v.5M19 3v5M16.5 5.5h5"/>"#
 );
+
+line_icon!(
+    PENCIL,
+    "rs-pencil",
+    r#"<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>"#
+);

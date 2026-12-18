@@ -134,7 +134,7 @@ Tests: `custom_emoji_renders_image_when_ready`, `unknown_custom_emoji_shows_name
 Acceptance: snaps show `:demo-dance:` in text and a reaction; critique round passes.
 
 ### T6 app: drafts, Cmd+K switcher, zoom. Model: sonnet
-- [ ] done
+- [x] done
 Files: `ui/{composer.rs,thread.rs,sidebar.rs,mod.rs}`, new `ui/quick_switcher.rs`, `main.rs` (`App::on_quit_cleanup` calling `Core::flush_drafts`), tests `crates/app/tests/{drafts.rs,quick_switcher.rs,zoom.rs}`.
 Behaviour: the app prefills a composer from `ViewState.drafts` only when its `TextEdit` does not exist yet; every edit sends `SaveDraft`. Pencil marker on channel rows with a draft. Cmd+K opens the switcher modal (ruling 9). Cmd = / Cmd + / Cmd - / Cmd 0 step zoom with `Cx::zoom(percent / 100)` and save settings (not in demo or snap).
 Tests: `draft_prefills_new_composer_only`, `draft_saved_on_edit`, `switcher_opens_with_cmd_k_in_composer`, `switcher_enter_opens_conversation`, `switcher_esc_closes`, `zoom_steps_and_saves`.

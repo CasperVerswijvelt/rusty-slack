@@ -82,6 +82,7 @@ impl State {
             Target::Composer(_) => {
                 if let Some(id) = pane_info(&self.view, pane).map(|p| p.id) {
                     self.composer_mut(&id).insert(&format!(":{name}:"));
+                    self.draft_edited(&id);
                 }
             }
         }

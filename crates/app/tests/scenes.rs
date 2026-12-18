@@ -32,6 +32,10 @@ const SCENES: &[(&str, Scene)] = &[
     ("design-emoji", design_emoji),
     ("design-emoji-reaction", design_emoji_reaction),
     ("design-file-card-disabled", design_file_card_disabled),
+    ("switcher-query", switcher_query),
+    ("switcher-recents", switcher_recents),
+    ("sidebar-draft", |_| {}),
+    ("zoom-125", zoom_125),
 ];
 
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
@@ -50,6 +54,10 @@ const WHOLE_WINDOW: &[&str] = &[
     "design-emoji",
     "design-emoji-reaction",
     "design-file-card-disabled",
+    "switcher-query",
+    "switcher-recents",
+    "sidebar-draft",
+    "zoom-125",
 ];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {
@@ -369,6 +377,32 @@ fn design_file_card_disabled(rt: &mut Runtime<State>) {
             v.downloads.insert(id, slack_core::DownloadState::Done);
         }
     });
+}
+
+fn cmd(rt: &mut Runtime<State>, c: char) {
+    rt.key(KeyEvent {
+        key: Key::Command(c),
+        mods: Mods::CMD,
+    });
+    rt.frame(1.0 / 60.0);
+}
+
+/// Cmd+K with "e" typed: matches highlighted, the first row selected.
+fn switcher_query(rt: &mut Runtime<State>) {
+    cmd(rt, 'k');
+    type_text(rt, "en");
+}
+
+/// Cmd+K, nothing typed: the recents (or the sidebar order).
+fn switcher_recents(rt: &mut Runtime<State>) {
+    open_channel(rt, "CDEMOENG");
+    cmd(rt, 'k');
+}
+
+/// Cmd = twice: 125 %.
+fn zoom_125(rt: &mut Runtime<State>) {
+    cmd(rt, '=');
+    cmd(rt, '=');
 }
 
 /// A few simulated events: a new message in the open channel, others turn unread.

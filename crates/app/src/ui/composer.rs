@@ -88,6 +88,7 @@ fn build(
     };
 
     let key = id.clone();
+    let draft_key = id.clone();
     let field = text_input(edit, TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
         .key(format!("{pre}composer-input"))
         .color(t.text_body)
@@ -106,6 +107,7 @@ fn build(
                 && s.edit_last_own(pane, tx)
         })
         .on_edit(edit_access(move |s: &mut State| s.composer_mut(&id)))
+        .on_input_change(move |s: &mut State, _: &mut Tx| s.draft_edited(&draft_key))
         .on_submit(move |s: &mut State, tx: &mut Tx| s.submit(pane, tx));
     let input = col()
         .w_full()

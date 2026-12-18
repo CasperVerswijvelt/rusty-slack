@@ -4,6 +4,7 @@ use rune::{App, AppSpec};
 use rusty_slack::{system_tz, ui};
 use slack_auth::KeychainStore;
 use slack_core::Source;
+use std::time::Duration;
 
 fn main() {
     let demo = std::env::var_os("RUSTY_SLACK_DEMO").is_some_and(|v| v == "1");
@@ -31,6 +32,11 @@ fn main() {
         }
     })
     .on_visibility(ui::on_visibility)
+    // Drafts still waiting out their delay are written before the app exits.
+    .on_quit_cleanup(Duration::from_secs(3), |s: &mut ui::State, cleanup, _| {
+        s.flush_drafts();
+        cleanup.finish();
+    })
     // `--snap` waits for the visible avatars and previews.
     .settle_ready(ui::motion::Motion::SNAP_SETTLE, |s: &ui::State| {
         s.images_settled()

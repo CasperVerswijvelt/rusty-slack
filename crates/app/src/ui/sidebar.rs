@@ -169,6 +169,14 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
         t.hover_sidebar
     };
     line = clickable(line, hover, Some(move |s: &mut State| s.open_channel(&id)));
+    if r.mentions == 0 && r.has_draft {
+        // Slack's pencil at the right of the row; a badge takes its place.
+        line = line.child(
+            icon(&icons::PENCIL, glyph_size)
+                .key(format!("draft-{}", r.id))
+                .color(color),
+        );
+    }
     if r.mentions > 0 {
         line = line.child(
             row()
