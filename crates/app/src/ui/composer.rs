@@ -11,22 +11,30 @@ use super::{
     theme::*,
 };
 use rune::{
-    El, Icon, TextEdit, TextStyle, Tx, auto_grow, col, edit_access, icon, row, spacer, text,
-    text_input,
+    El, Icon, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, auto_grow, col, edit_access, el, icon,
+    row, spacer, text, text_input,
 };
 use slack_core::encode_outgoing;
 
-static STRIP: [(&str, &Icon); 10] = [
-    ("bold", &icons::BOLD),
-    ("italic", &icons::ITALIC),
-    ("underline", &icons::UNDERLINE),
-    ("strike", &icons::STRIKE),
-    ("link", &icons::LINK),
-    ("ordered", &icons::LIST_ORDERED),
-    ("bullet", &icons::LIST_BULLET),
-    ("quote", &icons::QUOTE),
-    ("code", &icons::CODE),
-    ("code-block", &icons::CODE_BLOCK),
+/// The formatting strip in its groups, 12 icons (slack-ui.md "Composer (channel)"), all disabled.
+static STRIP: [&[(&str, &Icon)]; 4] = [
+    &[
+        ("bold", &icons::BOLD),
+        ("italic", &icons::ITALIC),
+        ("underline", &icons::UNDERLINE),
+        ("strike", &icons::STRIKE),
+    ],
+    &[("paragraph", &icons::PARAGRAPH), ("link", &icons::LINK)],
+    &[
+        ("ordered", &icons::LIST_ORDERED),
+        ("bullet", &icons::LIST_BULLET),
+        ("quote", &icons::QUOTE),
+    ],
+    &[
+        ("code", &icons::CODE),
+        ("code-block", &icons::CODE_BLOCK),
+        ("block", &icons::BLOCK),
+    ],
 ];
 
 /// The composer of the open conversation, `None` while none is open.
@@ -49,6 +57,16 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .color(t.text_body)
         .placeholder(v.composer_placeholder.clone(), t.text_tertiary)
         .no_focus_ring()
+        .label(format!("Message {}", v.channel_title))
+        // Up in an empty composer edits your newest message.
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            let up = ev.key == Key::Up && ev.mods == Mods::NONE;
+            if up && s.composer_text().is_empty() && s.view_state().last_own_ts.is_some() {
+                s.edit_last_own(tx);
+                return true;
+            }
+            false
+        })
         .on_edit(edit_access(move |s: &mut State| s.composer_mut(&channel)))
         .on_submit(|s: &mut State, tx: &mut Tx| s.submit_composer(tx));
     let input = col()
@@ -78,22 +96,30 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
 }
 
 fn strip(t: &Theme) -> El {
-    row()
+    let mut r = row()
         .w_full()
         .h(COMPOSER_STRIP_H)
-        .px(COMPOSER_INSET)
+        .pl(COMPOSER_STRIP_PAD_L)
+        .pr(COMPOSER_INSET)
         .gap(COMPOSER_STRIP_GAP)
-        .center_y()
-        .children(STRIP.iter().map(|(name, glyph)| {
+        .center_y();
+    for (i, group) in STRIP.iter().enumerate() {
+        if i > 0 {
+            r = r.child(el().w(1.0).h(COMPOSER_STRIP_SEPARATOR_H).fill(t.divider));
+        }
+        r = r.children(group.iter().map(|(name, glyph)| {
             clickable(
                 row()
                     .key(format!("format-{name}"))
                     .role("button")
+                    .label(*name)
                     .child(icon(glyph, COMPOSER_STRIP_ICON).color(t.text_secondary)),
                 t.hover_pane,
                 DISABLED,
             )
-        }))
+        }));
+    }
+    r
 }
 
 /// A square bottom-row button around `content`, disabled (no action yet).
@@ -104,6 +130,23 @@ fn disabled_button(key: &str, content: El, t: &Theme) -> El {
             .role("button")
             .size(COMPOSER_BUTTON, COMPOSER_BUTTON)
             .radius(COMPOSER_BUTTON_RADIUS)
+            .center()
+            .child(content),
+        t.hover_pane,
+        DISABLED,
+    )
+}
+
+/// The "+" button: the one tile with a fill (slack-ui.md "Thread reply composer", bottom row).
+fn plus_button(content: El, t: &Theme) -> El {
+    clickable(
+        row()
+            .key("composer-plus")
+            .role("button")
+            .label("Attach")
+            .size(COMPOSER_PLUS_W, COMPOSER_PLUS_H)
+            .radius(COMPOSER_PLUS_RADIUS)
+            .fill(t.tile_bg)
             .center()
             .child(content),
         t.hover_pane,
@@ -137,7 +180,7 @@ fn bottom_row(t: &Theme, can_send: bool) -> El {
         .px(COMPOSER_INSET)
         .gap(COMPOSER_BUTTON_GAP)
         .center_y()
-        .child(disabled_button("composer-plus", glyph(&icons::PLUS), t))
+        .child(plus_button(glyph(&icons::PLUS), t))
         .child(disabled_button(
             "composer-aa",
             text("Aa")

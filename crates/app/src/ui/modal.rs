@@ -1,0 +1,142 @@
+//! The delete confirm modal (slack-ui.md "Delete confirm modal") and the buttons it shares with
+//! the inline edit field. A modal shows at once over a scrim and fades out over `Motion::SHORT`.
+
+use super::{State, clickable::clickable_tx, switcher::appear_now, theme::*};
+use rune::{Color, El, TextStyle, Tx, col, row, spacer, text};
+
+/// Key of the Delete button: focused on open, so Enter confirms.
+pub(super) const DELETE_KEY: &str = "delete-confirm-delete";
+
+pub(super) const TITLE: &str = "Delete message";
+pub(super) const BODY: &str =
+    "Are you sure you want to delete this message? This cannot be undone.";
+
+#[derive(Clone, Copy)]
+pub(super) enum Kind {
+    /// Cancel: outlined.
+    Outline,
+    /// Save.
+    Primary,
+    /// Delete.
+    Danger,
+}
+
+/// Height, minimum width, horizontal padding, label size and radius of a button.
+#[derive(Clone, Copy)]
+pub(super) struct Size {
+    pub h: f32,
+    pub min_w: f32,
+    pub pad_x: f32,
+    pub font: f32,
+    pub radius: f32,
+}
+
+/// Cancel and Save under the inline edit field (`c-button--small`).
+pub(super) const SMALL: Size = Size {
+    h: EDIT_BUTTON_H,
+    min_w: EDIT_BUTTON_MIN_W,
+    pad_x: EDIT_BUTTON_PAD_X,
+    font: EDIT_BUTTON_FONT,
+    radius: EDIT_BUTTON_RADIUS,
+};
+
+/// The modal's footer buttons (`c-button--medium`).
+const MEDIUM: Size = Size {
+    h: MODAL_BUTTON_H,
+    min_w: MODAL_BUTTON_MIN_W,
+    pad_x: MODAL_BUTTON_PAD_X,
+    font: MODAL_BUTTON_FONT,
+    radius: MODAL_BUTTON_RADIUS,
+};
+
+/// A labelled button that runs `action`.
+pub(super) fn button(
+    key: &str,
+    label: &'static str,
+    kind: Kind,
+    size: Size,
+    t: &Theme,
+    action: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
+    let (fill, color, hover) = match kind {
+        Kind::Outline => (t.pane_bg, t.text_strong, t.hover_pane),
+        Kind::Primary => (t.primary_bg, Color::WHITE, t.hover_send),
+        Kind::Danger => (t.danger, Color::WHITE, t.hover_send),
+    };
+    let mut b = row()
+        .key(key.to_string())
+        .role("button")
+        .h(size.h)
+        .min_w(size.min_w)
+        .px(size.pad_x)
+        .radius(size.radius)
+        .fill(fill)
+        .center()
+        .child(
+            text(label)
+                .font(TextStyle::new(size.font, 700.0))
+                .color(color),
+        );
+    if matches!(kind, Kind::Outline) {
+        b = b.border(z(0.8), t.composer_border);
+    }
+    clickable_tx(b, hover, Some(action)).press_on_return()
+}
+
+/// The delete confirm and its scrim, while one is asked.
+pub(super) fn delete_confirm(s: &State, t: &Theme) -> Option<El> {
+    s.confirm_delete.as_ref()?;
+    let title = text(TITLE)
+        .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
+        .color(t.text_strong);
+    let body = text(BODY)
+        .font(TextStyle::new(MODAL_BODY_FONT, 400.0).lh(MODAL_BODY_LINE_H))
+        .color(t.text_strong);
+    let footer = row()
+        .w_full()
+        .gap(MODAL_BUTTON_GAP)
+        .child(spacer())
+        .child(button(
+            "delete-confirm-cancel",
+            "Cancel",
+            Kind::Outline,
+            MEDIUM,
+            t,
+            |s: &mut State, _| s.cancel_delete(),
+        ))
+        .child(button(
+            DELETE_KEY,
+            "Delete",
+            Kind::Danger,
+            MEDIUM,
+            t,
+            |s: &mut State, _| s.delete_confirmed(),
+        ));
+    let surface = col()
+        .key("delete-confirm")
+        .role("alertdialog")
+        .label(TITLE)
+        .w(MODAL_W)
+        .radius(MODAL_RADIUS)
+        .fill(t.pane_bg)
+        .border(z(0.8), t.popup_ring)
+        .px(MODAL_PAD_X)
+        .pt(MODAL_TITLE_TOP)
+        .pb(MODAL_FOOTER_PAD_Y)
+        .gap(z(8.0))
+        .child(title)
+        .child(body)
+        .child(col().h(z(11.2)))
+        .child(footer)
+        // Esc and a press outside cancel.
+        .modal(true, |s: &mut State| s.cancel_delete());
+    let layer = col()
+        .key("delete-scrim")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .center()
+        .fill(t.scrim)
+        .child(surface);
+    Some(appear_now(layer))
+}

@@ -3,7 +3,9 @@
 mod clickable;
 mod composer;
 mod icons;
+mod message_actions;
 mod messages;
+mod modal;
 pub mod motion;
 mod rail;
 mod sidebar;
@@ -13,9 +15,10 @@ pub mod theme;
 
 use rune::{AppHandle, Cx, El, KeyEvent, TextEdit, Tx, col, row};
 use rune_kit::Kit;
+use rune_kit::root;
 use rune_kit::shell::{PaneState, SplitView};
 use slack_auth::{SessionStore, data_dir};
-use slack_core::{Command, Core, Source, Status, ViewState, encode_outgoing};
+use slack_core::{Command, Core, SendState, Source, Status, ViewState, encode_outgoing};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -41,6 +44,20 @@ pub struct State {
     composers: HashMap<String, TextEdit>,
     /// Every command sent to `Core`, when a test asked for the record.
     sent: Option<Vec<Command>>,
+    /// The message being edited in place (D16).
+    editing: Option<Editing>,
+    /// The ts of the message whose More menu is open.
+    menu: Option<String>,
+    /// The message the delete confirm asks about: `(channel, ts)`.
+    confirm_delete: Option<(String, String)>,
+}
+
+/// The inline edit field of one message.
+struct Editing {
+    ts: String,
+    /// What the field started with: saving it unchanged sends nothing.
+    original: String,
+    edit: TextEdit,
 }
 
 impl State {
@@ -57,6 +74,9 @@ impl State {
             signin: Signin::Idle,
             composers: HashMap::new(),
             sent: None,
+            editing: None,
+            menu: None,
+            confirm_delete: None,
         };
         if let Some(source) = source {
             s.start_core(source, tz);
@@ -100,10 +120,14 @@ impl State {
 
     /// Takes a published view. A conversation that just opened gets its composer focused (D18).
     fn take_view(&mut self, view: Arc<ViewState>) {
-        if view.selected != self.view.selected
-            && let Some(id) = &view.selected
-        {
-            self.composer_mut(id).focused = true;
+        if view.selected != self.view.selected {
+            // An edit, menu or confirm belongs to the conversation it was opened in.
+            self.editing = None;
+            self.menu = None;
+            self.confirm_delete = None;
+            if let Some(id) = &view.selected {
+                self.composer_mut(id).focused = true;
+            }
         }
         self.view = view;
     }
@@ -180,6 +204,120 @@ impl State {
         tx.scroll_to_bottom_instant(messages::LIST_KEY);
     }
 
+    /// Whether a menu or modal of the app is open (D36): Esc belongs to it, not to the list.
+    pub fn overlay_open(&self) -> bool {
+        self.menu.is_some() || self.confirm_delete.is_some()
+    }
+
+    /// The ts of the message being edited in place.
+    #[doc(hidden)]
+    pub fn editing(&self) -> Option<&str> {
+        self.editing.as_ref().map(|e| e.ts.as_str())
+    }
+
+    /// The text in the inline edit field.
+    #[doc(hidden)]
+    pub fn edit_field_text(&self) -> Option<&str> {
+        self.editing.as_ref().map(|e| e.edit.text.as_str())
+    }
+
+    /// Opens the message's thread (the pane itself arrives with A4).
+    fn open_thread(&mut self, ts: &str) {
+        if let Some(channel) = self.view.selected.clone() {
+            self.command(Command::OpenThread {
+                channel,
+                ts: ts.to_string(),
+            });
+        }
+    }
+
+    /// Edits message `ts` in place if it is yours and sent. Brings its row into view.
+    fn start_edit(&mut self, ts: &str, tx: &mut Tx) {
+        let Some(text) = self
+            .view
+            .messages
+            .iter()
+            .find(|m| m.ts == ts && m.send_state == SendState::Sent)
+            .and_then(|m| m.edit_text.clone())
+        else {
+            return;
+        };
+        let mut edit = TextEdit::new(text.clone());
+        edit.set_caret(text.len());
+        edit.focused = true;
+        self.menu = None;
+        self.editing = Some(Editing {
+            ts: ts.to_string(),
+            original: text,
+            edit,
+        });
+        tx.scroll_into_view(ts.to_string());
+    }
+
+    /// Up in an empty composer: edit your newest message.
+    fn edit_last_own(&mut self, tx: &mut Tx) {
+        if let Some(ts) = self.view.last_own_ts.clone() {
+            self.start_edit(&ts, tx);
+        }
+    }
+
+    /// Enter or Save in the edit field. Blank text asks to delete the message (D16); text that
+    /// did not change sends nothing.
+    fn save_edit(&mut self, tx: &mut Tx) {
+        let (Some(channel), Some(e)) = (self.view.selected.clone(), &self.editing) else {
+            return;
+        };
+        if encode_outgoing(&e.edit.text).is_none() {
+            let ts = e.ts.clone();
+            self.ask_delete(channel, ts, tx);
+            return;
+        }
+        let (ts, text) = (e.ts.clone(), e.edit.text.clone());
+        if text.trim() != e.original.trim() {
+            self.command(Command::Edit { channel, ts, text });
+        }
+        self.editing = None;
+        self.focus_composer();
+    }
+
+    fn cancel_edit(&mut self) {
+        self.editing = None;
+        self.focus_composer();
+    }
+
+    fn focus_composer(&mut self) {
+        if let Some(id) = self.view.selected.clone() {
+            self.composer_mut(&id).focused = true;
+        }
+    }
+
+    /// Opens the delete confirm, with Delete focused so Enter confirms.
+    fn ask_delete(&mut self, channel: String, ts: String, tx: &mut Tx) {
+        self.menu = None;
+        self.confirm_delete = Some((channel, ts));
+        tx.focus(modal::DELETE_KEY, true);
+    }
+
+    fn delete_confirmed(&mut self) {
+        if let Some((channel, ts)) = self.confirm_delete.take() {
+            if self.editing.as_ref().is_some_and(|e| e.ts == ts) {
+                self.editing = None;
+            }
+            self.command(Command::Delete { channel, ts });
+            self.focus_composer();
+        }
+    }
+
+    /// Closes the delete confirm; an edit it came from stays open.
+    fn cancel_delete(&mut self) {
+        self.confirm_delete = None;
+        if let Some(e) = &mut self.editing {
+            e.edit.focused = true;
+        } else {
+            self.focus_composer();
+        }
+    }
+
     /// The text in the open conversation's composer.
     pub fn composer_text(&self) -> &str {
         let id = self.view.selected.as_deref().unwrap_or_default();
@@ -243,7 +381,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 fn main_window(s: &State, t: &Theme, dark: bool) -> El {
     let v = &s.view;
     let kit = Kit::neutral(dark);
-    let split = SplitView::new(messages::pane(v, t, composer::view(s, t)))
+    let split = SplitView::new(messages::pane(s, t, composer::view(s, t)))
         .sidebar(
             &s.sidebar,
             |s: &mut State| &mut s.sidebar,
@@ -258,7 +396,7 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
         .grow(1.0)
         .min_h(0.0);
 
-    col()
+    let window = col()
         .w_full()
         .h_full()
         .fill(t.pane_bg)
@@ -277,7 +415,13 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
                 .min_h(0.0)
                 .child(rail::view(v, t))
                 .child(split),
-        )
+        );
+    root(
+        window,
+        message_actions::menu(s, t)
+            .into_iter()
+            .chain(modal::delete_confirm(s, t)),
+    )
 }
 
 #[cfg(test)]

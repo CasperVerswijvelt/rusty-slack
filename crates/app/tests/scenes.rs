@@ -13,7 +13,14 @@ const SCENES: &[(&str, Scene)] = &[
     ("composer-empty", |_| {}),
     ("composer-text", composer_text),
     ("failed-send", failed_send),
+    ("hover-toolbar", hover_toolbar),
+    ("more-menu", more_menu),
+    ("inline-edit", inline_edit),
+    ("delete-confirm", delete_confirm),
 ];
+
+/// Scenes with a layer above the pane (menu, modal) are shot as the whole window.
+const WHOLE_WINDOW: &[&str] = &["more-menu", "delete-confirm"];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {
     rt.key(KeyEvent {
@@ -56,6 +63,66 @@ fn failed_send(rt: &mut Runtime<State>) {
     });
 }
 
+/// Makes the last message yours; returns its ts.
+fn own_last(rt: &mut Runtime<State>) -> String {
+    let mut ts = String::new();
+    rt.state.edit_view(|v| {
+        let m = std::sync::Arc::make_mut(v.messages.last_mut().expect("a message"));
+        m.is_own = true;
+        m.edit_text =
+            Some("Shipping the fix this afternoon, I will post the build when it is green.".into());
+        ts = m.ts.clone();
+        v.last_own_ts = Some(ts.clone());
+    });
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+    ts
+}
+
+fn center(rt: &Runtime<State>, key: &str) -> (f32, f32) {
+    let r = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("{key} not shown"))
+        .rect;
+    (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
+}
+
+fn hover_row(rt: &mut Runtime<State>, ts: &str) {
+    let (x, y) = center(rt, ts);
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+}
+
+fn hover_toolbar(rt: &mut Runtime<State>) {
+    let ts = own_last(rt);
+    hover_row(rt, &ts);
+}
+
+fn more_menu(rt: &mut Runtime<State>) {
+    let ts = own_last(rt);
+    hover_row(rt, &ts);
+    rt.click(&format!("more-{ts}"));
+}
+
+fn inline_edit(rt: &mut Runtime<State>) {
+    own_last(rt);
+    rt.key(KeyEvent {
+        key: Key::Up,
+        mods: Mods::NONE,
+    });
+    rt.frame(1.0 / 60.0);
+}
+
+fn delete_confirm(rt: &mut Runtime<State>) {
+    let ts = own_last(rt);
+    hover_row(rt, &ts);
+    rt.click(&format!("more-{ts}"));
+    rt.click("menu-delete");
+}
+
 fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
     let state = State::new(None, Some(Source::Demo { live: false }), chrono_tz::Tz::UTC);
     let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(dark, 1.0));
@@ -67,8 +134,13 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
     for _ in 0..40 {
         rt.frame(0.05);
     }
+    let root = if WHOLE_WINDOW.contains(&name) {
+        "kit-root"
+    } else {
+        "pane"
+    };
     let (w, h, rgba) = rt
-        .capture_subtree_pixels("pane")
+        .capture_subtree_pixels(root)
         .unwrap_or_else(|e| panic!("{name}: {e}"))
         .to_rgba()
         .expect("pixels");

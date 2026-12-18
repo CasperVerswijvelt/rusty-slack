@@ -1,5 +1,6 @@
 //! Rows ready to draw.
 
+use crate::compose::edit_text;
 use crate::mrkdwn::{EmojiRef, NameLookup, Span, emoji_ref, parse_mrkdwn};
 use chrono::{DateTime, TimeZone};
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord};
@@ -41,6 +42,8 @@ pub struct MessageRow {
     pub reactions: Vec<ReactionRow>,
     /// Written by the signed-in user.
     pub is_own: bool,
+    /// Your own message only: what the edit field starts with ([`crate::edit_text`] of the raw text).
+    pub edit_text: Option<String>,
     /// A thread reply also sent to the channel.
     pub broadcast: bool,
     /// The "New" divider sits above this row.
@@ -261,6 +264,7 @@ pub(crate) fn build_row(
             })
             .collect(),
         is_own: is_own(m, ctx),
+        edit_text: is_own(m, ctx).then(|| edit_text(&m.text)),
         broadcast: m.subtype.as_deref() == Some("thread_broadcast"),
         new_divider,
         send_state: pending.map_or(SendState::Sent, |l| l.1),

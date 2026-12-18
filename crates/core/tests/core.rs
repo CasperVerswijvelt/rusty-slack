@@ -290,6 +290,17 @@ fn new_divider_skips_own_messages() {
 }
 
 #[test]
+fn own_rows_carry_the_text_for_the_edit_field() {
+    let msgs = [
+        msg(1000, Some("U0"), "a &amp; b &lt;<@U2>&gt;"),
+        msg(1010, Some("U2"), "theirs"),
+    ];
+    let rows = rows_for(&msgs, None);
+    assert_eq!(rows[0].edit_text.as_deref(), Some("a & b <<@U2>>"));
+    assert_eq!(rows[1].edit_text, None);
+}
+
+#[test]
 fn divider_at_top_when_cursor_older_than_loaded() {
     let msgs = [msg(2000, Some("U1"), "a"), msg(2010, Some("U2"), "b")];
     assert_eq!(dividers(&rows_for(&msgs, Some("1.000000"))), [true, false]);

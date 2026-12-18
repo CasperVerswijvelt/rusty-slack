@@ -101,12 +101,18 @@ pub const COMPOSER_MARGIN_B: f32 = z(19.5);
 pub const COMPOSER_RADIUS: f32 = z(6.0);
 /// Formatting strip height: 31.
 pub const COMPOSER_STRIP_H: f32 = z(31.0);
-/// Formatting strip glyphs: about 12 wide.
-pub const COMPOSER_STRIP_ICON: f32 = z(12.0);
+/// Formatting strip glyphs: 9.5 to 11.5 wide and 11.5 tall as drawn (12 to 14 px). The icons
+/// draw in about three quarters of their box, so the box is 14.5 (18 px).
+pub const COMPOSER_STRIP_ICON: f32 = z(14.5);
 /// Formatting strip glyph pitch: 25, so the gap is the pitch less the glyph.
-pub const COMPOSER_STRIP_GAP: f32 = z(25.0 - 12.0);
+pub const COMPOSER_STRIP_GAP: f32 = z(25.0) - COMPOSER_STRIP_ICON;
+/// Group separator in the strip: 1 wide, a little shorter than the strip (derived).
+pub const COMPOSER_STRIP_SEPARATOR_H: f32 = z(14.0);
 /// Strip inset from the box edge: first glyph 10.5 in (thread composer, measured).
 pub const COMPOSER_INSET: f32 = z(10.5);
+/// The bold glyph's drawn left edge sits this far inside its icon box (4 of 24 units), so the
+/// strip starts that much before `COMPOSER_INSET` for the glyph to land on it.
+pub const COMPOSER_STRIP_PAD_L: f32 = COMPOSER_INSET - COMPOSER_STRIP_ICON * 4.0 / 24.0;
 /// Input text padding above and below: 6.4 (the sourced 8 at 100% less the build's 0.8).
 pub const COMPOSER_INPUT_PAD_Y: f32 = z(6.4);
 /// Most lines the input grows to before it scrolls (D17).
@@ -117,10 +123,76 @@ pub const COMPOSER_BOTTOM_H: f32 = z(32.0);
 pub const COMPOSER_BUTTON: f32 = z(22.4);
 /// Bottom row button radius: 3.2 (4 at 100%).
 pub const COMPOSER_BUTTON_RADIUS: f32 = z(3.2);
+/// The "+" tile: 21.5 x 22.5, radius about 6 (thread composer, measured).
+pub const COMPOSER_PLUS_W: f32 = z(21.5);
+pub const COMPOSER_PLUS_H: f32 = z(22.5);
+pub const COMPOSER_PLUS_RADIUS: f32 = z(6.0);
 /// Bottom row glyphs: 11 wide (send, measured).
 pub const COMPOSER_GLYPH: f32 = z(11.0);
 /// Gap between bottom row buttons: about 3.2 (tile pitch 25.5 less the 22.4 tile).
 pub const COMPOSER_BUTTON_GAP: f32 = z(3.2);
+// Hover toolbar ("Message hover toolbar").
+/// Group padding 3.2.
+pub const TOOLBAR_PAD: f32 = z(3.2);
+/// Group radius 9.6.
+pub const TOOLBAR_RADIUS: f32 = z(9.6);
+/// Button 25.6 square.
+pub const TOOLBAR_BUTTON: f32 = z(25.6);
+/// Button radius 6.4 (the 8 at 100% without the visual refresh).
+pub const TOOLBAR_BUTTON_RADIUS: f32 = z(6.4);
+/// Button glyph 14.4.
+pub const TOOLBAR_GLYPH: f32 = z(14.4);
+/// Top edge 12.8 above the row's top.
+pub const TOOLBAR_TOP: f32 = z(12.8);
+/// The same for a row with no header (`c-message--adjacent`): 22.4.
+pub const TOOLBAR_TOP_CONTINUATION: f32 = z(22.4);
+/// Right edge 13.6 in from the row's right.
+pub const TOOLBAR_RIGHT: f32 = z(13.6);
+/// Group ring 0.8.
+pub const TOOLBAR_RING: f32 = z(0.8);
+
+// Inline edit ("Inline edit field and buttons").
+/// Field radius 6.4.
+pub const EDIT_RADIUS: f32 = z(6.4);
+/// The field replaces the body: 3.2 above it and 6.4 below.
+pub const EDIT_MARGIN_TOP: f32 = -z(3.2);
+pub const EDIT_MARGIN_BOTTOM: f32 = z(6.4);
+/// Field padding (as the composer input).
+pub const EDIT_PAD_X: f32 = z(9.6);
+pub const EDIT_PAD_Y: f32 = z(6.4);
+/// Cancel and Save: 22.4 tall, at least 44.8 wide, padding 9.6, label 10.4, radius 3.2, gap 6.4.
+pub const EDIT_BUTTON_H: f32 = z(22.4);
+pub const EDIT_BUTTON_MIN_W: f32 = z(44.8);
+pub const EDIT_BUTTON_PAD_X: f32 = z(9.6);
+pub const EDIT_BUTTON_FONT: f32 = z(10.4);
+pub const EDIT_BUTTON_RADIUS: f32 = z(3.2);
+pub const EDIT_BUTTON_GAP: f32 = z(6.4);
+
+// Message menu (derived: a small macOS-style menu next to the More button).
+pub const MENU_MIN_W: f32 = z(150.0);
+pub const MENU_PAD: f32 = z(5.0);
+pub const MENU_RADIUS: f32 = z(6.0);
+pub const MENU_ITEM_H: f32 = z(24.0);
+pub const MENU_ITEM_PAD_X: f32 = z(10.0);
+pub const MENU_ITEM_RADIUS: f32 = z(4.0);
+pub const MENU_GAP: f32 = z(4.0);
+
+// Delete confirm ("Delete confirm modal").
+pub const MODAL_W: f32 = z(416.0);
+pub const MODAL_RADIUS: f32 = z(6.4);
+pub const MODAL_PAD_X: f32 = z(22.4);
+pub const MODAL_TITLE_TOP: f32 = z(16.0);
+pub const MODAL_TITLE_FONT: f32 = z(17.6);
+pub const MODAL_BODY_FONT: f32 = z(12.0);
+pub const MODAL_BODY_LINE_H: f32 = z(18.0);
+pub const MODAL_FOOTER_PAD_Y: f32 = z(19.2);
+pub const MODAL_BUTTON_H: f32 = z(28.8);
+pub const MODAL_BUTTON_MIN_W: f32 = z(64.0);
+pub const MODAL_BUTTON_PAD_X: f32 = z(9.6);
+pub const MODAL_BUTTON_FONT: f32 = z(12.0);
+pub const MODAL_BUTTON_RADIUS: f32 = z(6.4);
+pub const MODAL_BUTTON_GAP: f32 = z(9.6);
+
 /// Opacity of a pending (sending) message row (derived: Slack dims it by about half).
 pub const PENDING_OPACITY: f32 = 0.5;
 
@@ -202,6 +274,22 @@ tokens! {
     /// Send glyph while disabled: light F `#1d1c1db3` at 30% (the wrapper dims by 0.67, so the
     /// alpha here is 0.3 / 0.67 of it); dark measured #797c81.
     send_disabled: Tok { light: 0x1d1c1d80, dark: 0x797c81ff },
+    /// The composer's "+" tile: dark #2e3034 on the #212428 box, light #f2f2f2 on #f8f8f8.
+    tile_bg: Tok::solid(0xf2f2f2, 0x2e3034),
+    /// Message row under the pointer: F `surf-pry` over the pane.
+    row_hover: Tok { light: 0x1d1c1d0f, dark: 0xf8f8f80f },
+    /// Message row being edited: F yellow at 20%.
+    row_editing: Tok { light: 0xf2c74433, dark: 0xf2c74433 },
+    /// Hover toolbar and menus: light white, dark the composer's fill.
+    popup_bg: Tok::solid(0xffffff, 0x212428),
+    /// Ring around the toolbar and menus: light F `#1d1c1d21`, dark the divider.
+    popup_ring: Tok { light: 0x1d1c1d21, dark: 0x797c814d },
+    /// Toolbar glyph: F `#616061`, dark derived.
+    toolbar_glyph: Tok::solid(0x616061, 0xb9babd),
+    /// Behind a modal: `base-overlay`.
+    scrim: Tok { light: 0x1d1c1db3, dark: 0x10121499 },
+    /// Primary button fill: `base-inv-hgl-2`, dark `presence_active`.
+    primary_bg: Tok::solid(0x007a5a, 0x177e56),
     /// Rail count, "Unread mentions" pill.
     badge_bg: Tok::solid(0x83388a, 0xcfa1de),
     badge_text: Tok::solid(0xf9edff, 0x200221),

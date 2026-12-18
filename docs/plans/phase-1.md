@@ -235,7 +235,7 @@ Model: opus
 - Acceptance: tests green; scene snaps for critique; demo send works.
 
 ### A2. Hover toolbar, inline edit, delete
-- [ ] Done
+- [x] Done
 
 - Files: `crates/app/src/ui/{messages.rs, message_actions.rs (new), modal.rs (new), composer.rs}`, `crates/app/tests/editing.rs`, scenes.
 - UI check: goal: fix or remove your own message. Up in an empty composer edits the last own message (`last_own_ts`). States: hover (toolbar appears at once, fades out over `SHORT`), editing (row swaps to field, fade-through), saving, empty save (delete confirm), confirm modal (scrim, appears at once). Own messages only for Edit and Delete.

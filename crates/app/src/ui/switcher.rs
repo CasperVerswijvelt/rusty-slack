@@ -42,3 +42,13 @@ pub(super) fn instant(id: impl Into<String>, content: El) -> El {
             .mount_whole(),
     )
 }
+
+/// A menu, tooltip or modal layer: it shows at once and fades out over `Motion::SHORT`.
+pub(super) fn appear_now(content: El) -> El {
+    content
+        .transition(Transition::opacity())
+        .transition_opacity_motion(
+            Motion::fade(Motion::INSTANT, Duration::ZERO),
+            Motion::fade(Motion::SHORT, Duration::ZERO),
+        )
+}

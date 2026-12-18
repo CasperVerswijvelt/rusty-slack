@@ -1,18 +1,21 @@
 //! The message pane: channel header, status banners and the message list.
 
 use super::{
-    State,
+    Editing, State,
     clickable::clickable,
+    message_actions,
+    modal::{self, Kind},
     motion::Motion,
     switcher::{fade_through, fade_through_slot, instant},
     theme::*,
 };
 use rune::{
-    Color, El, GrowthSpec, Link, LinkPaint, ScrollSpec, Span as Run, Spring, TextStyle, col, el,
-    rich, row, spacer, text,
+    Color, El, GrowthSpec, Key, KeyEvent, Link, LinkPaint, Mods, ScrollSpec, Span as Run, Spring,
+    TextStyle, Tx, auto_grow, col, edit_access_opt, el, rich, row, spacer, text, text_input,
 };
 use slack_core::{Command, MessageRow, SendState, Span, Status, ViewState, initial, reply_label};
 use std::borrow::Cow;
+use std::time::Duration;
 
 const PLACEHOLDER_ROWS: usize = 8;
 
@@ -20,7 +23,8 @@ const PLACEHOLDER_ROWS: usize = 8;
 pub(super) const LIST_KEY: &str = "message-list";
 
 /// `composer` sits under the list: the open conversation's, when there is one.
-pub(super) fn pane(v: &ViewState, t: &Theme, composer: Option<El>) -> El {
+pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
+    let v = s.view_state();
     let mut c = col()
         .key("pane")
         .w_full()
@@ -159,7 +163,7 @@ fn body_content(v: &ViewState, t: &Theme) -> (&'static str, El) {
                     v.messages.len(),
                     MESSAGE_HEADER_H,
                     |s: &State, i| Cow::Borrowed(s.view_state().messages[i].ts.as_str()),
-                    move |s: &State, i| message(&s.view_state().messages[i], &t),
+                    move |s: &State, i| message(s, &s.view_state().messages[i], &t),
                 ),
         );
     ("list", list)
@@ -191,7 +195,7 @@ fn placeholders(t: &Theme) -> El {
         }))
 }
 
-fn message(m: &MessageRow, t: &Theme) -> El {
+fn message(s: &State, m: &MessageRow, t: &Theme) -> El {
     let mut c = col().w_full();
     if let Some(day) = &m.day_separator {
         c = c.child(day_separator(day, t));
@@ -228,7 +232,13 @@ fn message(m: &MessageRow, t: &Theme) -> El {
                 ),
         );
     }
-    text_col = text_col.children(content(m, t));
+    // The text swaps for the edit field and back (D16).
+    let editing = s.editing.as_ref().filter(|e| e.ts == m.ts);
+    let body = match editing {
+        Some(e) => fade_through("edit", edit_box(e, t)),
+        None => fade_through("view", col().children(content(m, t))),
+    };
+    text_col = text_col.child(body.w_full());
     if m.reply_count > 0 {
         text_col = text_col.child(
             text(reply_label(m.reply_count))
@@ -244,6 +254,17 @@ fn message(m: &MessageRow, t: &Theme) -> El {
     } else {
         (z(3.15), z(3.15))
     };
+    // The row's hover fill and toolbar follow its hover group: no state, no rebuild.
+    let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
+    // `group_fill` works on a child of the group, not on the group itself.
+    let backdrop = el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(Color::TRANSPARENT);
+    let backdrop = if editing.is_some() {
+        backdrop.fill(t.row_editing)
+    } else {
+        backdrop.group_fill(t.row_hover)
+    };
     let mut line = row()
         .w_full()
         .items_start()
@@ -251,13 +272,75 @@ fn message(m: &MessageRow, t: &Theme) -> El {
         .gap(AVATAR_GAP)
         .pt(top)
         .pb(bottom)
+        .hover_group()
+        .hover_motion(fade, fade)
+        .child(backdrop)
         .child(lead)
-        .child(text_col);
+        .child(text_col)
+        .children(message_actions::toolbar(s, m, t));
     // Sending: dimmed until the real message replaces it (D7).
     if m.send_state == SendState::Pending {
         line = line.opacity(PENDING_OPACITY);
     }
     c.child(line)
+}
+
+/// The edit field with Cancel and Save under it (D16): Enter saves, Shift+Enter is a new line,
+/// Esc cancels. Replaces the message text.
+fn edit_box(e: &Editing, t: &Theme) -> El {
+    let field = text_input(&e.edit, TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
+        .key("edit-input")
+        .color(t.text_body)
+        .no_focus_ring()
+        .label("Edit message")
+        .on_edit_opt(edit_access_opt(|s: &mut State| {
+            s.editing.as_mut().map(|e| &mut e.edit)
+        }))
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+            let esc = ev.key == Key::Escape && ev.mods == Mods::NONE;
+            if esc {
+                s.cancel_edit();
+            }
+            esc
+        })
+        .on_submit(|s: &mut State, tx: &mut Tx| s.save_edit(tx));
+    let boxed = col()
+        .key("edit-box")
+        .w_full()
+        .radius(EDIT_RADIUS)
+        .border(z(0.8), t.composer_border)
+        .fill(t.pane_bg_raised)
+        .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+        .px(EDIT_PAD_X)
+        .py(EDIT_PAD_Y)
+        .child(auto_grow(field, 1, COMPOSER_MAX_LINES));
+    let buttons = row()
+        .w_full()
+        .gap(EDIT_BUTTON_GAP)
+        .child(spacer())
+        .child(modal::button(
+            "edit-cancel",
+            "Cancel",
+            Kind::Outline,
+            modal::SMALL,
+            t,
+            |s: &mut State, _| s.cancel_edit(),
+        ))
+        .child(modal::button(
+            "edit-save",
+            "Save",
+            Kind::Primary,
+            modal::SMALL,
+            t,
+            |s: &mut State, tx| s.save_edit(tx),
+        ));
+    col()
+        .w_full()
+        .mt(EDIT_MARGIN_TOP)
+        .mb(EDIT_MARGIN_BOTTOM)
+        .gap(EDIT_BUTTON_GAP)
+        .child(boxed)
+        .child(buttons)
 }
 
 /// "Not sent" with Retry and Remove under a message that failed to send (D7).
@@ -438,22 +521,18 @@ mod tests {
     /// The body keeps touching the banner while the banner appears: same start, curve and duration.
     #[test]
     fn body_moves_with_the_banner() {
-        let view = |v: &ViewState, _: &mut rune::Cx<ViewState>| pane(v, &Theme::new(true), None);
-        let mut rt = Runtime::new(
-            ViewState::default(),
-            view,
-            (800.0, 600.0),
-            Env::new(true, 1.0),
-        );
+        let view = |s: &State, _: &mut rune::Cx<State>| pane(s, &Theme::new(true), None);
+        let state = State::new(None, None, chrono_tz::Tz::UTC);
+        let mut rt = Runtime::new(state, view, (800.0, 600.0), Env::new(true, 1.0));
         rt.frame(0.0);
-        let rect = |rt: &Runtime<ViewState>, key: &str| {
+        let rect = |rt: &Runtime<State>, key: &str| {
             rt.elements()
                 .into_iter()
                 .find(|e| e.key.as_deref() == Some(key))
                 .map(|e| e.rect)
         };
-        rt.update(|v, tx| {
-            v.status = Status::Offline;
+        rt.update(|s, tx| {
+            s.edit_view(|v| v.status = Status::Offline);
             tx.animated();
         });
         rt.frame(0.0);

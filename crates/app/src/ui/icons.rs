@@ -47,7 +47,7 @@ line_icon!(
 line_icon!(
     BOLD,
     "rs-bold",
-    r#"<path d="M7 4h6a3.5 3.5 0 0 1 0 7H7zM7 11h7a3.5 3.5 0 0 1 0 7H7z"/>"#
+    r#"<path d="M5 4h8a3.5 3.5 0 0 1 0 7H5zM5 11h9a3.5 3.5 0 0 1 0 7H5z"/>"#
 );
 line_icon!(
     ITALIC,
@@ -86,6 +86,16 @@ line_icon!(
     "rs-code-block",
     r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 9-3 3 3 3M14 9l3 3-3 3"/>"#
 );
+line_icon!(
+    PARAGRAPH,
+    "rs-paragraph",
+    r#"<path d="M13 4v16M17 4v16M17 4H9.5a4.5 4.5 0 0 0 0 9H13"/>"#
+);
+line_icon!(
+    BLOCK,
+    "rs-block",
+    r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h6"/>"#
+);
 line_icon!(PLUS, "rs-plus", r#"<path d="M12 5v14M5 12h14"/>"#);
 line_icon!(
     EMOJI,
@@ -113,4 +123,12 @@ line_icon!(
     CHEVRON_DOWN,
     "rs-chevron-down",
     r#"<path d="m6 9 6 6 6-6"/>"#
+);
+
+// Message hover toolbar and menu.
+line_icon!(REPLY, "rs-reply", r#"<path d="M4 5h16v11H11l-5 4v-4H4z"/>"#);
+line_icon!(
+    EMOJI_ADD,
+    "rs-emoji-add",
+    r#"<circle cx="11" cy="12" r="8"/><path d="M7.5 14a4 4 0 0 0 7 0M8.5 10v.5M13.5 10v.5M19 3v5M16.5 5.5h5"/>"#
 );
