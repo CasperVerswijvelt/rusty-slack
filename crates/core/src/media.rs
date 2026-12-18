@@ -25,7 +25,7 @@ pub const DEFAULT_MEMORY_CAP: usize = 64 * 1024 * 1024;
 /// Media fetches in flight at once.
 const FETCHES: usize = 6;
 /// A failed key is fetched again only after this long.
-const RETRY_AFTER: Duration = Duration::from_secs(60);
+pub const RETRY_AFTER: Duration = Duration::from_secs(60);
 /// Largest image accepted.
 const MEDIA_MAX: usize = 16 * 1024 * 1024;
 

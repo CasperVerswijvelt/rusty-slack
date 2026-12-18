@@ -431,6 +431,9 @@ fn sidebar_orders_channels_alpha_and_dms_by_recency() {
     assert_eq!(ids, ["D3", "D1", "G1", "D2"]);
     assert_eq!(s[1].rows[2].name, "ann, U9");
     assert_eq!(s[1].rows[2].kind, ChannelKind::Mpim);
+    // Two others and you.
+    assert_eq!(s[1].rows[2].member_count, 3);
+    assert_eq!(s[1].rows[0].member_count, 0);
 }
 
 #[test]
@@ -450,6 +453,7 @@ fn dm_row_uses_display_name() {
             mentions: 2,
             avatar: Some(MediaKey("https://avatars.slack-edge.com/bob_72.png".into())),
             has_draft: false,
+            member_count: 0,
         }
     );
 }
@@ -650,29 +654,51 @@ fn preview(f: &FileRow) -> (String, u32, u32) {
 }
 
 #[test]
-fn image_file_preview_box_fits_360() {
+fn image_file_preview_box_fits_288_design_units() {
     let rows = file_rows(vec![
         image("land", 1440, 1080, 720),
         image("tall", 1080, 1440, 720),
         image("wide", 1920, 400, 720),
-        // 2x the box is 720 x 480: no thumbnail covers it, the largest is used.
+        // 2x the box is 576 x 384: no thumbnail covers it, the largest is used.
         image("mid", 600, 400, 480),
     ]);
     let got: Vec<_> = rows.iter().map(preview).collect();
     assert_eq!(
         got,
         [
-            ("https://files.slack.com/land_720.png".into(), 360, 270),
-            ("https://files.slack.com/tall_720.png".into(), 270, 360),
-            // 2x is 720 x 150: the 720 thumbnail (720 x 150) covers it.
-            ("https://files.slack.com/wide_720.png".into(), 360, 75),
-            ("https://files.slack.com/mid_480.png".into(), 360, 240),
+            ("https://files.slack.com/land_720.png".into(), 288, 216),
+            ("https://files.slack.com/tall_720.png".into(), 216, 288),
+            // 2x is 576 x 120: the 720 thumbnail (720 x 150) covers it.
+            ("https://files.slack.com/wide_720.png".into(), 288, 60),
+            ("https://files.slack.com/mid_480.png".into(), 288, 192),
         ]
     );
     assert_eq!(rows[0].id, "land");
     assert_eq!(rows[0].name, "land.png");
     assert_eq!(rows[0].kind_label, "PNG");
     assert_eq!(rows[0].size_label, "338 KB");
+    assert_eq!(rows[0].info, "338 KB \u{b7} PNG");
+}
+
+#[test]
+fn file_info_joins_what_is_known() {
+    let file = |size: Option<u64>, filetype: Option<&str>| FileRecord {
+        id: "F".into(),
+        size,
+        filetype: filetype.map(Into::into),
+        ..FileRecord::default()
+    };
+    let rows = file_rows(vec![
+        file(Some(1_258_291), Some("pdf")),
+        file(None, Some("zip")),
+        file(Some(2048), None),
+        file(None, None),
+    ]);
+    let info: Vec<_> = rows.iter().map(|r| r.info.as_str()).collect();
+    assert_eq!(
+        info,
+        ["1.2 MB \u{b7} PDF", "Zip", "2 KB \u{b7} File", "File"]
+    );
 }
 
 #[test]

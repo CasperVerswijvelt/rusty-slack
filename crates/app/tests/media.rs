@@ -134,6 +134,13 @@ fn download_button_sends_command() {
         (m.ts.clone(), f.id.clone())
     };
     let key = format!("download-{id}");
+    // No downloads folder (tests, snaps, agents): the button is disabled.
+    assert!(find(&mut rt, &ts, &key).disabled);
+    assert!(!rt.state.view_state().can_download);
+    rt.state.edit_view(|v| v.can_download = true);
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    assert!(!info(&rt, &key).expect("button").disabled);
     let r = find(&mut rt, &ts, &key).rect;
     rt.pointer_move(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
     let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
@@ -165,4 +172,57 @@ fn download_button_sends_command() {
             .into_iter()
             .any(|e| e.text.as_deref() == Some("Downloaded"))
     );
+}
+
+#[test]
+fn undecodable_image_keeps_the_placeholder() {
+    let mut rt = runtime();
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    let bad = MediaKey("demo:corrupt".into());
+    let good = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .find_map(|m| m.avatar.clone())
+        .expect("an avatar");
+    assert!(rt.state.image_size(&bad).is_none() && rt.state.image_size(&good).is_none());
+    wait(&mut rt, "decode", |s| {
+        s.images_settled() && s.image_counts().1 == 1
+    });
+    assert_eq!(rt.state.image_counts().1, 1, "the corrupt key failed");
+    assert!(rt.state.image_size(&bad).is_none(), "no empty image for it");
+    assert!(rt.state.image_size(&good).is_some());
+    // The failure is not asked again within the retry interval.
+    let asks = |rt: &Runtime<State>| {
+        let n = rt.state.media_requests();
+        n.iter().filter(|k| **k == bad).count()
+    };
+    assert_eq!(asks(&rt), 1);
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    assert!(rt.state.image_size(&bad).is_none());
+    assert_eq!(asks(&rt), 1);
+}
+
+#[test]
+fn image_handles_are_evicted() {
+    let mut rt = runtime();
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    wait(&mut rt, "avatars", |s| {
+        s.images_settled() && s.image_counts().0 > 2
+    });
+    let all = rt.state.image_counts().0;
+    // Below one avatar: all but the last drawn go.
+    rt.state.set_image_budget(1);
+    assert_eq!(rt.state.image_counts().0, 1);
+    // They load again from core when drawn.
+    rt.state.set_image_budget(64 * 1024 * 1024);
+    rt.invalidate();
+    for _ in 0..3 {
+        rt.frame(1.0 / 60.0);
+    }
+    wait(&mut rt, "reload", |s| {
+        s.images_settled() && s.image_counts().0 >= all
+    });
 }

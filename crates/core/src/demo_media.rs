@@ -1,6 +1,7 @@
 //! Demo media generated in code (no files, no network): avatars `demo:avatar-<n>`, images
 //! `demo:image-<landscape|wide|portrait|square>` (4:3, 16:9, 3:4, 1:1) and custom emoji
-//! `demo:emoji-demo-dance` (animated GIF, 8 frames) and `demo:emoji-demo-ship`.
+//! `demo:emoji-demo-dance` (animated GIF, 8 frames) and `demo:emoji-demo-ship`, and the files
+//! `demo:file-<name>.pdf|zip` (a tiny valid PDF, an empty zip) so a demo download saves something.
 
 use std::borrow::Cow;
 
@@ -34,12 +35,32 @@ pub(crate) fn generate(key: &str) -> Option<(Vec<u8>, &'static str)> {
         };
         return Some((scene(w, h, seed), "image/png"));
     }
+    // Bytes no decoder takes: the UI keeps the placeholder.
+    if name == "corrupt" {
+        return Some((b"not an image".to_vec(), "image/png"));
+    }
+    if let Some(file) = name.strip_prefix("file-") {
+        return match file.rsplit_once('.')?.1 {
+            "pdf" => Some((PDF.to_vec(), "application/pdf")),
+            "zip" => Some((ZIP.to_vec(), "application/zip")),
+            _ => None,
+        };
+    }
     match name.strip_prefix("emoji-")? {
         "demo-dance" => Some((dance(), "image/gif")),
         "demo-ship" => Some((ship(), "image/png")),
         _ => None,
     }
 }
+
+/// A one-page PDF with no content.
+const PDF: &[u8] = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n\
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n\
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\n\
+trailer<</Root 1 0 R/Size 4>>\n%%EOF\n";
+
+/// A zip with no entries: just the end-of-central-directory record.
+const ZIP: &[u8] = b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
 
 fn png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -240,6 +261,11 @@ mod tests {
         assert!(generate("demo:avatar-3").is_some());
         assert!(generate("demo:emoji-demo-ship").is_some());
         assert!(generate("demo:nope").is_none());
+        let (pdf, ct) = generate("demo:file-Design spec v2.pdf").unwrap();
+        assert!(pdf.starts_with(b"%PDF") && ct == "application/pdf");
+        let (zip, ct) = generate("demo:file-icons-10.zip").unwrap();
+        assert!(zip.len() == 22 && zip.starts_with(b"PK") && ct == "application/zip");
+        assert!(generate("demo:file-notes.txt").is_none());
         assert!(generate("https://files.slack.com/a.png").is_none());
     }
 }

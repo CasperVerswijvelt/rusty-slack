@@ -71,7 +71,7 @@ Inner margin: rows and the search field run x 63 to 268 (205 wide), so 6.5 left 
 | Row text | 12 pt (cap height 8.5, x-height 6 to 6.5), regular. Unread rows bold, brighter colour |
 | First-level icon (top items, section icons) | glyph x 70.5 to 80.5 (10.5 wide, approx), text starts x 89 |
 | Channel row | "#" or lock glyph x 83.5 to 93 (9.5 wide), text starts x 101.5 |
-| Direct message row | avatar about 13 x 13 at x 82 to 95 with a small presence dot (about 4) at its bottom right, text x 101.5. Group DM shows a 13 x 13 tile with the member count |
+| Direct message row | avatar about 13 x 13 at x 82 to 95 with a small presence dot (about 4) at its bottom right, text x 101.5. Group DM shows a 13 x 13 tile with the member count (you included), 9 bold |
 | "Add ..." row | "+" glyph x 85 to 91.5, text x 101.5 |
 | Section header | same 22.5 row as an item (icon at x 70.5, text at x 89, regular weight, same colour as items, no chevron), plus 8 extra gap above. Pitch from the previous row 30.5 |
 | Divider rule | after the top group: x 66 to 265, y 274.5, 0.5 thick |
@@ -120,8 +120,8 @@ Which top items show is a user preference (sourced below).
 | Hover | full pane width, colour in the table |
 | Reaction pill | 19.5 tall, fully rounded, fill in colour table. Emoji and count sizes not measured |
 | Attachment / image | rounded corners, hairline border, left edge at x 323 (radius not measured) |
-| Image preview | derived, not measured: box of the image's display size (`display_w x display_h`, at most 360 wide), radius 8, hairline border, image fills the box and crops, left edge at the text column. An empty rounded box of the same size shows until it is decoded |
-| File card | derived, not measured: 360 x 56, radius 8, hairline border, icon 36 at the left, name bold at body size, `size · type` under it in the secondary size, Download button right (disabled while running, "Downloaded" when done) |
+| Image preview | derived, not measured: box of the image's display size (`display_w x display_h`, in doc units like every length here, at most 288, which is 360 px at 100% zoom: ruling 4), radius 8, 1 px inset border in the divider colour drawn over the image, image fills the box and crops, left edge at the text column. An empty rounded box of the same size shows until it is decoded |
+| File card | derived, not measured: 288 wide (360 px at 100%), radius 8, hairline border, 8 above and below. A 36 tile (45 px at 100%) with the `surf-pry` fill (`reaction_fill`) and radius 6, inset 12 from the left, top and bottom (so 60 tall), name bold at body size, `size · type` under it in the secondary size, Download button right: disabled while running, with no downloads folder and once done ("Downloaded"); "Retry" after a failure |
 | Sidebar DM avatar | derived, not measured: the 13 x 13 tile of the Direct message row holds the person's avatar, radius 3; the initial on a tinted tile until it is decoded |
 | Scrollbar | overlay thumb 6 wide at x 721.5 to 727.5 |
 

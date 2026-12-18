@@ -24,7 +24,7 @@ impl State {
             app.update(move |s, tx| match result {
                 Ok(first) => {
                     s.signin = Signin::Idle;
-                    s.start_core(Source::Session(first), crate::system_tz());
+                    s.start_core(Source::Session(first), crate::system_tz(), None);
                 }
                 Err(Error::Cancelled) => {
                     s.signin = Signin::Cancelled;

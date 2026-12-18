@@ -19,7 +19,12 @@ fn main() {
     app.init(move || {
         let tz = system_tz();
         match KeychainStore::new() {
-            _ if demo => ui::State::new(handle, Some(Source::Demo { live }), tz),
+            _ if demo => ui::State::with_downloads(
+                handle,
+                Some(Source::Demo { live }),
+                tz,
+                ui::demo_downloads(),
+            ),
             Ok(store) => ui::State::launch(handle, store.data_dir().to_path_buf(), store, tz),
             // No data directory: the sign-in screen.
             Err(_) => ui::State::new(handle, None, tz),

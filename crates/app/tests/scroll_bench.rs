@@ -96,7 +96,7 @@ fn settle_images(rt: &mut Runtime<State>) {
         rt.state.refresh();
         rt.invalidate();
         rt.frame(DT);
-        if rt.state.images_settled() && !rt.state.media_requests().is_empty() {
+        if rt.state.images_settled() && rt.state.image_counts().0 > 0 {
             return;
         }
         assert!(Instant::now() < deadline, "images did not load");
@@ -134,6 +134,13 @@ fn design_bench() {
         scroll(&mut rt, "#design warm-up", 800.0, 400.0, &[1.0]);
         settle_images(&mut rt);
     }
+    // Measure scrolling with the images, not their placeholders: decoded, none failed.
+    let (handles, failed) = rt.state.image_counts();
+    assert!(
+        handles > 0 && failed == 0,
+        "{handles} images, {failed} failed"
+    );
+    assert!(rt.state.images_settled(), "every handle has its size");
     let design = scroll(
         &mut rt,
         "messages (#design)",

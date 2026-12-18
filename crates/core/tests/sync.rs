@@ -1942,7 +1942,7 @@ fn demo_design_channel_has_images() {
         ]
     );
     for p in images {
-        assert!(p.display_w <= 360 && p.display_h <= 360 && p.display_w.max(p.display_h) == 360);
+        assert!(p.display_w <= 288 && p.display_h <= 288 && p.display_w.max(p.display_h) == 288);
     }
 }
 

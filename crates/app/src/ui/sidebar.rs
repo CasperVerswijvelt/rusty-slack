@@ -1,7 +1,7 @@
 //! The sidebar: workspace name, then the sections and rows `slack-core` ordered.
 
-use super::{State, clickable::clickable, icons, theme::*};
-use rune::{Color, El, ScrollSpec, SurfaceFit, TextStyle, col, el, icon, row, spacer, text};
+use super::{State, avatar, clickable::clickable, icons, theme::*};
+use rune::{Color, El, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
 use slack_core::{ChannelKind, ChannelRow, SidebarSection, Status, badge_text, initial};
 
 const PLACEHOLDER_ROWS: usize = 10;
@@ -120,26 +120,25 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
             .color(color),
         ChannelKind::PrivateChannel => icon(&icons::LOCK, glyph_size).color(color),
         ChannelKind::Im | ChannelKind::Mpim => {
-            let tile = el().size(glyph_size, glyph_size).radius(z(3.0));
-            match r.avatar.as_ref().and_then(|k| s.image(k)) {
-                Some(img) => tile.pixels_fit(img.pixels(), SurfaceFit::Fill),
-                None => tile
-                    .fill(if selected {
-                        t.rail_selected_tile
-                    } else {
-                        t.badge_bg
-                    })
-                    .center()
-                    .child(
-                        text(initial(&r.name))
-                            .font(TextStyle::new(glyph_size * 0.7, 700.0))
-                            .color(if selected {
-                                t.sidebar_selected_text
-                            } else {
-                                t.badge_text
-                            }),
-                    ),
-            }
+            // A group DM's tile counts its people.
+            let label = match r.kind {
+                ChannelKind::Mpim => r.member_count.to_string(),
+                _ => initial(&r.name),
+            };
+            let colors = if selected {
+                (t.sidebar_selected_text, t.rail_selected_tile)
+            } else {
+                (t.badge_text, t.badge_bg)
+            };
+            avatar::tile(
+                s,
+                r.avatar.as_ref(),
+                label,
+                glyph_size,
+                z(3.0),
+                z(9.0),
+                colors,
+            )
         }
     };
     let id = r.id.clone();

@@ -1,14 +1,19 @@
 //! A message's attachments: image previews and file cards. Sizes in `slack-ui.md`
-//! ("Attachment / image", "File card", derived, not measured).
+//! ("Attachment / image", "File card"): design units, which `z` scales (288 is 360 px at 100%).
 
 use super::{Pane, State, clickable::clickable, icons, theme::*};
 use rune::{El, SurfaceFit, TextStyle, col, el, icon, row, text};
 use slack_core::{Command, DownloadState, FileRow, ImagePreview, MessageRow};
 
-const CARD_W: f32 = z(360.0);
-const CARD_H: f32 = z(56.0);
+const CARD_W: f32 = z(288.0);
 const CARD_RADIUS: f32 = z(8.0);
-const CARD_ICON: f32 = z(36.0);
+/// The icon tile (45 px at 100%), inset by `CARD_INSET` on the left, top and bottom.
+const CARD_TILE: f32 = z(36.0);
+const CARD_TILE_RADIUS: f32 = z(6.0);
+const CARD_INSET: f32 = z(12.0);
+const CARD_ICON: f32 = z(18.0);
+/// Space above and below a card.
+const CARD_GAP: f32 = z(8.0);
 
 /// The files of `m`, one element each, in order.
 pub(super) fn files(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El> {
@@ -28,20 +33,20 @@ fn preview(s: &State, f: &FileRow, p: &ImagePreview, t: &Theme) -> El {
         .w(z(p.display_w as f32))
         .h(z(p.display_h as f32))
         .my(z(3.0))
-        .radius(CARD_RADIUS)
-        .border(HAIRLINE, t.divider);
-    match s.image(&p.key) {
+        .radius(CARD_RADIUS);
+    let b = match s.image(&p.key) {
         Some(img) => b.pixels_fit(img.pixels(), SurfaceFit::Fill),
         None => b.fill(t.pane_bg_raised),
-    }
+    };
+    // Over the image, so the edge shows on a dark one too.
+    b.child(
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .radius(CARD_RADIUS)
+            .border(1.0, t.divider),
+    )
 }
 
 fn card(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
-    let info = match (f.size_label.is_empty(), f.kind_label.is_empty()) {
-        (false, false) => format!("{} \u{b7} {}", f.size_label, f.kind_label),
-        (false, true) => f.size_label.clone(),
-        _ => f.kind_label.clone(),
-    };
     let body = col()
         .grow(1.0)
         .shrink()
@@ -52,33 +57,40 @@ fn card(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
                 .truncate(),
         )
         .child(
-            text(info)
+            text(f.info.clone())
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_tertiary),
         );
     row()
         .key(format!("file-{}", f.id))
         .w(CARD_W)
-        .h(CARD_H)
-        .my(z(3.0))
-        .px(z(10.0))
+        .my(CARD_GAP)
+        .px(CARD_INSET)
+        .py(CARD_INSET)
         .gap(z(10.0))
         .center_y()
         .radius(CARD_RADIUS)
         .border(HAIRLINE, t.divider)
-        .child(icon(&icons::FILES, CARD_ICON).color(t.text_tertiary))
+        .child(
+            el().size(CARD_TILE, CARD_TILE)
+                .radius(CARD_TILE_RADIUS)
+                .fill(t.reaction_fill)
+                .center()
+                .child(icon(&icons::FILES, CARD_ICON).color(t.text_tertiary)),
+        )
         .child(body)
         .child(download_button(s, m, f, t, pane))
 }
 
-/// Sends `Command::Download`. Disabled while running and once done.
+/// Sends `Command::Download`. Disabled while running, once done and with no downloads folder.
 fn download_button(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
     let state = s.view_state().downloads.get(&f.id);
+    let can = s.view_state().can_download;
     let (label, enabled) = match state {
         Some(DownloadState::Running) => ("Download", false),
         Some(DownloadState::Done) => ("Downloaded", false),
-        Some(DownloadState::Failed) => ("Retry", true),
-        None => ("Download", true),
+        Some(DownloadState::Failed) => ("Retry", can),
+        None => ("Download", can),
     };
     let channel = s.pane_channel(pane).map(str::to_string).unwrap_or_default();
     let (ts, file_id) = (m.ts.clone(), f.id.clone());

@@ -26,6 +26,8 @@ pub struct ChannelRow {
     pub avatar: Option<MediaKey>,
     /// The conversation's composer holds a draft (thread drafts do not count).
     pub has_draft: bool,
+    /// A group DM's people, you included; 0 for any other row.
+    pub member_count: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -82,6 +84,8 @@ pub struct FileRow {
     pub size_label: String,
     /// "PDF", "PNG", "Zip".
     pub kind_label: String,
+    /// The card's second line: "1.2 MB \u{b7} PDF", or whichever of the two is known.
+    pub info: String,
     /// Set for an image that can be shown inline.
     pub preview: Option<ImagePreview>,
 }
@@ -347,6 +351,7 @@ pub fn sidebar(convs: &[ConversationRecord], names: &impl NameLookup) -> Vec<Sid
         mentions: c.mentions,
         avatar: None,
         has_draft: false,
+        member_count: 0,
     };
     let mut channels: Vec<_> = convs
         .iter()
@@ -388,7 +393,10 @@ pub fn sidebar(convs: &[ConversationRecord], names: &impl NameLookup) -> Vec<Sid
                     .map(MediaKey),
                 ..row(c, conversation_name(c, names), ChannelKind::Im)
             },
-            _ => row(c, conversation_name(c, names), ChannelKind::Mpim),
+            _ => ChannelRow {
+                member_count: c.mpim_members.len() as u32 + 1,
+                ..row(c, conversation_name(c, names), ChannelKind::Mpim)
+            },
         })
         .collect();
     if !rows.is_empty() {
@@ -400,8 +408,9 @@ pub fn sidebar(convs: &[ConversationRecord], names: &impl NameLookup) -> Vec<Sid
     sections
 }
 
-/// The largest image preview box side (ruling 4).
-const PREVIEW_MAX: u32 = 360;
+/// The largest image preview box side in the app's design units (ruling 4: 360 px at 100%
+/// zoom, which is 288 design units: the app scales them by 1.25).
+const PREVIEW_MAX: u32 = 288;
 
 fn file_row(f: &FileRecord) -> FileRow {
     let name = [&f.title, &f.name]
@@ -410,11 +419,18 @@ fn file_row(f: &FileRecord) -> FileRow {
         .find(|s| !s.trim().is_empty())
         .cloned()
         .unwrap_or_else(|| "Untitled".into());
+    let size_label = f.size.map(size_label).unwrap_or_default();
+    let kind_label = kind_label(f.filetype.as_deref(), f.mimetype.as_deref());
     FileRow {
         id: f.id.clone(),
         name,
-        size_label: f.size.map(size_label).unwrap_or_default(),
-        kind_label: kind_label(f.filetype.as_deref(), f.mimetype.as_deref()).into(),
+        info: match (size_label.is_empty(), kind_label.is_empty()) {
+            (false, false) => format!("{size_label} \u{b7} {kind_label}"),
+            (false, true) => size_label.clone(),
+            _ => kind_label.into(),
+        },
+        size_label,
+        kind_label: kind_label.into(),
         preview: preview(f),
     }
 }

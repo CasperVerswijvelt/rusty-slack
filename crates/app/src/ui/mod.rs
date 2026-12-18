@@ -1,5 +1,6 @@
 //! The window: workspace rail, sidebar and message pane. Draws `slack-core` view data.
 
+mod avatar;
 mod clickable;
 mod composer;
 mod emoji_picker;
@@ -29,6 +30,7 @@ use slack_core::{
     Command, Core, MediaKey, MessageRow, SendState, Source, Status, ThreadView, ViewState,
     composer_key, edit_changed, encode_outgoing,
 };
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -72,6 +74,9 @@ pub struct State {
     composers: HashMap<String, TextEdit>,
     /// Every command sent to `Core`, when a test asked for the record.
     sent: Option<Vec<Command>>,
+    /// The `LoadMedia` keys sent, in order, when a test asked for the record (the view builds
+    /// from `&State`, so these cannot go through `command`).
+    media_sent: RefCell<Option<Vec<MediaKey>>>,
     /// The read-position reports (`ViewedLatest`, `ScrolledAway`), kept apart so a test of
     /// something else is not bothered by the list's own reports.
     sent_reads: Vec<Command>,
@@ -116,6 +121,17 @@ struct Editing {
 impl State {
     /// `source` is `None` when there is no session: the sign-in screen shows.
     pub fn new(app: Option<AppHandle<State>>, source: Option<Source>, tz: chrono_tz::Tz) -> State {
+        State::with_downloads(app, source, tz, None)
+    }
+
+    /// As [`State::new`]; `downloads` is where the demo saves files (`None`: Download is
+    /// disabled). A session uses the user's Downloads folder.
+    pub fn with_downloads(
+        app: Option<AppHandle<State>>,
+        source: Option<Source>,
+        tz: chrono_tz::Tz,
+        downloads: Option<PathBuf>,
+    ) -> State {
         let mut s = State {
             core: None,
             view: Arc::new(ViewState::default()),
@@ -127,6 +143,7 @@ impl State {
             signin: Signin::Idle,
             composers: HashMap::new(),
             sent: None,
+            media_sent: RefCell::new(None),
             sent_reads: Vec::new(),
             editing: None,
             picker: None,
@@ -148,7 +165,7 @@ impl State {
             media: media::Media::default(),
         };
         if let Some(source) = source {
-            s.start_core(source, tz);
+            s.start_core(source, tz, downloads);
         }
         s
     }
@@ -169,7 +186,7 @@ impl State {
     }
 
     /// Starts `Core`, which wakes the UI after each publish.
-    fn start_core(&mut self, source: Source, tz: chrono_tz::Tz) {
+    fn start_core(&mut self, source: Source, tz: chrono_tz::Tz, demo_downloads: Option<PathBuf>) {
         let dir = match (&source, data_dir()) {
             (Source::Demo { .. }, _) => PathBuf::new(),
             (_, Ok(d)) => d,
@@ -178,9 +195,8 @@ impl State {
                 return;
             }
         };
-        // The demo saves nothing.
         let downloads = match source {
-            Source::Demo { .. } => None,
+            Source::Demo { .. } => demo_downloads,
             _ => downloads_dir(),
         };
         let core = Core::start(dir, source, tz, downloads, self.wake());
@@ -406,19 +422,45 @@ impl State {
 
     /// The decoded image of `key`; asks core for it the first time.
     fn image(&self, key: &MediaKey) -> Option<Image> {
-        self.media.image(self.core.as_ref(), key)
+        let generation = self.core.as_ref().map_or(0, Core::media_generation);
+        self.media.image(generation, key, || {
+            if let Some(core) = &self.core {
+                core.send(Command::LoadMedia(key.clone()));
+            }
+            if let Some(sent) = self.media_sent.borrow_mut().as_mut() {
+                sent.push(key.clone());
+            }
+        })
     }
 
-    /// Every image asked for so far is decoded or failed (`--snap` waits for it).
+    /// Nothing is waiting on core or the decoder, and the first data is in (`--snap` waits for it).
     pub fn images_settled(&self) -> bool {
-        // Nothing asked yet: the first view has not been built.
-        (self.core.is_none() || !self.media.asked().is_empty()) && self.media.settled()
+        (self.core.is_none() || self.view.status != Status::Loading) && self.media.settled()
     }
 
-    /// The media keys the UI asked core for, in order.
+    /// The `LoadMedia` keys the UI sent, in order, since [`State::record_commands`].
     #[doc(hidden)]
     pub fn media_requests(&self) -> Vec<MediaKey> {
-        self.media.asked()
+        self.media_sent.borrow().clone().unwrap_or_default()
+    }
+
+    /// The decoded size of `key`'s image; `None` while loading, failed or evicted. Asks for it.
+    #[doc(hidden)]
+    pub fn image_size(&self, key: &MediaKey) -> Option<[u32; 2]> {
+        self.image(key)?;
+        self.media.size_of(key)
+    }
+
+    /// How many image handles are kept, and how many keys failed. For tests.
+    #[doc(hidden)]
+    pub fn image_counts(&self) -> (usize, usize) {
+        (self.media.handles(), self.media.failed())
+    }
+
+    /// Changes the decoded-size budget handles are evicted over. For tests.
+    #[doc(hidden)]
+    pub fn set_image_budget(&mut self, bytes: usize) {
+        self.media.set_budget(bytes);
     }
 
     /// The view the UI draws.
@@ -661,6 +703,7 @@ impl State {
     #[doc(hidden)]
     pub fn record_commands(&mut self) {
         self.sent = Some(Vec::new());
+        *self.media_sent.borrow_mut() = Some(Vec::new());
     }
 
     /// The read-position reports recorded since [`State::record_commands`].
@@ -695,6 +738,13 @@ impl State {
             core.send(Command::OpenChannel(id.to_string()));
         }
     }
+}
+
+/// Where the demo saves files: the Downloads folder when a person runs it (no arguments), none
+/// under Claude Code, in a headless run (`--snap` and the like) or in tests, which never reach it.
+pub fn demo_downloads() -> Option<PathBuf> {
+    let headless = std::env::var_os("CLAUDECODE").is_some() || std::env::args().len() > 1;
+    (!headless).then(downloads_dir).flatten()
 }
 
 /// The user's Downloads folder.

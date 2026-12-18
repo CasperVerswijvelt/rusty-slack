@@ -174,6 +174,8 @@ pub struct ViewState {
     pub connecting_banner: bool,
     /// Downloads by file id.
     pub downloads: HashMap<String, DownloadState>,
+    /// A downloads folder is set: without one every download would fail.
+    pub can_download: bool,
     /// The team's custom emoji, for the picker.
     pub custom_emoji: Arc<CustomEmoji>,
     /// Composer drafts by [`composer_key`], as last edited. Shared until a draft changes.
@@ -223,7 +225,8 @@ impl Shared {
         self.flushed.1.notify_all();
     }
 
-    fn publish(&self, v: ViewState) {
+    fn publish(&self, mut v: ViewState) {
+        v.can_download = self.media.downloads_dir.is_some();
         *self.view.lock().unwrap() = Arc::new(v);
         (self.on_change)();
     }
@@ -454,10 +457,11 @@ impl Core {
     }
 
     fn new(
-        first: ViewState,
+        mut first: ViewState,
         media: MediaOptions,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> (Core, UnboundedReceiver<Command>) {
+        first.can_download = media.downloads_dir.is_some();
         let (tx, rx) = unbounded_channel();
         let shared = Arc::new(Shared {
             view: Mutex::new(Arc::new(first)),
