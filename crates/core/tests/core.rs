@@ -449,6 +449,7 @@ fn dm_row_uses_display_name() {
             unread: true,
             mentions: 2,
             avatar: Some(MediaKey("https://avatars.slack-edge.com/bob_72.png".into())),
+            has_draft: false,
         }
     );
 }

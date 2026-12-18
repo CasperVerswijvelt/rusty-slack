@@ -3,6 +3,7 @@
 use crate::compose::encode_outgoing;
 use crate::custom_emoji::CustomEmoji;
 use crate::demo::{self, DemoSource};
+use crate::drafts::{self, Drafts, composer_key};
 use crate::media::{self, DownloadState, MediaCache, MediaKey, MediaOptions, MediaState};
 use crate::model::{Model, ReadState, Thread, insert_sorted};
 use crate::realtime;
@@ -17,8 +18,8 @@ use slack_store::{
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -33,6 +34,8 @@ const THREAD_CAP: usize = 1000;
 const USER_FETCHES: usize = 4;
 /// How long the newest message must stay in view before it counts as read (D9).
 const VIEWED_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
+/// The longest [`Core::flush_drafts`] waits for the sync thread.
+const FLUSH_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 /// Shown when the Keychain would not give the saved session (denied or failed).
 const KEYCHAIN_UNREADABLE: &str = "Could not read your saved Slack session from the Keychain.";
 
@@ -104,6 +107,15 @@ pub enum Command {
         ts: String,
         file_id: String,
     },
+    /// The text of composer `key` ([`composer_key`]) changed: saved as its draft 400 ms
+    /// after the last change; blank text deletes it.
+    SaveDraft {
+        key: String,
+        text: String,
+    },
+    /// Sent by [`Core::flush_drafts`]: writes pending drafts, then acknowledges the ticket.
+    #[doc(hidden)]
+    FlushDrafts(u64),
     /// Demo only: emits the next simulated event at once, live or not (tests and scene snaps).
     /// Other sources ignore it.
     #[doc(hidden)]
@@ -151,15 +163,28 @@ pub struct ViewState {
     pub downloads: HashMap<String, DownloadState>,
     /// The team's custom emoji, for the picker.
     pub custom_emoji: Arc<CustomEmoji>,
+    /// Composer drafts by [`composer_key`], as last edited.
+    pub drafts: HashMap<String, String>,
+    /// Conversations by when they were last opened, most recent first.
+    pub recents: Vec<String>,
 }
 
 struct Shared {
     view: Mutex<Arc<ViewState>>,
     on_change: Box<dyn Fn() + Send + Sync>,
     media: MediaCache,
+    /// The last [`Command::FlushDrafts`] ticket issued, and the last one done.
+    flush_ticket: AtomicU64,
+    flushed: (Mutex<u64>, Condvar),
 }
 
 impl Shared {
+    fn flushed(&self, ticket: u64) {
+        let mut done = self.flushed.0.lock().unwrap();
+        *done = (*done).max(ticket);
+        self.flushed.1.notify_all();
+    }
+
     fn publish(&self, v: ViewState) {
         *self.view.lock().unwrap() = Arc::new(v);
         (self.on_change)();
@@ -348,6 +373,10 @@ impl Core {
         let data = demo::build();
         let store = Store::open_in_memory().expect("in-memory SQLite");
         demo::fill(&store, &data).expect("demo cache");
+        // In memory like the rest: the demo writes no file.
+        store
+            .save_draft(demo::DRAFT.0, demo::DRAFT.1, 0)
+            .expect("demo cache");
         let source = DemoSource::new(&data, live);
         let mut model = load_cache(&store);
         model.status = Status::Ready;
@@ -378,6 +407,8 @@ impl Core {
             view: Mutex::new(Arc::new(first)),
             on_change: Box::new(on_change),
             media: MediaCache::new(media),
+            flush_ticket: AtomicU64::new(0),
+            flushed: (Mutex::new(0), Condvar::new()),
         });
         (Core { shared, tx }, rx)
     }
@@ -401,6 +432,18 @@ impl Core {
     pub fn send(&self, cmd: Command) {
         // Fails only once the sync thread is gone; nothing is left to do then.
         let _ = self.tx.send(cmd);
+    }
+
+    /// Writes the drafts still waiting out their delay, after every command sent before it.
+    /// Blocks until done, at most a second (for quit). Must not run on the core's own runtime.
+    pub fn flush_drafts(&self) {
+        let ticket = self.shared.flush_ticket.fetch_add(1, Ordering::SeqCst) + 1;
+        if self.tx.send(Command::FlushDrafts(ticket)).is_err() {
+            return;
+        }
+        let (done, cv) = &self.shared.flushed;
+        let guard = done.lock().unwrap();
+        let _ = cv.wait_timeout_while(guard, FLUSH_WAIT, |d| *d < ticket);
     }
 }
 
@@ -459,6 +502,8 @@ fn load_cache(store: &Store) -> Model {
     for u in store.users(&peers).unwrap_or_default() {
         m.users.insert(u.id.clone(), u);
     }
+    m.drafts = store.drafts().unwrap_or_default().into_iter().collect();
+    m.recents = store.recents().unwrap_or_default();
     m
 }
 
@@ -502,6 +547,8 @@ pub(crate) struct Ctx<S> {
     pub source: Arc<S>,
     pub store: Mutex<Store>,
     pub model: Mutex<Model>,
+    /// Lock order: `drafts`, then `store` or `model`.
+    pub drafts: Mutex<Drafts>,
     shared: Arc<Shared>,
     tz: Tz,
     syncing: AtomicBool,
@@ -534,6 +581,7 @@ impl<S> Ctx<S> {
             source: Arc::new(source),
             store: Mutex::new(store),
             model: Mutex::new(model),
+            drafts: Mutex::default(),
             shared,
             tz,
             syncing: AtomicBool::new(false),
@@ -652,6 +700,7 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
             // Only a row of this sidebar: a click on another team's preview never lands here.
             Command::OpenChannel(id) if !ctx.has_conversation(&id) => {}
             Command::OpenChannel(id) => {
+                drafts::opened(&ctx, &id);
                 tokio::spawn(open_channel(ctx.clone(), id));
             }
             Command::Refresh => {
@@ -681,6 +730,11 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
                 let Some(text) = encode_outgoing(&text) else {
                     continue;
                 };
+                let draft = ctx
+                    .drafts
+                    .lock()
+                    .unwrap()
+                    .generation(&composer_key(&channel, thread_ts.as_deref()));
                 let id = ctx.model.lock().unwrap().add_local(
                     channel,
                     thread_ts,
@@ -689,9 +743,16 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
                     now_ts(),
                 );
                 ctx.publish();
-                tokio::spawn(post(ctx.clone(), id));
+                tokio::spawn(post(ctx.clone(), id, draft));
             }
             Command::RetrySend { local_id } => {
+                let key = ctx
+                    .model
+                    .lock()
+                    .unwrap()
+                    .local_mut(local_id)
+                    .map(|l| composer_key(&l.rec.channel, l.rec.thread_ts.as_deref()));
+                let draft = key.map_or(0, |k| ctx.drafts.lock().unwrap().generation(&k));
                 let retry = ctx
                     .model
                     .lock()
@@ -702,7 +763,7 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
                     .is_some();
                 if retry {
                     ctx.publish();
-                    tokio::spawn(post(ctx.clone(), local_id));
+                    tokio::spawn(post(ctx.clone(), local_id, draft));
                 }
             }
             Command::DiscardFailed { local_id } => {
@@ -733,6 +794,11 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
                 }
             }
             Command::LoadMedia(key) => media::request(&ctx, key),
+            Command::SaveDraft { key, text } => drafts::save(&ctx, key, text),
+            Command::FlushDrafts(ticket) => {
+                drafts::flush(&ctx);
+                ctx.shared.flushed(ticket);
+            }
             Command::Download {
                 channel,
                 ts,
@@ -775,9 +841,10 @@ fn now_ts() -> String {
     format!("{}.{:06}", now.timestamp(), now.timestamp_subsec_micros())
 }
 
-/// Posts local message `id`. Sent, it becomes the posted message in the model and the store;
-/// failed, it stays as a failed row (signed out on invalid auth).
-async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
+/// Posts local message `id`. Sent, it becomes the posted message in the model and the store,
+/// and its composer's draft goes unless edited since `draft` ([`Drafts::generation`]); failed,
+/// it stays as a failed row (signed out on invalid auth).
+async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64, draft: u64) {
     let Some((channel, thread_ts, text, broadcast)) = ({
         let mut m = ctx.model.lock().unwrap();
         m.local_mut(id).map(|l| {
@@ -821,6 +888,7 @@ async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
             };
         }
     };
+    let key = composer_key(&channel, thread_ts.as_deref());
     let Some(mut rec) = records(&channel, vec![msg]).pop() else {
         return;
     };
@@ -835,6 +903,8 @@ async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
         &channel,
         &[rec].into_iter().chain(parent).collect::<Vec<_>>(),
     );
+    // The store guard above is gone: `sent` takes the drafts lock first.
+    let stored = stored.and_then(|()| drafts::sent(&ctx, &key, draft));
     match stored {
         Ok(()) => ctx.publish(),
         Err(e) => ctx.fail(e.into()),

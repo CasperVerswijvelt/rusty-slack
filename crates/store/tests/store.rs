@@ -264,7 +264,7 @@ fn old_schema_cache_resets() {
     let v: i32 = c
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 5);
+    assert_eq!(v, 6);
     drop(c);
     let _ = std::fs::remove_file(&path);
 }
@@ -578,4 +578,37 @@ fn custom_emoji_replace_and_read() {
         .unwrap();
     s.replace_custom_emoji(&[pair("c", "alias:a")]).unwrap();
     assert_eq!(s.custom_emoji().unwrap(), vec![pair("c", "alias:a")]);
+}
+
+/// Drafts are user-authored: a schema version change drops the cache but keeps them.
+#[test]
+fn drafts_survive_schema_bump() {
+    let path =
+        std::env::temp_dir().join(format!("slack-store-drafts-{}.sqlite", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    {
+        let s = Store::open(&path).unwrap();
+        s.put_messages("C1", &[msg("1.000001", "hi")]).unwrap();
+        s.save_draft("C1", "half a thought", 10).unwrap();
+        s.save_draft("C1:1.000001", "a reply", 11).unwrap();
+        s.save_draft("C2", "gone", 12).unwrap();
+        s.delete_draft("C2").unwrap();
+        s.touch_recent("C1", 10).unwrap();
+    }
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        c.pragma_update(None, "user_version", 9999).unwrap();
+    }
+    let s = Store::open(&path).unwrap();
+    assert!(s.latest_messages("C1", 10).unwrap().is_empty());
+    assert!(s.recents().unwrap().is_empty(), "recents are cache");
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(
+        s.drafts().unwrap(),
+        vec![pair("C1", "half a thought"), pair("C1:1.000001", "a reply")]
+    );
+    s.save_draft("C1", "edited", 13).unwrap();
+    assert_eq!(s.drafts().unwrap()[0], pair("C1", "edited"));
+    drop(s);
+    let _ = std::fs::remove_file(&path);
 }

@@ -6,7 +6,7 @@
 - 2026-12-18 · MVP scope: one workspace, channels and DMs with unreads, history, threads, send/edit/delete, reactions, mrkdwn, inline images, realtime, local cache, notifications, Cmd+K switcher
 - 2026-12-18 · Public repo CasperVerswijvelt/rusty-slack, MIT licensed
 - 2026-12-18 · Sign-in runs in a separate helper process (`rusty-slack-signin`, wry) that hands the session to the app over a pipe; only the app writes the Keychain · avoids mixing wry's and Rune's event loops
-- 2026-12-18 · The SQLite cache is disposable: a schema change bumps a version and refetches, no data migrations · nothing in it is user-authored except drafts, which come later
+- 2026-12-18 · The SQLite cache is disposable: a schema change bumps a version and refetches, no data migrations · nothing in it is user-authored except drafts, see below
 - 2026-12-18 · Load the self user, team and conversation list with the web-only `client.userBoot` · one call gives what the web client starts with; undocumented, so fields are optional and unknown fields ignored
 - 2026-12-18 · Load unread state and mention counts with the web-only `client.counts` · one call for every conversation; undocumented, same lenient parsing
 - 2026-12-18 · Never call `users.list`; resolve users one by one with `users.info` and cache them · `users.list` with a session token can trigger logouts on Enterprise Grid
@@ -19,3 +19,4 @@
 - 2026-12-18 · App icon: "Rust hash", an original rounded # of four rust-toned capsules (crates/app/assets/icon.svg)
 - 2026-12-18 · Unbuilt controls show as disabled (dimmed, no hover, arrow cursor) until they work · visible at a glance what is clickable
 - 2026-12-18 · Realtime over the web client gateway: `wss://wss-primary.slack.com/` with `gateway_server=<TEAMID>-1`, the xoxc token in the query and the `d` cookie; ping every 10 s, reconnect with jittered backoff, lenient event parsing · the socket Slack's own clients use with a session token; web-only and undocumented, so it can change without notice
+- 2026-12-18 · Drafts are user-authored and live in the cache DB's `drafts` table, which a version bump never drops; any change to that table needs a real migration · one cache file per team, drafts survive a schema change

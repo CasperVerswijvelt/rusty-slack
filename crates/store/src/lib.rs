@@ -1,4 +1,5 @@
-//! SQLite cache. Disposable: a schema version change drops and recreates everything.
+//! SQLite cache. Disposable: a schema version change drops and recreates everything but the
+//! user-authored `drafts` table.
 
 mod records;
 mod schema;
@@ -115,13 +116,14 @@ impl Store {
                 .query_map([], |r| r.get(0))?
                 .collect::<std::result::Result<_, _>>()?;
             let tx = conn.unchecked_transaction()?;
-            for t in tables {
+            for t in tables.iter().filter(|t| *t != schema::DRAFTS_TABLE) {
                 tx.execute_batch(&format!("DROP TABLE \"{t}\""))?;
             }
             tx.execute_batch(schema::SQL)?;
             tx.commit()?;
             conn.pragma_update(None, "user_version", schema::VERSION)?;
         }
+        conn.execute_batch(schema::DRAFTS_SQL)?;
         Ok(Store { conn })
     }
 
@@ -225,6 +227,49 @@ impl Store {
             .conn
             .prepare("SELECT name, value FROM custom_emoji ORDER BY name")?;
         let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Saves the draft of composer `key` (see `slack_core::composer_key`), `updated_at` in
+    /// milliseconds.
+    pub fn save_draft(&self, key: &str, text: &str, updated_at: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO drafts (key, text, updated_at) VALUES (?1, ?2, ?3)",
+            params![key, text, updated_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_draft(&self, key: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM drafts WHERE key = ?1", params![key])?;
+        Ok(())
+    }
+
+    /// Every draft as (key, text), by key.
+    pub fn drafts(&self) -> Result<Vec<(String, String)>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT key, text FROM drafts ORDER BY key")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Records that `channel` was opened at `opened_at` (milliseconds).
+    pub fn touch_recent(&self, channel: &str, opened_at: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO recents (channel, opened_at) VALUES (?1, ?2)",
+            params![channel, opened_at],
+        )?;
+        Ok(())
+    }
+
+    /// Opened conversations, most recent first; the later touch wins a tie.
+    pub fn recents(&self) -> Result<Vec<String>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT channel FROM recents ORDER BY opened_at DESC, rowid DESC")?;
+        let rows = st.query_map([], |r| r.get(0))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 

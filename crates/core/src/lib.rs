@@ -4,6 +4,7 @@ mod compose;
 mod custom_emoji;
 mod demo;
 mod demo_media;
+mod drafts;
 mod emoji_alias;
 mod media;
 mod model;
@@ -17,6 +18,7 @@ mod view;
 
 pub use compose::{edit_changed, edit_text, encode_outgoing, search_emoji};
 pub use custom_emoji::{CustomEmoji, CustomTarget};
+pub use drafts::composer_key;
 pub use media::{
     DEFAULT_CACHE_CAP, DEFAULT_MEMORY_CAP, DownloadState, MediaKey, MediaOptions, MediaState,
 };

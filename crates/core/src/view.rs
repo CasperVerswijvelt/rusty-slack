@@ -24,6 +24,8 @@ pub struct ChannelRow {
     pub mentions: u32,
     /// A direct message's person.
     pub avatar: Option<MediaKey>,
+    /// The conversation's composer holds a draft (thread drafts do not count).
+    pub has_draft: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -327,6 +329,7 @@ pub fn sidebar(convs: &[ConversationRecord], names: &impl NameLookup) -> Vec<Sid
         unread: c.unread,
         mentions: c.mentions,
         avatar: None,
+        has_draft: false,
     };
     let mut channels: Vec<_> = convs
         .iter()

@@ -10,13 +10,12 @@ use super::{
     motion::Motion,
     switcher::instant,
     theme::*,
-    thread_composer_id,
 };
 use rune::{
     El, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, auto_grow, col, edit_access, el,
     icon, rich, row, spacer, text_input,
 };
-use slack_core::encode_outgoing;
+use slack_core::{composer_key, encode_outgoing};
 use std::time::Duration;
 
 /// The formatting strip in its groups 5|3|4, 12 icons (slack-ui.md "Composer (channel)"), all
@@ -52,7 +51,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
 /// thread was opened.
 pub(super) fn thread_view(s: &State, t: &Theme) -> Option<El> {
     let thread = s.thread_shown()?;
-    let id = thread_composer_id(&thread.channel, &thread.root_ts);
+    let id = composer_key(&thread.channel, Some(&thread.root_ts));
     let also_send = (
         thread.broadcast_label.as_str(),
         thread.broadcast_target.as_deref(),

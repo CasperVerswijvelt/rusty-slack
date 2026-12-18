@@ -22,8 +22,8 @@ use rune_kit::root;
 use rune_kit::shell::{PaneState, SplitView};
 use slack_auth::{SessionStore, data_dir};
 use slack_core::{
-    Command, Core, MessageRow, SendState, Source, Status, ThreadView, ViewState, edit_changed,
-    encode_outgoing,
+    Command, Core, MessageRow, SendState, Source, Status, ThreadView, ViewState, composer_key,
+    edit_changed, encode_outgoing,
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -248,12 +248,12 @@ impl State {
                 None
             };
             if let Some((channel, root)) = id(&self.view) {
-                self.composer_mut(&thread_composer_id(&channel, &root))
+                self.composer_mut(&composer_key(&channel, Some(&root)))
                     .focused = false;
             }
             if let Some((channel, root)) = id(next) {
                 self.composer_mut(&channel).focused = false;
-                self.composer_mut(&thread_composer_id(&channel, &root))
+                self.composer_mut(&composer_key(&channel, Some(&root)))
                     .focused = true;
             } else if let Some(channel) = next
                 .selected
@@ -333,7 +333,7 @@ impl State {
             .view
             .thread
             .as_ref()
-            .map(|t| thread_composer_id(&t.channel, &t.root_ts));
+            .map(|t| composer_key(&t.channel, Some(&t.root_ts)));
         let typing = [Some(channel.clone()), thread].iter().flatten().any(|id| {
             self.composers
                 .get(id)
@@ -674,7 +674,7 @@ fn pane_info(v: &ViewState, pane: Pane) -> Option<PaneInfo<'_>> {
             let channel = v.selected.as_deref()?;
             PaneInfo {
                 channel,
-                id: channel.to_string(),
+                id: composer_key(channel, None),
                 thread_ts: None,
                 rows: &v.messages,
                 last_own_ts: v.last_own_ts.as_deref(),
@@ -685,7 +685,7 @@ fn pane_info(v: &ViewState, pane: Pane) -> Option<PaneInfo<'_>> {
             let t = v.thread.as_ref()?;
             PaneInfo {
                 channel: &t.channel,
-                id: thread_composer_id(&t.channel, &t.root_ts),
+                id: composer_key(&t.channel, Some(&t.root_ts)),
                 thread_ts: Some(&t.root_ts),
                 rows: &t.rows,
                 last_own_ts: t.last_own_ts.as_deref(),
@@ -693,11 +693,6 @@ fn pane_info(v: &ViewState, pane: Pane) -> Option<PaneInfo<'_>> {
             }
         }
     })
-}
-
-/// The composer text key of a thread: no channel id holds a colon.
-fn thread_composer_id(channel: &str, root_ts: &str) -> String {
-    format!("{channel}:{root_ts}")
 }
 
 /// Cmd+Shift+D (Slack's "Hide sidebar") shows or hides the sidebar; Cmd+. (Slack's "Hide the

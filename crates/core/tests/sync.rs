@@ -1155,6 +1155,9 @@ fn demo_start_is_complete_and_selects_firehose() {
         .find(|r| r.name == "firehose")
         .unwrap();
     assert_eq!(v.selected.as_deref(), Some(firehose.id.as_str()));
+    let drafted: Vec<_> = v.sections[0].rows.iter().filter(|r| r.has_draft).collect();
+    assert_eq!(drafted.len(), 1, "one demo channel starts with a draft");
+    assert_eq!(drafted[0].name, "general");
 
     let mut k = Kinds::default();
     for row in &v.messages {
@@ -2659,4 +2662,191 @@ fn mark_read_reverts_on_error() {
     let v = wait_for(&core, &rx, |v| c2_row(v).unread);
     assert_eq!(c2_row(&v).mentions, 2);
     assert!(matches!(v.status, Status::Error(_)), "{:?}", v.status);
+}
+
+// Drafts and recents (T5a).
+
+/// A file cache in its own temp dir: the test reads it back over a second connection.
+fn draft_store(name: &str) -> (Store, std::path::PathBuf) {
+    let path = temp_dir(name).join("cache.sqlite");
+    (Store::open(&path).unwrap(), path)
+}
+
+fn stored_drafts(path: &std::path::Path) -> Vec<(String, String)> {
+    Store::open(path).unwrap().drafts().unwrap()
+}
+
+fn save_draft(key: &str, text: &str) -> Command {
+    Command::SaveDraft {
+        key: key.into(),
+        text: text.into(),
+    }
+}
+
+fn pair(a: &str, b: &str) -> (String, String) {
+    (a.into(), b.into())
+}
+
+#[test]
+fn composer_key_matches_the_app_format() {
+    assert_eq!(composer_key("C1", None), "C1");
+    assert_eq!(composer_key("C1", Some("1.000100")), "C1:1.000100");
+}
+
+#[test]
+fn drafts_load_on_start() {
+    let store = cached_store();
+    let thread = composer_key("C1", Some(HELLO));
+    store.save_draft("C1", "channel words", 1).unwrap();
+    store.save_draft(&thread, "thread words", 2).unwrap();
+    let (core, _rx) = start(store, fake(AuthResult::Ok));
+    let v = core.view();
+    assert_eq!(
+        v.drafts.get("C1").map(String::as_str),
+        Some("channel words")
+    );
+    assert_eq!(
+        v.drafts.get(&thread).map(String::as_str),
+        Some("thread words")
+    );
+    let c1 = v.sections[0].rows.iter().find(|r| r.id == "C1").unwrap();
+    assert!(c1.has_draft);
+}
+
+#[test]
+fn thread_draft_gives_no_row_marker() {
+    let store = cached_store();
+    store
+        .save_draft(&composer_key("C1", Some(HELLO)), "reply", 1)
+        .unwrap();
+    let (core, _rx) = start(store, fake(AuthResult::Ok));
+    assert!(core.view().sections[0].rows.iter().all(|r| !r.has_draft));
+}
+
+#[test]
+fn flush_drafts_writes_pending() {
+    let (store, path) = draft_store("flush-drafts");
+    let (core, rx) = start(store, fake(AuthResult::Ok));
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    core.send(save_draft("C1", "not yet written"));
+    core.flush_drafts();
+    assert_eq!(stored_drafts(&path), [pair("C1", "not yet written")]);
+    let v = wait_for(&core, &rx, |v| v.drafts.contains_key("C1"));
+    assert!(
+        v.sections[0]
+            .rows
+            .iter()
+            .any(|r| r.id == "C1" && r.has_draft)
+    );
+}
+
+#[test]
+fn draft_empty_text_deletes() {
+    let (store, path) = draft_store("draft-empty");
+    store.save_draft("C2", "keep", 1).unwrap();
+    let (core, rx) = start(store, fake(AuthResult::Ok));
+    core.send(save_draft("C1", "words"));
+    core.flush_drafts();
+    assert_eq!(
+        stored_drafts(&path),
+        [pair("C1", "words"), pair("C2", "keep")]
+    );
+    core.send(save_draft("C1", " \n\t "));
+    core.flush_drafts();
+    assert_eq!(stored_drafts(&path), [pair("C2", "keep")]);
+    let v = wait_for(&core, &rx, |v| !v.drafts.contains_key("C1"));
+    assert_eq!(v.drafts.len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn draft_save_debounced() {
+    let (store, path) = draft_store("draft-debounce");
+    let core = Core::start_in_runtime(
+        store,
+        fake(AuthResult::Ok),
+        chrono_tz::UTC,
+        MediaOptions::default(),
+        || {},
+    );
+    let ms = |n| tokio::time::sleep(Duration::from_millis(n));
+    core.send(save_draft("C1", "a"));
+    ms(300).await;
+    core.send(save_draft("C1", "ab"));
+    ms(300).await;
+    assert!(
+        stored_drafts(&path).is_empty(),
+        "each edit restarts the wait"
+    );
+    ms(150).await;
+    assert_eq!(stored_drafts(&path), [pair("C1", "ab")]);
+    assert_eq!(core.view().drafts.get("C1").map(String::as_str), Some("ab"));
+}
+
+#[test]
+fn draft_deleted_after_send() {
+    let (store, path) = draft_store("draft-sent");
+    let thread = composer_key("C1", Some(HELLO));
+    store.save_draft("C1", "mine too", 1).unwrap();
+    store.save_draft(&thread, "reply", 1).unwrap();
+    store.save_draft("C2", "other", 1).unwrap();
+    let f = writes_fake();
+    f.write_errors.lock().unwrap().insert("post");
+    let errors = f.write_errors.clone();
+    let (core, rx) = ready_on(store, f, "C1", 2);
+
+    // A failed send keeps the draft.
+    core.send(send("C1", "mine too"));
+    wait_for(&core, &rx, |v| last_row(v).send_state == SendState::Failed);
+    core.flush_drafts();
+    assert_eq!(stored_drafts(&path).len(), 3);
+
+    errors.lock().unwrap().clear();
+    let local_id = last_row(&core.view()).local_id.unwrap();
+    core.send(Command::RetrySend { local_id });
+    wait_for(&core, &rx, |v| last_row(v).send_state == SendState::Sent);
+    core.send(Command::Send {
+        channel: "C1".into(),
+        thread_ts: Some(HELLO.into()),
+        text: "reply".into(),
+        broadcast: false,
+    });
+    let v = wait_for(&core, &rx, |v| v.drafts.len() == 1);
+    assert_eq!(v.drafts.get("C2").map(String::as_str), Some("other"));
+    assert_eq!(stored_drafts(&path), [pair("C2", "other")]);
+}
+
+#[test]
+fn draft_typed_while_sending_stays() {
+    let gate = Arc::new(Semaphore::new(0));
+    let (store, path) = draft_store("draft-typed-on");
+    let mut f = writes_fake();
+    f.write_gate = Some(gate.clone());
+    let (core, rx) = ready_on(store, f, "C1", 2);
+    core.send(send("C1", "first"));
+    core.send(save_draft("C1", "second"));
+    core.flush_drafts();
+    gate.add_permits(1);
+    wait_for(&core, &rx, |v| last_row(v).send_state == SendState::Sent);
+    core.flush_drafts();
+    assert_eq!(stored_drafts(&path), [pair("C1", "second")]);
+}
+
+#[test]
+fn recents_ordered_by_open() {
+    let (store, path) = draft_store("recents");
+    let (core, rx) = start(store, fake(AuthResult::Ok));
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    for id in ["C1", "C2", "D1", "C1"] {
+        core.send(Command::OpenChannel(id.into()));
+        wait_for(&core, &rx, |v| v.selected.as_deref() == Some(id));
+    }
+    let v = wait_for(&core, &rx, |v| v.recents.len() == 3);
+    assert_eq!(v.recents, ["C1", "D1", "C2"]);
+    assert_eq!(
+        Store::open(&path).unwrap().recents().unwrap(),
+        ["C1", "D1", "C2"]
+    );
+    drop(core);
+    let (core, _rx) = start(Store::open(&path).unwrap(), fake(AuthResult::Ok));
+    assert_eq!(core.view().recents, ["C1", "D1", "C2"], "loaded at start");
 }

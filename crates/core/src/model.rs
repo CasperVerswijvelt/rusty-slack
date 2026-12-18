@@ -1,6 +1,7 @@
 //! In-memory state behind the view, and name lookup from it.
 
 use crate::custom_emoji::{CustomEmoji, CustomTarget};
+use crate::drafts::composer_key;
 use crate::media::DownloadState;
 use crate::mrkdwn::NameLookup;
 use crate::rows::{Messages, RowKey};
@@ -64,6 +65,10 @@ pub(crate) struct Model {
     /// The team's custom emoji, and a count bumped when the list changes.
     pub emoji: Arc<CustomEmoji>,
     pub emoji_gen: u64,
+    /// Composer drafts by [`crate::composer_key`], as last edited (written later, `drafts.rs`).
+    pub drafts: HashMap<String, String>,
+    /// Opened conversations, most recent first.
+    pub recents: Vec<String>,
 }
 
 /// A latest-page (`thread`: `None`) or thread refetch in flight. Messages that arrive while it
@@ -162,7 +167,10 @@ impl Model {
             self_id: self.self_id.clone(),
             tz,
         };
-        let sections = sidebar(&self.convs, &names);
+        let mut sections = sidebar(&self.convs, &names);
+        for r in sections.iter_mut().flat_map(|s| &mut s.rows) {
+            r.has_draft = self.drafts.contains_key(&composer_key(&r.id, None));
+        }
         let row = |id: &str| -> Option<&ChannelRow> {
             sections.iter().flat_map(|s| &s.rows).find(|r| r.id == id)
         };
@@ -226,6 +234,17 @@ impl Model {
             connecting_banner: self.connecting_banner,
             downloads: self.downloads.clone(),
             custom_emoji: self.emoji.clone(),
+            drafts: self.drafts.clone(),
+            recents: self.recents.clone(),
+        }
+    }
+
+    /// Shows `text` as the draft of composer `key`; blank text removes it.
+    pub fn set_draft(&mut self, key: &str, text: &str) {
+        if text.trim().is_empty() {
+            self.drafts.remove(key);
+        } else {
+            self.drafts.insert(key.to_string(), text.to_string());
         }
     }
 

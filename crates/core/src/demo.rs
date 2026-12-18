@@ -369,6 +369,11 @@ fn add_custom_emoji(top: &mut [MessageRecord]) {
 }
 
 const GENERAL: &str = "CDEMOGEN";
+/// The demo's one draft, so the sidebar shows its pencil: (composer key, text).
+pub(crate) const DRAFT: (&str, &str) = (
+    GENERAL,
+    "Notes for Friday's demo: start with the scroll bench",
+);
 /// #general holds a few pages of history, so older pages load in the demo.
 const GENERAL_COUNT: usize = 260;
 
