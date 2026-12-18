@@ -72,6 +72,7 @@ Model: opus
 - Acceptance: tests green against `wiremock`; no network in tests.
 
 ### T3. `slack-store` cache
+- [x] Done
 
 - Files: `crates/store/src/{lib,schema,records}.rs`, `crates/store/tests/`.
 - No dependency on `slack-api`: own record types; `slack-core` maps. `Store` is `Send`; callers wrap it in a `Mutex`.
