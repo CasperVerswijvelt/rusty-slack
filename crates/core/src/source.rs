@@ -72,6 +72,12 @@ pub trait SlackSource: Send + Sync {
     fn realtime(&self, _team_id: &str) -> Option<Realtime> {
         None
     }
+    /// Demo only: simulated events run every 5 s (D23).
+    fn demo_live(&self) -> bool {
+        false
+    }
+    /// Demo only: emits the next simulated event, `open` being the open conversation.
+    fn demo_tick(&self, _open: Option<&str>) {}
 }
 
 impl SlackSource for Client {

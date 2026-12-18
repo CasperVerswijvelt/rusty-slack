@@ -212,7 +212,7 @@ Model: opus
 - Acceptance: tests green, paused tokio time for delays.
 
 ### T3d. Demo live events
-- [ ] Done
+- [x] Done
 
 - Files: `crates/core/src/demo.rs`, `crates/core/tests/core.rs`, `scripts/gate` (sets `RUSTY_SLACK_DEMO_LIVE=0` on the line that starts the snap binary directly), `scripts/run` if it needs to pass the variable through.
 - Interface: D23; demo events go through the same event handler as T3c. `Command::DemoTick` (`#[doc(hidden)]`).

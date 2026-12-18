@@ -87,6 +87,10 @@ pub enum Command {
     DiscardFailed {
         local_id: u64,
     },
+    /// Demo only: emits the next simulated event at once, live or not (tests and scene snaps).
+    /// Other sources ignore it.
+    #[doc(hidden)]
+    DemoTick,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -157,7 +161,14 @@ impl Core {
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
         match source {
-            Source::Demo { live } => Self::start_demo(live, tz, on_change),
+            Source::Demo { live } => {
+                let (core, ctx, rx) = Self::demo(live, tz, on_change);
+                std::thread::Builder::new()
+                    .name("slack-core".into())
+                    .spawn(move || run(ctx, rx))
+                    .expect("spawn sync thread");
+                core
+            }
             Source::Session(s) => {
                 let store = open_store(&data_dir, &s.team_id);
                 let client = session_client(&store, s);
@@ -256,6 +267,19 @@ impl Core {
         core
     }
 
+    /// [`Source::Demo`] on the current tokio runtime instead of a thread of its own, so a test
+    /// can drive the 5 s events with paused time. Panics outside a runtime.
+    #[doc(hidden)]
+    pub fn start_demo_in_runtime(
+        live: bool,
+        tz: Tz,
+        on_change: impl Fn() + Send + Sync + 'static,
+    ) -> Core {
+        let (core, ctx, rx) = Self::demo(live, tz, on_change);
+        tokio::spawn(serve(ctx, rx));
+        core
+    }
+
     /// [`Core::start_with`] on the current tokio runtime instead of a thread of its own, so a
     /// test can drive its timers with paused time. Panics outside a runtime.
     #[doc(hidden)]
@@ -274,7 +298,11 @@ impl Core {
 
     /// The demo: an in-memory [`DemoSource`] run by the normal loop (D27). The cache starts
     /// warm with the same data and `#firehose` open in full, so the first view is complete.
-    fn start_demo(live: bool, tz: Tz, on_change: impl Fn() + Send + Sync + 'static) -> Core {
+    fn demo(
+        live: bool,
+        tz: Tz,
+        on_change: impl Fn() + Send + Sync + 'static,
+    ) -> (Core, Arc<Ctx<DemoSource>>, UnboundedReceiver<Command>) {
         let data = demo::build();
         let store = Store::open_in_memory().expect("in-memory SQLite");
         demo::fill(&store, &data).expect("demo cache");
@@ -295,11 +323,7 @@ impl Core {
         model.older.on_server = false;
         let (core, rx) = Self::new(model.view(tz), on_change);
         let ctx = Ctx::new(store, model, source, core.shared.clone(), tz);
-        std::thread::Builder::new()
-            .name("slack-core".into())
-            .spawn(move || run(ctx, rx))
-            .expect("spawn sync thread");
-        core
+        (core, ctx, rx)
     }
 
     fn new(
@@ -540,6 +564,9 @@ fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, rx: UnboundedReceiver<Command
 async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedReceiver<Command>) {
     // The cache knows the team: connect now, so an offline start keeps retrying.
     start_realtime(&ctx);
+    if ctx.source.demo_live() {
+        tokio::spawn(demo::ticker(ctx.clone()));
+    }
     tokio::spawn(sync(ctx.clone(), false));
     while let Some(cmd) = rx.recv().await {
         match cmd {
@@ -625,6 +652,10 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
                 if let Some(ts) = ts {
                     mark(&ctx, channel, ts);
                 }
+            }
+            Command::DemoTick => {
+                let open = ctx.model.lock().unwrap().selected.clone();
+                ctx.source.demo_tick(open.as_deref());
             }
             Command::ViewedLatest { channel } => {
                 let ts = {

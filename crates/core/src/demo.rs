@@ -1,14 +1,25 @@
 //! Generated demo workspace behind [`DemoSource`] (D27). Deterministic: same data on every run.
 
+use crate::model::mentions;
+use crate::realtime::Realtime;
 use crate::source::SlackSource;
+use crate::sync::Ctx;
 use chrono::{TimeZone, Utc};
-use slack_api::{AuthTest, Conversation, ConversationCounts, Counts, HistoryPage, Message, Team};
+use slack_api::{
+    AuthTest, Conversation, ConversationCounts, Counts, Event, GatewayEvent, HistoryPage, Message,
+    Team,
+};
 use slack_store::{
     ConversationKind, ConversationRecord, MessageRecord, ReactionRecord, Store, UserRecord,
     WorkspaceRecord,
 };
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::mpsc::UnboundedSender;
+
+/// The gap between simulated events (D23).
+const TICK: Duration = Duration::from_secs(5);
 
 pub(crate) const FIREHOSE: &str = "CDEMOFIRE";
 const FIREHOSE_COUNT: usize = 10_000;
@@ -250,6 +261,7 @@ pub(crate) fn build() -> Data {
 }
 
 const BROADCAST: &str = "thread_broadcast";
+const GENERAL: &str = "CDEMOGEN";
 /// #general holds a few pages of history, so older pages load in the demo.
 const GENERAL_COUNT: usize = 260;
 
@@ -341,9 +353,21 @@ pub(crate) struct DemoSource {
     store: Mutex<Store>,
     /// The ts of the last message written here: each new one is later.
     last_ts: Mutex<(i64, u32)>,
-    /// Simulated events (D23); emitted from T3d on.
-    #[allow(dead_code)]
+    /// Simulated events every [`TICK`] (D23).
     live: bool,
+    sim: Mutex<Sim>,
+}
+
+/// The simulated event sequence: seeded, so every run emits the same one.
+struct Sim {
+    /// Where events go: the realtime stream the core asked for.
+    tx: Option<UnboundedSender<GatewayEvent>>,
+    rng: Rng,
+    step: usize,
+    /// Messages in other conversations so far: every third mentions you or is in a DM.
+    elsewhere: usize,
+    /// Thread replies so far: every fourth is also sent to the channel.
+    replies: usize,
 }
 
 impl DemoSource {
@@ -354,6 +378,13 @@ impl DemoSource {
             store: Mutex::new(store),
             last_ts: Mutex::new((0, 0)),
             live,
+            sim: Mutex::new(Sim {
+                tx: None,
+                rng: Rng(0xD3_5EED),
+                step: 0,
+                elsewhere: 0,
+                replies: 0,
+            }),
         }
     }
 
@@ -427,6 +458,233 @@ impl DemoSource {
     }
 }
 
+impl DemoSource {
+    /// A reply `ts` joins the thread of `root`.
+    fn add_reply(&self, channel: &str, root: &str, ts: &str) -> slack_api::Result<()> {
+        self.change(channel, root, |p| {
+            p.reply_count += 1;
+            p.thread_ts = Some(root.into());
+            p.latest_reply = Some(ts.into());
+        })
+    }
+
+    /// Emits the next simulated event, `open` being the open conversation. The event goes to
+    /// the realtime stream, the same way a gateway event does; the demo store takes it too, so
+    /// a refetch agrees. Nothing happens before the core asked for the stream.
+    fn tick(&self, open: Option<&str>) {
+        let mut sim = self.sim.lock().unwrap();
+        let Some(tx) = sim.tx.clone() else { return };
+        let convs = self.convs().unwrap_or_default();
+        let open = open
+            .filter(|o| convs.iter().any(|c| c.id == *o))
+            .unwrap_or(FIREHOSE);
+        let step = sim.step;
+        sim.step += 1;
+        let event = match step % 5 {
+            0 => self.elsewhere(&mut sim, &convs, open),
+            2 => self.reaction(&mut sim, open),
+            3 => self.edit(&mut sim, open),
+            4 => self.thread_reply(&mut sim, &convs, open),
+            _ => None,
+        };
+        // A step with nothing to act on (no message to edit) falls back to a plain message.
+        let event = event.or_else(|| {
+            let conv = convs.iter().find(|c| c.id == open)?;
+            self.new_message(&mut sim, conv, None, None)
+        });
+        if let Some(e) = event {
+            let _ = tx.send(GatewayEvent::Event(e));
+        }
+    }
+
+    /// A message in a conversation that is not open: every third mentions you or is in a DM.
+    fn elsewhere(&self, sim: &mut Sim, convs: &[ConversationRecord], open: &str) -> Option<Event> {
+        let n = sim.elsewhere;
+        sim.elsewhere += 1;
+        let others = || convs.iter().filter(|c| c.id != open);
+        let (kind, mention) = match (n % 3, (n / 3) % 2) {
+            (2, 1) => (ConversationKind::Im, false),
+            (2, _) => (ConversationKind::Channel, true),
+            _ => (ConversationKind::Channel, false),
+        };
+        let pool: Vec<_> = others().filter(|c| c.kind == kind).collect();
+        let pool = if pool.is_empty() {
+            others().collect()
+        } else {
+            pool
+        };
+        let conv = *pool.get(sim.rng.below(pool.len().max(1) as u64) as usize)?;
+        let text = pool_text(&mut sim.rng);
+        let text = if mention {
+            format!("<@{SELF}> {text}")
+        } else {
+            text
+        };
+        self.new_message(sim, conv, Some(text), None)
+    }
+
+    /// A message by someone else in `conv`, or a reply when `thread` is `(root, broadcast)`.
+    fn new_message(
+        &self,
+        sim: &mut Sim,
+        conv: &ConversationRecord,
+        text: Option<String>,
+        thread: Option<(&str, bool)>,
+    ) -> Option<Event> {
+        let user = other_user(&mut sim.rng, conv);
+        let rec = MessageRecord {
+            channel: conv.id.clone(),
+            ts: self.next_ts(),
+            user: Some(user),
+            text: text.unwrap_or_else(|| pool_text(&mut sim.rng)),
+            edited: false,
+            reply_count: 0,
+            subtype: thread.filter(|t| t.1).map(|_| BROADCAST.into()),
+            author_name: None,
+            thread_ts: thread.map(|t| t.0.into()),
+            latest_reply: None,
+            reactions: Vec::new(),
+        };
+        self.read(|s| s.put_messages(&conv.id, std::slice::from_ref(&rec)))
+            .ok()?;
+        if let Some((root, _)) = thread {
+            self.add_reply(&conv.id, root, &rec.ts).ok()?;
+        }
+        // The sidebar counts it as the core does (D8), unless it is only in a thread.
+        if thread.is_none_or(|t| t.1) {
+            let mut c = conv.clone();
+            c.latest_ts = Some(rec.ts.clone());
+            c.unread = true;
+            if c.kind != ConversationKind::Channel || mentions(&rec.text, SELF) {
+                c.mentions += 1;
+            }
+            self.read(|s| s.put_conversations(&[c])).ok()?;
+        }
+        Some(Event::Message {
+            channel: conv.id.clone(),
+            message: api_message(rec),
+        })
+    }
+
+    /// Some of the newest top-level messages of `channel`.
+    fn recent(&self, channel: &str) -> Vec<MessageRecord> {
+        self.read(|s| s.latest_messages(channel, 8))
+            .unwrap_or_default()
+    }
+
+    /// A reaction by another user on a recent message of the open conversation.
+    fn reaction(&self, sim: &mut Sim, open: &str) -> Option<Event> {
+        let recent = self.recent(open);
+        let m = recent.get(sim.rng.below(recent.len().max(1) as u64) as usize)?;
+        let name = REACTIONS[sim.rng.below(REACTIONS.len() as u64) as usize].0;
+        let had: &[String] = m
+            .reactions
+            .iter()
+            .find(|r| r.name == name)
+            .map_or(&[], |r| &r.users);
+        let others = USERS.len() - 1;
+        let first = sim.rng.below(others as u64) as usize;
+        let user = (0..others)
+            .map(|k| USERS[1 + (first + k) % others].0)
+            .find(|u| !had.iter().any(|h| h == u))?;
+        self.change(open, &m.ts, |m| {
+            match m.reactions.iter_mut().find(|r| r.name == name) {
+                Some(r) => {
+                    r.users.push(user.into());
+                    r.count += 1;
+                }
+                None => m.reactions.push(reaction(name, &[user])),
+            }
+        })
+        .ok()?;
+        Some(Event::ReactionAdded {
+            channel: open.into(),
+            ts: m.ts.clone(),
+            name: name.into(),
+            user: user.into(),
+        })
+    }
+
+    /// Someone else edits their message in the open conversation.
+    fn edit(&self, sim: &mut Sim, open: &str) -> Option<Event> {
+        let theirs: Vec<_> = self
+            .recent(open)
+            .into_iter()
+            .filter(|m| m.user.as_deref().is_some_and(|u| u != SELF))
+            .collect();
+        let mut m = theirs
+            .get(sim.rng.below(theirs.len().max(1) as u64) as usize)?
+            .clone();
+        let old = m.text.clone();
+        while m.text == old {
+            m.text = pool_text(&mut sim.rng);
+        }
+        m.edited = true;
+        self.read(|s| s.put_messages(open, std::slice::from_ref(&m)))
+            .ok()?;
+        Some(Event::MessageChanged {
+            channel: open.into(),
+            message: api_message(m),
+        })
+    }
+
+    /// A reply by someone else in a demo thread, of the open conversation or else #general.
+    /// Every fourth is also sent to the channel.
+    fn thread_reply(
+        &self,
+        sim: &mut Sim,
+        convs: &[ConversationRecord],
+        open: &str,
+    ) -> Option<Event> {
+        let parents = |channel: &str| -> Vec<MessageRecord> {
+            self.read(|s| s.latest_messages(channel, 400))
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|m| m.reply_count > 0)
+                .collect()
+        };
+        let mut channel = open;
+        let mut found = parents(channel);
+        if found.is_empty() {
+            channel = GENERAL;
+            found = parents(channel);
+        }
+        let root = found.get(sim.rng.below(found.len().max(1) as u64) as usize)?;
+        let conv = convs.iter().find(|c| c.id == channel)?;
+        let broadcast = sim.replies % 4 == 3;
+        sim.replies += 1;
+        self.new_message(sim, conv, None, Some((&root.ts, broadcast)))
+    }
+}
+
+/// A text from the demo's pool.
+fn pool_text(rng: &mut Rng) -> String {
+    TEXTS[rng.below(TEXTS.len() as u64) as usize].to_string()
+}
+
+/// A demo user other than you who can write in `conv`.
+fn other_user(rng: &mut Rng, conv: &ConversationRecord) -> String {
+    let who: Vec<&str> = match (&conv.dm_peer, conv.kind) {
+        (Some(peer), _) => vec![peer.as_str()],
+        (None, ConversationKind::Mpim) => conv.mpim_members.iter().map(String::as_str).collect(),
+        _ => USERS[1..].iter().map(|u| u.0).collect(),
+    };
+    who[rng.below(who.len() as u64) as usize].to_string()
+}
+
+/// Emits a simulated event every [`TICK`] until the user signs out.
+pub(crate) async fn ticker<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+    let mut stop = ctx.stop.subscribe();
+    loop {
+        tokio::select! {
+            _ = tokio::time::sleep(TICK) => {}
+            _ = stop.wait_for(|s| *s) => return,
+        }
+        let open = ctx.model.lock().unwrap().selected.clone();
+        ctx.source.demo_tick(open.as_deref());
+    }
+}
+
 fn api_message(m: MessageRecord) -> Message {
     Message {
         ts: m.ts,
@@ -490,6 +748,22 @@ fn api_conv(c: ConversationRecord) -> Conversation {
 
 /// Writes apply to the demo store only (D23): nothing leaves the process.
 impl SlackSource for DemoSource {
+    fn realtime(&self, _team_id: &str) -> Option<Realtime> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        // Connected at once: no "Connecting" banner.
+        let _ = tx.send(GatewayEvent::Connected);
+        self.sim.lock().unwrap().tx = Some(tx);
+        Some(Realtime::from_channel(rx))
+    }
+
+    fn demo_live(&self) -> bool {
+        self.live
+    }
+
+    fn demo_tick(&self, open: Option<&str>) {
+        self.tick(open);
+    }
+
     async fn post_message(
         &self,
         channel: &str,
@@ -512,11 +786,7 @@ impl SlackSource for DemoSource {
         };
         self.read(|s| s.put_messages(channel, std::slice::from_ref(&rec)))?;
         if let Some(root) = thread_ts {
-            self.change(channel, root, |p| {
-                p.reply_count += 1;
-                p.thread_ts = Some(root.into());
-                p.latest_reply = Some(rec.ts.clone());
-            })?;
+            self.add_reply(channel, root, &rec.ts)?;
         }
         Ok(api_message(rec))
     }

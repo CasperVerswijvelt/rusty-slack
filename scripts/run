@@ -22,7 +22,13 @@ target_dir="${CARGO_TARGET_DIR:-target}"
 # no Dock icon, no activation.
 for arg in "$@"; do
   case "$arg" in
-    --snap | --tree | --script | --trace | --strip | --video | --frames | --html | --desktop)
+    --snap)
+      # A snap is deterministic: no simulated events unless asked for.
+      export RUSTY_SLACK_DEMO_LIVE="${RUSTY_SLACK_DEMO_LIVE:-0}"
+      cargo build -p rusty-slack
+      exec "$target_dir/debug/rusty-slack" "$@"
+      ;;
+    --tree | --script | --trace | --strip | --video | --frames | --html | --desktop)
       cargo build -p rusty-slack
       exec "$target_dir/debug/rusty-slack" "$@"
       ;;

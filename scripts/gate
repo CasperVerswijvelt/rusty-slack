@@ -24,7 +24,7 @@ case "${1:-}" in
       trap 'rm -rf "$snaps"' EXIT
       target_dir="${CARGO_TARGET_DIR:-target}"
       for theme in light dark; do
-        RUSTY_SLACK_DEMO=1 "$target_dir/debug/rusty-slack" --snap "$snaps/demo-$theme.png" --theme "$theme"
+        RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack" --snap "$snaps/demo-$theme.png" --theme "$theme"
       done
       scripts/check-snap "$snaps/demo-light.png" "$snaps/demo-dark.png"
     fi

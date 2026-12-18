@@ -1,0 +1,145 @@
+//! The demo's simulated events (D23) through the normal core loop. Paused tokio time, no
+//! network.
+
+use slack_core::*;
+use std::time::Duration;
+
+fn start(live: bool) -> Core {
+    Core::start_demo_in_runtime(live, chrono_tz::Europe::Brussels, || {})
+}
+
+/// Lets every queued command and event run to the end.
+async fn settle() {
+    tokio::time::sleep(Duration::from_millis(50)).await;
+}
+
+async fn ready(live: bool) -> Core {
+    let core = start(live);
+    settle().await;
+    assert_eq!(core.view().status, Status::Ready);
+    core
+}
+
+fn rows(v: &ViewState) -> impl Iterator<Item = &ChannelRow> {
+    v.sections.iter().flat_map(|s| &s.rows)
+}
+
+/// Every row without the parts that follow the clock.
+fn signature(v: &ViewState) -> Vec<String> {
+    let sidebar = rows(v).map(|r| format!("{} {} {}", r.id, r.unread, r.mentions));
+    let messages = v.messages.iter().map(|m| {
+        format!(
+            "{}|{:?}|{}|{}|{:?}|{}",
+            m.author, m.spans, m.edited, m.reply_count, m.reactions, m.broadcast
+        )
+    });
+    sidebar.chain(messages).collect()
+}
+
+fn reactions(v: &ViewState) -> u32 {
+    v.messages
+        .iter()
+        .flat_map(|m| &m.reactions)
+        .map(|r| r.count)
+        .sum()
+}
+
+fn replies(v: &ViewState) -> u32 {
+    v.messages.iter().map(|m| m.reply_count).sum()
+}
+
+#[tokio::test(start_paused = true)]
+async fn demo_tick_delivers_events_through_realtime_path() {
+    // Live is off: only ticks emit.
+    let core = ready(false).await;
+    let v0 = core.view();
+    assert_eq!(v0.messages.len(), 10_000);
+    // Everything else is read, so a message elsewhere shows as the one unread row.
+    for r in rows(&v0).filter(|r| r.id != v0.selected.clone().unwrap()) {
+        core.send(Command::MarkRead {
+            channel: r.id.clone(),
+        });
+    }
+    settle().await;
+    let v0 = core.view();
+    assert!(rows(&v0).all(|r| !r.unread || Some(&r.id) == v0.selected.as_ref()));
+
+    // 1. A message in another conversation: unread.
+    core.send(Command::DemoTick);
+    settle().await;
+    let v1 = core.view();
+    let unread: Vec<_> = rows(&v1)
+        .filter(|r| r.unread && Some(&r.id) != v1.selected.as_ref())
+        .collect();
+    assert_eq!(unread.len(), 1, "one conversation became unread");
+    assert_eq!(v1.messages.len(), 10_000);
+
+    // 2. A message in the open conversation, by someone else.
+    core.send(Command::DemoTick);
+    settle().await;
+    let v2 = core.view();
+    assert_eq!(v2.messages.len(), 10_001);
+    assert!(!v2.messages.last().unwrap().is_own);
+
+    // 3. A reaction.
+    core.send(Command::DemoTick);
+    settle().await;
+    let v3 = core.view();
+    assert_eq!(reactions(&v3), reactions(&v2) + 1);
+
+    // 4. An edit by another user: one row changed, now edited.
+    core.send(Command::DemoTick);
+    settle().await;
+    let v4 = core.view();
+    let changed: Vec<_> = v3
+        .messages
+        .iter()
+        .zip(&v4.messages)
+        .filter(|(a, b)| a != b)
+        .collect();
+    assert_eq!(changed.len(), 1);
+    assert!(changed[0].1.edited && !changed[0].1.is_own);
+
+    // 5. A thread reply: a parent gains a reply.
+    core.send(Command::DemoTick);
+    settle().await;
+    let v5 = core.view();
+    assert_eq!(replies(&v5), replies(&v4) + 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn demo_live_off_emits_nothing() {
+    let core = ready(false).await;
+    let before = core.view();
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    settle().await;
+    assert_eq!(*core.view(), *before);
+}
+
+#[tokio::test(start_paused = true)]
+async fn demo_live_emits_every_five_seconds() {
+    let core = ready(true).await;
+    let before = core.view();
+    // The first event (elsewhere) lands at 5 s, the second (open conversation) at 10 s.
+    tokio::time::sleep(Duration::from_millis(4_900)).await;
+    assert_eq!(*core.view(), *before);
+    tokio::time::sleep(Duration::from_millis(5_300)).await;
+    assert_eq!(core.view().messages.len(), before.messages.len() + 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn demo_ticks_are_deterministic() {
+    let mut runs = Vec::new();
+    for _ in 0..2 {
+        let core = ready(false).await;
+        for _ in 0..12 {
+            core.send(Command::DemoTick);
+            settle().await;
+        }
+        runs.push(signature(&core.view()));
+    }
+    assert_eq!(runs[0], runs[1]);
+    // The ticks changed something.
+    let plain = signature(&ready(false).await.view());
+    assert_ne!(runs[0], plain);
+}
