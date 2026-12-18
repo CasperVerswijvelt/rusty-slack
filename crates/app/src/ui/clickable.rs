@@ -9,10 +9,7 @@ use std::time::Duration;
 /// fill, fading in and out over `Motion::SHORT`).
 pub fn clickable(e: El, hover: Color) -> El {
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
-    pointer(e).hover(hover).hover_motion(fade, fade)
-}
-
-/// The pointing hand only, for a clickable that shows no hover background (the selected row).
-pub fn pointer(e: El) -> El {
     e.cursor(Cursor::Pointer)
+        .hover(hover)
+        .hover_motion(fade, fade)
 }

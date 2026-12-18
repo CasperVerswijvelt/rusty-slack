@@ -20,7 +20,12 @@ if [ "$(uname)" = "Darwin" ]; then
   app="$target_dir/debug/Rusty Slack.app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   cp crates/app/assets/AppIcon.icns "$app/Contents/Resources/"
-  cp "$target_dir/debug/rusty-slack" "$target_dir/debug/rusty-slack-signin" "$app/Contents/MacOS/"
+  # Remove first: overwriting a binary in place keeps its inode, and macOS then kills the rebuilt
+  # binary at launch (it cached the old code signature).
+  for bin in rusty-slack rusty-slack-signin; do
+    rm -f "$app/Contents/MacOS/$bin"
+    cp "$target_dir/debug/$bin" "$app/Contents/MacOS/$bin"
+  done
   cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

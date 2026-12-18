@@ -32,15 +32,20 @@ impl State {
                     tx.animated();
                 }
                 Err(e) => {
-                    s.signin = Signin::Failed(match e {
-                        // Already a full sentence.
-                        Error::NotFinished => e.to_string(),
-                        e => format!("Sign-in failed: {e}"),
-                    });
+                    s.signin = Signin::Failed(failure_text(&e));
                     tx.animated();
                 }
             });
         });
+    }
+}
+
+/// The sentence shown for a failed sign-in.
+fn failure_text(e: &Error) -> String {
+    match e {
+        // Already a full sentence.
+        Error::NotFinished => e.to_string(),
+        e => format!("Sign-in failed: {e}"),
     }
 }
 
@@ -112,17 +117,21 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
         .fill(t.pane_bg)
         .center()
         .gap(z(12.0))
+        .frame_motion(Motion::size(Motion::MEDIUM))
         .child(
             text("Rusty Slack")
+                .frame_motion(Motion::size(Motion::MEDIUM))
                 .font(TextStyle::new(z(22.0), 700.0))
                 .color(t.text_strong),
         )
         .child(button)
         .child(
             col()
+                .frame_motion(Motion::size(Motion::MEDIUM))
                 .child(
                     text("A Slack sign-in window opens.")
                         .key("sign-in-hint")
+                        .frame_motion(Motion::size(Motion::MEDIUM))
                         .font(TextStyle::new(z(11.0), 400.0))
                         .color(t.text_tertiary),
                 )
@@ -227,6 +236,13 @@ mod tests {
                 .find(|e| e.text.as_deref() == Some("Sign-in cancelled."))
                 .map_or(0.0, |e| e.opacity)
         };
+        let title_y = |rt: &Runtime<State>| {
+            rt.elements()
+                .iter()
+                .find(|e| e.text.as_deref() == Some("Rusty Slack"))
+                .map(|e| (e.rect[1], e.target[1]))
+                .expect("title")
+        };
         let y0 = button_y(&rt);
         rt.update(|s, tx| {
             s.signin = Signin::Cancelled;
@@ -242,6 +258,11 @@ mod tests {
         let n250 = note(&rt);
         let y_end = button_y(&rt);
         println!("note 125 ms {n125}, 250 ms {n250}; button y {y0} {y_start} {y_mid} {y_end}");
+        let (ty, ty_target) = title_y(&rt);
+        assert!(
+            (ty - ty_target).abs() < 0.5,
+            "title at its final position at 250 ms: {ty} vs {ty_target}"
+        );
         assert!(n125 < 0.02, "note hidden at 125 ms: {n125}");
         assert!(n250 > 0.99, "note whole at 250 ms: {n250}");
         assert!(

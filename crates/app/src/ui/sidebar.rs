@@ -1,12 +1,7 @@
 //! The sidebar: workspace name, then the sections and rows `slack-core` ordered.
 
-use super::{
-    State,
-    clickable::{clickable, pointer},
-    icons,
-    theme::*,
-};
-use rune::{El, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
+use super::{State, clickable::clickable, icons, theme::*};
+use rune::{Cursor, El, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
 use slack_core::{ChannelKind, ChannelRow, SidebarSection, Status, ViewState, badge_text, initial};
 
 const PLACEHOLDER_ROWS: usize = 10;
@@ -150,7 +145,7 @@ fn channel_row(r: &ChannelRow, selected: bool, t: &Theme) -> El {
         )
         .child(spacer());
     line = if selected {
-        pointer(line.fill(t.sidebar_selected_bg))
+        line.fill(t.sidebar_selected_bg).cursor(Cursor::Pointer)
     } else {
         clickable(line, t.hover_sidebar)
     };
