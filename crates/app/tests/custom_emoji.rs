@@ -87,57 +87,95 @@ fn with_emoji(rt: &Runtime<State>) -> (String, String) {
     (text.ts.clone(), react.ts.clone())
 }
 
+/// The message text element holding `:demo-dance:` (its bytes stay in the text under the image).
+fn text_el(rt: &Runtime<State>) -> Option<rune::ElementInfo> {
+    rt.elements().into_iter().find(|e| {
+        e.role == "text"
+            && e.text
+                .as_deref()
+                .is_some_and(|t| t.contains(":demo-dance:"))
+    })
+}
+
 #[test]
 fn custom_emoji_renders_image_when_ready() {
     let mut rt = runtime();
     open_design(&mut rt);
     let (text_ts, react_ts) = with_emoji(&rt);
-    // Message text at 22, reaction pill at 16 (z() turns the 80% measure into 100% px).
-    let cases = [(text_ts, "text", z(17.6)), (react_ts, "reaction", z(12.8))];
-    let keys = |ts: &str, scope: &str| {
+    // The reaction pill is 16 (z() turns the 80% measure into 100% px).
+    let size = z(12.8);
+    let keys = |scope: &str| {
         (
-            format!("emoji-box-{scope}-{ts}-demo-dance"),
-            format!("emoji-image-{scope}-{ts}-demo-dance"),
+            format!("emoji-box-{scope}-{react_ts}-demo-dance"),
+            format!("emoji-image-{scope}-{react_ts}-demo-dance"),
         )
     };
-    let mut before = Vec::new();
-    for (ts, scope, size) in &cases {
-        show(&mut rt, ts);
-        let box_key = keys(ts, scope).0;
-        let e = find(&rt, &box_key).unwrap_or_else(|| panic!("no reserved box {box_key}"));
-        assert!(
-            (e.rect[2] - size).abs() < 0.6 && (e.rect[3] - size).abs() < 0.6,
-            "{scope} box is {:?}, want {size}",
-            e.rect
-        );
-        before.push(e.rect);
-    }
+    show(&mut rt, &react_ts);
+    let box_key = keys("reaction").0;
+    let was = find(&rt, &box_key).unwrap_or_else(|| panic!("no reserved box {box_key}"));
+    assert!(
+        (was.rect[2] - size).abs() < 0.6 && (was.rect[3] - size).abs() < 0.6,
+        "pill box is {:?}, want {size}",
+        was.rect
+    );
+    show(&mut rt, &text_ts);
+    let text_was = text_el(&rt).expect("the text keeps :demo-dance: before load");
     rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
     settle(&mut rt);
-    for ((ts, scope, _), was) in cases.iter().zip(before) {
-        show(&mut rt, ts);
-        let (box_key, img_key) = keys(ts, scope);
-        let e = find(&rt, &img_key).unwrap_or_else(|| panic!("no image {img_key}"));
-        assert!(find(&rt, &box_key).is_none(), "the box became the image");
-        // Same x and size (y follows the scroll offset, which the landing previews above move).
-        assert_eq!(
-            (e.rect[0], e.rect[2], e.rect[3]),
-            (was[0], was[2], was[3]),
-            "landing the image moves nothing"
-        );
-        if *scope == "reaction" {
-            // Centred on the pill's cross axis, like the standard glyph.
-            let pill = find_exact(&rt, &format!("reaction-{ts}-demo-dance")).expect("the pill");
-            let (img_mid, pill_mid) = (
-                e.rect[1] + e.rect[3] / 2.0,
-                pill.rect[1] + pill.rect[3] / 2.0,
-            );
-            assert!(
-                (img_mid - pill_mid).abs() < 0.6,
-                "image at {img_mid}, pill at {pill_mid}"
-            );
-        }
-    }
+    show(&mut rt, &react_ts);
+    let (box_key, img_key) = keys("reaction");
+    let e = find(&rt, &img_key).unwrap_or_else(|| panic!("no image {img_key}"));
+    assert!(find(&rt, &box_key).is_none(), "the box became the image");
+    assert_eq!(
+        (e.rect[0], e.rect[2], e.rect[3]),
+        (was.rect[0], was.rect[2], was.rect[3]),
+        "landing the image moves nothing"
+    );
+    // Centred on the pill's cross axis, like the standard glyph.
+    let pill = find_exact(&rt, &format!("reaction-{react_ts}-demo-dance")).expect("the pill");
+    let (img_mid, pill_mid) = (
+        e.rect[1] + e.rect[3] / 2.0,
+        pill.rect[1] + pill.rect[3] / 2.0,
+    );
+    assert!(
+        (img_mid - pill_mid).abs() < 0.6,
+        "image at {img_mid}, pill at {pill_mid}"
+    );
+    // The text element has the same x, width and height after the image lands.
+    show(&mut rt, &text_ts);
+    let text_now = text_el(&rt).expect("the text keeps :demo-dance: after load");
+    assert_eq!(
+        (text_was.rect[0], text_was.rect[2], text_was.rect[3]),
+        (text_now.rect[0], text_now.rect[2], text_now.rect[3]),
+        "landing the text image moves nothing"
+    );
+}
+
+/// Copy, search and screen readers see `:name:` where the image is drawn.
+#[test]
+fn copying_custom_emoji_keeps_name() {
+    let mut rt = runtime();
+    open_design(&mut rt);
+    let (ts, _) = with_emoji(&rt);
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    settle(&mut rt);
+    show(&mut rt, &ts);
+    let e = text_el(&rt).expect("a text element with :demo-dance:");
+    assert!(e.text.as_deref().unwrap().contains(":demo-dance:"));
+    assert!(
+        e.accessible_name
+            .as_deref()
+            .is_some_and(|n| n.contains(":demo-dance:")),
+        "labelled for readers: {:?}",
+        e.accessible_name
+    );
+    assert!(
+        rt.elements().iter().all(|e| e
+            .key
+            .as_deref()
+            .is_none_or(|k| !k.starts_with("emoji-image-text"))),
+        "no separate box element holds the text image"
+    );
 }
 
 fn find_exact(rt: &Runtime<State>, key: &str) -> Option<rune::ElementInfo> {

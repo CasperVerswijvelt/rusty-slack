@@ -127,6 +127,7 @@ impl Media {
             {
                 let img = cache.load(bytes);
                 img.warm();
+                self.failed.borrow_mut().remove(key);
                 self.images.borrow_mut().insert(
                     key.clone(),
                     Loaded {

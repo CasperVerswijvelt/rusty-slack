@@ -4,7 +4,7 @@
 use super::{
     Pane, State, clickable::clickable, emoji_picker::Target, icons, motion::Motion, theme::*,
 };
-use rune::{Color, El, SurfaceFit, TextStyle, Transition, el, icon, row, text};
+use rune::{Color, El, Pixels, SurfaceFit, TextStyle, Transition, el, icon, row, text};
 use slack_core::{Command, EmojiRef, MessageRow, ReactionRow};
 use std::time::Duration;
 
@@ -26,11 +26,10 @@ pub(super) fn emoji(e: &EmojiRef, size: f32, color: Color) -> El {
     }
 }
 
-/// A custom emoji at `size` square: its image once decoded, an empty box of the same size until
-/// then (landing moves nothing). `None` for an unknown one, and for one that failed and has not
-/// loaded since (also while its retry runs): the caller draws `:name:`. `scope` and `at` (the
-/// emoji's position in its parent) keep the element keys unique.
-pub(super) fn custom(s: &State, e: &EmojiRef, size: f32, scope: &str, at: usize) -> Option<El> {
+/// Where a custom emoji's image is: `None` for an unknown one, and for one that failed and has
+/// not loaded since (also while its retry runs): the caller draws `:name:`. `Some(None)` while it
+/// loads, `Some(Some(pixels))` once decoded.
+pub(super) fn custom_pixels(s: &State, e: &EmojiRef) -> Option<Option<Pixels>> {
     let key = e.custom.as_ref()?;
     if s.image_failed(key) {
         return None;
@@ -39,14 +38,22 @@ pub(super) fn custom(s: &State, e: &EmojiRef, size: f32, scope: &str, at: usize)
     if img.is_none() && s.image_has_failed(key) {
         return None;
     }
+    Some(img.map(|i| i.pixels().clone()))
+}
+
+/// A custom emoji in a pill at `size` square: its image once decoded, an empty box of the same
+/// size until then (landing moves nothing). `None` as `custom_pixels`. `scope` and `at` (the
+/// pill's index) keep the element keys unique.
+pub(super) fn custom(s: &State, e: &EmojiRef, size: f32, scope: &str, at: usize) -> Option<El> {
+    let px = custom_pixels(s, e)?;
     let b = el()
         .size(size, size)
         .role("img")
         .label(format!(":{}:", e.name));
-    Some(match img {
-        Some(img) => b
+    Some(match px {
+        Some(px) => b
             .key(format!("emoji-image-{scope}-{}-{at}", e.name))
-            .pixels_fit(img.pixels(), SurfaceFit::Fit),
+            .pixels_fit(&px, SurfaceFit::Fit),
         None => b.key(format!("emoji-box-{scope}-{}-{at}", e.name)),
     })
 }

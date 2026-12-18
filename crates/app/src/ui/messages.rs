@@ -11,7 +11,7 @@ use super::{
     theme::*,
 };
 use rune::{
-    Color, El, GrowthSpec, InlineAlign, InlineBox, Key, KeyEvent, Link, LinkPaint, Mods, ScrollPos,
+    Color, El, GrowthSpec, InlineImage, Key, KeyEvent, Link, LinkPaint, Mods, Pixels, ScrollPos,
     ScrollSpec, Span as Run, Spring, TextStyle, Tx, auto_grow, col, edit_access_opt, el, rich, row,
     spacer, text, text_input,
 };
@@ -518,8 +518,8 @@ struct Inline {
     text: String,
     runs: Vec<Run>,
     links: Vec<Link>,
-    /// Custom emoji images: the byte offset each sits before.
-    images: Vec<(usize, El)>,
+    /// Custom emoji drawn over their `:name:` bytes (pixels once loaded; none reserves the space).
+    images: Vec<(std::ops::Range<usize>, String, Option<Pixels>)>,
 }
 
 impl Inline {
@@ -532,7 +532,7 @@ impl Inline {
     }
 
     fn flush(&mut self, t: &Theme, out: &mut Vec<El>) {
-        if self.text.is_empty() && self.images.is_empty() {
+        if self.text.is_empty() {
             return;
         }
         let this = std::mem::take(self);
@@ -549,11 +549,13 @@ impl Inline {
                 let _ = tx.open_url(url);
             });
         }
-        for (at, img) in this.images {
-            e = e.inline(
-                at,
-                InlineBox::new(EMOJI_TEXT_IMAGE, EMOJI_TEXT_IMAGE).align(InlineAlign::TextCenter),
-                img,
+        for (range, name, px) in this.images {
+            // The bytes stay for selection, copy and search; the label names it for readers.
+            // Without pixels yet the image still takes its width, so landing moves nothing.
+            let s = EMOJI_TEXT_IMAGE;
+            e = e.inline_image(
+                range,
+                InlineImage::new(px.unwrap_or_else(Pixels::new), s, s * 0.8, s * 0.2).label(name),
             );
         }
         out.push(e);
@@ -617,17 +619,19 @@ fn content(s: &State, m: &MessageRow, t: &Theme) -> Vec<El> {
             }
             Span::UserMention { name, .. } => mention(&mut cur, format!("@{name}"), t),
             Span::ChannelMention { name, .. } => mention(&mut cur, format!("#{name}"), t),
-            Span::Emoji(e) => {
-                let at = cur.text.len();
-                let scope = format!("text-{}", m.ts);
-                match reactions::custom(s, e, EMOJI_TEXT_IMAGE, &scope, at) {
-                    Some(img) => cur.images.push((at, img)),
-                    None => {
-                        let name = e.unicode.clone().unwrap_or_else(|| format!(":{}:", e.name));
-                        cur.push(&name, |r| r);
-                    }
+            Span::Emoji(e) => match reactions::custom_pixels(s, e) {
+                Some(px) => {
+                    let name = format!(":{}:", e.name);
+                    let start = cur.text.len();
+                    cur.push(&name, |r| r);
+                    let end = cur.text.len();
+                    cur.images.push((start..end, name, px));
                 }
-            }
+                None => {
+                    let name = e.unicode.clone().unwrap_or_else(|| format!(":{}:", e.name));
+                    cur.push(&name, |r| r);
+                }
+            },
         }
     }
     if m.edited {
