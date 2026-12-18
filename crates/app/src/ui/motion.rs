@@ -14,24 +14,18 @@ pub struct Motion;
 impl Motion {
     /// No animation, but still through the animation path (1 microsecond).
     pub const INSTANT: Duration = Duration::from_micros(1);
-    /// Icons, menus.
+    /// Hover, icons, fade-out of menus and tooltips.
     pub const SHORT: Duration = Duration::from_millis(150);
     /// Content swaps and size changes.
     pub const MEDIUM: Duration = Duration::from_millis(250);
     /// Half of `MEDIUM`: one leg of a fade-through swap.
     pub const HALF_MEDIUM: Duration = Duration::from_micros(125_000);
-    /// Hero movement.
-    pub const MOVE: Duration = Duration::from_millis(400);
 
     /// Swaps and size changes: Material's emphasized curve, the closest single cubic Bezier Rune has
     /// to ease-in-out-cubic-emphasized (which is two segments).
     pub const CURVE: Easing = Easing::cubic(0.2, 0.0, 0.0, 1.0);
     /// Opacity changes.
     pub const FADE: Easing = Easing::EASE_IN_OUT;
-    /// Hero movement: ease-in-out cubic.
-    pub const MOVE_CURVE: Easing = Easing::cubic(0.65, 0.0, 0.35, 1.0);
-    /// Following the pointer or a drag.
-    pub const FOLLOW: Easing = Easing::EASE_OUT;
 
     /// Reads the macOS Reduce Motion setting; call once at the top of the root view.
     pub fn sync<S: 'static>(cx: &Cx<S>) {
