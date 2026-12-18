@@ -1,0 +1,43 @@
+# rusty-slack
+
+Unofficial native Slack client in Rust. macOS first, Windows and Linux later. Goal: fast, low memory, feature complete over time. Inspired by rusty-teams.
+
+## Architecture
+
+Cargo workspace under `crates/`:
+
+| Crate | Package | Job |
+|---|---|---|
+| `crates/slack-api` | `slack-api` | Typed Slack web API client (session token + `d` cookie), later the realtime socket |
+| `crates/store` | `slack-store` | SQLite cache (rusqlite, bundled). Disposable: a schema change may drop and refetch |
+| `crates/core` | `slack-core` | Sync, state, mrkdwn parsing, view data (rows ready to draw) and commands |
+| `crates/auth` | `slack-auth` | Keychain session storage; `rusty-slack-signin` helper binary (wry web view) |
+| `crates/app` | `rusty-slack` | Rune UI only: draws `slack-core` view data, sends commands |
+
+Rules:
+- Only `crates/app` depends on Rune. A test (`crates/app/tests/ui_boundary.rs`) enforces it.
+- No logic in `app`: anything that decides data (filtering, sorting, unread math, formatting) lives in `slack-core` with tests.
+- Secrets (xoxc token, `d` cookie) live only in the Keychain and memory. Never logged, never written to SQLite or files.
+- Tests never touch the network. HTTP is tested against a local mock server with recorded fixtures.
+- Toolchain is pinned in `rust-toolchain.toml` (Rune needs 1.99.1). Rune is a git dependency pinned to a rev; bump it deliberately in its own commit.
+
+Run: `scripts/run` builds the app and the sign-in helper and starts the app. `scripts/run --demo` runs on generated data with no account. Headless capture: `scripts/run --demo --snap <file.png>`.
+
+## Workflow contract
+
+- Stage: mvp
+- Tracker: GitHub issues on CasperVerswijvelt/rusty-slack; read with `gh issue view <n> --comments`
+- Host CLI: gh
+- Fast gate: `scripts/gate fast`
+- Full gate: `scripts/gate full`
+- Gate hooks: pre-commit runs `scripts/gate fast`; installed by `scripts/install-hooks`
+- Base branch: main
+- Merge policy: Casper merges
+- Landing: rebase on main, `scripts/gate full`, push, open the PR
+- Changelog: none
+- Preview: `scripts/run` (real account) or `scripts/run --demo`
+- Pair tool: `scripts/run --demo --snap <out.png>`, output in the scratchpad
+- Decisions log: docs/decisions.md
+- Follow-ups: GitHub issues via `gh issue create`, one each, linked from the PR body
+- Review pitfalls: Rune imported outside `crates/app`; logic in `app` instead of `slack-core`; a token or cookie in a log, error message, panic, test fixture or SQLite; a test that hits the network; an unpinned git dependency
+- Lasting choices: use of Slack web-only API methods and the realtime gateway; session and Keychain format

@@ -1,0 +1,185 @@
+# Phase 0: read-only spike
+
+Branch: `feat/phase-0`. Goal: prove the stack end to end. Sign in once, see the workspace's channels and DMs with unread markers, open one and read its latest messages, all from a native Rune window that starts instantly from the local cache. Phase 0 never changes anything on Slack (no sending, no mark read).
+
+## Scope
+
+In:
+- Cargo workspace, gates, CI, the Rune boundary rule, `scripts/run`.
+- `slack-api`: read methods only.
+- `slack-store`: SQLite cache.
+- `slack-auth`: Keychain sessions, `localConfig_v2` parsing, the `rusty-slack-signin` helper.
+- `slack-core`: mrkdwn to spans, view rows, cache-first sync, demo data.
+- `rusty-slack` app: sign-in screen, sidebar, message list, demo mode, headless snap.
+
+Out (later phases, in this order unless Casper reorders):
+- Phase 1: realtime gateway, send/edit/delete, mark read, threads, reactions, older-history paging.
+- Phase 2: inline images and files, custom emoji, notifications, Cmd+K switcher, drafts.
+- Phase 3: search, multi-workspace and team picker, presence, typing, Windows and Linux.
+- Not planned: huddles and calls.
+
+## Rulings and defaults
+
+- Look is provisional in phase 0: a plain Slack-like two-pane layout. The MVP look gets a mockup for Casper before phase 1 builds on it (default).
+- Sidebar order: channels alphabetical, then DMs and group DMs by most recent activity. Unread rows bold, mention count as a badge (default).
+- Message grouping: same author within 5 minutes hides the header. Day separator when the local date changes (default).
+- Opening a channel: cached messages at once, fetch the latest 100, scroll to the bottom (default).
+- Users: resolved with `users.info` and cached. After boot, DM and group DM peers are resolved at once, at most 4 requests in flight. Never call `users.list` (it can trigger logouts on Enterprise Grid).
+- Requests go to `<team url>/api/<method>` from `auth.test`'s `url`, form-encoded, `token=<xoxc>` in the body, `Cookie: d=<d>`, a current Safari user agent. HTTP 429 or `ok:false, error:"ratelimited"`: wait `Retry-After`, retry once.
+- Sign-in: the helper never touches the Keychain. It writes the captured session as JSON to its stdout pipe, the app reads it and saves it. Dev builds are unsigned, so macOS may ask for Keychain access once per new build: accepted in development; signed releases come later (default).
+- One workspace in phase 0: the app uses the first team the helper returns; with several stored sessions, the first in `sessions.json`.
+- Decide yourself: crate-internal module layout, error shapes beyond the listed variants, colours and spacing, fixture contents.
+
+## Dependencies (all added by T1)
+
+Root `[workspace.dependencies]`, used per crate as listed: `rune` (git, pinned rev; app only), `tokio`, `reqwest` (rustls, no default TLS), `serde`, `serde_json`, `secrecy`, `url`, `thiserror`, `rusqlite` (bundled), `keyring`, `directories`, `chrono`, `chrono-tz`, `emojis`, `wry`, `tao`, dev `wiremock`. T1 commits `Cargo.lock`. Later tasks add no crates; a missing one is raised in their report.
+
+## Tasks
+
+Order: T1. Then T2, T3, T4, T5a in parallel (disjoint crates or modules, own worktrees). Then T5b. Then T6.
+
+### T1. Workspace, gates, boundary rule
+
+- Files: `Cargo.toml` (workspace, edition 2024, `resolver = "3"`), `Cargo.lock`, `rust-toolchain.toml` (`1.99.1`, rustfmt, clippy), `crates/{slack-api,store,core,auth,app}` skeletons with the package names from CLAUDE.md and the dependencies above, `scripts/gate`, `scripts/run`, `scripts/install-hooks`, `.github/workflows/ci.yml` (macOS runner, `scripts/gate full`), `crates/app/tests/ui_boundary.rs`.
+- Rune: `rune = { git = "https://github.com/anomalyco/rune", rev = "<current dev head sha>" }`, only in `crates/app`. App `main` opens an empty Rune window titled "rusty-slack".
+- `scripts/gate fast`: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`. `scripts/gate full`: fast, `cargo test --workspace`, then the demo snap smoke (placeholder until T6; skipped when `RUSTY_SLACK_SKIP_SNAP=1`). The script never calls `heavy-slot`; agents wrap the whole command in it.
+- `scripts/run [--demo] [args]`: builds `rusty-slack` and `rusty-slack-signin` (`--features signin`) into the same target dir, then runs the app (`--demo` sets `RUSTY_SLACK_DEMO=1`).
+- Test `only_app_depends_on_rune`: runs `cargo metadata`, asserts that no workspace package except `rusty-slack` has a dependency, direct or transitive, whose source is the anomalyco/rune git URL (match the source, not the name: crates.io has an unrelated `rune`).
+- Acceptance: `scripts/gate full` green; `scripts/run` builds both binaries; the hook rejects a commit with bad formatting.
+
+### T2. `slack-api` read client
+Model: opus
+
+- Files: `crates/slack-api/src/{lib,client,types,error}.rs`, `crates/slack-api/tests/*.rs`, synthetic fixtures in `crates/slack-api/tests/fixtures/` (no real workspace data). One line per web-only method in `docs/decisions.md` (`client.userBoot`, `client.counts`) and one for the `users.list` ban.
+- Interface:
+  ```rust
+  pub struct Session { pub token: SecretString, pub d_cookie: SecretString }
+  pub struct Client;
+  impl Client {
+      pub fn new(session: Session, api_base: Url, user_agent: &str) -> Self;   // api_base = <team url>/api/
+      pub fn with_max_retry_wait(self, max: Duration) -> Self;                 // tests set it small
+      pub async fn auth_test(&self) -> Result<AuthTest>;     // user_id, team_id, team, url
+      pub async fn user_boot(&self) -> Result<UserBoot>;     // self user, team, channels, ims, mpims
+      pub async fn counts(&self) -> Result<Counts>;          // per conversation: has_unreads, mention_count, latest
+      pub async fn conversation_history(&self, channel: &str, limit: u32, cursor: Option<&str>) -> Result<HistoryPage>;
+      pub async fn user_info(&self, user: &str) -> Result<User>;
+  }
+  pub enum Error { InvalidAuth, RateLimited { retry_after: Duration }, Slack { code: String }, Http(..), Decode(..) }
+  ```
+- `client.userBoot` and `client.counts` are undocumented: model the fields from korotovsky/slack-mcp-server (`client_boot.go`) and wee-slack (`slack/slack_api.py`); optional where unsure, unknown fields ignored.
+- Tests: `sends_token_in_form_body_and_d_cookie`, `invalid_auth_maps_to_invalid_auth`, `rate_limited_retries_once_after_retry_after`, `rate_limited_twice_returns_error`, `ratelimited_body_error_is_rate_limited`, `history_parses_messages_and_next_cursor`, `user_boot_parses_channels_ims_and_mpims`, `counts_parses_unreads_and_mentions`, `error_and_debug_output_never_contain_token_or_cookie`. Fixtures use `Retry-After: 0` or 1 with a small max wait.
+- Acceptance: tests green against `wiremock`; no network in tests.
+
+### T3. `slack-store` cache
+
+- Files: `crates/store/src/{lib,schema,records}.rs`, `crates/store/tests/`.
+- No dependency on `slack-api`: own record types; `slack-core` maps. `Store` is `Send`; callers wrap it in a `Mutex`.
+- Interface:
+  ```rust
+  pub struct Store;
+  impl Store {
+      pub fn open(path: &Path) -> Result<Store>;   // creates, or resets on schema version mismatch
+      pub fn open_in_memory() -> Result<Store>;
+      pub fn put_workspace(&self, w: &WorkspaceRecord) -> Result<()>;
+      pub fn workspace(&self) -> Result<Option<WorkspaceRecord>>;
+      pub fn put_conversations(&self, c: &[ConversationRecord]) -> Result<()>;   // includes unread, mentions, latest_ts, dm peer id
+      pub fn conversations(&self) -> Result<Vec<ConversationRecord>>;
+      pub fn put_users(&self, u: &[UserRecord]) -> Result<()>;
+      pub fn users(&self, ids: &[String]) -> Result<Vec<UserRecord>>;
+      pub fn put_messages(&self, channel: &str, m: &[MessageRecord]) -> Result<()>;  // upsert by (channel, ts)
+      pub fn latest_messages(&self, channel: &str, limit: usize) -> Result<Vec<MessageRecord>>;  // oldest first
+  }
+  ```
+- Cache file `<data dir>/cache-<team_id>.sqlite`; the caller passes the path.
+- Tests: `schema_version_mismatch_resets_cache`, `put_messages_upserts_by_ts`, `latest_messages_returns_last_n_oldest_first`, `conversations_roundtrip_with_counts`.
+- Acceptance: tests green; no secret fields in any record type.
+
+### T4. `slack-auth` sessions and sign-in helper
+Model: opus
+
+- Files: `crates/auth/src/{lib,session,keychain,local_config,user_agent}.rs`, `crates/auth/src/bin/rusty-slack-signin.rs` (`required-features = ["signin"]`; `wry` and `tao` optional behind `signin`), tests. One line in `docs/decisions.md` for the Keychain format.
+- Interface:
+  ```rust
+  pub const SAFARI_USER_AGENT: &str;   // also passed to slack_api::Client::new by core
+  pub struct StoredSession { pub team_id: String, pub team_name: String, pub team_url: Url, pub token: SecretString, pub d_cookie: SecretString }
+  pub trait SessionStore { fn save(&self, s: &StoredSession) -> Result<()>; fn load_all(&self) -> Result<Vec<StoredSession>>; fn delete(&self, team_id: &str) -> Result<()>; }
+  pub struct KeychainStore;  // service "rusty-slack", account = team_id, secret = JSON {token, d_cookie}; id, name and url (no secrets) in <data dir>/sessions.json
+  pub struct MemoryStore;    // for core tests
+  pub fn parse_local_config(json: &str) -> Vec<TeamToken>;   // localConfig_v2.teams -> id, name, url, token
+  pub fn run_signin_helper(helper: &Path) -> Result<Vec<StoredSession>>;   // spawns the helper, reads its stdout JSON
+  pub fn helper_path() -> PathBuf;     // `rusty-slack-signin` next to the current executable
+  ```
+- Helper: window 480x720 on `https://app.slack.com/signin` with `SAFARI_USER_AGENT`. Every second it reads `localStorage.getItem('localConfig_v2')` via script and the `d` cookie via wry's cookie API (HttpOnly, domain `.slack.com`; verify the API returns it). When both exist it writes `{"teams":[{id,name,url,token,d_cookie}]}` to stdout and exits 0; nothing else goes to stdout and nothing secret to stderr. Window closed: exit 1.
+- Tests: `parse_local_config_extracts_all_teams`, `parse_local_config_skips_teams_without_token`, `stored_session_debug_redacts_secrets`, `helper_output_parses_into_sessions`.
+- Acceptance: tests green; `scripts/run` builds the helper. The real sign-in is Casper's live check (agents never sign in).
+
+### T5a. `slack-core` mrkdwn and view rows (no I/O)
+
+- Files: `crates/core/src/{lib,mrkdwn,view,emoji_alias}.rs`, tests.
+- Interface:
+  ```rust
+  pub fn parse_mrkdwn(text: &str, names: &impl NameLookup) -> Vec<Span>;
+  pub trait NameLookup { fn user(&self, id: &str) -> Option<String>; fn channel(&self, id: &str) -> Option<String>; }
+  pub fn message_rows(msgs: &[MessageRecord], names: &impl NameLookup, tz: chrono_tz::Tz) -> Vec<MessageRow>;
+  pub fn sidebar(convs: &[ConversationRecord], names: &impl NameLookup) -> Vec<SidebarSection>;
+  pub struct SidebarSection { pub title: String, pub rows: Vec<ChannelRow> }
+  pub struct ChannelRow { pub id: String, pub name: String, pub kind: ChannelKind, pub unread: bool, pub mentions: u32 }
+  pub struct MessageRow { pub ts: String, pub author: String, pub time_label: String, pub day_separator: Option<String>, pub show_header: bool, pub spans: Vec<Span>, pub edited: bool, pub reply_count: u32 }
+  pub enum Span { Text { text: String, style: TextStyle }, CodeBlock(String), Link { url: String, text: String }, UserMention { id: String, name: String }, ChannelMention { id: String, name: String }, Emoji { name: String, unicode: Option<String> } }
+  ```
+- Emoji: `emojis` crate plus a small Slack alias table (`+1`, `thumbsup`, `-1`, skin tone suffixes `::skin-tone-N`). Unknown names render as `:name:` text.
+- Uses `slack-store` record types (T3 defines them; T5a starts from T1's skeleton and the T3 interface above, and rebases on T3 before landing).
+- Tests: `mrkdwn_bold_italic_strike`, `mrkdwn_code_spans_and_blocks_are_not_formatted_inside`, `mrkdwn_links_with_and_without_label`, `mrkdwn_mentions_resolve_names`, `mrkdwn_unescapes_entities`, `mrkdwn_emoji_shortcodes_aliases_and_unknown`, `rows_group_same_author_within_five_minutes`, `rows_insert_day_separator_on_local_date_change` (a DST date in `Europe/Brussels`), `sidebar_orders_channels_alpha_and_dms_by_recency`, `dm_row_uses_display_name`.
+- Acceptance: tests green; no Rune, no I/O.
+
+### T5b. `slack-core` sync and demo
+Model: opus
+
+- Files: `crates/core/src/{sync,source,demo}.rs`, tests.
+- Interface:
+  ```rust
+  pub trait SlackSource: Send + Sync {   // impl for slack_api::Client and a test fake
+      async fn auth_test(&self) -> Result<AuthTest>;
+      async fn user_boot(&self) -> Result<UserBoot>;
+      async fn counts(&self) -> Result<Counts>;
+      async fn conversation_history(&self, channel: &str, limit: u32, cursor: Option<&str>) -> Result<HistoryPage>;
+      async fn user_info(&self, user: &str) -> Result<User>;
+  }
+  pub enum Source { Session(StoredSession), Demo }
+  pub struct Core;
+  impl Core {
+      pub fn start(data_dir: PathBuf, source: Source, tz: Tz, on_change: impl Fn() + Send + Sync + 'static) -> Core;   // own tokio runtime thread
+      pub fn view(&self) -> Arc<ViewState>;
+      pub fn send(&self, cmd: Command);
+  }
+  pub enum Command { OpenChannel(String), Refresh }
+  pub struct ViewState { pub status: Status, pub workspace_name: String, pub sections: Vec<SidebarSection>, pub selected: Option<String>, pub channel_title: String, pub messages: Vec<MessageRow> }
+  pub enum Status { Loading, Ready, Offline, SignedOut, Error(String) }
+  ```
+- Sync: start publishes cached state, then `auth_test`, `user_boot`, `counts`, resolves DM peers (4 in flight), writes the store, publishes. `OpenChannel`: cached messages, fetch 100, resolve unknown authors, write, publish. `InvalidAuth` sets `SignedOut`. Network error with cached data sets `Offline`.
+- Demo: generated in code, deterministic: 4 channels, 3 DMs, `#firehose` with 10,000 messages covering every span kind. Demo state is built synchronously in `start` with `#firehose` selected, so the first `view()` is complete.
+- Tests: `start_publishes_cache_then_network`, `invalid_auth_sets_signed_out`, `network_error_with_cache_sets_offline`, `open_channel_shows_cache_then_fetched`, `demo_start_is_complete_and_selects_firehose`.
+- Acceptance: tests green with the fake source; no Rune.
+
+### T6. `rusty-slack` app
+
+- Files: `crates/app/src/{main,ui/*}.rs`, `scripts/gate` (fill the snap smoke).
+- UI task check:
+  - User goal: sign in, then read any channel or DM.
+  - Screens: sign-in (button runs the helper via `slack_auth::run_signin_helper`, saves the sessions, restarts `Core` on the first team), main window 1200x800: 260 px sidebar (workspace name, Channels and Direct messages sections), message pane (channel title, virtual message list stuck to the bottom).
+  - States: loading (placeholder rows), empty ("Select a channel"), ready, offline (thin banner "Offline, showing cached messages"), signed out (back to sign-in), error (banner with the message), long (10,000 rows in `#firehose`), scrolled (position kept while new data arrives). No animation in phase 0.
+  - Components: `rune_kit::shell::SplitView`, `El::virtual_rows`, `rich()` with `selectable(true)`. `on_change` from `Core` wakes the UI through Rune's `AppHandle`.
+- `RUSTY_SLACK_DEMO=1` uses `Source::Demo`. `--snap <png>` captures headless. Check whether a GitHub macOS runner can snap; if not, CI sets `RUSTY_SLACK_SKIP_SNAP=1`.
+- Test: `opening_a_channel_shows_its_messages`, Rune `Runtime` harness on demo data.
+- Measure and report (baseline, no budget yet): idle RSS in demo mode with `#firehose` open, cold start to first frame, frame time while scrolling (report "unmeasured" if Rune has no frame stats).
+- Report Rune gaps found: variable-height rows, colour emoji, links in `rich()`, cross-thread wakeups. A gap is a finding, never a workaround in `slack-core`.
+- Acceptance: demo snap shows the sidebar and `#firehose`; `scripts/gate full` green including the snap smoke; numbers reported.
+
+## Checks
+
+All on this Mac. Agents: tests, the demo snap, the baseline numbers. Casper at phase close: sign in with a workspace of his choice, browse, judge the feel.
+
+## Preflight notes
+
+- Rune pins toolchain 1.99.1; rustup installs it on first build.
+- Unverified in Rune, checked by T6: see its gap list.

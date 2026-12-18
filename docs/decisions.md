@@ -1,0 +1,9 @@
+# Decisions
+
+- 2026-12-18 · Sign in with the Slack web session (xoxc token + `d` cookie) captured from an embedded web view, not an official OAuth app · works in any workspace without admin approval and gives full features; accepted risk: unofficial, can break, may trip workspace security alerts
+- 2026-12-18 · UI toolkit: Rune (anomalyco/rune), pinned git rev · modern GPU UI with web target, proven by opencode; revisit after the MVP
+- 2026-12-18 · Only the `app` crate depends on Rune; all logic lives in toolkit-free crates · keeps a toolkit switch to a rewrite of `app` only
+- 2026-12-18 · MVP scope: one workspace, channels and DMs with unreads, history, threads, send/edit/delete, reactions, mrkdwn, inline images, realtime, local cache, notifications, Cmd+K switcher
+- 2026-12-18 · Public repo CasperVerswijvelt/rusty-slack, MIT licensed
+- 2026-12-18 · Sign-in runs in a separate helper process (`rusty-slack-signin`, wry) that hands the session to the app over a pipe; only the app writes the Keychain · avoids mixing wry's and Rune's event loops
+- 2026-12-18 · The SQLite cache is disposable: a schema change bumps a version and refetches, no data migrations · nothing in it is user-authored except drafts, which come later
