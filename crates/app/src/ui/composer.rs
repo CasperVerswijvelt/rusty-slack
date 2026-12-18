@@ -14,7 +14,7 @@ use super::{
 };
 use rune::{
     El, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, auto_grow, col, edit_access, el,
-    icon, rich, row, spacer, text, text_input,
+    icon, rich, row, spacer, text_input,
 };
 use slack_core::encode_outgoing;
 use std::time::Duration;
@@ -53,12 +53,22 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
 pub(super) fn thread_view(s: &State, t: &Theme) -> Option<El> {
     let thread = s.thread_shown()?;
     let id = thread_composer_id(&thread.channel, &thread.root_ts);
-    Some(build(s, t, Pane::Thread, id, Some(&thread.broadcast_label)))
+    let also_send = (
+        thread.broadcast_label.as_str(),
+        thread.broadcast_target.as_deref(),
+    );
+    Some(build(s, t, Pane::Thread, id, Some(also_send)))
 }
 
 /// One composer. `id` keys its text in `State`; `also_send` is the label of the broadcast
-/// checkbox row of a reply composer.
-fn build(s: &State, t: &Theme, pane: Pane, id: String, also_send: Option<&str>) -> El {
+/// checkbox row of a reply composer and the channel name it bolds.
+fn build(
+    s: &State,
+    t: &Theme,
+    pane: Pane,
+    id: String,
+    also_send: Option<(&str, Option<&str>)>,
+) -> El {
     let v = s.view_state();
     let fallback;
     let edit = match s.composers.get(&id) {
@@ -114,7 +124,9 @@ fn build(s: &State, t: &Theme, pane: Pane, id: String, also_send: Option<&str>) 
         .frame_motion(Motion::size(Motion::MEDIUM))
         .child(strip(t, pre))
         .child(input)
-        .children(also_send.map(|label| also_send_row(s.thread_broadcast, label, t)))
+        .children(
+            also_send.map(|(label, target)| also_send_row(s.thread_broadcast, label, target, t)),
+        )
         .child(bottom_row(t, can_send, pane));
     let outer = match pane {
         Pane::Channel => col()
@@ -140,8 +152,10 @@ fn build(s: &State, t: &Theme, pane: Pane, id: String, also_send: Option<&str>) 
 }
 
 /// The "Also send ..." checkbox row of a reply composer (slack-ui.md "Thread reply composer and
-/// checkbox row"). The label comes from `slack-core`.
-fn also_send_row(checked: bool, label: &str, t: &Theme) -> El {
+/// checkbox row"). The label comes from `slack-core`; the channel name after it is bold.
+fn also_send_row(checked: bool, label: &str, target: Option<&str>, t: &Theme) -> El {
+    let full = format!("{label}{}", target.unwrap_or_default());
+    let bold = target.map(|_| Span::new(label.len(), full.len()).bold());
     // The checked look fades in over the empty box.
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let on = if checked { 1.0 } else { 0.0 };
@@ -165,14 +179,14 @@ fn also_send_row(checked: bool, label: &str, t: &Theme) -> El {
         row()
             .key("thread-broadcast")
             .role("checkbox")
-            .label(label.to_string())
+            .label(full.clone())
             .checked(checked)
             .gap(CHECKBOX_GAP)
             .center_y()
             .radius(CHECKBOX_RADIUS)
             .child(boxed)
             .child(
-                text(label.to_string())
+                rich(full, bold.into_iter().collect())
                     .font(TextStyle::new(CHECKBOX_LABEL_FONT, 400.0))
                     .color(t.text_secondary),
             ),

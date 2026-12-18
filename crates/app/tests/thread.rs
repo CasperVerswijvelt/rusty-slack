@@ -136,7 +136,12 @@ fn reply_count_opens_thread_pane() {
         );
     }
     assert!(info(&rt, "thread-composer-input").is_some());
-    assert!(has_text(&rt, &thread.broadcast_label));
+    let label = format!(
+        "{}{}",
+        thread.broadcast_label,
+        thread.broadcast_target.as_deref().unwrap_or_default()
+    );
+    assert!(has_text(&rt, &label));
     // The composer is focused for the reply.
     let focused = rt
         .elements()

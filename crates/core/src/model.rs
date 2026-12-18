@@ -178,6 +178,7 @@ impl Model {
         let thread = self.thread.as_mut().map(|t| {
             let conv = row(&t.channel);
             let local = local_rows(&self.local, &t.channel, Some(&t.root_ts));
+            let label = conv.map(broadcast_label).unwrap_or_default();
             ThreadView {
                 channel: t.channel.clone(),
                 root_ts: t.root_ts.clone(),
@@ -192,7 +193,8 @@ impl Model {
                         ..ctx
                     },
                 ),
-                broadcast_label: conv.map(broadcast_label).unwrap_or_default(),
+                broadcast_label: label.0,
+                broadcast_target: label.1,
                 last_own_ts: last_own(&t.messages, ctx.self_id),
             }
         });
@@ -273,9 +275,16 @@ impl Model {
     }
 
     /// Replaces local message `id` with `rec`, the message Slack posted. Shown once even when
-    /// it is already there (D33). Returns the thread parent whose reply count went up.
+    /// it is already there (D33). Another row that took its echo shows again. Returns the
+    /// thread parent whose reply count went up.
     pub fn posted(&mut self, id: u64, rec: MessageRecord) -> Option<MessageRecord> {
         self.local.retain(|l| l.id != id);
+        for l in &mut self.local {
+            if l.rec.channel == rec.channel && l.echo.as_deref() == Some(rec.ts.as_str()) {
+                l.echo = None;
+                l.echo_by_text = false;
+            }
+        }
         if self.recent_posts.len() == RECENT_POSTS {
             self.recent_posts.pop_front();
         }
@@ -317,7 +326,8 @@ impl Model {
     /// Hides the pending message the own message `rec` echoes (D33): in its conversation and
     /// thread, the oldest unsent one with the same text (links compared by what they show,
     /// as Slack auto-links), else the oldest unsent one without an echo. A text match also
-    /// takes a row hidden by a fallback echo; that earlier message then shows as sent. The
+    /// takes a row hidden by a fallback echo; that earlier message then shows as sent. Else a
+    /// failed row with the same text is dropped: Slack took it, the answer was lost. The
     /// echo of a message already posted changes nothing.
     pub fn echoed(&mut self, rec: &MessageRecord) {
         if self
@@ -328,14 +338,21 @@ impl Model {
             return;
         }
         let thread = rec.thread_ts.as_deref().filter(|t| *t != rec.ts);
-        let unsent = |l: &Local| {
-            !l.failed && l.rec.channel == rec.channel && l.rec.thread_ts.as_deref() == thread
-        };
+        let here = |l: &Local| l.rec.channel == rec.channel && l.rec.thread_ts.as_deref() == thread;
+        let unsent = |l: &Local| !l.failed && here(l);
         let shown = unlinked(&rec.text);
         let by_text = self
             .local
             .iter()
             .position(|l| unsent(l) && !l.echo_by_text && unlinked(&l.rec.text) == shown);
+        let failed = self
+            .local
+            .iter()
+            .position(|l| l.failed && here(l) && unlinked(&l.rec.text) == shown);
+        if let (None, Some(i)) = (by_text, failed) {
+            self.local.remove(i);
+            return;
+        }
         let at = by_text.or_else(|| {
             self.local
                 .iter()

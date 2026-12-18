@@ -33,6 +33,11 @@ struct Fake {
     post_fails: bool,
     /// `post_message` fails for these texts.
     post_fail_texts: Arc<Mutex<HashSet<String>>>,
+    /// Per call, counted from 0 as calls come in: call `n` waits for a permit of gate `n`.
+    post_call_gates: Vec<Arc<Semaphore>>,
+    /// `post_message` fails for these calls (counted from 0 as calls come in).
+    post_fail_calls: HashSet<usize>,
+    post_calls: AtomicUsize,
     /// When set, `conversation_history` waits for a permit after it is recorded.
     history_gate: Gate,
     /// When set, `replies` waits for a permit after it is recorded.
@@ -128,10 +133,17 @@ impl SlackSource for Fake {
         _reply_broadcast: bool,
     ) -> slack_api::Result<Message> {
         self.call(format!("post {channel} {text}"));
+        let call = self.post_calls.fetch_add(1, Ordering::SeqCst);
         if let Some(g) = &self.post_gate {
             g.acquire().await.unwrap().forget();
         }
-        if self.post_fails || self.post_fail_texts.lock().unwrap().contains(text) {
+        if let Some(g) = self.post_call_gates.get(call) {
+            g.acquire().await.unwrap().forget();
+        }
+        if self.post_fails
+            || self.post_fail_calls.contains(&call)
+            || self.post_fail_texts.lock().unwrap().contains(text)
+        {
             return Err(slack_api::Error::Slack {
                 code: "cant_do_that".into(),
             });
@@ -315,6 +327,9 @@ fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         post_gate: None,
         post_fails: false,
         post_fail_texts: Arc::default(),
+        post_call_gates: Vec::new(),
+        post_fail_calls: HashSet::new(),
+        post_calls: AtomicUsize::new(0),
         history_gate: Arc::default(),
         replies_gate: Arc::default(),
         posted: AtomicUsize::new(0),
@@ -1337,6 +1352,56 @@ async fn own_echo_upgrades_fallback_match_then_failure_drops_row() {
     r.settle().await;
     let v = r.core.view();
     assert_eq!(texts(&v.messages), ["one", "two", "p", "a"]);
+    assert!(v.messages.iter().all(|m| m.send_state == SendState::Sent));
+}
+
+#[tokio::test(start_paused = true)]
+async fn same_text_sends_second_echo_does_not_hide_first_failure() {
+    let (mut f, gw) = fake();
+    let gates = [Arc::new(Semaphore::new(0)), Arc::new(Semaphore::new(0))];
+    f.post_call_gates = gates.to_vec();
+    f.post_fail_calls.insert(0);
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.send(send_text("C1", "x"));
+    r.send(send_text("C1", "x"));
+    r.until(|v| v.messages.len() == 4).await;
+
+    // The second send's echo comes first and takes the first row by text.
+    r.event(new_message("C1", msg(&posted_ts(0), ME, "x")));
+    r.until(|v| v.messages.iter().any(|m| m.ts == posted_ts(0)))
+        .await;
+
+    // The second send is answered, then the first really fails: its text stays.
+    gates[1].add_permits(1);
+    r.settle().await;
+    gates[0].add_permits(1);
+    let v = r
+        .until(|v| v.messages.iter().any(|m| m.send_state == SendState::Failed))
+        .await;
+    assert_eq!(texts(&v.messages), ["one", "two", "x", "x"]);
+    assert_eq!(v.messages[2].ts, posted_ts(0));
+    assert_eq!(v.messages[2].send_state, SendState::Sent);
+    assert_eq!(v.messages[3].send_state, SendState::Failed);
+}
+
+#[tokio::test(start_paused = true)]
+async fn echo_after_failure_clears_failed_row() {
+    let (f, gw) = fake();
+    f.post_fail_texts.lock().unwrap().insert("lost".into());
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.send(send_text("C1", "lost"));
+    r.until(|v| v.messages.iter().any(|m| m.send_state == SendState::Failed))
+        .await;
+
+    // Slack took it after all: its echo replaces the failed row, nothing to retry.
+    r.event(new_message("C1", msg(&posted_ts(5), ME, "lost")));
+    r.until(|v| v.messages.iter().any(|m| m.ts == posted_ts(5)))
+        .await;
+    r.settle().await;
+    let v = r.core.view();
+    assert_eq!(texts(&v.messages), ["one", "two", "lost"]);
     assert!(v.messages.iter().all(|m| m.send_state == SendState::Sent));
 }
 

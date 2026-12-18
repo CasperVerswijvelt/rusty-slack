@@ -1718,19 +1718,29 @@ fn broadcast_label_for_channel_and_dm() {
             v.thread.as_ref().is_some_and(|t| t.channel == ch)
         });
         let t = v.thread.as_ref().unwrap();
-        seen.push((t.title.clone(), t.broadcast_label.clone()));
+        seen.push((
+            t.title.clone(),
+            t.broadcast_label.clone(),
+            t.broadcast_target.clone(),
+        ));
     }
     assert_eq!(
         seen,
         [
-            ("#general".to_string(), "Also send to #general".to_string()),
+            (
+                "#general".to_string(),
+                "Also send to ".to_string(),
+                Some("#general".to_string())
+            ),
             (
                 "Peer U1".to_string(),
-                "Also send as direct message".to_string()
+                "Also send as direct message".to_string(),
+                None
             ),
             (
                 "Peer U1, Peer U2".to_string(),
-                "Also send to the group".to_string()
+                "Also send to the group".to_string(),
+                None
             ),
         ]
     );
@@ -1831,7 +1841,7 @@ fn demo_thread_has_replies() {
         });
         let t = v.thread.as_ref().unwrap();
         assert_eq!(t.rows.len(), count as usize + 1, "parent and its replies");
-        assert_eq!(t.broadcast_label, "Also send to #general");
+        assert_eq!(t.broadcast_target.as_deref(), Some("#general"));
         own |= t.rows.iter().skip(1).any(|r| r.is_own);
         broadcast |= t.rows.iter().any(|r| r.broadcast);
     }

@@ -82,8 +82,10 @@ pub struct ThreadView {
     pub title: String,
     /// Shared with earlier views while unchanged.
     pub rows: Vec<Arc<MessageRow>>,
-    /// The label of the composer's "Also send" checkbox.
+    /// The label of the composer's "Also send" checkbox, then `broadcast_target` in bold.
     pub broadcast_label: String,
+    /// The channel the reply also goes to ("#name"), drawn bold; `None` in a DM or group DM.
+    pub broadcast_target: Option<String>,
     /// The newest reply (or parent) of the signed-in user.
     pub last_own_ts: Option<String>,
 }
@@ -96,14 +98,15 @@ pub(crate) fn title(row: &ChannelRow) -> String {
     }
 }
 
-/// Slack's label for the thread reply checkbox that also posts to the conversation.
-pub(crate) fn broadcast_label(row: &ChannelRow) -> String {
+/// Slack's label for the thread reply checkbox that also posts to the conversation, and the
+/// channel name it bolds.
+pub(crate) fn broadcast_label(row: &ChannelRow) -> (String, Option<String>) {
     match row.kind {
         ChannelKind::Channel | ChannelKind::PrivateChannel => {
-            format!("Also send to #{}", row.name)
+            ("Also send to ".into(), Some(format!("#{}", row.name)))
         }
-        ChannelKind::Im => "Also send as direct message".into(),
-        ChannelKind::Mpim => "Also send to the group".into(),
+        ChannelKind::Im => ("Also send as direct message".into(), None),
+        ChannelKind::Mpim => ("Also send to the group".into(), None),
     }
 }
 

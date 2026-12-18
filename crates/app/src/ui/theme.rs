@@ -264,8 +264,9 @@ pub const REACTION_GAP: f32 = z(3.2);
 pub const REACTION_BAR_GAP: f32 = z(3.2);
 /// Ring 0.8 (own light, hover).
 pub const REACTION_RING: f32 = z(0.8);
-/// Space between the body and the pill row (the measured 19.5 from ascender top wins over 6.4).
-pub const REACTION_BAR_TOP: f32 = z(4.0);
+/// Space between the body and the pill row (the measured 19.5 from ascender top wins over 6.4):
+/// 5.1 puts the pill top 19.5 below the body's ascender top.
+pub const REACTION_BAR_TOP: f32 = z(5.1);
 /// Add-reaction pill: 26 wide, glyph 16.
 pub const REACTION_ADD_W: f32 = z(26.0);
 pub const REACTION_ADD_GLYPH: f32 = z(16.0);
