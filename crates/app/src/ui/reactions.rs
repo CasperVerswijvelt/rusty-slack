@@ -2,12 +2,7 @@
 //! highlighted, click toggles; an add pill at the end of a row that has reactions opens the picker.
 
 use super::{
-    Pane, State,
-    clickable::{clickable, clickable_tx},
-    emoji_picker::Target,
-    icons,
-    motion::Motion,
-    theme::*,
+    Pane, State, clickable::clickable, emoji_picker::Target, icons, motion::Motion, theme::*,
 };
 use rune::{Color, El, TextStyle, Transition, icon, row, text};
 use slack_core::{Command, EmojiRef, MessageRow, ReactionRow};
@@ -109,7 +104,7 @@ fn add_pill(m: &MessageRow, t: &Theme, pane: Pane) -> El {
     let key = add_key(pane, &m.ts);
     let ts = m.ts.clone();
     let anchor = key.clone();
-    clickable_tx(
+    clickable(
         pill_base(t)
             .key(key)
             .role("button")

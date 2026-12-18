@@ -310,9 +310,10 @@ impl Model {
         parent
     }
 
-    /// Hides the pending message the own message `rec` echoes (D33): the oldest unsent one in
-    /// its conversation and thread with the same text. The echo of a message already posted
-    /// changes nothing.
+    /// Hides the pending message the own message `rec` echoes (D33): in its conversation and
+    /// thread, the oldest unsent one with the same text, else the oldest unsent one (Slack may
+    /// rewrite the text, such as auto-linking). The echo of a message already posted changes
+    /// nothing.
     pub fn echoed(&mut self, rec: &MessageRecord) {
         if self
             .recent_posts
@@ -322,13 +323,17 @@ impl Model {
             return;
         }
         let thread = rec.thread_ts.as_deref().filter(|t| *t != rec.ts);
-        let at = self.local.iter().position(|l| {
+        let open = |l: &Local| {
             !l.failed
                 && l.echo.is_none()
                 && l.rec.channel == rec.channel
                 && l.rec.thread_ts.as_deref() == thread
-                && l.rec.text == rec.text
-        });
+        };
+        let at = self
+            .local
+            .iter()
+            .position(|l| open(l) && l.rec.text == rec.text)
+            .or_else(|| self.local.iter().position(open));
         if let Some(i) = at {
             self.local[i].echo = Some(rec.ts.clone());
         }
@@ -418,7 +423,8 @@ impl Model {
     }
 
     /// Another client moved the read cursor of `channel` to `ts` (`*_marked`). Without counts,
-    /// it is unread while its latest message is newer. Returns the conversation.
+    /// it is unread while its latest message is newer. An older cursor counts only as a "Mark
+    /// unread" (unread count above 0); else it is a late echo. Returns the conversation.
     pub fn marked(
         &mut self,
         channel: &str,
@@ -434,11 +440,11 @@ impl Model {
             self.pending_mark = None;
         }
         let c = self.convs.iter_mut().find(|c| c.id == channel)?;
-        // A late echo of an older cursor: the newer one stands.
-        if c.last_read
+        let older = c
+            .last_read
             .as_deref()
-            .is_some_and(|r| ts_num(r) > ts_num(ts))
-        {
+            .is_some_and(|r| ts_num(r) > ts_num(ts));
+        if older && unread_count.is_none_or(|n| n == 0) {
             return None;
         }
         c.last_read = Some(ts.to_string());

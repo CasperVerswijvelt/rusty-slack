@@ -1254,6 +1254,36 @@ async fn late_echo_with_two_in_flight_keeps_second_pending_and_its_failure() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn early_echo_with_rewritten_text_hides_pending_row() {
+    let (mut f, gw) = fake();
+    let gate = Arc::new(Semaphore::new(0));
+    f.post_gate = Some(gate.clone());
+    let sent = "see https://example.com";
+    f.post_fail_texts.lock().unwrap().insert(sent.into());
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.send(send_text("C1", sent));
+    r.until(|v| v.messages.len() == 3).await;
+
+    // Slack auto-links the URL in the echo, before chat.postMessage answers.
+    r.event(new_message(
+        "C1",
+        msg(&posted_ts(0), ME, "see <https://example.com>"),
+    ));
+    let v = r
+        .until(|v| v.messages.last().is_some_and(|m| m.ts == posted_ts(0)))
+        .await;
+    assert_eq!(v.messages.len(), 3);
+
+    // The answer is lost: no failed row beside the real message, nothing to retry.
+    gate.add_permits(1);
+    r.settle().await;
+    let v = r.core.view();
+    assert_eq!(v.messages.len(), 3);
+    assert!(v.messages.iter().all(|m| m.send_state == SendState::Sent));
+}
+
+#[tokio::test(start_paused = true)]
 async fn unknown_conversation_syncs_once_per_few_minutes() {
     let (f, gw) = fake();
     let calls = f.calls.clone();
@@ -1335,4 +1365,37 @@ async fn older_marked_echo_keeps_read_state() {
     r.event(marked(D));
     r.settle().await;
     assert!(!row(&r.core.view(), "C2").unread);
+}
+
+#[tokio::test(start_paused = true)]
+async fn mark_unread_from_another_client_moves_cursor_back() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.event(new_message("C2", msg(D, "U1", "one")));
+    r.event(new_message("C2", msg(E, "U1", "two")));
+    r.until(|v| row(v, "C2").unread).await;
+    r.event(Event::Marked {
+        channel: "C2".into(),
+        ts: E.into(),
+        unread_count: None,
+        mention_count: None,
+    });
+    r.until(|v| !row(v, "C2").unread).await;
+    // "Mark unread" on the phone: the cursor goes back, with counts.
+    r.event(Event::Marked {
+        channel: "C2".into(),
+        ts: D.into(),
+        unread_count: Some(1),
+        mention_count: Some(1),
+    });
+    let v = r.until(|v| row(v, "C2").unread).await;
+    assert_eq!(row(&v, "C2").mentions, 1);
+    // A later echo of the newer cursor still marks it read again.
+    r.event(Event::Marked {
+        channel: "C2".into(),
+        ts: E.into(),
+        unread_count: Some(0),
+        mention_count: Some(0),
+    });
+    r.until(|v| !row(v, "C2").unread).await;
 }

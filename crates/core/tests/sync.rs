@@ -2513,7 +2513,7 @@ fn toggle_reaction_reverts_on_error() {
     let gate = Arc::new(Semaphore::new(0));
     let mut f = writes_fake();
     f.write_gate = Some(gate.clone());
-    f.write_errors.lock().unwrap().insert("react");
+    let errors = f.write_errors.clone();
     let (core, rx) = ready_on(Store::open_in_memory().unwrap(), f, "C1", 2);
     let pills = |v: &ViewState| -> Vec<(String, u32, bool)> {
         v.messages[0]
@@ -2522,24 +2522,31 @@ fn toggle_reaction_reverts_on_error() {
             .map(|r| (r.emoji.name.clone(), r.count, r.mine))
             .collect()
     };
-    for name in ["+1", "tada"] {
+    let toggle = |name: &str| {
         core.send(Command::ToggleReaction {
             channel: "C1".into(),
             ts: HELLO.into(),
             name: name.into(),
-        });
-    }
-    let v = wait_for(&core, &rx, |v| v.messages[0].reactions.len() == 2);
+        })
+    };
+    toggle("+1");
+    gate.add_permits(1);
+    wait_for(&core, &rx, |v| pills(v) == [("+1".to_string(), 2, true)]);
+
+    // Two toggles in flight: taking back +1 fails, adding tada succeeds. Whatever order they
+    // finish in, the failure undoes only its own toggle.
+    errors.lock().unwrap().insert("unreact");
+    toggle("+1");
+    toggle("tada");
+    wait_for(&core, &rx, |v| {
+        pills(v) == [("+1".to_string(), 1, false), ("tada".to_string(), 1, true)]
+    });
+    gate.add_permits(2);
+    let v = wait_for(&core, &rx, |v| matches!(v.status, Status::Error(_)));
     assert_eq!(
         pills(&v),
         [("+1".to_string(), 2, true), ("tada".to_string(), 1, true)]
     );
-    gate.add_permits(2);
-    let v = wait_for(&core, &rx, |v| {
-        v.messages[0].reactions.len() == 1 && v.messages[0].reactions[0].count == 1
-    });
-    assert_eq!(pills(&v), [("+1".to_string(), 1, false)]);
-    assert!(matches!(v.status, Status::Error(_)), "{:?}", v.status);
 }
 
 #[test]

@@ -3,13 +3,8 @@
 //! state and rebuilds no row. It appears at once and fades out over `Motion::SHORT`.
 
 use super::{
-    Pane, State,
-    clickable::{clickable, clickable_tx},
-    emoji_picker::Target,
-    icons,
-    motion::Motion,
-    switcher::appear_now,
-    theme::*,
+    Pane, State, clickable::clickable, emoji_picker::Target, icons, motion::Motion,
+    switcher::appear_now, theme::*,
 };
 use rune::{El, Icon, TextStyle, Tx, col, icon, row, text};
 use rune_kit::{FloatingPlacement, Placement};
@@ -62,7 +57,7 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
             Motion::fade(Motion::INSTANT, Duration::ZERO),
             Motion::fade(Motion::SHORT, Duration::ZERO),
         )
-        .child(clickable_tx(
+        .child(clickable(
             button(
                 format!("{pre}react-{ts}"),
                 "Add reaction",
@@ -119,7 +114,7 @@ pub(super) fn menu(s: &State, t: &Theme) -> Option<El> {
     let item =
         |key: &str, label: &'static str, color, action: fn(&mut State, &mut Tx, Pane, &str)| {
             let ts = ts.clone();
-            clickable_tx(
+            clickable(
                 row()
                     .key(key.to_string())
                     .role("menuitem")

@@ -4,7 +4,7 @@
 
 use super::{
     Pane, State,
-    clickable::{DISABLED, clickable, clickable_tx},
+    clickable::{DISABLED, clickable},
     emoji_picker::Target,
     icons,
     motion::Motion,
@@ -271,7 +271,7 @@ fn plus_button(pre: &str, content: El, t: &Theme) -> El {
 fn emoji_button(pane: Pane, content: El, t: &Theme) -> El {
     let key = format!("{}composer-emoji", pane.prefix());
     let anchor = key.clone();
-    clickable_tx(
+    clickable(
         row()
             .key(key)
             .role("button")
@@ -303,7 +303,7 @@ fn bottom_row(t: &Theme, can_send: bool, pane: Pane) -> El {
     } else {
         tile.child(icon(&icons::SEND, COMPOSER_GLYPH).color(t.send_disabled))
     };
-    let send = clickable_tx(
+    let send = clickable(
         tile,
         t.hover_send,
         can_send.then_some(move |s: &mut State, tx: &mut Tx| s.submit(pane, tx)),

@@ -1,7 +1,7 @@
 //! The delete confirm modal (slack-ui.md "Delete confirm modal") and the buttons it shares with
 //! the inline edit field. A modal shows at once over a scrim and fades out over `Motion::SHORT`.
 
-use super::{State, clickable::clickable_tx, switcher::appear_now, theme::*};
+use super::{State, clickable::clickable, switcher::appear_now, theme::*};
 use rune::{Color, El, TextStyle, Tx, col, row, spacer, text};
 
 /// Key of the Delete button: focused on open, so Enter confirms.
@@ -80,7 +80,7 @@ pub(super) fn button(
     if matches!(kind, Kind::Outline) {
         b = b.border(z(0.8), t.composer_border);
     }
-    clickable_tx(b, hover, Some(action)).press_on_return()
+    clickable(b, hover, Some(action)).press_on_return()
 }
 
 /// The delete confirm and its scrim, while one is asked.
