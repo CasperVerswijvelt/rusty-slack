@@ -10,10 +10,11 @@ mod signin;
 mod switcher;
 pub mod theme;
 
-use rune::{AppHandle, Cx, El, Tx, col, row};
+use rune::{AppHandle, Cx, El, KeyEvent, Tx, col, row};
 use rune_kit::Kit;
 use rune_kit::shell::{PaneState, SplitView};
 use slack_auth::data_dir;
+use slack_core::layout::clamp_sidebar_width;
 use slack_core::{Command, Core, Source, Status, ViewState};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -44,7 +45,10 @@ impl State {
             core: None,
             view: Arc::new(ViewState::default()),
             app,
-            sidebar: PaneState::new(theme::SIDEBAR_W),
+            // Dragging stops at the minimum: a sidebar dragged shut had no way back.
+            sidebar: PaneState::new(theme::SIDEBAR_W)
+                .range(theme::SIDEBAR_MIN_W, theme::SIDEBAR_MAX_W)
+                .auto_collapse(false),
             signin: Signin::Idle,
         };
         if let Some(source) = source {
@@ -115,6 +119,16 @@ fn status_fades(tx: &Tx) -> bool {
     tx.clock() >= motion::Motion::MEDIUM.as_secs_f64()
 }
 
+/// Cmd+Shift+D (Slack's "Hide sidebar") shows or hides the sidebar.
+pub fn on_key(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
+    let m = ev.mods;
+    if ev.is_command('d') && m.shift && !m.alt && !m.ctrl {
+        s.sidebar.toggle();
+        return true;
+    }
+    false
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Follows the macOS appearance; Rune re-runs the view when it changes.
     let dark = cx.system_dark();
@@ -135,6 +149,15 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
             |s: &mut State| &mut s.sidebar,
             sidebar::view(v, t),
         )
+        .pane_motion(motion::Motion::pane())
+        .reduced_motion(motion::Motion::reduced())
+        .on_sidebar_width_change(|s: &mut State, w| {
+            s.sidebar.set_width(clamp_sidebar_width(
+                w,
+                theme::SIDEBAR_MIN_W,
+                theme::SIDEBAR_MAX_W,
+            ));
+        })
         .titlebar(false)
         .flat_main(true)
         .background(Some(t.sidebar_bg))

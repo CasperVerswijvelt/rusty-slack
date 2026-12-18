@@ -49,6 +49,17 @@ Row y (top of each label cap): 121, 175.5, 230, 284.5, 338.5, 393. The two-line 
 
 ## Sidebar (x 56.5 to 274.5)
 
+### Sidebar resize limits
+
+Dragging the divider clamps to a minimum and maximum, and never collapses the sidebar. Hide and show is the separate toggle, Cmd+Shift+D ("Hide sidebar" in `https://slack.com/help/articles/201374536-Slack-keyboard-shortcuts`).
+
+| Limit | Shots' zoom | At 100% | Status |
+|---|---|---|---|
+| Minimum | 160 | 200 | Derived, not sourced |
+| Maximum | 320 | 400 | Derived, not sourced |
+
+Slack publishes no number: its sidebar code is not in the style bundles on `a.slack-edge.com` (checked: `rollup-style-plastic`, `rollup-style-slack-kit-legacy-adapters` and the core JS rollups hold no sidebar width limit) and the help page only says "drag the edge to resize". Derivation: the measured default is 218 (272.5 at 100%); the minimum is about 73% of it, still wide enough for the longest row labels at the 12 pt sidebar font, and the maximum is about 147% of it, a round number that leaves the pane usable in the 1200 wide default window. `theme.rs` scales both by `ZOOM_SCALE` like the rest. Measure on a signed-in client to replace these.
+
 Inner margin: rows and the search field run x 63 to 268 (205 wide), so 6.5 left and right inside the card.
 
 | Item | Value |

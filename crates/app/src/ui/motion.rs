@@ -3,7 +3,8 @@
 //! Every duration the UI uses goes through [`Motion::fade_of`] or [`Motion::move_of`], so Reduce Motion
 //! (the macOS setting) is honoured in one place. A test forbids duration literals elsewhere.
 
-use rune::{Anim, Curve, Cx, Easing};
+use rune::{Anim, Curve, Cx, Easing, Spring};
+use rune_kit::shell::PaneMotion;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -57,5 +58,11 @@ impl Motion {
     /// A size change over `d` on [`Motion::CURVE`].
     pub fn size(d: Duration) -> Anim {
         Anim::new(Curve::tween(Self::move_of(d).as_secs_f32(), Self::CURVE))
+    }
+
+    /// A side pane opening or closing: a spring with no bounce that settles over `MEDIUM`.
+    /// A live drag is not a dock change, so it stays instant.
+    pub fn pane() -> PaneMotion {
+        PaneMotion::new().spring(Spring::new(Self::MEDIUM.as_secs_f32(), 0.0))
     }
 }

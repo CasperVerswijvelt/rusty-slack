@@ -20,6 +20,10 @@ pub const TITLE_BAR_H: f32 = z(32.0);
 pub const RAIL_W: f32 = z(56.0);
 /// "Window and columns", Sidebar card: 218 wide.
 pub const SIDEBAR_W: f32 = z(218.0);
+/// "Sidebar resize limits", minimum: 160 at the shots' zoom (200 at 100%).
+pub const SIDEBAR_MIN_W: f32 = z(160.0);
+/// "Sidebar resize limits", maximum: 320 at the shots' zoom (400 at 100%).
+pub const SIDEBAR_MAX_W: f32 = z(320.0);
 /// "Window and columns", Frame hairline: 0.5. A hairline stays 0.5 at any zoom.
 pub const HAIRLINE: f32 = 0.5;
 

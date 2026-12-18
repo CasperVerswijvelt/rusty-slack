@@ -289,3 +289,7 @@ Round 1 at b89e355 (F1 86fa189, F2 b89e355). Major: sign-in note (cancelled, fai
 ### F6. Controls that don't work yet look disabled
 - [x] Done
 - Ruling (Casper): a control without a working action renders disabled (dimmed with Slack's disabled styling, no hover, arrow cursor) through the clickable wrapper's `None` action; applies now and later. Rail items other than Home use it. Motion slide rule kept as worded.
+
+### F8. Sidebar resize limits
+- [x] Done
+- From Casper's live check: dragging the sidebar fully closed left no way to reopen it. Drag clamps to Slack's min and max widths; Cmd+Shift+D hides and shows it over `Motion::MEDIUM`; a persisted width below the minimum is clamped on load.

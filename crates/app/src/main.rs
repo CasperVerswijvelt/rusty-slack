@@ -16,11 +16,10 @@ fn pick_source() -> Option<Source> {
 }
 
 fn main() {
-    let app = App::new(AppSpec::without_init(
-        "Rusty Slack",
-        (1200.0, 800.0),
-        ui::view,
-    ));
+    let app = App::new(AppSpec {
+        on_key: Some(ui::on_key),
+        ..AppSpec::without_init("Rusty Slack", (1200.0, 800.0), ui::view)
+    });
     let handle = app.handle();
     app.init(move || ui::State::new(Some(handle), pick_source(), system_tz()))
         .run();
