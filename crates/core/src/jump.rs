@@ -43,7 +43,7 @@ pub struct JumpRow {
 }
 
 /// At most `limit` rows. An empty query lists the first [`JUMP_RECENTS`] of `recents` (ids,
-/// most recent first) that exist, or `items` in their order when there are none.
+/// most recent first) that exist, padded with the other `items` in their order up to that many.
 pub fn jump_results(
     query: &str,
     items: &[JumpItem],
@@ -57,16 +57,20 @@ pub fn jump_results(
     let query: Vec<char> = query.trim().to_lowercase().chars().collect();
     let rank = |id: &str| recents.iter().position(|r| r == id);
     if query.is_empty() {
-        let mut recent: Vec<_> = recents
+        let want = JUMP_RECENTS.min(limit);
+        let mut list: Vec<&JumpItem> = recents
             .iter()
             .filter_map(|id| items.iter().find(|i| i.id == *id))
-            .take(JUMP_RECENTS.min(limit))
-            .map(plain)
+            .take(want)
             .collect();
-        if recent.is_empty() {
-            recent = items.iter().take(limit).map(plain).collect();
-        }
-        return recent;
+        // Fewer recents than rows: the rest is sidebar order.
+        let rest: Vec<&JumpItem> = items
+            .iter()
+            .filter(|i| !list.iter().any(|l| l.id == i.id))
+            .take(want - list.len())
+            .collect();
+        list.extend(rest);
+        return list.into_iter().map(plain).collect();
     }
     let mut hits: Vec<(i32, usize, usize, JumpRow)> = items
         .iter()
@@ -186,7 +190,18 @@ mod tests {
         assert_eq!(rows[7].item.id, "C4");
         // An id no longer in the sidebar is skipped.
         let rows = jump_results("", &items(), &recents(&["gone", "C2"]), 10);
-        assert_eq!(ids(&rows), ["C2"]);
+        assert_eq!(ids(&rows)[0], "C2");
+    }
+
+    #[test]
+    fn jump_pads_recents_with_sidebar_order() {
+        let many: Vec<_> = (0..12)
+            .map(|i| item(&format!("C{i}"), &format!("c{i}")))
+            .collect();
+        let rows = jump_results("", &many, &recents(&["C5", "gone", "C2"]), 10);
+        assert_eq!(ids(&rows), ["C5", "C2", "C0", "C1", "C3", "C4", "C6", "C7"]);
+        // The limit still caps it.
+        assert_eq!(jump_results("", &many, &recents(&["C5"]), 3).len(), 3);
     }
 
     #[test]

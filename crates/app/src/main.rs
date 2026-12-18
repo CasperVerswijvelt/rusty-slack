@@ -16,7 +16,8 @@ fn main() {
         ..AppSpec::without_init("Rusty Slack", (1200.0, 800.0), ui::view)
     });
     let handle = Some(app.handle());
-    // `init` never waits on I/O: the Keychain read and the cache open run on Core's thread.
+    // `init` waits on no Keychain or cache: those run on Core's thread. It reads only the small
+    // settings file.
     app.init(move || {
         let tz = system_tz();
         match KeychainStore::new() {
@@ -32,7 +33,9 @@ fn main() {
         }
     })
     .on_visibility(ui::on_visibility)
-    // Drafts still waiting out their delay are written before the app exits.
+    // Drafts still waiting out their delay are written before the app exits. Rune skips the
+    // cleanup hook on a session end, so `on_quit` flushes too (each wait is bounded by core).
+    .on_quit(|s: &mut ui::State, _| s.flush_drafts())
     .on_quit_cleanup(Duration::from_secs(3), |s: &mut ui::State, cleanup, _| {
         s.flush_drafts();
         cleanup.finish();

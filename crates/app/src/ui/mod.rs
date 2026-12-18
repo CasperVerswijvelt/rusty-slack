@@ -193,7 +193,10 @@ impl State {
         tz: chrono_tz::Tz,
     ) -> State {
         let mut s = State::new(app, None, tz);
-        s.settings = Settings::load(&data_dir);
+        // A snap always renders at 100%, whatever zoom is saved.
+        if !std::env::args().any(|a| a == "--snap") {
+            s.settings = Settings::load(&data_dir);
+        }
         s.settings_dir = Some(data_dir.clone());
         let core = Core::launch(data_dir, sessions, tz, downloads_dir(), s.wake());
         s.set_core(core);
@@ -929,12 +932,13 @@ pub fn on_visibility(_: &mut State, visible: bool, tx: &mut Tx) {
 
 /// Cmd+Shift+D (Slack's "Hide sidebar") shows or hides the sidebar; Cmd+. (Slack's "Hide the
 /// right sidebar") closes the thread pane.
-pub fn on_key(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
+pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let m = ev.mods;
     if ev.key == Key::Escape && m == Mods::NONE {
         return s.mark_read_on_esc();
     }
-    if hide_right_sidebar(s, ev) {
+    // Rune skips the window's key preview while nothing has focus: the global keys run here too.
+    if hide_right_sidebar(s, ev) || global_keys(s, ev, tx) {
         return true;
     }
     if ev.is_command('d') && m.shift && !m.alt && !m.ctrl {

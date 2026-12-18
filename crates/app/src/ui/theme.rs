@@ -401,7 +401,9 @@ tokens! {
     /// Toolbar glyph: F `#616061`, dark derived.
     toolbar_glyph: Tok::solid(0x616061, 0xb9babd),
     /// Behind a modal: `base-overlay`.
-    scrim: Tok { light: 0x1d1c1db3, dark: 0x10121499 },
+    scrim: Tok { light: 0x1d1c1db3, dark: 0x101214cc },
+    /// Drop shadow of the quick switcher: black at 30%.
+    modal_shadow: Tok { light: 0x0000004d, dark: 0x0000004d },
     /// Primary button fill: `base-inv-hgl-2`, dark `presence_active`.
     primary_bg: Tok::solid(0x007a5a, 0x177e56),
     /// Rail count, "Unread mentions" pill.

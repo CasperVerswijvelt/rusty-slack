@@ -2,7 +2,7 @@
 //! ranks is `slack_core::jump_results`; this draws the rows and moves the selection. It shows at
 //! once and fades out over `Motion::SHORT`, like every popover.
 
-use super::{State, avatar, clickable::clickable, icons, switcher::appear_now, theme::*};
+use super::{Pane, State, avatar, clickable::clickable, icons, switcher::appear_now, theme::*};
 use rune::{
     Color, El, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon,
     rich, row, text, text_input,
@@ -16,18 +16,29 @@ pub(super) const INPUT_KEY: &str = "quick-switcher-input";
 const W: f32 = 560.0;
 const TOP: f32 = 96.0;
 const RADIUS: f32 = 10.0;
-const FIELD_H: f32 = 52.0;
+const FIELD_H: f32 = 56.0;
 const FIELD_FONT: f32 = 17.0;
-const ROW_H: f32 = 34.0;
+const ROW_H: f32 = 40.0;
 const ROW_FONT: f32 = 15.0;
 const ROW_RADIUS: f32 = 6.0;
-const GLYPH: f32 = 22.0;
+const GLYPH: f32 = 24.0;
+/// The channel and lock glyphs, centred in the `GLYPH` cell.
+const MARK: f32 = 16.0;
 const PAD: f32 = 12.0;
 
 /// The open switcher.
 pub(super) struct Jump {
     query: TextEdit,
     selected: usize,
+    /// The pane whose composer had focus when it opened: it gets the focus back.
+    from: Pane,
+}
+
+impl Jump {
+    /// The selected row, kept inside `n` rows (the one place the index is clamped).
+    fn selected_in(&self, n: usize) -> usize {
+        self.selected.min(n.saturating_sub(1))
+    }
 }
 
 impl State {
@@ -38,20 +49,27 @@ impl State {
         }
         self.menu = None;
         self.picker = None;
+        let thread_focused = super::pane_info(&self.view, Pane::Thread)
+            .is_some_and(|p| self.composers.get(&p.id).is_some_and(|c| c.focused));
         for c in self.composers.values_mut() {
             c.focused = false;
         }
         self.jump = Some(Jump {
             query: TextEdit::default(),
             selected: 0,
+            from: if thread_focused {
+                Pane::Thread
+            } else {
+                Pane::Channel
+            },
         });
         tx.focus(INPUT_KEY, true);
     }
 
-    /// Closes the switcher; the focus goes back to the composer.
+    /// Closes the switcher; the focus goes back to the composer it came from.
     fn close_switcher(&mut self) {
-        if self.jump.take().is_some() {
-            self.focus_composer(super::Pane::Channel);
+        if let Some(j) = self.jump.take() {
+            self.focus_composer(j.from);
         }
     }
 
@@ -69,24 +87,28 @@ impl State {
     fn jump_move(&mut self, down: bool) {
         let n = self.jump_rows().len();
         if let (Some(j), true) = (&mut self.jump, n > 0) {
-            j.selected = if down {
-                (j.selected + 1) % n
-            } else {
-                (j.selected + n - 1) % n
-            };
+            let at = j.selected_in(n);
+            j.selected = if down { (at + 1) % n } else { (at + n - 1) % n };
         }
     }
 
-    /// Opens conversation `id` and closes the switcher.
+    /// Opens conversation `id` and closes the switcher. On the open conversation nothing else
+    /// refocuses, so the composer gets the focus back; another conversation focuses its own.
     fn jump_to(&mut self, id: String) {
-        self.jump = None;
+        let same = self.view.selected.as_deref() == Some(id.as_str());
+        if same {
+            self.close_switcher();
+        } else {
+            self.jump = None;
+        }
         self.command(Command::OpenChannel(id));
     }
 
     /// Enter: the selected row.
     fn jump_enter(&mut self) {
-        let i = self.jump.as_ref().map_or(0, |j| j.selected);
-        if let Some(r) = self.jump_rows().into_iter().nth(i) {
+        let rows = self.jump_rows();
+        let i = self.jump.as_ref().map_or(0, |j| j.selected_in(rows.len()));
+        if let Some(r) = rows.into_iter().nth(i) {
             self.jump_to(r.item.id);
         }
     }
@@ -103,7 +125,7 @@ impl State {
 pub(super) fn modal(s: &State, t: &Theme) -> Option<El> {
     let j = s.jump.as_ref()?;
     let rows = s.jump_rows();
-    let selected = j.selected.min(rows.len().saturating_sub(1));
+    let selected = j.selected_in(rows.len());
     let field = text_input(&j.query, TextStyle::new(FIELD_FONT, 400.0))
         .key(INPUT_KEY)
         .grow(1.0)
@@ -157,6 +179,7 @@ pub(super) fn modal(s: &State, t: &Theme) -> Option<El> {
         .radius(RADIUS)
         .fill(t.pane_bg)
         .border(z(0.8), t.popup_ring)
+        .shadow(18.0, 48.0, t.modal_shadow)
         .child(header)
         .child(el().w_full().h(1.0).fill(t.divider))
         .child(col().w_full().px(PAD / 2.0).py(PAD / 2.0).child(list))
@@ -181,19 +204,20 @@ fn result_row(s: &State, t: &Theme, r: &JumpRow, selected: bool) -> El {
         (t.text_body, Color::TRANSPARENT)
     };
     let glyph = match r.item.kind {
-        JumpKind::Channel => text("#").font(TextStyle::new(ROW_FONT, 400.0)).color(ink),
-        JumpKind::PrivateChannel => icon(&icons::LOCK, GLYPH - 8.0).color(ink),
+        JumpKind::Channel => text("#").font(TextStyle::new(MARK, 400.0)).color(ink),
+        JumpKind::PrivateChannel => icon(&icons::LOCK, MARK).color(ink),
         JumpKind::Dm | JumpKind::GroupDm => avatar::tile(
             s,
             r.item.avatar.as_ref(),
             initial(&r.item.label),
             GLYPH,
-            4.0,
+            z(3.0),
             11.0,
             (t.badge_text, t.badge_bg),
         ),
     };
-    // Matched characters are bold; an unread conversation is bold throughout.
+    // Matched characters are bold, the rest regular, so a match shows on an unread or selected row
+    // too.
     let label = r.item.label.as_str();
     let byte = |ci: usize| label.char_indices().nth(ci).map_or(label.len(), |(b, _)| b);
     let spans: Vec<Span> = r
@@ -201,7 +225,6 @@ fn result_row(s: &State, t: &Theme, r: &JumpRow, selected: bool) -> El {
         .iter()
         .map(|&ci| Span::new(byte(ci), byte(ci + 1)).bold())
         .collect();
-    let weight = if r.item.unread { 700.0 } else { 400.0 };
     let id = r.item.id.clone();
     let line = row()
         .key(format!("jump-{}", r.item.id))
@@ -217,7 +240,7 @@ fn result_row(s: &State, t: &Theme, r: &JumpRow, selected: bool) -> El {
         .child(row().w(GLYPH).center().child(glyph))
         .child(
             rich(label.to_string(), spans)
-                .font(TextStyle::new(ROW_FONT, weight))
+                .font(TextStyle::new(ROW_FONT, 400.0))
                 .color(ink)
                 .truncate(),
         );
