@@ -349,6 +349,10 @@ tokens! {
     /// Placeholder, timestamp.
     text_tertiary: Tok::solid(0x5e5d60, 0x9a9b9e),
     divider: Tok { light: 0x5e5d6021, dark: 0x797c814d },
+    /// Edge of an image preview, over the image: black at 12%, white at 14% in dark.
+    preview_edge: Tok { light: 0x0000001f, dark: 0xffffff24 },
+    /// Outline of a secondary button: `otl-pry`.
+    border_strong: Tok::solid(0x7c7a7f, 0x797c81),
     link: Tok::solid(0x1264a3, 0x2ba5ce),
     /// Focus ring, primary button.
     accent_blue: Tok::solid(0x1264a3, 0x0a77a7),

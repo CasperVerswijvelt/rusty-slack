@@ -29,6 +29,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("emoji-picker-composer", emoji_picker_composer),
     ("design-images", design_images),
     ("design-file-card", design_file_card),
+    ("design-file-card-disabled", design_file_card_disabled),
 ];
 
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
@@ -44,6 +45,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "emoji-picker-composer",
     "design-images",
     "design-file-card",
+    "design-file-card-disabled",
 ];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {
@@ -305,6 +307,26 @@ fn design_file_card(rt: &mut Runtime<State>) {
         .clone();
     rt.update(|_, tx| tx.scroll_into_view(ts));
     settle_images(rt);
+}
+
+/// The same card with a downloads folder and the file already downloaded: the dimmed button.
+fn design_file_card_disabled(rt: &mut Runtime<State>) {
+    design_file_card(rt);
+    let ids: Vec<String> = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .flat_map(|m| m.files.iter())
+        .filter(|f| f.preview.is_none())
+        .map(|f| f.id.clone())
+        .collect();
+    rt.state.edit_view(|v| {
+        v.can_download = true;
+        for id in ids {
+            v.downloads.insert(id, slack_core::DownloadState::Done);
+        }
+    });
 }
 
 /// A few simulated events: a new message in the open channel, others turn unread.

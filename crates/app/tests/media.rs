@@ -205,6 +205,25 @@ fn undecodable_image_keeps_the_placeholder() {
     assert_eq!(asks(&rt), 1);
 }
 
+/// One more draw and wake that touches no avatar: handles drawn before it age by an epoch.
+fn age(rt: &mut Runtime<State>, decoy: &MediaKey) {
+    rt.state.image_size(decoy);
+    rt.state.refresh();
+}
+
+fn avatar_keys(rt: &Runtime<State>) -> Vec<MediaKey> {
+    let mut keys: Vec<MediaKey> = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .filter_map(|m| m.avatar.clone())
+        .collect();
+    keys.sort_by(|a, b| a.0.cmp(&b.0));
+    keys.dedup();
+    keys
+}
+
 #[test]
 fn image_handles_are_evicted() {
     let mut rt = runtime();
@@ -212,17 +231,66 @@ fn image_handles_are_evicted() {
     wait(&mut rt, "avatars", |s| {
         s.images_settled() && s.image_counts().0 > 2
     });
-    let all = rt.state.image_counts().0;
-    // Below one avatar: all but the last drawn go.
+    let decoy = MediaKey("demo:decoy".into());
+    // Below one avatar, and drawn two epochs ago: all go.
     rt.state.set_image_budget(1);
-    assert_eq!(rt.state.image_counts().0, 1);
-    // They load again from core when drawn.
+    age(&mut rt, &decoy);
+    age(&mut rt, &decoy);
+    assert_eq!(rt.state.image_counts().0, 0);
+}
+
+#[test]
+fn visible_images_are_never_evicted() {
+    let mut rt = runtime();
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    wait(&mut rt, "avatars", |s| {
+        s.images_settled() && s.image_counts().0 > 2
+    });
+    let all = rt.state.image_counts().0;
+    let asked = rt.state.media_requests().len();
+    // Far under what the visible set needs: it stays, and nothing is decoded again.
+    rt.state.set_image_budget(1);
+    for _ in 0..5 {
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        rt.state.refresh();
+    }
+    assert_eq!(rt.state.image_counts().0, all);
+    assert_eq!(rt.state.media_requests().len(), asked);
+}
+
+#[test]
+fn evicted_image_reloads_without_extra_wake() {
+    let mut rt = runtime();
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    wait(&mut rt, "avatars", |s| {
+        s.images_settled() && s.image_counts().0 > 2
+    });
+    let good = avatar_keys(&rt).remove(0);
+    let decoy = MediaKey("demo:decoy".into());
+    rt.state.set_image_budget(1);
+    age(&mut rt, &decoy);
+    age(&mut rt, &decoy);
+    assert!(rt.state.image_counts().0 == 0, "evicted");
     rt.state.set_image_budget(64 * 1024 * 1024);
-    rt.invalidate();
-    for _ in 0..3 {
+    let asked = |rt: &Runtime<State>| {
+        rt.state
+            .media_requests()
+            .iter()
+            .filter(|k| **k == good)
+            .count()
+    };
+    let before = asked(&rt);
+    // Core holds the bytes: the next draw loads them itself. No refresh, as no core wake comes.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while rt.state.image_size(&good).is_none() {
+        assert!(
+            Instant::now() < deadline,
+            "the evicted avatar never came back"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+        rt.invalidate();
         rt.frame(1.0 / 60.0);
     }
-    wait(&mut rt, "reload", |s| {
-        s.images_settled() && s.image_counts().0 >= all
-    });
+    assert_eq!(asked(&rt), before, "no LoadMedia round trip");
 }

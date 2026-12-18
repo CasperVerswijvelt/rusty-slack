@@ -27,8 +27,8 @@ use rune_kit::root;
 use rune_kit::shell::{PaneState, SplitView};
 use slack_auth::{SessionStore, data_dir};
 use slack_core::{
-    Command, Core, MediaKey, MessageRow, SendState, Source, Status, ThreadView, ViewState,
-    composer_key, edit_changed, encode_outgoing,
+    Command, Core, MediaKey, MediaState, MessageRow, SendState, Source, Status, ThreadView,
+    ViewState, composer_key, edit_changed, encode_outgoing,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -423,7 +423,11 @@ impl State {
     /// The decoded image of `key`; asks core for it the first time.
     fn image(&self, key: &MediaKey) -> Option<Image> {
         let generation = self.core.as_ref().map_or(0, Core::media_generation);
-        self.media.image(generation, key, || {
+        let ready = || match self.core.as_ref()?.media(key)? {
+            MediaState::Ready(bytes) => Some(bytes),
+            _ => None,
+        };
+        self.media.image(generation, key, ready, || {
             if let Some(core) = &self.core {
                 core.send(Command::LoadMedia(key.clone()));
             }

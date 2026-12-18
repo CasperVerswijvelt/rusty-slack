@@ -6,13 +6,16 @@
 //! before launch), so the next build asks again. A key that failed (core, or the decode) stays a
 //! placeholder until core's retry interval has passed, then the next build that draws it asks
 //! again. Handles not drawn for a while go once their decoded size passes a budget; the next
-//! draw loads them again from core.
+//! draw loads them again from the bytes core still holds, in the same build, and only asks core
+//! when it has none. A handle drawn in the last two draw epochs is never evicted: if the visible
+//! set alone is over the budget, it stays over.
 
 use rune::{GpuBudget, Image, ImageCache};
 use slack_core::{Core, MEDIA_RETRY_AFTER, MediaKey, MediaState};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::sync::Arc;
 use std::time::Instant;
 
 /// Decoded textures kept on the GPU across frames: a screenful of previews and avatars.
@@ -25,6 +28,8 @@ struct Loaded {
     img: Image,
     /// The draw tick it was last asked for: the LRU order.
     used: u64,
+    /// The draw epoch it was last asked for.
+    epoch: u64,
 }
 
 impl Loaded {
@@ -58,6 +63,9 @@ pub(super) struct Media {
     generation: Cell<u64>,
     /// Counts draws: stamps `Loaded::used`.
     tick: Cell<u64>,
+    /// Counts the wakes that followed a draw: a handle drawn in this or the previous one stays.
+    epoch: Cell<u64>,
+    drawn: Cell<bool>,
     budget: Cell<usize>,
 }
 
@@ -70,6 +78,8 @@ impl Default for Media {
             failed: RefCell::default(),
             generation: Cell::new(0),
             tick: Cell::new(0),
+            epoch: Cell::new(0),
+            drawn: Cell::new(false),
             budget: Cell::new(IMAGE_BUDGET),
         }
     }
@@ -86,18 +96,23 @@ impl Media {
         self.generation.set(u64::MAX);
     }
 
-    /// The image for `key` once it is decoded. Otherwise asks for it, once (`send` runs then;
-    /// `generation` is core's media generation), and gives `None`.
+    /// The image for `key` once it is decoded. Otherwise loads it from `ready` (the bytes core
+    /// holds, if any) or asks for it, once (`send` runs then; `generation` is core's media
+    /// generation), and gives `None`.
     pub(super) fn image(
         &self,
         generation: u64,
         key: &MediaKey,
+        ready: impl FnOnce() -> Option<Arc<[u8]>>,
         send: impl FnOnce(),
     ) -> Option<Image> {
         let tick = self.tick.get() + 1;
         self.tick.set(tick);
+        self.drawn.set(true);
+        let epoch = self.epoch.get();
         if let Some(l) = self.images.borrow_mut().get_mut(key) {
             l.used = tick;
+            l.epoch = epoch;
             return l.img.size().is_some().then(|| l.img.clone());
         }
         let retry = match self.failed.borrow().get(key) {
@@ -106,6 +121,23 @@ impl Media {
             None => false,
         };
         if let Entry::Vacant(v) = self.pending.borrow_mut().entry(key.clone()) {
+            // Core still has the bytes (evicted here only): no round trip, so no wake is needed.
+            if let Some(cache) = &*self.cache.borrow()
+                && let Some(bytes) = ready()
+            {
+                let img = cache.load(bytes);
+                img.warm();
+                self.images.borrow_mut().insert(
+                    key.clone(),
+                    Loaded {
+                        img,
+                        used: tick,
+                        epoch,
+                    },
+                );
+                self.evict();
+                return None;
+            }
             v.insert(Ask { generation, retry });
             self.failed.borrow_mut().remove(key);
             send();
@@ -116,8 +148,12 @@ impl Media {
     /// Takes what core has finished since the last call. True when an image changed.
     pub(super) fn refresh(&self, core: &Core) -> bool {
         let mut changed = self.reap_decode_errors();
+        if self.drawn.replace(false) {
+            self.epoch.set(self.epoch.get() + 1);
+        }
         let generation = core.media_generation();
         if self.pending.borrow().is_empty() && generation == self.generation.get() {
+            self.evict();
             return changed;
         }
         self.generation.set(generation);
@@ -141,9 +177,10 @@ impl Media {
                         let img = cache.load(bytes);
                         img.warm();
                         let used = self.tick.get();
+                        let epoch = self.epoch.get();
                         self.images
                             .borrow_mut()
-                            .insert(key.clone(), Loaded { img, used });
+                            .insert(key.clone(), Loaded { img, used, epoch });
                         changed = true;
                         false
                     }
@@ -172,14 +209,16 @@ impl Media {
         !bad.is_empty()
     }
 
-    /// Drops the least recently drawn handles while the decoded total is over the budget, never
-    /// the last one.
+    /// Drops the least recently drawn handles while the decoded total is over the budget. A
+    /// handle drawn in this or the previous draw epoch stays, even over the budget.
     fn evict(&self) {
+        let keep_from = self.epoch.get().saturating_sub(1);
         let mut images = self.images.borrow_mut();
         let mut total: usize = images.values().map(Loaded::bytes).sum();
-        while total > self.budget.get() && images.len() > 1 {
+        while total > self.budget.get() {
             let Some(key) = images
                 .iter()
+                .filter(|(_, l)| l.epoch < keep_from)
                 .min_by_key(|(_, l)| l.used)
                 .map(|(k, _)| k.clone())
             else {

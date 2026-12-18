@@ -32,7 +32,8 @@ fn preview(s: &State, f: &FileRow, p: &ImagePreview, t: &Theme) -> El {
         .key(format!("preview-{}", f.id))
         .w(z(p.display_w as f32))
         .h(z(p.display_h as f32))
-        .my(z(3.0))
+        .mt(z(4.0))
+        .mb(z(3.0))
         .radius(CARD_RADIUS);
     let b = match s.image(&p.key) {
         Some(img) => b.pixels_fit(img.pixels(), SurfaceFit::Fill),
@@ -42,7 +43,7 @@ fn preview(s: &State, f: &FileRow, p: &ImagePreview, t: &Theme) -> El {
     b.child(
         el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .radius(CARD_RADIUS)
-            .border(1.0, t.divider),
+            .border(1.0, t.preview_edge),
     )
 }
 
@@ -107,10 +108,11 @@ fn download_button(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane
         row()
             .key(format!("download-{}", f.id))
             .role("button")
-            .px(z(8.0))
-            .py(z(3.0))
+            .h(z(28.0))
+            .px(z(10.0))
+            .center_y()
             .radius(z(4.0))
-            .border(HAIRLINE, t.divider)
+            .border(1.0, t.border_strong)
             .child(
                 text(label)
                     .font(TextStyle::new(SECONDARY_FONT, 600.0))
