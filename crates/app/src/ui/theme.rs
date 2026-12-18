@@ -88,6 +88,10 @@ pub const MESSAGE_HEADER_H: f32 = z(42.5);
 /// "Message pane, Day separator": in-list row height 40 (derived, unmeasured).
 pub const DAY_SEPARATOR_H: f32 = z(40.0);
 
+/// Opacity of a control without a working action. Slack dims a disabled control to 0.67
+/// (`.c-tabs__tab--disabled`), the same in light and dark. See `slack-ui.md`, "Disabled controls".
+pub const DISABLED_OPACITY: f32 = 0.67;
+
 /// One colour token: its light and dark value as `0xRRGGBBAA`.
 #[derive(Clone, Copy)]
 struct Tok {

@@ -220,6 +220,14 @@ Source A = `https://a.slack-edge.com/bv1-13/rollup-style-slack-kit-legacy-adapte
 | `tab_underline` | #83388a | #e3ceeb | Derived, same reason: A `aubergine-70`, B dark `aubergine-90` |
 | `scrim` | #1d1c1db3 | #10121499 | Sourced: A/B `base-overlay` |
 
+### Disabled controls
+
+Source B (`https://a.slack-edge.com/bv1-13/rollup-style-plastic.8db7be83cce4c4ea.min.css`, selectors looked up by name) styles disabled controls with a dimmed opacity, not a colour, the same in both modes: `.c-tabs__tab.c-tabs__tab--disabled{cursor:not-allowed;opacity:.67;filter:grayscale()}`, `.ts_toggle.disabled{opacity:.5}`, `.btn_attachment:disabled .emoji-outer{opacity:.4}`; disabled menu items use text at 70% (`.menu ul li.disabled a{color:#1d1c1db3;cursor:default}`). Slack publishes no `--dt_color-*` disabled token in A or B.
+
+| Token | Light | Dark | Status and source |
+|---|---|---|---|
+| `DISABLED_OPACITY` (text, icons, tiles on the pane, rail and sidebar) | 0.67 | 0.67 | Derived: the navigation-tab value in B (`c-tabs__tab--disabled`), the closest match to a rail or sidebar item. Applied to the whole control, so the fill dims with its text. The grayscale filter is skipped (our rail is white on aubergine) and the cursor is the arrow by Casper's ruling, not Slack's not-allowed |
+
 Ramp for reuse (A light / B dark): `aubergine-0` #f9edff / #200221, `-10` #f4daff / #431349, `-60` #a350af / #bc80ce, `-70` #83388a / #cfa1de, `-80` #611f69 / #d8bae1, `-90` #4a154b / #e3ceeb, `-100` #39063a / #efe1f5. Brand aubergine #4a154b (A `brand-core-aubergine`).
 
 Legacy 10 colour theme string for Slack's built-in "Aubergine" (C), in the order column background, menu hover background, active item, active item text, hover item, text, active presence, mention badge, top nav background, top nav text:

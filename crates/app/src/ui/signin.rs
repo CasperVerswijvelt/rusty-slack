@@ -12,7 +12,6 @@ use slack_auth::{
     Error, KeychainStore, SessionStore, StoredSession, helper_path, run_signin_helper,
 };
 use slack_core::{Source, Status};
-use std::time::Duration;
 
 impl State {
     /// Runs the helper off the UI thread, saves the sessions, then starts `Core` on the first team.
@@ -76,7 +75,6 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
         .fill(t.accent_blue)
         // The button resizes to its label; the label fades through so it never overflows.
         .frame_motion(Motion::size(Motion::MEDIUM))
-        .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO))
         .clip_x()
         .child(fade_through(
             id,
@@ -84,13 +82,8 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
                 .font(TextStyle::new(z(13.0), 600.0))
                 .color(t.sidebar_selected_text),
         ));
-    if running {
-        button = button.opacity(0.6);
-    } else {
-        button = clickable(button, t.hover_accent)
-            .focusable(true)
-            .on_press(|s: &mut State| s.sign_in());
-    }
+    let action = (!running).then_some(|s: &mut State| s.sign_in());
+    button = clickable(button, t.hover_accent, action);
     let note = match &s.signin {
         Signin::Cancelled => Some((
             "note-cancelled",

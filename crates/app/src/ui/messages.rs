@@ -93,14 +93,13 @@ fn banner(key: &'static str, msg: &str, fill: Color, color: Color, t: &Theme) ->
                 .py(z(2.0))
                 .radius(z(4.0))
                 .fill(t.pane_bg)
-                .focusable(true)
-                .on_press(|s: &mut State| s.retry())
                 .child(
                     text("Try again")
                         .font(TextStyle::new(SECONDARY_FONT, 600.0))
                         .color(t.text_strong),
                 ),
             t.hover_pane,
+            Some(|s: &mut State| s.retry()),
         ))
 }
 

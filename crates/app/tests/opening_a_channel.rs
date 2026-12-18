@@ -101,3 +101,22 @@ fn sidebar_rows_scroll_in_a_short_window() {
         "wheel brings the last row into view: {after}"
     );
 }
+
+/// A control without an action (a rail item that is not built yet) does nothing when clicked.
+#[test]
+fn disabled_control_ignores_press() {
+    let mut rt = demo_runtime();
+    let before = (
+        rt.state.view_state().selected.clone(),
+        rt.state.view_state().channel_title.clone(),
+    );
+    rt.click("rail-DMs");
+    rt.click("workspace-tile");
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+    let after = (
+        rt.state.view_state().selected.clone(),
+        rt.state.view_state().channel_title.clone(),
+    );
+    assert_eq!(after, before);
+}

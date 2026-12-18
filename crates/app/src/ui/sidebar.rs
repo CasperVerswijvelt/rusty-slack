@@ -1,7 +1,7 @@
 //! The sidebar: workspace name, then the sections and rows `slack-core` ordered.
 
 use super::{State, clickable::clickable, icons, theme::*};
-use rune::{Cursor, El, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
+use rune::{Color, El, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
 use slack_core::{ChannelKind, ChannelRow, SidebarSection, Status, ViewState, badge_text, initial};
 
 const PLACEHOLDER_ROWS: usize = 10;
@@ -131,8 +131,6 @@ fn channel_row(r: &ChannelRow, selected: bool, t: &Theme) -> El {
         .pl(CHANNEL_TEXT_INSET - GLYPH_W)
         .pr(z(8.0))
         .radius(SIDEBAR_ROW_RADIUS)
-        .focusable(true)
-        .on_press(move |s: &mut State| s.open_channel(&id))
         .child(row().w(GLYPH_W).center_y().child(glyph))
         .child(
             text(r.name.clone())
@@ -144,11 +142,13 @@ fn channel_row(r: &ChannelRow, selected: bool, t: &Theme) -> El {
                 .truncate(),
         )
         .child(spacer());
-    line = if selected {
-        line.fill(t.sidebar_selected_bg).cursor(Cursor::Pointer)
+    let hover = if selected {
+        line = line.fill(t.sidebar_selected_bg);
+        Color::TRANSPARENT
     } else {
-        clickable(line, t.hover_sidebar)
+        t.hover_sidebar
     };
+    line = clickable(line, hover, Some(move |s: &mut State| s.open_channel(&id)));
     if r.mentions > 0 {
         line = line.child(
             row()
