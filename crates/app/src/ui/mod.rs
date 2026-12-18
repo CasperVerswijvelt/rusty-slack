@@ -20,6 +20,7 @@ mod switcher;
 pub mod theme;
 mod thread;
 
+use crate::notify::{NoopNotifier, Notifier};
 use rune::{
     AppHandle, Cx, El, Image, ImageCache, Key, KeyEvent, Mods, TextEdit, Tx, Waker, col, row,
 };
@@ -116,6 +117,8 @@ pub struct State {
     settings_dir: Option<PathBuf>,
     /// The `SaveDraft` commands sent, when a test asked for the record.
     sent_drafts: Vec<Command>,
+    /// Where `Core`'s notifications go: a no-op until the app installs the real one.
+    notifier: Arc<dyn Notifier>,
 }
 
 /// The inline edit field of one message.
@@ -176,6 +179,7 @@ impl State {
             settings: Settings::default(),
             settings_dir: None,
             sent_drafts: Vec::new(),
+            notifier: Arc::new(NoopNotifier),
         };
         if let Some(source) = source {
             s.start_core(source, tz, downloads);
@@ -329,7 +333,35 @@ impl State {
 
     fn window_focus(&mut self, focused: bool) {
         self.window_focused = focused;
+        self.command(Command::WindowFocus(focused));
         self.report_read();
+    }
+
+    /// Where notifications go from now on.
+    pub fn set_notifier(&mut self, notifier: Arc<dyn Notifier>) {
+        self.notifier = notifier;
+    }
+
+    /// A notification was clicked: open its conversation, and its thread when it has one. The
+    /// caller brings the window forward.
+    pub fn notification_clicked(&mut self, channel: &str, thread_ts: Option<&str>) {
+        self.jump = None;
+        self.command(Command::OpenChannel(channel.to_string()));
+        if let Some(ts) = thread_ts {
+            self.command(Command::OpenThread {
+                channel: channel.to_string(),
+                ts: ts.to_string(),
+            });
+        }
+    }
+
+    /// Posts what `Core` raised since the last wake.
+    fn post_notifications(&self) {
+        if let Some(core) = &self.core {
+            for n in core.take_notifications() {
+                self.notifier.post(&n);
+            }
+        }
     }
 
     /// Tells `Core` whether the open conversation shows its newest message: only when that
@@ -419,6 +451,7 @@ impl State {
         if let Some(core) = &self.core {
             self.media.refresh(core);
         }
+        self.post_notifications();
     }
 
     /// `AppSpec.setup`: a finished decode wakes the app and rebuilds the view, which then draws

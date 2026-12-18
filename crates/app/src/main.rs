@@ -1,7 +1,7 @@
 //! Rune UI only: draws `slack-core` view data and sends commands.
 
 use rune::{App, AppSpec};
-use rusty_slack::{system_tz, ui};
+use rusty_slack::{notify, system_tz, ui};
 use slack_auth::KeychainStore;
 use slack_core::Source;
 use std::time::Duration;
@@ -20,7 +20,10 @@ fn main() {
     // settings file.
     app.init(move || {
         let tz = system_tz();
-        match KeychainStore::new() {
+        // The only place the real notifier can be built (never in tests or under Claude Code).
+        let args: Vec<String> = std::env::args().collect();
+        let notifier = notify::notifier_for(|k| std::env::var_os(k), &args, handle.clone());
+        let mut state = match KeychainStore::new() {
             _ if demo => ui::State::with_downloads(
                 handle,
                 Some(Source::Demo { live }),
@@ -30,7 +33,9 @@ fn main() {
             Ok(store) => ui::State::launch(handle, store.data_dir().to_path_buf(), store, tz),
             // No data directory: the sign-in screen.
             Err(_) => ui::State::new(handle, None, tz),
-        }
+        };
+        state.set_notifier(notifier);
+        state
     })
     .on_visibility(ui::on_visibility)
     // Drafts still waiting out their delay are written before the app exits. Rune skips the

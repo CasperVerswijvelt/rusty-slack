@@ -1659,3 +1659,15 @@ async fn first_dm_from_new_person_notifies() {
         .collect();
     assert_eq!(got, [("Newbie", "D9"), ("#C9", "C9")]);
 }
+
+#[tokio::test(start_paused = true)]
+async fn duplicate_message_notifies_once() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.event(new_message("D1", msg(C, "U1", "ping")));
+    // The same message again, as after a reconnect.
+    r.event(new_message("D1", msg(C, "U1", "ping")));
+    r.event(new_message("D1", msg(D, "U1", "next")));
+    r.settle().await;
+    assert_eq!(r.core.take_notifications().len(), 2);
+}

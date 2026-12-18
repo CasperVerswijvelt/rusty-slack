@@ -2970,6 +2970,19 @@ version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=f3cee293cb21811a1c86791a64a5d9657577ac18#f3cee293cb21811a1c86791a64a5d9657577ac18"
 
 [[package]]
+name = "rune-notify"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=f3cee293cb21811a1c86791a64a5d9657577ac18#f3cee293cb21811a1c86791a64a5d9657577ac18"
+dependencies = [
+ "js-sys",
+ "rune-core",
+ "rune-dbus",
+ "rune-objc",
+ "rune-win32",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "rune-objc"
 version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=f3cee293cb21811a1c86791a64a5d9657577ac18#f3cee293cb21811a1c86791a64a5d9657577ac18"
@@ -3455,6 +3468,7 @@ dependencies = [
  "directories",
  "rune",
  "rune-kit",
+ "rune-notify",
  "serde_json",
  "slack-auth",
  "slack-core",

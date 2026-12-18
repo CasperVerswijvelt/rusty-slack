@@ -74,6 +74,9 @@ pub(crate) struct Model {
     pub unfocused: bool,
     /// When the demo's live events last notified.
     pub demo_notified: Option<Instant>,
+    /// The (channel, ts) of the latest notified messages: a message delivered again (after a
+    /// reconnect) does not notify twice.
+    pub notified: VecDeque<(String, String)>,
 }
 
 /// A latest-page (`thread`: `None`) or thread refetch in flight. Messages that arrive while it

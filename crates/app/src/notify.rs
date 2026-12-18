@@ -1,0 +1,129 @@
+//! System notifications. The real sink (`rune-notify`) exists only in a run a person started:
+//! under Claude Code, in a snap, in tests and in a headless run the sink is a no-op (the first
+//! real post raises the macOS permission prompt).
+
+use crate::ui::State;
+use rune::AppHandle;
+use slack_core::Notification;
+use std::ffi::OsString;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// Where notifications go. A click comes back through [`State::notification_clicked`].
+pub trait Notifier: Send + Sync {
+    fn post(&self, n: &Notification);
+    /// Whether this posts to the system.
+    fn is_real(&self) -> bool {
+        false
+    }
+}
+
+/// Drops every notification.
+pub struct NoopNotifier;
+
+impl Notifier for NoopNotifier {
+    fn post(&self, _: &Notification) {}
+}
+
+/// Keeps what was posted, for tests. Clones share the record.
+#[derive(Clone, Default)]
+pub struct RecordingNotifier(Arc<Mutex<Vec<Notification>>>);
+
+impl RecordingNotifier {
+    pub fn posted(&self) -> Vec<Notification> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+impl Notifier for RecordingNotifier {
+    fn post(&self, n: &Notification) {
+        self.0.lock().unwrap().push(n.clone());
+    }
+}
+
+/// Posts through `rune-notify`. Only [`notifier_for`] builds one.
+struct RealNotifier {
+    next_id: AtomicU64,
+}
+
+impl RealNotifier {
+    /// Routes clicks to the UI thread: bring the window forward, open the conversation.
+    fn new(app: AppHandle<State>) -> Self {
+        rune_notify::on_click(move |click| {
+            let Some(channel) = click.get("channel").map(str::to_string) else {
+                return;
+            };
+            let thread = click.get("thread_ts").map(str::to_string);
+            app.update(move |s, _| {
+                rune_notify::bring_to_front();
+                s.notification_clicked(&channel, thread.as_deref());
+            });
+        });
+        RealNotifier {
+            next_id: AtomicU64::new(0),
+        }
+    }
+}
+
+impl Notifier for RealNotifier {
+    fn post(&self, n: &Notification) {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let mut note = rune_notify::Notification::new(format!("msg-{id}"), &n.title)
+            .body(&n.body)
+            .info("channel", &n.channel)
+            .sound(true);
+        if let Some(ts) = &n.thread_ts {
+            note = note.info("thread_ts", ts);
+        }
+        rune_notify::post(&note);
+    }
+
+    fn is_real(&self) -> bool {
+        true
+    }
+}
+
+/// Whether this run may post to the system: `CLAUDECODE` unset, no `--snap`, and `RUNE_NOTIFY`
+/// not `memory` (Rune's headless mode).
+pub fn real_allowed(env: impl Fn(&str) -> Option<OsString>, args: &[String]) -> bool {
+    env("CLAUDECODE").is_none()
+        && !env("RUNE_NOTIFY").is_some_and(|v| v == "memory")
+        && !args.iter().any(|a| a == "--snap")
+}
+
+/// The notifier for this run: real only when [`real_allowed`] and there is a window handle to
+/// deliver clicks to; otherwise a no-op.
+pub fn notifier_for(
+    env: impl Fn(&str) -> Option<OsString>,
+    args: &[String],
+    app: Option<AppHandle<State>>,
+) -> Arc<dyn Notifier> {
+    match app {
+        Some(app) if real_allowed(env, args) => Arc::new(RealNotifier::new(app)),
+        _ => Arc::new(NoopNotifier),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env<'a>(set: &'a [&'a str]) -> impl Fn(&str) -> Option<OsString> + 'a {
+        move |k| {
+            set.contains(&k)
+                .then(|| OsString::from(if k == "RUNE_NOTIFY" { "memory" } else { "1" }))
+        }
+    }
+
+    #[test]
+    fn notifier_is_noop_under_claude_code() {
+        let none: [String; 0] = [];
+        assert!(real_allowed(env(&[]), &none));
+        assert!(!real_allowed(env(&["CLAUDECODE"]), &none));
+        assert!(!real_allowed(env(&["RUNE_NOTIFY"]), &none));
+        assert!(!real_allowed(env(&[]), &["--snap".to_string()]));
+        // Without a window handle, or when not allowed, nothing real is built.
+        assert!(!notifier_for(env(&[]), &none, None).is_real());
+        assert!(!notifier_for(env(&["CLAUDECODE"]), &none, None).is_real());
+    }
+}
