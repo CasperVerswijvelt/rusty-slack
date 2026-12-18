@@ -220,7 +220,7 @@ Model: opus
 - Acceptance: tests green; `scripts/run --demo --snap` output unchanged with live off.
 
 ### A1. Composer
-- [ ] Done
+- [x] Done
 
 - Files: `crates/app/src/ui/{composer.rs (new), messages.rs, mod.rs, theme.rs, icons.rs}`, `crates/app/tests/composer.rs`, `crates/app/tests/scenes.rs` (D24 harness, first scenes).
 - UI check: user goal: write and send a message without leaving the keyboard. States: empty (placeholder, Send disabled), typing (Send enabled, field grows, size change over `SHORT` to `MEDIUM` token per motion.md), long (12 lines then scrolls), sending (pending row dimmed), failed (row shows "Not sent", Retry, Remove). Shared components: `clickable`, theme tokens, Rune `text_input` + `auto_grow`; new `composer` component (no existing one).

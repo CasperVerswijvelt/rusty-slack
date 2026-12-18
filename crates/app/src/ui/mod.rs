@@ -1,6 +1,7 @@
 //! The window: workspace rail, sidebar and message pane. Draws `slack-core` view data.
 
 mod clickable;
+mod composer;
 mod icons;
 mod messages;
 pub mod motion;
@@ -10,11 +11,12 @@ mod signin;
 mod switcher;
 pub mod theme;
 
-use rune::{AppHandle, Cx, El, KeyEvent, Tx, col, row};
+use rune::{AppHandle, Cx, El, KeyEvent, TextEdit, Tx, col, row};
 use rune_kit::Kit;
 use rune_kit::shell::{PaneState, SplitView};
 use slack_auth::{SessionStore, data_dir};
-use slack_core::{Command, Core, Source, Status, ViewState};
+use slack_core::{Command, Core, Source, Status, ViewState, encode_outgoing};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use theme::{TITLE_BAR_H, Theme};
@@ -35,6 +37,10 @@ pub struct State {
     app: Option<AppHandle<State>>,
     sidebar: PaneState,
     signin: Signin,
+    /// Composer text per conversation id: app UI state, kept while the app runs.
+    composers: HashMap<String, TextEdit>,
+    /// Every command sent to `Core`, when a test asked for the record.
+    sent: Option<Vec<Command>>,
 }
 
 impl State {
@@ -49,6 +55,8 @@ impl State {
                 .range(theme::SIDEBAR_MIN_W, theme::SIDEBAR_MAX_W)
                 .auto_collapse(false),
             signin: Signin::Idle,
+            composers: HashMap::new(),
+            sent: None,
         };
         if let Some(source) = source {
             s.start_core(source, tz);
@@ -86,8 +94,18 @@ impl State {
     }
 
     fn set_core(&mut self, core: Core) {
-        self.view = core.view();
+        self.take_view(core.view());
         self.core = Some(core);
+    }
+
+    /// Takes a published view. A conversation that just opened gets its composer focused (D18).
+    fn take_view(&mut self, view: Arc<ViewState>) {
+        if view.selected != self.view.selected
+            && let Some(id) = &view.selected
+        {
+            self.composer_mut(id).focused = true;
+        }
+        self.view = view;
     }
 
     /// Wakes the UI through `AppHandle` (callable from any thread) to take `Core`'s latest view.
@@ -111,8 +129,8 @@ impl State {
 
     /// Takes the latest published view from `Core`.
     pub fn refresh(&mut self) {
-        if let Some(core) = &self.core {
-            self.view = core.view();
+        if let Some(view) = self.core.as_ref().map(|c| c.view()) {
+            self.take_view(view);
         }
     }
 
@@ -121,11 +139,70 @@ impl State {
         &self.view
     }
 
-    /// Asks `Core` to sync again (the "Try again" buttons).
-    pub fn retry(&self) {
+    /// Sends `cmd` to `Core`.
+    fn command(&mut self, cmd: Command) {
         if let Some(core) = &self.core {
-            core.send(Command::Refresh);
+            core.send(cmd.clone());
         }
+        if let Some(sent) = &mut self.sent {
+            sent.push(cmd);
+        }
+    }
+
+    /// Asks `Core` to sync again (the "Try again" buttons).
+    pub fn retry(&mut self) {
+        self.command(Command::Refresh);
+    }
+
+    /// The composer text of conversation `id`.
+    fn composer_mut(&mut self, id: &str) -> &mut TextEdit {
+        self.composers.entry(id.to_string()).or_default()
+    }
+
+    /// Enter or the Send button: sends the open composer's text and clears it. Blank text does
+    /// nothing. Your own message jumps the list to the bottom, at once (D18).
+    fn submit_composer(&mut self, tx: &mut Tx) {
+        let Some(channel) = self.view.selected.clone() else {
+            return;
+        };
+        let edit = self.composer_mut(&channel);
+        if encode_outgoing(&edit.text).is_none() {
+            return;
+        }
+        let text = edit.text.clone();
+        edit.clear();
+        self.command(Command::Send {
+            channel,
+            thread_ts: None,
+            text,
+            broadcast: false,
+        });
+        tx.scroll_to_bottom_instant(messages::LIST_KEY);
+    }
+
+    /// The text in the open conversation's composer.
+    pub fn composer_text(&self) -> &str {
+        let id = self.view.selected.as_deref().unwrap_or_default();
+        self.composers.get(id).map_or("", |e| e.text.as_str())
+    }
+
+    /// Starts recording every command sent to `Core`, for tests.
+    #[doc(hidden)]
+    pub fn record_commands(&mut self) {
+        self.sent = Some(Vec::new());
+    }
+
+    /// The commands recorded since [`State::record_commands`].
+    #[doc(hidden)]
+    pub fn sent_commands(&self) -> &[Command] {
+        self.sent.as_deref().unwrap_or_default()
+    }
+
+    /// Changes the view in place, until the next publish. Tests and scene snaps use it to show
+    /// a state `Core` cannot be made to produce on demand (a failed send).
+    #[doc(hidden)]
+    pub fn edit_view(&mut self, f: impl FnOnce(&mut ViewState)) {
+        f(Arc::make_mut(&mut self.view));
     }
 
     /// Asks `Core` to open a channel; the result arrives through the wake-up.
@@ -166,7 +243,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 fn main_window(s: &State, t: &Theme, dark: bool) -> El {
     let v = &s.view;
     let kit = Kit::neutral(dark);
-    let split = SplitView::new(messages::pane(v, t))
+    let split = SplitView::new(messages::pane(v, t, composer::view(s, t)))
         .sidebar(
             &s.sidebar,
             |s: &mut State| &mut s.sidebar,

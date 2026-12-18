@@ -5,7 +5,7 @@
 //! `Motion::SHORT`. Colours and the dimming are theme tokens.
 
 use super::{State, motion::Motion, theme::DISABLED_OPACITY};
-use rune::{Color, Cursor, El};
+use rune::{Color, Cursor, El, Tx};
 use std::time::Duration;
 
 /// The action of a control that does not work yet: it renders disabled.
@@ -15,6 +15,26 @@ pub const DISABLED: Option<fn(&mut State)> = None;
 /// element's own fill. `None` renders the disabled state instead. A control that is already the
 /// current choice passes `Color::TRANSPARENT` as `hover`.
 pub fn clickable(e: El, hover: Color, action: Option<impl Fn(&mut State) + 'static>) -> El {
+    let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
+    let e = e.opacity_motion(fade);
+    match action {
+        Some(action) => e
+            .opacity(1.0)
+            .cursor(Cursor::Pointer)
+            .hover(hover)
+            .hover_motion(fade, fade)
+            .focusable(true)
+            .on_press(action),
+        None => e.opacity(DISABLED_OPACITY).disabled(true),
+    }
+}
+
+/// [`clickable`] for an action that also needs the transaction (focus, scroll).
+pub fn clickable_tx(
+    e: El,
+    hover: Color,
+    action: Option<impl Fn(&mut State, &mut Tx) + 'static>,
+) -> El {
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let e = e.opacity_motion(fade);
     match action {

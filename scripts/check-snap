@@ -28,6 +28,9 @@ DOC_VALUES = [
 DOC_INPUTS = {
     "gutter": r"\| Left gutter \| (\d+(?:\.\d+)?)",
     "gap": r"\| Avatar to text gap \| (\d+(?:\.\d+)?)",
+    # The composer under the list: the scan of message rows stops above it.
+    "composer_h": r"\| Box \| x [\d.]+ to [\d.]+ \([\d.]+ wide\), y [\d.]+ to [\d.]+ \((\d+(?:\.\d+)?) tall\)",
+    "composer_margin": r"(\d+(?:\.\d+)?) above the card bottom",
 }
 
 
@@ -129,7 +132,8 @@ def measure(path, scale, zoom, inp):
         not near(s.px(text_x + dx, yy), pane, 2) for dx in range(0, 300, 2)
     )
     tops, inside = [], False
-    for k in range(int(100 * scale), s.h):
+    list_bottom = s.h - int((inp["composer_h"] + inp["composer_margin"] + 2) * zoom * scale)
+    for k in range(int(100 * scale), list_bottom):
         on = ink(k / scale)
         if on and not inside:
             tops.append(k / scale)
@@ -139,7 +143,9 @@ def measure(path, scale, zoom, inp):
         if 25 < b - a < 45:
             pitches[round((b - a) * 2) / 2] = pitches.get(round((b - a) * 2) / 2, 0) + 1
     assert pitches, "no continuation rows found"
-    cont = max(pitches, key=lambda k: (pitches[k], k))
+    # Pitches land in neighbouring half-pixel buckets, so a bucket counts its neighbours too.
+    near_count = lambda k: sum(v for kk, v in pitches.items() if abs(kk - k) <= 0.5)
+    cont = max(pitches, key=lambda k: (near_count(k), pitches[k], k))
     return {
         "rail width": rail_w,
         "sidebar width": sidebar_w,

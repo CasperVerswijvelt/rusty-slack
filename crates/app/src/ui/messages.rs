@@ -11,12 +11,16 @@ use rune::{
     Color, El, GrowthSpec, Link, LinkPaint, ScrollSpec, Span as Run, Spring, TextStyle, col, el,
     rich, row, spacer, text,
 };
-use slack_core::{MessageRow, Span, Status, ViewState, initial, reply_label};
+use slack_core::{Command, MessageRow, SendState, Span, Status, ViewState, initial, reply_label};
 use std::borrow::Cow;
 
 const PLACEHOLDER_ROWS: usize = 8;
 
-pub(super) fn pane(v: &ViewState, t: &Theme) -> El {
+/// Key of the message list's scroll viewport.
+pub(super) const LIST_KEY: &str = "message-list";
+
+/// `composer` sits under the list: the open conversation's, when there is one.
+pub(super) fn pane(v: &ViewState, t: &Theme, composer: Option<El>) -> El {
     let mut c = col()
         .key("pane")
         .w_full()
@@ -58,7 +62,7 @@ pub(super) fn pane(v: &ViewState, t: &Theme) -> El {
             .key("banner-slot")
             .w_full(),
     );
-    c.child(
+    c = c.child(
         // Opening a channel swaps its content instantly, on purpose: Slack switches channels
         // without a fade. State changes inside one channel (loading to messages) fade through.
         instant(
@@ -70,7 +74,8 @@ pub(super) fn pane(v: &ViewState, t: &Theme) -> El {
         .min_h(0.0)
         // Moves with the banner above it: same start, curve and duration.
         .frame_motion(Motion::size(Motion::MEDIUM)),
-    )
+    );
+    c.children(composer)
 }
 
 fn banner(key: &'static str, msg: &str, fill: Color, color: Color, t: &Theme) -> El {
@@ -142,6 +147,7 @@ fn body_content(v: &ViewState, t: &Theme) -> (&'static str, El) {
     let list = col()
         .w_full()
         .grow(1.0)
+        .key(LIST_KEY)
         .scroll(ScrollSpec::stick_bottom())
         .child(
             col()
@@ -230,22 +236,59 @@ fn message(m: &MessageRow, t: &Theme) -> El {
                 .color(t.link),
         );
     }
+    if let (SendState::Failed, Some(id)) = (m.send_state, m.local_id) {
+        text_col = text_col.child(failed_line(id, t));
+    }
     let (top, bottom) = if m.show_header {
         (z(6.5), 0.0)
     } else {
         (z(3.15), z(3.15))
     };
-    c.child(
-        row()
-            .w_full()
-            .items_start()
-            .px(GUTTER)
-            .gap(AVATAR_GAP)
-            .pt(top)
-            .pb(bottom)
-            .child(lead)
-            .child(text_col),
-    )
+    let mut line = row()
+        .w_full()
+        .items_start()
+        .px(GUTTER)
+        .gap(AVATAR_GAP)
+        .pt(top)
+        .pb(bottom)
+        .child(lead)
+        .child(text_col);
+    // Sending: dimmed until the real message replaces it (D7).
+    if m.send_state == SendState::Pending {
+        line = line.opacity(PENDING_OPACITY);
+    }
+    c.child(line)
+}
+
+/// "Not sent" with Retry and Remove under a message that failed to send (D7).
+fn failed_line(local_id: u64, t: &Theme) -> El {
+    let font = TextStyle::new(SECONDARY_FONT, 600.0);
+    let action = |label: &'static str, key: String, cmd: Command| {
+        clickable(
+            row()
+                .key(key)
+                .role("button")
+                .px(z(4.0))
+                .radius(z(3.0))
+                .child(text(label).font(font).color(t.link)),
+            t.hover_pane,
+            Some(move |s: &mut State| s.command(cmd.clone())),
+        )
+    };
+    row()
+        .gap(z(6.0))
+        .center_y()
+        .child(text("Not sent").font(font).color(t.danger))
+        .child(action(
+            "Retry",
+            format!("retry-{local_id}"),
+            Command::RetrySend { local_id },
+        ))
+        .child(action(
+            "Remove",
+            format!("remove-{local_id}"),
+            Command::DiscardFailed { local_id },
+        ))
 }
 
 fn day_separator(day: &str, t: &Theme) -> El {
@@ -395,7 +438,7 @@ mod tests {
     /// The body keeps touching the banner while the banner appears: same start, curve and duration.
     #[test]
     fn body_moves_with_the_banner() {
-        let view = |v: &ViewState, _: &mut rune::Cx<ViewState>| pane(v, &Theme::new(true));
+        let view = |v: &ViewState, _: &mut rune::Cx<ViewState>| pane(v, &Theme::new(true), None);
         let mut rt = Runtime::new(
             ViewState::default(),
             view,
