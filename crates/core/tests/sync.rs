@@ -50,6 +50,14 @@ struct Fake {
     user_calls: Arc<Mutex<Vec<String>>>,
     in_flight: Arc<AtomicUsize>,
     max_in_flight: Arc<AtomicUsize>,
+    /// `conversations.replies` pages by thread ts; cursor "p<n>" asks for page n.
+    threads: HashMap<String, Vec<HistoryPage>>,
+    /// When set, every thread has more: each page holds `limit` new replies.
+    endless_threads: bool,
+    /// `replies` calls as "channel ts cursor".
+    replies_calls: Arc<Mutex<Vec<String>>>,
+    /// When set, `replies` waits for a permit.
+    replies_gate: Option<Arc<Semaphore>>,
 }
 
 /// A real transport error: a connection to a closed local port.
@@ -130,6 +138,48 @@ impl SlackSource for Fake {
             has_more: false,
             next_cursor: None,
         }))
+    }
+    async fn replies(
+        &self,
+        channel: &str,
+        ts: &str,
+        limit: u32,
+        cursor: Option<&str>,
+    ) -> slack_api::Result<HistoryPage> {
+        if let Some(g) = &self.replies_gate {
+            g.acquire().await.unwrap().forget();
+        }
+        self.replies_calls
+            .lock()
+            .unwrap()
+            .push(format!("{channel} {ts} {}", cursor.unwrap_or("-")));
+        let n: usize = cursor.map_or(0, |c| c.trim_start_matches('p').parse().unwrap());
+        if self.endless_threads {
+            let parent = api_msg(ts, "U1", "parent");
+            let base: u64 = ts.split('.').next().unwrap().parse().unwrap();
+            let replies = (0..limit as u64).map(|i| {
+                let k = n as u64 * limit as u64 + i + 1;
+                Message {
+                    thread_ts: Some(ts.into()),
+                    ..api_msg(&format!("{}.000100", base + k), "U2", &format!("r{k}"))
+                }
+            });
+            return Ok(HistoryPage {
+                messages: std::iter::once(parent).chain(replies).collect(),
+                has_more: true,
+                next_cursor: Some(format!("p{}", n + 1)),
+            });
+        }
+        Ok(self
+            .threads
+            .get(ts)
+            .and_then(|p| p.get(n))
+            .cloned()
+            .unwrap_or(HistoryPage {
+                messages: vec![],
+                has_more: false,
+                next_cursor: None,
+            }))
     }
     fn set_api_base(&self, api_base: url::Url) {
         self.api_bases.lock().unwrap().push(api_base.to_string());
@@ -255,6 +305,10 @@ fn fake(auth: AuthResult) -> Fake {
         user_calls: Arc::default(),
         in_flight: Arc::default(),
         max_in_flight: Arc::default(),
+        threads: HashMap::new(),
+        endless_threads: false,
+        replies_calls: Arc::default(),
+        replies_gate: None,
     }
 }
 
@@ -994,7 +1048,7 @@ fn demo_start_is_complete_and_selects_firehose() {
     let tx = Mutex::new(tx);
     let core = Core::start(
         std::env::temp_dir(),
-        Source::Demo,
+        Source::Demo { live: false },
         chrono_tz::Europe::Brussels,
         move || {
             let _ = tx.lock().unwrap().send(());
@@ -1379,4 +1433,371 @@ fn self_id_loaded_from_cache_and_auth_test() {
     let v = wait_for(&core, &rx, |v| v.messages.get(1).is_some_and(|r| r.is_own));
     assert!(!v.messages[0].is_own);
     assert_eq!(v.last_own_ts.as_deref(), Some("1700000060.000100"));
+}
+
+/// A thread page: parent first, then replies oldest first, as Slack returns them.
+fn thread_page(parent: &str, replies: &[(&str, &str, &str)], more: Option<&str>) -> HistoryPage {
+    let parent = Message {
+        thread_ts: Some(parent.into()),
+        reply_count: replies.len() as u32,
+        ..api_msg(parent, "U1", "parent")
+    };
+    let replies = replies.iter().map(|(ts, u, text)| Message {
+        thread_ts: Some(parent.ts.clone()),
+        ..api_msg(ts, u, text)
+    });
+    HistoryPage {
+        messages: std::iter::once(parent.clone()).chain(replies).collect(),
+        has_more: more.is_some(),
+        next_cursor: more.map(Into::into),
+    }
+}
+
+fn thread_texts(v: &ViewState) -> Vec<String> {
+    let t = v.thread.as_ref().expect("a thread view");
+    t.rows
+        .iter()
+        .flat_map(|r| &r.spans)
+        .map(|s| match s {
+            Span::Text { text, .. } => text.clone(),
+            other => format!("{other:?}"),
+        })
+        .collect()
+}
+
+const ROOT: &str = "1700000100.000100";
+
+#[test]
+fn open_thread_fetches_replies_and_publishes_thread_view() {
+    let store = cached_store();
+    store
+        .put_messages(
+            "C1",
+            &[
+                MessageRecord {
+                    thread_ts: Some(ROOT.into()),
+                    reply_count: 1,
+                    ..cached_msg("C1", ROOT, "parent")
+                },
+                MessageRecord {
+                    thread_ts: Some(ROOT.into()),
+                    ..cached_msg("C1", "1700000110.000100", "stale")
+                },
+            ],
+        )
+        .unwrap();
+    let gate = Arc::new(Semaphore::new(0));
+    let mut f = fake(AuthResult::Ok);
+    f.replies_gate = Some(gate.clone());
+    f.threads.insert(
+        ROOT.into(),
+        vec![thread_page(
+            ROOT,
+            &[
+                ("1700000120.000100", "U2", "one"),
+                ("1700000130.000100", "U9", "two"),
+            ],
+            None,
+        )],
+    );
+    f.users.insert("U9".into(), user("U9", "Nine"));
+    let (core, rx) = start(store, f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    core.send(Command::OpenThread {
+        channel: "C1".into(),
+        ts: ROOT.into(),
+    });
+    // The cache first.
+    let v = wait_for(&core, &rx, |v| v.thread.is_some());
+    assert_eq!(thread_texts(&v), ["parent", "stale"]);
+    let t = v.thread.as_ref().unwrap();
+    assert_eq!((t.channel.as_str(), t.root_ts.as_str()), ("C1", ROOT));
+    assert_eq!(t.title, "#general");
+
+    gate.add_permits(1);
+    let v = wait_for(&core, &rx, |v| {
+        v.thread.as_ref().is_some_and(|t| t.rows.len() == 3)
+    });
+    assert_eq!(thread_texts(&v), ["parent", "one", "two"]);
+    let authors: Vec<_> = v
+        .thread
+        .as_ref()
+        .unwrap()
+        .rows
+        .iter()
+        .map(|r| r.author.clone())
+        .collect();
+    assert_eq!(authors[2], "Nine", "unknown reply authors are fetched");
+
+    core.send(Command::CloseThread);
+    wait_for(&core, &rx, |v| v.thread.is_none());
+
+    // Stored with `replace_thread`: the next open shows the fetched replies from the cache.
+    core.send(Command::OpenThread {
+        channel: "C1".into(),
+        ts: ROOT.into(),
+    });
+    let v = wait_for(&core, &rx, |v| v.thread.is_some());
+    assert_eq!(thread_texts(&v), ["parent", "one", "two"]);
+}
+
+#[test]
+fn thread_pages_until_done_capped_at_1000() {
+    let mut f = fake(AuthResult::Ok);
+    f.threads.insert(
+        ROOT.into(),
+        vec![
+            thread_page(ROOT, &[("1700000120.000100", "U2", "one")], Some("p1")),
+            thread_page(ROOT, &[("1700000130.000100", "U2", "two")], None),
+        ],
+    );
+    let calls = f.replies_calls.clone();
+    let (core, rx) = start(Store::open_in_memory().unwrap(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    core.send(Command::OpenThread {
+        channel: "C1".into(),
+        ts: ROOT.into(),
+    });
+    let v = wait_for(&core, &rx, |v| {
+        v.thread.as_ref().is_some_and(|t| t.rows.len() == 3)
+    });
+    assert_eq!(thread_texts(&v), ["parent", "one", "two"]);
+    assert_eq!(
+        *calls.lock().unwrap(),
+        [format!("C1 {ROOT} -"), format!("C1 {ROOT} p1")]
+    );
+
+    let mut f = fake(AuthResult::Ok);
+    f.endless_threads = true;
+    let calls = f.replies_calls.clone();
+    let (core, rx) = start(Store::open_in_memory().unwrap(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    core.send(Command::OpenThread {
+        channel: "C1".into(),
+        ts: ROOT.into(),
+    });
+    let v = wait_for(&core, &rx, |v| {
+        v.thread.as_ref().is_some_and(|t| t.rows.len() > 1)
+    });
+    let rows = &v.thread.as_ref().unwrap().rows;
+    assert_eq!(rows.len(), 1001, "the parent and the first 1000 replies");
+    assert_eq!(rows[1000].ts, "1700001100.000100");
+    let n = calls.lock().unwrap().len();
+    assert!((1..=10).contains(&n), "{n} pages");
+    // Commands run in order: once C2 shows, no page is still being fetched for the thread.
+    core.send(Command::OpenChannel("C2".into()));
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+    assert_eq!(calls.lock().unwrap().len(), n, "paging stopped at the cap");
+}
+
+#[test]
+fn thread_rows_group_like_channel_rows() {
+    let mut f = fake(AuthResult::Ok);
+    let mut page = thread_page(
+        ROOT,
+        &[
+            ("1700000120.000100", "U2", "a"),
+            ("1700000150.000100", "U2", "b"),
+            ("1700000200.000100", "U0", "mine"),
+            ("1700000900.000100", "U0", "later"),
+        ],
+        None,
+    );
+    page.messages[1].reactions = vec![slack_api::Reaction {
+        name: "+1".into(),
+        count: 2,
+        users: vec!["U2".into(), "U0".into()],
+    }];
+    page.messages[4].subtype = Some("thread_broadcast".into());
+    f.threads.insert(ROOT.into(), vec![page]);
+    let (core, rx) = start(Store::open_in_memory().unwrap(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    core.send(Command::OpenThread {
+        channel: "C1".into(),
+        ts: ROOT.into(),
+    });
+    let v = wait_for(&core, &rx, |v| {
+        v.thread.as_ref().is_some_and(|t| t.rows.len() == 5)
+    });
+    let t = v.thread.as_ref().unwrap();
+    let headers: Vec<_> = t.rows.iter().map(|r| r.show_header).collect();
+    assert_eq!(headers, [true, true, false, true, true]);
+    let own: Vec<_> = t.rows.iter().map(|r| r.is_own).collect();
+    assert_eq!(own, [false, false, false, true, true]);
+    assert!(t.rows[1].reactions[0].mine);
+    assert!(t.rows[4].broadcast);
+    assert!(t.rows.iter().all(|r| !r.new_divider));
+    assert_eq!(t.last_own_ts.as_deref(), Some("1700000900.000100"));
+}
+
+#[test]
+fn broadcast_label_for_channel_and_dm() {
+    let mut f = fake(AuthResult::Ok);
+    let mut group = api_conv("G1", "mpdm-me--u1--u2-1", ApiKind::Mpim, None);
+    group.members = vec!["U0".into(), "U1".into(), "U2".into()];
+    f.boot.is_open.push("G1".into());
+    f.boot.mpims.push(group);
+    let (core, rx) = start(Store::open_in_memory().unwrap(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    let mut seen = Vec::new();
+    for ch in ["C1", "D1", "G1"] {
+        core.send(Command::OpenThread {
+            channel: ch.into(),
+            ts: ROOT.into(),
+        });
+        let v = wait_for(&core, &rx, |v| {
+            v.thread.as_ref().is_some_and(|t| t.channel == ch)
+        });
+        let t = v.thread.as_ref().unwrap();
+        seen.push((t.title.clone(), t.broadcast_label.clone()));
+    }
+    assert_eq!(
+        seen,
+        [
+            ("#general".to_string(), "Also send to #general".to_string()),
+            (
+                "Peer U1".to_string(),
+                "Also send as direct message".to_string()
+            ),
+            (
+                "Peer U1, Peer U2".to_string(),
+                "Also send to the group".to_string()
+            ),
+        ]
+    );
+    // A conversation not in the sidebar opens no thread.
+    core.send(Command::OpenThread {
+        channel: "C404".into(),
+        ts: ROOT.into(),
+    });
+    core.send(Command::OpenChannel("C2".into()));
+    let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+    assert_eq!(v.thread.as_ref().map(|t| t.channel.as_str()), Some("G1"));
+}
+
+fn start_demo() -> (Core, Receiver<()>) {
+    let (tx, rx) = channel();
+    let tx = Mutex::new(tx);
+    let core = Core::start(
+        std::env::temp_dir(),
+        Source::Demo { live: false },
+        chrono_tz::Europe::Brussels,
+        move || {
+            let _ = tx.lock().unwrap().send(());
+        },
+    );
+    (core, rx)
+}
+
+fn demo_id(v: &ViewState, name: &str) -> String {
+    v.sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .find(|r| r.name == name)
+        .unwrap()
+        .id
+        .clone()
+}
+
+#[test]
+fn demo_runs_through_the_normal_loop() {
+    let (core, rx) = start_demo();
+    let general = demo_id(&core.view(), "general");
+    core.send(Command::OpenChannel(general.clone()));
+    let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some(&general));
+    let first = v.messages.len();
+    assert!(v.has_older, "older pages in #general");
+    // Older pages come from the demo source until the start of the history.
+    let mut pages = 0;
+    let mut v = v;
+    while v.has_older {
+        let n = v.messages.len();
+        core.send(Command::LoadOlder);
+        v = wait_for(&core, &rx, |v| v.messages.len() > n || !v.has_older);
+        pages += 1;
+        assert!(pages < 10, "paging never ends");
+    }
+    assert!(pages >= 2, "{pages} older pages");
+    assert!(v.messages.len() > first);
+    // A refresh syncs against the demo source and stays ready.
+    core.send(Command::Refresh);
+    core.send(Command::OpenChannel(general.clone()));
+    let v = wait_for(&core, &rx, |v| v.status == Status::Ready);
+    assert_eq!(v.workspace_name, "Demo workspace");
+}
+
+#[test]
+fn demo_thread_has_replies() {
+    let (core, rx) = start_demo();
+    let general = demo_id(&core.view(), "general");
+    core.send(Command::OpenChannel(general.clone()));
+    let v = wait_for(&core, &rx, |v| {
+        v.selected.as_deref() == Some(&general) && !v.messages.is_empty()
+    });
+    assert!(
+        v.messages.iter().any(|r| r.broadcast),
+        "a broadcast reply in #general"
+    );
+    let parents: Vec<_> = v
+        .messages
+        .iter()
+        .filter(|r| r.reply_count > 0)
+        .map(|r| (r.ts.clone(), r.reply_count))
+        .collect();
+    assert!(!parents.is_empty());
+    let mut own = false;
+    let mut broadcast = false;
+    for (ts, count) in parents {
+        core.send(Command::OpenThread {
+            channel: general.clone(),
+            ts: ts.clone(),
+        });
+        let v = wait_for(&core, &rx, |v| {
+            v.thread.as_ref().is_some_and(|t| t.root_ts == ts)
+        });
+        let t = v.thread.as_ref().unwrap();
+        assert_eq!(t.rows.len(), count as usize + 1, "parent and its replies");
+        assert_eq!(t.broadcast_label, "Also send to #general");
+        own |= t.rows.iter().skip(1).any(|r| r.is_own);
+        broadcast |= t.rows.iter().any(|r| r.broadcast);
+    }
+    assert!(own, "some replies are yours");
+    assert!(broadcast, "one reply was also sent to the channel");
+}
+
+#[test]
+fn demo_shows_divider_and_reactions() {
+    let (core, rx) = start_demo();
+    let v = core.view();
+    assert!(
+        v.messages.iter().any(|r| r.new_divider),
+        "#firehose is unread"
+    );
+    let tail = &v.messages[v.messages.len() - 40..];
+    assert!(
+        tail.iter().all(|r| r.reactions.is_empty()),
+        "first screen as before"
+    );
+    let random = demo_id(&v, "random");
+    core.send(Command::OpenChannel(random.clone()));
+    let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some(&random));
+    assert!(
+        v.messages.iter().any(|r| r.new_divider),
+        "#random is unread"
+    );
+
+    let general = demo_id(&v, "general");
+    core.send(Command::OpenChannel(general.clone()));
+    let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some(&general));
+    let reactions: Vec<_> = v.messages.iter().flat_map(|r| &r.reactions).collect();
+    assert!(
+        reactions
+            .iter()
+            .any(|r| r.emoji.name == "+1" && r.mine && r.emoji.unicode.is_some())
+    );
+    assert!(reactions.iter().any(|r| !r.mine));
+    assert!(
+        reactions.iter().any(|r| r.emoji.unicode.is_none()),
+        "a custom emoji, drawn as text"
+    );
 }

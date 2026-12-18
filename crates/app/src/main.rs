@@ -7,6 +7,8 @@ use slack_core::Source;
 
 fn main() {
     let demo = std::env::var_os("RUSTY_SLACK_DEMO").is_some_and(|v| v == "1");
+    // Simulated demo events: on unless "0".
+    let live = std::env::var_os("RUSTY_SLACK_DEMO_LIVE").is_none_or(|v| v != "0");
     let app = App::new(AppSpec {
         on_key: Some(ui::on_key),
         ..AppSpec::without_init("Rusty Slack", (1200.0, 800.0), ui::view)
@@ -16,7 +18,7 @@ fn main() {
     app.init(move || {
         let tz = system_tz();
         match KeychainStore::new() {
-            _ if demo => ui::State::new(handle, Some(Source::Demo), tz),
+            _ if demo => ui::State::new(handle, Some(Source::Demo { live }), tz),
             Ok(store) => ui::State::launch(handle, store.data_dir().to_path_buf(), store, tz),
             // No data directory: the sign-in screen.
             Err(_) => ui::State::new(handle, None, tz),

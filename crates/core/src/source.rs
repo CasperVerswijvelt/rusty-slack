@@ -26,6 +26,14 @@ pub trait SlackSource: Send + Sync {
         latest: &str,
         limit: u32,
     ) -> impl Future<Output = Result<HistoryPage>> + Send;
+    /// A page of a thread: the parent first, then replies oldest first.
+    fn replies(
+        &self,
+        channel: &str,
+        ts: &str,
+        limit: u32,
+        cursor: Option<&str>,
+    ) -> impl Future<Output = Result<HistoryPage>> + Send;
     /// Sends later calls to `api_base` (`<team url>/api/`). Sync passes only
     /// a checked Slack https url. The default ignores it.
     fn set_api_base(&self, _api_base: Url) {}
@@ -59,6 +67,15 @@ impl SlackSource for Client {
         limit: u32,
     ) -> impl Future<Output = Result<HistoryPage>> + Send {
         Client::history_before(self, channel, latest, limit)
+    }
+    fn replies(
+        &self,
+        channel: &str,
+        ts: &str,
+        limit: u32,
+        cursor: Option<&str>,
+    ) -> impl Future<Output = Result<HistoryPage>> + Send {
+        Client::replies(self, channel, ts, limit, cursor)
     }
 }
 
@@ -114,6 +131,15 @@ impl SlackSource for SessionClient {
     async fn history_before(&self, channel: &str, latest: &str, limit: u32) -> Result<HistoryPage> {
         self.client().history_before(channel, latest, limit).await
     }
+    async fn replies(
+        &self,
+        channel: &str,
+        ts: &str,
+        limit: u32,
+        cursor: Option<&str>,
+    ) -> Result<HistoryPage> {
+        self.client().replies(channel, ts, limit, cursor).await
+    }
     fn set_api_base(&self, api_base: Url) {
         let mut cur = self.client.write().unwrap();
         if cur.0 != api_base {
@@ -144,6 +170,8 @@ pub(crate) fn api_base(team_url: &Url) -> Option<Url> {
 /// What [`crate::Core::start`] runs on.
 pub enum Source {
     Session(StoredSession),
-    /// Generated data: no account, no network, no cache file.
-    Demo,
+    /// Generated data: no account, no network, no cache file. `live`: simulated events (D23).
+    Demo {
+        live: bool,
+    },
 }

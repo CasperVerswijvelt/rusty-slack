@@ -15,5 +15,5 @@ pub use sync::{Command, Core, Status, ViewState};
 pub use tz::{system_tz, tz_from};
 pub use view::{
     ChannelKind, ChannelRow, MessageRow, ReactionRow, RowContext, SendState, SidebarSection,
-    badge_text, initial, message_rows, reply_label, sidebar,
+    ThreadView, badge_text, initial, message_rows, reply_label, sidebar,
 };

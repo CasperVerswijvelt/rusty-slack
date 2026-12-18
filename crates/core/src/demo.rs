@@ -1,13 +1,21 @@
-//! Generated demo workspace. Deterministic: same data on every run.
+//! Generated demo workspace behind [`DemoSource`] (D27). Deterministic: same data on every run.
 
-use crate::model::Model;
-use crate::sync::Status;
+use crate::source::SlackSource;
 use chrono::{TimeZone, Utc};
-use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecord};
-use std::collections::HashMap;
+use slack_api::{AuthTest, Conversation, ConversationCounts, Counts, HistoryPage, Message, Team};
+use slack_store::{
+    ConversationKind, ConversationRecord, MessageRecord, ReactionRecord, Store, UserRecord,
+    WorkspaceRecord,
+};
+use std::collections::BTreeMap;
+use std::sync::Mutex;
 
-const FIREHOSE: &str = "CDEMOFIRE";
+pub(crate) const FIREHOSE: &str = "CDEMOFIRE";
 const FIREHOSE_COUNT: usize = 10_000;
+/// The newest #firehose messages carry no reactions: the first screen stays as it was.
+const FIREHOSE_PLAIN_TAIL: usize = 40;
+const SELF: &str = "UDEMO0";
+const WORKSPACE: &str = "Demo workspace";
 
 /// (id, handle, real name, display name)
 const USERS: [(&str, &str, &str, &str); 6] = [
@@ -41,10 +49,22 @@ const TEXTS: &[&str] = &[
     "Logs: `grep -n error app.log | tail`",
 ];
 
-pub(crate) struct Demo {
-    /// Ready, with `#firehose` selected.
-    pub model: Model,
-    pub messages: HashMap<String, Vec<MessageRecord>>,
+/// (emoji, who reacted). `party_parrot` is a custom name: no unicode, drawn as text.
+const REACTIONS: &[(&str, &[&str])] = &[
+    ("+1", &["UDEMO1", "UDEMO0", "UDEMO3"]),
+    ("eyes", &["UDEMO2"]),
+    ("tada", &["UDEMO4", "UDEMO5"]),
+    ("party_parrot", &["UDEMO1"]),
+    ("white_check_mark", &["UDEMO0"]),
+    ("heart", &["UDEMO3", "UDEMO0"]),
+];
+
+/// Everything the demo workspace holds.
+pub(crate) struct Data {
+    pub convs: Vec<ConversationRecord>,
+    pub users: Vec<UserRecord>,
+    /// Every message, thread replies included.
+    pub messages: Vec<MessageRecord>,
 }
 
 /// xorshift64*: deterministic and dependency free.
@@ -118,7 +138,7 @@ fn conv(id: &str, name: &str, kind: ConversationKind) -> ConversationRecord {
     }
 }
 
-pub(crate) fn build() -> Demo {
+pub(crate) fn build() -> Data {
     use ConversationKind::*;
     let end = Utc
         .with_ymd_and_hms(2026, 12, 14, 16, 30, 0)
@@ -145,7 +165,13 @@ pub(crate) fn build() -> Demo {
 
     // (conversation, message count, authors, seed, minutes before `end`)
     let plan: Vec<(ConversationRecord, usize, Vec<&str>, u64, i64)> = vec![
-        (conv("CDEMOGEN", "general", Channel), 40, all.clone(), 1, 90),
+        (
+            conv("CDEMOGEN", "general", Channel),
+            GENERAL_COUNT,
+            all.clone(),
+            1,
+            90,
+        ),
         (random, 25, all.clone(), 2, 30),
         (firehose, FIREHOSE_COUNT, all.clone(), 3, 0),
         (engineering, 30, all.clone(), 4, 240),
@@ -160,37 +186,401 @@ pub(crate) fn build() -> Demo {
         ),
     ];
     let mut convs = Vec::with_capacity(plan.len());
-    let mut msgs = HashMap::with_capacity(plan.len());
+    let mut all_msgs = Vec::new();
     for (mut c, count, authors, seed, before) in plan {
-        let m = messages(&c.id, count, &authors, seed, end - before * 60);
-        c.latest_ts = m.last().map(|m| m.ts.clone());
-        msgs.insert(c.id.clone(), m);
+        let mut top = messages(&c.id, count, &authors, seed, end - before * 60);
+        let plain_tail = if c.id == FIREHOSE {
+            FIREHOSE_PLAIN_TAIL
+        } else {
+            0
+        };
+        let mut broadcast_in = None;
+        if c.id == "CDEMOGEN" {
+            // A thread with a reply also sent to the channel, and reactions in view.
+            let n = top.len();
+            top[n - 6].reply_count = 3;
+            broadcast_in = Some(n - 6);
+            top[n - 3].reactions = vec![
+                reaction("+1", &["UDEMO1", SELF]),
+                reaction("party_parrot", &["UDEMO2"]),
+            ];
+        }
+        let replies = decorate(&mut top, &authors, seed, plain_tail, broadcast_in);
+        if c.unread {
+            // The read cursor: unread messages follow it, so the "New" divider shows.
+            let back = match c.id.as_str() {
+                FIREHOSE => 300,
+                "CDEMOENG" => 6,
+                "DDEMO1" => 3,
+                _ => 4,
+            };
+            // The first unread message is someone else's: your own never shows the divider.
+            let mut first = top.len() + 1 - back;
+            while first > 1 && top[first].user.as_deref() == Some(SELF) {
+                first -= 1;
+            }
+            c.last_read = Some(top[first - 1].ts.clone());
+        }
+        let shown = top.iter().chain(
+            replies
+                .iter()
+                .filter(|r| r.subtype.as_deref() == Some(BROADCAST)),
+        );
+        c.latest_ts = shown
+            .map(|m| m.ts.clone())
+            .max_by_key(|ts| crate::view::ts_num(ts));
+        all_msgs.extend(top);
+        all_msgs.extend(replies);
         convs.push(c);
     }
     let users = USERS
         .iter()
-        .map(|&(id, name, real, display)| {
-            let u = UserRecord {
-                id: id.into(),
-                name: name.into(),
-                real_name: real.into(),
-                display_name: display.into(),
-            };
-            (u.id.clone(), u)
+        .map(|&(id, name, real, display)| UserRecord {
+            id: id.into(),
+            name: name.into(),
+            real_name: real.into(),
+            display_name: display.into(),
         })
         .collect();
-    let model = Model {
-        workspace_name: "Demo workspace".into(),
-        status: Status::Ready,
+    Data {
         convs,
         users,
-        selected: Some(FIREHOSE.into()),
-        messages: msgs[FIREHOSE].clone(),
-        self_id: Some(USERS[0].0.into()),
-        ..Model::default()
+        messages: all_msgs,
+    }
+}
+
+const BROADCAST: &str = "thread_broadcast";
+/// #general holds a few pages of history, so older pages load in the demo.
+const GENERAL_COUNT: usize = 260;
+
+fn reaction(name: &str, users: &[&str]) -> ReactionRecord {
+    ReactionRecord {
+        name: name.into(),
+        count: users.len() as u32,
+        users: users.iter().map(|u| u.to_string()).collect(),
+    }
+}
+
+/// Adds reactions (none on the last `plain_tail` messages) and the replies of every message
+/// with a reply count. The reply of thread `broadcast_in` numbered 2 is also sent to the
+/// channel. Uses its own generator, so the messages stay as they were. Returns the replies.
+fn decorate(
+    top: &mut [MessageRecord],
+    authors: &[&str],
+    seed: u64,
+    plain_tail: usize,
+    broadcast_in: Option<usize>,
+) -> Vec<MessageRecord> {
+    let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let decorated = top.len().saturating_sub(plain_tail);
+    let mut replies = Vec::new();
+    for (i, m) in top.iter_mut().enumerate() {
+        if i < decorated && m.reactions.is_empty() && rng.below(6) == 0 {
+            let first = rng.below(REACTIONS.len() as u64) as usize;
+            let n = 1 + rng.below(2) as usize;
+            m.reactions = (0..n)
+                .map(|k| REACTIONS[(first + k) % REACTIONS.len()])
+                .map(|(name, users)| reaction(name, users))
+                .collect();
+        }
+        if m.reply_count == 0 {
+            continue;
+        }
+        m.thread_ts = Some(m.ts.clone());
+        let secs: i64 = m.ts.split('.').next().unwrap().parse().unwrap();
+        for k in 1..=m.reply_count as i64 {
+            // Every second reply is yours.
+            let author = if k % 2 == 0 {
+                SELF
+            } else {
+                authors[rng.below(authors.len() as u64) as usize]
+            };
+            let broadcast = broadcast_in == Some(i) && k == 2;
+            replies.push(MessageRecord {
+                channel: m.channel.clone(),
+                // `.0001xx`: never the ts of a top-level message (`.000100`) or another reply.
+                ts: format!("{}.{:06}", secs + 20 * k, 100 + k),
+                user: Some(author.into()),
+                text: TEXTS[rng.below(TEXTS.len() as u64) as usize].to_string(),
+                edited: false,
+                reply_count: 0,
+                subtype: broadcast.then(|| BROADCAST.into()),
+                author_name: None,
+                thread_ts: Some(m.ts.clone()),
+                latest_reply: None,
+                reactions: Vec::new(),
+            });
+        }
+        m.latest_reply = replies.last().map(|r| r.ts.clone());
+    }
+    replies
+}
+
+/// Writes `data` into `store`, as a sync would have.
+pub(crate) fn fill(store: &Store, data: &Data) -> slack_store::Result<()> {
+    store.put_workspace(&WorkspaceRecord {
+        team_id: "TDEMO".into(),
+        team_name: WORKSPACE.into(),
+        team_url: String::new(),
+        self_user_id: SELF.into(),
+    })?;
+    store.replace_conversations(&data.convs)?;
+    store.put_users(&data.users)?;
+    let mut by_channel: BTreeMap<&str, Vec<MessageRecord>> = BTreeMap::new();
+    for m in &data.messages {
+        by_channel.entry(&m.channel).or_default().push(m.clone());
+    }
+    for (channel, msgs) in by_channel {
+        store.put_messages(channel, &msgs)?;
+    }
+    Ok(())
+}
+
+/// The demo's Slack: answers from its own in-memory store. Never touches the network.
+pub(crate) struct DemoSource {
+    store: Mutex<Store>,
+    /// Simulated events (D23); emitted from T3d on.
+    #[allow(dead_code)]
+    live: bool,
+}
+
+impl DemoSource {
+    pub fn new(data: &Data, live: bool) -> Self {
+        let store = Store::open_in_memory().expect("in-memory SQLite");
+        fill(&store, data).expect("demo data");
+        DemoSource {
+            store: Mutex::new(store),
+            live,
+        }
+    }
+
+    fn read<T>(&self, f: impl FnOnce(&Store) -> slack_store::Result<T>) -> slack_api::Result<T> {
+        f(&self.store.lock().unwrap()).map_err(|_| slack_api::Error::Slack {
+            code: "demo_store".into(),
+        })
+    }
+
+    /// Up to `limit` top-level messages before `before` (or the latest), newest first.
+    fn page(
+        &self,
+        channel: &str,
+        before: Option<&str>,
+        limit: u32,
+    ) -> slack_api::Result<HistoryPage> {
+        self.read(|s| {
+            let msgs = match before {
+                Some(ts) => s.messages_before(channel, ts, limit as usize)?,
+                None => s.latest_messages(channel, limit as usize)?,
+            };
+            let oldest = msgs.first().map(|m| m.ts.clone());
+            let has_more = match &oldest {
+                Some(ts) => !s.messages_before(channel, ts, 1)?.is_empty(),
+                None => false,
+            };
+            Ok(HistoryPage {
+                messages: msgs.into_iter().rev().map(api_message).collect(),
+                has_more,
+                next_cursor: oldest.filter(|_| has_more),
+            })
+        })
+    }
+
+    fn convs(&self) -> slack_api::Result<Vec<ConversationRecord>> {
+        self.read(Store::conversations)
+    }
+}
+
+fn api_message(m: MessageRecord) -> Message {
+    Message {
+        ts: m.ts,
+        user: m.user,
+        text: m.text,
+        edited: m.edited,
+        reply_count: m.reply_count,
+        thread_ts: m.thread_ts,
+        latest_reply: m.latest_reply,
+        subtype: m.subtype,
+        bot_id: None,
+        username: m.author_name,
+        reactions: m
+            .reactions
+            .into_iter()
+            .map(|r| slack_api::Reaction {
+                name: r.name,
+                count: r.count,
+                users: r.users,
+            })
+            .collect(),
+    }
+}
+
+fn api_user(u: UserRecord) -> slack_api::User {
+    let some = |s: String| Some(s).filter(|s| !s.is_empty());
+    slack_api::User {
+        id: u.id,
+        name: u.name,
+        real_name: some(u.real_name),
+        display_name: some(u.display_name),
+        is_bot: false,
+        deleted: false,
+    }
+}
+
+fn api_conv(c: ConversationRecord) -> Conversation {
+    let kind = match c.kind {
+        ConversationKind::Channel => slack_api::ConversationKind::Channel,
+        ConversationKind::Im => slack_api::ConversationKind::Im,
+        ConversationKind::Mpim => slack_api::ConversationKind::Mpim,
     };
-    Demo {
-        model,
-        messages: msgs,
+    let mut members = c.mpim_members;
+    if kind == slack_api::ConversationKind::Mpim {
+        members.push(SELF.into());
+    }
+    Conversation {
+        id: c.id,
+        name: c.name,
+        kind,
+        is_private: c.is_private,
+        is_archived: false,
+        is_member: true,
+        is_open: Some(true),
+        user: c.dm_peer,
+        members,
+        latest: c.latest_ts,
+        last_read: c.last_read,
+    }
+}
+
+impl SlackSource for DemoSource {
+    async fn auth_test(&self) -> slack_api::Result<AuthTest> {
+        Ok(AuthTest {
+            user_id: SELF.into(),
+            team_id: "TDEMO".into(),
+            team: WORKSPACE.into(),
+            // Not a Slack host: sync keeps no API base for it.
+            url: "https://demo.invalid/".parse().expect("demo url"),
+            user: Some("you".into()),
+        })
+    }
+
+    async fn user_boot(&self) -> slack_api::Result<slack_api::UserBoot> {
+        let me = self.read(|s| s.users(&[SELF.to_string()]))?;
+        let me = me
+            .into_iter()
+            .next()
+            .map(api_user)
+            .ok_or(slack_api::Error::InvalidAuth)?;
+        let mut boot = slack_api::UserBoot {
+            self_user: me,
+            team: Team {
+                id: "TDEMO".into(),
+                name: WORKSPACE.into(),
+                domain: None,
+                url: None,
+            },
+            channels: Vec::new(),
+            ims: Vec::new(),
+            mpims: Vec::new(),
+            is_open: Vec::new(),
+        };
+        for c in self.convs()?.into_iter().map(api_conv) {
+            match c.kind {
+                slack_api::ConversationKind::Channel => boot.channels.push(c),
+                slack_api::ConversationKind::Im => {
+                    boot.is_open.push(c.id.clone());
+                    boot.ims.push(c)
+                }
+                slack_api::ConversationKind::Mpim => {
+                    boot.is_open.push(c.id.clone());
+                    boot.mpims.push(c)
+                }
+            }
+        }
+        Ok(boot)
+    }
+
+    async fn counts(&self) -> slack_api::Result<Counts> {
+        let mut counts = Counts {
+            channels: Vec::new(),
+            mpims: Vec::new(),
+            ims: Vec::new(),
+        };
+        for c in self.convs()? {
+            let n = ConversationCounts {
+                id: c.id,
+                has_unreads: c.unread,
+                mention_count: c.mentions,
+                latest: c.latest_ts,
+                last_read: c.last_read,
+            };
+            match c.kind {
+                ConversationKind::Channel => counts.channels.push(n),
+                ConversationKind::Im => counts.ims.push(n),
+                ConversationKind::Mpim => counts.mpims.push(n),
+            }
+        }
+        Ok(counts)
+    }
+
+    async fn conversation_history(
+        &self,
+        channel: &str,
+        limit: u32,
+        cursor: Option<&str>,
+    ) -> slack_api::Result<HistoryPage> {
+        // The cursor is the oldest ts of the page before.
+        self.page(channel, cursor, limit)
+    }
+
+    async fn user_info(&self, user: &str) -> slack_api::Result<slack_api::User> {
+        let found = self.read(|s| s.users(&[user.to_string()]))?;
+        found
+            .into_iter()
+            .next()
+            .map(api_user)
+            .ok_or_else(|| slack_api::Error::Slack {
+                code: "user_not_found".into(),
+            })
+    }
+
+    async fn history_before(
+        &self,
+        channel: &str,
+        latest: &str,
+        limit: u32,
+    ) -> slack_api::Result<HistoryPage> {
+        self.page(channel, Some(latest), limit)
+    }
+
+    async fn replies(
+        &self,
+        channel: &str,
+        ts: &str,
+        limit: u32,
+        cursor: Option<&str>,
+    ) -> slack_api::Result<HistoryPage> {
+        let mut all = self.read(|s| s.thread_messages(channel, ts))?;
+        let Some(at) = all.iter().position(|m| m.ts == ts) else {
+            return Err(slack_api::Error::Slack {
+                code: "thread_not_found".into(),
+            });
+        };
+        let parent = all.remove(at);
+        // The cursor is the index of the first reply of the page.
+        let from: usize = cursor
+            .and_then(|c| c.parse().ok())
+            .unwrap_or(0)
+            .min(all.len());
+        let to = (from + limit.max(1) as usize).min(all.len());
+        let has_more = to < all.len();
+        let page = all.drain(from..to);
+        Ok(HistoryPage {
+            messages: std::iter::once(parent)
+                .chain(page)
+                .map(api_message)
+                .collect(),
+            has_more,
+            next_cursor: has_more.then(|| to.to_string()),
+        })
     }
 }

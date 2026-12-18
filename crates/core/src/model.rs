@@ -2,7 +2,9 @@
 
 use crate::mrkdwn::NameLookup;
 use crate::sync::{Status, ViewState};
-use crate::view::{ChannelKind, RowContext, message_rows, sidebar, ts_num};
+use crate::view::{
+    ChannelRow, RowContext, ThreadView, broadcast_label, message_rows, sidebar, title, ts_num,
+};
 use slack_store::{ConversationRecord, MessageRecord, UserRecord};
 use std::collections::HashMap;
 
@@ -21,6 +23,30 @@ pub(crate) struct Model {
     pub divider_cursor: Option<String>,
     /// What lies before the oldest of `messages` (D32).
     pub older: Older,
+    /// The open thread pane.
+    pub thread: Option<Thread>,
+}
+
+/// An open thread: the parent, then its replies, oldest first.
+pub(crate) struct Thread {
+    pub channel: String,
+    pub root_ts: String,
+    pub messages: Vec<MessageRecord>,
+}
+
+impl Thread {
+    pub fn is(&self, channel: &str, root_ts: &str) -> bool {
+        self.channel == channel && self.root_ts == root_ts
+    }
+}
+
+/// The newest message of `me` among `msgs` (oldest first).
+fn last_own(msgs: &[MessageRecord], me: Option<&str>) -> Option<String> {
+    let me = me?;
+    msgs.iter()
+        .rev()
+        .find(|m| m.user.as_deref() == Some(me))
+        .map(|m| m.ts.clone())
 }
 
 /// Older history of the selected conversation, before the oldest shown message.
@@ -49,24 +75,39 @@ impl Model {
     pub fn view(&self, tz: chrono_tz::Tz) -> ViewState {
         let names = Names::new(&self.users, &self.convs);
         let sections = sidebar(&self.convs, &names);
+        let row = |id: &str| -> Option<&ChannelRow> {
+            sections.iter().flat_map(|s| &s.rows).find(|r| r.id == id)
+        };
         let channel_title = self
             .selected
             .as_deref()
-            .and_then(|id| sections.iter().flat_map(|s| &s.rows).find(|r| r.id == id))
-            .map(|r| match r.kind {
-                ChannelKind::Channel | ChannelKind::PrivateChannel => format!("#{}", r.name),
-                ChannelKind::Im | ChannelKind::Mpim => r.name.clone(),
-            })
+            .and_then(row)
+            .map(title)
             .unwrap_or_default();
         let ctx = RowContext {
             self_id: self.self_id.as_deref(),
             read_cursor: self.divider_cursor.as_deref(),
         };
-        let last_own_ts = self.self_id.as_deref().and_then(|me| {
-            let m = self.messages.iter().rev();
-            m.map(|m| (m.user.as_deref(), &m.ts))
-                .find(|(u, _)| *u == Some(me))
-                .map(|(_, ts)| ts.clone())
+        let last_own_ts = last_own(&self.messages, ctx.self_id);
+        let thread = self.thread.as_ref().map(|t| {
+            let conv = row(&t.channel);
+            ThreadView {
+                channel: t.channel.clone(),
+                root_ts: t.root_ts.clone(),
+                title: conv.map(title).unwrap_or_default(),
+                // No "New" divider in a thread.
+                rows: message_rows(
+                    &t.messages,
+                    &names,
+                    tz,
+                    RowContext {
+                        read_cursor: None,
+                        ..ctx
+                    },
+                ),
+                broadcast_label: conv.map(broadcast_label).unwrap_or_default(),
+                last_own_ts: last_own(&t.messages, ctx.self_id),
+            }
         });
         let composer_placeholder = if channel_title.is_empty() {
             String::new()
@@ -83,6 +124,7 @@ impl Model {
             has_older: self.has_older(),
             last_own_ts,
             composer_placeholder,
+            thread,
         }
     }
 

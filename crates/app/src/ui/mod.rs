@@ -74,7 +74,7 @@ impl State {
     /// Starts `Core`, which wakes the UI after each publish.
     fn start_core(&mut self, source: Source, tz: chrono_tz::Tz) {
         let dir = match (&source, data_dir()) {
-            (Source::Demo, _) => PathBuf::new(),
+            (Source::Demo { .. }, _) => PathBuf::new(),
             (_, Ok(d)) => d,
             (_, Err(e)) => {
                 self.signin = Signin::Failed(e.to_string());

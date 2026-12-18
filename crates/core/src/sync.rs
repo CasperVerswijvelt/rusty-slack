@@ -1,9 +1,9 @@
 //! Cache-first sync on its own runtime thread, and the published view.
 
-use crate::demo;
-use crate::model::Model;
+use crate::demo::{self, DemoSource};
+use crate::model::{Model, Thread};
 use crate::source::{SessionClient, SlackSource, Source, api_base};
-use crate::view::{MessageRow, SidebarSection, ts_num};
+use crate::view::{MessageRow, SidebarSection, ThreadView, ts_num};
 use chrono_tz::Tz;
 use slack_api::{ConversationCounts, Counts, User, UserBoot};
 use slack_auth::{SessionStore, StoredSession};
@@ -20,6 +20,10 @@ use tokio::task::JoinSet;
 
 /// Messages fetched and shown per conversation.
 const HISTORY_LIMIT: usize = 100;
+/// Replies asked for per `conversations.replies` page.
+const THREAD_PAGE: u32 = 200;
+/// Most replies a thread loads (D31).
+const THREAD_CAP: usize = 1000;
 /// Most `users.info` requests in flight at once.
 const USER_FETCHES: usize = 4;
 /// Shown when the Keychain would not give the saved session (denied or failed).
@@ -32,6 +36,12 @@ pub enum Command {
     Refresh,
     /// Load the page before the oldest shown message, when `has_older`.
     LoadOlder,
+    /// Open the thread of the message `ts` in `channel`: its cache first, then all replies.
+    OpenThread {
+        channel: String,
+        ts: String,
+    },
+    CloseThread,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -65,6 +75,8 @@ pub struct ViewState {
     pub last_own_ts: Option<String>,
     /// "Message #name" or "Message <name>"; empty when nothing is selected.
     pub composer_placeholder: String,
+    /// The open thread pane.
+    pub thread: Option<ThreadView>,
 }
 
 struct Shared {
@@ -98,7 +110,7 @@ impl Core {
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
         match source {
-            Source::Demo => Self::start_demo(tz, on_change),
+            Source::Demo { live } => Self::start_demo(live, tz, on_change),
             Source::Session(s) => {
                 let store = open_store(&data_dir, &s.team_id);
                 let client = session_client(&store, s);
@@ -197,28 +209,33 @@ impl Core {
         core
     }
 
-    fn start_demo(tz: Tz, on_change: impl Fn() + Send + Sync + 'static) -> Core {
-        let demo = demo::build();
-        let (core, mut rx) = Self::new(demo.model.view(tz), on_change);
-        let shared = core.shared.clone();
-        let demo::Demo {
-            mut model,
-            messages,
-        } = demo;
+    /// The demo: an in-memory [`DemoSource`] run by the normal loop (D27). The cache starts
+    /// warm with the same data and `#firehose` open in full, so the first view is complete.
+    fn start_demo(live: bool, tz: Tz, on_change: impl Fn() + Send + Sync + 'static) -> Core {
+        let data = demo::build();
+        let store = Store::open_in_memory().expect("in-memory SQLite");
+        demo::fill(&store, &data).expect("demo cache");
+        let source = DemoSource::new(&data, live);
+        let mut model = load_cache(&store);
+        model.status = Status::Ready;
+        let msgs = store
+            .latest_messages(demo::FIREHOSE, usize::MAX)
+            .expect("demo cache");
+        for u in store
+            .users(&authors(&msgs).into_iter().collect::<Vec<_>>())
+            .unwrap_or_default()
+        {
+            model.users.insert(u.id.clone(), u);
+        }
+        model.open(demo::FIREHOSE.into(), msgs, false);
+        // The whole history is shown.
+        model.older.on_server = false;
+        let (core, rx) = Self::new(model.view(tz), on_change);
+        let ctx = Ctx::new(store, model, source, core.shared.clone(), tz);
         std::thread::Builder::new()
-            .name("slack-core-demo".into())
-            .spawn(move || {
-                while let Some(cmd) = rx.blocking_recv() {
-                    if let Command::OpenChannel(id) = cmd
-                        && let Some(msgs) = messages.get(&id)
-                    {
-                        model.open(id, msgs.clone(), false);
-                        model.older.on_server = false;
-                        shared.publish(model.view(tz));
-                    }
-                }
-            })
-            .expect("spawn demo thread");
+            .name("slack-core".into())
+            .spawn(move || run(ctx, rx))
+            .expect("spawn sync thread");
         core
     }
 
@@ -436,6 +453,15 @@ fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedReceiver<Com
                     Some((id, oldest)) => tokio::spawn(load_older(ctx.clone(), id, oldest)),
                     None => continue,
                 },
+                Command::OpenThread { channel, .. } if !ctx.has_conversation(&channel) => continue,
+                Command::OpenThread { channel, ts } => {
+                    tokio::spawn(open_thread(ctx.clone(), channel, ts))
+                }
+                Command::CloseThread => {
+                    ctx.model.lock().unwrap().thread = None;
+                    ctx.publish();
+                    continue;
+                }
             };
         }
     });
@@ -635,6 +661,75 @@ async fn older_page<S: SlackSource + 'static>(
     if m.selected.as_deref() == Some(id) && m.prepend(oldest, recs) {
         m.older.on_server = more;
         m.older.cached = cached_older;
+    }
+    Ok(())
+}
+
+/// Shows the cached thread, then fetches all of it (D31) and stores it (D30).
+async fn open_thread<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, ts: String) {
+    let cached = (|| -> Result<(), SyncError> {
+        let msgs = ctx.store.lock().unwrap().thread_messages(&channel, &ts)?;
+        ctx.known_users(authors(&msgs))?;
+        ctx.model.lock().unwrap().thread = Some(Thread {
+            channel: channel.clone(),
+            root_ts: ts.clone(),
+            messages: msgs,
+        });
+        Ok(())
+    })();
+    if let Err(e) = cached {
+        return ctx.fail(e);
+    }
+    ctx.publish();
+    match fetch_thread(&ctx, &channel, &ts).await {
+        Ok(()) => ctx.publish(),
+        Err(e) => ctx.fail(e),
+    }
+}
+
+async fn fetch_thread<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    channel: &str,
+    ts: &str,
+) -> Result<(), SyncError> {
+    let mut msgs = Vec::new();
+    let mut seen = HashSet::new();
+    let mut replies = 0;
+    let mut cursor: Option<String> = None;
+    loop {
+        let page = ctx
+            .source
+            .replies(channel, ts, THREAD_PAGE, cursor.as_deref())
+            .await?;
+        // Every page starts with the parent.
+        for m in page.messages {
+            if seen.insert(m.ts.clone()) {
+                replies += usize::from(m.ts != ts);
+                msgs.push(m);
+            }
+        }
+        match page.next_cursor {
+            Some(next) if page.has_more && replies < THREAD_CAP => cursor = Some(next),
+            _ => break,
+        }
+    }
+    let mut recs = records(channel, msgs);
+    let mut kept = 0;
+    recs.retain(|m| {
+        let reply = m.ts != ts;
+        kept += usize::from(reply);
+        !reply || kept <= THREAD_CAP
+    });
+    ctx.store
+        .lock()
+        .unwrap()
+        .replace_thread(channel, ts, &recs)?;
+    let missing = ctx.known_users(authors(&recs))?;
+    let fetched = fetch_users(&ctx.source, missing).await?;
+    ctx.add_users(fetched)?;
+    let mut m = ctx.model.lock().unwrap();
+    if let Some(t) = m.thread.as_mut().filter(|t| t.is(channel, ts)) {
+        t.messages = recs;
     }
     Ok(())
 }

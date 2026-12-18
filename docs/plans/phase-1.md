@@ -180,7 +180,7 @@ Model: opus
 - Acceptance: tests green; the app still builds.
 
 ### T3a2. Core threads and the demo source
-- [ ] Done
+- [x] Done
 Model: opus
 
 - Files: `crates/core/src/{sync,model,view,source,demo}.rs`, `crates/core/tests/{core,sync}.rs`, `crates/app/src/main.rs` (pass `Source::Demo { live }` only).

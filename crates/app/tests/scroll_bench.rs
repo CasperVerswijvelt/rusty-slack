@@ -13,7 +13,7 @@ use std::time::Instant;
 const DT: f64 = 1.0 / 120.0;
 
 fn demo_runtime(size: (f32, f32)) -> Runtime<State> {
-    let state = State::new(None, Some(Source::Demo), chrono_tz::Tz::UTC);
+    let state = State::new(None, Some(Source::Demo { live: false }), chrono_tz::Tz::UTC);
     let mut rt = Runtime::new(state, ui::view, size, Env::new(true, 1.0));
     rt.set_trackpad_momentum(true);
     rt.frame(0.0);

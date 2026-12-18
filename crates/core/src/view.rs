@@ -63,6 +63,39 @@ pub enum SendState {
     Failed,
 }
 
+/// The open thread: its parent first, then the replies, oldest first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThreadView {
+    pub channel: String,
+    pub root_ts: String,
+    /// The conversation as the header names it after "Thread": "#name" or the person's name.
+    pub title: String,
+    pub rows: Vec<MessageRow>,
+    /// The label of the composer's "Also send" checkbox.
+    pub broadcast_label: String,
+    /// The newest reply (or parent) of the signed-in user.
+    pub last_own_ts: Option<String>,
+}
+
+/// The conversation's title: "#name" for channels, the sidebar name otherwise.
+pub(crate) fn title(row: &ChannelRow) -> String {
+    match row.kind {
+        ChannelKind::Channel | ChannelKind::PrivateChannel => format!("#{}", row.name),
+        ChannelKind::Im | ChannelKind::Mpim => row.name.clone(),
+    }
+}
+
+/// Slack's label for the thread reply checkbox that also posts to the conversation.
+pub(crate) fn broadcast_label(row: &ChannelRow) -> String {
+    match row.kind {
+        ChannelKind::Channel | ChannelKind::PrivateChannel => {
+            format!("Also send to #{}", row.name)
+        }
+        ChannelKind::Im => "Also send as direct message".into(),
+        ChannelKind::Mpim => "Also send to the group".into(),
+    }
+}
+
 /// Who reads the rows, and their read cursor for the "New" divider.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RowContext<'a> {
