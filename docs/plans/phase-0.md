@@ -14,7 +14,7 @@ In:
 
 Out (later phases, in this order unless Casper reorders):
 - Phase 1: realtime gateway, send/edit/delete, mark read, threads, reactions, older-history paging.
-- Phase 2: inline images and files, custom emoji, notifications, Cmd+K switcher, drafts, custom themes (such as Casper's purple and green).
+- Phase 2: inline images and files, avatars (sidebar DMs and messages; shares the image loader), custom emoji, notifications, Cmd+K switcher, drafts, custom themes (such as Casper's purple and green), zoom with Cmd + / Cmd - / Cmd 0 (Slack's shortcuts) remembered across restarts (today's `ZOOM_SCALE` becomes its 100% step).
 - Phase 3: search, multi-workspace and team picker, presence, typing, Windows and Linux.
 - Not planned: huddles and calls.
 
@@ -226,3 +226,54 @@ Round 1 at e25513a (areas: correctness, security, architecture, UI). All finding
 - Round 2 at f99d7ad (full gate green): B1, M1 to M5 and the fixed minors confirmed fixed. New major R2-M1: the helper's origin check calls `webview.url()`, which panics in wry when WKWebView has no URL (failed first load offline). Fix D removes the call and relies on the in-page origin check; then one independent verifier.
 - Follow-ups filed at landing (issues): concurrent history fetches of one channel can drop a fresh message until the next open; sign-in failure text is raw; plus the four issues above.
 - Graded A- after round 2 (0 blockers, 0 majors, 5 open minors filed or closed). R2-M1 fixed in c5beeea, verified. PR #7. Issues: #1 to #6. Remaining: Casper's live check (real sign-in, feel) on scripts/run, then plan close (delete this file, cleanup).
+
+## Fix round 1 (from Casper's live check)
+
+F1 and F2 run in parallel (auth vs app), own worktrees, then one review, push to PR #7, report; Casper re-checks live.
+
+### F1. Sign-in never completes
+- [x] Done
+Model: opus
+
+- Symptom: after login Slack shows its "Launching <workspace>" desktop handoff page (`https://<team>.slack.com/ssb/redirect`); `localConfig_v2` is never written; the helper waits forever.
+- Fix: block the `slack://` handoff navigation; when the `d` cookie is present and the page is not app.slack.com/client, navigate to `https://app.slack.com/client`; fallback token from boot HTML, regex `"api_token":"(xoxc-[^"]+)"` (as rusq/slackdump `auth/token.go`), used when `localConfig_v2` stays empty 10 s after the cookie; no token 60 s after the cookie: show an error in the window.
+- Tests (pure logic): `handoff_url_is_detected` (ssb/redirect, `slack://`, app.slack.com/client), `api_token_extracted_from_boot_html`, `helper_gives_up_after_timeout` (injected clock).
+- Acceptance: tests green. Real sign-in is Casper's re-check.
+
+### F2. Motion rules and the sign-in button
+- [x] Done
+
+- Symptom: "Sign in to Slack" animates wider while its label switches at once and overflows.
+- Ruling (Casper): `docs/motion.md` with his motion rules adapted to desktop; one `Motion` token module in crates/app (durations instant 1 µs, short 150, medium 250, move 400 ms; curves curve, fade, move, follow); fade-through switcher component; reduce motion via macOS setting through `Motion::fade_of` / `Motion::move_of`; unasked motion goes to Casper as a question.
+- Rule test `no_literal_durations_outside_motion`.
+- Apply: sign-in label swaps through the switcher; loading, ready, offline, error states and banners fade through; opening a channel swaps instantly (deliberate, like Slack).
+- Decision line: `- 2026-12-18 · Motion follows docs/motion.md (Casper's motion rules, adapted to desktop) · subtle fades and size changes, one token module, enforced by a test`
+- Acceptance: rule test green; tests pin the sign-in swap timing (label opacity at 0, 125, 250 ms, width at 250 ms) with Rune `Runtime` frame stepping. Casper judges the feel live.
+
+### F3. Hover states and pointer cursor
+- [x] Done
+
+- From Casper's live check (sign-in worked via "use Slack in your browser", confirming F1's diagnosis): clickable items show no hover effect and no pointer cursor.
+- Fix: one shared clickable wrapper in `crates/app` giving Slack's hover treatment and the macOS pointing-hand cursor; used by sidebar rows, rail items, the sign-in button and message links. Hover colours light and dark as theme tokens from `docs/reference/slack-ui.md` (measure or research and add any missing). Hover background fades in over `Motion::SHORT` (150 ms).
+- Tests: none (colours, cursor).
+- Acceptance: demo snaps unchanged except hover (a snap with the pointer over a sidebar row if Rune's harness can place it). Casper judges live.
+- Runs after G2 (same files as F2), rebased on it. Not now: older history on scroll up (phase 1), inline images and avatars (phase 2).
+
+### F4. Display name "Rusty Slack"
+
+- Ruling (Casper): display name "Rusty Slack" for the window title, `Rusty Slack.app` (CFBundleName, CFBundleDisplayName), the menu bar app menu, the sign-in screen, the README title. Unchanged: repo, crate and binary names (`rusty-slack`, `rusty-slack-signin`), Keychain service (changing it signs Casper out).
+- Decision line: `- 2026-12-18 · App display name "Rusty Slack"; icon is an original Slack-inspired mark, never Slack's logo · Slack's logo is a registered trademark`
+- No icon now (Casper picks from mockups later). Runs after F3.
+
+### F5. App icon "Rust hash"
+
+- Casper picked concept A. Commit the approved SVG as `crates/app/assets/icon.svg` (geometry and colours as given; only padding and shadow adjusted to Apple's macOS icon grid: about 10% transparent margin, subtle drop shadow).
+- `scripts/make-icon`: repeatable, generates `AppIcon.icns` (16 to 1024, with @2x) via `iconutil` and a non-Homebrew rasterizer (e.g. a small Rust bin using `resvg`, a new crate scoped to the tool). Commit the `.icns`.
+- Wire into the bundle (CFBundleIconFile) and the Rune app or window icon if supported, so the Dock shows it under `scripts/run`.
+- Acceptance: running the script twice gives an identical file (or the difference explained); a 256 px render reported; how the Dock icon was checked.
+- Decision line: `- 2026-12-18 · App icon: "Rust hash", an original rounded # of four rust-toned capsules (crates/app/assets/icon.svg)`
+- Runs after F4.
+
+### Fix round 1 review
+
+Round 1 at b89e355 (F1 86fa189, F2 b89e355). Major: sign-in note (cancelled, failed, session ended) pops in without a fade and the column jumps. Minors: banner and body below do not share one motion; first fast load fades where the rule says instant; rule test blind spots (wrapped args, Spring::new, field assignment); motion.md misses HALF_MEDIUM; helper page script can be forged by page JS overriding builtins; timeout exit maps to "cancelled"; Grid hosts with a dotted subdomain skip the fallback; boot HTML token and team id not paired. All sent to one fix wave (G1 auth, G2 app).

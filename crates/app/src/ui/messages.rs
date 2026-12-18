@@ -2,13 +2,14 @@
 
 use super::{
     State,
+    clickable::clickable,
     motion::Motion,
     switcher::{fade_through, fade_through_slot, instant},
     theme::*,
 };
 use rune::{
-    Color, El, GrowthSpec, Link, ScrollSpec, Span as Run, Spring, TextStyle, col, el, rich, row,
-    spacer, text,
+    Color, El, GrowthSpec, Link, LinkPaint, ScrollSpec, Span as Run, Spring, TextStyle, col, el,
+    rich, row, spacer, text,
 };
 use slack_core::{MessageRow, Span, Status, ViewState, initial, reply_label};
 use std::borrow::Cow;
@@ -84,7 +85,7 @@ fn banner(key: &'static str, msg: &str, fill: Color, color: Color, t: &Theme) ->
         .fill(fill)
         .child(text(msg.to_string()).font(font).color(color))
         .child(spacer())
-        .child(
+        .child(clickable(
             row()
                 .key(format!("{key}-retry"))
                 .role("button")
@@ -99,7 +100,8 @@ fn banner(key: &'static str, msg: &str, fill: Color, color: Color, t: &Theme) ->
                         .font(TextStyle::new(SECONDARY_FONT, 600.0))
                         .color(t.text_strong),
                 ),
-        )
+            t.hover_pane,
+        ))
 }
 
 fn body(v: &ViewState, t: &Theme) -> El {
@@ -357,10 +359,13 @@ fn content(m: &MessageRow, t: &Theme) -> Vec<El> {
             Span::Link { url, text } => {
                 let c = t.link;
                 let start = cur.text.len();
-                cur.push(text, |r| r.color(c).underline(c));
+                cur.push(text, |r| r.color(c));
                 let end = cur.text.len();
-                cur.links
-                    .push(Link::new(start..end, url.clone()).href(url.clone()));
+                cur.links.push(
+                    Link::new(start..end, url.clone())
+                        .href(url.clone())
+                        .hover(LinkPaint::new().underline(c)),
+                );
             }
             Span::UserMention { name, .. } => mention(&mut cur, format!("@{name}"), t),
             Span::ChannelMention { name, .. } => mention(&mut cur, format!("#{name}"), t),

@@ -2,6 +2,7 @@
 
 use super::{
     Signin, State,
+    clickable::clickable,
     motion::Motion,
     switcher::{fade_through, fade_through_slot},
     theme::{Theme, z},
@@ -31,7 +32,11 @@ impl State {
                     tx.animated();
                 }
                 Err(e) => {
-                    s.signin = Signin::Failed(e.to_string());
+                    s.signin = Signin::Failed(match e {
+                        // Already a full sentence.
+                        Error::NotFinished => e.to_string(),
+                        e => format!("Sign-in failed: {e}"),
+                    });
                     tx.animated();
                 }
             });
@@ -77,7 +82,9 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
     if running {
         button = button.opacity(0.6);
     } else {
-        button = button.focusable(true).on_press(|s: &mut State| s.sign_in());
+        button = clickable(button, t.hover_accent)
+            .focusable(true)
+            .on_press(|s: &mut State| s.sign_in());
     }
     let note = match &s.signin {
         Signin::Cancelled => Some((
@@ -85,7 +92,7 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
             "Sign-in cancelled.".to_string(),
             t.text_secondary,
         )),
-        Signin::Failed(e) => Some(("note-failed", format!("Sign-in failed: {e}"), t.danger)),
+        Signin::Failed(e) => Some(("note-failed", e.clone(), t.danger)),
         Signin::Idle | Signin::Running if s.view_state().status == Status::SignedOut => Some((
             "note-ended",
             "Your Slack session has ended. Sign in again.".to_string(),

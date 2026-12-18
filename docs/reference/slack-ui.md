@@ -197,6 +197,11 @@ Source A = `https://a.slack-edge.com/bv1-13/rollup-style-slack-kit-legacy-adapte
 | `divider` | #5e5d6021 | #797c814d | Sourced: A/B `otl-ter` (alpha over the pane) |
 | `hover` (message) | #f8f8f8 | #f8f8f80f over pane = #272a2e | Dark sourced (B `surf-pry`, matches the shot). Light derived: the token `surf-pry` gives #f2f2f2 but Slack's light hover reads lighter, so #f8f8f8 (`base-sec`) is the guess |
 | `hover_pressed` | #4544470f / #45444721 | #f8f8f814 / #f8f8f82e | Sourced: A/B `base-pry-hover`, `base-pry-pressed` (for buttons) |
+| `hover_sidebar` (sidebar row hover overlay) | #39063a21 | #efe1f514 | Sourced for the palette, derived for the use: A/B `plt-aubergine-hover` (`aubergine-100` at 13% in light, at 8% in dark). Slack's own sidebar hover token is not published |
+| `hover_pane` (button hover overlay in the pane) | #4544470f | #f8f8f814 | Sourced: A/B `base-pry-hover` |
+| `hover_accent` (primary button hover overlay) | #122a5921 | #d8eef614 | Sourced: A/B `base-inv-hgl-1-hover` (the accent blue is `base-inv-hgl-1`) |
+| `hover_rail` (rail item hover overlay) | #ffffff26 | #ffffff26 | Derived: white at 15%, between nothing and the 25% selected tile. Not published |
+| Link hover | underline in the link colour | same | Slack's links have no underline at rest and underline on hover. Not measured on a current client |
 | `link` | #1264a3 | #2ba5ce | Sourced: A/B `content-hgl-1` |
 | `accent_blue` (focus ring, primary button) | #1264a3 | #0a77a7 | Sourced: A/B `base-inv-hgl-1` |
 | `presence_active` | #007a5a | #177e56 | Sourced: A/B `base-inv-hgl-2`. The 2019 default theme string uses #2bac76 (C) |

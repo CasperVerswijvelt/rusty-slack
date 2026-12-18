@@ -154,4 +154,12 @@ tokens! {
     /// Rail count, "Unread mentions" pill.
     badge_bg: Tok::solid(0x83388a, 0xcfa1de),
     badge_text: Tok::solid(0xf9edff, 0x200221),
+    /// Hover overlay on a sidebar row: A/B `plt-aubergine-hover`.
+    hover_sidebar: Tok { light: 0x39063a21, dark: 0xefe1f514 },
+    /// Hover overlay on a control in the pane: A/B `base-pry-hover`.
+    hover_pane: Tok { light: 0x4544470f, dark: 0xf8f8f814 },
+    /// Hover overlay on the primary button: A/B `base-inv-hgl-1-hover`.
+    hover_accent: Tok { light: 0x122a5921, dark: 0xd8eef614 },
+    /// Hover overlay on a rail item: white at 15% (derived, unpublished).
+    hover_rail: Tok { light: 0xffffff26, dark: 0xffffff26 },
 }

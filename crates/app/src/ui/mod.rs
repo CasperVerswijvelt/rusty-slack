@@ -1,5 +1,6 @@
 //! The window: workspace rail, sidebar and message pane. Draws `slack-core` view data.
 
+mod clickable;
 mod icons;
 mod messages;
 pub mod motion;

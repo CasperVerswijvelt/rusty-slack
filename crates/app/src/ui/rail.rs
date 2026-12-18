@@ -1,6 +1,6 @@
 //! The workspace rail: workspace tile, then Home, DMs, Activity, Files and More.
 
-use super::{icons, theme::*};
+use super::{clickable::clickable, icons, theme::*};
 use rune::{El, Icon, TextStyle, col, el, icon, text};
 use slack_core::{ViewState, initial};
 
@@ -42,6 +42,7 @@ fn item(t: &Theme, label: &'static str, glyph: &'static Icon, selected: bool) ->
     if selected {
         tile = tile.fill(t.rail_selected_tile);
     }
+    tile = clickable(tile, t.hover_rail);
     col()
         .key(format!("rail-{label}"))
         .w_full()
