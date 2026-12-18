@@ -18,7 +18,15 @@ case "${1:-}" in
     if [ "${RUSTY_SLACK_SKIP_SNAP:-}" = "1" ]; then
       echo "demo snap smoke: skipped (RUSTY_SLACK_SKIP_SNAP=1)"
     else
-      echo "demo snap smoke: skipped (placeholder until T6)"
+      # Demo snaps in both appearances, then the geometry check against docs/reference/slack-ui.md.
+      cargo build -p rusty-slack
+      snaps="$(mktemp -d)"
+      trap 'rm -rf "$snaps"' EXIT
+      target_dir="${CARGO_TARGET_DIR:-target}"
+      for theme in light dark; do
+        RUSTY_SLACK_DEMO=1 "$target_dir/debug/rusty-slack" --snap "$snaps/demo-$theme.png" --theme "$theme"
+      done
+      scripts/check-snap "$snaps/demo-light.png" "$snaps/demo-dark.png"
     fi
     ;;
   *) echo "usage: scripts/gate fast|full" >&2; exit 2 ;;

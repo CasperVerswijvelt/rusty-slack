@@ -158,7 +158,7 @@ fn message(m: &MessageRow, t: &Theme) -> El {
                 .center_y()
                 .child(
                     text(m.author.clone())
-                        .font(TextStyle::new(BODY_FONT, 700.0))
+                        .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
                         .color(t.text_strong),
                 )
                 .child(
@@ -241,7 +241,7 @@ impl Inline {
         }
         let this = std::mem::take(self);
         let mut e = rich(this.text, this.runs)
-            .font(TextStyle::new(BODY_FONT, 400.0))
+            .font(TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
             .color(t.text_body)
             .selectable(true);
         if !this.links.is_empty() {
