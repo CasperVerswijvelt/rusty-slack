@@ -156,6 +156,7 @@ fn step(rng: &mut Rng, m: &mut Model, removed: &mut Vec<MessageRecord>) {
                 rng.pick(&TEXTS).into(),
                 false,
                 format!("{at}.000100"),
+                0,
             );
         }
         8 => {

@@ -1032,6 +1032,12 @@ fn temp_dir(name: &str) -> std::path::PathBuf {
     dir
 }
 
+/// A file cache in its own temp dir, so a test can read it back over a second connection.
+fn file_store(name: &str) -> (Store, std::path::PathBuf) {
+    let path = temp_dir(name).join("cache.sqlite");
+    (Store::open(&path).unwrap(), path)
+}
+
 fn launch(dir: &std::path::Path, sessions: ScriptedSessions) -> (Core, Receiver<()>) {
     let (tx, rx) = channel();
     let tx = Mutex::new(tx);
@@ -1067,6 +1073,12 @@ fn keychain_read_failure_is_an_error_not_sign_in() {
     assert_eq!(
         v.status,
         Status::Error("Could not read your saved Slack session from the Keychain.".into())
+    );
+    let quit = std::time::Instant::now();
+    core.flush_drafts();
+    assert!(
+        quit.elapsed() < Duration::from_millis(500),
+        "quit does not wait on the Keychain"
     );
 
     core.send(Command::Refresh);
@@ -1460,9 +1472,7 @@ fn new_divider_gone_after_reopen_when_caught_up() {
 
 #[test]
 fn last_read_kept_when_counts_lack_it() {
-    let dir = temp_dir("last-read-kept");
-    let path = dir.join("cache.sqlite");
-    let store = Store::open(&path).unwrap();
+    let (store, path) = file_store("last-read-kept");
     let c1 = ConversationRecord {
         id: "C1".into(),
         name: "general".into(),
@@ -1496,7 +1506,7 @@ fn last_read_kept_when_counts_lack_it() {
     assert_eq!(last_read("C1"), c1.last_read);
     assert_eq!(last_read("C2").as_deref(), Some("1700000050.000100"));
     drop(core);
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
 #[test]
@@ -2256,13 +2266,12 @@ fn delete_removes_row_and_restores_on_error() {
 
 #[test]
 fn delete_writes_store_only_after_success() {
-    let dir = temp_dir("delete-store");
-    let path = dir.join("cache.sqlite");
+    let (store, path) = file_store("delete-store");
     let gate = Arc::new(Semaphore::new(0));
     let mut f = writes_fake();
     f.write_gate = Some(gate.clone());
     let writes = writes_of(&f);
-    let (core, rx) = ready_on(Store::open(&path).unwrap(), f, "C1", 2);
+    let (core, rx) = ready_on(store, f, "C1", 2);
     let cached = || -> Vec<String> {
         let store = Store::open(&path).unwrap();
         let msgs = store.latest_messages("C1", 10).unwrap();
@@ -2295,7 +2304,7 @@ fn delete_writes_store_only_after_success() {
     }
     assert_eq!(cached(), [HELLO]);
     drop(core);
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
 #[test]
@@ -2352,8 +2361,7 @@ fn c2_row(v: &ViewState) -> ChannelRow {
 
 #[test]
 fn mark_read_marks_latest_and_clears_unread() {
-    let dir = temp_dir("mark-read");
-    let path = dir.join("cache.sqlite");
+    let (store, path) = file_store("mark-read");
     let mut f = writes_fake();
     // C2 is unread with 2 mentions (see `fake`).
     f.history.insert(
@@ -2367,7 +2375,7 @@ fn mark_read_marks_latest_and_clears_unread() {
         ),
     );
     let writes = writes_of(&f);
-    let (core, rx) = ready_on(Store::open(&path).unwrap(), f, "C2", 2);
+    let (core, rx) = ready_on(store, f, "C2", 2);
     let row = c2_row(&core.view());
     assert!(row.unread);
     assert_eq!(row.mentions, 2);
@@ -2405,7 +2413,7 @@ fn mark_read_marks_latest_and_clears_unread() {
     wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C1"));
     assert_eq!(writes.lock().unwrap().len(), 1);
     drop(core);
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
 #[test]
@@ -2709,12 +2717,6 @@ fn mark_read_reverts_on_error() {
 
 // Drafts and recents (T5a).
 
-/// A file cache in its own temp dir: the test reads it back over a second connection.
-fn draft_store(name: &str) -> (Store, std::path::PathBuf) {
-    let path = temp_dir(name).join("cache.sqlite");
-    (Store::open(&path).unwrap(), path)
-}
-
 fn stored_drafts(path: &std::path::Path) -> Vec<(String, String)> {
     Store::open(path).unwrap().drafts().unwrap()
 }
@@ -2731,17 +2733,14 @@ fn pair(a: &str, b: &str) -> (String, String) {
 }
 
 #[test]
-fn composer_key_matches_the_app_format() {
-    assert_eq!(composer_key("C1", None), "C1");
-    assert_eq!(composer_key("C1", Some("1.000100")), "C1:1.000100");
-}
-
-#[test]
 fn drafts_load_on_start() {
     let store = cached_store();
-    let thread = composer_key("C1", Some(HELLO));
+    // Stored keys are the on-disk format: `composer_key` must keep finding them.
     store.save_draft("C1", "channel words", 1).unwrap();
-    store.save_draft(&thread, "thread words", 2).unwrap();
+    store
+        .save_draft(&format!("C1:{HELLO}"), "thread words", 2)
+        .unwrap();
+    let thread = composer_key("C1", Some(HELLO));
     let (core, _rx) = start(store, fake(AuthResult::Ok));
     let v = core.view();
     assert_eq!(
@@ -2768,7 +2767,7 @@ fn thread_draft_gives_no_row_marker() {
 
 #[test]
 fn flush_drafts_writes_pending() {
-    let (store, path) = draft_store("flush-drafts");
+    let (store, path) = file_store("flush-drafts");
     let (core, rx) = start(store, fake(AuthResult::Ok));
     wait_for(&core, &rx, |v| v.status == Status::Ready);
     core.send(save_draft("C1", "not yet written"));
@@ -2785,7 +2784,7 @@ fn flush_drafts_writes_pending() {
 
 #[test]
 fn draft_empty_text_deletes() {
-    let (store, path) = draft_store("draft-empty");
+    let (store, path) = file_store("draft-empty");
     store.save_draft("C2", "keep", 1).unwrap();
     let (core, rx) = start(store, fake(AuthResult::Ok));
     core.send(save_draft("C1", "words"));
@@ -2803,7 +2802,7 @@ fn draft_empty_text_deletes() {
 
 #[tokio::test(start_paused = true)]
 async fn draft_save_debounced() {
-    let (store, path) = draft_store("draft-debounce");
+    let (store, path) = file_store("draft-debounce");
     let core = Core::start_in_runtime(
         store,
         fake(AuthResult::Ok),
@@ -2827,7 +2826,7 @@ async fn draft_save_debounced() {
 
 #[test]
 fn draft_deleted_after_send() {
-    let (store, path) = draft_store("draft-sent");
+    let (store, path) = file_store("draft-sent");
     let thread = composer_key("C1", Some(HELLO));
     store.save_draft("C1", "mine too", 1).unwrap();
     store.save_draft(&thread, "reply", 1).unwrap();
@@ -2861,7 +2860,7 @@ fn draft_deleted_after_send() {
 #[test]
 fn draft_typed_while_sending_stays() {
     let gate = Arc::new(Semaphore::new(0));
-    let (store, path) = draft_store("draft-typed-on");
+    let (store, path) = file_store("draft-typed-on");
     let mut f = writes_fake();
     f.write_gate = Some(gate.clone());
     let (core, rx) = ready_on(store, f, "C1", 2);
@@ -2876,7 +2875,7 @@ fn draft_typed_while_sending_stays() {
 
 #[test]
 fn recents_ordered_by_open() {
-    let (store, path) = draft_store("recents");
+    let (store, path) = file_store("recents");
     let (core, rx) = start(store, fake(AuthResult::Ok));
     wait_for(&core, &rx, |v| v.status == Status::Ready);
     for id in ["C1", "C2", "D1", "C1"] {
@@ -2892,4 +2891,55 @@ fn recents_ordered_by_open() {
     drop(core);
     let (core, _rx) = start(Store::open(&path).unwrap(), fake(AuthResult::Ok));
     assert_eq!(core.view().recents, ["C1", "D1", "C2"], "loaded at start");
+}
+
+#[test]
+fn retry_keeps_newer_draft() {
+    let (store, path) = file_store("retry-newer");
+    let f = writes_fake();
+    f.write_errors.lock().unwrap().insert("post");
+    let errors = f.write_errors.clone();
+    let (core, rx) = ready_on(store, f, "C1", 2);
+    core.send(save_draft("C1", "A"));
+    core.send(send("C1", "A"));
+    wait_for(&core, &rx, |v| last_row(v).send_state == SendState::Failed);
+    core.send(save_draft("C1", "B"));
+    core.flush_drafts();
+    errors.lock().unwrap().clear();
+    let local_id = last_row(&core.view()).local_id.unwrap();
+    core.send(Command::RetrySend { local_id });
+    let v = wait_for(&core, &rx, |v| last_row(v).send_state == SendState::Sent);
+    assert_eq!(v.drafts.get("C1").map(String::as_str), Some("B"));
+    core.flush_drafts();
+    assert_eq!(stored_drafts(&path), [pair("C1", "B")]);
+}
+
+#[test]
+fn failed_draft_write_is_retried() {
+    let (store, path) = file_store("draft-retry");
+    // A second connection makes writes of C1's draft fail until the trigger goes.
+    let block = rusqlite::Connection::open(&path).unwrap();
+    block
+        .execute_batch(
+            "CREATE TRIGGER block BEFORE INSERT ON drafts WHEN NEW.key = 'C1'
+             BEGIN SELECT RAISE(ABORT, 'blocked'); END;",
+        )
+        .unwrap();
+    let (core, rx) = start(store, fake(AuthResult::Ok));
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    core.send(save_draft("C1", "kept"));
+    core.send(save_draft("C2", "other"));
+    core.flush_drafts();
+    assert_eq!(
+        stored_drafts(&path),
+        [pair("C2", "other")],
+        "flush tries every key"
+    );
+    wait_for(&core, &rx, |v| matches!(v.status, Status::Error(_)));
+    block.execute_batch("DROP TRIGGER block;").unwrap();
+    core.flush_drafts();
+    assert_eq!(
+        stored_drafts(&path),
+        [pair("C1", "kept"), pair("C2", "other")]
+    );
 }

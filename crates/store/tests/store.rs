@@ -612,3 +612,15 @@ fn drafts_survive_schema_bump() {
     drop(s);
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn recents_keep_the_newest_fifty() {
+    let s = Store::open_in_memory().unwrap();
+    for i in 0..=slack_store::MAX_RECENTS as i64 {
+        s.touch_recent(&format!("C{i}"), i).unwrap();
+    }
+    let r = s.recents().unwrap();
+    assert_eq!(r.len(), slack_store::MAX_RECENTS);
+    assert_eq!(r[0], format!("C{}", slack_store::MAX_RECENTS));
+    assert!(!r.contains(&"C0".to_string()), "the oldest goes");
+}

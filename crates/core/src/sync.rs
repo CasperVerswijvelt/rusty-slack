@@ -38,6 +38,8 @@ const VIEWED_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
 const FLUSH_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 /// Shown when the Keychain would not give the saved session (denied or failed).
 const KEYCHAIN_UNREADABLE: &str = "Could not read your saved Slack session from the Keychain.";
+/// Shown once, after the first sync, when the cache file could not be opened.
+const MEMORY_CACHE: &str = "Cache unavailable: drafts will not be kept.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -114,13 +116,19 @@ pub enum Command {
         text: String,
     },
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, then acknowledges the ticket.
+    /// Only the core can make a ticket.
     #[doc(hidden)]
-    FlushDrafts(u64),
+    FlushDrafts(FlushTicket),
     /// Demo only: emits the next simulated event at once, live or not (tests and scene snaps).
     /// Other sources ignore it.
     #[doc(hidden)]
     DemoTick,
 }
+
+/// A [`Command::FlushDrafts`] ticket. Its field is private: only [`Core::flush_drafts`] makes one.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlushTicket(u64);
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Status {
@@ -163,8 +171,8 @@ pub struct ViewState {
     pub downloads: HashMap<String, DownloadState>,
     /// The team's custom emoji, for the picker.
     pub custom_emoji: Arc<CustomEmoji>,
-    /// Composer drafts by [`composer_key`], as last edited.
-    pub drafts: HashMap<String, String>,
+    /// Composer drafts by [`composer_key`], as last edited. Shared until a draft changes.
+    pub drafts: Arc<HashMap<String, String>>,
     /// Conversations by when they were last opened, most recent first.
     pub recents: Vec<String>,
 }
@@ -225,14 +233,15 @@ impl Core {
                 core
             }
             Source::Session(s) => {
-                let store = open_store(&data_dir, &s.team_id);
+                let (store, in_memory) = open_store(&data_dir, &s.team_id);
                 let client = session_client(&store, s);
-                Self::start_with(
+                Self::start_thread(
                     store,
                     client,
                     tz,
                     media_options(&data_dir, downloads),
                     on_change,
+                    in_memory,
                 )
             }
         }
@@ -260,12 +269,12 @@ impl Core {
             .spawn(move || {
                 let team = sessions.team_ids().ok().and_then(|t| t.into_iter().next());
                 let mut cached = team.map(|t| {
-                    let store = open_store(&data_dir, &t);
+                    let (store, in_memory) = open_store(&data_dir, &t);
                     let mut model = load_cache(&store);
                     if !model.convs.is_empty() {
                         shared.publish(model.view(tz));
                     }
-                    (t, store, model)
+                    (t, (store, in_memory), model)
                 });
                 // Errors carry no secrets. A failed read is not "no session": signing in again
                 // could replace a session that still exists.
@@ -283,6 +292,8 @@ impl Core {
                     loop {
                         match rx.blocking_recv() {
                             Some(Command::Refresh) => break,
+                            // No draft can be pending yet: quit must not wait.
+                            Some(Command::FlushDrafts(FlushTicket(t))) => shared.flushed(t),
                             Some(_) => {}
                             None => return,
                         }
@@ -294,11 +305,11 @@ impl Core {
                     model.status = Status::NoSession;
                     return shared.publish(model.view(tz));
                 };
-                let (store, model) = match cached {
+                let ((store, in_memory), model) = match cached {
                     Some((t, store, model)) if t == s.team_id => (store, model),
                     previewed => {
                         let store = open_store(&data_dir, &s.team_id);
-                        let mut model = load_cache(&store);
+                        let mut model = load_cache(&store.0);
                         // Another team than the preview: show its cache now, not after sync.
                         if previewed.is_some() {
                             shared.publish(model.view(tz));
@@ -307,7 +318,9 @@ impl Core {
                     }
                 };
                 let client = session_client(&store, s);
-                run(Ctx::new(store, model, client, shared, tz), rx);
+                let ctx = Ctx::new(store, model, client, shared, tz);
+                ctx.in_memory.store(in_memory, Ordering::SeqCst);
+                run(ctx, rx);
             })
             .expect("spawn sync thread");
         core
@@ -322,9 +335,22 @@ impl Core {
         media: MediaOptions,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
+        Self::start_thread(store, source, tz, media, on_change, false)
+    }
+
+    /// [`Core::start_with`]; `in_memory`: the cache file could not be opened.
+    fn start_thread<S: SlackSource + 'static>(
+        store: Store,
+        source: S,
+        tz: Tz,
+        media: MediaOptions,
+        on_change: impl Fn() + Send + Sync + 'static,
+        in_memory: bool,
+    ) -> Core {
         let mut model = load_cache(&store);
         let (core, rx) = Self::new(model.view(tz), media, on_change);
         let ctx = Ctx::new(store, model, source, core.shared.clone(), tz);
+        ctx.in_memory.store(in_memory, Ordering::SeqCst);
         std::thread::Builder::new()
             .name("slack-core".into())
             .spawn(move || run(ctx, rx))
@@ -438,7 +464,11 @@ impl Core {
     /// Blocks until done, at most a second (for quit). Must not run on the core's own runtime.
     pub fn flush_drafts(&self) {
         let ticket = self.shared.flush_ticket.fetch_add(1, Ordering::SeqCst) + 1;
-        if self.tx.send(Command::FlushDrafts(ticket)).is_err() {
+        if self
+            .tx
+            .send(Command::FlushDrafts(FlushTicket(ticket)))
+            .is_err()
+        {
             return;
         }
         let (done, cv) = &self.shared.flushed;
@@ -474,16 +504,18 @@ fn media_options(data_dir: &Path, downloads: Option<PathBuf>) -> MediaOptions {
     }
 }
 
-fn open_store(data_dir: &Path, team_id: &str) -> Store {
+/// The team's cache file, or an in-memory cache (`true`) when it cannot be opened.
+fn open_store(data_dir: &Path, team_id: &str) -> (Store, bool) {
     let team: String = team_id
         .chars()
         .filter(char::is_ascii_alphanumeric)
         .collect();
     // A missing directory makes `Store::open` fail, which falls back below.
     let _ = std::fs::create_dir_all(data_dir);
-    Store::open(&data_dir.join(format!("cache-{team}.sqlite")))
-        .or_else(|_| Store::open_in_memory())
-        .expect("in-memory SQLite")
+    match Store::open(&data_dir.join(format!("cache-{team}.sqlite"))) {
+        Ok(store) => (store, false),
+        Err(_) => (Store::open_in_memory().expect("in-memory SQLite"), true),
+    }
 }
 
 /// The cached sidebar. An unreadable cache starts empty; sync refills it.
@@ -502,7 +534,7 @@ fn load_cache(store: &Store) -> Model {
     for u in store.users(&peers).unwrap_or_default() {
         m.users.insert(u.id.clone(), u);
     }
-    m.drafts = store.drafts().unwrap_or_default().into_iter().collect();
+    m.drafts = Arc::new(store.drafts().unwrap_or_default().into_iter().collect());
     m.recents = store.recents().unwrap_or_default();
     m
 }
@@ -560,6 +592,8 @@ pub(crate) struct Ctx<S> {
     emoji_fetched: AtomicBool,
     /// Set on sign-out: the realtime stream stops.
     pub stop: watch::Sender<bool>,
+    /// The cache is in memory (its file could not be opened) and that was not shown yet.
+    in_memory: AtomicBool,
 }
 
 impl<S> Ctx<S> {
@@ -589,6 +623,7 @@ impl<S> Ctx<S> {
             realtime_started: AtomicBool::new(false),
             emoji_fetched: AtomicBool::new(false),
             stop: watch::Sender::new(false),
+            in_memory: AtomicBool::new(false),
         })
     }
 
@@ -741,18 +776,12 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
                     text,
                     broadcast,
                     now_ts(),
+                    draft,
                 );
                 ctx.publish();
-                tokio::spawn(post(ctx.clone(), id, draft));
+                tokio::spawn(post(ctx.clone(), id));
             }
             Command::RetrySend { local_id } => {
-                let key = ctx
-                    .model
-                    .lock()
-                    .unwrap()
-                    .local_mut(local_id)
-                    .map(|l| composer_key(&l.rec.channel, l.rec.thread_ts.as_deref()));
-                let draft = key.map_or(0, |k| ctx.drafts.lock().unwrap().generation(&k));
                 let retry = ctx
                     .model
                     .lock()
@@ -763,7 +792,7 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
                     .is_some();
                 if retry {
                     ctx.publish();
-                    tokio::spawn(post(ctx.clone(), local_id, draft));
+                    tokio::spawn(post(ctx.clone(), local_id));
                 }
             }
             Command::DiscardFailed { local_id } => {
@@ -795,7 +824,7 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
             }
             Command::LoadMedia(key) => media::request(&ctx, key),
             Command::SaveDraft { key, text } => drafts::save(&ctx, key, text),
-            Command::FlushDrafts(ticket) => {
+            Command::FlushDrafts(FlushTicket(ticket)) => {
                 drafts::flush(&ctx);
                 ctx.shared.flushed(ticket);
             }
@@ -842,10 +871,10 @@ fn now_ts() -> String {
 }
 
 /// Posts local message `id`. Sent, it becomes the posted message in the model and the store,
-/// and its composer's draft goes unless edited since `draft` ([`Drafts::generation`]); failed,
-/// it stays as a failed row (signed out on invalid auth).
-async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64, draft: u64) {
-    let Some((channel, thread_ts, text, broadcast)) = ({
+/// and its composer's draft goes unless edited since its Send ([`Drafts::generation`]);
+/// failed, it stays as a failed row (signed out on invalid auth).
+async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
+    let Some((channel, thread_ts, text, broadcast, draft)) = ({
         let mut m = ctx.model.lock().unwrap();
         m.local_mut(id).map(|l| {
             (
@@ -853,6 +882,7 @@ async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64, draft: u64) {
                 l.rec.thread_ts.clone(),
                 l.rec.text.clone(),
                 l.broadcast,
+                l.draft,
             )
         })
     }) else {
@@ -1188,7 +1218,12 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     ctx.publish();
     let fetched = fetch_users(src, missing).await?;
     ctx.add_users(fetched)?;
-    ctx.model.lock().unwrap().status = Status::Ready;
+    // Shown once: "Try again" or the next success clears it.
+    ctx.model.lock().unwrap().status = if ctx.in_memory.swap(false, Ordering::SeqCst) {
+        Status::Error(MEMORY_CACHE.into())
+    } else {
+        Status::Ready
+    };
     Ok(())
 }
 

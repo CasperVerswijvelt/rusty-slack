@@ -27,6 +27,9 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// Most recently opened conversations kept.
+pub const MAX_RECENTS: usize = 50;
+
 pub struct Store {
     conn: Connection,
 }
@@ -255,11 +258,17 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    /// Records that `channel` was opened at `opened_at` (milliseconds).
+    /// Records that `channel` was opened at `opened_at` (milliseconds). Keeps the newest
+    /// [`MAX_RECENTS`].
     pub fn touch_recent(&self, channel: &str, opened_at: i64) -> Result<()> {
         self.conn.execute(
             "INSERT OR REPLACE INTO recents (channel, opened_at) VALUES (?1, ?2)",
             params![channel, opened_at],
+        )?;
+        self.conn.execute(
+            "DELETE FROM recents WHERE channel NOT IN
+             (SELECT channel FROM recents ORDER BY opened_at DESC, rowid DESC LIMIT ?1)",
+            params![MAX_RECENTS as i64],
         )?;
         Ok(())
     }

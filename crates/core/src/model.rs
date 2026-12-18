@@ -66,7 +66,8 @@ pub(crate) struct Model {
     pub emoji: Arc<CustomEmoji>,
     pub emoji_gen: u64,
     /// Composer drafts by [`crate::composer_key`], as last edited (written later, `drafts.rs`).
-    pub drafts: HashMap<String, String>,
+    /// Shared with the views until the next edit (copy on write).
+    pub drafts: Arc<HashMap<String, String>>,
     /// Opened conversations, most recent first.
     pub recents: Vec<String>,
 }
@@ -101,6 +102,9 @@ pub(crate) struct Local {
     pub rec: MessageRecord,
     pub broadcast: bool,
     pub failed: bool,
+    /// Its composer's draft generation at Send: a post, also a retry, deletes the draft only
+    /// when the composer had no edit since.
+    pub draft: u64,
     /// The ts of the gateway echo that arrived before Slack answered (D33): the real row is
     /// shown, so this one is hidden.
     pub echo: Option<String>,
@@ -239,12 +243,15 @@ impl Model {
         }
     }
 
-    /// Shows `text` as the draft of composer `key`; blank text removes it.
-    pub fn set_draft(&mut self, key: &str, text: &str) {
+    /// Shows `text` as the draft of composer `key`; blank text removes it. Returns whether
+    /// the key gained or lost its draft.
+    pub fn set_draft(&mut self, key: &str, text: &str) -> bool {
         if text.trim().is_empty() {
-            self.drafts.remove(key);
+            self.drafts.contains_key(key) && Arc::make_mut(&mut self.drafts).remove(key).is_some()
         } else {
-            self.drafts.insert(key.to_string(), text.to_string());
+            Arc::make_mut(&mut self.drafts)
+                .insert(key.to_string(), text.to_string())
+                .is_none()
         }
     }
 
@@ -282,6 +289,7 @@ impl Model {
         text: String,
         broadcast: bool,
         ts: String,
+        draft: u64,
     ) -> u64 {
         self.next_local += 1;
         let id = self.next_local;
@@ -303,6 +311,7 @@ impl Model {
             },
             broadcast,
             failed: false,
+            draft,
             echo: None,
             echo_by_text: false,
         });

@@ -18,12 +18,19 @@ pub fn composer_key(channel: &str, root_ts: Option<&str>) -> String {
     }
 }
 
+/// An edit not written yet.
+struct Pending {
+    generation: u64,
+    text: String,
+    /// Its write failed: tried again on the next debounce tick of any key, and at flush.
+    failed: bool,
+}
+
 /// Edits not written yet. Each edit gets a generation, so a later edit or a send can tell
 /// whether it is still the newest.
 #[derive(Default)]
 pub(crate) struct Drafts {
-    /// By key: (generation, text).
-    pending: HashMap<String, (u64, String)>,
+    pending: HashMap<String, Pending>,
     /// The generation of each key's newest edit this run; 0 for none.
     latest: HashMap<String, u64>,
     next: u64,
@@ -33,6 +40,40 @@ impl Drafts {
     /// The generation of `key`'s newest edit, for [`sent`].
     pub fn generation(&self, key: &str) -> u64 {
         self.latest.get(key).copied().unwrap_or(0)
+    }
+
+    /// Writes the pending edits `due` picks. Each leaves `pending` only once written; a failed
+    /// one stays, marked failed. `None` when none was due, else the first error.
+    fn write_due<S>(
+        &mut self,
+        ctx: &Ctx<S>,
+        due: impl Fn(&str, &Pending) -> bool,
+    ) -> Option<slack_store::Result<()>> {
+        let keys: Vec<String> = self
+            .pending
+            .iter()
+            .filter(|(k, p)| due(k, p))
+            .map(|(k, _)| k.clone())
+            .collect();
+        if keys.is_empty() {
+            return None;
+        }
+        let mut first = Ok(());
+        for key in keys {
+            let p = self.pending.get_mut(&key).expect("listed");
+            match write(ctx, &key, &p.text) {
+                Ok(()) => {
+                    self.pending.remove(&key);
+                }
+                Err(e) => {
+                    p.failed = true;
+                    if first.is_ok() {
+                        first = Err(e);
+                    }
+                }
+            }
+        }
+        Some(first)
     }
 }
 
@@ -51,30 +92,33 @@ fn write<S>(ctx: &Ctx<S>, key: &str, text: &str) -> slack_store::Result<()> {
     }
 }
 
-/// Shows the edit at once and writes it once `key` has had no edit for [`DEBOUNCE`].
+/// Shows the edit and writes it once `key` has had no edit for [`DEBOUNCE`]. Publishes at
+/// once only when the key gains or loses its draft (the sidebar's pencil).
 pub(crate) fn save<S: Send + Sync + 'static>(ctx: &Arc<Ctx<S>>, key: String, text: String) {
     let generation = {
         let mut d = ctx.drafts.lock().unwrap();
         d.next += 1;
-        let g = d.next;
-        d.latest.insert(key.clone(), g);
-        d.pending.insert(key.clone(), (g, text.clone()));
-        g
+        let generation = d.next;
+        d.latest.insert(key.clone(), generation);
+        d.pending.insert(
+            key.clone(),
+            Pending {
+                generation,
+                text: text.clone(),
+                failed: false,
+            },
+        );
+        generation
     };
-    ctx.model.lock().unwrap().set_draft(&key, &text);
+    if ctx.model.lock().unwrap().set_draft(&key, &text) {
+        ctx.publish();
+    }
     let ctx = ctx.clone();
     tokio::spawn(async move {
         tokio::time::sleep(DEBOUNCE).await;
-        let written = {
-            let mut d = ctx.drafts.lock().unwrap();
-            match d.pending.get(&key) {
-                Some((g, _)) if *g == generation => {
-                    let (_, text) = d.pending.remove(&key).expect("checked");
-                    Some(write(&ctx, &key, &text))
-                }
-                _ => None,
-            }
-        };
+        let written = ctx.drafts.lock().unwrap().write_due(&ctx, |k, p| {
+            (k == key && p.generation == generation) || p.failed
+        });
         match written {
             Some(Ok(())) => ctx.publish(),
             Some(Err(e)) => ctx.fail(e.into()),
@@ -83,17 +127,12 @@ pub(crate) fn save<S: Send + Sync + 'static>(ctx: &Arc<Ctx<S>>, key: String, tex
     });
 }
 
-/// Writes every pending draft now (quit).
+/// Writes every pending draft now (quit), each tried even when another fails.
 pub(crate) fn flush<S>(ctx: &Ctx<S>) {
-    let r = {
-        let mut d = ctx.drafts.lock().unwrap();
-        std::mem::take(&mut d.pending)
-            .iter()
-            .try_for_each(|(key, (_, text))| write(ctx, key, text))
-    };
+    let r = ctx.drafts.lock().unwrap().write_due(ctx, |_, _| true);
     match r {
-        Ok(()) => ctx.publish(),
-        Err(e) => ctx.fail(e.into()),
+        Some(Err(e)) => ctx.fail(e.into()),
+        _ => ctx.publish(),
     }
 }
 
@@ -116,4 +155,5 @@ pub(crate) fn opened<S>(ctx: &Ctx<S>, id: &str) {
     let mut m = ctx.model.lock().unwrap();
     m.recents.retain(|r| r != id);
     m.recents.insert(0, id.to_string());
+    m.recents.truncate(slack_store::MAX_RECENTS);
 }
