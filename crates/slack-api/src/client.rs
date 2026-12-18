@@ -133,6 +133,11 @@ impl Client {
         Ok(w.user)
     }
 
+    /// Any read method's reply as plain JSON, for tools that inspect a reply's shape.
+    pub async fn raw(&self, method: &str, params: &[(&str, &str)]) -> Result<serde_json::Value> {
+        self.call(method, params).await
+    }
+
     /// One call, retried once after a rate limit.
     async fn call<T: DeserializeOwned>(&self, method: &str, params: &[(&str, &str)]) -> Result<T> {
         match self.call_once(method, params).await {

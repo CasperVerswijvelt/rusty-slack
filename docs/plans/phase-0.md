@@ -292,4 +292,11 @@ Round 1 at b89e355 (F1 86fa189, F2 b89e355). Major: sign-in note (cancelled, fai
 
 ### F8. Sidebar resize limits
 - [x] Done
-- From Casper's live check: dragging the sidebar fully closed left no way to reopen it. Drag clamps to Slack's min and max widths; Cmd+Shift+D hides and shows it over `Motion::MEDIUM`; a persisted width below the minimum is clamped on load.
+- From Casper's live check: dragging the sidebar fully closed left no way to reopen it. Drag clamps to Slack's min and max widths; Cmd+Shift+D hides and shows it over `Motion::MEDIUM`; nothing persists the width, so a relaunch recovers.
+
+### F7. Real workspace shows no channels; startup blocks 9 s
+Model: opus
+- [x] F7a done
+- From Casper's live check (real session): empty sidebar; `init blocked 8726 ms` on the main thread.
+- F7a (code side, no session): startup off the main thread with cached state first; real-shaped userBoot and counts models and sidebar filter; decode mismatch shows the error state; read-only shape probe `slack-probe`; headless agent runs.
+- F7b (pending Casper): run `slack-probe` with his saved session (Casper chose "Agent may use my session": read calls only: auth.test, client.userBoot, client.counts, optionally conversations.history on one channel; record only shapes, field names, counts and error codes; never message text, names, token or cookie; nothing writes to Slack; fixtures stay synthetic). The Keychain read may prompt on his screen, so the session is told before it runs; no retry loop.

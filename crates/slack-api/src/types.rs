@@ -1,7 +1,7 @@
 //! Response types. Unknown fields are ignored; fields of the undocumented
 //! `client.userBoot` and `client.counts` methods are optional where their
 //! presence is not certain (modelled on korotovsky/slack-mcp-server and
-//! wee-slack).
+//! wee-slack). A field sent as `null` reads as its default.
 
 use serde::{Deserialize, Deserializer};
 use url::Url;
@@ -36,6 +36,13 @@ pub struct UserBoot {
     pub is_open: Vec<String>,
 }
 
+impl UserBoot {
+    /// Channels, DMs and group DMs together.
+    pub fn all(&self) -> impl Iterator<Item = &Conversation> {
+        self.channels.iter().chain(&self.ims).chain(&self.mpims)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Team {
     pub id: String,
@@ -65,8 +72,10 @@ pub struct Conversation {
     pub kind: ConversationKind,
     pub is_private: bool,
     pub is_archived: bool,
-    /// Always true for DMs.
+    /// Always true for DMs. Real userBoot channels omit it: they are all the user's.
     pub is_member: bool,
+    /// The conversation's own open flag, when Slack sends one (DMs do).
+    pub is_open: Option<bool>,
     /// The other user of a DM.
     pub user: Option<String>,
     /// Members of a group DM, self included. Usually empty for channels.
@@ -80,11 +89,11 @@ pub struct Conversation {
 /// `client.counts`: unread state per conversation.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Counts {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub channels: Vec<ConversationCounts>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub mpims: Vec<ConversationCounts>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub ims: Vec<ConversationCounts>,
 }
 
@@ -98,9 +107,9 @@ impl Counts {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ConversationCounts {
     pub id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub has_unreads: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub mention_count: u32,
     #[serde(default, deserialize_with = "opt_ts")]
     pub latest: Option<String>,
@@ -155,11 +164,11 @@ struct RawUserBoot {
     #[serde(rename = "self")]
     self_user: User,
     team: Team,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     channels: Vec<RawChannel>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     ims: Vec<RawIm>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     is_open: Vec<String>,
 }
 
@@ -184,17 +193,20 @@ impl From<RawUserBoot> for UserBoot {
 #[derive(Deserialize)]
 struct RawChannel {
     id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     is_mpim: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     is_private: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     is_archived: bool,
+    /// Absent in a real userBoot, whose channels are all the user's.
     #[serde(default)]
-    is_member: bool,
+    is_member: Option<bool>,
     #[serde(default)]
+    is_open: Option<bool>,
+    #[serde(default, deserialize_with = "nullable")]
     members: Vec<String>,
     #[serde(default, deserialize_with = "opt_ts")]
     latest: Option<String>,
@@ -214,7 +226,8 @@ impl From<RawChannel> for Conversation {
             },
             is_private: raw.is_private || raw.is_mpim,
             is_archived: raw.is_archived,
-            is_member: raw.is_member,
+            is_member: raw.is_member.unwrap_or(true),
+            is_open: raw.is_open,
             user: None,
             members: raw.members,
             latest: raw.latest,
@@ -228,8 +241,10 @@ struct RawIm {
     id: String,
     #[serde(default)]
     user: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     is_archived: bool,
+    #[serde(default)]
+    is_open: Option<bool>,
     #[serde(default, deserialize_with = "opt_ts")]
     latest: Option<String>,
     #[serde(default, deserialize_with = "opt_ts")]
@@ -245,6 +260,7 @@ impl From<RawIm> for Conversation {
             is_private: true,
             is_archived: raw.is_archived,
             is_member: true,
+            is_open: raw.is_open,
             user: raw.user,
             members: Vec::new(),
             latest: raw.latest,
@@ -357,6 +373,11 @@ impl From<RawUser> for User {
             deleted: raw.deleted,
         }
     }
+}
+
+/// `null` reads as the default, like an absent field.
+fn nullable<'de, D: Deserializer<'de>, T: Default + Deserialize<'de>>(d: D) -> Result<T, D::Error> {
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
 }
 
 /// A ts that may be a string, null, empty, or a message object with a `ts`.

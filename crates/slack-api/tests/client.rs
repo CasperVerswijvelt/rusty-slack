@@ -274,6 +274,88 @@ async fn counts_parses_unreads_and_mentions() {
     assert_eq!(counts.ims[0].mention_count, 1);
 }
 
+/// The layout of a real `client.userBoot` (wee-slack's typings, slack-mcp-server's model):
+/// channels carry no `is_member` (the list holds only the user's conversations), group DMs
+/// sit in `channels` with `is_mpim`, and each DM carries its own `is_open`.
+#[tokio::test]
+async fn user_boot_parses_real_shape() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/client.userBoot"))
+        .respond_with(ok_json("user_boot_real.json"))
+        .mount(&server)
+        .await;
+
+    let boot = client(&server).user_boot().await.unwrap();
+    assert_eq!(boot.self_user.id, "U0ME");
+    let ids: Vec<_> = boot.channels.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(ids, ["C0ALPHA", "G0PRIVATE", "C0OLD"]);
+    assert!(
+        boot.channels.iter().all(|c| c.is_member),
+        "absent is_member means member"
+    );
+    assert!(boot.channels[1].is_private);
+    assert!(boot.channels[2].is_archived);
+
+    let open: Vec<_> = boot.ims.iter().map(|c| c.is_open).collect();
+    assert_eq!(open, [Some(true), Some(false), Some(true)]);
+    assert_eq!(boot.ims[1].user.as_deref(), Some("U0PEER2"));
+    assert_eq!(boot.is_open, ["D0PEER1", "D0SLACKBOT", "G0GROUPDM"]);
+
+    assert_eq!(boot.mpims.len(), 1);
+    assert_eq!(boot.mpims[0].kind, ConversationKind::Mpim);
+    assert_eq!(boot.mpims[0].members, ["U0ME", "U0PEER1", "U0PEER2"]);
+}
+
+#[tokio::test]
+async fn counts_parses_real_shape() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/client.counts"))
+        .respond_with(ok_json("counts_real.json"))
+        .mount(&server)
+        .await;
+
+    let counts = client(&server).counts().await.unwrap();
+    let ids: Vec<_> = counts.all().map(|c| c.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["C0ALPHA", "G0PRIVATE", "G0GROUPDM", "D0PEER1", "D0PEER2"]
+    );
+    let peer2 = &counts.ims[1];
+    assert!(peer2.has_unreads);
+    assert_eq!(peer2.mention_count, 2);
+    assert_eq!(peer2.latest.as_deref(), Some("1700000600.000600"));
+}
+
+/// A field sent as `null` reads as its default instead of failing the whole reply.
+#[tokio::test]
+async fn null_fields_read_as_defaults() {
+    let server = MockServer::start().await;
+    let body = r#"{"ok":true,"self":{"id":"U0ME","name":"me"},"team":{"id":"T0","name":"T"},
+        "channels":[{"id":"C0X","name":null,"is_private":null,"members":null,"is_member":null}],
+        "ims":[{"id":"D0X","user":null,"is_open":null}],"is_open":null}"#;
+    Mock::given(path("/api/client.userBoot"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(body, "application/json"))
+        .mount(&server)
+        .await;
+    Mock::given(path("/api/client.counts"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            r#"{"ok":true,"channels":null,"ims":[{"id":"D0X","has_unreads":null,"mention_count":null}]}"#,
+            "application/json",
+        ))
+        .mount(&server)
+        .await;
+
+    let c = client(&server);
+    let boot = c.user_boot().await.unwrap();
+    assert_eq!(boot.channels[0].name, "");
+    assert!(boot.channels[0].is_member);
+    assert_eq!(boot.ims[0].is_open, None);
+    assert!(boot.is_open.is_empty());
+    let counts = c.counts().await.unwrap();
+    assert!(counts.channels.is_empty());
+    assert!(!counts.ims[0].has_unreads);
+}
+
 #[tokio::test]
 async fn user_info_parses_names() {
     let server = MockServer::start().await;

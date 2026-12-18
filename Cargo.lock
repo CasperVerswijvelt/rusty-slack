@@ -3639,10 +3639,22 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "emojis",
+ "serde_json",
  "slack-api",
  "slack-auth",
  "slack-store",
  "thiserror 2.0.21",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "slack-probe"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "slack-api",
+ "slack-auth",
  "tokio",
  "url",
 ]

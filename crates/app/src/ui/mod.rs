@@ -13,7 +13,7 @@ pub mod theme;
 use rune::{AppHandle, Cx, El, KeyEvent, Tx, col, row};
 use rune_kit::Kit;
 use rune_kit::shell::{PaneState, SplitView};
-use slack_auth::data_dir;
+use slack_auth::{SessionStore, data_dir};
 use slack_core::layout::clamp_sidebar_width;
 use slack_core::{Command, Core, Source, Status, ViewState};
 use std::path::PathBuf;
@@ -57,7 +57,22 @@ impl State {
         s
     }
 
-    /// Starts `Core`, which wakes the UI through `AppHandle` (callable from any thread) after each publish.
+    /// The signed-in start: returns at once in the loading state. Reading `sessions` (which may
+    /// wait on a Keychain prompt) and the cache run on `Core`'s thread; with no session the
+    /// sign-in screen shows.
+    pub fn launch(
+        app: Option<AppHandle<State>>,
+        data_dir: PathBuf,
+        sessions: impl SessionStore + Send + 'static,
+        tz: chrono_tz::Tz,
+    ) -> State {
+        let mut s = State::new(app, None, tz);
+        let core = Core::launch(data_dir, sessions, tz, s.wake());
+        s.set_core(core);
+        s
+    }
+
+    /// Starts `Core`, which wakes the UI after each publish.
     fn start_core(&mut self, source: Source, tz: chrono_tz::Tz) {
         let dir = match (&source, data_dir()) {
             (Source::Demo, _) => PathBuf::new(),
@@ -67,8 +82,19 @@ impl State {
                 return;
             }
         };
+        let core = Core::start(dir, source, tz, self.wake());
+        self.set_core(core);
+    }
+
+    fn set_core(&mut self, core: Core) {
+        self.view = core.view();
+        self.core = Some(core);
+    }
+
+    /// Wakes the UI through `AppHandle` (callable from any thread) to take `Core`'s latest view.
+    fn wake(&self) -> impl Fn() + Send + Sync + 'static {
         let app = self.app.clone();
-        let core = Core::start(dir, source, tz, move || {
+        move || {
             if let Some(app) = &app {
                 app.update(|s, tx| {
                     let before = std::mem::discriminant(&s.view.status);
@@ -81,9 +107,7 @@ impl State {
                     }
                 });
             }
-        });
-        self.view = core.view();
-        self.core = Some(core);
+        }
     }
 
     /// Takes the latest published view from `Core`.
@@ -134,7 +158,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = cx.system_dark();
     motion::Motion::sync(cx);
     let t = Theme::new(dark);
-    if s.core.is_none() || s.view.status == Status::SignedOut {
+    if s.core.is_none() || matches!(s.view.status, Status::SignedOut | Status::NoSession) {
         return signin::screen(s, &t);
     }
     main_window(s, &t, dark)

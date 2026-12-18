@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/slack-api", "crates/store", "crates/core", "crates/auth", "crates/app", "tools/make-icon"]
-# The icon tool (resvg) builds only on request: `cargo run -p make-icon`.
+members = ["crates/slack-api", "crates/store", "crates/core", "crates/auth", "crates/app", "tools/make-icon", "tools/slack-probe"]
+# Dev tools build only on request: `cargo run -p make-icon`, `cargo run -p slack-probe`.
 default-members = ["crates/slack-api", "crates/store", "crates/core", "crates/auth", "crates/app"]
 
 [workspace.package]

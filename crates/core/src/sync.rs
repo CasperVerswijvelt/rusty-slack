@@ -6,6 +6,7 @@ use crate::source::{SessionClient, SlackSource, Source, api_base};
 use crate::view::{MessageRow, SidebarSection};
 use chrono_tz::Tz;
 use slack_api::{ConversationCounts, Counts, User, UserBoot};
+use slack_auth::{SessionStore, StoredSession};
 use slack_store::{
     ConversationKind, ConversationRecord, MessageRecord, Store, UserRecord, WorkspaceRecord,
 };
@@ -38,6 +39,8 @@ pub enum Status {
     Offline,
     /// The session is no longer valid.
     SignedOut,
+    /// No stored session (or the Keychain would not give it): sign in.
+    NoSession,
     /// A short plain message for the user: no URL, token or cookie.
     Error(String),
 }
@@ -87,23 +90,55 @@ impl Core {
             Source::Demo => Self::start_demo(tz, on_change),
             Source::Session(s) => {
                 let store = open_store(&data_dir, &s.team_id);
-                // The team url `auth.test` last gave, else the stored one.
-                let cached = store.workspace().ok().flatten();
-                let api = cached
-                    .and_then(|w| w.team_url.parse().ok())
-                    .and_then(|u| api_base(&u))
-                    .unwrap_or_else(|| {
-                        let mut api = s.team_url.clone();
-                        api.set_path("/api/");
-                        api
-                    });
-                let session = slack_api::Session {
-                    token: s.token,
-                    d_cookie: s.d_cookie,
-                };
-                Self::start_with(store, SessionClient::new(session, api), tz, on_change)
+                let client = session_client(&store, s);
+                Self::start_with(store, client, tz, on_change)
             }
         }
+    }
+
+    /// The signed-in app's entry. Returns at once with status `Loading`; everything that can
+    /// block runs on the sync thread. There the cache of the first team in `sessions` (known
+    /// without the Keychain) is published first, then the session is read (which may wait on a
+    /// Keychain prompt) and sync starts. No readable session publishes [`Status::NoSession`].
+    pub fn launch(
+        data_dir: PathBuf,
+        sessions: impl SessionStore + Send + 'static,
+        tz: Tz,
+        on_change: impl Fn() + Send + Sync + 'static,
+    ) -> Core {
+        let (core, rx) = Self::new(ViewState::default(), on_change);
+        let shared = core.shared.clone();
+        std::thread::Builder::new()
+            .name("slack-core".into())
+            .spawn(move || {
+                let team = sessions.team_ids().ok().and_then(|t| t.into_iter().next());
+                let cached = team.map(|t| {
+                    let store = open_store(&data_dir, &t);
+                    let model = load_cache(&store);
+                    if !model.convs.is_empty() {
+                        shared.publish(model.view(tz));
+                    }
+                    (t, store, model)
+                });
+                // Errors carry no secrets; a Keychain failure shows the sign-in screen.
+                let Some(s) = sessions.load_all().ok().and_then(|s| s.into_iter().next()) else {
+                    let mut model = cached.map(|c| c.2).unwrap_or_default();
+                    model.status = Status::NoSession;
+                    return shared.publish(model.view(tz));
+                };
+                let (store, model) = match cached {
+                    Some((t, store, model)) if t == s.team_id => (store, model),
+                    _ => {
+                        let store = open_store(&data_dir, &s.team_id);
+                        let model = load_cache(&store);
+                        (store, model)
+                    }
+                };
+                let client = session_client(&store, s);
+                run(Ctx::new(store, model, client, shared, tz), rx);
+            })
+            .expect("spawn sync thread");
+        core
     }
 
     /// Syncs `source` into `store`. The first [`Core::view`] shows the cache
@@ -116,15 +151,7 @@ impl Core {
     ) -> Core {
         let model = load_cache(&store);
         let (core, rx) = Self::new(model.view(tz), on_change);
-        let ctx = Arc::new(Ctx {
-            source: Arc::new(source),
-            store: Mutex::new(store),
-            model: Mutex::new(model),
-            shared: core.shared.clone(),
-            tz,
-            syncing: AtomicBool::new(false),
-            sync_ok: AtomicBool::new(false),
-        });
+        let ctx = Ctx::new(store, model, source, core.shared.clone(), tz);
         std::thread::Builder::new()
             .name("slack-core".into())
             .spawn(move || run(ctx, rx))
@@ -180,6 +207,24 @@ impl Core {
     }
 }
 
+/// A client for `s`, aimed at the team url `auth.test` last gave, else the stored one.
+fn session_client(store: &Store, s: StoredSession) -> SessionClient {
+    let cached = store.workspace().ok().flatten();
+    let api = cached
+        .and_then(|w| w.team_url.parse().ok())
+        .and_then(|u| api_base(&u))
+        .unwrap_or_else(|| {
+            let mut api = s.team_url.clone();
+            api.set_path("/api/");
+            api
+        });
+    let session = slack_api::Session {
+        token: s.token,
+        d_cookie: s.d_cookie,
+    };
+    SessionClient::new(session, api)
+}
+
 fn open_store(data_dir: &Path, team_id: &str) -> Store {
     let team: String = team_id
         .chars()
@@ -212,6 +257,10 @@ enum SyncError {
     Api(#[from] slack_api::Error),
     #[error("cache: {0}")]
     Store(#[from] slack_store::Error),
+    /// Boot listed conversations but none made it into the sidebar: the reply's shape is not
+    /// what this app reads. Shown as an error, never as an empty sidebar.
+    #[error("no conversation in the reply could be read")]
+    Unreadable,
 }
 
 /// The status line text for an error: plain words, no URL or raw error.
@@ -233,6 +282,7 @@ fn user_message(e: &SyncError) -> String {
         SyncError::Api(Api::Decode(_)) => "Slack sent a reply this app cannot read.".into(),
         SyncError::Api(Api::InvalidAuth) => "Your session has ended. Sign in again.".into(),
         SyncError::Store(_) => "The local cache could not be read or written.".into(),
+        SyncError::Unreadable => "Slack sent a conversation list this app cannot read.".into(),
     }
 }
 
@@ -248,6 +298,18 @@ struct Ctx<S> {
 }
 
 impl<S> Ctx<S> {
+    fn new(store: Store, model: Model, source: S, shared: Arc<Shared>, tz: Tz) -> Arc<Self> {
+        Arc::new(Ctx {
+            source: Arc::new(source),
+            store: Mutex::new(store),
+            model: Mutex::new(model),
+            shared,
+            tz,
+            syncing: AtomicBool::new(false),
+            sync_ok: AtomicBool::new(false),
+        })
+    }
+
     fn publish(&self) {
         let v = self.model.lock().unwrap().view(self.tz);
         self.shared.publish(v);
@@ -342,6 +404,9 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Ctx<S>) -> Result<(), SyncEr
     }
     let (boot, counts) = tokio::try_join!(src.user_boot(), src.counts())?;
     let convs = merge(&boot, &counts, &auth.user_id);
+    if convs.is_empty() && boot.all().next().is_some() {
+        return Err(SyncError::Unreadable);
+    }
     let me = user_record(boot.self_user);
     {
         let store = ctx.store.lock().unwrap();
@@ -363,6 +428,8 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Ctx<S>) -> Result<(), SyncEr
         m.workspace_name = auth.team;
         m.convs = convs;
     }
+    // The sidebar shows now; DM names fill in once their users resolve.
+    ctx.publish();
     ctx.add_users(vec![me])?;
     let missing = ctx.known_users(peers)?;
     let fetched = fetch_users(src, missing).await?;
@@ -515,19 +582,23 @@ fn peers(convs: &[ConversationRecord]) -> Vec<String> {
 }
 
 /// Sidebar conversations from boot and counts: member channels, plus DMs and
-/// group DMs that are open or unread; nothing archived. Unread state and
-/// latest ts come from counts (boot's `latest` is unreliable).
+/// group DMs that are open or unread; nothing archived. A DM is open when boot's
+/// `is_open` list names it or its own `is_open` is true; with neither known, all
+/// show. Unread state and latest ts come from counts (boot's `latest` is unreliable).
 fn merge(boot: &UserBoot, counts: &Counts, self_id: &str) -> Vec<ConversationRecord> {
     let counts: HashMap<&str, &ConversationCounts> =
         counts.all().map(|c| (c.id.as_str(), c)).collect();
     let open: HashSet<&str> = boot.is_open.iter().map(String::as_str).collect();
+    let dms = || boot.ims.iter().chain(&boot.mpims);
+    let open_known = !open.is_empty() || dms().any(|c| c.is_open.is_some());
     let unread = |id: &str| counts.get(id).is_some_and(|n| n.has_unreads);
     let channels = boot
         .channels
         .iter()
         .filter(|c| c.is_member && !c.is_archived);
-    let dms = boot.ims.iter().chain(&boot.mpims).filter(|c| {
-        !c.is_archived && (open.is_empty() || open.contains(c.id.as_str()) || unread(&c.id))
+    let dms = dms().filter(|c| {
+        let is_open = open.contains(c.id.as_str()) || c.is_open == Some(true);
+        !c.is_archived && (!open_known || is_open || unread(&c.id))
     });
     channels
         .chain(dms)

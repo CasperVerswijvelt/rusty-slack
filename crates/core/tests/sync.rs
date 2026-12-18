@@ -31,10 +31,14 @@ struct Fake {
     counts: Counts,
     history: HashMap<String, HistoryPage>,
     users: HashMap<String, User>,
+    /// `client.userBoot` answers with a reply that does not decode.
+    boot_undecodable: bool,
     /// When set, `auth_test` waits for a permit.
     auth_gate: Option<Arc<Semaphore>>,
     /// When set, `conversation_history` waits for a permit.
     history_gate: Option<Arc<Semaphore>>,
+    /// When set, `user_info` waits for a permit.
+    user_gate: Option<Arc<Semaphore>>,
     user_calls: Arc<Mutex<Vec<String>>>,
     in_flight: Arc<AtomicUsize>,
     max_in_flight: Arc<AtomicUsize>,
@@ -71,6 +75,10 @@ impl SlackSource for Fake {
         }
     }
     async fn user_boot(&self) -> slack_api::Result<UserBoot> {
+        if self.boot_undecodable {
+            let e = serde_json::from_str::<UserBoot>(r#"{"self":1}"#).unwrap_err();
+            return Err(slack_api::Error::Decode(e));
+        }
         Ok(self.boot.clone())
     }
     async fn counts(&self) -> slack_api::Result<Counts> {
@@ -98,6 +106,9 @@ impl SlackSource for Fake {
         self.api_bases.lock().unwrap().push(api_base.to_string());
     }
     async fn user_info(&self, user: &str) -> slack_api::Result<User> {
+        if let Some(g) = &self.user_gate {
+            g.acquire().await.unwrap().forget();
+        }
         self.user_calls.lock().unwrap().push(user.to_string());
         let now = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
         self.max_in_flight.fetch_max(now, Ordering::SeqCst);
@@ -133,6 +144,7 @@ fn api_conv(id: &str, name: &str, kind: ApiKind, peer: Option<&str>) -> Conversa
         is_private: kind != ApiKind::Channel,
         is_archived: false,
         is_member: true,
+        is_open: None,
         user: peer.map(Into::into),
         members: vec![],
         latest: None,
@@ -201,8 +213,10 @@ fn fake(auth: AuthResult) -> Fake {
             .iter()
             .map(|p| (p.to_string(), user(p, &format!("Peer {p}"))))
             .collect(),
+        boot_undecodable: false,
         auth_gate: None,
         history_gate: None,
+        user_gate: None,
         user_calls: Arc::default(),
         in_flight: Arc::default(),
         max_in_flight: Arc::default(),
@@ -573,6 +587,154 @@ fn bot_messages_show_username_then_bot_id() {
     let v = wait_for(&core, &rx, |v| v.messages.len() == 2);
     let authors: Vec<_> = v.messages.iter().map(|r| r.author.as_str()).collect();
     assert_eq!(authors, ["Deploy bot", "B2"]);
+}
+
+/// A `client.userBoot` and `client.counts` with the real field layout (slack-api fixtures).
+fn real_shaped(mut f: Fake) -> Fake {
+    let fixture = |name: &str| {
+        let path = format!(
+            "{}/../slack-api/tests/fixtures/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        std::fs::read_to_string(path).unwrap()
+    };
+    f.boot = serde_json::from_str(&fixture("user_boot_real.json")).unwrap();
+    f.counts = serde_json::from_str(&fixture("counts_real.json")).unwrap();
+    for p in ["U0PEER1", "U0PEER2", "USLACKBOT"] {
+        f.users.insert(p.into(), user(p, &format!("Peer {p}")));
+    }
+    f
+}
+
+#[test]
+fn real_shaped_boot_fills_the_sidebar() {
+    let (core, rx) = start(
+        Store::open_in_memory().unwrap(),
+        real_shaped(fake(AuthResult::Ok)),
+    );
+    let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
+    assert_eq!(v.status, Status::Ready);
+    // Member channels without the archived one.
+    assert_eq!(row_names(&v, 0), ["alpha", "beta-private"]);
+    // Open DMs, the unread closed one, and the open group DM.
+    let mut dms: Vec<_> = v.sections[1].rows.iter().map(|r| r.id.as_str()).collect();
+    dms.sort();
+    assert_eq!(dms, ["D0PEER1", "D0PEER2", "D0SLACKBOT", "G0GROUPDM"]);
+}
+
+/// The sidebar shows as soon as boot and counts are in, before DM peers resolve.
+#[test]
+fn sidebar_shows_before_peers_resolve() {
+    let mut f = fake(AuthResult::Ok);
+    let gate = Arc::new(Semaphore::new(0));
+    f.user_gate = Some(gate.clone());
+    let (core, rx) = start(Store::open_in_memory().unwrap(), f);
+    let v = wait_for(&core, &rx, |v| v.sections.len() == 2);
+    assert_eq!(v.status, Status::Loading);
+    assert_eq!(row_names(&v, 0), ["general", "news"]);
+    gate.add_permits(6);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+}
+
+#[test]
+fn decode_failure_sets_error_status() {
+    let mut f = fake(AuthResult::Ok);
+    f.boot_undecodable = true;
+    let (core, rx) = start(cached_store(), f);
+    let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
+    assert_eq!(
+        v.status,
+        Status::Error("Slack sent a reply this app cannot read.".into())
+    );
+    assert_eq!(row_names(&v, 0), ["general"], "cache kept");
+
+    // A reply that lists conversations but yields none to show is an error too, never an
+    // empty sidebar, and the cache stays.
+    let mut f = fake(AuthResult::Ok);
+    for c in &mut f.boot.channels {
+        c.is_member = false;
+    }
+    f.boot.ims.clear();
+    let (core, rx) = start(cached_store(), f);
+    let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
+    assert_eq!(
+        v.status,
+        Status::Error("Slack sent a conversation list this app cannot read.".into())
+    );
+    assert_eq!(row_names(&v, 0), ["general"], "cache kept");
+}
+
+/// A session store whose Keychain read waits until the test lets it go.
+struct SlowSessions {
+    teams: Vec<String>,
+    release: Mutex<Receiver<()>>,
+}
+
+impl slack_auth::SessionStore for SlowSessions {
+    fn save(&self, _: &slack_auth::StoredSession) -> slack_auth::Result<()> {
+        Ok(())
+    }
+    fn load_all(&self) -> slack_auth::Result<Vec<slack_auth::StoredSession>> {
+        let _ = self.release.lock().unwrap().recv();
+        Ok(Vec::new())
+    }
+    fn delete(&self, _: &str) -> slack_auth::Result<()> {
+        Ok(())
+    }
+    fn team_ids(&self) -> slack_auth::Result<Vec<String>> {
+        Ok(self.teams.clone())
+    }
+}
+
+#[test]
+fn cached_state_shows_before_session_loads() {
+    let dir = std::env::temp_dir().join(format!("slack-core-launch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let cache = Store::open(&dir.join("cache-T1.sqlite")).unwrap();
+    cache
+        .put_conversations(&[ConversationRecord {
+            id: "C1".into(),
+            name: "general".into(),
+            kind: ConversationKind::Channel,
+            is_private: false,
+            unread: false,
+            mentions: 0,
+            latest_ts: None,
+            dm_peer: None,
+            mpim_members: vec![],
+        }])
+        .unwrap();
+    drop(cache);
+
+    let (release, wait) = channel();
+    let sessions = SlowSessions {
+        teams: vec!["T1".into()],
+        release: Mutex::new(wait),
+    };
+    let (tx, rx) = channel();
+    let tx = Mutex::new(tx);
+    let started = Instant::now();
+    let core = Core::launch(dir.clone(), sessions, chrono_tz::UTC, move || {
+        let _ = tx.lock().unwrap().send(());
+    });
+    assert!(
+        started.elapsed() < Duration::from_millis(500),
+        "launch returned at once"
+    );
+    assert_eq!(core.view().status, Status::Loading);
+
+    // The Keychain read is still waiting: the cache shows anyway.
+    let v = wait_for(&core, &rx, |v| !v.sections.is_empty());
+    assert_eq!(v.status, Status::Loading);
+    assert_eq!(row_names(&v, 0), ["general"]);
+
+    // No session in the Keychain: the sign-in screen's status.
+    release.send(()).unwrap();
+    let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
+    assert_eq!(v.status, Status::NoSession);
+    drop(core);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[derive(Default)]

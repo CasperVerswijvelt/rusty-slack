@@ -108,6 +108,10 @@ impl SessionStore for KeychainStore {
         })
     }
 
+    fn team_ids(&self) -> Result<Vec<String>> {
+        Ok(self.read_index()?.into_iter().map(|e| e.id).collect())
+    }
+
     /// A team listed in `sessions.json` without a Keychain item is skipped (signed out).
     fn load_all(&self) -> Result<Vec<StoredSession>> {
         let mut sessions = Vec::new();
