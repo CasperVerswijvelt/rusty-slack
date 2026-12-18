@@ -13,3 +13,4 @@
 - 2026-12-18 · Session format: Keychain item with service `rusty-slack`, account = team id, secret = JSON `{token, d_cookie}`; team id, name and url (no secrets) in `<data dir>/sessions.json` (macOS `~/Library/Application Support/rusty-slack`), whose order is the session order · secrets stay in the Keychain, the list stays readable without a Keychain prompt
 - 2026-12-18 · Match the official Slack desktop client's UI and behaviour; differ only in being native, fast and light · users should feel at home with no relearning
 - 2026-12-18 · Phase 0 follows the system light/dark mode with Slack's default colours; custom themes come later · parity with Slack's defaults first
+- 2026-12-18 · Sizes match Slack desktop at its default 100% zoom · Casper uses the default zoom

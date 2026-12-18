@@ -4,8 +4,8 @@
 
 use rune::Color;
 
-/// The reference shots were taken at about 80% Slack zoom. We build at Slack's 100%, so every
-/// measured length is divided by 0.8. Set this to `1.0` to build the shots' own 80% size.
+/// The reference shots were downscaled to about 80% when pasted; Slack itself is at its default
+/// 100% zoom. So every measured length is divided by 0.8. Set this to `1.0` to build the shots' own size.
 pub const ZOOM_SCALE: f32 = 1.0 / 0.8;
 
 /// A measured length from `slack-ui.md` at the build zoom.
