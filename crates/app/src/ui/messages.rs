@@ -6,6 +6,7 @@ use super::{
     message_actions,
     modal::{self, Kind},
     motion::Motion,
+    reactions,
     switcher::{fade_through, fade_through_slot, instant},
     theme::*,
 };
@@ -290,6 +291,7 @@ pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
         None => fade_through("view", col().children(content(m, t))),
     };
     text_col = text_col.child(body.w_full());
+    text_col = text_col.children(reactions::bar(m, t, pane));
     // In a thread the root's count is the separator row under it instead.
     if m.reply_count > 0 && pane == Pane::Channel {
         text_col = text_col.child(replies_link(m, t));
@@ -314,6 +316,7 @@ pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
         .menu
         .as_ref()
         .is_some_and(|menu| menu.0 == pane && menu.1 == m.ts)
+        || s.picker.as_ref().is_some_and(|p| p.is_for(pane, &m.ts))
     {
         // The pointer is on the open menu, so the row keeps its hover fill itself.
         backdrop.fill(t.row_hover)

@@ -46,6 +46,11 @@ line_icon!(
     r#"<path d="M6 3h8l5 5v13H6zM14 3v5h5"/>"#
 );
 line_icon!(
+    SEARCH,
+    "rs-search",
+    r#"<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>"#
+);
+line_icon!(
     MORE,
     "rs-more",
     r#"<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>"#

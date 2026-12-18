@@ -24,6 +24,9 @@ const SCENES: &[(&str, Scene)] = &[
     ("thread-open", thread_open),
     ("thread-broadcast-checked", thread_broadcast_checked),
     ("thread-resized", thread_resized),
+    ("reactions", reactions),
+    ("emoji-picker", emoji_picker),
+    ("emoji-picker-composer", emoji_picker_composer),
 ];
 
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
@@ -35,6 +38,8 @@ const WHOLE_WINDOW: &[&str] = &[
     "thread-open",
     "thread-broadcast-checked",
     "thread-resized",
+    "emoji-picker",
+    "emoji-picker-composer",
 ];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {
@@ -136,6 +141,43 @@ fn delete_confirm(rt: &mut Runtime<State>) {
     hover_row(rt, &ts);
     rt.click(&format!("more-{ts}"));
     rt.click("menu-delete");
+}
+
+/// Reactions on the last two messages: yours, someone else's and a custom emoji.
+fn reactions(rt: &mut Runtime<State>) {
+    let reaction = |name: &str, unicode: Option<&str>, count, mine| slack_core::ReactionRow {
+        emoji: slack_core::EmojiRef {
+            name: name.into(),
+            unicode: unicode.map(Into::into),
+        },
+        count,
+        mine,
+    };
+    rt.state.edit_view(|v| {
+        let n = v.messages.len();
+        std::sync::Arc::make_mut(&mut v.messages[n - 1]).reactions = vec![
+            reaction("+1", Some("\u{1f44d}"), 3, true),
+            reaction("tada", Some("\u{1f389}"), 12, false),
+            reaction("party_parrot", None, 1, false),
+        ];
+        std::sync::Arc::make_mut(&mut v.messages[n - 2]).reactions =
+            vec![reaction("eyes", Some("\u{1f440}"), 1, false)];
+    });
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+}
+
+/// The picker from the hover toolbar, with "smi" typed.
+fn emoji_picker(rt: &mut Runtime<State>) {
+    let ts = own_last(rt);
+    hover_row(rt, &ts);
+    rt.click(&format!("react-{ts}"));
+    type_text(rt, "smi");
+}
+
+/// The picker from the composer's emoji button, nothing typed.
+fn emoji_picker_composer(rt: &mut Runtime<State>) {
+    rt.click("composer-emoji");
 }
 
 /// Takes `Core`'s publishes until `done` holds, then draws them.

@@ -259,7 +259,7 @@ Model: opus
 - Acceptance: tests green, critique pass.
 
 ### A5. Reactions and emoji picker
-- [ ] Done
+- [x] Done
 
 - Files: `crates/app/src/ui/{reactions.rs (new), emoji_picker.rs (new), messages.rs, composer.rs}`, `crates/app/tests/reactions.rs`, scenes.
 - UI check: goal: react to a message in one click. Pills under the body; click toggles; add pill and toolbar button open the picker; search filters through `search_emoji`; Enter picks the first; Esc closes; the composer's emoji button inserts `:name:`.

@@ -278,7 +278,7 @@ fn edit_and_delete_only_on_own_messages() {
 }
 
 #[test]
-fn reply_in_thread_sends_open_thread_and_add_reaction_is_disabled() {
+fn reply_in_thread_sends_open_thread() {
     let (mut rt, rows) = demo_runtime();
     hover(&mut rt, &rows.other);
     rt.click(&format!("reply-{}", rows.other));
@@ -289,11 +289,8 @@ fn reply_in_thread_sends_open_thread_and_add_reaction_is_disabled() {
             ts: rows.other.clone(),
         }]
     );
-    // Add reaction waits for the picker (A5): disabled, a click does nothing.
     let react = info(&rt, &format!("react-{}", rows.other)).unwrap();
-    assert!(react.disabled);
-    rt.click(&format!("react-{}", rows.other));
-    assert_eq!(rt.state.sent_commands().len(), 1);
+    assert!(!react.disabled);
 }
 
 #[test]

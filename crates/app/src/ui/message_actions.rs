@@ -4,7 +4,8 @@
 
 use super::{
     Pane, State,
-    clickable::{DISABLED, clickable, clickable_tx},
+    clickable::{clickable, clickable_tx},
+    emoji_picker::Target,
     icons,
     motion::Motion,
     switcher::appear_now,
@@ -21,7 +22,7 @@ fn more_key(pane: Pane, ts: &str) -> String {
 }
 
 /// The toolbar of row `m`, or `None` for a row that is not sent yet (or is being edited).
-/// Add reaction waits for the picker (A5); More is yours only. A thread has no "Reply in thread".
+/// Add reaction opens the picker; More is yours only. A thread has no "Reply in thread".
 pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Option<El> {
     let editing = s
         .editing
@@ -61,14 +62,23 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
             Motion::fade(Motion::INSTANT, Duration::ZERO),
             Motion::fade(Motion::SHORT, Duration::ZERO),
         )
-        .child(clickable(
+        .child(clickable_tx(
             button(
                 format!("{pre}react-{ts}"),
                 "Add reaction",
                 &icons::EMOJI_ADD,
             ),
             t.hover_pane,
-            DISABLED,
+            Some({
+                let ts = ts.clone();
+                move |s: &mut State, tx: &mut Tx| {
+                    let target = Target::Message {
+                        pane,
+                        ts: ts.clone(),
+                    };
+                    s.open_picker(target, format!("{}react-{ts}", pane.prefix()), tx)
+                }
+            }),
         ));
     if pane == Pane::Channel {
         group = group.child(clickable(
@@ -94,7 +104,9 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
             }),
         ));
     }
-    if open {
+    // Kept while its picker is open.
+    let picking = s.picker.as_ref().is_some_and(|p| p.is_for(pane, &ts));
+    if open || picking {
         group = group.group_opacity(1.0, 1.0);
     }
     Some(group)

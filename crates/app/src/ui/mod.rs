@@ -2,12 +2,14 @@
 
 mod clickable;
 mod composer;
+mod emoji_picker;
 mod icons;
 mod message_actions;
 mod messages;
 mod modal;
 pub mod motion;
 mod rail;
+mod reactions;
 mod sidebar;
 mod signin;
 mod switcher;
@@ -70,6 +72,8 @@ pub struct State {
     sent_reads: Vec<Command>,
     /// The message being edited in place (D16).
     editing: Option<Editing>,
+    /// The emoji picker, while one is open.
+    picker: Option<emoji_picker::Picker>,
     /// The message whose More menu is open.
     menu: Option<(Pane, String)>,
     /// The message the delete confirm asks about: `(list, channel, ts)`.
@@ -118,6 +122,7 @@ impl State {
             sent: None,
             sent_reads: Vec::new(),
             editing: None,
+            picker: None,
             menu: None,
             confirm_delete: None,
             // Closed until a thread opens. Dragging stops at the limits; the edge snaps to the
@@ -180,6 +185,7 @@ impl State {
             // An edit, menu or confirm belongs to the conversation it was opened in.
             self.editing = None;
             self.menu = None;
+            self.picker = None;
             self.confirm_delete = None;
             // The list is a new one: it reports again.
             self.at_bottom = None;
@@ -222,6 +228,13 @@ impl State {
             }
             if self.menu.as_ref().is_some_and(|m| m.0 == Pane::Thread) {
                 self.menu = None;
+            }
+            if self
+                .picker
+                .as_ref()
+                .is_some_and(|p| p.pane() == Pane::Thread)
+            {
+                self.picker = None;
             }
             if self
                 .confirm_delete
@@ -484,7 +497,7 @@ impl State {
 
     /// Whether a menu or modal of the app is open (D36): Esc belongs to it, not to the list.
     pub fn overlay_open(&self) -> bool {
-        self.menu.is_some() || self.confirm_delete.is_some()
+        self.menu.is_some() || self.picker.is_some() || self.confirm_delete.is_some()
     }
 
     /// The ts of the message being edited in place.
@@ -590,17 +603,21 @@ impl State {
         self.focus_composer(pane);
     }
 
-    /// Focuses the composer under `pane`'s list.
-    fn focus_composer(&mut self, pane: Pane) {
-        let id = match pane {
+    /// The composer text key under `pane`'s list.
+    fn composer_id(&self, pane: Pane) -> Option<String> {
+        match pane {
             Pane::Channel => self.view.selected.clone(),
             Pane::Thread => self
                 .view
                 .thread
                 .as_ref()
                 .map(|t| thread_composer_id(&t.channel, &t.root_ts)),
-        };
-        if let Some(id) = id {
+        }
+    }
+
+    /// Focuses the composer under `pane`'s list.
+    fn focus_composer(&mut self, pane: Pane) {
+        if let Some(id) = self.composer_id(pane) {
             self.composer_mut(&id).focused = true;
         }
     }
@@ -776,6 +793,7 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
         window,
         message_actions::menu(s, t)
             .into_iter()
+            .chain(emoji_picker::popover(s, t))
             .chain(modal::delete_confirm(s, t)),
     )
     .on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))

@@ -144,5 +144,12 @@ fn separator(replies: u32, t: &Theme) -> El {
                 .font(TextStyle::new(THREAD_CHANNEL_FONT, 400.0))
                 .color(t.text_tertiary),
         )
-        .child(el().grow(1.0).h(HAIRLINE).fill(t.divider))
+        // An explicit stretch: a bare grow-1 child collapses under `center_y`.
+        .child(
+            el().key("thread-separator-rule")
+                .grow(1.0)
+                .shrink()
+                .h(THREAD_SEPARATOR_RULE)
+                .fill(t.divider),
+        )
 }

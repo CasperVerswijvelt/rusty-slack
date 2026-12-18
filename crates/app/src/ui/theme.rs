@@ -131,6 +131,8 @@ pub const THREAD_CLOSE_GLYPH: f32 = z(12.0);
 pub const THREAD_SEPARATOR_H: f32 = z(19.2);
 pub const THREAD_SEPARATOR_MARGIN: f32 = z(6.4);
 pub const THREAD_SEPARATOR_GAP: f32 = z(9.6);
+/// The rule after the count: 1 px.
+pub const THREAD_SEPARATOR_RULE: f32 = 1.0;
 /// Reply composer margin: 9.6 above, 12.8 left and right.
 pub const THREAD_COMPOSER_MARGIN_TOP: f32 = z(9.6);
 pub const THREAD_COMPOSER_MARGIN_X: f32 = z(12.8);
@@ -252,6 +254,46 @@ pub const MODAL_BUTTON_FONT: f32 = z(12.0);
 pub const MODAL_BUTTON_RADIUS: f32 = z(6.4);
 pub const MODAL_BUTTON_GAP: f32 = z(9.6);
 
+// Reaction pills ("Reaction pill").
+/// Pill height 19.5, padding 6.5, emoji 12, count 9.6, gap emoji to count 3.2, gap between pills 3.2.
+pub const REACTION_H: f32 = z(19.5);
+pub const REACTION_PAD_X: f32 = z(6.5);
+pub const REACTION_EMOJI: f32 = z(12.0);
+pub const REACTION_COUNT_FONT: f32 = z(9.6);
+pub const REACTION_GAP: f32 = z(3.2);
+pub const REACTION_BAR_GAP: f32 = z(3.2);
+/// Ring 0.8 (own light, hover).
+pub const REACTION_RING: f32 = z(0.8);
+/// Space between the body and the pill row (the measured 19.5 from ascender top wins over 6.4).
+pub const REACTION_BAR_TOP: f32 = z(4.0);
+/// Add-reaction pill: 26 wide, glyph 16.
+pub const REACTION_ADD_W: f32 = z(26.0);
+pub const REACTION_ADD_GLYPH: f32 = z(16.0);
+
+// Emoji picker popover ("Emoji picker popover").
+pub const PICKER_W: f32 = z(288.8);
+pub const PICKER_H: f32 = z(326.4);
+pub const PICKER_RADIUS: f32 = z(4.8);
+pub const PICKER_PAD_TOP: f32 = z(11.2);
+pub const PICKER_PAD_X: f32 = z(14.0);
+pub const PICKER_PAD_BOTTOM: f32 = z(5.6);
+pub const PICKER_SEARCH_H: f32 = z(28.8);
+pub const PICKER_SEARCH_RADIUS: f32 = z(6.4);
+pub const PICKER_SEARCH_FONT: f32 = z(12.0);
+pub const PICKER_SEARCH_PAD_X: f32 = z(9.6);
+/// The magnifier's left edge sits 19.6 in from the popover, 5.6 in from the field.
+pub const PICKER_SEARCH_ICON: f32 = z(12.0);
+pub const PICKER_COLUMNS: usize = 9;
+pub const PICKER_CELL_W: f32 = z(28.8);
+pub const PICKER_CELL_H: f32 = z(25.6);
+pub const PICKER_CELL_GAP: f32 = z(0.8);
+pub const PICKER_CELL_RADIUS: f32 = z(4.8);
+pub const PICKER_EMOJI: f32 = z(16.0);
+/// Left padding of the grid: 8.
+pub const PICKER_GRID_PAD_L: f32 = z(8.0);
+/// Results drawn: 32 rows of 9. The grid scrolls.
+pub const PICKER_LIMIT: usize = 288;
+
 /// Opacity of a pending (sending) message row (derived: Slack dims it by about half).
 pub const PENDING_OPACITY: f32 = 0.5;
 
@@ -360,6 +402,16 @@ tokens! {
     /// Unchecked checkbox: dark measured (thread-dark), light derived.
     checkbox_border: Tok::solid(0x868686, 0x767676),
     checkbox_fill: Tok::solid(0xffffff, 0x3b3b3b),
+    /// Reaction pill and add pill fill: `surf-pry`.
+    reaction_fill: Tok::solid(0xf2f2f2, 0x272a2e),
+    /// Hover ring of a pill: `otl-pry`.
+    reaction_hover_ring: Tok::solid(0x7c7a7f, 0x797c81),
+    /// Own reaction: fill, ring (the same as the fill in dark: no ring) and count.
+    reaction_own_fill: Tok::solid(0xe3f8ff, 0x0a77a7),
+    reaction_own_ring: Tok::solid(0x1264a3, 0x0a77a7),
+    reaction_own_text: Tok::solid(0x1264a3, 0xf8f8f8),
+    /// Add-reaction glyph: `content-pry` light, `content-ter` dark.
+    reaction_add_glyph: Tok::solid(0x1d1c1d, 0x9a9b9e),
     /// Hover overlay on a sidebar row: A/B `plt-aubergine-hover`.
     hover_sidebar: Tok { light: 0x39063a21, dark: 0xefe1f514 },
     /// Hover overlay on a control in the pane: A/B `base-pry-hover`.

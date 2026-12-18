@@ -5,6 +5,7 @@
 use super::{
     Pane, State,
     clickable::{DISABLED, clickable, clickable_tx},
+    emoji_picker::Target,
     icons,
     motion::Motion,
     switcher::instant,
@@ -165,18 +166,16 @@ fn also_send_row(checked: bool, label: &str, t: &Theme) -> El {
                 .opacity_motion(fade)
                 .child(icon(&icons::CHECK, CHECKBOX * 0.8).color(t.send_text)),
         );
-    clickable(
+    // The hover covers the box and the label only, not the row.
+    let target = clickable(
         row()
             .key("thread-broadcast")
             .role("checkbox")
             .label(label.to_string())
             .checked(checked)
-            .w_full()
-            .px(COMPOSER_INSET)
-            .pt(CHECKBOX_ROW_PAD_TOP)
-            .pb(CHECKBOX_ROW_PAD_BOTTOM)
             .gap(CHECKBOX_GAP)
             .center_y()
+            .radius(CHECKBOX_RADIUS)
             .child(boxed)
             .child(
                 text(label.to_string())
@@ -189,24 +188,29 @@ fn also_send_row(checked: bool, label: &str, t: &Theme) -> El {
             s.thread_broadcast = !s.thread_broadcast;
             s.focus_composer(Pane::Thread);
         }),
-    )
+    );
+    row()
+        .w_full()
+        .px(COMPOSER_INSET)
+        .pt(CHECKBOX_ROW_PAD_TOP)
+        .pb(CHECKBOX_ROW_PAD_BOTTOM)
+        .child(target)
 }
 
 fn strip(t: &Theme, pre: &str) -> El {
+    // The icons wrap onto lines below the strip when the box is narrow, and the strip clips
+    // them: whole icons only. A separator travels with the icon after it.
     let mut r = row()
+        .key(format!("{pre}strip"))
         .w_full()
         .h(COMPOSER_STRIP_H)
         .pl(COMPOSER_STRIP_PAD_L)
         .pr(COMPOSER_INSET)
-        .gap(COMPOSER_STRIP_GAP)
-        .center_y()
-        // The strip is wider than a narrow pane: it clips inside the box.
+        .flex_wrap()
+        .items_start()
         .clip_soft(0.0);
     for (i, group) in STRIP.iter().enumerate() {
-        if i > 0 {
-            r = r.child(separator(t));
-        }
-        r = r.children(group.iter().map(|(name, glyph)| {
+        r = r.children(group.iter().enumerate().map(|(j, (name, glyph))| {
             let mut b = row()
                 .key(format!("{pre}format-{name}"))
                 .role("button")
@@ -218,7 +222,15 @@ fn strip(t: &Theme, pre: &str) -> El {
                     icon(&icons::CHEVRON_DOWN, COMPOSER_STRIP_CHEVRON).color(t.text_secondary),
                 );
             }
-            clickable(b, t.hover_pane, DISABLED)
+            let b = clickable(b, t.hover_pane, DISABLED);
+            let lead = (i > 0 && j == 0).then(|| separator(t));
+            row()
+                .h(COMPOSER_STRIP_H)
+                .center_y()
+                .gap(COMPOSER_STRIP_GAP)
+                .pr(COMPOSER_STRIP_GAP)
+                .children(lead)
+                .child(b)
         }));
     }
     r
@@ -261,6 +273,26 @@ fn plus_button(pre: &str, content: El, t: &Theme) -> El {
     )
 }
 
+/// The emoji button: opens the picker, which inserts `:name:` at the caret.
+fn emoji_button(pane: Pane, content: El, t: &Theme) -> El {
+    let key = format!("{}composer-emoji", pane.prefix());
+    let anchor = key.clone();
+    clickable_tx(
+        row()
+            .key(key)
+            .role("button")
+            .label("Emoji")
+            .size(COMPOSER_BUTTON, COMPOSER_BUTTON)
+            .radius(COMPOSER_BUTTON_RADIUS)
+            .center()
+            .child(content),
+        t.hover_pane,
+        Some(move |s: &mut State, tx: &mut Tx| {
+            s.open_picker(Target::Composer(pane), anchor.clone(), tx)
+        }),
+    )
+}
+
 fn bottom_row(t: &Theme, can_send: bool, pane: Pane) -> El {
     let pre = pane.prefix();
     let glyph = |i: &'static Icon| icon(i, COMPOSER_GLYPH * 1.4).color(t.text_secondary);
@@ -299,12 +331,7 @@ fn bottom_row(t: &Theme, can_send: bool, pane: Pane) -> El {
                 .color(t.text_secondary),
             t,
         ))
-        // The emoji picker arrives with A5.
-        .child(disabled_button(
-            format!("{pre}composer-emoji"),
-            glyph(&icons::EMOJI),
-            t,
-        ))
+        .child(emoji_button(pane, glyph(&icons::EMOJI), t))
         .child(disabled_button(
             format!("{pre}composer-mention"),
             glyph(&icons::MENTION),
