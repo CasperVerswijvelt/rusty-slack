@@ -310,7 +310,7 @@ fn api_msg(ts: &str, user: &str, text: &str) -> Message {
         bot_id: None,
         username: None,
         reactions: Vec::new(),
-        files: Vec::new(),
+        files: None,
     }
 }
 

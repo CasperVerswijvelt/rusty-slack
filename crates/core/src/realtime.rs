@@ -341,6 +341,9 @@ fn on_changed<S: SlackSource + 'static>(
     channel: &str,
     message: slack_api::Message,
 ) -> Result<bool, SyncError> {
+    // `message_replied` carries a parent without a `files` key: keep the known files.
+    // A present list replaces them, also when empty (the last file was deleted).
+    let has_files = message.files.is_some();
     let Some(new) = records(channel, vec![message]).pop() else {
         return Ok(false);
     };
@@ -364,8 +367,7 @@ fn on_changed<S: SlackSource + 'static>(
         if !new.reactions.is_empty() {
             r.reactions = new.reactions.clone();
         }
-        // `message_replied` carries a parent without files: keep the known ones.
-        if !new.files.is_empty() {
+        if has_files {
             r.files = new.files.clone();
         }
         updated = Some(r.clone());

@@ -64,6 +64,19 @@
       "text": "No files here",
       "ts": "1700000400.000400",
       "files": null
+    },
+    {
+      "type": "message",
+      "user": "U0ALICE",
+      "text": "No files key",
+      "ts": "1700000300.000300"
+    },
+    {
+      "type": "message",
+      "user": "U0BOB",
+      "text": "Only file deleted",
+      "ts": "1700000200.000200",
+      "files": [{"id": "F0DEL", "mode": "tombstone"}]
     }
   ],
   "has_more": false

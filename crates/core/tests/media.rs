@@ -100,7 +100,7 @@ impl SlackSource for Fake {
                 bot_id: None,
                 username: None,
                 reactions: vec![],
-                files: self.files.clone(),
+                files: Some(self.files.clone()),
             }],
             has_more: false,
             next_cursor: None,

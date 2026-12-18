@@ -148,8 +148,10 @@ pub struct Message {
     pub username: Option<String>,
     pub reactions: Vec<Reaction>,
     /// Attached files. Deleted (`mode: tombstone`), hidden (`hidden_by_limit`)
-    /// and id-less entries are left out.
-    pub files: Vec<File>,
+    /// and id-less entries are left out. `None` when the payload has no `files` key
+    /// (or null), so a partial update can keep the known files; `Some(empty)` when
+    /// every listed file was filtered out (the last file was deleted).
+    pub files: Option<Vec<File>>,
 }
 
 /// A file attached to a message. All but `id` may be missing; a number of
@@ -424,8 +426,8 @@ struct RawMessage {
     username: Option<String>,
     #[serde(default, deserialize_with = "nullable")]
     reactions: Vec<Reaction>,
-    #[serde(default, deserialize_with = "nullable")]
-    files: Vec<serde_json::Value>,
+    #[serde(default)]
+    files: Option<Vec<serde_json::Value>>,
 }
 
 impl From<RawMessage> for Message {
@@ -442,15 +444,16 @@ impl From<RawMessage> for Message {
             bot_id: raw.bot_id,
             username: raw.username,
             reactions: raw.reactions,
-            files: raw
-                .files
-                .into_iter()
-                .filter(|f| {
-                    let mode = f.get("mode").and_then(|m| m.as_str());
-                    !matches!(mode, Some("tombstone" | "hidden_by_limit"))
-                })
-                .filter_map(|f| File::deserialize(f).ok())
-                .collect(),
+            files: raw.files.map(|files| {
+                files
+                    .into_iter()
+                    .filter(|f| {
+                        let mode = f.get("mode").and_then(|m| m.as_str());
+                        !matches!(mode, Some("tombstone" | "hidden_by_limit"))
+                    })
+                    .filter_map(|f| File::deserialize(f).ok())
+                    .collect()
+            }),
         }
     }
 }

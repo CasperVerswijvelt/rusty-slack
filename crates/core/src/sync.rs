@@ -1381,7 +1381,7 @@ pub(crate) fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<Messa
                     users: r.users,
                 })
                 .collect(),
-            files: m.files.into_iter().map(file_record).collect(),
+            files: m.files.into_iter().flatten().map(file_record).collect(),
         })
         .collect();
     recs.sort_by_key(|m| ts_num(&m.ts));

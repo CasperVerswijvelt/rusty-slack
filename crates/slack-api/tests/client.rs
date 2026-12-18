@@ -1283,7 +1283,7 @@ async fn history_parses_files() {
         .conversation_history("C0DESIGN", 10, None)
         .await
         .unwrap();
-    let files = &page.messages[0].files;
+    let files = page.messages[0].files.as_ref().unwrap();
     // Tombstones and hidden files (both with an id) and id-less entries are dropped.
     let ids: Vec<&str> = files.iter().map(|f| f.id.as_str()).collect();
     assert_eq!(ids, ["F0IMAGE", "F0PDF"]);
@@ -1306,8 +1306,11 @@ async fn history_parses_files() {
         (None, None, None)
     );
 
-    // `files: null` reads as none.
-    assert!(page.messages[1].files.is_empty());
+    // `files: null` and a missing key read as none (unknown); a list whose only
+    // entry is a tombstone reads as an empty list (the last file was deleted).
+    assert_eq!(page.messages[1].files, None);
+    assert_eq!(page.messages[2].files, None);
+    assert_eq!(page.messages[3].files, Some(vec![]));
 }
 
 #[tokio::test]

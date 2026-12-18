@@ -783,7 +783,7 @@ fn api_message(m: MessageRecord) -> Message {
                 users: r.users,
             })
             .collect(),
-        files: m.files.into_iter().map(api_file).collect(),
+        files: Some(m.files.into_iter().map(api_file).collect()),
     }
 }
 
