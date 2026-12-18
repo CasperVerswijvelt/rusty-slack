@@ -35,3 +35,9 @@ slack-api = { path = "crates/slack-api" }
 slack-store = { path = "crates/store" }
 slack-core = { path = "crates/core" }
 slack-auth = { path = "crates/auth" }
+
+# `scripts/run` builds the dev profile. Unoptimised Rune made scrolling run at about 30 fps
+# (view remounts and layout took 7 to 20 ms a frame), so dependencies are optimised even in dev.
+# Our own crates stay at opt-level 0 for debuggability and fast rebuilds.
+[profile.dev.package."*"]
+opt-level = 3
