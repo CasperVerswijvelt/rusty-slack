@@ -5,12 +5,17 @@ mod helper;
 mod keychain;
 mod local_config;
 mod session;
+mod signin_flow;
 mod user_agent;
 
 pub use helper::{HelperOutput, HelperTeam, helper_path, parse_helper_output, run_signin_helper};
 pub use keychain::{KeychainStore, data_dir};
 pub use local_config::{TeamToken, parse_local_config};
 pub use session::{SessionStore, StoredSession};
+pub use signin_flow::{
+    Action, CLIENT_URL, FALLBACK_AFTER, GIVE_UP_AFTER, PageKind, SigninFlow, classify_url,
+    extract_api_token,
+};
 pub use user_agent::SAFARI_USER_AGENT;
 
 pub type Result<T> = std::result::Result<T, Error>;
