@@ -11,6 +11,13 @@ use std::process::{Command, Stdio};
 use url::Url;
 
 pub const HELPER_NAME: &str = "rusty-slack-signin";
+/// The helper's exit codes besides 0 (signed in, output on stdout).
+/// The user closed the window before signing in.
+pub const EXIT_CANCELLED: i32 = 1;
+/// The window or web view could not open, or stdout failed.
+pub const EXIT_FAILED: i32 = 2;
+/// The user closed the window after the helper gave up waiting for a token.
+pub const EXIT_GAVE_UP: i32 = 3;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct HelperOutput {
@@ -98,7 +105,6 @@ pub fn parse_helper_output(stdout: &[u8]) -> Result<Vec<StoredSession>> {
 }
 
 /// Runs the sign-in helper and waits for it. Blocking: call it off the UI thread.
-/// Exit 1 means the user closed the window.
 pub fn run_signin_helper(helper: &Path) -> Result<Vec<StoredSession>> {
     let output = Command::new(helper)
         .stdin(Stdio::null())
@@ -106,12 +112,21 @@ pub fn run_signin_helper(helper: &Path) -> Result<Vec<StoredSession>> {
         .stderr(Stdio::inherit())
         .output()
         .map_err(Error::HelperSpawn)?;
-    match output.status.code() {
-        Some(0) => {}
-        Some(1) => return Err(Error::Cancelled),
-        _ => return Err(Error::HelperFailed(output.status.to_string())),
+    if let Some(e) = exit_error(output.status.code()) {
+        return Err(e);
     }
     parse_helper_output(&output.stdout)
+}
+
+/// The error for a helper exit code; `None` for 0. No code: killed by a signal.
+fn exit_error(code: Option<i32>) -> Option<Error> {
+    match code {
+        Some(0) => None,
+        Some(EXIT_CANCELLED) => Some(Error::Cancelled),
+        Some(EXIT_GAVE_UP) => Some(Error::NotFinished),
+        Some(c) => Some(Error::HelperFailed(format!("exit code {c}"))),
+        None => Some(Error::HelperFailed("stopped by a signal".to_owned())),
+    }
 }
 
 /// `rusty-slack-signin` next to the current executable.
@@ -121,4 +136,27 @@ pub fn helper_path() -> PathBuf {
         .ok()
         .and_then(|exe| exe.parent().map(|dir| dir.join(&name)))
         .unwrap_or_else(|| PathBuf::from(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn helper_exit_codes_map_to_errors() {
+        assert!(exit_error(Some(0)).is_none());
+        assert!(matches!(
+            exit_error(Some(EXIT_CANCELLED)),
+            Some(Error::Cancelled)
+        ));
+        assert!(matches!(
+            exit_error(Some(EXIT_GAVE_UP)),
+            Some(Error::NotFinished)
+        ));
+        assert!(matches!(
+            exit_error(Some(EXIT_FAILED)),
+            Some(Error::HelperFailed(_))
+        ));
+        assert!(matches!(exit_error(None), Some(Error::HelperFailed(_))));
+    }
 }

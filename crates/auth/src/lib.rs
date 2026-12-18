@@ -8,7 +8,10 @@ mod session;
 mod signin_flow;
 mod user_agent;
 
-pub use helper::{HelperOutput, HelperTeam, helper_path, parse_helper_output, run_signin_helper};
+pub use helper::{
+    EXIT_CANCELLED, EXIT_FAILED, EXIT_GAVE_UP, HelperOutput, HelperTeam, helper_path,
+    parse_helper_output, run_signin_helper,
+};
 pub use keychain::{KeychainStore, data_dir};
 pub use local_config::{TeamToken, parse_local_config};
 pub use session::{SessionStore, StoredSession};
@@ -33,6 +36,9 @@ pub enum Error {
     SessionsFile { path: String, message: String },
     #[error("sign-in cancelled")]
     Cancelled,
+    /// The helper gave up waiting for a token and the user closed its window.
+    #[error("Sign-in did not finish. Try again.")]
+    NotFinished,
     #[error("sign-in helper could not start: {0}")]
     HelperSpawn(std::io::Error),
     #[error("sign-in helper failed ({0})")]

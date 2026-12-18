@@ -58,7 +58,7 @@ pub fn classify_url(url: &str) -> PageKind {
 
 /// The `xoxc-` token in Slack's boot data: `"api_token":"(xoxc-[^"]+)"`.
 pub fn extract_api_token(html: &str) -> Option<&str> {
-    find_values(html, "api_token").find(|v| v.len() > "xoxc-".len() && v.starts_with("xoxc-"))
+    find_values(html, "api_token").find(|v| is_xoxc(v))
 }
 
 /// Every raw value of `"key":"<value>"` in `text`, the value ending at the next
@@ -84,26 +84,38 @@ fn is_team_id(s: &str) -> bool {
 }
 
 /// The team from the handoff page: token and team id from its boot data, url
-/// from the page's own host. `None` if any of them is missing: a team without
-/// its id cannot be stored.
+/// from the page's own host, name from the host's first label (`acme` for
+/// `acme.slack.com` and `acme.enterprise.slack.com`). `None` if the token or
+/// the team id is missing, or if the page holds more than one distinct value
+/// of either: they cannot be paired, so nothing is guessed.
 fn team_from_boot_html(page_url: &str, html: &str) -> Option<FallbackTeam> {
     let page = Url::parse(page_url).ok()?;
     if !is_slack_team_url(&page) {
         return None;
     }
     let host = page.host_str()?;
-    let subdomain = host.strip_suffix(".slack.com")?;
-    if subdomain.is_empty() || subdomain == "app" || subdomain.contains('.') {
+    let name = host.strip_suffix(".slack.com")?.split('.').next()?;
+    if name.is_empty() || host == "app.slack.com" {
         return None;
     }
-    let token = extract_api_token(html)?;
-    let id = find_values(html, "team_id").find(|v| is_team_id(v))?;
+    let token = only_one(find_values(html, "api_token").filter(|v| is_xoxc(v)))?;
+    let id = only_one(find_values(html, "team_id").filter(|v| is_team_id(v)))?;
     Some(FallbackTeam {
         id: id.to_owned(),
-        name: subdomain.to_owned(),
+        name: name.to_owned(),
         url: format!("https://{host}/"),
         token: token.to_owned(),
     })
+}
+
+/// The single distinct value, or `None` for none or several.
+fn only_one<'a>(mut values: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let first = values.next()?;
+    values.all(|v| v == first).then_some(first)
+}
+
+fn is_xoxc(v: &str) -> bool {
+    v.len() > "xoxc-".len() && v.starts_with("xoxc-")
 }
 
 struct FallbackTeam {
@@ -120,7 +132,7 @@ pub enum Action {
     NavigateToClient,
     /// Print this and exit 0.
     Emit(HelperOutput),
-    /// Show the error in the window; closing it exits 1.
+    /// Show the error in the window; closing it exits [`crate::EXIT_GAVE_UP`].
     GiveUp,
 }
 
@@ -178,6 +190,11 @@ impl SigninFlow {
         if let Some(team) = team_from_boot_html(page_url, html) {
             self.fallback = Some(team);
         }
+    }
+
+    /// True once [`Action::GiveUp`] was returned.
+    pub fn gave_up(&self) -> bool {
+        self.gave_up
     }
 
     pub fn next(&mut self, now: Instant) -> Action {
@@ -341,6 +358,42 @@ mod tests {
         flow.boot_html_seen("https://app.slack.com/ssb/redirect", BOOT_HTML);
         flow.boot_html_seen("https://acme.slack.com/messages", BOOT_HTML);
         assert!(matches!(flow.next(t0 + FALLBACK_AFTER), Action::Wait));
+    }
+
+    /// Token and team id from `html` on `page`, after the fallback delay.
+    fn fallback(page: &str, html: &str) -> Option<HelperTeam> {
+        let t0 = Instant::now();
+        let mut flow = SigninFlow::new();
+        flow.cookie_seen(t0, "fake-d");
+        flow.boot_html_seen(page, html);
+        match flow.next(t0 + FALLBACK_AFTER) {
+            Action::Emit(mut output) => Some(output.teams.remove(0)),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn grid_host_gets_the_fallback() {
+        let team = fallback("https://acme.enterprise.slack.com/ssb/redirect", BOOT_HTML)
+            .expect("grid host uses the boot data");
+        assert_eq!(team.name, "acme");
+        assert_eq!(team.url, "https://acme.enterprise.slack.com/");
+        assert_eq!(team.id, "T0FAKE01");
+        assert!(fallback("https://slack.com/ssb/redirect", BOOT_HTML).is_none());
+    }
+
+    #[test]
+    fn boot_html_with_several_teams_is_not_guessed() {
+        let two_teams =
+            r#"{"team_id":"T0FAKE01","api_token":"xoxc-1-fake"},{"team_id":"T0FAKE02"}"#;
+        assert!(fallback(SSB, two_teams).is_none());
+        let two_tokens =
+            r#"{"team_id":"T0FAKE01","api_token":"xoxc-1-fake","api_token":"xoxc-2-fake"}"#;
+        assert!(fallback(SSB, two_tokens).is_none());
+        // The same team and token repeated is one team.
+        let repeated = r#"{"team_id":"T0FAKE01","api_token":"xoxc-1-fake"},{"team_id":"T0FAKE01","api_token":"xoxc-1-fake","api_token":"xoxb-nope"}"#;
+        let team = fallback(SSB, repeated).expect("one team");
+        assert_eq!(team.token, "xoxc-1-fake");
     }
 
     #[test]
