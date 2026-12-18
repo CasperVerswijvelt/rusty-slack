@@ -288,6 +288,8 @@ Slack's Preferences window was not measured. Sizes are derived, in plain points 
 | Grid cell | 28.8 x 25.6, 0.8 gap right, radius 4.8, emoji 16 (20), centred; hover and keyboard fill #9bdf58b3 (the default skin tone index; derived for the app as `hover_pane` since Slack's tint is a yellow-green accent) | 36 x 32, margin 0 1 -1 0, emoji 20 | Sourced: F `.p-emoji_picker__list_item` (width 36px, height 32px, radius 6px, font-size 20px, margin 0 1px -1px 0), `[data-color-index="0"]:hover { background: #9bdf58b3 }` |
 | Columns | 9 | | Derived: list width 361 minus 8 left padding, 4 scroller border and an 8 scrollbar is about 341, over 37 per cell gives 9.2, so 9 (F `.p-emoji_picker__list { padding: 0 0 0 8px }`) |
 | Section header | category name 10.4 (13) bold `content-sec`, 22.4 tall | | Derived, not in the public CSS (not measured) |
+| Tab row | one 28.8 x 28.8 tab per section (icon 14.4, radius 4.8, hover as a cell), under the search field, inset 14 (17.5); a tab scrolls its section header to the top (instant, no animation) | 36 x 36, icon 18 | Derived, not measured: Slack's category bar sits in the lazy client chunks. Sized to the search field's 28.8 |
+| Footer | 48 tall (60), 0.8 `divider` rule on top, inset 14, the hovered emoji at 16 and its `:name:` at 12 `content-sec`; empty until a cell is hovered. Added below the 326.4 list | 60 | Sourced height: F `.p-emoji_picker__footer { min-height: 60px }`. Content derived (not measured) |
 | Scrollbar | overlay thumb 6 wide (as the message list) | 8 | Sourced: F `::-webkit-scrollbar { width: 8px }` |
 
 ### Composer send button

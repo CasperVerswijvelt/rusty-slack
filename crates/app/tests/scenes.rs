@@ -27,6 +27,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("reactions", reactions),
     ("emoji-picker", emoji_picker),
     ("emoji-picker-composer", emoji_picker_composer),
+    ("emoji-picker-scrolled", emoji_picker_scrolled),
     ("design-images", design_images),
     ("design-file-card", design_file_card),
     ("design-emoji", design_emoji),
@@ -61,6 +62,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "thread-resized",
     "emoji-picker",
     "emoji-picker-composer",
+    "emoji-picker-scrolled",
     "design-images",
     "design-file-card",
     "design-emoji",
@@ -221,6 +223,42 @@ fn emoji_picker(rt: &mut Runtime<State>) {
 /// The picker from the composer's emoji button, nothing typed.
 fn emoji_picker_composer(rt: &mut Runtime<State>) {
     rt.click("composer-emoji");
+}
+
+/// The composer's picker on its fifth tab, the first emoji of that section hovered.
+fn emoji_picker_scrolled(rt: &mut Runtime<State>) {
+    rt.click("composer-emoji");
+    rt.click("emoji-tab-4");
+    for _ in 0..10 {
+        rt.frame(0.05);
+    }
+    let els = rt.elements();
+    let grid_y = els
+        .iter()
+        .find(|e| e.key.as_deref() == Some("emoji-grid"))
+        .unwrap()
+        .rect[1];
+    let cell = els
+        .iter()
+        .filter(|e| {
+            e.key.as_deref().is_some_and(|k| {
+                k.starts_with("emoji-")
+                    && !["row", "section", "tab", "grid", "foot", "pick"]
+                        .iter()
+                        .any(|x| k[6..].starts_with(x))
+            }) && e.rect[1] > grid_y
+        })
+        .min_by(|a, b| {
+            (a.rect[1], a.rect[0])
+                .partial_cmp(&(b.rect[1], b.rect[0]))
+                .unwrap()
+        })
+        .expect("a cell in the section");
+    rt.pointer_move(
+        cell.rect[0] + cell.rect[2] / 2.0,
+        cell.rect[1] + cell.rect[3] / 2.0,
+    );
+    rt.frame(1.0 / 60.0);
 }
 
 /// Takes `Core`'s publishes until `done` holds, then draws them.

@@ -217,3 +217,38 @@ fn composer_emoji_button_inserts_shortcode() {
     // The composer has the focus back.
     assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
 }
+
+#[test]
+fn picker_tab_jumps_to_section() {
+    let (mut rt, rows) = demo_runtime();
+    open_picker_from_toolbar(&mut rt, &rows.plain);
+    // The demo has custom emoji: "Custom" is the first section and tab.
+    assert!(info(&rt, "emoji-tab-0").is_some() && info(&rt, "emoji-demo-dance").is_some());
+    let grid_top = info(&rt, "emoji-grid").expect("grid").rect[1];
+    let top =
+        |rt: &Runtime<_>, i: usize| info(rt, &format!("emoji-section-{i}")).map(|e| e.rect[1]);
+    assert!((top(&rt, 0).unwrap() - grid_top).abs() < 1.0);
+    assert!(
+        top(&rt, 3).is_none_or(|y| y > grid_top + 100.0),
+        "section 3 starts below the fold"
+    );
+    rt.click("emoji-tab-3");
+    settle(&mut rt);
+    let y = top(&rt, 3).expect("section 3 is drawn after the jump");
+    assert!(
+        (y - grid_top).abs() < 1.0,
+        "header at {y}, grid top {grid_top}"
+    );
+}
+
+#[test]
+fn picker_footer_shows_hovered_name() {
+    let (mut rt, rows) = demo_runtime();
+    open_picker_from_toolbar(&mut rt, &rows.plain);
+    let footer = |rt: &Runtime<State>| info(rt, "emoji-footer-name").and_then(|e| e.text);
+    assert_eq!(footer(&rt), None, "empty until hovered");
+    hover(&mut rt, "emoji-demo-ship");
+    assert_eq!(footer(&rt).as_deref(), Some(":demo-ship:"));
+    hover(&mut rt, "emoji-demo-dance");
+    assert_eq!(footer(&rt).as_deref(), Some(":demo-dance:"));
+}

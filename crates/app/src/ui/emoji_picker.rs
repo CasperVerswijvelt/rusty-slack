@@ -1,5 +1,6 @@
-//! The emoji picker popover (slack-ui.md "Emoji picker popover"): a search field over a grid of
-//! results from `slack_core::search_emoji`. It shows at once and fades out over `Motion::SHORT`.
+//! The emoji picker popover (slack-ui.md "Emoji picker popover"): a search field, a tab row, a
+//! grid of sections from `slack_core::emoji_groups` (search results replace them) and a footer
+//! with the hovered emoji's `:name:`. A tab scrolls its section to the top. It shows at once and fades out over `Motion::SHORT`.
 //! Opened from a message (the toolbar's Add reaction or the add pill) it adds your reaction;
 //! opened from a composer it inserts `:name:` at the caret.
 
@@ -7,10 +8,10 @@ use super::{
     Pane, State, clickable::clickable, icons, pane_info, reactions, switcher::appear_now, theme::*,
 };
 use rune::{
-    El, ScrollSpec, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, text, text_input,
+    El, ScrollSpec, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row, text, text_input,
 };
 use rune_kit::{FloatingPlacement, Placement};
-use slack_core::search_emoji;
+use slack_core::{EmojiGroup, emoji_groups, search_emoji};
 
 /// Key of the search field: focused on open.
 pub(super) const SEARCH_KEY: &str = "emoji-search";
@@ -30,6 +31,8 @@ pub(super) struct Picker {
     /// Key of the element it hangs from.
     pub anchor: String,
     pub search: TextEdit,
+    /// The emoji under the pointer, for the footer.
+    pub hovered: Option<String>,
 }
 
 impl Picker {
@@ -62,6 +65,7 @@ impl State {
             target,
             anchor,
             search: TextEdit::default(),
+            hovered: None,
         });
         tx.focus(SEARCH_KEY, true);
     }
@@ -87,6 +91,18 @@ impl State {
             }
         }
         self.focus_composer(pane);
+    }
+
+    /// The pointer entered or left emoji `name`'s cell.
+    fn hover_emoji(&mut self, name: &str, on: bool) {
+        let Some(p) = self.picker.as_mut() else {
+            return;
+        };
+        if on {
+            p.hovered = Some(name.to_string());
+        } else if p.hovered.as_deref() == Some(name) {
+            p.hovered = None;
+        }
     }
 
     /// Enter in the search field: the first match.
@@ -128,50 +144,86 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         .center_y()
         .child(icon(&icons::SEARCH, PICKER_SEARCH_ICON).color(t.text_tertiary))
         .child(field);
-    let found = search_emoji(&p.search.text, PICKER_LIMIT, &s.view.custom_emoji);
-    let grid = if found.is_empty() {
-        col().w_full().grow(1.0).center().child(
+    let searching = !p.search.text.trim().is_empty();
+    let groups = emoji_groups(&s.view.custom_emoji);
+    let tabs = tab_row(&groups, searching, t);
+    let cell = |e: &slack_core::EmojiRef| {
+        let name = e.name.clone();
+        let hover_name = e.name.clone();
+        clickable(
+            row()
+                .key(format!("emoji-{}", e.name))
+                .role("button")
+                .label(e.name.clone())
+                .size(PICKER_CELL_W, PICKER_CELL_H)
+                .radius(PICKER_CELL_RADIUS)
+                .center()
+                .child(reactions::emoji(e, PICKER_EMOJI, t.text_body)),
+            t.hover_pane,
+            Some(move |s: &mut State| s.pick_emoji(&name)),
+        )
+        .on_hover_change(move |s: &mut State, on: bool, _: &mut Tx| s.hover_emoji(&hover_name, on))
+    };
+    let rows_of = |emoji: &[slack_core::EmojiRef], at: &str| {
+        emoji
+            .chunks(PICKER_COLUMNS)
+            .enumerate()
+            .map(|(i, chunk)| {
+                row()
+                    .key(format!("emoji-row-{at}-{i}"))
+                    .pb(PICKER_CELL_GAP)
+                    .gap(PICKER_CELL_GAP)
+                    .children(chunk.iter().map(cell))
+            })
+            .collect::<Vec<El>>()
+    };
+    let body = if searching {
+        let found = search_emoji(&p.search.text, PICKER_LIMIT, &s.view.custom_emoji);
+        if found.is_empty() {
+            None
+        } else {
+            Some(col().children(rows_of(&found, "found")))
+        }
+    } else {
+        Some(col().children(groups.iter().enumerate().map(|(i, g)| {
+            col()
+                .child(
+                    row()
+                        .key(section_key(i))
+                        .w_full()
+                        .h(PICKER_HEADER_H)
+                        .center_y()
+                        .child(
+                            text(g.name)
+                                .font(TextStyle::new(PICKER_HEADER_FONT, 700.0))
+                                .color(t.text_secondary),
+                        ),
+                )
+                .children(rows_of(&g.emoji, &i.to_string()))
+        })))
+    };
+    let grid = match body {
+        None => col().w_full().grow(1.0).center().child(
             text("No emoji found")
                 .font(TextStyle::new(PICKER_SEARCH_FONT, 400.0))
                 .color(t.text_tertiary),
-        )
-    } else {
-        let rows = found.chunks(PICKER_COLUMNS).enumerate().map(|(i, chunk)| {
-            row()
-                .key(format!("emoji-row-{i}"))
-                .gap(PICKER_CELL_GAP)
-                .children(chunk.iter().map(|e| {
-                    let name = e.name.clone();
-                    clickable(
-                        row()
-                            .key(format!("emoji-{}", e.name))
-                            .role("button")
-                            .label(e.name.clone())
-                            .size(PICKER_CELL_W, PICKER_CELL_H)
-                            .radius(PICKER_CELL_RADIUS)
-                            .center()
-                            .child(reactions::emoji(e, PICKER_EMOJI, t.text_body)),
-                        t.hover_pane,
-                        Some(move |s: &mut State| s.pick_emoji(&name)),
-                    )
-                }))
-        });
-        col()
-            .key("emoji-grid")
+        ),
+        Some(body) => col()
+            .key(GRID_KEY)
             .w_full()
             .grow(1.0)
             .min_h(0.0)
             .pl(PICKER_GRID_PAD_L)
-            .gap(PICKER_CELL_GAP)
             .scroll(ScrollSpec::default())
-            .child(col().gap(PICKER_CELL_GAP).children(rows))
+            .child(body),
     };
+    let footer = footer(p, &s.view.custom_emoji, t);
     let surface = col()
         .key("emoji-picker")
         .role("dialog")
         .label("Emoji picker")
         .w(PICKER_W)
-        .h(PICKER_H)
+        .h(PICKER_H + PICKER_FOOTER_H)
         .radius(PICKER_RADIUS)
         .fill(t.pane_bg_raised)
         .border(z(0.8), t.popup_ring)
@@ -183,12 +235,87 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
                 .pb(PICKER_PAD_BOTTOM)
                 .child(search),
         )
+        .child(tabs)
         .child(grid)
-        .child(el().h(PICKER_CELL_GAP))
+        .child(footer)
         // Esc and a press outside close it.
         .modal(true, |s: &mut State| s.close_picker());
     let placed = FloatingPlacement::new(Placement::BottomStart)
         .gap(z(4.0))
         .apply(surface, &p.anchor);
     Some(appear_now(placed))
+}
+
+/// Key of the scrolling grid.
+const GRID_KEY: &str = "emoji-grid";
+
+fn section_key(i: usize) -> String {
+    format!("emoji-section-{i}")
+}
+
+/// Where section `at` starts in the grid's content: every section is a header and its rows,
+/// each row a cell plus the gap below.
+fn section_offset(groups: &[EmojiGroup], at: usize) -> f32 {
+    groups[..at]
+        .iter()
+        .map(|g| {
+            PICKER_HEADER_H
+                + g.emoji.len().div_ceil(PICKER_COLUMNS) as f32 * (PICKER_CELL_H + PICKER_CELL_GAP)
+        })
+        .sum()
+}
+
+/// One tab per section. While searching they are disabled: the results replace the sections.
+fn tab_row(groups: &[EmojiGroup], searching: bool, t: &Theme) -> El {
+    row()
+        .key("emoji-tabs")
+        .w_full()
+        .h(PICKER_TAB_H)
+        .px(PICKER_PAD_X)
+        .center_y()
+        .children(groups.iter().enumerate().map(|(i, g)| {
+            let jump = (!searching).then(|| {
+                let y = section_offset(groups, i);
+                move |_: &mut State, tx: &mut Tx| tx.scroll_to_y(GRID_KEY, y)
+            });
+            clickable(
+                row()
+                    .key(format!("emoji-tab-{i}"))
+                    .role("button")
+                    .label(g.name)
+                    .size(PICKER_TAB_W, PICKER_TAB_H)
+                    .radius(PICKER_CELL_RADIUS)
+                    .center()
+                    .child(
+                        text(g.icon)
+                            .font(TextStyle::new(PICKER_TAB_ICON, 400.0))
+                            .color(t.text_body),
+                    ),
+                t.hover_pane,
+                jump,
+            )
+        }))
+}
+
+/// The hovered emoji and its `:name:`; empty until one is hovered.
+fn footer(p: &Picker, custom: &slack_core::CustomEmoji, t: &Theme) -> El {
+    let bar = row()
+        .key("emoji-footer")
+        .w_full()
+        .h(PICKER_FOOTER_H)
+        .px(PICKER_PAD_X)
+        .gap(PICKER_SEARCH_PAD_X)
+        .center_y()
+        .border_sides([z(0.8), 0.0, 0.0, 0.0], t.divider);
+    let Some(name) = &p.hovered else { return bar };
+    let shown = search_emoji(name, 1, custom)
+        .into_iter()
+        .find(|e| &e.name == name);
+    let glyph = shown.map(|e| reactions::emoji(&e, PICKER_FOOTER_EMOJI, t.text_body));
+    bar.children(glyph).child(
+        text(format!(":{name}:"))
+            .key("emoji-footer-name")
+            .font(TextStyle::new(PICKER_SEARCH_FONT, 400.0))
+            .color(t.text_secondary),
+    )
 }

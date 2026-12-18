@@ -906,3 +906,33 @@ fn search_keeps_standard_with_many_custom() {
     assert_eq!(empty.iter().filter(|e| e.custom.is_some()).count(), 10);
     assert!(empty[0].custom.is_none());
 }
+
+#[test]
+fn emoji_groups_include_custom_first() {
+    let custom = CustomEmoji::from_pairs([
+        ("zz-party".into(), "https://e/zz.gif".into()),
+        ("aa-wave".into(), "https://e/aa.png".into()),
+        ("grin-alias".into(), "alias:grin".into()),
+    ]);
+    let groups = emoji_groups(&custom);
+    assert_eq!(groups[0].name, "Custom");
+    let names: Vec<&str> = groups[0].emoji.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["aa-wave", "grin-alias", "zz-party"]);
+    assert!(groups[0].emoji[0].custom.is_some());
+    assert!(
+        groups[0].emoji[1].unicode.is_some(),
+        "an alias shows its target"
+    );
+    assert_eq!(groups[1].name, "Smileys & Emotion");
+    assert!(groups[1].emoji.iter().any(|e| e.name == "smile"));
+    assert!(
+        groups
+            .iter()
+            .any(|g| g.name == "Flags" && !g.emoji.is_empty())
+    );
+    // No custom emoji, no Custom section.
+    assert_eq!(
+        emoji_groups(&CustomEmoji::default())[0].name,
+        "Smileys & Emotion"
+    );
+}

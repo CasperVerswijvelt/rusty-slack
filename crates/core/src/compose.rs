@@ -2,6 +2,7 @@
 
 use crate::custom_emoji::CustomEmoji;
 use crate::mrkdwn::EmojiRef;
+use std::sync::{Arc, OnceLock};
 
 /// The text to send for what the user typed: trimmed, with `&`, `<` and `>` escaped outside
 /// Slack tokens (`<@U..>`, `<#C..>`, `<!here>`, `<https://..|label>`), which are kept as they
@@ -149,4 +150,58 @@ pub fn search_emoji(query: &str, limit: usize, custom: &CustomEmoji) -> Vec<Emoj
     }));
     found.sort_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)));
     found.into_iter().take(limit).map(|f| f.3).collect()
+}
+
+/// One section of the emoji picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmojiGroup {
+    pub name: &'static str,
+    /// A unicode emoji that stands for the group on its tab.
+    pub icon: &'static str,
+    pub emoji: Arc<[EmojiRef]>,
+}
+
+/// The picker's sections: "Custom" first (when there are custom emoji, alphabetical), then the
+/// standard groups in the set's own order. Each standard emoji once, under its first shortcode.
+pub fn emoji_groups(custom: &CustomEmoji) -> Vec<EmojiGroup> {
+    static STANDARD: OnceLock<Vec<EmojiGroup>> = OnceLock::new();
+    let standard = STANDARD.get_or_init(|| {
+        let group = |name, icon, g: emojis::Group| EmojiGroup {
+            name,
+            icon,
+            emoji: g
+                .emojis()
+                .filter_map(|e| {
+                    Some(EmojiRef {
+                        name: e.shortcode()?.to_string(),
+                        unicode: Some(e.as_str().to_string()),
+                        custom: None,
+                    })
+                })
+                .collect(),
+        };
+        use emojis::Group::*;
+        vec![
+            group("Smileys & Emotion", "\u{1f600}", SmileysAndEmotion),
+            group("People & Body", "\u{1f44b}", PeopleAndBody),
+            group("Animals & Nature", "\u{1f43b}", AnimalsAndNature),
+            group("Food & Drink", "\u{1f354}", FoodAndDrink),
+            group("Travel & Places", "\u{2708}\u{fe0f}", TravelAndPlaces),
+            group("Activities", "\u{26bd}", Activities),
+            group("Objects", "\u{1f4a1}", Objects),
+            group("Symbols", "\u{2764}\u{fe0f}", Symbols),
+            group("Flags", "\u{1f3c1}", Flags),
+        ]
+    });
+    let found = custom.search("");
+    let mut out = Vec::with_capacity(standard.len() + 1);
+    if !found.is_empty() {
+        out.push(EmojiGroup {
+            name: "Custom",
+            icon: "\u{2728}",
+            emoji: found.into_iter().map(|(_, r)| r).collect(),
+        });
+    }
+    out.extend(standard.iter().cloned());
+    out
 }

@@ -126,7 +126,7 @@ pub enum Command {
     FlushDrafts(FlushTicket),
     /// Demo only: emits the next simulated event at once, live or not (tests and scene snaps).
     /// Other sources ignore it.
-    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
     DemoTick,
 }
 
@@ -393,7 +393,7 @@ impl Core {
 
     /// [`Source::Demo`] on the current tokio runtime instead of a thread of its own, so a test
     /// can drive the 5 s events with paused time. Panics outside a runtime.
-    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
     pub fn start_demo_in_runtime(
         live: bool,
         tz: Tz,
@@ -406,7 +406,7 @@ impl Core {
 
     /// [`Core::start_with`] on the current tokio runtime instead of a thread of its own, so a
     /// test can drive its timers with paused time. Panics outside a runtime.
-    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
     pub fn start_in_runtime<S: SlackSource + 'static>(
         store: Store,
         source: S,
@@ -882,6 +882,7 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
             Command::WindowFocus(focused) => {
                 ctx.model.lock().unwrap().unfocused = !focused;
             }
+            #[cfg(feature = "test-support")]
             Command::DemoTick => {
                 let open = ctx.model.lock().unwrap().selected.clone();
                 ctx.source.demo_tick(open.as_deref());

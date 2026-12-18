@@ -20,7 +20,9 @@ mod theme;
 mod tz;
 mod view;
 
-pub use compose::{edit_changed, edit_text, encode_outgoing, search_emoji};
+pub use compose::{
+    EmojiGroup, edit_changed, edit_text, emoji_groups, encode_outgoing, search_emoji,
+};
 pub use custom_emoji::{CustomEmoji, CustomTarget};
 pub use drafts::composer_key;
 pub use jump::{JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, jump_results};

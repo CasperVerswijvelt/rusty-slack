@@ -296,8 +296,18 @@ pub const PICKER_CELL_RADIUS: f32 = z(4.8);
 pub const PICKER_EMOJI: f32 = z(16.0);
 /// Left padding of the grid: 8.
 pub const PICKER_GRID_PAD_L: f32 = z(8.0);
-/// Results drawn: 32 rows of 9. The grid scrolls.
+/// Search results drawn: 32 rows of 9. The grid scrolls.
 pub const PICKER_LIMIT: usize = 288;
+/// Category tab row (derived, not measured): 28.8 tall, icon 14.4, tab 28.8 wide.
+pub const PICKER_TAB_H: f32 = z(28.8);
+pub const PICKER_TAB_W: f32 = z(28.8);
+pub const PICKER_TAB_ICON: f32 = z(14.4);
+/// Section header (derived): 22.4 tall, 10.4 bold.
+pub const PICKER_HEADER_H: f32 = z(22.4);
+pub const PICKER_HEADER_FONT: f32 = z(10.4);
+/// Footer with the hovered name: 48 (Slack's 60 at 80%), emoji 20.
+pub const PICKER_FOOTER_H: f32 = z(48.0);
+pub const PICKER_FOOTER_EMOJI: f32 = z(16.0);
 
 /// Opacity of a pending (sending) message row (derived: Slack dims it by about half).
 pub const PENDING_OPACITY: f32 = 0.5;

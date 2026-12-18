@@ -238,6 +238,7 @@ impl Media {
     }
 
     /// Decoded size of `key`'s handle, when it has one (tests).
+    #[cfg(feature = "test-support")]
     pub(super) fn size_of(&self, key: &MediaKey) -> Option<[u32; 2]> {
         self.images.borrow().get(key)?.img.size()
     }
@@ -256,6 +257,7 @@ impl Media {
     }
 
     /// Makes every failure due a retry (tests).
+    #[cfg(feature = "test-support")]
     pub(super) fn expire_failures(&self) {
         let old = Instant::now()
             .checked_sub(MEDIA_RETRY_AFTER + super::motion::Motion::RETRY_MARGIN)
@@ -265,14 +267,17 @@ impl Media {
         }
     }
 
+    #[cfg(feature = "test-support")]
     pub(super) fn handles(&self) -> usize {
         self.images.borrow().len()
     }
 
+    #[cfg(feature = "test-support")]
     pub(super) fn failed(&self) -> usize {
         self.failed.borrow().len()
     }
 
+    #[cfg(feature = "test-support")]
     pub(super) fn set_budget(&self, bytes: usize) {
         self.budget.set(bytes);
         self.evict();

@@ -510,7 +510,7 @@ impl State {
     }
 
     /// Makes failed images due a retry. For tests.
-    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
     pub fn expire_image_failures(&self) {
         self.media.expire_failures();
     }
@@ -521,26 +521,26 @@ impl State {
     }
 
     /// The `LoadMedia` keys the UI sent, in order, since [`State::record_commands`].
-    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
     pub fn media_requests(&self) -> Vec<MediaKey> {
         self.media_sent.borrow().clone().unwrap_or_default()
     }
 
     /// The decoded size of `key`'s image; `None` while loading, failed or evicted. Asks for it.
-    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
     pub fn image_size(&self, key: &MediaKey) -> Option<[u32; 2]> {
         self.image(key)?;
         self.media.size_of(key)
     }
 
     /// How many image handles are kept, and how many keys failed. For tests.
-    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
     pub fn image_counts(&self) -> (usize, usize) {
         (self.media.handles(), self.media.failed())
     }
 
     /// Changes the decoded-size budget handles are evicted over. For tests.
-    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
     pub fn set_image_budget(&mut self, bytes: usize) {
         self.media.set_budget(bytes);
     }
@@ -616,7 +616,7 @@ impl State {
     }
 
     /// Where the settings are saved. For tests: the demo and snaps keep none.
-    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
     pub fn set_settings_dir(&mut self, dir: PathBuf) {
         self.settings_dir = Some(dir);
     }
@@ -631,7 +631,7 @@ impl State {
     }
 
     /// The `SaveDraft` commands recorded since [`State::record_commands`].
-    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
     pub fn sent_drafts(&self) -> &[Command] {
         &self.sent_drafts
     }
@@ -694,13 +694,13 @@ impl State {
     }
 
     /// The text in the open thread's reply composer.
-    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
     pub fn thread_composer_text(&self) -> &str {
         self.composer_text_of(Pane::Thread)
     }
 
     /// Takes `view` as `Core`'s next publish, as `refresh` would. For tests.
-    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
     pub fn publish_view(&mut self, view: Arc<ViewState>) {
         self.take_view(view);
     }
@@ -715,13 +715,13 @@ impl State {
     }
 
     /// The ts of the message being edited in place.
-    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
     pub fn editing(&self) -> Option<&str> {
         self.editing.as_ref().map(|e| e.ts.as_str())
     }
 
     /// The text in the inline edit field.
-    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
     pub fn edit_field_text(&self) -> Option<&str> {
         self.editing.as_ref().map(|e| e.edit.text.as_str())
     }
@@ -871,34 +871,34 @@ impl State {
     }
 
     /// Starts recording every command sent to `Core`, for tests.
-    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
     pub fn record_commands(&mut self) {
         self.sent = Some(Vec::new());
         *self.media_sent.borrow_mut() = Some(Vec::new());
     }
 
     /// The read-position reports recorded since [`State::record_commands`].
-    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
     pub fn sent_reads(&self) -> &[Command] {
         &self.sent_reads
     }
 
     /// The commands recorded since [`State::record_commands`], except the read-position
     /// reports ([`State::sent_reads`]).
-    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
     pub fn sent_commands(&self) -> &[Command] {
         self.sent.as_deref().unwrap_or_default()
     }
 
     /// Changes the view in place, until the next publish. Tests and scene snaps use it to show
     /// a state `Core` cannot be made to produce on demand (a failed send).
-    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
     pub fn edit_view(&mut self, f: impl FnOnce(&mut ViewState)) {
         f(Arc::make_mut(&mut self.view));
     }
 
     /// Demo only: the next simulated event at once (scene snaps).
-    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
     pub fn demo_tick(&mut self) {
         self.command(Command::DemoTick);
     }
