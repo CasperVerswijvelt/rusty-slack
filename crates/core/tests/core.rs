@@ -1,0 +1,275 @@
+use chrono::{TimeZone, Utc};
+use slack_core::*;
+use slack_store::{ConversationKind, ConversationRecord, MessageRecord};
+
+struct Names;
+impl NameLookup for Names {
+    fn user(&self, id: &str) -> Option<String> {
+        match id {
+            "U1" => Some("ann".into()),
+            "U2" => Some("Bob B".into()),
+            _ => None,
+        }
+    }
+    fn channel(&self, id: &str) -> Option<String> {
+        (id == "C1").then(|| "general".into())
+    }
+}
+
+fn t(s: &str) -> Span {
+    Span::Text {
+        text: s.into(),
+        style: TextStyle::default(),
+    }
+}
+fn styled(s: &str, bold: bool, italic: bool, strike: bool, code: bool) -> Span {
+    Span::Text {
+        text: s.into(),
+        style: TextStyle {
+            bold,
+            italic,
+            strike,
+            code,
+        },
+    }
+}
+fn p(s: &str) -> Vec<Span> {
+    parse_mrkdwn(s, &Names)
+}
+
+#[test]
+fn mrkdwn_bold_italic_strike() {
+    assert_eq!(
+        p("a *b* _c_ ~d~ *_e_*"),
+        vec![
+            t("a "),
+            styled("b", true, false, false, false),
+            t(" "),
+            styled("c", false, true, false, false),
+            t(" "),
+            styled("d", false, false, true, false),
+            t(" "),
+            styled("e", true, true, false, false),
+        ]
+    );
+    assert_eq!(
+        p("snake_case_name 2 * 3 * 4"),
+        vec![t("snake_case_name 2 * 3 * 4")]
+    );
+    assert_eq!(p("*open"), vec![t("*open")]);
+}
+
+#[test]
+fn mrkdwn_code_spans_and_blocks_are_not_formatted_inside() {
+    assert_eq!(
+        p("x `*a* _b_` y"),
+        vec![
+            t("x "),
+            styled("*a* _b_", false, false, false, true),
+            t(" y")
+        ]
+    );
+    assert_eq!(
+        p("```\n*a* <@U1>\n```after"),
+        vec![Span::CodeBlock("*a* <@U1>\n".into()), t("after")]
+    );
+}
+
+#[test]
+fn mrkdwn_links_with_and_without_label() {
+    assert_eq!(
+        p("see <https://a.b/c?d=1&amp;e=2> and <https://x.y|the site>."),
+        vec![
+            t("see "),
+            Span::Link {
+                url: "https://a.b/c?d=1&e=2".into(),
+                text: "https://a.b/c?d=1&e=2".into()
+            },
+            t(" and "),
+            Span::Link {
+                url: "https://x.y".into(),
+                text: "the site".into()
+            },
+            t("."),
+        ]
+    );
+}
+
+#[test]
+fn mrkdwn_mentions_resolve_names() {
+    assert_eq!(
+        p("<@U1> <@U9> <#C1|old> <#C2|label> <#C3> <!here> <!channel>"),
+        vec![
+            Span::UserMention {
+                id: "U1".into(),
+                name: "ann".into()
+            },
+            t(" "),
+            Span::UserMention {
+                id: "U9".into(),
+                name: "U9".into()
+            },
+            t(" "),
+            Span::ChannelMention {
+                id: "C1".into(),
+                name: "general".into()
+            },
+            t(" "),
+            Span::ChannelMention {
+                id: "C2".into(),
+                name: "label".into()
+            },
+            t(" "),
+            Span::ChannelMention {
+                id: "C3".into(),
+                name: "C3".into()
+            },
+            t(" @here @channel"),
+        ]
+    );
+}
+
+#[test]
+fn mrkdwn_unescapes_entities() {
+    assert_eq!(p("a &lt;b&gt; &amp; &amp;lt;"), vec![t("a <b> & &lt;")]);
+}
+
+#[test]
+fn mrkdwn_emoji_shortcodes_aliases_and_unknown() {
+    let e = |n: &str, u: &str| Span::Emoji {
+        name: n.into(),
+        unicode: Some(u.into()),
+    };
+    assert_eq!(
+        p(":smile: :+1: :thumbsup: :-1:"),
+        vec![
+            e("smile", "😄"),
+            t(" "),
+            e("+1", "👍"),
+            t(" "),
+            e("thumbsup", "👍"),
+            t(" "),
+            e("-1", "👎")
+        ]
+    );
+    assert_eq!(p(":+1::skin-tone-3:"), vec![e("+1", "👍🏼")]);
+    assert_eq!(p(":nope_zzz: 12:30:45"), vec![t(":nope_zzz: 12:30:45")]);
+}
+
+fn msg(ts: i64, user: Option<&str>, text: &str) -> MessageRecord {
+    MessageRecord {
+        channel: "C1".into(),
+        ts: format!("{ts}.000100"),
+        user: user.map(Into::into),
+        text: text.into(),
+        edited: false,
+        reply_count: 0,
+        subtype: None,
+    }
+}
+fn utc(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> i64 {
+    Utc.with_ymd_and_hms(y, mo, d, h, mi, 0)
+        .unwrap()
+        .timestamp()
+}
+
+#[test]
+fn rows_group_same_author_within_five_minutes() {
+    let base = utc(2026, 5, 4, 12, 0);
+    let msgs = [
+        msg(base, Some("U1"), "a"),
+        msg(base + 120, Some("U1"), "b"),
+        msg(base + 120 + 301, Some("U1"), "c"),
+        msg(base + 120 + 302, Some("U2"), "d"),
+        msg(base + 120 + 303, Some("U9"), "e"),
+    ];
+    let rows = message_rows(&msgs, &Names, chrono_tz::Europe::Brussels);
+    let headers: Vec<_> = rows.iter().map(|r| r.show_header).collect();
+    assert_eq!(headers, [true, false, true, true, true]);
+    assert_eq!(rows[0].author, "ann");
+    assert_eq!(rows[4].author, "U9");
+    assert_eq!(rows[0].time_label, "14:00");
+}
+
+#[test]
+fn rows_insert_day_separator_on_local_date_change() {
+    // Brussels switches to summer time on 2026-03-29 at 01:00 UTC.
+    let msgs = [
+        msg(utc(2026, 3, 29, 0, 10), Some("U1"), "a"), // 01:10 CET, Mar 29
+        msg(utc(2026, 3, 29, 0, 12), Some("U1"), "b"), // same day, grouped
+        msg(utc(2026, 3, 29, 21, 30), Some("U1"), "c"), // 23:30 CEST, Mar 29
+        msg(utc(2026, 3, 29, 22, 30), Some("U1"), "d"), // 00:30 CEST, Mar 30
+    ];
+    let rows = message_rows(&msgs, &Names, chrono_tz::Europe::Brussels);
+    let seps: Vec<_> = rows.iter().map(|r| r.day_separator.as_deref()).collect();
+    assert_eq!(
+        seps,
+        [
+            Some("Sunday, March 29, 2026"),
+            None,
+            None,
+            Some("Monday, March 30, 2026")
+        ]
+    );
+    assert_eq!(rows[2].time_label, "23:30");
+    assert_eq!(rows[3].time_label, "00:30");
+    assert!(rows[3].show_header);
+}
+
+fn conv(id: &str, name: &str, kind: ConversationKind, latest: Option<&str>) -> ConversationRecord {
+    ConversationRecord {
+        id: id.into(),
+        name: name.into(),
+        kind,
+        is_private: false,
+        unread: false,
+        mentions: 0,
+        latest_ts: latest.map(Into::into),
+        dm_peer: None,
+        mpim_members: vec![],
+    }
+}
+
+#[test]
+fn sidebar_orders_channels_alpha_and_dms_by_recency() {
+    use ConversationKind::*;
+    let mut mp = conv("G1", "mpdm-x", Mpim, Some("900.1"));
+    mp.mpim_members = vec!["U1".into(), "U9".into()];
+    let convs = [
+        conv("C2", "beta", Channel, None),
+        conv("C3", "Alpha", Channel, None),
+        conv("D1", "", Im, Some("1000.5")),
+        conv("D2", "", Im, None),
+        conv("D3", "", Im, Some("9999.0")),
+        mp,
+    ];
+    let s = sidebar(&convs, &Names);
+    assert_eq!(s.len(), 2);
+    assert_eq!(s[0].title, "Channels");
+    let n: Vec<_> = s[0].rows.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(n, ["Alpha", "beta"]);
+    assert_eq!(s[1].title, "Direct messages");
+    let ids: Vec<_> = s[1].rows.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, ["D3", "D1", "G1", "D2"]);
+    assert_eq!(s[1].rows[2].name, "ann, U9");
+    assert_eq!(s[1].rows[2].kind, ChannelKind::Mpim);
+}
+
+#[test]
+fn dm_row_uses_display_name() {
+    let mut d = conv("D1", "U2", ConversationKind::Im, None);
+    d.dm_peer = Some("U2".into());
+    d.unread = true;
+    d.mentions = 2;
+    let s = sidebar(&[d], &Names);
+    assert_eq!(
+        s[0].rows[0],
+        ChannelRow {
+            id: "D1".into(),
+            name: "Bob B".into(),
+            kind: ChannelKind::Im,
+            unread: true,
+            mentions: 2
+        }
+    );
+}

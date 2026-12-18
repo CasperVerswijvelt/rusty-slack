@@ -116,6 +116,7 @@ Model: opus
 - Acceptance: tests green; `scripts/run` builds the helper. The real sign-in is Casper's live check (agents never sign in).
 
 ### T5a. `slack-core` mrkdwn and view rows (no I/O)
+- [x] Done
 
 - Files: `crates/core/src/{lib,mrkdwn,view,emoji_alias}.rs`, tests.
 - Interface:
