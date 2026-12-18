@@ -10,3 +10,4 @@
 - 2026-12-18 · Load the self user, team and conversation list with the web-only `client.userBoot` · one call gives what the web client starts with; undocumented, so fields are optional and unknown fields ignored
 - 2026-12-18 · Load unread state and mention counts with the web-only `client.counts` · one call for every conversation; undocumented, same lenient parsing
 - 2026-12-18 · Never call `users.list`; resolve users one by one with `users.info` and cache them · `users.list` with a session token can trigger logouts on Enterprise Grid
+- 2026-12-18 · Session format: Keychain item with service `rusty-slack`, account = team id, secret = JSON `{token, d_cookie}`; team id, name and url (no secrets) in `<data dir>/sessions.json` (macOS `~/Library/Application Support/rusty-slack`), whose order is the session order · secrets stay in the Keychain, the list stays readable without a Keychain prompt

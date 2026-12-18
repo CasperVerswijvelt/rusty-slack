@@ -98,6 +98,7 @@ Model: opus
 - Acceptance: tests green; no secret fields in any record type.
 
 ### T4. `slack-auth` sessions and sign-in helper
+- [x] Done
 Model: opus
 
 - Files: `crates/auth/src/{lib,session,keychain,local_config,user_agent}.rs`, `crates/auth/src/bin/rusty-slack-signin.rs` (`required-features = ["signin"]`; `wry` and `tao` optional behind `signin`), tests. One line in `docs/decisions.md` for the Keychain format.

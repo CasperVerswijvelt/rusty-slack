@@ -1,1 +1,37 @@
-//! Skeleton, filled by a later task.
+//! Slack web sessions: Keychain storage, `localConfig_v2` parsing and the
+//! `rusty-slack-signin` helper protocol.
+
+mod helper;
+mod keychain;
+mod local_config;
+mod session;
+mod user_agent;
+
+pub use helper::{HelperOutput, HelperTeam, helper_path, parse_helper_output, run_signin_helper};
+pub use keychain::{KeychainStore, data_dir};
+pub use local_config::{TeamToken, parse_local_config};
+pub use session::{MemoryStore, SessionStore, StoredSession};
+pub use user_agent::SAFARI_USER_AGENT;
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// No variant ever carries a token, a cookie or raw helper output.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("keychain: {0}")]
+    Keychain(String),
+    #[error("stored secret for team {team_id} is not readable")]
+    BadSecret { team_id: String },
+    #[error("no data directory for this user")]
+    NoDataDir,
+    #[error("sessions file {path}: {message}")]
+    SessionsFile { path: String, message: String },
+    #[error("sign-in cancelled")]
+    Cancelled,
+    #[error("sign-in helper could not start: {0}")]
+    HelperSpawn(std::io::Error),
+    #[error("sign-in helper failed ({0})")]
+    HelperFailed(String),
+    #[error("sign-in helper output is not valid: {0}")]
+    HelperOutput(&'static str),
+}
