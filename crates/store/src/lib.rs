@@ -205,6 +205,29 @@ impl Store {
         Ok(out)
     }
 
+    /// Makes `emoji` the whole custom emoji set: (name, `emoji.list` value) pairs, the value
+    /// an image URL or `alias:<name>`.
+    pub fn replace_custom_emoji(&self, emoji: &[(String, String)]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM custom_emoji", [])?;
+        {
+            let mut st = tx.prepare("INSERT INTO custom_emoji (name, value) VALUES (?1, ?2)")?;
+            for (name, value) in emoji {
+                st.execute(params![name, value])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn custom_emoji(&self) -> Result<Vec<(String, String)>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT name, value FROM custom_emoji ORDER BY name")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     pub fn put_users(&self, u: &[UserRecord]) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         {

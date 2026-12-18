@@ -1,6 +1,6 @@
 //! Schema and version. Bump `VERSION` on any change: the cache is disposable and is reset.
 
-pub const VERSION: i32 = 4;
+pub const VERSION: i32 = 5;
 
 pub const SQL: &str = "
 CREATE TABLE workspace (
@@ -44,6 +44,10 @@ CREATE TABLE messages (
     reactions TEXT NOT NULL,
     files TEXT NOT NULL,
     PRIMARY KEY (channel, ts)
+);
+CREATE TABLE custom_emoji (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 CREATE INDEX messages_order ON messages (channel, ts_key);
 ";

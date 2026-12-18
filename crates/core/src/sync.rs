@@ -1,6 +1,7 @@
 //! Cache-first sync on its own runtime thread, and the published view.
 
 use crate::compose::encode_outgoing;
+use crate::custom_emoji::CustomEmoji;
 use crate::demo::{self, DemoSource};
 use crate::media::{self, DownloadState, MediaCache, MediaKey, MediaOptions, MediaState};
 use crate::model::{Model, ReadState, Thread, insert_sorted};
@@ -148,6 +149,8 @@ pub struct ViewState {
     pub connecting_banner: bool,
     /// Downloads by file id.
     pub downloads: HashMap<String, DownloadState>,
+    /// The team's custom emoji, for the picker.
+    pub custom_emoji: Arc<CustomEmoji>,
 }
 
 struct Shared {
@@ -449,6 +452,9 @@ fn load_cache(store: &Store) -> Model {
         m.team_id = Some(ws.team_id).filter(|id| !id.is_empty());
     }
     m.convs = store.conversations().unwrap_or_default();
+    m.set_emoji(CustomEmoji::from_pairs(
+        store.custom_emoji().unwrap_or_default(),
+    ));
     let peers = peers(&m.convs);
     for u in store.users(&peers).unwrap_or_default() {
         m.users.insert(u.id.clone(), u);
@@ -503,6 +509,8 @@ pub(crate) struct Ctx<S> {
     sync_ok: AtomicBool,
     /// The realtime stream was asked for (once per core).
     realtime_started: AtomicBool,
+    /// `emoji.list` was fetched this launch.
+    emoji_fetched: AtomicBool,
     /// Set on sign-out: the realtime stream stops.
     pub stop: watch::Sender<bool>,
 }
@@ -531,6 +539,7 @@ impl<S> Ctx<S> {
             syncing: AtomicBool::new(false),
             sync_ok: AtomicBool::new(false),
             realtime_started: AtomicBool::new(false),
+            emoji_fetched: AtomicBool::new(false),
             stop: watch::Sender::new(false),
         })
     }
@@ -1072,7 +1081,10 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Ctx<S>) -> Result<(), SyncEr
     if let Some(api) = &accepted {
         src.set_api_base(api.clone());
     }
-    let (boot, counts) = tokio::try_join!(src.user_boot(), src.counts())?;
+    let (boot, counts, ()) = tokio::try_join!(src.user_boot(), src.counts(), async {
+        refresh_emoji(ctx).await;
+        Ok::<(), slack_api::Error>(())
+    })?;
     let (mut convs, unexplained) = merge(&boot, &counts, &auth.user_id);
     if convs.is_empty() && unexplained {
         return Err(SyncError::Unreadable);
@@ -1109,6 +1121,32 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Ctx<S>) -> Result<(), SyncEr
     ctx.add_users(fetched)?;
     ctx.model.lock().unwrap().status = Status::Ready;
     Ok(())
+}
+
+/// Fetches `emoji.list` once per launch into the cache and the model. A failure keeps what
+/// the cache had and tries again at the next sync.
+async fn refresh_emoji<S: SlackSource + 'static>(ctx: &Ctx<S>) {
+    if ctx.emoji_fetched.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let Ok(list) = ctx.source.emoji_list().await else {
+        ctx.emoji_fetched.store(false, Ordering::SeqCst);
+        return;
+    };
+    let pairs: Vec<(String, String)> = list
+        .emoji
+        .into_iter()
+        .map(|(name, v)| match v {
+            slack_api::EmojiValue::Url(url) => (name, drop_token(url)),
+            slack_api::EmojiValue::Alias(target) => (name, format!("alias:{target}")),
+        })
+        .collect();
+    // A cache that cannot be written still gives this launch its emoji.
+    let _ = ctx.store.lock().unwrap().replace_custom_emoji(&pairs);
+    ctx.model
+        .lock()
+        .unwrap()
+        .set_emoji(CustomEmoji::from_pairs(pairs));
 }
 
 async fn open_channel<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String) {

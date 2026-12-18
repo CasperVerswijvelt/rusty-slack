@@ -25,6 +25,8 @@ pub(crate) struct Messages {
 pub(crate) struct RowKey {
     /// Changes whenever a user or channel name may have.
     pub names: (u64, u64),
+    /// Changes whenever the custom emoji list does.
+    pub emoji: u64,
     pub self_id: Option<String>,
     pub tz: chrono_tz::Tz,
 }

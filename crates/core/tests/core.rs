@@ -145,6 +145,7 @@ fn mrkdwn_emoji_shortcodes_aliases_and_unknown() {
         Span::Emoji(EmojiRef {
             name: n.into(),
             unicode: Some(u.into()),
+            custom: None,
         })
     };
     assert_eq!(
@@ -334,7 +335,8 @@ fn reaction_rows_mark_mine() {
             ReactionRow {
                 emoji: EmojiRef {
                     name: "+1".into(),
-                    unicode: Some("👍".into())
+                    unicode: Some("👍".into()),
+                    custom: None
                 },
                 count: 3,
                 mine: true
@@ -342,7 +344,8 @@ fn reaction_rows_mark_mine() {
             ReactionRow {
                 emoji: EmojiRef {
                     name: "party_parrot".into(),
-                    unicode: None
+                    unicode: None,
+                    custom: None
                 },
                 count: 1,
                 mine: false
@@ -515,9 +518,12 @@ fn edit_roundtrip_keeps_mentions_links_and_entities() {
 #[test]
 fn search_emoji_matches_shortcode_substring() {
     let names = |q: &str, n: usize| -> Vec<String> {
-        search_emoji(q, n).into_iter().map(|e| e.name).collect()
+        search_emoji(q, n, &CustomEmoji::default())
+            .into_iter()
+            .map(|e| e.name)
+            .collect()
     };
-    let tada = search_emoji("tada", 5);
+    let tada = search_emoji("tada", 5, &CustomEmoji::default());
     assert_eq!(tada[0].name, "tada");
     assert_eq!(tada[0].unicode.as_deref(), Some("🎉"));
 
@@ -755,4 +761,108 @@ fn size_label_formats() {
     assert_eq!(size_label(10_485_760), "10 MB");
     assert_eq!(size_label(15_938_355), "15 MB");
     assert_eq!(size_label(2_254_857_830), "2.1 GB");
+}
+
+struct Custom(CustomEmoji);
+impl NameLookup for Custom {
+    fn user(&self, _: &str) -> Option<String> {
+        None
+    }
+    fn channel(&self, _: &str) -> Option<String> {
+        None
+    }
+    fn custom_emoji(&self, name: &str) -> Option<CustomTarget> {
+        self.0.resolve(name)
+    }
+}
+
+fn custom(pairs: &[(&str, &str)]) -> CustomEmoji {
+    CustomEmoji::from_pairs(pairs.iter().map(|(a, b)| (a.to_string(), b.to_string())))
+}
+
+fn emoji_of(names: &Custom, text: &str) -> Option<EmojiRef> {
+    parse_mrkdwn(text, names).into_iter().find_map(|s| match s {
+        Span::Emoji(e) => Some(e),
+        _ => None,
+    })
+}
+
+#[test]
+fn custom_emoji_alias_chain_resolves() {
+    let names = Custom(custom(&[
+        ("a", "alias:b"),
+        ("b", "alias:c"),
+        ("c", "https://emoji.slack-edge.com/T/c/1.png"),
+    ]));
+    let e = emoji_of(&names, "hi :a:").unwrap();
+    assert_eq!(e.name, "a");
+    assert_eq!(e.unicode, None);
+    assert_eq!(
+        e.custom,
+        Some(MediaKey("https://emoji.slack-edge.com/T/c/1.png".into()))
+    );
+    // Reactions resolve the same way.
+    let r = emoji_ref_with_names("a", &names);
+    assert_eq!(r, e);
+    // Six hops are one too many.
+    let long = Custom(custom(&[
+        ("h0", "alias:h1"),
+        ("h1", "alias:h2"),
+        ("h2", "alias:h3"),
+        ("h3", "alias:h4"),
+        ("h4", "alias:h5"),
+        ("h5", "alias:h6"),
+        ("h6", "https://emoji.slack-edge.com/T/h/1.png"),
+    ]));
+    assert!(emoji_of(&long, ":h0:").is_none());
+    assert!(emoji_of(&long, ":h1:").is_some());
+}
+
+fn emoji_ref_with_names(name: &str, names: &Custom) -> EmojiRef {
+    let target = names.custom_emoji(name);
+    match target {
+        Some(CustomTarget::Image(k)) => EmojiRef {
+            name: name.into(),
+            unicode: None,
+            custom: Some(k),
+        },
+        _ => emoji_ref(name),
+    }
+}
+
+#[test]
+fn custom_alias_to_standard_gives_unicode() {
+    let names = Custom(custom(&[
+        ("like", "alias:thumbsup"),
+        ("nope", "alias:no_such"),
+    ]));
+    let e = emoji_of(&names, ":like:").unwrap();
+    assert_eq!(e.unicode.as_deref(), Some("👍"));
+    assert_eq!(e.custom, None);
+    assert!(emoji_of(&names, ":nope:").is_none());
+}
+
+#[test]
+fn alias_cycle_stops() {
+    let c = custom(&[("a", "alias:b"), ("b", "alias:a"), ("s", "alias:s")]);
+    assert_eq!(c.resolve("a"), None);
+    assert_eq!(c.resolve("s"), None);
+}
+
+#[test]
+fn search_emoji_includes_custom() {
+    let c = custom(&[
+        ("demo-dance", "https://emoji.slack-edge.com/T/d/1.gif"),
+        ("vibing", "alias:demo-dance"),
+        ("xbroken", "alias:alias-cycle"),
+    ]);
+    let found = search_emoji("dance", 10, &c);
+    assert_eq!(found[0].name, "demo-dance");
+    assert!(found[0].custom.is_some());
+    assert!(search_emoji("vib", 10, &c)[0].custom.is_some());
+    assert!(search_emoji("xbroken", 10, &c).is_empty());
+    // Custom first, then standard; the limit covers both.
+    let all = search_emoji("", 3, &c);
+    assert_eq!(all.len(), 3);
+    assert!(all[0].custom.is_some() && all[1].custom.is_some() && all[2].custom.is_none());
 }

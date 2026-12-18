@@ -2,7 +2,7 @@
 
 use crate::compose::edit_text;
 use crate::media::MediaKey;
-use crate::mrkdwn::{EmojiRef, NameLookup, Span, emoji_ref, parse_mrkdwn};
+use crate::mrkdwn::{EmojiRef, NameLookup, Span, emoji_ref_with, parse_mrkdwn};
 use chrono::{DateTime, TimeZone};
 use slack_store::{ConversationKind, ConversationRecord, FileRecord, MessageRecord};
 use std::sync::Arc;
@@ -289,7 +289,7 @@ pub(crate) fn build_row(
             .reactions
             .iter()
             .map(|r| ReactionRow {
-                emoji: emoji_ref(&r.name),
+                emoji: emoji_ref_with(&r.name, |base| names.custom_emoji(base)),
                 count: r.count,
                 mine: ctx
                     .self_id

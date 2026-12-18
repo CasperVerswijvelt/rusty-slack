@@ -226,6 +226,7 @@ pub(crate) fn build() -> Data {
         }
         if c.id == DESIGN {
             attach_files(&mut top);
+            add_custom_emoji(&mut top);
         }
         let replies = decorate(&mut top, &authors, seed, plain_tail, broadcast_in);
         if c.unread {
@@ -336,6 +337,37 @@ fn attach_files(top: &mut [MessageRecord]) {
         }
     }
 }
+/// The demo's custom emoji as `emoji.list` gives them: two images and an alias.
+const EMOJI: [(&str, &str); 3] = [
+    ("demo-dance", "demo:emoji-demo-dance"),
+    ("demo-ship", "demo:emoji-demo-ship"),
+    ("vibing", "alias:demo-dance"),
+];
+
+fn emoji_pairs() -> Vec<(String, String)> {
+    EMOJI
+        .iter()
+        .map(|&(n, v)| (n.to_string(), v.to_string()))
+        .collect()
+}
+
+/// Custom emoji in #design: text on every second message, reactions on every seventh.
+fn add_custom_emoji(top: &mut [MessageRecord]) {
+    for (i, m) in top.iter_mut().enumerate() {
+        match i % 8 {
+            1 | 5 => m.text = format!("{} :demo-dance:", m.text),
+            3 => m.text = "shipped :demo-ship: and feeling :vibing:".into(),
+            _ => {}
+        }
+        if i % 7 == 2 {
+            m.reactions = vec![
+                reaction("demo-dance", &["UDEMO1", SELF]),
+                reaction("vibing", &["UDEMO2"]),
+            ];
+        }
+    }
+}
+
 const GENERAL: &str = "CDEMOGEN";
 /// #general holds a few pages of history, so older pages load in the demo.
 const GENERAL_COUNT: usize = 260;
@@ -414,6 +446,7 @@ pub(crate) fn fill(store: &Store, data: &Data) -> slack_store::Result<()> {
     })?;
     store.replace_conversations(&data.convs)?;
     store.put_users(&data.users)?;
+    store.replace_custom_emoji(&emoji_pairs())?;
     let mut by_channel: BTreeMap<&str, Vec<MessageRecord>> = BTreeMap::new();
     for m in &data.messages {
         by_channel.entry(&m.channel).or_default().push(m.clone());
@@ -867,6 +900,15 @@ impl SlackSource for DemoSource {
 
     fn demo_tick(&self, open: Option<&str>) {
         self.tick(open);
+    }
+
+    async fn emoji_list(&self) -> slack_api::Result<slack_api::EmojiList> {
+        Ok(slack_api::EmojiList {
+            emoji: emoji_pairs()
+                .into_iter()
+                .map(|(n, v)| (n, v.into()))
+                .collect(),
+        })
     }
 
     async fn get_media(

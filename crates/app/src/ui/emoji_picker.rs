@@ -95,7 +95,8 @@ impl State {
             .as_ref()
             .map(|p| p.search.text.trim().to_string());
         let first = query.filter(|q| !q.is_empty());
-        if let Some(first) = first.and_then(|q| search_emoji(&q, 1).into_iter().next()) {
+        let custom = self.view.custom_emoji.clone();
+        if let Some(first) = first.and_then(|q| search_emoji(&q, 1, &custom).into_iter().next()) {
             self.pick_emoji(&first.name);
         }
     }
@@ -126,7 +127,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         .center_y()
         .child(icon(&icons::SEARCH, PICKER_SEARCH_ICON).color(t.text_tertiary))
         .child(field);
-    let found = search_emoji(&p.search.text, PICKER_LIMIT);
+    let found = search_emoji(&p.search.text, PICKER_LIMIT, &s.view.custom_emoji);
     let grid = if found.is_empty() {
         col().w_full().grow(1.0).center().child(
             text("No emoji found")

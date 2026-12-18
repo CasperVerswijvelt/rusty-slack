@@ -1,5 +1,6 @@
 //! In-memory state behind the view, and name lookup from it.
 
+use crate::custom_emoji::{CustomEmoji, CustomTarget};
 use crate::media::DownloadState;
 use crate::mrkdwn::NameLookup;
 use crate::rows::{Messages, RowKey};
@@ -10,6 +11,7 @@ use crate::view::{
 use slack_api::{ConversationCounts, Counts};
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecord};
 use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 use tokio::time::Instant;
 
 /// How many posted messages are remembered to recognise their late echo (D33).
@@ -59,6 +61,9 @@ pub(crate) struct Model {
     pub unknown_synced: HashMap<String, Instant>,
     /// Downloads by file id.
     pub downloads: HashMap<String, DownloadState>,
+    /// The team's custom emoji, and a count bumped when the list changes.
+    pub emoji: Arc<CustomEmoji>,
+    pub emoji_gen: u64,
 }
 
 /// A latest-page (`thread`: `None`) or thread refetch in flight. Messages that arrive while it
@@ -150,9 +155,10 @@ impl Model {
     /// The view. Builds only the message rows that changed since the last call.
     pub fn view(&mut self, tz: chrono_tz::Tz) -> ViewState {
         self.track_channel_names();
-        let names = Names::new(&self.users, &self.convs);
+        let names = Names::new(&self.users, &self.convs, &self.emoji);
         let key = || RowKey {
             names: (self.users.generation, self.channel_names.1),
+            emoji: self.emoji_gen,
             self_id: self.self_id.clone(),
             tz,
         };
@@ -219,6 +225,15 @@ impl Model {
             thread,
             connecting_banner: self.connecting_banner,
             downloads: self.downloads.clone(),
+            custom_emoji: self.emoji.clone(),
+        }
+    }
+
+    /// Replaces the custom emoji; rows rebuild only when the list differs.
+    pub fn set_emoji(&mut self, emoji: CustomEmoji) {
+        if *self.emoji != emoji {
+            self.emoji = Arc::new(emoji);
+            self.emoji_gen += 1;
         }
     }
 
@@ -819,16 +834,21 @@ pub(crate) fn insert_sorted(rows: &mut Messages, rec: MessageRecord) -> bool {
 pub(crate) struct Names<'a> {
     users: &'a Users,
     channels: HashMap<&'a str, &'a str>,
+    emoji: &'a CustomEmoji,
 }
 
 impl<'a> Names<'a> {
-    pub fn new(users: &'a Users, convs: &'a [ConversationRecord]) -> Self {
+    pub fn new(users: &'a Users, convs: &'a [ConversationRecord], emoji: &'a CustomEmoji) -> Self {
         let channels = convs
             .iter()
             .filter(|c| !c.name.is_empty())
             .map(|c| (c.id.as_str(), c.name.as_str()))
             .collect();
-        Self { users, channels }
+        Self {
+            users,
+            channels,
+            emoji,
+        }
     }
 }
 
@@ -845,6 +865,9 @@ impl NameLookup for Names<'_> {
     }
     fn avatar(&self, id: &str) -> Option<String> {
         self.users.get(id)?.avatar_url.clone()
+    }
+    fn custom_emoji(&self, name: &str) -> Option<CustomTarget> {
+        self.emoji.resolve(name)
     }
 }
 

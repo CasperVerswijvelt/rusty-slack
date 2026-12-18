@@ -1,6 +1,8 @@
 //! Slack mrkdwn to spans.
 
+use crate::custom_emoji::CustomTarget;
 use crate::emoji_alias;
+use crate::media::MediaKey;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TextStyle {
@@ -21,23 +23,39 @@ pub enum Span {
 }
 
 /// An emoji in text or in a reaction. `name` is Slack's, without colons and with
-/// any skin tone (`+1::skin-tone-3`). `unicode` is `None` for a custom emoji,
-/// which draws as `:name:` until custom emoji resolve by name.
+/// any skin tone (`+1::skin-tone-3`). A standard emoji has `unicode`; a custom one has
+/// `custom`, its image. Neither: unknown, drawn as `:name:`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmojiRef {
     pub name: String,
     pub unicode: Option<String>,
+    pub custom: Option<MediaKey>,
 }
 
-/// The emoji for a Slack emoji name, such as a reaction's.
+/// The standard emoji for a Slack emoji name, such as a reaction's.
 pub fn emoji_ref(name: &str) -> EmojiRef {
+    emoji_ref_with(name, |_| None)
+}
+
+/// The emoji for `name`; `custom` looks up the name without skin tone among custom emoji,
+/// which win over standard ones.
+pub(crate) fn emoji_ref_with(
+    name: &str,
+    custom: impl FnOnce(&str) -> Option<CustomTarget>,
+) -> EmojiRef {
     let (base, tone) = match name.split_once("::") {
         Some((base, tone)) => (base, skin_tone(tone)),
         None => (name, None),
     };
+    let (unicode, custom) = match custom(base) {
+        Some(CustomTarget::Image(key)) => (None, Some(key)),
+        Some(CustomTarget::Standard(target)) => (unicode(&target, tone), None),
+        None => (unicode(base, tone), None),
+    };
     EmojiRef {
         name: name.to_string(),
-        unicode: unicode(base, tone),
+        unicode,
+        custom,
     }
 }
 
@@ -65,6 +83,10 @@ pub trait NameLookup {
     fn channel(&self, id: &str) -> Option<String>;
     /// The user's profile image URL.
     fn avatar(&self, _id: &str) -> Option<String> {
+        None
+    }
+    /// What custom emoji `name` (no colons, no skin tone) shows; `None` when not custom.
+    fn custom_emoji(&self, _name: &str) -> Option<CustomTarget> {
         None
     }
 }
@@ -175,7 +197,7 @@ fn parse(chars: &[char], style: TextStyle, names: &impl NameLookup, out: &mut Ou
             i = end + 1;
             continue;
         } else if c == ':'
-            && let Some((span, len)) = emoji(rest)
+            && let Some((span, len)) = emoji(rest, names)
         {
             out.push(span);
             i += len;
@@ -250,7 +272,7 @@ fn token(inner: &str, names: &impl NameLookup) -> Option<Span> {
     None
 }
 
-fn emoji(rest: &[char]) -> Option<(Span, usize)> {
+fn emoji(rest: &[char], names: &impl NameLookup) -> Option<(Span, usize)> {
     let name_len = rest[1..]
         .iter()
         .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '+' | '-'))
@@ -273,6 +295,6 @@ fn emoji(rest: &[char]) -> Option<(Span, usize)> {
         }
         None => base,
     };
-    let e = emoji_ref(&name);
-    e.unicode.is_some().then_some((Span::Emoji(e), len))
+    let e = emoji_ref_with(&name, |base| names.custom_emoji(base));
+    (e.unicode.is_some() || e.custom.is_some()).then_some((Span::Emoji(e), len))
 }

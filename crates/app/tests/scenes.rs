@@ -149,6 +149,7 @@ fn reactions(rt: &mut Runtime<State>) {
         emoji: slack_core::EmojiRef {
             name: name.into(),
             unicode: unicode.map(Into::into),
+            custom: None,
         },
         count,
         mine,

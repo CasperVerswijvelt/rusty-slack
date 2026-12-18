@@ -90,7 +90,7 @@ Interfaces:
 Tests: `row_has_avatar_key`, `image_file_preview_box_fits_360`, `preview_never_upscales`, `non_image_file_has_no_preview`, `size_label_formats` (e.g. "1.2 MB"), `files_survive_store_roundtrip`, `demo_design_channel_has_images`.
 
 ### T3b core: custom emoji. Model: sonnet
-- [ ] done
+- [x] done
 Files: `crates/store` (`custom_emoji` table, VERSION +1), `crates/core/src/{mrkdwn.rs,emoji_alias.rs,compose.rs,rows.rs,view.rs,sync.rs,source.rs,demo.rs}`, tests.
 Interfaces:
 - `SlackSource::emoji_list()` (default empty). Fetched at sync start, cached, refreshed once per launch.
@@ -183,3 +183,4 @@ Acceptance: `cargo test --workspace` still runs the seam tests; plain `cargo bui
 - Review log · T2: round 1 two majors (quarantine flag, untested memory LRU) + 5 minors, fixed in df8817f; round 2 all fixed, grade A. Open minor for review-later: a Downloads folder on exFAT or a share without hard links or xattrs makes downloads fail cleanly (alt: renamex_np fallback, about 5 lines).
 - T3a · Store `FileRecord { .., thumbs: Vec<ThumbRecord { size, url, w, h }> }` as JSON in `messages.files`, `users.avatar_url`; VERSION 4. `Store::message(channel, ts)`; `Command::Download` looks on the loaded copy, then the cache. `NameLookup::avatar` (default `None`). Preview from the original size, else the largest thumbnail's; no size known: card. No thumbnail: the original only for png, jpeg, gif, webp. Card name: title, else name. `size_label` 1024-based, one decimal below 10 ("1.2 MB", "340 KB"). `kind_label`: table by `filetype` (PDF, PNG, JPEG, Zip, Word Document, ...), else the mimetype family (Image, Video, Audio, Text), else "File". Message edits (`message_changed`) replace the files. Group DM rows get no avatar. Demo: #design images download their PNG; the PDF and zip cards fail (no bytes).
 - T3a review · Core drops a `t` query parameter (file token) from every file and avatar URL before it reaches SQLite or a `MediaKey`; fetching uses the `d` cookie. A changed message without files (`message_replied` sends a partial parent) keeps the known files.
+- Review log · T3a: round 1 one major (message_replied wiped files) + 5 minors, fixed in e3b1583; round 2 found a new major in the fix (deleted only file kept), fixed in 6d60e12 (`Message.files` is `Option`), verified fixed. Grade A.

@@ -2,7 +2,8 @@
 
 use crate::realtime::Realtime;
 use slack_api::{
-    AuthTest, Client, Counts, HistoryPage, Media, MediaError, Message, Result, User, UserBoot,
+    AuthTest, Client, Counts, EmojiList, HistoryPage, Media, MediaError, Message, Result, User,
+    UserBoot,
 };
 use slack_auth::StoredSession;
 use std::future::Future;
@@ -73,6 +74,10 @@ pub trait SlackSource: Send + Sync {
         _max_bytes: usize,
     ) -> impl Future<Output = std::result::Result<Media, MediaError>> + Send {
         async { Err(MediaError::NotAllowed) }
+    }
+    /// The team's custom emoji. The default has none.
+    fn emoji_list(&self) -> impl Future<Output = Result<EmojiList>> + Send {
+        async { Ok(EmojiList::default()) }
     }
     /// Sends later calls to `api_base` (`<team url>/api/`). Sync passes only
     /// a checked Slack https url. The default ignores it.
@@ -174,6 +179,9 @@ impl SlackSource for Client {
     ) -> impl Future<Output = std::result::Result<Media, MediaError>> + Send {
         Client::get_media(self, url, max_bytes)
     }
+    fn emoji_list(&self) -> impl Future<Output = Result<EmojiList>> + Send {
+        Client::emoji_list(self)
+    }
 }
 
 /// A session client whose API base can move to the one `auth.test` reports.
@@ -269,6 +277,9 @@ impl SlackSource for SessionClient {
         max_bytes: usize,
     ) -> std::result::Result<Media, MediaError> {
         self.client().get_media(url, max_bytes).await
+    }
+    async fn emoji_list(&self) -> Result<EmojiList> {
+        self.client().emoji_list().await
     }
     fn realtime(&self, team_id: &str) -> Option<Realtime> {
         let config = slack_api::GatewayConfig::new(team_id);

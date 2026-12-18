@@ -301,7 +301,9 @@ fn composer_emoji_button_inserts_in_the_reply() {
     rt.click("thread-composer-emoji");
     settle(&mut rt);
     key(&mut rt, Key::Text("tada".into()), Mods::NONE);
-    let first = slack_core::search_emoji("tada", 1)[0].name.clone();
+    let first = slack_core::search_emoji("tada", 1, &Default::default())[0]
+        .name
+        .clone();
     key(&mut rt, Key::Enter, Mods::NONE);
     assert_eq!(rt.state.thread_composer_text(), format!("ok :{first}:"));
     assert_eq!(rt.state.composer_text(), "");

@@ -1,4 +1,6 @@
+use crate::custom_emoji::CustomEmoji;
 use crate::model::{Model, Names, Thread, insert_sorted, local_rows};
+use crate::mrkdwn::Span;
 use crate::sync::toggle;
 use crate::view::{RowContext, rows_with_local};
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecord};
@@ -264,7 +266,7 @@ fn incremental_rows_match_full_rebuild() {
                 chrono_tz::Europe::Brussels
             };
             let v = m.view(tz);
-            let names = Names::new(&m.users, &m.convs);
+            let names = Names::new(&m.users, &m.convs, &m.emoji);
             let ctx = RowContext {
                 self_id: m.self_id.as_deref(),
                 read_cursor: m.divider_cursor.as_deref(),
@@ -320,4 +322,35 @@ fn unchanged_rows_are_shared_between_views() {
             "row {i} rebuilt"
         );
     }
+}
+
+#[test]
+fn rows_rebuild_when_emoji_list_arrives() {
+    let mut m = Model {
+        self_id: Some(ME.into()),
+        convs: vec![conv(CH, "general")],
+        ..Model::default()
+    };
+    m.open(
+        CH.into(),
+        vec![rec(1_700_000_000, "U1", "go :demo-dance:")],
+        false,
+    );
+    let tz = chrono_tz::Europe::Brussels;
+    let custom = |m: &mut Model| {
+        let v = m.view(tz);
+        v.messages[0]
+            .spans
+            .iter()
+            .any(|s| matches!(s, Span::Emoji(e) if e.custom.is_some()))
+    };
+    assert!(!custom(&mut m), "unknown emoji stays text");
+    // The same list again changes nothing.
+    m.set_emoji(CustomEmoji::default());
+    assert_eq!(m.emoji_gen, 0);
+    m.set_emoji(CustomEmoji::from_pairs([(
+        "demo-dance".to_string(),
+        "https://emoji.slack-edge.com/T/demo-dance/x.gif".to_string(),
+    )]));
+    assert!(custom(&mut m), "the row was built again with the list");
 }

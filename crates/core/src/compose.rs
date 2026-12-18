@@ -1,5 +1,6 @@
 //! Outgoing text (D26) and the emoji picker search (D19).
 
+use crate::custom_emoji::CustomEmoji;
 use crate::mrkdwn::EmojiRef;
 
 /// The text to send for what the user typed: trimmed, with `&`, `<` and `>` escaped outside
@@ -94,20 +95,27 @@ pub fn edit_changed(original_raw: &str, new_text: &str) -> bool {
     encode_outgoing(new_text).as_deref() != Some(original_raw.trim())
 }
 
-/// Standard emoji whose shortcode contains `query` (case-insensitive, colons ignored): those
-/// starting with it first, then alphabetical. Each emoji once, under its best matching
-/// shortcode. An empty query gives the first `limit` in the emoji set's own order.
-pub fn search_emoji(query: &str, limit: usize) -> Vec<EmojiRef> {
+/// Custom emoji, then standard ones, whose shortcode contains `query` (case-insensitive,
+/// colons ignored): those starting with it first, then alphabetical. Each standard emoji once,
+/// under its best matching shortcode. An empty query gives the first `limit` in the emoji
+/// set's own order after the custom ones.
+pub fn search_emoji(query: &str, limit: usize, custom: &CustomEmoji) -> Vec<EmojiRef> {
     let q = query.trim().trim_matches(':').to_lowercase();
     let emoji = |name: &str, e: &emojis::Emoji| EmojiRef {
         name: name.to_string(),
         unicode: Some(e.as_str().to_string()),
+        custom: None,
     };
+    let mut out = custom.search(&q);
+    out.truncate(limit);
+    let limit = limit - out.len();
     if q.is_empty() {
-        return emojis::iter()
-            .filter_map(|e| Some(emoji(e.shortcode()?, e)))
-            .take(limit)
-            .collect();
+        out.extend(
+            emojis::iter()
+                .filter_map(|e| Some(emoji(e.shortcode()?, e)))
+                .take(limit),
+        );
+        return out;
     }
     let mut found: Vec<(bool, &str, &emojis::Emoji)> = emojis::iter()
         .filter_map(|e| {
@@ -121,9 +129,11 @@ pub fn search_emoji(query: &str, limit: usize) -> Vec<EmojiRef> {
         })
         .collect();
     found.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
-    found
-        .into_iter()
-        .take(limit)
-        .map(|(_, name, e)| emoji(name, e))
-        .collect()
+    out.extend(
+        found
+            .into_iter()
+            .take(limit)
+            .map(|(_, name, e)| emoji(name, e)),
+    );
+    out
 }

@@ -3,7 +3,7 @@
 
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, EmojiRef, ReactionRow, Source, search_emoji};
+use slack_core::{Command, CustomEmoji, EmojiRef, ReactionRow, Source, search_emoji};
 use std::sync::Arc;
 
 struct Rows {
@@ -25,6 +25,7 @@ fn demo_runtime() -> (Runtime<State>, Rows) {
                 emoji: EmojiRef {
                     name: "+1".into(),
                     unicode: Some("\u{1f44d}".into()),
+                    custom: None,
                 },
                 count: 2,
                 mine: true,
@@ -33,6 +34,7 @@ fn demo_runtime() -> (Runtime<State>, Rows) {
                 emoji: EmojiRef {
                     name: "party_parrot".into(),
                     unicode: None,
+                    custom: None,
                 },
                 count: 1,
                 mine: false,
@@ -134,7 +136,7 @@ fn picker_filters_and_enter_picks_first() {
     assert_eq!(focused_key(&rt).as_deref(), Some("emoji-search"));
 
     // The grid has 9 columns.
-    let all = search_emoji("", 20);
+    let all = search_emoji("", 20, &CustomEmoji::default());
     let rect = |n: &str| info(&rt, &format!("emoji-{n}")).unwrap().rect;
     assert_eq!(rect(&all[0].name)[1], rect(&all[8].name)[1]);
     assert!(rect(&all[9].name)[1] > rect(&all[0].name)[1]);
@@ -142,7 +144,7 @@ fn picker_filters_and_enter_picks_first() {
 
     // Typing filters; Enter picks the first match and closes.
     key(&mut rt, Key::Text("thumbs".into()), Mods::NONE);
-    let found = search_emoji("thumbs", 50);
+    let found = search_emoji("thumbs", 50, &CustomEmoji::default());
     assert!(found.len() >= 2);
     assert!(info(&rt, &format!("emoji-{}", found[0].name)).is_some());
     assert!(info(&rt, &format!("emoji-{}", all[0].name)).is_none());
@@ -204,7 +206,9 @@ fn composer_emoji_button_inserts_shortcode() {
     settle(&mut rt);
     assert_eq!(focused_key(&rt).as_deref(), Some("emoji-search"));
     key(&mut rt, Key::Text("smile".into()), Mods::NONE);
-    let first = search_emoji("smile", 1)[0].name.clone();
+    let first = search_emoji("smile", 1, &CustomEmoji::default())[0]
+        .name
+        .clone();
     key(&mut rt, Key::Enter, Mods::NONE);
     assert_eq!(rt.state.composer_text(), format!("hi :{first}:"));
     assert!(rt.state.sent_commands().is_empty());

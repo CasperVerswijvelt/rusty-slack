@@ -264,7 +264,7 @@ fn old_schema_cache_resets() {
     let v: i32 = c
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 4);
+    assert_eq!(v, 5);
     drop(c);
     let _ = std::fs::remove_file(&path);
 }
@@ -568,4 +568,14 @@ fn files_survive_store_roundtrip() {
     );
     assert_eq!(s.message("C1", "100.000002").unwrap(), Some(r));
     assert_eq!(s.message("C1", "9.000001").unwrap(), None);
+}
+
+#[test]
+fn custom_emoji_replace_and_read() {
+    let s = Store::open_in_memory().unwrap();
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    s.replace_custom_emoji(&[pair("a", "https://x/a.png"), pair("b", "alias:a")])
+        .unwrap();
+    s.replace_custom_emoji(&[pair("c", "alias:a")]).unwrap();
+    assert_eq!(s.custom_emoji().unwrap(), vec![pair("c", "alias:a")]);
 }
