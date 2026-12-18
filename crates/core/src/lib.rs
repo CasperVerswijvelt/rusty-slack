@@ -16,6 +16,7 @@ mod rows;
 mod settings;
 mod source;
 mod sync;
+mod theme;
 mod tz;
 mod view;
 
@@ -33,6 +34,7 @@ pub use realtime::Realtime;
 pub use settings::{Rgb, Settings, ThemeId, ZOOM_STEPS};
 pub use source::{SlackSource, Source};
 pub use sync::{Command, Core, Status, ViewState};
+pub use theme::{CUSTOM_SWATCHES, PRESETS, Palette, palette};
 pub use tz::{system_tz, tz_from};
 pub use view::{
     ChannelKind, ChannelRow, FileRow, ImagePreview, MessageRow, ReactionRow, RowContext, SendState,

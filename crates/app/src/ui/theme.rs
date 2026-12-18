@@ -3,6 +3,7 @@
 //! Geometry: `slack-ui.md` measurements scaled by [`ZOOM_SCALE`].
 
 use rune::Color;
+use slack_core::Palette;
 
 /// The reference shots were downscaled to about 80% when pasted; Slack itself is at its default
 /// 100% zoom. So every measured length is divided by 0.8. Set this to `1.0` to build the shots' own size.
@@ -430,4 +431,52 @@ tokens! {
     hover_accent: Tok { light: 0x122a5921, dark: 0xd8eef614 },
     /// Hover overlay on a rail item: white at 15% (derived, unpublished).
     hover_rail: Tok { light: 0xffffff26, dark: 0xffffff26 },
+}
+
+impl Theme {
+    /// The colours of one appearance with a theme preset on top. Light mode takes the frame, the
+    /// sidebar and the rail from `p`. Dark mode keeps its dark sidebar: only the frame and the
+    /// selected row change.
+    pub fn themed(dark: bool, p: &Palette) -> Theme {
+        let c = |v: u32| Color::srgba(v);
+        let mut t = Theme::new(dark);
+        t.sidebar_selected_bg = c(p.selected_bg);
+        if dark {
+            t.frame = c(p.frame_dark);
+            return t;
+        }
+        t.frame = c(p.frame);
+        t.sidebar_bg = c(p.sidebar_bg);
+        t.sidebar_text = c(p.sidebar_text);
+        t.sidebar_text_unread = c(p.sidebar_text_strong);
+        t.sidebar_selected_text = c(p.selected_text);
+        t.hover_sidebar = c(p.hover);
+        t.rail_selected_tile = c(p.rail_selected_tile);
+        t.hover_rail = c(p.rail_hover);
+        t
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slack_core::{ThemeId, palette};
+
+    /// The default look must not change: Aubergine is what the tokens already say.
+    #[test]
+    fn aubergine_matches_current_tokens() {
+        let p = palette(ThemeId::Aubergine, None);
+        for dark in [false, true] {
+            let (a, b) = (Theme::themed(dark, &p), Theme::new(dark));
+            assert_eq!(a.frame, b.frame);
+            assert_eq!(a.sidebar_bg, b.sidebar_bg);
+            assert_eq!(a.sidebar_text, b.sidebar_text);
+            assert_eq!(a.sidebar_text_unread, b.sidebar_text_unread);
+            assert_eq!(a.sidebar_selected_bg, b.sidebar_selected_bg);
+            assert_eq!(a.sidebar_selected_text, b.sidebar_selected_text);
+            assert_eq!(a.hover_sidebar, b.hover_sidebar);
+            assert_eq!(a.rail_selected_tile, b.rail_selected_tile);
+            assert_eq!(a.hover_rail, b.hover_rail);
+        }
+    }
 }

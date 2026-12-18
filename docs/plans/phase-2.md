@@ -148,7 +148,7 @@ Tests: `notifier_is_noop_under_claude_code`, `notification_click_opens_conversat
 Acceptance: no test or agent run posts a notification or raises a prompt.
 
 ### T7b core+app: themes and Preferences. Model: sonnet
-- [ ] done
+- [x] done
 Files: new `crates/core/src/theme.rs` (presets and custom derivation as hex data), `docs/reference/slack-themes.md`, `crates/app/src/ui/{theme.rs,mod.rs,prefs.rs (new),sidebar.rs,rail.rs}`, tests.
 Behaviour: rulings 13 and 14. A preset replaces `frame`, `sidebar_*`, `hover_sidebar`, `rail_selected_tile`, `hover_rail` in light mode; in dark mode only `frame` and the selected-row fill (Slack's dark mode keeps a dark sidebar). Cmd , opens Preferences. Saved to settings (not in demo or snap).
 Tests: core `custom_sidebar_derives_readable_text` (contrast >= 4.5), `presets_have_all_tokens`; app `cmd_comma_opens_prefs`, `picking_theme_saves_settings`.
@@ -201,3 +201,4 @@ Acceptance: `cargo test --workspace` still runs the seam tests; plain `cargo bui
 - Review log · T4b: round 1 two majors (retry flicker, copy lost emoji) + 3 minors, fixed in 537d8dd; round 2 found copy still open (Rune does support it), fixed in c7b4ad5 and verified. Critique pass. Grade A.
 - T6 defaults · Switcher 560 wide plain px, selected row accent blue with white text, Up/Down wrap, Cmd+K while open does nothing; emoji picker insert also saves a draft; a failed settings write is dropped silently; quit flush waits up to 3 s.
 - T6 fix defaults · A channel row with a draft and a mention badge shows the badge, not the pencil. Rune has `El::shadow`, so the switcher gets the soft drop shadow (no Rune gap). Switcher rows no longer bold unread labels: only the matched characters are bold.
+- T7b defaults · Preset swatches show the frame and sidebar colour (dark: the dark sidebar); `Custom` with no colour is Aubergine; the hex field takes six digits only (3-digit and 8-digit are errors), applies live on a valid value, empty shows no error; presets are listed 4 per row; Preferences sizes derived (`slack-ui.md`); Cmd , while Preferences is open does nothing; custom selected row is a lightness shift of the sidebar colour, presets keep Slack's active blue; scenes test takes `RUSTY_SLACK_ONLY=<substring>`. Rune: `row().wrap()` did not wrap the tiles, so rows are chunked by 4 in code; nothing else lacked.

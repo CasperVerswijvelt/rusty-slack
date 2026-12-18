@@ -11,6 +11,7 @@ mod message_actions;
 mod messages;
 mod modal;
 pub mod motion;
+mod prefs;
 mod quick_switcher;
 mod rail;
 mod reactions;
@@ -111,7 +112,9 @@ pub struct State {
     media: media::Media,
     /// The Cmd+K switcher, while open.
     jump: Option<quick_switcher::Jump>,
-    /// Zoom (and later theme): defaults until `launch` loads the file.
+    /// The Cmd+, Preferences, while open.
+    prefs: Option<prefs::Prefs>,
+    /// Zoom and theme: defaults until `launch` loads the file.
     settings: Settings,
     /// Where `settings` are saved; `None` in the demo, snaps and tests.
     settings_dir: Option<PathBuf>,
@@ -176,6 +179,7 @@ impl State {
             older_asked: None,
             media: media::Media::default(),
             jump: None,
+            prefs: None,
             settings: Settings::default(),
             settings_dir: None,
             sent_drafts: Vec::new(),
@@ -227,6 +231,7 @@ impl State {
 
     fn set_core(&mut self, core: Core) {
         self.jump = None;
+        self.prefs = None;
         self.take_view(core.view());
         self.core = Some(core);
     }
@@ -236,6 +241,7 @@ impl State {
         // The sign-in screen takes over: nothing of the old workspace stays open behind it.
         if matches!(view.status, Status::SignedOut | Status::NoSession) {
             self.jump = None;
+            self.prefs = None;
         }
         if view.selected != self.view.selected {
             // An edit, menu or confirm belongs to the conversation it was opened in.
@@ -615,11 +621,11 @@ impl State {
         self.settings_dir = Some(dir);
     }
 
-    /// Steps the zoom (or resets it) and saves the settings.
-    fn change_zoom(&mut self, f: impl FnOnce(&mut Settings)) {
+    /// Changes the settings (zoom, theme) and saves them.
+    fn change_settings(&mut self, f: impl FnOnce(&mut Settings)) {
         f(&mut self.settings);
         if let Some(dir) = &self.settings_dir {
-            // A write that fails leaves the zoom for this run only.
+            // A write that fails leaves the change for this run only.
             let _ = self.settings.save(dir);
         }
     }
@@ -705,6 +711,7 @@ impl State {
             || self.picker.is_some()
             || self.confirm_delete.is_some()
             || self.jump.is_some()
+            || self.prefs.is_some()
     }
 
     /// The ts of the message being edited in place.
@@ -903,7 +910,7 @@ fn hide_right_sidebar(s: &mut State, ev: &KeyEvent) -> bool {
     ev.is_command('.') && !m.shift && !m.alt && !m.ctrl && s.close_thread()
 }
 
-/// Keys that work whatever has focus: Cmd+K opens the switcher, Cmd = / + / - / 0 zoom.
+/// Keys that work whatever has focus: Cmd+K opens the switcher, Cmd+, the Preferences, Cmd = / + / - / 0 zoom.
 fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let m = ev.mods;
     if !m.cmd || m.alt || m.ctrl {
@@ -911,12 +918,14 @@ fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if ev.is_command('k') && !m.shift {
         s.open_switcher(tx);
+    } else if ev.is_command(',') && !m.shift {
+        s.open_prefs();
     } else if ev.is_command('=') || ev.is_command('+') {
-        s.change_zoom(Settings::zoom_in);
+        s.change_settings(Settings::zoom_in);
     } else if ev.is_command('-') {
-        s.change_zoom(Settings::zoom_out);
+        s.change_settings(Settings::zoom_out);
     } else if ev.is_command('0') {
-        s.change_zoom(Settings::zoom_reset);
+        s.change_settings(Settings::zoom_reset);
     } else {
         return false;
     }
@@ -991,7 +1000,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = cx.system_dark();
     cx.zoom(f32::from(s.settings.zoom_percent) / 100.0);
     motion::Motion::sync(cx);
-    let t = Theme::new(dark);
+    let t = Theme::themed(
+        dark,
+        &slack_core::palette(s.settings.theme, s.settings.custom_sidebar),
+    );
     if s.core.is_none() || matches!(s.view.status, Status::SignedOut | Status::NoSession) {
         return signin::screen(s, &t);
     }
@@ -1055,7 +1067,8 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
             .into_iter()
             .chain(emoji_picker::popover(s, t))
             .chain(modal::delete_confirm(s, t))
-            .chain(quick_switcher::modal(s, t)),
+            .chain(quick_switcher::modal(s, t))
+            .chain(prefs::modal(s, t, dark)),
     )
     .on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
 }

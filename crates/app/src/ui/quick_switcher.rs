@@ -49,7 +49,11 @@ impl State {
         // Not over a modal, and only with a workspace on screen (not sign-in).
         let signed_out = self.core.is_none()
             || matches!(self.view.status, Status::SignedOut | Status::NoSession);
-        if self.jump.is_some() || self.confirm_delete.is_some() || signed_out {
+        if self.jump.is_some()
+            || self.confirm_delete.is_some()
+            || self.prefs.is_some()
+            || signed_out
+        {
             return;
         }
         self.menu = None;

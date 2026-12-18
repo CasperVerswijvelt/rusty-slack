@@ -264,6 +264,20 @@ Built by Slack as `ConfirmationModal` (G): Cancel (outline) and the primary acti
 | Delete | danger: fill `base-inv-imp` (#e01e5a light, #d3305d dark), text white bold; hover overlay `base-inv-imp-hover` | | Sourced: F `.c-button--danger` |
 | Scrim | `base-overlay` (#1d1c1db3 light, #10121499 dark), fades in over 80 ms linear. The app's motion rule says the modal appears at once, so the scrim does too | | Sourced: F `.c-sk-overlay:before` (the 80 ms is Slack's, not used) |
 
+### Preferences modal (derived)
+
+Slack's Preferences window was not measured. Sizes are derived, in plain points (not scaled by `z`), like the quick switcher. Left nav with one section, "Themes" (ruling 14).
+
+| Item | Value | Status |
+|---|---|---|
+| Surface | 720 x 460, radius 10, ring `popup_ring`, shadow as the switcher | Derived |
+| Header | 56 tall, title 17.6 weight 900, close button 22.4 with the 12 glyph, 1 px divider under it | Derived (title and button as the delete confirm and thread pane) |
+| Left nav | 180 wide, `pane_bg_raised`, 12 padding, row 32 tall, radius 6, selected row `accent_blue` with white bold text | Derived |
+| Content | 24 padding, headings 15 bold, labels 13 | Derived |
+| Preset tile | 108 wide, 12 gap, 4 per row; preview 56 tall, radius 6, frame strip 28 wide then the sidebar colour; name under it; selected: 2 ring `accent_blue` | Derived |
+| Custom field | 140 x 32, radius 6, 1 border `border_strong`, 2 `danger` when the text is not six hex digits, with the message "Use six hex digits, like #4a154b." under it | Derived |
+| Custom swatches | 12 of 28 with 8 gap, radius 6, selected 2 ring `accent_blue` | Derived |
+
 ### Emoji picker popover
 
 | Item | Doc | 100% | Status |

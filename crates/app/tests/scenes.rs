@@ -37,6 +37,17 @@ const SCENES: &[(&str, Scene)] = &[
     ("switcher-zoom-recents", switcher_zoom_recents),
     ("sidebar-draft", |_| {}),
     ("zoom-125", zoom_125),
+    ("prefs", |rt| cmd(rt, ',')),
+    ("prefs-custom", prefs_custom),
+    ("theme-aubergine", |rt| theme(rt, "aubergine")),
+    ("theme-clementine", |rt| theme(rt, "clementine")),
+    ("theme-banana", |rt| theme(rt, "banana")),
+    ("theme-jade", |rt| theme(rt, "jade")),
+    ("theme-lagoon", |rt| theme(rt, "lagoon")),
+    ("theme-barbra", |rt| theme(rt, "barbra")),
+    ("theme-gray", |rt| theme(rt, "gray")),
+    ("theme-moodindigo", |rt| theme(rt, "moodindigo")),
+    ("theme-custom-yellow", |rt| custom_theme(rt, "#f2c744")),
 ];
 
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
@@ -60,6 +71,17 @@ const WHOLE_WINDOW: &[&str] = &[
     "switcher-zoom-recents",
     "sidebar-draft",
     "zoom-125",
+    "prefs",
+    "prefs-custom",
+    "theme-aubergine",
+    "theme-clementine",
+    "theme-banana",
+    "theme-jade",
+    "theme-lagoon",
+    "theme-barbra",
+    "theme-gray",
+    "theme-moodindigo",
+    "theme-custom-yellow",
 ];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {
@@ -408,6 +430,37 @@ fn switcher_zoom_recents(rt: &mut Runtime<State>) {
     switcher_recents(rt);
 }
 
+/// Picks a preset in Preferences and closes it.
+fn theme(rt: &mut Runtime<State>, id: &str) {
+    cmd(rt, ',');
+    rt.click(&format!("theme-{id}"));
+    rt.frame(1.0 / 60.0);
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::NONE,
+    });
+    rt.frame(1.0 / 60.0);
+}
+
+/// A custom colour typed into the field, Preferences left open.
+fn prefs_custom(rt: &mut Runtime<State>) {
+    cmd(rt, ',');
+    rt.click("prefs-hex");
+    type_text(rt, "#2eb67d");
+}
+
+/// A custom colour typed into the field, Preferences closed.
+fn custom_theme(rt: &mut Runtime<State>, hex: &str) {
+    cmd(rt, ',');
+    rt.click("prefs-hex");
+    type_text(rt, hex);
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::NONE,
+    });
+    rt.frame(1.0 / 60.0);
+}
+
 /// Cmd = twice: 125 %.
 fn zoom_125(rt: &mut Runtime<State>) {
     cmd(rt, '=');
@@ -454,7 +507,9 @@ fn scene_snaps() {
         std::env::var_os("RUSTY_SLACK_SCENES").expect("set RUSTY_SLACK_SCENES to an output dir"),
     );
     std::fs::create_dir_all(&dir).unwrap();
-    for (name, setup) in SCENES {
+    // `RUSTY_SLACK_ONLY=theme-` shoots the scenes whose name contains it.
+    let only = std::env::var("RUSTY_SLACK_ONLY").unwrap_or_default();
+    for (name, setup) in SCENES.iter().filter(|(n, _)| n.contains(only.as_str())) {
         for (theme, dark) in [("light", false), ("dark", true)] {
             let (w, h, rgba) = snap(name, *setup, dark);
             let png = rune::encode_png_rgba8(w, h, &rgba).expect("encode png");
