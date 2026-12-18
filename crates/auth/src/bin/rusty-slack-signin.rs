@@ -13,13 +13,13 @@ use tao::dpi::LogicalSize;
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoop};
 use tao::window::WindowBuilder;
-use url::Url;
 use wry::{WebView, WebViewBuilder};
 
 const SIGNIN_URL: &str = "https://app.slack.com/signin";
 const POLL: Duration = Duration::from_secs(1);
-const SLACK_APP_HOST: &str = "app.slack.com";
-/// The page checks its own origin too, in case it navigated since `url()`.
+/// Only Slack's own app page may supply `localConfig_v2`: the page checks its
+/// own origin. No `webview.url()`: wry panics while the view has no URL (a
+/// failed first load).
 const READ_LOCAL_CONFIG: &str = "location.protocol === 'https:' && location.host === 'app.slack.com' ? localStorage.getItem('localConfig_v2') : null";
 
 fn main() {
@@ -41,11 +41,7 @@ fn main() {
     let local_config: Arc<Mutex<Option<String>>> = Arc::default();
 
     event_loop.run(move |event, _, control_flow| match event {
-        Event::NewEvents(StartCause::Init) => {
-            // No poll yet: wry's `url()` panics while the view has no URL.
-            *control_flow = ControlFlow::WaitUntil(Instant::now() + POLL);
-        }
-        Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
+        Event::NewEvents(StartCause::Init | StartCause::ResumeTimeReached { .. }) => {
             poll(&webview, &local_config);
             *control_flow = ControlFlow::WaitUntil(Instant::now() + POLL);
         }
@@ -72,9 +68,6 @@ fn poll(webview: &WebView, local_config: &Arc<Mutex<Option<String>>>) {
         std::process::exit(0);
     }
 
-    if !on_slack_app(webview) {
-        return;
-    }
     let slot = Arc::clone(local_config);
     let _ = webview.evaluate_script_with_callback(READ_LOCAL_CONFIG, move |result| {
         // The result is JSON: a string when the entry exists, else null or empty.
@@ -82,15 +75,6 @@ fn poll(webview: &WebView, local_config: &Arc<Mutex<Option<String>>>) {
             *slot.lock().unwrap() = Some(config);
         }
     });
-}
-
-/// Only Slack's own app page may supply `localConfig_v2`.
-fn on_slack_app(webview: &WebView) -> bool {
-    webview
-        .url()
-        .ok()
-        .and_then(|u| Url::parse(&u).ok())
-        .is_some_and(|u| u.scheme() == "https" && u.host_str() == Some(SLACK_APP_HOST))
 }
 
 /// Slack's `d` session cookie (HttpOnly, domain `.slack.com`). `cookies()`

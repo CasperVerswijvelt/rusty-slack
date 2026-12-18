@@ -211,3 +211,17 @@ All on this Mac. Agents: tests, the demo snap, the baseline numbers. Casper at p
 
 - Rune pins toolchain 1.99.1; rustup installs it on first build.
 - Unverified in Rune, checked by T6: see its gap list.
+
+## Review
+
+Round 1 at e25513a (areas: correctness, security, architecture, UI). All findings sent to one fix wave (split A auth/api, B core/store, C app), so no verify or judge. Round 2: full review (fix touches sync).
+- B1 helper uses persistent WebKit store: token and cookie on disk, stale re-sign-in loop. Fix A.
+- M1 helper reads localConfig_v2 on any origin; team url not validated (https, slack.com). Fix A.
+- M2 messages deleted on Slack stay in cache. Fix B.
+- M3 Error status sticky, no retry, technical copy. Fix B (core) and C (Retry control).
+- M4 sidebar does not scroll. Fix C.
+- M5 unused theme tokens and constants. Fix C.
+- Minors fixed: redirects off and https only, API base from auth.test url (A); stale conversations pruned, bot names, busy_timeout, system tz in core (B); empty channel copy, signed-out reason, sign-in sizes via zoom, sidebar loading rows, `--theme` in CLAUDE.md, MemoryStore unused (C/A).
+- Minors closed or filed: inert rail items match Slack's look (closed, wired in later phases); strike-through is a Rune gap (closed, reported); mention highlight for self only (issue); user names never refresh (issue, phase 1 realtime); CI snap probe (issue); mrkdwn O(n^2) on long marker lines (issue).
+- Round 2 at f99d7ad (full gate green): B1, M1 to M5 and the fixed minors confirmed fixed. New major R2-M1: the helper's origin check calls `webview.url()`, which panics in wry when WKWebView has no URL (failed first load offline). Fix D removes the call and relies on the in-page origin check; then one independent verifier.
+- Follow-ups filed at landing (issues): concurrent history fetches of one channel can drop a fresh message until the next open; sign-in failure text is raw; plus the four issues above.
