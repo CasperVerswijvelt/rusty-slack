@@ -40,6 +40,8 @@ fn demo_runtime() -> (Runtime<State>, Rows) {
         });
     });
     let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
+    // What Rune's host does: the app's `on_key` sees every key nothing focused handled.
+    rt.on_key = Some(ui::on_key);
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);
     (rt, rows.unwrap())
@@ -94,11 +96,14 @@ fn channel(rt: &Runtime<State>) -> String {
 }
 
 #[test]
-fn up_in_empty_composer_edits_last_own_message() {
+fn cmd_up_in_empty_composer_edits_last_own_message() {
     let (mut rt, rows) = demo_runtime();
-    // With text in the composer, Up is the caret's.
+    // With text in the composer, the arrows are the caret's.
     type_text(&mut rt, "draft");
     key(&mut rt, Key::Up, Mods::NONE);
+    assert_eq!(rt.state.editing(), None);
+    assert_eq!(rt.state.focused_message(), None);
+    key(&mut rt, Key::Up, Mods::CMD);
     assert_eq!(rt.state.editing(), None);
     key(&mut rt, Key::End, Mods::NONE);
     for _ in 0..5 {
@@ -106,7 +111,7 @@ fn up_in_empty_composer_edits_last_own_message() {
     }
     assert_eq!(rt.state.composer_text(), "");
 
-    key(&mut rt, Key::Up, Mods::NONE);
+    key(&mut rt, Key::Up, Mods::CMD);
     settle(&mut rt);
     assert_eq!(rt.state.editing(), Some(rows.own.as_str()));
     assert_eq!(rt.state.edit_field_text(), Some(OWN_TEXT));
@@ -116,9 +121,113 @@ fn up_in_empty_composer_edits_last_own_message() {
 }
 
 #[test]
-fn inline_edit_enter_saves_and_esc_cancels() {
+fn up_in_empty_composer_focuses_newest_message() {
+    let (mut rt, rows) = demo_runtime();
+    // Text in the composer: Up is the caret's.
+    type_text(&mut rt, "x");
+    key(&mut rt, Key::Up, Mods::NONE);
+    assert_eq!(rt.state.focused_message(), None);
+    key(&mut rt, Key::End, Mods::NONE);
+    key(&mut rt, Key::Backspace, Mods::NONE);
+
+    key(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.focused_message(), Some(rows.own.as_str()));
+    assert_eq!(rt.state.editing(), None);
+    assert_ne!(focused_key(&rt).as_deref(), Some("composer-input"));
+    // Up and Down move between messages.
+    key(&mut rt, Key::Up, Mods::NONE);
+    assert_eq!(rt.state.focused_message(), Some(rows.other.as_str()));
+    key(&mut rt, Key::Down, Mods::NONE);
+    assert_eq!(rt.state.focused_message(), Some(rows.own.as_str()));
+    // Esc returns to the composer.
+    key(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.focused_message(), None);
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+    assert!(rt.state.sent_commands().is_empty());
+}
+
+#[test]
+fn down_past_newest_returns_to_composer() {
     let (mut rt, rows) = demo_runtime();
     key(&mut rt, Key::Up, Mods::NONE);
+    assert_eq!(rt.state.focused_message(), Some(rows.own.as_str()));
+    key(&mut rt, Key::Down, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.focused_message(), None);
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+    // Typing goes to the composer again.
+    type_text(&mut rt, "hi");
+    assert_eq!(rt.state.composer_text(), "hi");
+}
+
+#[test]
+fn focused_message_keys_run_actions() {
+    // E edits your own message.
+    let (mut rt, rows) = demo_runtime();
+    key(&mut rt, Key::Up, Mods::NONE);
+    key(&mut rt, Key::Text("e".into()), Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.editing(), Some(rows.own.as_str()));
+    assert_eq!(rt.state.focused_message(), None);
+
+    // Delete and Backspace ask to delete it.
+    for k in [Key::Delete, Key::Backspace] {
+        let (mut rt, rows) = demo_runtime();
+        key(&mut rt, Key::Up, Mods::NONE);
+        key(&mut rt, k, Mods::NONE);
+        settle(&mut rt);
+        assert!(has_key(&rt, "delete-confirm"));
+        rt.click("delete-confirm-delete");
+        assert_eq!(
+            rt.state.sent_commands(),
+            [Command::Delete {
+                channel: channel(&rt),
+                ts: rows.own.clone(),
+            }]
+        );
+    }
+
+    // R opens the emoji picker for it.
+    let (mut rt, rows) = demo_runtime();
+    key(&mut rt, Key::Up, Mods::NONE);
+    key(&mut rt, Key::Text("r".into()), Mods::NONE);
+    settle(&mut rt);
+    assert!(rt.state.overlay_open());
+    assert!(has_key(&rt, "emoji-search"));
+    let _ = rows;
+
+    // T opens its thread.
+    let (mut rt, rows) = demo_runtime();
+    key(&mut rt, Key::Up, Mods::NONE);
+    key(&mut rt, Key::Text("t".into()), Mods::NONE);
+    assert_eq!(
+        rt.state.sent_commands(),
+        [Command::OpenThread {
+            channel: channel(&rt),
+            ts: rows.own.clone(),
+        }]
+    );
+
+    // Someone else's message: E and Delete do nothing; R and T still work.
+    let (mut rt, rows) = demo_runtime();
+    key(&mut rt, Key::Up, Mods::NONE);
+    key(&mut rt, Key::Up, Mods::NONE);
+    assert_eq!(rt.state.focused_message(), Some(rows.other.as_str()));
+    key(&mut rt, Key::Text("e".into()), Mods::NONE);
+    key(&mut rt, Key::Delete, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.editing(), None);
+    assert!(!has_key(&rt, "delete-confirm"));
+    assert_eq!(rt.state.focused_message(), Some(rows.other.as_str()));
+    assert!(rt.state.sent_commands().is_empty());
+}
+
+#[test]
+fn inline_edit_enter_saves_and_esc_cancels() {
+    let (mut rt, rows) = demo_runtime();
+    key(&mut rt, Key::Up, Mods::CMD);
     settle(&mut rt);
 
     // Shift+Enter is a new line, not a save.
@@ -142,7 +251,7 @@ fn inline_edit_enter_saves_and_esc_cancels() {
     assert!(!has_key(&rt, "edit-input"));
 
     // Esc cancels without a command.
-    key(&mut rt, Key::Up, Mods::NONE);
+    key(&mut rt, Key::Up, Mods::CMD);
     settle(&mut rt);
     type_text(&mut rt, "lost");
     key(&mut rt, Key::Escape, Mods::NONE);
@@ -150,11 +259,11 @@ fn inline_edit_enter_saves_and_esc_cancels() {
     assert_eq!(rt.state.sent_commands().len(), 1);
 
     // Cancel and Save buttons.
-    key(&mut rt, Key::Up, Mods::NONE);
+    key(&mut rt, Key::Up, Mods::CMD);
     settle(&mut rt);
     rt.click("edit-cancel");
     assert_eq!(rt.state.editing(), None);
-    key(&mut rt, Key::Up, Mods::NONE);
+    key(&mut rt, Key::Up, Mods::CMD);
     settle(&mut rt);
     type_text(&mut rt, "!");
     rt.click("edit-save");
@@ -162,7 +271,7 @@ fn inline_edit_enter_saves_and_esc_cancels() {
     assert_eq!(rt.state.sent_commands().len(), 2);
 
     // Saving what it already said sends nothing.
-    key(&mut rt, Key::Up, Mods::NONE);
+    key(&mut rt, Key::Up, Mods::CMD);
     settle(&mut rt);
     key(&mut rt, Key::Enter, Mods::NONE);
     assert_eq!(rt.state.editing(), None);
@@ -172,7 +281,7 @@ fn inline_edit_enter_saves_and_esc_cancels() {
 #[test]
 fn empty_edit_asks_to_delete() {
     let (mut rt, rows) = demo_runtime();
-    key(&mut rt, Key::Up, Mods::NONE);
+    key(&mut rt, Key::Up, Mods::CMD);
     settle(&mut rt);
     for _ in 0..OWN_TEXT.len() {
         key(&mut rt, Key::Backspace, Mods::NONE);
@@ -347,7 +456,7 @@ fn edit_and_menu_close_when_message_is_deleted() {
 
     // The same for a message being edited.
     let (mut rt, rows) = demo_runtime();
-    key(&mut rt, Key::Up, Mods::NONE);
+    key(&mut rt, Key::Up, Mods::CMD);
     settle(&mut rt);
     assert_eq!(rt.state.editing(), Some(rows.own.as_str()));
     let mut v = rt.state.view_state().clone();

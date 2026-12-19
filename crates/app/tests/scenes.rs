@@ -213,7 +213,7 @@ fn inline_edit(rt: &mut Runtime<State>) {
     own_last(rt);
     rt.key(KeyEvent {
         key: Key::Up,
-        mods: Mods::NONE,
+        mods: Mods::CMD,
     });
     rt.frame(1.0 / 60.0);
 }

@@ -99,6 +99,9 @@ pub struct WsUi {
     composers: HashMap<String, TextEdit>,
     /// The message being edited in place (D16).
     editing: Option<Editing>,
+    /// The message with keyboard focus in the channel pane: `(channel, ts)`. See
+    /// [`State::focused_message`].
+    msg_focus: Option<(String, String)>,
     /// The emoji picker, while one is open.
     picker: Option<emoji_picker::Picker>,
     /// The message whose More menu is open.
@@ -136,6 +139,7 @@ impl WsUi {
             view: Arc::new(ViewState::default()),
             composers: HashMap::new(),
             editing: None,
+            msg_focus: None,
             picker: None,
             menu: None,
             confirm_delete: None,
@@ -1197,9 +1201,113 @@ impl State {
             .find(|m| m.ts == ts && m.send_state == SendState::Sent)
     }
 
+    /// The message with keyboard focus (channel pane): set while its row is there, nothing is
+    /// edited and the composer does not hold the focus.
+    fn focused_ts(&self) -> Option<&str> {
+        let (channel, ts) = self.msg_focus.as_ref()?;
+        let p = pane_info(&self.view, Pane::Channel)?;
+        let blurred = !self.composers.get(&p.id).is_some_and(|c| c.focused);
+        (p.channel == channel && self.editing.is_none() && blurred && !self.overlay_open())
+            .then_some(())?;
+        self.message_in(Pane::Channel, ts).map(|m| m.ts.as_str())
+    }
+
+    /// Whether message `ts` of `pane` has keyboard focus.
+    fn is_message_focused(&self, pane: Pane, ts: &str) -> bool {
+        pane == Pane::Channel && self.focused_ts() == Some(ts)
+    }
+
+    /// The message with keyboard focus.
+    #[cfg(feature = "test-support")]
+    pub fn focused_message(&self) -> Option<&str> {
+        self.focused_ts()
+    }
+
+    /// Gives message `ts` the keyboard focus and brings it into view at once.
+    fn focus_message(&mut self, ts: &str, tx: &mut Tx) {
+        let Some(p) = pane_info(&self.view, Pane::Channel) else {
+            return;
+        };
+        let (channel, id) = (p.channel.to_string(), p.id);
+        self.composer_mut(&id).focused = false;
+        tx.blur();
+        tx.scroll_center_unless_visible_in_instant(messages::scope_key(&channel), ts.to_string());
+        self.msg_focus = Some((channel, ts.to_string()));
+    }
+
+    /// Up in an empty channel composer: focuses the newest message. False when there is none.
+    fn focus_newest_message(&mut self, tx: &mut Tx) -> bool {
+        let ts = pane_info(&self.view, Pane::Channel)
+            .and_then(|p| slack_core::newest_message(p.rows).map(str::to_string));
+        ts.is_some_and(|ts| {
+            self.focus_message(&ts, tx);
+            true
+        })
+    }
+
+    /// A key while a message has the focus. Keys that do not apply do nothing.
+    fn message_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        let Some(ts) = self.focused_ts().map(str::to_string) else {
+            return false;
+        };
+        let Some(p) = pane_info(&self.view, Pane::Channel) else {
+            return false;
+        };
+        let (prev, next) = slack_core::message_neighbours(p.rows, &ts);
+        let (prev, next) = (prev.map(str::to_string), next.map(str::to_string));
+        let channel = p.channel.to_string();
+        let own = self
+            .message_in(Pane::Channel, &ts)
+            .is_some_and(|m| m.is_own);
+        let letter = match &ev.key {
+            Key::Text(t) if ev.mods == Mods::NONE => t.to_lowercase(),
+            _ => String::new(),
+        };
+        match (&ev.key, letter.as_str()) {
+            (Key::Up, _) if ev.mods == Mods::NONE => {
+                if let Some(prev) = prev {
+                    self.focus_message(&prev, tx);
+                }
+            }
+            (Key::Down, _) if ev.mods == Mods::NONE => match next {
+                Some(next) => self.focus_message(&next, tx),
+                None => self.focus_composer(Pane::Channel),
+            },
+            (Key::Escape, _) if ev.mods == Mods::NONE => self.focus_composer(Pane::Channel),
+            (Key::Delete | Key::Backspace, _) if ev.mods == Mods::NONE => {
+                if own {
+                    self.msg_focus = None;
+                    self.ask_delete(Pane::Channel, channel, ts, tx);
+                }
+            }
+            (_, "e") => {
+                if own {
+                    self.start_edit(Pane::Channel, &ts, tx);
+                }
+            }
+            (_, "r") => {
+                let target = emoji_picker::Target::Message {
+                    pane: Pane::Channel,
+                    ts: ts.clone(),
+                };
+                self.open_picker(target, format!("react-{ts}"), tx);
+            }
+            (_, "t") => {
+                let root = self
+                    .message_in(Pane::Channel, &ts)
+                    .and_then(|m| m.thread_ts.clone())
+                    .unwrap_or(ts);
+                self.open_thread(&root);
+            }
+            _ => return false,
+        }
+        true
+    }
+
     /// Edits message `ts` of `pane` in place if it is yours and sent. Brings its row into view.
     fn start_edit(&mut self, pane: Pane, ts: &str, tx: &mut Tx) {
         self.menu = None;
+        self.msg_focus = None;
         let Some(text) = self.message_in(pane, ts).and_then(|m| m.edit_text.clone()) else {
             return;
         };
@@ -1272,6 +1380,7 @@ impl State {
 
     /// Focuses the composer under `pane`'s list.
     fn focus_composer(&mut self, pane: Pane) {
+        self.msg_focus = None;
         if let Some(p) = pane_info(&self.view, pane) {
             let id = p.id;
             self.composer_mut(&id).focused = true;
@@ -1543,6 +1652,9 @@ pub fn on_visibility(_: &mut State, visible: bool, tx: &mut Tx) {
 /// right sidebar") closes the thread pane.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let m = ev.mods;
+    if s.message_key(ev, tx) {
+        return true;
+    }
     if ev.key == Key::Escape && m == Mods::NONE {
         return s.esc_closes_results() || s.mark_read_on_esc();
     }

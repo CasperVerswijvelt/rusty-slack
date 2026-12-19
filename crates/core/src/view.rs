@@ -6,6 +6,7 @@ use crate::mrkdwn::{EmojiRef, NameLookup, Span, emoji_ref_with, parse_mrkdwn};
 use chrono::{DateTime, TimeZone};
 use slack_api::Presence;
 use slack_store::{ConversationKind, ConversationRecord, FileRecord, MessageRecord};
+use std::borrow::Borrow;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,6 +212,35 @@ pub(crate) fn ts_num(ts: &str) -> (i64, u32) {
         micros = micros * 10 + u32::from(d.min(9));
     }
     (secs.parse().unwrap_or(0), micros)
+}
+
+/// The sent message before and after `ts` in `rows`, for moving keyboard focus between
+/// messages. Rows not sent yet or failed are skipped (day lines and the "New" divider are fields
+/// of a row, not rows). `(None, None)` when `ts` is not a sent row.
+pub fn message_neighbours<'a, R: Borrow<MessageRow>>(
+    rows: &'a [R],
+    ts: &str,
+) -> (Option<&'a str>, Option<&'a str>) {
+    let sent = |r: &&'a R| (**r).borrow().send_state == SendState::Sent;
+    let Some(at) = rows
+        .iter()
+        .position(|r| r.borrow().ts == ts && r.borrow().send_state == SendState::Sent)
+    else {
+        return (None, None);
+    };
+    let ts_of = |r: &'a R| r.borrow().ts.as_str();
+    let prev = rows[..at].iter().rev().find(sent).map(ts_of);
+    let next = rows[at + 1..].iter().find(sent).map(ts_of);
+    (prev, next)
+}
+
+/// The newest sent message of `rows`.
+pub fn newest_message<R: Borrow<MessageRow>>(rows: &[R]) -> Option<&str> {
+    rows.iter()
+        .rev()
+        .map(|r| r.borrow())
+        .find(|r| r.send_state == SendState::Sent)
+        .map(|r| r.ts.as_str())
 }
 
 /// Rows for messages in chronological order.

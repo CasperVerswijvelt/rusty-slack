@@ -261,6 +261,28 @@ fn dividers(rows: &[MessageRow]) -> Vec<bool> {
 }
 
 #[test]
+fn message_neighbours_skip_non_messages() {
+    // Day lines and the New divider ride on rows; a pending or failed row is no message to act on.
+    let msgs = [
+        msg(utc(2026, 3, 29, 10, 0), Some("U1"), "a"),
+        msg(utc(2026, 3, 30, 10, 0), Some("U1"), "b"),
+        msg(utc(2026, 3, 30, 10, 1), Some("U1"), "c"),
+        msg(utc(2026, 3, 30, 10, 2), Some("U1"), "d"),
+    ];
+    let mut rows = rows_for(&msgs, Some(&msgs[0].ts));
+    assert!(rows[1].day_separator.is_some() && rows[1].new_divider);
+    rows[2].send_state = SendState::Pending;
+    rows[3].send_state = SendState::Failed;
+    let ts: Vec<_> = rows.iter().map(|r| r.ts.clone()).collect();
+    assert_eq!(message_neighbours(&rows, &ts[0]), (None, Some(&*ts[1])));
+    assert_eq!(message_neighbours(&rows, &ts[1]), (Some(&*ts[0]), None));
+    assert_eq!(message_neighbours(&rows, &ts[2]), (None, None));
+    assert_eq!(message_neighbours(&rows, "nope"), (None, None));
+    assert_eq!(newest_message(&rows), Some(&*ts[1]));
+    assert_eq!(newest_message::<MessageRow>(&[]), None);
+}
+
+#[test]
 fn new_divider_sits_before_first_unread_message() {
     let msgs = [
         msg(1000, Some("U1"), "a"),

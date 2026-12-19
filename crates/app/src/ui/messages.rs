@@ -378,8 +378,10 @@ pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
         .as_ref()
         .is_some_and(|menu| menu.0 == pane && menu.1 == m.ts)
         || s.picker.as_ref().is_some_and(|p| p.is_for(pane, &m.ts))
+        || s.is_message_focused(pane, &m.ts)
     {
-        // The pointer is on the open menu, so the row keeps its hover fill itself.
+        // The pointer is on the open menu, or the row has the keyboard focus: the row keeps
+        // its hover fill itself.
         backdrop.fill(t.row_hover)
     } else {
         backdrop.group_fill(t.row_hover)

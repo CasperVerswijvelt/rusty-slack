@@ -102,7 +102,7 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
     }
     // Kept while its picker is open.
     let picking = s.picker.as_ref().is_some_and(|p| p.is_for(pane, &ts));
-    if open || picking {
+    if open || picking || s.is_message_focused(pane, &ts) {
         group = group.group_opacity(1.0, 1.0);
     }
     Some(group)
