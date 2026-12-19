@@ -1,5 +1,12 @@
-//! Slack web sessions: Keychain storage, `localConfig_v2` parsing and the
-//! `rusty-slack-signin` helper protocol.
+//! Slack web sessions: storage in the platform secret store, `localConfig_v2`
+//! parsing and the `rusty-slack-signin` helper protocol.
+
+// keyring silently uses an in-memory mock on an OS without a native backend,
+// which would drop every session on exit. Only OSes with a backend in Cargo.toml build.
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+compile_error!(
+    "slack-auth supports macOS, Windows and Linux only: no secret store backend for this OS"
+);
 
 mod helper;
 mod keychain;

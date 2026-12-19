@@ -84,6 +84,7 @@ Tests (`tests/gateway.rs`): `presence_change_single_and_batched_forms`, `manual_
 Acceptance: tests green, fixtures hold no real tokens, ids or names.
 
 ### [ ] T2 Windows and Linux: keyring backends, helper, CI
+T2a done (keyring targets, guard, helper on Linux, `docs/platforms.md`); T2b (CI) open.
 Model: opus
 Files: `crates/auth/Cargo.toml`, `crates/auth/src/keychain.rs` (name stays; doc comment says platform store), workspace `Cargo.toml` if needed, `crates/app/Cargo.toml` only for target cfgs, `crates/core/src/media/download.rs` only if it fails to build, `.github/workflows/ci.yml`, `scripts/gate` (portable bash), new `docs/platforms.md`.
 Interfaces: `SessionStore` unchanged; `keyring` features per target (`apple-native` on macOS, `windows-native` on Windows, `sync-secret-service` plus a crypto feature on Linux) through target tables. Same service `rusty-slack`, account team id, secret JSON. No in-memory mock backend may be selected on any target (a compile-time check or test asserts the backend).
@@ -214,5 +215,7 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - Look checks: demo snaps on the Mac only (headless); a fresh critique reviewer per visual round.
 
 ## Defaults (added)
+- T2a: Linux Secret Service uses keyring `crypto-rust` (no OpenSSL to install). Alt: `crypto-openssl`. Cost: one feature name.
+- T2a: Windows downloads get no Mark of the Web (quarantine stays a macOS-only no-op elsewhere). Alt: write the `Zone.Identifier` stream. Cost: one cfg'd function.
 
 ## Rulings and notes
