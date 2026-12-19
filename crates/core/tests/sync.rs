@@ -825,6 +825,16 @@ fn cached_user_refetched_once_per_run() {
     let calls = f.user_calls.clone();
     let history_now = f.history_now.clone();
     let counts_now = f.counts_now.clone();
+    // Slack still has C1's message: the open's fetch keeps it, so the view settles on it
+    // instead of passing through it.
+    history_now.lock().unwrap().insert(
+        "C1".into(),
+        HistoryPage {
+            messages: vec![api_msg("1700000000.000100", "U1", "hello")],
+            has_more: false,
+            next_cursor: None,
+        },
+    );
     let (core, rx) = start(store, f);
 
     let dm = |v: &ViewState| v.sections[1].rows.iter().find(|r| r.id == "D1").cloned();
