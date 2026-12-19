@@ -225,6 +225,49 @@ fn focused_message_keys_run_actions() {
 }
 
 #[test]
+fn focus_cleared_when_message_deleted() {
+    let (mut rt, rows) = demo_runtime();
+    key(&mut rt, Key::Up, Mods::NONE);
+    assert_eq!(rt.state.focused_message(), Some(rows.own.as_str()));
+    // Someone deletes it: the view loses the row.
+    let mut v = rt.state.view_state().clone();
+    v.messages.retain(|m| m.ts != rows.own);
+    v.last_own_ts = None;
+    rt.state.publish_view(std::sync::Arc::new(v));
+    rt.invalidate();
+    settle(&mut rt);
+    assert_eq!(rt.state.focused_message(), None);
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+    type_text(&mut rt, "hi");
+    assert_eq!(rt.state.composer_text(), "hi");
+}
+
+#[test]
+fn focus_dropped_on_conversation_change() {
+    let (mut rt, rows) = demo_runtime();
+    key(&mut rt, Key::Up, Mods::NONE);
+    assert_eq!(rt.state.focused_message(), Some(rows.own.as_str()));
+    let open = channel(&rt);
+    let other = ["CDEMOGEN", "CDEMOENG"]
+        .into_iter()
+        .find(|id| *id != open)
+        .unwrap();
+    rt.click(other);
+    for _ in 0..500 {
+        if rt.state.view_state().selected.as_deref() == Some(other) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        rt.state.refresh();
+    }
+    rt.invalidate();
+    settle(&mut rt);
+    assert_eq!(rt.state.view_state().selected.as_deref(), Some(other));
+    assert_eq!(rt.state.focused_message(), None);
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+}
+
+#[test]
 fn inline_edit_enter_saves_and_esc_cancels() {
     let (mut rt, rows) = demo_runtime();
     key(&mut rt, Key::Up, Mods::CMD);

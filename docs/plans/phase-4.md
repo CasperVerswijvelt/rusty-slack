@@ -110,7 +110,7 @@ Acceptance: tests pass; demo snaps unchanged with no focus.
 
 ### T6b · Keyboard message actions in the thread pane and live states (#10) · App lane, after T6a
 
-- [ ] T6b landed. Review: pending.
+- [x] T6b landed. Review: pending.
 
 The same keys in the thread pane (T does nothing there; Cmd+Up edits your last reply, replacing Up in `crates/app/tests/thread.rs` `up_in_empty_reply_composer_edits_last_own_reply`). Focus returns to the composer when the focused message is deleted live; a pane switch or a conversation change drops focus.
 Files: `crates/app/src/ui/thread.rs`, `ui/composer.rs`, `ui/mod.rs`.

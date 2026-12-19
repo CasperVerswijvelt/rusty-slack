@@ -17,6 +17,8 @@ fn runtime() -> Runtime<State> {
     );
     state.record_commands();
     let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
+    // What Rune's host does: the app's `on_key` sees every key nothing focused handled.
+    rt.on_key = Some(ui::on_key);
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);
     rt
@@ -260,7 +262,7 @@ fn thread_pane_resize_clamps() {
 }
 
 #[test]
-fn up_in_empty_reply_composer_edits_last_own_reply() {
+fn cmd_up_in_empty_reply_composer_edits_last_own_reply() {
     let mut rt = runtime();
     open_thread(&mut rt);
     let mut own = String::new();
@@ -275,7 +277,8 @@ fn up_in_empty_reply_composer_edits_last_own_reply() {
     rt.invalidate();
     settle(&mut rt);
 
-    key(&mut rt, Key::Up, Mods::NONE);
+    // Plain Up focuses a reply instead.
+    key(&mut rt, Key::Up, Mods::CMD);
     settle(&mut rt);
     assert_eq!(rt.state.editing(), Some(own.as_str()));
     assert_eq!(rt.state.edit_field_text(), Some("my reply"));
@@ -316,4 +319,64 @@ fn composer_emoji_button_inserts_in_the_reply() {
     key(&mut rt, Key::Enter, Mods::NONE);
     assert_eq!(rt.state.thread_composer_text(), format!("ok :{first}:"));
     assert_eq!(rt.state.composer_text(), channel_draft);
+}
+
+#[test]
+fn thread_up_focuses_newest_reply() {
+    let mut rt = runtime();
+    open_thread(&mut rt);
+    let (mut own, mut other) = (String::new(), String::new());
+    rt.state.edit_view(|v| {
+        let t = v.thread.as_mut().unwrap();
+        let n = t.rows.len();
+        let m = std::sync::Arc::make_mut(&mut t.rows[n - 1]);
+        m.is_own = true;
+        m.edit_text = Some("my reply".into());
+        own = m.ts.clone();
+        let m = std::sync::Arc::make_mut(&mut t.rows[n - 2]);
+        m.is_own = false;
+        other = m.ts.clone();
+        t.last_own_ts = Some(own.clone());
+    });
+    rt.invalidate();
+    settle(&mut rt);
+
+    key(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.focused_message(), Some(own.as_str()));
+    assert_eq!(rt.state.editing(), None);
+    // Up and Down move; T does nothing; E edits a reply of yours.
+    key(&mut rt, Key::Up, Mods::NONE);
+    assert_eq!(rt.state.focused_message(), Some(other.as_str()));
+    let sent = rt.state.sent_commands().len();
+    key(&mut rt, Key::Text("t".into()), Mods::NONE);
+    assert_eq!(rt.state.sent_commands().len(), sent);
+    key(&mut rt, Key::Down, Mods::NONE);
+    key(&mut rt, Key::Text("e".into()), Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.editing(), Some(own.as_str()));
+    key(&mut rt, Key::Escape, Mods::NONE);
+    // Delete asks, R opens the picker for the reply, Down past the newest returns to the composer.
+    key(&mut rt, Key::Up, Mods::NONE);
+    assert_eq!(rt.state.focused_message(), Some(own.as_str()));
+    key(&mut rt, Key::Text("r".into()), Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.picker_message(), Some(own.as_str()));
+    key(&mut rt, Key::Escape, Mods::NONE);
+    key(&mut rt, Key::Up, Mods::NONE);
+    key(&mut rt, Key::Backspace, Mods::NONE);
+    settle(&mut rt);
+    assert!(info(&rt, "delete-confirm").is_some());
+    key(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    key(&mut rt, Key::Up, Mods::NONE);
+    key(&mut rt, Key::Down, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.focused_message(), None);
+    let focused = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.focused)
+        .and_then(|e| e.key);
+    assert_eq!(focused.as_deref(), Some("thread-composer-input"));
 }

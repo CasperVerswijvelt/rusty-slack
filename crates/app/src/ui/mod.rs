@@ -99,9 +99,9 @@ pub struct WsUi {
     composers: HashMap<String, TextEdit>,
     /// The message being edited in place (D16).
     editing: Option<Editing>,
-    /// The message with keyboard focus in the channel pane: `(channel, ts)`. See
-    /// [`State::focused_message`].
-    msg_focus: Option<(String, String)>,
+    /// The message with keyboard focus: `(pane, composer id of the pane's conversation, ts)`.
+    /// See [`State::focused_message`].
+    msg_focus: Option<(Pane, String, String)>,
     /// The emoji picker, while one is open.
     picker: Option<emoji_picker::Picker>,
     /// The message whose More menu is open.
@@ -444,6 +444,7 @@ impl State {
         if view.selected != self.view.selected {
             // An edit, menu or confirm belongs to the conversation it was opened in.
             self.editing = None;
+            self.msg_focus = None;
             self.menu = None;
             self.picker = None;
             self.confirm_delete = None;
@@ -479,6 +480,15 @@ impl State {
             pane_info(next, pane).is_none_or(|p| !p.rows.iter().any(|m| m.ts == ts))
         };
         self.editing.take_if(|e| gone(e.pane, &e.ts));
+        // The focused message was deleted: the focus goes back to its composer.
+        if let Some(pane) = self
+            .msg_focus
+            .as_ref()
+            .filter(|f| gone(f.0, &f.2))
+            .map(|f| f.0)
+        {
+            self.focus_composer(pane);
+        }
         self.menu.take_if(|m| gone(m.0, &m.1));
         self.picker
             .take_if(|p| p.message().is_some_and(|(pane, ts)| gone(pane, ts)));
@@ -503,6 +513,7 @@ impl State {
                 self.picker = None;
             }
             self.thread_broadcast = false;
+            self.msg_focus = None;
             self.thread_closing = if next.thread.is_none() {
                 self.view.thread.clone()
             } else {
@@ -1211,32 +1222,28 @@ impl State {
             .find(|m| m.ts == ts && m.send_state == SendState::Sent)
     }
 
-    /// The message with keyboard focus (channel pane): set while its row is there, nothing is
-    /// edited, the composer and the search field do not hold the focus and the list is shown
-    /// (no search results over it).
-    fn focused_ts(&self) -> Option<&str> {
-        let (channel, ts) = self.msg_focus.as_ref()?;
-        let p = pane_info(&self.view, Pane::Channel)?;
-        let blurred = !self.composers.get(&p.id).is_some_and(|c| c.focused);
+    /// The message with keyboard focus and its pane: set while its row is there, nothing is
+    /// edited, no composer and not the search field holds the focus and the list is shown (no
+    /// search results over it).
+    fn focused(&self) -> Option<(Pane, &str)> {
+        let (pane, id, ts) = self.msg_focus.as_ref()?;
+        let p = pane_info(&self.view, *pane)?;
         let list_shown = self.view.search.is_none() && !self.search.field.focused;
-        (p.channel == channel
-            && self.editing.is_none()
-            && blurred
-            && list_shown
-            && !self.overlay_open())
-        .then_some(())?;
-        self.message_in(Pane::Channel, ts).map(|m| m.ts.as_str())
+        let typing = self.composers.values().any(|c| c.focused);
+        (p.id == *id && self.editing.is_none() && !typing && list_shown && !self.overlay_open())
+            .then_some(())?;
+        self.message_in(*pane, ts).map(|m| (*pane, m.ts.as_str()))
     }
 
     /// Whether message `ts` of `pane` has keyboard focus.
     fn is_message_focused(&self, pane: Pane, ts: &str) -> bool {
-        pane == Pane::Channel && self.focused_ts() == Some(ts)
+        self.focused() == Some((pane, ts))
     }
 
-    /// The message with keyboard focus.
+    /// The message with keyboard focus, in either pane.
     #[cfg(feature = "test-support")]
     pub fn focused_message(&self) -> Option<&str> {
-        self.focused_ts()
+        self.focused().map(|(_, ts)| ts)
     }
 
     /// The message the open emoji picker is for.
@@ -1245,42 +1252,44 @@ impl State {
         self.picker.as_ref()?.message().map(|(_, ts)| ts)
     }
 
-    /// Gives message `ts` the keyboard focus and brings it into view at once.
-    fn focus_message(&mut self, ts: &str, tx: &mut Tx) {
-        let Some(p) = pane_info(&self.view, Pane::Channel) else {
+    /// Gives message `ts` of `pane` the keyboard focus and brings it into view at once.
+    fn focus_message(&mut self, pane: Pane, ts: &str, tx: &mut Tx) {
+        let Some(p) = pane_info(&self.view, pane) else {
             return;
         };
-        let (channel, id) = (p.channel.to_string(), p.id);
+        let scope = match pane {
+            Pane::Channel => messages::scope_key(p.channel),
+            Pane::Thread => thread::scope_key().to_string(),
+        };
+        let id = p.id.clone();
         self.composer_mut(&id).focused = false;
         tx.blur();
-        tx.scroll_center_unless_visible_in_instant(messages::scope_key(&channel), ts.to_string());
-        self.msg_focus = Some((channel, ts.to_string()));
+        tx.scroll_center_unless_visible_in_instant(scope, ts.to_string());
+        self.msg_focus = Some((pane, id, ts.to_string()));
     }
 
-    /// Up in an empty channel composer: focuses the newest message. False when there is none.
-    fn focus_newest_message(&mut self, tx: &mut Tx) -> bool {
-        let ts = pane_info(&self.view, Pane::Channel)
+    /// Up in an empty composer: focuses the newest message of `pane`. False when there is none.
+    fn focus_newest_message(&mut self, pane: Pane, tx: &mut Tx) -> bool {
+        let ts = pane_info(&self.view, pane)
             .and_then(|p| slack_core::newest_message(p.rows).map(str::to_string));
         ts.is_some_and(|ts| {
-            self.focus_message(&ts, tx);
+            self.focus_message(pane, &ts, tx);
             true
         })
     }
 
     /// A key while a message has the focus. Keys that do not apply do nothing.
     fn message_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        let Some(ts) = self.focused_ts().map(str::to_string) else {
+        let Some((pane, ts)) = self.focused().map(|(pane, ts)| (pane, ts.to_string())) else {
             return false;
         };
-        let Some(p) = pane_info(&self.view, Pane::Channel) else {
+        let Some(p) = pane_info(&self.view, pane) else {
             return false;
         };
         let (prev, next) = slack_core::message_neighbours(p.rows, &ts);
         let (prev, next) = (prev.map(str::to_string), next.map(str::to_string));
         let channel = p.channel.to_string();
-        let own = self
-            .message_in(Pane::Channel, &ts)
-            .is_some_and(|m| m.is_own);
+        let own = self.message_in(pane, &ts).is_some_and(|m| m.is_own);
         let letter = match &ev.key {
             Key::Text(t) if ev.mods == Mods::NONE => t.to_lowercase(),
             _ => String::new(),
@@ -1288,38 +1297,40 @@ impl State {
         match (&ev.key, letter.as_str()) {
             (Key::Up, _) if ev.mods == Mods::NONE => {
                 if let Some(prev) = prev {
-                    self.focus_message(&prev, tx);
+                    self.focus_message(pane, &prev, tx);
                 }
             }
             (Key::Down, _) if ev.mods == Mods::NONE => match next {
-                Some(next) => self.focus_message(&next, tx),
-                None => self.focus_composer(Pane::Channel),
+                Some(next) => self.focus_message(pane, &next, tx),
+                None => self.focus_composer(pane),
             },
-            (Key::Escape, _) if ev.mods == Mods::NONE => self.focus_composer(Pane::Channel),
+            (Key::Escape, _) if ev.mods == Mods::NONE => self.focus_composer(pane),
             (Key::Delete | Key::Backspace, _) if ev.mods == Mods::NONE => {
                 if own {
-                    self.msg_focus = None;
-                    self.ask_delete(Pane::Channel, channel, ts, tx);
+                    self.ask_delete(pane, channel, ts, tx);
                 }
             }
             (_, "e") => {
                 if own {
-                    self.start_edit(Pane::Channel, &ts, tx);
+                    self.start_edit(pane, &ts, tx);
                 }
             }
             (_, "r") => {
                 let target = emoji_picker::Target::Message {
-                    pane: Pane::Channel,
+                    pane,
                     ts: ts.clone(),
                 };
-                self.open_picker(target, format!("react-{ts}"), tx);
+                self.open_picker(target, format!("{}react-{ts}", pane.prefix()), tx);
             }
             (_, "t") => {
-                // A broadcast reply opens its parent's thread.
-                let root = self
-                    .message_in(Pane::Channel, &ts)
-                    .map_or(ts, |m| m.thread_root().to_string());
-                self.open_thread(&root);
+                // Replies have no thread of their own: T does nothing in the thread pane.
+                if pane == Pane::Channel {
+                    // A broadcast reply opens its parent's thread.
+                    let root = self
+                        .message_in(pane, &ts)
+                        .map_or(ts, |m| m.thread_root().to_string());
+                    self.open_thread(&root);
+                }
             }
             _ => return false,
         }
@@ -1345,8 +1356,7 @@ impl State {
         tx.scroll_into_view(format!("{}{ts}", pane.prefix()));
     }
 
-    /// Cmd+Up in an empty channel composer, Up in an empty reply composer: edits your newest
-    /// message there. False when there is none.
+    /// Cmd+Up in an empty composer: edits your newest message there. False when there is none.
     fn edit_last_own(&mut self, pane: Pane, tx: &mut Tx) -> bool {
         let ts = pane_info(&self.view, pane).and_then(|p| p.last_own_ts.map(str::to_string));
         ts.is_some_and(|ts| {

@@ -95,20 +95,17 @@ fn build(
         .placeholder(placeholder, t.text_tertiary)
         .no_focus_ring()
         .label(label)
-        // Up in an empty channel composer focuses the newest message and Cmd+Up edits yours;
-        // a reply composer's Up edits your newest reply. Esc keeps the focus; in an empty
-        // composer it marks the conversation read.
+        // Up in an empty composer focuses the newest message and Cmd+Up edits yours. Esc keeps
+        // the focus; in an empty composer it marks the conversation read.
         .on_key_preview(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             if ev.key == Key::Escape && ev.mods == Mods::NONE {
                 s.mark_read_on_esc();
                 return true;
             }
             let empty = s.composers.get(&key).is_none_or(|e| e.text.is_empty());
-            match (pane, ev.key == Key::Up, ev.mods) {
-                (Pane::Channel, true, Mods::NONE) => empty && s.focus_newest_message(tx),
-                (Pane::Channel, true, Mods::CMD) | (Pane::Thread, true, Mods::NONE) => {
-                    empty && s.edit_last_own(pane, tx)
-                }
+            match (ev.key == Key::Up, ev.mods) {
+                (true, Mods::NONE) => empty && s.focus_newest_message(pane, tx),
+                (true, Mods::CMD) => empty && s.edit_last_own(pane, tx),
                 _ => false,
             }
         })
