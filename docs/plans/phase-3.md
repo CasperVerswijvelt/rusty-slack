@@ -83,8 +83,8 @@ Interfaces:
 Tests (`tests/gateway.rs`): `presence_change_single_and_batched_forms`, `manual_presence_change_parsed`, `user_typing_parsed_with_optional_thread`, `im_created_mpim_joined_im_close_parsed`, `pref_change_parsed`, `sender_writes_presence_sub_and_typing_frames` (local ws server sees the JSON), `sender_after_shutdown_returns_false`. (`tests/client.rs`): `search_messages_parses_matches_and_paging`, `search_messages_thread_ts_from_permalink`, `search_messages_sends_query_and_highlight`, `user_boot_reads_muted_channels_both_forms`.
 Acceptance: tests green, fixtures hold no real tokens, ids or names.
 
-### [ ] T2 Windows and Linux: keyring backends, helper, CI
-T2a done (keyring targets, guard, helper on Linux, `docs/platforms.md`); T2b (CI) open.
+### [x] T2 Windows and Linux: keyring backends, helper, CI
+T2a done (keyring targets, guard, helper on Linux, `docs/platforms.md`); T2b done (CI green on macOS, Windows, Linux).
 Model: opus
 Files: `crates/auth/Cargo.toml`, `crates/auth/src/keychain.rs` (name stays; doc comment says platform store), workspace `Cargo.toml` if needed, `crates/app/Cargo.toml` only for target cfgs, `crates/core/src/media/download.rs` only if it fails to build, `.github/workflows/ci.yml`, `scripts/gate` (portable bash), new `docs/platforms.md`.
 Interfaces: `SessionStore` unchanged; `keyring` features per target (`apple-native` on macOS, `windows-native` on Windows, `sync-secret-service` plus a crypto feature on Linux) through target tables. Same service `rusty-slack`, account team id, secret JSON. No in-memory mock backend may be selected on any target (a compile-time check or test asserts the backend).
@@ -217,5 +217,7 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 ## Defaults (added)
 - T2a: Linux Secret Service uses keyring `crypto-rust` (no OpenSSL to install). Alt: `crypto-openssl`. Cost: one feature name.
 - T2a: Windows downloads get no Mark of the Web (quarantine stays a macOS-only no-op elsewhere). Alt: write the `Zone.Identifier` stream. Cost: one cfg'd function.
+- T2b: no `RUSTY_SLACK_SKIP_GPU` switch: no test failed for want of a GPU or display on CI (UI tests use the CPU painter). Alt: the helper anyway. Cost: one helper and an env line when a test first needs it.
+- T2b: `scripts/gate full` runs `cargo test --no-fail-fast` so one CI round shows every failing test binary. Alt: stop at the first. Cost: one flag.
 
 ## Rulings and notes

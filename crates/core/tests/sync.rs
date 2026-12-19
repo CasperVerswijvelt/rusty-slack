@@ -2790,6 +2790,9 @@ fn draft_empty_text_deletes() {
     let (store, path) = file_store("draft-empty");
     store.save_draft("C2", "keep", 1).unwrap();
     let (core, rx) = start(store, fake(AuthResult::Ok));
+    // The first sync done: a flush then never waits on it past its 1 s bound (it did once on
+    // the Windows CI runner).
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
     core.send(save_draft("C1", "words"));
     core.flush_drafts();
     assert_eq!(
