@@ -118,6 +118,42 @@ Taken while Casper was away, grouped by area.
 - Phase 3 · The title-bar field at rest is the measured translucent pill, placeholder white at 70%; focused it takes the pane colour with dark text (derived); `search_hit` is Slack yellow `#f2c744` at 40% (25% dark), bold; the field already draws at weight 400 · alt: reuse `highlight_yellow` (too pale) · cost: one token.
 - Phase 3 · The rail self avatar has no initial (core has no own name), a plain tile until the image loads; the DM header dot sits left of the title, 9 across, no gutter ring · alt: none · cost: none.
 
+## Phase 4 defaults
+
+Taken while Casper was away, one heading per task of the backlog phase.
+
+### Drafts on quit (#19)
+
+- Phase 4 · Unsaved drafts are mirrored on the caller side; when the core thread is busy past the 1 s quit wait (Keychain read, a blocking first sync), quit writes them through its own SQLite connection · alt: a longer quit wait only · cost: a slow start can still lose a draft at quit.
+
+### User names (#2)
+
+- Phase 4 · Names refresh live through the gateway `user_change` event (shape from public docs, unprobed) and by refetching each cached user once per app run, in the background, when first needed · alt: a 24 h TTL with a fetched-at column · cost: a schema bump and a stale check.
+
+### Media on sign-out (#22)
+
+- Phase 4 · Media is cached per workspace in `<data dir>/media/<team id>/`, 300 MB each, deleted on sign-out; the old shared flat files are deleted once at launch · alt: one shared folder with a per-file team index · cost: an index to keep in step.
+
+### Downloads (#15, #16)
+
+- Phase 4 · Downloads stream to the part file, capped at 1 GB (Slack's upload limit); without hard links the final name is created exclusively and the part copied into it; a quarantine flag the volume cannot store is skipped · alt: no cap; `renamex_np` on macOS only · cost: one constant; a cfg'd call.
+
+### Emoji picker and sign-in text (#18, #6)
+
+### Keyboard message actions (#10)
+
+- Phase 4 · Up in an empty composer focuses the newest message (Casper's ask for #10); Cmd+Up edits your last message instead (phase 1 had Up, as Slack's default); in a focused message E edit, Delete or Backspace delete, R react, T thread, Up and Down move, Esc or Down past the newest back to the composer; it shows its hover look and toolbar · alt: keep Up = edit (Slack's default) and enter messages with Shift+Up · cost: swap two key branches and their tests.
+
+### Split sync.rs (#20)
+
+### Split ui/mod.rs (#20)
+
+### Test helpers (#21)
+
+### Media retry (#17)
+
+### Snap check in CI (#3)
+
 ## Live check (deferred phase-close check)
 
 Try these with your real account, on your Mac:
