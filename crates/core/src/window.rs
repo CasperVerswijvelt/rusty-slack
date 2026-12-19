@@ -19,6 +19,8 @@ const JUMP_BEFORE: u32 = 25;
 const JUMP_AFTER: u32 = 25;
 /// Messages per newer page.
 const NEWER_PAGE: u32 = 100;
+/// Most `conversations.history` calls one [`after`] makes.
+const AFTER_CALLS: usize = 12;
 
 /// The open conversation's jump state. Reset whenever a conversation opens.
 #[derive(Debug, Default)]
@@ -188,12 +190,11 @@ async fn window_page<S: SlackSource + 'static>(
     let src = &ctx.source;
     let (before, after) = tokio::join!(
         src.history_range(channel, None, Some(anchor), true, JUMP_BEFORE),
-        src.history_range(channel, Some(anchor), None, false, JUMP_AFTER),
+        self::after(src.as_ref(), channel, anchor, JUMP_AFTER),
     );
-    let (before, after) = (before?, after?);
-    let newer = after.has_more && !after.messages.is_empty();
+    let (before, (after, newer)) = (before?, after?);
     let mut recs = records(channel, before.messages);
-    recs.extend(records(channel, after.messages));
+    recs.extend(records(channel, after));
     recs.sort_by_key(|m| ts_num(&m.ts));
     recs.dedup_by(|a, b| a.ts == b.ts);
     let missing = ctx.known_users(authors(&recs))?;
@@ -265,12 +266,8 @@ async fn newer_page<S: SlackSource + 'static>(
     req: u64,
     fetch: u64,
 ) -> Result<(), SyncError> {
-    let page = ctx
-        .source
-        .history_range(channel, Some(last), None, false, NEWER_PAGE)
-        .await?;
-    let newer = page.has_more && !page.messages.is_empty();
-    let recs: Vec<MessageRecord> = records(channel, page.messages);
+    let (page, newer) = after(ctx.source.as_ref(), channel, last, NEWER_PAGE).await?;
+    let recs: Vec<MessageRecord> = records(channel, page);
     let missing = ctx.known_users(authors(&recs))?;
     let fetched = fetch_users(&ctx.source, missing).await?;
     ctx.add_users(fetched)?;
@@ -291,6 +288,75 @@ async fn newer_page<S: SlackSource + 'static>(
     }
     m.window.newer = newer;
     Ok(())
+}
+
+/// The messages right after `lo` (exclusive), oldest first, about `limit` of them, and whether
+/// newer ones exist. Which end of a range Slack answers when it holds more than `limit` is
+/// unprobed (closest to `oldest` or closest to `latest`), so only an answer is trusted that
+/// holds its whole range (no `has_more`), or an empty one. A first page with more is kept when
+/// nothing lies between `lo` and it; otherwise the upper bound halves in time until a range
+/// fits. After [`AFTER_CALLS`] calls it gives up with nothing and newer ones to load.
+pub(crate) async fn after<S: SlackSource>(
+    src: &S,
+    channel: &str,
+    lo: &str,
+    limit: u32,
+) -> Result<(Vec<slack_api::Message>, bool), slack_api::Error> {
+    let mut lo = ts_micros(lo);
+    // Exclusive upper bound of the next call; `None`: now.
+    let mut hi: Option<i128> = None;
+    // An exclusive bound with more than `limit` messages between `lo` and it.
+    let mut top: Option<i128> = None;
+    // A page that starts at `hi`: right after `lo` when nothing lies between.
+    let mut first: Vec<slack_api::Message> = Vec::new();
+    for _ in 0..AFTER_CALLS {
+        let (oldest, latest) = (micros_ts(lo), hi.map(micros_ts));
+        let page = src
+            .history_range(channel, Some(&oldest), latest.as_deref(), false, limit)
+            .await?;
+        let mut msgs = page.messages;
+        msgs.sort_by_key(|m| ts_micros(&m.ts));
+        if !page.has_more || msgs.is_empty() {
+            if msgs.is_empty()
+                && first.is_empty()
+                && let (Some(h), Some(t)) = (hi, top)
+            {
+                // Nothing before `hi`: look between it and `top`.
+                lo = h - 1;
+                hi = Some(lo + (t - lo) / 2);
+                continue;
+            }
+            // The whole range, and the page that starts where it ends.
+            msgs.append(&mut first);
+            return Ok((msgs, hi.is_some()));
+        }
+        if hi.is_none() {
+            // Whether this page starts at `lo` or ends at the newest is unknown yet.
+            hi = Some(ts_micros(&msgs[0].ts));
+            first = msgs;
+            continue;
+        }
+        // More than `limit` before `hi`.
+        first.clear();
+        top = hi;
+        hi = Some(lo + (hi.unwrap() - lo) / 2);
+    }
+    Ok((Vec::new(), true))
+}
+
+/// `1700000000.000100` as microseconds.
+fn ts_micros(ts: &str) -> i128 {
+    let (secs, frac) = ts.split_once('.').unwrap_or((ts, ""));
+    let frac: String = frac.chars().chain(std::iter::repeat('0')).take(6).collect();
+    secs.parse::<i128>().unwrap_or(0) * 1_000_000 + frac.parse::<i128>().unwrap_or(0)
+}
+
+fn micros_ts(us: i128) -> String {
+    format!(
+        "{}.{:06}",
+        us.div_euclid(1_000_000),
+        us.rem_euclid(1_000_000)
+    )
 }
 
 /// `Command::ClearHighlight`: the app's flash ended.

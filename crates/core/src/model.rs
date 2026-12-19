@@ -328,7 +328,12 @@ impl Model {
                 name: names.user(&t.user).unwrap_or_else(|| "Someone".into()),
             })
             .collect();
-        let search_key = (self.users.generation, self.channel_names.1, self.emoji_gen);
+        let search_key = (
+            self.users.generation,
+            self.channel_names.1,
+            self.emoji_gen,
+            self.self_id.clone(),
+        );
         let search = self
             .search
             .as_mut()
@@ -892,14 +897,16 @@ impl Model {
     /// Merges the fetched latest page (oldest first) into the shown rows (D29): rows older
     /// than the page stay when the page reaches them; otherwise the page replaces them.
     /// `cached_older`: the cache holds rows older than the page. `arrived`: messages that came
-    /// in while the page was fetched; they stay.
+    /// in while the page was fetched; they stay. Returns the rows of a jumped window the page
+    /// joined, older than the page: the cache must take them, as it now backs the rows.
     pub fn merge_latest(
         &mut self,
         page: Vec<MessageRecord>,
         has_more: bool,
         cached_older: bool,
         arrived: Vec<MessageRecord>,
-    ) {
+    ) -> Vec<MessageRecord> {
+        let mut joined = Vec::new();
         if !has_more {
             // The whole history.
             self.messages.set(page);
@@ -910,6 +917,10 @@ impl Model {
             let reaches = self.messages.last().is_some_and(|m| ts_num(&m.ts) >= from);
             if reaches {
                 let keep = self.messages.partition_point(|m| ts_num(&m.ts) < from);
+                if self.window.active {
+                    joined = self.messages[..keep].to_vec();
+                    self.window.active = false;
+                }
                 self.messages.splice(keep..self.messages.len(), page);
             } else {
                 self.messages.set(page);
@@ -921,6 +932,7 @@ impl Model {
         for rec in arrived {
             insert_sorted(&mut self.messages, rec);
         }
+        joined
     }
 
     /// Puts an older page (oldest first) before the shown rows when they still start at

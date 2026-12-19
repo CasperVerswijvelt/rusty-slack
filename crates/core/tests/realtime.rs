@@ -497,6 +497,36 @@ async fn new_message_in_open_channel_appends_row() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn live_message_waits_while_jump_has_newer() {
+    let (mut f, gw) = fake();
+    // Around B: A and B up to it, C after it with more to load.
+    f.older.insert(
+        ("C1".into(), B.into()),
+        page(&[(A, "U1", "one"), (B, "U2", "two")], false),
+    );
+    f.older.insert(
+        ("C1".into(), String::new()),
+        page(&[(C, "U1", "three")], true),
+    );
+    let r = start(f, gw).await;
+    r.send(Command::JumpToMessage {
+        channel: "C1".into(),
+        ts: B.into(),
+        thread_ts: None,
+    });
+    let v = r
+        .until(|v| v.selected.as_deref() == Some("C1") && v.messages.len() == 3)
+        .await;
+    assert!(v.has_newer);
+
+    r.event(new_message("C1", msg(E, "U1", "live")));
+    r.settle().await;
+    let v = r.core.view();
+    assert_eq!(texts(&v.messages), ["one", "two", "three"]);
+    assert!(v.has_newer);
+}
+
+#[tokio::test(start_paused = true)]
 async fn new_message_elsewhere_marks_unread() {
     let (f, gw) = fake();
     let r = start(f, gw).await;

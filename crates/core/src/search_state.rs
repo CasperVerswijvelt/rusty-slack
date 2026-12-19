@@ -66,8 +66,13 @@ pub struct SearchSpan {
     pub highlights: Vec<Range<usize>>,
 }
 
-/// What result rows are built from: generations of the matches, users, channel names, emoji.
-type RowsKey = (u64, u64, u64, u64);
+/// What result rows are built from: generations of the matches, users, channel names, emoji,
+/// and the signed-in user.
+type RowsKey = (u64, u64, u64, u64, Option<String>);
+
+/// What rows read besides the matches: generations of users, channel names and emoji, and
+/// the signed-in user.
+pub(crate) type NamesKey = (u64, u64, u64, Option<String>);
 
 /// The search in the model: raw matches, rows built from them on publish.
 pub(crate) struct SearchState {
@@ -82,12 +87,13 @@ pub(crate) struct SearchState {
     matches: Vec<SearchMatch>,
     /// Bumped when `matches` change.
     matches_gen: u64,
-    /// Rows and what they were built from: (matches, users, channel names, emoji).
+    /// Rows and what they were built from.
     rows: Option<(RowsKey, Arc<Vec<SearchRow>>)>,
 }
 
 /// Starts request `page` of `query` in `m`: page 1 replaces the search, a later page needs the
-/// same query, done, with more to load. Returns the request's sequence number, else `None`.
+/// same query, not loading, with more to load. A failed page keeps the last loaded one, so
+/// asking again retries it. Returns the request's sequence number, else `None`.
 fn begin(m: &mut Model, query: &str, page: u32) -> Option<u64> {
     if query.trim().is_empty() || page == 0 {
         return None;
@@ -109,7 +115,7 @@ fn begin(m: &mut Model, query: &str, page: u32) -> Option<u64> {
         return Some(seq);
     }
     let s = m.search.as_mut()?;
-    if s.query != query || s.status != SearchStatus::Done || !s.has_more || page != s.page + 1 {
+    if s.query != query || s.status == SearchStatus::Loading || !s.has_more || page != s.page + 1 {
         return None;
     }
     s.seq = seq;
@@ -227,16 +233,16 @@ impl SearchState {
         self.matches_gen += 1;
     }
 
-    /// The view; rows build again only when their matches or `names_key` (users, channel
-    /// names and emoji generations) changed.
+    /// The view; rows build again only when their matches or `names_key` changed.
     pub fn view(
         &mut self,
         names: &Names,
         convs: &[ConversationRecord],
-        names_key: (u64, u64, u64),
+        names_key: NamesKey,
         tz: chrono_tz::Tz,
     ) -> SearchView {
-        let key = (self.matches_gen, names_key.0, names_key.1, names_key.2);
+        let (users, channels, emoji, me) = names_key;
+        let key = (self.matches_gen, users, channels, emoji, me);
         let rows = match &self.rows {
             Some((k, rows)) if *k == key => rows.clone(),
             _ => {

@@ -78,12 +78,13 @@ pub fn parse_at(q: &str, today: NaiveDate) -> SearchQuery {
         if let Some((key, value)) = body.split_once(':') {
             let value = value.trim_matches('"');
             let key = key.to_lowercase();
-            let name = |sigil| value.strip_prefix(sigil).unwrap_or(value).to_string();
+            // Quotes may follow the sigil: `from:@"Ann Lee"`.
+            let after = |sigil| value.strip_prefix(sigil).map(|v| v.trim_matches('"'));
+            let name = |sigil| after(sigil).unwrap_or(value).to_string();
             // `in:@name` is a DM target and keeps its sigil.
-            let in_name = if value.starts_with('@') {
-                value.to_string()
-            } else {
-                name('#')
+            let in_name = match after('@') {
+                Some(user) => format!("@{user}"),
+                None => name('#'),
             };
             let filter = match key.as_str() {
                 _ if value.is_empty() => None,
@@ -225,6 +226,9 @@ pub fn api_query(q: &SearchQuery, resolve_user: &dyn Fn(&str) -> Option<String>)
             Filter::In { name, negate } => match name.strip_prefix('@') {
                 Some(user) => match resolve_user(user) {
                     Some(id) => format!("{}in:<@{id}>", neg(negate)),
+                    None if user.contains(char::is_whitespace) => {
+                        format!("{}in:@\"{user}\"", neg(negate))
+                    }
                     None => format!("{}in:{name}", neg(negate)),
                 },
                 None => format!("{}in:#{name}", neg(negate)),
@@ -492,6 +496,30 @@ mod tests {
         assert!(!matches_local(&q("in:@bob"), &base, tz));
         assert!(matches_local(&q("-in:@bob"), &base, tz));
         assert!(!matches_local(&q("in:#ann"), &base, tz));
+    }
+
+    #[test]
+    fn quoted_name_after_sigil() {
+        let r = q("in:@\"Ann Lee\" -from:@\"Bob B\" x");
+        assert_eq!(
+            r.filters,
+            vec![
+                Filter::In {
+                    name: "@Ann Lee".into(),
+                    negate: false
+                },
+                Filter::From {
+                    name: "Bob B".into(),
+                    negate: true
+                },
+            ]
+        );
+        let resolve = |n: &str| (n == "Ann Lee").then(|| "U1".to_string());
+        assert_eq!(api_query(&r, &resolve), "in:<@U1> -from:\"Bob B\" x");
+        assert_eq!(
+            api_query(&r, &|_| None),
+            "in:@\"Ann Lee\" -from:\"Bob B\" x"
+        );
     }
 
     #[test]

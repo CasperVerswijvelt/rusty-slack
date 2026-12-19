@@ -1,13 +1,14 @@
 //! Demo search: `search.messages` answered from the demo's own store with the local matcher.
 
 use crate::demo::{Data, Profile};
+use crate::model::Users;
 use crate::search::{Filter, LocalMsg, SearchQuery, Term, matches_local, parse};
 use crate::search_state::SEARCH_PAGE;
 use crate::view::ts_num;
 use chrono_tz::Tz;
 use slack_api::{SearchMatch, SearchPage};
-use slack_store::{ConversationKind, MessageRecord, Store, UserRecord};
-use std::collections::{HashMap, HashSet};
+use slack_store::{ConversationKind, ConversationRecord, MessageRecord, Store};
+use std::collections::HashSet;
 
 /// Pinned messages as (conversation, ts), from [`Profile::pins`].
 pub(crate) fn pinned(data: &Data) -> HashSet<(String, String)> {
@@ -27,17 +28,49 @@ pub(crate) fn pinned(data: &Data) -> HashSet<(String, String)> {
         .collect()
 }
 
-/// Page `page` of every message in `store` matching `api_query`, newest first, matched terms
+/// What demo search scans: every message of the demo store with its conversation, and the
+/// demo users. Built once, then again only after the demo store changed.
+pub(crate) struct Index {
+    /// Each conversation with its messages, thread replies included.
+    convs: Vec<(ConversationRecord, Vec<MessageRecord>)>,
+    users: Users,
+}
+
+impl Index {
+    pub fn build(store: &Store, p: &Profile) -> slack_store::Result<Index> {
+        let ids: Vec<String> = p.users.iter().map(|u| u.0.to_string()).collect();
+        let mut users = Users::default();
+        for u in store.users(&ids)? {
+            users.insert(u.id.clone(), u);
+        }
+        let mut convs = Vec::new();
+        for c in store.conversations()? {
+            let top = store.latest_messages(&c.id, usize::MAX)?;
+            let mut seen: HashSet<String> = top.iter().map(|m| m.ts.clone()).collect();
+            let mut all = top.clone();
+            for m in top.iter().filter(|m| m.reply_count > 0) {
+                for r in store.thread_messages(&c.id, &m.ts)? {
+                    if seen.insert(r.ts.clone()) {
+                        all.push(r);
+                    }
+                }
+            }
+            convs.push((c, all));
+        }
+        Ok(Index { convs, users })
+    }
+}
+
+/// Page `page` of every message in `index` matching `api_query`, newest first, matched terms
 /// between Slack's highlight markers. Days are read in `tz`.
 pub(crate) fn search(
-    store: &Store,
-    p: &Profile,
+    index: &Index,
     pins: &HashSet<(String, String)>,
     api_query: &str,
     page: u32,
     tz: Tz,
-) -> slack_store::Result<SearchPage> {
-    let found = matching(store, p, pins, api_query, tz)?;
+) -> SearchPage {
+    let found = matching(index, pins, api_query, tz);
     let total = found.len() as u32;
     let pages = total.div_ceil(SEARCH_PAGE);
     let from = (page.max(1) - 1) as usize * SEARCH_PAGE as usize;
@@ -46,29 +79,22 @@ pub(crate) fn search(
         .skip(from)
         .take(SEARCH_PAGE as usize)
         .collect();
-    Ok(SearchPage {
+    SearchPage {
         total,
         page,
         pages,
         matches,
-    })
+    }
 }
 
 /// Every match of `api_query`, newest first.
 fn matching(
-    store: &Store,
-    p: &Profile,
+    index: &Index,
     pins: &HashSet<(String, String)>,
     api_query: &str,
     tz: Tz,
-) -> slack_store::Result<Vec<SearchMatch>> {
-    let ids: Vec<String> = p.users.iter().map(|u| u.0.to_string()).collect();
-    let users: HashMap<String, UserRecord> = store
-        .users(&ids)?
-        .into_iter()
-        .map(|u| (u.id.clone(), u))
-        .collect();
-    let q = by_id(parse(api_query), &users);
+) -> Vec<SearchMatch> {
+    let q = by_id(parse(api_query), &index.users);
     let words: Vec<&str> = q
         .terms
         .iter()
@@ -85,22 +111,12 @@ fn matching(
         })
         .collect();
     let mut found: Vec<SearchMatch> = Vec::new();
-    for c in store.conversations()? {
-        let top = store.latest_messages(&c.id, usize::MAX)?;
-        let mut seen: HashSet<String> = top.iter().map(|m| m.ts.clone()).collect();
-        let mut all = top.clone();
-        for m in top.iter().filter(|m| m.reply_count > 0) {
-            for r in store.thread_messages(&c.id, &m.ts)? {
-                if seen.insert(r.ts.clone()) {
-                    all.push(r);
-                }
-            }
-        }
+    for (c, all) in &index.convs {
         let peer = (c.kind == ConversationKind::Im)
             .then(|| c.dm_peer.clone())
             .flatten();
-        for m in &all {
-            let author = m.user.as_deref().and_then(|u| users.get(u));
+        for m in all {
+            let author = m.user.as_deref().and_then(|u| index.users.get(u));
             let local = LocalMsg {
                 text: &m.text,
                 channel_name: &c.name,
@@ -132,25 +148,17 @@ fn matching(
         }
     }
     found.sort_by_key(|m| std::cmp::Reverse(ts_num(&m.ts)));
-    Ok(found)
+    found
 }
 
 /// `q` with each `from:` and `in:@` person as their id: Slack's `<@U1>` form, or a name a demo
 /// user has (handle, display name, real name).
-fn by_id(mut q: SearchQuery, users: &HashMap<String, UserRecord>) -> SearchQuery {
+fn by_id(mut q: SearchQuery, users: &Users) -> SearchQuery {
     let id = |name: &str| -> Option<String> {
         if let Some(id) = name.strip_prefix("<@").and_then(|n| n.strip_suffix('>')) {
             return Some(id.to_string());
         }
-        users
-            .values()
-            .filter(|u| {
-                [&u.name, &u.display_name, &u.real_name]
-                    .into_iter()
-                    .any(|n| !n.is_empty() && n.eq_ignore_ascii_case(name))
-            })
-            .map(|u| u.id.clone())
-            .min()
+        users.find_by_name(name)
     };
     for f in &mut q.filters {
         match f {
@@ -218,21 +226,20 @@ mod tests {
     use crate::demo::{MAIN, build, fill};
     use crate::search::highlight;
 
-    fn demo() -> (Store, HashSet<(String, String)>) {
+    fn demo() -> (Store, Index, HashSet<(String, String)>) {
         let data = build();
         let store = Store::open_in_memory().unwrap();
         fill(&store, &data).unwrap();
-        (store, pinned(&data))
+        let index = Index::build(&store, &MAIN).unwrap();
+        (store, index, pinned(&data))
     }
 
     /// Every match of `q`, each with its record.
     fn all(
-        store: &Store,
-        pins: &HashSet<(String, String)>,
+        (store, index, pins): &(Store, Index, HashSet<(String, String)>),
         q: &str,
     ) -> Vec<(SearchMatch, MessageRecord)> {
-        matching(store, &MAIN, pins, q, chrono_tz::UTC)
-            .unwrap()
+        matching(index, pins, q, chrono_tz::UTC)
             .into_iter()
             .map(|m| {
                 let rec = store.message(&m.channel_id, &m.ts).unwrap().unwrap();
@@ -251,9 +258,10 @@ mod tests {
 
     #[test]
     fn demo_search_applies_modifiers() {
-        let (store, pins) = demo();
+        let d = demo();
+        let pins = &d.2;
 
-        let r = all(&store, &pins, "deploy");
+        let r = all(&d, "deploy");
         assert!(!r.is_empty());
         let tss: Vec<_> = r.iter().map(|(m, _)| ts_num(&m.ts)).collect();
         assert!(tss.windows(2).all(|w| w[0] >= w[1]), "newest first");
@@ -268,7 +276,7 @@ mod tests {
             );
             assert!(!ranges.is_empty());
         }
-        let r = all(&store, &pins, "deploy -runbook");
+        let r = all(&d, "deploy -runbook");
         assert!(!r.is_empty());
         assert!(r.iter().all(|(_, rec)| !rec.text.contains("runbook")));
 
@@ -278,7 +286,7 @@ mod tests {
             "from:@maggie ok",
             "from:\"Margaret Hamilton\" ok",
         ] {
-            let r = all(&store, &pins, q);
+            let r = all(&d, q);
             assert!(!r.is_empty(), "{q}");
             assert!(
                 r.iter()
@@ -286,7 +294,7 @@ mod tests {
                 "{q}"
             );
         }
-        let r = all(&store, &pins, "-from:<@UDEMO4> ok in:#general");
+        let r = all(&d, "-from:<@UDEMO4> ok in:#general");
         assert!(!r.is_empty());
         assert!(
             r.iter()
@@ -295,38 +303,38 @@ mod tests {
                     && m.channel_name.as_deref() == Some("general"))
         );
 
-        let r = all(&store, &pins, "in:<@UDEMO2>");
+        let r = all(&d, "in:<@UDEMO2>");
         assert!(!r.is_empty());
         assert!(r.iter().all(|(m, _)| m.channel_id == "DDEMO2"
             && m.is_im
             && m.channel_name.as_deref() == Some("UDEMO2")));
-        assert_eq!(all(&store, &pins, "in:@grace").len(), r.len());
+        assert_eq!(all(&d, "in:@grace").len(), r.len());
 
-        let r = all(&store, &pins, "ok before:2026-12-14");
+        let r = all(&d, "ok before:2026-12-14");
         assert!(!r.is_empty());
         assert!(r.iter().all(|(m, _)| day(&m.ts).as_str() < "2026-12-14"));
-        let r = all(&store, &pins, "ok after:2026-12-13");
+        let r = all(&d, "ok after:2026-12-13");
         assert!(!r.is_empty());
         assert!(r.iter().all(|(m, _)| day(&m.ts).as_str() > "2026-12-13"));
 
-        let r = all(&store, &pins, "has:link in:#general");
+        let r = all(&d, "has:link in:#general");
         assert!(!r.is_empty());
         assert!(r.iter().all(|(_, rec)| rec.text.contains("<http")));
-        let r = all(&store, &pins, "has:file in:#design");
+        let r = all(&d, "has:file in:#design");
         assert!(!r.is_empty());
         assert!(r.iter().all(|(_, rec)| !rec.files.is_empty()));
-        let r = all(&store, &pins, "has:reaction in:#general");
+        let r = all(&d, "has:reaction in:#general");
         assert!(!r.is_empty());
         assert!(r.iter().all(|(_, rec)| !rec.reactions.is_empty()));
-        let r = all(&store, &pins, "has:pin");
+        let r = all(&d, "has:pin");
         let found: HashSet<_> = r
             .iter()
             .map(|(m, _)| (m.channel_id.clone(), m.ts.clone()))
             .collect();
-        assert_eq!(found, pins);
+        assert_eq!(&found, pins);
         assert_eq!(pins.len(), MAIN.pins.len());
 
-        let r = all(&store, &pins, "is:thread in:#general");
+        let r = all(&d, "is:thread in:#general");
         assert!(
             r.iter().any(|(m, _)| m.thread_ts.is_some()),
             "replies found"
@@ -340,12 +348,12 @@ mod tests {
 
     #[test]
     fn pages_hold_twenty_and_count_all() {
-        let (store, pins) = demo();
-        let p1 = search(&store, &MAIN, &pins, "in:#general", 1, chrono_tz::UTC).unwrap();
+        let (_, index, pins) = demo();
+        let p1 = search(&index, &pins, "in:#general", 1, chrono_tz::UTC);
         assert_eq!(p1.matches.len(), 20);
         assert!(p1.total > 260, "replies count too: {}", p1.total);
         assert_eq!(p1.pages, p1.total.div_ceil(20));
-        let p2 = search(&store, &MAIN, &pins, "in:#general", 2, chrono_tz::UTC).unwrap();
+        let p2 = search(&index, &pins, "in:#general", 2, chrono_tz::UTC);
         assert!(ts_num(&p1.matches[19].ts) > ts_num(&p2.matches[0].ts));
     }
 

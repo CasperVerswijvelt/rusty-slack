@@ -75,6 +75,8 @@ struct Fake {
     search_pages: HashMap<(String, u32), slack_api::SearchPage>,
     /// `search` fails with a Slack error.
     search_fails: bool,
+    /// `search` fails once for each of these "api query|page".
+    search_fail_once: Arc<Mutex<HashSet<String>>>,
     /// `search` for this api query waits for a permit.
     search_gates: HashMap<String, Arc<Semaphore>>,
     /// `search` calls as "api query|page".
@@ -86,6 +88,11 @@ struct Fake {
     full: HashMap<String, Vec<Message>>,
     /// `history_range` calls on `full` channels as "channel oldest latest inclusive limit".
     range_calls: Arc<Mutex<Vec<String>>>,
+    /// `history_range` on `full` channels answers the `limit` closest to `latest` (or the
+    /// newest) even when only `oldest` is set: the other order Slack may use.
+    newest_first: bool,
+    /// `history_range` fails for these channels.
+    range_errors: HashSet<String>,
     /// Each `conversation_history` call takes the next entry, if any: it waits for the
     /// permit, then answers the page.
     history_queue: HistoryQueue,
@@ -95,12 +102,14 @@ struct Fake {
 
 /// What Slack's `conversations.history` gives for a range of `all` (oldest first): the
 /// `limit` closest to `latest` when set, else closest to `oldest`; newest first.
+/// `newest_first`: always the `limit` closest to `latest` (or the newest).
 fn range_of(
     all: &[Message],
     oldest: Option<&str>,
     latest: Option<&str>,
     inclusive: bool,
     limit: u32,
+    newest_first: bool,
 ) -> HistoryPage {
     let num = |ts: &str| ts.parse::<f64>().unwrap();
     let inside: Vec<&Message> = all
@@ -112,7 +121,7 @@ fn range_of(
         })
         .collect();
     let limit = limit as usize;
-    let page: Vec<&Message> = if latest.is_some() || oldest.is_none() {
+    let page: Vec<&Message> = if newest_first || latest.is_some() || oldest.is_none() {
         inside[inside.len().saturating_sub(limit)..].to_vec()
     } else {
         inside[..limit.min(inside.len())].to_vec()
@@ -210,13 +219,25 @@ impl SlackSource for Fake {
         inclusive: bool,
         limit: u32,
     ) -> slack_api::Result<HistoryPage> {
+        if self.range_errors.contains(channel) {
+            return Err(slack_api::Error::Slack {
+                code: "internal_error".into(),
+            });
+        }
         if let Some(all) = self.full.get(channel) {
             self.range_calls.lock().unwrap().push(format!(
                 "{channel} {} {} {inclusive} {limit}",
                 oldest.unwrap_or("-"),
                 latest.unwrap_or("-")
             ));
-            return Ok(range_of(all, oldest, latest, inclusive, limit));
+            return Ok(range_of(
+                all,
+                oldest,
+                latest,
+                inclusive,
+                limit,
+                self.newest_first,
+            ));
         }
         assert!(oldest.is_none() && !inclusive, "older pages only");
         let latest = latest.unwrap();
@@ -247,7 +268,7 @@ impl SlackSource for Fake {
             g.acquire().await.unwrap().forget();
         }
         if let Some(all) = self.full.get(channel) {
-            return Ok(range_of(all, None, None, false, limit));
+            return Ok(range_of(all, None, None, false, limit, false));
         }
         if let Some(code) = self.history_errors.get(channel) {
             return Err(slack_api::Error::Slack { code: code.clone() });
@@ -348,7 +369,12 @@ impl SlackSource for Fake {
             g.acquire().await.unwrap().forget();
         }
         self.searches_done.fetch_add(1, Ordering::SeqCst);
-        if self.search_fails {
+        let once = self
+            .search_fail_once
+            .lock()
+            .unwrap()
+            .remove(&format!("{api_query}|{page}"));
+        if self.search_fails || once {
             return Err(slack_api::Error::Slack {
                 code: "internal_error".into(),
             });
@@ -505,11 +531,14 @@ fn fake(auth: AuthResult) -> Fake {
         emoji: vec![],
         search_pages: HashMap::new(),
         search_fails: false,
+        search_fail_once: Arc::default(),
         search_gates: HashMap::new(),
         search_calls: Arc::default(),
         searches_done: Arc::default(),
         full: HashMap::new(),
         range_calls: Arc::default(),
+        newest_first: false,
+        range_errors: HashSet::new(),
         history_queue: Arc::default(),
         history_done: Arc::default(),
     }
@@ -3572,7 +3601,8 @@ fn newer_search_wins_over_older() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));
     }
-    std::thread::sleep(Duration::from_millis(100));
+    // The old answer was handled before the next command.
+    settle(&core, &rx);
     let v = core.view();
     let s = v.search.as_ref().unwrap();
     assert_eq!(s.query, "new");
@@ -3639,6 +3669,44 @@ fn search_pages_append() {
 }
 
 #[test]
+fn failed_search_page_retries() {
+    let mut f = fake(AuthResult::Ok);
+    let matches = |from: u32, n: u32| {
+        (from..from + n)
+            .map(|i| search_match("C1", &format!("{}.000100", 2000 - i), "U1", "x"))
+            .collect::<Vec<_>>()
+    };
+    f.search_pages
+        .insert(("x".into(), 1), search_page(matches(0, 20), 25, 1));
+    f.search_pages
+        .insert(("x".into(), 2), search_page(matches(20, 5), 25, 2));
+    f.search_fail_once.lock().unwrap().insert("x|2".into());
+    let calls = f.search_calls.clone();
+    let (core, rx) = ready(f);
+
+    search(&core, "x", 1);
+    wait_for(&core, &rx, |v| search_done(v, "x"));
+    search(&core, "x", 2);
+    let v = wait_for(&core, &rx, |v| {
+        v.search
+            .as_ref()
+            .is_some_and(|s| matches!(s.status, SearchStatus::Error(_)))
+    });
+    let s = v.search.as_ref().unwrap();
+    assert_eq!((s.rows.len(), s.has_more), (20, true));
+
+    // The next page request asks for page 2 again.
+    search(&core, "x", 2);
+    let v = wait_for(&core, &rx, |v| {
+        v.search
+            .as_ref()
+            .is_some_and(|s| s.status == SearchStatus::Done && s.rows.len() == 25)
+    });
+    assert!(!v.search.as_ref().unwrap().has_more);
+    assert_eq!(*calls.lock().unwrap(), ["x|1", "x|2", "x|2"]);
+}
+
+#[test]
 fn search_from_name_resolves_to_user_id() {
     let f = fake(AuthResult::Ok);
     let calls = f.search_calls.clone();
@@ -3673,7 +3741,8 @@ fn close_search_clears_view() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));
     }
-    std::thread::sleep(Duration::from_millis(100));
+    // The late answer was handled before the next command.
+    settle(&core, &rx);
     assert!(core.view().search.is_none());
 }
 
@@ -3843,6 +3912,108 @@ fn newer_pages_load_after_jump_until_latest() {
     let v = wait_for(&core, &rx, |v| !v.has_newer);
     assert_eq!(shown(&v), (0..300).collect::<Vec<_>>());
     assert_eq!(v.highlight, Some(("C1".into(), ts_at(10))));
+}
+
+/// The shown rows are one run of a [`history_of`] history.
+fn contiguous(v: &ViewState) -> bool {
+    shown(v).windows(2).all(|w| w[1] == w[0] + 1)
+}
+
+#[test]
+fn jump_after_half_contiguous_when_newest_first() {
+    let mut f = fake(AuthResult::Ok);
+    f.full.insert("C1".into(), history_of(1000));
+    f.newest_first = true;
+    let (core, rx) = ready(f);
+
+    jump_to(&core, "C1", &ts_at(100), None);
+    let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
+    let rows = shown(&v);
+    assert!(contiguous(&v), "{rows:?}");
+    assert_eq!(rows[0], 76);
+    assert!(rows.contains(&101), "{rows:?}");
+    assert!(v.has_newer);
+}
+
+#[test]
+fn newer_page_contiguous_when_newest_first() {
+    let mut f = fake(AuthResult::Ok);
+    f.full.insert("C1".into(), history_of(300));
+    f.newest_first = true;
+    let (core, rx) = ready(f);
+
+    jump_to(&core, "C1", &ts_at(10), None);
+    let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
+    assert!(contiguous(&v) && v.has_newer);
+    let mut pages = 0;
+    while core.view().has_newer {
+        let len = core.view().messages.len();
+        core.send(Command::LoadNewer {
+            channel: "C1".into(),
+        });
+        let v = wait_for(&core, &rx, |v| v.messages.len() > len || !v.has_newer);
+        assert!(contiguous(&v), "{:?}", shown(&v));
+        pages += 1;
+        assert!(pages < 20);
+    }
+    assert_eq!(shown(&core.view()), (0..300).collect::<Vec<_>>());
+}
+
+#[test]
+fn refresh_during_jump_keeps_window_and_highlight() {
+    let mut f = fake(AuthResult::Ok);
+    let all = history_of(101);
+    f.full.insert("C1".into(), all[..100].to_vec());
+    let queue = f.history_queue.clone();
+    let done = f.history_done.clone();
+    let (core, rx) = ready(f);
+
+    jump_to(&core, "C1", &ts_at(50), None);
+    let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
+    assert_eq!(shown(&v), (26..=75).collect::<Vec<_>>());
+
+    // The latest page now holds a newer message: the window must not take it.
+    let gate = Arc::new(Semaphore::new(1));
+    queue.lock().unwrap().push_back((
+        gate,
+        HistoryPage {
+            messages: all[1..].iter().rev().cloned().collect(),
+            has_more: true,
+            next_cursor: None,
+        },
+    ));
+    core.send(Command::Refresh);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while done.load(Ordering::SeqCst) < 1 {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // The refetch finished before the next command ran.
+    core.flush_drafts();
+    let v = core.view();
+    assert_eq!(shown(&v), (26..=75).collect::<Vec<_>>());
+    assert_eq!(v.highlight, Some(("C1".into(), ts_at(50))));
+    assert!(v.has_newer);
+}
+
+#[test]
+fn jump_window_failure_falls_back_to_cached_latest() {
+    let store = cached_store();
+    let cached: Vec<_> = (90..100)
+        .map(|i| cached_msg("C1", &ts_at(i), &format!("m{i}")))
+        .collect();
+    store.put_messages("C1", &cached).unwrap();
+    let mut f = fake(AuthResult::Ok);
+    f.range_errors.insert("C1".into());
+    let (core, rx) = start(store, f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+
+    jump_to(&core, "C1", &ts_at(50), None);
+    let v = wait_for(&core, &rx, |v| matches!(v.status, Status::Error(_)));
+    assert_eq!(v.selected.as_deref(), Some("C1"));
+    assert_eq!(shown(&v), (90..100).collect::<Vec<_>>());
+    assert!(!v.has_newer);
+    assert_eq!(v.highlight, None);
 }
 
 #[test]

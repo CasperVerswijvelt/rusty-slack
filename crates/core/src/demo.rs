@@ -563,6 +563,11 @@ pub(crate) struct DemoSource {
     tz: Tz,
     /// Pinned messages as (conversation, ts).
     pins: HashSet<(String, String)>,
+    /// What search scans, built at the first search; every store write drops it.
+    search_index: Mutex<Option<Arc<crate::demo_search::Index>>>,
+    /// Range calls answer the `limit` messages closest to `latest` (or now) even when only
+    /// `oldest` is set: the other order Slack may use, for tests.
+    newest_first: bool,
 }
 
 /// The simulated event sequence: seeded, so every run emits the same one.
@@ -621,7 +626,16 @@ impl DemoSource {
             }),
             tz,
             pins: crate::demo_search::pinned(data),
+            search_index: Mutex::default(),
+            newest_first: false,
         }
+    }
+
+    /// [`DemoSource::read`] for a call that changes the store.
+    fn write<T>(&self, f: impl FnOnce(&Store) -> slack_store::Result<T>) -> slack_api::Result<T> {
+        let r = self.read(f);
+        *self.search_index.lock().unwrap() = None;
+        r
     }
 
     fn read<T>(&self, f: impl FnOnce(&Store) -> slack_store::Result<T>) -> slack_api::Result<T> {
@@ -665,7 +679,14 @@ impl DemoSource {
         limit: u32,
     ) -> slack_api::Result<HistoryPage> {
         let all = self.read(|s| s.latest_messages(channel, usize::MAX))?;
-        let page = range_page(all, oldest, latest, inclusive, limit as usize);
+        let page = range_page(
+            all,
+            oldest,
+            latest,
+            inclusive,
+            limit as usize,
+            self.newest_first,
+        );
         Ok(HistoryPage {
             messages: page.0.into_iter().rev().map(api_message).collect(),
             has_more: page.1,
@@ -708,7 +729,7 @@ impl DemoSource {
                     code: "message_not_found".into(),
                 })?;
         f(&mut m);
-        self.read(|s| s.put_messages(channel, &[m]))
+        self.write(|s| s.put_messages(channel, &[m]))
     }
 }
 
@@ -850,7 +871,7 @@ impl DemoSource {
             reactions: Vec::new(),
             files: Vec::new(),
         };
-        self.read(|s| s.put_messages(&conv.id, std::slice::from_ref(&rec)))
+        self.write(|s| s.put_messages(&conv.id, std::slice::from_ref(&rec)))
             .ok()?;
         if let Some((root, _)) = thread {
             self.add_reply(&conv.id, root, &rec.ts).ok()?;
@@ -863,7 +884,7 @@ impl DemoSource {
             if c.kind != ConversationKind::Channel || mentions(&rec.text, self.p.self_id()) {
                 c.mentions += 1;
             }
-            self.read(|s| s.put_conversations(&[c])).ok()?;
+            self.write(|s| s.put_conversations(&[c])).ok()?;
         }
         Some(Event::Message {
             channel: conv.id.clone(),
@@ -927,7 +948,7 @@ impl DemoSource {
             m.text = self.pool_text(&mut sim.rng);
         }
         m.edited = true;
-        self.read(|s| s.put_messages(open, std::slice::from_ref(&m)))
+        self.write(|s| s.put_messages(open, std::slice::from_ref(&m)))
             .ok()?;
         Some(Event::MessageChanged {
             channel: open.into(),
@@ -1137,7 +1158,18 @@ impl SlackSource for DemoSource {
     }
 
     async fn search(&self, api_query: &str, page: u32) -> slack_api::Result<slack_api::SearchPage> {
-        self.read(|s| crate::demo_search::search(s, self.p, &self.pins, api_query, page, self.tz))
+        let cached = self.search_index.lock().unwrap().clone();
+        let index = match cached {
+            Some(index) => index,
+            None => {
+                let index = Arc::new(self.read(|s| crate::demo_search::Index::build(s, self.p))?);
+                *self.search_index.lock().unwrap() = Some(index.clone());
+                index
+            }
+        };
+        Ok(crate::demo_search::search(
+            &index, &self.pins, api_query, page, self.tz,
+        ))
     }
 
     async fn emoji_list(&self) -> slack_api::Result<slack_api::EmojiList> {
@@ -1183,7 +1215,7 @@ impl SlackSource for DemoSource {
             reactions: Vec::new(),
             files: Vec::new(),
         };
-        self.read(|s| s.put_messages(channel, std::slice::from_ref(&rec)))?;
+        self.write(|s| s.put_messages(channel, std::slice::from_ref(&rec)))?;
         if let Some(root) = thread_ts {
             self.add_reply(channel, root, &rec.ts)?;
         }
@@ -1198,7 +1230,7 @@ impl SlackSource for DemoSource {
     }
 
     async fn delete_message(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
-        self.read(|s| s.delete_message(channel, ts))
+        self.write(|s| s.delete_message(channel, ts))
     }
 
     async fn mark(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
@@ -1210,7 +1242,7 @@ impl SlackSource for DemoSource {
         c.unread = false;
         c.mentions = 0;
         c.last_read = Some(ts.into());
-        self.read(|s| s.put_conversations(&[c]))
+        self.write(|s| s.put_conversations(&[c]))
     }
 
     async fn add_reaction(&self, channel: &str, ts: &str, name: &str) -> slack_api::Result<()> {
@@ -1391,13 +1423,15 @@ impl SlackSource for DemoSource {
 
 /// The part of `all` (oldest first) a `conversations.history` range call returns, oldest
 /// first, and whether more lie beyond it: the `limit` closest to `latest` when it is set, else
-/// the `limit` closest to `oldest`.
+/// the `limit` closest to `oldest`. `newest_first`: always the `limit` closest to `latest` (or
+/// the newest).
 fn range_page(
     all: Vec<MessageRecord>,
     oldest: Option<&str>,
     latest: Option<&str>,
     inclusive: bool,
     limit: usize,
+    newest_first: bool,
 ) -> (Vec<MessageRecord>, bool) {
     use crate::view::ts_num;
     let after = |m: &MessageRecord, b: &str| {
@@ -1413,7 +1447,7 @@ fn range_page(
         .filter(|m| oldest.is_none_or(|o| after(m, o)) && latest.is_none_or(|l| before(m, l)))
         .collect();
     let more = inside.len() > limit;
-    if latest.is_some() || oldest.is_none() {
+    if newest_first || latest.is_some() || oldest.is_none() {
         inside.drain(..inside.len().saturating_sub(limit));
     } else {
         inside.truncate(limit);
@@ -1468,6 +1502,32 @@ mod tests {
                 .map(|r| r.id.as_str())
                 .collect();
             assert_eq!(muted, d.profile.muted);
+        }
+    }
+
+    /// The messages after a ts come back as one run whichever end of a range Slack answers.
+    #[tokio::test]
+    async fn after_is_contiguous_in_both_orders() {
+        let data = build();
+        for newest_first in [false, true] {
+            let src = DemoSource {
+                newest_first,
+                ..DemoSource::new(&data, false, chrono_tz::UTC)
+            };
+            let all = src
+                .read(|s| s.latest_messages(GENERAL, usize::MAX))
+                .unwrap();
+            assert!(all.len() > 120);
+            let (msgs, newer) = crate::window::after(&src, GENERAL, &all[10].ts, 25)
+                .await
+                .unwrap();
+            assert!(!msgs.is_empty() && newer, "{newest_first}");
+            let got: Vec<_> = msgs.iter().map(|m| m.ts.as_str()).collect();
+            let want: Vec<_> = all[11..11 + got.len()]
+                .iter()
+                .map(|m| m.ts.as_str())
+                .collect();
+            assert_eq!(got, want, "{newest_first}");
         }
     }
 

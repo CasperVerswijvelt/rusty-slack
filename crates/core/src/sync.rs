@@ -926,7 +926,9 @@ pub(crate) struct Ctx<S> {
 impl<S> Ctx<S> {
     /// The selected conversation and its oldest shown ts, when an older page may exist and
     /// none is loading. Marks it loading.
-    fn begin_older(&self) -> Option<(String, String)> {
+    /// The open conversation, its oldest shown message, and whether its rows are a jumped
+    /// window (not backed by the cache).
+    fn begin_older(&self) -> Option<(String, String, bool)> {
         let mut m = self.model.lock().unwrap();
         if m.older.loading || !m.has_older() {
             return None;
@@ -934,7 +936,7 @@ impl<S> Ctx<S> {
         let id = m.selected.clone()?;
         let oldest = m.messages.first()?.ts.clone();
         m.older.loading = true;
-        Some((id, oldest))
+        Some((id, oldest, m.window.active))
     }
 
     fn new(store: Store, model: Model, source: S, shared: Arc<Shared>, tz: Tz) -> Arc<Self> {
@@ -1119,8 +1121,8 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
             }
             // Checked here, in order, so a burst of requests fetches one page.
             Command::LoadOlder => {
-                if let Some((id, oldest)) = ctx.begin_older() {
-                    tokio::spawn(load_older(ctx.clone(), id, oldest));
+                if let Some((id, oldest, detached)) = ctx.begin_older() {
+                    tokio::spawn(load_older(ctx.clone(), id, oldest, detached));
                 }
             }
             Command::OpenThread { channel, .. } if !ctx.has_conversation(&channel) => {}
@@ -1777,14 +1779,26 @@ pub(crate) async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: St
         let missing = ctx.known_users(authors(&recs))?;
         let fetched = fetch_users(&ctx.source, missing).await?;
         ctx.add_users(fetched)?;
+        let page_from = recs.first().map(|m| m.ts.clone());
         let mut m = ctx.model.lock().unwrap();
-        if !jumped && current(&m) && m.shows_latest(&id) {
+        let joined = if !jumped && current(&m) && m.shows_latest(&id) {
             let arrived = m.arrivals(fetch, &recs);
-            m.merge_latest(recs, page.has_more, cached_older, arrived);
-        }
+            m.merge_latest(recs, page.has_more, cached_older, arrived)
+        } else {
+            Vec::new()
+        };
         let resync = !ctx.sync_ok.load(Ordering::SeqCst);
         if !resync && matches!(m.status, Status::Offline | Status::Error(_)) {
             m.status = Status::Ready;
+        }
+        drop(m);
+        // The cache now backs a window that reached the latest: it takes the window's rows.
+        if let (Some(first), Some(to)) = (joined.first(), page_from) {
+            let from = first.ts.clone();
+            ctx.store
+                .lock()
+                .unwrap()
+                .replace_range(&id, &joined, &from, &to)?;
         }
         Ok::<bool, SyncError>(resync)
     }
@@ -1803,9 +1817,15 @@ pub(crate) async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: St
 }
 
 /// The page before `oldest`, the oldest shown message: from Slack, else (offline) from the
-/// cache. Prepended only while the shown rows still start there.
-async fn load_older<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String, oldest: String) {
-    let r = older_page(&ctx, &id, &oldest).await;
+/// cache. Prepended only while the shown rows still start there. `detached`: the rows were a
+/// jumped window when the page was asked for, so it stays out of the cache.
+async fn load_older<S: SlackSource + 'static>(
+    ctx: Arc<Ctx<S>>,
+    id: String,
+    oldest: String,
+    detached: bool,
+) {
+    let r = older_page(&ctx, &id, &oldest, detached).await;
     {
         let mut m = ctx.model.lock().unwrap();
         if m.selected.as_deref() == Some(id.as_str()) {
@@ -1822,6 +1842,7 @@ async fn older_page<S: SlackSource + 'static>(
     ctx: &Ctx<S>,
     id: &str,
     oldest: &str,
+    detached: bool,
 ) -> Result<(), SyncError> {
     let limit = HISTORY_LIMIT as u32;
     let page = match ctx
@@ -1852,7 +1873,6 @@ async fn older_page<S: SlackSource + 'static>(
     let recs = records(id, page.messages);
     let more = page.has_more && !recs.is_empty();
     // A jumped window is not joined to the cache: its pages stay out of it.
-    let detached = ctx.model.lock().unwrap().window.active;
     let cached_older = if detached {
         false
     } else {
@@ -1869,6 +1889,8 @@ async fn older_page<S: SlackSource + 'static>(
     if m.selected.as_deref() == Some(id) && m.prepend(oldest, recs) {
         m.older.on_server = more;
         m.older.cached = cached_older;
+        // Joined to the cache meanwhile: this page is not in it, so older ones stay out too.
+        m.window.active |= detached;
     }
     Ok(())
 }
