@@ -1,0 +1,230 @@
+//! `SlackSource` for a signed-in session whose API base can move.
+
+use super::SlackSource;
+use crate::realtime::Realtime;
+use crate::search_state::SEARCH_PAGE;
+use slack_api::*;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::RwLock;
+use url::Url;
+
+/// A session client whose API base can move to the one `auth.test` reports.
+pub(crate) struct SessionClient {
+    session: slack_api::Session,
+    /// The current base and a client for it.
+    client: RwLock<(Url, Client)>,
+}
+
+impl SessionClient {
+    pub fn new(session: slack_api::Session, api_base: Url) -> Self {
+        let client = Self::build(&session, api_base.clone());
+        Self {
+            session,
+            client: RwLock::new((api_base, client)),
+        }
+    }
+
+    fn build(session: &slack_api::Session, api_base: Url) -> Client {
+        Client::new(session.clone(), api_base, slack_auth::SAFARI_USER_AGENT)
+    }
+
+    /// The current client. Cheap: the HTTP client is shared.
+    fn client(&self) -> Client {
+        self.client.read().unwrap().1.clone()
+    }
+}
+
+impl SlackSource for SessionClient {
+    async fn auth_test(&self) -> Result<AuthTest> {
+        self.client().auth_test().await
+    }
+    async fn user_boot(&self) -> Result<UserBoot> {
+        self.client().user_boot().await
+    }
+    async fn counts(&self) -> Result<Counts> {
+        self.client().counts().await
+    }
+    async fn conversation_history(
+        &self,
+        channel: &str,
+        limit: u32,
+        cursor: Option<&str>,
+    ) -> Result<HistoryPage> {
+        self.client()
+            .conversation_history(channel, limit, cursor)
+            .await
+    }
+    async fn user_info(&self, user: &str) -> Result<User> {
+        self.client().user_info(user).await
+    }
+    async fn history_range(
+        &self,
+        channel: &str,
+        oldest: Option<&str>,
+        latest: Option<&str>,
+        inclusive: bool,
+        limit: u32,
+    ) -> Result<HistoryPage> {
+        self.client()
+            .history_range(channel, oldest, latest, inclusive, limit)
+            .await
+    }
+    async fn replies(
+        &self,
+        channel: &str,
+        ts: &str,
+        limit: u32,
+        cursor: Option<&str>,
+    ) -> Result<HistoryPage> {
+        self.client().replies(channel, ts, limit, cursor).await
+    }
+    async fn post_message(
+        &self,
+        channel: &str,
+        text: &str,
+        thread_ts: Option<&str>,
+        reply_broadcast: bool,
+    ) -> Result<Message> {
+        self.client()
+            .post_message(channel, text, thread_ts, reply_broadcast)
+            .await
+    }
+    async fn update_message(&self, channel: &str, ts: &str, text: &str) -> Result<()> {
+        self.client().update_message(channel, ts, text).await
+    }
+    async fn delete_message(&self, channel: &str, ts: &str) -> Result<()> {
+        self.client().delete_message(channel, ts).await
+    }
+    async fn mark(&self, channel: &str, ts: &str) -> Result<()> {
+        self.client().mark(channel, ts).await
+    }
+    async fn add_reaction(&self, channel: &str, ts: &str, name: &str) -> Result<()> {
+        self.client().add_reaction(channel, ts, name).await
+    }
+    async fn remove_reaction(&self, channel: &str, ts: &str, name: &str) -> Result<()> {
+        self.client().remove_reaction(channel, ts, name).await
+    }
+    async fn search(&self, api_query: &str, page: u32) -> Result<SearchPage> {
+        self.client()
+            .search_messages(api_query, page, SEARCH_PAGE)
+            .await
+    }
+    async fn get_media(
+        &self,
+        url: &str,
+        max_bytes: usize,
+    ) -> std::result::Result<Media, MediaError> {
+        self.client().get_media(url, max_bytes).await
+    }
+    async fn download_media(
+        &self,
+        url: &str,
+        max_bytes: usize,
+        allow_html: bool,
+        dest: &Path,
+    ) -> std::result::Result<Option<String>, MediaError> {
+        self.client()
+            .download_media(url, max_bytes, allow_html, dest)
+            .await
+    }
+    async fn emoji_list(&self) -> Result<EmojiList> {
+        self.client().emoji_list().await
+    }
+    async fn channel_sections(&self, cursor: Option<&str>) -> Result<SectionsPage> {
+        self.client().channel_sections(cursor).await
+    }
+    async fn create_section(&self, name: &str) -> Result<String> {
+        self.client().create_section(name).await
+    }
+    async fn rename_section(&self, id: &str, name: &str, emoji: &str) -> Result<()> {
+        self.client().rename_section(id, name, emoji).await
+    }
+    async fn delete_section(&self, id: &str) -> Result<()> {
+        self.client().delete_section(id).await
+    }
+    async fn move_channels(
+        &self,
+        insert: &[(String, Vec<String>)],
+        remove: &[(String, Vec<String>)],
+    ) -> Result<()> {
+        self.client().move_channels(insert, remove).await
+    }
+    async fn prefs_set(&self, name: &str, value: &str) -> Result<()> {
+        self.client().prefs_set(name, value).await
+    }
+    async fn threads_view(&self, current_ts: Option<&str>, limit: u32) -> Result<ThreadsView> {
+        self.client().threads_view(current_ts, limit).await
+    }
+    async fn thread_mark(
+        &self,
+        channel: &str,
+        thread_ts: &str,
+        ts: &str,
+        read: bool,
+    ) -> Result<()> {
+        self.client()
+            .thread_mark(channel, thread_ts, ts, read)
+            .await
+    }
+    async fn activity_feed(
+        &self,
+        types: &[&str],
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<ActivityPage> {
+        self.client().activity_feed(types, cursor, limit).await
+    }
+    async fn activity_mark(&self, entries: &[ActivityEntry], read: bool) -> Result<()> {
+        self.client().activity_mark(entries, read).await
+    }
+    async fn messages_list(
+        &self,
+        ids: &[(String, Vec<String>)],
+    ) -> Result<HashMap<String, Vec<Message>>> {
+        self.client().messages_list(ids).await
+    }
+    async fn saved_list(&self, cursor: Option<&str>) -> Result<SavedPage> {
+        self.client().saved_list(cursor).await
+    }
+    async fn saved_add(&self, channel: &str, ts: &str, due: Option<i64>) -> Result<SavedItem> {
+        self.client().saved_add(channel, ts, due).await
+    }
+    async fn saved_update(&self, channel: &str, ts: &str, update: SavedUpdate) -> Result<()> {
+        self.client().saved_update(channel, ts, update).await
+    }
+    async fn saved_delete(&self, channel: &str, ts: &str) -> Result<()> {
+        self.client().saved_delete(channel, ts).await
+    }
+    async fn files_list(&self, page: u32, count: u32) -> Result<FilesPage> {
+        self.client().files_list(page, count).await
+    }
+    async fn conversations_list(&self, cursor: Option<&str>, limit: u32) -> Result<ChannelsPage> {
+        self.client().conversations_list(cursor, limit).await
+    }
+    async fn join(&self, channel: &str) -> Result<ChannelInfo> {
+        self.client().join(channel).await
+    }
+    async fn leave(&self, channel: &str) -> Result<()> {
+        self.client().leave(channel).await
+    }
+    async fn create_channel(&self, name: &str, private: bool) -> Result<ChannelInfo> {
+        self.client().create_channel(name, private).await
+    }
+    async fn open_conversation(&self, users: &[String]) -> Result<String> {
+        self.client().open_conversation(users).await
+    }
+    fn realtime(&self, team_id: &str) -> Option<Realtime> {
+        let config = slack_api::GatewayConfig::new(team_id);
+        let gateway =
+            slack_api::connect(self.session.clone(), config, slack_auth::SAFARI_USER_AGENT);
+        Some(Realtime::gateway(gateway))
+    }
+    fn set_api_base(&self, api_base: Url) {
+        let mut cur = self.client.write().unwrap();
+        if cur.0 != api_base {
+            let client = Self::build(&self.session, api_base.clone());
+            *cur = (api_base, client);
+        }
+    }
+}

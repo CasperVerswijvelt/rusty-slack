@@ -1,25 +1,21 @@
 //! Realtime events: the gateway's stream applied to model, store and view (D5, D7, D8,
 //! D21, D33).
 
-use crate::model::{Model, Names, insert_sorted};
-use crate::mrkdwn::NameLookup;
-use crate::notify::{Notification, NotifyCtx, should_notify};
+use crate::realtime_messages::{on_changed, on_message};
 use crate::source::SlackSource;
 use crate::sync::{
-    Ctx, SyncError, authors, conv_record, fetch_history, fetch_thread, fetch_users, records,
-    refresh_activity_badge, sync, sync_fresh, toggle, user_record,
+    Ctx, SyncError, conv_record, fetch_history, fetch_thread, refresh_activity_badge, sync,
+    sync_fresh, toggle, user_record,
 };
 use crate::{presence, typing};
 use slack_api::{Event, Gateway, GatewayEvent, GatewaySender};
-use slack_store::{ConversationKind, MessageRecord};
+use slack_store::MessageRecord;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 /// How long the connection may be down before the "Connecting to Slack" banner shows (D21).
 const BANNER_DELAY: Duration = Duration::from_secs(3);
-/// Messages for a conversation the sidebar lacks ask for a sync at most this often, per id.
-const UNKNOWN_SYNC_EVERY: Duration = Duration::from_secs(180);
 
 /// A stream of gateway events: the real gateway, or a channel a test or the demo feeds,
 /// and the sender for frames back. Dropping it stops the gateway.
@@ -386,237 +382,6 @@ fn store_convs<S>(
         return Ok(false);
     }
     ctx.store.lock().unwrap().put_conversations(&convs)?;
-    Ok(true)
-}
-
-/// A new message, thread reply or broadcast. Your own echo is shown once (D33).
-fn on_message<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    channel: &str,
-    message: slack_api::Message,
-) -> Result<bool, SyncError> {
-    let Some(rec) = records(channel, vec![message]).pop() else {
-        return Ok(false);
-    };
-    let (to_store, conv, unknown, note, mentioned) = {
-        let mut m = ctx.model.lock().unwrap();
-        // A closed DM shows again with its next message.
-        m.hidden.remove(channel);
-        if !m.convs.iter().any(|c| c.id == channel) {
-            // A conversation the sidebar lacks (a new DM): it still notifies, and sync lists
-            // it when Slack does.
-            let note = notification(&mut m, &rec, ctx.source.demo_live());
-            let now = tokio::time::Instant::now();
-            m.unknown_synced
-                .retain(|_, at| now.duration_since(*at) < UNKNOWN_SYNC_EVERY);
-            if !m.unknown_synced.contains_key(channel) {
-                m.unknown_synced.insert(channel.to_string(), now);
-                drop(m);
-                tokio::spawn(sync(ctx.clone(), false));
-            } else {
-                drop(m);
-            }
-            if let Some(n) = note {
-                ctx.notify(n);
-            }
-            return Ok(false);
-        }
-        let own = m.self_id.is_some() && rec.user == m.self_id;
-        if own {
-            m.echoed(&rec);
-        }
-        m.arrived(&rec);
-        m.preview_arrived(&rec);
-        typing::message_from(&mut m, channel, rec.user.as_deref());
-        let note = notification(&mut m, &rec, ctx.source.demo_live());
-        let root = rec.thread_ts.clone().filter(|t| *t != rec.ts);
-        let in_channel = root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast");
-        let at_latest = m.at_latest(channel);
-        let mut to_store = vec![rec.clone()];
-        if in_channel && m.shows_latest(channel) {
-            insert_sorted(&mut m.messages, rec.clone());
-        }
-        if let Some(root) = &root {
-            if let Some(t) = m.thread.as_mut().filter(|t| t.is(channel, root)) {
-                insert_sorted(&mut t.messages, rec.clone());
-            }
-            to_store.extend(m.reply_added(channel, root, &rec.ts));
-        }
-        let mentions = m.convs.iter().find(|c| c.id == channel).map(|c| c.mentions);
-        // A reply only in its thread leaves the conversation's read state alone.
-        let conv = in_channel
-            .then(|| m.count_message(&rec, at_latest))
-            .flatten();
-        // A counted mention is likely a new Activity item (#32); a DM's never is one.
-        let mentioned = conv.as_ref().is_some_and(|c| {
-            Some(c.mentions) > mentions
-                && !matches!(c.kind, ConversationKind::Im | ConversationKind::Mpim)
-        });
-        let unknown: Vec<String> = authors(std::slice::from_ref(&rec))
-            .into_iter()
-            .filter(|u| !m.users.contains_key(u))
-            .collect();
-        (to_store, conv, unknown, note, mentioned)
-    };
-    if mentioned {
-        refresh_activity_badge(ctx);
-    }
-    // Before the store write: a failed write must not drop the notification.
-    if let Some(n) = note {
-        ctx.notify(n);
-    }
-    {
-        let store = ctx.store.lock().unwrap();
-        store.put_messages(channel, &to_store)?;
-        if let Some(conv) = &conv {
-            store.put_conversations(std::slice::from_ref(conv))?;
-        }
-    }
-    if !unknown.is_empty() {
-        tokio::spawn(fetch_authors(ctx.clone(), unknown));
-    }
-    Ok(true)
-}
-
-/// Demo live events notify at most this often.
-const DEMO_NOTIFY_EVERY: Duration = Duration::from_secs(30);
-
-/// How many seen messages are remembered, so a redelivered one does not notify.
-const NOTIFIED_KEPT: usize = 256;
-
-/// The notification for a new message, if it earns one. The demo's live events only notify
-/// while the window is unfocused, once per [`DEMO_NOTIFY_EVERY`].
-fn notification(m: &mut Model, rec: &MessageRecord, demo: bool) -> Option<Notification> {
-    // Every message seen is remembered, so a redelivery never notifies, whatever the first
-    // arrival decided.
-    if m.notified
-        .iter()
-        .any(|(c, t)| *c == rec.channel && *t == rec.ts)
-    {
-        return None;
-    }
-    if m.notified.len() >= NOTIFIED_KEPT {
-        m.notified.pop_front();
-    }
-    m.notified.push_back((rec.channel.clone(), rec.ts.clone()));
-    let me = m.self_id.as_deref()?;
-    let names = Names::new(&m.users, &m.convs, &m.emoji, Some(me));
-    let stub;
-    let conv = match m.convs.iter().find(|c| c.id == rec.channel) {
-        Some(c) => c,
-        None => {
-            stub = unknown_conversation(rec, &names);
-            &stub
-        }
-    };
-    let team_id = m.team_key();
-    let ctx = NotifyCtx {
-        me,
-        team_id: &team_id,
-        focused: !m.unfocused,
-        open: m.shown_conversation(),
-        conv,
-        muted: m.is_muted(&rec.channel),
-        names: &names,
-    };
-    let note = should_notify(rec, &ctx)?;
-    if demo {
-        let now = tokio::time::Instant::now();
-        let recent = m
-            .demo_notified
-            .is_some_and(|t| now.duration_since(t) < DEMO_NOTIFY_EVERY);
-        if !m.unfocused || recent {
-            return None;
-        }
-        m.demo_notified = Some(now);
-    }
-    Some(note)
-}
-
-/// A stand-in for a conversation the sidebar does not list yet, from its id prefix: `D` is a
-/// DM, `G` a group DM, anything else a channel. A DM is named for its author.
-fn unknown_conversation(rec: &MessageRecord, names: &Names) -> slack_store::ConversationRecord {
-    use slack_store::ConversationKind as K;
-    let author = rec
-        .user
-        .as_deref()
-        .and_then(|u| names.user(u))
-        .or_else(|| rec.author_name.clone())
-        .unwrap_or_else(|| "Someone".into());
-    let (kind, name) = match rec.channel.chars().next() {
-        Some('D') => (K::Im, author),
-        Some('G') => (K::Mpim, author),
-        _ => (K::Channel, rec.channel.clone()),
-    };
-    slack_store::ConversationRecord {
-        id: rec.channel.clone(),
-        name,
-        kind,
-        is_private: false,
-        unread: false,
-        mentions: 0,
-        latest_ts: None,
-        dm_peer: None,
-        mpim_members: Vec::new(),
-        last_read: None,
-    }
-}
-
-/// Names the authors of live messages that neither the model nor the cache knows.
-pub(crate) async fn fetch_authors<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, ids: Vec<String>) {
-    let r = async {
-        let missing = ctx.known_users(ids.into_iter().collect())?;
-        let fetched = fetch_users(&ctx.source, missing).await?;
-        ctx.add_users(fetched)
-    }
-    .await;
-    match r {
-        Ok(()) => ctx.publish(),
-        Err(e) => ctx.fail(e),
-    }
-}
-
-/// An edit, or a thread parent whose replies changed: the loaded copies take the new version.
-fn on_changed<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    channel: &str,
-    message: slack_api::Message,
-) -> Result<bool, SyncError> {
-    // `message_replied` carries a parent without a `files` key: keep the known files.
-    // A present list replaces them, also when empty (the last file was deleted).
-    let has_files = message.files.is_some();
-    let Some(new) = records(channel, vec![message]).pop() else {
-        return Ok(false);
-    };
-    let mut updated: Option<MessageRecord> = None;
-    ctx.model.lock().unwrap().update(channel, &new.ts, |r| {
-        if !new.text.is_empty() {
-            r.text = new.text.clone();
-        }
-        r.edited = new.edited || r.edited && new.text.is_empty();
-        r.reply_count = new.reply_count;
-        if new.latest_reply.is_some() {
-            r.latest_reply = new.latest_reply.clone();
-        }
-        if new.thread_ts.is_some() {
-            r.thread_ts = new.thread_ts.clone();
-        }
-        if new.user.is_some() {
-            r.user = new.user.clone();
-        }
-        // Reactions come as their own events; a version without them keeps the known ones.
-        if !new.reactions.is_empty() {
-            r.reactions = new.reactions.clone();
-        }
-        if has_files {
-            r.files = new.files.clone();
-        }
-        updated = Some(r.clone());
-    });
-    let Some(rec) = updated else {
-        return Ok(false);
-    };
-    ctx.store.lock().unwrap().put_messages(channel, &[rec])?;
     Ok(true)
 }
 

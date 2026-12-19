@@ -1,0 +1,295 @@
+//! The commands the view sends to the sync thread.
+
+use super::FlushTicket;
+use crate::media::MediaKey;
+use crate::window;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    OpenChannel(String),
+    /// Sync again, then refetch the selected conversation.
+    Refresh,
+    /// Load the page before the oldest shown message, when `has_older`.
+    LoadOlder,
+    /// Open the thread of the message `ts` in `channel`: its cache first, then all replies.
+    OpenThread {
+        channel: String,
+        ts: String,
+    },
+    CloseThread,
+    /// Sends `text` as typed (escaped here); blank text is ignored. With `thread_ts`, a reply
+    /// in that thread, `broadcast` also posting it to the conversation.
+    Send {
+        channel: String,
+        thread_ts: Option<String>,
+        text: String,
+        broadcast: bool,
+    },
+    /// Replaces the text of message `ts` with `text` as typed.
+    Edit {
+        channel: String,
+        ts: String,
+        text: String,
+    },
+    Delete {
+        channel: String,
+        ts: String,
+    },
+    /// Adds the signed-in user's reaction `name` to message `ts`, or removes it.
+    ToggleReaction {
+        channel: String,
+        ts: String,
+        name: String,
+    },
+    /// Marks the conversation read up to its newest message, at once (Esc).
+    MarkRead {
+        channel: String,
+    },
+    /// The open conversation shows its newest message: marked read after a second (D9).
+    ViewedLatest {
+        channel: String,
+    },
+    /// The open conversation's list left its newest message: not at the latest (D8, D9)
+    /// until the next [`Command::ViewedLatest`].
+    ScrolledAway {
+        channel: String,
+    },
+    /// Sends a failed message again.
+    RetrySend {
+        local_id: u64,
+    },
+    /// Drops a failed message.
+    DiscardFailed {
+        local_id: u64,
+    },
+    /// Loads an image; [`Core::media`] has it once [`Core::media_generation`] moves.
+    LoadMedia(MediaKey),
+    /// Saves file `file_id` of loaded message `ts` to the downloads folder;
+    /// [`ViewState::downloads`] tracks it. Sent again after `Done`, it saves another copy
+    /// (`name (1)`): the app disables the button once done.
+    Download {
+        channel: String,
+        ts: String,
+        file_id: String,
+    },
+    /// The text of composer `key` ([`composer_key`]) changed: saved as its draft 400 ms
+    /// after the last change; blank text deletes it.
+    SaveDraft {
+        key: String,
+        text: String,
+    },
+    /// The window gained or lost focus: a notification for the open conversation waits for
+    /// the loss.
+    WindowFocus(bool),
+    /// The composer of `channel` (thread `thread_ts`) was edited: a `typing` frame, at most
+    /// one per 3 s per conversation or thread, only while connected. Snap runs are demo only,
+    /// so their frames go to the demo's recording sender, never to Slack.
+    Typing {
+        channel: String,
+        thread_ts: Option<String>,
+    },
+    /// Signs out of this workspace locally; Slack is never called. Stops the live connection,
+    /// closes the cache, and for a core from [`Core::launch_team`] or [`Core::launch`] deletes
+    /// `cache-<team>.sqlite` (with `-wal` and `-shm`) and the saved session. The demo and
+    /// [`Core::start`] change memory only. Ends in `Status::SignedOut { by_user: true }`; the
+    /// core then handles no more commands.
+    SignOut,
+    /// Searches messages for `query` as typed (modifiers such as `from:@name` included).
+    /// Page 1 replaces the open search; a later page appends to it, and only follows the last
+    /// loaded page of the same query while [`crate::SearchView::has_more`]. A blank query
+    /// does nothing.
+    Search {
+        query: String,
+        page: u32,
+    },
+    /// Closes the search; an answer still on its way is dropped.
+    CloseSearch,
+    /// Opens `channel` (also one the sidebar lacks) on 25 messages at or before `ts` and 25
+    /// after it, and sets [`ViewState::highlight`]. A reply (`thread_ts` set and not `ts`)
+    /// centres on its parent and opens the thread, the reply in
+    /// [`ViewState::thread_highlight`]. The window is not cached; while
+    /// [`ViewState::has_newer`], live messages wait and `ViewedLatest` marks nothing.
+    JumpToMessage {
+        channel: String,
+        ts: String,
+        thread_ts: Option<String>,
+    },
+    /// The list of the open `channel` reached its end while [`ViewState::has_newer`]: loads
+    /// the next newer page, one at a time.
+    LoadNewer {
+        channel: String,
+    },
+    /// The tint of `pane` ended its fade: clears that pane's highlight
+    /// ([`ViewState::highlight`] or [`ViewState::thread_highlight`]), the other stays.
+    HighlightSeen {
+        pane: window::HighlightPane,
+    },
+    /// Makes section `name` (D1), before Channels. With `with_channel`, that conversation
+    /// moves into it once Slack gave the section's id. Ignored in fallback mode, as are the
+    /// other section writes below.
+    CreateSection {
+        name: String,
+        with_channel: Option<String>,
+    },
+    /// Renames custom section `id`.
+    RenameSection {
+        id: String,
+        name: String,
+    },
+    /// Deletes custom section `id`; its conversations return to Channels or Direct messages.
+    DeleteSection {
+        id: String,
+    },
+    /// Moves conversation `channel` into section `section`, out of the one it shows in.
+    MoveToSection {
+        channel: String,
+        section: String,
+    },
+    /// Moves `channel` into Starred, or out of it into Channels or Direct messages (D5).
+    SetStarred {
+        channel: String,
+        starred: bool,
+    },
+    /// Collapses or expands one section; local only (D2), fallback mode included.
+    SetCollapsed {
+        section: String,
+        collapsed: bool,
+    },
+    /// Collapses or expands every section (Option-click a header).
+    SetAllCollapsed(bool),
+    /// Sets the sidebar's `channel_sort` pref (D3), fallback mode included.
+    SetSort(crate::view_sidebar::Sort),
+    /// Marks message `ts` of `channel` and every later one unread (D12): the cursor moves to
+    /// just before it, with the divider when open. Seeing the newest message does not mark it
+    /// read again until the conversation is opened again; Esc ([`Command::MarkRead`]) does.
+    MarkUnread {
+        channel: String,
+        ts: String,
+    },
+    /// Marks every conversation read at once; Slack hears of them one by one (D11). Shows a
+    /// toast with [`Command::UndoMarkAllRead`].
+    MarkAllRead,
+    /// Within the toast's time: puts back the read state [`Command::MarkAllRead`] changed where
+    /// nothing moved it since, and sends the old cursors.
+    UndoMarkAllRead,
+    /// Opens the previous place in the history (D15); recorded opens are not changed.
+    Back,
+    /// Opens the next place in the history.
+    Forward,
+    /// Shows view `kind` in place of the conversation, recorded in the history (D15), and
+    /// loads it. `Home` shows the selected conversation again. Closes the search. While a view
+    /// shows, no conversation counts as open: nothing auto-marks and notifications come as
+    /// for a conversation that is not open.
+    OpenView(crate::views::ViewKind),
+    /// Unreads view: marks `channel` read (as [`Command::MarkRead`]) and drops its group.
+    MarkGroupRead {
+        channel: String,
+    },
+    /// Threads view: loads the next page, while [`crate::ThreadList::has_more`].
+    LoadMoreThreads,
+    /// Threads view: opens `channel` and the thread `ts` in its pane; a thread the view shows
+    /// unread is marked read on Slack.
+    OpenThreadFromView {
+        channel: String,
+        ts: String,
+    },
+    /// Activity view: loads the shown filter's next page, while
+    /// [`crate::ActivityList::has_more`].
+    LoadMoreActivity,
+    /// Activity: marks item `key` read or unread at once, then on Slack; a failure puts it
+    /// back and shows a toast.
+    ActivityMarkRead {
+        key: String,
+        read: bool,
+    },
+    /// Activity: marks item `key` read and hides it until the app runs again (D8).
+    ActivityClear {
+        key: String,
+    },
+    /// Activity: marks item `key` read and opens its message, or for a thread its thread pane.
+    OpenActivityItem {
+        key: String,
+    },
+    /// Saves message `ts` of `channel` for later (D7), at once, then on Slack; shows a toast.
+    /// Each write below puts the item back and shows a toast when Slack refuses it.
+    SaveMessage {
+        channel: String,
+        ts: String,
+    },
+    UnsaveMessage {
+        channel: String,
+        ts: String,
+    },
+    /// Sets the reminder time (unix seconds) of a saved message, or clears it; saves an unsaved
+    /// one with it. Nothing fires at that time (D7).
+    SetDue {
+        channel: String,
+        ts: String,
+        due: Option<i64>,
+    },
+    /// Marks a saved message complete: it leaves the Later list. The toast offers
+    /// [`Command::UncompleteSaved`].
+    CompleteSaved {
+        channel: String,
+        ts: String,
+    },
+    UncompleteSaved {
+        channel: String,
+        ts: String,
+    },
+    /// Later: leaves the view and opens the saved message, as [`Command::JumpToMessage`].
+    OpenSavedItem {
+        channel: String,
+        ts: String,
+    },
+    /// Files view: downloads file `id` of the loaded list, as [`Command::Download`].
+    DownloadViewFile {
+        id: String,
+    },
+    /// Opens the channel browser (D14) on `query`, or changes its query. The team's public
+    /// channels load once per run; [`ViewState::browser`] filters them here.
+    BrowseChannels {
+        query: String,
+    },
+    CloseBrowser,
+    /// Joins `channel` and opens it, closing the browser. A refusal shows a toast.
+    Join {
+        channel: String,
+    },
+    /// Leaves `channel` at once: its row goes and, when it was open, the next sidebar row (else
+    /// the one before) opens. A refusal puts the row back with a toast.
+    Leave {
+        channel: String,
+    },
+    /// Creates channel `name` (normalised as [`crate::normalize_channel_name`]) and opens it.
+    /// [`ViewState::create_channel`] holds a refusal or invalid name for the modal.
+    CreateChannel {
+        name: String,
+        private: bool,
+    },
+    /// The create modal closed: forgets its error.
+    CloseCreateChannel,
+    /// The new message picker's people for `query` (D13), in [`ViewState::people`]; a blank
+    /// query lists nobody.
+    PeopleSearch {
+        query: String,
+    },
+    /// Opens the DM with one user, or the group DM with 2 to 8 (D13), new ones included.
+    OpenDm {
+        users: Vec<String>,
+    },
+    /// As [`Command::OpenDm`], then sends `text` to the opened conversation (blank text sends
+    /// nothing). The new message pane's Send.
+    OpenDmAndSend {
+        users: Vec<String>,
+        text: String,
+    },
+    /// Sent by [`Core::flush_drafts`]: writes pending drafts, then acknowledges the ticket.
+    /// Only the core can make a ticket.
+    #[doc(hidden)]
+    FlushDrafts(FlushTicket),
+    /// Demo only: emits the next simulated event at once, live or not (tests and scene snaps).
+    /// Other sources ignore it.
+    #[cfg(feature = "test-support")]
+    DemoTick,
+}

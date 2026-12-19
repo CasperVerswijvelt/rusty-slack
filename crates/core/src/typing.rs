@@ -1,7 +1,7 @@
 //! Typing: who is typing where (in), and our own throttled `typing` frames (out).
 
 use crate::model::Model;
-use crate::realtime::fetch_authors;
+use crate::realtime_messages::fetch_authors;
 use crate::source::SlackSource;
 use crate::sync::{Ctx, ViewState};
 use slack_api::OutFrame;

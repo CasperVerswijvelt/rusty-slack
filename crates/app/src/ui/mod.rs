@@ -2,6 +2,7 @@
 
 mod avatar;
 mod channel_browser;
+mod channel_header;
 mod clickable;
 mod composer;
 mod edit_flow;
@@ -14,6 +15,7 @@ mod keys;
 mod media;
 mod menu;
 mod message_actions;
+mod message_parts;
 mod messages;
 mod modal;
 pub mod motion;

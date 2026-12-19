@@ -18,6 +18,7 @@ mod notify;
 mod presence;
 mod read_state;
 mod realtime;
+mod realtime_messages;
 mod realtime_sections;
 mod rows;
 mod saved;
