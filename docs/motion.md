@@ -29,6 +29,8 @@ Casper's motion rules were written for a mobile app. They are adapted here to a 
 | `MEDIUM` | 250 ms | content swaps and size changes (panels) |
 | `HALF_MEDIUM` | 125 ms | one leg of a swap (out or in) |
 
+Holds are not motion and are not durations of movement, but they time one: `HIGHLIGHT_HOLD` (2 s) is how long the tint of a message jumped to from a search stays whole before it fades out over `MEDIUM` (a delayed opacity animation, so Rune plays it and tells `on_anim_complete` when it ends). `ENTRANCE` (375 ms) is how long a pane opening and the swap of its content take to land; the hold starts after it. Like `SNAP_SETTLE` they live in `motion.rs` and are named so the rules test finds no literal elsewhere. The jump scrolls the row to the middle at once (an instant scroll, not an animation).
+
 | Curve | Easing | Use |
 |---|---|---|
 | `CURVE` | cubic (0.2, 0, 0, 1), emphasized | swaps and sizes |

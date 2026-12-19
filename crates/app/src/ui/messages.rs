@@ -214,7 +214,12 @@ fn body_content(v: &ViewState, t: &Theme) -> (&'static str, El) {
         .w_full()
         .grow(1.0)
         .key(LIST_KEY)
-        .scroll(ScrollSpec::stick_bottom())
+        // A jumped window with newer messages does not stick to its end: the pages loaded
+        // there land below the reader without moving the view.
+        .scroll(ScrollSpec {
+            stick_bottom: !v.has_newer,
+        })
+        .on_mount(|s: &mut State, tx: &mut Tx| s.flash_list_mounted(Pane::Channel, tx))
         // Reports on a change only, and never rebuilds the view.
         .on_at_bottom_if(|s: &mut State, at| {
             s.list_at_bottom(at);
@@ -225,6 +230,7 @@ fn body_content(v: &ViewState, t: &Theme) -> (&'static str, El) {
         // asks for the next one.
         .on_scroll_offset_state(|s: &mut State, pos: ScrollPos, tx: &mut Tx| {
             s.list_near_top(pos.offset[1] < LOAD_OLDER_DISTANCE);
+            s.list_at_end(pos.max[1] > 0.0 && pos.offset[1] >= pos.max[1] - LOAD_NEWER_DISTANCE);
             tx.live_only();
         })
         .child(
@@ -370,6 +376,7 @@ pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
     } else {
         backdrop.group_fill(t.row_hover)
     };
+    let tint = super::jump::tint(s, pane, &m.ts, t);
     let mut line = row()
         .w_full()
         .items_start()
@@ -380,6 +387,7 @@ pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
         .hover_group()
         .hover_motion(fade, fade)
         .child(backdrop)
+        .children(tint)
         .child(lead)
         .child(text_col)
         .children(message_actions::toolbar(s, m, t, pane));

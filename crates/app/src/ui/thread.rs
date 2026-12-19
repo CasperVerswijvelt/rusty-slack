@@ -5,7 +5,7 @@
 use super::{
     Pane, State, clickable::clickable, composer, icons, messages, switcher::fade_through, theme::*,
 };
-use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, col, el, icon, row, spacer, text};
+use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, Tx, col, el, icon, row, spacer, text};
 use slack_core::{ThreadView, reply_label};
 use std::borrow::Cow;
 
@@ -83,7 +83,7 @@ fn body(s: &State, thread: &ThreadView, t: &Theme) -> El {
     fade_through(id, content).w_full().grow(1.0).min_h(0.0)
 }
 
-fn row_key(ts: &str) -> String {
+pub(super) fn row_key(ts: &str) -> String {
     format!("thread-{ts}")
 }
 
@@ -98,6 +98,7 @@ fn list(root: &str, count: usize, t: &Theme) -> El {
         .grow(1.0)
         .key(list_key(root))
         .scroll(ScrollSpec::stick_bottom())
+        .on_mount(|s: &mut State, tx: &mut Tx| s.flash_list_mounted(Pane::Thread, tx))
         .child(
             col()
                 .key("thread-rows")

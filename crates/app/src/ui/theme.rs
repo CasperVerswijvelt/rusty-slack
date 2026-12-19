@@ -127,6 +127,8 @@ pub const NEW_DIVIDER_RADIUS: f32 = z(3.2);
 pub const NEW_DIVIDER_RIGHT: f32 = z(6.4);
 /// Older messages load when the list is within about one screen of its top (D20).
 pub const LOAD_OLDER_DISTANCE: f32 = 800.0;
+/// A jumped window asks for its next newer page when the list comes this close to its end.
+pub const LOAD_NEWER_DISTANCE: f32 = 400.0;
 
 // Thread side pane ("Thread side pane"). Widths are the doc column, so they come out as 400 default,
 // 320 minimum and 720 maximum at the 100% build.
@@ -502,6 +504,8 @@ tokens! {
     tile_bg: Tok::solid(0xf2f2f2, 0x2e3034),
     /// Message row under the pointer: F `surf-pry` over the pane.
     row_hover: Tok { light: 0x1d1c1d0f, dark: 0xf8f8f80f },
+    /// The tint of a message jumped to from a search: the editing row's yellow.
+    row_flash: Tok { light: 0xf2c74433, dark: 0xf2c74433 },
     /// The 4 px halo around a focused edit field: `accent_blue` at 30%.
     accent_halo: Tok { light: 0x1264a34d, dark: 0x0a77a74d },
     /// Message row being edited: F yellow at 20%.

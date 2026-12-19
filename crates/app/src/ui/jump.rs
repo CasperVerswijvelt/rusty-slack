@@ -1,0 +1,210 @@
+//! Jumping to a message from a search result: scrolling the message to the middle of its list,
+//! the tint that holds and fades, and loading newer messages at the end of a jumped window.
+//! What is highlighted, and whether newer messages exist, is `slack_core` (`ViewState::highlight`,
+//! `thread_highlight`, `has_newer`); this scrolls, draws and reports the flash's end.
+
+use super::{Pane, State, motion::Motion, theme::Theme};
+use rune::{El, Tx, el};
+use slack_core::Command;
+
+/// The tint's animation tokens: which pane's fade finished.
+const TOKEN_CHANNEL: u64 = 1;
+const TOKEN_THREAD: u64 = 2;
+
+/// One pane's flash, from the highlight the view carries to the end of the fade.
+#[derive(Default)]
+struct PaneFlash {
+    /// The highlighted message, as the view last said.
+    ts: Option<String>,
+    /// The list mounted and the row was centred.
+    centred: bool,
+    /// The tint is drawn and told to fade.
+    fading: bool,
+    /// The fade ended (or the list came back after it began): nothing left to show.
+    done: bool,
+}
+
+/// What the UI keeps of a jump, per workspace.
+#[derive(Default)]
+pub(super) struct Flash {
+    panes: [PaneFlash; 2],
+    /// The last message of the list the newer page was last asked after: one request per page.
+    newer_asked: Option<String>,
+}
+
+fn slot(pane: Pane) -> usize {
+    match pane {
+        Pane::Channel => 0,
+        Pane::Thread => 1,
+    }
+}
+
+impl State {
+    /// The view changed: a new highlight starts a new flash. Called before the view is stored.
+    pub(super) fn flash_view_taken(&mut self, next: &slack_core::ViewState) {
+        let ids = [
+            next.highlight
+                .as_ref()
+                .filter(|(c, _)| next.selected.as_deref() == Some(c))
+                .map(|(_, ts)| ts.clone()),
+            next.thread_highlight
+                .clone()
+                .filter(|_| next.thread.is_some()),
+        ];
+        for (p, id) in self.flash.panes.iter_mut().zip(ids) {
+            if p.ts != id {
+                *p = PaneFlash {
+                    ts: id,
+                    ..PaneFlash::default()
+                };
+            }
+        }
+        if next.selected != self.view.selected {
+            self.flash.newer_asked = None;
+        }
+    }
+
+    /// The highlighted message of `pane` when its row is in the list.
+    fn flash_row(&self, pane: Pane) -> Option<&str> {
+        let ts = self.flash.panes[slot(pane)].ts.as_deref()?;
+        let rows = match pane {
+            Pane::Channel => &self.view.messages,
+            Pane::Thread => &self.view.thread.as_ref()?.rows,
+        };
+        rows.iter().any(|m| m.ts == ts).then_some(ts)
+    }
+
+    /// The channel list is being placed: its rows are not where the user left them, so the near
+    /// top report waits (it would load older rows for a list that is about to be scrolled).
+    pub(super) fn flash_centring(&self) -> bool {
+        self.flash_row(Pane::Channel).is_some() && !self.flash.panes[0].centred
+    }
+
+    /// `pane`'s list mounted: scrolls the highlighted row to the middle, once per flash. A list
+    /// that mounts again after that has lost its tint: the flash is over.
+    pub(super) fn flash_list_mounted(&mut self, pane: Pane, tx: &mut Tx) {
+        let Some(ts) = self.flash_row(pane).map(str::to_string) else {
+            return;
+        };
+        // The lists share the key `list` (the swap names its content), so each is found by the
+        // element around it.
+        let (scope, key) = match pane {
+            Pane::Channel => (
+                format!(
+                    "channel-{}",
+                    self.view.selected.as_deref().unwrap_or_default()
+                ),
+                ts,
+            ),
+            Pane::Thread => ("thread".to_string(), super::thread::row_key(&ts)),
+        };
+        let p = &mut self.flash.panes[slot(pane)];
+        if p.centred {
+            self.flash_finished(pane);
+        } else {
+            p.centred = true;
+            // A list that sticks to its end would take the row back down.
+            tx.release_stick_bottom(key.clone());
+            tx.scroll_center_in_instant(scope, key);
+        }
+    }
+
+    /// The tint of `pane` ended its fade.
+    fn flash_finished(&mut self, pane: Pane) {
+        self.flash.panes[slot(pane)].done = true;
+        let pending = [
+            (self.view.highlight.is_some(), Pane::Channel),
+            (self.view.thread_highlight.is_some(), Pane::Thread),
+        ]
+        .into_iter()
+        .any(|(set, p)| set && !self.flash.panes[slot(p)].done);
+        if !pending {
+            self.command(Command::ClearHighlight);
+        }
+    }
+
+    /// The list's offset reached, or left, its end. At the end of a jumped window the next newer
+    /// page loads, once per page (a failed one asks again after the list left its end).
+    pub(super) fn list_at_end(&mut self, end: bool) {
+        if !end {
+            self.flash.newer_asked = None;
+        } else if !self.flash_centring() {
+            self.load_newer_if_needed();
+        }
+    }
+
+    fn load_newer_if_needed(&mut self) {
+        if !self.view.has_newer {
+            return;
+        }
+        let (Some(channel), Some(last)) = (
+            self.view.selected.clone(),
+            self.view.messages.last().map(|m| m.ts.clone()),
+        ) else {
+            return;
+        };
+        if self.flash.newer_asked.as_ref() != Some(&last) {
+            self.flash.newer_asked = Some(last);
+            self.command(Command::LoadNewer { channel });
+        }
+    }
+
+    /// A result was clicked: opens the message in its conversation and closes the results.
+    pub(super) fn jump_to_message(
+        &mut self,
+        channel: String,
+        ts: String,
+        thread_ts: Option<String>,
+    ) {
+        self.command(Command::JumpToMessage {
+            channel,
+            ts,
+            thread_ts,
+        });
+        self.command(Command::CloseSearch);
+    }
+}
+
+/// The tint under message `ts` of `pane` while it is the highlighted one: Slack's yellow, drawn
+/// whole from the start and faded out after `Motion::HIGHLIGHT_HOLD`.
+pub(super) fn tint(s: &State, pane: Pane, ts: &str, t: &Theme) -> Option<El> {
+    let p = &s.flash.panes[slot(pane)];
+    if p.ts.as_deref() != Some(ts) || p.done {
+        return None;
+    }
+    let token = match pane {
+        Pane::Channel => TOKEN_CHANNEL,
+        Pane::Thread => TOKEN_THREAD,
+    };
+    Some(
+        el().key("flash")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .fill(t.row_flash)
+            .opacity(if p.fading { 0.0 } else { 1.0 })
+            .opacity_motion(Motion::flash(token))
+            // The fade starts once the whole tint was seen: a change committed while it mounts,
+            // or inside a pane still opening, would skip the transition (and its delay).
+            .on_mount(move |s: &mut State, tx: &mut Tx| {
+                if let Some(ts) = s.flash.panes[slot(pane)].ts.clone() {
+                    arm(tx, pane, ts, tx.clock());
+                }
+            })
+            .on_anim_complete(move |s: &mut State, tok: u64, finished: bool, _: &mut Tx| {
+                if finished && tok == token {
+                    s.flash_finished(pane);
+                }
+            }),
+    )
+}
+
+/// Starts `pane`'s fade for the tint of message `ts` once `Motion::ENTRANCE` has passed since
+/// `since` (the clock when it mounted), checked after each presented frame.
+fn arm(tx: &mut Tx, pane: Pane, ts: String, since: f64) {
+    tx.after_presented(move |s: &mut State, _, tx: &mut Tx| {
+        if tx.clock() - since < Motion::ENTRANCE.as_secs_f64() {
+            arm(tx, pane, ts, since);
+        } else if s.flash.panes[slot(pane)].ts.as_deref() == Some(ts.as_str()) {
+            s.flash.panes[slot(pane)].fading = true;
+        }
+    });
+}

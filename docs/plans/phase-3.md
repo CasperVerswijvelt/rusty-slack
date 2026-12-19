@@ -174,7 +174,7 @@ Files: new `crates/app/src/ui/search.rs`, `ui/mod.rs` (keys, title bar), `ui/mes
 - Results replace the message pane (thread pane closes): header `Search results for "<query>"`, count "N results", rows with channel label, author, time, avatar, text with highlights (bold on a yellow tint as Slack). Loading and error states through the switcher fade. Scrolling to the end loads the next page. Esc or the X closes results and returns to the conversation.
 Tests: `cmd_f_prefills_in_channel`, `enter_runs_search_and_shows_results`, `modifier_hint_inserts_prefix`, `results_page_appends_on_scroll_end`, `esc_closes_results`.
 
-### [ ] T10 app: jump to a message from search
+### [x] T10 app: jump to a message from search
 Depends: T9.
 Files: `ui/search.rs`, `ui/messages.rs`, `ui/thread.rs`, `ui/motion.rs` (new hold token), app tests.
 - Clicking a result sends `Command::JumpToMessage`, closes results, scrolls the highlighted row to the vertical centre, the row gets the Slack highlight tint that holds `Motion::HIGHLIGHT_HOLD` (2 s) and fades out over MEDIUM. A reply opens the thread pane with the reply highlighted.
@@ -279,6 +279,11 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T9: the field at rest is the measured translucent pill; focused it takes the pane colour with dark text (Slack's look, derived). Placeholder white at 70%. Search hit tint `search_hit` is Slack yellow (`#f2c744`) at 40% (25% in dark), bold. Alt: reuse `highlight_yellow` (too pale). Cost: one token.
 - T9: result rows are plain, not clickable, until T10 adds the jump (a row with no action would render dimmed). `SearchView` gains `page` (the next page and the retry of a failed one are `page + 1`) and `count_label()`; core `search_hints` and `ViewState::search_prefill` decide the dropdown and Cmd+F text (group DMs prefill nothing).
 - T9: the title bar's left stretch is keyed `title-drag` (the field covers the old click target in tests).
+- T10: Rune's `Tx::scroll_center_in_instant` mounts the virtual row from the list's estimates and places it again from its layout in the same frame, so the app only calls it when the list mounts (`on_mount`). Measured error against the list's centre: under 1 px (headless, demo). Alt: scroll to an offset computed from the estimate, then correct. Cost: our own correction code.
+- T10: a jumped list with newer messages does not stick to its end (`stick_bottom` off while `has_newer`), so a page landing below never moves the view; it sticks again at the latest. The next newer page is asked when the offset is within 400 px of the end (`LOAD_NEWER_DISTANCE`), once per last message. Alt: only at the very end. Cost: a visible wait.
+- T10: the tint is Slack's yellow at 20% (`row_flash`, the editing row's colour). It holds `HIGHLIGHT_HOLD` from `Motion::ENTRANCE` (375 ms) after its list mounted, so it is seen whole: Rune lands an animation inside a pane that is still opening at once. Then it fades over MEDIUM, and `ClearHighlight` is sent when every tint of the jump (channel row, and the thread reply) ended. Reduce Motion keeps the fade (an opacity change). Alt: start the hold at mount. Cost: a pane opening eats its hold.
+- T10: the hold starts from `after_presented` callbacks (the host answers them each frame; headless tests and scenes answer them by hand), not from a state change in the mounting frame, which Rune would draw already faded.
+- T10: a click on a result sends `JumpToMessage` then `CloseSearch`; the field keeps its text. A list that mounts again after its jump started (results opened and closed) ends the flash at once and is not centred again. Search results hover with `row_hover`.
 
 ## Rulings and notes
 

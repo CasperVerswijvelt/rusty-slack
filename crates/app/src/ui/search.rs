@@ -520,19 +520,27 @@ fn result(s: &State, r: &SearchRow, t: &Theme) -> El {
             .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
             .color(t.text_strong),
     );
-    col()
-        .w_full()
-        .px(GUTTER)
-        .pt(SEARCH_ROW_PAD_TOP)
-        .pb(SEARCH_ROW_PAD_BOTTOM)
-        .gap(SEARCH_ROW_GAP)
-        .child(place)
-        .child(
-            row()
-                .w_full()
-                .items_start()
-                .gap(AVATAR_GAP)
-                .child(lead)
-                .child(col().grow(1.0).shrink().child(who).child(body)),
-        )
+    let (channel, ts, thread_ts) = (r.channel_id.clone(), r.ts.clone(), r.thread_ts.clone());
+    clickable(
+        col()
+            .w_full()
+            .px(GUTTER)
+            .pt(SEARCH_ROW_PAD_TOP)
+            .pb(SEARCH_ROW_PAD_BOTTOM)
+            .gap(SEARCH_ROW_GAP)
+            .child(place)
+            .child(
+                row()
+                    .w_full()
+                    .items_start()
+                    .gap(AVATAR_GAP)
+                    .child(lead)
+                    .child(col().grow(1.0).shrink().child(who).child(body)),
+            ),
+        t.row_hover,
+        Some(move |s: &mut State| {
+            s.jump_to_message(channel.clone(), ts.clone(), thread_ts.clone())
+        }),
+    )
+    .w_full()
 }
