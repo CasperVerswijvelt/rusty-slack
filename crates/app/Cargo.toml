@@ -10,7 +10,9 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
-rune.workspace = true
+# `tooling`: release builds keep `--snap` and the other headless flags (without it Rune ignores
+# them and opens a window).
+rune = { workspace = true, features = ["tooling"] }
 rune-kit.workspace = true
 rune-notify.workspace = true
 slack-core.workspace = true

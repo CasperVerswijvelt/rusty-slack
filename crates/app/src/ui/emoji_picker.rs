@@ -372,7 +372,8 @@ fn tab_row(p: &Picker, searching: bool, t: &Theme) -> El {
         .w_full()
         .h(PICKER_TAB_H)
         .px(PICKER_PAD_X)
-        .center_y()
+        // Centred: the tabs do not fill the inner width, so equal insets left and right.
+        .center()
         .children(p.groups.iter().enumerate().map(|(i, g)| {
             let jump = (!searching).then(|| {
                 let y = section_offset(&p.rows, i);

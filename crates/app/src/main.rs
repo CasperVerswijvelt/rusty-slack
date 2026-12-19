@@ -1,12 +1,21 @@
 //! Rune UI only: draws `slack-core` view data and sends commands.
 
 use rune::{App, AppSpec};
-use rusty_slack::{notify, system_tz, ui};
+use rusty_slack::{notify, startup, system_tz, ui};
 use slack_auth::KeychainStore;
 use slack_core::Source;
 
 fn main() {
-    let demo = std::env::var_os("RUSTY_SLACK_DEMO").is_some_and(|v| v == "1");
+    let demo = match startup::demo_selected(
+        |k| std::env::var_os(k),
+        &std::env::args().collect::<Vec<_>>(),
+    ) {
+        Ok(demo) => demo,
+        Err(e) => {
+            eprintln!("rusty-slack: {e}");
+            std::process::exit(2);
+        }
+    };
     // Simulated demo events: on unless "0".
     let live = std::env::var_os("RUSTY_SLACK_DEMO_LIVE").is_none_or(|v| v != "0");
     let app = App::new(AppSpec {
