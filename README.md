@@ -28,8 +28,12 @@ Demo data, no real account.
 - mrkdwn formatting
 - Dark and light
 - A local cache for an instant start
+- Search with modifiers, and jump to a result in context
+- Multiple workspaces
+- Presence dots and typing indicators
+- Windows and Linux builds (CI only, not yet run by hand)
 
-Coming: images, files, avatars, animated custom emoji, notifications, Cmd+K, drafts, zoom and themes (in progress). Then search, multiple workspaces, Windows and Linux.
+Coming: images, files, avatars, animated custom emoji, notifications, Cmd+K, drafts, zoom and themes (in progress).
 
 ## Tech stack
 

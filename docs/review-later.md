@@ -49,6 +49,75 @@ Defaults taken while Casper was away ("Even after phase 1, just keep going and t
 - Phase 2 · Core drops the `t` file token query from file and avatar URLs before storage; group DM rows get no avatar; cache schema is bumped for avatars, files, custom emoji and recents (disposable) · alt: keep tokens · cost: none.
 - Phase 2 · `tooling` is off in default release builds; the app cargo feature `snap` enables it for release snaps; release `--snap` without it fails fast; the startup guard refuses every Rune tooling flag and `RUNE_INSPECT_*` without demo, and such a run is headless · alt: tooling always on in release with a full guard · cost: one feature flag.
 
+## Phase 3 defaults
+
+Taken while Casper was away, grouped by area.
+
+### Search
+
+- Phase 3 · Search uses the documented `search.messages` only, by relevance, 20 per page, sent as a form POST with the token in the body; no file, channel or people tabs · alt: `search.modules` after a probe, or GET · cost: a new source method and tabs; GET puts the token in URLs.
+- Phase 3 · Results open on Enter, not live; the dropdown shows on focus (five modifiers, plus people and channels for a plain word) and hints are picked by click only · alt: live results, keyboard selection · cost: debounce and more calls, a selection index.
+- Phase 3 · Cmd+G opens search, Cmd+F prefills `in:#channel ` (group DMs nothing), Cmd+K stays the switcher; Enter drops the field's focus; Esc closes the dropdown, clears the text, then leaves the field · alt: other keys or a different Esc ladder · cost: small.
+- Phase 3 · A `from:` or `in:@` name matches the handle, display or real name of users in memory (any case, lowest id on a tie) and goes as `<@U1>`; an unmatched one goes as typed · alt: every cached user · cost: a store query by name.
+- Phase 3 · `during:<month>` without a year counts the current month as begun, later months are last year; `-before:`, `-after:`, `-on:`, `-during:` stay words; `has:` accepts any value and an unknown one matches nothing locally · alt: strictly past months · cost: one comparison.
+- Phase 3 · Highlights map onto spans by finding each highlighted word in the parsed text; a word only inside markup (link address, mention id) highlights nothing · alt: an offset map inside the mrkdwn parser · cost: a parser change.
+- Phase 3 · A result outside the sidebar is labelled from the match ("#name", the DM person, group handles from the `mpdm-` name); a later page is asked only after the last one finished; a failed search shows "Couldn't search. Try again." on the search only · alt: `conversations.info` · cost: a new source method.
+- Phase 3 · Result stamps follow the message clock, 24-hour ("Dec 14th at 16:28"; rows "14:05" and "December 14, 2026") in the core zone · alt: a 12/24 preference, Slack's "Today" and "Yesterday" · cost: a setting and call sites, a clock in the row builder.
+- Phase 3 · Demo search scans an index of the demo store built at the first search (about 0.25 s in debug) and demo pins are `Profile.pins` outside the pinned data · alt: none · cost: none.
+- Phase 3 · A result click sends `JumpToMessage` then `CloseSearch` and the field keeps its text; result rows hover with `row_hover` · alt: clear the field, a stronger hover or a "Jump" affordance · cost: one line, one token.
+
+### Jump
+
+- Phase 3 · A jump loads 25 messages before and 25 after; the row gets a yellow tint at 20% that holds `HIGHLIGHT_HOLD` (2 s) from the moment its list is presented (after `Motion::ENTRANCE` for an opening pane), then fades over MEDIUM; Reduce Motion keeps the fade; mention chips on it use `mention_flash` · alt: no flash, hold from mount · cost: one token; a pane opening eats its hold.
+- Phase 3 · A jump selects the conversation at once with no rows until the window answers; a failed window falls back to the cached latest page and the error status · alt: keep the old view until the answer · cost: a navigation counter.
+- Phase 3 · A reply jump centres the channel window on its parent and flashes the reply in the thread (`ViewState.thread_highlight`); thread to thread fades through (`docs/motion.md`) · alt: a field on `ThreadView` · cost: none.
+- Phase 3 · A conversation missing from the sidebar is named from the open search's match (else "#<id>"), never joins the sidebar and ends when another conversation opens · alt: `conversations.info` · cost: a new source method.
+- Phase 3 · While a jumped window has newer messages, latest-page refetches write the cache only and live messages wait; Esc marks read up to the last loaded message; newer pages hold 100; older pages of a jumped window are not cached; opening it from the sidebar goes back to its latest; a refetch that overlaps the window joins it · alt: a refresh leaves the jump · cost: one branch in `fetch_history`.
+- Phase 3 · Which end of a `history_range` over `limit` Slack answers is unprobed; the code handles both (2 or 3 calls, at most 12, bounds halving) and past 12 the conversation silently shows its latest messages · alt: probe Slack's order once and page one way, a notice "Couldn't load messages after this one" · cost: a probe run with Casper's session then deleting the halving branch; a view flag and copy.
+- Phase 3 · A jumped list does not stick to its end while newer messages exist and asks the next page within 400 px of the end (`LOAD_NEWER_DISTANCE`) · alt: only at the very end · cost: a visible wait.
+- Phase 3 · Scrolling to the row uses Rune's `scroll_center_in_instant` once on mount (error under 1 px headless); a list that mounts again after its jump started ends the flash at once · alt: our own offset estimate and correction · cost: correction code.
+
+### Workspaces
+
+- Phase 3 · Rail: every workspace tile stacked at the top (pitch 38), "+" under the last, Home and the rest below; Slack's real multi-workspace rail was not measured · alt: one tile with an expandable switcher · cost: rail layout only.
+- Phase 3 · The active tile never shows a dot or badge, as Slack; others show a white 8 px dot (12 with its ring) or a red `danger` count badge capped "99+", the badge wins · alt: aubergine badge, dot on the active tile · cost: one token, one condition.
+- Phase 3 · Clicking the active tile opens the workspace menu (name, url, Sign out with confirm); a switch closes the menu and the confirm; rail keys do nothing under a modal; after a sign-out the workspace now at that index takes over · alt: a context menu · cost: small.
+- Phase 3 · Sign out is local only: the platform store item, `sessions.json` entry and cache file go, Slack's session is not revoked (`auth.signout` not called); a failed store delete still signs out and the session returns at next launch · alt: revoke too · cost: one API call, which also ends the browser session.
+- Phase 3 · A signed-out tile from an auth failure shows dimmed with "Sign in again", which runs the same helper as "+" (every team it returns is added, the first becomes active); "+" is disabled in demo, snap, under `CLAUDECODE` and while the helper runs · alt: a per-team re-sign-in · cost: helper arguments.
+- Phase 3 · A failed sign-in or add shows one fixed sentence, "Couldn't sign in. Try again.", as a red banner with Dismiss over the main view; a cancel is silent · alt: a toast, detail text · cost: one flag.
+- Phase 3 · The active workspace is remembered in `settings.json` (not in demo or snap) · alt: always the first · cost: none.
+- Phase 3 · With more than one workspace signed in, a notification body is `<workspace>: <body>` since `rune-notify` has no subtitle; a click switches workspace first · alt: a native subtitle in `rune-notify`, a title prefix · cost: one format in `notify.rs`.
+- Phase 3 · `SessionStore::load(team)` reads one team's secret; each core loads its own on its thread · alt: `load_all` per core · cost: one trait method.
+- Phase 3 · The team icon is cached in the workspace table (schema 7) and is None when only `image_34` exists (initials drawn) · alt: memory only, fall back to `image_34` · cost: one column, one key.
+- Phase 3 · `Status::SignedOut { by_user }`: after a user sign-out the core ignores commands; from `Core::start(Source::Session)` it changes memory only · alt: an error status · cost: one branch.
+- Phase 3 · Each workspace owns its image handles over one shared decoder cache, so the decoded-size budget is per workspace · alt: one map keyed by team and media key · cost: budget split in `media.rs`.
+- Phase 3 · Second demo workspace "Northwind Labs" (invented name): ticks every 9 s (main 5 s), avatars `demo:avatar-6..12`, shared custom emoji, generated team icons for both demo teams, host `<team id>.slack.com` · alt: its own emoji set · cost: a profile field.
+
+### Presence and typing
+
+- Phase 3 · Presence is subscribed for self and open DM peers only (cap 500, over it the most recently active, ids sorted); dots on DM rows, DM header, switcher DM rows and the rail self avatar, never on message avatars (as Slack); away is a hollow ring; colour is the measured `presence_active` · alt: message avatars too, sidebar order for the cap · cost: subscription growth, one sort.
+- Phase 3 · Typing expires 6 s after the last event (undocumented); lines "X is typing", "X and Y are typing", "Several people are typing"; a not yet known user shows "Someone"; a thread uses the event's `thread_ts` when present, else the channel · alt: hide until named · cost: one fallback.
+- Phase 3 · Our typing frames go out at most one per 3 s per conversation (documented), only while connected and for a non-empty edit; a frame that could not be sent starts no throttle · alt: none · cost: none.
+- Phase 3 · Demo presence: you active, every second other user away, each live tick flips the next one; typing shows 2 s before the live ticker's plain message in the open conversation only, and the message lands where the typing showed · alt: typing before every message · cost: planning each event ahead.
+- Phase 3 · Muted conversations never notify, DMs included, not even for mentions; the row is dimmed (text only, 50%), not bold, and keeps its mention badge; muted is the union of `muted_channels` and `all_notifications_prefs` (shapes unprobed), cached in a `muted` table (schema 8) · alt: mentions still notify, memory only (a muted row shows bold until sync) · cost: one rule, a table.
+- Phase 3 · A sync keeps boot's mute lists unless a mute `pref_change` came in while it ran (one generation counter); a `pref_change` replaces only its own list, an unreadable value changes nothing · alt: per-pref generations · cost: a counter per pref.
+- Phase 3 · A muted row has `unread` false and `muted` true, so "unread" in the view means drawn as unread · alt: raw `unread` plus a `bold` flag · cost: one field.
+- Phase 3 · `im_created` and `mpim_joined` queue a follow-up sync even while one runs; `im_close` and `mpim_close` (undocumented, parsed alike) hide the DM until a sync lists it open, `im_open` or a new message; a close for the open conversation keeps its row until another opens · alt: `conversations.info`, hide at once · cost: more syncs on reconnect bursts, a blank header title.
+- Phase 3 · The demo mutes #random (3 mentions) in the main workspace and #lab-notes in Northwind, and #firehose gets one mention of you near its end · alt: none · cost: none.
+
+### Platforms
+
+- Phase 3 · Windows and Linux use keyring `windows-native` and `sync-secret-service` with `crypto-rust` (no OpenSSL to install); CI builds and tests there, nothing is run interactively · alt: `crypto-openssl` · cost: one feature name.
+- Phase 3 · Windows downloads get no Mark of the Web (quarantine is a macOS-only no-op elsewhere) · alt: write the `Zone.Identifier` stream · cost: one cfg'd function.
+- Phase 3 · CI has no GPU skip switch (no test needed one, UI tests use the CPU painter), skips snaps with `RUSTY_SLACK_SKIP_SNAP=1`, and runs `scripts/gate full` with `cargo test --no-fail-fast`, on `workflow_dispatch` too, with `Swatinem/rust-cache` pinned to a commit and a 60 min timeout · alt: a skip helper, stop at the first failure · cost: a helper and an env line, one flag.
+
+### Look
+
+- Phase 3 · Self mentions, `@here`, `@channel` and `@everyone` (`Span::Broadcast`) keep the yellow tint, light fill `#fffae0`; other users' and channel mentions get the link colour at 15% alpha · alt: none · cost: tokens.
+- Phase 3 · The typing line row is always reserved under the composer (channel 19.5 px, thread 18.75 px, so the thread composer's bottom space is not the measured 9.6) and fades out over SHORT · alt: a tighter line that clips nothing · cost: a few px less reply list height.
+- Phase 3 · The title-bar field at rest is the measured translucent pill, placeholder white at 70%; focused it takes the pane colour with dark text (derived); `search_hit` is Slack yellow `#f2c744` at 40% (25% dark), bold; the field already draws at weight 400 · alt: reuse `highlight_yellow` (too pale) · cost: one token.
+- Phase 3 · The rail self avatar has no initial (core has no own name), a plain tile until the image loads; the DM header dot sits left of the title, 9 across, no gutter ring · alt: none · cost: none.
+
 ## Live check (deferred phase-close check)
 
 Try these with your real account, on your Mac:
@@ -76,4 +145,16 @@ On your real account, with `scripts/run`:
 8. Emoji picker: tabs jump to sections, the custom section shows, hovering shows the name.
 9. Scroll a channel with many images at 120 Hz.
 
-Follow-up issues: #9, #10, #11, #12, #13, #14, #15, #16, #17, #18
+## Phase 3 live check
+
+Agents never touched your workspace, so everything live below is unverified against real Slack.
+
+1. Search with modifiers (`in:`, `from:`, `before:`, `has:`, quotes, `-`); Cmd+F, Cmd+G and Esc.
+2. Jump from a result, including one 500+ messages back with no gap (Slack's history order is unprobed; the code handles both orders). The 2 s highlight hold and fade, and thread to thread now fading through.
+3. Two workspaces with a real second sign-in: switch with Cmd+1..9 and Ctrl+Tab, sign out, notifications from both.
+4. Presence dots and the away ring.
+5. Typing both ways.
+6. A muted channel: dimmed, no notification.
+7. Windows and Linux smoke runs: build, sign in, store round-trip (`docs/platforms.md` lists what is unverified).
+
+Follow-up issues: #9, #10, #11, #12, #13, #14, #15, #16, #17, #18, #19
