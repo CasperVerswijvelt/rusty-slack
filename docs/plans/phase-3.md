@@ -143,7 +143,7 @@ Interfaces:
 - #5: history responses carry a per-channel generation; a stale response is dropped.
 Tests: `search_rows_resolve_channel_author_and_highlights`, `newer_search_wins_over_older`, `search_error_is_plain_words`, `search_pages_append`, `demo_search_applies_modifiers`, `jump_loads_window_around_ts_and_sets_highlight`, `jump_to_reply_opens_thread`, `newer_pages_load_after_jump_until_latest`, `mark_read_stops_at_loaded_end_after_jump`, `stale_history_response_dropped`.
 
-### [ ] T7 app: multiple workspaces
+### [x] T7 app: multiple workspaces
 Depends: T4, T5, T6 merged.
 Files: `crates/app/src/ui/mod.rs`, `ui/rail.rs`, `ui/signin.rs`, `main.rs`, `startup.rs`, `notify.rs`, new `ui/workspace_menu.rs` if needed, app tests.
 Interfaces: `State { workspaces: Vec<Workspace>, active: usize, .. }`, `Workspace { core: Core, view: Arc<ViewState>, ..per-workspace UI state (composers, selected, thread, jump, at_bottom, reported, search) }`. Global: theme, zoom, prefs, switcher, notifier, sidebar width.
@@ -235,6 +235,7 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T4b: the second demo ticks every 9 s (main 5 s), its users take avatars `demo:avatar-6..12` (two more avatar colours, so all 13 differ), and it shares the main demo's custom emoji. Alt: its own emoji set. Cost: a profile field.
 - T4b: both demo teams get a generated icon `demo:team-<id>` in cache and userBoot, so the main demo's `workspace_icon` is now set (the app draws none until T7). Alt: initials for the main demo. Cost: one line.
 - T7a: each workspace owns its image handles (`Media`), sharing one decoder cache, instead of one map keyed by team id plus media key (no per-draw key allocation). The decoded-size budget is per workspace. `State` derefs to the active workspace's `WsUi`. Alt: one map with a team-keyed pair. Cost: budget split in `media.rs`.
+- T7c: `rune-notify` has no subtitle, so a notification from one of several workspaces gets the body `<workspace>: <body>` (core sets `Notification.subtitle`). Alt: a native subtitle in rune-notify. Cost: one format in `notify.rs`. Every sign-in failure shows one fixed sentence (the old `NotFinished` text too). Alt: keep that sentence. Cost: one match arm.
 - T7b: red count badge uses `danger` (not the aubergine `badge_bg`), text capped at "99+" (`count_label`). Unread dot is 8 white plus a 2 ring outside it (12 across). Tile pitch 38 and the dot are derived; Home and the rail items follow the tile stack (they sit lower than before). Alt: aubergine badge. Cost: one token.
 - T7b: `rail::view` takes a fourth argument `can_add` (the "+" renders disabled in demo, snap, under `CLAUDECODE` and while the helper runs). Alt: the rail reads `State`. Cost: one parameter.
 - T7b: "Sign in again" runs the same helper as "+" (the helper picks the team; same team replaces). Every team the helper returns is added, the first one active. Alt: a per-team re-sign-in. Cost: helper arguments.

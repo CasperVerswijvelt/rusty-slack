@@ -147,6 +147,19 @@ fn click_for_unknown_team_does_nothing() {
 }
 
 #[test]
+fn notification_click_switches_workspace() {
+    let mut s = demo();
+    assert_eq!(s.workspace_teams().1, 0);
+    s.notification_clicked_in("TDEMO2", "CNWLGEN", Some("1700000000.000100"));
+    assert_eq!(s.workspace_teams().1, 1);
+    let sent = s.sent_commands();
+    assert!(sent.contains(&Command::OpenChannel("CNWLGEN".into())));
+    assert!(
+        matches!(sent.last(), Some(Command::OpenThread { channel, .. }) if channel == "CNWLGEN")
+    );
+}
+
+#[test]
 fn hidden_workspace_selected_conversation_still_notifies() {
     let notes = RecordingNotifier::default();
     let mut s = demo();
@@ -160,6 +173,15 @@ fn hidden_workspace_selected_conversation_still_notifies() {
         std::thread::sleep(Duration::from_millis(20));
         s.refresh();
     }
+    let n = notes
+        .posted()
+        .into_iter()
+        .find(|n| n.channel == "DNWL1")
+        .unwrap();
+    assert!(
+        n.subtitle.is_some(),
+        "two workspaces: the notification names its workspace"
+    );
 }
 
 #[test]

@@ -78,8 +78,13 @@ impl RealNotifier {
 impl Notifier for RealNotifier {
     fn post(&self, n: &Notification) {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        // `rune-notify` has no subtitle: the workspace name leads the body instead.
+        let body = match &n.subtitle {
+            Some(w) => format!("{w}: {}", n.body),
+            None => n.body.clone(),
+        };
         let mut note = rune_notify::Notification::new(format!("msg-{id}"), &n.title)
-            .body(&n.body)
+            .body(&body)
             .info("channel", &n.channel)
             .info("team_id", &n.team_id)
             .sound(true);

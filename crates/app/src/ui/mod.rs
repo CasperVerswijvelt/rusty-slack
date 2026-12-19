@@ -315,8 +315,8 @@ impl State {
         let dir = match (&source, data_dir()) {
             (Source::Demo { .. }, _) => PathBuf::new(),
             (_, Ok(d)) => d,
-            (_, Err(e)) => {
-                self.signin = Signin::Failed(e.to_string());
+            (_, Err(_)) => {
+                self.signin = Signin::Failed(signin::FAILED_TEXT.to_string());
                 return;
             }
         };
@@ -729,9 +729,11 @@ impl State {
 
     /// Posts what every workspace's `Core` raised since the last wake.
     fn post_notifications(&self) {
+        let count = self.workspaces.len();
         for w in &self.workspaces {
             for n in w.core.take_notifications() {
-                self.notifier.post(&n);
+                self.notifier
+                    .post(&n.named_for(&w.view.workspace_name, count));
             }
         }
     }
