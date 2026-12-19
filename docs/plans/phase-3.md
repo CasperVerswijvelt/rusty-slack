@@ -293,3 +293,4 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T7c B (docs major), fixed; T7 landed
 - T6a B, T6b B, fixed over 3 rounds (Slack history order handled both ways); T6 A
 - T8 B, fixed over 3 rounds (broadcast span, typing row height); T8 A. Light self-mention fill kept: Slack's base-hgl-3 #fffae0.
+- T9 D (sidebar open kept results up), fixed; round 2 A. 24-hour result stamp.
