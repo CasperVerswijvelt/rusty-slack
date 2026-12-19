@@ -9,10 +9,11 @@ mod threads;
 mod unreads;
 
 use super::{
-    Pane, State, clickable::clickable, messages, modal, pane_info, switcher, theme::*, toast,
+    Pane, State, avatar, clickable::clickable, icons, messages, modal, pane_info, switcher,
+    theme::*, toast,
 };
-use rune::{El, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, row, spacer, text};
-use slack_core::{Command, ViewData, ViewKind, ViewStatus};
+use rune::{El, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text};
+use slack_core::{ChannelKind, Command, ViewData, ViewKind, ViewStatus, initial};
 use std::collections::HashSet;
 
 /// What the UI keeps of the shown view, per workspace.
@@ -29,6 +30,8 @@ pub(super) struct ViewUi {
     at_end: bool,
     /// The item count the next Threads or Activity page was last asked for: one request per page.
     asked: Option<usize>,
+    /// A key was pressed in the view: only then the focused group or item shows its fill.
+    keyed: bool,
 }
 
 impl State {
@@ -67,6 +70,15 @@ impl State {
         if ev.mods != Mods::NONE || self.overlay_open() || self.search.field.focused {
             return false;
         }
+        let used = self.view_key_inner(ev, tx, &data);
+        if used {
+            self.view_ui.keyed = true;
+        }
+        used
+    }
+
+    fn view_key_inner(&mut self, ev: &KeyEvent, tx: &mut Tx, data: &slack_core::ViewData) -> bool {
+        let data = data.clone();
         match (&ev.key, data.kind) {
             (Key::Escape, ViewKind::Unreads) => {
                 self.mark_focused_group(&data);
@@ -139,27 +151,30 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         ViewKind::Activity(filter) => Some(activity::tabs(filter, t)),
         _ => None,
     };
-    let header = row()
+    let title = text(title)
+        .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))
+        .color(t.text_strong);
+    let title_row = row()
         .key("view-header")
         .w_full()
-        .h(CHANNEL_HEADER_H)
+        .h(if tabs.is_some() {
+            VIEW_TITLE_ROW_H
+        } else {
+            VIEW_HEADER_H
+        })
         .center_y()
         .px(CHANNEL_TITLE_INSET)
         .gap(SEARCH_HEADER_GAP)
-        .child(
-            text(title)
-                .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))
-                .color(t.text_strong),
-        )
+        .child(title)
         .child(spacer())
         .children(action);
     let content = col()
         .w_full()
         .h_full()
         .fill(t.pane_bg)
-        .child(header)
-        .child(el().w_full().h(HAIRLINE).fill(t.divider))
+        .child(title_row)
         .children(tabs)
+        .child(el().w_full().h(HAIRLINE).fill(t.divider))
         .child(
             switcher::fade_through(id, body)
                 .w_full()
@@ -173,6 +188,26 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             .w_full()
             .h_full(),
     )
+}
+
+/// A heading in 15 px bold and a 13 px secondary line under it, centred in the pane.
+fn empty_state(key: &'static str, heading: &str, line: &str, t: &Theme) -> El {
+    col()
+        .key(key)
+        .w_full()
+        .grow(1.0)
+        .center()
+        .gap(z(4.0))
+        .child(
+            text(heading.to_string())
+                .font(TextStyle::new(VIEW_GROUP_FONT, 700.0))
+                .color(t.text_strong),
+        )
+        .child(
+            text(line.to_string())
+                .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                .color(t.text_secondary),
+        )
 }
 
 /// One line of copy centred in the pane.
@@ -265,21 +300,63 @@ fn footer_line(key: String, line: &str, t: &Theme) -> El {
     )
 }
 
-/// The mention count pill of a group or item.
-fn count_pill(key: String, count: u32, fill: rune::Color, t: &Theme) -> El {
+/// The mention count pill of a group or item: always red. An unread-only marker is plain bold text.
+fn count_pill(key: String, count: u32, t: &Theme) -> El {
     row()
         .key(key)
         .h(VIEW_BADGE_H)
         .min_w(VIEW_BADGE_H)
         .px(z(5.0))
         .radius(VIEW_BADGE_H / 2.0)
-        .fill(fill)
+        .fill(t.danger)
         .center()
         .child(
             text(slack_core::badge_text(count))
                 .font(TextStyle::new(z(10.0), 700.0))
                 .color(t.sidebar_selected_text),
         )
+}
+
+/// A conversation's name, the one style of an Unreads group and a Threads card: `#name`, a lock
+/// and the name, or the person's avatar tile and name; 15 px bold.
+fn conversation_name(
+    s: &State,
+    kind: ChannelKind,
+    title: &str,
+    avatar: Option<&slack_core::MediaKey>,
+    t: &Theme,
+) -> El {
+    let name = |n: &str| {
+        text(n.to_string())
+            .font(TextStyle::new(VIEW_GROUP_FONT, 700.0))
+            .color(t.text_strong)
+            .truncate()
+    };
+    let lead = match kind {
+        ChannelKind::Channel => None,
+        ChannelKind::PrivateChannel => {
+            Some(icon(&icons::LOCK, VIEW_GROUP_GLYPH).color(t.text_secondary))
+        }
+        ChannelKind::Im | ChannelKind::Mpim => Some(avatar::tile(
+            s,
+            avatar,
+            initial(title),
+            VIEW_GROUP_AVATAR,
+            z(3.0),
+            z(8.0),
+            (t.badge_text, t.badge_bg),
+        )),
+    };
+    // A private channel's lock stands for the `#`.
+    let shown = match kind {
+        ChannelKind::PrivateChannel => title.trim_start_matches('#'),
+        _ => title,
+    };
+    row()
+        .center_y()
+        .gap(z(6.0))
+        .children(lead)
+        .child(name(shown))
 }
 
 /// A small outline button of a view.

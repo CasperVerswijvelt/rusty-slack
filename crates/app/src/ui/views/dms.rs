@@ -93,12 +93,7 @@ fn line(s: &State, r: &DmRow, t: &Theme) -> El {
             }),
     );
     if r.mentions > 0 {
-        meta = meta.child(count_pill(
-            format!("dm-count-{}", r.id),
-            r.mentions,
-            t.danger,
-            t,
-        ));
+        meta = meta.child(count_pill(format!("dm-count-{}", r.id), r.mentions, t));
     }
     let id = r.id.clone();
     let line = row()

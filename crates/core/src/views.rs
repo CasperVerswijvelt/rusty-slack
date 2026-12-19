@@ -115,6 +115,8 @@ pub struct UnreadGroup {
     /// `#name`, the person, or the group's people.
     pub title: String,
     pub kind: ChannelKind,
+    /// The person's profile image, for a DM.
+    pub avatar: Option<MediaKey>,
     pub mentions: u32,
     pub state: ViewStatus,
     pub rows: Vec<Arc<MessageRow>>,
@@ -135,6 +137,9 @@ pub struct ThreadItem {
     pub thread_ts: String,
     /// The conversation's title (`#name` or the people).
     pub title: String,
+    pub kind: ChannelKind,
+    /// The person's profile image, for a DM.
+    pub avatar: Option<MediaKey>,
     pub root: Arc<MessageRow>,
     /// Up to the 2 newest replies, oldest first.
     pub replies: Vec<Arc<MessageRow>>,
@@ -574,6 +579,11 @@ impl Model {
                 channel: g.channel.clone(),
                 title: g.title.clone(),
                 kind: g.kind,
+                avatar: self
+                    .convs
+                    .iter()
+                    .find(|c| c.id == g.channel)
+                    .and_then(|c| channel_row(c, &names).avatar),
                 mentions: g.mentions,
                 state: g.state.clone(),
                 rows: g.msgs.rows(&[], &names, key.clone(), ctx),
@@ -602,15 +612,17 @@ impl Model {
             .filter_map(|e| {
                 let mut rows = e.msgs.rows(&[], &names, key.clone(), ctx).into_iter();
                 let root = rows.next()?;
-                let title = convs
+                let row = convs
                     .iter()
                     .find(|c| c.id == e.channel)
-                    .map(|c| title(&channel_row(c, &names)))
-                    .unwrap_or_default();
+                    .map(|c| channel_row(c, &names));
+                let title = row.as_ref().map(title).unwrap_or_default();
                 Some(ThreadItem {
                     channel: e.channel.clone(),
                     thread_ts: e.root_ts.clone(),
                     title,
+                    kind: row.as_ref().map_or(ChannelKind::Channel, |r| r.kind),
+                    avatar: row.and_then(|r| r.avatar),
                     root,
                     replies: rows.collect(),
                     unread: e.unread,

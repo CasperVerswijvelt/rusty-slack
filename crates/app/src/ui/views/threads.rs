@@ -2,7 +2,7 @@
 //! thread's root and its latest replies; a click opens the conversation with the thread pane.
 //! The list is virtual and asks for the next page when its end shows (once per page).
 
-use super::{State, count_pill, error_line, footer_line, loading, message_line, not_ready};
+use super::{State, conversation_name, error_line, footer_line, loading, message_line, not_ready};
 use crate::ui::{clickable::clickable, messages, theme::*};
 use rune::{El, GrowthSpec, Spring, TextStyle, col, el, row, spacer, text};
 use slack_core::{Command, ThreadItem, ViewData, ViewKind, ViewStatus};
@@ -56,7 +56,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                     return el();
                 };
                 match list.items.get(i) {
-                    Some(item) => card(s, item, &t),
+                    Some(item) => card(s, item, i, &t),
                     None => footer_line("thread-more-line".into(), "Loading more", &t),
                 }
             },
@@ -64,35 +64,30 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
     ("list", super::list_scroll("view-list").child(rows))
 }
 
-/// One followed thread: where it is, its root, its latest replies. The whole card opens it.
-fn card(s: &State, item: &ThreadItem, t: &Theme) -> El {
+/// One followed thread (`index` in the list; a rule sits above every card after the first): where it is, its root, its latest replies. The whole card opens it.
+fn card(s: &State, item: &ThreadItem, index: usize, t: &Theme) -> El {
     let mut title = row()
         .w_full()
         .h(VIEW_ITEM_TITLE_H)
         .px(GUTTER)
         .gap(z(8.0))
         .center_y()
-        .child(
-            text(item.title.clone())
-                .font(TextStyle::new(
-                    SECONDARY_FONT,
-                    if item.unread > 0 { 700.0 } else { 400.0 },
-                ))
-                .color(if item.unread > 0 {
-                    t.text_strong
-                } else {
-                    t.text_secondary
-                })
-                .truncate(),
-        )
-        .child(spacer());
-    if item.unread > 0 {
-        title = title.child(count_pill(
-            format!("thread-unread-{}-{}", item.channel, item.thread_ts),
-            item.unread,
-            t.accent_blue,
+        .child(conversation_name(
+            s,
+            item.kind,
+            &item.title,
+            item.avatar.as_ref(),
             t,
-        ));
+        ))
+        .child(spacer());
+    // Unread replies only: plain bold text, not a pill.
+    if item.unread > 0 {
+        title = title.child(
+            text(slack_core::badge_text(item.unread))
+                .key(format!("thread-unread-{}-{}", item.channel, item.thread_ts))
+                .font(TextStyle::new(SECONDARY_FONT, 700.0))
+                .color(t.text_strong),
+        );
     }
     let (channel, ts) = (item.channel.clone(), item.thread_ts.clone());
     let card = col()
@@ -103,6 +98,7 @@ fn card(s: &State, item: &ThreadItem, t: &Theme) -> El {
         .children(item.replies.iter().map(|m| messages::view_message(s, m, t)));
     col()
         .w_full()
+        .children((index > 0).then(|| el().w_full().h(HAIRLINE).fill(t.divider)))
         .child(
             clickable(
                 card,
@@ -116,5 +112,4 @@ fn card(s: &State, item: &ThreadItem, t: &Theme) -> El {
             )
             .w_full(),
         )
-        .child(el().w_full().h(HAIRLINE).fill(t.divider))
 }

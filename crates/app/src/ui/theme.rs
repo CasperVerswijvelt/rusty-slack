@@ -58,6 +58,8 @@ pub const RAIL_BADGE_H: f32 = z(13.0);
 pub const RAIL_BADGE_FONT: f32 = z(8.0);
 /// Derived: how far the dot and badge reach past the tile's top right corner.
 pub const RAIL_BADGE_OUT: f32 = z(4.0);
+/// The badge of a Home, DMs or Activity item overlaps the icon's top right: its top is 8 px lower than a workspace tile's.
+pub const RAIL_ITEM_BADGE_TOP: f32 = z(6.4) - RAIL_BADGE_OUT;
 
 // Sidebar.
 /// "Sidebar", Inner margin: 6.5 left and right inside the card.
@@ -360,6 +362,13 @@ pub const SEARCH_FOOTER_H: f32 = z(40.0);
 pub const VIEW_GROUP_H: f32 = z(40.0);
 pub const VIEW_GROUP_GLYPH: f32 = z(14.0);
 pub const VIEW_BADGE_H: f32 = z(16.0);
+/// A view header without tabs: 48 px, title centre y 65 (like the thread pane header).
+pub const VIEW_HEADER_H: f32 = z(38.4);
+/// The title row of a view with tabs (Channel header numbers): 50 px, the tabs fill the rest.
+pub const VIEW_TITLE_ROW_H: f32 = z(40.0);
+/// A group or card title: 15 px bold; the DM tile in it is 16 px.
+pub const VIEW_GROUP_FONT: f32 = z(12.0);
+pub const VIEW_GROUP_AVATAR: f32 = z(12.8);
 pub const VIEW_ITEM_TITLE_H: f32 = z(30.0);
 pub const VIEW_MORE_H: f32 = z(36.0);
 /// Estimated heights the virtual lists start from.
@@ -370,11 +379,11 @@ pub const VIEW_DM_H: f32 = z(60.0);
 pub const VIEW_DM_AVATAR: f32 = z(36.0);
 pub const VIEW_DM_AVATAR_RADIUS: f32 = z(8.0);
 /// Activity view: the filter tabs, an item's headline row, its small avatar and unread dot.
-pub const VIEW_TABS_H: f32 = z(36.0);
+pub const VIEW_TABS_H: f32 = CHANNEL_HEADER_H - VIEW_TITLE_ROW_H;
 pub const VIEW_TAB_PAD_X: f32 = z(10.0);
 pub const VIEW_TAB_UNDERLINE: f32 = z(2.0);
 pub const VIEW_ACTIVITY_HEAD_H: f32 = z(30.0);
-pub const VIEW_ACTIVITY_AVATAR: f32 = z(18.0);
+pub const VIEW_ACTIVITY_AVATAR: f32 = z(16.0);
 pub const VIEW_ACTIVITY_DOT: f32 = z(8.0);
 pub const VIEW_ACTIVITY_EST: f32 = z(110.0);
 pub const SEARCH_RETRY_PAD_X: f32 = z(8.0);

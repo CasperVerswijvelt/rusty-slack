@@ -191,6 +191,7 @@ fn workspace_tile(i: usize, tile: &TileData, active: bool, t: &Theme) -> El {
         outer = outer.child(count_badge(
             format!("rail-badge-{}", tile.team_id),
             tile.mentions,
+            -RAIL_BADGE_OUT,
             t,
         ));
     } else if tile.unread {
@@ -220,10 +221,10 @@ fn unread_dot(team: &str, t: &Theme) -> El {
 }
 
 /// The red count at the tile's top right.
-fn count_badge(key: String, mentions: u32, t: &Theme) -> El {
+fn count_badge(key: String, mentions: u32, top: f32, t: &Theme) -> El {
     row()
         .key(key)
-        .pin(None, Some(-RAIL_BADGE_OUT), Some(-RAIL_BADGE_OUT), None)
+        .pin(None, Some(top), Some(-RAIL_BADGE_OUT), None)
         .min_w(RAIL_BADGE_W)
         .h(RAIL_BADGE_H)
         .px(z(3.0))
@@ -276,6 +277,7 @@ fn item(
         tile = tile.child(count_badge(
             format!("rail-{}-badge", label.to_lowercase()),
             badge,
+            RAIL_ITEM_BADGE_TOP,
             t,
         ));
     }

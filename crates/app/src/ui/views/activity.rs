@@ -3,9 +3,9 @@
 //! list is virtual and asks for the next page when its end shows (once per page).
 
 use super::{State, error_line, footer_line, loading, message_line, not_ready};
-use crate::ui::{avatar, clickable::clickable, messages, reactions, theme::*};
+use crate::ui::{avatar, clickable::clickable, icons, messages, reactions, theme::*};
 use rune::{
-    Color, El, GrowthSpec, Key, KeyEvent, Spring, TextStyle, Tx, col, el, row, spacer, text,
+    Color, El, GrowthSpec, Key, KeyEvent, Spring, TextStyle, Tx, col, el, icon, row, spacer, text,
 };
 use slack_core::{
     ActivityFilter, ActivityItem, ActivityKind, ActivityList, Command, ViewData, ViewKind,
@@ -68,17 +68,13 @@ pub(super) fn tabs(shown: ActivityFilter, t: &Theme) -> El {
             }),
         )
     });
-    col()
+    // The header's one divider sits under these.
+    row()
         .key("activity-tabs")
         .w_full()
-        .child(
-            row()
-                .w_full()
-                .h(VIEW_TABS_H)
-                .pl(CHANNEL_TITLE_INSET - VIEW_TAB_PAD_X)
-                .children(tabs),
-        )
-        .child(el().w_full().h(HAIRLINE).fill(t.divider))
+        .h(VIEW_TABS_H)
+        .pl(CHANNEL_TITLE_INSET - VIEW_TAB_PAD_X)
+        .children(tabs)
 }
 
 /// The view's content and its id: another id fades through.
@@ -120,7 +116,12 @@ pub(super) fn body(data: &ViewData, t: &Theme) -> (&'static str, El) {
                     return el();
                 };
                 match list.items.get(i) {
-                    Some(item) => card(s, item, s.focused_item(list) == Some(i), &t),
+                    Some(item) => card(
+                        s,
+                        item,
+                        s.view_ui.keyed && s.focused_item(list) == Some(i),
+                        &t,
+                    ),
                     None => footer_line("activity-more-line".into(), "Loading more", &t),
                 }
             },
@@ -151,15 +152,7 @@ fn card(s: &State, item: &ActivityItem, focused: bool, t: &Theme) -> El {
             .color(ink)
     };
     let h = item.headline();
-    let face = avatar::tile(
-        s,
-        item.actor_avatar.as_ref(),
-        initial(&h.name),
-        VIEW_ACTIVITY_AVATAR,
-        z(4.0),
-        z(9.0),
-        (t.badge_text, t.badge_bg),
-    );
+    let face = headline_face(s, item, t);
     let mut head = row()
         .w_full()
         .h(VIEW_ACTIVITY_HEAD_H)
@@ -172,7 +165,7 @@ fn card(s: &State, item: &ActivityItem, focused: bool, t: &Theme) -> El {
                 .pl(z(2.0))
                 .child(unread_dot(item, t)),
         )
-        .child(face)
+        .children(face)
         .child(
             text(h.name)
                 .font(TextStyle::new(SECONDARY_FONT + z(1.5), 700.0))
@@ -231,6 +224,36 @@ fn card(s: &State, item: &ActivityItem, focused: bool, t: &Theme) -> El {
             .w_full(),
         )
         .child(el().w_full().h(HAIRLINE).fill(t.divider))
+}
+
+/// The actor's avatar before the headline, unless the message row below shows that person's
+/// avatar already. A thread has no one actor in its headline: the latest replier's avatar, else a
+/// thread icon. Never an initial taken from the headline text.
+fn headline_face(s: &State, item: &ActivityItem, t: &Theme) -> Option<El> {
+    let message_shows_actor =
+        item.kind != ActivityKind::Reaction && item.message.as_ref().is_some_and(|m| m.show_header);
+    if message_shows_actor {
+        return None;
+    }
+    let size = VIEW_ACTIVITY_AVATAR;
+    if item.kind == ActivityKind::Thread && item.actor_avatar.is_none() {
+        return Some(
+            el().size(size, size)
+                .radius(z(4.0))
+                .fill(t.badge_bg)
+                .center()
+                .child(icon(&icons::THREADS, size * 0.6).color(t.badge_text)),
+        );
+    }
+    Some(avatar::tile(
+        s,
+        item.actor_avatar.as_ref(),
+        initial(&item.actor_name),
+        size,
+        z(4.0),
+        z(9.0),
+        (t.badge_text, t.badge_bg),
+    ))
 }
 
 /// The blue dot of an unread item; an empty box keeps read items aligned.

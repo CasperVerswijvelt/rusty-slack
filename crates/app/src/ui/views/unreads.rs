@@ -2,10 +2,10 @@
 //! with its messages after the read cursor. The list is virtual: a group is a header and its rows.
 //! Up and Down move the focused group, Esc marks it read, Left and Right fold it.
 
-use super::{State, count_pill, loading_row, message_line, small_button};
+use super::{State, conversation_name, count_pill, empty_state, loading_row, small_button};
 use crate::ui::{clickable::clickable, icons, messages, theme::*};
 use rune::{Color, El, GrowthSpec, Spring, TextStyle, col, el, icon, row, spacer, text};
-use slack_core::{ChannelKind, Command, UnreadGroup, ViewData, ViewKind, ViewStatus};
+use slack_core::{Command, UnreadGroup, ViewData, ViewKind, ViewStatus};
 use std::borrow::Cow;
 use std::collections::HashSet;
 
@@ -71,9 +71,12 @@ fn key(groups: &[UnreadGroup], e: Entry) -> String {
 /// nothing to mark.
 pub(super) fn header_action(data: &ViewData, t: &Theme) -> Option<El> {
     (!data.unreads().is_empty()).then(|| {
-        small_button("unreads-mark-all".into(), "Mark all as read", t, |s, _| {
-            s.command(Command::MarkAllRead)
-        })
+        small_button(
+            "unreads-mark-all".into(),
+            "Mark All Messages Read",
+            t,
+            |s, _| s.command(Command::MarkAllRead),
+        )
     })
 }
 
@@ -84,7 +87,12 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         // Slack's copy.
         return (
             "empty",
-            message_line("view-empty", "You're all caught up", t),
+            empty_state(
+                "view-empty",
+                "You're all caught up",
+                "You've read all your messages.",
+                t,
+            ),
         );
     }
     let t = *t;
@@ -182,20 +190,11 @@ fn error_row(channel: &str, msg: &str, t: &Theme) -> El {
 fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
     let g = &groups[gi];
     let folded = s.view_ui.collapsed.contains(&g.channel);
-    let focused = s.focused_group(groups) == Some(gi);
+    let focused = s.view_ui.keyed && s.focused_group(groups) == Some(gi);
     let chevron = if folded {
         &icons::CHEVRON_RIGHT
     } else {
         &icons::CHEVRON_DOWN
-    };
-    let glyph = match g.kind {
-        ChannelKind::Channel => text("#")
-            .font(TextStyle::new(BODY_FONT, 700.0))
-            .color(t.text_secondary),
-        ChannelKind::PrivateChannel => icon(&icons::LOCK, VIEW_GROUP_GLYPH).color(t.text_secondary),
-        ChannelKind::Im | ChannelKind::Mpim => {
-            icon(&icons::DMS, VIEW_GROUP_GLYPH).color(t.text_secondary)
-        }
     };
     let id = g.channel.clone();
     let mut left = row()
@@ -206,18 +205,11 @@ fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
         .gap(z(6.0))
         .pl(GUTTER)
         .child(icon(chevron, VIEW_GROUP_GLYPH).color(t.text_secondary))
-        .child(glyph)
-        .child(
-            text(g.title.clone())
-                .font(TextStyle::new(BODY_FONT, 700.0))
-                .color(t.text_strong)
-                .truncate(),
-        );
+        .child(conversation_name(s, g.kind, &g.title, g.avatar.as_ref(), t));
     if g.mentions > 0 {
         left = left.child(count_pill(
             format!("unread-count-{}", g.channel),
             g.mentions,
-            t.danger,
             t,
         ));
     }
