@@ -31,6 +31,14 @@ impl Notification {
         self.subtitle = (workspaces > 1 && !workspace.is_empty()).then(|| workspace.to_string());
         self
     }
+
+    /// The body as shown: `rune-notify` has no subtitle, so the workspace name leads the body.
+    pub fn shown_body(&self) -> String {
+        match &self.subtitle {
+            Some(w) => format!("{w}: {}", self.body),
+            None => self.body.clone(),
+        }
+    }
 }
 
 /// What [`should_notify`] needs to know besides the message.
@@ -235,7 +243,12 @@ mod tests {
             n.clone().named_for("Acme", 2).subtitle.as_deref(),
             Some("Acme")
         );
-        assert_eq!(n.named_for("", 2).subtitle, None);
+        assert_eq!(n.clone().named_for("", 2).subtitle, None);
+        assert_eq!(n.shown_body(), n.body);
+        assert_eq!(
+            n.clone().named_for("Acme", 2).shown_body(),
+            format!("Acme: {}", n.body)
+        );
     }
 
     #[test]

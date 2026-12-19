@@ -44,7 +44,7 @@ impl State {
         let cancelled = matches!(e, Error::Cancelled);
         self.signin = match cancelled {
             true => Signin::Cancelled,
-            false => Signin::Failed(failure_text(e)),
+            false => Signin::Failed(FAILED_TEXT.to_string()),
         };
         if !self.shows_signin() {
             self.signin = Signin::Idle;
@@ -64,7 +64,7 @@ impl State {
         let store = match KeychainStore::new() {
             Ok(store) => store,
             Err(e) => {
-                self.signin = Signin::Failed(failure_text(&e));
+                self.end_signin(&e);
                 return;
             }
         };
@@ -77,11 +77,6 @@ impl State {
 
 /// The sentence for a failed sign-in, on the sign-in screen and in the banner.
 pub(super) const FAILED_TEXT: &str = "Couldn't sign in. Try again.";
-
-/// The sentence shown for a failed sign-in: never the error itself.
-fn failure_text(_: &Error) -> String {
-    FAILED_TEXT.to_string()
-}
 
 /// Saves every session and returns the team ids, the first one the helper listed first. Errors
 /// never contain a token or cookie.
@@ -246,17 +241,6 @@ mod tests {
             (t250.width - t250.target).abs() < 0.5,
             "button at its target at 250 ms"
         );
-    }
-
-    #[test]
-    fn signin_failure_text_is_plain() {
-        for e in [
-            Error::NotFinished,
-            Error::HelperFailed("token xoxc-1 boom".into()),
-            Error::Keychain("denied".into()),
-        ] {
-            assert_eq!(failure_text(&e), "Couldn't sign in. Try again.");
-        }
     }
 
     #[test]
