@@ -12,7 +12,7 @@ use crate::view::{
 };
 use slack_api::{ConversationCounts, Counts, Presence};
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecord};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use tokio::time::Instant;
 
@@ -90,12 +90,19 @@ pub(crate) struct Model {
     pub typing: Vec<Typing>,
     /// When our last `typing` frame went out, by (channel, thread).
     pub typing_sent: HashMap<(String, Option<String>), Instant>,
-    /// Muted conversations (#14): never notify, not bold for plain unreads.
-    pub muted: HashSet<String>,
-    /// Conversations closed with `im_close`, hidden from the sidebar until reopened or a new
-    /// message arrives. Kept across syncs.
+    /// Muted conversations (#14) by the pref that lists them (`muted_channels`,
+    /// `all_notifications_prefs`; [`CACHED_MUTE`] before the first sync). Muted when any
+    /// lists it: never notifies, not bold for plain unreads.
+    pub muted: BTreeMap<String, HashSet<String>>,
+    /// Counts mute `pref_change`s: a sync that started before one keeps the newer lists.
+    pub mute_gen: u64,
+    /// DMs and group DMs closed with `im_close` or `mpim_close`, hidden from the sidebar
+    /// until a sync lists them open, `im_open`, or a new message.
     pub hidden: HashSet<String>,
 }
+
+/// The [`Model::muted`] key of the list the cache gives before the first sync.
+pub(crate) const CACHED_MUTE: &str = "cache";
 
 /// A latest-page (`thread`: `None`) or thread refetch in flight. Messages that arrive while it
 /// runs are kept, whatever the fetched page holds.
@@ -186,6 +193,16 @@ impl Older {
 }
 
 impl Model {
+    pub fn is_muted(&self, id: &str) -> bool {
+        self.muted.values().any(|ids| ids.contains(id))
+    }
+
+    /// Every muted id, sorted.
+    pub fn muted_ids(&self) -> Vec<String> {
+        let all: BTreeSet<&String> = self.muted.values().flatten().collect();
+        all.into_iter().cloned().collect()
+    }
+
     /// The team this core runs for: [`Model::home_team`], else the cached one; empty while
     /// unknown.
     pub fn team_key(&self) -> String {
@@ -226,7 +243,7 @@ impl Model {
             .collect();
         for r in sections.iter_mut().flat_map(|s| &mut s.rows) {
             r.has_draft = self.drafts.contains_key(&composer_key(&r.id, None));
-            r.muted = self.muted.contains(&r.id);
+            r.muted = self.is_muted(&r.id);
             // Muted: only mentions draw attention.
             r.unread &= !r.muted;
             r.presence = peers

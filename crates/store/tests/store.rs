@@ -581,6 +581,19 @@ fn custom_emoji_replace_and_read() {
     assert_eq!(s.custom_emoji().unwrap(), vec![pair("c", "alias:a")]);
 }
 
+#[test]
+fn muted_replace_and_read() {
+    let s = Store::open_in_memory().unwrap();
+    let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert!(s.muted().unwrap().is_empty());
+    s.replace_muted(&ids(&["C2", "C1", "C2"])).unwrap();
+    assert_eq!(s.muted().unwrap(), ids(&["C1", "C2"]));
+    s.replace_muted(&ids(&["D1"])).unwrap();
+    assert_eq!(s.muted().unwrap(), ids(&["D1"]));
+    s.replace_muted(&[]).unwrap();
+    assert!(s.muted().unwrap().is_empty());
+}
+
 /// Drafts are user-authored: a schema version change drops the cache but keeps them.
 #[test]
 fn drafts_survive_schema_bump() {

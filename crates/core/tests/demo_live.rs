@@ -253,3 +253,34 @@ async fn demo_live_emits_presence_and_typing() {
     // The message ends the typing.
     assert_eq!(v.typing_line(&open, None), None);
 }
+
+/// Typing shows in the open conversation; when another opens before the message, the message
+/// still lands where the typing showed.
+#[tokio::test(start_paused = true)]
+async fn demo_typed_message_lands_where_typing_showed() {
+    let core = ready(true).await;
+    let v0 = core.view();
+    let typed_in = v0.selected.clone().unwrap();
+    let other = rows(&v0)
+        .find(|r| r.id != typed_in && r.kind == ChannelKind::Channel)
+        .unwrap()
+        .id
+        .clone();
+    tokio::time::sleep(Duration::from_millis(8_100)).await;
+    assert!(core.view().typing_line(&typed_in, None).is_some());
+    core.send(Command::OpenChannel(other.clone()));
+    settle().await;
+    let v = core.view();
+    assert_eq!(v.selected.as_deref(), Some(other.as_str()));
+    let n = v.messages.len();
+    tokio::time::sleep(Duration::from_millis(2_000)).await;
+    let v = core.view();
+    assert_eq!(
+        v.messages.len(),
+        n,
+        "nothing new in the conversation opened since"
+    );
+    assert!(v.typing.is_empty(), "the message ended the typing");
+    let row = rows(&v).find(|r| r.id == typed_in).unwrap();
+    assert!(row.unread, "the message landed where the typing showed");
+}

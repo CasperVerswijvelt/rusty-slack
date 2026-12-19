@@ -7,7 +7,7 @@ use crate::notify::{Notification, NotifyCtx, should_notify};
 use crate::source::SlackSource;
 use crate::sync::{
     Ctx, SyncError, authors, conv_record, fetch_history, fetch_thread, fetch_users, records, sync,
-    toggle,
+    sync_fresh, toggle,
 };
 use crate::{presence, typing};
 use slack_api::{Event, Gateway, GatewayEvent, GatewaySender};
@@ -277,10 +277,23 @@ pub(crate) fn handle_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event
         // Sync lists the new conversation and its people, as for an unknown one.
         Event::ImCreated { channel, .. } | Event::MpimJoined { channel } => {
             let shown = ctx.model.lock().unwrap().hidden.remove(&channel);
-            tokio::spawn(sync(ctx.clone(), false));
+            tokio::spawn(sync_fresh(ctx.clone()));
             Ok(shown)
         }
-        Event::ImClose { channel } => Ok(ctx.model.lock().unwrap().hidden.insert(channel)),
+        Event::ImOpen { channel, .. } => {
+            let (shown, known) = {
+                let mut m = ctx.model.lock().unwrap();
+                let known = m.convs.iter().any(|c| c.id == channel);
+                (m.hidden.remove(&channel), known)
+            };
+            if !known {
+                tokio::spawn(sync_fresh(ctx.clone()));
+            }
+            Ok(shown)
+        }
+        Event::ImClose { channel } | Event::MpimClose { channel } => {
+            Ok(ctx.model.lock().unwrap().hidden.insert(channel))
+        }
         Event::Unknown => Ok(false),
     };
     match r {
@@ -292,13 +305,18 @@ pub(crate) fn handle_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event
     }
 }
 
-/// A mute pref changed: its list replaces the muted set (#14).
+/// A mute pref changed: its list replaces that pref's muted set, the other pref's stays (#14).
 fn on_pref<S>(ctx: &Ctx<S>, name: &str, value: &serde_json::Value) -> Result<bool, SyncError> {
-    let Some(muted) = slack_api::muted_in_pref(name, value) else {
+    let Some(ids) = slack_api::muted_in_pref(name, value) else {
         return Ok(false);
     };
-    ctx.store.lock().unwrap().replace_muted(&muted)?;
-    ctx.model.lock().unwrap().muted = muted.into_iter().collect();
+    let all = {
+        let mut m = ctx.model.lock().unwrap();
+        m.mute_gen += 1;
+        m.muted.insert(name.to_owned(), ids.into_iter().collect());
+        m.muted_ids()
+    };
+    ctx.store.lock().unwrap().replace_muted(&all)?;
     Ok(true)
 }
 
@@ -430,7 +448,7 @@ fn notification(m: &mut Model, rec: &MessageRecord, demo: bool) -> Option<Notifi
         focused: !m.unfocused,
         open: m.selected.as_deref(),
         conv,
-        muted: m.muted.contains(&rec.channel),
+        muted: m.is_muted(&rec.channel),
         names: &names,
     };
     let note = should_notify(rec, &ctx)?;

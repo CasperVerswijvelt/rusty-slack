@@ -725,9 +725,15 @@ impl DemoSource {
             4 => self.thread_reply(&mut sim, &convs, open),
             _ => None,
         };
-        // A step with nothing to act on (no message to edit) falls back to a plain message.
+        // A step with nothing to act on (no message to edit) falls back to a plain message, in
+        // the conversation its author was shown typing in, even when another opened since.
+        let target = sim
+            .planned
+            .as_ref()
+            .map_or(open, |p| p.0.as_str())
+            .to_owned();
         let event = event.or_else(|| {
-            let conv = convs.iter().find(|c| c.id == open)?;
+            let conv = convs.iter().find(|c| c.id == target)?;
             self.new_message(&mut sim, conv, None, None)
         });
         sim.planned = None;
@@ -1231,7 +1237,11 @@ impl SlackSource for DemoSource {
             ims: Vec::new(),
             mpims: Vec::new(),
             is_open: Vec::new(),
-            muted: self.p.muted.iter().map(|id| id.to_string()).collect(),
+            muted: [(
+                "muted_channels".to_string(),
+                self.p.muted.iter().map(|id| id.to_string()).collect(),
+            )]
+            .into(),
         };
         for c in self
             .convs()?

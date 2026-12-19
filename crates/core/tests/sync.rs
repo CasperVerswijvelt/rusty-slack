@@ -354,7 +354,7 @@ fn fake(auth: AuthResult) -> Fake {
             api_conv("C2", "news", ApiKind::Channel, None),
         ],
         is_open: ims.iter().map(|c| c.id.clone()).collect(),
-        muted: Vec::new(),
+        muted: Default::default(),
         ims,
         mpims: vec![],
     };
@@ -503,6 +503,22 @@ fn start_publishes_cache_then_network() {
     assert_eq!(calls.lock().unwrap().len(), 6);
     let max = max.load(Ordering::SeqCst);
     assert!((2..=4).contains(&max), "max in flight {max}");
+}
+
+/// The cached mute list shows before the first sync answers.
+#[test]
+fn cached_mute_shows_before_sync() {
+    let gate = Arc::new(Semaphore::new(0));
+    let mut f = fake(AuthResult::Ok);
+    f.auth_gate = Some(gate.clone());
+    let store = cached_store();
+    store.replace_muted(&["C1".to_string()]).unwrap();
+    let (core, _rx) = start(store, f);
+
+    let v = core.view();
+    assert_eq!(v.status, Status::Loading);
+    assert!(v.sections[0].rows[0].muted);
+    gate.add_permits(1);
 }
 
 #[test]

@@ -42,6 +42,10 @@ struct Fake {
     history_gate: Gate,
     /// When set, `replies` waits for a permit after it is recorded.
     replies_gate: Gate,
+    /// When set, `user_boot` waits for a permit after it read its answer.
+    boot_gate: Gate,
+    /// When set, `user_info` waits for a permit.
+    user_gate: Gate,
     posted: AtomicUsize,
     /// Handed out once, at the first `realtime` call.
     realtime: Mutex<Option<Realtime>>,
@@ -86,7 +90,9 @@ impl SlackSource for Fake {
         })
     }
     async fn user_boot(&self) -> slack_api::Result<UserBoot> {
-        Ok(self.boot.lock().unwrap().clone())
+        let boot = self.boot.lock().unwrap().clone();
+        pass(&self.boot_gate).await;
+        Ok(boot)
     }
     async fn counts(&self) -> slack_api::Result<Counts> {
         self.call("counts".into());
@@ -104,6 +110,7 @@ impl SlackSource for Fake {
         Ok(h.get(channel).cloned().unwrap_or_else(empty_page))
     }
     async fn user_info(&self, user: &str) -> slack_api::Result<User> {
+        pass(&self.user_gate).await;
         Ok(user_of(user, &format!("Peer {user}")))
     }
     async fn history_before(
@@ -306,7 +313,7 @@ fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
             api_conv("C2", "news", ApiKind::Channel, None),
         ],
         is_open: vec!["D1".into(), "G1".into()],
-        muted: Vec::new(),
+        muted: Default::default(),
         ims: vec![api_conv("D1", "", ApiKind::Im, Some("U1"))],
         mpims: vec![g1],
     };
@@ -339,6 +346,8 @@ fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         post_calls: AtomicUsize::new(0),
         history_gate: Arc::default(),
         replies_gate: Arc::default(),
+        boot_gate: Arc::default(),
+        user_gate: Arc::default(),
         posted: AtomicUsize::new(0),
         realtime: Mutex::new(Some(Realtime::from_channel(rx).with_sender(sender))),
         realtime_teams: Arc::default(),
@@ -1873,6 +1882,21 @@ async fn typing_expires_after_6s() {
     assert!(r.core.view().typing.is_empty());
 }
 
+/// A typer the cache does not know shows as "Someone" until `users.info` names them.
+#[tokio::test(start_paused = true)]
+async fn unknown_typer_named_after_fetch() {
+    let (f, gw) = fake();
+    let gate = f.user_gate.clone();
+    let r = start(f, gw).await;
+    hold(&gate);
+    r.event(typing("C1", "U9", None));
+    r.until(|v| v.typing_line("C1", None).as_deref() == Some("Someone is typing"))
+        .await;
+    release(&gate);
+    r.until(|v| v.typing_line("C1", None).as_deref() == Some("Peer U9 is typing"))
+        .await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn message_clears_typing() {
     let (f, gw) = fake();
@@ -1951,9 +1975,18 @@ async fn typing_frames_throttled_per_conversation() {
 }
 
 /// The fake with `muted` muted at boot.
+/// Boot's mute prefs with `ids` under `muted_channels`.
+fn mute_list(ids: &[&str]) -> std::collections::BTreeMap<String, Vec<String>> {
+    [(
+        "muted_channels".to_string(),
+        ids.iter().map(|s| s.to_string()).collect(),
+    )]
+    .into()
+}
+
 fn fake_muted(muted: &[&str]) -> (Fake, UnboundedSender<GatewayEvent>) {
     let (f, gw) = fake();
-    f.boot.lock().unwrap().muted = muted.iter().map(|s| s.to_string()).collect();
+    f.boot.lock().unwrap().muted = mute_list(muted);
     (f, gw)
 }
 
@@ -2049,7 +2082,10 @@ async fn pref_change_updates_mute() {
         serde_json::json!(r#"{"channels":{"C2":{"muted":true},"C1":{"muted":false}}}"#),
     ));
     let v = r.until(|v| row(v, "C2").muted).await;
-    assert!(!row(&v, "C1").muted && !row(&v, "D1").muted);
+    assert!(
+        row(&v, "C1").muted && row(&v, "D1").muted,
+        "muted_channels still lists them"
+    );
     r.event(pref("muted_channels", serde_json::json!(42)));
     r.event(pref(
         "all_notifications_prefs",
@@ -2059,7 +2095,7 @@ async fn pref_change_updates_mute() {
     r.settle().await;
     assert!(row(&r.core.view(), "C2").muted);
     // A sync takes boot's list again.
-    boot.lock().unwrap().muted = vec!["G1".into()];
+    boot.lock().unwrap().muted = mute_list(&["G1"]);
     r.send(Command::Refresh);
     let v = r.until(|v| row(v, "G1").muted).await;
     assert!(!row(&v, "C2").muted);
@@ -2093,10 +2129,16 @@ async fn im_created_triggers_sync_and_shows_dm() {
     });
     r.until(|v| has_row(v, "G2")).await;
     // A DM closed here and opened again shows again.
+    close(&boot, "D1");
     r.event(Event::ImClose {
         channel: "D1".into(),
     });
     r.until(|v| !has_row(v, "D1")).await;
+    {
+        let mut b = boot.lock().unwrap();
+        b.is_open.push("D1".into());
+        b.ims[0].is_open = Some(true);
+    }
     r.event(Event::ImCreated {
         channel: "D1".into(),
         user: Some("U1".into()),
@@ -2107,17 +2149,160 @@ async fn im_created_triggers_sync_and_shows_dm() {
 #[tokio::test(start_paused = true)]
 async fn im_close_hides_dm_until_new_message() {
     let (f, gw) = fake();
+    let (boot, live_counts) = (f.boot.clone(), f.counts.clone());
     let r = start(f, gw).await;
     r.event(Event::ImClose {
         channel: "D1".into(),
     });
     let v = r.until(|v| !has_row(v, "D1")).await;
     assert!(v.jump_items().iter().all(|j| j.id != "D1"));
-    // A sync, where Slack still lists it, keeps it hidden.
+    // Slack closes it too; a sync keeps it hidden.
+    close(&boot, "D1");
     r.send(Command::Refresh);
     r.settle().await;
     assert!(!has_row(&r.core.view(), "D1"));
+    // A new message makes it unread on Slack's side: the sync it starts lists it.
+    *live_counts.lock().unwrap() = counts(&[
+        ("C1", false, 0, B, B),
+        ("C2", false, 0, B, B),
+        ("D1", true, 0, C, B),
+        ("G1", false, 0, B, B),
+    ]);
     r.event(new_message("D1", msg(C, "U1", "back again")));
     let v = r.until(|v| has_row(v, "D1")).await;
     assert!(row(&v, "D1").unread);
+}
+
+/// Marks DM or group DM `id` closed in boot, as Slack does after `im_close`.
+fn close(boot: &Mutex<UserBoot>, id: &str) {
+    let mut b = boot.lock().unwrap();
+    b.is_open.retain(|o| o != id);
+    let b = &mut *b;
+    for c in b.ims.iter_mut().chain(b.mpims.iter_mut()) {
+        if c.id == id {
+            c.is_open = Some(false);
+        }
+    }
+}
+
+/// Closed in another client, opened again there: the next sync lists it open and shows it.
+#[tokio::test(start_paused = true)]
+async fn sync_listing_dm_open_unhides_it() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.event(Event::ImClose {
+        channel: "D1".into(),
+    });
+    r.until(|v| !has_row(v, "D1")).await;
+    r.send(Command::Refresh);
+    r.until(|v| has_row(v, "D1")).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn im_open_unhides_dm() {
+    let (f, gw) = fake();
+    let (boot, calls) = (f.boot.clone(), f.calls.clone());
+    let r = start(f, gw).await;
+    r.event(Event::ImClose {
+        channel: "D1".into(),
+    });
+    r.until(|v| !has_row(v, "D1")).await;
+    calls.lock().unwrap().clear();
+    r.event(Event::ImOpen {
+        channel: "D1".into(),
+        user: Some("U1".into()),
+    });
+    r.until(|v| has_row(v, "D1")).await;
+    r.settle().await;
+    assert!(calls.lock().unwrap().is_empty(), "a known DM needs no sync");
+    // One the sidebar lacks comes with a sync.
+    {
+        let mut b = boot.lock().unwrap();
+        b.ims.push(api_conv("D2", "", ApiKind::Im, Some("U3")));
+        b.is_open.push("D2".into());
+    }
+    r.event(Event::ImOpen {
+        channel: "D2".into(),
+        user: Some("U3".into()),
+    });
+    r.until(|v| has_row(v, "D2")).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn mpim_close_hides_group_dm() {
+    let (f, gw) = fake();
+    let boot = f.boot.clone();
+    let r = start(f, gw).await;
+    r.event(Event::MpimClose {
+        channel: "G1".into(),
+    });
+    r.until(|v| !has_row(v, "G1")).await;
+    close(&boot, "G1");
+    r.send(Command::Refresh);
+    r.settle().await;
+    assert!(!has_row(&r.core.view(), "G1"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn im_created_during_sync_runs_another_sync() {
+    let (f, gw) = fake();
+    let (boot, gate) = (f.boot.clone(), f.boot_gate.clone());
+    let r = start(f, gw).await;
+    // A sync that read boot before the DM existed.
+    hold(&gate);
+    r.send(Command::Refresh);
+    r.settle().await;
+    {
+        let mut b = boot.lock().unwrap();
+        b.ims.push(api_conv("D2", "", ApiKind::Im, Some("U3")));
+        b.is_open.push("D2".into());
+    }
+    r.event(Event::ImCreated {
+        channel: "D2".into(),
+        user: Some("U3".into()),
+    });
+    r.settle().await;
+    release(&gate);
+    r.until(|v| has_row(v, "D2")).await;
+}
+
+/// A mute changed while a sync waits for boot: boot's older list does not undo it.
+#[tokio::test(start_paused = true)]
+async fn pref_change_during_sync_is_kept() {
+    let (f, gw) = fake();
+    let gate = f.boot_gate.clone();
+    let r = start(f, gw).await;
+    hold(&gate);
+    r.send(Command::Refresh);
+    r.settle().await;
+    r.event(pref("muted_channels", serde_json::json!("C1")));
+    r.until(|v| row(v, "C1").muted).await;
+    release(&gate);
+    r.settle().await;
+    assert!(row(&r.core.view(), "C1").muted);
+}
+
+#[tokio::test(start_paused = true)]
+async fn pref_change_of_one_source_keeps_the_other() {
+    let (f, gw) = fake();
+    f.boot.lock().unwrap().muted = [
+        ("muted_channels".to_string(), vec!["C1".to_string()]),
+        (
+            "all_notifications_prefs".to_string(),
+            vec!["C2".to_string()],
+        ),
+    ]
+    .into();
+    let r = start(f, gw).await;
+    let v = r.core.view();
+    assert!(row(&v, "C1").muted && row(&v, "C2").muted);
+    r.event(pref("muted_channels", serde_json::json!("D1")));
+    let v = r.until(|v| row(v, "D1").muted).await;
+    assert!(!row(&v, "C1").muted && row(&v, "C2").muted);
+    r.event(pref(
+        "all_notifications_prefs",
+        serde_json::json!({"channels": {"C2": {"muted": false}}}),
+    ));
+    let v = r.until(|v| !row(v, "C2").muted).await;
+    assert!(row(&v, "D1").muted);
 }

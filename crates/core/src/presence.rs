@@ -73,3 +73,42 @@ pub(crate) fn set_self(m: &mut Model, p: Presence) -> bool {
         None => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slack_store::ConversationRecord;
+
+    fn dm(i: u32, latest: Option<u32>) -> ConversationRecord {
+        ConversationRecord {
+            id: format!("D{i:03}"),
+            name: String::new(),
+            kind: ConversationKind::Im,
+            is_private: true,
+            unread: false,
+            mentions: 0,
+            latest_ts: latest.map(|t| format!("{}.000100", 1_700_000_000 + t)),
+            dm_peer: Some(format!("U{i:03}")),
+            mpim_members: vec![],
+            last_read: None,
+        }
+    }
+
+    #[test]
+    fn presence_sub_caps_at_500_most_recent_first() {
+        let mut m = Model {
+            self_id: Some("U000".into()),
+            ..Model::default()
+        };
+        // 600 DMs, DM i last active at i; one never active; one with yourself.
+        m.convs = (1..=600).map(|i| dm(i, Some(i))).collect();
+        m.convs.push(dm(700, None));
+        m.convs.push(dm(0, Some(1_000)));
+        let ids = wanted(&m);
+        assert_eq!(ids.len(), SUB_CAP);
+        assert_eq!(ids[0], "U000", "you first");
+        // The 499 most recent: 102 to 600, sorted by id.
+        let expected: Vec<String> = (102..=600).map(|i| format!("U{i:03}")).collect();
+        assert_eq!(ids[1..], expected[..]);
+    }
+}
