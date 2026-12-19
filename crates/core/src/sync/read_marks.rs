@@ -4,7 +4,9 @@ use super::Command;
 use super::serve::Ctx;
 use super::toast::UNDO_TOAST_FOR;
 use crate::nav::NavTarget;
+use crate::read_state::Next;
 use crate::source::SlackSource;
+use crate::view::ts_num;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -67,18 +69,28 @@ pub(super) fn send_wishes<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, start: bo
     }
 }
 
-/// Sends the queued wishes in order, [`MARK_ALL_SPACING`] apart, until none is left.
+/// Sends the queued wishes until none is left: single ones at once, batch ones
+/// [`MARK_ALL_SPACING`] apart.
 async fn drain<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
-    let mut last = None;
+    let wake = ctx.model.lock().unwrap().reads.wake.clone();
+    let mut last: Option<tokio::time::Instant> = None;
     loop {
-        if let Some(at) = last {
-            tokio::time::sleep_until(at + MARK_ALL_SPACING).await;
+        let due = last.map(|at| at + MARK_ALL_SPACING);
+        let spaced = due.is_none_or(|d| d <= tokio::time::Instant::now());
+        let next = ctx.model.lock().unwrap().next_wish(spaced);
+        match next {
+            Next::Done => return,
+            Next::Wait => {
+                let due = due.unwrap_or_else(tokio::time::Instant::now);
+                let _ = tokio::time::timeout_at(due, wake.notified()).await;
+            }
+            Next::Send(channel, batch) => {
+                if batch {
+                    last = Some(tokio::time::Instant::now());
+                }
+                send_wish(&ctx, &channel).await;
+            }
         }
-        let Some(channel) = ctx.model.lock().unwrap().next_wish() else {
-            return;
-        };
-        last = Some(tokio::time::Instant::now());
-        send_wish(&ctx, &channel).await;
     }
 }
 
@@ -98,19 +110,19 @@ async fn send_wish<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
                 ctx.model.lock().unwrap().reads.wishes.remove(channel);
                 return store_convs(ctx, &[channel.to_string()]);
             }
-            Ok(()) => tries = 1,
             Err(slack_api::Error::RateLimited { retry_after }) if tries < MARK_TRIES => {
                 tries += 1;
                 tokio::time::sleep(retry_after.min(MAX_RETRY_WAIT)).await;
             }
-            Err(e) => {
+            Err(e) if current || matches!(e, slack_api::Error::InvalidAuth) => {
                 let unread = {
                     let mut m = ctx.model.lock().unwrap();
                     if matches!(e, slack_api::Error::InvalidAuth) {
                         m.reads.wishes.clear();
                     }
                     m.reads.wishes.remove(channel);
-                    m.convs.iter().any(|c| c.id == channel && c.unread)
+                    // The failed cursor leaves a newer message unread: a mark unread.
+                    m.latest(channel).is_some_and(|l| ts_num(&l) > ts_num(&ts))
                 };
                 let text = if unread {
                     "Could not mark as unread."
@@ -119,6 +131,8 @@ async fn send_wish<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
                 };
                 return ctx.write_failed(e, Some(text));
             }
+            // The wish changed during the call: send the new one.
+            _ => tries = 1,
         }
     }
 }

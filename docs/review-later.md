@@ -17,7 +17,7 @@ Defaults taken while Casper was away ("Even after phase 1, just keep going and t
 - Phase 1 · Group DM thread checkbox reads "Also send to the group" · alt: whatever Slack shows live · cost: copy only.
 - Phase 1 · Delete always asks to confirm; saving an empty edit opens the delete confirm (as Slack) · alt: none needed · cost: none.
 - Phase 1 · Own-message echo matching (review escalation): an echo matches a pending send by shown text, else the oldest pending send; a send hidden by a non-text match shows "Not sent" if its post fails, never silently disappears · alt: send a client message id and match on it · cost: needs Slack's undocumented `client_msg_id` behaviour.
-- Phase 1 · "Mark unread" from another client is honoured only when the read event carries an unread count above 0 · alt: always trust an older cursor · cost: small, depends on real event shapes.
+- Phase 1 · Every read event from another client is applied as it is, older cursors (Mark unread) included, unless a local mark waits to be sent · alt: honour an older cursor only with an unread count above 0 · cost: small, depends on real event shapes.
 - Phase 1 · Emoji picker: search plus a grid of standard emoji, first 288 results, no categories, no names on cells (superseded by phase 2: categories, tabs, name footer, custom section) · alt: Slack's full picker with categories and a name preview · cost: a picker task (issue filed).
 - Phase 1 · Dev builds compile dependencies at opt-level 3 (fixed the 30 fps scrolling); the first build after a clean is slower · alt: build `scripts/run` in release · cost: one script line.
 
@@ -172,7 +172,8 @@ Taken while Casper was away, one heading per task of the backlog phase.
 ## Phase 5 defaults
 
 - Phase 5 · Hover toolbar built only for the hovered or focused row (alternative: build hidden on every row, as before; cost: about 40% slower scroll frames). Changing later: one function in message_actions.rs.
-- Read state: Slack's read position is the only truth, local marks show optimistically and one sender per channel sends the latest wish (alternative: track own echoes and confirmed cursors, as in waves C to E; cost of the alternative: four review rounds of races). Changing later: read_state.rs and read_marks.rs.
+- Read state: Slack's read position is the only truth, local marks show optimistically and one shared drain sends each channel's latest wish, single marks first, batch marks 1.2 s apart; a queued mark all wish is dropped once Slack's cursor reaches it (alternative: track own echoes and confirmed cursors, as in waves C to E; cost of the alternative: four review rounds of races). Changing later: read_state.rs and read_marks.rs.
+- Read wishes live in memory only; quitting before a queued mark is sent leaves Slack at its old cursor (alternative: persist wishes in the store; cost: a table and replay on start).
 
 ### Plan defaults (D1 to D21)
 
@@ -188,7 +189,7 @@ D21 is under "DMs and Activity views (T10)" below.
 - Phase 5 · D8 Activity uses web-only `activity.feed` plus `messages.list` for bodies; filters All, Mentions, Threads, Reactions; R toggles read, C clears (marks read and hides until the next run, no clear API found) · alt: C = read only · cost: a hidden-key set.
 - Phase 5 · D9 Threads uses web-only `subscriptions.thread.getView`, unread first then newest, root and up to 2 latest replies per item; opening marks it with `subscriptions.thread.mark` · alt: inline reply in the view · cost: a composer per item.
 - Phase 5 · D10 Unreads lists conversations with unread messages, mentions first then sidebar order, up to 20 messages per group and 25 groups; Esc marks a group read; Mark all read has Undo for 10 s · alt: Slack's sort options · cost: a menu.
-- Phase 5 · D11 Mark all read is optimistic, then `conversations.mark` per conversation, sequential, 1.2 s apart, honouring `Retry-After`; a failed one is unmarked · alt: parallel calls · cost: one constant.
+- Phase 5 · D11 Mark all read is optimistic, then `conversations.mark` per conversation, sequential, 1.2 s apart, honouring `Retry-After`; a failed one shows a toast and drops its wish, and the next server value corrects the display · alt: parallel calls · cost: one constant.
 - Phase 5 · D12 Mark unread sends `conversations.mark` with the message's ts minus 1 µs, so it and everything after are unread; the divider moves at once. Option-click and U work in the channel pane only: thread replies are not on the channel read cursor · alt: a thread-level mark · cost: a second cursor path.
 - Phase 5 · D13 Cmd+N finds people already known locally (cache, DM peers, message authors); no `users.list` (decision 2026-12-18) · alt: edge `users/search` · cost: people you never met are not findable.
 - Phase 5 · D14 The browser lists public channels with `conversations.list` (200 per page, at most 10 pages), filters locally, joined ones marked; join only · alt: edge `channels/search` · cost: very large workspaces see the first 2000.

@@ -234,7 +234,10 @@ pub(crate) fn conv_record(
 
 /// Keeps the known read cursor of conversations for which Slack gave none, and the read
 /// state of those with a local mark still to send ([`Model::wished`]).
-pub(super) fn keep_last_read(convs: &mut [ConversationRecord], model: &Model) {
+pub(super) fn keep_last_read(convs: &mut [ConversationRecord], model: &mut Model) {
+    for c in convs.iter() {
+        model.server_read(&c.id, c.last_read.as_deref());
+    }
     let known: HashMap<&str, &ConversationRecord> =
         model.convs.iter().map(|c| (c.id.as_str(), c)).collect();
     for c in convs.iter_mut() {

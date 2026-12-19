@@ -265,7 +265,7 @@ pub(super) async fn mark_after_delay<S: SlackSource + 'static>(
 pub(super) fn mark<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String) {
     let start = {
         let mut m = ctx.model.lock().unwrap();
-        m.mark(&channel, &ts).is_some() && m.wish(&channel)
+        m.mark(&channel, &ts).is_some() && m.wish(&channel, crate::read_state::Wish::Single)
     };
     ctx.publish();
     super::read_marks::send_wishes(ctx, start);

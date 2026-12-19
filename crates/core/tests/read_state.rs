@@ -30,6 +30,12 @@ struct Shared {
     landed: Mutex<Vec<(String, String)>>,
     /// Channels whose marks fail.
     fail: Mutex<HashSet<String>>,
+    /// Channels whose next mark fails.
+    fail_once: Mutex<HashSet<String>>,
+    /// When set, each mark waits for a permit before Slack answers.
+    mark_gate: Mutex<Option<Arc<Semaphore>>>,
+    /// Unread channels `C4`, `C5`, ... the boot lists beyond the fixed ones.
+    extra: AtomicUsize,
     /// Channels whose next mark is rate limited for this long.
     limit_once: Mutex<HashMap<String, Duration>>,
     /// Marks fail with `invalid_auth`.
@@ -126,11 +132,17 @@ impl SlackSource for Fake {
                 url: None,
                 icon: None,
             },
-            channels: vec![
+            channels: [
                 api_conv("C1", "general", ApiKind::Channel, None),
                 api_conv("C2", "random", ApiKind::Channel, None),
                 api_conv("C3", "design", ApiKind::Channel, None),
-            ],
+            ]
+            .into_iter()
+            .chain(
+                self.extra()
+                    .map(|id| api_conv(&id, &id, ApiKind::Channel, None)),
+            )
+            .collect(),
             ims: vec![api_conv("D1", "", ApiKind::Im, Some("U1"))],
             mpims: vec![],
             is_open: vec!["D1".into()],
@@ -140,11 +152,14 @@ impl SlackSource for Fake {
     }
     async fn counts(&self) -> slack_api::Result<Counts> {
         Ok(Counts {
-            channels: vec![
+            channels: [
                 counts("C1", true, 0, Some(T1)),
                 counts("C2", true, 2, None),
                 counts("C3", false, 0, Some(T3)),
-            ],
+            ]
+            .into_iter()
+            .chain(self.extra().map(|id| counts(&id, true, 0, Some(T1))))
+            .collect(),
             mpims: vec![],
             ims: vec![counts("D1", true, 1, Some(T2))],
             threads: Default::default(),
@@ -215,13 +230,19 @@ impl SlackSource for Fake {
             .lock()
             .unwrap()
             .push((channel.into(), ts.into(), Instant::now()));
+        let gate = self.s.mark_gate.lock().unwrap().clone();
+        if let Some(g) = gate {
+            g.acquire().await.unwrap().forget();
+        }
         if let Some(wait) = self.s.limit_once.lock().unwrap().remove(channel) {
             return Err(slack_api::Error::RateLimited { retry_after: wait });
         }
         if self.s.dead.load(Ordering::SeqCst) {
             return Err(slack_api::Error::InvalidAuth);
         }
-        if self.s.fail.lock().unwrap().contains(channel) {
+        if self.s.fail.lock().unwrap().contains(channel)
+            || self.s.fail_once.lock().unwrap().remove(channel)
+        {
             return Err(slack_api::Error::Slack {
                 code: "internal_error".into(),
             });
@@ -246,6 +267,12 @@ impl SlackSource for Fake {
     }
     fn realtime(&self, _: &str) -> Option<Realtime> {
         self.realtime.lock().unwrap().take()
+    }
+}
+
+impl Fake {
+    fn extra(&self) -> impl Iterator<Item = String> {
+        (4..4 + self.s.extra.load(Ordering::SeqCst)).map(|n| format!("C{n}"))
     }
 }
 
@@ -311,8 +338,14 @@ impl Run {
 }
 
 async fn start() -> Run {
+    start_with(0).await
+}
+
+/// Starts with `extra` more unread channels.
+async fn start_with(extra: usize) -> Run {
     let (tx, rx) = unbounded_channel();
     let s = Arc::new(Shared::default());
+    s.extra.store(extra, Ordering::SeqCst);
     let f = Fake {
         s: s.clone(),
         realtime: Mutex::new(Some(Realtime::from_channel(rx))),
@@ -982,4 +1015,63 @@ async fn counts_and_full_sync_during_pending_send_are_never_sent_back() {
     r.gw.send(GatewayEvent::Connected).unwrap();
     tokio::time::sleep(Duration::from_secs(5)).await;
     assert_eq!(r.marks().len(), sent);
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_send_keeps_newer_wish() {
+    let r = start().await;
+    let gate = Arc::new(Semaphore::new(0));
+    *r.s.mark_gate.lock().unwrap() = Some(gate.clone());
+    r.s.fail_once.lock().unwrap().insert("C1".into());
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    r.settle().await;
+    // C1's T3 is in flight; the user marks C1 unread meanwhile; then T3 fails.
+    r.send(Command::MarkUnread {
+        channel: "C1".into(),
+        ts: T3.into(),
+    });
+    r.until(|v| row(v, "C1").unread).await;
+    gate.add_permits(100);
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    assert_eq!(landed(&r, "C1"), [ts_before(T3)]);
+    assert!(row(&r.core.view(), "C1").unread);
+}
+
+#[tokio::test(start_paused = true)]
+async fn single_read_is_not_queued_behind_mark_all() {
+    let r = start_with(80).await;
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    r.settle().await;
+    let t4 = "1700000400.000000";
+    r.gw.send(GatewayEvent::Event(Event::Message {
+        channel: "C3".into(),
+        message: msg(t4, "U1"),
+    }))
+    .unwrap();
+    r.until(|v| unread_ids(v) == ["C3"]).await;
+    r.send(Command::MarkRead {
+        channel: "C3".into(),
+    });
+    r.until(|v| unread_ids(v).is_empty()).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(landed(&r, "C3"), [t4]);
+    // The batch is far from done.
+    assert!(r.marks().len() < 10, "{}", r.marks().len());
+}
+
+#[tokio::test(start_paused = true)]
+async fn other_device_read_clears_queued_mark_all_wish() {
+    let r = start_with(80).await;
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    r.settle().await;
+    // C40 waits in the batch with T3; another device marks it read further.
+    let later = "1700000300.000001";
+    echo(&r, "C40", later, 0);
+    tokio::time::sleep(Duration::from_secs(150)).await;
+    assert!(!r.marks().iter().any(|m| m.0 == "C40"));
+    assert!(landed(&r, "C4").contains(&T3.to_string()));
+    assert_eq!(landed(&r, "C83"), [T3]);
 }

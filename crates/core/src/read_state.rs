@@ -3,11 +3,14 @@
 //! Slack's read position is the only truth: every server value shows as it is, except for a
 //! conversation with a wish still to send ([`Model::wished`]). A local mark shows at once and
 //! leaves its cursor as the conversation's wish; one drain sends each wish as it is at send
-//! time, so Slack ends at the user's last action.
+//! time, so Slack ends at the user's last action. A single mark goes first; the marks of a
+//! batch (mark all read, its undo) go `MARK_ALL_SPACING` apart.
 
 use crate::model::{Model, ReadState};
 use crate::view::ts_num;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
+use tokio::sync::Notify;
 use tokio::time::Instant;
 
 /// The Slack ts one microsecond before `ts`: the cursor that leaves the message at `ts`
@@ -29,10 +32,31 @@ pub(crate) struct ReadMarks {
     pub wishes: HashMap<String, String>,
     /// Conversations with a wish, in the order to send them.
     pub queue: VecDeque<String>,
+    /// Where each wish came from; a batch's wishes are spaced.
+    pub kinds: HashMap<String, Wish>,
+    /// Wakes the drain from its spacing when a single mark comes.
+    pub wake: Arc<Notify>,
     /// The drain of the queue runs.
     pub draining: bool,
     /// The last mark all read, while its undo is offered.
     pub all: Option<MarkAll>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Wish {
+    Single,
+    /// From mark all read: done once Slack's cursor is at or after it, from any client.
+    MarkAll,
+    Undo,
+}
+
+/// What the drain does next.
+pub(crate) enum Next {
+    /// Send the wish of this conversation; `true` for a batch wish.
+    Send(String, bool),
+    /// Only batch wishes are left and the spacing is not over.
+    Wait,
+    Done,
 }
 
 pub(crate) struct MarkAll {
@@ -62,7 +86,7 @@ impl Model {
         if self.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
             self.pending_mark = None;
         }
-        self.wish(channel)
+        self.wish(channel, Wish::Single)
     }
 
     /// `channel` was marked unread and not opened again since: no auto read.
@@ -76,9 +100,20 @@ impl Model {
         self.reads.wishes.contains_key(channel)
     }
 
+    /// Slack's cursor for `channel` is `cursor`: a mark all read wish it reached is done.
+    pub(crate) fn server_read(&mut self, channel: &str, cursor: Option<&str>) {
+        let reached = self.reads.kinds.get(channel) == Some(&Wish::MarkAll)
+            && cursor
+                .zip(self.reads.wishes.get(channel))
+                .is_some_and(|(c, w)| ts_num(c) >= ts_num(w));
+        if reached {
+            self.reads.wishes.remove(channel);
+        }
+    }
+
     /// Makes the local cursor of `channel` its wish and queues it. Returns whether the drain
     /// must start.
-    pub(crate) fn wish(&mut self, channel: &str) -> bool {
+    pub(crate) fn wish(&mut self, channel: &str, kind: Wish) -> bool {
         let Some(ts) = self
             .convs
             .iter()
@@ -88,21 +123,35 @@ impl Model {
             return false;
         };
         self.reads.wishes.insert(channel.to_string(), ts);
+        self.reads.kinds.insert(channel.to_string(), kind);
         if !self.reads.queue.iter().any(|q| q == channel) {
             self.reads.queue.push_back(channel.to_string());
+        }
+        if kind == Wish::Single {
+            self.reads.wake.notify_one();
         }
         !std::mem::replace(&mut self.reads.draining, true)
     }
 
-    /// The next conversation with a wish to send; `None` ends the drain.
-    pub(crate) fn next_wish(&mut self) -> Option<String> {
-        while let Some(channel) = self.reads.queue.pop_front() {
-            if self.wished(&channel) {
-                return Some(channel);
+    /// What the drain sends next: a single wish first, a batch one only when `spaced` (its
+    /// spacing is over).
+    pub(crate) fn next_wish(&mut self, spaced: bool) -> Next {
+        let r = &mut self.reads;
+        r.queue.retain(|c| r.wishes.contains_key(c));
+        let single = r
+            .queue
+            .iter()
+            .position(|c| r.kinds.get(c) == Some(&Wish::Single));
+        let at = match single {
+            Some(i) => i,
+            None if r.queue.is_empty() => {
+                r.draining = false;
+                return Next::Done;
             }
-        }
-        self.reads.draining = false;
-        None
+            None if spaced => 0,
+            None => return Next::Wait,
+        };
+        Next::Send(r.queue.remove(at).unwrap_or_default(), single.is_none())
     }
 
     /// Marks every unread conversation read at once (D11), replacing the last batch. Returns
@@ -124,7 +173,7 @@ impl Model {
             if self.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
                 self.pending_mark = None;
             }
-            start |= self.wish(&channel);
+            start |= self.wish(&channel, Wish::MarkAll);
             let after = self.reads.wishes.get(&channel).cloned();
             entries.push((channel, before, after));
         }
@@ -159,7 +208,7 @@ impl Model {
             };
             (c.unread, c.mentions, c.last_read) = before;
             if c.last_read.is_some() {
-                start |= self.wish(&channel);
+                start |= self.wish(&channel, Wish::Undo);
             } else {
                 self.reads.wishes.remove(&channel);
             }

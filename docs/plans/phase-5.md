@@ -195,3 +195,7 @@ Ruling: fix X1 and X2 (Opus), fresh correctness review, merge at A- or better. I
 
 - [x] F: rebuild read marks on the simple model (Slack is the only truth, optimistic local marks, no echo bookkeeping); tests.
   Model: opus
+- Wave F done (f1b1503, -204 production lines). Fresh review: 0 blockers, 3 majors: (G1) read_marks.rs:106-120 a failed send drops a newer unsent wish; (G2) a single read waits behind the whole mark-all queue (1.2 s spacing each) and a queued mark-all wish overwrites a newer read from another device; (G3) review-later.md lines 20, 175, 191 contradict the code. Minor: failure toast text from the current unread flag. Follow-up (pre-existing): counts or full sync fetched before a send settles can show the old state until the next server value.
+
+- [x] G: fix G1-G3 and the toast minor (one local fix, then an independent verifier; a remaining major stops the merge).
+  Model: opus
