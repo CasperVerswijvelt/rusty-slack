@@ -15,7 +15,8 @@ case "${1:-}" in
   fast) fast ;;
   full)
     fast
-    cargo test --workspace
+    # Every failing test binary in one run, not just the first.
+    cargo test --workspace --no-fail-fast
     if [ "${RUSTY_SLACK_SKIP_SNAP:-}" = "1" ]; then
       echo "demo snap smoke: skipped (RUSTY_SLACK_SKIP_SNAP=1)"
     else

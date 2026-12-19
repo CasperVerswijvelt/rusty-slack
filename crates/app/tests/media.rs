@@ -186,7 +186,10 @@ fn undecodable_image_keeps_the_placeholder() {
         .iter()
         .find_map(|m| m.avatar.clone())
         .expect("an avatar");
-    assert!(rt.state.image_size(&bad).is_none() && rt.state.image_size(&good).is_none());
+    assert!(rt.state.image_size(&bad).is_none());
+    // Asks for it too. Its bytes may already be in core, so it can decode before the next line
+    // (it did on the Windows CI runner).
+    rt.state.image_size(&good);
     wait(&mut rt, "decode", |s| {
         s.images_settled() && s.image_counts().1 == 1
     });
