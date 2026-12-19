@@ -349,6 +349,17 @@ impl SlackSource for DemoSource {
         self.write(|s| s.delete_message(channel, ts))
     }
 
+    async fn chat_delete_attachment(
+        &self,
+        channel: &str,
+        ts: &str,
+        attachment_id: i64,
+    ) -> slack_api::Result<()> {
+        self.change(channel, ts, |m| {
+            crate::sync::remove_attachment(&mut m.attachments, attachment_id);
+        })
+    }
+
     async fn mark(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
         let Some(mut c) = self.convs()?.into_iter().find(|c| c.id == channel) else {
             return Err(slack_api::Error::Slack {

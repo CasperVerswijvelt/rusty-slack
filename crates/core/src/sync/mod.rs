@@ -13,6 +13,7 @@ mod read_marks;
 mod sections;
 mod serve;
 mod toast;
+mod unfurl;
 mod users;
 mod views;
 mod writes;
@@ -43,6 +44,7 @@ use std::sync::{Arc, Condvar, Mutex};
 pub use toast::Toast;
 pub(crate) use toast::ToastState;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+pub(crate) use unfurl::remove_attachment;
 #[cfg(test)]
 pub(crate) use users::file_record;
 pub(crate) use users::{authors, conv_record, fetch_users, records, user_record};

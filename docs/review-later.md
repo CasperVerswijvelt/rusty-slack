@@ -347,6 +347,18 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · T2 Bookmarks come back sorted by `rank` and keep folder children (`parent_id` is on `Bookmark`); core decides what the bar shows · alt: drop children in slack-api · cost: a filter.
 - Phase 7 · T2 `users.prefs.get` sends `prefs=<csv>` and reads the `prefs` object (shape unprobed); `chat.shareMessage` also sends `_x_reason=sendShareMessage` and `chat.deleteAttachment` sends `attachment` and `_x_reason=delete-single-attachment` as the captures do · alt: omit the reason · cost: none.
 - Phase 7 · T2 `User` status fields keep what Slack sent (`Some("")` is a cleared status, `None` absent) so partial `user_status_changed` payloads can merge; the two new user events accept a user without a handle · alt: filter empty strings · cost: none.
+- Phase 7 · T3a Image boxes use the app's design units (`PREVIEW_MAX` 288 = 360 px at 100% zoom, as file previews do), and an image with no reported size gets a 288 x 160 box (360 x 200 px) · alt: raw px in core · cost: constants.
+- Phase 7 · T3a "Show more" has no state in core: a row carries `text_long` (over 700 characters or 5 lines) and the app clips and expands it · alt: an expand command · cost: a command and model state.
+- Phase 7 · T3a Drawn Block Kit blocks replace the message's own `text` (it is only their notification text, as in Slack); undrawable blocks leave the text, then the attachments' `fallback`, in place · alt: always show the text too · cost: one condition.
+- Phase 7 · T3a `can_hide` is false on a forward (`is_share`) even though it has a `from_url`: a forward is not a link preview · alt: any attachment with `from_url` · cost: one condition.
+- Phase 7 · T3a A forward card reads `message_blocks` section and header text, else the plain `text`; T2 drops `rich_text`, which is what real forwards carry, so live forwards show the plain text · alt: keep `rich_text` and draw it · cost: a rich_text type and renderer.
+- Phase 7 · T3a Rows stay fresh without a `RowKey` generation for content: every change goes through `Messages::update` and `splice`, which drop the row, and Later and Activity rows compare the whole record · alt: a content generation in `RowKey` · cost: a counter bumped at every write.
+- Phase 7 · T3a Image URLs on Slack hosts lose the `t` file token before they are cached; other hosts' URLs stay whole (their `t` parameter is theirs) · alt: strip everywhere · cost: none.
+- Phase 7 · T3a #links is a new demo channel in Channels (the sidebar shows four rows there now); the first #firehose view and its geometry checks do not change · alt: hide it from the sidebar · cost: a Cmd+K only channel.
+- Phase 7 · T3b `HideUnfurl` is refused (nothing happens, no toast) for a message that is not loaded or not yours, and for an attachment without `from_url`; the from-url check runs in the call's task and compares the loaded copy: unchanged since the removal, or still holding that link under that id · alt: the command carries the pressed url · cost: a field.
+- Phase 7 · T3b The optimistic removal renumbers the later attachments' ids down by one, as Slack does, so a second hide right after addresses the right one; a failed call restores the old list only if the message still equals the one this removal made · alt: no renumbering · cost: one helper.
+- Phase 7 · T3b `message_changed` is no edit when its text is the known text (or empty) and only attachments or blocks differ: `edited` is left as it was, even when Slack flags it; a present attachments or blocks list replaces the known one, an absent one keeps it · alt: trust Slack's flag · cost: one comparison.
+- Phase 7 · T3b The demo's `chat_delete_attachment` removes the attachment from the stored message (and renumbers), so a hidden #links preview stays hidden · alt: not stored · cost: none.
 
 ## Phase 5 live check
 
@@ -408,11 +420,4 @@ Agents never touched your workspace, so everything live below is unverified agai
 7. Windows and Linux smoke runs: build, sign in, store round-trip (`docs/platforms.md` lists what is unverified).
 
 Follow-up issues: #9, #10, #11, #12, #13, #14, #15, #16, #17, #18, #19
-- Phase 7 · T3a Image boxes use the app's design units (`PREVIEW_MAX` 288 = 360 px at 100% zoom, as file previews do), and an image with no reported size gets a 288 x 160 box (360 x 200 px) · alt: raw px in core · cost: constants.
-- Phase 7 · T3a "Show more" has no state in core: a row carries `text_long` (over 700 characters or 5 lines) and the app clips and expands it · alt: an expand command · cost: a command and model state.
-- Phase 7 · T3a Drawn Block Kit blocks replace the message's own `text` (it is only their notification text, as in Slack); undrawable blocks leave the text, then the attachments' `fallback`, in place · alt: always show the text too · cost: one condition.
-- Phase 7 · T3a `can_hide` is false on a forward (`is_share`) even though it has a `from_url`: a forward is not a link preview · alt: any attachment with `from_url` · cost: one condition.
-- Phase 7 · T3a A forward card reads `message_blocks` section and header text, else the plain `text`; T2 drops `rich_text`, which is what real forwards carry, so live forwards show the plain text · alt: keep `rich_text` and draw it · cost: a rich_text type and renderer.
-- Phase 7 · T3a Rows stay fresh without a `RowKey` generation for content: every change goes through `Messages::update` and `splice`, which drop the row, and Later and Activity rows compare the whole record · alt: a content generation in `RowKey` · cost: a counter bumped at every write.
-- Phase 7 · T3a Image URLs on Slack hosts lose the `t` file token before they are cached; other hosts' URLs stay whole (their `t` parameter is theirs) · alt: strip everywhere · cost: none.
-- Phase 7 · T3a #links is a new demo channel in Channels (the sidebar shows four rows there now); the first #firehose view and its geometry checks do not change · alt: hide it from the sidebar · cost: a Cmd+K only channel.
+

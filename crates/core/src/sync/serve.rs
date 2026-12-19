@@ -5,7 +5,7 @@ use super::history::{load_older, open_channel, open_thread};
 use super::launch::Forget;
 use super::writes::{delete, edit, mark, mark_after_delay, now_ts, post, toggle_reaction};
 use super::{Command, FlushTicket, Shared, Status};
-use super::{activity, channels, files, later, read_marks, sections, views};
+use super::{activity, channels, files, later, read_marks, sections, unfurl, views};
 use crate::compose::encode_outgoing;
 use crate::demo;
 use crate::drafts::{self, Drafts, Unsaved, composer_key};
@@ -420,6 +420,11 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             }
             Command::Edit { channel, ts, text } => edit(&ctx, channel, ts, text),
             Command::Delete { channel, ts } => delete(&ctx, channel, ts),
+            Command::HideUnfurl {
+                channel,
+                ts,
+                attachment_id,
+            } => unfurl::hide(&ctx, channel, ts, attachment_id),
             Command::ToggleReaction { channel, ts, name } => {
                 toggle_reaction(&ctx, channel, ts, name)
             }

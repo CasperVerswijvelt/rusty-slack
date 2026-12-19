@@ -208,16 +208,29 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
 ) -> Result<bool, SyncError> {
     // `message_replied` carries a parent without a `files` key: keep the known files.
     // A present list replaces them, also when empty (the last file was deleted).
+    // Attachments and blocks the same way: only a present list replaces the known one.
     let has_files = message.files.is_some();
+    let has_attachments = message.attachments.is_some();
+    let has_blocks = message.blocks.is_some();
     let Some(new) = records(channel, vec![message]).pop() else {
         return Ok(false);
     };
     let mut updated: Option<MessageRecord> = None;
     ctx.model.lock().unwrap().update(channel, &new.ts, |r| {
+        // An unfurl arriving after the post changes attachments or blocks, not the text: not
+        // an edit, and an earlier "edited" stays.
+        let text_same = new.text.is_empty() || new.text == r.text;
+        let content_only = text_same
+            && (has_attachments && new.attachments != r.attachments
+                || has_blocks && new.blocks != r.blocks);
         if !new.text.is_empty() {
             r.text = new.text.clone();
         }
-        r.edited = new.edited || r.edited && new.text.is_empty();
+        r.edited = if content_only {
+            r.edited
+        } else {
+            new.edited || r.edited && new.text.is_empty()
+        };
         r.reply_count = new.reply_count;
         if new.latest_reply.is_some() {
             r.latest_reply = new.latest_reply.clone();
@@ -234,6 +247,12 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
         }
         if has_files {
             r.files = new.files.clone();
+        }
+        if has_attachments {
+            r.attachments = new.attachments.clone();
+        }
+        if has_blocks {
+            r.blocks = new.blocks.clone();
         }
         updated = Some(r.clone());
     });
