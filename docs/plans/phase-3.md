@@ -280,3 +280,4 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - Phase 3 review: drafts typed during a slow first sync can be lost on quit (`flush_drafts` gives up after `FLUSH_WAIT`). Filed as #19.
 - T7b visual critique 1 major (active tile badge), fixed; round 2 A
 - T7c B (docs major), fixed; T7 landed
+- T6a B, T6b B, fixed over 3 rounds (Slack history order handled both ways); T6 A
