@@ -130,7 +130,7 @@ pub(crate) fn extend(data: &mut Data) {
 
 /// One of the joined channels [`extend`] adds.
 pub(crate) fn added(id: &str) -> bool {
-    JOINED.iter().any(|c| c.0 == id)
+    JOINED.iter().any(|c| c.0 == id) || id == super::links::LINKS
 }
 
 fn info(id: &str, name: &str, private: bool, joined: bool) -> ChannelInfo {
@@ -277,14 +277,14 @@ impl DemoChannels {
 mod tests {
     use super::*;
 
-    /// The browser has 12 channels, 5 to join; Channels gets 3 rows; 15 people to message.
+    /// The browser has 13 channels (#links from phase 7), 5 to join; Channels gets 3 rows; 15 people to message.
     #[test]
     fn main_demo_has_browsable_channels_and_people() {
         let data = crate::demo::build_for(crate::DemoWorkspace::Main);
         let store = Store::open_in_memory().unwrap();
         crate::demo::fill(&store, &data).unwrap();
         let list = DemoChannels::default().list(&store).unwrap();
-        assert_eq!(list.len(), 12);
+        assert_eq!(list.len(), 13);
         assert_eq!(list.iter().filter(|c| !c.is_member).count(), 5);
         let people = data
             .users

@@ -39,6 +39,17 @@ const SLACK_MEDIA_SUFFIXES: [&str; 3] = [".slack.com", ".slack-edge.com", ".slac
 /// Allowed for avatars, without the cookie: gravatar and the wp.com proxy its
 /// default-avatar redirect points to.
 const AVATAR_HOSTS: [&str; 4] = ["secure.gravatar.com", "i0.wp.com", "i1.wp.com", "i2.wp.com"];
+/// Slack's image proxy for link previews, without the cookie (D5).
+const IMAGE_PROXY_HOST: &str = "slack-imgs.com";
+
+/// Whether media from `host` may be fetched at all (with or without the cookie): what core
+/// leaves alone, and sends everything else through the image proxy.
+pub fn is_media_host(host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    SLACK_MEDIA_SUFFIXES.iter().any(|s| host.ends_with(s))
+        || AVATAR_HOSTS.contains(&host.as_str())
+        || host == IMAGE_PROXY_HOST
+}
 
 /// Slack web API client. Every call is a form POST to `<api_base><method>`
 /// with the token in the body and `Cookie: d=<d>`. Cheap to clone.
@@ -214,6 +225,7 @@ impl Client {
                 if SLACK_MEDIA_SUFFIXES.iter().any(|s| host.ends_with(s)) {
                     Ok(true)
                 } else if AVATAR_HOSTS.contains(&host.as_str())
+                    || host == IMAGE_PROXY_HOST
                     || (self.loopback && host == "localhost")
                 {
                     Ok(false)

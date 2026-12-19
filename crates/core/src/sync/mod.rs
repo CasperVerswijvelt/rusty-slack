@@ -3,6 +3,7 @@
 mod activity;
 mod channels;
 mod command;
+mod content_records;
 mod files;
 mod full;
 mod history;

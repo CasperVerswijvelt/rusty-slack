@@ -18,8 +18,9 @@ fn main_demo_unchanged() {
     assert_eq!(d.users.len(), 6);
     assert_eq!(d.messages.len(), 11_454);
     let all = format!("{:?}{:?}{:?}", d.convs, d.users, d.messages);
-    // Phase 5 T7 added `is_bot` and `deleted` to users: the data itself did not change.
-    assert_eq!(digest(&all), 17_229_001_692_883_006_014);
+    // Phase 5 T7 added `is_bot` and `deleted` to users, phase 7 T3a `attachments`, `blocks` and
+    // `pinned_to` to messages (all empty here): the data itself did not change.
+    assert_eq!(digest(&all), 1_719_288_583_300_778_174);
 }
 
 /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.
@@ -85,4 +86,82 @@ fn demo_files_round_trip() {
     for f in files {
         assert_eq!(crate::sync::file_record(api_file(f.clone())), f);
     }
+}
+
+/// #links holds one message of each rich kind, every image is generated demo media, and
+/// round trip through the API form gives the stored content back.
+#[test]
+fn links_channel_has_every_kind_with_demo_media() {
+    use crate::rows::content::{AttachmentKind, BlockRow};
+    let d = build_for(DemoWorkspace::Main);
+    let msgs: Vec<_> = d
+        .messages
+        .iter()
+        .filter(|m| m.channel == "CDEMOLNK")
+        .collect();
+    assert_eq!(msgs.len(), 7);
+    let attachments: Vec<_> = msgs.iter().flat_map(|m| &m.attachments).collect();
+    assert_eq!(attachments.len(), 6);
+    assert!(msgs.iter().any(|m| !m.blocks.is_empty()));
+    for m in &msgs {
+        let api = api_message((*m).clone());
+        let back = crate::sync::records("CDEMOLNK", vec![api]).remove(0);
+        assert_eq!(back.attachments, m.attachments);
+        assert_eq!(back.blocks, m.blocks);
+    }
+    // Every image key is generated (and so never proxied).
+    struct N;
+    impl crate::mrkdwn::NameLookup for N {
+        fn user(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn channel(&self, _: &str) -> Option<String> {
+            None
+        }
+    }
+    let owned: Vec<MessageRecord> = msgs.iter().map(|m| (*m).clone()).collect();
+    let ctx = crate::RowContext {
+        self_id: Some("UDEMO0"),
+        ..Default::default()
+    };
+    let rows = crate::message_rows(&owned, &N, chrono_tz::UTC, ctx);
+    let mut keys = Vec::new();
+    let mut kinds = Vec::new();
+    let mut hideable = 0;
+    for r in &rows {
+        for a in &r.attachments {
+            kinds.push(a.kind);
+            hideable += usize::from(a.can_hide);
+            keys.extend(a.image.iter().map(|i| i.key.clone()));
+            keys.extend(a.thumb.clone());
+            keys.extend(a.footer_icon.clone());
+            keys.extend(a.service.iter().filter_map(|s| s.icon.clone()));
+            keys.extend(a.author.iter().filter_map(|s| s.icon.clone()));
+            if let Some(f) = &a.forward {
+                keys.extend(f.avatar.clone());
+            }
+        }
+        for b in &r.blocks {
+            match b {
+                BlockRow::Section { image, .. } => keys.extend(image.clone()),
+                BlockRow::Image { preview, .. } => keys.push(preview.key.clone()),
+                BlockRow::Context(items) => {
+                    for i in items {
+                        if let crate::rows::content::ContextItem::Image { key, .. } = i {
+                            keys.push(key.clone());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(keys.len() >= 10);
+    for k in keys {
+        assert!(media::generate(&k.0).is_some(), "{}", k.0);
+    }
+    assert!(kinds.contains(&AttachmentKind::Unfurl));
+    assert!(kinds.contains(&AttachmentKind::Bot));
+    assert!(kinds.contains(&AttachmentKind::Forward));
+    assert_eq!(hideable, 1, "one unfurl of yours");
 }

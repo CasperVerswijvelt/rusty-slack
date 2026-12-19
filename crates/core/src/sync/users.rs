@@ -1,6 +1,7 @@
 //! Records from Slack replies, user fetches and the sidebar merge.
 
 use super::USER_FETCHES;
+use super::content_records::{attachment_records, block_records};
 use crate::model::Model;
 use crate::source::SlackSource;
 use crate::view::ts_num;
@@ -38,6 +39,9 @@ pub(crate) fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<Messa
                 })
                 .collect(),
             files: m.files.into_iter().flatten().map(file_record).collect(),
+            attachments: attachment_records(m.attachments),
+            blocks: block_records(m.blocks),
+            pinned_to: m.pinned_to,
         })
         .collect();
     recs.sort_by_key(|m| ts_num(&m.ts));

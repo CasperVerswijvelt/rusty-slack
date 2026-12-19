@@ -25,7 +25,9 @@ pub(crate) fn api_message(m: MessageRecord) -> Message {
             })
             .collect(),
         files: Some(m.files.into_iter().map(api_file).collect()),
-        ..Default::default()
+        attachments: Some(super::links::api_attachments(m.attachments)),
+        blocks: Some(super::links::api_blocks(m.blocks)),
+        pinned_to: m.pinned_to,
     }
 }
 
@@ -325,6 +327,9 @@ impl SlackSource for DemoSource {
             latest_reply: None,
             reactions: Vec::new(),
             files: Vec::new(),
+            attachments: Vec::new(),
+            blocks: Vec::new(),
+            pinned_to: Vec::new(),
         };
         self.write(|s| s.put_messages(channel, std::slice::from_ref(&rec)))?;
         if let Some(root) = thread_ts {

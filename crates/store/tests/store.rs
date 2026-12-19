@@ -14,6 +14,9 @@ fn msg(ts: &str, text: &str) -> MessageRecord {
         latest_reply: None,
         reactions: vec![],
         files: vec![],
+        attachments: vec![],
+        blocks: vec![],
+        pinned_to: vec![],
     }
 }
 
@@ -291,7 +294,7 @@ fn old_schema_cache_resets() {
     let v: i32 = c
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 11);
+    assert_eq!(v, 12);
     drop(c);
     let _ = std::fs::remove_file(&path);
 }
@@ -724,4 +727,54 @@ fn collapse_survives_restart() {
     assert_eq!(s.collapsed().unwrap(), ["L1", "L3"]);
     drop(s);
     let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn attachments_survive_cache_round_trip() {
+    let attachment = AttachmentRecord {
+        id: Some(1),
+        title: Some("Example".into()),
+        title_link: Some("https://example.com/a".into()),
+        from_url: Some("https://example.com/a".into()),
+        color: Some("36a64f".into()),
+        image_url: Some("https://example.com/i.png".into()),
+        image_width: Some(640),
+        image_height: Some(480),
+        fields: vec![AttachmentFieldRecord {
+            title: Some("Status".into()),
+            value: Some("open".into()),
+            short: true,
+        }],
+        message_blocks: vec![BlockRecord::Header { text: "h".into() }],
+        ..AttachmentRecord::default()
+    };
+    let blocks = vec![
+        BlockRecord::Section {
+            text: Some(BlockTextRecord {
+                text: "*hi*".into(),
+                mrkdwn: true,
+            }),
+            fields: vec![],
+            accessory_image: Some(BlockImageRecord {
+                url: "https://example.com/a.png".into(),
+                alt: None,
+            }),
+        },
+        BlockRecord::Context {
+            elements: vec![ContextElementRecord::Image {
+                url: "https://example.com/c.png".into(),
+                alt: Some("c".into()),
+            }],
+        },
+        BlockRecord::Divider,
+        BlockRecord::Other,
+    ];
+    let mut m = msg("1.000001", "link");
+    m.attachments = vec![attachment];
+    m.blocks = blocks;
+    m.pinned_to = vec!["C1".into()];
+    let s = Store::open_in_memory().unwrap();
+    s.put_messages("C1", std::slice::from_ref(&m)).unwrap();
+    assert_eq!(s.message("C1", "1.000001").unwrap().unwrap(), m);
+    assert_eq!(s.latest_messages("C1", 10).unwrap(), vec![m]);
 }

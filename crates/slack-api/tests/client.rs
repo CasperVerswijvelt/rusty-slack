@@ -958,6 +958,35 @@ async fn get_media_sends_cookie_to_slack_hosts_only() {
 }
 
 #[tokio::test]
+async fn get_media_allows_the_image_proxy_without_cookie() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/imgs"))
+        .respond_with(bytes(b"proxied"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let c = media_client(&server);
+    let url = media_url(&server, "slack-imgs.com", "/imgs?c=1&o1=ro&url=x");
+    assert_eq!(c.get_media(&url, 1024).await.unwrap().bytes, b"proxied");
+    let requests = server.received_requests().await.unwrap();
+    assert!(cookie_of(&requests[0]).is_none());
+    for host in [
+        "slack-imgs.com.example",
+        "evil-slack-imgs.com",
+        "a.slack-imgs.com",
+    ] {
+        match c.get_media(&media_url(&server, host, "/imgs"), 1024).await {
+            Err(MediaError::NotAllowed) => {}
+            other => panic!("{host}: {other:?}"),
+        }
+    }
+    assert!(slack_api::is_media_host("slack-imgs.com"));
+    assert!(slack_api::is_media_host("files.slack.com"));
+    assert!(!slack_api::is_media_host("example.com"));
+}
+
+#[tokio::test]
 async fn get_media_rejects_foreign_host() {
     let server = MockServer::start().await;
     Mock::given(any())

@@ -2,7 +2,8 @@
 
 use crate::compose::edit_text;
 use crate::media::MediaKey;
-use crate::mrkdwn::{EmojiRef, NameLookup, Span, emoji_ref_with, parse_mrkdwn};
+use crate::mrkdwn::{EmojiRef, NameLookup, Span, emoji_ref_with};
+use crate::rows::content::{AttachmentRow, BlockRow, attachment_rows, block_rows, body_spans};
 use chrono::{DateTime, TimeZone};
 use slack_api::Presence;
 use slack_store::{ConversationKind, ConversationRecord, FileRecord, MessageRecord};
@@ -116,6 +117,12 @@ pub struct MessageRow {
     pub saved: bool,
     /// Saved with a reminder set (D7): the menus offer Remove reminder.
     pub reminder: bool,
+    /// Link previews, bot attachments and forwarded cards, in order.
+    pub attachments: Vec<AttachmentRow>,
+    /// Block Kit content (bot messages); when it draws, `spans` is empty.
+    pub blocks: Vec<BlockRow>,
+    /// Who pinned the message, as the "Pinned by" line says it (filled by pins).
+    pub pinned_by: Option<String>,
 }
 
 impl MessageRow {
@@ -377,13 +384,17 @@ pub(crate) fn build_row(
         .and_then(|s| s.get(&m.channel))
         .and_then(|t| t.get(&m.ts))
         .copied();
+    let own = is_own(m, ctx);
+    let attachments = attachment_rows(m, own, names, tz);
+    let blocks = block_rows(&m.blocks, names);
+    let spans = body_spans(m, &blocks, &attachments, names);
     MessageRow {
         ts: m.ts.clone(),
         author,
         time_label: local.format("%H:%M").to_string(),
         day_separator: new_day.then(|| local.format("%A, %B %-d, %Y").to_string()),
         show_header: new_day || !same_author,
-        spans: parse_mrkdwn(&m.text, names),
+        spans,
         edited: m.edited,
         reply_count: m.reply_count,
         reactions: m
@@ -412,6 +423,9 @@ pub(crate) fn build_row(
         local_id: pending.map(|l| l.0),
         saved: saved_entry.is_some(),
         reminder: saved_entry == Some(true),
+        attachments,
+        blocks,
+        pinned_by: None,
     }
 }
 
@@ -440,7 +454,7 @@ pub(crate) fn conversation_name(c: &ConversationRecord, names: &impl NameLookup)
 
 /// The largest image preview box side in the app's design units (ruling 4: 360 px at 100%
 /// zoom, which is 288 design units: the app scales them by 1.25).
-const PREVIEW_MAX: u32 = 288;
+pub(crate) const PREVIEW_MAX: u32 = 288;
 
 pub(crate) fn file_row(f: &FileRecord) -> FileRow {
     let name = [&f.title, &f.name]

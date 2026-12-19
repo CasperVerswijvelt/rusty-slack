@@ -78,6 +78,9 @@ fn rec(secs: i64, user: &str, text: &str) -> MessageRecord {
         latest_reply: None,
         reactions: Vec::new(),
         files: vec![],
+        attachments: Vec::new(),
+        blocks: Vec::new(),
+        pinned_to: Vec::new(),
     }
 }
 
@@ -611,5 +614,72 @@ fn cached_view_rows_match_full_rebuild() {
         let got_activity = rows(activity(&mut m).into_iter().map(|i| i.message).collect());
         assert_eq!(got_later, want_later, "later, step {i}");
         assert_eq!(got_activity, want_activity, "activity, step {i}");
+    }
+}
+
+/// A message whose attachments or blocks change (an unfurl arrives, one is hidden) is built
+/// again in the channel pane, and in Later (its entry compares the whole record); the rows of
+/// the other messages stay shared.
+#[test]
+fn row_key_changes_when_attachments_change() {
+    let mut m = Model {
+        self_id: Some(ME.into()),
+        convs: vec![conv(CH, "general")],
+        ..Model::default()
+    };
+    let msgs = (0..3)
+        .map(|i| rec(1_700_000_000 + i * 1000, "U1", "see https://example.com"))
+        .collect();
+    m.open(CH.into(), msgs, false);
+    let tz = chrono_tz::UTC;
+    let before = m.view(tz).messages;
+    assert!(before[1].attachments.is_empty());
+    let ts = before[1].ts.clone();
+    let attach = |r: &mut MessageRecord| {
+        r.attachments = vec![slack_store::AttachmentRecord {
+            id: Some(1),
+            title: Some("Example".into()),
+            from_url: Some("https://example.com".into()),
+            ..slack_store::AttachmentRecord::default()
+        }];
+        r.blocks = vec![slack_store::BlockRecord::Divider];
+    };
+    assert!(m.update(CH, &ts, attach));
+    let after = m.view(tz).messages;
+    assert_eq!(after[1].attachments.len(), 1);
+    assert_eq!(after[1].blocks.len(), 1);
+    assert!(!std::sync::Arc::ptr_eq(&before[1], &after[1]));
+    assert!(std::sync::Arc::ptr_eq(&before[0], &after[0]));
+    // The attachment goes again (hidden): rebuilt without it.
+    assert!(m.update(CH, &ts, |r| r.attachments.clear()));
+    assert!(m.view(tz).messages[1].attachments.is_empty());
+
+    // Entry rows (Later, Activity) compare the record.
+    let mut entries = super::EntryRows::<String>::default();
+    let key = super::RowKey {
+        names: (0, 0),
+        emoji: 0,
+        self_id: None,
+        tz,
+        saved: 0,
+    };
+    let names = Names2;
+    let mut plain = rec(1_700_000_000, "U1", "x");
+    entries.start(&key);
+    let one = entries.row("k".into(), &plain, &names, tz, RowContext::default());
+    entries.finish();
+    attach(&mut plain);
+    entries.start(&key);
+    let two = entries.row("k".into(), &plain, &names, tz, RowContext::default());
+    assert!(two.attachments.len() == 1 && one.attachments.is_empty());
+}
+
+struct Names2;
+impl crate::mrkdwn::NameLookup for Names2 {
+    fn user(&self, _: &str) -> Option<String> {
+        None
+    }
+    fn channel(&self, _: &str) -> Option<String> {
+        None
     }
 }

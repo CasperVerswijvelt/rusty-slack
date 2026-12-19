@@ -630,6 +630,9 @@ async fn download_finds_stored_message() {
             thread_ts: None,
             latest_reply: None,
             reactions: vec![],
+            attachments: vec![],
+            blocks: vec![],
+            pinned_to: vec![],
             files: vec![FileRecord {
                 id: "F1".into(),
                 name: Some("notes.txt".into()),

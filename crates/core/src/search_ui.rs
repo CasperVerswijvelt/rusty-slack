@@ -310,6 +310,9 @@ mod tests {
             local_id: None,
             saved: false,
             reminder: false,
+            attachments: vec![],
+            blocks: vec![],
+            pinned_by: None,
         };
         let mut v = view("C1");
         v.has_newer = true;

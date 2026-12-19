@@ -1,0 +1,419 @@
+//! Rows of rich message content: link unfurls, bot attachments, forwarded cards and Block Kit
+//! blocks. Interactive blocks (actions, inputs, buttons) are skipped (D7); every image goes
+//! through Slack's image proxy unless its host is already allowed (D5).
+
+use crate::media::MediaKey;
+use crate::mrkdwn::{NameLookup, Span, TextStyle, parse_mrkdwn};
+use crate::settings::Rgb;
+use crate::view::{ImagePreview, PREVIEW_MAX};
+use chrono::TimeZone;
+use slack_store::{
+    AttachmentRecord, BlockImageRecord, BlockRecord, BlockTextRecord, ContextElementRecord,
+    MessageRecord,
+};
+
+/// The box of an image with no reported size, in the same design units as [`PREVIEW_MAX`]
+/// (360 x 200 px at 100% zoom).
+const UNSIZED: (u32, u32) = (PREVIEW_MAX, 160);
+/// Longer than this many characters or lines, an attachment's text is [`AttachmentRow::text_long`].
+const LONG_CHARS: usize = 700;
+const LONG_LINES: usize = 5;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttachmentKind {
+    /// A link preview Slack made.
+    Unfurl,
+    /// An attachment a bot or app posted.
+    Bot,
+    /// A forwarded message, or a pasted message link.
+    Forward,
+}
+
+/// A small icon with a name: the service or author of an attachment.
+#[derive(Debug, Clone, PartialEq)]
+pub struct IconLabel {
+    pub icon: Option<MediaKey>,
+    pub name: String,
+    pub link: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FieldRow {
+    pub title: String,
+    pub spans: Vec<Span>,
+    /// Two fit side by side.
+    pub short: bool,
+}
+
+/// A forwarded message as a card.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ForwardCard {
+    pub author: String,
+    pub avatar: Option<MediaKey>,
+    /// "#general"; empty when unknown.
+    pub channel_label: String,
+    /// "Dec 3, 2026"; empty when the message has no ts.
+    pub time_label: String,
+    pub spans: Vec<Span>,
+    /// "From a thread in".
+    pub from_thread: bool,
+    /// The message's permalink.
+    pub link: Option<String>,
+    /// The source message's channel id, to jump to it when known.
+    pub channel_id: Option<String>,
+    /// The source message's ts.
+    pub ts: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AttachmentRow {
+    /// Slack's `id`, what hiding it sends; its 1-based position when Slack gave none.
+    pub id: i64,
+    pub kind: AttachmentKind,
+    pub bar_color: Option<Rgb>,
+    pub pretext: Vec<Span>,
+    pub service: Option<IconLabel>,
+    pub author: Option<IconLabel>,
+    /// The title and the link it opens.
+    pub title: Option<(String, Option<String>)>,
+    pub text: Vec<Span>,
+    /// The text is over 700 characters or 5 lines: the app clips it with "Show more".
+    pub text_long: bool,
+    pub fields: Vec<FieldRow>,
+    pub image: Option<ImagePreview>,
+    pub thumb: Option<MediaKey>,
+    pub footer: Option<String>,
+    pub footer_icon: Option<MediaKey>,
+    /// The attachment's own `ts` as a date.
+    pub time_label: Option<String>,
+    /// Your own message's link preview: the X can remove it.
+    pub can_hide: bool,
+    pub forward: Option<ForwardCard>,
+    /// Block Kit inside the attachment (v2 cards).
+    pub blocks: Vec<BlockRow>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ContextItem {
+    Image { key: MediaKey, alt: Option<String> },
+    Text(Vec<Span>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum BlockRow {
+    /// `image` is the small picture at the right.
+    Section {
+        spans: Vec<Span>,
+        fields: Vec<Vec<Span>>,
+        image: Option<MediaKey>,
+    },
+    Header(String),
+    Context(Vec<ContextItem>),
+    Divider,
+    Image {
+        preview: ImagePreview,
+        title: Option<String>,
+        alt: Option<String>,
+    },
+}
+
+/// `url` as a media key: through the image proxy unless its host is already allowed. Keys
+/// that are not http(s) URLs (`demo:`) stay as they are.
+pub(crate) fn media_key(url: &str) -> MediaKey {
+    let web = url::Url::parse(url)
+        .ok()
+        .filter(|u| matches!(u.scheme(), "http" | "https"))
+        .and_then(|u| u.host_str().map(|h| !slack_api::is_media_host(h)));
+    if web != Some(true) {
+        return MediaKey(url.to_string());
+    }
+    let mut out = String::from("https://slack-imgs.com/?c=1&o1=ro&url=");
+    for b in url.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    MediaKey(out)
+}
+
+/// The image fit inside the preview square, never upscaled; a fixed box without a size.
+fn preview(url: &str, w: Option<u32>, h: Option<u32>) -> ImagePreview {
+    let (display_w, display_h) = match (w, h) {
+        (Some(w), Some(h)) if w > 0 && h > 0 => {
+            let scale = (PREVIEW_MAX as f64 / w.max(h) as f64).min(1.0);
+            (
+                ((w as f64 * scale).round() as u32).max(1),
+                ((h as f64 * scale).round() as u32).max(1),
+            )
+        }
+        _ => UNSIZED,
+    };
+    ImagePreview {
+        key: media_key(url),
+        display_w,
+        display_h,
+    }
+}
+
+fn text_spans(t: &BlockTextRecord, names: &impl NameLookup) -> Vec<Span> {
+    if t.mrkdwn {
+        parse_mrkdwn(&t.text, names)
+    } else {
+        plain(&t.text)
+    }
+}
+
+fn plain(text: &str) -> Vec<Span> {
+    vec![Span::Text {
+        text: text.to_string(),
+        style: TextStyle::default(),
+    }]
+}
+
+fn non_empty(s: &Option<String>) -> Option<&str> {
+    s.as_deref().filter(|s| !s.trim().is_empty())
+}
+
+fn accessory(i: &BlockImageRecord) -> MediaKey {
+    media_key(&i.url)
+}
+
+pub(crate) fn block_rows(blocks: &[BlockRecord], names: &impl NameLookup) -> Vec<BlockRow> {
+    blocks
+        .iter()
+        .filter_map(|b| match b {
+            BlockRecord::Section {
+                text,
+                fields,
+                accessory_image,
+            } => {
+                let spans = text.as_ref().map(|t| text_spans(t, names));
+                let fields: Vec<Vec<Span>> = fields.iter().map(|f| text_spans(f, names)).collect();
+                let image = accessory_image.as_ref().map(accessory);
+                if spans.is_none() && fields.is_empty() && image.is_none() {
+                    return None;
+                }
+                Some(BlockRow::Section {
+                    spans: spans.unwrap_or_default(),
+                    fields,
+                    image,
+                })
+            }
+            BlockRecord::Header { text } => Some(BlockRow::Header(text.clone())),
+            BlockRecord::Context { elements } => {
+                let items: Vec<ContextItem> = elements
+                    .iter()
+                    .map(|e| match e {
+                        ContextElementRecord::Image { url, alt } => ContextItem::Image {
+                            key: media_key(url),
+                            alt: alt.clone(),
+                        },
+                        ContextElementRecord::Text(t) => ContextItem::Text(text_spans(t, names)),
+                    })
+                    .collect();
+                (!items.is_empty()).then_some(BlockRow::Context(items))
+            }
+            BlockRecord::Divider => Some(BlockRow::Divider),
+            BlockRecord::Image {
+                url,
+                alt,
+                title,
+                width,
+                height,
+            } => Some(BlockRow::Image {
+                preview: preview(url, *width, *height),
+                title: title.clone(),
+                alt: alt.clone(),
+            }),
+            BlockRecord::Other => None,
+        })
+        .collect()
+}
+
+fn color(c: &str) -> Option<Rgb> {
+    match c {
+        "good" => Some(Rgb(0x2e, 0xb6, 0x7d)),
+        "warning" => Some(Rgb(0xec, 0xb2, 0x2e)),
+        "danger" => Some(Rgb(0xe0, 0x1e, 0x5a)),
+        hex => Rgb::from_hex(hex),
+    }
+}
+
+fn date_label(ts: &str, tz: chrono_tz::Tz) -> Option<String> {
+    let secs: i64 = ts.split('.').next()?.parse().ok()?;
+    let t = tz.timestamp_opt(secs, 0).single()?;
+    Some(t.format("%b %-d, %Y").to_string())
+}
+
+/// The text of a forwarded message: its section and header blocks when there are any, else
+/// the attachment's plain `text`.
+fn forward_spans(a: &AttachmentRecord, names: &impl NameLookup) -> Vec<Span> {
+    let mut parts: Vec<String> = Vec::new();
+    for b in &a.message_blocks {
+        match b {
+            BlockRecord::Section { text: Some(t), .. } => parts.push(t.text.clone()),
+            BlockRecord::Header { text } => parts.push(format!("*{text}*")),
+            _ => {}
+        }
+    }
+    if parts.is_empty() {
+        return a
+            .text
+            .as_deref()
+            .map(|t| parse_mrkdwn(t, names))
+            .unwrap_or_default();
+    }
+    parse_mrkdwn(&parts.join("\n"), names)
+}
+
+fn forward_card(a: &AttachmentRecord, names: &impl NameLookup, tz: chrono_tz::Tz) -> ForwardCard {
+    let author = non_empty(&a.author_name)
+        .map(str::to_string)
+        .or_else(|| a.author_id.as_deref().and_then(|id| names.user(id)))
+        .unwrap_or_default();
+    ForwardCard {
+        avatar: a
+            .author_id
+            .as_deref()
+            .and_then(|id| names.avatar(id))
+            .or_else(|| a.author_icon.clone())
+            .map(|u| media_key(&u)),
+        author,
+        channel_label: non_empty(&a.channel_name)
+            .map(|c| format!("#{c}"))
+            .unwrap_or_default(),
+        time_label: a
+            .ts
+            .as_deref()
+            .and_then(|t| date_label(t, tz))
+            .unwrap_or_default(),
+        spans: forward_spans(a, names),
+        from_thread: a.is_reply_unfurl,
+        link: a.from_url.clone().or_else(|| a.original_url.clone()),
+        channel_id: a.channel_id.clone(),
+        ts: a.ts.clone(),
+    }
+}
+
+fn is_long(text: &str) -> bool {
+    text.chars().count() > LONG_CHARS || text.lines().count() > LONG_LINES
+}
+
+fn attachment_row(
+    a: &AttachmentRecord,
+    index: usize,
+    own: bool,
+    names: &impl NameLookup,
+    tz: chrono_tz::Tz,
+) -> Option<AttachmentRow> {
+    let kind = if a.is_share || a.is_msg_unfurl {
+        AttachmentKind::Forward
+    } else if a.from_url.is_some() {
+        AttachmentKind::Unfurl
+    } else {
+        AttachmentKind::Bot
+    };
+    let labelled = |name: &Option<String>, icon: &Option<String>, link: &Option<String>| {
+        let name = non_empty(name)?;
+        Some(IconLabel {
+            icon: icon.as_deref().map(media_key),
+            name: name.to_string(),
+            link: link.clone(),
+        })
+    };
+    let row = AttachmentRow {
+        id: a.id.unwrap_or(index as i64 + 1),
+        kind,
+        bar_color: a.color.as_deref().and_then(color),
+        pretext: non_empty(&a.pretext)
+            .map(|t| parse_mrkdwn(t, names))
+            .unwrap_or_default(),
+        service: labelled(&a.service_name, &a.service_icon, &None),
+        author: (kind != AttachmentKind::Forward)
+            .then(|| labelled(&a.author_name, &a.author_icon, &a.author_link))
+            .flatten(),
+        title: non_empty(&a.title).map(|t| (t.to_string(), a.title_link.clone())),
+        text: non_empty(&a.text)
+            .filter(|_| kind != AttachmentKind::Forward)
+            .map(|t| parse_mrkdwn(t, names))
+            .unwrap_or_default(),
+        text_long: non_empty(&a.text).is_some_and(is_long) && kind != AttachmentKind::Forward,
+        fields: a
+            .fields
+            .iter()
+            .filter_map(|f| {
+                let value = non_empty(&f.value)?;
+                Some(FieldRow {
+                    title: f.title.clone().unwrap_or_default(),
+                    spans: parse_mrkdwn(value, names),
+                    short: f.short,
+                })
+            })
+            .collect(),
+        image: a
+            .image_url
+            .as_deref()
+            .map(|u| preview(u, a.image_width, a.image_height)),
+        thumb: a.thumb_url.as_deref().map(media_key),
+        footer: non_empty(&a.footer).map(str::to_string),
+        footer_icon: a.footer_icon.as_deref().map(media_key),
+        time_label: (kind != AttachmentKind::Forward)
+            .then(|| a.ts.as_deref().and_then(|t| date_label(t, tz)))
+            .flatten(),
+        can_hide: own && a.from_url.is_some() && !a.is_share,
+        forward: (kind == AttachmentKind::Forward).then(|| forward_card(a, names, tz)),
+        blocks: block_rows(&a.blocks, names),
+    };
+    let drawn = !row.pretext.is_empty()
+        || row.service.is_some()
+        || row.author.is_some()
+        || row.title.is_some()
+        || !row.text.is_empty()
+        || !row.fields.is_empty()
+        || row.image.is_some()
+        || row.thumb.is_some()
+        || row.footer.is_some()
+        || row.forward.is_some()
+        || !row.blocks.is_empty();
+    drawn.then_some(row)
+}
+
+pub(crate) fn attachment_rows(
+    m: &MessageRecord,
+    own: bool,
+    names: &impl NameLookup,
+    tz: chrono_tz::Tz,
+) -> Vec<AttachmentRow> {
+    m.attachments
+        .iter()
+        .enumerate()
+        .filter_map(|(i, a)| attachment_row(a, i, own, names, tz))
+        .collect()
+}
+
+/// What a message with attachments or blocks shows as its text: the message's own text,
+/// except that drawn blocks replace it (it is only their notification text). A message with
+/// nothing else to show falls back to its attachments' `fallback` text.
+pub(crate) fn body_spans(
+    m: &MessageRecord,
+    blocks: &[BlockRow],
+    attachments: &[AttachmentRow],
+    names: &impl NameLookup,
+) -> Vec<Span> {
+    if !blocks.is_empty() {
+        return Vec::new();
+    }
+    if m.text.trim().is_empty() && attachments.is_empty() && m.files.is_empty() {
+        let fallback: Vec<&str> = m
+            .attachments
+            .iter()
+            .filter_map(|a| non_empty(&a.fallback))
+            .collect();
+        if !fallback.is_empty() {
+            return plain(&fallback.join("\n"));
+        }
+    }
+    parse_mrkdwn(&m.text, names)
+}

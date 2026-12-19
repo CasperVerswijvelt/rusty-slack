@@ -2,7 +2,7 @@
 
 Branch `phase-7`, worktree `/Users/casper.verswijvelt/rusty-slack-phase7` (its own `target/`). All tasks run one at a time in this worktree (disk: the main checkout's target is 31 GB, about 56 GB free; no second worktree). Lands on `main` by the contract: rebase on main, `scripts/gate full`, fast-forward main, push main. Casper is away: every choice takes a default, logged under "## Phase 7 defaults" in `docs/review-later.md` (choice, alternative, cost of changing later) in the commit of the task that takes it.
 
-Each task: tests first, one commit on `phase-7` (the plan tick goes in it). The pre-commit hook runs `scripts/gate fast`. While iterating run only the touched test files; heavy runs go through `~/dotfiles/claude/tools/heavy-slot` (exit 75: rerun the same command). Run `df -h /Users` before each wave; stop under 20 GB free.
+Each task: tests first, one commit on `phase-7` (the plan tick goes in it). The pre-commit hook runs `scripts/gate fast`. While iterating run only the touched test files; heavy runs go through `~/dotfiles/claude/tools/heavy-slot` (exit 75: rerun the same command). Run `df -h /Users` before each wave; stop under 20 GB free. Disk note (orchestrator): after T2 free space fell from 55 to 31 GB (worktree target/debug 24 GB, mostly stale workspace test binaries in deps). When free space is under 28 GB before a task, first run `cargo clean -p rusty-slack -p slack-core -p slack-api -p slack-store -p slack-auth` in the worktree (keeps dependency builds) and delete `target/debug/incremental`.
 
 Hard rules for every task:
 - Never write to Casper's workspace: no real upload, status, pin, bookmark, share, schedule or reminder call. No Keychain probe. Tests use the mock HTTP server with recorded fixtures or the fake source; demo mode serves every new call locally.
@@ -27,7 +27,7 @@ References: `docs/reference/slack-web-api.md` "## Phase 7: content features" (sh
 - [x] P1 pure-move splits (no behaviour change)
 - [x] T1 slack-api: upload transport and files methods. Model: opus
 - [x] T2 slack-api: types and methods for unfurls, profiles, pins, bookmarks, share, schedule
-- [ ] T3a core: rich content in store and rows, image proxy, demo #links
+- [x] T3a core: rich content in store and rows, image proxy, demo #links
 - [ ] T3b core: hide unfurl, unfurls arriving in message_changed
 - [ ] T4 app: draw rich content and hide unfurl
 - [ ] T5 core: upload pipeline and pending files per composer. Model: opus

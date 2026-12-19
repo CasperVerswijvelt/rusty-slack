@@ -65,6 +65,12 @@ pub struct MessageRecord {
     pub latest_reply: Option<String>,
     pub reactions: Vec<ReactionRecord>,
     pub files: Vec<FileRecord>,
+    /// Link unfurls, bot attachments and forwarded cards.
+    pub attachments: Vec<crate::AttachmentRecord>,
+    /// Block Kit blocks (bot messages).
+    pub blocks: Vec<crate::BlockRecord>,
+    /// Channels the message is pinned to.
+    pub pinned_to: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

@@ -408,3 +408,11 @@ Agents never touched your workspace, so everything live below is unverified agai
 7. Windows and Linux smoke runs: build, sign in, store round-trip (`docs/platforms.md` lists what is unverified).
 
 Follow-up issues: #9, #10, #11, #12, #13, #14, #15, #16, #17, #18, #19
+- Phase 7 · T3a Image boxes use the app's design units (`PREVIEW_MAX` 288 = 360 px at 100% zoom, as file previews do), and an image with no reported size gets a 288 x 160 box (360 x 200 px) · alt: raw px in core · cost: constants.
+- Phase 7 · T3a "Show more" has no state in core: a row carries `text_long` (over 700 characters or 5 lines) and the app clips and expands it · alt: an expand command · cost: a command and model state.
+- Phase 7 · T3a Drawn Block Kit blocks replace the message's own `text` (it is only their notification text, as in Slack); undrawable blocks leave the text, then the attachments' `fallback`, in place · alt: always show the text too · cost: one condition.
+- Phase 7 · T3a `can_hide` is false on a forward (`is_share`) even though it has a `from_url`: a forward is not a link preview · alt: any attachment with `from_url` · cost: one condition.
+- Phase 7 · T3a A forward card reads `message_blocks` section and header text, else the plain `text`; T2 drops `rich_text`, which is what real forwards carry, so live forwards show the plain text · alt: keep `rich_text` and draw it · cost: a rich_text type and renderer.
+- Phase 7 · T3a Rows stay fresh without a `RowKey` generation for content: every change goes through `Messages::update` and `splice`, which drop the row, and Later and Activity rows compare the whole record · alt: a content generation in `RowKey` · cost: a counter bumped at every write.
+- Phase 7 · T3a Image URLs on Slack hosts lose the `t` file token before they are cached; other hosts' URLs stay whole (their `t` parameter is theirs) · alt: strip everywhere · cost: none.
+- Phase 7 · T3a #links is a new demo channel in Channels (the sidebar shows four rows there now); the first #firehose view and its geometry checks do not change · alt: hide it from the sidebar · cost: a Cmd+K only channel.

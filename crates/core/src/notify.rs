@@ -170,6 +170,9 @@ mod tests {
             latest_reply: None,
             reactions: Vec::new(),
             files: Vec::new(),
+            attachments: Vec::new(),
+            blocks: Vec::new(),
+            pinned_to: Vec::new(),
         }
     }
 

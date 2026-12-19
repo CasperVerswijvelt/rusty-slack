@@ -4,6 +4,7 @@
 mod activity;
 mod channels;
 mod decorate;
+mod links;
 mod media;
 mod saved;
 mod search;
@@ -109,6 +110,7 @@ pub(crate) fn build_for(w: DemoWorkspace) -> Data {
         DemoWorkspace::Main => {
             let mut d = build();
             channels::extend(&mut d);
+            links::extend(&mut d);
             d
         }
         DemoWorkspace::Second => second::build(),
@@ -219,6 +221,9 @@ pub(crate) fn messages(
             latest_reply: None,
             reactions: Vec::new(),
             files: Vec::new(),
+            attachments: Vec::new(),
+            blocks: Vec::new(),
+            pinned_to: Vec::new(),
         });
         t -= match rng.below(100) {
             0..80 => 10 + rng.below(50),

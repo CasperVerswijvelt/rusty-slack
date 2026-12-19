@@ -59,6 +59,9 @@ pub use nav::{HISTORY_CAP, History, NavDir, NavTarget, first_unread_ts, next_row
 pub use notify::Notification;
 pub use read_state::ts_before;
 pub use realtime::Realtime;
+pub use rows::content::{
+    AttachmentKind, AttachmentRow, BlockRow, ContextItem, FieldRow, ForwardCard, IconLabel,
+};
 pub use saved::SavedItem;
 pub use search::{
     DateRange, Filter, LocalMsg, SearchQuery, Term, api_query, highlight, matches_local, parse,

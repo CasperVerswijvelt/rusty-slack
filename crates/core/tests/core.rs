@@ -187,6 +187,9 @@ fn msg(ts: i64, user: Option<&str>, text: &str) -> MessageRecord {
         latest_reply: None,
         reactions: vec![],
         files: vec![],
+        attachments: Vec::new(),
+        blocks: Vec::new(),
+        pinned_to: Vec::new(),
     }
 }
 fn utc(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> i64 {

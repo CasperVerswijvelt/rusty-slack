@@ -1,6 +1,8 @@
 //! Loaded messages with their rows kept between publishes: a publish builds only the rows
 //! whose message, previous message (grouping, day separator) or "New" divider changed.
 
+pub(crate) mod content;
+
 use crate::mrkdwn::NameLookup;
 use crate::view::{MessageRow, RowContext, SendState, build_row, divider_index, ts_num};
 use slack_store::MessageRecord;

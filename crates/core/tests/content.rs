@@ -1,0 +1,370 @@
+//! Rows of rich message content: unfurls, bot attachments, forwards and Block Kit (phase 7).
+
+use slack_core::*;
+use slack_store::{
+    AttachmentFieldRecord, AttachmentRecord, BlockImageRecord, BlockRecord, BlockTextRecord,
+    ContextElementRecord, MessageRecord,
+};
+
+struct Names;
+impl NameLookup for Names {
+    fn user(&self, id: &str) -> Option<String> {
+        (id == "U1").then(|| "ann".into())
+    }
+    fn channel(&self, _: &str) -> Option<String> {
+        None
+    }
+}
+
+fn msg(text: &str) -> MessageRecord {
+    MessageRecord {
+        channel: "C1".into(),
+        ts: "1700000000.000100".into(),
+        user: Some("U1".into()),
+        text: text.into(),
+        edited: false,
+        reply_count: 0,
+        subtype: None,
+        author_name: None,
+        thread_ts: None,
+        latest_reply: None,
+        reactions: vec![],
+        files: vec![],
+        attachments: vec![],
+        blocks: vec![],
+        pinned_to: vec![],
+    }
+}
+
+fn row(m: &MessageRecord, me: Option<&str>) -> MessageRow {
+    let ctx = RowContext {
+        self_id: me,
+        ..RowContext::default()
+    };
+    message_rows(std::slice::from_ref(m), &Names, chrono_tz::UTC, ctx).remove(0)
+}
+
+fn unfurl() -> AttachmentRecord {
+    AttachmentRecord {
+        id: Some(1),
+        title: Some("Release notes".into()),
+        title_link: Some("https://example.com/notes".into()),
+        text: Some("What *changed* in 2.4".into()),
+        service_name: Some("Example".into()),
+        service_icon: Some("https://example.com/favicon.png".into()),
+        from_url: Some("https://example.com/notes".into()),
+        original_url: Some("https://example.com/notes".into()),
+        image_url: Some("https://example.com/hero.png".into()),
+        image_width: Some(720),
+        image_height: Some(360),
+        ..AttachmentRecord::default()
+    }
+}
+
+fn mrkdwn(t: &str) -> BlockTextRecord {
+    BlockTextRecord {
+        text: t.into(),
+        mrkdwn: true,
+    }
+}
+
+fn key(r: &AttachmentRow) -> &str {
+    &r.image.as_ref().unwrap().key.0
+}
+
+#[test]
+fn unfurl_attachment_becomes_row() {
+    let mut m = msg("https://example.com/notes");
+    m.attachments = vec![unfurl()];
+    let r = row(&m, Some("U9"));
+    assert_eq!(r.attachments.len(), 1);
+    let a = &r.attachments[0];
+    assert_eq!(a.kind, AttachmentKind::Unfurl);
+    assert_eq!(a.id, 1);
+    assert_eq!(
+        a.title,
+        Some((
+            "Release notes".to_string(),
+            Some("https://example.com/notes".to_string())
+        ))
+    );
+    assert_eq!(a.service.as_ref().unwrap().name, "Example");
+    assert!(a.service.as_ref().unwrap().icon.is_some());
+    assert!(a.text.iter().any(|s| matches!(
+        s,
+        Span::Text { text, style } if text == "changed" && style.bold
+    )));
+    // 720 x 360 fits inside the preview square at half size, never above it.
+    let img = a.image.as_ref().unwrap();
+    assert_eq!((img.display_w, img.display_h), (288, 144));
+    assert!(!a.can_hide, "not your message");
+    // The message's own text (the URL) still shows.
+    assert!(!r.spans.is_empty());
+}
+
+#[test]
+fn small_images_are_not_upscaled_and_unsized_get_a_fixed_box() {
+    let mut a = unfurl();
+    a.image_width = Some(100);
+    a.image_height = Some(50);
+    let mut b = unfurl();
+    b.image_width = None;
+    b.image_height = None;
+    let mut m = msg("x");
+    m.attachments = vec![a, b];
+    let r = row(&m, None);
+    let size = |i: usize| {
+        let p = r.attachments[i].image.as_ref().unwrap();
+        (p.display_w, p.display_h)
+    };
+    assert_eq!(size(0), (100, 50));
+    assert_eq!(size(1), (288, 160));
+}
+
+#[test]
+fn bot_attachment_keeps_colour_and_fields() {
+    let mut m = msg("");
+    m.attachments = vec![AttachmentRecord {
+        id: Some(1),
+        color: Some("36a64f".into()),
+        pretext: Some("Build *passed*".into()),
+        title: Some("api-gateway #412".into()),
+        text: Some("All 212 checks green".into()),
+        footer: Some("CI".into()),
+        fields: vec![
+            AttachmentFieldRecord {
+                title: Some("Branch".into()),
+                value: Some("main".into()),
+                short: true,
+            },
+            AttachmentFieldRecord {
+                title: Some("Duration".into()),
+                value: Some("4m 12s".into()),
+                short: true,
+            },
+        ],
+        ..AttachmentRecord::default()
+    }];
+    let r = row(&m, Some("U1"));
+    let a = &r.attachments[0];
+    assert_eq!(a.kind, AttachmentKind::Bot);
+    assert_eq!(a.bar_color, Some(Rgb(0x36, 0xa6, 0x4f)));
+    assert!(!a.pretext.is_empty());
+    assert_eq!(a.fields.len(), 2);
+    assert_eq!(a.fields[0].title, "Branch");
+    assert!(a.fields[0].short);
+    assert_eq!(a.footer.as_deref(), Some("CI"));
+    assert!(!a.can_hide, "no from_url: not an unfurl");
+    // Named colours.
+    m.attachments[0].color = Some("danger".into());
+    assert_eq!(
+        row(&m, None).attachments[0].bar_color,
+        Some(Rgb(0xe0, 0x1e, 0x5a))
+    );
+}
+
+#[test]
+fn forward_card_uses_message_blocks() {
+    let card = |blocks: Vec<BlockRecord>| AttachmentRecord {
+        id: Some(1),
+        is_share: true,
+        is_msg_unfurl: true,
+        from_url: Some("https://t.slack.com/archives/C2/p1700000000000100".into()),
+        author_name: Some("Grace Hopper".into()),
+        author_icon: Some("https://avatars.slack-edge.com/g.png".into()),
+        channel_id: Some("C2".into()),
+        channel_name: Some("engineering".into()),
+        ts: Some("1700000000.000100".into()),
+        text: Some("plain fallback text".into()),
+        message_blocks: blocks,
+        ..AttachmentRecord::default()
+    };
+    let mut m = msg("");
+    m.attachments = vec![card(vec![BlockRecord::Section {
+        text: Some(mrkdwn("from the *blocks*")),
+        fields: vec![],
+        accessory_image: None,
+    }])];
+    let r = row(&m, Some("U1"));
+    let a = &r.attachments[0];
+    assert_eq!(a.kind, AttachmentKind::Forward);
+    assert!(!a.can_hide, "a forward is not a link preview");
+    let f = a.forward.as_ref().unwrap();
+    assert_eq!(f.author, "Grace Hopper");
+    assert_eq!(f.channel_label, "#engineering");
+    assert_eq!(f.time_label, "Nov 14, 2023");
+    assert_eq!(f.channel_id.as_deref(), Some("C2"));
+    assert!(f.link.as_deref().unwrap().contains("/archives/C2/"));
+    assert!(f.spans.iter().any(|s| matches!(
+        s,
+        Span::Text { text, style } if text == "blocks" && style.bold
+    )));
+    assert!(!f.spans.iter().any(|s| matches!(
+        s,
+        Span::Text { text, .. } if text.contains("plain fallback")
+    )));
+    // No blocks: the plain text.
+    m.attachments = vec![card(vec![])];
+    let f = row(&m, None).attachments.remove(0).forward.unwrap();
+    assert!(f.spans.iter().any(|s| matches!(
+        s,
+        Span::Text { text, .. } if text.contains("plain fallback")
+    )));
+}
+
+#[test]
+fn block_kit_section_header_context_divider_image() {
+    let mut m = msg("Deploy finished");
+    m.blocks = vec![
+        BlockRecord::Header {
+            text: "Deploy finished".into(),
+        },
+        BlockRecord::Section {
+            text: Some(mrkdwn("*api-gateway* is live")),
+            fields: vec![mrkdwn("*Env*\nprod"), mrkdwn("*Region*\neu-west")],
+            accessory_image: Some(BlockImageRecord {
+                url: "https://example.com/logo.png".into(),
+                alt: Some("logo".into()),
+            }),
+        },
+        BlockRecord::Context {
+            elements: vec![
+                ContextElementRecord::Image {
+                    url: "https://example.com/bot.png".into(),
+                    alt: None,
+                },
+                ContextElementRecord::Text(mrkdwn("by deploybot")),
+            ],
+        },
+        BlockRecord::Divider,
+        BlockRecord::Image {
+            url: "https://example.com/graph.png".into(),
+            alt: Some("graph".into()),
+            title: Some("Latency".into()),
+            width: Some(1440),
+            height: Some(720),
+        },
+    ];
+    let r = row(&m, None);
+    assert_eq!(r.blocks.len(), 5);
+    assert!(matches!(&r.blocks[0], BlockRow::Header(t) if t == "Deploy finished"));
+    let BlockRow::Section {
+        spans,
+        fields,
+        image,
+    } = &r.blocks[1]
+    else {
+        panic!("section")
+    };
+    assert!(!spans.is_empty());
+    assert_eq!(fields.len(), 2);
+    assert!(image.as_ref().unwrap().0.contains("slack-imgs.com"));
+    let BlockRow::Context(items) = &r.blocks[2] else {
+        panic!("context")
+    };
+    assert!(matches!(&items[0], ContextItem::Image { .. }));
+    assert!(matches!(&items[1], ContextItem::Text(_)));
+    assert!(matches!(&r.blocks[3], BlockRow::Divider));
+    let BlockRow::Image { preview, title, .. } = &r.blocks[4] else {
+        panic!("image")
+    };
+    assert_eq!((preview.display_w, preview.display_h), (288, 144));
+    assert_eq!(title.as_deref(), Some("Latency"));
+    // Drawn blocks replace the notification text.
+    assert!(r.spans.is_empty());
+}
+
+#[test]
+fn actions_block_is_skipped() {
+    let mut m = msg("fallback");
+    m.blocks = vec![
+        BlockRecord::Divider,
+        BlockRecord::Other,
+        BlockRecord::Section {
+            text: None,
+            fields: vec![],
+            accessory_image: None,
+        },
+    ];
+    let r = row(&m, None);
+    assert_eq!(r.blocks, vec![BlockRow::Divider]);
+}
+
+#[test]
+fn message_with_only_actions_shows_fallback_text() {
+    let mut m = msg("Approve the deploy?");
+    m.blocks = vec![BlockRecord::Other];
+    let r = row(&m, None);
+    assert!(r.blocks.is_empty());
+    assert!(matches!(&r.spans[0], Span::Text { text, .. } if text == "Approve the deploy?"));
+    // No text either: the attachment's fallback.
+    let mut m = msg("");
+    m.attachments = vec![AttachmentRecord {
+        fallback: Some("Build 412 passed".into()),
+        ..AttachmentRecord::default()
+    }];
+    let r = row(&m, None);
+    assert!(r.attachments.is_empty());
+    assert!(matches!(&r.spans[0], Span::Text { text, .. } if text == "Build 412 passed"));
+}
+
+#[test]
+fn unfurl_image_goes_through_proxy() {
+    let mut a = unfurl();
+    a.thumb_url = Some("https://img.example.com/t.jpg?a=1&b=2".into());
+    a.author_icon = Some("https://example.com/a.png".into());
+    a.author_name = Some("Author".into());
+    a.footer = Some("Footer".into());
+    a.footer_icon = Some("https://example.com/f.png".into());
+    let mut m = msg("x");
+    m.attachments = vec![a];
+    let a = &row(&m, None).attachments[0];
+    assert_eq!(
+        key(a),
+        "https://slack-imgs.com/?c=1&o1=ro&url=https%3A%2F%2Fexample.com%2Fhero.png"
+    );
+    assert_eq!(
+        a.thumb.as_ref().unwrap().0,
+        "https://slack-imgs.com/?c=1&o1=ro&url=https%3A%2F%2Fimg.example.com%2Ft.jpg%3Fa%3D1%26b%3D2"
+    );
+    for k in [
+        &a.service.as_ref().unwrap().icon,
+        &a.author.as_ref().unwrap().icon,
+        &a.footer_icon,
+    ] {
+        assert!(
+            k.as_ref()
+                .unwrap()
+                .0
+                .starts_with("https://slack-imgs.com/?c=1&o1=ro&url=")
+        );
+    }
+}
+
+#[test]
+fn allowlisted_image_is_not_proxied() {
+    let mut a = unfurl();
+    a.image_url = Some("https://files.slack.com/files-pri/T1-F1/pic.png".into());
+    a.thumb_url = Some("https://slack-imgs.com/?c=1&o1=ro&url=x".into());
+    a.service_icon = Some("demo:image-wide".into());
+    let mut m = msg("x");
+    m.attachments = vec![a];
+    let a = &row(&m, None).attachments[0];
+    assert_eq!(key(a), "https://files.slack.com/files-pri/T1-F1/pic.png");
+    assert_eq!(
+        a.thumb.as_ref().unwrap().0,
+        "https://slack-imgs.com/?c=1&o1=ro&url=x"
+    );
+    assert_eq!(
+        a.service.as_ref().unwrap().icon.as_ref().unwrap().0,
+        "demo:image-wide"
+    );
+}
+
+#[test]
+fn can_hide_is_set_only_on_your_own_unfurl() {
+    let mut m = msg("x");
+    m.attachments = vec![unfurl()];
+    assert!(row(&m, Some("U1")).attachments[0].can_hide);
+    assert!(!row(&m, Some("U2")).attachments[0].can_hide);
+}

@@ -740,6 +740,9 @@ fn open_channel_shows_cache_then_fetched() {
         latest_reply: None,
         reactions: vec![],
         files: vec![],
+        attachments: Vec::new(),
+        blocks: Vec::new(),
+        pinned_to: Vec::new(),
     };
     store
         .put_messages(
@@ -895,6 +898,9 @@ fn cached_msg(channel: &str, ts: &str, text: &str) -> MessageRecord {
         latest_reply: None,
         reactions: vec![],
         files: vec![],
+        attachments: Vec::new(),
+        blocks: Vec::new(),
+        pinned_to: Vec::new(),
     }
 }
 
@@ -1870,7 +1876,8 @@ fn demo_start_is_complete_and_selects_firehose() {
     assert_eq!(v.messages.len(), 10_000);
     // The demo's sections are in the first view, not swapped in by the first sync.
     let layout: Vec<_> = v.sections.iter().map(|s| s.rows.len()).collect();
-    assert_eq!(layout, [3, 3, 3, 2], "Starred, Projects, Channels, DMs");
+    // Channels: announcements, help-desk, releases and, from phase 7, #links.
+    assert_eq!(layout, [3, 3, 4, 2], "Starred, Projects, Channels, DMs");
     let rows: Vec<_> = v.sections.iter().flat_map(|s| &s.rows).collect();
     let firehose = rows.iter().find(|r| r.name == "firehose").unwrap();
     assert_eq!(v.selected.as_deref(), Some(firehose.id.as_str()));
