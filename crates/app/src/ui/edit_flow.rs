@@ -1,6 +1,8 @@
 //! The edit, delete and modal flow.
 
-use super::*;
+use super::{Editing, Pane, State, modal, pane_info};
+use rune::{TextEdit, Tx};
+use slack_core::{Command, edit_changed, encode_outgoing};
 
 impl State {
     /// Edits message `ts` of `pane` in place if it is yours and sent. Brings its row into view.

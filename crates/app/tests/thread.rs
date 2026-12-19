@@ -5,7 +5,7 @@ mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::{State, theme};
 use slack_core::Command;
-use support::{count, demo_runtime_keys, has_text, info, press, settle, wait};
+use support::{count, demo_runtime_keys, focused_key, has_text, info, press, settle, wait};
 
 fn pane_width(rt: &Runtime<State>) -> f32 {
     info(rt, "inspector-pane").map_or(0.0, |e| e.rect[2])
@@ -337,6 +337,9 @@ fn focus_dropped_when_the_thread_changes() {
     });
     settle(&mut rt);
     open_thread(&mut rt);
+    // Reopening focuses the composer, which hides a message focus: blur it first.
+    press(&mut rt, Key::Tab, Mods::NONE);
+    assert_ne!(focused_key(&rt).as_deref(), Some("composer-input"));
     assert_eq!(rt.state.focused_message(), None);
 }
 

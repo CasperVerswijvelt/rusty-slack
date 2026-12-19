@@ -1,6 +1,10 @@
 //! Workspace and rail management: adding, switching and removing workspaces, sign-out.
 
-use super::*;
+use super::{Signin, State, Workspace, WsUi, downloads_dir, modal, rail};
+use rune::Tx;
+use slack_auth::SessionStore;
+use slack_core::{Command, Core, RailKey, active_after_remove, rail_target};
+use std::path::PathBuf;
 
 impl State {
     /// Adds `cores` and makes the one of `preferred` (a team id) active, else the first.

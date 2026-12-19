@@ -1,10 +1,12 @@
 //! Keyboard routing: the focused-message keys, the global keys and `on_key`.
 
-use super::*;
+use super::{Pane, State, emoji_picker, pane_info};
+use rune::{Key, KeyEvent, Mods, Tx};
+use slack_core::{RailKey, Settings};
 
 impl State {
     /// A key while a message has the focus. Keys that do not apply do nothing.
-    pub(super) fn message_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    fn message_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         let Some((pane, ts)) = self.focused().map(|(pane, ts)| (pane, ts.to_string())) else {
             return false;
         };

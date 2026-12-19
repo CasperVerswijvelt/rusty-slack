@@ -31,17 +31,14 @@ use crate::notify::{NoopNotifier, Notifier};
 use crate::startup::RunMode;
 pub use keys::on_key;
 use keys::{global_keys, hide_right_sidebar};
-use rune::{
-    AppHandle, Cx, El, Image, ImageCache, Key, KeyEvent, Mods, TextEdit, Tx, Waker, col, row,
-};
+use rune::{AppHandle, Cx, El, Image, ImageCache, KeyEvent, TextEdit, Tx, Waker, col, row};
 use rune_kit::Kit;
 use rune_kit::root;
 use rune_kit::shell::{PaneState, SplitView};
 use slack_auth::{SessionStore, data_dir};
 use slack_core::{
-    Command, Core, MediaKey, MediaState, MessageRow, RailKey, RailPolicy, SendState, Settings,
-    Source, Status, ThreadView, ViewState, active_after_remove, composer_key, edit_changed,
-    encode_outgoing, rail_policy, rail_target, signed_in_count,
+    Command, Core, MediaKey, MediaState, MessageRow, RailPolicy, SendState, Settings, Source,
+    Status, ThreadView, ViewState, composer_key, encode_outgoing, rail_policy, signed_in_count,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;

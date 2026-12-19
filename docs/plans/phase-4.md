@@ -110,7 +110,7 @@ Acceptance: tests pass; demo snaps unchanged with no focus.
 
 ### T6b · Keyboard message actions in the thread pane and live states (#10) · App lane, after T6a
 
-- [x] T6b landed. Review: D round 1 (1 blocker, 2 minors), all fixed; round 2 pending.
+- [x] T6b landed. Review: D round 1, all fixed; round 2 verified the blocker, test minors fixed after.
 
 The same keys in the thread pane (T does nothing there; Cmd+Up edits your last reply, replacing Up in `crates/app/tests/thread.rs` `up_in_empty_reply_composer_edits_last_own_reply`). Focus returns to the composer when the focused message is deleted live; a pane switch or a conversation change drops focus.
 Files: `crates/app/src/ui/thread.rs`, `ui/composer.rs`, `ui/mod.rs`.
@@ -126,7 +126,7 @@ Acceptance: `cargo test --workspace` green with no test changed; a script compar
 
 ### T7b · Split ui/mod.rs (#20, app half) · App lane, after T6b
 
-- [x] T7b landed. Review: pending.
+- [x] T7b landed. Review: A round 1 (2 minors), fixed.
 
 Move only: `crates/app/src/ui/mod.rs` keeps `State`, its fields and the glue; workspace and rail management goes to `ui/workspaces.rs`, the edit, delete and modal flow to `ui/edit_flow.rs`, `global_keys` and `on_key` to `ui/keys.rs`. No behaviour change, `motion_rules` and `ui_boundary` green.
 Same scripted line check as T7a.

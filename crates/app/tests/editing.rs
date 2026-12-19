@@ -213,6 +213,9 @@ fn focus_dropped_on_conversation_change() {
         rt.state.view_state().selected.as_deref(),
         Some(open.as_str())
     );
+    // Reopening focuses the composer, which hides a message focus: blur it first.
+    press(&mut rt, Key::Tab, Mods::NONE);
+    assert_ne!(focused_key(&rt).as_deref(), Some("composer-input"));
     assert_eq!(rt.state.focused_message(), None);
 }
 
