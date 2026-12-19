@@ -393,7 +393,6 @@ impl State {
         if view.selected != self.view.selected {
             // An edit, menu or confirm belongs to the conversation it was opened in.
             self.editing = None;
-            self.msg_focus = None;
             self.menu = None;
             self.picker = None;
             self.confirm_delete = None;
@@ -462,7 +461,6 @@ impl State {
                 self.picker = None;
             }
             self.thread_broadcast = false;
-            self.msg_focus = None;
             self.thread_closing = if next.thread.is_none() {
                 self.view.thread.clone()
             } else {

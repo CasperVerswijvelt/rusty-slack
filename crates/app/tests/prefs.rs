@@ -68,6 +68,7 @@ fn picking_theme_saves_settings() {
         press(&mut rt, Key::Backspace, Mods::NONE);
     }
     press(&mut rt, Key::Text("#ff8800".into()), Mods::NONE);
+    settle(&mut rt);
     assert!(!has_key(&rt, "prefs-hex-error"));
     assert_eq!(
         Settings::load(&dir).custom_sidebar,

@@ -12,10 +12,10 @@ fn open(rt: &mut Runtime<State>, id: &str) {
     wait(rt, "the channel", move |s| {
         s.view_state().selected.as_deref() == Some(id.as_str())
     });
-    settle(rt);
 }
 
-fn count(rt: &Runtime<State>, f: impl Fn(&Command) -> bool) -> usize {
+/// How many sent commands and sent read reports match `f`.
+fn count_sent(rt: &Runtime<State>, f: impl Fn(&Command) -> bool) -> usize {
     let all = rt.state.sent_commands().iter().chain(rt.state.sent_reads());
     all.filter(|c| f(c)).count()
 }
@@ -44,7 +44,7 @@ fn esc_marks_conversation_read() {
     // Text in the focused composer: Esc is not ours.
     press(&mut rt, Key::Text("draft".into()), Mods::NONE);
     press(&mut rt, Key::Escape, Mods::NONE);
-    assert_eq!(count(&rt, is_mark), 0);
+    assert_eq!(count_sent(&rt, is_mark), 0);
 
     // An empty composer counts as not typing.
     press(&mut rt, Key::End, Mods::NONE);
@@ -82,7 +82,7 @@ fn esc_closes_an_open_menu_without_marking_read() {
     assert!(rt.state.overlay_open());
     press(&mut rt, Key::Escape, Mods::NONE);
     assert!(!rt.state.overlay_open());
-    assert_eq!(count(&rt, is_mark), 0);
+    assert_eq!(count_sent(&rt, is_mark), 0);
 }
 
 #[test]
@@ -90,24 +90,24 @@ fn reaching_bottom_reports_viewed_latest() {
     let mut rt = demo_runtime();
     settle(&mut rt);
     // Open at the bottom: reported once, not per frame.
-    assert_eq!(count(&rt, is_viewed), 1, "{:?}", rt.state.sent_reads());
-    assert_eq!(count(&rt, is_away), 0);
+    assert_eq!(count_sent(&rt, is_viewed), 1, "{:?}", rt.state.sent_reads());
+    assert_eq!(count_sent(&rt, is_away), 0);
 
     for _ in 0..10 {
         rt.wheel(600.0, 300.0, 120.0);
         rt.frame(1.0 / 60.0);
     }
     settle(&mut rt);
-    assert_eq!(count(&rt, is_away), 1);
-    assert_eq!(count(&rt, is_viewed), 1);
+    assert_eq!(count_sent(&rt, is_away), 1);
+    assert_eq!(count_sent(&rt, is_viewed), 1);
 
     for _ in 0..200 {
         rt.wheel(600.0, 300.0, -400.0);
         rt.frame(1.0 / 60.0);
     }
     settle(&mut rt);
-    assert_eq!(count(&rt, is_away), 1);
-    assert_eq!(count(&rt, is_viewed), 2);
+    assert_eq!(count_sent(&rt, is_away), 1);
+    assert_eq!(count_sent(&rt, is_viewed), 2);
 }
 
 #[test]
@@ -125,10 +125,10 @@ fn an_unfocused_window_does_not_report_viewed() {
     rt.window_focus(false);
     rt.frame(0.0);
     settle(&mut rt);
-    assert_eq!(count(&rt, is_viewed), 0, "{:?}", rt.state.sent_reads());
+    assert_eq!(count_sent(&rt, is_viewed), 0, "{:?}", rt.state.sent_reads());
     rt.window_focus(true);
     settle(&mut rt);
-    assert_eq!(count(&rt, is_viewed), 1);
+    assert_eq!(count_sent(&rt, is_viewed), 1);
 }
 
 #[test]
@@ -166,18 +166,18 @@ fn scrolling_to_top_loads_older_and_keeps_position() {
     open(&mut rt, "CDEMOGEN");
     assert!(rt.state.view_state().has_older);
     let n = rt.state.view_state().messages.len();
-    assert_eq!(count(&rt, is_older), 0);
+    assert_eq!(count_sent(&rt, is_older), 0);
 
     for _ in 0..400 {
         rt.wheel(600.0, 300.0, 400.0);
         rt.frame(1.0 / 60.0);
-        if count(&rt, is_older) > 0 {
+        if count_sent(&rt, is_older) > 0 {
             break;
         }
     }
     settle(&mut rt);
     // Once per page, however long it stays near the top.
-    assert_eq!(count(&rt, is_older), 1);
+    assert_eq!(count_sent(&rt, is_older), 1);
 
     let msgs = rt.state.view_state().messages.clone();
     let probe = msgs
@@ -191,14 +191,13 @@ fn scrolling_to_top_loads_older_and_keeps_position() {
     wait(&mut rt, "older rows", move |s| {
         s.view_state().messages.len() > n
     });
-    settle(&mut rt);
     let after = info(&rt, &probe.0).expect("same message still drawn").rect[1];
     assert!(
         (after - probe.1).abs() <= 1.0,
         "message moved from {} to {after}",
         probe.1
     );
-    assert_eq!(count(&rt, is_older), 1);
+    assert_eq!(count_sent(&rt, is_older), 1);
 }
 
 #[test]
@@ -239,9 +238,9 @@ fn short_older_page_keeps_loading() {
     };
     // Eighteen rows, scrolled to the bottom: within one screen of the top.
     publish(&mut rt, n - 18);
-    assert_eq!(count(&rt, is_older), 1);
+    assert_eq!(count_sent(&rt, is_older), 1);
     // A page of two rows lands above them: still within one screen, so Rune reports no change
     // and the next page has to be asked for from the new position.
     publish(&mut rt, n - 20);
-    assert_eq!(count(&rt, is_older), 2);
+    assert_eq!(count_sent(&rt, is_older), 2);
 }

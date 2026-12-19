@@ -110,7 +110,7 @@ Acceptance: tests pass; demo snaps unchanged with no focus.
 
 ### T6b · Keyboard message actions in the thread pane and live states (#10) · App lane, after T6a
 
-- [x] T6b landed. Review: D round 1, all fixed; round 2 verified the blocker, test minors fixed after.
+- [x] T6b landed. Review: D round 1, all fixed; round 2 verified the blocker, test minors fixed (the two focus resets in take_view were dead code: the focused composer clears the message focus, so they are removed).
 
 The same keys in the thread pane (T does nothing there; Cmd+Up edits your last reply, replacing Up in `crates/app/tests/thread.rs` `up_in_empty_reply_composer_edits_last_own_reply`). Focus returns to the composer when the focused message is deleted live; a pane switch or a conversation change drops focus.
 Files: `crates/app/src/ui/thread.rs`, `ui/composer.rs`, `ui/mod.rs`.
@@ -134,7 +134,7 @@ Acceptance: app tests green with no test changed.
 
 ### T8 · Shared app test helpers (#21) · App lane, after T7b
 
-- [x] T8 landed. Review: pending.
+- [x] T8 landed. Review: A- (5 minors: 4 fixed, 1 note).
 
 Move the local helpers of `crates/app/tests/{composer,drafts,editing,reactions,prefs,quick_switcher,reading,thread}.rs` into `crates/app/tests/support/mod.rs`: one wait timeout (20 s), `press` for `key`, `wait`/`wait_state` for the local polls, and every helper defined in three or more files (`info`, `has_text`, `hover`, `channel`, `count`, `demo_runtime`/`runtime` where they are the same, and the copies of `has_key`, `focused_key`, `type_text` already in `support`) once. Test bodies and assertions unchanged.
 Acceptance: app tests green, no local `wait`/`settle`/`key` helper left in those files.

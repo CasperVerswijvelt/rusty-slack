@@ -4,7 +4,7 @@ mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{Command, SendState};
-use support::{demo_runtime, focused_key, has_key, press, type_text, wait};
+use support::{demo_runtime, focused_key, has_key, press, settle, type_text, wait};
 
 #[test]
 fn composer_focused_when_conversation_opens() {
@@ -88,9 +88,7 @@ fn send_scrolls_list_to_bottom() {
     wait(&mut rt, "the sent message", |s| {
         s.view_state().messages.last().is_some_and(|m| m.is_own)
     });
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
+    settle(&mut rt);
     assert!(
         whole_rows(&rt).contains(&last(&rt)),
         "the new message shows"
