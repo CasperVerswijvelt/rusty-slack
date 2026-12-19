@@ -104,6 +104,7 @@ fn user(id: &str) -> User {
         is_bot: false,
         deleted: false,
         avatar_url: None,
+        ..Default::default()
     }
 }
 
@@ -121,6 +122,7 @@ fn msg(ts: &str, user: &str, text: &str) -> Message {
         username: None,
         reactions: Vec::new(),
         files: None,
+        ..Default::default()
     }
 }
 

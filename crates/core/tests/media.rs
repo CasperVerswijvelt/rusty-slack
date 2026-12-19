@@ -107,6 +107,7 @@ impl SlackSource for Fake {
                 username: None,
                 reactions: vec![],
                 files: Some(self.files.clone()),
+                ..Default::default()
             }],
             has_more: false,
             next_cursor: None,
@@ -223,6 +224,7 @@ fn user(id: &str) -> User {
         is_bot: false,
         deleted: false,
         avatar_url: None,
+        ..Default::default()
     }
 }
 

@@ -864,6 +864,7 @@ async fn user_change_parsed() {
             is_bot: false,
             deleted: false,
             avatar_url: Some("https://avatars.example/U1_72.png".into()),
+            ..Default::default()
         })
     );
     // Without a user, its id or its handle the frame is dropped: a partial user would blank
@@ -887,6 +888,7 @@ async fn user_change_parsed() {
             is_bot: false,
             deleted: false,
             avatar_url: None,
+            ..Default::default()
         })
     );
 }
@@ -1214,4 +1216,106 @@ async fn thread_marked_parses() {
             last_read: None,
         }
     );
+}
+
+#[tokio::test]
+async fn gateway_parses_pin_bookmark_and_user_change_events() {
+    let (_server, mut gateway, mut conn) = connected().await;
+    // Pins: the channel is `channel_id`; the message ts is inside `item.message`.
+    conn.send(
+        json!({"type": "pin_added", "user": "U1", "channel_id": "C1",
+        "item": {"type": "message", "channel": "C1", "created": 1700000000, "created_by": "U2",
+                 "message": {"type": "message", "ts": "1700000000.000100", "text": "x"}},
+        "event_ts": "1700000001.000100"}),
+    )
+    .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::PinAdded {
+            channel: "C1".into(),
+            ts: Some("1700000000.000100".into()),
+            created_by: Some("U2".into()),
+        }
+    );
+    conn.send(
+        json!({"type": "pin_removed", "user": "U1", "channel_id": "C1", "has_pins": false,
+        "item": {"type": "message", "message": {"ts": "1700000000.000100"}}}),
+    )
+    .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::PinRemoved {
+            channel: "C1".into(),
+            ts: Some("1700000000.000100".into()),
+            has_pins: Some(false),
+        }
+    );
+    // A pin on a file has no message ts; the channel alone still counts.
+    conn.send(json!({"type": "pin_added", "channel_id": "C1", "item": {"type": "file"}}))
+        .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::PinAdded {
+            channel: "C1".into(),
+            ts: None,
+            created_by: None
+        }
+    );
+    // Without a channel the frame is dropped.
+    conn.send(json!({"type": "pin_added", "item": {"type": "message"}}))
+        .await;
+
+    // Bookmarks: the channel id wherever the event keeps it; core refetches.
+    conn.send(json!({"type": "bookmark_added", "channel_id": "C1", "bookmark": {"id": "Bk1"}}))
+        .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::BookmarkAdded {
+            channel: "C1".into()
+        }
+    );
+    conn.send(json!({"type": "bookmark_updated", "bookmark": {"id": "Bk1", "channel_id": "C2"}}))
+        .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::BookmarkUpdated {
+            channel: "C2".into()
+        }
+    );
+    conn.send(json!({"type": "bookmark_removed", "channel": "C3", "bookmark_id": "Bk1"}))
+        .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::BookmarkRemoved {
+            channel: "C3".into()
+        }
+    );
+
+    // Status and profile changes carry a user; a status-only payload has no handle.
+    conn.send(json!({"type": "user_status_changed", "user": {"id": "U1",
+        "profile": {"status_text": "Lunch", "status_emoji": ":taco:", "status_expiration": 0}}}))
+        .await;
+    let Event::UserStatusChanged(user) = next_event(&mut gateway).await else {
+        panic!("user_status_changed")
+    };
+    assert_eq!(user.id, "U1");
+    assert_eq!(user.name, "");
+    assert_eq!(user.status_text.as_deref(), Some("Lunch"));
+    assert_eq!(user.status_emoji.as_deref(), Some(":taco:"));
+    assert_eq!(user.status_expiration, Some(0));
+    conn.send(
+        json!({"type": "user_profile_changed", "user": {"id": "U1", "name": "alice",
+        "profile": {"title": "CTO"}}}),
+    )
+    .await;
+    let Event::UserProfileChanged(user) = next_event(&mut gateway).await else {
+        panic!("user_profile_changed")
+    };
+    assert_eq!(user.title.as_deref(), Some("CTO"));
+    // No user id: dropped. The next frame proves nothing was queued before it.
+    conn.send(json!({"type": "user_status_changed", "user": {"name": "x"}}))
+        .await;
+    conn.send(json!({"type": "user_change", "user": {"id": "U9", "name": "zed"}}))
+        .await;
+    assert!(matches!(next_event(&mut gateway).await, Event::UserChange(u) if u.id == "U9"));
 }

@@ -561,7 +561,7 @@ async fn read_capped(
 }
 
 /// Treats the Slack error `code` as success.
-fn ok_if_code(result: Result<()>, code: &str) -> Result<()> {
+pub(crate) fn ok_if_code(result: Result<()>, code: &str) -> Result<()> {
     match result {
         Err(Error::Slack { code: c }) if c == code => Ok(()),
         other => other,

@@ -8,14 +8,22 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde::{Deserialize, Deserializer};
 use url::Url;
 
+mod attachments;
+mod blocks;
 mod channels;
+mod pins;
+mod profile;
 mod saved;
 mod sections;
 mod upload;
 mod value;
 mod views;
 
+pub use attachments::{Attachment, AttachmentField};
+pub use blocks::{Block, BlockImage, BlockText, ContextElement};
 pub use channels::{ChannelInfo, ChannelsPage, FileEntry, FilesPage};
+pub use pins::{Bookmark, PinnedItem, ScheduledMessage};
+pub use profile::User;
 pub use saved::{SavedItem, SavedPage, SavedRef, SavedUpdate};
 pub use sections::{ChannelSection, SectionKind, SectionsPage};
 pub use upload::{CompletedUpload, UploadSlot};
@@ -182,7 +190,7 @@ pub struct HistoryPage {
     pub next_cursor: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(from = "RawMessage")]
 pub struct Message {
     pub ts: String,
@@ -204,6 +212,14 @@ pub struct Message {
     /// (or null), so a partial update can keep the known files; `Some(empty)` when
     /// every listed file was filtered out (the last file was deleted).
     pub files: Option<Vec<File>>,
+    /// Attachments (unfurls, bot cards, forwards). `None` when the payload has no
+    /// `attachments` array (a `message_replied` parent has none), so a partial update keeps
+    /// the known ones; `Some(empty)` when the last one was removed.
+    pub attachments: Option<Vec<Attachment>>,
+    /// Block Kit blocks, `rich_text` left out. `None` like `attachments`.
+    pub blocks: Option<Vec<Block>>,
+    /// Ids of the channels the message is pinned to.
+    pub pinned_to: Vec<String>,
 }
 
 /// A file attached to a message. All but `id` may be missing; a number of
@@ -312,22 +328,6 @@ pub struct SearchMatch {
     pub text: String,
     /// The thread of a reply, from the permalink's `thread_ts` query parameter.
     pub thread_ts: Option<String>,
-}
-
-/// A user from `users.info`, or the signed-in user from `client.userBoot`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(from = "RawUser")]
-pub struct User {
-    pub id: String,
-    /// Handle.
-    pub name: String,
-    pub real_name: Option<String>,
-    /// Profile display name; `None` when unset.
-    pub display_name: Option<String>,
-    pub is_bot: bool,
-    pub deleted: bool,
-    /// Profile image, 72 px (falls back to 48 px).
-    pub avatar_url: Option<String>,
 }
 
 // Wire shapes.
@@ -659,6 +659,12 @@ struct RawMessage {
     reactions: Vec<Reaction>,
     #[serde(default)]
     files: Option<Vec<serde_json::Value>>,
+    #[serde(default)]
+    attachments: Option<serde_json::Value>,
+    #[serde(default)]
+    blocks: Option<serde_json::Value>,
+    #[serde(default)]
+    pinned_to: Option<serde_json::Value>,
 }
 
 impl From<RawMessage> for Message {
@@ -685,54 +691,28 @@ impl From<RawMessage> for Message {
                     .filter_map(|f| File::deserialize(f).ok())
                     .collect()
             }),
+            attachments: raw
+                .attachments
+                .as_ref()
+                .and_then(attachments::parse_attachments),
+            blocks: raw
+                .blocks
+                .as_ref()
+                .filter(|b| b.is_array())
+                .map(blocks::parse_blocks),
+            pinned_to: raw.pinned_to.as_ref().map(strs_of).unwrap_or_default(),
         }
     }
 }
 
-#[derive(Deserialize)]
-struct RawUser {
-    id: String,
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    real_name: Option<String>,
-    #[serde(default)]
-    is_bot: bool,
-    #[serde(default)]
-    deleted: bool,
-    #[serde(default)]
-    profile: Option<RawProfile>,
-}
-
-#[derive(Deserialize)]
-struct RawProfile {
-    #[serde(default)]
-    real_name: Option<String>,
-    #[serde(default)]
-    display_name: Option<String>,
-    #[serde(default)]
-    image_48: Option<String>,
-    #[serde(default)]
-    image_72: Option<String>,
-}
-
-impl From<RawUser> for User {
-    fn from(raw: RawUser) -> Self {
-        let non_empty = |s: Option<String>| s.filter(|s| !s.is_empty());
-        let (profile_real, display, avatar) = raw.profile.map_or((None, None, None), |p| {
-            let avatar = non_empty(p.image_72).or_else(|| non_empty(p.image_48));
-            (p.real_name, p.display_name, avatar)
-        });
-        Self {
-            id: raw.id,
-            name: raw.name,
-            real_name: non_empty(raw.real_name).or_else(|| non_empty(profile_real)),
-            display_name: non_empty(display),
-            is_bot: raw.is_bot,
-            deleted: raw.deleted,
-            avatar_url: avatar,
-        }
-    }
+fn strs_of(v: &serde_json::Value) -> Vec<String> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|s| s.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// `null` reads as the default, like an absent field.

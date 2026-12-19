@@ -343,6 +343,10 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · D4 Upload limits: up to 10 files per message, 1 GB each (Slack's limit), read from disk in chunks; a pasted image becomes `Pasted image <date>.png` · alt: other names · cost: constants.
 - Phase 7 · T1 The upload POST runs on its own cookie-less HTTP client without total or read timeout (reqwest's read timeout is one timer per request, so 30 s would cap every upload); instead it fails with `Error::Stalled` after 60 s without the connection taking a chunk or, once sent, without an answer · alt: a total timeout scaled by size · cost: one constant.
 - Phase 7 · T1 An upload answered with any status but 200 fails as a new `Error::Status(code)`; the status line reads "The upload did not go through." · alt: reuse `Error::Http` (needs a reqwest error) · cost: none.
+- Phase 7 · T2 `Message.pinned_to` is a plain `Vec<String>` (empty when absent), as the task text says; `attachments` and `blocks` are `Option` · alt: `Option` for pins too, so a partial `message_replied` update could not wipe them · cost: one type change if core needs it.
+- Phase 7 · T2 Bookmarks come back sorted by `rank` and keep folder children (`parent_id` is on `Bookmark`); core decides what the bar shows · alt: drop children in slack-api · cost: a filter.
+- Phase 7 · T2 `users.prefs.get` sends `prefs=<csv>` and reads the `prefs` object (shape unprobed); `chat.shareMessage` also sends `_x_reason=sendShareMessage` and `chat.deleteAttachment` sends `attachment` and `_x_reason=delete-single-attachment` as the captures do · alt: omit the reason · cost: none.
+- Phase 7 · T2 `User` status fields keep what Slack sent (`Some("")` is a cleared status, `None` absent) so partial `user_status_changed` payloads can merge; the two new user events accept a user without a handle · alt: filter empty strings · cost: none.
 
 ## Phase 5 live check
 

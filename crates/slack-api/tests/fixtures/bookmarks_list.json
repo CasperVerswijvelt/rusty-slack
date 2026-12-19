@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "bookmarks": [
+    {"id": "Bk0LATER", "channel_id": "C0GENERAL", "title": "Docs", "link": "https://example.com/docs",
+     "emoji": ":book:", "icon_url": null, "type": "link", "rank": "b", "parent_id": null},
+    {"id": "Bk0FIRST", "channel_id": "C0GENERAL", "title": "Board", "link": "https://example.com/board",
+     "emoji": null, "icon_url": "https://example.com/icon.png", "type": "link", "rank": "a"},
+    {"id": "Bk0FOLDER", "channel_id": "C0GENERAL", "title": "Team", "link": "",
+     "type": "local_folder", "rank": "c"},
+    {"title": "no id"}
+  ]
+}

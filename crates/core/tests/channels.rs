@@ -51,6 +51,7 @@ fn user(id: &str) -> User {
         is_bot: r.is_bot,
         deleted: r.deleted,
         avatar_url: None,
+        ..Default::default()
     }
 }
 

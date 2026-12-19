@@ -252,4 +252,78 @@ impl SlackSource for Client {
     ) -> impl Future<Output = Result<CompletedUpload>> + Send {
         Client::complete_upload(self, files, channel, thread_ts, initial_comment)
     }
+    fn users_profile_set_status(
+        &self,
+        text: &str,
+        emoji: &str,
+        expiration: i64,
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::users_profile_set_status(self, text, emoji, expiration)
+    }
+    fn users_prefs_get(
+        &self,
+        names: &[&str],
+    ) -> impl Future<Output = Result<serde_json::Map<String, serde_json::Value>>> + Send {
+        Client::users_prefs_get(self, names)
+    }
+    fn pins_add(&self, channel: &str, ts: &str) -> impl Future<Output = Result<()>> + Send {
+        Client::pins_add(self, channel, ts)
+    }
+    fn pins_remove(&self, channel: &str, ts: &str) -> impl Future<Output = Result<()>> + Send {
+        Client::pins_remove(self, channel, ts)
+    }
+    fn pins_list(&self, channel: &str) -> impl Future<Output = Result<Vec<PinnedItem>>> + Send {
+        Client::pins_list(self, channel)
+    }
+    fn bookmarks_list(&self, channel: &str) -> impl Future<Output = Result<Vec<Bookmark>>> + Send {
+        Client::bookmarks_list(self, channel)
+    }
+    fn bookmarks_add(
+        &self,
+        channel: &str,
+        title: &str,
+        link: &str,
+        emoji: Option<&str>,
+    ) -> impl Future<Output = Result<Option<Bookmark>>> + Send {
+        Client::bookmarks_add(self, channel, title, link, emoji)
+    }
+    fn chat_share_message(
+        &self,
+        channel: &str,
+        ts: &str,
+        share_channel: &str,
+        text: &str,
+    ) -> impl Future<Output = Result<String>> + Send {
+        Client::chat_share_message(self, channel, ts, share_channel, text)
+    }
+    fn chat_delete_attachment(
+        &self,
+        channel: &str,
+        ts: &str,
+        attachment_id: i64,
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::chat_delete_attachment(self, channel, ts, attachment_id)
+    }
+    fn chat_schedule_message(
+        &self,
+        channel: &str,
+        post_at: i64,
+        text: &str,
+        thread_ts: Option<&str>,
+    ) -> impl Future<Output = Result<ScheduledMessage>> + Send {
+        Client::chat_schedule_message(self, channel, post_at, text, thread_ts)
+    }
+    fn chat_scheduled_list(
+        &self,
+        cursor: Option<&str>,
+    ) -> impl Future<Output = Result<(Vec<ScheduledMessage>, Option<String>)>> + Send {
+        Client::chat_scheduled_list(self, cursor)
+    }
+    fn chat_delete_scheduled(
+        &self,
+        channel: &str,
+        id: &str,
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::chat_delete_scheduled(self, channel, id)
+    }
 }

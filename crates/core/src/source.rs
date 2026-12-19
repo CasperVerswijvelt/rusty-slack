@@ -2,9 +2,10 @@
 
 use crate::realtime::Realtime;
 use slack_api::{
-    ActivityEntry, ActivityPage, AuthTest, ChannelInfo, ChannelsPage, CompletedUpload, Counts,
-    EmojiList, FilesPage, HistoryPage, Media, MediaError, Message, Result, SavedItem, SavedPage,
-    SavedUpdate, SearchPage, SectionsPage, ThreadsView, UploadSlot, User, UserBoot,
+    ActivityEntry, ActivityPage, AuthTest, Bookmark, ChannelInfo, ChannelsPage, CompletedUpload,
+    Counts, EmojiList, FilesPage, HistoryPage, Media, MediaError, Message, PinnedItem, Result,
+    SavedItem, SavedPage, SavedUpdate, ScheduledMessage, SearchPage, SectionsPage, ThreadsView,
+    UploadSlot, User, UserBoot,
 };
 use slack_auth::StoredSession;
 use std::collections::HashMap;
@@ -290,6 +291,94 @@ pub trait SlackSource: Send + Sync {
         _thread_ts: Option<&str>,
         _initial_comment: Option<&str>,
     ) -> impl Future<Output = Result<CompletedUpload>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `users.profile.set`: the status text, emoji (`:name:`) and expiration (unix seconds,
+    /// 0 never); empty text and emoji clear it.
+    fn users_profile_set_status(
+        &self,
+        _text: &str,
+        _emoji: &str,
+        _expiration: i64,
+    ) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `users.prefs.get` (web-only) for the named prefs, values as Slack sent them.
+    fn users_prefs_get(
+        &self,
+        _names: &[&str],
+    ) -> impl Future<Output = Result<serde_json::Map<String, serde_json::Value>>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `pins.add`; already pinned is ok.
+    fn pins_add(&self, _channel: &str, _ts: &str) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `pins.remove`; not pinned is ok.
+    fn pins_remove(&self, _channel: &str, _ts: &str) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `pins.list`: the pinned messages, newest first.
+    fn pins_list(&self, _channel: &str) -> impl Future<Output = Result<Vec<PinnedItem>>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `bookmarks.list`, in rank order.
+    fn bookmarks_list(&self, _channel: &str) -> impl Future<Output = Result<Vec<Bookmark>>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `bookmarks.add` of a link; the new bookmark when Slack returns it.
+    fn bookmarks_add(
+        &self,
+        _channel: &str,
+        _title: &str,
+        _link: &str,
+        _emoji: Option<&str>,
+    ) -> impl Future<Output = Result<Option<Bookmark>>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `chat.shareMessage` (web-only): forwards message `ts` of `channel` to `share_channel`
+    /// with a note; the new message's ts.
+    fn chat_share_message(
+        &self,
+        _channel: &str,
+        _ts: &str,
+        _share_channel: &str,
+        _text: &str,
+    ) -> impl Future<Output = Result<String>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `chat.deleteAttachment` (web-only): hides attachment `attachment_id` of an own message.
+    fn chat_delete_attachment(
+        &self,
+        _channel: &str,
+        _ts: &str,
+        _attachment_id: i64,
+    ) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `chat.scheduleMessage` at `post_at` (unix seconds).
+    fn chat_schedule_message(
+        &self,
+        _channel: &str,
+        _post_at: i64,
+        _text: &str,
+        _thread_ts: Option<&str>,
+    ) -> impl Future<Output = Result<ScheduledMessage>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// One page of `chat.scheduledMessages.list` and the next page's cursor.
+    fn chat_scheduled_list(
+        &self,
+        _cursor: Option<&str>,
+    ) -> impl Future<Output = Result<(Vec<ScheduledMessage>, Option<String>)>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `chat.deleteScheduledMessage`.
+    fn chat_delete_scheduled(
+        &self,
+        _channel: &str,
+        _id: &str,
+    ) -> impl Future<Output = Result<()>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
     /// Sends later calls to `api_base` (`<team url>/api/`). Sync passes only

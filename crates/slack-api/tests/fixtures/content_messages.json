@@ -1,0 +1,125 @@
+{
+  "ok": true,
+  "messages": [
+    {
+      "type": "message",
+      "user": "U0ALICE",
+      "ts": "1700000010.000100",
+      "text": "see <https://example.com/post|the post>",
+      "blocks": [
+        {"type": "rich_text", "block_id": "b1", "elements": [{"type": "rich_text_section", "elements": [{"type": "text", "text": "see "}]}]}
+      ],
+      "attachments": [
+        {
+          "id": 1,
+          "from_url": "https://example.com/post",
+          "original_url": "https://example.com/post",
+          "service_name": "Example",
+          "service_icon": "https://example.com/favicon.ico",
+          "title": "An example post",
+          "title_link": "https://example.com/post",
+          "text": "A short description of the post.",
+          "fallback": "Example: An example post",
+          "pretext": "Pre",
+          "footer": "example.com",
+          "footer_icon": "https://example.com/f.png",
+          "ts": 1700000000,
+          "color": "36a64f",
+          "image_url": "https://example.com/og.png",
+          "image_width": 1200,
+          "image_height": 630,
+          "thumb_url": "https://example.com/thumb.png",
+          "is_app_unfurl": false,
+          "fields": [
+            {"title": "Status", "value": "Open", "short": true},
+            {"title": "Owner", "value": "alice"}
+          ]
+        }
+      ]
+    },
+    {
+      "type": "message",
+      "user": "U0BOB",
+      "ts": "1700000020.000100",
+      "text": "",
+      "attachments": [
+        {
+          "id": 1,
+          "is_share": true,
+          "is_msg_unfurl": true,
+          "channel_id": "C0SOURCE",
+          "channel_name": "random",
+          "from_url": "https://example.slack.com/archives/C0SOURCE/p1699999999000100",
+          "author_id": "U0ALICE",
+          "author_name": "alice",
+          "author_subname": "Alice Example",
+          "author_icon": "https://avatars.example/alice.png",
+          "ts": "1699999999.000100",
+          "text": "original words",
+          "footer": "Posted in #random",
+          "is_reply_unfurl": true,
+          "message_blocks": [
+            {"team": "T0EXAMPLE", "channel": "C0SOURCE", "ts": "1699999999.000100",
+             "message": {"blocks": [
+               {"type": "section", "text": {"type": "mrkdwn", "text": "original *words*"}}
+             ]}}
+          ],
+          "files": [{"id": "F0ONE", "name": "a.png"}, {"name": "no id"}]
+        }
+      ]
+    },
+    {
+      "type": "message",
+      "user": "U0ALICE",
+      "ts": "1700000030.000100",
+      "text": "still here",
+      "attachments": [
+        "not an object",
+        {"id": "x", "title": 5, "image_width": "wide", "fields": "nope", "color": ["c"], "text": "kept text"},
+        {"id": 3, "title": "Good one"}
+      ]
+    },
+    {
+      "type": "message",
+      "bot_id": "B0BOT",
+      "username": "deploy bot",
+      "subtype": "bot_message",
+      "ts": "1700000040.000100",
+      "text": "fallback text",
+      "blocks": [
+        {"type": "header", "text": {"type": "plain_text", "text": "Deploy finished"}},
+        {"type": "section", "text": {"type": "mrkdwn", "text": "*prod* is live"},
+         "fields": [{"type": "mrkdwn", "text": "*Env*\nprod"}, {"type": "plain_text", "text": "3 min"}],
+         "accessory": {"type": "image", "image_url": "https://example.com/a.png", "alt_text": "logo"}},
+        {"type": "section", "text": {"type": "plain_text", "text": "button follows"},
+         "accessory": {"type": "button", "text": {"type": "plain_text", "text": "Open"}, "action_id": "a"}},
+        {"type": "context", "elements": [
+          {"type": "image", "image_url": "https://example.com/i.png", "alt_text": "icon"},
+          {"type": "mrkdwn", "text": "by deploy bot"},
+          {"type": "unknown_thing"}
+        ]},
+        {"type": "divider"},
+        {"type": "image", "image_url": "https://example.com/big.png", "alt_text": "big",
+         "title": {"type": "plain_text", "text": "Big picture"}, "image_width": 800, "image_height": 400},
+        {"type": "actions", "elements": [{"type": "button"}]},
+        {"type": "image"},
+        "junk",
+        {"type": "section", "text": 7}
+      ]
+    },
+    {
+      "type": "message",
+      "user": "U0ALICE",
+      "ts": "1700000050.000100",
+      "text": "pinned thing",
+      "pinned_to": ["C0GENERAL", "C0OTHER"]
+    },
+    {
+      "type": "message",
+      "user": "U0ALICE",
+      "ts": "1700000060.000100",
+      "text": "plain",
+      "attachments": null
+    }
+  ]
+}

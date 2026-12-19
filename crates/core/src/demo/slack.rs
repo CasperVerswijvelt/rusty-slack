@@ -25,6 +25,7 @@ pub(crate) fn api_message(m: MessageRecord) -> Message {
             })
             .collect(),
         files: Some(m.files.into_iter().map(api_file).collect()),
+        ..Default::default()
     }
 }
 
@@ -64,6 +65,7 @@ pub(super) fn api_user(u: UserRecord) -> slack_api::User {
         is_bot: u.is_bot,
         deleted: u.deleted,
         avatar_url: u.avatar_url,
+        ..Default::default()
     }
 }
 

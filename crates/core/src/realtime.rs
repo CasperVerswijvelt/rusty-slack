@@ -330,6 +330,14 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         | Event::SectionDeleted { .. }
         | Event::SectionChannelsUpserted { .. }
         | Event::SectionChannelsRemoved { .. }
+        // Pins, bookmarks and status changes are read by later content tasks.
+        | Event::PinAdded { .. }
+        | Event::PinRemoved { .. }
+        | Event::BookmarkAdded { .. }
+        | Event::BookmarkUpdated { .. }
+        | Event::BookmarkRemoved { .. }
+        | Event::UserStatusChanged(_)
+        | Event::UserProfileChanged(_)
         | Event::Unknown => Ok(false),
     }
 }

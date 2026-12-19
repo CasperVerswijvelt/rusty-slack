@@ -90,6 +90,7 @@ fn user(id: &str) -> User {
         is_bot: false,
         deleted: false,
         avatar_url: None,
+        ..Default::default()
     }
 }
 

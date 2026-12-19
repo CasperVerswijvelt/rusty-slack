@@ -133,6 +133,32 @@ pub enum Event {
     SavedAdded(SavedRef),
     SavedUpdated(SavedRef),
     SavedDeleted(SavedRef),
+    /// A message was pinned (`pin_added`). `ts` is the message's, when it is one.
+    PinAdded {
+        channel: String,
+        ts: Option<String>,
+        created_by: Option<String>,
+    },
+    /// A pin was removed (`pin_removed`). `has_pins` says whether the channel still has any.
+    PinRemoved {
+        channel: String,
+        ts: Option<String>,
+        has_pins: Option<bool>,
+    },
+    /// A channel's bookmarks changed. Only the channel is read: the list is refetched.
+    BookmarkAdded {
+        channel: String,
+    },
+    BookmarkUpdated {
+        channel: String,
+    },
+    BookmarkRemoved {
+        channel: String,
+    },
+    /// `user_status_changed`: a user with the status fields; the handle may be missing.
+    UserStatusChanged(User),
+    /// `user_profile_changed`: a user with the changed profile fields; the handle may be missing.
+    UserProfileChanged(User),
     /// Any other event type.
     Unknown,
 }
@@ -278,6 +304,45 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
             let user = v.get("user")?;
             user.get("name")?.as_str().filter(|n| !n.is_empty())?;
             Event::UserChange(User::deserialize(user).ok()?)
+        }
+        kind @ ("pin_added" | "pin_removed") => {
+            let channel = text_at(v, "channel_id").or_else(|| text_at(v, "channel"))?;
+            let item = v.get("item");
+            let ts = item
+                .and_then(|i| i.get("message"))
+                .and_then(|m| text_at(m, "ts"));
+            if kind == "pin_added" {
+                Event::PinAdded {
+                    channel,
+                    ts,
+                    created_by: item.and_then(|i| text_at(i, "created_by")),
+                }
+            } else {
+                Event::PinRemoved {
+                    channel,
+                    ts,
+                    has_pins: v.get("has_pins").and_then(Value::as_bool),
+                }
+            }
+        }
+        kind @ ("bookmark_added" | "bookmark_updated" | "bookmark_removed") => {
+            let bookmark = v.get("bookmark");
+            let channel = text_at(v, "channel_id")
+                .or_else(|| text_at(v, "channel"))
+                .or_else(|| bookmark.and_then(|b| text_at(b, "channel_id")))?;
+            match kind {
+                "bookmark_added" => Event::BookmarkAdded { channel },
+                "bookmark_updated" => Event::BookmarkUpdated { channel },
+                _ => Event::BookmarkRemoved { channel },
+            }
+        }
+        kind @ ("user_status_changed" | "user_profile_changed") => {
+            let user = User::deserialize(v.get("user")?).ok()?;
+            if kind == "user_status_changed" {
+                Event::UserStatusChanged(user)
+            } else {
+                Event::UserProfileChanged(user)
+            }
         }
         "channel_section_upserted" => Event::SectionUpserted {
             id: text_at(v, "channel_section_id")?,

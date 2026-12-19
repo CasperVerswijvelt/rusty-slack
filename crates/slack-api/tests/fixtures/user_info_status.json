@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "user": {
+    "id": "U0CARA",
+    "team_id": "T0EXAMPLE",
+    "name": "cara",
+    "deleted": false,
+    "real_name": "Cara Example",
+    "tz": "America/Los_Angeles",
+    "tz_label": "Pacific Standard Time",
+    "tz_offset": -28800,
+    "profile": {
+      "title": "Staff Engineer",
+      "real_name": "Cara Example",
+      "display_name": "cara",
+      "status_text": "In a meeting",
+      "status_emoji": ":calendar:",
+      "status_expiration": 1700003600,
+      "image_72": "https://avatars.example/cara_72.png",
+      "image_192": "https://avatars.example/cara_192.png"
+    },
+    "is_bot": false
+  }
+}

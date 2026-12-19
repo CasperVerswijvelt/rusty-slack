@@ -239,6 +239,86 @@ impl SlackSource for SessionClient {
             .complete_upload(files, channel, thread_ts, initial_comment)
             .await
     }
+    async fn users_profile_set_status(
+        &self,
+        text: &str,
+        emoji: &str,
+        expiration: i64,
+    ) -> Result<()> {
+        self.client()
+            .users_profile_set_status(text, emoji, expiration)
+            .await
+    }
+    async fn users_prefs_get(
+        &self,
+        names: &[&str],
+    ) -> Result<serde_json::Map<String, serde_json::Value>> {
+        self.client().users_prefs_get(names).await
+    }
+    async fn pins_add(&self, channel: &str, ts: &str) -> Result<()> {
+        self.client().pins_add(channel, ts).await
+    }
+    async fn pins_remove(&self, channel: &str, ts: &str) -> Result<()> {
+        self.client().pins_remove(channel, ts).await
+    }
+    async fn pins_list(&self, channel: &str) -> Result<Vec<PinnedItem>> {
+        self.client().pins_list(channel).await
+    }
+    async fn bookmarks_list(&self, channel: &str) -> Result<Vec<Bookmark>> {
+        self.client().bookmarks_list(channel).await
+    }
+    async fn bookmarks_add(
+        &self,
+        channel: &str,
+        title: &str,
+        link: &str,
+        emoji: Option<&str>,
+    ) -> Result<Option<Bookmark>> {
+        self.client()
+            .bookmarks_add(channel, title, link, emoji)
+            .await
+    }
+    async fn chat_share_message(
+        &self,
+        channel: &str,
+        ts: &str,
+        share_channel: &str,
+        text: &str,
+    ) -> Result<String> {
+        self.client()
+            .chat_share_message(channel, ts, share_channel, text)
+            .await
+    }
+    async fn chat_delete_attachment(
+        &self,
+        channel: &str,
+        ts: &str,
+        attachment_id: i64,
+    ) -> Result<()> {
+        self.client()
+            .chat_delete_attachment(channel, ts, attachment_id)
+            .await
+    }
+    async fn chat_schedule_message(
+        &self,
+        channel: &str,
+        post_at: i64,
+        text: &str,
+        thread_ts: Option<&str>,
+    ) -> Result<ScheduledMessage> {
+        self.client()
+            .chat_schedule_message(channel, post_at, text, thread_ts)
+            .await
+    }
+    async fn chat_scheduled_list(
+        &self,
+        cursor: Option<&str>,
+    ) -> Result<(Vec<ScheduledMessage>, Option<String>)> {
+        self.client().chat_scheduled_list(cursor).await
+    }
+    async fn chat_delete_scheduled(&self, channel: &str, id: &str) -> Result<()> {
+        self.client().chat_delete_scheduled(channel, id).await
+    }
     fn realtime(&self, team_id: &str) -> Option<Realtime> {
         let config = slack_api::GatewayConfig::new(team_id);
         let gateway =

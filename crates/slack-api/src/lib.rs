@@ -21,9 +21,11 @@ pub use gateway::{
     Event, Gateway, GatewayConfig, GatewayEvent, GatewaySender, OutFrame, Presence, connect,
 };
 pub use types::{
-    ActivityEntry, ActivityItem, ActivityKind, ActivityPage, AuthTest, ChannelInfo, ChannelSection,
-    ChannelsPage, CompletedUpload, Conversation, ConversationCounts, ConversationKind, Counts,
-    EmojiList, EmojiValue, File, FileEntry, FilesPage, HistoryPage, Message, Reaction, SavedItem,
-    SavedPage, SavedRef, SavedUpdate, SearchMatch, SearchPage, SectionKind, SectionsPage, Team,
-    ThreadCounts, ThreadSummary, ThreadsView, UploadSlot, User, UserBoot, muted_in_pref,
+    ActivityEntry, ActivityItem, ActivityKind, ActivityPage, Attachment, AttachmentField, AuthTest,
+    Block, BlockImage, BlockText, Bookmark, ChannelInfo, ChannelSection, ChannelsPage,
+    CompletedUpload, ContextElement, Conversation, ConversationCounts, ConversationKind, Counts,
+    EmojiList, EmojiValue, File, FileEntry, FilesPage, HistoryPage, Message, PinnedItem, Reaction,
+    SavedItem, SavedPage, SavedRef, SavedUpdate, ScheduledMessage, SearchMatch, SearchPage,
+    SectionKind, SectionsPage, Team, ThreadCounts, ThreadSummary, ThreadsView, UploadSlot, User,
+    UserBoot, muted_in_pref,
 };

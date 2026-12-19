@@ -293,6 +293,7 @@ mod tests {
             is_bot: false,
             deleted: false,
             avatar_url: tok("https://avatars.slack-edge.com/a_72.png?t=xoxe-1"),
+            ..Default::default()
         });
         assert_eq!(
             u.avatar_url.as_deref(),

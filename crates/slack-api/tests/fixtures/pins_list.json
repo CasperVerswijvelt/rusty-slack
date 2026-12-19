@@ -1,0 +1,14 @@
+{
+  "ok": true,
+  "items": [
+    {"type": "message", "channel": "C0GENERAL", "created": 1700000200, "created_by": "U0BOB",
+     "message": {"type": "message", "ts": "1700000100.000100", "user": "U0ALICE", "text": "newest pin",
+                 "permalink": "https://example.slack.com/archives/C0GENERAL/p1700000100000100",
+                 "pinned_to": ["C0GENERAL"]}},
+    {"type": "file", "channel": "C0GENERAL", "created": 1700000150, "created_by": "U0BOB", "file": {"id": "F0ONE"}},
+    {"type": "file_comment", "channel": "C0GENERAL", "created": 1700000140, "created_by": "U0BOB"},
+    {"type": "message", "channel": "C0GENERAL", "created": 1700000100, "created_by": "U0ALICE",
+     "message": {"type": "message", "ts": "1700000050.000100", "user": "U0BOB", "text": "older pin"}},
+    {"type": "message", "channel": "C0GENERAL", "created": 1700000050, "created_by": "U0ALICE"}
+  ]
+}
