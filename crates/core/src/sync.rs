@@ -332,10 +332,11 @@ struct Shared {
 }
 
 impl Shared {
-    /// Marks the team signed out once no draft write is running; none starts after.
+    /// Marks the team signed out once no draft or media write is running; none starts after.
     fn sign_out(&self) {
         let _disk = self.unsaved.lock_disk();
         self.signed_out.store(true, Ordering::SeqCst);
+        self.media.close();
     }
 
     /// Writes the unsaved drafts through a connection of its own (the core thread did not
@@ -368,7 +369,8 @@ pub struct Core {
 
 impl Core {
     /// The app's entry. A session syncs into `<data_dir>/cache-<team_id>.sqlite`
-    /// (in memory if that file cannot be opened) and caches media in `<data_dir>/media`; demo
+    /// (in memory if that file cannot be opened) and caches media in
+    /// `<data_dir>/media/<team_id>`; demo
     /// builds its data here, so the first [`Core::view`] is complete, and keeps media in
     /// memory. Downloads go to `downloads`; with none they fail. `on_change` runs on the sync
     /// thread after each publish and media arrival: it should only wake the UI, which then
@@ -396,16 +398,9 @@ impl Core {
             Source::Session(s) => {
                 let (store, in_memory) = open_store(&data_dir, &s.team_id);
                 let team = s.team_id.clone();
+                let media = media_options(&data_dir, Some(&team), downloads);
                 let client = session_client(&store, s);
-                Self::start_thread(
-                    store,
-                    client,
-                    tz,
-                    media_options(&data_dir, downloads),
-                    on_change,
-                    in_memory,
-                    Some(team),
-                )
+                Self::start_thread(store, client, tz, media, on_change, in_memory, Some(team))
             }
         }
     }
@@ -416,7 +411,8 @@ impl Core {
     /// Keychain prompt) and sync starts on the first team that has one; its cache replaces the
     /// preview when that is another team. No session publishes [`Status::NoSession`]; a failed
     /// read publishes an error and reads again on [`Command::Refresh`]; [`Command::SignOut`]
-    /// there forgets the previewed team. Media and downloads as in [`Core::start`].
+    /// there forgets the previewed team. Media stays in memory (the team is not known yet);
+    /// downloads as in [`Core::start`].
     pub fn launch(
         data_dir: PathBuf,
         sessions: impl SessionStore + Send + 'static,
@@ -424,7 +420,7 @@ impl Core {
         downloads: Option<PathBuf>,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
-        let media = media_options(&data_dir, downloads);
+        let media = media_options(&data_dir, None, downloads);
         let (core, mut rx) = Self::new(ViewState::default(), media, on_change);
         let shared = core.shared.clone();
         std::thread::Builder::new()
@@ -515,7 +511,7 @@ impl Core {
         downloads: Option<PathBuf>,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
-        let media = media_options(&data_dir, downloads);
+        let media = media_options(&data_dir, Some(&team), downloads);
         let first = ViewState {
             team_id: team.clone(),
             ..ViewState::default()
@@ -575,7 +571,8 @@ impl Core {
     }
 
     /// One [`Core::launch_team`] per team in `sessions.json`, in its order. Reads only the
-    /// index here, never a secret. An unreadable index gives none.
+    /// index here, never a secret. An unreadable index gives none. First deletes the media
+    /// earlier builds kept flat in `<data_dir>/media`.
     pub fn launch_all(
         data_dir: PathBuf,
         sessions: impl SessionStore + Clone + Send + 'static,
@@ -583,6 +580,7 @@ impl Core {
         downloads: Option<PathBuf>,
         on_change: impl Fn() + Clone + Send + Sync + 'static,
     ) -> Vec<Core> {
+        remove_flat_media(&data_dir);
         let teams = sessions.team_ids().unwrap_or_default();
         teams
             .into_iter()
@@ -844,9 +842,9 @@ fn wait_without_session(
 /// What [`Command::SignOut`] removes from disk once the cache is closed.
 type Forget = Box<dyn FnOnce() + Send>;
 
-/// Deletes `team`'s cache files, then its saved session (platform store item and
-/// `sessions.json` entry). File errors are ignored; a session that could not be deleted
-/// comes back at the next launch.
+/// Deletes `team`'s cache files and media folder, then its saved session (platform store
+/// item and `sessions.json` entry). File errors are ignored; a session that could not be
+/// deleted comes back at the next launch.
 fn forget_team(
     data_dir: PathBuf,
     team: String,
@@ -858,6 +856,9 @@ fn forget_team(
             let mut p = path.clone().into_os_string();
             p.push(suffix);
             let _ = std::fs::remove_file(p);
+        }
+        if let Some(media) = team_media_dir(&data_dir, &team) {
+            let _ = std::fs::remove_dir_all(media);
         }
         let _ = sessions.delete(&team);
     })
@@ -881,10 +882,10 @@ fn session_client(store: &Store, s: StoredSession) -> SessionClient {
     SessionClient::new(session, api)
 }
 
-/// Media cached in `<data_dir>/media`; memory only without a data dir (demo).
-fn media_options(data_dir: &Path, downloads: Option<PathBuf>) -> MediaOptions {
+/// Media cached in [`team_media_dir`]; memory only without a data dir (demo) or a team.
+fn media_options(data_dir: &Path, team: Option<&str>, downloads: Option<PathBuf>) -> MediaOptions {
     MediaOptions {
-        cache_dir: (!data_dir.as_os_str().is_empty()).then(|| data_dir.join("media")),
+        cache_dir: team.and_then(|t| team_media_dir(data_dir, t)),
         downloads_dir: downloads,
         ..MediaOptions::default()
     }
@@ -892,11 +893,39 @@ fn media_options(data_dir: &Path, downloads: Option<PathBuf>) -> MediaOptions {
 
 /// `<data_dir>/cache-<team>.sqlite`, the team id kept to letters and digits.
 fn cache_path(data_dir: &Path, team_id: &str) -> PathBuf {
-    let team: String = team_id
+    data_dir.join(format!("cache-{}.sqlite", file_team(team_id)))
+}
+
+/// `<data_dir>/media/<team>`, the team's disk media, the team id kept to letters and digits.
+/// `None` without a data dir or a team id left (never the shared `media` folder itself).
+pub fn team_media_dir(data_dir: &Path, team_id: &str) -> Option<PathBuf> {
+    let team = file_team(team_id);
+    (!data_dir.as_os_str().is_empty() && !team.is_empty())
+        .then(|| data_dir.join("media").join(team))
+}
+
+/// Deletes the files directly in `<data_dir>/media` (every team's media, kept there by earlier
+/// builds); the team folders stay. Errors are ignored: the cache is disposable.
+fn remove_flat_media(data_dir: &Path) {
+    if data_dir.as_os_str().is_empty() {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(data_dir.join("media")) else {
+        return;
+    };
+    for e in entries.flatten() {
+        if e.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// The team id as used in file names: letters and digits only.
+fn file_team(team_id: &str) -> String {
+    team_id
         .chars()
         .filter(char::is_ascii_alphanumeric)
-        .collect();
-    data_dir.join(format!("cache-{team}.sqlite"))
+        .collect()
 }
 
 /// The team's cache file, or an in-memory cache (`true`) when it cannot be opened.

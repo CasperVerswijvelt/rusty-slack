@@ -1638,6 +1638,51 @@ fn sign_out_deletes_session_and_cache_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn sign_out_deletes_team_media_only() {
+    let dir = temp_dir("sign-out-media");
+    cache_with(&dir, "TA", "CA1", "alpha-room");
+    cache_with(&dir, "TB", "CB1", "beta-room");
+    let (media_a, media_b) = (dir.join("media").join("TA"), dir.join("media").join("TB"));
+    for m in [&media_a, &media_b] {
+        std::fs::create_dir_all(m).unwrap();
+        std::fs::write(m.join("0a1b"), b"img").unwrap();
+    }
+    let sessions = FakeSessions::new(&["TA", "TB"], &["TA", "TB"]);
+    let (cores, rx) = launch_all(&dir, sessions.clone());
+    wait_for(&cores[0], &rx, |v| v.status == Status::Offline);
+    cores[0].send(Command::SignOut);
+    wait_for(&cores[0], &rx, |v| {
+        v.status == Status::SignedOut { by_user: true }
+    });
+    assert!(!media_a.exists(), "signed-out team's media deleted");
+    assert!(
+        media_b.join("0a1b").exists(),
+        "other workspace's media kept"
+    );
+    drop(cores);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Earlier builds kept every team's media flat in `<data dir>/media/`: those files go once at
+/// launch, the team folders stay.
+#[test]
+fn legacy_flat_media_removed_at_launch() {
+    let dir = temp_dir("legacy-media");
+    let media = dir.join("media");
+    std::fs::create_dir_all(media.join("TA")).unwrap();
+    std::fs::write(media.join("0a1b"), b"old").unwrap();
+    std::fs::write(media.join("0a1c.part"), b"old").unwrap();
+    std::fs::write(media.join("TA").join("0a1d"), b"new").unwrap();
+    let sessions = FakeSessions::new(&["TA"], &[]);
+    let (cores, _rx) = launch_all(&dir, sessions);
+    assert!(!media.join("0a1b").exists(), "flat file deleted");
+    assert!(!media.join("0a1c.part").exists(), "flat part file deleted");
+    assert!(media.join("TA").join("0a1d").exists(), "team folder kept");
+    drop(cores);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A sync still in flight at sign-out finishes later: its publish keeps the signed-out status.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn late_task_after_sign_out_does_not_republish() {

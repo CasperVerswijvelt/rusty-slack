@@ -320,7 +320,9 @@ async fn cache_hit_skips_source() {
 
 #[tokio::test]
 async fn cache_dir_holds_only_hashed_names() {
-    let dir = temp_dir("names");
+    let data = temp_dir("names");
+    let dir = team_media_dir(&data, "T-1").unwrap();
+    assert_eq!(dir, data.join("media").join("T1"), "one folder per team");
     let urls = [
         "https://files.slack.com/files-pri/T1-F1/a.png?t=xoxe-secret",
         "https://avatars.slack-edge.com/2020/b_72.jpg",
@@ -353,7 +355,44 @@ async fn cache_dir_holds_only_hashed_names() {
         assert_eq!(n.len(), 64, "{n}");
         assert!(n.bytes().all(|b| b.is_ascii_hexdigit()), "{n}");
     }
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// A fetch in flight at sign-out finishes after the team's folder is deleted: it is not
+/// written back.
+#[tokio::test]
+async fn media_write_after_sign_out_dropped() {
+    let data = temp_dir("after-sign-out");
+    let dir = team_media_dir(&data, "T1").unwrap();
+    let url = "https://files.slack.com/a.png";
+    let gate = Arc::new(Semaphore::new(0));
+    let f = Fake {
+        media: [png(url, b"img")].into(),
+        gate: Some(gate.clone()),
+        ..Fake::default()
+    };
+    let calls = f.calls.clone();
+    let run = Run::start(
+        f,
+        MediaOptions {
+            cache_dir: Some(dir.clone()),
+            ..MediaOptions::default()
+        },
+    )
+    .await;
+    run.core.send(Command::LoadMedia(key(url)));
+    while calls.lock().unwrap().is_empty() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    run.core.send(Command::SignOut);
+    run.until(|_, v| v.status == Status::SignedOut { by_user: true })
+        .await;
+    // What sign-out's file step does for a launched team.
     let _ = std::fs::remove_dir_all(&dir);
+    gate.add_permits(1);
+    assert!(matches!(run.settled(&key(url)).await, MediaState::Ready(_)));
+    assert!(!dir.exists(), "the folder stays gone");
+    let _ = std::fs::remove_dir_all(&data);
 }
 
 #[tokio::test]

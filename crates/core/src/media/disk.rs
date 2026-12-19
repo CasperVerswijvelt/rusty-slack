@@ -1,21 +1,35 @@
 //! The media disk cache (ruling 3): one file per key named by the hex sha256 of the key, no
 //! URL or index on disk. Access time is the file's mtime, touched on read; a write that
-//! passes the cap removes the oldest files first.
+//! passes the cap removes the oldest files first. Closed at sign-out: no file is written
+//! after that, so the team's folder stays deleted.
 
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::RwLock;
 use std::time::SystemTime;
 
 pub(crate) struct DiskCache {
     dir: PathBuf,
     cap: u64,
+    /// Set by [`DiskCache::close`]. Writes hold the read side, so none is running once
+    /// `close` returns.
+    closed: RwLock<bool>,
 }
 
 impl DiskCache {
     pub fn new(dir: PathBuf, cap: u64) -> Self {
-        DiskCache { dir, cap }
+        DiskCache {
+            dir,
+            cap,
+            closed: RwLock::new(false),
+        }
+    }
+
+    /// Drops every later read and write; waits for a write in flight to end first.
+    pub fn close(&self) {
+        *self.closed.write().unwrap() = true;
     }
 
     fn path(&self, key: &str) -> PathBuf {
@@ -24,6 +38,9 @@ impl DiskCache {
 
     /// The cached bytes of `key`, marking them used now.
     pub fn read(&self, key: &str) -> Option<Vec<u8>> {
+        if *self.closed.read().unwrap() {
+            return None;
+        }
         let path = self.path(key);
         let bytes = fs::read(&path).ok()?;
         touch(&path);
@@ -31,9 +48,11 @@ impl DiskCache {
     }
 
     /// Stores `bytes` for `key` (written whole, then renamed into place), then trims the
-    /// cache to its cap. Something larger than the cap is not stored.
+    /// cache to its cap. Something larger than the cap, or written after
+    /// [`DiskCache::close`], is not stored.
     pub fn write(&self, key: &str, bytes: &[u8]) -> io::Result<()> {
-        if bytes.len() as u64 > self.cap {
+        let closed = self.closed.read().unwrap();
+        if *closed || bytes.len() as u64 > self.cap {
             return Ok(());
         }
         fs::create_dir_all(&self.dir)?;

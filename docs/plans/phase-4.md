@@ -51,7 +51,7 @@ Acceptance: the four tests pass, `cargo test -p slack-core` green.
 
 ### T2 · Refresh cached user names (#2) · Core lane · Model: opus
 
-- [x] T2 landed. Review: B round 1 (1 major, 3 minors, rate-limit follow-up), all fixed in this wave; round 2 pending.
+- [x] T2 landed. Review: B round 1, all fixed; round 2 passed (A).
 
 Goal: a changed display name, real name or avatar shows without clearing the cache.
 Default: (a) parse the gateway `user_change` event (documented RTM shape: `{"type":"user_change","user":{...same object as users.info}}`, lenient) and apply it to the store and the in-memory users, then publish; (b) a cached user is refetched with `users.info` once per app run, in the background, the first time it is shown, while the cached name shows meanwhile: a per-run `refreshed` set in `Ctx` covers every user shown, including those `load_cache` (`sync.rs:870-873`) already put in `model.users`; one background queue, at most `USER_FETCHES` at once. No schema change, no `users.list`. Exact `user_calls` counts in existing tests (`tests/sync.rs:651`, `:762` and any other) may be updated for the background refetch; list each in the report.
@@ -64,7 +64,7 @@ Acceptance: tests pass, no blocking wait on the refetch, `users.list` never call
 
 ### T3 · Sign-out deletes the workspace's media (#22) · Core lane · Model: opus
 
-- [ ] T3 landed. Review: pending.
+- [x] T3 landed. Review: pending.
 
 Default: media cache per team, `<data dir>/media/<team id>/` (team id kept to letters and digits, as `cache_path`), 300 MB cap per team; sign-out removes that folder (errors ignored) with the cache file; flat files left directly in `<data dir>/media/` by earlier builds are deleted once at launch (the cache is disposable). Demo keeps no media on disk, as today; `Core::launch` (tests only) gets no disk media; the legacy cleanup runs once in `launch_all`. `MediaCache` gets a closed flag, set by sign-out before the folder is deleted, after which disk writes are dropped, so an in-flight fetch cannot recreate the folder (`disk.rs:39` `create_dir_all`).
 Files: `crates/core/src/sync.rs` (`media_options` :829, `forget_team` :794, the launch paths that know the team), `crates/core/src/media/disk.rs`.

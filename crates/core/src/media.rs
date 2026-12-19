@@ -127,6 +127,14 @@ impl MediaCache {
         self.generation.load(Ordering::SeqCst)
     }
 
+    /// Sign-out: nothing is read from or written to disk any more, so a fetch still in flight
+    /// cannot recreate the team's folder once it is deleted. Memory still serves.
+    pub fn close(&self) {
+        if let Some(disk) = &self.disk {
+            disk.close();
+        }
+    }
+
     /// Marks `key` loading; false when it is loading, ready, or failed less than
     /// [`RETRY_AFTER`] ago.
     fn begin(&self, key: &MediaKey) -> bool {

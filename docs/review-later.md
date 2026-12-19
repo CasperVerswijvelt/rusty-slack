@@ -138,6 +138,7 @@ Taken while Casper was away, one heading per task of the backlog phase.
 ### Media on sign-out (#22)
 
 - Phase 4 · Media is cached per workspace in `<data dir>/media/<team id>/`, 300 MB each, deleted on sign-out; the old shared flat files are deleted once at launch · alt: one shared folder with a per-file team index · cost: an index to keep in step.
+- Phase 4 · The old flat media files are deleted on the calling thread in `launch_all` before any core starts (a one-time cost after upgrade); a team id with no letters or digits gets no disk media · alt: delete on a background thread · cost: a thread spawn and a test that waits for it.
 
 ### Downloads (#15, #16)
 

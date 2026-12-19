@@ -52,7 +52,7 @@ pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
 pub use settings::{Rgb, Settings, ThemeId, ZOOM_STEPS};
 pub use slack_api::Presence;
 pub use source::{DemoWorkspace, SlackSource, Source};
-pub use sync::{Command, Core, RailBadge, Status, ViewState};
+pub use sync::{Command, Core, RailBadge, Status, ViewState, team_media_dir};
 pub use theme::{CUSTOM_SWATCHES, PRESETS, Palette, effective_theme, palette};
 pub use typing::TypingEntry;
 pub use tz::{system_tz, tz_from};
