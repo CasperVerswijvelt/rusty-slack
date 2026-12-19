@@ -1711,18 +1711,11 @@ async fn open_channel<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String) {
                 return Ok(());
             }
         }
-        let (msgs, older) = {
-            let store = ctx.store.lock().unwrap();
-            let msgs = store.latest_messages(&id, HISTORY_LIMIT)?;
-            let older = cached_before(&store, &id, msgs.first())?;
-            (msgs, older)
-        };
-        ctx.known_users(authors(&msgs))?;
-        let mut m = ctx.model.lock().unwrap();
-        m.open(id.clone(), msgs, older);
-        // Another conversation closes the thread pane (D38).
-        m.thread = None;
-        Ok(())
+        open_latest(&ctx, &id, |m, msgs, older| {
+            m.open(id.clone(), msgs, older);
+            // Another conversation closes the thread pane (D38).
+            m.thread = None;
+        })
     })();
     match cached {
         Ok(()) => ctx.publish(),
@@ -1731,6 +1724,24 @@ async fn open_channel<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String) {
     if fetch_history(&ctx, id).await {
         sync(ctx, false).await;
     }
+}
+
+/// Loads the cached latest messages of `id` and their known authors, then hands them to `open`
+/// under the model lock. Shared by an open and a jump that ends.
+pub(crate) fn open_latest<S>(
+    ctx: &Ctx<S>,
+    id: &str,
+    open: impl FnOnce(&mut Model, Vec<MessageRecord>, bool),
+) -> Result<(), SyncError> {
+    let (msgs, older) = {
+        let store = ctx.store.lock().unwrap();
+        let msgs = store.latest_messages(id, HISTORY_LIMIT)?;
+        let older = cached_before(&store, id, msgs.first())?;
+        (msgs, older)
+    };
+    ctx.known_users(authors(&msgs))?;
+    open(&mut ctx.model.lock().unwrap(), msgs, older);
+    Ok(())
 }
 
 /// Fetches the latest messages and their unknown authors, drops cached

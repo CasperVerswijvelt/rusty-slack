@@ -4053,6 +4053,59 @@ fn after_gives_up_without_dead_end() {
 }
 
 #[test]
+fn jump_give_up_returns_to_latest() {
+    // 51 messages a minute apart, then a burst too dense right after the last of them for
+    // the after search: a jump to that last one gives up at once.
+    let mut offsets: Vec<u64> = (0..51).map(|i| i * 60_000_000).collect();
+    let burst = offsets[50] + 60_000_000;
+    offsets.extend((0..20_000).map(|k| burst + (1000.0 * 1.001f64.powi(k)).round() as u64));
+    let all = history_at(&offsets);
+    let ts: Vec<String> = all.iter().map(|m| m.ts.clone()).collect();
+    let latest = ts[ts.len() - 100..].to_vec();
+    let fake_with = |all: Vec<Message>| {
+        let mut f = fake(AuthResult::Ok);
+        f.full.insert("C1".into(), all);
+        f.newest_first = true;
+        f
+    };
+
+    // The jumped-to row is not among the latest: the highlight goes.
+    let (core, rx) = ready(fake_with(all.clone()));
+    jump_to(&core, "C1", &ts[50], None);
+    let v = wait_for(&core, &rx, |v| {
+        shown_ts(v) == latest && v.highlight.is_none() && !v.has_newer
+    });
+    assert_eq!(v.selected.as_deref(), Some("C1"));
+
+    // The latest page holds it: the highlight stays.
+    let f = fake_with(all.clone());
+    let mut page: Vec<Message> = all[all.len() - 99..].to_vec();
+    page.insert(0, all[50].clone());
+    f.history_queue.lock().unwrap().push_back((
+        Arc::new(Semaphore::new(1)),
+        HistoryPage {
+            messages: page.into_iter().rev().collect(),
+            has_more: true,
+            next_cursor: None,
+        },
+    ));
+    let done = f.history_done.clone();
+    let (core, rx) = ready(f);
+    jump_to(&core, "C1", &ts[50], None);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while done.load(Ordering::SeqCst) < 1 {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let v = wait_for(&core, &rx, |v| shown_ts(v).first() == Some(&ts[50]));
+    core.flush_drafts();
+    let v2 = core.view();
+    assert_eq!(shown_ts(&v2), shown_ts(&v));
+    assert!(!v2.has_newer);
+    assert_eq!(v2.highlight, Some(("C1".into(), ts[50].clone())));
+}
+
+#[test]
 fn refresh_during_jump_keeps_window_and_highlight() {
     let mut f = fake(AuthResult::Ok);
     let all = history_of(101);

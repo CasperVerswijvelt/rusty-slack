@@ -324,18 +324,8 @@ async fn newer_page<S: SlackSource + 'static>(
 /// shows its latest messages as an open does, rather than a window that cannot grow. The
 /// highlight stays only when its row is among them.
 async fn to_latest<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, req: u64) {
-    let cached = (|| -> Result<_, SyncError> {
-        let store = ctx.store.lock().unwrap();
-        let msgs = store.latest_messages(&channel, crate::sync::HISTORY_LIMIT)?;
-        let older = crate::sync::cached_before(&store, &channel, msgs.first())?;
-        Ok((msgs, older))
-    })();
-    let (msgs, older) = match cached {
-        Ok(c) => c,
-        Err(e) => return ctx.fail(e),
-    };
-    {
-        let mut m = ctx.model.lock().unwrap();
+    let mut opened = false;
+    let r = crate::sync::open_latest(ctx, &channel, |m, msgs, older| {
         if m.history_now(&channel) != req || m.selected.as_deref() != Some(&channel) {
             return;
         }
@@ -344,6 +334,13 @@ async fn to_latest<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String,
         m.open(channel.clone(), msgs, older);
         m.window.highlight = highlight;
         m.window.thread_highlight = thread_highlight;
+        opened = true;
+    });
+    if let Err(e) = r {
+        return ctx.fail(e);
+    }
+    if !opened {
+        return;
     }
     ctx.publish();
     if crate::sync::fetch_history(ctx, channel.clone()).await {
