@@ -88,7 +88,7 @@ fn grouped(n: u32) -> String {
     out
 }
 
-/// "Dec 14th at 4:28 PM", as Slack stamps a result.
+/// "Dec 14th at 16:28": the day with its ordinal, then the 24-hour time messages use.
 fn stamp<Tz: TimeZone>(t: &chrono::DateTime<Tz>) -> String
 where
     Tz::Offset: std::fmt::Display,
@@ -102,11 +102,7 @@ where
         (3, _) => "rd",
         _ => "th",
     };
-    format!(
-        "{} {d}{suffix} at {}",
-        t.format("%b"),
-        t.format("%-I:%M %p")
-    )
+    format!("{} {d}{suffix} at {}", t.format("%b"), t.format("%H:%M"))
 }
 
 /// One result.
@@ -120,7 +116,7 @@ pub struct SearchRow {
     pub ts: String,
     /// The thread of a reply; `None` for any other message.
     pub thread_ts: Option<String>,
-    /// "Dec 14th at 4:28 PM".
+    /// "Dec 14th at 16:28".
     pub stamp_label: String,
     pub spans: Vec<SearchSpan>,
 }
@@ -545,12 +541,12 @@ mod tests {
     #[test]
     fn stamp_is_short_with_ordinal_day() {
         let t = |d: u32, h: u32| chrono::Utc.with_ymd_and_hms(2026, 12, d, h, 28, 0).unwrap();
-        assert_eq!(stamp(&t(14, 16)), "Dec 14th at 4:28 PM");
-        assert_eq!(stamp(&t(1, 0)), "Dec 1st at 12:28 AM");
-        assert_eq!(stamp(&t(2, 12)), "Dec 2nd at 12:28 PM");
-        assert_eq!(stamp(&t(3, 9)), "Dec 3rd at 9:28 AM");
-        assert_eq!(stamp(&t(11, 9)), "Dec 11th at 9:28 AM");
-        assert_eq!(stamp(&t(22, 9)), "Dec 22nd at 9:28 AM");
+        assert_eq!(stamp(&t(14, 16)), "Dec 14th at 16:28");
+        assert_eq!(stamp(&t(1, 0)), "Dec 1st at 00:28");
+        assert_eq!(stamp(&t(2, 12)), "Dec 2nd at 12:28");
+        assert_eq!(stamp(&t(3, 9)), "Dec 3rd at 09:28");
+        assert_eq!(stamp(&t(11, 9)), "Dec 11th at 09:28");
+        assert_eq!(stamp(&t(22, 9)), "Dec 22nd at 09:28");
     }
 
     #[test]

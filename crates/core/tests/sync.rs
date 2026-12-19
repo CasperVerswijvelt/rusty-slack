@@ -2556,8 +2556,6 @@ fn writes_of(f: &Fake) -> Arc<Mutex<Vec<String>>> {
     f.writes.clone()
 }
 
-/// Waits until every queued command ran: commands run in order, so once C2 shows the ones
-/// before it were handled (their spawned work may still run).
 /// Like [`settle`] without opening a channel, which would close a search: waits until the core
 /// has been quiet for a moment.
 fn settle_quiet(core: &Core, rx: &Receiver<()>) {
@@ -2565,6 +2563,8 @@ fn settle_quiet(core: &Core, rx: &Receiver<()>) {
     while rx.recv_timeout(Duration::from_millis(100)).is_ok() {}
 }
 
+/// Waits until every queued command ran: commands run in order, so once C2 shows the ones
+/// before it were handled (their spawned work may still run).
 fn settle(core: &Core, rx: &Receiver<()>) {
     core.send(Command::OpenChannel("C2".into()));
     wait_for(core, rx, |v| v.selected.as_deref() == Some("C2"));
@@ -3561,7 +3561,7 @@ fn search_rows_resolve_channel_author_and_highlights() {
     );
     assert_eq!(r.thread_ts, None);
     // 2023-11-14 22:13:20 UTC in Brussels.
-    assert_eq!(r.stamp_label, "Nov 14th at 11:13 PM");
+    assert_eq!(r.stamp_label, "Nov 14th at 23:13");
     let texts: Vec<_> = r
         .spans
         .iter()

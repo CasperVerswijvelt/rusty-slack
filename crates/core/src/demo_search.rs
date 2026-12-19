@@ -182,8 +182,8 @@ fn by_id(mut q: SearchQuery, users: &Users) -> SearchQuery {
     q
 }
 
-/// The byte ranges of `text` a reader sees as words: plain text and a link's label, not its
-/// address, a mention or a channel link. Slack matches and highlights only these.
+/// The byte ranges of `text` a reader sees as words: plain text and the label of a link or
+/// channel link, not an address or a mention. Slack matches and highlights only these.
 fn visible(text: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut at = 0;

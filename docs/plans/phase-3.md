@@ -215,7 +215,7 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - Look checks: demo snaps on the Mac only (headless); a fresh critique reviewer per visual round.
 
 ## Defaults (added)
-- T9 fixes: a result's stamp is 12-hour ("Dec 14th at 4:28 PM") like Slack's, though messages show 24-hour. Alt: follow the clock preference. Cost: one format string.
+- T9 fixes: the result stamp follows the message clock (24-hour, "Dec 14th at 16:28"). Alt: a 12/24 preference read by both. Cost: a setting plus two call sites.
 - T9 fixes: the query field already draws at weight 400; the heavy look is white on purple, so no change. Alt: weight 300 (renders the same). Cost: none.
 - T8: the thread composer's bottom space is the typing line height (`TYPING_ROW_H`, 18.75 px) instead of the measured 9.6. Alt: a tighter line height that clips nothing. Cost: a few px less reply list height.
 - T2a: Linux Secret Service uses keyring `crypto-rust` (no OpenSSL to install). Alt: `crypto-openssl`. Cost: one feature name.

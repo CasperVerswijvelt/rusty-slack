@@ -23,6 +23,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("presence-typing", presence_typing),
     ("search-empty", |_| {}),
     ("search-hints", search_hints),
+    ("search-hints-people", search_hints_people),
     ("search-hints-empty", search_hints_empty),
     ("search-results", |rt| search_for(rt, "deploy")),
     ("search-none", |rt| search_for(rt, "zzzqqqxxx")),
@@ -73,6 +74,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "presence-typing",
     "search-empty",
     "search-hints",
+    "search-hints-people",
     "search-hints-empty",
     "search-results",
     "search-none",
@@ -274,6 +276,12 @@ fn presence_typing(rt: &mut Runtime<State>) {
 fn search_hints(rt: &mut Runtime<State>) {
     cmd(rt, 'g');
     type_text(rt, "fr");
+}
+
+/// Cmd+G, `gr` typed: the dropdown lists the demo people it matches, with their avatars.
+fn search_hints_people(rt: &mut Runtime<State>) {
+    cmd(rt, 'g');
+    type_text(rt, "gr");
 }
 
 /// Cmd+G, nothing typed: the dropdown lists the modifiers.
