@@ -5,7 +5,9 @@ use super::Command;
 use super::serve::{Ctx, SyncError, open_recorded, open_thread_pane, user_message};
 use super::users::{authors, fetch_users, records};
 use super::views::{after, jump_to};
-use crate::activity::{ACTIVITY_PAGE, ActivityKind, Entry, kind_of};
+use crate::activity::{
+    ACTIVITY_PAGE, ACTIVITY_REFRESH, ACTIVITY_SETTLE, ActivityKind, Entry, kind_of,
+};
 use crate::source::SlackSource;
 use crate::views::{ActivityFilter, ViewKind, ViewStatus};
 use slack_api::ActivityEntry;
@@ -52,6 +54,78 @@ pub(super) fn after_sync<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
         f.seq
     };
     tokio::spawn(load(ctx.clone(), ActivityFilter::All, seq, None, true));
+}
+
+/// A live event may have changed the Activity feed (#32): page 1 of All again for the badge.
+/// One reload at a time, at most one per [`ACTIVITY_REFRESH`]; a trigger while one runs asks
+/// for one more after it.
+pub(crate) fn refresh_badge<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    {
+        let mut m = ctx.model.lock().unwrap();
+        let a = &mut m.views.activity;
+        if a.refresh_running {
+            a.refresh_again = true;
+            return;
+        }
+        a.refresh_running = true;
+    }
+    tokio::spawn(refresh_loop(ctx.clone()));
+}
+
+async fn refresh_loop<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+    loop {
+        let at = {
+            let m = ctx.model.lock().unwrap();
+            let settle = tokio::time::Instant::now() + ACTIVITY_SETTLE;
+            let last = m.views.activity.refresh_last;
+            last.map_or(settle, |l| (l + ACTIVITY_REFRESH).max(settle))
+        };
+        tokio::time::sleep_until(at).await;
+        let seq = {
+            let mut m = ctx.model.lock().unwrap();
+            let a = &mut m.views.activity;
+            // Triggers until now are in this reload.
+            a.refresh_again = false;
+            a.refresh_last = Some(tokio::time::Instant::now());
+            a.badge_seq += 1;
+            a.badge_seq
+        };
+        refresh(&ctx, seq).await;
+        let mut m = ctx.model.lock().unwrap();
+        let a = &mut m.views.activity;
+        if !a.refresh_again {
+            a.refresh_running = false;
+            return;
+        }
+    }
+}
+
+/// One badge reload: page 1 of All merged into the loaded feed. A failure stays quiet.
+async fn refresh<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, seq: u64) {
+    let filter = ActivityFilter::All;
+    let r = async {
+        let page = ctx
+            .source
+            .activity_feed(filter.types(), None, ACTIVITY_PAGE)
+            .await?;
+        let entries = hydrate(ctx, page.items).await?;
+        Ok::<_, SyncError>((entries, page.next_cursor))
+    }
+    .await;
+    let Ok((entries, next)) = r else { return };
+    {
+        let mut m = ctx.model.lock().unwrap();
+        let a = &mut m.views.activity;
+        if a.badge_seq != seq {
+            return;
+        }
+        a.feeds
+            .entry(filter)
+            .or_default()
+            .refresh_first(entries, next);
+        m.views.touch();
+    }
+    ctx.publish();
 }
 
 /// [`Command::LoadMoreActivity`]: the shown filter's next page, one at a time.

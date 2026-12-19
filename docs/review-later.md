@@ -209,7 +209,7 @@ D21 is under "DMs and Activity views (T10)" below.
 
 ### Activity (T6a)
 
-- Phase 5 · The Activity badge counts unread items of the newest All page (30), loaded once after the first sync; `client.counts` has no activity count · alt: page until no unread is left · cost: a badge capped near 30 and stale until the view loads again.
+- Phase 5 · The Activity badge counts unread items of the newest All page (30), loaded once after the first sync; `client.counts` has no activity count · alt: page until no unread is left · cost: a badge capped near 30 and stale until the view loads again (Phase 6: refreshed on live events, see below).
 - Phase 5 · A failed `messages.list` shows the items without bodies instead of an error · alt: fail the view · cost: items with only actor and channel.
 - Phase 5 · A failed clear shows the item again, unread · alt: keep it hidden · cost: none.
 - Phase 5 · A live `thread_marked` with `last_read` before the newest reply sets the thread to at least 1 unread reply (the event carries no count) · alt: reload the Threads view · cost: the count may be low until the next load.
@@ -320,6 +320,9 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 6 · #35 A fetch (counts or full sync) that started before a channel's read state last changed here (a mark, mark unread, Mark all read, Undo, a mark Slack took or refused) leaves that channel's read state alone; the next server value corrects it. A newer cursor that raises a queued Mark all read still applies; realtime `*_marked` events always apply. The record of changes is cleared past 1024 channels, so a fetch in flight then may show an older read state · alt: forward-only apply of stale values · cost: breaks Mark unread.
 - Phase 6 · #28 A move or star removes the channel from every section that lists it, also when it moves into the section it already shows in · alt: only the shown one (old) · cost: none.
 - Phase 6 · #28 The move still inserts into the target section when that section already lists the channel (one code path; Slack's handling of a repeat insert is unprobed) · alt: send only the removes · cost: one condition.
+- Phase 6 · #32 The Activity badge reloads page 1 of the All feed after a live mention the sidebar counted (not in a DM, not a reply only in its thread), a reaction by someone else to your own message when that message is loaded, and `thread_marked`; one reload at a time, at most one per 10 s (`ACTIVITY_REFRESH`), a trigger meanwhile asks for one more after it; a failure stays quiet · alt: local count math per event · cost: extra `activity.feed` calls (web-only), up to 6 a minute.
+- Phase 6 · #32 Each badge reload starts 2 s after its trigger (`ACTIVITY_SETTLE`), so Slack's feed has the new item · alt: reload at once · cost: one constant.
+- Phase 6 · #32 A badge reload puts page 1 on top of the loaded All feed, replacing items by key; older items, loaded pages and the cursor stay, and items that left page 1 keep their state · alt: replace the list as opening the view does · cost: the open view can keep an item Slack dropped until it loads again.
 
 ## Phase 5 live check
 

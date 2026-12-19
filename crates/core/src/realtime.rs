@@ -6,12 +6,12 @@ use crate::mrkdwn::NameLookup;
 use crate::notify::{Notification, NotifyCtx, should_notify};
 use crate::source::SlackSource;
 use crate::sync::{
-    Ctx, SyncError, authors, conv_record, fetch_history, fetch_thread, fetch_users, records, sync,
-    sync_fresh, toggle, user_record,
+    Ctx, SyncError, authors, conv_record, fetch_history, fetch_thread, fetch_users, records,
+    refresh_activity_badge, sync, sync_fresh, toggle, user_record,
 };
 use crate::{presence, typing};
 use slack_api::{Event, Gateway, GatewayEvent, GatewaySender};
-use slack_store::MessageRecord;
+use slack_store::{ConversationKind, MessageRecord};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -316,11 +316,15 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
             channel,
             thread_ts,
             last_read,
-        } => Ok(ctx.model.lock().unwrap().views.thread_marked(
-            &channel,
-            &thread_ts,
-            last_read.as_deref(),
-        )),
+        } => {
+            // Its Activity item is read or unread now too (#32).
+            refresh_activity_badge(ctx);
+            Ok(ctx.model.lock().unwrap().views.thread_marked(
+                &channel,
+                &thread_ts,
+                last_read.as_deref(),
+            ))
+        }
         Event::SavedAdded(r) | Event::SavedUpdated(r) => {
             Ok(crate::sync::on_saved_event(ctx, r, false))
         }
@@ -394,7 +398,7 @@ fn on_message<S: SlackSource + 'static>(
     let Some(rec) = records(channel, vec![message]).pop() else {
         return Ok(false);
     };
-    let (to_store, conv, unknown, note) = {
+    let (to_store, conv, unknown, note, mentioned) = {
         let mut m = ctx.model.lock().unwrap();
         // A closed DM shows again with its next message.
         m.hidden.remove(channel);
@@ -438,16 +442,25 @@ fn on_message<S: SlackSource + 'static>(
             }
             to_store.extend(m.reply_added(channel, root, &rec.ts));
         }
+        let mentions = m.convs.iter().find(|c| c.id == channel).map(|c| c.mentions);
         // A reply only in its thread leaves the conversation's read state alone.
         let conv = in_channel
             .then(|| m.count_message(&rec, at_latest))
             .flatten();
+        // A counted mention is likely a new Activity item (#32); a DM's never is one.
+        let mentioned = conv.as_ref().is_some_and(|c| {
+            Some(c.mentions) > mentions
+                && !matches!(c.kind, ConversationKind::Im | ConversationKind::Mpim)
+        });
         let unknown: Vec<String> = authors(std::slice::from_ref(&rec))
             .into_iter()
             .filter(|u| !m.users.contains_key(u))
             .collect();
-        (to_store, conv, unknown, note)
+        (to_store, conv, unknown, note, mentioned)
     };
+    if mentioned {
+        refresh_activity_badge(ctx);
+    }
     // Before the store write: a failed write must not drop the notification.
     if let Some(n) = note {
         ctx.notify(n);
@@ -608,8 +621,8 @@ fn on_changed<S: SlackSource + 'static>(
 }
 
 /// A reaction added or taken back; your own echo counts once.
-fn on_reaction<S>(
-    ctx: &Ctx<S>,
+fn on_reaction<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
     channel: &str,
     ts: &str,
     name: &str,
@@ -619,6 +632,8 @@ fn on_reaction<S>(
     let mut updated: Option<MessageRecord> = None;
     let mut m = ctx.model.lock().unwrap();
     let own = m.self_id.as_deref() == Some(user);
+    let me = m.self_id.clone();
+    let mut to_me = false;
     m.update(channel, ts, |r| {
         let listed = r
             .reactions
@@ -629,9 +644,14 @@ fn on_reaction<S>(
             return;
         }
         toggle(&mut r.reactions, name, user, add);
+        to_me = add && !own && me.is_some() && r.user == me;
         updated = Some(r.clone());
     });
     drop(m);
+    // Someone reacted to your message: a new Activity item (#32).
+    if to_me {
+        refresh_activity_badge(ctx);
+    }
     let Some(rec) = updated else {
         return Ok(false);
     };

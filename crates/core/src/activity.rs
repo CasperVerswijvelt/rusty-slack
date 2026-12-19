@@ -12,9 +12,16 @@ use chrono::TimeZone;
 use slack_store::MessageRecord;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Items per `activity.feed` page.
 pub(crate) const ACTIVITY_PAGE: u32 = 30;
+
+/// Least time between two badge reloads on live events (#32).
+pub(crate) const ACTIVITY_REFRESH: Duration = Duration::from_secs(10);
+
+/// A live event waits this long before its badge reload, so Slack's feed has the item.
+pub(crate) const ACTIVITY_SETTLE: Duration = Duration::from_secs(2);
 
 /// What an Activity item is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -160,6 +167,14 @@ pub(crate) struct Activity {
     pub hidden: HashSet<String>,
     /// The badge's load after the first sync was started.
     pub badge_started: bool,
+    /// Numbers badge reloads on live events: only the newest one applies.
+    pub badge_seq: u64,
+    /// A badge reload waits or runs; triggers meanwhile set `refresh_again`.
+    pub refresh_running: bool,
+    /// A trigger came after the running reload started: one more after it.
+    pub refresh_again: bool,
+    /// When the last badge reload started.
+    pub refresh_last: Option<tokio::time::Instant>,
 }
 
 #[derive(Default)]
@@ -185,6 +200,22 @@ impl Feed {
         for e in page {
             self.entries.retain(|o| o.item.key != e.item.key);
             self.entries.push(e);
+        }
+    }
+
+    /// A fresh page 1 on top (#32): its entries replace theirs by key, older entries, the
+    /// cursor and paging stay. A feed not loaded yet takes the page as its first.
+    pub fn refresh_first(&mut self, page: Vec<Entry>, next: Option<String>) {
+        let old = std::mem::take(&mut self.entries);
+        self.add(page);
+        let kept: Vec<Entry> = old
+            .into_iter()
+            .filter(|o| !self.entries.iter().any(|e| e.item.key == o.item.key))
+            .collect();
+        self.entries.extend(kept);
+        if self.state != ViewStatus::Ready {
+            self.cursor = next;
+            self.state = ViewStatus::Ready;
         }
     }
 }
