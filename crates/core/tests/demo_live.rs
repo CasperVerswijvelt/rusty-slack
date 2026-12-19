@@ -132,22 +132,59 @@ async fn demo_live_emits_every_five_seconds() {
     assert_eq!(core.view().messages.len(), before.messages.len() + 1);
 }
 
-/// The second workspace ticks every 9 s, and each kind of event works on its data.
+fn start_second(live: bool) -> Core {
+    Core::start_demo_in_runtime(live, DemoWorkspace::Second, chrono_tz::UTC, || {})
+}
+
+/// The second workspace ticks every 9 s.
 #[tokio::test(start_paused = true)]
 async fn second_demo_live_ticks_slower() {
-    let core = Core::start_demo_in_runtime(true, DemoWorkspace::Second, chrono_tz::UTC, || {});
+    let core = start_second(true);
     settle().await;
     let before = core.view();
     assert_eq!(before.team_id, "TDEMO2");
+    // The first event (elsewhere) lands at 9 s, the second (open conversation) at 18 s.
     tokio::time::sleep(Duration::from_millis(17_900)).await;
     assert_eq!(core.view().messages.len(), before.messages.len());
-    tokio::time::sleep(Duration::from_millis(9_000)).await;
-    assert_ne!(*core.view(), *before);
-    for _ in 0..10 {
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(core.view().messages.len(), before.messages.len() + 1);
+}
+
+/// Each kind of event acts on the second workspace's data, none falls back to a plain message.
+#[tokio::test(start_paused = true)]
+async fn second_demo_ticks_cover_each_event_kind() {
+    let core = start_second(false);
+    settle().await;
+    assert_eq!(core.view().status, Status::Ready);
+    let tick = async || {
         core.send(Command::DemoTick);
         settle().await;
-    }
-    assert!(core.view().messages.len() > before.messages.len());
+        core.view()
+    };
+    // 1. Elsewhere, 2. a message in the open conversation.
+    let v0 = core.view();
+    let v1 = tick().await;
+    assert_eq!(v1.messages.len(), v0.messages.len());
+    let v2 = tick().await;
+    assert_eq!(v2.messages.len(), v0.messages.len() + 1);
+    // 3. A reaction.
+    let v3 = tick().await;
+    assert_eq!(v3.messages.len(), v2.messages.len());
+    assert_eq!(reactions(&v3), reactions(&v2) + 1);
+    // 4. An edit by another user.
+    let v4 = tick().await;
+    assert_eq!(v4.messages.len(), v3.messages.len());
+    let changed: Vec<_> = v3
+        .messages
+        .iter()
+        .zip(&v4.messages)
+        .filter(|(a, b)| a != b)
+        .collect();
+    assert_eq!(changed.len(), 1);
+    assert!(changed[0].1.edited && !changed[0].1.is_own);
+    // 5. A thread reply.
+    let v5 = tick().await;
+    assert_eq!(replies(&v5), replies(&v4) + 1);
 }
 
 #[tokio::test(start_paused = true)]

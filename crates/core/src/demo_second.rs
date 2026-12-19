@@ -200,15 +200,66 @@ mod tests {
         assert_eq!(channels.count(), 6);
         let dms = d.convs.iter().filter(|c| c.kind == ConversationKind::Im);
         assert_eq!(dms.count(), 2);
-        // Unique message keys, and something for each search modifier to find.
         let keys: HashSet<_> = d.messages.iter().map(|m| (&m.channel, &m.ts)).collect();
         assert_eq!(keys.len(), d.messages.len());
-        assert!(d.messages.iter().any(|m| !m.files.is_empty()));
-        assert!(d.messages.iter().any(|m| !m.reactions.is_empty()));
-        assert!(d.messages.iter().any(|m| m.thread_ts.is_some()));
-        assert!(d.messages.iter().any(|m| m.text.contains("<https://")));
         let secs = d.messages.iter().map(|m| crate::view::ts_num(&m.ts).0);
         let span = secs.clone().max().unwrap() - secs.min().unwrap();
         assert!(span > 2 * 86_400, "a few days: {span}");
+    }
+
+    /// Each search modifier finds some messages and not all. has:pin is left out: messages get
+    /// a pin field in T6a, which adds pinned demo data.
+    #[test]
+    fn second_demo_data_covers_search_modifiers() {
+        use crate::search::{LocalMsg, matches_local, parse_at};
+        let d = build();
+        let name = |id: &str| {
+            let u = d.users.iter().find(|u| u.id == id);
+            u.map_or("", |u| u.name.as_str())
+        };
+        let msgs: Vec<LocalMsg> = d
+            .messages
+            .iter()
+            .map(|m| {
+                let c = d.convs.iter().find(|c| c.id == m.channel).unwrap();
+                let author = m.user.as_deref().unwrap_or("");
+                LocalMsg {
+                    text: &m.text,
+                    channel_name: &c.name,
+                    dm_partner: c.dm_peer.as_deref().map(name),
+                    author_name: name(author),
+                    author_id: author,
+                    ts: &m.ts,
+                    in_thread: m.thread_ts.is_some(),
+                    has_reaction: !m.reactions.is_empty(),
+                    has_file: !m.files.is_empty(),
+                    has_link: m.text.contains("<http"),
+                    pinned: false,
+                }
+            })
+            .collect();
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+        for q in [
+            "from:@priya",
+            "in:#hardware",
+            "in:@tom",
+            "before:2026-12-13",
+            "after:2026-12-12",
+            "has:link",
+            "has:file",
+            "has:reaction",
+            "is:thread",
+        ] {
+            let query = parse_at(q, today);
+            let hits = msgs
+                .iter()
+                .filter(|m| matches_local(&query, m, chrono_tz::UTC))
+                .count();
+            assert!(
+                hits > 0 && hits < msgs.len(),
+                "{q}: {hits} of {}",
+                msgs.len()
+            );
+        }
     }
 }

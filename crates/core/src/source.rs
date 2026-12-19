@@ -91,9 +91,9 @@ pub trait SlackSource: Send + Sync {
     fn demo_live(&self) -> bool {
         false
     }
-    /// Demo only: the gap between simulated events.
+    /// Demo only: the gap between simulated events. The default is the main demo profile's.
     fn demo_tick_every(&self) -> std::time::Duration {
-        std::time::Duration::from_secs(5)
+        crate::demo::MAIN.tick
     }
     /// Demo only: emits the next simulated event, `open` being the open conversation.
     fn demo_tick(&self, _open: Option<&str>) {}
