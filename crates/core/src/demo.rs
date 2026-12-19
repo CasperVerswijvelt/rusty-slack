@@ -577,6 +577,7 @@ pub(crate) struct DemoSource {
     sections: crate::demo_sections::DemoSections,
     views: crate::demo_views::DemoViews,
     activity: crate::demo_activity::DemoActivity,
+    saved: crate::demo_saved::DemoSaved,
 }
 
 /// The simulated event sequence: seeded, so every run emits the same one.
@@ -640,6 +641,7 @@ impl DemoSource {
             sections: crate::demo_sections::DemoSections::new(data.profile.team_id),
             views: Default::default(),
             activity: Default::default(),
+            saved: Default::default(),
         }
     }
 
@@ -1061,7 +1063,7 @@ pub(crate) fn api_message(m: MessageRecord) -> Message {
     }
 }
 
-fn api_file(f: FileRecord) -> slack_api::File {
+pub(crate) fn api_file(f: FileRecord) -> slack_api::File {
     let thumb = |size: u32| f.thumbs.iter().find(|t| t.size == size).cloned();
     let (t360, t480, t720) = (thumb(360), thumb(480), thumb(720));
     slack_api::File {
@@ -1241,6 +1243,34 @@ impl SlackSource for DemoSource {
         ids: &[(String, Vec<String>)],
     ) -> slack_api::Result<HashMap<String, Vec<Message>>> {
         self.read(|s| crate::demo_activity::messages(s, ids, api_message))
+    }
+    async fn saved_list(&self, _: Option<&str>) -> slack_api::Result<slack_api::SavedPage> {
+        self.read(|s| self.saved.list(s, self.p.self_id(), self.tz))
+    }
+    async fn saved_add(
+        &self,
+        channel: &str,
+        ts: &str,
+        due: Option<i64>,
+    ) -> slack_api::Result<slack_api::SavedItem> {
+        let me = self.p.self_id();
+        self.read(|s| self.saved.add(s, me, self.tz, channel, ts, due))
+    }
+    async fn saved_update(
+        &self,
+        channel: &str,
+        ts: &str,
+        update: slack_api::SavedUpdate,
+    ) -> slack_api::Result<()> {
+        let me = self.p.self_id();
+        self.read(|s| self.saved.update(s, me, self.tz, channel, ts, Some(update)))
+    }
+    async fn saved_delete(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
+        let me = self.p.self_id();
+        self.read(|s| self.saved.update(s, me, self.tz, channel, ts, None))
+    }
+    async fn files_list(&self, _: u32, _: u32) -> slack_api::Result<slack_api::FilesPage> {
+        self.read(|s| crate::demo_saved::files(s, api_file))
     }
 
     async fn search(&self, api_query: &str, page: u32) -> slack_api::Result<slack_api::SearchPage> {

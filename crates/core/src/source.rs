@@ -3,8 +3,9 @@
 use crate::realtime::Realtime;
 use crate::search_state::SEARCH_PAGE;
 use slack_api::{
-    ActivityEntry, ActivityPage, AuthTest, Client, Counts, EmojiList, HistoryPage, Media,
-    MediaError, Message, Result, SearchPage, SectionsPage, ThreadsView, User, UserBoot,
+    ActivityEntry, ActivityPage, AuthTest, Client, Counts, EmojiList, FilesPage, HistoryPage,
+    Media, MediaError, Message, Result, SavedItem, SavedPage, SavedUpdate, SearchPage,
+    SectionsPage, ThreadsView, User, UserBoot,
 };
 use slack_auth::StoredSession;
 use std::collections::HashMap;
@@ -194,6 +195,38 @@ pub trait SlackSource: Send + Sync {
         &self,
         _ids: &[(String, Vec<String>)],
     ) -> impl Future<Output = Result<HashMap<String, Vec<Message>>>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `saved.list`: one page of saved items, after `cursor`.
+    fn saved_list(&self, _cursor: Option<&str>) -> impl Future<Output = Result<SavedPage>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `saved.add`, with a reminder time (unix seconds).
+    fn saved_add(
+        &self,
+        _channel: &str,
+        _ts: &str,
+        _due: Option<i64>,
+    ) -> impl Future<Output = Result<SavedItem>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    fn saved_update(
+        &self,
+        _channel: &str,
+        _ts: &str,
+        _update: SavedUpdate,
+    ) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    fn saved_delete(&self, _channel: &str, _ts: &str) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `files.list`: page `page` (from 1) of `count` files, newest first.
+    fn files_list(
+        &self,
+        _page: u32,
+        _count: u32,
+    ) -> impl Future<Output = Result<FilesPage>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
     /// Sends later calls to `api_base` (`<team url>/api/`). Sync passes only
@@ -386,6 +419,31 @@ impl SlackSource for Client {
     ) -> impl Future<Output = Result<HashMap<String, Vec<Message>>>> + Send {
         Client::messages_list(self, ids)
     }
+    fn saved_list(&self, cursor: Option<&str>) -> impl Future<Output = Result<SavedPage>> + Send {
+        Client::saved_list(self, cursor)
+    }
+    fn saved_add(
+        &self,
+        channel: &str,
+        ts: &str,
+        due: Option<i64>,
+    ) -> impl Future<Output = Result<SavedItem>> + Send {
+        Client::saved_add(self, channel, ts, due)
+    }
+    fn saved_update(
+        &self,
+        channel: &str,
+        ts: &str,
+        update: SavedUpdate,
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::saved_update(self, channel, ts, update)
+    }
+    fn saved_delete(&self, channel: &str, ts: &str) -> impl Future<Output = Result<()>> + Send {
+        Client::saved_delete(self, channel, ts)
+    }
+    fn files_list(&self, page: u32, count: u32) -> impl Future<Output = Result<FilesPage>> + Send {
+        Client::files_list(self, page, count)
+    }
 }
 
 /// A session client whose API base can move to the one `auth.test` reports.
@@ -562,6 +620,21 @@ impl SlackSource for SessionClient {
         ids: &[(String, Vec<String>)],
     ) -> Result<HashMap<String, Vec<Message>>> {
         self.client().messages_list(ids).await
+    }
+    async fn saved_list(&self, cursor: Option<&str>) -> Result<SavedPage> {
+        self.client().saved_list(cursor).await
+    }
+    async fn saved_add(&self, channel: &str, ts: &str, due: Option<i64>) -> Result<SavedItem> {
+        self.client().saved_add(channel, ts, due).await
+    }
+    async fn saved_update(&self, channel: &str, ts: &str, update: SavedUpdate) -> Result<()> {
+        self.client().saved_update(channel, ts, update).await
+    }
+    async fn saved_delete(&self, channel: &str, ts: &str) -> Result<()> {
+        self.client().saved_delete(channel, ts).await
+    }
+    async fn files_list(&self, page: u32, count: u32) -> Result<FilesPage> {
+        self.client().files_list(page, count).await
     }
     fn realtime(&self, team_id: &str) -> Option<Realtime> {
         let config = slack_api::GatewayConfig::new(team_id);

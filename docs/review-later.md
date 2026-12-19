@@ -178,6 +178,17 @@ Taken while Casper was away, one heading per task of the backlog phase.
 - Phase 5 · A failed clear shows the item again, unread · alt: keep it hidden · cost: none.
 - Phase 5 · A live `thread_marked` with `last_read` before the newest reply sets the thread to at least 1 unread reply (the event carries no count) · alt: reload the Threads view · cost: the count may be low until the next load.
 
+### Later and Files (T6b)
+
+- Phase 5 · Later lists open items only; a completed item leaves the list and its row stops showing Saved · alt: a Completed tab · cost: one filter and a tab.
+- Phase 5 · The saved set loads after the first sync and again on each Later open (10 pages of 50 at most); a list answer that crosses a local write or live event is dropped · alt: merge it · cost: a missed event shows only at the next open.
+- Phase 5 · A live `saved_added`/`saved_updated` is taken as the item's full state (shape unconfirmed): one without `date_due` clears the reminder · alt: keep fields the event lacks · cost: a wrong shape clears reminders set elsewhere.
+- Phase 5 · Remind me on an unsaved message saves it with the time; Save on a completed item reopens it (`saved.update` uncompleted) · alt: refuse both · cost: none.
+- Phase 5 · Due labels use 24-hour time without a leading zero ("Due tomorrow at 9:00"), "Due in N hours" only for later today, and refresh when the view publishes (keyed by minute) · alt: a 12-hour pref · cost: a format switch; the app needs a minute tick for a live countdown.
+- Phase 5 · Remind me labels: "In 20 minutes", "In 1 hour", "In 3 hours", "Tomorrow at 9:00", "Next week (Monday at 9:00)" · alt: Slack's right-aligned times · cost: copy only.
+- Phase 5 · Complete shows "Marked as complete" with Undo (`Command::UncompleteSaved`, added for it) · alt: no undo · cost: one command.
+- Phase 5 · Files lists page 1 of `files.list` (50), loaded again on each open, with the first channel, then private channel, then DM it was shared in · alt: paging · cost: one load-more command.
+
 ## Live check (deferred phase-close check)
 
 Try these with your real account, on your Mac:

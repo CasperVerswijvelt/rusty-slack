@@ -6,6 +6,7 @@ mod download;
 
 pub use download::DownloadState;
 pub(crate) use download::start as download;
+pub(crate) use download::start_file as download_file;
 
 use crate::source::SlackSource;
 use crate::sync::Ctx;

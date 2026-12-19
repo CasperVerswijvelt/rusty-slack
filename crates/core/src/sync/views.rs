@@ -75,7 +75,9 @@ pub(super) fn show<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, kind: ViewKind) 
         ViewKind::Threads => start_threads(ctx),
         ViewKind::Dms => start_previews(ctx),
         ViewKind::Activity(filter) => super::activity::start(ctx, filter),
-        _ => {}
+        ViewKind::Later => super::later::start(ctx),
+        ViewKind::Files => super::files::start(ctx),
+        ViewKind::Home => {}
     }
     ctx.publish();
 }

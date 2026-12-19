@@ -491,9 +491,14 @@ async fn open_view_and_home_restores_conversation() {
     let v = r.show(ViewKind::Dms).await;
     assert!(v.search.is_none(), "a view closes the search");
     assert_eq!(v.selected.as_deref(), Some("C1"));
-    // Views not built yet open in their loading state.
-    let v = r.show(ViewKind::Later).await;
-    assert_eq!(v.view.as_ref().unwrap().state, ViewStatus::Loading);
+    // A view the source cannot load shows its error.
+    r.show(ViewKind::Later).await;
+    r.until(|v| {
+        v.view
+            .as_ref()
+            .is_some_and(|d| matches!(d.state, ViewStatus::Error(_)))
+    })
+    .await;
     r.send(Command::OpenView(ViewKind::Home));
     let v = r.until(|v| v.view.is_none()).await;
     assert_eq!(v.selected.as_deref(), Some("C1"));

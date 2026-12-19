@@ -1,7 +1,9 @@
 //! Cache-first sync on its own runtime thread, and the published view.
 
 mod activity;
+mod files;
 mod history;
+mod later;
 mod launch;
 mod read_marks;
 mod sections;
@@ -21,6 +23,7 @@ use crate::typing::TypingEntry;
 use crate::view::{ChannelKind, MessageRow, SidebarSection, ThreadView};
 use crate::window;
 pub(crate) use history::{fetch_history, fetch_thread, open_latest, open_thread};
+pub(crate) use later::on_event as on_saved_event;
 pub use launch::team_media_dir;
 pub(crate) use sections::{SORT_PREF, insert_section, place, remove_section};
 pub(crate) use serve::{Ctx, SyncError, sync, sync_fresh};
@@ -264,6 +267,42 @@ pub enum Command {
     /// Activity: marks item `key` read and opens its message, or for a thread its thread pane.
     OpenActivityItem {
         key: String,
+    },
+    /// Saves message `ts` of `channel` for later (D7), at once, then on Slack; shows a toast.
+    /// Each write below puts the item back and shows a toast when Slack refuses it.
+    SaveMessage {
+        channel: String,
+        ts: String,
+    },
+    UnsaveMessage {
+        channel: String,
+        ts: String,
+    },
+    /// Sets the reminder time (unix seconds) of a saved message, or clears it; saves an unsaved
+    /// one with it. Nothing fires at that time (D7).
+    SetDue {
+        channel: String,
+        ts: String,
+        due: Option<i64>,
+    },
+    /// Marks a saved message complete: it leaves the Later list. The toast offers
+    /// [`Command::UncompleteSaved`].
+    CompleteSaved {
+        channel: String,
+        ts: String,
+    },
+    UncompleteSaved {
+        channel: String,
+        ts: String,
+    },
+    /// Later: leaves the view and opens the saved message, as [`Command::JumpToMessage`].
+    OpenSavedItem {
+        channel: String,
+        ts: String,
+    },
+    /// Files view: downloads file `id` of the loaded list, as [`Command::Download`].
+    DownloadViewFile {
+        id: String,
     },
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, then acknowledges the ticket.
     /// Only the core can make a ticket.

@@ -257,6 +257,7 @@ impl Model {
             emoji: self.emoji_gen,
             self_id: self.self_id.clone(),
             tz,
+            saved: self.views.saved.generation,
         };
         // A hidden conversation stays while open, until another opens.
         let selected = self.selected.as_deref();
@@ -302,6 +303,7 @@ impl Model {
         let ctx = RowContext {
             self_id: self.self_id.as_deref(),
             read_cursor: self.divider_cursor.as_deref(),
+            saved: Some(self.views.saved.open()),
         };
         let last_own_ts = last_own(&self.messages, ctx.self_id);
         let channel_local = self

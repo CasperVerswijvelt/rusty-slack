@@ -59,6 +59,9 @@ pub enum ViewBody {
     Threads(ThreadList),
     Dms(Vec<DmRow>),
     Activity(crate::activity::ActivityList),
+    /// Open saved items (D7): with a due time first, soonest first, then the newest saved.
+    Later(Vec<crate::saved::SavedItem>),
+    Files(Vec<crate::files::FileItem>),
 }
 
 impl ViewData {
@@ -86,6 +89,20 @@ impl ViewData {
     pub fn activity(&self) -> Option<&crate::activity::ActivityList> {
         match &self.body {
             ViewBody::Activity(a) => Some(a),
+            _ => None,
+        }
+    }
+
+    pub fn later(&self) -> Option<&[crate::saved::SavedItem]> {
+        match &self.body {
+            ViewBody::Later(l) => Some(l),
+            _ => None,
+        }
+    }
+
+    pub fn files(&self) -> Option<&[crate::files::FileItem]> {
+        match &self.body {
+            ViewBody::Files(f) => Some(f),
             _ => None,
         }
     }
@@ -178,6 +195,8 @@ pub(crate) struct Views {
     /// Followed threads, from counts and the Threads view.
     pub thread_counts: ThreadCounts,
     pub activity: crate::activity::Activity,
+    pub saved: crate::saved::Saved,
+    pub files: crate::files::Files,
 }
 
 pub(crate) struct Group {
@@ -264,6 +283,10 @@ struct BuildKey {
     tz: chrono_tz::Tz,
     /// The DMs view only: each DM's (id, unread, mentions, latest, presence).
     dms: Vec<DmKey>,
+    /// The Later view only: the minute, for its due labels.
+    minute: i64,
+    /// Rows show the saved state.
+    saved: u64,
 }
 
 type DmKey = (String, bool, u32, Option<String>, Option<Presence>);
@@ -425,6 +448,7 @@ impl Model {
         } else {
             Vec::new()
         };
+        let now = crate::saved::now_secs();
         let key = BuildKey {
             generation: self.views.generation,
             kind,
@@ -433,13 +457,15 @@ impl Model {
             self_id: self.self_id.clone(),
             tz,
             dms,
+            minute: if kind == ViewKind::Later { now / 60 } else { 0 },
+            saved: self.views.saved.generation,
         };
         if let Some((k, data)) = &self.views.built
             && *k == key
         {
             return Some(data.clone());
         }
-        let data = Arc::new(self.build_view(kind, tz));
+        let data = Arc::new(self.build_view(kind, now, tz));
         self.views.built = Some((key, data.clone()));
         Some(data)
     }
@@ -478,7 +504,7 @@ impl Model {
         self.presence.get(peer).copied()
     }
 
-    fn build_view(&mut self, kind: ViewKind, tz: chrono_tz::Tz) -> ViewData {
+    fn build_view(&mut self, kind: ViewKind, now: i64, tz: chrono_tz::Tz) -> ViewData {
         let (state, body) = match kind {
             ViewKind::Unreads => (ViewStatus::Ready, ViewBody::Unreads(self.unread_rows(tz))),
             ViewKind::Threads => (
@@ -490,7 +516,15 @@ impl Model {
                 self.activity_state(f),
                 ViewBody::Activity(self.activity_rows(f, tz)),
             ),
-            _ => (ViewStatus::Loading, ViewBody::None),
+            ViewKind::Later => (
+                self.views.saved.state.clone(),
+                ViewBody::Later(self.later_rows(now, tz)),
+            ),
+            ViewKind::Files => (
+                self.views.files.state.clone(),
+                ViewBody::Files(self.file_rows(tz)),
+            ),
+            ViewKind::Home => (ViewStatus::Loading, ViewBody::None),
         };
         ViewData { kind, state, body }
     }
@@ -501,6 +535,7 @@ impl Model {
             emoji: self.emoji_gen,
             self_id: self.self_id.clone(),
             tz,
+            saved: self.views.saved.generation,
         }
     }
 
@@ -515,6 +550,7 @@ impl Model {
         let ctx = RowContext {
             self_id: self.self_id.as_deref(),
             read_cursor: None,
+            saved: Some(self.views.saved.open()),
         };
         self.views
             .unreads
@@ -541,6 +577,7 @@ impl Model {
         let ctx = RowContext {
             self_id: self.self_id.as_deref(),
             read_cursor: None,
+            saved: Some(self.views.saved.open()),
         };
         let convs = &self.convs;
         let t = &mut self.views.threads;

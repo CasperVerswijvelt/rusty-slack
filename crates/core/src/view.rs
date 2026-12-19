@@ -7,6 +7,7 @@ use chrono::{DateTime, TimeZone};
 use slack_api::Presence;
 use slack_store::{ConversationKind, ConversationRecord, FileRecord, MessageRecord};
 use std::borrow::Borrow;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +96,8 @@ pub struct MessageRow {
     /// Set on a pending or failed row: the id for [`crate::Command::RetrySend`] and
     /// [`crate::Command::DiscardFailed`].
     pub local_id: Option<u64>,
+    /// Saved for later and not completed (D7): the toolbar shows Saved.
+    pub saved: bool,
 }
 
 impl MessageRow {
@@ -187,6 +190,8 @@ pub struct RowContext<'a> {
     pub self_id: Option<&'a str>,
     /// The cursor as it was when the conversation opened. `None`: no divider.
     pub read_cursor: Option<&'a str>,
+    /// Saved messages (not completed), by channel then ts; `None`: none shows saved.
+    pub saved: Option<&'a HashMap<String, HashSet<String>>>,
 }
 
 /// Mention badge text: the count, "99+" above 99.
@@ -382,6 +387,9 @@ pub(crate) fn build_row(
         new_divider,
         send_state: pending.map_or(SendState::Sent, |l| l.1),
         local_id: pending.map(|l| l.0),
+        saved: ctx
+            .saved
+            .is_some_and(|s| s.get(&m.channel).is_some_and(|t| t.contains(&m.ts))),
     }
 }
 
@@ -412,7 +420,7 @@ pub(crate) fn conversation_name(c: &ConversationRecord, names: &impl NameLookup)
 /// zoom, which is 288 design units: the app scales them by 1.25).
 const PREVIEW_MAX: u32 = 288;
 
-fn file_row(f: &FileRecord) -> FileRow {
+pub(crate) fn file_row(f: &FileRecord) -> FileRow {
     let name = [&f.title, &f.name]
         .into_iter()
         .flatten()

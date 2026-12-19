@@ -40,6 +40,15 @@ pub(crate) fn start<S: SlackSource + 'static>(
         stored.ok().flatten().map(|r| r.files)
     });
     let file = files.and_then(|fs| fs.into_iter().find(|f| f.id == file_id));
+    start_file(ctx, file_id, file);
+}
+
+/// Downloads `file` (file `file_id`); `None`, or no downloads folder, fails at once.
+pub(crate) fn start_file<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    file_id: String,
+    file: Option<slack_store::FileRecord>,
+) {
     let job = {
         let mut m = ctx.model.lock().unwrap();
         if m.downloads.get(&file_id) == Some(&DownloadState::Running) {

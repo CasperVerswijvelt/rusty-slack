@@ -308,6 +308,7 @@ mod tests {
             new_divider: false,
             send_state: crate::SendState::Sent,
             local_id: None,
+            saved: false,
         };
         let mut v = view("C1");
         v.has_newer = true;

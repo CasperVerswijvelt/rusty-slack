@@ -29,6 +29,8 @@ pub(crate) struct RowKey {
     pub emoji: u64,
     pub self_id: Option<String>,
     pub tz: chrono_tz::Tz,
+    /// Changes whenever the saved set does (D7).
+    pub saved: u64,
 }
 
 impl Deref for Messages {

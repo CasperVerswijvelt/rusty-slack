@@ -284,3 +284,46 @@ async fn demo_typed_message_lands_where_typing_showed() {
     let row = rows(&v).find(|r| r.id == typed_in).unwrap();
     assert!(row.unread, "the message landed where the typing showed");
 }
+
+/// Polls the published view until `pred` holds.
+async fn wait(core: &Core, pred: impl Fn(&ViewState) -> bool) -> std::sync::Arc<ViewState> {
+    for _ in 0..400 {
+        let v = core.view();
+        if pred(&v) {
+            return v;
+        }
+        settle().await;
+    }
+    panic!("no matching view; last: {:?}", core.view().view);
+}
+
+#[tokio::test(start_paused = true)]
+async fn demo_later_and_files() {
+    let core = ready(false).await;
+    let later = |v: &ViewState| v.view.as_ref().and_then(|d| d.later()).map(<[_]>::to_vec);
+    core.send(Command::OpenView(ViewKind::Later));
+    let v = wait(&core, |v| {
+        later(v).is_some_and(|l| l.len() == 3 && l.iter().all(|i| i.message.is_some()))
+    })
+    .await;
+    let l = later(&v).unwrap();
+    assert!(l[0].overdue, "{l:?}");
+    assert_eq!(l[1].due_label.as_deref(), Some("Due tomorrow at 9:00"));
+    assert!(l[2].due.is_none());
+    // Writes succeed in memory.
+    let (channel, ts) = (l[2].channel.clone(), l[2].ts.clone());
+    core.send(Command::CompleteSaved { channel, ts });
+    wait(&core, |v| later(v).is_some_and(|l| l.len() == 2)).await;
+    settle().await;
+    assert!(core.view().toast.as_ref().is_some_and(|t| t.undo.is_some()));
+    core.send(Command::OpenView(ViewKind::Files));
+    let files = |v: &ViewState| v.view.as_ref().and_then(|d| d.files()).map(<[_]>::to_vec);
+    let v = wait(&core, |v| files(v).is_some_and(|f| f.len() == 8)).await;
+    let f = files(&v).unwrap();
+    let kinds: std::collections::HashSet<&str> = f.iter().map(|f| f.kind_label.as_str()).collect();
+    assert!(kinds.len() >= 3, "{kinds:?}");
+    assert!(
+        f.iter()
+            .all(|f| !f.sharer.is_empty() && !f.title.is_empty())
+    );
+}

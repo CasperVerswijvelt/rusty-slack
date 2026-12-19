@@ -320,14 +320,15 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
             &thread_ts,
             last_read.as_deref(),
         )),
+        Event::SavedAdded(r) | Event::SavedUpdated(r) => {
+            Ok(crate::sync::on_saved_event(ctx, r, false))
+        }
+        Event::SavedDeleted(r) => Ok(crate::sync::on_saved_event(ctx, r, true)),
         // Section events go to `realtime_sections`.
         Event::SectionUpserted { .. }
         | Event::SectionDeleted { .. }
         | Event::SectionChannelsUpserted { .. }
         | Event::SectionChannelsRemoved { .. }
-        | Event::SavedAdded(_)
-        | Event::SavedUpdated(_)
-        | Event::SavedDeleted(_)
         | Event::Unknown => Ok(false),
     }
 }

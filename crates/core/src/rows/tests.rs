@@ -271,6 +271,7 @@ fn incremental_rows_match_full_rebuild() {
             let ctx = RowContext {
                 self_id: m.self_id.as_deref(),
                 read_cursor: m.divider_cursor.as_deref(),
+                saved: Some(m.views.saved.open()),
             };
             let full = rows_with_local(
                 &m.messages,

@@ -6,12 +6,15 @@ mod custom_emoji;
 mod demo;
 mod demo_activity;
 mod demo_media;
+mod demo_saved;
 mod demo_search;
 mod demo_second;
 mod demo_sections;
 mod demo_views;
 mod drafts;
+mod due;
 mod emoji_alias;
+mod files;
 mod jump;
 mod media;
 mod model;
@@ -23,6 +26,7 @@ mod read_state;
 mod realtime;
 mod realtime_sections;
 mod rows;
+mod saved;
 mod search;
 mod search_state;
 mod search_ui;
@@ -45,6 +49,8 @@ pub use compose::{
 };
 pub use custom_emoji::{CustomEmoji, CustomTarget};
 pub use drafts::composer_key;
+pub use due::{due_label, remind_options};
+pub use files::FileItem;
 pub use jump::{JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, jump_results};
 pub use media::{
     DEFAULT_CACHE_CAP, DEFAULT_MEMORY_CAP, DownloadState, MediaKey, MediaOptions, MediaState,
@@ -54,6 +60,7 @@ pub use nav::{HISTORY_CAP, History, NavDir, NavTarget, first_unread_ts, next_row
 pub use notify::Notification;
 pub use read_state::ts_before;
 pub use realtime::Realtime;
+pub use saved::SavedItem;
 pub use search::{
     DateRange, Filter, LocalMsg, SearchQuery, Term, api_query, highlight, matches_local, parse,
     parse_at,

@@ -5,7 +5,7 @@ use super::launch::Forget;
 use super::users::{drop_token, fetch_users, keep_last_read, merge, open_dms, peers, user_record};
 use super::writes::{delete, edit, mark, mark_after_delay, now_ts, post, toggle_reaction};
 use super::{Command, FlushTicket, MEMORY_CACHE, Shared, Status};
-use super::{activity, read_marks, sections, views};
+use super::{activity, files, later, read_marks, sections, views};
 use crate::compose::encode_outgoing;
 use crate::custom_emoji::CustomEmoji;
 use crate::demo;
@@ -338,6 +338,13 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::ActivityMarkRead { .. }
             | Command::ActivityClear { .. }
             | Command::OpenActivityItem { .. } => activity::handle(&ctx, cmd),
+            Command::SaveMessage { .. }
+            | Command::UnsaveMessage { .. }
+            | Command::SetDue { .. }
+            | Command::CompleteSaved { .. }
+            | Command::UncompleteSaved { .. }
+            | Command::OpenSavedItem { .. } => later::handle(&ctx, cmd),
+            Command::DownloadViewFile { id } => files::download(&ctx, id),
             // A sync already running runs once more, refetching then (#25).
             Command::Refresh => {
                 ctx.refetch_again.store(true, Ordering::SeqCst);
@@ -601,6 +608,7 @@ pub(crate) async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut refetch
         }
         start_realtime(&ctx);
         activity::after_sync(&ctx);
+        later::after_sync(&ctx);
         ctx.publish();
         let selected = ctx.model.lock().unwrap().selected.clone();
         if refetch_selected && let Some(id) = selected {

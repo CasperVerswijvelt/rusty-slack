@@ -1,0 +1,441 @@
+//! Saved for later (D7): the saved set after the first sync, the Later view's bodies, the
+//! writes (optimistic, put back with a toast on failure) and live `saved_*` events.
+
+use super::Command;
+use super::serve::{Ctx, SyncError, user_message};
+use super::users::{authors, fetch_users, records};
+use super::views::{after, jump_to};
+use crate::saved::{Entry, new_entry, now_secs};
+use crate::source::SlackSource;
+use crate::views::{ViewKind, ViewStatus};
+use slack_api::{SavedRef, SavedUpdate};
+use std::sync::Arc;
+
+/// Most `saved.list` pages a load reads (50 items each).
+const SAVED_PAGES: usize = 10;
+
+/// The Later commands; others are not sent here.
+pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
+    match cmd {
+        Command::SaveMessage { channel, ts } => save(ctx, channel, ts),
+        Command::UnsaveMessage { channel, ts } => unsave(ctx, channel, ts),
+        Command::SetDue { channel, ts, due } => set_due(ctx, channel, ts, due),
+        Command::CompleteSaved { channel, ts } => complete(ctx, channel, ts, true),
+        Command::UncompleteSaved { channel, ts } => complete(ctx, channel, ts, false),
+        Command::OpenSavedItem { channel, ts } => open_item(ctx, channel, ts),
+        _ => {}
+    }
+}
+
+/// Once per run, after a sync: the saved set, so rows show Saved. Quiet unless Later shows.
+pub(super) fn after_sync<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let shown = {
+        let mut m = ctx.model.lock().unwrap();
+        if std::mem::replace(&mut m.views.saved.started, true) {
+            return;
+        }
+        m.views.shown == Some(ViewKind::Later)
+    };
+    begin(ctx, !shown);
+}
+
+/// The Later view opened: loads the list again; loaded items stay shown meanwhile.
+pub(super) fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    {
+        let mut m = ctx.model.lock().unwrap();
+        let s = &mut m.views.saved;
+        s.started = true;
+        if matches!(s.state, ViewStatus::Error(_)) {
+            s.state = ViewStatus::Loading;
+        }
+    }
+    begin(ctx, false);
+    fill_bodies(ctx);
+}
+
+/// Starts a list load. `quiet`: a failure changes nothing.
+fn begin<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, quiet: bool) {
+    let (seq, changes) = {
+        let mut m = ctx.model.lock().unwrap();
+        let s = &mut m.views.saved;
+        s.seq += 1;
+        (s.seq, s.changes)
+    };
+    tokio::spawn(load(ctx.clone(), seq, changes, quiet));
+}
+
+/// Every page of `saved.list` (at most [`SAVED_PAGES`]). An answer that crossed a local write
+/// or live event is stale: dropped, and asked again while none was taken yet.
+async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, changes: u64, quiet: bool) {
+    let r = async {
+        let mut items = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..SAVED_PAGES {
+            let page = ctx.source.saved_list(cursor.as_deref()).await?;
+            items.extend(page.items.into_iter().filter_map(Entry::from_api));
+            cursor = page.next_cursor;
+            if cursor.is_none() {
+                break;
+            }
+        }
+        Ok::<_, SyncError>(items)
+    }
+    .await;
+    let (err, again) = {
+        let mut m = ctx.model.lock().unwrap();
+        let s = &mut m.views.saved;
+        if s.seq != seq {
+            return;
+        }
+        let mut again = false;
+        let err = match r {
+            Ok(_) if s.changes != changes => {
+                again = s.state != ViewStatus::Ready;
+                None
+            }
+            Ok(items) => {
+                s.set_all(items);
+                s.state = ViewStatus::Ready;
+                None
+            }
+            Err(_) if quiet => None,
+            Err(e) => {
+                s.state = ViewStatus::Error(user_message(&e));
+                Some(e)
+            }
+        };
+        m.views.touch();
+        (err, again)
+    };
+    if again {
+        begin(&ctx, quiet);
+    }
+    fill_bodies(&ctx);
+    after(&ctx, err);
+}
+
+/// While Later shows: fetches the bodies of its items not loaded, from the cache, else with
+/// `messages.list`. A failure leaves the items without.
+fn fill_bodies<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let missing: Vec<(String, String)> = {
+        let m = ctx.model.lock().unwrap();
+        if m.views.shown != Some(ViewKind::Later) {
+            return;
+        }
+        let s = &m.views.saved;
+        s.listed()
+            .into_iter()
+            .map(|e| (e.channel.clone(), e.ts.clone()))
+            .filter(|(c, t)| {
+                m.saved_body(c, t).is_none() && !s.fetching.contains(&(c.clone(), t.clone()))
+            })
+            .collect()
+    };
+    if missing.is_empty() {
+        return;
+    }
+    let cached: Vec<_> = {
+        let store = ctx.store.lock().unwrap();
+        missing
+            .iter()
+            .filter_map(|(c, t)| store.message(c, t).ok().flatten())
+            .collect()
+    };
+    let mut ids: Vec<(String, Vec<String>)> = Vec::new();
+    {
+        let mut m = ctx.model.lock().unwrap();
+        let s = &mut m.views.saved;
+        for rec in cached {
+            s.bodies.insert((rec.channel.clone(), rec.ts.clone()), rec);
+        }
+        for (c, t) in missing {
+            if s.bodies.contains_key(&(c.clone(), t.clone())) {
+                continue;
+            }
+            s.fetching.insert((c.clone(), t.clone()));
+            match ids.iter_mut().find(|(id, _)| *id == c) {
+                Some((_, list)) => list.push(t),
+                None => ids.push((c, vec![t])),
+            }
+        }
+        m.views.touch();
+    }
+    if ids.is_empty() {
+        return ctx.publish();
+    }
+    tokio::spawn(fetch_bodies(ctx.clone(), ids));
+}
+
+async fn fetch_bodies<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, ids: Vec<(String, Vec<String>)>) {
+    let r = async {
+        let found = ctx.source.messages_list(&ids).await?;
+        let recs: Vec<_> = found
+            .into_iter()
+            .flat_map(|(channel, msgs)| records(&channel, msgs))
+            .collect();
+        let missing = ctx.known_users(authors(&recs))?;
+        let fetched = fetch_users(&ctx.source, missing).await?;
+        ctx.add_users(fetched)?;
+        Ok::<_, SyncError>(recs)
+    }
+    .await;
+    let err = {
+        let mut m = ctx.model.lock().unwrap();
+        let s = &mut m.views.saved;
+        for (c, list) in &ids {
+            for t in list {
+                s.fetching.remove(&(c.clone(), t.clone()));
+            }
+        }
+        let err = match r {
+            Ok(recs) => {
+                for rec in recs {
+                    s.bodies.insert((rec.channel.clone(), rec.ts.clone()), rec);
+                }
+                None
+            }
+            Err(e) => Some(e),
+        };
+        m.views.touch();
+        err
+    };
+    after(&ctx, err);
+}
+
+/// Sets `channel`/`ts` to `entry` at once (keeping a loaded body for Later); returns the
+/// entry before.
+fn put<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    channel: &str,
+    ts: &str,
+    entry: Option<Entry>,
+) -> Option<Entry> {
+    let mut m = ctx.model.lock().unwrap();
+    if let Some(rec) = m.find(channel, ts).cloned() {
+        m.views
+            .saved
+            .bodies
+            .insert((rec.channel.clone(), rec.ts.clone()), rec);
+    }
+    let before = m.views.saved.set(channel, ts, entry);
+    m.views.touch();
+    before
+}
+
+/// Runs `call`; a failure puts `before` back and shows `text`.
+fn send<S, F>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    ts: String,
+    before: Option<Entry>,
+    text: &'static str,
+    call: F,
+) where
+    S: SlackSource + 'static,
+    F: Future<Output = slack_api::Result<()>> + Send + 'static,
+{
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let Err(e) = call.await else { return };
+        {
+            let mut m = ctx.model.lock().unwrap();
+            m.views.saved.set(&channel, &ts, before);
+            m.views.touch();
+        }
+        match e {
+            slack_api::Error::InvalidAuth => ctx.fail(e.into()),
+            _ => ctx.toast(text, None),
+        }
+        fill_bodies(&ctx);
+    });
+}
+
+/// [`Command::SaveMessage`]; a completed item opens again.
+fn save<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String) {
+    let prev = ctx
+        .model
+        .lock()
+        .unwrap()
+        .views
+        .saved
+        .entry(&channel, &ts)
+        .cloned();
+    match prev {
+        Some(e) if e.completed.is_none() => return,
+        Some(_) => return complete(ctx, channel, ts, false),
+        None => {}
+    }
+    put(
+        ctx,
+        &channel,
+        &ts,
+        Some(new_entry(&channel, &ts, now_secs(), None)),
+    );
+    ctx.toast("Saved for later", None);
+    let source = ctx.clone();
+    let (c, t) = (channel.clone(), ts.clone());
+    let call = async move { source.source.saved_add(&c, &t, None).await.map(drop) };
+    send(ctx, channel, ts, None, "Could not save the message.", call);
+}
+
+/// [`Command::UnsaveMessage`].
+fn unsave<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String) {
+    if ctx
+        .model
+        .lock()
+        .unwrap()
+        .views
+        .saved
+        .entry(&channel, &ts)
+        .is_none()
+    {
+        return;
+    }
+    let before = put(ctx, &channel, &ts, None);
+    ctx.publish();
+    let source = ctx.clone();
+    let (c, t) = (channel.clone(), ts.clone());
+    let call = async move { source.source.saved_delete(&c, &t).await };
+    send(
+        ctx,
+        channel,
+        ts,
+        before,
+        "Could not remove the saved item.",
+        call,
+    );
+}
+
+/// [`Command::SetDue`]: an unsaved message is saved with it.
+fn set_due<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    ts: String,
+    due: Option<i64>,
+) {
+    let prev = ctx
+        .model
+        .lock()
+        .unwrap()
+        .views
+        .saved
+        .entry(&channel, &ts)
+        .cloned();
+    let source = ctx.clone();
+    let (c, t) = (channel.clone(), ts.clone());
+    let text = "Could not set the reminder.";
+    match prev {
+        Some(e) if e.due == due => {}
+        Some(mut e) => {
+            let before = Some(e.clone());
+            e.due = due;
+            put(ctx, &channel, &ts, Some(e));
+            ctx.publish();
+            let call = async move {
+                source
+                    .source
+                    .saved_update(&c, &t, SavedUpdate::Due(due))
+                    .await
+            };
+            send(ctx, channel, ts, before, text, call);
+        }
+        None => {
+            put(
+                ctx,
+                &channel,
+                &ts,
+                Some(new_entry(&channel, &ts, now_secs(), due)),
+            );
+            ctx.publish();
+            let call = async move { source.source.saved_add(&c, &t, due).await.map(drop) };
+            send(ctx, channel, ts, None, text, call);
+        }
+    }
+}
+
+/// [`Command::CompleteSaved`] (`done`) and [`Command::UncompleteSaved`].
+fn complete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String, done: bool) {
+    let prev = ctx
+        .model
+        .lock()
+        .unwrap()
+        .views
+        .saved
+        .entry(&channel, &ts)
+        .cloned();
+    let Some(mut e) = prev.filter(|e| e.completed.is_some() != done) else {
+        return;
+    };
+    let before = Some(e.clone());
+    e.completed = done.then(now_secs);
+    put(ctx, &channel, &ts, Some(e));
+    let undo = Command::UncompleteSaved {
+        channel: channel.clone(),
+        ts: ts.clone(),
+    };
+    if done {
+        ctx.toast("Marked as complete", Some(undo));
+    } else {
+        // The undo was used: its toast goes.
+        let mut m = ctx.model.lock().unwrap();
+        if m.toast.current.as_ref().and_then(|t| t.undo.as_ref()) == Some(&undo) {
+            m.toast.current = None;
+        }
+        drop(m);
+        ctx.publish();
+    }
+    fill_bodies(ctx);
+    let source = ctx.clone();
+    let (c, t) = (channel.clone(), ts.clone());
+    let (update, text) = match done {
+        true => (SavedUpdate::Complete, "Could not complete the item."),
+        false => (SavedUpdate::Uncomplete, "Could not reopen the item."),
+    };
+    let call = async move { source.source.saved_update(&c, &t, update).await };
+    send(ctx, channel, ts, before, text, call);
+}
+
+/// [`Command::OpenSavedItem`]: jumps to the message, in its thread for a reply.
+fn open_item<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String) {
+    let thread_ts = {
+        let m = ctx.model.lock().unwrap();
+        m.saved_body(&channel, &ts)
+            .and_then(|r| r.thread_ts.clone())
+    };
+    jump_to(ctx, channel, ts, thread_ts);
+}
+
+/// A live `saved_added` or `saved_updated` (`deleted` false) or `saved_deleted`: the item
+/// takes the event's state. Our own echoes change nothing. Returns whether anything changed.
+pub(crate) fn on_event<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    r: SavedRef,
+    deleted: bool,
+) -> bool {
+    let (Some(channel), Some(ts)) = (r.channel, r.ts) else {
+        return false;
+    };
+    let changed = {
+        let mut m = ctx.model.lock().unwrap();
+        let s = &mut m.views.saved;
+        let old = s.entry(&channel, &ts);
+        let want = (!deleted).then(|| Entry {
+            created: old.map_or_else(now_secs, |o| o.created),
+            channel: channel.clone(),
+            ts: ts.clone(),
+            due: r.date_due,
+            completed: r.date_completed,
+        });
+        if old == want.as_ref() {
+            false
+        } else {
+            s.set(&channel, &ts, want);
+            m.views.touch();
+            true
+        }
+    };
+    if changed {
+        fill_bodies(ctx);
+    }
+    changed
+}
