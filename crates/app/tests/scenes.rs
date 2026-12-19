@@ -28,6 +28,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("thread-open", thread_open),
     ("thread-broadcast-checked", thread_broadcast_checked),
     ("thread-resized", thread_resized),
+    ("thread-typing", thread_typing),
     ("reactions", reactions),
     ("emoji-picker", emoji_picker),
     ("emoji-picker-composer", emoji_picker_composer),
@@ -68,6 +69,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "thread-open",
     "thread-broadcast-checked",
     "thread-resized",
+    "thread-typing",
     "emoji-picker",
     "emoji-picker-composer",
     "emoji-picker-scrolled",
@@ -415,6 +417,28 @@ fn thread_broadcast_checked(rt: &mut Runtime<State>) {
     thread_open(rt);
     type_text(rt, "Thanks, picking this up now.");
     rt.click("thread-broadcast");
+}
+
+/// The thread open with someone typing a reply under its composer.
+fn thread_typing(rt: &mut Runtime<State>) {
+    thread_open(rt);
+    let (channel, root) = {
+        let v = rt.state.view_state();
+        let t = v.thread.as_ref().expect("a thread");
+        (t.channel.clone(), t.root_ts.clone())
+    };
+    rt.state.edit_view(|v| {
+        v.typing = vec![slack_core::TypingEntry {
+            channel,
+            thread_ts: Some(root),
+            user: "UDEMO1".into(),
+            name: "Ada Lovelace".into(),
+        }];
+    });
+    rt.invalidate();
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
 }
 
 /// The thread pane dragged wider by hand.

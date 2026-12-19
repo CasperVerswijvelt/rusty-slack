@@ -351,6 +351,8 @@ pub const MUTED_OPACITY: f32 = 0.5;
 pub const PRESENCE_DOT: f32 = z(6.0);
 /// Quick switcher dot, on its larger avatar.
 pub const PRESENCE_DOT_LARGE: f32 = z(8.0);
+/// Extra push of a dot out past the avatar corner, so it covers less of the glyph.
+pub const DOT_NUDGE: f32 = z(0.8);
 /// The hollow "away" ring's stroke.
 pub const PRESENCE_AWAY_STROKE: f32 = z(1.5);
 /// The rail self avatar: 29 square, its dot 9.
@@ -363,6 +365,9 @@ pub const HEADER_DOT: f32 = z(9.0);
 
 // Typing line.
 pub const TYPING_FONT: f32 = z(12.0);
+/// The typing row: one line box of `TYPING_FONT` at Rune's default 1.25 line height. In the
+/// thread composer it is all the space under the box.
+pub const TYPING_ROW_H: f32 = TYPING_FONT * 1.25;
 
 /// One colour token: its light and dark value as `0xRRGGBBAA`.
 #[derive(Clone, Copy)]

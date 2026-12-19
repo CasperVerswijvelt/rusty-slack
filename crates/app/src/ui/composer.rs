@@ -144,14 +144,19 @@ fn build(
             .w_full()
             .px(COMPOSER_MARGIN_X)
             .child(boxed)
-            .child(typing_row(pre, line, COMPOSER_MARGIN_B, t)),
+            .child(typing_row(
+                pre,
+                line,
+                COMPOSER_MARGIN_B.max(TYPING_ROW_H),
+                t,
+            )),
         Pane::Thread => col()
             .w_full()
             .px(THREAD_COMPOSER_MARGIN_X)
             .pt(THREAD_COMPOSER_MARGIN_TOP)
             .child(boxed)
-            // The margin under the box is 9.6: the row takes all of it.
-            .child(typing_row(pre, line, THREAD_COMPOSER_MARGIN_TOP, t)),
+            // The row is the whole space under the box.
+            .child(typing_row(pre, line, TYPING_ROW_H, t)),
     };
     // Another conversation brings its own composer, whole, with no swap.
     let which = match pane {

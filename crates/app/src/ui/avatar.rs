@@ -45,8 +45,8 @@ pub(super) fn dot(id: &str, presence: Presence, d: Dot, t: &Theme) -> El {
         Presence::Active => ("active", disc.fill(t.presence_active)),
         Presence::Away => (
             "away",
-            disc.fill(d.ring_color)
-                .border(PRESENCE_AWAY_STROKE.min(n / 2.0), d.away_ink),
+            // Stroke only: the centre shows whatever is behind, so a hover tint shows through.
+            disc.border(PRESENCE_AWAY_STROKE.min(n / 2.0), d.away_ink),
         ),
     };
     let outer = el()
@@ -76,7 +76,7 @@ pub(super) fn with_presence(
     let Some(p) = presence else {
         return tile;
     };
-    let out = -d.size / 4.0;
+    let out = -d.size / 4.0 - DOT_NUDGE;
     el().size(size, size)
         .child(tile)
         .child(dot(id, p, d, t).pin(None, None, Some(out), Some(out)))
