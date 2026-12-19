@@ -241,6 +241,12 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T5b: mute is cached in a `muted` table (schema 8, every cache resets once), so the cached sidebar shows it before the first sync. Alt: memory only. Cost: a muted row shows bold until sync.
 - T5b: an `im_close` for the open conversation keeps its row until another conversation opens. Alt: hide at once. Cost: the header title would go blank.
 - T5b: demo mutes #random (unread, 3 mentions) in the main workspace and #lab-notes in Northwind, through `Profile.muted` outside the pinned data.
+- T6a: search highlights map onto spans by finding each highlighted word in the parsed text after the one before; a word only inside markup (a link address, a mention id) highlights nothing. Text, link and code block spans carry ranges. Alt: an offset map inside the mrkdwn parser. Cost: a parser change.
+- T6a: result rows show `time_label` "14:05" and `date_label` "December 14, 2026" in the core zone. Alt: Slack's "Today", "Yesterday". Cost: a clock in the row builder.
+- T6a: a result outside the sidebar is labelled from the match: "#name", the DM person (fetched like authors), a group DM's handles from its `mpdm-` name. `SearchView.rows` is an `Arc<Vec<SearchRow>>` rebuilt only when matches or names change.
+- T6a: a later page is only asked once the last page of the same query is done and has more; a blank query does nothing. A failed search shows "Couldn't search. Try again." on the search only; invalid auth signs out as elsewhere.
+- T6a: `from:@name` and `in:@name` resolve against users in memory (authors seen, DM people, you), lowest id on a tie, else go to Slack as typed. Alt: every cached user. Cost: a store query by name.
+- T6a: demo pins are `Profile.pins` (conversation, top-level messages back from the newest), outside the pinned data (digest unchanged). Demo search scans the demo store per request (about 0.25 s in a debug build for the main demo) and takes `<@U1>` or any demo user's name for `from:`/`in:@`.
 
 ## Rulings and notes
 

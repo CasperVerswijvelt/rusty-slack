@@ -1,0 +1,361 @@
+//! Demo search: `search.messages` answered from the demo's own store with the local matcher.
+
+use crate::demo::{Data, Profile};
+use crate::search::{Filter, LocalMsg, SearchQuery, Term, matches_local, parse};
+use crate::search_state::SEARCH_PAGE;
+use crate::view::ts_num;
+use chrono_tz::Tz;
+use slack_api::{SearchMatch, SearchPage};
+use slack_store::{ConversationKind, MessageRecord, Store, UserRecord};
+use std::collections::{HashMap, HashSet};
+
+/// Pinned messages as (conversation, ts), from [`Profile::pins`].
+pub(crate) fn pinned(data: &Data) -> HashSet<(String, String)> {
+    data.profile
+        .pins
+        .iter()
+        .filter_map(|&(channel, back)| {
+            let mut top: Vec<&MessageRecord> = data
+                .messages
+                .iter()
+                .filter(|m| m.channel == channel && m.thread_ts.as_ref().is_none_or(|t| *t == m.ts))
+                .collect();
+            top.sort_by_key(|m| ts_num(&m.ts));
+            let m = top.len().checked_sub(back).map(|i| top[i])?;
+            Some((channel.to_string(), m.ts.clone()))
+        })
+        .collect()
+}
+
+/// Page `page` of every message in `store` matching `api_query`, newest first, matched terms
+/// between Slack's highlight markers. Days are read in `tz`.
+pub(crate) fn search(
+    store: &Store,
+    p: &Profile,
+    pins: &HashSet<(String, String)>,
+    api_query: &str,
+    page: u32,
+    tz: Tz,
+) -> slack_store::Result<SearchPage> {
+    let found = matching(store, p, pins, api_query, tz)?;
+    let total = found.len() as u32;
+    let pages = total.div_ceil(SEARCH_PAGE);
+    let from = (page.max(1) - 1) as usize * SEARCH_PAGE as usize;
+    let matches = found
+        .into_iter()
+        .skip(from)
+        .take(SEARCH_PAGE as usize)
+        .collect();
+    Ok(SearchPage {
+        total,
+        page,
+        pages,
+        matches,
+    })
+}
+
+/// Every match of `api_query`, newest first.
+fn matching(
+    store: &Store,
+    p: &Profile,
+    pins: &HashSet<(String, String)>,
+    api_query: &str,
+    tz: Tz,
+) -> slack_store::Result<Vec<SearchMatch>> {
+    let ids: Vec<String> = p.users.iter().map(|u| u.0.to_string()).collect();
+    let users: HashMap<String, UserRecord> = store
+        .users(&ids)?
+        .into_iter()
+        .map(|u| (u.id.clone(), u))
+        .collect();
+    let q = by_id(parse(api_query), &users);
+    let words: Vec<&str> = q
+        .terms
+        .iter()
+        .filter_map(|t| match t {
+            Term::Word {
+                text,
+                negate: false,
+            }
+            | Term::Phrase {
+                text,
+                negate: false,
+            } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    let mut found: Vec<SearchMatch> = Vec::new();
+    for c in store.conversations()? {
+        let top = store.latest_messages(&c.id, usize::MAX)?;
+        let mut seen: HashSet<String> = top.iter().map(|m| m.ts.clone()).collect();
+        let mut all = top.clone();
+        for m in top.iter().filter(|m| m.reply_count > 0) {
+            for r in store.thread_messages(&c.id, &m.ts)? {
+                if seen.insert(r.ts.clone()) {
+                    all.push(r);
+                }
+            }
+        }
+        let peer = (c.kind == ConversationKind::Im)
+            .then(|| c.dm_peer.clone())
+            .flatten();
+        for m in &all {
+            let author = m.user.as_deref().and_then(|u| users.get(u));
+            let local = LocalMsg {
+                text: &m.text,
+                channel_name: &c.name,
+                dm_partner: peer.as_deref(),
+                author_name: author.map_or("", |u| u.name.as_str()),
+                author_id: m.user.as_deref().unwrap_or(""),
+                ts: &m.ts,
+                in_thread: m.thread_ts.is_some(),
+                has_reaction: !m.reactions.is_empty(),
+                has_file: !m.files.is_empty(),
+                has_link: m.text.contains("<http"),
+                pinned: pins.contains(&(c.id.clone(), m.ts.clone())),
+            };
+            if !matches_local(&q, &local, tz) {
+                continue;
+            }
+            found.push(SearchMatch {
+                ts: m.ts.clone(),
+                channel_id: c.id.clone(),
+                // Slack names a DM by its person's id.
+                channel_name: Some(peer.clone().unwrap_or_else(|| c.name.clone())),
+                is_im: c.kind == ConversationKind::Im,
+                is_mpim: c.kind == ConversationKind::Mpim,
+                user: m.user.clone(),
+                username: m.author_name.clone(),
+                text: marked(&m.text, &words),
+                thread_ts: m.thread_ts.clone().filter(|t| *t != m.ts),
+            });
+        }
+    }
+    found.sort_by_key(|m| std::cmp::Reverse(ts_num(&m.ts)));
+    Ok(found)
+}
+
+/// `q` with each `from:` and `in:@` person as their id: Slack's `<@U1>` form, or a name a demo
+/// user has (handle, display name, real name).
+fn by_id(mut q: SearchQuery, users: &HashMap<String, UserRecord>) -> SearchQuery {
+    let id = |name: &str| -> Option<String> {
+        if let Some(id) = name.strip_prefix("<@").and_then(|n| n.strip_suffix('>')) {
+            return Some(id.to_string());
+        }
+        users
+            .values()
+            .filter(|u| {
+                [&u.name, &u.display_name, &u.real_name]
+                    .into_iter()
+                    .any(|n| !n.is_empty() && n.eq_ignore_ascii_case(name))
+            })
+            .map(|u| u.id.clone())
+            .min()
+    };
+    for f in &mut q.filters {
+        match f {
+            Filter::From { name, .. } => {
+                if let Some(id) = id(name) {
+                    *name = id;
+                }
+            }
+            Filter::In { name, .. } => {
+                let person = name
+                    .strip_prefix('@')
+                    .or(name.starts_with("<@").then_some(&**name));
+                if let Some(id) = person.and_then(id) {
+                    *name = format!("@{id}");
+                }
+            }
+            _ => {}
+        }
+    }
+    q
+}
+
+/// `text` with every occurrence of each of `words` (ASCII case ignored) between the markers.
+fn marked(text: &str, words: &[&str]) -> String {
+    let mut hits: Vec<(usize, usize)> = Vec::new();
+    for (i, _) in text.char_indices() {
+        for w in words.iter().filter(|w| !w.is_empty()) {
+            if text
+                .get(i..i + w.len())
+                .is_some_and(|s| s.eq_ignore_ascii_case(w))
+            {
+                hits.push((i, i + w.len()));
+            }
+        }
+    }
+    hits.sort();
+    let mut out = String::with_capacity(text.len() + hits.len() * 6);
+    let mut at = 0;
+    let mut open: Option<(usize, usize)> = None;
+    let mut merged = Vec::new();
+    for (s, e) in hits {
+        match &mut open {
+            Some((_, end)) if s <= *end => *end = (*end).max(e),
+            _ => {
+                merged.extend(open.take());
+                open = Some((s, e));
+            }
+        }
+    }
+    merged.extend(open);
+    for (s, e) in merged {
+        out.push_str(&text[at..s]);
+        out.push('\u{E000}');
+        out.push_str(&text[s..e]);
+        out.push('\u{E001}');
+        at = e;
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::demo::{MAIN, build, fill};
+    use crate::search::highlight;
+
+    fn demo() -> (Store, HashSet<(String, String)>) {
+        let data = build();
+        let store = Store::open_in_memory().unwrap();
+        fill(&store, &data).unwrap();
+        (store, pinned(&data))
+    }
+
+    /// Every match of `q`, each with its record.
+    fn all(
+        store: &Store,
+        pins: &HashSet<(String, String)>,
+        q: &str,
+    ) -> Vec<(SearchMatch, MessageRecord)> {
+        matching(store, &MAIN, pins, q, chrono_tz::UTC)
+            .unwrap()
+            .into_iter()
+            .map(|m| {
+                let rec = store.message(&m.channel_id, &m.ts).unwrap().unwrap();
+                (m, rec)
+            })
+            .collect()
+    }
+
+    fn day(ts: &str) -> String {
+        let secs = ts_num(ts).0;
+        chrono::DateTime::from_timestamp(secs, 0)
+            .unwrap()
+            .format("%Y-%m-%d")
+            .to_string()
+    }
+
+    #[test]
+    fn demo_search_applies_modifiers() {
+        let (store, pins) = demo();
+
+        let r = all(&store, &pins, "deploy");
+        assert!(!r.is_empty());
+        let tss: Vec<_> = r.iter().map(|(m, _)| ts_num(&m.ts)).collect();
+        assert!(tss.windows(2).all(|w| w[0] >= w[1]), "newest first");
+        for (m, rec) in &r {
+            assert!(rec.text.to_lowercase().contains("deploy"));
+            let (plain, ranges) = highlight(&m.text);
+            assert_eq!(plain, rec.text);
+            assert!(
+                ranges
+                    .iter()
+                    .all(|x| plain[x.clone()].eq_ignore_ascii_case("deploy"))
+            );
+            assert!(!ranges.is_empty());
+        }
+        let r = all(&store, &pins, "deploy -runbook");
+        assert!(!r.is_empty());
+        assert!(r.iter().all(|(_, rec)| !rec.text.contains("runbook")));
+
+        // `from:` as Slack gets it from the core (an id) and by a demo name.
+        for q in [
+            "from:<@UDEMO4> ok",
+            "from:@maggie ok",
+            "from:\"Margaret Hamilton\" ok",
+        ] {
+            let r = all(&store, &pins, q);
+            assert!(!r.is_empty(), "{q}");
+            assert!(
+                r.iter()
+                    .all(|(_, rec)| rec.user.as_deref() == Some("UDEMO4")),
+                "{q}"
+            );
+        }
+        let r = all(&store, &pins, "-from:<@UDEMO4> ok in:#general");
+        assert!(!r.is_empty());
+        assert!(
+            r.iter()
+                .all(|(m, rec)| rec.user.as_deref() != Some("UDEMO4")
+                    && m.channel_id == "CDEMOGEN"
+                    && m.channel_name.as_deref() == Some("general"))
+        );
+
+        let r = all(&store, &pins, "in:<@UDEMO2>");
+        assert!(!r.is_empty());
+        assert!(r.iter().all(|(m, _)| m.channel_id == "DDEMO2"
+            && m.is_im
+            && m.channel_name.as_deref() == Some("UDEMO2")));
+        assert_eq!(all(&store, &pins, "in:@grace").len(), r.len());
+
+        let r = all(&store, &pins, "ok before:2026-12-14");
+        assert!(!r.is_empty());
+        assert!(r.iter().all(|(m, _)| day(&m.ts).as_str() < "2026-12-14"));
+        let r = all(&store, &pins, "ok after:2026-12-13");
+        assert!(!r.is_empty());
+        assert!(r.iter().all(|(m, _)| day(&m.ts).as_str() > "2026-12-13"));
+
+        let r = all(&store, &pins, "has:link in:#general");
+        assert!(!r.is_empty());
+        assert!(r.iter().all(|(_, rec)| rec.text.contains("<http")));
+        let r = all(&store, &pins, "has:file in:#design");
+        assert!(!r.is_empty());
+        assert!(r.iter().all(|(_, rec)| !rec.files.is_empty()));
+        let r = all(&store, &pins, "has:reaction in:#general");
+        assert!(!r.is_empty());
+        assert!(r.iter().all(|(_, rec)| !rec.reactions.is_empty()));
+        let r = all(&store, &pins, "has:pin");
+        let found: HashSet<_> = r
+            .iter()
+            .map(|(m, _)| (m.channel_id.clone(), m.ts.clone()))
+            .collect();
+        assert_eq!(found, pins);
+        assert_eq!(pins.len(), MAIN.pins.len());
+
+        let r = all(&store, &pins, "is:thread in:#general");
+        assert!(
+            r.iter().any(|(m, _)| m.thread_ts.is_some()),
+            "replies found"
+        );
+        assert!(r.iter().all(|(_, rec)| rec.thread_ts.is_some()));
+        for (m, rec) in &r {
+            let reply = rec.thread_ts.as_deref() != Some(rec.ts.as_str());
+            assert_eq!(m.thread_ts.is_some(), reply);
+        }
+    }
+
+    #[test]
+    fn pages_hold_twenty_and_count_all() {
+        let (store, pins) = demo();
+        let p1 = search(&store, &MAIN, &pins, "in:#general", 1, chrono_tz::UTC).unwrap();
+        assert_eq!(p1.matches.len(), 20);
+        assert!(p1.total > 260, "replies count too: {}", p1.total);
+        assert_eq!(p1.pages, p1.total.div_ceil(20));
+        let p2 = search(&store, &MAIN, &pins, "in:#general", 2, chrono_tz::UTC).unwrap();
+        assert!(ts_num(&p1.matches[19].ts) > ts_num(&p2.matches[0].ts));
+    }
+
+    #[test]
+    fn marked_wraps_each_hit_ignoring_case() {
+        assert_eq!(
+            marked("Deploy then deploy", &["deploy"]),
+            "\u{E000}Deploy\u{E001} then \u{E000}deploy\u{E001}"
+        );
+        assert_eq!(marked("abc", &["ab", "bc"]), "\u{E000}abc\u{E001}");
+        assert_eq!(marked("é x", &["x"]), "é \u{E000}x\u{E001}");
+    }
+}

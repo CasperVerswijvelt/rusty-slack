@@ -4,6 +4,7 @@ mod compose;
 mod custom_emoji;
 mod demo;
 mod demo_media;
+mod demo_search;
 mod demo_second;
 mod drafts;
 mod emoji_alias;
@@ -16,6 +17,7 @@ mod presence;
 mod realtime;
 mod rows;
 mod search;
+mod search_state;
 mod settings;
 mod source;
 mod sync;
@@ -42,6 +44,7 @@ pub use search::{
     DateRange, Filter, LocalMsg, SearchQuery, Term, api_query, highlight, matches_local, parse,
     parse_at,
 };
+pub use search_state::{SearchRow, SearchSpan, SearchStatus, SearchView};
 pub use settings::{Rgb, Settings, ThemeId, ZOOM_STEPS};
 pub use slack_api::Presence;
 pub use source::{DemoWorkspace, SlackSource, Source};

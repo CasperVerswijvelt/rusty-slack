@@ -5,6 +5,7 @@ use crate::drafts::composer_key;
 use crate::media::{DownloadState, MediaKey};
 use crate::mrkdwn::NameLookup;
 use crate::rows::{Messages, RowKey};
+use crate::search_state::SearchState;
 use crate::sync::{Status, ViewState};
 use crate::typing::{Typing, TypingEntry};
 use crate::view::{
@@ -101,6 +102,10 @@ pub(crate) struct Model {
     pub hidden: HashSet<String>,
     /// Counts `im_close` and `mpim_close`: a sync that started before one does not unhide.
     pub hidden_gen: u64,
+    /// The open search.
+    pub search: Option<SearchState>,
+    /// Numbers search requests: only the newest one's answer is shown.
+    pub search_seq: u64,
 }
 
 /// The [`Model::muted`] key of the list the cache gives before the first sync.
@@ -307,6 +312,11 @@ impl Model {
                 name: names.user(&t.user).unwrap_or_else(|| "Someone".into()),
             })
             .collect();
+        let search_key = (self.users.generation, self.channel_names.1, self.emoji_gen);
+        let search = self
+            .search
+            .as_mut()
+            .map(|s| s.view(&names, &self.convs, search_key, tz));
         let me = self.self_id.as_deref();
         let composer_placeholder = if channel_title.is_empty() {
             String::new()
@@ -343,6 +353,7 @@ impl Model {
                 .and_then(|id| self.presence.get(*peers.get(id)?))
                 .copied(),
             typing,
+            search,
         }
     }
 
@@ -929,6 +940,20 @@ impl Users {
 
     pub fn contains_key(&self, id: &str) -> bool {
         self.map.contains_key(id)
+    }
+
+    /// The id of the user whose handle, display name or real name is `name` (any case); the
+    /// lowest id when several are.
+    pub fn find_by_name(&self, name: &str) -> Option<String> {
+        self.map
+            .values()
+            .filter(|u| {
+                [&u.name, &u.display_name, &u.real_name]
+                    .into_iter()
+                    .any(|n| !n.is_empty() && n.eq_ignore_ascii_case(name))
+            })
+            .map(|u| u.id.clone())
+            .min()
     }
 
     pub fn insert(&mut self, id: String, u: UserRecord) {

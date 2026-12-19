@@ -68,6 +68,16 @@ struct Fake {
     /// `emoji.list` fails this many more times, then answers `emoji`.
     emoji_failures: Arc<AtomicUsize>,
     emoji: Vec<(String, slack_api::EmojiValue)>,
+    /// `search` answers by (api query, page); a missing one is an empty page.
+    search_pages: HashMap<(String, u32), slack_api::SearchPage>,
+    /// `search` fails with a Slack error.
+    search_fails: bool,
+    /// `search` for this api query waits for a permit.
+    search_gates: HashMap<String, Arc<Semaphore>>,
+    /// `search` calls as "api query|page".
+    search_calls: Arc<Mutex<Vec<String>>>,
+    /// `search` calls answered.
+    searches_done: Arc<AtomicUsize>,
 }
 
 impl Fake {
@@ -264,6 +274,32 @@ impl SlackSource for Fake {
         self.write("unreact", format!("{channel} {ts} {name}"))
             .await
     }
+    async fn search(&self, api_query: &str, page: u32) -> slack_api::Result<slack_api::SearchPage> {
+        self.search_calls
+            .lock()
+            .unwrap()
+            .push(format!("{api_query}|{page}"));
+        if let Some(g) = self.search_gates.get(api_query) {
+            g.acquire().await.unwrap().forget();
+        }
+        self.searches_done.fetch_add(1, Ordering::SeqCst);
+        if self.search_fails {
+            return Err(slack_api::Error::Slack {
+                code: "internal_error".into(),
+            });
+        }
+        let key = (api_query.to_string(), page);
+        Ok(self
+            .search_pages
+            .get(&key)
+            .cloned()
+            .unwrap_or(slack_api::SearchPage {
+                total: 0,
+                page,
+                pages: 0,
+                matches: vec![],
+            }))
+    }
     fn set_api_base(&self, api_base: url::Url) {
         self.api_bases.lock().unwrap().push(api_base.to_string());
     }
@@ -402,6 +438,11 @@ fn fake(auth: AuthResult) -> Fake {
         posted: Arc::default(),
         emoji_failures: Arc::default(),
         emoji: vec![],
+        search_pages: HashMap::new(),
+        search_fails: false,
+        search_gates: HashMap::new(),
+        search_calls: Arc::default(),
+        searches_done: Arc::default(),
     }
 }
 
@@ -3294,4 +3335,275 @@ fn failed_draft_write_is_retried() {
         stored_drafts(&path),
         [pair("C1", "kept"), pair("C2", "other")]
     );
+}
+
+// Search.
+
+/// One highlight range.
+fn one(start: usize, end: usize) -> Vec<std::ops::Range<usize>> {
+    std::iter::once(start..end).collect()
+}
+
+fn search_match(channel: &str, ts: &str, user: &str, text: &str) -> slack_api::SearchMatch {
+    slack_api::SearchMatch {
+        ts: ts.into(),
+        channel_id: channel.into(),
+        channel_name: Some("general".into()),
+        is_im: false,
+        is_mpim: false,
+        user: Some(user.into()),
+        username: None,
+        text: text.into(),
+        thread_ts: None,
+    }
+}
+
+fn search_page(
+    matches: Vec<slack_api::SearchMatch>,
+    total: u32,
+    page: u32,
+) -> slack_api::SearchPage {
+    slack_api::SearchPage {
+        total,
+        page,
+        pages: total.div_ceil(20),
+        matches,
+    }
+}
+
+fn search(core: &Core, query: &str, page: u32) {
+    core.send(Command::Search {
+        query: query.into(),
+        page,
+    });
+}
+
+fn search_done(v: &ViewState, query: &str) -> bool {
+    v.search
+        .as_ref()
+        .is_some_and(|s| s.query == query && s.status != SearchStatus::Loading)
+}
+
+fn ready(f: Fake) -> (Core, Receiver<()>) {
+    let (core, rx) = start(cached_store(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    (core, rx)
+}
+
+#[test]
+fn search_rows_resolve_channel_author_and_highlights() {
+    let mut f = fake(AuthResult::Ok);
+    f.users.insert(
+        "U7".into(),
+        User {
+            avatar_url: Some("https://avatars.slack-edge.com/zed.png".into()),
+            ..user("U7", "Zed")
+        },
+    );
+    let dm = slack_api::SearchMatch {
+        channel_name: Some("U1".into()),
+        is_im: true,
+        thread_ts: Some("1699999000.000100".into()),
+        ..search_match(
+            "D1",
+            "1700000100.000200",
+            "U1",
+            "\u{E000}deploy\u{E001} too",
+        )
+    };
+    let elsewhere = slack_api::SearchMatch {
+        channel_name: Some("secret".into()),
+        ..search_match("C9", "1700000200.000100", "U1", "a \u{E000}deploy\u{E001}")
+    };
+    let group = slack_api::SearchMatch {
+        channel_name: Some("mpdm-ann--bob-1".into()),
+        is_mpim: true,
+        ..search_match("G9", "1700000300.000100", "U2", "\u{E000}deploy\u{E001}")
+    };
+    let first = search_match(
+        "C1",
+        "1700000000.000100",
+        "U7",
+        "Time to \u{E000}deploy\u{E001} *the \u{E000}app\u{E001}*",
+    );
+    f.search_pages.insert(
+        ("deploy".into(), 1),
+        search_page(vec![first, dm, elsewhere, group], 4, 1),
+    );
+    let calls = f.user_calls.clone();
+    let (core, rx) = ready(f);
+
+    search(&core, "deploy", 1);
+    let v = wait_for(&core, &rx, |v| {
+        search_done(v, "deploy") && v.search.as_ref().unwrap().rows[0].author == "Zed"
+    });
+    assert!(calls.lock().unwrap().contains(&"U7".to_string()));
+    let s = v.search.as_ref().unwrap();
+    assert_eq!(s.status, SearchStatus::Done);
+    assert_eq!((s.total, s.has_more), (4, false));
+    let r = &s.rows[0];
+    assert_eq!(r.channel_id, "C1");
+    assert_eq!(r.channel_label, "#general");
+    assert_eq!(
+        r.avatar,
+        Some(MediaKey("https://avatars.slack-edge.com/zed.png".into()))
+    );
+    assert_eq!(r.thread_ts, None);
+    // 2023-11-14 22:13:20 UTC in Brussels.
+    assert_eq!(r.time_label, "23:13");
+    assert_eq!(r.date_label, "November 14, 2023");
+    let texts: Vec<_> = r
+        .spans
+        .iter()
+        .map(|s| match &s.span {
+            Span::Text { text, style } => (text.as_str(), style.bold, s.highlights.clone()),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        texts,
+        vec![
+            ("Time to deploy ", false, one(8, 14)),
+            ("the app", true, one(4, 7))
+        ]
+    );
+    let r = &s.rows[1];
+    assert_eq!(
+        (r.channel_label.as_str(), r.author.as_str()),
+        ("Peer U1", "Peer U1")
+    );
+    assert_eq!(r.thread_ts.as_deref(), Some("1699999000.000100"));
+    assert_eq!(r.spans[0].highlights, one(0, 6));
+    assert_eq!(s.rows[2].channel_label, "#secret");
+    assert_eq!(s.rows[3].channel_label, "ann, bob");
+}
+
+#[test]
+fn newer_search_wins_over_older() {
+    let mut f = fake(AuthResult::Ok);
+    let gate = Arc::new(Semaphore::new(0));
+    f.search_gates.insert("old".into(), gate.clone());
+    f.search_pages.insert(
+        ("old".into(), 1),
+        search_page(vec![search_match("C1", "1.000100", "U1", "old")], 1, 1),
+    );
+    f.search_pages.insert(
+        ("new".into(), 1),
+        search_page(vec![search_match("C1", "2.000100", "U1", "new")], 1, 1),
+    );
+    let done = f.searches_done.clone();
+    let (core, rx) = ready(f);
+
+    search(&core, "old", 1);
+    search(&core, "new", 1);
+    wait_for(&core, &rx, |v| search_done(v, "new"));
+    gate.add_permits(1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while done.load(Ordering::SeqCst) < 2 {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    let v = core.view();
+    let s = v.search.as_ref().unwrap();
+    assert_eq!(s.query, "new");
+    assert_eq!(s.rows.len(), 1);
+    assert_eq!(s.rows[0].ts, "2.000100");
+}
+
+#[test]
+fn search_error_is_plain_words() {
+    let mut f = fake(AuthResult::Ok);
+    f.search_fails = true;
+    let (core, rx) = ready(f);
+    search(&core, "deploy", 1);
+    let v = wait_for(&core, &rx, |v| search_done(v, "deploy"));
+    let s = v.search.as_ref().unwrap();
+    assert_eq!(
+        s.status,
+        SearchStatus::Error("Couldn't search. Try again.".into())
+    );
+    assert!(s.rows.is_empty());
+    // A failed search is not a failed workspace.
+    assert_eq!(v.status, Status::Ready);
+}
+
+#[test]
+fn search_pages_append() {
+    let mut f = fake(AuthResult::Ok);
+    let matches = |from: u32, n: u32| {
+        (from..from + n)
+            .map(|i| search_match("C1", &format!("{}.000100", 2000 - i), "U1", "x"))
+            .collect::<Vec<_>>()
+    };
+    f.search_pages
+        .insert(("x".into(), 1), search_page(matches(0, 20), 25, 1));
+    f.search_pages
+        .insert(("x".into(), 2), search_page(matches(20, 5), 25, 2));
+    let calls = f.search_calls.clone();
+    let (core, rx) = ready(f);
+
+    search(&core, "x", 1);
+    let v = wait_for(&core, &rx, |v| search_done(v, "x"));
+    let s = v.search.as_ref().unwrap();
+    assert_eq!((s.rows.len(), s.total, s.has_more), (20, 25, true));
+
+    search(&core, "x", 2);
+    let v = wait_for(&core, &rx, |v| {
+        search_done(v, "x") && v.search.as_ref().unwrap().rows.len() == 25
+    });
+    let s = v.search.as_ref().unwrap();
+    assert!(!s.has_more);
+    let ts: Vec<_> = s.rows.iter().map(|r| r.ts.clone()).collect();
+    let want: Vec<_> = (0..25).map(|i| format!("{}.000100", 2000 - i)).collect();
+    assert_eq!(ts, want);
+
+    // Nothing more to load: a further page is not asked for.
+    search(&core, "x", 3);
+    search(&core, "x", 1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while calls.lock().unwrap().len() < 3 {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(*calls.lock().unwrap(), ["x|1", "x|2", "x|1"]);
+}
+
+#[test]
+fn search_from_name_resolves_to_user_id() {
+    let f = fake(AuthResult::Ok);
+    let calls = f.search_calls.clone();
+    let (core, rx) = ready(f);
+    search(&core, "hello from:@u3 in:@u4 -from:@nobody", 1);
+    wait_for(&core, &rx, |v| {
+        v.search
+            .as_ref()
+            .is_some_and(|s| s.status == SearchStatus::Done)
+    });
+    assert_eq!(
+        *calls.lock().unwrap(),
+        ["from:<@U3> in:<@U4> -from:@nobody hello|1"]
+    );
+}
+
+#[test]
+fn close_search_clears_view() {
+    let mut f = fake(AuthResult::Ok);
+    let gate = Arc::new(Semaphore::new(0));
+    f.search_gates.insert("late".into(), gate.clone());
+    let done = f.searches_done.clone();
+    let (core, rx) = ready(f);
+
+    search(&core, "late", 1);
+    wait_for(&core, &rx, |v| v.search.is_some());
+    core.send(Command::CloseSearch);
+    wait_for(&core, &rx, |v| v.search.is_none());
+    gate.add_permits(1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while done.load(Ordering::SeqCst) < 1 {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(core.view().search.is_none());
 }

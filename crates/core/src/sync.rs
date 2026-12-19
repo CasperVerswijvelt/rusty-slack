@@ -9,6 +9,7 @@ use crate::media::{self, DownloadState, MediaCache, MediaKey, MediaOptions, Medi
 use crate::model::{CACHED_MUTE, Model, ReadState, Thread, insert_sorted};
 use crate::notify::Notification;
 use crate::realtime;
+use crate::search_state::{self, SearchView};
 use crate::source::{DemoWorkspace, SessionClient, SlackSource, Source, api_base};
 use crate::typing::TypingEntry;
 use crate::view::{ChannelKind, MessageRow, SidebarSection, ThreadView, ts_num};
@@ -135,6 +136,16 @@ pub enum Command {
     /// [`Core::start`] change memory only. Ends in `Status::SignedOut { by_user: true }`; the
     /// core then handles no more commands.
     SignOut,
+    /// Searches messages for `query` as typed (modifiers such as `from:@name` included).
+    /// Page 1 replaces the open search; a later page appends to it, and only follows the last
+    /// loaded page of the same query while [`crate::SearchView::has_more`]. A blank query
+    /// does nothing.
+    Search {
+        query: String,
+        page: u32,
+    },
+    /// Closes the search; an answer still on its way is dropped.
+    CloseSearch,
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, then acknowledges the ticket.
     /// Only the core can make a ticket.
     #[doc(hidden)]
@@ -212,6 +223,8 @@ pub struct ViewState {
     pub selected_presence: Option<Presence>,
     /// Who is typing, in every conversation; [`ViewState::typing_line`] words it.
     pub typing: Vec<TypingEntry>,
+    /// The open search; `None` when closed.
+    pub search: Option<SearchView>,
 }
 
 /// What a workspace's rail tile shows besides its icon.
@@ -620,7 +633,7 @@ impl Core {
         if let Some((key, text)) = profile.draft {
             store.save_draft(key, text, 0).expect("demo cache");
         }
-        let source = DemoSource::new(&data, live);
+        let source = DemoSource::new(&data, live, tz);
         let mut model = load_cache(&store);
         model.status = Status::Ready;
         let msgs = store
@@ -1175,6 +1188,11 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
             Command::Typing { channel, .. } if !ctx.has_conversation(&channel) => {}
             Command::Typing { channel, thread_ts } => typing::typing_out(&ctx, channel, thread_ts),
             Command::SignOut => return ctx.sign_out().await,
+            Command::Search { query, page } => search_state::search(&ctx, query, page),
+            Command::CloseSearch => {
+                search_state::close(&mut ctx.model.lock().unwrap());
+                ctx.publish();
+            }
             #[cfg(feature = "test-support")]
             Command::DemoTick => {
                 let open = ctx.model.lock().unwrap().selected.clone();

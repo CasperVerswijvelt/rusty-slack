@@ -1,9 +1,10 @@
 //! Where data comes from: a signed-in session or generated demo data.
 
 use crate::realtime::Realtime;
+use crate::search_state::SEARCH_PAGE;
 use slack_api::{
-    AuthTest, Client, Counts, EmojiList, HistoryPage, Media, MediaError, Message, Result, User,
-    UserBoot,
+    AuthTest, Client, Counts, EmojiList, HistoryPage, Media, MediaError, Message, Result,
+    SearchPage, User, UserBoot,
 };
 use slack_auth::StoredSession;
 use std::future::Future;
@@ -67,6 +68,10 @@ pub trait SlackSource: Send + Sync {
         ts: &str,
         name: &str,
     ) -> impl Future<Output = Result<()>> + Send;
+    /// Page `page` (from 1) of the messages matching `api_query` ([`crate::api_query`]),
+    /// [`crate::search_state::SEARCH_PAGE`] per page, matched terms between U+E000 and U+E001.
+    fn search(&self, api_query: &str, page: u32)
+    -> impl Future<Output = Result<SearchPage>> + Send;
     /// An image or file, at most `max_bytes` long. The default has none.
     fn get_media(
         &self,
@@ -179,6 +184,13 @@ impl SlackSource for Client {
     ) -> impl Future<Output = Result<()>> + Send {
         Client::remove_reaction(self, channel, ts, name)
     }
+    fn search(
+        &self,
+        api_query: &str,
+        page: u32,
+    ) -> impl Future<Output = Result<SearchPage>> + Send {
+        Client::search_messages(self, api_query, page, SEARCH_PAGE)
+    }
     fn get_media(
         &self,
         url: &str,
@@ -277,6 +289,11 @@ impl SlackSource for SessionClient {
     }
     async fn remove_reaction(&self, channel: &str, ts: &str, name: &str) -> Result<()> {
         self.client().remove_reaction(channel, ts, name).await
+    }
+    async fn search(&self, api_query: &str, page: u32) -> Result<SearchPage> {
+        self.client()
+            .search_messages(api_query, page, SEARCH_PAGE)
+            .await
     }
     async fn get_media(
         &self,

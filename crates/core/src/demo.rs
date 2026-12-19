@@ -6,6 +6,7 @@ use crate::realtime::Realtime;
 use crate::source::{DemoWorkspace, SlackSource};
 use crate::sync::Ctx;
 use chrono::{TimeZone, Utc};
+use chrono_tz::Tz;
 use slack_api::{
     AuthTest, Conversation, ConversationCounts, Counts, Event, GatewayEvent, GatewaySender,
     HistoryPage, Message, OutFrame, Presence, Team,
@@ -14,7 +15,7 @@ use slack_store::{
     ConversationKind, ConversationRecord, FileRecord, MessageRecord, ReactionRecord, Store,
     ThumbRecord, UserRecord, WorkspaceRecord,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
@@ -47,6 +48,10 @@ pub(crate) struct Profile {
     /// Muted conversations, as userBoot lists them. Kept outside the generated data, so the
     /// pinned main demo stays as it is.
     pub muted: &'static [&'static str],
+    /// Pinned messages, for `has:pin`: (conversation, top-level messages back from its newest,
+    /// 1 being the newest). Kept outside the generated data, so the pinned main demo stays as
+    /// it is.
+    pub pins: &'static [(&'static str, usize)],
 }
 
 impl Profile {
@@ -74,6 +79,7 @@ pub(crate) const MAIN: Profile = Profile {
     draft: Some(DRAFT),
     // Unread with mentions: the row is not bold and keeps its badge.
     muted: &["CDEMORND"],
+    pins: &[(GENERAL, 3), ("CDEMOENG", 1)],
 };
 
 /// The data of `w`.
@@ -553,6 +559,10 @@ pub(crate) struct DemoSource {
     /// Simulated events every [`Profile::tick`] (D23).
     live: bool,
     sim: Mutex<Sim>,
+    /// Reads search dates.
+    tz: Tz,
+    /// Pinned messages as (conversation, ts).
+    pins: HashSet<(String, String)>,
 }
 
 /// The simulated event sequence: seeded, so every run emits the same one.
@@ -591,7 +601,7 @@ fn start_presence(p: &Profile) -> Vec<Presence> {
 }
 
 impl DemoSource {
-    pub fn new(data: &Data, live: bool) -> Self {
+    pub fn new(data: &Data, live: bool, tz: Tz) -> Self {
         let store = Store::open_in_memory().expect("in-memory SQLite");
         fill(&store, data).expect("demo data");
         DemoSource {
@@ -609,6 +619,8 @@ impl DemoSource {
                 presence: start_presence(data.profile),
                 planned: None,
             }),
+            tz,
+            pins: crate::demo_search::pinned(data),
         }
     }
 
@@ -1104,6 +1116,10 @@ impl SlackSource for DemoSource {
 
     fn demo_tick_every(&self) -> Duration {
         self.p.tick
+    }
+
+    async fn search(&self, api_query: &str, page: u32) -> slack_api::Result<slack_api::SearchPage> {
+        self.read(|s| crate::demo_search::search(s, self.p, &self.pins, api_query, page, self.tz))
     }
 
     async fn emoji_list(&self) -> slack_api::Result<slack_api::EmojiList> {
