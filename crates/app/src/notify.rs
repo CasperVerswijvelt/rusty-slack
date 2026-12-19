@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Where notifications go. A click comes back through [`State::notification_clicked`].
+/// Where notifications go. A click comes back through [`State::notification_clicked_in`].
 pub trait Notifier: Send + Sync {
     fn post(&self, n: &Notification);
     /// Whether this posts to the system.

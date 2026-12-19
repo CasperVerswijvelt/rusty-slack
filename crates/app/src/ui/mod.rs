@@ -171,6 +171,8 @@ pub struct State {
     sent_reads: Vec<Command>,
     /// The window is the active one. Rune reports changes; until it does, it counts as focused.
     window_focused: bool,
+    /// A hidden workspace is taking a view: it reports no read position.
+    taking_hidden: bool,
     /// The Cmd+, Preferences, while open.
     prefs: Option<prefs::Prefs>,
     /// Zoom and theme: defaults until `launch` loads the file.
@@ -240,6 +242,7 @@ impl State {
             media_sent: RefCell::new(None),
             sent_reads: Vec::new(),
             window_focused: true,
+            taking_hidden: false,
             prefs: None,
             settings: Settings::default(),
             settings_dir: None,
@@ -311,6 +314,7 @@ impl State {
             self.workspaces.remove(i);
         }
         self.active = self.add_core(core);
+        self.sync_focus();
     }
 
     /// Adds `cores` and makes the one of `preferred` (a team id) active, else the first.
@@ -324,6 +328,7 @@ impl State {
             .position(|w| Some(w.view.team_id.as_str()) == preferred)
             .unwrap_or(0);
         self.active = first + pick;
+        self.sync_focus();
     }
 
     /// Appends `core` as a workspace; returns its index.
@@ -350,8 +355,11 @@ impl State {
     /// Takes a view published by workspace `i`, drawn or not.
     fn take_view_at(&mut self, i: usize, view: Arc<ViewState>) {
         // The Preferences are the app's, not this workspace's.
-        let prefs = (i != self.active).then(|| self.prefs.take());
+        let hidden = i != self.active;
+        let prefs = hidden.then(|| self.prefs.take());
+        self.taking_hidden = hidden;
         self.at(i, |s| s.take_view(view));
+        self.taking_hidden = false;
         if let Some(p) = prefs {
             self.prefs = p;
         }
@@ -360,11 +368,6 @@ impl State {
     /// The active workspace.
     fn ws(&self) -> Option<&Workspace> {
         self.workspaces.get(self.active)
-    }
-
-    #[allow(dead_code)]
-    fn ws_mut(&mut self) -> Option<&mut Workspace> {
-        self.workspaces.get_mut(self.active)
     }
 
     /// A workspace that has no saved session goes when another exists: the rail has no tile for
@@ -493,13 +496,34 @@ impl State {
 
     fn window_focus(&mut self, focused: bool) {
         self.window_focused = focused;
-        self.command(Command::WindowFocus(focused));
-        // Every workspace's core needs it (a focused window silences only the open conversation).
+        self.sync_focus();
+        self.report_read();
+    }
+
+    /// Tells every core whether the window shows it: only the active workspace's core counts as
+    /// focused, so a hidden workspace's open conversation still notifies.
+    fn sync_focus(&self) {
         for (i, w) in self.workspaces.iter().enumerate() {
-            if i != self.active {
-                w.core.send(Command::WindowFocus(focused));
+            let shown = self.window_focused && i == self.active;
+            w.core.send(Command::WindowFocus(shown));
+        }
+    }
+
+    /// Makes workspace `i` the active one. The old one reports its list scrolled away, so it
+    /// marks nothing read while hidden; the new one reports its list again.
+    fn set_active(&mut self, i: usize) {
+        if i >= self.workspaces.len() || i == self.active {
+            return;
+        }
+        if let Some(channel) = self.view.selected.clone() {
+            let state = (channel.clone(), None);
+            if self.reported.as_ref() != Some(&state) {
+                self.reported = Some(state);
+                self.command(Command::ScrolledAway { channel });
             }
         }
+        self.active = i;
+        self.sync_focus();
         self.report_read();
     }
 
@@ -524,9 +548,11 @@ impl State {
     /// As [`State::notification_clicked`] for a notification of workspace `team`: it becomes the
     /// active one first.
     pub fn notification_clicked_in(&mut self, team: &str, channel: &str, thread_ts: Option<&str>) {
-        if let Some(i) = self.workspaces.iter().position(|w| w.view.team_id == team) {
-            self.active = i;
-        }
+        // A team that is no longer a workspace has nothing to open.
+        let Some(i) = self.workspaces.iter().position(|w| w.view.team_id == team) else {
+            return;
+        };
+        self.set_active(i);
         self.notification_clicked(channel, thread_ts);
     }
 
@@ -542,6 +568,9 @@ impl State {
     /// Tells `Core` whether the open conversation shows its newest message: only when that
     /// changes, and never "viewing" while the window is not focused (D9).
     fn report_read(&mut self) {
+        if self.taking_hidden {
+            return;
+        }
         let (Some(channel), Some(at)) = (self.view.selected.clone(), self.at_bottom) else {
             return;
         };
@@ -1066,6 +1095,25 @@ impl State {
         pane_info(&self.view, pane)
             .and_then(|p| self.composers.get(&p.id))
             .map_or("", |e| e.text.as_str())
+    }
+
+    /// Demo only: the next simulated event of workspace `team`, drawn or not.
+    #[cfg(feature = "test-support")]
+    pub fn demo_tick_in(&self, team: &str) {
+        self.send_to(team, Command::DemoTick);
+    }
+
+    /// Asks workspace `team`'s core to open a channel, drawn or not.
+    #[cfg(feature = "test-support")]
+    pub fn open_channel_in(&self, team: &str, id: &str) {
+        self.send_to(team, Command::OpenChannel(id.to_string()));
+    }
+
+    #[cfg(feature = "test-support")]
+    fn send_to(&self, team: &str, cmd: Command) {
+        if let Some(w) = self.workspaces.iter().find(|w| w.view.team_id == team) {
+            w.core.send(cmd);
+        }
     }
 
     /// Starts recording every command sent to `Core`, for tests.

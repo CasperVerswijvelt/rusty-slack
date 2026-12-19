@@ -24,5 +24,7 @@ chrono-tz.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+secrecy.workspace = true
+url.workspace = true
 slack-core = { workspace = true, features = ["test-support"] }
 rusty-slack = { path = ".", features = ["test-support"] }
