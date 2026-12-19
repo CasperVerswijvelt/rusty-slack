@@ -39,7 +39,7 @@ pub(crate) fn wanted(m: &Model) -> Vec<String> {
         .collect()
 }
 
-/// Sends `presence_sub` while connected when the list differs from the one this connection
+/// Sends `presence_sub` and then `presence_query` while connected when the list differs from the one this connection
 /// last got. A new connection clears [`Model::presence_sub`], so it always gets one.
 pub(crate) fn subscribe<S>(ctx: &Ctx<S>) {
     let ids = {
@@ -54,7 +54,9 @@ pub(crate) fn subscribe<S>(ctx: &Ctx<S>) {
         m.presence_sub = Some(ids.clone());
         ids
     };
-    ctx.send_frame(OutFrame::PresenceSub { ids });
+    ctx.send_frame(OutFrame::PresenceSub { ids: ids.clone() });
+    // The sub alone is not known to return the current state: ask for it.
+    ctx.send_frame(OutFrame::PresenceQuery { ids });
 }
 
 /// `presence_change`: returns whether anything changed.

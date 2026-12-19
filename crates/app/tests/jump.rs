@@ -1,12 +1,12 @@
 //! Jumping to a message from a search result: the click, the centred row with its tint, the
 //! thread of a reply, and the newer pages at the end of a jumped window. Headless, on demo data.
 
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{Command, DemoWorkspace, HighlightPane, SearchRow, SearchStatus, Source};
-use std::time::{Duration, Instant};
 
 mod support;
+use support::{press, wait};
 
 const FRAME: f64 = 1.0 / 60.0;
 
@@ -27,30 +27,10 @@ fn runtime() -> Runtime<State> {
     rt
 }
 
-fn press(rt: &mut Runtime<State>, key: Key, mods: Mods) {
-    rt.key(KeyEvent { key, mods });
-    rt.frame(FRAME);
-}
-
-fn step(rt: &mut Runtime<State>) {
-    support::step(rt, FRAME);
-}
-
 fn frames(rt: &mut Runtime<State>, seconds: f64) {
     for _ in 0..(seconds / FRAME).round() as usize {
-        step(rt);
+        support::step(rt, FRAME);
     }
-}
-
-fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !done(&rt.state) {
-        assert!(Instant::now() < deadline, "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(10));
-        rt.state.refresh();
-    }
-    rt.invalidate();
-    frames(rt, 0.3);
 }
 
 /// Cmd+G, the query, Enter, and the first page in.

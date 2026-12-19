@@ -143,16 +143,8 @@ impl State {
     }
 
     fn load_newer_if_needed(&mut self) {
-        if !self.view.has_newer {
-            return;
-        }
-        let (Some(channel), Some(last)) = (
-            self.view.selected.clone(),
-            self.view.messages.last().map(|m| m.ts.clone()),
-        ) else {
-            return;
-        };
-        if self.flash.newer_asked.as_ref() != Some(&last) {
+        let asked = self.flash.newer_asked.as_deref();
+        if let Some((channel, last)) = self.view.wants_newer(true, asked) {
             self.flash.newer_asked = Some(last);
             self.command(Command::LoadNewer { channel });
         }

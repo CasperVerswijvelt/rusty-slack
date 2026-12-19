@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod support;
+
 fn demo() -> State {
     let mut s = State::demo(None, false, chrono_tz::Tz::UTC, None);
     s.record_commands();
@@ -82,15 +84,6 @@ fn launch(dir: &Path, sessions: FakeSessions) -> State {
     State::launch(None, dir.to_path_buf(), sessions, chrono_tz::Tz::UTC)
 }
 
-fn wait_for(s: &mut State, what: &str, done: impl Fn(&State) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !done(s) {
-        assert!(Instant::now() < deadline, "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(10));
-        s.refresh();
-    }
-}
-
 #[test]
 fn no_session_workspace_dropped_keeps_active() {
     let dir = temp_dir("dropped");
@@ -101,7 +94,7 @@ fn no_session_workspace_dropped_keeps_active() {
     let mut s = launch(&dir, sessions.clone());
     s.record_commands();
     assert_eq!(s.workspace_teams().0, ["TA", "TB"]);
-    wait_for(&mut s, "TA dropped", |s| s.workspace_teams().0 == ["TB"]);
+    support::wait_state(&mut s, "TA dropped", |s| s.workspace_teams().0 == ["TB"]);
     assert_eq!(s.workspace_teams().1, 0);
     assert_eq!(s.view_state().team_id, "TB");
     // The workspace that took over the window is told it is shown.
@@ -111,7 +104,7 @@ fn no_session_workspace_dropped_keeps_active() {
     std::fs::write(dir.join("settings.json"), r#"{"active_team":"TB"}"#).unwrap();
     let mut s = launch(&dir, sessions);
     assert_eq!(s.workspace_teams().1, 1);
-    wait_for(&mut s, "TA dropped", |s| s.workspace_teams().0 == ["TB"]);
+    support::wait_state(&mut s, "TA dropped", |s| s.workspace_teams().0 == ["TB"]);
     assert_eq!(s.workspace_teams().1, 0);
     assert_eq!(s.view_state().team_id, "TB");
     let _ = std::fs::remove_dir_all(&dir);

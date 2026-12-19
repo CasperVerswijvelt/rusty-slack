@@ -25,6 +25,19 @@ pub fn rail_target(current: usize, count: usize, key: RailKey) -> Option<usize> 
     }
 }
 
+/// The active index after workspace `removed` left the rail, `len` workspaces being left. One
+/// before the active shifts it down; the active one passing on makes the one now at its index
+/// (else the last) active.
+pub fn active_after_remove(active: usize, removed: usize, len: usize) -> usize {
+    if removed < active {
+        active - 1
+    } else if removed == active {
+        removed.min(len.saturating_sub(1))
+    } else {
+        active
+    }
+}
+
 /// The address a workspace menu shows: the url without scheme and trailing slash.
 pub(crate) fn url_host(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
@@ -99,6 +112,19 @@ mod tests {
 
     const ENDED: Status = Status::SignedOut { by_user: false };
     const LEFT: Status = Status::SignedOut { by_user: true };
+
+    #[test]
+    fn active_after_remove_follows_the_rail() {
+        assert_eq!(active_after_remove(2, 0, 3), 1, "before the active");
+        assert_eq!(active_after_remove(1, 2, 3), 1, "after the active");
+        assert_eq!(active_after_remove(1, 1, 3), 1, "active takes the next");
+        assert_eq!(
+            active_after_remove(2, 2, 2),
+            1,
+            "last active takes the last"
+        );
+        assert_eq!(active_after_remove(0, 0, 0), 0, "none left");
+    }
 
     #[test]
     fn signed_in_count_skips_signed_out_tiles() {

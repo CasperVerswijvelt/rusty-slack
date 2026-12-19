@@ -35,8 +35,8 @@ use rune_kit::shell::{PaneState, SplitView};
 use slack_auth::{SessionStore, data_dir};
 use slack_core::{
     Command, Core, MediaKey, MediaState, MessageRow, RailKey, RailPolicy, SendState, Settings,
-    Source, Status, ThreadView, ViewState, composer_key, edit_changed, encode_outgoing,
-    rail_policy, rail_target, signed_in_count,
+    Source, Status, ThreadView, ViewState, active_after_remove, composer_key, edit_changed,
+    encode_outgoing, rail_policy, rail_target, signed_in_count,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -612,10 +612,9 @@ impl State {
         self.workspaces.remove(i);
         self.ws_menu = false;
         self.confirm_sign_out = None;
-        if i < self.active {
-            self.active -= 1;
-        } else if i == self.active {
-            self.active = i.min(self.workspaces.len().saturating_sub(1));
+        let was_active = i == self.active;
+        self.active = active_after_remove(self.active, i, self.workspaces.len());
+        if was_active {
             self.sync_focus();
             self.report_read();
         }

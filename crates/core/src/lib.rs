@@ -46,7 +46,7 @@ pub use search::{
     DateRange, Filter, LocalMsg, SearchQuery, Term, api_query, highlight, matches_local, parse,
     parse_at,
 };
-pub use search_state::{SearchRow, SearchSpan, SearchStatus, SearchView};
+pub use search_state::{SearchRow, SearchSpan, SearchStatus, SearchView, search_placeholder};
 pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
 pub use settings::{Rgb, Settings, ThemeId, ZOOM_STEPS};
 pub use slack_api::Presence;
@@ -62,5 +62,6 @@ pub use view::{
 };
 pub use window::HighlightPane;
 pub use workspaces::{
-    RailKey, RailPolicy, count_label, rail_policy, rail_target, signed_in_count, tile_badge,
+    RailKey, RailPolicy, active_after_remove, count_label, rail_policy, rail_target,
+    signed_in_count, tile_badge,
 };

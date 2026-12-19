@@ -3,7 +3,9 @@
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State, theme};
 use slack_core::{Command, DemoWorkspace, Presence, Source, TypingEntry};
-use std::time::{Duration, Instant};
+
+mod support;
+use support::{settle, wait};
 
 fn runtime() -> Runtime<State> {
     let mut state = State::new(
@@ -19,24 +21,6 @@ fn runtime() -> Runtime<State> {
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);
     rt
-}
-
-fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !done(&rt.state) {
-        assert!(Instant::now() < deadline, "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(10));
-        rt.state.refresh();
-    }
-    rt.invalidate();
-    rt.frame(1.0 / 60.0);
-    rt.frame(1.0 / 60.0);
-}
-
-fn settle(rt: &mut Runtime<State>) {
-    for _ in 0..20 {
-        rt.frame(0.05);
-    }
 }
 
 fn live(rt: &Runtime<State>, k: &str) -> Option<rune::ElementInfo> {

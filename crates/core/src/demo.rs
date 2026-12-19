@@ -1127,7 +1127,8 @@ impl SlackSource for DemoSource {
         let _ = tx.send(GatewayEvent::Connected);
         let (sender, frames) = GatewaySender::recording();
         let mut sim = self.sim.lock().unwrap();
-        // Everyone's presence, as Slack answers a `presence_sub`.
+        // Everyone's presence, sent up front as Slack answers the `presence_query` (the demo
+        // drops outgoing frames, so it cannot wait for the query).
         for p in [Presence::Active, Presence::Away] {
             let users = self
                 .p

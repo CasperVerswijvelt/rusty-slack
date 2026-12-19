@@ -1,10 +1,12 @@
 //! The workspace rail: tiles, switching, the menu and signing out. Headless, on the demo's two
 //! workspaces.
 
-use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{ElementInfo, Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{Command, Settings, Status};
-use std::time::{Duration, Instant};
+
+mod support;
+use support::{press, wait};
 
 fn runtime() -> Runtime<State> {
     let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
@@ -19,11 +21,6 @@ fn frames(rt: &mut Runtime<State>, n: usize) {
     for _ in 0..n {
         rt.frame(1.0 / 60.0);
     }
-}
-
-fn key(rt: &mut Runtime<State>, key: Key, mods: Mods) {
-    rt.key(KeyEvent { key, mods });
-    rt.frame(1.0 / 60.0);
 }
 
 fn find(rt: &Runtime<State>, k: &str) -> Option<ElementInfo> {
@@ -49,16 +46,6 @@ const CTRL_SHIFT: Mods = Mods {
     shift: true,
     ..Mods::NONE
 };
-
-fn wait_for(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !done(&rt.state) {
-        assert!(Instant::now() < deadline, "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(10));
-        rt.update(|s, _| s.refresh());
-    }
-    frames(rt, 3);
-}
 
 #[test]
 fn demo_shows_two_workspace_tiles() {
@@ -98,15 +85,15 @@ fn cmd_number_switches_workspace() {
     std::fs::create_dir_all(&dir).unwrap();
     let mut rt = runtime();
     rt.state.set_settings_dir(dir.clone());
-    key(&mut rt, Key::Command('2'), Mods::CMD);
+    press(&mut rt, Key::Command('2'), Mods::CMD);
     assert_eq!(active(&rt), 1);
     assert_eq!(rt.state.view_state().team_id, "TDEMO2");
     assert_eq!(Settings::load(&dir).active_team.as_deref(), Some("TDEMO2"));
-    key(&mut rt, Key::Command('1'), Mods::CMD);
+    press(&mut rt, Key::Command('1'), Mods::CMD);
     assert_eq!(active(&rt), 0);
     assert_eq!(Settings::load(&dir).active_team.as_deref(), Some("TDEMO"));
     // A number past the last workspace does nothing.
-    key(&mut rt, Key::Command('3'), Mods::CMD);
+    press(&mut rt, Key::Command('3'), Mods::CMD);
     assert_eq!(active(&rt), 0);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -114,13 +101,13 @@ fn cmd_number_switches_workspace() {
 #[test]
 fn ctrl_tab_cycles_workspaces() {
     let mut rt = runtime();
-    key(&mut rt, Key::Tab, CTRL);
+    press(&mut rt, Key::Tab, CTRL);
     assert_eq!(active(&rt), 1);
-    key(&mut rt, Key::Tab, CTRL);
+    press(&mut rt, Key::Tab, CTRL);
     assert_eq!(active(&rt), 0, "wraps");
-    key(&mut rt, Key::Tab, CTRL_SHIFT);
+    press(&mut rt, Key::Tab, CTRL_SHIFT);
     assert_eq!(active(&rt), 1, "backwards wraps");
-    key(&mut rt, Key::Tab, CTRL_SHIFT);
+    press(&mut rt, Key::Tab, CTRL_SHIFT);
     assert_eq!(active(&rt), 0);
 }
 
@@ -181,7 +168,7 @@ fn sign_out_removes_tile_and_activates_next() {
     frames(&mut rt, 2);
     rt.click("sign-out-confirm-signout");
     assert!(rt.state.sent_commands().contains(&Command::SignOut));
-    wait_for(&mut rt, "the first workspace gone", |s| {
+    wait(&mut rt, "the first workspace gone", |s| {
         s.workspace_teams().0 == ["TDEMO2"]
     });
     assert_eq!(active(&rt), 0);
@@ -195,7 +182,7 @@ fn sign_out_removes_tile_and_activates_next() {
     rt.click("workspace-menu-signout");
     frames(&mut rt, 2);
     rt.click("sign-out-confirm-signout");
-    wait_for(&mut rt, "no workspace left", |s| {
+    wait(&mut rt, "no workspace left", |s| {
         s.workspace_teams().0.is_empty()
     });
     assert!(find(&rt, "sign-in-screen").is_some());
@@ -204,7 +191,7 @@ fn sign_out_removes_tile_and_activates_next() {
 #[test]
 fn auth_failure_in_one_workspace_keeps_others() {
     let mut rt = runtime();
-    key(&mut rt, Key::Command('2'), Mods::CMD);
+    press(&mut rt, Key::Command('2'), Mods::CMD);
     rt.state
         .edit_view(|v| v.status = Status::SignedOut { by_user: false });
     frames(&mut rt, 3);
@@ -226,9 +213,9 @@ fn auth_failure_in_one_workspace_keeps_others() {
     // The add flow is not available in the demo: the item is disabled.
     assert!(find(&rt, "workspace-menu-signin").unwrap().disabled);
     // Back to the healthy workspace: no such item.
-    key(&mut rt, Key::Escape, Mods::NONE);
+    press(&mut rt, Key::Escape, Mods::NONE);
     frames(&mut rt, 30);
-    key(&mut rt, Key::Command('1'), Mods::CMD);
+    press(&mut rt, Key::Command('1'), Mods::CMD);
     rt.click("workspace-tile-TDEMO");
     frames(&mut rt, 2);
     assert!(find(&rt, "workspace-menu").is_some());

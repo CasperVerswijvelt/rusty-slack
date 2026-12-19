@@ -231,23 +231,6 @@ impl Client {
         Ok(w.user)
     }
 
-    /// `conversations.history` older than `latest`, which is left out.
-    pub async fn history_before(
-        &self,
-        channel: &str,
-        latest: &str,
-        limit: u32,
-    ) -> Result<HistoryPage> {
-        let limit = limit.to_string();
-        let params = [
-            ("channel", channel),
-            ("latest", latest),
-            ("inclusive", "false"),
-            ("limit", limit.as_str()),
-        ];
-        self.call("conversations.history", &params).await
-    }
-
     /// `conversations.history` between `oldest` and `latest` (either may be open),
     /// newest first. `inclusive` keeps messages at exactly the bounds.
     pub async fn history_range(

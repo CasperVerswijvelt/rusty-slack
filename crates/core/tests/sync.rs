@@ -33,9 +33,9 @@ struct Fake {
     boot: UserBoot,
     counts: Counts,
     history: HashMap<String, HistoryPage>,
-    /// `history_before` answers by (channel, latest).
+    /// `history_range` answers by (channel, latest).
     older: HashMap<(String, String), HistoryPage>,
-    /// `history_before` calls as "channel latest".
+    /// `history_range` calls as "channel latest".
     older_calls: Arc<Mutex<Vec<String>>>,
     /// Pages here win over `history`.
     history_now: Arc<Mutex<HashMap<String, HistoryPage>>>,

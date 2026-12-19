@@ -1,9 +1,11 @@
 //! The title bar search field, its hints and the results view. Headless, on demo data.
 
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{Command, DemoWorkspace, SearchStatus, Source};
-use std::time::{Duration, Instant};
+
+mod support;
+use support::{focused_key, has_key, press, settle, type_text, wait};
 
 fn runtime() -> Runtime<State> {
     let mut state = State::new(
@@ -23,47 +25,8 @@ fn runtime() -> Runtime<State> {
     rt
 }
 
-fn press(rt: &mut Runtime<State>, key: Key, mods: Mods) {
-    rt.key(KeyEvent { key, mods });
-    rt.frame(1.0 / 60.0);
-}
-
 fn cmd(rt: &mut Runtime<State>, c: char) {
     press(rt, Key::Command(c), Mods::CMD);
-}
-
-fn type_text(rt: &mut Runtime<State>, s: &str) {
-    press(rt, Key::Text(s.into()), Mods::NONE);
-}
-
-fn settle(rt: &mut Runtime<State>) {
-    for _ in 0..20 {
-        rt.frame(0.05);
-    }
-}
-
-fn has_key(rt: &Runtime<State>, k: &str) -> bool {
-    rt.elements()
-        .into_iter()
-        .any(|e| e.key.as_deref() == Some(k) && !e.exiting)
-}
-
-fn focused_key(rt: &Runtime<State>) -> Option<String> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.focused)
-        .and_then(|e| e.key)
-}
-
-fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !done(&rt.state) {
-        assert!(Instant::now() < deadline, "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(10));
-        rt.state.refresh();
-    }
-    rt.invalidate();
-    settle(rt);
 }
 
 fn searches(rt: &Runtime<State>) -> Vec<(String, u32)> {

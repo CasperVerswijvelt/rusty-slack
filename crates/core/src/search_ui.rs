@@ -61,6 +61,16 @@ impl ViewState {
             None => String::new(),
         }
     }
+
+    /// The list of a jumped window shows its end (`at_end`) with newer messages on Slack: the
+    /// channel and its last loaded ts to load newer for, unless that page was `asked` already.
+    pub fn wants_newer(&self, at_end: bool, asked: Option<&str>) -> Option<(String, String)> {
+        let last = self.messages.last()?.ts.as_str();
+        if !(at_end && self.has_newer) || asked == Some(last) {
+            return None;
+        }
+        Some((self.selected.clone()?, last.to_owned()))
+    }
 }
 
 /// `name`, in quotes when it holds a space.
@@ -268,6 +278,43 @@ mod tests {
             }],
             ..ViewState::default()
         }
+    }
+
+    #[test]
+    fn wants_newer_asks_once_per_page() {
+        let msg = |ts: &str| crate::view::MessageRow {
+            ts: ts.into(),
+            author: String::new(),
+            time_label: String::new(),
+            day_separator: None,
+            show_header: true,
+            spans: vec![],
+            edited: false,
+            reply_count: 0,
+            reactions: vec![],
+            avatar: None,
+            files: vec![],
+            is_own: false,
+            edit_text: None,
+            broadcast: false,
+            thread_ts: None,
+            new_divider: false,
+            send_state: crate::SendState::Sent,
+            local_id: None,
+        };
+        let mut v = view("C1");
+        v.has_newer = true;
+        v.messages = vec![msg("1.0").into(), msg("2.0").into()];
+        let want = Some(("C1".to_string(), "2.0".to_string()));
+        assert_eq!(v.wants_newer(true, None), want);
+        assert_eq!(v.wants_newer(false, None), None, "not at the end");
+        assert_eq!(v.wants_newer(true, Some("2.0")), None, "page asked");
+        assert_eq!(v.wants_newer(true, Some("1.0")), want, "a new page");
+        v.has_newer = false;
+        assert_eq!(v.wants_newer(true, None), None);
+        v.has_newer = true;
+        v.messages.clear();
+        assert_eq!(v.wants_newer(true, None), None);
     }
 
     #[test]

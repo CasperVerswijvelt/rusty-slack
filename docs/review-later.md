@@ -152,7 +152,7 @@ Agents never touched your workspace, so everything live below is unverified agai
 1. Search with modifiers (`in:`, `from:`, `before:`, `has:`, quotes, `-`); Cmd+F, Cmd+G and Esc.
 2. Jump from a result, including one 500+ messages back with no gap (Slack's history order is unprobed; the code handles both orders). The 2 s highlight hold and fade, and thread to thread now fading through.
 3. Two workspaces with a real second sign-in: switch with Cmd+1..9 and Ctrl+Tab, sign out, notifications from both.
-4. Presence dots and the away ring.
+4. Presence dots and the away ring; after a fresh launch, an already-active DM peer shows its dot without any presence change.
 5. Typing both ways.
 6. A muted channel: dimmed, no notification.
 7. Windows and Linux smoke runs: build, sign in, store round-trip (`docs/platforms.md` lists what is unverified).

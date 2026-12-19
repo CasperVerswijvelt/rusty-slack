@@ -33,7 +33,7 @@ Demo data, no real account.
 - Presence dots and typing indicators
 - Windows and Linux builds (CI only, not yet run by hand)
 
-Coming: images, files, avatars, animated custom emoji, notifications, Cmd+K, drafts, zoom and themes (in progress).
+Coming: images, files, avatars and animated custom emoji.
 
 ## Tech stack
 

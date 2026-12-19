@@ -21,7 +21,7 @@ struct Fake {
     counts: Arc<Mutex<Counts>>,
     /// Latest pages by channel.
     history: Arc<Mutex<HashMap<String, HistoryPage>>>,
-    /// `history_before` answers by (channel, latest).
+    /// `history_range` answers by (channel, latest).
     older: HashMap<(String, String), HistoryPage>,
     /// One `replies` page per thread ts.
     threads: Arc<Mutex<HashMap<String, HistoryPage>>>,
@@ -1773,17 +1773,46 @@ fn sub(ids: &[&str]) -> OutFrame {
     }
 }
 
+fn query(ids: &[&str]) -> OutFrame {
+    OutFrame::PresenceQuery {
+        ids: ids.iter().map(|s| s.to_string()).collect(),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn presence_query_follows_each_sub() {
+    let (f, gw) = fake();
+    let out = f.out.clone();
+    let boot = f.boot.clone();
+    let r = start(f, gw).await;
+    assert_eq!(
+        frames(&out),
+        [sub(&[ME, "U1"]), query(&[ME, "U1"])],
+        "connect"
+    );
+    {
+        let mut b = boot.lock().unwrap();
+        b.ims.push(api_conv("D2", "", ApiKind::Im, Some("U3")));
+        b.is_open.push("D2".into());
+    }
+    r.send(Command::Refresh);
+    r.until(|v| has_row(v, "D2")).await;
+    r.settle().await;
+    let both = [ME, "U1", "U3"];
+    assert_eq!(frames(&out), [sub(&both), query(&both)], "DM change");
+}
+
 #[tokio::test(start_paused = true)]
 async fn presence_sub_sent_on_connect_with_dm_peers() {
     let (f, gw) = fake();
     let out = f.out.clone();
     let r = start(f, gw).await;
     // You and the DM peer; group DM members (U2) are not subscribed.
-    assert_eq!(frames(&out), [sub(&[ME, "U1"])]);
+    assert_eq!(frames(&out), [sub(&[ME, "U1"]), query(&[ME, "U1"])]);
     // Every new connection gets it again.
     reconnect(&r).await;
     r.settle().await;
-    assert_eq!(frames(&out), [sub(&[ME, "U1"])]);
+    assert_eq!(frames(&out), [sub(&[ME, "U1"]), query(&[ME, "U1"])]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -1805,7 +1834,10 @@ async fn presence_sub_resent_when_dm_opens() {
     r.send(Command::Refresh);
     r.until(|v| has_row(v, "D2")).await;
     r.settle().await;
-    assert_eq!(frames(&out), [sub(&[ME, "U1", "U3"])]);
+    assert_eq!(
+        frames(&out),
+        [sub(&[ME, "U1", "U3"]), query(&[ME, "U1", "U3"])]
+    );
 }
 
 #[tokio::test(start_paused = true)]

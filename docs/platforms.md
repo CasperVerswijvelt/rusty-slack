@@ -1,6 +1,6 @@
 # Platforms
 
-macOS is the platform the app is built and checked on. CI (`.github/workflows/ci.yml`) builds and tests every push to main on macOS, Windows and Linux with `scripts/gate full`. Nobody has run the app on Windows or Linux yet.
+macOS is the platform the app is built and checked on. CI (`.github/workflows/ci.yml`) builds and tests on macOS, Windows and Linux with `scripts/gate full`, on push to main, pull requests and workflow_dispatch. Nobody has run the app on Windows or Linux yet.
 
 Status words:
 - verified: run and checked on that platform.

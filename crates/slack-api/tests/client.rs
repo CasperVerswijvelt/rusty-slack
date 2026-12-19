@@ -635,30 +635,6 @@ async fn replies_parse_parent_and_replies() {
 }
 
 #[tokio::test]
-async fn history_before_sends_latest_and_not_inclusive() {
-    let server = MockServer::start().await;
-    Mock::given(path("/api/conversations.history"))
-        .and(body_string_contains("channel=C0GENERAL"))
-        .and(body_string_contains("latest=1700000100.000100"))
-        .and(body_string_contains("limit=50"))
-        .and(body_string_contains("inclusive=false"))
-        .respond_with(ok_json("history.json"))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    let page = client(&server)
-        .history_before("C0GENERAL", "1700000100.000100", 50)
-        .await
-        .unwrap();
-    assert_eq!(page.messages.len(), 4);
-    let requests = server.received_requests().await.unwrap();
-    let body = String::from_utf8_lossy(&requests[0].body);
-    assert!(!body.contains("cursor"), "{body}");
-    assert!(!body.contains("oldest"), "{body}");
-}
-
-#[tokio::test]
 async fn message_parses_reactions_and_latest_reply() {
     let server = MockServer::start().await;
     Mock::given(path("/api/conversations.history"))
@@ -827,7 +803,6 @@ async fn error_and_debug_output_never_contain_token_or_cookie() {
             .await
             .unwrap_err(),
         c.replies("C0GENERAL", "1.0", 1, None).await.unwrap_err(),
-        c.history_before("C0GENERAL", "1.0", 1).await.unwrap_err(),
     ];
     assert!(matches!(errors[2], Error::Http(_)));
     assert!(matches!(errors[3], Error::Decode(_)));

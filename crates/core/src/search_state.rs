@@ -62,6 +62,11 @@ impl SearchView {
         }
     }
 
+    /// The header title: `Search results for "query"`.
+    pub fn title(&self) -> String {
+        format!("Search results for \"{}\"", self.query)
+    }
+
     /// The footer under the last result while a page loads.
     pub fn loading_more_label(&self) -> &'static str {
         "Loading more\u{2026}"
@@ -73,6 +78,11 @@ impl SearchView {
     pub fn wants_more(&self, at_end: bool, asked: Option<u32>) -> bool {
         at_end && self.status == SearchStatus::Done && self.has_more && asked != Some(self.page + 1)
     }
+}
+
+/// The title bar field's placeholder: "Search Acme", or "Search" without a workspace name.
+pub fn search_placeholder(workspace: &str) -> String {
+    format!("Search {workspace}").trim_end().to_owned()
 }
 
 /// `n` with thousands separated by commas (en-US).
@@ -536,6 +546,21 @@ mod tests {
         v.status = SearchStatus::Done;
         v.has_more = false;
         assert!(!v.wants_more(true, None));
+    }
+
+    #[test]
+    fn title_and_placeholder() {
+        let v = SearchView {
+            query: "in:#dev ship".into(),
+            status: SearchStatus::Done,
+            total: 0,
+            has_more: false,
+            page: 1,
+            rows: Arc::default(),
+        };
+        assert_eq!(v.title(), "Search results for \"in:#dev ship\"");
+        assert_eq!(search_placeholder("Acme"), "Search Acme");
+        assert_eq!(search_placeholder(""), "Search");
     }
 
     #[test]

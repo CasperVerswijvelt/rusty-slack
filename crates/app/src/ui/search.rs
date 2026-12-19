@@ -17,7 +17,7 @@ use rune::{
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::{
     Command, HINT_LIMIT, HintKind, SearchHint, SearchRow, SearchStatus, SearchView, initial,
-    search_hints,
+    search_hints, search_placeholder,
 };
 use std::borrow::Cow;
 
@@ -207,12 +207,12 @@ pub(super) fn title_field(s: &State, t: &Theme) -> El {
     } else {
         (t.title_search_bg, t.title_search_text, t.title_search_hint)
     };
-    let placeholder = format!("Search {}", s.view.workspace_name);
+    let placeholder = search_placeholder(&s.view.workspace_name);
     let field = text_input(&s.search.field, TextStyle::new(SIDEBAR_FONT, 400.0))
         .key(FIELD_KEY)
         .grow(1.0)
         .color(ink)
-        .placeholder(placeholder.trim_end(), hint)
+        .placeholder(&placeholder, hint)
         .no_focus_ring()
         .label("Search")
         .on_edit_opt(edit_access_opt(|s: &mut State| Some(&mut s.search.field)))
@@ -343,7 +343,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         .px(CHANNEL_TITLE_INSET)
         .gap(SEARCH_HEADER_GAP)
         .child(
-            text(format!("Search results for \"{}\"", v.query))
+            text(v.title())
                 .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))
                 .color(t.text_strong)
                 .truncate()
