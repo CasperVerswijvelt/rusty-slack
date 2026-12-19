@@ -61,7 +61,21 @@ fn header(s: &State, t: &Theme) -> El {
             s.tile_pressed(active)
         }),
     );
-    let compose = clickable(
+    let compose = compose_button(t);
+    row()
+        .key("sidebar-header")
+        .w_full()
+        .h(WORKSPACE_HEADER_H)
+        .center_y()
+        .pr(COMPOSE_PAD_R)
+        .child(name)
+        .child(spacer())
+        .child(compose)
+}
+
+/// The compose icon (Cmd+N) of the sidebar header and of a side list's header.
+pub(super) fn compose_button(t: &Theme) -> El {
+    clickable(
         row()
             .key("sidebar-compose")
             .role("button")
@@ -72,16 +86,7 @@ fn header(s: &State, t: &Theme) -> El {
             .child(icon(&icons::COMPOSE, COMPOSE_ICON_SIZE).color(t.sidebar_text_unread)),
         t.hover_sidebar,
         Some(|s: &mut State, tx: &mut Tx| s.open_new_message(tx)),
-    );
-    row()
-        .key("sidebar-header")
-        .w_full()
-        .h(WORKSPACE_HEADER_H)
-        .center_y()
-        .pr(COMPOSE_PAD_R)
-        .child(name)
-        .child(spacer())
-        .child(compose)
+    )
 }
 
 /// The sections, in their own scroll container so the header stays fixed.
@@ -110,8 +115,7 @@ fn rows(s: &State, t: &Theme) -> El {
                 ),
         );
     }
-    // A view covers the conversation: its row does not look selected.
-    let selected = v.selected.as_deref().filter(|_| v.view.is_none());
+    let selected = s.selected_row();
     list.children(top_group(s, t))
         .children(v.sections.iter().map(|sec| section(s, sec, selected, t)))
 }

@@ -1,6 +1,7 @@
 //! The hover toolbar of a message row and its More menu (slack-ui.md "Message hover toolbar").
-//! The toolbar is part of every sent row and shown by the row's hover group: hovering changes no
-//! state and rebuilds no row. It appears at once and fades out over `Motion::SHORT`.
+//! The toolbar is built only for the row last hovered (`State::hover_msg`), the focused row and a
+//! row whose menu or picker is open, and shown by the row's hover group. It appears at once and
+//! fades out over `Motion::SHORT`.
 
 use super::{
     Pane, State,
@@ -34,6 +35,17 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
         return None;
     }
     let ts = m.ts.clone();
+    // Built for the hovered or focused row, or one with its menu or picker open: every row
+    // building a hidden toolbar costs about 40% of a scroll frame.
+    let picking = s.picker.as_ref().is_some_and(|p| p.is_for(pane, &ts));
+    let open = s.menu_is_for(pane, &ts);
+    let hovered = s
+        .hover_msg
+        .as_ref()
+        .is_some_and(|(p, t)| *p == pane && *t == ts);
+    if !(hovered || picking || open || s.is_message_focused(pane, &ts)) {
+        return None;
+    }
     let pre = pane.prefix();
     let button = |key: String, label: &'static str, glyph: &'static Icon, ink: Color| {
         row()
@@ -99,7 +111,6 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
             }),
         ));
     }
-    let open = s.menu_is_for(pane, &ts);
     let saved = m.saved;
     let (label, glyph) = if saved {
         ("Remove from Later", &icons::BOOKMARK_FILLED)
@@ -137,7 +148,6 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
         }),
     ));
     // Kept while its picker is open.
-    let picking = s.picker.as_ref().is_some_and(|p| p.is_for(pane, &ts));
     if open || picking || s.is_message_focused(pane, &ts) {
         group = group.group_opacity(1.0, 1.0);
     }
@@ -149,9 +159,10 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
 /// right edges line up; the gap is the old one from the More button less the toolbar padding.
 fn more_menu(s: &State, pane: Pane, ts: &str) -> Menu {
     let channel = s.pane_channel(pane).unwrap_or_default().to_string();
+    let reminder = s.message_in(pane, ts).is_some_and(|m| m.reminder);
     let mut items = vec![
         Item::new("menu-remind", "Remind me about this")
-            .submenu(remind_items(s, &channel, ts, false)),
+            .submenu(remind_items(s, &channel, ts, reminder)),
         save_item(&channel, ts, s.is_saved(pane, ts)),
     ];
     if pane == Pane::Channel {

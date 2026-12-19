@@ -171,12 +171,14 @@ Taken while Casper was away, one heading per task of the backlog phase.
 
 ## Phase 5 defaults
 
+- Phase 5 · Hover toolbar built only for the hovered or focused row (alternative: build hidden on every row, as before; cost: about 40% slower scroll frames). Changing later: one function in message_actions.rs.
+
 ### Plan defaults (D1 to D21)
 
 D21 is under "DMs and Activity views (T10)" below.
 
 - Phase 5 · D1 Sections use the web-only `users.channelSections.*`; a list call that fails or parses to nothing falls back to the built-in Channels and Direct messages sections, and writes then fail with an error toast · alt: local-only sections · cost: lenient parsers, and a wrong shape shows the fallback.
-- Phase 5 · D2 Collapse state is client-local, per workspace, in the core settings and cache (no API found) · alt: a guessed `is_collapsed` on `set` · cost: collapse does not sync between devices, and a cache schema bump resets it.
+- Phase 5 · D2 Collapse state is client-local, per workspace, in the store's cache table `collapsed` (no API found) · alt: a guessed `is_collapsed` on `set` · cost: collapse does not sync between devices, and a cache schema bump resets it.
 - Phase 5 · D3 Sort is one sidebar-wide `channel_sort` pref written with `users.prefs.set`: Alphabetical (`default`) and Recent activity (`recent`); `priority` and `recent_dms` read as Recent activity; DMs always sort by recent activity · alt: per-section sort in the `channel_sections` pref · cost: one parser.
 - Phase 5 · D4 Sections are not reordered (no API found); order is the API's linked list, unknown sections after · alt: guess `next_channel_section_id` on `set` · cost: a menu entry later.
 - Phase 5 · D5 Starred is the `stars` section; star and unstar move the channel with `channels.bulkUpdate`, an unstarred channel back to Channels (a DM to Direct messages) · alt: a separate star flag · cost: none.

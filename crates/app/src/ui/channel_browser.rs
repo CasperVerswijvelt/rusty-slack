@@ -39,7 +39,7 @@ const MAX_H: f32 = 720.0;
 const LIST_PAD_B: f32 = 12.0;
 const ROW_H: f32 = 56.0;
 const PAD: f32 = 20.0;
-const FIELD_H: f32 = 34.0;
+const FIELD_H: f32 = 36.0;
 const ROW_FONT: f32 = 15.0;
 const META_FONT: f32 = 12.5;
 const PLACEHOLDER_ROWS: usize = 5;
@@ -263,7 +263,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
             // The field keeps the focus a modal gives its first control.
             .focusable(false),
         );
-    let field = text_input(&b.query, TextStyle::new(MODAL_BODY_FONT + z(3.0), 400.0))
+    let field = text_input(&b.query, TextStyle::new(ROW_FONT, 400.0))
         .key(INPUT_KEY)
         .grow(1.0)
         .color(t.text_body)

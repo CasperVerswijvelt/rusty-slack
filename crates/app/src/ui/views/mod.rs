@@ -96,7 +96,7 @@ impl State {
         }
         let Some(data) = self.view.view.clone() else {
             let activity = matches!(self.side_kind(), Some(ViewKind::Activity(_)));
-            if !activity || self.composer_busy() {
+            if !activity || self.composer_busy() || self.focused().is_some() {
                 return false;
             }
             let used = self.activity_key(ev, tx);

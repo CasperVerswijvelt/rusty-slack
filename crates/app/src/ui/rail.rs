@@ -324,6 +324,8 @@ fn item(
 ) -> El {
     let mut tile = el()
         .key(format!("rail-tile-{label}"))
+        .role("button")
+        .label(label)
         .w(RAIL_TILE_W)
         .h(RAIL_TILE_H)
         .radius(RAIL_TILE_RADIUS)
@@ -341,6 +343,8 @@ fn item(
         ));
     }
     let mut name = text(label)
+        .role("button")
+        .label(label)
         .font(TextStyle::new(RAIL_LABEL_FONT, 400.0))
         .color(t.sidebar_selected_text);
     if !selected {

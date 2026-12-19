@@ -22,6 +22,9 @@ use std::sync::Arc;
 /// The field's inset on both sides: the "#" and the counter sit this far in.
 const FIELD_INSET: f32 = 12.0;
 
+/// Space between the name field and a toggle ("Make private").
+const TOGGLE_GAP: f32 = 20.0;
+
 /// Key of the text field: focused on open.
 pub(super) const INPUT_KEY: &str = "form-input";
 
@@ -206,6 +209,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             },
         )
         .center_y()
+        .focus_within_ring(z(0.8), 0.0, t.accent_blue)
         .children(f.spec.hash.then(|| {
             text("#")
                 .font(TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
@@ -228,7 +232,8 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         );
     }
     if let Some(label) = &f.spec.toggle {
-        body = body.child(toggle_row(label, f.on, t));
+        // 20 px under the field (the body's gap is part of it).
+        body = body.child(toggle_row(label, f.on, t).pt(TOGGLE_GAP - z(6.0)));
     }
     if let Some(note) = &f.spec.toggle_note {
         body = body.child(

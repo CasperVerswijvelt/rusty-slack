@@ -274,3 +274,42 @@ fn side_list_keeps_conversation_open() {
     press(&mut rt, Key::Escape, Mods::NONE);
     assert_eq!(rt.state.sent_commands(), [Command::MarkRead { channel }]);
 }
+
+#[test]
+fn activity_keys_yield_to_a_focused_message() {
+    let mut rt = open_activity();
+    // Focus the composer, then Up focuses the newest message.
+    rt.click("composer");
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    let newest = rt.state.focused_message().map(str::to_string);
+    assert!(newest.is_some(), "a message has the focus");
+    rt.state.record_commands();
+    press(&mut rt, Key::Up, Mods::NONE);
+    assert_ne!(rt.state.focused_message().map(str::to_string), newest);
+    assert!(rt.state.focused_message().is_some());
+    // Enter and C are the message's, not the list's.
+    press(&mut rt, Key::Text("c".into()), Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert!(
+        !rt.state.sent_commands().iter().any(|c| matches!(
+            c,
+            Command::ActivityClear { .. } | Command::OpenActivityItem { .. }
+        )),
+        "{:?}",
+        rt.state.sent_commands()
+    );
+}
+
+#[test]
+fn activity_down_then_enter_opens_the_focused_item() {
+    let mut rt = open_activity();
+    let (second, _) = items(&rt)[1].clone();
+    press(&mut rt, Key::Down, Mods::NONE);
+    rt.state.record_commands();
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(
+        rt.state.sent_commands(),
+        [Command::OpenActivityItem { key: second }]
+    );
+}

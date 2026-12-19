@@ -246,7 +246,7 @@ impl State {
     /// The focused item: its key while it is there, else the one now at its index.
     fn focused_item(&self, list: &ActivityList) -> Option<usize> {
         let at = self
-            .view_ui
+            .side_ui
             .focus_id
             .as_ref()
             .and_then(|id| list.items.iter().position(|i| i.key == *id))

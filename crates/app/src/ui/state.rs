@@ -33,6 +33,9 @@ pub struct WsUi {
     /// The message with keyboard focus: `(pane, composer id of the pane's conversation, ts)`.
     /// See [`State::focused_message`].
     pub(super) msg_focus: Option<(Pane, String, String)>,
+    /// The last message row the pointer entered: only it builds its hover toolbar, which the
+    /// row's hover group shows and hides (`message_actions::toolbar`).
+    pub(super) hover_msg: Option<(Pane, String)>,
     /// The emoji picker, while one is open.
     pub(super) picker: Option<emoji_picker::Picker>,
     /// The open popover menu (a message's More menu, later the row menus).
@@ -85,6 +88,7 @@ impl WsUi {
             composers: HashMap::new(),
             editing: None,
             msg_focus: None,
+            hover_msg: None,
             picker: None,
             menu: None,
             form: None,

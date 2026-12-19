@@ -371,11 +371,10 @@ fn delete_asks_to_confirm() {
 fn edit_and_delete_only_on_own_messages() {
     let (mut rt, rows) = demo_runtime();
     // Someone else's row has Reply, Add reaction and More, but its menu has no Edit or Delete.
+    hover(&mut rt, &rows.other);
     assert!(has_key(&rt, &format!("reply-{}", rows.other)));
     assert!(has_key(&rt, &format!("react-{}", rows.other)));
     assert!(has_key(&rt, &format!("more-{}", rows.other)));
-    assert!(has_key(&rt, &format!("more-{}", rows.own)));
-    hover(&mut rt, &rows.other);
     rt.click(&format!("more-{}", rows.other));
     settle(&mut rt);
     assert!(has_key(&rt, "menu-save") && has_key(&rt, "menu-remind"));
@@ -416,10 +415,7 @@ fn toolbar_shows_on_hover_and_fades_out() {
     let (mut rt, rows) = demo_runtime();
     let toolbar = format!("actions-{}", rows.other);
     settle(&mut rt);
-    assert!(
-        info(&rt, &toolbar).unwrap().opacity < 0.01,
-        "hidden at rest"
-    );
+    assert!(info(&rt, &toolbar).is_none(), "not built at rest");
 
     hover(&mut rt, &rows.other);
     rt.frame(1.0 / 60.0);

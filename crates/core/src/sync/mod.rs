@@ -23,6 +23,7 @@ use crate::search_state::SearchView;
 use crate::typing::TypingEntry;
 use crate::view::{ChannelKind, MessageRow, SidebarSection, ThreadView};
 use crate::window;
+pub use channels::MPIM_MAX;
 pub(crate) use history::{fetch_history, fetch_thread, open_latest, open_thread};
 pub(crate) use later::on_event as on_saved_event;
 pub use launch::team_media_dir;

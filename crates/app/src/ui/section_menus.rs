@@ -88,7 +88,10 @@ impl State {
             let mut sub: Vec<Item> = view
                 .sections
                 .iter()
-                .filter(|sec| sec.kind == SectionKind::Custom && sec.id != current)
+                .filter(|sec| {
+                    (sec.kind == SectionKind::Custom || sec.kind == row.default_section())
+                        && sec.id != current
+                })
                 .map(|sec| {
                     let (c, section) = (channel.clone(), sec.id.clone());
                     Item::new(format!("row-menu-section-{}", sec.id), sec.title.clone()).on(

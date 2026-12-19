@@ -19,7 +19,7 @@ const BROWSE_PAGE: u32 = 200;
 /// Most `conversations.list` pages per run (D14).
 const BROWSE_PAGES: usize = 10;
 /// Most other people in a group DM (`conversations.open`).
-const MPIM_MAX: usize = 8;
+pub const MPIM_MAX: usize = 8;
 const NAME_TAKEN: &str = "That name is already taken by a channel, username, or user group.";
 
 /// The channel and new message commands; others are not sent here.

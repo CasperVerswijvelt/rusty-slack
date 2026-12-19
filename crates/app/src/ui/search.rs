@@ -380,7 +380,8 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
                     .grow(1.0)
                     .min_h(0.0)
                     .frame_motion(Motion::size(Motion::MEDIUM)),
-            ),
+            )
+            .child(super::toast::slot(s, t, None)),
     )
 }
 

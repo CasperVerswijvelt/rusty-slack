@@ -5,7 +5,7 @@ mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::{State, theme};
 use slack_core::Command;
-use support::{count, demo_runtime_keys, focused_key, has_text, info, press, settle, wait};
+use support::{count, demo_runtime_keys, focused_key, has_text, hover, info, press, settle, wait};
 
 fn pane_width(rt: &Runtime<State>) -> f32 {
     info(rt, "inspector-pane").map_or(0.0, |e| e.rect[2])
@@ -51,11 +51,7 @@ fn reply_in_thread_on_broadcast_opens_the_parent_thread() {
         .clone();
     let parent = row.thread_ts.clone().expect("the parent's ts");
     assert_ne!(parent, row.ts);
-    let r = info(&rt, &format!("actions-{}", row.ts))
-        .expect("toolbar")
-        .rect;
-    rt.pointer_move(r[0] + 1.0, r[1] + r[3] / 2.0);
-    rt.frame(1.0 / 60.0);
+    hover(&mut rt, &row.ts);
     rt.click(&format!("reply-{}", row.ts));
     assert_eq!(
         rt.state.sent_commands().last(),

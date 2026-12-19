@@ -5,7 +5,7 @@
 
 use super::{State, activity, dms, later, retry_button};
 use crate::ui::{clickable::clickable, switcher, theme::*};
-use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, text};
+use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, spacer, text};
 use slack_core::{ViewKind, ViewStatus};
 
 /// The side list's column; `None` while the channel sidebar shows (or for a list not drawn yet).
@@ -26,13 +26,16 @@ pub(in crate::ui) fn column(s: &State, t: &Theme) -> Option<El> {
         .w_full()
         .h(WORKSPACE_HEADER_H)
         .center_y()
-        .px(WORKSPACE_NAME_INSET - SIDEBAR_MARGIN)
+        .pl(WORKSPACE_NAME_INSET - SIDEBAR_MARGIN)
+        .pr(COMPOSE_PAD_R)
         .child(
             text(title)
                 .font(TextStyle::new(WORKSPACE_NAME_FONT, 700.0))
                 .color(t.sidebar_text_unread)
                 .truncate(),
-        );
+        )
+        .child(spacer())
+        .child(crate::ui::sidebar::compose_button(t));
     let content = col()
         .w_full()
         .h_full()

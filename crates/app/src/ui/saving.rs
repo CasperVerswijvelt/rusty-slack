@@ -78,7 +78,12 @@ pub(super) fn remind_menu(s: &State, pane: Pane, channel: &str, ts: &str) -> Men
             placement: Placement::BottomEnd,
             gap: MENU_GAP - TOOLBAR_PAD,
         },
-        remind_items(s, channel, ts, false),
+        remind_items(
+            s,
+            channel,
+            ts,
+            s.message_in(pane, ts).is_some_and(|m| m.reminder),
+        ),
     )
     .owned_by(pane, ts)
 }

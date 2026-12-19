@@ -8,6 +8,9 @@ use crate::view_sidebar::channel_row;
 use crate::views::ViewStatus;
 use slack_store::MessageRecord;
 use std::collections::{HashMap, HashSet};
+
+/// The open saved messages by channel, then ts; the value says whether a reminder is set.
+pub type OpenSet = HashMap<String, HashMap<String, bool>>;
 use std::sync::Arc;
 
 /// One saved message of the Later view, ready to draw.
@@ -88,7 +91,7 @@ impl Entry {
 pub(crate) struct Saved {
     entries: Vec<Entry>,
     /// The open (not completed) items by channel, then ts: what rows show as saved.
-    open: HashMap<String, HashSet<String>>,
+    open: OpenSet,
     /// Bumped when `open` changes: rows are built again ([`crate::rows::RowKey`]).
     pub generation: u64,
     pub state: ViewStatus,
@@ -105,7 +108,7 @@ pub(crate) struct Saved {
 }
 
 impl Saved {
-    pub fn open(&self) -> &HashMap<String, HashSet<String>> {
+    pub fn open(&self) -> &OpenSet {
         &self.open
     }
 
@@ -148,11 +151,11 @@ impl Saved {
 
     /// Rebuilds the open set; bumps the generation when it changed.
     fn reindex(&mut self) {
-        let mut open: HashMap<String, HashSet<String>> = HashMap::new();
+        let mut open = OpenSet::new();
         for e in self.entries.iter().filter(|e| e.completed.is_none()) {
             open.entry(e.channel.clone())
                 .or_default()
-                .insert(e.ts.clone());
+                .insert(e.ts.clone(), e.due.is_some());
         }
         if open != self.open {
             self.open = open;
@@ -255,6 +258,22 @@ impl Model {
 mod tests {
     use super::*;
     use crate::mrkdwn::{TextStyle, emoji_ref};
+
+    #[test]
+    fn open_set_tracks_reminders() {
+        let mut s = Saved::default();
+        s.set_all(vec![
+            new_entry("C1", "1.0", 10, Some(99)),
+            new_entry("C1", "2.0", 10, None),
+        ]);
+        assert!(s.open()["C1"]["1.0"]);
+        assert!(!s.open()["C1"]["2.0"]);
+        let gen_before = s.generation;
+        // Clearing a reminder keeps it saved and rebuilds the rows.
+        s.set("C1", "1.0", Some(new_entry("C1", "1.0", 10, None)));
+        assert!(!s.open()["C1"]["1.0"]);
+        assert!(s.generation > gen_before);
+    }
 
     #[test]
     fn plain_line_reads_spans_as_one_line() {

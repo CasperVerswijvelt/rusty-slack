@@ -10,29 +10,32 @@ use rune::{
     text_input,
 };
 use rune_kit::{FloatingPlacement, Placement};
-use slack_core::{Command, PersonRow, initial};
+use slack_core::{Command, MPIM_MAX, MediaKey, PersonRow, initial};
 
 /// Key of the To field's text input: focused on open.
 pub(super) const TO_KEY: &str = "new-message-to";
 /// Key of the To box, which the dropdown hangs under.
 const BOX_KEY: &str = "new-message-box";
-/// The most people in a group DM besides you (`conversations.open`).
-pub(super) const MAX_PEOPLE: usize = 8;
 
 const TITLE: &str = "New message";
 const HINT_TITLE: &str = "Start a conversation";
 const HINT: &str = "Type a name to find people you've talked to before. People you've never \
                     talked to can't be found here yet.";
 
-const ROW_H: f32 = 44.0;
+/// The To row's side inset; the dropdown starts at it too.
+const INSET: f32 = 16.0;
+/// Space above and below the To field, inside the row.
+const ROW_PAD_Y: f32 = 12.0;
 const CHIP_H: f32 = 24.0;
-const DROPDOWN_W: f32 = 380.0;
+const CHIP_AVATAR: f32 = 20.0;
+const CHIP_RADIUS: f32 = 4.0;
 const AVATAR: f32 = 28.0;
 
 /// One picked person.
 struct Chip {
     id: String,
     name: String,
+    avatar: Option<MediaKey>,
 }
 
 /// The open pane.
@@ -43,6 +46,8 @@ pub(super) struct NewMessage {
     selected: usize,
     /// The composer's text: dropped when the pane closes.
     pub(super) text: TextEdit,
+    /// The To field's width in window points, as laid out: the dropdown is as wide.
+    field_w: f32,
 }
 
 impl NewMessage {
@@ -91,9 +96,19 @@ impl State {
                 chips: Vec::new(),
                 selected: 0,
                 text: TextEdit::default(),
+                field_w: 0.0,
             });
         }
         tx.focus(TO_KEY, true);
+    }
+
+    /// The conversation whose sidebar row looks selected: none while a view or the New message
+    /// pane covers the conversation.
+    pub(super) fn selected_row(&self) -> Option<&str> {
+        let v = self.view_state();
+        v.selected
+            .as_deref()
+            .filter(|_| v.view.is_none() && self.new_msg.is_none())
     }
 
     /// Closes the pane, its draft dropped; the open conversation's composer gets the focus.
@@ -108,7 +123,7 @@ impl State {
         let Some(n) = self.new_msg.as_ref() else {
             return Vec::new();
         };
-        if n.to.text.trim().is_empty() || n.chips.len() >= MAX_PEOPLE {
+        if n.to.text.trim().is_empty() || n.chips.len() >= MPIM_MAX {
             return Vec::new();
         }
         self.view
@@ -146,12 +161,13 @@ impl State {
         let Some(n) = &mut self.new_msg else {
             return;
         };
-        if n.chips.len() >= MAX_PEOPLE || n.chips.iter().any(|c| c.id == person.id) {
+        if n.chips.len() >= MPIM_MAX || n.chips.iter().any(|c| c.id == person.id) {
             return;
         }
         n.chips.push(Chip {
             id: person.id.clone(),
             name: person.name.clone(),
+            avatar: person.avatar.clone(),
         });
         n.to.clear();
         n.selected = 0;
@@ -229,7 +245,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
                 .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))
                 .color(t.text_strong),
         );
-    let chips = n.chips.iter().map(|c| chip(c, t));
+    let chips = n.chips.iter().map(|c| chip(s, c, t));
     let field = text_input(&n.to, TextStyle::new(BODY_FONT, 400.0))
         .key(TO_KEY)
         .min_w(z(140.0))
@@ -269,31 +285,36 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             true
         })
         .on_submit(|s: &mut State, tx: &mut Tx| s.field_enter(tx));
-    let to = row()
-        .key(BOX_KEY)
-        .w_full()
-        .min_h(ROW_H)
-        .px(CHANNEL_TITLE_INSET)
-        .py(z(8.0))
-        .gap(z(8.0))
-        .items_start()
-        .child(
-            row().h(CHIP_H).center_y().child(
-                text("To:")
-                    .font(TextStyle::new(BODY_FONT, 700.0))
-                    .color(t.text_strong),
+    let to = row().w_full().px(INSET).py(ROW_PAD_Y).child(
+        row()
+            .key(BOX_KEY)
+            .on_layout(|s: &mut State, r: [f32; 4]| {
+                if let Some(n) = s.new_msg.as_mut() {
+                    n.field_w = r[2];
+                }
+            })
+            .w_full()
+            .min_h(CHIP_H)
+            .gap(z(8.0))
+            .items_start()
+            .child(
+                row().h(CHIP_H).center_y().child(
+                    text("To:")
+                        .font(TextStyle::new(BODY_FONT, 700.0))
+                        .color(t.text_strong),
+                ),
+            )
+            .child(
+                row()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(z(6.0))
+                    .flex_wrap()
+                    .items_start()
+                    .children(chips)
+                    .child(row().h(CHIP_H).grow(1.0).center_y().child(field)),
             ),
-        )
-        .child(
-            row()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(z(6.0))
-                .flex_wrap()
-                .items_start()
-                .children(chips)
-                .child(row().h(CHIP_H).grow(1.0).center_y().child(field)),
-        );
+    );
     let hint = (n.chips.is_empty() && n.to.text.is_empty()).then(|| {
         col()
             .key("new-message-hint")
@@ -323,7 +344,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             .child(header)
             .child(el().w_full().h(HAIRLINE).fill(t.divider))
             .child(to)
-            .child(el().w_full().h(HAIRLINE).fill(t.divider))
+            .child(el().w_full().h(1.0).fill(t.divider))
             .child(
                 col()
                     .key("new-message-body")
@@ -332,22 +353,32 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
                     .min_h(0.0)
                     .children(hint),
             )
-            .children(composer::new_message_view(s, t)),
+            .children(composer::new_message_view(s, t))
+            .child(super::toast::slot(s, t, Some("composer"))),
     )
 }
 
 /// A picked person: name and a remove button.
-fn chip(c: &Chip, t: &Theme) -> El {
+fn chip(s: &State, c: &Chip, t: &Theme) -> El {
     let id = c.id.clone();
     row()
         .key(format!("new-chip-{}", c.id))
         .h(CHIP_H)
-        .pl(z(10.0))
+        .pl(z(2.0))
         .pr(z(4.0))
-        .gap(z(4.0))
-        .radius(CHIP_H / 2.0)
+        .gap(z(6.0))
+        .radius(CHIP_RADIUS)
         .fill(t.tile_bg)
         .center_y()
+        .child(avatar::tile(
+            s,
+            c.avatar.as_ref(),
+            initial(&c.name),
+            CHIP_AVATAR,
+            CHIP_RADIUS,
+            SECONDARY_FONT,
+            (t.badge_text, t.badge_bg),
+        ))
         .child(
             text(c.name.clone())
                 .font(TextStyle::new(BODY_FONT, 600.0))
@@ -381,11 +412,14 @@ pub(super) fn dropdown(s: &State, t: &Theme) -> Option<El> {
         .new_msg
         .as_ref()
         .map_or(0, |n| n.selected.min(rows.len() - 1));
+    // As wide as the field, which is laid out in window points; the overlay is in zoomed ones.
+    let width = s.new_msg.as_ref().map_or(0.0, |n| n.field_w)
+        / (f32::from(s.settings.zoom_percent) / 100.0);
     let mut surface = col()
         .key("new-message-dropdown")
         .role("listbox")
         .label("People")
-        .w(DROPDOWN_W)
+        .w(width)
         .padding(MENU_PAD)
         .radius(SEARCH_DROPDOWN_RADIUS)
         .fill(t.popup_bg)
@@ -395,7 +429,7 @@ pub(super) fn dropdown(s: &State, t: &Theme) -> Option<El> {
         surface = surface.child(person_row(s, p, i == selected, t));
     }
     let placed = FloatingPlacement::new(Placement::BottomStart)
-        .gap(SEARCH_DROPDOWN_GAP)
+        .gap(4.0)
         .apply(surface, BOX_KEY);
     Some(appear_now(placed))
 }

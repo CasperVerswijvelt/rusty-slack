@@ -46,7 +46,7 @@ pub(super) fn body(data: &ViewData, t: &Theme) -> (&'static str, El) {
 
 /// Avatar with its presence dot, the name and the time, then the last message. Bold when unread.
 fn line(s: &State, r: &DmRow, t: &Theme) -> El {
-    let selected = s.view_state().selected.as_deref() == Some(r.id.as_str());
+    let selected = s.selected_row() == Some(r.id.as_str());
     let label = match r.kind {
         ChannelKind::Mpim => r.member_count.to_string(),
         _ => initial(&r.name),

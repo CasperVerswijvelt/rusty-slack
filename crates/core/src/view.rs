@@ -7,7 +7,6 @@ use chrono::{DateTime, TimeZone};
 use slack_api::Presence;
 use slack_store::{ConversationKind, ConversationRecord, FileRecord, MessageRecord};
 use std::borrow::Borrow;
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +49,15 @@ impl ChannelRow {
         match self.kind {
             ChannelKind::Mpim => self.member_count.to_string(),
             _ => initial(&self.name),
+        }
+    }
+
+    /// The built-in section the conversation belongs in when it is in none of the user's own.
+    pub fn default_section(&self) -> crate::view_sidebar::SectionKind {
+        use crate::view_sidebar::SectionKind;
+        match self.kind {
+            ChannelKind::Channel | ChannelKind::PrivateChannel => SectionKind::Channels,
+            ChannelKind::Im | ChannelKind::Mpim => SectionKind::DirectMessages,
         }
     }
 
@@ -106,6 +114,8 @@ pub struct MessageRow {
     pub local_id: Option<u64>,
     /// Saved for later and not completed (D7): the toolbar shows Saved.
     pub saved: bool,
+    /// Saved with a reminder set (D7): the menus offer Remove reminder.
+    pub reminder: bool,
 }
 
 impl MessageRow {
@@ -199,7 +209,7 @@ pub struct RowContext<'a> {
     /// The cursor as it was when the conversation opened. `None`: no divider.
     pub read_cursor: Option<&'a str>,
     /// Saved messages (not completed), by channel then ts; `None`: none shows saved.
-    pub saved: Option<&'a HashMap<String, HashSet<String>>>,
+    pub saved: Option<&'a crate::saved::OpenSet>,
 }
 
 /// Mention badge text: the count, "99+" above 99.
@@ -362,6 +372,11 @@ pub(crate) fn build_row(
             .clone()
             .unwrap_or_else(|| "unknown".to_string()),
     };
+    let saved_entry = ctx
+        .saved
+        .and_then(|s| s.get(&m.channel))
+        .and_then(|t| t.get(&m.ts))
+        .copied();
     MessageRow {
         ts: m.ts.clone(),
         author,
@@ -395,9 +410,8 @@ pub(crate) fn build_row(
         new_divider,
         send_state: pending.map_or(SendState::Sent, |l| l.1),
         local_id: pending.map(|l| l.0),
-        saved: ctx
-            .saved
-            .is_some_and(|s| s.get(&m.channel).is_some_and(|t| t.contains(&m.ts))),
+        saved: saved_entry.is_some(),
+        reminder: saved_entry == Some(true),
     }
 }
 
@@ -617,6 +631,28 @@ mod tests {
         r.kind = ChannelKind::Channel;
         r.name = "general".into();
         assert!(!r.can_leave());
+    }
+
+    #[test]
+    fn default_section_follows_kind() {
+        use crate::view_sidebar::SectionKind;
+        let mut r = ChannelRow {
+            id: "C1".into(),
+            name: "random".into(),
+            kind: ChannelKind::PrivateChannel,
+            unread: false,
+            mentions: 0,
+            avatar: None,
+            has_draft: false,
+            member_count: 0,
+            muted: false,
+            presence: None,
+            collapsed_hidden: false,
+            starred: false,
+        };
+        assert_eq!(r.default_section(), SectionKind::Channels);
+        r.kind = ChannelKind::Mpim;
+        assert_eq!(r.default_section(), SectionKind::DirectMessages);
     }
 
     #[test]
