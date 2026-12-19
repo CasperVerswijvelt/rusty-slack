@@ -190,6 +190,22 @@ line_icon!(
     "rs-threads",
     r#"<path d="M3 5h12v8H8l-3 3v-3H3zM18 9h3v8h-2v3l-3-3H9v-2"/>"#
 );
+// Section headers at rest (Starred, Channels, custom); Direct messages uses `DMS`.
+line_icon!(
+    STAR,
+    "rs-star",
+    r#"<path d="m12 3.5 2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.4 9.8l6-.8z"/>"#
+);
+line_icon!(
+    CHANNELS,
+    "rs-channels",
+    r#"<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M10 7.5 8.5 16.5M15.5 7.5 14 16.5M7 10.5h10M6.5 13.5h10"/>"#
+);
+line_icon!(
+    FOLDER,
+    "rs-folder",
+    r#"<path d="M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4.5l2 2.5H19a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 19.5H5A1.5 1.5 0 0 1 3.5 18z"/>"#
+);
 line_icon!(
     BOOKMARK,
     "rs-bookmark",

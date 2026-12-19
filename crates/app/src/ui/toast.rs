@@ -4,13 +4,16 @@
 
 use super::{State, clickable::clickable, switcher::fade_in_out, theme::*};
 use rune::{El, TextStyle, Tx, row, text};
+use rune_kit::{FloatingPlacement, Placement};
 
 /// Key of the Undo button.
 pub(super) const UNDO_KEY: &str = "toast-undo";
 
 /// The strip the pill sits in: always there, empty while there is no toast, so the pill can
-/// fade out inside it. Pinned to the pane's bottom edge.
-pub(super) fn slot(s: &State, t: &Theme) -> El {
+/// fade out inside it. With a composer (`composer` is its key) the pill's bottom is `TOAST_GAP_ABOVE`
+/// above the composer's top, centred on it (so on the pane); without one it sits at the pane's
+/// bottom edge.
+pub(super) fn slot(s: &State, t: &Theme, composer: Option<&str>) -> El {
     let pill = s.view_state().toast.as_ref().map(|toast| {
         let mut pill = row()
             .key(format!("toast-{}", toast.seq))
@@ -21,6 +24,8 @@ pub(super) fn slot(s: &State, t: &Theme) -> El {
             .gap(TOAST_GAP)
             .radius(TOAST_H / 2.0)
             .fill(t.toast_bg)
+            .border(1.0, t.divider)
+            .shadow(6.0, 18.0, t.modal_shadow)
             .center_y()
             .child(
                 text(toast.text.clone())
@@ -40,9 +45,11 @@ pub(super) fn slot(s: &State, t: &Theme) -> El {
         }
         fade_in_out(pill)
     });
-    row()
-        .key("toast")
-        .pin(Some(0.0), None, Some(0.0), Some(TOAST_BOTTOM))
-        .center()
-        .children(pill)
+    let slot = row().key("toast").center().children(pill);
+    match composer {
+        Some(key) => FloatingPlacement::new(Placement::Top)
+            .gap(TOAST_GAP_ABOVE)
+            .apply(slot, key),
+        None => slot.pin(Some(0.0), None, Some(0.0), Some(TOAST_BOTTOM)),
+    }
 }

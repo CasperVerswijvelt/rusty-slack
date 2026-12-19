@@ -5,13 +5,14 @@ use super::{
     clickable::{DISABLED, clickable},
     icons,
     motion::Motion,
-    switcher::fade_through,
     theme::*,
 };
 use rune::{
     Color, El, Mods, ScrollSpec, TextStyle, Transition, Tx, col, el, icon, row, spacer, text,
 };
-use slack_core::{ChannelKind, ChannelRow, SidebarSection, Status, TopItem, ViewKind, badge_text};
+use slack_core::{
+    ChannelKind, ChannelRow, SectionKind, SidebarSection, Status, TopItem, ViewKind, badge_text,
+};
 
 const PLACEHOLDER_ROWS: usize = 10;
 
@@ -62,7 +63,7 @@ fn header(s: &State, t: &Theme) -> El {
             .key("sidebar-compose")
             .role("button")
             .label("New message")
-            .size(WORKSPACE_HEADER_H * 0.7, WORKSPACE_HEADER_H * 0.7)
+            .size(COMPOSE_ICON_SIZE, WORKSPACE_HEADER_H * 0.7)
             .radius(SIDEBAR_ROW_RADIUS)
             .center()
             .child(icon(&icons::COMPOSE, COMPOSE_ICON_SIZE).color(t.sidebar_text_unread)),
@@ -113,7 +114,7 @@ fn rows(s: &State, t: &Theme) -> El {
     )
 }
 
-/// Unreads, Threads and Later, then the divider. Disabled until their views are drawn (T9, T11).
+/// Unread messages, Threads and Later, then the divider. Disabled until their views are drawn (T9, T11).
 fn top_group(s: &State, t: &Theme) -> Vec<El> {
     let items = &s.view_state().top_items;
     if items.is_empty() {
@@ -124,7 +125,8 @@ fn top_group(s: &State, t: &Theme) -> Vec<El> {
         col()
             .key("sidebar-rule")
             .w_full()
-            .py(SIDEBAR_RULE_GAP)
+            .pt(SIDEBAR_RULE_GAP_ABOVE)
+            .pb(SIDEBAR_RULE_GAP_BELOW)
             .px(SIDEBAR_RULE_INSET)
             .child(
                 col()
@@ -144,11 +146,9 @@ fn top_item(item: &TopItem, t: &Theme) -> El {
         ViewKind::Later => ("later", &icons::BOOKMARK),
         _ => ("view", &icons::HOME),
     };
-    let color = if item.bold {
-        t.sidebar_text_unread
-    } else {
-        t.sidebar_text
-    };
+    // Disabled until their views are drawn: regular weight, the Threads and Later colour. The
+    // unread emphasis (`item.bold`) returns with the views.
+    let color = t.sidebar_text;
     let mut line = row()
         .key(format!("top-{slug}"))
         .role("button")
@@ -167,10 +167,7 @@ fn top_item(item: &TopItem, t: &Theme) -> El {
         )
         .child(
             text(item.title.clone())
-                .font(TextStyle::new(
-                    SIDEBAR_FONT,
-                    if item.bold { 700.0 } else { 400.0 },
-                ))
+                .font(TextStyle::new(SIDEBAR_FONT, 400.0))
                 .color(color)
                 .truncate(),
         )
@@ -220,7 +217,7 @@ fn section(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &Theme) -
         .key(format!("section-{}", sec.id))
         .w_full()
         .frame_motion(size)
-        .child(section_header(sec, t))
+        .child(section_header(s, sec, t))
         .child(
             col()
                 .key(format!("section-rows-{}", sec.id))
@@ -238,14 +235,24 @@ fn section(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &Theme) -
 
 /// Chevron and title. Click collapses or expands, Option-click does it for every section,
 /// right-click opens the header menu.
-fn section_header(sec: &SidebarSection, t: &Theme) -> El {
+fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
     let (id, collapsed) = (sec.id.clone(), sec.collapsed);
     let chevron = if collapsed {
         &icons::CHEVRON_RIGHT
     } else {
         &icons::CHEVRON_DOWN
     };
-    let line = row()
+    let glyph = match sec.kind {
+        SectionKind::Starred => &icons::STAR,
+        SectionKind::Channels => &icons::CHANNELS,
+        SectionKind::DirectMessages => &icons::DMS,
+        SectionKind::Custom | SectionKind::Other => &icons::FOLDER,
+    };
+    // The section's icon at rest, the caret on hover (and while its menu is open).
+    let menu_open = s.menu_target() == Some(sec.id.as_str());
+    let (rest, hover) = if menu_open { (0.0, 1.0) } else { (1.0, 0.0) };
+    let mut line = row()
+        .hover_group_pointer()
         .key(format!("section-header-{}", sec.id))
         .role("button")
         .label(sec.title.clone())
@@ -259,16 +266,26 @@ fn section_header(sec: &SidebarSection, t: &Theme) -> El {
             row()
                 .w(TOP_TEXT_INSET - SIDEBAR_ICON_INSET)
                 .center_y()
-                .child(fade_through(
-                    format!("section-chevron-{}-{collapsed}", sec.id),
-                    icon(chevron, SIDEBAR_ICON_SIZE).color(t.sidebar_text),
-                )),
+                .child(
+                    icon(glyph, SIDEBAR_ICON_SIZE)
+                        .color(t.sidebar_text)
+                        .group_opacity(rest, hover),
+                )
+                .child(
+                    icon(chevron, SIDEBAR_ICON_SIZE)
+                        .absolute(0.0, 0.0)
+                        .color(t.sidebar_text)
+                        .group_opacity(hover, rest),
+                ),
         )
         .child(
             text(sec.title.clone())
                 .font(TextStyle::new(SIDEBAR_FONT, 400.0))
                 .color(t.sidebar_text),
         );
+    if menu_open {
+        line = line.fill(t.hover_sidebar);
+    }
     let press_id = id.clone();
     let menu_id = id.clone();
     clickable(
@@ -355,10 +372,14 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
                 .truncate(),
         )
         .child(spacer());
+    // A row whose context menu is open keeps its hover fill.
     let hover = if selected {
         line = line.fill(t.sidebar_selected_bg);
         Color::TRANSPARENT
     } else {
+        if s.menu_target() == Some(r.id.as_str()) {
+            line = line.fill(t.hover_sidebar);
+        }
         t.hover_sidebar
     };
     let menu_id = id.clone();

@@ -3,7 +3,7 @@
 //! opens to the side on hover or Right. A menu appears at once and fades out over `Motion::SHORT`.
 //!
 //! Keys: Up and Down move over the enabled items (wrapping), Enter runs the item, Right opens a
-//! submenu, Left closes it, Esc closes the menu. A pointer hover clears the key highlight.
+//! submenu, Left closes it, Esc closes the menu. A pointer hover moves the key highlight: one highlight.
 
 use super::{
     Pane, State,
@@ -55,6 +55,7 @@ impl Item {
     }
 
     /// The shortcut hint at the right edge.
+    #[cfg(feature = "test-support")]
     pub(super) fn hint(mut self, hint: impl Into<String>) -> Item {
         self.hint = Some(hint.into());
         self
@@ -112,6 +113,8 @@ pub(super) struct Menu {
     sub_hot: Option<usize>,
     /// The message the menu belongs to, so it closes with the message.
     owner: Option<(Pane, String)>,
+    /// The sidebar row or section the menu is about: it keeps its hover fill while the menu is open.
+    target: Option<String>,
 }
 
 impl Menu {
@@ -125,7 +128,13 @@ impl Menu {
             sub_open: false,
             sub_hot: None,
             owner: None,
+            target: None,
         }
+    }
+
+    pub(super) fn target(mut self, id: &str) -> Menu {
+        self.target = Some(id.to_string());
+        self
     }
 
     pub(super) fn owned_by(mut self, pane: Pane, ts: &str) -> Menu {
@@ -213,6 +222,11 @@ impl State {
         self.menu = Some(menu);
     }
 
+    /// The sidebar row or section the open menu is about.
+    pub(super) fn menu_target(&self) -> Option<&str> {
+        self.menu.as_ref()?.target.as_deref()
+    }
+
     /// The open menu belongs to message `ts` of `pane`.
     pub(super) fn menu_is_for(&self, pane: Pane, ts: &str) -> bool {
         self.menu.as_ref().is_some_and(|m| m.is_for(pane, ts))
@@ -238,20 +252,20 @@ impl State {
         action(self, tx);
     }
 
-    /// The pointer entered the item at `at`: a submenu parent opens, another top-level item
-    /// closes the submenu. Either way the key highlight goes.
+    /// The pointer entered the item at `at`: it takes the highlight. A submenu parent opens, another
+    /// top-level item closes the submenu.
     fn menu_hover(&mut self, at: (usize, Option<usize>)) {
         let Some(m) = self.menu.as_mut() else {
             return;
         };
         match at {
             (top, None) if !m.items[top].sub.is_empty() => m.open_sub(top, false),
-            (_, None) => {
-                m.hot = None;
+            (top, None) => {
+                m.hot = Some(top);
                 m.sub_open = false;
                 m.sub_hot = None;
             }
-            (_, Some(_)) => m.sub_hot = None,
+            (_, Some(j)) => m.sub_hot = Some(j),
         }
     }
 
@@ -302,12 +316,11 @@ impl State {
 /// The menu and, beside its parent item, the open submenu.
 pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let m = s.menu.as_ref()?;
-    let mut surface = surface(&m.key, t).children(
-        m.items
-            .iter()
-            .enumerate()
-            .map(|(i, item)| item_el(item, (i, None), m.hot == Some(i), t)),
-    );
+    let mut surface = surface(&m.key, t).children(m.items.iter().enumerate().map(|(i, item)| {
+        // With the pointer or keys in the submenu, its item is the one highlight.
+        let hot = m.hot == Some(i) && !(m.sub_open && m.sub_hot.is_some());
+        item_el(item, (i, None), hot, t)
+    }));
     if let Some(parent) = m.hot.filter(|_| m.sub_open).map(|h| (h, &m.items[h])) {
         let sub = self::surface(&format!("{}-sub", m.key), t).children(
             parent
@@ -317,9 +330,11 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 .enumerate()
                 .map(|(j, item)| item_el(item, (parent.0, Some(j)), m.sub_hot == Some(j), t)),
         );
+        // Flush with the parent menu's edge (the row ends one padding inside it) and the first
+        // item level with the parent row (the surface starts one padding above it).
         let placed = FloatingPlacement::new(Placement::RightStart)
-            .gap(MENU_GAP)
-            .apply(sub, &parent.1.key);
+            .gap(-MENU_PAD)
+            .apply(col().child(sub.mt(-MENU_PAD)), &parent.1.key);
         surface = surface.child(appear_now(placed));
     }
     // Esc and a press outside close it.
@@ -357,7 +372,11 @@ fn item_el(item: &Item, at: (usize, Option<usize>), hot: bool, t: &Theme) -> El 
             .py(z(4.0))
             .child(col().w_full().h(HAIRLINE).fill(t.divider));
     }
-    let color = if item.danger { t.danger } else { t.text_strong };
+    let color = match (hot, item.danger) {
+        (true, _) => t.send_text,
+        (false, true) => t.danger,
+        (false, false) => t.text_strong,
+    };
     let font = TextStyle::new(SIDEBAR_FONT, 400.0);
     let mut line = row()
         .key(item.key.clone())
@@ -368,12 +387,13 @@ fn item_el(item: &Item, at: (usize, Option<usize>), hot: bool, t: &Theme) -> El 
         .gap(z(16.0))
         .radius(MENU_ITEM_RADIUS)
         .center_y()
+        .no_focus_ring()
         .child(text(item.label.clone()).font(font).color(color));
     if let Some(hint) = &item.hint {
         line = line.child(spacer()).child(
             text(hint.clone())
                 .font(TextStyle::new(SIDEBAR_FONT - z(1.0), 400.0))
-                .color(t.text_tertiary),
+                .color(if hot { t.send_text } else { t.text_tertiary }),
         );
     }
     if item.checked {
@@ -384,21 +404,23 @@ fn item_el(item: &Item, at: (usize, Option<usize>), hot: bool, t: &Theme) -> El 
     if !item.sub.is_empty() {
         line = line
             .child(spacer())
-            .child(icon(&icons::CHEVRON_RIGHT, z(12.0)).color(t.text_tertiary));
+            .child(icon(&icons::CHEVRON_RIGHT, z(12.0)).color(if hot {
+                t.send_text
+            } else {
+                t.text_tertiary
+            }));
     }
-    // The key highlight is the hover tint, held.
-    let hover = if hot {
-        line = line.fill(t.hover_pane);
-        Color::TRANSPARENT
-    } else {
-        t.hover_pane
-    };
+    // One highlight for keys and pointer: a hover moves the key index. Unsourced, Slack menu item
+    // highlight: solid `accent_blue` with white text.
+    if hot {
+        line = line.fill(t.accent_blue);
+    }
     if !item.enabled() {
-        return clickable(line, hover, DISABLED);
+        return clickable(line, Color::TRANSPARENT, DISABLED);
     }
     clickable(
         line,
-        hover,
+        Color::TRANSPARENT,
         Some(move |s: &mut State, tx: &mut Tx| s.menu_press(at, tx)),
     )
     .on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {

@@ -109,6 +109,17 @@ fn submenu_opens_on_right_and_closes_on_left() {
 }
 
 #[test]
+fn menu_hover_moves_keyboard_highlight() {
+    // One highlight: Down lands on Alpha, a hover on Delete takes it, Enter runs Delete.
+    let mut rt = menu_runtime();
+    press(&mut rt, Key::Down, Mods::NONE);
+    hover(&mut rt, "demo-danger");
+    settle(&mut rt);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.state.sent_commands(), [open("delete")]);
+}
+
+#[test]
 fn disabled_menu_item_does_nothing() {
     let mut rt = menu_runtime();
     rt.click("demo-beta");

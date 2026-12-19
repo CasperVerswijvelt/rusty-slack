@@ -383,7 +383,7 @@ impl Model {
         vec![
             TopItem {
                 kind: ViewKind::Unreads,
-                title: "Unreads".into(),
+                title: "Unread messages".into(),
                 bold: unread,
                 count: 0,
             },

@@ -92,7 +92,7 @@ impl State {
         }
         items.push(star);
         items.push(mv);
-        self.open_menu(Menu::new("row-menu", Anchor::Point(at.0, at.1), items));
+        self.open_menu(Menu::new("row-menu", Anchor::Point(at.0, at.1), items).target(id));
     }
 
     /// Right-click on a section header: Rename and Delete (custom sections), Create new
@@ -148,7 +148,7 @@ impl State {
         items.push(
             Item::new("section-menu-collapse", label).on(move |s, _| s.set_all_collapsed(!all)),
         );
-        self.open_menu(Menu::new("section-menu", Anchor::Point(at.0, at.1), items));
+        self.open_menu(Menu::new("section-menu", Anchor::Point(at.0, at.1), items).target(id));
     }
 
     /// The "Create a section" form; with `with_channel` that conversation moves into it.

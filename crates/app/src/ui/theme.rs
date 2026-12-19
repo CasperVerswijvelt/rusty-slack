@@ -83,19 +83,24 @@ pub const WORKSPACE_NAME_INSET: f32 = z(13.5);
 pub const CHANNEL_TEXT_INSET: f32 = z(38.5);
 /// "Sidebar", First-level icon: glyph at x 70.5, 7.5 after the row start at x 63.
 pub const SIDEBAR_ICON_INSET: f32 = z(7.5);
-/// "Sidebar", First-level icon: glyph about 10.5 wide.
-pub const SIDEBAR_ICON_SIZE: f32 = z(10.5);
+/// "Sidebar", First-level icon: 13 px at 100% zoom (10.5 at the shot zoom), the top group's and
+/// the section headers' icons.
+pub const SIDEBAR_ICON_SIZE: f32 = 13.0;
 /// "Sidebar", First-level icon: text at x 89, 26 after the row start (top items, section headers).
 pub const TOP_TEXT_INSET: f32 = z(26.0);
 /// "Sidebar", Divider rule: x 66 to 265, so 3 in from each side of the rows (derived: 5 above and
 /// below).
 pub const SIDEBAR_RULE_INSET: f32 = z(3.0);
-pub const SIDEBAR_RULE_GAP: f32 = z(5.0);
+/// Measured 12.5 px from the last top row at 100% zoom, and 11 px to the next section (which adds
+/// its own `SECTION_HEADER_GAP`).
+pub const SIDEBAR_RULE_GAP_ABOVE: f32 = 12.5;
+pub const SIDEBAR_RULE_GAP_BELOW: f32 = 11.0 - SECTION_HEADER_GAP;
 /// "Sidebar", Divider rule: 0.5 thick, drawn as the sidebar text colour at this opacity (derived:
 /// the shots' rule #dad4db is that colour at about a quarter).
 pub const SIDEBAR_RULE_OPACITY: f32 = 0.25;
-/// "Sidebar", Workspace header row: compose icon x 250.5 to 263 (12.5), 5 inside the margin.
-pub const COMPOSE_ICON_SIZE: f32 = z(12.5);
+/// "Sidebar", Workspace header row: compose icon x 250.5 to 263 (12.5, so 15.5 px at 100% zoom),
+/// its right edge 5 inside the margin (x 328 at 100%); the settings icon's place is left free.
+pub const COMPOSE_ICON_SIZE: f32 = 15.5;
 pub const COMPOSE_PAD_R: f32 = z(5.0);
 /// "Sidebar", Workspace header row: chevron x 124.5 to 130.5 (6 wide), 4 after the name (derived).
 pub const WORKSPACE_CHEVRON_SIZE: f32 = z(10.0);
@@ -301,7 +306,9 @@ pub const TOAST_H: f32 = z(36.0);
 pub const TOAST_PAD_X: f32 = z(16.0);
 pub const TOAST_FONT: f32 = z(12.0);
 pub const TOAST_GAP: f32 = z(14.0);
-/// Distance from the pane's bottom edge: clear of the composer.
+/// Gap between the pill's bottom and the composer's top.
+pub const TOAST_GAP_ABOVE: f32 = 12.0;
+/// Distance from the pane's bottom edge when there is no composer.
 pub const TOAST_BOTTOM: f32 = z(104.0);
 
 // Reaction pills ("Reaction pill").

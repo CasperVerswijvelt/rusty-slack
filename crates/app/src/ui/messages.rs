@@ -132,7 +132,8 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
         // Moves with the banner above it: same start, curve and duration.
         .frame_motion(Motion::size(Motion::MEDIUM)),
     );
-    c.children(composer).child(super::toast::slot(s, t))
+    let anchor = composer.is_some().then_some("composer");
+    c.children(composer).child(super::toast::slot(s, t, anchor))
 }
 
 /// A banner's button: its label and what it does.

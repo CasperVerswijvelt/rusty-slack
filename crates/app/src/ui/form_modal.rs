@@ -14,8 +14,8 @@ use super::{
     theme::*,
 };
 use rune::{
-    El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, spacer,
-    text, text_input,
+    Color, El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row,
+    spacer, text, text_input,
 };
 use std::sync::Arc;
 
@@ -113,9 +113,31 @@ impl State {
 /// The form and its scrim, while open.
 pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let f = s.form.as_ref()?;
-    let title = text(f.spec.title.clone())
-        .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
-        .color(t.text_strong);
+    let title = row()
+        .w_full()
+        .center_y()
+        .child(
+            text(f.spec.title.clone())
+                .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
+                .color(t.text_strong),
+        )
+        .child(spacer())
+        .child(
+            clickable(
+                row()
+                    .key("form-close")
+                    .role("button")
+                    .label("Cancel")
+                    .size(THREAD_CLOSE_BUTTON, THREAD_CLOSE_BUTTON)
+                    .radius(TOOLBAR_BUTTON_RADIUS)
+                    .center()
+                    .child(icon(&icons::CLOSE, THREAD_CLOSE_GLYPH).color(t.toolbar_glyph)),
+                t.hover_pane,
+                Some(|s: &mut State| s.close_form()),
+            )
+            // The field keeps the focus a modal gives its first control (Esc cancels too).
+            .focusable(false),
+        );
     let label = text(f.spec.label.clone())
         .font(TextStyle::new(MODAL_BODY_FONT, 700.0))
         .color(t.text_strong);
@@ -142,7 +164,14 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .h(z(34.0))
         .px(z(10.0))
         .radius(MODAL_BUTTON_RADIUS)
-        .border(z(0.8), t.composer_border)
+        .border(
+            if f.error.is_some() { 1.0 } else { z(0.8) },
+            if f.error.is_some() {
+                t.danger
+            } else {
+                t.composer_border
+            },
+        )
         .center_y()
         .child(field);
     let mut body = col().w_full().gap(z(6.0)).child(label).child(boxed);
@@ -238,7 +267,8 @@ fn toggle_row(label: &str, on: bool, t: &Theme) -> El {
                     .font(TextStyle::new(MODAL_BODY_FONT, 400.0))
                     .color(t.text_strong),
             ),
-        t.hover_pane,
+        // No hover fill: the box is the control.
+        Color::TRANSPARENT,
         Some(|s: &mut State| {
             if let Some(f) = &mut s.form {
                 f.on = !f.on;
