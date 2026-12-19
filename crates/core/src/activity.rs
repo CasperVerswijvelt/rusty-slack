@@ -54,6 +54,52 @@ pub struct ActivityItem {
     pub unread_replies: u32,
 }
 
+/// An item's headline in three parts: `name` is drawn bold, a reaction's emoji goes between
+/// `before` and `after` ("Ann", "reacted", "to your message in #dev").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Headline {
+    pub name: String,
+    pub before: String,
+    pub after: String,
+}
+
+impl ActivityItem {
+    /// "Ann mentioned you in #dev", "3 new replies in #dev", "Ann reacted :tada: to your message
+    /// in #dev".
+    pub fn headline(&self) -> Headline {
+        let who = if self.actor_name.is_empty() {
+            "Someone".to_string()
+        } else {
+            self.actor_name.clone()
+        };
+        let (name, before, after) = match self.kind {
+            ActivityKind::Mention => (
+                who,
+                format!("mentioned you in {}", self.title),
+                String::new(),
+            ),
+            ActivityKind::Reaction => (
+                who,
+                "reacted".to_string(),
+                format!("to your message in {}", self.title),
+            ),
+            ActivityKind::Thread => {
+                let replies = match self.unread_replies {
+                    0 => "Replies".to_string(),
+                    1 => "1 new reply".to_string(),
+                    n => format!("{n} new replies"),
+                };
+                (replies, format!("in {}", self.title), String::new())
+            }
+        };
+        Headline {
+            name,
+            before,
+            after,
+        }
+    }
+}
+
 /// The Activity view's list, newest first.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActivityList {
@@ -268,5 +314,50 @@ impl Model {
             reaction: i.reaction.clone(),
             unread_replies: i.unread_replies,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(kind: ActivityKind, actor: &str, replies: u32) -> ActivityItem {
+        ActivityItem {
+            key: "k".into(),
+            kind,
+            unread: true,
+            actor: None,
+            actor_name: actor.into(),
+            actor_avatar: None,
+            channel: "C1".into(),
+            title: "#dev".into(),
+            ts: "1.0".into(),
+            thread_ts: None,
+            time_label: String::new(),
+            message: None,
+            reaction: None,
+            unread_replies: replies,
+        }
+    }
+
+    #[test]
+    fn headline_per_kind() {
+        let h = |k, a: &str, n| item(k, a, n).headline();
+        let line = |h: Headline| format!("{}|{}|{}", h.name, h.before, h.after);
+        assert_eq!(
+            line(h(ActivityKind::Mention, "Ann", 0)),
+            "Ann|mentioned you in #dev|"
+        );
+        assert_eq!(
+            line(h(ActivityKind::Reaction, "Ann", 0)),
+            "Ann|reacted|to your message in #dev"
+        );
+        assert_eq!(
+            line(h(ActivityKind::Thread, "", 3)),
+            "3 new replies|in #dev|"
+        );
+        assert_eq!(line(h(ActivityKind::Thread, "", 1)), "1 new reply|in #dev|");
+        assert_eq!(line(h(ActivityKind::Thread, "", 0)), "Replies|in #dev|");
+        assert!(line(h(ActivityKind::Mention, "", 0)).starts_with("Someone|"));
     }
 }

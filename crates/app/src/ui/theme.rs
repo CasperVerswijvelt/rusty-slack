@@ -365,6 +365,18 @@ pub const VIEW_MORE_H: f32 = z(36.0);
 /// Estimated heights the virtual lists start from.
 pub const VIEW_ROW_EST: f32 = z(48.0);
 pub const VIEW_ITEM_EST: f32 = z(150.0);
+/// DMs view: a row, its avatar and the unread dot width of an Activity item.
+pub const VIEW_DM_H: f32 = z(60.0);
+pub const VIEW_DM_AVATAR: f32 = z(36.0);
+pub const VIEW_DM_AVATAR_RADIUS: f32 = z(8.0);
+/// Activity view: the filter tabs, an item's headline row, its small avatar and unread dot.
+pub const VIEW_TABS_H: f32 = z(36.0);
+pub const VIEW_TAB_PAD_X: f32 = z(10.0);
+pub const VIEW_TAB_UNDERLINE: f32 = z(2.0);
+pub const VIEW_ACTIVITY_HEAD_H: f32 = z(30.0);
+pub const VIEW_ACTIVITY_AVATAR: f32 = z(18.0);
+pub const VIEW_ACTIVITY_DOT: f32 = z(8.0);
+pub const VIEW_ACTIVITY_EST: f32 = z(110.0);
 pub const SEARCH_RETRY_PAD_X: f32 = z(8.0);
 pub const SEARCH_RETRY_PAD_Y: f32 = z(2.0);
 pub const SEARCH_RETRY_RADIUS: f32 = z(4.0);

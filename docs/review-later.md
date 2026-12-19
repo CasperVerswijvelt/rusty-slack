@@ -212,6 +212,15 @@ Taken while Casper was away, one heading per task of the backlog phase.
 - Phase 5 · Ctrl+1 changes nothing while a conversation shows (Home is already there); views do not keep their scroll position across swaps · alt: restore scroll per view · cost: a per-view offset.
 - Phase 5 · While a view is shown the conversation's sidebar row does not look selected · alt: keep both selected · cost: none.
 
+### DMs and Activity views (T10)
+
+- Phase 5 · `DmRow.time_label` (core): the time today, "Yesterday", the weekday within a week, else "Nov 29" (with the year when it is another one); the DMs view refreshes it with the minute · alt: Activity's "Dec 14th at 16:28" stamp · cost: one formatter.
+- Phase 5 · An Activity item draws a headline (small actor avatar, bold name, verb, time) over the message row, so a mention shows the author twice; `ActivityItem::headline` (core) builds the words · alt: headline only, or message row only · cost: one extra line per item.
+- Phase 5 · A reaction's emoji is the standard one; a custom emoji draws as `:name:` · alt: resolve it through the custom emoji map in the view · cost: one lookup and an image path.
+- Phase 5 · Activity focus starts on the first item; Up and Down move it and scroll it into view, R toggles read, C clears and the focus stays at the same index, Enter or a click opens it (a click also focuses it); none act while the thread pane's composer has the focus; the focus resets when a view or filter opens · alt: no initial focus · cost: one first key press.
+- Phase 5 · The selected filter tab is not pressable (current place); a filter change reopens the view and resets scroll and focus · alt: keep per-filter scroll · cost: a per-filter offset.
+- Phase 5 · The rail's Activity badge is the red count of `activity_unread`, shown also while the view is open, with the workspace badge's measured size · alt: hide it while open · cost: none.
+
 ## Live check (deferred phase-close check)
 
 Try these with your real account, on your Mac:

@@ -45,7 +45,7 @@ mod views;
 mod window;
 mod workspaces;
 
-pub use activity::{ActivityItem, ActivityKind, ActivityList};
+pub use activity::{ActivityItem, ActivityKind, ActivityList, Headline};
 pub use channels::{
     Browser, BrowserRow, CHANNEL_NAME_MAX, CreateChannelState, NameError, PEOPLE_LIMIT, PersonRow,
     normalize_channel_name, validate_channel_name,

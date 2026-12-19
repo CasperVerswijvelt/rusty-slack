@@ -158,6 +158,9 @@ pub struct DmRow {
     /// The last message as one plain line ("You: " before your own); empty while unknown.
     pub preview: String,
     pub latest_ts: Option<String>,
+    /// When the last message came: the time today, "Yesterday", the weekday within a week, else
+    /// "Dec 14"; empty while unknown.
+    pub time_label: String,
 }
 
 /// A row of the sidebar's top group (Unreads, Threads, Later).
@@ -457,7 +460,11 @@ impl Model {
             self_id: self.self_id.clone(),
             tz,
             dms,
-            minute: if kind == ViewKind::Later { now / 60 } else { 0 },
+            minute: if matches!(kind, ViewKind::Later | ViewKind::Dms) {
+                now / 60
+            } else {
+                0
+            },
             saved: self.views.saved.generation,
         };
         if let Some((k, data)) = &self.views.built
@@ -511,7 +518,7 @@ impl Model {
                 self.views.threads.state.clone(),
                 ViewBody::Threads(self.thread_rows(tz)),
             ),
-            ViewKind::Dms => (ViewStatus::Ready, ViewBody::Dms(self.dm_rows())),
+            ViewKind::Dms => (ViewStatus::Ready, ViewBody::Dms(self.dm_rows(now, tz))),
             ViewKind::Activity(f) => (
                 self.activity_state(f),
                 ViewBody::Activity(self.activity_rows(f, tz)),
@@ -617,7 +624,7 @@ impl Model {
         }
     }
 
-    fn dm_rows(&self) -> Vec<DmRow> {
+    fn dm_rows(&self, now: i64, tz: chrono_tz::Tz) -> Vec<DmRow> {
         let names = Names::new(
             &self.users,
             &self.convs,
@@ -650,9 +657,47 @@ impl Model {
                     unread: c.unread && !self.is_muted(&c.id),
                     mentions: c.mentions,
                     preview,
+                    time_label: c
+                        .latest_ts
+                        .as_deref()
+                        .map_or_else(String::new, |ts| dm_time_label(ts, now, tz)),
                     latest_ts: c.latest_ts.clone(),
                 }
             })
             .collect()
+    }
+}
+
+/// The DMs view's time of a message at `ts`, seen at `now` (unix seconds) in `tz`.
+fn dm_time_label(ts: &str, now: i64, tz: chrono_tz::Tz) -> String {
+    use chrono::{Datelike, TimeZone};
+    let at = |secs: i64| tz.timestamp_opt(secs, 0).single();
+    let (Some(then), Some(today)) = (at(ts_num(ts).0), at(now)) else {
+        return String::new();
+    };
+    match (today.date_naive() - then.date_naive()).num_days() {
+        ..=0 => then.format("%H:%M").to_string(),
+        1 => "Yesterday".to_string(),
+        2..=6 => then.format("%A").to_string(),
+        _ if then.year() == today.year() => then.format("%b %-d").to_string(),
+        _ => then.format("%b %-d, %Y").to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dm_time_label_cases() {
+        let tz = chrono_tz::Tz::UTC;
+        // Saturday 19 Dec 2026, 12:00.
+        let now = 1_797_681_600;
+        let ago = |secs: i64| format!("{}.000100", now - secs);
+        assert_eq!(dm_time_label(&ago(90 * 60), now, tz), "10:30");
+        assert_eq!(dm_time_label(&ago(13 * 3600), now, tz), "Yesterday");
+        assert_eq!(dm_time_label(&ago(3 * 86_400), now, tz), "Wednesday");
+        assert_eq!(dm_time_label(&ago(20 * 86_400), now, tz), "Nov 29");
+        assert_eq!(dm_time_label(&ago(400 * 86_400), now, tz), "Nov 14, 2025");
     }
 }

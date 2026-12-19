@@ -150,7 +150,7 @@ Tick here, in the task's last commit.
 - [x] T8a App: menu, form modal, toast
 - [x] T8b App: sidebar sections UI
 - [x] T9 App: Unreads, Threads views, Home
-- [ ] T10 App: DMs, Activity views
+- [x] T10 App: DMs, Activity views
 - [ ] T11 App: Later, Files, More menu, save and remind
 - [ ] T12a App: channel browser, join, leave, create
 - [ ] T12b App: new message (Cmd+N)

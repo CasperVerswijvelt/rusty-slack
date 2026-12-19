@@ -80,6 +80,10 @@ const SCENES: &[(&str, Scene)] = &[
     ("view-unreads-empty", view_unreads_empty),
     ("view-threads", view_threads),
     ("view-loading", view_loading),
+    ("view-dms", view_dms),
+    ("view-activity", view_activity),
+    ("view-activity-mentions", view_activity_mentions),
+    ("rail-activity-badge", rail_activity_badge),
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
@@ -145,6 +149,10 @@ const WHOLE_WINDOW: &[&str] = &[
     "view-unreads-empty",
     "view-threads",
     "view-loading",
+    "view-dms",
+    "view-activity",
+    "view-activity-mentions",
+    "rail-activity-badge",
 ];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {
@@ -964,6 +972,43 @@ fn view_loading(rt: &mut Runtime<State>) {
             body: slack_core::ViewBody::Threads(slack_core::ThreadList::default()),
         }));
     });
+}
+
+fn view_dms(rt: &mut Runtime<State>) {
+    open_view(rt, 'k', |s| {
+        s.view_state()
+            .view
+            .as_ref()
+            .is_some_and(|d| !d.dms().is_empty())
+    });
+}
+
+fn activity_ready(s: &State) -> bool {
+    s.view_state().view.as_ref().is_some_and(|d| {
+        d.activity().is_some_and(|a| !a.items.is_empty())
+            && d.state == slack_core::ViewStatus::Ready
+    })
+}
+
+fn view_activity(rt: &mut Runtime<State>) {
+    open_view(rt, 'm', activity_ready);
+}
+
+fn view_activity_mentions(rt: &mut Runtime<State>) {
+    open_view(rt, 'm', activity_ready);
+    rt.click("activity-tab-mentions");
+    wait(rt, "mentions", |s| {
+        activity_ready(s)
+            && s.shown_view()
+                == Some(slack_core::ViewKind::Activity(
+                    slack_core::ActivityFilter::Mentions,
+                ))
+    });
+}
+
+/// The rail's Activity count, on the conversation.
+fn rail_activity_badge(rt: &mut Runtime<State>) {
+    wait(rt, "the count", |s| s.view_state().activity_unread > 0);
 }
 
 fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {

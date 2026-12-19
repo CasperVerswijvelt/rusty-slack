@@ -1,20 +1,25 @@
-//! Views shown in place of the message pane (Unreads, Threads): the header, the loading, empty
+//! Views shown in place of the message pane (Unreads, Threads, DMs, Activity): the header, the loading, empty
 //! and error states and the keys. What a view shows is `slack-core` view data
 //! (`ViewState.view`); this draws it and sends commands. Opening a view swaps instantly, as
 //! opening a conversation does; loading to content fades through (docs/motion.md).
 
+mod activity;
+mod dms;
 mod threads;
 mod unreads;
 
-use super::{State, clickable::clickable, messages, modal, switcher, theme::*, toast};
-use rune::{El, Key, KeyEvent, Mods, ScrollSpec, TextStyle, col, el, row, spacer, text};
+use super::{
+    Pane, State, clickable::clickable, messages, modal, pane_info, switcher, theme::*, toast,
+};
+use rune::{El, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, row, spacer, text};
 use slack_core::{Command, ViewData, ViewKind, ViewStatus};
 use std::collections::HashSet;
 
 /// What the UI keeps of the shown view, per workspace.
 #[derive(Default)]
 pub(super) struct ViewUi {
-    /// Unreads: the focused group's conversation, kept while it is there.
+    /// Unreads: the focused group's conversation; Activity: the focused item's key. Kept while it
+    /// is there.
     focus_id: Option<String>,
     /// Where the focus goes when `focus_id` is gone (its group was marked read).
     focus_idx: usize,
@@ -22,7 +27,7 @@ pub(super) struct ViewUi {
     collapsed: HashSet<String>,
     /// The list reported that its end shows.
     at_end: bool,
-    /// The item count the next Threads page was last asked for: one request per page.
+    /// The item count the next Threads or Activity page was last asked for: one request per page.
     asked: Option<usize>,
 }
 
@@ -55,7 +60,7 @@ impl State {
     }
 
     /// Keys of a shown view. Esc never marks the hidden conversation read. False: not ours.
-    pub(super) fn view_key(&mut self, ev: &KeyEvent) -> bool {
+    pub(super) fn view_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         let Some(data) = self.view.view.clone() else {
             return false;
         };
@@ -75,8 +80,15 @@ impl State {
             (Key::Left | Key::Right, ViewKind::Unreads) => {
                 self.fold_focused_group(&data, ev.key == Key::Left)
             }
+            (_, ViewKind::Activity(_)) => self.activity_key(ev, tx),
             _ => false,
         }
+    }
+
+    /// The thread pane's composer has the focus: letters are text, not keys.
+    fn typing_in_thread(&self) -> bool {
+        pane_info(&self.view, Pane::Thread)
+            .is_some_and(|p| self.composers.get(&p.id).is_some_and(|c| c.focused))
     }
 
     /// Asks for the next Threads page when the end shows and one is waiting: once per page.
@@ -95,10 +107,15 @@ impl State {
         }
     }
 
+    /// The kind of the view shown.
+    pub(super) fn view_kind(&self) -> Option<ViewKind> {
+        self.view.view.as_ref().map(|d| d.kind)
+    }
+
     /// The kind of the view shown. For tests.
     #[cfg(feature = "test-support")]
     pub fn shown_view(&self) -> Option<ViewKind> {
-        self.view.view.as_ref().map(|d| d.kind)
+        self.view_kind()
     }
 }
 
@@ -114,7 +131,13 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             unreads::body(s, data, t),
         ),
         ViewKind::Threads => ("threads", "Threads", None, threads::body(s, data, t)),
+        ViewKind::Dms => ("dms", "Direct messages", None, dms::body(data, t)),
+        ViewKind::Activity(_) => ("activity", "Activity", None, activity::body(data, t)),
         _ => return None,
+    };
+    let tabs = match data.kind {
+        ViewKind::Activity(filter) => Some(activity::tabs(filter, t)),
+        _ => None,
     };
     let header = row()
         .key("view-header")
@@ -136,6 +159,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         .fill(t.pane_bg)
         .child(header)
         .child(el().w_full().h(HAIRLINE).fill(t.divider))
+        .children(tabs)
         .child(
             switcher::fade_through(id, body)
                 .w_full()
@@ -227,6 +251,7 @@ fn list_scroll(key: &'static str) -> El {
         .on_at_bottom_if(|s: &mut State, at| {
             s.view_ui.at_end = at;
             s.threads_page_if_needed();
+            s.activity_page_if_needed();
             false
         })
 }

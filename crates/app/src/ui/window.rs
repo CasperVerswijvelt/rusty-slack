@@ -63,7 +63,7 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
         .fill(t.pane_bg)
         // Whatever has focus, Cmd+. closes the thread pane and the global keys work.
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
-            hide_right_sidebar(s, ev) || s.view_key(ev) || global_keys(s, ev, tx)
+            hide_right_sidebar(s, ev) || s.view_key(ev, tx) || global_keys(s, ev, tx)
         })
         .child(
             row()
@@ -84,7 +84,8 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
                     s.active,
                     s.can_add_workspace(),
                     &s.self_tile(),
-                    s.view_shown(),
+                    s.view_kind(),
+                    s.view_state().activity_unread,
                     t,
                 ))
                 .child(split),

@@ -10,7 +10,7 @@ use super::{
 use rune::{
     Color, El, Icon, Image, ScrollSpec, SurfaceFit, TextStyle, col, el, icon, row, spacer, text,
 };
-use slack_core::{Presence, ViewKind, ViewState, count_label, initial, tile_badge};
+use slack_core::{ActivityFilter, Presence, ViewKind, ViewState, count_label, initial, tile_badge};
 
 /// What one workspace tile draws, built from that workspace's view.
 pub(super) struct TileData {
@@ -56,7 +56,8 @@ pub(super) fn view(
     active: usize,
     can_add: bool,
     me: &SelfTile,
-    view_open: bool,
+    shown: Option<ViewKind>,
+    activity_unread: u32,
     t: &Theme,
 ) -> El {
     // The tiles scroll when there are too many for the rail; Home and the items stay in place.
@@ -87,13 +88,28 @@ pub(super) fn view(
             t,
             "Home",
             &icons::HOME,
-            !view_open,
+            shown.is_none(),
             Some(|s: &mut State| s.open_view(ViewKind::Home)),
+            0,
         ))
-        .child(item(t, "DMs", &icons::DMS, false, DISABLED))
-        .child(item(t, "Activity", &icons::ACTIVITY, false, DISABLED))
-        .child(item(t, "Files", &icons::FILES, false, DISABLED))
-        .child(item(t, "More", &icons::MORE, false, DISABLED))
+        .child(item(
+            t,
+            "DMs",
+            &icons::DMS,
+            shown == Some(ViewKind::Dms),
+            Some(|s: &mut State| s.open_view(ViewKind::Dms)),
+            0,
+        ))
+        .child(item(
+            t,
+            "Activity",
+            &icons::ACTIVITY,
+            matches!(shown, Some(ViewKind::Activity(_))),
+            Some(|s: &mut State| s.open_view(ViewKind::Activity(ActivityFilter::All))),
+            activity_unread,
+        ))
+        .child(item(t, "Files", &icons::FILES, false, DISABLED, 0))
+        .child(item(t, "More", &icons::MORE, false, DISABLED, 0))
         .child(spacer())
         .child(self_tile(me, t))
 }
@@ -172,7 +188,11 @@ fn workspace_tile(i: usize, tile: &TileData, active: bool, t: &Theme) -> El {
         );
     }
     if tile.mentions > 0 {
-        outer = outer.child(count_badge(&tile.team_id, tile.mentions, t));
+        outer = outer.child(count_badge(
+            format!("rail-badge-{}", tile.team_id),
+            tile.mentions,
+            t,
+        ));
     } else if tile.unread {
         outer = outer.child(unread_dot(&tile.team_id, t));
     }
@@ -199,10 +219,10 @@ fn unread_dot(team: &str, t: &Theme) -> El {
         )
 }
 
-/// The red mention count at the tile's top right.
-fn count_badge(team: &str, mentions: u32, t: &Theme) -> El {
+/// The red count at the tile's top right.
+fn count_badge(key: String, mentions: u32, t: &Theme) -> El {
     row()
-        .key(format!("rail-badge-{team}"))
+        .key(key)
         .pin(None, Some(-RAIL_BADGE_OUT), Some(-RAIL_BADGE_OUT), None)
         .min_w(RAIL_BADGE_W)
         .h(RAIL_BADGE_H)
@@ -233,13 +253,14 @@ fn add_tile(can_add: bool, t: &Theme) -> El {
 }
 
 /// The selected item is the current place, so it has nothing to press. Items without an action are
-/// not built yet: disabled.
+/// not built yet: disabled. `badge` is a red count at the icon's top right; 0 draws none.
 fn item(
     t: &Theme,
     label: &'static str,
     glyph: &'static Icon,
     selected: bool,
     action: Option<fn(&mut State)>,
+    badge: u32,
 ) -> El {
     let mut tile = el()
         .key(format!("rail-tile-{label}"))
@@ -250,6 +271,13 @@ fn item(
         .child(icon(glyph, RAIL_LABEL_FONT * 1.7).color(t.sidebar_selected_text));
     if selected {
         tile = tile.fill(t.rail_selected_tile);
+    }
+    if badge > 0 {
+        tile = tile.child(count_badge(
+            format!("rail-{}-badge", label.to_lowercase()),
+            badge,
+            t,
+        ));
     }
     let mut name = text(label)
         .font(TextStyle::new(RAIL_LABEL_FONT, 400.0))
@@ -298,7 +326,8 @@ mod tests {
                     0,
                     true,
                     &SelfTile::default(),
-                    false,
+                    None,
+                    0,
                     &Theme::new(false),
                 )
             },
