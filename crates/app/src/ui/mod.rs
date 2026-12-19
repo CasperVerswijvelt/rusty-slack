@@ -1373,9 +1373,11 @@ pub fn demo_downloads(mode: RunMode) -> Option<PathBuf> {
 
 /// The user's Downloads folder.
 fn downloads_dir() -> Option<PathBuf> {
-    directories::UserDirs::new()
-        .and_then(|d| d.download_dir().map(PathBuf::from))
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Downloads")))
+    let dirs = directories::UserDirs::new()?;
+    Some(
+        dirs.download_dir()
+            .map_or_else(|| dirs.home_dir().join("Downloads"), PathBuf::from),
+    )
 }
 
 /// Whether a status change fades. One that lands within `Motion::MEDIUM` of the window's start

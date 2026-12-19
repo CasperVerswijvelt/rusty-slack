@@ -354,7 +354,7 @@ fn fake(auth: AuthResult) -> Fake {
             api_conv("C2", "news", ApiKind::Channel, None),
         ],
         is_open: ims.iter().map(|c| c.id.clone()).collect(),
-        muted: Vec::new(),
+        muted: Default::default(),
         ims,
         mpims: vec![],
     };
@@ -503,6 +503,22 @@ fn start_publishes_cache_then_network() {
     assert_eq!(calls.lock().unwrap().len(), 6);
     let max = max.load(Ordering::SeqCst);
     assert!((2..=4).contains(&max), "max in flight {max}");
+}
+
+/// The cached mute list shows before the first sync answers.
+#[test]
+fn cached_mute_shows_before_sync() {
+    let gate = Arc::new(Semaphore::new(0));
+    let mut f = fake(AuthResult::Ok);
+    f.auth_gate = Some(gate.clone());
+    let store = cached_store();
+    store.replace_muted(&["C1".to_string()]).unwrap();
+    let (core, _rx) = start(store, f);
+
+    let v = core.view();
+    assert_eq!(v.status, Status::Loading);
+    assert!(v.sections[0].rows[0].muted);
+    gate.add_permits(1);
 }
 
 #[test]
@@ -1079,9 +1095,11 @@ fn keychain_read_failure_is_an_error_not_sign_in() {
     };
     let (core, rx) = launch(&dir, sessions);
     let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
-    assert_eq!(
-        v.status,
-        Status::Error("Could not read your saved Slack session from the Keychain.".into())
+    // The store's name in the text differs per OS.
+    assert!(
+        matches!(&v.status, Status::Error(m) if m.starts_with("Could not read your saved Slack session")),
+        "{:?}",
+        v.status
     );
     let quit = std::time::Instant::now();
     core.flush_drafts();
@@ -3123,6 +3141,9 @@ fn draft_empty_text_deletes() {
     let (store, path) = file_store("draft-empty");
     store.save_draft("C2", "keep", 1).unwrap();
     let (core, rx) = start(store, fake(AuthResult::Ok));
+    // The first sync done: a flush then never waits on it past its 1 s bound (it did once on
+    // the Windows CI runner).
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
     core.send(save_draft("C1", "words"));
     core.flush_drafts();
     assert_eq!(

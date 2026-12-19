@@ -1546,9 +1546,12 @@ async fn user_boot_reads_muted_channels_both_forms() {
     let c = client(&server);
 
     let boot = c.user_boot().await.unwrap();
-    assert_eq!(boot.muted, ["C1", "C2", "C3", "C4"]);
+    assert_eq!(boot.muted_ids(), ["C1", "C2", "C3", "C4"]);
+    assert_eq!(boot.muted["muted_channels"], ["C1", "C2", "C3"]);
+    assert_eq!(boot.muted["all_notifications_prefs"], ["C3", "C4"]);
     let boot = c.user_boot().await.unwrap();
-    assert_eq!(boot.muted, ["C7"]);
+    assert_eq!(boot.muted_ids(), ["C7"]);
+    assert_eq!(boot.muted.keys().collect::<Vec<_>>(), ["muted_channels"]);
 }
 
 #[tokio::test]

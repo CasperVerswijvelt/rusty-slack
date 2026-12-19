@@ -132,6 +132,17 @@ impl GatewaySender {
     pub fn send(&self, frame: OutFrame) -> bool {
         self.alive.load(Ordering::Acquire) && self.tx.send(frame).is_ok()
     }
+
+    /// A sender with no connection behind it: frames go to the returned receiver only (demo
+    /// and tests). Sends fail once the receiver is dropped.
+    pub fn recording() -> (GatewaySender, mpsc::UnboundedReceiver<OutFrame>) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let sender = GatewaySender {
+            tx,
+            alive: Arc::new(AtomicBool::new(true)),
+        };
+        (sender, rx)
+    }
 }
 
 /// A running gateway. Dropping it stops the connection.

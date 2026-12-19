@@ -83,7 +83,8 @@ Interfaces:
 Tests (`tests/gateway.rs`): `presence_change_single_and_batched_forms`, `manual_presence_change_parsed`, `user_typing_parsed_with_optional_thread`, `im_created_mpim_joined_im_close_parsed`, `pref_change_parsed`, `sender_writes_presence_sub_and_typing_frames` (local ws server sees the JSON), `sender_after_shutdown_returns_false`. (`tests/client.rs`): `search_messages_parses_matches_and_paging`, `search_messages_thread_ts_from_permalink`, `search_messages_sends_query_and_highlight`, `user_boot_reads_muted_channels_both_forms`.
 Acceptance: tests green, fixtures hold no real tokens, ids or names.
 
-### [ ] T2 Windows and Linux: keyring backends, helper, CI
+### [x] T2 Windows and Linux: keyring backends, helper, CI
+T2a done (keyring targets, guard, helper on Linux, `docs/platforms.md`); T2b done (CI green on macOS, Windows, Linux).
 Model: opus
 Files: `crates/auth/Cargo.toml`, `crates/auth/src/keychain.rs` (name stays; doc comment says platform store), workspace `Cargo.toml` if needed, `crates/app/Cargo.toml` only for target cfgs, `crates/core/src/media/download.rs` only if it fails to build, `.github/workflows/ci.yml`, `scripts/gate` (portable bash), new `docs/platforms.md`.
 Interfaces: `SessionStore` unchanged; `keyring` features per target (`apple-native` on macOS, `windows-native` on Windows, `sync-secret-service` plus a crypto feature on Linux) through target tables. Same service `rusty-slack`, account team id, secret JSON. No in-memory mock backend may be selected on any target (a compile-time check or test asserts the backend).
@@ -117,7 +118,7 @@ Interfaces:
 - `workspaces.rs`: `pub enum RailKey { Number(u8), Next, Prev }`, `pub fn rail_target(current: usize, count: usize, key: RailKey) -> Option<usize>` (Number 1..9 out of range gives None, Next and Prev wrap).
 Tests: `second_demo_workspace_has_own_team_and_data`, `launch_all_one_core_per_session_in_order`, `launch_all_skips_team_without_secret`, `sign_out_deletes_session_and_cache_file`, `rail_badge_counts_unread_and_mentions`, `rail_target_numbers_and_wrap`, `notification_carries_team_id`, `active_team_round_trips_in_settings`.
 
-### [ ] T5 core: presence, typing, mute, DM events
+### [x] T5 core: presence, typing, mute, DM events
 Model: opus
 Depends: T4.
 Files: `crates/core/src/realtime.rs`, `model.rs`, `sync.rs`, `view.rs` / `rows/`, `notify.rs`, `demo.rs`, `source.rs`, core tests.
@@ -214,6 +215,11 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - Look checks: demo snaps on the Mac only (headless); a fresh critique reviewer per visual round.
 
 ## Defaults (added)
+- T2a: Linux Secret Service uses keyring `crypto-rust` (no OpenSSL to install). Alt: `crypto-openssl`. Cost: one feature name.
+- T2a: Windows downloads get no Mark of the Web (quarantine stays a macOS-only no-op elsewhere). Alt: write the `Zone.Identifier` stream. Cost: one cfg'd function.
+- T2b: no `RUSTY_SLACK_SKIP_GPU` switch: no test failed for want of a GPU or display on CI (UI tests use the CPU painter). Alt: the helper anyway. Cost: one helper and an env line when a test first needs it.
+- T2b: `scripts/gate full` runs `cargo test --no-fail-fast` so one CI round shows every failing test binary. Alt: stop at the first. Cost: one flag.
+- T2b: CI runs on `workflow_dispatch` too, with `CARGO_INCREMENTAL=0`, `Swatinem/rust-cache` (pinned to a commit) and a 60 min job timeout. Alt: push and PR only, no cache. Cost: a few workflow lines.
 
 - T1: `search.messages` is a form POST like every other call (token in the body, never the URL), not a GET. Alt: GET with the token in the query. Cost: one line, but puts the token in URLs.
 - T1: mute prefs read from top-level `prefs` (where the recorded real userBoot has `all_notifications_prefs`) and from `self.prefs`, merged and sorted. Alt: `self.prefs` only. Cost: none.
@@ -233,9 +239,24 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T7b: `rail::view` takes a fourth argument `can_add` (the "+" renders disabled in demo, snap, under `CLAUDECODE` and while the helper runs). Alt: the rail reads `State`. Cost: one parameter.
 - T7b: "Sign in again" runs the same helper as "+" (the helper picks the team; same team replaces). Every team the helper returns is added, the first one active. Alt: a per-team re-sign-in. Cost: helper arguments.
 - T7b: `ViewState.workspace_url` (host, from the cached `team_url`) feeds the menu; the demo teams get `<team id>.slack.com`. A switch (key, click, notification) closes the menu and the sign-out confirm; rail keys do nothing while a modal is open. After signing out of the active workspace the one now at its index (else the last) takes over.
+- T5a: over 500 DM peers the presence subscription keeps the most recently active DMs; ids go sorted, you first. Alt: sidebar order. Cost: one sort.
+- T5a: core cannot tell a snap run, but snap runs are demo only, so `Command::Typing` there reaches only the demo's recording sender; T8 needs no guard. Typing frames go out only while connected; one that could not be sent starts no throttle.
+- T5a: a typing user not yet known shows as "Someone" until `users.info` answers. Alt: hide until named. Cost: one fallback.
+- T5a: demo presence: you active, every second other user away (outside the pinned data); each tick flips the next user. Typing comes 2 s ahead only of the live ticker's plain message in the open conversation, never on `DemoTick`. Alt: typing before every message. Cost: planning each event ahead.
+- T5b: a muted row has `ChannelRow.unread` false (the app draws it not bold with no change), `muted` true and its mention count; "unread" in the view means drawn as unread. Alt: raw `unread` plus a `bold` flag. Cost: one field, and the app switches.
+- T5b: muted is the union of two lists, `muted_channels` and `all_notifications_prefs`; a `pref_change` replaces only its own list; an unreadable value changes nothing. A sync takes boot's lists unless a mute `pref_change` came in while it ran (one generation counter: then all lists stay until the next sync). The cache keeps the union only. Alt: per-pref generations and a per-pref cache. Cost: a counter per pref, a table column.
+- T5b: a DM hidden by `im_close` or `mpim_close` shows again when a sync lists it open, on `im_open`, or with a new message. `mpim_close` is not in Slack's documented events; it is parsed like `im_close`. Alt: ignore it. Cost: one variant.
+- T5b: only DM events (`im_created`, `mpim_joined`, an unknown `im_open`) queue a follow-up sync when one is running; other sync asks keep being dropped while one runs. Alt: every ask queues one. Cost: more syncs on reconnect bursts.
+- T5a: the demo's planned message lands in the conversation its typing showed in, even when another opened in the 2 s between.
+- T5b: mute is cached in a `muted` table (schema 8, every cache resets once), so the cached sidebar shows it before the first sync. Alt: memory only. Cost: a muted row shows bold until sync.
+- T5b: an `im_close` for the open conversation keeps its row until another conversation opens. Alt: hide at once. Cost: the header title would go blank.
+- T5b: demo mutes #random (unread, 3 mentions) in the main workspace and #lab-notes in Northwind, through `Profile.muted` outside the pinned data.
 
 ## Rulings and notes
 
 - T1 A (1 round), T3 A (1 round), T4a A (2 rounds), T4b A- (1 round; the demo_workspaces major was refuted: planned for T7a, which must use it)
 - T5a A (1 round), T7a B then fixed (round 2 found one new major, fixed and verified)
 - has:pin demo data and a pin field: T6a
+- T5b B then fixed (round 2 A); T5 landed
+- T2 B then fixed (round 2 A); CI green on macOS, Windows, Linux in run 50427329285 (before the fix wave); issue #19 filed
+- Phase 3 review: drafts typed during a slow first sync can be lost on quit (`flush_drafts` gives up after `FLUSH_WAIT`). Filed as #19.

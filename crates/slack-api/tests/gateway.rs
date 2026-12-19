@@ -809,6 +809,40 @@ async fn im_created_mpim_joined_im_close_parsed() {
 }
 
 #[tokio::test]
+async fn im_open_and_mpim_close_parsed() {
+    let (_server, mut gateway, mut conn) = connected().await;
+    // As Slack documents im_open.
+    conn.send(json!({"type": "im_open", "user": "U024BE7LH", "channel": "D024BE91L"}))
+        .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::ImOpen {
+            channel: "D024BE91L".into(),
+            user: Some("U024BE7LH".into())
+        }
+    );
+    conn.send(json!({"type": "im_open", "channel": {"id": "D2"}}))
+        .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::ImOpen {
+            channel: "D2".into(),
+            user: None
+        }
+    );
+    // Without a channel it is dropped.
+    conn.send(json!({"type": "mpim_close", "user": "U1"})).await;
+    conn.send(json!({"type": "mpim_close", "user": "U1", "channel": "G1"}))
+        .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::MpimClose {
+            channel: "G1".into()
+        }
+    );
+}
+
+#[tokio::test]
 async fn pref_change_parsed() {
     let (_server, mut gateway, mut conn) = connected().await;
     conn.send(json!({"type": "pref_change", "name": "muted_channels", "value": "C1,C2"}))

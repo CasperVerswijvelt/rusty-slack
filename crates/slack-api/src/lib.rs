@@ -21,4 +21,5 @@ pub use gateway::{
 pub use types::{
     AuthTest, Conversation, ConversationCounts, ConversationKind, Counts, EmojiList, EmojiValue,
     File, HistoryPage, Message, Reaction, SearchMatch, SearchPage, Team, User, UserBoot,
+    muted_in_pref,
 };

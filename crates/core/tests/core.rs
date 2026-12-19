@@ -450,6 +450,7 @@ fn rail_badge_counts_unread_and_mentions() {
         has_draft: false,
         member_count: 0,
         muted,
+        presence: None,
     };
     let view = |rows: Vec<ChannelRow>| ViewState {
         sections: vec![
@@ -466,7 +467,8 @@ fn rail_badge_counts_unread_and_mentions() {
     };
     let quiet = view(vec![row("C1", false, 0, false), row("D1", false, 0, false)]);
     assert_eq!(quiet.rail_badge(), RailBadge::default());
-    let muted = view(vec![row("C1", true, 2, true), row("D1", false, 0, false)]);
+    // The core never draws a muted row unread (realtime test rail_badge_skips_muted_unread).
+    let muted = view(vec![row("C1", false, 2, true), row("D1", false, 0, false)]);
     assert_eq!(
         muted.rail_badge(),
         RailBadge {
@@ -475,7 +477,7 @@ fn rail_badge_counts_unread_and_mentions() {
         },
         "a muted unread leaves the dot off, its mentions count"
     );
-    let both = view(vec![row("C1", true, 2, true), row("D1", true, 3, false)]);
+    let both = view(vec![row("C1", false, 2, true), row("D1", true, 3, false)]);
     assert_eq!(
         both.rail_badge(),
         RailBadge {
@@ -504,6 +506,7 @@ fn dm_row_uses_display_name() {
             has_draft: false,
             member_count: 0,
             muted: false,
+            presence: None,
         }
     );
 }

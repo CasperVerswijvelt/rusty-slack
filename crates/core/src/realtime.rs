@@ -7,9 +7,10 @@ use crate::notify::{Notification, NotifyCtx, should_notify};
 use crate::source::SlackSource;
 use crate::sync::{
     Ctx, SyncError, authors, conv_record, fetch_history, fetch_thread, fetch_users, records, sync,
-    toggle,
+    sync_fresh, toggle,
 };
-use slack_api::{Event, Gateway, GatewayEvent};
+use crate::{presence, typing};
+use slack_api::{Event, Gateway, GatewayEvent, GatewaySender};
 use slack_store::MessageRecord;
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,9 +21,12 @@ const BANNER_DELAY: Duration = Duration::from_secs(3);
 /// Messages for a conversation the sidebar lacks ask for a sync at most this often, per id.
 const UNKNOWN_SYNC_EVERY: Duration = Duration::from_secs(180);
 
-/// A stream of gateway events: the real gateway, or a channel a test or the demo feeds.
-/// Dropping it stops the gateway.
-pub struct Realtime(Inner);
+/// A stream of gateway events: the real gateway, or a channel a test or the demo feeds,
+/// and the sender for frames back. Dropping it stops the gateway.
+pub struct Realtime {
+    inner: Inner,
+    sender: Option<GatewaySender>,
+}
 
 enum Inner {
     Gateway(Gateway),
@@ -30,18 +34,32 @@ enum Inner {
 }
 
 impl Realtime {
-    /// Events sent into the other end of `rx`.
+    /// Events sent into the other end of `rx`. Frames go nowhere until [`Realtime::with_sender`].
     pub fn from_channel(rx: UnboundedReceiver<GatewayEvent>) -> Self {
-        Realtime(Inner::Channel(rx))
+        Realtime {
+            inner: Inner::Channel(rx),
+            sender: None,
+        }
+    }
+
+    /// Frames the core sends go to `sender` (a [`GatewaySender::recording`] one in the demo
+    /// and tests).
+    pub fn with_sender(mut self, sender: GatewaySender) -> Self {
+        self.sender = Some(sender);
+        self
     }
 
     pub(crate) fn gateway(gateway: Gateway) -> Self {
-        Realtime(Inner::Gateway(gateway))
+        let sender = Some(gateway.sender());
+        Realtime {
+            inner: Inner::Gateway(gateway),
+            sender,
+        }
     }
 
     /// The next event; `None` once the stream has ended. Cancel safe.
     async fn next(&mut self) -> Option<GatewayEvent> {
-        match &mut self.0 {
+        match &mut self.inner {
             Inner::Gateway(g) => g.next().await,
             Inner::Channel(rx) => rx.recv().await,
         }
@@ -61,6 +79,7 @@ impl Realtime {
 /// together and published once: a publish rebuilds every row of the open conversation.
 pub(crate) async fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rt: Realtime) {
     let mut stop = ctx.stop.subscribe();
+    *ctx.gateway.lock().unwrap() = rt.sender.clone();
     went_offline(&ctx);
     loop {
         let first = tokio::select! {
@@ -86,6 +105,7 @@ pub(crate) async fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rt: Real
             break;
         }
     }
+    *ctx.gateway.lock().unwrap() = None;
 }
 
 /// Applies one gateway event; returns whether the view changed. Publishing is the caller's.
@@ -97,7 +117,10 @@ fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool 
                 m.connected = true;
                 m.link_gen += 1;
                 m.connecting_banner = false;
+                // A new connection subscribes afresh.
+                m.presence_sub = None;
             }
+            presence::subscribe(ctx);
             tokio::spawn(catch_up(ctx.clone()));
             true
         }
@@ -237,15 +260,43 @@ pub(crate) fn handle_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event
                 Ok(false)
             }
         }
-        // Handled from phase 3 T5 on.
-        Event::PresenceChange { .. }
-        | Event::ManualPresenceChange { .. }
-        | Event::UserTyping { .. }
-        | Event::PrefChange { .. }
-        | Event::ImCreated { .. }
-        | Event::MpimJoined { .. }
-        | Event::ImClose { .. }
-        | Event::Unknown => Ok(false),
+        Event::PresenceChange { users, presence } => Ok(presence::set(
+            &mut ctx.model.lock().unwrap(),
+            &users,
+            presence,
+        )),
+        Event::ManualPresenceChange { presence } => {
+            Ok(presence::set_self(&mut ctx.model.lock().unwrap(), presence))
+        }
+        Event::UserTyping {
+            channel,
+            user,
+            thread_ts,
+        } => Ok(typing::typing_in(ctx, channel, user, thread_ts)),
+        Event::PrefChange { name, value } => on_pref(ctx, &name, &value),
+        // Sync lists the new conversation and its people, as for an unknown one.
+        Event::ImCreated { channel, .. } | Event::MpimJoined { channel } => {
+            let shown = ctx.model.lock().unwrap().hidden.remove(&channel);
+            tokio::spawn(sync_fresh(ctx.clone()));
+            Ok(shown)
+        }
+        Event::ImOpen { channel, .. } => {
+            let (shown, known) = {
+                let mut m = ctx.model.lock().unwrap();
+                let known = m.convs.iter().any(|c| c.id == channel);
+                (m.hidden.remove(&channel), known)
+            };
+            if !known {
+                tokio::spawn(sync_fresh(ctx.clone()));
+            }
+            Ok(shown)
+        }
+        Event::ImClose { channel } | Event::MpimClose { channel } => {
+            let mut m = ctx.model.lock().unwrap();
+            m.hidden_gen += 1;
+            Ok(m.hidden.insert(channel))
+        }
+        Event::Unknown => Ok(false),
     };
     match r {
         Ok(changed) => changed,
@@ -254,6 +305,21 @@ pub(crate) fn handle_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event
             false
         }
     }
+}
+
+/// A mute pref changed: its list replaces that pref's muted set, the other pref's stays (#14).
+fn on_pref<S>(ctx: &Ctx<S>, name: &str, value: &serde_json::Value) -> Result<bool, SyncError> {
+    let Some(ids) = slack_api::muted_in_pref(name, value) else {
+        return Ok(false);
+    };
+    let all = {
+        let mut m = ctx.model.lock().unwrap();
+        m.mute_gen += 1;
+        m.muted.insert(name.to_owned(), ids.into_iter().collect());
+        m.muted_ids()
+    };
+    ctx.store.lock().unwrap().replace_muted(&all)?;
+    Ok(true)
 }
 
 fn store_convs<S>(
@@ -278,6 +344,8 @@ fn on_message<S: SlackSource + 'static>(
     };
     let (to_store, conv, unknown, note) = {
         let mut m = ctx.model.lock().unwrap();
+        // A closed DM shows again with its next message.
+        m.hidden.remove(channel);
         if !m.convs.iter().any(|c| c.id == channel) {
             // A conversation the sidebar lacks (a new DM): it still notifies, and sync lists
             // it when Slack does.
@@ -302,6 +370,7 @@ fn on_message<S: SlackSource + 'static>(
             m.echoed(&rec);
         }
         m.arrived(&rec);
+        typing::message_from(&mut m, channel, rec.user.as_deref());
         let note = notification(&mut m, &rec, ctx.source.demo_live());
         let root = rec.thread_ts.clone().filter(|t| *t != rec.ts);
         let in_channel = root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast");
@@ -381,6 +450,7 @@ fn notification(m: &mut Model, rec: &MessageRecord, demo: bool) -> Option<Notifi
         focused: !m.unfocused,
         open: m.selected.as_deref(),
         conv,
+        muted: m.is_muted(&rec.channel),
         names: &names,
     };
     let note = should_notify(rec, &ctx)?;
@@ -427,7 +497,7 @@ fn unknown_conversation(rec: &MessageRecord, names: &Names) -> slack_store::Conv
 }
 
 /// Names the authors of live messages that neither the model nor the cache knows.
-async fn fetch_authors<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, ids: Vec<String>) {
+pub(crate) async fn fetch_authors<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, ids: Vec<String>) {
     let r = async {
         let missing = ctx.known_users(ids.into_iter().collect())?;
         let fetched = fetch_users(&ctx.source, missing).await?;

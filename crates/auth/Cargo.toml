@@ -10,12 +10,22 @@ secrecy.workspace = true
 url.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-# apple-native: without it keyring 3 falls back to an in-memory mock on macOS.
-keyring = { workspace = true, features = ["apple-native"] }
 directories.workspace = true
 thiserror.workspace = true
 wry = { workspace = true, optional = true }
 tao = { workspace = true, optional = true }
+
+# keyring falls back to an in-memory mock without a native backend feature, so each
+# supported OS names its backend here. Any other OS fails to build (see lib.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { workspace = true, features = ["apple-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { workspace = true, features = ["windows-native"] }
+
+# Secret Service over D-Bus (GNOME Keyring, KWallet). crypto-rust: no OpenSSL.
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { workspace = true, features = ["sync-secret-service", "crypto-rust"] }
 
 [features]
 signin = ["dep:wry", "dep:tao"]

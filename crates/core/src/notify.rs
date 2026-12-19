@@ -32,14 +32,16 @@ pub(crate) struct NotifyCtx<'a> {
     /// The open conversation.
     pub open: Option<&'a str>,
     pub conv: &'a ConversationRecord,
+    /// The conversation is muted (#14).
+    pub muted: bool,
     pub names: &'a Names<'a>,
 }
 
 /// A notification for `msg` of `ctx.conv`: every DM and group DM message, and in channels
 /// `@you`, `@channel`, `@here` and `@everyone`. Never your own, never the open conversation
-/// while the window has focus.
+/// while the window has focus, never a muted conversation (mentions and DMs included).
 pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Notification> {
-    if msg.user.as_deref() == Some(ctx.me) {
+    if ctx.muted || msg.user.as_deref() == Some(ctx.me) {
         return None;
     }
     if ctx.focused && ctx.open == Some(msg.channel.as_str()) {
@@ -169,6 +171,7 @@ mod tests {
                 focused,
                 open,
                 conv,
+                muted: false,
                 names: &names,
             },
         )

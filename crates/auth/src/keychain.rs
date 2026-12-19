@@ -16,8 +16,9 @@ static INDEX_LOCK: Mutex<()> = Mutex::new(());
 /// Makes each temp file name unique, so two writers never share one.
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// Secrets in the macOS Keychain (service `rusty-slack`, account = team id,
-/// secret = JSON `{token, d_cookie}`). Team id, name and url, never secrets, in
+/// Secrets in the platform secret store (Keychain, Credential Manager, Secret
+/// Service), with service `rusty-slack`, account = team id, secret = JSON
+/// `{token, d_cookie}`. Team id, name and url, never secrets, in
 /// `<data dir>/sessions.json`, whose order is the order of `load_all`.
 #[derive(Debug, Clone)]
 pub struct KeychainStore {
@@ -39,7 +40,8 @@ struct Secret {
 }
 
 impl KeychainStore {
-    /// Uses the per-user data directory (`~/Library/Application Support/rusty-slack` on macOS).
+    /// Uses the per-user data directory (`~/Library/Application Support/rusty-slack`
+    /// on macOS, `%APPDATA%\rusty-slack\data` on Windows, `~/.local/share/rusty-slack` on Linux).
     pub fn new() -> Result<Self> {
         Ok(Self::with_data_dir(data_dir()?))
     }
@@ -125,7 +127,7 @@ impl SessionStore for KeychainStore {
         Ok(self.read_index()?.into_iter().map(|e| e.id).collect())
     }
 
-    /// A team listed in `sessions.json` without a Keychain item is skipped (signed out).
+    /// A team listed in `sessions.json` without a secret store item is skipped (signed out).
     fn load_all(&self) -> Result<Vec<StoredSession>> {
         let mut sessions = Vec::new();
         for e in self.read_index()? {

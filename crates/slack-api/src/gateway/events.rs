@@ -83,6 +83,16 @@ pub enum Event {
     ImClose {
         channel: String,
     },
+    /// A closed DM was opened again. `user` is the peer when the event names one.
+    ImOpen {
+        channel: String,
+        user: Option<String>,
+    },
+    /// A group DM was closed in the sidebar (not in Slack's documented events; sent by the
+    /// web client's socket).
+    MpimClose {
+        channel: String,
+    },
     /// Any other event type.
     Unknown,
 }
@@ -214,6 +224,13 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
             channel: channel_id(v)?,
         },
         "im_close" => Event::ImClose {
+            channel: channel_id(v)?,
+        },
+        "im_open" => Event::ImOpen {
+            channel: channel_id(v)?,
+            user: str_at(v, "user"),
+        },
+        "mpim_close" => Event::MpimClose {
             channel: channel_id(v)?,
         },
         _ => Event::Unknown,
