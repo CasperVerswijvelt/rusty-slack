@@ -43,7 +43,7 @@ pub(super) async fn fetch_sections<S: SlackSource>(
     Ok(out)
 }
 
-fn record(s: ChannelSection) -> SectionRecord {
+pub(crate) fn record(s: ChannelSection) -> SectionRecord {
     SectionRecord {
         kind: s.kind.as_str().to_owned(),
         id: s.id,

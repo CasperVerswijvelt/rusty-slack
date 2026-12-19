@@ -183,6 +183,15 @@ pub(crate) fn fill(store: &Store, data: &Data) -> slack_store::Result<()> {
     store.replace_conversations(&data.convs)?;
     store.put_users(&data.users)?;
     store.replace_custom_emoji(&emoji_pairs())?;
+    // In the first view, so the first sync does not swap them in.
+    let sections = super::sections::DemoSections::new(p.team_id)
+        .page()
+        .sections;
+    let sections: Vec<_> = sections
+        .into_iter()
+        .map(crate::sync::section_record)
+        .collect();
+    store.replace_sections(&sections)?;
     let mut by_channel: BTreeMap<&str, Vec<MessageRecord>> = BTreeMap::new();
     for m in &data.messages {
         by_channel.entry(&m.channel).or_default().push(m.clone());

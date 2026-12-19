@@ -1866,17 +1866,13 @@ fn demo_start_is_complete_and_selects_firehose() {
     assert_eq!(v.status, Status::Ready);
     assert_eq!(v.channel_title, "#firehose");
     assert_eq!(v.messages.len(), 10_000);
-    assert_eq!(v.sections.len(), 2);
-    // Phase 5 added three joined channels (`demo_channels`).
-    assert_eq!(v.sections[0].rows.len(), 8);
-    assert_eq!(v.sections[1].rows.len(), 3);
-    let firehose = v.sections[0]
-        .rows
-        .iter()
-        .find(|r| r.name == "firehose")
-        .unwrap();
+    // The demo's sections are in the first view, not swapped in by the first sync.
+    let layout: Vec<_> = v.sections.iter().map(|s| s.rows.len()).collect();
+    assert_eq!(layout, [3, 3, 3, 2], "Starred, Projects, Channels, DMs");
+    let rows: Vec<_> = v.sections.iter().flat_map(|s| &s.rows).collect();
+    let firehose = rows.iter().find(|r| r.name == "firehose").unwrap();
     assert_eq!(v.selected.as_deref(), Some(firehose.id.as_str()));
-    let drafted: Vec<_> = v.sections[0].rows.iter().filter(|r| r.has_draft).collect();
+    let drafted: Vec<_> = rows.iter().filter(|r| r.has_draft).collect();
     assert_eq!(drafted.len(), 1, "one demo channel starts with a draft");
     assert_eq!(drafted[0].name, "general");
 
@@ -1937,8 +1933,7 @@ fn demo_start_is_complete_and_selects_firehose() {
     let authors: std::collections::HashSet<_> = v.messages.iter().map(|r| &r.author).collect();
     assert!(authors.len() >= 4);
 
-    let general = v.sections[0]
-        .rows
+    let general = rows
         .iter()
         .find(|r| r.name == "general")
         .unwrap()

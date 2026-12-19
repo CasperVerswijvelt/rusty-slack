@@ -30,7 +30,9 @@ pub(crate) use full::{sync, sync_fresh};
 pub(crate) use history::{fetch_history, fetch_thread, open_latest, open_thread};
 pub(crate) use later::on_event as on_saved_event;
 pub use launch::team_media_dir;
-pub(crate) use sections::{SORT_PREF, insert_section, place, remove_section};
+pub(crate) use sections::{
+    SORT_PREF, insert_section, place, record as section_record, remove_section,
+};
 pub(crate) use serve::{Ctx, SyncError};
 use slack_api::Presence;
 use std::collections::HashMap;
