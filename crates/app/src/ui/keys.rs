@@ -148,6 +148,8 @@ pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return false;
         }
         s.open_new_message(tx);
+    } else if ev.is_command('o') && !m.shift {
+        return s.upload_key_pressed(tx);
     } else if ev.is_command('l') && m.shift {
         if s.modal_open() {
             return false;

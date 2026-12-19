@@ -3,7 +3,8 @@
 //! close motion) is the `SplitView` inspector in `mod.rs`.
 
 use super::{
-    Pane, State, clickable::clickable, composer, icons, messages, switcher::fade_through, theme::*,
+    Pane, State, clickable::clickable, composer, icons, messages, pending_files,
+    switcher::fade_through, theme::*,
 };
 use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, Tx, col, el, icon, row, spacer, text};
 use slack_core::{ThreadView, reply_label};
@@ -21,10 +22,12 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
     let Some(thread) = s.thread_shown() else {
         return pane;
     };
-    pane.child(header(thread, t))
+    let pane = pane
+        .child(header(thread, t))
         .child(el().w_full().h(THREAD_HEADER_RULE).fill(t.divider))
         .child(body(s, thread, t))
-        .children(composer::thread_view(s, t))
+        .children(composer::thread_view(s, t));
+    pending_files::drop_target(s, t, Pane::Thread, pane)
 }
 
 /// "Thread" in bold, the conversation after it in the secondary colour, and the close button.

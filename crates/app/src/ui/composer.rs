@@ -8,12 +8,13 @@ use super::{
     emoji_picker::Target,
     icons,
     motion::Motion,
+    pending_files,
     switcher::{appear_now, instant},
     theme::*,
 };
 use rune::{
-    El, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, auto_grow, col, edit_access,
-    edit_access_opt, el, icon, rich, row, spacer, text, text_input,
+    ClipboardContent, El, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, auto_grow, col,
+    edit_access, edit_access_opt, el, icon, rich, row, spacer, text, text_input,
 };
 use slack_core::{composer_key, encode_outgoing};
 use std::time::Duration;
@@ -93,8 +94,15 @@ fn build(
             &fallback
         }
     };
-    let can_send = encode_outgoing(&edit.text).is_some()
-        && (!new || s.new_msg.as_ref().is_some_and(|n| n.has_people()));
+    // With files pending the files decide (failed or sending ones block it); text may go along.
+    let files = !new && pending_files::has_files(v, &id);
+    let can_send = match s.files_gate(&id).filter(|_| !new) {
+        Some(gate) => gate,
+        None => {
+            encode_outgoing(&edit.text).is_some()
+                && (!new || s.new_msg.as_ref().is_some_and(|n| n.has_people()))
+        }
+    };
     let pre = pane.prefix();
     let (placeholder, label) = match pane {
         Pane::Channel if new => ("Start a new message".to_string(), "New message".to_string()),
@@ -106,6 +114,7 @@ fn build(
     };
 
     let key = id.clone();
+    let key_of_strip = id.clone();
     let draft_key = id.clone();
     let field = text_input(edit, TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
         .key(format!("{pre}composer-input"))
@@ -128,6 +137,10 @@ fn build(
             .on_submit(|s: &mut State, tx: &mut Tx| s.new_message_send(tx))
     } else {
         field
+            // Files or an image on the clipboard attach; text pastes as ever.
+            .on_input_paste(move |s: &mut State, c: &ClipboardContent, _: &mut Tx| {
+                s.paste_files(pane, c)
+            })
             // Up in an empty composer focuses the newest message and Cmd+Up edits yours. Esc keeps
             // the focus; in an empty composer it marks the conversation read.
             .on_key_preview(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
@@ -163,10 +176,12 @@ fn build(
         .fill(t.pane_bg_raised)
         .focus_within_ring(z(0.8), 0.0, t.accent_blue)
         .frame_motion(Motion::size(Motion::MEDIUM))
+        .child(pending_files::strip(s, t, pre, &key_of_strip))
         .child(strip(t, pre))
         .child(input)
         .children(
-            also_send.map(|(label, target)| also_send_row(s.thread_broadcast, label, target, t)),
+            also_send
+                .map(|(label, target)| also_send_row(s.thread_broadcast, label, target, files, t)),
         )
         .child(bottom_row(t, can_send, pane, new));
     // The typing line lives in the gap under the box: its row is always there.
@@ -231,7 +246,7 @@ fn typing_row(pre: &str, line: Option<String>, h: f32, t: &Theme) -> El {
 
 /// The "Also send ..." checkbox row of a reply composer (slack-ui.md "Thread reply composer and
 /// checkbox row"). The label comes from `slack-core`; the channel name after it is bold.
-fn also_send_row(checked: bool, label: &str, target: Option<&str>, t: &Theme) -> El {
+fn also_send_row(checked: bool, label: &str, target: Option<&str>, files: bool, t: &Theme) -> El {
     let full = format!("{label}{}", target.unwrap_or_default());
     let bold = target.map(|_| Span::new(label.len(), full.len()).bold());
     // The checked look fades in over the empty box.
@@ -269,8 +284,9 @@ fn also_send_row(checked: bool, label: &str, target: Option<&str>, t: &Theme) ->
                     .color(t.text_secondary),
             ),
         t.hover_pane,
-        // The focus goes back to the reply field, so Enter still sends.
-        Some(|s: &mut State| {
+        // The focus goes back to the reply field, so Enter still sends. A reply with files stays
+        // in the thread (D3): the box is disabled.
+        (!files).then_some(|s: &mut State| {
             s.thread_broadcast = !s.thread_broadcast;
             s.focus_composer(Pane::Thread);
         }),
@@ -343,7 +359,8 @@ fn disabled_button(key: String, content: El, t: &Theme) -> El {
 }
 
 /// The "+" button: the one tile with a fill (slack-ui.md "Thread reply composer", bottom row).
-fn plus_button(pre: &str, content: El, t: &Theme) -> El {
+fn plus_button(pane: Pane, new: bool, content: El, t: &Theme) -> El {
+    let pre = pane.prefix();
     clickable(
         row()
             .key(format!("{pre}composer-plus"))
@@ -355,7 +372,8 @@ fn plus_button(pre: &str, content: El, t: &Theme) -> El {
             .center()
             .child(content),
         t.hover_pane,
-        DISABLED,
+        // The New message pane has no files to attach to yet.
+        (!new).then_some(move |s: &mut State| s.open_upload_menu(pane)),
     )
 }
 
@@ -417,7 +435,7 @@ fn bottom_row(t: &Theme, can_send: bool, pane: Pane, new: bool) -> El {
         .px(COMPOSER_INSET)
         .gap(COMPOSER_BUTTON_GAP)
         .center_y()
-        .child(plus_button(pre, glyph(&icons::PLUS), t))
+        .child(plus_button(pane, new, glyph(&icons::PLUS), t))
         .child(disabled_button(
             format!("{pre}composer-aa"),
             rich("Aa", vec![Span::new(0, 2).underline(t.text_secondary)])

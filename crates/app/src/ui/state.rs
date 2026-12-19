@@ -83,6 +83,10 @@ pub struct WsUi {
     pub(super) side_ui: views::ViewUi,
     /// Attachments whose long text is expanded: `(message ts, attachment id)`.
     pub(super) shown_more: HashSet<(String, i64)>,
+    /// The pane a file drag hovers: its "Upload to" tint shows.
+    pub(super) drop_hover: Option<Pane>,
+    /// The `seq` of the last composer restore applied (`ViewState::composer_restore`).
+    pub(super) restored: Option<u64>,
 }
 
 impl WsUi {
@@ -121,6 +125,8 @@ impl WsUi {
             view_ui: views::ViewUi::default(),
             side_ui: views::ViewUi::default(),
             shown_more: HashSet::new(),
+            drop_hover: None,
+            restored: None,
         }
     }
 }

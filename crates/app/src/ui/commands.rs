@@ -139,13 +139,19 @@ impl State {
             p.thread_ts.map(str::to_string),
             p.list_key,
         );
+        // Pending files decide whether it may go (text is optional then); else the text does.
+        let gate = self.files_gate(&id);
         let edit = self.composer_mut(&id);
-        if encode_outgoing(&edit.text).is_none() {
-            return;
+        match gate {
+            Some(false) => return,
+            None if encode_outgoing(&edit.text).is_none() => return,
+            _ => {}
         }
         let text = edit.text.clone();
         edit.clear();
-        let broadcast = pane == Pane::Thread && std::mem::take(&mut self.thread_broadcast);
+        // A reply with files stays in the thread (D3).
+        let broadcast =
+            pane == Pane::Thread && std::mem::take(&mut self.thread_broadcast) && gate.is_none();
         self.command(Command::Send {
             channel,
             thread_ts,

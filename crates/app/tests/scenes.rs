@@ -19,6 +19,8 @@ type Scene = fn(&mut Runtime<State>);
 const SCENES: &[(&str, Scene)] = &[
     ("composer-empty", |_| {}),
     ("composer-text", composer_text),
+    ("upload-strip", upload_strip),
+    ("upload-strip-failed", upload_strip_failed),
     ("failed-send", failed_send),
     ("hover-toolbar", hover_toolbar),
     ("more-menu", more_menu),
@@ -686,6 +688,50 @@ fn thread_resized(rt: &mut Runtime<State>) {
     rt.pointer_move(x - 140.0, y);
     rt.frame(1.0 / 60.0);
     rt.pointer_up(x - 140.0, y);
+}
+
+/// An image and a PDF dropped on #general (the demo core takes them at once); the PDF's strip row
+/// is then shown mid-upload, which the headless core never is.
+fn upload_strip(rt: &mut Runtime<State>) {
+    open_channel(rt, "CDEMOGEN");
+    rt.state
+        .set_image_cache(ImageCache::new(std::sync::Arc::new(|| {})));
+    let dir = std::path::PathBuf::from(std::env::var_os("RUSTY_SLACK_SCENES").unwrap());
+    let pdf = dir.join("Q3 planning.pdf");
+    std::fs::write(&pdf, vec![0u8; 12 * 1024]).unwrap();
+    let image =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/images/thread-light.png");
+    let at = center(rt, "channel-header");
+    rt.drop_files(vec![image, pdf], Some(at));
+    rt.frame(1.0 / 60.0);
+    wait(rt, "the pending files", |s| {
+        s.view_state()
+            .pending_files
+            .values()
+            .any(|p| p.files.len() == 2)
+    });
+    settle_images(rt);
+    rt.state.edit_view(|v| {
+        for p in std::sync::Arc::make_mut(&mut v.pending_files).values_mut() {
+            p.files[1].progress = Some(0.6);
+        }
+    });
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+}
+
+/// The same with the PDF failed: outlined, with Retry.
+fn upload_strip_failed(rt: &mut Runtime<State>) {
+    upload_strip(rt);
+    rt.state.edit_view(|v| {
+        for p in std::sync::Arc::make_mut(&mut v.pending_files).values_mut() {
+            p.files[1].progress = None;
+            p.files[1].failed = Some("Upload failed".into());
+            p.can_send_files = false;
+        }
+    });
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
 }
 
 /// #design with its avatars and previews decoded (a headless run has no waker: its own cache).

@@ -107,6 +107,7 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
         .frame_motion(Motion::size(Motion::MEDIUM)),
     );
     let anchor = composer.is_some().then_some("composer");
+    let c = super::pending_files::drop_target(s, t, Pane::Channel, c);
     c.children(composer).child(super::toast::slot(s, t, anchor))
 }
 

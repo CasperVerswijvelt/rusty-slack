@@ -654,6 +654,8 @@ tokens! {
     title_search_text: Tok::solid(0xffffff, 0xffffff),
     /// Its placeholder at rest: white at 70% (derived).
     title_search_hint: Tok { light: 0xffffffb3, dark: 0xffffffb3 },
+    /// The tint over a pane while files are dragged onto it: `accent_blue` at 12% (derived).
+    drop_tint: Tok { light: 0x1264a31f, dark: 0x0a77a73d },
     /// A search hit in a result: Slack yellow (`row_editing`'s colour) at 40%, 25% in dark.
     search_hit: Tok { light: 0xf2c74466, dark: 0xf2c74440 },
 }

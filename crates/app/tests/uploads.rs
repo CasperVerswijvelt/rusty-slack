@@ -1,0 +1,272 @@
+//! Attaching files: Cmd+O, drops and pastes reach the right composer, the strip's remove button,
+//! Send with only files, and the restored text of a failed send. Headless, on demo data.
+
+mod support;
+use rune::{ClipboardContent, ClipboardImage, Key, Mods, Runtime};
+use rusty_slack::ui::State;
+use slack_core::{Command, ComposerRestore, PendingFileRow, PendingStrip, composer_key};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use support::{count, demo_runtime_keys, focused_key, info, press, settle, wait};
+
+/// Opens #general and its thread; returns the root's ts.
+fn open_thread(rt: &mut Runtime<State>) -> String {
+    rt.click("CDEMOGEN");
+    wait(rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    settle(rt);
+    let root = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .find(|m| m.reply_count > 0)
+        .expect("a thread root")
+        .ts
+        .clone();
+    rt.click(&format!("replies-{root}"));
+    wait(rt, "the thread", |s| s.view_state().thread.is_some());
+    settle(rt);
+    root
+}
+
+fn open_channel(rt: &mut Runtime<State>) {
+    rt.click("CDEMOGEN");
+    wait(rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    settle(rt);
+}
+
+fn center(rt: &Runtime<State>, key: &str) -> (f32, f32) {
+    let r = info(rt, key)
+        .unwrap_or_else(|| panic!("{key} not shown"))
+        .rect;
+    (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
+}
+
+fn file(name: &str) -> PathBuf {
+    PathBuf::from(format!("/no/such/dir/{name}"))
+}
+
+/// The attach commands sent so far, in order.
+fn attached(rt: &Runtime<State>) -> Vec<(String, Vec<PathBuf>)> {
+    rt.state
+        .sent_commands()
+        .iter()
+        .filter_map(|c| match c {
+            Command::AttachFiles { key, paths } => Some((key.clone(), paths.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A PNG header with a valid size: all the clipboard checks before it hands the image over.
+fn png() -> Vec<u8> {
+    let mut b = b"\x89PNG\r\n\x1a\n".to_vec();
+    b.extend([0, 0, 0, 13]);
+    b.extend(b"IHDR");
+    b.extend(8u32.to_be_bytes());
+    b.extend(8u32.to_be_bytes());
+    b.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    b
+}
+
+/// Publishes the view with `edit` applied, as the core would.
+fn publish(rt: &mut Runtime<State>, edit: impl FnOnce(&mut slack_core::ViewState)) {
+    let mut v = rt.state.view_state().clone();
+    edit(&mut v);
+    rt.state.publish_view(Arc::new(v));
+    rt.invalidate();
+    settle(rt);
+}
+
+fn strip(files: Vec<PendingFileRow>, can_send_files: bool) -> PendingStrip {
+    PendingStrip {
+        files,
+        sending: false,
+        can_send_files,
+    }
+}
+
+fn row(local_id: u64, name: &str) -> PendingFileRow {
+    PendingFileRow {
+        local_id,
+        name: name.into(),
+        size_label: "12 KB".into(),
+        kind_label: "PDF".into(),
+        preview: None,
+        progress: None,
+        failed: None,
+    }
+}
+
+fn pend(rt: &mut Runtime<State>, key: &str, s: PendingStrip) {
+    let key = key.to_string();
+    publish(rt, move |v| {
+        v.pending_files = Arc::new(HashMap::from([(key, s)]));
+    });
+}
+
+#[test]
+fn cmd_o_attaches_to_focused_composer() {
+    let mut rt = demo_runtime_keys();
+    open_channel(&mut rt);
+    let channel_key = composer_key("CDEMOGEN", None);
+    // The headless runtime can answer the dialog it was asked for.
+    press(&mut rt, Key::Command('o'), Mods::CMD);
+    assert!(rt.file_dialog().is_some(), "Cmd+O opens the file dialog");
+    rt.resolve_file_dialog_files(Some(vec![file("a.pdf")]))
+        .unwrap();
+    rt.frame(1.0 / 60.0);
+    assert_eq!(attached(&rt), vec![(channel_key, vec![file("a.pdf")])]);
+
+    // With the thread's composer focused the files go to the reply.
+    let root = open_thread(&mut rt);
+    rt.click("thread-composer-input");
+    rt.frame(1.0 / 60.0);
+    assert_eq!(focused_key(&rt).as_deref(), Some("thread-composer-input"));
+    press(&mut rt, Key::Command('o'), Mods::CMD);
+    rt.resolve_file_dialog_files(Some(vec![file("b.pdf")]))
+        .unwrap();
+    rt.frame(1.0 / 60.0);
+    assert_eq!(
+        attached(&rt).last(),
+        Some(&(composer_key("CDEMOGEN", Some(&root)), vec![file("b.pdf")]))
+    );
+    // A cancelled dialog attaches nothing.
+    let n = attached(&rt).len();
+    press(&mut rt, Key::Command('o'), Mods::CMD);
+    rt.resolve_file_dialog_files(None).unwrap();
+    rt.frame(1.0 / 60.0);
+    assert_eq!(attached(&rt).len(), n);
+}
+
+#[test]
+fn dropped_files_attach_to_the_pane_under_the_pointer() {
+    let mut rt = demo_runtime_keys();
+    let root = open_thread(&mut rt);
+    let (x, y) = center(&rt, "thread-header");
+    rt.drop_files(vec![file("t.png")], Some((x, y)));
+    rt.frame(1.0 / 60.0);
+    let (x, y) = center(&rt, "channel-header");
+    rt.drop_files(vec![file("c.png")], Some((x, y)));
+    rt.frame(1.0 / 60.0);
+    assert_eq!(
+        attached(&rt),
+        vec![
+            (composer_key("CDEMOGEN", Some(&root)), vec![file("t.png")]),
+            (composer_key("CDEMOGEN", None), vec![file("c.png")]),
+        ]
+    );
+}
+
+#[test]
+fn pasted_image_attaches() {
+    let mut rt = demo_runtime_keys();
+    open_channel(&mut rt);
+    rt.click("composer-input");
+    rt.frame(1.0 / 60.0);
+    let image = ClipboardImage::from_png(png()).expect("a valid png header");
+    rt.paste_content(ClipboardContent::new("").with_image(image));
+    rt.frame(1.0 / 60.0);
+    let pasted = rt
+        .state
+        .sent_commands()
+        .iter()
+        .find_map(|c| match c {
+            Command::AttachBytes {
+                key, name, mime, ..
+            } => Some((key.clone(), name.clone(), mime.clone())),
+            _ => None,
+        })
+        .expect("the image was attached");
+    assert_eq!(
+        pasted,
+        (
+            composer_key("CDEMOGEN", None),
+            None,
+            "image/png".to_string()
+        )
+    );
+    // Text still pastes into the field.
+    rt.paste("hello");
+    rt.frame(1.0 / 60.0);
+    assert!(rt.state.composer_text().ends_with("hello"));
+    assert_eq!(count(&rt, |c| matches!(c, Command::AttachBytes { .. })), 1);
+}
+
+#[test]
+fn strip_remove_button_sends_remove() {
+    let mut rt = demo_runtime_keys();
+    open_channel(&mut rt);
+    let key = composer_key("CDEMOGEN", None);
+    pend(&mut rt, &key, strip(vec![row(7, "plan.pdf")], true));
+    assert!(info(&rt, "pending-7").is_some(), "the tile shows");
+    let (x, y) = center(&rt, "pending-7");
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.click("pending-remove-7");
+    assert_eq!(
+        rt.state.sent_commands().last(),
+        Some(&Command::RemovePending { key, local_id: 7 })
+    );
+}
+
+#[test]
+fn send_enabled_with_only_files() {
+    let mut rt = demo_runtime_keys();
+    open_channel(&mut rt);
+    let key = composer_key("CDEMOGEN", None);
+    // The demo channel starts with a draft: empty the composer.
+    rt.click("composer-input");
+    press(&mut rt, Key::Command('a'), Mods::CMD);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    assert_eq!(rt.state.composer_text(), "");
+    // No text, no files: Send does nothing.
+    rt.click("composer-send");
+    assert_eq!(count(&rt, |c| matches!(c, Command::Send { .. })), 0);
+    // A failed file blocks it.
+    let mut bad = row(1, "bad.pdf");
+    bad.failed = Some("Upload failed".into());
+    pend(&mut rt, &key, strip(vec![bad], false));
+    rt.click("composer-send");
+    assert_eq!(count(&rt, |c| matches!(c, Command::Send { .. })), 0);
+    // Files that may go: Send posts with empty text.
+    pend(&mut rt, &key, strip(vec![row(2, "ok.pdf")], true));
+    rt.click("composer-send");
+    assert_eq!(
+        rt.state.sent_commands().last(),
+        Some(&Command::Send {
+            channel: "CDEMOGEN".into(),
+            thread_ts: None,
+            text: String::new(),
+            broadcast: false,
+        })
+    );
+}
+
+#[test]
+fn composer_restore_refills_text() {
+    let mut rt = demo_runtime_keys();
+    open_channel(&mut rt);
+    let key = composer_key("CDEMOGEN", None);
+    let restore = |seq| ComposerRestore {
+        key: key.clone(),
+        text: "the report".into(),
+        seq,
+    };
+    publish(&mut rt, |v| v.composer_restore = Some(restore(1)));
+    assert_eq!(rt.state.composer_text(), "the report");
+    // The same seq again (any later publish) leaves what was typed since.
+    rt.click("composer-input");
+    rt.frame(1.0 / 60.0);
+    press(&mut rt, Key::Text(" more".into()), Mods::NONE);
+    publish(&mut rt, |v| v.composer_restore = Some(restore(1)));
+    assert_eq!(rt.state.composer_text(), "the report more");
+    // A new seq puts the text back, also with the same text.
+    publish(&mut rt, |v| v.composer_restore = Some(restore(2)));
+    assert_eq!(rt.state.composer_text(), "the report");
+}

@@ -22,6 +22,7 @@ mod messages;
 mod modal;
 pub mod motion;
 mod new_message;
+mod pending_files;
 mod prefs;
 mod quick_switcher;
 mod rail;

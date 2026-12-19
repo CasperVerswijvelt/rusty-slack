@@ -31,7 +31,7 @@ References: `docs/reference/slack-web-api.md` "## Phase 7: content features" (sh
 - [x] T3b core: hide unfurl, unfurls arriving in message_changed
 - [x] T4 app: draw rich content and hide unfurl
 - [x] T5 core: upload pipeline and pending files per composer. Model: opus
-- [ ] T6 app: Cmd+O, drag and drop, paste, preview strip, progress
+- [x] T6 app: Cmd+O, drag and drop, paste, preview strip, progress
 - [ ] T7a core: status math, set and clear status, status emoji, expiry
 - [ ] T7b core: profile view data, user change merge, demo statuses
 - [ ] T8 app: profile popover, set status (Cmd+Shift+Y), status emoji next to names
@@ -302,6 +302,7 @@ T4 critique (no blockers or majors):
 - [ ] c2 Legacy attachment field titles are 13 px secondary; should be body size, bold, primary, like the Block Kit fields.
 - [ ] c3 Neutral card bar nearly invisible in dark (#212428 on #1a1d21): use a visible neutral (dark `otl-ter`-like, about #35373b), keep light #eaeaea. Log the default.
 - [ ] c4 Forward and attachment footer dates: Slack style "Nov 30th" (ordinal, no year in the current year, year otherwise) and "Posted in #channel | Nov 30th | View message" with the separator before View message. Date label is core.
+- [ ] c5 Demo: an uploaded image posts as a file card, not an image preview; the demo should keep the bytes as a `demo:` media key so the posted image previews (core demo only).
 
 ## Open questions
 
