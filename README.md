@@ -26,14 +26,17 @@ Demo data, no real account.
 - Reactions and an emoji picker
 - Mark read, with the "New" divider
 - mrkdwn formatting
-- Dark and light
+- Dark and light, plus theme presets in Preferences (Cmd+,)
 - A local cache for an instant start
 - Search with modifiers, and jump to a result in context
 - Multiple workspaces
 - Presence dots and typing indicators
+- Images, files, avatars and animated custom emoji
+- System notifications
+- Cmd+K quick switcher
+- Drafts kept per channel and thread
+- Zoom
 - Windows and Linux builds (CI only, not yet run by hand)
-
-Coming: images, files, avatars and animated custom emoji.
 
 ## Tech stack
 
