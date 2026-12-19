@@ -112,7 +112,7 @@ fn build(
                 _ => false,
             }
         })
-        .on_edit(edit_access(move |s: &mut State| s.composer_mut(&id)))
+        .on_edit(edit_access(move |s: &mut State| s.composer_edit(&id)))
         .on_input_change(move |s: &mut State, _: &mut Tx| {
             s.draft_edited(&draft_key);
             s.typing_edited(pane, &draft_key);

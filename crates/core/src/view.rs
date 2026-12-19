@@ -85,6 +85,14 @@ pub struct MessageRow {
     pub local_id: Option<u64>,
 }
 
+impl MessageRow {
+    /// The ts of the thread this message opens: its parent's for a reply (also a broadcast),
+    /// its own otherwise.
+    pub fn thread_root(&self) -> &str {
+        self.thread_ts.as_deref().unwrap_or(&self.ts)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReactionRow {
     pub emoji: EmojiRef,

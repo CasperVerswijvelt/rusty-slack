@@ -81,7 +81,7 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
             t.hover_pane,
             Some({
                 // A broadcast reply opens its parent's thread.
-                let root = m.thread_ts.clone().unwrap_or_else(|| ts.clone());
+                let root = m.thread_root().to_string();
                 move |s: &mut State| s.open_thread(&root)
             }),
         ));
@@ -96,7 +96,10 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
             t.hover_pane,
             Some({
                 let ts = ts.clone();
-                move |s: &mut State| s.menu = Some((pane, ts.clone()))
+                move |s: &mut State| {
+                    s.msg_focus = None;
+                    s.menu = Some((pane, ts.clone()));
+                }
             }),
         ));
     }

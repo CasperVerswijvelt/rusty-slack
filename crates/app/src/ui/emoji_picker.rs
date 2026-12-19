@@ -105,6 +105,7 @@ impl State {
     /// Opens the picker with an empty, focused search field.
     pub(super) fn open_picker(&mut self, target: Target, anchor: String, tx: &mut Tx) {
         self.menu = None;
+        self.msg_focus = None;
         let groups = emoji_groups(&self.view.custom_emoji);
         self.picker = Some(Picker {
             target,

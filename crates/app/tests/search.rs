@@ -208,3 +208,36 @@ fn esc_in_field_closes_dropdown_then_clears_then_leaves() {
     press(&mut rt, Key::Escape, Mods::NONE);
     assert!(!rt.state.search_focused());
 }
+
+#[test]
+fn results_over_a_focused_message_take_its_keys() {
+    let mut rt = runtime();
+    rt.state.edit_view(|v| {
+        let last = std::sync::Arc::make_mut(v.messages.last_mut().unwrap());
+        last.is_own = true;
+        last.edit_text = Some("mine".into());
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    press(&mut rt, Key::Up, Mods::NONE);
+    assert!(rt.state.focused_message().is_some());
+    cmd(&mut rt, 'g');
+    assert_eq!(rt.state.focused_message(), None, "search takes the focus");
+    type_text(&mut rt, "the");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "results", done);
+    // Backspace and E go nowhere while the results cover the list.
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    press(&mut rt, Key::Text("e".into()), Mods::NONE);
+    assert!(!has_key(&rt, "delete-confirm"));
+    assert_eq!(rt.state.editing(), None);
+    // Esc closes the results, and the hidden message does not come back.
+    press(&mut rt, Key::Escape, Mods::NONE);
+    wait(&mut rt, "results closed", |s| {
+        s.view_state().search.is_none()
+    });
+    assert_eq!(rt.state.focused_message(), None);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "delete-confirm"));
+}

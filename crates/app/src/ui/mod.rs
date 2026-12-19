@@ -593,6 +593,7 @@ impl State {
     /// A press on tile `i`: another workspace becomes active, the active one opens its menu.
     fn tile_pressed(&mut self, i: usize) {
         if i == self.active {
+            self.msg_focus = None;
             self.ws_menu = true;
         } else {
             self.set_active(i);
@@ -1017,6 +1018,15 @@ impl State {
         self.composer_with(id, &drafts)
     }
 
+    /// The composer as the text input reaches it. Once it holds the focus (a click gave it),
+    /// a message focus is dropped, so none comes back when the composer blurs again.
+    fn composer_edit(&mut self, id: &str) -> &mut TextEdit {
+        if self.composers.get(id).is_some_and(|c| c.focused) {
+            self.msg_focus = None;
+        }
+        self.composer_mut(id)
+    }
+
     /// As [`State::composer_mut`], with the drafts of a view not yet taken.
     fn composer_with(&mut self, id: &str, drafts: &HashMap<String, String>) -> &mut TextEdit {
         self.composers.entry(id.to_string()).or_insert_with(|| {
@@ -1202,13 +1212,19 @@ impl State {
     }
 
     /// The message with keyboard focus (channel pane): set while its row is there, nothing is
-    /// edited and the composer does not hold the focus.
+    /// edited, the composer and the search field do not hold the focus and the list is shown
+    /// (no search results over it).
     fn focused_ts(&self) -> Option<&str> {
         let (channel, ts) = self.msg_focus.as_ref()?;
         let p = pane_info(&self.view, Pane::Channel)?;
         let blurred = !self.composers.get(&p.id).is_some_and(|c| c.focused);
-        (p.channel == channel && self.editing.is_none() && blurred && !self.overlay_open())
-            .then_some(())?;
+        let list_shown = self.view.search.is_none() && !self.search.field.focused;
+        (p.channel == channel
+            && self.editing.is_none()
+            && blurred
+            && list_shown
+            && !self.overlay_open())
+        .then_some(())?;
         self.message_in(Pane::Channel, ts).map(|m| m.ts.as_str())
     }
 
@@ -1221,6 +1237,12 @@ impl State {
     #[cfg(feature = "test-support")]
     pub fn focused_message(&self) -> Option<&str> {
         self.focused_ts()
+    }
+
+    /// The message the open emoji picker is for.
+    #[cfg(feature = "test-support")]
+    pub fn picker_message(&self) -> Option<&str> {
+        self.picker.as_ref()?.message().map(|(_, ts)| ts)
     }
 
     /// Gives message `ts` the keyboard focus and brings it into view at once.
@@ -1293,10 +1315,10 @@ impl State {
                 self.open_picker(target, format!("react-{ts}"), tx);
             }
             (_, "t") => {
+                // A broadcast reply opens its parent's thread.
                 let root = self
                     .message_in(Pane::Channel, &ts)
-                    .and_then(|m| m.thread_ts.clone())
-                    .unwrap_or(ts);
+                    .map_or(ts, |m| m.thread_root().to_string());
                 self.open_thread(&root);
             }
             _ => return false,
@@ -1323,7 +1345,8 @@ impl State {
         tx.scroll_into_view(format!("{}{ts}", pane.prefix()));
     }
 
-    /// Up in an empty composer: edits your newest message there. False when there is none.
+    /// Cmd+Up in an empty channel composer, Up in an empty reply composer: edits your newest
+    /// message there. False when there is none.
     fn edit_last_own(&mut self, pane: Pane, tx: &mut Tx) -> bool {
         let ts = pane_info(&self.view, pane).and_then(|p| p.last_own_ts.map(str::to_string));
         ts.is_some_and(|ts| {
@@ -1366,6 +1389,7 @@ impl State {
         }
         self.menu = None;
         self.picker = None;
+        self.msg_focus = None;
         let thread_focused = pane_info(&self.view, Pane::Thread)
             .is_some_and(|p| self.composers.get(&p.id).is_some_and(|c| c.focused));
         for c in self.composers.values_mut() {
@@ -1390,6 +1414,7 @@ impl State {
     /// Opens the delete confirm, with Delete focused so Enter confirms.
     fn ask_delete(&mut self, pane: Pane, channel: String, ts: String, tx: &mut Tx) {
         self.menu = None;
+        self.msg_focus = None;
         self.confirm_delete = Some((pane, channel, ts));
         tx.focus(modal::DELETE_KEY, true);
     }

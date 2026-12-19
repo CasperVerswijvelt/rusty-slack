@@ -150,7 +150,7 @@ Taken while Casper was away, one heading per task of the backlog phase.
 ### Keyboard message actions (#10)
 
 - Phase 4 · Up in an empty composer focuses the newest message (Casper's ask for #10); Cmd+Up edits your last message instead (phase 1 had Up, as Slack's default); in a focused message E edit, Delete or Backspace delete, R react, T thread, Up and Down move, Esc or Down past the newest back to the composer; it shows its hover look and toolbar · alt: keep Up = edit (Slack's default) and enter messages with Shift+Up · cost: swap two key branches and their tests.
-- Phase 4 · Message keys are plain unmodified keys (E, R, T match either case; Shift or Cmd chords do nothing); the focus is dropped, not kept, when the message list is covered by an edit, menu, picker or modal; T on a thread reply opens its thread root; the reply composer keeps Up for editing until T6b · alt: accept Shift chords; keep focus across a modal and restore it on close · cost: a few lines in `message_key` and `focused_ts`.
+- Phase 4 · Message keys are plain unmodified keys (E, R, T match either case; Shift or Cmd chords do nothing); the focus is dropped, not kept, when the message list is covered by an edit, menu, picker, modal or search results, and when the composer takes the focus; T on a thread reply opens its thread root; the reply composer keeps Up for editing until T6b · alt: accept Shift chords; keep focus across a modal and restore it on close · cost: a few lines in `message_key` and `focused_ts`.
 
 ### Split sync.rs (#20)
 

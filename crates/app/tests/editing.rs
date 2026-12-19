@@ -196,7 +196,7 @@ fn focused_message_keys_run_actions() {
     settle(&mut rt);
     assert!(rt.state.overlay_open());
     assert!(has_key(&rt, "emoji-search"));
-    let _ = rows;
+    assert_eq!(rt.state.picker_message(), Some(rows.own.as_str()));
 
     // T opens its thread.
     let (mut rt, rows) = demo_runtime();

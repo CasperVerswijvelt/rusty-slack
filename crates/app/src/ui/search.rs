@@ -59,6 +59,7 @@ impl State {
         }
         self.menu = None;
         self.picker = None;
+        self.msg_focus = None;
         for c in self.composers.values_mut() {
             c.focused = false;
         }
@@ -122,6 +123,7 @@ impl State {
         self.search.at_end = false;
         self.search.dismissed = true;
         self.search.field.focused = false;
+        self.msg_focus = None;
         self.command(Command::Search { query, page: 1 });
     }
 

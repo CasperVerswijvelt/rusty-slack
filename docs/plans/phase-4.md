@@ -98,7 +98,7 @@ Acceptance: tests fail before, pass after; scroll bench not affected (picker onl
 
 ### T6a · Keyboard route to message actions, channel pane (#10) · App lane
 
-- [x] T6a landed. Review: pending.
+- [x] T6a landed. Review: D round 1 (1 blocker, 1 major, 3 minors), all fixed; round 2 pending.
 
 User goal: act on messages without the mouse, as in Slack.
 Behaviour (defaults; Casper asked for "Up from an empty composer focuses messages"): Up in an empty composer focuses the newest message of that pane; Cmd+Up in an empty composer edits your last message (the phase 1 shortcut, moved). In the focused message: Up and Down move to the previous and next message (Down past the newest returns to the composer), E edits it (own only), Delete or Backspace asks to delete it (own only, the existing confirm), R opens the emoji picker for it, T opens its thread, Esc returns to the composer. Keys that do not apply do nothing. The focused message shows its hover look and toolbar while focused. Moving focus scrolls the message into view instantly (`docs/motion.md`: no scroll animations; the user asked for the move).
