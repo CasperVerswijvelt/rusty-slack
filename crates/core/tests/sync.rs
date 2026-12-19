@@ -1003,6 +1003,7 @@ struct ScriptedSessions {
     loads: Mutex<Vec<slack_auth::Result<Vec<slack_auth::StoredSession>>>>,
     gate: Option<Mutex<Receiver<()>>>,
     calls: Arc<AtomicUsize>,
+    deleted: Arc<Mutex<Vec<String>>>,
 }
 
 impl slack_auth::SessionStore for ScriptedSessions {
@@ -1023,7 +1024,8 @@ impl slack_auth::SessionStore for ScriptedSessions {
             Err(_) => Err(slack_auth::Error::Keychain("denied".into())),
         }
     }
-    fn delete(&self, _: &str) -> slack_auth::Result<()> {
+    fn delete(&self, team_id: &str) -> slack_auth::Result<()> {
+        self.deleted.lock().unwrap().push(team_id.into());
         Ok(())
     }
     fn team_ids(&self) -> slack_auth::Result<Vec<String>> {
@@ -1073,6 +1075,7 @@ fn keychain_read_failure_is_an_error_not_sign_in() {
         ]),
         gate: None,
         calls: calls.clone(),
+        deleted: Arc::default(),
     };
     let (core, rx) = launch(&dir, sessions);
     let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
@@ -1091,6 +1094,34 @@ fn keychain_read_failure_is_an_error_not_sign_in() {
     let v = wait_for(&core, &rx, |v| v.status == Status::NoSession);
     assert_eq!(v.status, Status::NoSession);
     assert_eq!(calls.load(Ordering::SeqCst), 2, "retried the Keychain read");
+    drop(core);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// "Sign out" on the Keychain error screen forgets the previewed team: its cache file and its
+/// saved session. Nothing reads the Keychain again.
+#[test]
+fn launch_sign_out_while_keychain_unreadable_forgets_team() {
+    let dir = temp_dir("keychain-fail-sign-out");
+    cache_with(&dir, "T1", "C1", "general");
+    let calls = Arc::new(AtomicUsize::new(0));
+    let deleted: Arc<Mutex<Vec<String>>> = Arc::default();
+    let sessions = ScriptedSessions {
+        teams: vec!["T1".into()],
+        loads: Mutex::new(vec![Err(slack_auth::Error::Keychain("denied".into()))]),
+        gate: None,
+        calls: calls.clone(),
+        deleted: deleted.clone(),
+    };
+    let (core, rx) = launch(&dir, sessions);
+    wait_for(&core, &rx, |v| matches!(v.status, Status::Error(_)));
+    core.send(Command::SignOut);
+    wait_for(&core, &rx, |v| {
+        v.status == Status::SignedOut { by_user: true }
+    });
+    assert_eq!(*deleted.lock().unwrap(), ["T1"]);
+    assert!(!dir.join("cache-T1.sqlite").exists(), "cache file deleted");
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "no second Keychain read");
     drop(core);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1134,6 +1165,7 @@ fn launch_switches_to_the_team_whose_session_loads() {
         loads: Mutex::new(vec![Ok(vec![session_b])]),
         gate: Some(Mutex::new(wait)),
         calls: Arc::default(),
+        deleted: Arc::default(),
     };
     // Every published view, in order.
     let seen: Arc<Mutex<Vec<Arc<ViewState>>>> = Arc::default();
@@ -1334,6 +1366,42 @@ fn sign_out_deletes_session_and_cache_file() {
     assert_eq!(cores[0].view().status, Status::SignedOut { by_user: true });
     drop(cores);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A sync still in flight at sign-out finishes later: its publish keeps the signed-out status.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn late_task_after_sign_out_does_not_republish() {
+    let gate = Arc::new(Semaphore::new(0));
+    let mut f = fake(AuthResult::Ok);
+    f.auth_gate = Some(gate.clone());
+    let publishes = Arc::new(AtomicUsize::new(0));
+    let (tx, rx) = channel();
+    let tx = Mutex::new(tx);
+    let counted = publishes.clone();
+    let core = Core::start_in_runtime(
+        cached_store(),
+        f,
+        chrono_tz::UTC,
+        MediaOptions::default(),
+        move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+            let _ = tx.lock().unwrap().send(());
+        },
+    );
+    core.send(Command::SignOut);
+    wait_for(&core, &rx, |v| {
+        v.status == Status::SignedOut { by_user: true }
+    });
+    let before = publishes.load(Ordering::SeqCst);
+    // The held sync goes on to boot and publishes.
+    gate.add_permits(1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while publishes.load(Ordering::SeqCst) == before {
+        assert!(Instant::now() < deadline, "the late sync never published");
+        let _ = rx.recv_timeout(Duration::from_millis(50));
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(core.view().status, Status::SignedOut { by_user: true });
 }
 
 #[test]

@@ -3,10 +3,18 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use url::Url;
 
 const SERVICE: &str = "rusty-slack";
 const SESSIONS_FILE: &str = "sessions.json";
+
+/// Held across each read-modify-write of `sessions.json`: every workspace's core can save or
+/// delete at once, and none may drop another's change.
+static INDEX_LOCK: Mutex<()> = Mutex::new(());
+/// Makes each temp file name unique, so two writers never share one.
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Secrets in the macOS Keychain (service `rusty-slack`, account = team id,
 /// secret = JSON `{token, d_cookie}`). Team id, name and url, never secrets, in
@@ -62,7 +70,10 @@ impl KeychainStore {
     /// Writes a temp file and renames it, so a crash never leaves a half-written index.
     fn write_index(&self, entries: &[IndexEntry]) -> Result<()> {
         let path = self.index_path();
-        let tmp = self.data_dir.join(format!("{SESSIONS_FILE}.tmp"));
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp = self
+            .data_dir
+            .join(format!("{SESSIONS_FILE}.{}-{seq}.tmp", std::process::id()));
         let json = serde_json::to_vec_pretty(entries).map_err(|e| file_error(&path, e))?;
         fs::create_dir_all(&self.data_dir).map_err(|e| file_error(&path, e))?;
         fs::write(&tmp, json).map_err(|e| file_error(&tmp, e))?;
@@ -70,6 +81,7 @@ impl KeychainStore {
     }
 
     fn upsert_index(&self, entry: IndexEntry) -> Result<()> {
+        let _lock = INDEX_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut entries = self.read_index()?;
         match entries.iter_mut().find(|e| e.id == entry.id) {
             Some(existing) => *existing = entry,
@@ -79,6 +91,7 @@ impl KeychainStore {
     }
 
     fn remove_from_index(&self, team_id: &str) -> Result<()> {
+        let _lock = INDEX_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut entries = self.read_index()?;
         let before = entries.len();
         entries.retain(|e| e.id != team_id);
@@ -220,6 +233,39 @@ mod tests {
 
         let raw = fs::read_to_string(store.index_path()).unwrap();
         assert!(!raw.contains("token") && !raw.contains("cookie"), "{raw}");
+        fs::remove_dir_all(store.data_dir()).unwrap();
+    }
+
+    /// Two workspaces signed out at once: both removals land and no temp file is left.
+    #[test]
+    fn concurrent_index_updates_keep_both() {
+        let store = temp_store("concurrent");
+        let ids: Vec<String> = (0..40).map(|i| format!("T{i}")).collect();
+        for id in &ids {
+            store.upsert_index(index_entry(id, "Team")).unwrap();
+        }
+        std::thread::scope(|s| {
+            for half in [0, 1] {
+                let (store, ids) = (&store, &ids);
+                s.spawn(move || {
+                    for id in ids.iter().skip(half).step_by(2).take(15) {
+                        store.remove_from_index(id).unwrap();
+                    }
+                });
+            }
+        });
+        let left: Vec<String> = store
+            .read_index()
+            .unwrap()
+            .into_iter()
+            .map(|e| e.id)
+            .collect();
+        assert_eq!(left, ids[30..]);
+        let files: Vec<_> = fs::read_dir(store.data_dir())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(files, [SESSIONS_FILE]);
         fs::remove_dir_all(store.data_dir()).unwrap();
     }
 }

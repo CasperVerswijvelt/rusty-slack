@@ -318,8 +318,8 @@ impl Core {
     /// without the Keychain) is published first, then the session is read (which may wait on a
     /// Keychain prompt) and sync starts on the first team that has one; its cache replaces the
     /// preview when that is another team. No session publishes [`Status::NoSession`]; a failed
-    /// read publishes an error and reads again on [`Command::Refresh`]. Media and downloads
-    /// as in [`Core::start`].
+    /// read publishes an error and reads again on [`Command::Refresh`]; [`Command::SignOut`]
+    /// there forgets the previewed team. Media and downloads as in [`Core::start`].
     pub fn launch(
         data_dir: PathBuf,
         sessions: impl SessionStore + Send + 'static,
@@ -354,24 +354,30 @@ impl Core {
                         v
                     };
                     shared.publish(preview(Status::Error(KEYCHAIN_UNREADABLE.into())));
-                    // Only "Try again" reads again; nothing else can run without a session.
-                    loop {
-                        match rx.blocking_recv() {
-                            Some(Command::Refresh) => break,
-                            // No draft can be pending yet: quit must not wait.
-                            Some(Command::FlushDrafts(FlushTicket(t))) => shared.flushed(t),
-                            Some(_) => {}
-                            None => return,
+                    match wait_without_session(&mut rx, &shared, true) {
+                        Waited::Retry => shared.publish(preview(Status::Loading)),
+                        // Forgets the previewed team, the one the index lists first.
+                        Waited::SignOut => {
+                            let mut model = match cached {
+                                Some((t, store, model)) => {
+                                    drop(store);
+                                    forget_team(data_dir, t, sessions)();
+                                    model
+                                }
+                                None => Model::default(),
+                            };
+                            model.status = Status::SignedOut { by_user: true };
+                            return shared.publish(model.view(tz));
                         }
+                        Waited::Gone => return,
                     }
-                    shared.publish(preview(Status::Loading));
                 };
                 let Some(s) = first else {
                     let mut model = cached.map(|c| c.2).unwrap_or_default();
                     model.status = Status::NoSession;
                     return shared.publish(model.view(tz));
                 };
-                let ((store, in_memory), model) = match cached {
+                let ((store, in_memory), mut model) = match cached {
                     Some((t, store, model)) if t == s.team_id => (store, model),
                     previewed => {
                         let store = open_store(&data_dir, &s.team_id);
@@ -383,7 +389,6 @@ impl Core {
                         (store, model)
                     }
                 };
-                let mut model = model;
                 let team = s.team_id.clone();
                 model.home_team = Some(team.clone());
                 let client = session_client(&store, s);
@@ -875,12 +880,14 @@ impl<S> Ctx<S> {
 
     /// [`Command::SignOut`]: stops the live connection, closes the cache file before
     /// [`Ctx::forget`] deletes it, then publishes the signed-out state.
-    fn sign_out(&self) {
+    async fn sign_out(&self) {
         self.signed_out.store(true, Ordering::SeqCst);
         self.stop.send_replace(true);
         *self.store.lock().unwrap() = Store::open_in_memory().expect("in-memory SQLite");
-        if let Some(forget) = self.forget.lock().unwrap().take() {
-            forget();
+        let forget = self.forget.lock().unwrap().take();
+        if let Some(forget) = forget {
+            // Keychain and file calls block.
+            let _ = tokio::task::spawn_blocking(forget).await;
         }
         {
             let mut m = self.model.lock().unwrap();
@@ -1102,7 +1109,7 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
             Command::WindowFocus(focused) => {
                 ctx.model.lock().unwrap().unfocused = !focused;
             }
-            Command::SignOut => return ctx.sign_out(),
+            Command::SignOut => return ctx.sign_out().await,
             #[cfg(feature = "test-support")]
             Command::DemoTick => {
                 let open = ctx.model.lock().unwrap().selected.clone();
