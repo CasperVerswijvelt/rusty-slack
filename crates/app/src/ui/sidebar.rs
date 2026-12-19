@@ -1,8 +1,17 @@
 //! The sidebar: workspace name, then the sections and rows `slack-core` ordered.
 
-use super::{State, avatar, clickable::clickable, icons, theme::*};
-use rune::{Color, El, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
-use slack_core::{ChannelKind, ChannelRow, SidebarSection, Status, badge_text};
+use super::{
+    State, avatar,
+    clickable::{DISABLED, clickable},
+    icons,
+    motion::Motion,
+    switcher::fade_through,
+    theme::*,
+};
+use rune::{
+    Color, El, Mods, ScrollSpec, TextStyle, Transition, Tx, col, el, icon, row, spacer, text,
+};
+use slack_core::{ChannelKind, ChannelRow, SidebarSection, Status, TopItem, ViewKind, badge_text};
 
 const PLACEHOLDER_ROWS: usize = 10;
 
@@ -11,27 +20,64 @@ const GLYPH_W: f32 = z(18.0);
 const BADGE_H: f32 = z(16.0);
 
 pub(super) fn view(s: &State, t: &Theme) -> El {
-    let v = s.view_state();
     col()
         .key("sidebar")
         .w_full()
         .h_full()
         .fill(t.sidebar_bg)
         .px(SIDEBAR_MARGIN)
-        .child(
-            row()
-                .key("workspace-header")
-                .w_full()
-                .h(WORKSPACE_HEADER_H)
-                .center_y()
-                .pl(WORKSPACE_NAME_INSET - SIDEBAR_MARGIN)
-                .child(
-                    text(v.workspace_name.clone())
-                        .font(TextStyle::new(WORKSPACE_NAME_FONT, 700.0))
-                        .color(t.sidebar_text_unread),
-                ),
-        )
+        .child(header(s, t))
         .child(rows(s, t))
+}
+
+/// The workspace name with its chevron (opens the workspace menu) and the compose icon. Compose
+/// is Cmd+N (T12b): disabled until then.
+fn header(s: &State, t: &Theme) -> El {
+    let v = s.view_state();
+    let name = row()
+        .key("workspace-header")
+        .role("button")
+        .label(v.workspace_name.clone())
+        .h(WORKSPACE_HEADER_H)
+        .center_y()
+        .px(WORKSPACE_NAME_INSET - SIDEBAR_MARGIN)
+        .gap(z(4.0))
+        .radius(SIDEBAR_ROW_RADIUS)
+        .child(
+            text(v.workspace_name.clone())
+                .font(TextStyle::new(WORKSPACE_NAME_FONT, 700.0))
+                .color(t.sidebar_text_unread),
+        )
+        .child(icon(&icons::CHEVRON_DOWN, WORKSPACE_CHEVRON_SIZE).color(t.sidebar_text_unread));
+    let name = clickable(
+        name,
+        t.hover_sidebar,
+        Some(|s: &mut State| {
+            let active = s.active;
+            s.tile_pressed(active)
+        }),
+    );
+    let compose = clickable(
+        row()
+            .key("sidebar-compose")
+            .role("button")
+            .label("New message")
+            .size(WORKSPACE_HEADER_H * 0.7, WORKSPACE_HEADER_H * 0.7)
+            .radius(SIDEBAR_ROW_RADIUS)
+            .center()
+            .child(icon(&icons::COMPOSE, COMPOSE_ICON_SIZE).color(t.sidebar_text_unread)),
+        t.hover_sidebar,
+        DISABLED,
+    );
+    row()
+        .key("sidebar-header")
+        .w_full()
+        .h(WORKSPACE_HEADER_H)
+        .center_y()
+        .pr(COMPOSE_PAD_R)
+        .child(name)
+        .child(spacer())
+        .child(compose)
 }
 
 /// The sections, in their own scroll container so the header stays fixed.
@@ -60,11 +106,94 @@ fn rows(s: &State, t: &Theme) -> El {
                 ),
         );
     }
-    list.children(
+    list.children(top_group(s, t)).children(
         v.sections
             .iter()
             .map(|sec| section(s, sec, v.selected.as_deref(), t)),
     )
+}
+
+/// Unreads, Threads and Later, then the divider. Disabled until their views are drawn (T9, T11).
+fn top_group(s: &State, t: &Theme) -> Vec<El> {
+    let items = &s.view_state().top_items;
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let mut out: Vec<El> = items.iter().map(|i| top_item(i, t)).collect();
+    out.push(
+        col()
+            .key("sidebar-rule")
+            .w_full()
+            .py(SIDEBAR_RULE_GAP)
+            .px(SIDEBAR_RULE_INSET)
+            .child(
+                col()
+                    .w_full()
+                    .h(HAIRLINE)
+                    .fill(t.sidebar_text)
+                    .opacity(SIDEBAR_RULE_OPACITY),
+            ),
+    );
+    out
+}
+
+fn top_item(item: &TopItem, t: &Theme) -> El {
+    let (slug, glyph) = match item.kind {
+        ViewKind::Unreads => ("unreads", &icons::UNREADS),
+        ViewKind::Threads => ("threads", &icons::THREADS),
+        ViewKind::Later => ("later", &icons::BOOKMARK),
+        _ => ("view", &icons::HOME),
+    };
+    let color = if item.bold {
+        t.sidebar_text_unread
+    } else {
+        t.sidebar_text
+    };
+    let mut line = row()
+        .key(format!("top-{slug}"))
+        .role("button")
+        .label(item.title.clone())
+        .w_full()
+        .h(SIDEBAR_ROW_H)
+        .center_y()
+        .pl(SIDEBAR_ICON_INSET)
+        .pr(z(8.0))
+        .radius(SIDEBAR_ROW_RADIUS)
+        .child(
+            row()
+                .w(TOP_TEXT_INSET - SIDEBAR_ICON_INSET)
+                .center_y()
+                .child(icon(glyph, SIDEBAR_ICON_SIZE).color(color)),
+        )
+        .child(
+            text(item.title.clone())
+                .font(TextStyle::new(
+                    SIDEBAR_FONT,
+                    if item.bold { 700.0 } else { 400.0 },
+                ))
+                .color(color)
+                .truncate(),
+        )
+        .child(spacer());
+    if item.count > 0 {
+        line = line.child(count_badge(item.count, t));
+    }
+    clickable(line, t.hover_sidebar, DISABLED)
+}
+
+fn count_badge(count: u32, t: &Theme) -> El {
+    row()
+        .h(BADGE_H)
+        .min_w(BADGE_H)
+        .px(z(5.0))
+        .radius(BADGE_H / 2.0)
+        .fill(t.danger)
+        .center()
+        .child(
+            text(badge_text(count))
+                .font(TextStyle::new(z(10.0), 700.0))
+                .color(t.sidebar_selected_text),
+        )
 }
 
 fn placeholder(i: usize, t: &Theme) -> El {
@@ -84,27 +213,75 @@ fn placeholder(i: usize, t: &Theme) -> El {
 }
 
 fn section(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &Theme) -> El {
+    let size = Motion::size(Motion::MEDIUM);
+    // Collapsing drops the rows from the tree: they fade out while the container eases its frame.
+    // The sections below follow with the same motion.
     col()
-        .key(format!("section-{}", sec.title))
+        .key(format!("section-{}", sec.id))
         .w_full()
+        .frame_motion(size)
+        .child(section_header(sec, t))
         .child(
-            row()
+            col()
+                .key(format!("section-rows-{}", sec.id))
                 .w_full()
-                .h(SECTION_HEADER_H)
-                .mt(SECTION_HEADER_GAP)
-                .center_y()
-                .pl(CHANNEL_TEXT_INSET - GLYPH_W)
-                .child(
-                    text(sec.title.clone())
-                        .font(TextStyle::new(SIDEBAR_FONT, 400.0))
-                        .color(t.sidebar_text),
+                .clip_y()
+                .frame_motion(size)
+                .children(
+                    sec.rows
+                        .iter()
+                        .filter(|r| !r.collapsed_hidden)
+                        .map(|r| channel_row(s, r, selected == Some(r.id.as_str()), t)),
                 ),
         )
-        .children(
-            sec.rows
-                .iter()
-                .map(|r| channel_row(s, r, selected == Some(r.id.as_str()), t)),
+}
+
+/// Chevron and title. Click collapses or expands, Option-click does it for every section,
+/// right-click opens the header menu.
+fn section_header(sec: &SidebarSection, t: &Theme) -> El {
+    let (id, collapsed) = (sec.id.clone(), sec.collapsed);
+    let chevron = if collapsed {
+        &icons::CHEVRON_RIGHT
+    } else {
+        &icons::CHEVRON_DOWN
+    };
+    let line = row()
+        .key(format!("section-header-{}", sec.id))
+        .role("button")
+        .label(sec.title.clone())
+        .w_full()
+        .h(SECTION_HEADER_H)
+        .mt(SECTION_HEADER_GAP)
+        .center_y()
+        .pl(SIDEBAR_ICON_INSET)
+        .radius(SIDEBAR_ROW_RADIUS)
+        .child(
+            row()
+                .w(TOP_TEXT_INSET - SIDEBAR_ICON_INSET)
+                .center_y()
+                .child(fade_through(
+                    format!("section-chevron-{}-{collapsed}", sec.id),
+                    icon(chevron, SIDEBAR_ICON_SIZE).color(t.sidebar_text),
+                )),
         )
+        .child(
+            text(sec.title.clone())
+                .font(TextStyle::new(SIDEBAR_FONT, 400.0))
+                .color(t.sidebar_text),
+        );
+    let press_id = id.clone();
+    let menu_id = id.clone();
+    clickable(
+        line,
+        t.hover_sidebar,
+        Some(move |s: &mut State| s.toggle_section(&press_id, collapsed)),
+    )
+    .on_press_with(Mods::ALT, move |s: &mut State| {
+        s.set_all_collapsed(!collapsed)
+    })
+    .on_secondary_press(move |s: &mut State, p, _: &mut Tx| {
+        s.open_header_menu(&menu_id, (p.x, p.y))
+    })
 }
 
 fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
@@ -184,7 +361,17 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
     } else {
         t.hover_sidebar
     };
-    line = clickable(line, hover, Some(move |s: &mut State| s.open_channel(&id)));
+    let menu_id = id.clone();
+    line = clickable(line, hover, Some(move |s: &mut State| s.open_channel(&id)))
+        .on_secondary_press(move |s: &mut State, p, _: &mut Tx| {
+            s.open_row_menu(&menu_id, (p.x, p.y))
+        })
+        // A row leaving (a collapse, a move) fades out as the section eases its height.
+        .transition(Transition::opacity())
+        .transition_opacity_motion(
+            Motion::fade(Motion::SHORT, std::time::Duration::ZERO),
+            Motion::fade(Motion::SHORT, std::time::Duration::ZERO),
+        );
     if r.mentions == 0 && r.has_draft {
         // Slack's pencil at the right of the row; a badge takes its place.
         line = line.child(
@@ -194,20 +381,7 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
         );
     }
     if r.mentions > 0 {
-        line = line.child(
-            row()
-                .h(BADGE_H)
-                .min_w(BADGE_H)
-                .px(z(5.0))
-                .radius(BADGE_H / 2.0)
-                .fill(t.danger)
-                .center()
-                .child(
-                    text(badge_text(r.mentions))
-                        .font(TextStyle::new(z(10.0), 700.0))
-                        .color(t.sidebar_selected_text),
-                ),
-        );
+        line = line.child(count_badge(r.mentions, t));
     }
     line
 }

@@ -81,6 +81,24 @@ pub const WORKSPACE_NAME_FONT: f32 = z(14.0);
 pub const WORKSPACE_NAME_INSET: f32 = z(13.5);
 /// "Sidebar", Channel row: text at x 101.5, 38.5 after the row start at x 63.
 pub const CHANNEL_TEXT_INSET: f32 = z(38.5);
+/// "Sidebar", First-level icon: glyph at x 70.5, 7.5 after the row start at x 63.
+pub const SIDEBAR_ICON_INSET: f32 = z(7.5);
+/// "Sidebar", First-level icon: glyph about 10.5 wide.
+pub const SIDEBAR_ICON_SIZE: f32 = z(10.5);
+/// "Sidebar", First-level icon: text at x 89, 26 after the row start (top items, section headers).
+pub const TOP_TEXT_INSET: f32 = z(26.0);
+/// "Sidebar", Divider rule: x 66 to 265, so 3 in from each side of the rows (derived: 5 above and
+/// below).
+pub const SIDEBAR_RULE_INSET: f32 = z(3.0);
+pub const SIDEBAR_RULE_GAP: f32 = z(5.0);
+/// "Sidebar", Divider rule: 0.5 thick, drawn as the sidebar text colour at this opacity (derived:
+/// the shots' rule #dad4db is that colour at about a quarter).
+pub const SIDEBAR_RULE_OPACITY: f32 = 0.25;
+/// "Sidebar", Workspace header row: compose icon x 250.5 to 263 (12.5), 5 inside the margin.
+pub const COMPOSE_ICON_SIZE: f32 = z(12.5);
+pub const COMPOSE_PAD_R: f32 = z(5.0);
+/// "Sidebar", Workspace header row: chevron x 124.5 to 130.5 (6 wide), 4 after the name (derived).
+pub const WORKSPACE_CHEVRON_SIZE: f32 = z(10.0);
 
 // Message pane.
 /// "Message pane, Channel header": y 32.5 to 101.5.

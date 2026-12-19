@@ -148,7 +148,7 @@ Tick here, in the task's last commit.
 - [x] T6b Core: Later, Files
 - [x] T7 Core: browse, join, leave, create, open DM, people search
 - [x] T8a App: menu, form modal, toast
-- [ ] T8b App: sidebar sections UI
+- [x] T8b App: sidebar sections UI
 - [ ] T9 App: Unreads, Threads views, Home
 - [ ] T10 App: DMs, Activity views
 - [ ] T11 App: Later, Files, More menu, save and remind

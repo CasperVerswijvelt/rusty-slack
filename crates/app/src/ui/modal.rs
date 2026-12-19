@@ -116,6 +116,27 @@ pub(super) fn delete_confirm(s: &State, t: &Theme) -> Option<El> {
     ))
 }
 
+/// Key of the Delete button of the section confirm: focused on open, so Enter confirms.
+pub(super) const DELETE_SECTION_KEY: &str = "section-delete-confirm-delete";
+
+/// The delete-section confirm and its scrim, while one is asked.
+pub(super) fn delete_section_confirm(s: &State, t: &Theme) -> Option<El> {
+    s.confirm_section.as_ref()?;
+    Some(dialog(
+        &Dialog {
+            prefix: "section-delete",
+            title: "Delete this section?".to_string(),
+            body: "Channels and conversations in it will move back to Channels or Direct messages.",
+            ok_key: DELETE_SECTION_KEY,
+            ok_label: "Delete",
+            ok_kind: Kind::Danger,
+        },
+        t,
+        State::cancel_section_delete,
+        State::section_delete_confirmed,
+    ))
+}
+
 /// Key of the Sign Out button: focused on open, so Enter confirms.
 pub(super) const SIGN_OUT_KEY: &str = "sign-out-confirm-signout";
 

@@ -279,4 +279,9 @@ impl State {
     pub fn form_open(&self) -> bool {
         self.form.is_some()
     }
+
+    /// The open form's field text.
+    pub fn form_field_text(&self) -> &str {
+        self.form.as_ref().map_or("", |f| f.field.text.as_str())
+    }
 }

@@ -41,6 +41,8 @@ pub struct WsUi {
     pub(super) form: Option<form_modal::Form>,
     /// The message the delete confirm asks about: `(list, channel, ts)`.
     pub(super) confirm_delete: Option<(Pane, String, String)>,
+    /// The section the delete-section confirm asks about.
+    pub(super) confirm_section: Option<String>,
     /// The thread pane: right of the channel, opens with the thread and closes with it.
     pub(super) thread_pane: PaneState,
     /// The thread that just closed, drawn while the pane closes.
@@ -77,6 +79,7 @@ impl WsUi {
             menu: None,
             form: None,
             confirm_delete: None,
+            confirm_section: None,
             // Closed until a thread opens. Dragging stops at the limits; the edge snaps to the
             // default (`thread_width_changed`).
             thread_pane: PaneState::new(theme::THREAD_W)

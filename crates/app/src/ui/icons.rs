@@ -173,3 +173,25 @@ line_icon!(
     "rs-pencil",
     r#"<g transform="translate(4 0)"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></g>"#
 );
+
+// Sidebar header and top group.
+line_icon!(
+    COMPOSE,
+    "rs-compose",
+    r#"<path d="M5 20h4L20 9l-4-4L5 16zM14 7l3 3M12 20h8"/>"#
+);
+line_icon!(
+    UNREADS,
+    "rs-unreads",
+    r#"<path d="M4 4h16v12H9l-5 4z"/><path d="M8 8.5h8M8 12h5"/>"#
+);
+line_icon!(
+    THREADS,
+    "rs-threads",
+    r#"<path d="M3 5h12v8H8l-3 3v-3H3zM18 9h3v8h-2v3l-3-3H9v-2"/>"#
+);
+line_icon!(
+    BOOKMARK,
+    "rs-bookmark",
+    r#"<path d="M6 3h12v18l-6-4.5L6 21z"/>"#
+);

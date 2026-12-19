@@ -92,6 +92,7 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
             .into_iter()
             .chain(emoji_picker::popover(s, t))
             .chain(modal::delete_confirm(s, t))
+            .chain(modal::delete_section_confirm(s, t))
             .chain(modal::sign_out_confirm(s, t))
             .chain(form_modal::view(s, t))
             .chain(workspace_menu::popover(s, t))

@@ -26,6 +26,7 @@ pub(super) struct Item {
     label: String,
     hint: Option<String>,
     danger: bool,
+    checked: bool,
     action: Option<Action>,
     sub: Vec<Item>,
     separator: bool,
@@ -39,6 +40,7 @@ impl Item {
             label: label.into(),
             hint: None,
             danger: false,
+            checked: false,
             action: None,
             sub: Vec::new(),
             separator: false,
@@ -61,6 +63,12 @@ impl Item {
     /// Danger style (red label).
     pub(super) fn danger(mut self) -> Item {
         self.danger = true;
+        self
+    }
+
+    /// A check mark at the right edge: the current choice of a group.
+    pub(super) fn checked(mut self, checked: bool) -> Item {
+        self.checked = checked;
         self
     }
 
@@ -90,7 +98,6 @@ pub(super) enum Anchor {
         gap: f32,
     },
     /// At a window point (a right click), kept inside the window.
-    #[allow(dead_code)] // The row menus of T8b.
     Point(f32, f32),
 }
 
@@ -368,6 +375,11 @@ fn item_el(item: &Item, at: (usize, Option<usize>), hot: bool, t: &Theme) -> El 
                 .font(TextStyle::new(SIDEBAR_FONT - z(1.0), 400.0))
                 .color(t.text_tertiary),
         );
+    }
+    if item.checked {
+        line = line
+            .child(spacer())
+            .child(icon(&icons::CHECK, z(12.0)).color(color));
     }
     if !item.sub.is_empty() {
         line = line

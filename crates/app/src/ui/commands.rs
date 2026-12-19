@@ -201,6 +201,7 @@ impl State {
         self.jump.is_some()
             || self.prefs.is_some()
             || self.confirm_delete.is_some()
+            || self.confirm_section.is_some()
             || self.confirm_sign_out.is_some()
             || self.form.is_some()
             || self.ws_menu

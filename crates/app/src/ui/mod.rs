@@ -21,6 +21,7 @@ mod quick_switcher;
 mod rail;
 mod reactions;
 mod search;
+mod section_menus;
 mod sidebar;
 mod signin;
 mod switcher;

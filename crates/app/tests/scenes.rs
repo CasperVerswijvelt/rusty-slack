@@ -71,6 +71,11 @@ const SCENES: &[(&str, Scene)] = &[
     ("menu-submenu", menu_submenu),
     ("form-modal-error", form_modal_error),
     ("toast-undo", toast_undo),
+    ("sidebar-sections", sidebar_sections),
+    ("sidebar-collapsed", sidebar_collapsed),
+    ("sidebar-row-menu", sidebar_row_menu),
+    ("sidebar-header-menu", sidebar_header_menu),
+    ("create-section-modal", create_section_modal),
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
@@ -127,6 +132,11 @@ const WHOLE_WINDOW: &[&str] = &[
     "theme-custom-yellow",
     "menu-submenu",
     "form-modal-error",
+    "sidebar-sections",
+    "sidebar-collapsed",
+    "sidebar-row-menu",
+    "sidebar-header-menu",
+    "create-section-modal",
 ];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {
@@ -831,6 +841,60 @@ fn toast_undo(rt: &mut Runtime<State>) {
             seq: 1,
         })
     });
+}
+
+/// The demo sidebar once Slack's sections are in: Starred, Projects, Channels, Direct messages.
+fn sections_ready(rt: &mut Runtime<State>) {
+    wait(rt, "the sections", |s| s.view_state().sections_editable);
+}
+
+fn sidebar_sections(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+}
+
+/// Projects collapsed: its read row hides, the unread ones stay.
+fn sidebar_collapsed(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    rt.click("section-header-LDEMOPROJ");
+    wait(rt, "the collapse", |s| {
+        s.view_state().sections.iter().any(|x| x.collapsed)
+    });
+}
+
+fn right_click(rt: &mut Runtime<State>, key: &str) {
+    let (x, y) = center(rt, key);
+    rt.pointer_move(x, y);
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    rt.frame(1.0 / 60.0);
+}
+
+fn hover_key(rt: &mut Runtime<State>, key: &str) {
+    let (x, y) = center(rt, key);
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+}
+
+/// The row menu of a read channel, its Move to submenu open.
+fn sidebar_row_menu(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    right_click(rt, "CDEMOANN");
+    hover_key(rt, "row-menu-move");
+}
+
+/// The header menu of Channels, its Sort submenu open.
+fn sidebar_header_menu(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    right_click(rt, "section-header-LDEMOCHAN");
+    hover_key(rt, "section-menu-sort");
+}
+
+fn create_section_modal(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    right_click(rt, "section-header-LDEMOCHAN");
+    rt.click("section-menu-new");
+    rt.frame(1.0 / 60.0);
+    type_text(rt, "Reading list");
 }
 
 fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
