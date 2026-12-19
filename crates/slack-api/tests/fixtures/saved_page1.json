@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "saved_items": [
+    {"item_id": "C0GENERAL", "item_type": "message", "ts": "1700000100.000100", "date_created": 1700001000, "date_due": 0, "date_completed": 0, "is_archived": false, "state": "saved"},
+    {"item_id": "D0BOB", "item_type": "message", "ts": "1700000200.000200", "date_created": 1700001100, "date_due": 1800000000, "date_completed": 1700002000, "is_archived": true, "state": "completed", "extra": [1]},
+    {"item_type": "message", "ts": "1700000300.000300"}
+  ],
+  "counts": {"uncompleted_count": 1, "total_count": 2},
+  "response_metadata": {"next_cursor": "sv2"}
+}

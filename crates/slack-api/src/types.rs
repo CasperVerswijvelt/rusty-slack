@@ -8,10 +8,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde::{Deserialize, Deserializer};
 use url::Url;
 
+mod channels;
+mod saved;
 mod sections;
 mod value;
 mod views;
 
+pub use channels::{ChannelInfo, ChannelsPage, FileEntry, FilesPage};
+pub use saved::{SavedItem, SavedPage, SavedRef, SavedUpdate};
 pub use sections::{ChannelSection, SectionKind, SectionsPage};
 pub(crate) use value::{int_at, messages_at, str_at, strs_at, ts_at};
 pub use views::{

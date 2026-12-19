@@ -1,0 +1,7 @@
+{
+  "ok": true,
+  "saved_items": [
+    {"item_id": "C0ALPHA", "item_type": "message", "ts": "1700000400.000400", "date_created": 1700001200, "date_due": 0, "state": "saved"}
+  ],
+  "response_metadata": {"next_cursor": ""}
+}

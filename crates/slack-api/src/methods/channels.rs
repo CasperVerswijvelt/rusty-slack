@@ -1,0 +1,123 @@
+//! Saved for later (`saved.*`, web only), channel browsing and membership, and `files.list`.
+
+use serde::Deserialize;
+
+use crate::client::Client;
+use crate::error::{Error, Result};
+use crate::types::{ChannelInfo, ChannelsPage, FilesPage, SavedItem, SavedPage, SavedUpdate};
+
+impl Client {
+    /// One page of `saved.list`. Pass the previous page's `next_cursor`.
+    pub async fn saved_list(&self, cursor: Option<&str>) -> Result<SavedPage> {
+        let mut params = vec![
+            ("filter", "saved"),
+            ("limit", "50"),
+            ("include_tombstones", "true"),
+        ];
+        if let Some(cursor) = cursor {
+            params.push(("cursor", cursor));
+        }
+        self.call("saved.list", &params).await
+    }
+
+    /// Save a message, with an optional reminder time (unix seconds).
+    pub async fn saved_add(&self, channel: &str, ts: &str, due: Option<i64>) -> Result<SavedItem> {
+        let due = due.map(|d| d.to_string());
+        let mut params = vec![("item_type", "message"), ("item_id", channel), ("ts", ts)];
+        if let Some(due) = due.as_deref() {
+            params.push(("date_due", due));
+        }
+        self.call("saved.add", &params).await
+    }
+
+    pub async fn saved_update(&self, channel: &str, ts: &str, update: SavedUpdate) -> Result<()> {
+        let mut params = vec![("item_type", "message"), ("item_id", channel), ("ts", ts)];
+        let due;
+        match update {
+            SavedUpdate::Complete => params.push(("mark", "completed")),
+            SavedUpdate::Uncomplete => params.push(("mark", "uncompleted")),
+            SavedUpdate::Due(at) => {
+                due = at.unwrap_or(0).to_string();
+                params.push(("date_due", &due));
+            }
+        }
+        self.call_ok("saved.update", &params).await
+    }
+
+    pub async fn saved_delete(&self, channel: &str, ts: &str) -> Result<()> {
+        let params = [("item_type", "message"), ("item_id", channel), ("ts", ts)];
+        self.call_ok("saved.delete", &params).await
+    }
+
+    /// One page of the team's public, not archived channels (`conversations.list`).
+    pub async fn conversations_list(
+        &self,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<ChannelsPage> {
+        let limit = limit.to_string();
+        let mut params = vec![
+            ("types", "public_channel"),
+            ("exclude_archived", "true"),
+            ("limit", limit.as_str()),
+        ];
+        if let Some(cursor) = cursor {
+            params.push(("cursor", cursor));
+        }
+        self.call("conversations.list", &params).await
+    }
+
+    pub async fn join(&self, channel: &str) -> Result<ChannelInfo> {
+        self.call("conversations.join", &[("channel", channel)])
+            .await
+    }
+
+    /// `conversations.leave`. Not being in the channel already is not an error.
+    pub async fn leave(&self, channel: &str) -> Result<()> {
+        match self
+            .call_ok("conversations.leave", &[("channel", channel)])
+            .await
+        {
+            Err(Error::Slack { code }) if code == "not_in_channel" => Ok(()),
+            other => other,
+        }
+    }
+
+    /// `conversations.create`. Errors such as `name_taken` come back as [`Error::Slack`].
+    pub async fn create_channel(&self, name: &str, private: bool) -> Result<ChannelInfo> {
+        let private = if private { "true" } else { "false" };
+        self.call(
+            "conversations.create",
+            &[("name", name), ("is_private", private)],
+        )
+        .await
+    }
+
+    /// `conversations.open`: the DM or group DM with these users (opened if needed).
+    /// Returns its channel id.
+    pub async fn open_conversation(&self, users: &[String]) -> Result<String> {
+        #[derive(Deserialize)]
+        struct Opened {
+            channel: OpenedChannel,
+        }
+        #[derive(Deserialize)]
+        struct OpenedChannel {
+            id: String,
+        }
+        let users = users.join(",");
+        let opened: Opened = self
+            .call(
+                "conversations.open",
+                &[("users", users.as_str()), ("return_im", "true")],
+            )
+            .await?;
+        Ok(opened.channel.id)
+    }
+
+    /// One page of `files.list` (1-based).
+    pub async fn files_list(&self, page: u32, count: u32) -> Result<FilesPage> {
+        let (page, count) = (page.to_string(), count.to_string());
+        self.call("files.list", &[("page", &page), ("count", &count)])
+            .await
+    }
+}

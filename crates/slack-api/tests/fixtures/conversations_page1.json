@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "channels": [
+    {"id": "C0GENERAL", "name": "general", "is_private": false, "is_archived": false, "is_member": true, "num_members": 42, "topic": {"value": "Welcome", "creator": "U1"}, "purpose": {"value": "Everything"}, "created": 1600000000, "unknown": true},
+    {"id": "C0ALPHA", "name": "alpha", "is_private": false, "is_archived": false, "is_member": false, "num_members": 3, "topic": {"value": ""}, "purpose": {"value": "Alpha team"}, "created": 1600000100},
+    {"name": "no id, dropped"}
+  ],
+  "response_metadata": {"next_cursor": "dGVhbQ=="}
+}

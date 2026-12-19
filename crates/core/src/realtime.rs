@@ -303,6 +303,9 @@ pub(crate) fn handle_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event
         | Event::SectionChannelsUpserted { .. }
         | Event::SectionChannelsRemoved { .. }
         | Event::ThreadMarked { .. }
+        | Event::SavedAdded(_)
+        | Event::SavedUpdated(_)
+        | Event::SavedDeleted(_)
         | Event::Unknown => Ok(false),
     };
     match r {

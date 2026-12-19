@@ -139,7 +139,7 @@ Tick here, in the task's last commit.
 
 - [x] T1a API: sections, prefs_set, threads, activity, messages.list, counts threads, gateway events, Error::Unsupported
 - [ ] T2 App: split ui/mod.rs and messages.rs (#23), Main enum, 800-line rule test
-- [ ] T1b API: saved, conversations.*, files.list
+- [x] T1b API: saved, conversations.*, files.list
 - [ ] T3a Core: schema 9, sidebar sections view, sort, collapse, fallback
 - [ ] T3b Core: section commands, rollback, toast, realtime, demo sections
 - [ ] T4 Core: mark unread, mark all read and undo, nav, history, #25

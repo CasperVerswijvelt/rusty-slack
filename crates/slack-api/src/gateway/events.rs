@@ -5,8 +5,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::types::{
-    Conversation, Message, SectionKind, User, conversation_from_event, int_at, str_at as text_at,
-    strs_at, ts_at,
+    Conversation, Message, SavedRef, SectionKind, User, conversation_from_event, int_at,
+    str_at as text_at, strs_at, ts_at,
 };
 
 /// A realtime event the client acts on.
@@ -128,6 +128,11 @@ pub enum Event {
         thread_ts: String,
         last_read: Option<String>,
     },
+    /// A message was saved for later (`saved_added`), changed (`saved_updated`) or removed
+    /// (`saved_deleted`). The shape is unconfirmed: fields the event lacks are `None`.
+    SavedAdded(SavedRef),
+    SavedUpdated(SavedRef),
+    SavedDeleted(SavedRef),
     /// Any other event type.
     Unknown,
 }
@@ -302,6 +307,9 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
                 last_read: ts_at(sub, "last_read"),
             }
         }
+        "saved_added" => Event::SavedAdded(SavedRef::from_event(v)),
+        "saved_updated" => Event::SavedUpdated(SavedRef::from_event(v)),
+        "saved_deleted" => Event::SavedDeleted(SavedRef::from_event(v)),
         _ => Event::Unknown,
     })
 }
