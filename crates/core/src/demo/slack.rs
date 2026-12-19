@@ -126,6 +126,12 @@ impl SlackSource for DemoSource {
                 presence: p,
             }));
         }
+        for (user, presence) in super::channels::dm_peers_presence() {
+            let _ = tx.send(GatewayEvent::Event(Event::PresenceChange {
+                users: vec![user.into()],
+                presence,
+            }));
+        }
         sim.tx = Some(tx);
         sim.frames = Some(frames);
         Some(Realtime::from_channel(rx).with_sender(sender))

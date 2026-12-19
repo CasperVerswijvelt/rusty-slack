@@ -6,7 +6,7 @@ use super::launch::Forget;
 use super::writes::{delete, edit, mark, mark_after_delay, now_ts, post, toggle_reaction};
 use super::{Command, FlushTicket, Shared, Status};
 use super::{
-    activity, channels, files, later, read_marks, sections, status, unfurl, uploads, views,
+    activity, channels, files, later, profile, read_marks, sections, status, unfurl, uploads, views,
 };
 use crate::compose::encode_outgoing;
 use crate::demo;
@@ -367,6 +367,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::UncompleteSaved { .. }
             | Command::OpenSavedItem { .. } => later::handle(&ctx, cmd),
             Command::SetStatus { .. } | Command::ClearStatus => status::handle(&ctx, cmd),
+            Command::OpenProfile { .. } | Command::CloseProfile => profile::handle(&ctx, cmd),
             Command::DownloadViewFile { id } => files::download(&ctx, id),
             Command::AttachFiles { .. }
             | Command::AttachBytes { .. }

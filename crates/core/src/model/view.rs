@@ -201,7 +201,25 @@ impl Model {
                     self.emoji.resolve(n)
                 })
             }),
+            profile: self.profile_view(tz),
         }
+    }
+
+    /// The open profile popover, built for the present time.
+    fn profile_view(&self, tz: chrono_tz::Tz) -> Option<crate::profile::ProfileView> {
+        let id = self.profile.as_deref()?;
+        let mut p =
+            crate::profile::build(id, self.users.get(id), crate::status::now_secs(), tz, |n| {
+                self.emoji.resolve(n)
+            });
+        p.presence = self.presence.get(id).copied();
+        p.is_self = self.self_id.as_deref() == Some(id);
+        p.dm_channel = self
+            .convs
+            .iter()
+            .find(|c| c.kind == ConversationKind::Im && c.dm_peer.as_deref() == Some(id))
+            .map(|c| c.id.clone());
+        Some(p)
     }
 
     /// Bumps the channel names count when a name the rows may show changed.

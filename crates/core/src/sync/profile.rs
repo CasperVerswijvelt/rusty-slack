@@ -1,0 +1,55 @@
+//! The profile popover (D12): opening it, and the one `users.info` fetch for a user the cache
+//! lacks the profile fields of.
+
+use super::serve::Ctx;
+use super::{Command, user_record};
+use crate::source::SlackSource;
+use slack_store::UserRecord;
+use std::sync::Arc;
+
+/// The profile commands; others are not sent here.
+pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
+    match cmd {
+        Command::OpenProfile { user_id } => open(ctx, user_id),
+        Command::CloseProfile if ctx.model.lock().unwrap().profile.take().is_some() => {
+            ctx.publish();
+        }
+        _ => {}
+    }
+}
+
+/// What a profile shows beyond the name and picture.
+fn lacks_fields(u: &UserRecord) -> bool {
+    u.title.is_none() && u.tz.is_none() && u.tz_offset.is_none() && u.image_192.is_none()
+}
+
+fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
+    let missing = {
+        let mut m = ctx.model.lock().unwrap();
+        let missing = m.users.get(&id).is_none_or(lacks_fields);
+        m.profile = Some(id.clone());
+        missing
+    };
+    ctx.publish();
+    // Fresh this run (fetched, changed live or queued): not asked again.
+    if !missing || !ctx.user_refresh.claim(&id) {
+        return;
+    }
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let user = match ctx.source.user_info(&id).await {
+            Ok(u) => user_record(u),
+            Err(e @ slack_api::Error::InvalidAuth) => return ctx.write_failed(e, None),
+            Err(_) => return,
+        };
+        // A live change since the call is newer than the reply.
+        if ctx.user_refresh.is_live(&id) {
+            return;
+        }
+        match ctx.update_users(vec![user]) {
+            Ok(true) => ctx.publish(),
+            Ok(false) => {}
+            Err(e) => ctx.fail(e),
+        }
+    });
+}

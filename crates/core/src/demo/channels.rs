@@ -96,6 +96,47 @@ const PEOPLE: [(&str, &str, &str, &str, bool, bool); 12] = [
 ];
 const AVATAR_BASE: usize = 13;
 
+/// (id, title, zone, status) of people with a profile: none of them writes in #firehose, so its
+/// first view is as it was. A status is (emoji, text, seconds from the app's start until it
+/// ends, 0 never).
+type Profile = (
+    &'static str,
+    &'static str,
+    &'static str,
+    Option<(&'static str, &'static str, i64)>,
+);
+const PROFILES: [Profile; 5] = [
+    // Ends five minutes into the live demo.
+    (
+        "UDEMO6",
+        "Staff Engineer",
+        "America/New_York",
+        Some((":calendar:", "In a meeting", 300)),
+    ),
+    // Far from most: a day ahead of the Americas.
+    (
+        "UDEMO7",
+        "Principal Engineer",
+        "Pacific/Auckland",
+        Some((":palm_tree:", "Vacationing", 0)),
+    ),
+    (
+        "UDEMO8",
+        "Research Scientist",
+        "Europe/Amsterdam",
+        Some((":house_with_garden:", "Working remotely", 6 * 3600)),
+    ),
+    ("UDEMO9", "Engineering Manager", "America/Chicago", None),
+    ("UDEMO10", "Product Designer", "Asia/Tokyo", None),
+];
+
+/// (id, peer, seed, minutes before the newest message) of the direct messages with people of
+/// [`PROFILES`]: the oldest, so their sidebar rows come last.
+const DMS: [(&str, &str, u64, i64); 2] = [
+    ("DDEMO3", "UDEMO6", 50, 3 * 24 * 60),
+    ("DDEMO4", "UDEMO7", 51, 4 * 24 * 60),
+];
+
 /// Adds the joined channels (with a few read messages each) and the people to the main demo.
 pub(crate) fn extend(data: &mut Data) {
     use chrono::TimeZone;
@@ -111,7 +152,11 @@ pub(crate) fn extend(data: &mut Data) {
         let seed = 40 + i as u64;
         let count = 6 + Rng(seed).below(6) as usize;
         let before = 600 * (i as i64 + 1);
-        let top = messages(MAIN.texts, id, count, &authors, seed, end - before * 60);
+        let mut top = messages(MAIN.texts, id, count, &authors, seed, end - before * 60);
+        // The newest messages of three channels are by people with a profile.
+        if let Some(last) = top.last_mut() {
+            last.user = Some(["UDEMO6", "UDEMO7", "UDEMO8"][i].into());
+        }
         place(&mut c, &top, &[], 0, MAIN.self_id());
         data.messages.extend(top);
         data.convs.push(c);
@@ -127,11 +172,48 @@ pub(crate) fn extend(data: &mut Data) {
             deleted: p.5,
             ..Default::default()
         }));
+    let start = chrono::Utc::now().timestamp();
+    for (id, title, tz, status) in PROFILES {
+        let Some(u) = data.users.iter_mut().find(|u| u.id == id) else {
+            continue;
+        };
+        u.title = Some(title.into());
+        u.tz = Some(tz.into());
+        if let Some((emoji, text, after)) = status {
+            u.status_emoji = Some(emoji.into());
+            u.status_text = Some(text.into());
+            u.status_expiration = Some(if after == 0 { 0 } else { start + after });
+        }
+    }
+    for (id, peer, seed, before) in DMS {
+        let mut c = conv(id, "", ConversationKind::Im);
+        c.dm_peer = Some(peer.into());
+        let top = messages(
+            MAIN.texts,
+            id,
+            6,
+            &[peer, MAIN.self_id()],
+            seed,
+            end - before * 60,
+        );
+        place(&mut c, &top, &[], 0, MAIN.self_id());
+        data.messages.extend(top);
+        data.convs.push(c);
+    }
 }
 
-/// One of the joined channels [`extend`] adds.
+/// The presence of the people of [`DMS`] at the start (the first and the second of them), as
+/// the demo's own users have theirs.
+pub(super) fn dm_peers_presence() -> [(&'static str, slack_api::Presence); 2] {
+    [
+        (DMS[0].1, slack_api::Presence::Active),
+        (DMS[1].1, slack_api::Presence::Away),
+    ]
+}
+
+/// One of the conversations [`extend`] adds.
 pub(crate) fn added(id: &str) -> bool {
-    JOINED.iter().any(|c| c.0 == id) || id == super::links::LINKS
+    JOINED.iter().any(|c| c.0 == id) || DMS.iter().any(|c| c.0 == id) || id == super::links::LINKS
 }
 
 fn info(id: &str, name: &str, private: bool, joined: bool) -> ChannelInfo {

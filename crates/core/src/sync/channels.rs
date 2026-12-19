@@ -388,6 +388,8 @@ fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>, text
         let mut m = ctx.model.lock().unwrap();
         m.channels.people.clear();
         m.channels.known = None;
+        // Message in a profile popover: it closes with the open.
+        m.profile = None;
         let me = m.self_id.as_deref();
         let others: BTreeSet<&str> = users
             .iter()

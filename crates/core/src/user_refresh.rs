@@ -50,6 +50,11 @@ impl UserRefresh {
         s.fresh.extend(ids.into_iter().cloned());
     }
 
+    /// Marks `id` fresh: true when it was not yet, so the caller fetches it once this run.
+    pub fn claim(&self, id: &str) -> bool {
+        self.state.lock().unwrap().fresh.insert(id.to_owned())
+    }
+
     /// `id` changed live: a refetch reply for it is not applied.
     pub fn changed_live(&self, id: &str) {
         let mut s = self.state.lock().unwrap();
@@ -62,7 +67,7 @@ impl UserRefresh {
         (!s.queue.is_empty()).then(|| s.queue.remove(0))
     }
 
-    fn is_live(&self, id: &str) -> bool {
+    pub(crate) fn is_live(&self, id: &str) -> bool {
         self.state.lock().unwrap().live.contains(id)
     }
 

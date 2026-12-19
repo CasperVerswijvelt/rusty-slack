@@ -264,6 +264,13 @@ pub enum Command {
     },
     /// Clears your status: sends empty text, emoji and expiration.
     ClearStatus,
+    /// Opens the profile popover of `user_id` ([`ViewState::profile`]). A user the cache lacks,
+    /// or lacks the profile fields for, and that was not fetched this run, is fetched once with
+    /// `users.info`. Its Message button sends [`Command::OpenDm`], which closes the popover.
+    OpenProfile {
+        user_id: String,
+    },
+    CloseProfile,
     /// Files view: downloads file `id` of the loaded list, as [`Command::Download`].
     DownloadViewFile {
         id: String,

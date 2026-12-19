@@ -139,6 +139,16 @@ pub(crate) fn user_tz(u: &UserRecord, fallback: Tz) -> Tz {
         .unwrap_or(fallback)
 }
 
+/// `u`'s wall clock at `now` as "HH:MM" in its zone (IANA `tz`, else `tz_offset`, else UTC).
+pub(crate) fn local_clock(u: &UserRecord, now: i64) -> String {
+    let utc = Utc.timestamp_opt(now, 0).single().unwrap_or_default();
+    match zone(u.tz.as_deref(), u.tz_offset) {
+        Some(Zone::Named(z)) => utc.with_timezone(&z).format("%H:%M").to_string(),
+        Some(Zone::Fixed(z)) => utc.with_timezone(&z).format("%H:%M").to_string(),
+        None => utc.format("%H:%M").to_string(),
+    }
+}
+
 /// Now, unix seconds. Follows tokio's clock from the first call on, so paused time in tests
 /// moves it.
 pub(crate) fn now_secs() -> i64 {

@@ -139,6 +139,8 @@ pub(crate) struct Model {
     pub channels: crate::channels::Channels,
     /// Files waiting in composers.
     pub uploads: crate::uploads::Uploads,
+    /// The user whose profile popover is open.
+    pub profile: Option<String>,
 }
 
 /// The [`Model::muted`] key of the list the cache gives before the first sync.

@@ -9,6 +9,7 @@ mod full;
 mod history;
 mod later;
 mod launch;
+mod profile;
 mod read_marks;
 mod sections;
 mod serve;
@@ -201,6 +202,9 @@ pub struct ViewState {
     pub composer_restore: Option<crate::uploads::ComposerRestore>,
     /// Your status while it has an emoji or text and has not ended (workspace menu).
     pub self_status: Option<crate::status::SelfStatus>,
+    /// The open profile popover. Built at each publish, so its local time follows the clock
+    /// (a publish each minute while it is open).
+    pub profile: Option<crate::profile::ProfileView>,
 }
 
 /// What a workspace's rail tile shows besides its icon.

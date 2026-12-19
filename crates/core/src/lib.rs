@@ -16,6 +16,7 @@ mod mrkdwn;
 mod nav;
 mod notify;
 mod presence;
+mod profile;
 mod read_state;
 mod realtime;
 mod realtime_messages;
@@ -59,6 +60,7 @@ pub use media::{
 pub use mrkdwn::{EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn};
 pub use nav::{HISTORY_CAP, History, NavDir, NavTarget, first_unread_ts, next_row, next_unread};
 pub use notify::Notification;
+pub use profile::ProfileView;
 pub use read_state::ts_before;
 pub use realtime::Realtime;
 pub use rows::content::{

@@ -20,12 +20,15 @@ fn until_next_minute(now: i64) -> Duration {
     Duration::from_secs(60 - now.rem_euclid(60) as u64)
 }
 
-/// At every full minute, while a side list shows: publishes again, so its due and time labels
-/// move on (the list's build key holds the minute). Runs until the core is dropped.
+/// At every full minute, while a side list or a profile shows: publishes again, so its due and
+/// time labels move on (the list's build key holds the minute). Runs until the core is dropped.
 pub(super) async fn minute_ticks<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     loop {
         tokio::time::sleep(until_next_minute(now_secs())).await;
-        let shown = ctx.model.lock().unwrap().views.side.is_some();
+        let shown = {
+            let m = ctx.model.lock().unwrap();
+            m.views.side.is_some() || m.profile.is_some()
+        };
         if shown {
             ctx.publish();
         }
