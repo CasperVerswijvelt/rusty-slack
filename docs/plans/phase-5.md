@@ -204,3 +204,9 @@ Ruling: fix H1 by removing the clearing rule; a queued Mark all read mark sends 
 
 - [x] H: Mark all read wishes resolve to the newest message at send time; drop server_read clearing; H1 test.
   Model: opus
+- Wave H done (969d46e, -2 production lines). Verifier: H1 fixed (test fails without the fix), toast minor fixed. New blocker B1 (ask Casper): read_state.rs:111-113 resolves a queued Mark all read wish to latest(channel), and count_message moves latest for new messages, so a message (with its mention) arriving after Mark all read but before that channel's send (up to N x 1.2 s) is marked read on Slack and never surfaces. New majors: M1 read_marks.rs:110,136 a busy channel keeps `current` false and resends without spacing, blocking the drain; M2 read_state.rs:206-211 Undo skips a channel whose mark resolved past the saved cursor. Test queued_mark_all_does_not_move_back_past_other_device_read passes without its echo line. Stopped per the ruling; not merged; branch kept.
+- Verifier's proposed fix: resolve a Mark all read wish to max(wish, newest server cursor seen for that channel while it waits), recorded in marked, apply_counts and keep_last_read without clearing the wish; a stale value only raises it to a point Slack once held, at or below the newest message at Mark all read time. Fixes H1, B1, M1 (resolved value no longer moves with new messages) and M2 (sent cursor stays the saved one unless another device read further). Cost: one map, three one-line updates.
+Ruling: take the verifier's model; tests for H1, B1, M1, M2; fresh verifier; land at A- or better, else report and keep the branch.
+
+- [x] I: Mark all read wish = position at press time, raised only by newer server cursors, never lowered; tests H1, B1, M1, M2.
+  Model: opus

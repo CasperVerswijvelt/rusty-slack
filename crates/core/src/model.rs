@@ -708,7 +708,7 @@ impl Model {
         {
             self.pending_mark = None;
         }
-        if self.wished(channel) {
+        if !self.raise_mark_all(channel, ts) && self.wished(channel) {
             return None;
         }
         let c = self.convs.iter_mut().find(|c| c.id == channel)?;
@@ -735,6 +735,12 @@ impl Model {
         let by_id: HashMap<&str, &ConversationCounts> =
             counts.all().map(|c| (c.id.as_str(), c)).collect();
         self.views.set_thread_counts(counts.threads);
+        let raised: HashSet<&str> = by_id
+            .values()
+            .filter_map(|n| Some((n.id.as_str(), n.last_read.as_deref()?)))
+            .filter(|(id, ts)| self.raise_mark_all(id, ts))
+            .map(|(id, _)| id)
+            .collect();
         let mut changed = Vec::new();
         let wishes = &self.reads.wishes;
         for c in &mut self.convs {
@@ -745,7 +751,7 @@ impl Model {
             if n.latest.is_some() {
                 c.latest_ts = n.latest.clone();
             }
-            if !wishes.contains_key(&c.id) {
+            if !wishes.contains_key(&c.id) || raised.contains(c.id.as_str()) {
                 c.unread = n.has_unreads;
                 c.mentions = n.mention_count;
                 if n.last_read.is_some() {

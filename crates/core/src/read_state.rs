@@ -3,10 +3,10 @@
 //! Slack's read position is the only truth: every server value shows as it is, except for a
 //! conversation with a wish still to send ([`Model::wished`]). A local mark shows at once and
 //! leaves its cursor as the conversation's wish; one drain sends each wish as it is at send
-//! time, so Slack ends at the user's last action. A mark all read wish sends the newest message
-//! position when it goes out, so it never moves Slack back past a newer read; server values
-//! never cancel a wish. A single mark goes first; the marks of a batch (mark all read, its
-//! undo) go `MARK_ALL_SPACING` apart.
+//! time, so Slack ends at the user's last action. A mark all read wish keeps the position of
+//! its press, so later messages stay unread; a newer cursor from Slack raises it (another
+//! device read further), nothing lowers it. Server values never cancel a wish. A single mark
+//! goes first; the marks of a batch (mark all read, its undo) go `MARK_ALL_SPACING` apart.
 
 use crate::model::{Model, ReadState};
 use crate::view::ts_num;
@@ -48,7 +48,7 @@ pub(crate) struct ReadMarks {
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Wish {
     Single,
-    /// From mark all read: sends the newest message position when it goes out.
+    /// From mark all read: the position at the press, raised by newer server cursors.
     MarkAll,
     Undo,
 }
@@ -104,15 +104,27 @@ impl Model {
     }
 
     /// The wish of `channel` as it goes out now: its cursor, kind and whether it marks unread.
-    /// A mark all read wish sends the newest message position, never an older one.
     pub(crate) fn send_wish(&self, channel: &str) -> Option<(String, Wish, bool)> {
         let ts = self.reads.wishes.get(channel)?.clone();
         let (kind, unread) = *self.reads.kinds.get(channel)?;
-        let ts = match self.latest(channel) {
-            Some(l) if kind == Wish::MarkAll && ts_num(&l) > ts_num(&ts) => l,
-            _ => ts,
-        };
         Some((ts, kind, unread))
+    }
+
+    /// Slack reports cursor `ts` for `channel`: a mark all read wish older than it moves up to
+    /// it and stays queued, so a read on another device is not undone. Returns whether it
+    /// moved; then the server value shows.
+    pub(crate) fn raise_mark_all(&mut self, channel: &str, ts: &str) -> bool {
+        let r = &mut self.reads;
+        if r.kinds.get(channel).is_none_or(|k| k.0 != Wish::MarkAll) {
+            return false;
+        }
+        match r.wishes.get_mut(channel) {
+            Some(w) if ts_num(ts) > ts_num(w) => {
+                *w = ts.to_string();
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Makes the local cursor of `channel` its wish and queues it. Returns whether the drain

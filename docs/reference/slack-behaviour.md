@@ -122,7 +122,7 @@ Documented:
 Chosen in phase 5, not documented by Slack (defaults in `docs/review-later.md`, "Phase 5 defaults"):
 
 - Mark unread writes the cursor to the chosen message's ts minus 1 µs, so that message and all after it are unread (the help page's "above the focused one" wording is not what the cursor can express).
-- Mark all read runs one `conversations.mark` per conversation, spaced out; a single mark goes ahead of them. A queued mark sends the newest message position when it goes out, and server values never cancel it. Undo restores the old cursors.
+- Mark all read runs one `conversations.mark` per conversation, spaced out; a single mark goes ahead of them. It marks what was unread at the press: a queued mark sends the newest message position of that moment, so messages that come later stay unread. A newer cursor from Slack (another device read further) raises a queued mark and is never moved back; server values never cancel it. Undo restores the old cursors, except where another device read further.
 - Slack's read position is the only truth: every `*_marked` event (ours included), reconnect counts and full sync show as they are. A local mark shows at once and its cursor is sent as it is at send time, so Slack ends at the user's last action; a conversation with a mark still to send keeps its local state. A refused mark shows a toast and the next server value.
 - Cmd J goes to the message under the "New" divider, not to the newest unread one.
 

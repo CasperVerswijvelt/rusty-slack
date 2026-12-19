@@ -233,15 +233,25 @@ pub(crate) fn conv_record(
 }
 
 /// Keeps the known read cursor of conversations for which Slack gave none, and the read
-/// state of those with a local mark still to send ([`Model::wished`]).
-pub(super) fn keep_last_read(convs: &mut [ConversationRecord], model: &Model) {
+/// state of those with a local mark still to send ([`Model::wished`]), unless Slack's cursor
+/// raised a mark all read wish ([`Model::raise_mark_all`]).
+pub(super) fn keep_last_read(convs: &mut [ConversationRecord], model: &mut Model) {
+    let raised: HashSet<String> = convs
+        .iter()
+        .filter(|c| {
+            c.last_read
+                .as_deref()
+                .is_some_and(|ts| model.raise_mark_all(&c.id, ts))
+        })
+        .map(|c| c.id.clone())
+        .collect();
     let known: HashMap<&str, &ConversationRecord> =
         model.convs.iter().map(|c| (c.id.as_str(), c)).collect();
     for c in convs.iter_mut() {
         let Some(k) = known.get(c.id.as_str()) else {
             continue;
         };
-        if model.wished(&c.id) {
+        if model.wished(&c.id) && !raised.contains(&c.id) {
             (c.unread, c.mentions, c.last_read) = (k.unread, k.mentions, k.last_read.clone());
         } else if c.last_read.is_none() {
             c.last_read = k.last_read.clone();

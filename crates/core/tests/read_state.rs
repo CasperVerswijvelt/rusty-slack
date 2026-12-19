@@ -1083,7 +1083,10 @@ async fn queued_mark_all_does_not_move_back_past_other_device_read() {
     }))
     .unwrap();
     r.settle().await;
+    // The echo raises the wish past the press-time cursor (T3): without it, T3 goes out.
     echo(&r, "C40", t4, 0);
+    r.settle().await;
+    assert!(!row(&r.core.view(), "C40").unread);
     tokio::time::sleep(Duration::from_secs(150)).await;
     let c40: Vec<String> = r
         .marks()
@@ -1093,6 +1096,98 @@ async fn queued_mark_all_does_not_move_back_past_other_device_read() {
         .collect();
     assert_eq!(c40, [t4]);
     assert_eq!(landed(&r, "C83"), [T3]);
+}
+
+/// The marks sent for `channel`, in order.
+fn sent(r: &Run, channel: &str) -> Vec<String> {
+    r.marks()
+        .into_iter()
+        .filter(|m| m.0 == channel)
+        .map(|m| m.1)
+        .collect()
+}
+
+fn mention(ts: &str) -> Message {
+    Message {
+        text: format!("<@{ME}> at {ts}"),
+        ..msg(ts, "U1")
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn message_after_mark_all_stays_unread() {
+    let r = start_with(80).await;
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    r.settle().await;
+    // C40 waits in the batch; a mention comes after the press.
+    let t4 = "1700000400.000000";
+    r.gw.send(GatewayEvent::Event(Event::Message {
+        channel: "C40".into(),
+        message: mention(t4),
+    }))
+    .unwrap();
+    let v = r.until(|v| row(v, "C40").unread).await;
+    assert_eq!(row(&v, "C40").mentions, 1);
+    tokio::time::sleep(Duration::from_secs(150)).await;
+    // Slack ends at the press-time cursor: the mention stays unread.
+    assert_eq!(sent(&r, "C40"), [T3]);
+    assert_eq!(landed(&r, "C40"), [T3]);
+    echo(&r, "C40", T3, 1);
+    r.settle().await;
+    let v = r.core.view();
+    assert!(row(&v, "C40").unread);
+    assert_eq!(row(&v, "C40").mentions, 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn busy_channel_does_not_block_drain() {
+    let r = start().await;
+    let gate = Arc::new(Semaphore::new(0));
+    *r.s.mark_gate.lock().unwrap() = Some(gate.clone());
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    r.settle().await;
+    // C1's mark is in flight; messages keep coming in C1 during each call.
+    for i in 0..5 {
+        r.gw.send(GatewayEvent::Event(Event::Message {
+            channel: "C1".into(),
+            message: msg(&format!("17000004{i:02}.000000"), "U1"),
+        }))
+        .unwrap();
+        r.settle().await;
+        gate.add_permits(1);
+        r.settle().await;
+    }
+    gate.add_permits(100);
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    assert_eq!(sent(&r, "C1"), [T3]);
+    assert_eq!(landed(&r, "C2"), [T3]);
+    assert_eq!(landed(&r, "D1"), [T3]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn undo_restores_channel_already_marked() {
+    let r = start().await;
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    r.settle().await;
+    // A message comes in D1 before its turn (2.4 s); then it is sent and Slack echoes it.
+    let t4 = "1700000400.000000";
+    r.gw.send(GatewayEvent::Event(Event::Message {
+        channel: "D1".into(),
+        message: msg(t4, "U1"),
+    }))
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(2600)).await;
+    let took = landed(&r, "D1");
+    assert_eq!(took.len(), 1);
+    echo(&r, "D1", &took[0], u32::from(took[0] != t4));
+    r.settle().await;
+    r.send(Command::UndoMarkAllRead);
+    r.until(|v| unread_ids(v) == ["C1", "C2", "D1"]).await;
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    assert_eq!(landed(&r, "D1").last().map(String::as_str), Some(T2));
 }
 
 #[tokio::test(start_paused = true)]

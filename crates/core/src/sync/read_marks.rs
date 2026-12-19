@@ -113,8 +113,11 @@ async fn send_wish<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
                 ctx.model.lock().unwrap().reads.wishes.remove(channel);
                 return store_convs(ctx, &[channel.to_string()]);
             }
-            Err(slack_api::Error::RateLimited { retry_after }) if tries < MARK_TRIES => {
-                tries += 1;
+            // A changed wish starts its tries again, still after the wait.
+            Err(slack_api::Error::RateLimited { retry_after })
+                if tries < MARK_TRIES || !current =>
+            {
+                tries = if current { tries + 1 } else { 1 };
                 tokio::time::sleep(retry_after.min(MAX_RETRY_WAIT)).await;
             }
             Err(e) if current || matches!(e, slack_api::Error::InvalidAuth) => {
