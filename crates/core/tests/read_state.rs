@@ -48,6 +48,10 @@ struct Shared {
     boot_fail: AtomicUsize,
     /// Extra channels whose counts say read at this cursor (a stale fetch).
     counts_read: Mutex<HashMap<String, String>>,
+    /// When set, `counts` takes its answer at the call, then waits for a permit to give it.
+    counts_gate: Mutex<Option<Arc<Semaphore>>>,
+    /// When set, what `counts` answers instead of the fixed counts.
+    counts_payload: Mutex<Option<Counts>>,
 }
 
 struct Fake {
@@ -166,25 +170,12 @@ impl SlackSource for Fake {
         })
     }
     async fn counts(&self) -> slack_api::Result<Counts> {
-        Ok(Counts {
-            channels: [
-                counts("C1", true, 0, Some(T1)),
-                counts("C2", true, 2, None),
-                counts("C3", false, 0, Some(T3)),
-            ]
-            .into_iter()
-            .chain(
-                self.extra()
-                    .map(|id| match self.s.counts_read.lock().unwrap().get(&id) {
-                        Some(ts) => counts(&id, false, 0, Some(ts)),
-                        None => counts(&id, true, 0, Some(T1)),
-                    }),
-            )
-            .collect(),
-            mpims: vec![],
-            ims: vec![counts("D1", true, 1, Some(T2))],
-            threads: Default::default(),
-        })
+        let counts = self.counts_now();
+        let gate = self.s.counts_gate.lock().unwrap().clone();
+        if let Some(g) = gate {
+            g.acquire().await.unwrap().forget();
+        }
+        Ok(counts)
     }
     async fn conversation_history(
         &self,
@@ -292,6 +283,32 @@ impl SlackSource for Fake {
 }
 
 impl Fake {
+    /// The counts Slack has now: the payload when set, else the fixed ones.
+    fn counts_now(&self) -> Counts {
+        if let Some(c) = self.s.counts_payload.lock().unwrap().clone() {
+            return c;
+        }
+        Counts {
+            channels: [
+                counts("C1", true, 0, Some(T1)),
+                counts("C2", true, 2, None),
+                counts("C3", false, 0, Some(T3)),
+            ]
+            .into_iter()
+            .chain(
+                self.extra()
+                    .map(|id| match self.s.counts_read.lock().unwrap().get(&id) {
+                        Some(ts) => counts(&id, false, 0, Some(ts)),
+                        None => counts(&id, true, 0, Some(T1)),
+                    }),
+            )
+            .collect(),
+            mpims: vec![],
+            ims: vec![counts("D1", true, 1, Some(T2))],
+            threads: Default::default(),
+        }
+    }
+
     fn extra(&self) -> impl Iterator<Item = String> {
         (4..4 + self.s.extra.load(Ordering::SeqCst)).map(|n| format!("C{n}"))
     }
@@ -1323,15 +1340,15 @@ async fn mark_all_then_failed_sync(name: &str, t4: &str) -> (Run, FailingStore) 
 #[tokio::test(start_paused = true)]
 async fn failed_store_write_keeps_mark_all_row_and_wish_in_step() {
     let t4 = "1700000400.000000";
-    // The failed sync changed nothing: Undo puts C40 back as with no sync at all.
+    // The failed sync raised row and wish together: Undo leaves C40 at the other device's read.
     let (r, _fs) = mark_all_then_failed_sync("failed-write-undo", t4).await;
     r.send(Command::UndoMarkAllRead);
-    r.until(|v| unread_ids(v).contains(&"C40".to_string()))
-        .await;
+    r.until(|v| unread_ids(v).contains(&"C1".to_string())).await;
     tokio::time::sleep(Duration::from_secs(150)).await;
-    assert_eq!(sent(&r, "C40"), [T1]);
+    assert!(!row(&r.core.view(), "C40").unread);
+    assert_eq!(sent(&r, "C40"), [t4]);
     drop(r);
-    // The next good sync applies the raise: Undo leaves C40 at the other device's read.
+    // The next good sync agrees: Undo still leaves C40 alone.
     let (r, fs) = mark_all_then_failed_sync("failed-write-next", t4).await;
     fs.fail(false);
     r.send(Command::Refresh);
@@ -1342,6 +1359,91 @@ async fn failed_store_write_keeps_mark_all_row_and_wish_in_step() {
     tokio::time::sleep(Duration::from_secs(150)).await;
     assert!(!row(&r.core.view(), "C40").unread);
     assert_eq!(sent(&r, "C40"), [t4]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_store_write_still_raises_mark_all_wish_and_row() {
+    let t4 = "1700000400.000000";
+    let (r, _fs) = mark_all_then_failed_sync("failed-write-raise", t4).await;
+    // C40 still waits in the batch: it goes out at the other device's newer read.
+    tokio::time::sleep(Duration::from_secs(150)).await;
+    assert_eq!(sent(&r, "C40"), [t4]);
+    assert!(!row(&r.core.view(), "C40").unread);
+}
+
+/// Opens C1 and holds `counts` from now on; each call takes its answer when it starts.
+async fn hold_counts(r: &Run) -> Arc<Semaphore> {
+    r.open("C1").await;
+    let gate = Arc::new(Semaphore::new(0));
+    *r.s.counts_gate.lock().unwrap() = Some(gate.clone());
+    gate
+}
+
+/// Marks C1 read and lets Slack take it.
+async fn mark_c1_read(r: &Run) {
+    r.send(Command::MarkRead {
+        channel: "C1".into(),
+    });
+    r.until(|v| !row(v, "C1").unread).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(landed(r, "C1"), [T3]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn counts_fetched_before_a_mark_settles_do_not_unread_the_row() {
+    let r = start().await;
+    let gate = hold_counts(&r).await;
+    // A reconnect's counts are fetched while C1 is still unread at T1.
+    r.gw.send(GatewayEvent::Connected).unwrap();
+    r.settle().await;
+    mark_c1_read(&r).await;
+    gate.add_permits(10);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(!row(&r.core.view(), "C1").unread);
+    assert_eq!(sent(&r, "C1"), [T3]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn full_sync_fetched_before_a_mark_settles_does_not_unread_the_row() {
+    let r = start().await;
+    r.open("C1").await;
+    let gate = Arc::new(Semaphore::new(0));
+    *r.s.boot_gate.lock().unwrap() = Some(gate.clone());
+    // A full sync fetches while C1 is still unread at T1.
+    r.send(Command::Refresh);
+    r.settle().await;
+    mark_c1_read(&r).await;
+    gate.add_permits(10);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(r.core.view().status, Status::Ready);
+    assert!(!row(&r.core.view(), "C1").unread);
+    assert_eq!(sent(&r, "C1"), [T3]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn counts_fetched_after_a_mark_still_apply() {
+    let r = start().await;
+    let gate = hold_counts(&r).await;
+    mark_c1_read(&r).await;
+    // Then another device read C1 to t4, and a mention came at t5.
+    let (t4, t5) = ("1700000400.000000", "1700000500.000000");
+    *r.s.counts_payload.lock().unwrap() = Some(Counts {
+        channels: vec![ConversationCounts {
+            latest: Some(t5.into()),
+            ..counts("C1", true, 1, Some(t4))
+        }],
+        mpims: vec![],
+        ims: vec![],
+        threads: Default::default(),
+    });
+    r.gw.send(GatewayEvent::Connected).unwrap();
+    r.settle().await;
+    gate.add_permits(10);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let v = r.core.view();
+    assert!(row(&v, "C1").unread);
+    assert_eq!(row(&v, "C1").mentions, 1);
+    assert_eq!(sent(&r, "C1"), [T3]);
 }
 
 #[tokio::test(start_paused = true)]

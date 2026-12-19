@@ -14,7 +14,7 @@ Out, left open: #8, #12, #29, #31, #37 (need Casper's session or a live Slack). 
 ## Tasks
 
 - [x] T1 #30 and #36: failed sync keeps state and honours sync_again. Model: opus
-- [ ] T2 #35: stale counts or full sync during a mark. Model: opus
+- [x] T2 #35: stale counts or full sync during a mark. Model: opus
 - [ ] T3 #28: a channel in two sections. Model: opus
 - [ ] T4 #32: Activity badge follows live events. Model: opus
 - [ ] T5 #34: deterministic image eviction tests
@@ -141,6 +141,10 @@ T8: the `demo_*.rs` siblings move into `demo/` as submodules (pure move). Privat
 T9: remove the windows `skip_snap` matrix row value and its comment (keep the env plumbing in `scripts/gate` for local use). Platform from `sys.platform` (`win32` under Git Bash). Tolerance for that one check: the measured miss plus 0.2, at most 2 px, else revert. Pushing `phase-6-ci` for a workflow_dispatch run is allowed before the review grade (not a PR, not main); delete it after.
 
 T10: one commit with the plan close. The `slack-web-api.md:31` edit adds the sources to the existing line, no second copy.
+
+## Ruling after T1 (orchestrator)
+
+T1's #36 fix left a gap: after a failed store write the wish is not raised, so a queued Mark all read can send its press-time position after another device read further, moving Slack backward. That breaks "moving only forward". Ruling: Slack's newer cursor is truth whether or not the cache write succeeds. On a failed store write, the raises are still applied to the model, to the wish and to the row together (last_read, unread, mentions from the fetched value), under one lock, while the rest of the fetched convs are not applied. T2 does this (it reworks the same code), with a regression test `failed_store_write_still_raises_mark_all_wish_and_row`, and updates the #36 default line in docs/review-later.md.
 
 ## Open questions
 

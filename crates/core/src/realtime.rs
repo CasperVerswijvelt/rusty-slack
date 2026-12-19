@@ -164,11 +164,12 @@ fn went_offline<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
 /// After every (re)connect: counts, the open conversation's latest page (merged, D29) and the
 /// open thread, so no gap from the time offline stays (D5).
 async fn catch_up<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+    let since = ctx.model.lock().unwrap().reads.generation;
     let counts = match ctx.source.counts().await {
         Ok(c) => c,
         Err(e) => return ctx.fail(e.into()),
     };
-    let changed = ctx.model.lock().unwrap().apply_counts(&counts);
+    let changed = ctx.model.lock().unwrap().apply_counts(&counts, since);
     if let Err(e) = ctx.store.lock().unwrap().put_conversations(&changed) {
         return ctx.fail(e.into());
     }

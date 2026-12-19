@@ -110,7 +110,7 @@ async fn send_wish<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
         let current = ctx.model.lock().unwrap().send_wish(channel).as_ref() == Some(&wish);
         match r {
             Ok(()) if current => {
-                ctx.model.lock().unwrap().reads.wishes.remove(channel);
+                ctx.model.lock().unwrap().reads.settle(channel);
                 return store_convs(ctx, &[channel.to_string()]);
             }
             // A changed wish starts its tries again, still after the wait.
@@ -124,9 +124,12 @@ async fn send_wish<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
                 {
                     let mut m = ctx.model.lock().unwrap();
                     if matches!(e, slack_api::Error::InvalidAuth) {
-                        m.reads.wishes.clear();
+                        let all: Vec<String> = m.reads.wishes.keys().cloned().collect();
+                        for c in all {
+                            m.reads.settle(&c);
+                        }
                     }
-                    m.reads.wishes.remove(channel);
+                    m.reads.settle(channel);
                 }
                 let text = if wish.1 != Wish::MarkAll && wish.2 {
                     "Could not mark as unread."

@@ -314,9 +314,10 @@ D21 is under "DMs and Activity views (T10)" below.
 
 Casper: "Even after phase 1, just keep going and take defaults for your decisions, we can then go over them when i get back."
 
-- Phase 6 · #36 A failed full sync applies no read-state change at all: Mark all read raises it found wait for the next good sync, so a queued mark may still send its press-time position if its turn comes first · alt: apply raises to the row at once · cost: one function.
+- Phase 6 · #36 A full sync whose store write fails still applies Slack's newer cursors that raise a queued Mark all read, to the wish and the row together under one lock; nothing else from that fetch applies · alt: apply no read state (the queued mark could then send its older press-time position) · cost: one function.
 - Phase 6 · #30 A failed sync runs again only when a Refresh (or another sync ask) came during it, once per ask, with its refetch of the open conversation; a failure alone never retries, a sign-out never · alt: retry with backoff · cost: a timer.
-- Phase 6 · #36 The raises a sync found are applied under the lock that sets its convs, each checked again then: a wish the user changed meanwhile is not raised, though its row shows the fetched value (#35) · alt: apply them unchecked · cost: none.
+- Phase 6 · #36 A sync works out its raises and the read state it keeps again under the lock that applies its convs: a wish or mark made during the fetch is neither raised nor overwritten · alt: decide before the store write · cost: none.
+- Phase 6 · #35 A fetch (counts or full sync) that started before a channel's read state last changed here (a mark, mark unread, Mark all read, Undo, a mark Slack took or refused) leaves that channel's read state alone; the next server value corrects it. A newer cursor that raises a queued Mark all read still applies; realtime `*_marked` events always apply. The record of changes is cleared past 1024 channels, so a fetch in flight then may show an older read state · alt: forward-only apply of stale values · cost: breaks Mark unread.
 
 ## Phase 5 live check
 

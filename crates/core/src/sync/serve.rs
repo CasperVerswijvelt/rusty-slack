@@ -664,9 +664,9 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     }
     // Off the critical path: the sidebar does not wait for it, a failed sync does not drop it.
     tokio::spawn(refresh_emoji(ctx.clone()));
-    let (mute_gen, hidden_gen, sort_gen) = {
+    let (mute_gen, hidden_gen, sort_gen, since) = {
         let m = ctx.model.lock().unwrap();
-        (m.mute_gen, m.hidden_gen, m.sort_gen)
+        (m.mute_gen, m.hidden_gen, m.sort_gen, m.reads.generation)
     };
     // Sections load alongside; their failure never fails the sync.
     let (boot_counts, sections) = tokio::join!(
@@ -678,11 +678,11 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     if convs.is_empty() && unexplained {
         return Err(SyncError::Unreadable);
     }
-    // Applied with the convs below: a failed write leaves read state as it was (#36).
-    let raises = keep_last_read(&mut convs, &ctx.model.lock().unwrap());
+    // The cache's copy; the model's is checked again under the lock that applies it.
+    keep_last_read(&mut convs, &ctx.model.lock().unwrap(), since);
     let icon = boot.team.icon.clone().map(drop_token);
     let me = user_record(boot.self_user.clone());
-    let team_url = {
+    let written = (|| {
         let store = ctx.store.lock().unwrap();
         let team_url = match accepted {
             Some(_) => auth.url.to_string(),
@@ -696,7 +696,15 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
             icon_url: icon.clone(),
         })?;
         store.replace_conversations(&convs)?;
-        team_url
+        Ok::<_, SyncError>(team_url)
+    })();
+    let team_url = match written {
+        Ok(url) => url,
+        Err(e) => {
+            // Slack's newer read cursor stands without the cache: raises apply, nothing else.
+            ctx.model.lock().unwrap().apply_raises(&convs);
+            return Err(e);
+        }
     };
     let peers = peers(&convs).into_iter().collect();
     let muted = {
@@ -706,8 +714,9 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         m.self_id = Some(auth.user_id);
         m.team_id = Some(auth.team_id);
         m.workspace_icon = icon;
+        keep_last_read(&mut convs, &m, since);
+        m.apply_raises(&convs);
         m.convs = convs;
-        m.apply_raises(&raises);
         m.views.set_thread_counts(counts.threads);
         // A close since this sync began is newer than boot's open list.
         if m.hidden_gen == hidden_gen {

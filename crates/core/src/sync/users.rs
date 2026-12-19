@@ -233,36 +233,33 @@ pub(crate) fn conv_record(
 }
 
 /// Keeps the known read cursor of conversations for which Slack gave none, and the read
-/// state of those with a local mark still to send ([`Model::wished`]), unless Slack's cursor
-/// would raise a mark all read wish ([`Model::would_raise`]). Changes nothing in `model`: returns
-/// the raises (channel, cursor), applied with the convs once the sync's writes succeed.
-pub(super) fn keep_last_read(
-    convs: &mut [ConversationRecord],
-    model: &Model,
-) -> Vec<(String, String)> {
-    let raises: Vec<(String, String)> = convs
+/// state of those with a local mark still to send ([`Model::wished`]) or changed here after the
+/// fetch noted `since` (#35), unless Slack's cursor would raise a mark all read wish
+/// ([`Model::would_raise`]). Changes nothing in `model`; [`Model::apply_raises`] applies the
+/// raises after it, under the same lock.
+pub(super) fn keep_last_read(convs: &mut [ConversationRecord], model: &Model, since: u64) {
+    let raised: HashSet<String> = convs
         .iter()
-        .filter_map(|c| {
-            let ts = c.last_read.as_deref()?;
-            model
-                .would_raise(&c.id, ts)
-                .then(|| (c.id.clone(), ts.to_string()))
+        .filter(|c| {
+            c.last_read
+                .as_deref()
+                .is_some_and(|ts| model.would_raise(&c.id, ts))
         })
+        .map(|c| c.id.clone())
         .collect();
-    let raised: HashSet<&str> = raises.iter().map(|r| r.0.as_str()).collect();
     let known: HashMap<&str, &ConversationRecord> =
         model.convs.iter().map(|c| (c.id.as_str(), c)).collect();
     for c in convs.iter_mut() {
         let Some(k) = known.get(c.id.as_str()) else {
             continue;
         };
-        if model.wished(&c.id) && !raised.contains(c.id.as_str()) {
+        let local = model.wished(&c.id) || model.reads.touched_since(&c.id, since);
+        if local && !raised.contains(&c.id) {
             (c.unread, c.mentions, c.last_read) = (k.unread, k.mentions, k.last_read.clone());
         } else if c.last_read.is_none() {
             c.last_read = k.last_read.clone();
         }
     }
-    raises
 }
 
 #[cfg(test)]

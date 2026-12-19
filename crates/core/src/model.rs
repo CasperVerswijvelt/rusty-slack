@@ -729,9 +729,9 @@ impl Model {
     }
 
     /// `client.counts` after a (re)connect overrides the read state of every conversation it
-    /// lists (D8), except one with a local mark still to send. Returns the conversations that
-    /// changed.
-    pub fn apply_counts(&mut self, counts: &Counts) -> Vec<ConversationRecord> {
+    /// lists (D8), except one with a local mark still to send or whose read state changed here
+    /// after the fetch noted `since` (`reads.generation`, #35). Returns the conversations that changed.
+    pub fn apply_counts(&mut self, counts: &Counts, since: u64) -> Vec<ConversationRecord> {
         let by_id: HashMap<&str, &ConversationCounts> =
             counts.all().map(|c| (c.id.as_str(), c)).collect();
         self.views.set_thread_counts(counts.threads);
@@ -742,7 +742,7 @@ impl Model {
             .map(|(id, _)| id)
             .collect();
         let mut changed = Vec::new();
-        let wishes = &self.reads.wishes;
+        let reads = &self.reads;
         for c in &mut self.convs {
             let Some(n) = by_id.get(c.id.as_str()) else {
                 continue;
@@ -751,7 +751,8 @@ impl Model {
             if n.latest.is_some() {
                 c.latest_ts = n.latest.clone();
             }
-            if !wishes.contains_key(&c.id) || raised.contains(c.id.as_str()) {
+            let local = reads.wishes.contains_key(&c.id) || reads.touched_since(&c.id, since);
+            if !local || raised.contains(c.id.as_str()) {
                 c.unread = n.has_unreads;
                 c.mentions = n.mention_count;
                 if n.last_read.is_some() {
@@ -916,6 +917,7 @@ impl Model {
     pub fn mark(&mut self, channel: &str, ts: &str) -> Option<ReadState> {
         let c = self.convs.iter_mut().find(|c| c.id == channel)?;
         let before = (c.unread, c.mentions, c.last_read.clone());
+        self.reads.touch(channel);
         c.unread = false;
         c.mentions = 0;
         if c.last_read

@@ -7,9 +7,12 @@
 //! its press, so later messages stay unread; a newer cursor from Slack raises it (another
 //! device read further), nothing lowers it. Server values never cancel a wish. A single mark
 //! goes first; the marks of a batch (mark all read, its undo) go `MARK_ALL_SPACING` apart.
+//! A fetch that started before a conversation's read state last changed here leaves that
+//! state alone (#35): its value may predate the change; the next server value corrects it.
 
 use crate::model::{Model, ReadState};
 use crate::view::ts_num;
+use slack_store::ConversationRecord;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use tokio::sync::Notify;
@@ -43,6 +46,36 @@ pub(crate) struct ReadMarks {
     pub draining: bool,
     /// The last mark all read, while its undo is offered.
     pub all: Option<MarkAll>,
+    /// Counts the changes of local read state; a fetch notes it before it starts.
+    pub generation: u64,
+    /// The `generation` of each conversation's last local read state change.
+    touched: HashMap<String, u64>,
+}
+
+/// `touched` is cleared past this many conversations: a fetch in flight then may show an
+/// older read state until the next server value.
+const TOUCHED_MAX: usize = 1024;
+
+impl ReadMarks {
+    /// The read state of `channel` changed here: fetches started before now leave it alone.
+    pub(crate) fn touch(&mut self, channel: &str) {
+        self.generation += 1;
+        if self.touched.len() >= TOUCHED_MAX {
+            self.touched.clear();
+        }
+        self.touched.insert(channel.to_string(), self.generation);
+    }
+
+    /// The read state of `channel` changed here after a fetch that noted `since` started.
+    pub(crate) fn touched_since(&self, channel: &str, since: u64) -> bool {
+        self.touched.get(channel).is_some_and(|&g| g > since)
+    }
+
+    /// Drops the wish of `channel` (Slack took it, or refused it).
+    pub(crate) fn settle(&mut self, channel: &str) {
+        self.wishes.remove(channel);
+        self.touch(channel);
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -133,10 +166,20 @@ impl Model {
                 .is_some_and(|w| ts_num(ts) > ts_num(w))
     }
 
-    /// Applies the raises a full sync found ([`Model::would_raise`]), once its write is done.
-    pub(crate) fn apply_raises(&mut self, raises: &[(String, String)]) {
-        for (channel, ts) in raises {
-            self.raise_mark_all(channel, ts);
+    /// Applies the cursors of a full sync's `fetched` convs that raise a mark all read wish
+    /// ([`Model::would_raise`]): the wish and the row take them together, also when the rest of
+    /// the sync is not applied (its store write failed).
+    pub(crate) fn apply_raises(&mut self, fetched: &[ConversationRecord]) {
+        for f in fetched {
+            let Some(ts) = f.last_read.as_deref() else {
+                continue;
+            };
+            if !self.raise_mark_all(&f.id, ts) {
+                continue;
+            }
+            if let Some(c) = self.convs.iter_mut().find(|c| c.id == f.id) {
+                (c.unread, c.mentions, c.last_read) = (f.unread, f.mentions, f.last_read.clone());
+            }
         }
     }
 
@@ -151,6 +194,7 @@ impl Model {
         else {
             return false;
         };
+        self.reads.touch(channel);
         self.reads.wishes.insert(channel.to_string(), ts);
         self.reads.kinds.insert(channel.to_string(), (kind, unread));
         if !self.reads.queue.iter().any(|q| q == channel) {
@@ -236,6 +280,7 @@ impl Model {
                 continue;
             };
             (c.unread, c.mentions, c.last_read) = before;
+            self.reads.touch(&channel);
             if c.last_read.is_some() {
                 start |= self.wish(&channel, Wish::Undo);
             } else {
