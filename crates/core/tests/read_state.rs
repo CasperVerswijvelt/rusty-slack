@@ -656,3 +656,58 @@ async fn back_does_not_push() {
     let v = r.until(|v| v.selected.as_deref() == Some("C3")).await;
     assert!(v.can_back && !v.can_forward);
 }
+
+#[tokio::test(start_paused = true)]
+async fn mark_unread_during_in_flight_mark_all_stays_unread() {
+    let r = start().await;
+    // The mark all read's first mark waits 30 s for its retry.
+    r.s.limit_once
+        .lock()
+        .unwrap()
+        .insert("C1".into(), Duration::from_secs(30));
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    r.settle().await;
+    r.send(Command::MarkUnread {
+        channel: "C1".into(),
+        ts: T3.into(),
+    });
+    r.until(|v| row(v, "C1").unread).await;
+    tokio::time::sleep(Duration::from_secs(40)).await;
+    assert!(row(&r.core.view(), "C1").unread);
+    let c1: Vec<String> = r
+        .marks()
+        .into_iter()
+        .filter(|m| m.0 == "C1")
+        .map(|m| m.1)
+        .collect();
+    // Slack's last word on C1 is the unread cursor.
+    assert_eq!(c1.last(), Some(&ts_before(T3)), "{c1:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn new_mark_all_cancels_rate_limited_undo_remark() {
+    let r = start().await;
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let sent = r.marks().len();
+    // The undo's first mark back (C1) waits 30 s.
+    r.s.limit_once
+        .lock()
+        .unwrap()
+        .insert("C1".into(), Duration::from_secs(30));
+    r.send(Command::UndoMarkAllRead);
+    r.until(|v| unread_ids(v) == ["C1", "C2", "D1"]).await;
+    r.settle().await;
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    tokio::time::sleep(Duration::from_secs(40)).await;
+    let c1: Vec<String> = r.marks()[sent..]
+        .iter()
+        .filter(|m| m.0 == "C1")
+        .map(|m| m.1.clone())
+        .collect();
+    // The new batch's mark is the last word; the undo's retry of T1 stops.
+    assert_eq!(c1.last().map(String::as_str), Some(T3), "{c1:?}");
+}

@@ -36,6 +36,8 @@ pub struct WsUi {
     /// The last message row the pointer entered: only it builds its hover toolbar, which the
     /// row's hover group shows and hides (`message_actions::toolbar`).
     pub(super) hover_msg: Option<(Pane, String)>,
+    /// The row hovered before `hover_msg`: its toolbar stays built to fade out.
+    pub(super) hover_prev: Option<(Pane, String)>,
     /// The emoji picker, while one is open.
     pub(super) picker: Option<emoji_picker::Picker>,
     /// The open popover menu (a message's More menu, later the row menus).
@@ -89,6 +91,7 @@ impl WsUi {
             editing: None,
             msg_focus: None,
             hover_msg: None,
+            hover_prev: None,
             picker: None,
             menu: None,
             form: None,

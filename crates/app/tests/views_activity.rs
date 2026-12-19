@@ -313,3 +313,31 @@ fn activity_down_then_enter_opens_the_focused_item() {
         [Command::OpenActivityItem { key: second }]
     );
 }
+
+#[test]
+fn activity_enter_opens_the_focused_item_after_items_shift() {
+    let mut rt = open_activity();
+    let (second, _) = items(&rt)[1].clone();
+    press(&mut rt, Key::Down, Mods::NONE);
+    // A new item arrives at the top: the focused one is now at index 2.
+    rt.state.edit_view(|v| {
+        let Some(slack_core::ViewBody::Activity(a)) = v
+            .side
+            .as_mut()
+            .map(|d| &mut std::sync::Arc::make_mut(d).body)
+        else {
+            panic!("activity")
+        };
+        let mut new = a.items[0].clone();
+        new.key = "new-top".into();
+        a.items.insert(0, new);
+    });
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.state.record_commands();
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(
+        rt.state.sent_commands(),
+        [Command::OpenActivityItem { key: second }]
+    );
+}

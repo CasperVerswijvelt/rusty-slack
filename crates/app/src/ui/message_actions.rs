@@ -1,5 +1,6 @@
 //! The hover toolbar of a message row and its More menu (slack-ui.md "Message hover toolbar").
-//! The toolbar is built only for the row last hovered (`State::hover_msg`), the focused row and a
+//! The toolbar is built only for the row last hovered (`State::hover_msg`), the one hovered
+//! before it (`State::hover_prev`, so it fades out), the focused row and a
 //! row whose menu or picker is open, and shown by the row's hover group. It appears at once and
 //! fades out over `Motion::SHORT`.
 
@@ -39,10 +40,10 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
     // building a hidden toolbar costs about 40% of a scroll frame.
     let picking = s.picker.as_ref().is_some_and(|p| p.is_for(pane, &ts));
     let open = s.menu_is_for(pane, &ts);
-    let hovered = s
-        .hover_msg
-        .as_ref()
-        .is_some_and(|(p, t)| *p == pane && *t == ts);
+    let hovered = [&s.hover_msg, &s.hover_prev]
+        .into_iter()
+        .flatten()
+        .any(|(p, t)| *p == pane && *t == ts);
     if !(hovered || picking || open || s.is_message_focused(pane, &ts)) {
         return None;
     }
