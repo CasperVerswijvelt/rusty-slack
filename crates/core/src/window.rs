@@ -21,6 +21,8 @@ const JUMP_AFTER: u32 = 25;
 const NEWER_PAGE: u32 = 100;
 /// Most `conversations.history` calls one [`after`] makes.
 const AFTER_CALLS: usize = 12;
+/// Messages [`after`] asks for once it narrows a range: Slack's most per call.
+const WIDE: u32 = 999;
 
 /// The open conversation's jump state. Reset whenever a conversation opens.
 #[derive(Debug, Default)]
@@ -156,7 +158,8 @@ async fn load_window<S: SlackSource + 'static>(
     let r = window_page(&ctx, &channel, &anchor, req, fetch).await;
     ctx.model.lock().unwrap().end_fetch(fetch);
     match r {
-        Ok(()) => ctx.publish(),
+        Ok(Shown::Window) => ctx.publish(),
+        Ok(Shown::GaveUp) => to_latest(&ctx, channel, req).await,
         Err(e) => {
             // Nothing to show around the message: the conversation as an open shows it.
             let cached = ctx
@@ -178,6 +181,14 @@ async fn load_window<S: SlackSource + 'static>(
     }
 }
 
+/// What a window or newer page fetch did.
+enum Shown {
+    /// Shown, or dropped as no longer current.
+    Window,
+    /// [`after`] gave up while the request is current: the window must end.
+    GaveUp,
+}
+
 /// Fetches 25 messages at or before `anchor` and 25 after it, then shows them when this is
 /// still the newest request and `channel` is open.
 async fn window_page<S: SlackSource + 'static>(
@@ -186,13 +197,22 @@ async fn window_page<S: SlackSource + 'static>(
     anchor: &str,
     req: u64,
     fetch: u64,
-) -> Result<(), SyncError> {
+) -> Result<Shown, SyncError> {
     let src = &ctx.source;
     let (before, after) = tokio::join!(
         src.history_range(channel, None, Some(anchor), true, JUMP_BEFORE),
         self::after(src.as_ref(), channel, anchor, JUMP_AFTER),
     );
-    let (before, (after, newer)) = (before?, after?);
+    let (before, after) = (before?, after?);
+    let Some((after, newer)) = after else {
+        let m = ctx.model.lock().unwrap();
+        let current = m.history_now(channel) == req && m.selected.as_deref() == Some(channel);
+        return Ok(if current {
+            Shown::GaveUp
+        } else {
+            Shown::Window
+        });
+    };
     let mut recs = records(channel, before.messages);
     recs.extend(records(channel, after));
     recs.sort_by_key(|m| ts_num(&m.ts));
@@ -202,7 +222,7 @@ async fn window_page<S: SlackSource + 'static>(
     ctx.add_users(fetched)?;
     let mut m = ctx.model.lock().unwrap();
     if m.history_now(channel) != req || m.selected.as_deref() != Some(channel) {
-        return Ok(());
+        return Ok(Shown::Window);
     }
     // Reaching the latest: messages that came in meanwhile join.
     let arrived = if newer {
@@ -221,7 +241,7 @@ async fn window_page<S: SlackSource + 'static>(
     };
     m.window.newer = newer;
     m.window.loading = false;
-    Ok(())
+    Ok(Shown::Window)
 }
 
 /// `Command::LoadNewer`: the next page after the last shown message of a jumped window, once
@@ -253,7 +273,8 @@ pub(crate) fn load_newer<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: S
             }
         }
         match r {
-            Ok(()) => ctx.publish(),
+            Ok(Shown::Window) => ctx.publish(),
+            Ok(Shown::GaveUp) => to_latest(&ctx, channel, req).await,
             Err(e) => ctx.fail(e),
         }
     });
@@ -265,18 +286,27 @@ async fn newer_page<S: SlackSource + 'static>(
     last: &str,
     req: u64,
     fetch: u64,
-) -> Result<(), SyncError> {
-    let (page, newer) = after(ctx.source.as_ref(), channel, last, NEWER_PAGE).await?;
+) -> Result<Shown, SyncError> {
+    let still = |m: &Model| {
+        m.history_now(channel) == req
+            && m.jumped(channel)
+            && m.messages.last().is_some_and(|r| r.ts == last)
+    };
+    let Some((page, newer)) = after(ctx.source.as_ref(), channel, last, NEWER_PAGE).await? else {
+        let current = still(&ctx.model.lock().unwrap());
+        return Ok(if current {
+            Shown::GaveUp
+        } else {
+            Shown::Window
+        });
+    };
     let recs: Vec<MessageRecord> = records(channel, page);
     let missing = ctx.known_users(authors(&recs))?;
     let fetched = fetch_users(&ctx.source, missing).await?;
     ctx.add_users(fetched)?;
     let mut m = ctx.model.lock().unwrap();
-    let still = m.history_now(channel) == req
-        && m.jumped(channel)
-        && m.messages.last().is_some_and(|r| r.ts == last);
-    if !still {
-        return Ok(());
+    if !still(&m) {
+        return Ok(Shown::Window);
     }
     let arrived = if newer {
         Vec::new()
@@ -287,32 +317,79 @@ async fn newer_page<S: SlackSource + 'static>(
         insert_sorted(&mut m.messages, rec);
     }
     m.window.newer = newer;
-    Ok(())
+    Ok(Shown::Window)
 }
 
-/// The messages right after `lo` (exclusive), oldest first, about `limit` of them, and whether
-/// newer ones exist. Which end of a range Slack answers when it holds more than `limit` is
-/// unprobed (closest to `oldest` or closest to `latest`), so only an answer is trusted that
-/// holds its whole range (no `has_more`), or an empty one. A first page with more is kept when
-/// nothing lies between `lo` and it; otherwise the upper bound halves in time until a range
-/// fits. After [`AFTER_CALLS`] calls it gives up with nothing and newer ones to load.
+/// [`after`] gave up, so the rows after the shown ones are unknown: the jump ends and `channel`
+/// shows its latest messages as an open does, rather than a window that cannot grow. The
+/// highlight stays only when its row is among them.
+async fn to_latest<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, req: u64) {
+    let cached = (|| -> Result<_, SyncError> {
+        let store = ctx.store.lock().unwrap();
+        let msgs = store.latest_messages(&channel, crate::sync::HISTORY_LIMIT)?;
+        let older = crate::sync::cached_before(&store, &channel, msgs.first())?;
+        Ok((msgs, older))
+    })();
+    let (msgs, older) = match cached {
+        Ok(c) => c,
+        Err(e) => return ctx.fail(e),
+    };
+    {
+        let mut m = ctx.model.lock().unwrap();
+        if m.history_now(&channel) != req || m.selected.as_deref() != Some(&channel) {
+            return;
+        }
+        let highlight = m.window.highlight.take();
+        let thread_highlight = m.window.thread_highlight.take();
+        m.open(channel.clone(), msgs, older);
+        m.window.highlight = highlight;
+        m.window.thread_highlight = thread_highlight;
+    }
+    ctx.publish();
+    if crate::sync::fetch_history(ctx, channel.clone()).await {
+        crate::sync::sync(ctx.clone(), false).await;
+    }
+    let mut m = ctx.model.lock().unwrap();
+    // A newer jump owns its highlight.
+    let stale = !m.window.active
+        && m.selected.as_deref() == Some(&channel)
+        && m.window
+            .highlight
+            .as_ref()
+            .is_some_and(|(_, ts)| !m.messages.iter().any(|r| r.ts == *ts));
+    if stale {
+        m.window.highlight = None;
+        drop(m);
+        ctx.publish();
+    }
+}
+
+/// The messages right after `lo` (exclusive), oldest first, at most `limit` of them, and
+/// whether newer ones exist. `None`: the search gave up. Which end of a range Slack answers
+/// when it holds more than `limit` is unprobed (closest to `oldest` or closest to `latest`), so
+/// only an answer is trusted that holds its whole range (no `has_more`), or an empty one. A
+/// page with more is kept when nothing lies between `lo` and it (2 calls when Slack starts at
+/// `oldest`). Otherwise later calls ask for [`WIDE`] and lower the `latest` bound to the
+/// lowest of: the page's oldest message, the midpoint, and `lo` plus half the page's span (about
+/// half a page when the rate holds; 3 calls). At most [`AFTER_CALLS`] calls.
 pub(crate) async fn after<S: SlackSource>(
     src: &S,
     channel: &str,
     lo: &str,
     limit: u32,
-) -> Result<(Vec<slack_api::Message>, bool), slack_api::Error> {
+) -> Result<Option<(Vec<slack_api::Message>, bool)>, slack_api::Error> {
     let mut lo = ts_micros(lo);
     // Exclusive upper bound of the next call; `None`: now.
     let mut hi: Option<i128> = None;
-    // An exclusive bound with more than `limit` messages between `lo` and it.
+    // An exclusive bound with more than `WIDE` messages between `lo` and it.
     let mut top: Option<i128> = None;
     // A page that starts at `hi`: right after `lo` when nothing lies between.
     let mut first: Vec<slack_api::Message> = Vec::new();
     for _ in 0..AFTER_CALLS {
         let (oldest, latest) = (micros_ts(lo), hi.map(micros_ts));
+        let ask = if hi.is_some() { WIDE } else { limit };
         let page = src
-            .history_range(channel, Some(&oldest), latest.as_deref(), false, limit)
+            .history_range(channel, Some(&oldest), latest.as_deref(), false, ask)
             .await?;
         let mut msgs = page.messages;
         msgs.sort_by_key(|m| ts_micros(&m.ts));
@@ -326,22 +403,31 @@ pub(crate) async fn after<S: SlackSource>(
                 hi = Some(lo + (t - lo) / 2);
                 continue;
             }
-            // The whole range, and the page that starts where it ends.
+            // The whole range, and the page that starts where it ends: the closest to `lo`.
             msgs.append(&mut first);
-            return Ok((msgs, hi.is_some()));
+            msgs.truncate(limit as usize);
+            return Ok(Some((msgs, hi.is_some())));
         }
-        if hi.is_none() {
+        let start = ts_micros(&msgs[0].ts);
+        let Some(h) = hi else {
             // Whether this page starts at `lo` or ends at the newest is unknown yet.
-            hi = Some(ts_micros(&msgs[0].ts));
+            hi = Some(start);
             first = msgs;
             continue;
+        };
+        // More than `WIDE` before `h`.
+        let span = ts_micros(&msgs[msgs.len() - 1].ts) - start;
+        let narrow = (lo + (h - lo) / 2).min(lo + span / 2).max(lo + 1);
+        if start <= narrow {
+            hi = Some(start);
+            first = msgs;
+        } else {
+            first.clear();
+            top = hi;
+            hi = Some(narrow);
         }
-        // More than `limit` before `hi`.
-        first.clear();
-        top = hi;
-        hi = Some(lo + (hi.unwrap() - lo) / 2);
     }
-    Ok((Vec::new(), true))
+    Ok(None)
 }
 
 /// `1700000000.000100` as microseconds.

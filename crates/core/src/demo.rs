@@ -1520,6 +1520,7 @@ mod tests {
             assert!(all.len() > 120);
             let (msgs, newer) = crate::window::after(&src, GENERAL, &all[10].ts, 25)
                 .await
+                .unwrap()
                 .unwrap();
             assert!(!msgs.is_empty() && newer, "{newest_first}");
             let got: Vec<_> = msgs.iter().map(|m| m.ts.as_str()).collect();

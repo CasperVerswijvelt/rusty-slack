@@ -1990,7 +1990,7 @@ async fn fetch_thread_inner<S: SlackSource + 'static>(
 }
 
 /// Whether the cache holds top-level messages of `id` older than `first`.
-fn cached_before(
+pub(crate) fn cached_before(
     store: &Store,
     id: &str,
     first: Option<&MessageRecord>,

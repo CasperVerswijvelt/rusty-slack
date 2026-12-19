@@ -3959,6 +3959,99 @@ fn newer_page_contiguous_when_newest_first() {
     assert_eq!(shown(&core.view()), (0..300).collect::<Vec<_>>());
 }
 
+/// Messages at these microsecond offsets from 1_700_000_000, oldest first.
+fn history_at(offsets: &[u64]) -> Vec<Message> {
+    offsets
+        .iter()
+        .map(|us| {
+            let us = 1_700_000_000_000_000 + us;
+            let ts = format!("{}.{:06}", us / 1_000_000, us % 1_000_000);
+            api_msg(&ts, "U1", "m")
+        })
+        .collect()
+}
+
+fn shown_ts(v: &ViewState) -> Vec<String> {
+    v.messages.iter().map(|r| r.ts.clone()).collect()
+}
+
+#[test]
+fn after_dense_newest_first_finds_rows() {
+    // 500 a day for a year and a month; the jump goes a year back.
+    let step = 86_400_000_000 / 500;
+    let all = history_at(&(0..500 * 395).map(|i| i * step).collect::<Vec<_>>());
+    let ts: Vec<String> = all.iter().map(|m| m.ts.clone()).collect();
+    let target = 500 * 30;
+    let mut f = fake(AuthResult::Ok);
+    f.full.insert("C1".into(), all);
+    f.newest_first = true;
+    let calls = f.range_calls.clone();
+    let (core, rx) = ready(f);
+
+    let before = calls.lock().unwrap().len();
+    jump_to(&core, "C1", &ts[target], None);
+    let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
+    assert_eq!(shown_ts(&v), ts[target - 24..=target + 25].to_vec());
+    assert!(v.has_newer);
+    // One call for the rows before the target, the rest for the rows after it.
+    let n = calls.lock().unwrap().len() - before;
+    assert!(n <= 1 + 12, "{n} calls");
+}
+
+#[test]
+fn after_gives_up_without_dead_end() {
+    // 51 a minute apart (the target is the 26th), then a burst whose gaps grow from 1us:
+    // too dense near its start for 12 calls to find the messages right after the sparse run.
+    let mut offsets: Vec<u64> = (0..51).map(|i| i * 60_000_000).collect();
+    let burst = offsets[50] + 60_000_000;
+    offsets.extend((0..20_000).map(|k| burst + (1000.0 * 1.001f64.powi(k)).round() as u64));
+    let all = history_at(&offsets);
+    let ts: Vec<String> = all.iter().map(|m| m.ts.clone()).collect();
+    let mut f = fake(AuthResult::Ok);
+    f.full.insert("C1".into(), all);
+    f.newest_first = true;
+    let calls = f.range_calls.clone();
+    let (core, rx) = ready(f);
+
+    jump_to(&core, "C1", &ts[25], None);
+    let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
+    assert!(v.has_newer);
+    let latest = ts[ts.len() - 100..].to_vec();
+    let mut pages = 0;
+    while core.view().has_newer {
+        let rows = shown_ts(&core.view());
+        assert_eq!(
+            rows,
+            ts[1..=rows.len()].to_vec(),
+            "a run from the window start"
+        );
+        assert!(rows.len() > 25, "rows after the target");
+        let before = calls.lock().unwrap().len();
+        core.send(Command::LoadNewer {
+            channel: "C1".into(),
+        });
+        let v = wait_for(&core, &rx, |v| {
+            v.messages.len() > rows.len() || !v.has_newer
+        });
+        assert!(calls.lock().unwrap().len() - before <= 12);
+        pages += 1;
+        assert!(pages < 5);
+        if !v.has_newer {
+            // The search gave up: the conversation shows its latest messages.
+            let v = wait_for(&core, &rx, |v| shown_ts(v) == latest);
+            assert!(!v.has_newer);
+        }
+    }
+    // Asking again calls Slack no more.
+    let before = calls.lock().unwrap().len();
+    core.send(Command::LoadNewer {
+        channel: "C1".into(),
+    });
+    core.flush_drafts();
+    assert_eq!(calls.lock().unwrap().len(), before);
+    assert_eq!(shown_ts(&core.view()), latest);
+}
+
 #[test]
 fn refresh_during_jump_keeps_window_and_highlight() {
     let mut f = fake(AuthResult::Ok);
