@@ -24,11 +24,16 @@ pub trait SlackSource: Send + Sync {
         cursor: Option<&str>,
     ) -> impl Future<Output = Result<HistoryPage>> + Send;
     fn user_info(&self, user: &str) -> impl Future<Output = Result<User>> + Send;
-    /// Up to `limit` messages older than `latest` (left out), newest first.
-    fn history_before(
+    /// Up to `limit` messages between `oldest` and `latest` (either open), newest first;
+    /// `inclusive` keeps messages at exactly a bound. With `latest` the page ends there and
+    /// `has_more` means older remain; with only `oldest` it starts there and `has_more` means
+    /// newer remain (as Slack's "retrieving individual messages" guide relies on).
+    fn history_range(
         &self,
         channel: &str,
-        latest: &str,
+        oldest: Option<&str>,
+        latest: Option<&str>,
+        inclusive: bool,
         limit: u32,
     ) -> impl Future<Output = Result<HistoryPage>> + Send;
     /// A page of a thread: the parent first, then replies oldest first.
@@ -128,13 +133,15 @@ impl SlackSource for Client {
     fn user_info(&self, user: &str) -> impl Future<Output = Result<User>> + Send {
         Client::user_info(self, user)
     }
-    fn history_before(
+    fn history_range(
         &self,
         channel: &str,
-        latest: &str,
+        oldest: Option<&str>,
+        latest: Option<&str>,
+        inclusive: bool,
         limit: u32,
     ) -> impl Future<Output = Result<HistoryPage>> + Send {
-        Client::history_before(self, channel, latest, limit)
+        Client::history_range(self, channel, oldest, latest, inclusive, limit)
     }
     fn replies(
         &self,
@@ -252,8 +259,17 @@ impl SlackSource for SessionClient {
     async fn user_info(&self, user: &str) -> Result<User> {
         self.client().user_info(user).await
     }
-    async fn history_before(&self, channel: &str, latest: &str, limit: u32) -> Result<HistoryPage> {
-        self.client().history_before(channel, latest, limit).await
+    async fn history_range(
+        &self,
+        channel: &str,
+        oldest: Option<&str>,
+        latest: Option<&str>,
+        inclusive: bool,
+        limit: u32,
+    ) -> Result<HistoryPage> {
+        self.client()
+            .history_range(channel, oldest, latest, inclusive, limit)
+            .await
     }
     async fn replies(
         &self,

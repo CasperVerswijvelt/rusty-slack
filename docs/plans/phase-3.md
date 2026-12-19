@@ -131,7 +131,7 @@ Interfaces:
 - Demo: presence for every demo user (some away), live ticks flip one presence and send a typing event 2 s before a demo message; one muted channel in each demo workspace.
 Tests: `presence_sub_sent_on_connect_with_dm_peers`, `presence_sub_resent_when_dm_opens`, `presence_change_updates_dm_rows`, `typing_line_formats_one_two_many`, `typing_expires_after_6s`, `message_clears_typing`, `own_typing_never_shown`, `typing_frames_throttled_per_conversation`, `muted_channel_never_notifies`, `muted_row_not_bold_but_keeps_mentions`, `pref_change_updates_mute`, `im_created_adds_dm`, `im_close_hides_dm`, `demo_live_emits_presence_and_typing`.
 
-### [ ] T6 core: search and jump to a message in context
+### [x] T6 core: search and jump to a message in context
 Model: opus
 Depends: T4 (and T1, T3).
 Files: `crates/core/src/sync.rs`, `source.rs`, `model.rs`, `view.rs` / `rows/`, `demo.rs`, core tests.
@@ -247,6 +247,11 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T6a: a later page is only asked once the last page of the same query is done and has more; a blank query does nothing. A failed search shows "Couldn't search. Try again." on the search only; invalid auth signs out as elsewhere.
 - T6a: `from:@name` and `in:@name` resolve against users in memory (authors seen, DM people, you), lowest id on a tie, else go to Slack as typed. Alt: every cached user. Cost: a store query by name.
 - T6a: demo pins are `Profile.pins` (conversation, top-level messages back from the newest), outside the pinned data (digest unchanged). Demo search scans the demo store per request (about 0.25 s in a debug build for the main demo) and takes `<@U1>` or any demo user's name for `from:`/`in:@`.
+- T6b: a jump selects the conversation at once with no rows until the window answers; a failed window falls back to the cached latest page and the error status. Alt: keep the old view until the answer. Cost: a navigation counter.
+- T6b: a reply jump centres the channel window on its parent (highlighted there) and flashes the reply in the thread through `ViewState.thread_highlight`. Alt: a field on `ThreadView`. Cost: none.
+- T6b: a conversation the sidebar lacks is named from the open search's match (else "#<id>"), never joins the sidebar, and ends when another conversation opens. Alt: `conversations.info`. Cost: a new source method.
+- T6b: while a jumped window has newer messages, latest-page refetches (refresh, reconnect) write the cache only and keep the history generation; live messages wait for the newer pages; Esc marks read up to the last loaded message. Opening the jumped conversation from the sidebar goes back to its latest. Older pages of a jumped window are not cached either. Newer pages hold 100. Alt: a refresh leaves the jump. Cost: one branch in `fetch_history`.
+- T6b: `history_range` with only `oldest` is taken to start at `oldest` (has_more: newer remain), as Slack's "Retrieving individual messages" guide relies on (`oldest` + `inclusive` + `limit=1` gives that message); not probed. The demo and test fakes answer so.
 
 ## Rulings and notes
 

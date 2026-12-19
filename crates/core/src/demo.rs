@@ -655,6 +655,24 @@ impl DemoSource {
         })
     }
 
+    /// [`SlackSource::history_range`] over every top-level message of `channel`.
+    fn range(
+        &self,
+        channel: &str,
+        oldest: Option<&str>,
+        latest: Option<&str>,
+        inclusive: bool,
+        limit: u32,
+    ) -> slack_api::Result<HistoryPage> {
+        let all = self.read(|s| s.latest_messages(channel, usize::MAX))?;
+        let page = range_page(all, oldest, latest, inclusive, limit as usize);
+        Ok(HistoryPage {
+            messages: page.0.into_iter().rev().map(api_message).collect(),
+            has_more: page.1,
+            next_cursor: None,
+        })
+    }
+
     fn convs(&self) -> slack_api::Result<Vec<ConversationRecord>> {
         self.read(Store::conversations)
     }
@@ -1323,13 +1341,19 @@ impl SlackSource for DemoSource {
             })
     }
 
-    async fn history_before(
+    async fn history_range(
         &self,
         channel: &str,
-        latest: &str,
+        oldest: Option<&str>,
+        latest: Option<&str>,
+        inclusive: bool,
         limit: u32,
     ) -> slack_api::Result<HistoryPage> {
-        self.page(channel, Some(latest), limit)
+        match (oldest, latest, inclusive) {
+            // Older pages, the common case: no full scan.
+            (None, Some(latest), false) => self.page(channel, Some(latest), limit),
+            _ => self.range(channel, oldest, latest, inclusive, limit),
+        }
     }
 
     async fn replies(
@@ -1363,6 +1387,38 @@ impl SlackSource for DemoSource {
             next_cursor: has_more.then(|| to.to_string()),
         })
     }
+}
+
+/// The part of `all` (oldest first) a `conversations.history` range call returns, oldest
+/// first, and whether more lie beyond it: the `limit` closest to `latest` when it is set, else
+/// the `limit` closest to `oldest`.
+fn range_page(
+    all: Vec<MessageRecord>,
+    oldest: Option<&str>,
+    latest: Option<&str>,
+    inclusive: bool,
+    limit: usize,
+) -> (Vec<MessageRecord>, bool) {
+    use crate::view::ts_num;
+    let after = |m: &MessageRecord, b: &str| {
+        let (m, b) = (ts_num(&m.ts), ts_num(b));
+        m > b || (inclusive && m == b)
+    };
+    let before = |m: &MessageRecord, b: &str| {
+        let (m, b) = (ts_num(&m.ts), ts_num(b));
+        m < b || (inclusive && m == b)
+    };
+    let mut inside: Vec<MessageRecord> = all
+        .into_iter()
+        .filter(|m| oldest.is_none_or(|o| after(m, o)) && latest.is_none_or(|l| before(m, l)))
+        .collect();
+    let more = inside.len() > limit;
+    if latest.is_some() || oldest.is_none() {
+        inside.drain(..inside.len().saturating_sub(limit));
+    } else {
+        inside.truncate(limit);
+    }
+    (inside, more)
 }
 
 #[cfg(test)]

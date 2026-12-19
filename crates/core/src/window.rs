@@ -1,0 +1,302 @@
+//! Jump to a message in context: a window of history around it, newer pages after it, and
+//! per-conversation history generations, so an answer to an older request is dropped (#5).
+//!
+//! A jumped window lives in the model only: the cache keeps a suffix of the history (its
+//! latest page and older pages joined to it), so no page of a jump is written there.
+
+use crate::drafts;
+use crate::model::{Model, Older, insert_sorted};
+use crate::search_state::mpdm_handles;
+use crate::source::SlackSource;
+use crate::sync::{Ctx, SyncError, authors, fetch_users, open_thread, records};
+use crate::view::ts_num;
+use slack_store::{ConversationKind, ConversationRecord, MessageRecord};
+use std::sync::Arc;
+
+/// Messages a jump shows at or before the target.
+const JUMP_BEFORE: u32 = 25;
+/// Messages a jump shows after the target.
+const JUMP_AFTER: u32 = 25;
+/// Messages per newer page.
+const NEWER_PAGE: u32 = 100;
+
+/// The open conversation's jump state. Reset whenever a conversation opens.
+#[derive(Debug, Default)]
+pub(crate) struct Window {
+    /// The shown rows came from a jump: the cache does not back them, so pages of them are
+    /// never written there.
+    pub active: bool,
+    /// Slack has messages after the last shown one: live messages wait for the newer pages.
+    pub newer: bool,
+    /// The window or a newer page is loading.
+    pub loading: bool,
+    /// The jumped-to message: (channel, ts).
+    pub highlight: Option<(String, String)>,
+    /// The jumped-to reply in the open thread.
+    pub thread_highlight: Option<String>,
+    /// The open conversation when the sidebar lacks it.
+    pub visiting: Option<ConversationRecord>,
+}
+
+impl Model {
+    /// Starts a history request of `channel`; returns its generation.
+    pub fn bump_history(&mut self, channel: &str) -> u64 {
+        let g = self.history_gen.entry(channel.to_string()).or_default();
+        *g += 1;
+        *g
+    }
+
+    /// The generation of the newest history request of `channel`.
+    pub fn history_now(&self, channel: &str) -> u64 {
+        self.history_gen.get(channel).copied().unwrap_or(0)
+    }
+
+    /// Whether `channel` is open and shows its latest messages, so a new one joins the rows.
+    pub fn shows_latest(&self, channel: &str) -> bool {
+        self.selected.as_deref() == Some(channel) && !self.window.newer
+    }
+
+    /// The open conversation `channel` shows a jumped window with newer messages to load.
+    pub fn jumped(&self, channel: &str) -> bool {
+        self.selected.as_deref() == Some(channel) && self.window.newer
+    }
+}
+
+/// A conversation the sidebar lacks, named from the open search when it has a match there:
+/// a channel by its name, a DM by its person, a group DM by its handles. Else a channel named
+/// by its id.
+fn visiting_record(m: &Model, channel: &str) -> ConversationRecord {
+    let found = m.search.as_ref().and_then(|s| s.match_in(channel));
+    let name = found.and_then(|f| f.channel_name.clone());
+    let (kind, name, dm_peer) = match found {
+        Some(f) if f.is_im => (ConversationKind::Im, String::new(), name),
+        Some(f) if f.is_mpim => (
+            ConversationKind::Mpim,
+            mpdm_handles(name.as_deref().unwrap_or(channel)),
+            None,
+        ),
+        _ => (
+            ConversationKind::Channel,
+            name.unwrap_or_else(|| channel.to_string()),
+            None,
+        ),
+    };
+    ConversationRecord {
+        id: channel.to_string(),
+        name,
+        kind,
+        is_private: false,
+        unread: false,
+        mentions: 0,
+        latest_ts: None,
+        dm_peer,
+        mpim_members: Vec::new(),
+        last_read: None,
+    }
+}
+
+/// `Command::JumpToMessage`: opens `channel` (also one the sidebar lacks) on a window around
+/// `ts`, highlighted. A reply (`thread_ts` set and not `ts`) centres on its parent and opens
+/// the thread with the reply highlighted.
+pub(crate) fn jump<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    ts: String,
+    thread_ts: Option<String>,
+) {
+    let reply = thread_ts.as_ref().is_some_and(|t| *t != ts);
+    let anchor = if reply {
+        thread_ts.clone().unwrap()
+    } else {
+        ts.clone()
+    };
+    drafts::opened(ctx, &channel);
+    let (req, fetch) = {
+        let mut m = ctx.model.lock().unwrap();
+        let in_sidebar = m.convs.iter().any(|c| c.id == channel);
+        let visiting = match &m.window.visiting {
+            Some(v) if v.id == channel => Some(v.clone()),
+            _ => (!in_sidebar).then(|| visiting_record(&m, &channel)),
+        };
+        m.scrolled_away(&channel);
+        m.open(channel.clone(), Vec::new(), false);
+        m.thread = None;
+        m.window = Window {
+            active: true,
+            newer: true,
+            loading: true,
+            highlight: Some((channel.clone(), anchor.clone())),
+            thread_highlight: reply.then(|| ts.clone()),
+            visiting,
+        };
+        (m.bump_history(&channel), m.begin_fetch(&channel, None))
+    };
+    ctx.publish();
+    tokio::spawn(load_window(
+        ctx.clone(),
+        channel.clone(),
+        anchor.clone(),
+        req,
+        fetch,
+    ));
+    if reply {
+        tokio::spawn(open_thread(ctx.clone(), channel, anchor));
+    }
+}
+
+async fn load_window<S: SlackSource + 'static>(
+    ctx: Arc<Ctx<S>>,
+    channel: String,
+    anchor: String,
+    req: u64,
+    fetch: u64,
+) {
+    let r = window_page(&ctx, &channel, &anchor, req, fetch).await;
+    ctx.model.lock().unwrap().end_fetch(fetch);
+    match r {
+        Ok(()) => ctx.publish(),
+        Err(e) => {
+            // Nothing to show around the message: the conversation as an open shows it.
+            let cached = ctx
+                .store
+                .lock()
+                .unwrap()
+                .latest_messages(&channel, crate::sync::HISTORY_LIMIT)
+                .unwrap_or_default();
+            {
+                let mut m = ctx.model.lock().unwrap();
+                if m.history_now(&channel) == req && m.selected.as_deref() == Some(&channel) {
+                    let thread = m.thread.take();
+                    m.open(channel, cached, false);
+                    m.thread = thread;
+                }
+            }
+            ctx.fail(e);
+        }
+    }
+}
+
+/// Fetches 25 messages at or before `anchor` and 25 after it, then shows them when this is
+/// still the newest request and `channel` is open.
+async fn window_page<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    channel: &str,
+    anchor: &str,
+    req: u64,
+    fetch: u64,
+) -> Result<(), SyncError> {
+    let src = &ctx.source;
+    let (before, after) = tokio::join!(
+        src.history_range(channel, None, Some(anchor), true, JUMP_BEFORE),
+        src.history_range(channel, Some(anchor), None, false, JUMP_AFTER),
+    );
+    let (before, after) = (before?, after?);
+    let newer = after.has_more && !after.messages.is_empty();
+    let mut recs = records(channel, before.messages);
+    recs.extend(records(channel, after.messages));
+    recs.sort_by_key(|m| ts_num(&m.ts));
+    recs.dedup_by(|a, b| a.ts == b.ts);
+    let missing = ctx.known_users(authors(&recs))?;
+    let fetched = fetch_users(&ctx.source, missing).await?;
+    ctx.add_users(fetched)?;
+    let mut m = ctx.model.lock().unwrap();
+    if m.history_now(channel) != req || m.selected.as_deref() != Some(channel) {
+        return Ok(());
+    }
+    // Reaching the latest: messages that came in meanwhile join.
+    let arrived = if newer {
+        Vec::new()
+    } else {
+        m.arrivals(fetch, &recs)
+    };
+    m.messages.set(recs);
+    for rec in arrived {
+        insert_sorted(&mut m.messages, rec);
+    }
+    m.older = Older {
+        cached: false,
+        on_server: before.has_more,
+        loading: false,
+    };
+    m.window.newer = newer;
+    m.window.loading = false;
+    Ok(())
+}
+
+/// `Command::LoadNewer`: the next page after the last shown message of a jumped window, once
+/// at a time. The last page joins the latest: the conversation then behaves as an open one.
+pub(crate) fn load_newer<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
+    let start = {
+        let mut m = ctx.model.lock().unwrap();
+        let last = m.messages.last().map(|r| r.ts.clone());
+        match last {
+            Some(last) if m.jumped(&channel) && !m.window.loading => {
+                m.window.loading = true;
+                let req = m.history_now(&channel);
+                Some((last, req, m.begin_fetch(&channel, None)))
+            }
+            _ => None,
+        }
+    };
+    let Some((last, req, fetch)) = start else {
+        return;
+    };
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let r = newer_page(&ctx, &channel, &last, req, fetch).await;
+        {
+            let mut m = ctx.model.lock().unwrap();
+            m.end_fetch(fetch);
+            if m.history_now(&channel) == req && m.selected.as_deref() == Some(&channel) {
+                m.window.loading = false;
+            }
+        }
+        match r {
+            Ok(()) => ctx.publish(),
+            Err(e) => ctx.fail(e),
+        }
+    });
+}
+
+async fn newer_page<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    channel: &str,
+    last: &str,
+    req: u64,
+    fetch: u64,
+) -> Result<(), SyncError> {
+    let page = ctx
+        .source
+        .history_range(channel, Some(last), None, false, NEWER_PAGE)
+        .await?;
+    let newer = page.has_more && !page.messages.is_empty();
+    let recs: Vec<MessageRecord> = records(channel, page.messages);
+    let missing = ctx.known_users(authors(&recs))?;
+    let fetched = fetch_users(&ctx.source, missing).await?;
+    ctx.add_users(fetched)?;
+    let mut m = ctx.model.lock().unwrap();
+    let still = m.history_now(channel) == req
+        && m.jumped(channel)
+        && m.messages.last().is_some_and(|r| r.ts == last);
+    if !still {
+        return Ok(());
+    }
+    let arrived = if newer {
+        Vec::new()
+    } else {
+        m.arrivals(fetch, &recs)
+    };
+    for rec in recs.into_iter().chain(arrived) {
+        insert_sorted(&mut m.messages, rec);
+    }
+    m.window.newer = newer;
+    Ok(())
+}
+
+/// `Command::ClearHighlight`: the app's flash ended.
+pub(crate) fn clear_highlight(m: &mut Model) -> bool {
+    let had = m.window.highlight.is_some() || m.window.thread_highlight.is_some();
+    m.window.highlight = None;
+    m.window.thread_highlight = None;
+    had
+}

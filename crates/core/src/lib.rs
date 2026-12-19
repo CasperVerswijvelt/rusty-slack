@@ -25,6 +25,7 @@ mod theme;
 mod typing;
 mod tz;
 mod view;
+mod window;
 mod workspaces;
 
 pub use compose::{

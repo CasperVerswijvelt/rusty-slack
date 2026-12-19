@@ -11,6 +11,7 @@ use crate::typing::{Typing, TypingEntry};
 use crate::view::{
     ChannelRow, RowContext, SendState, ThreadView, broadcast_label, sidebar, title, ts_num,
 };
+use crate::window::Window;
 use slack_api::{ConversationCounts, Counts, Presence};
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecord};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -106,6 +107,12 @@ pub(crate) struct Model {
     pub search: Option<SearchState>,
     /// Numbers search requests: only the newest one's answer is shown.
     pub search_seq: u64,
+    /// History requests by conversation, bumped on open, refresh and jump: an answer to an
+    /// earlier one is dropped (#5).
+    pub history_gen: HashMap<String, u64>,
+    /// The open conversation's jump state: highlight, newer pages, a conversation the
+    /// sidebar lacks.
+    pub window: Window,
 }
 
 /// The [`Model::muted`] key of the list the cache gives before the first sync.
@@ -258,8 +265,17 @@ impl Model {
                 .and_then(|p| self.presence.get(*p))
                 .copied();
         }
+        // The open conversation when the sidebar lacks it.
+        let visiting = self.window.visiting.as_ref().and_then(|v| {
+            let rows = sidebar(std::slice::from_ref(v), &names);
+            rows.into_iter().flat_map(|s| s.rows).next()
+        });
         let row = |id: &str| -> Option<&ChannelRow> {
-            sections.iter().flat_map(|s| &s.rows).find(|r| r.id == id)
+            sections
+                .iter()
+                .flat_map(|s| &s.rows)
+                .chain(&visiting)
+                .find(|r| r.id == id)
         };
         let channel_title = self
             .selected
@@ -354,6 +370,9 @@ impl Model {
                 .copied(),
             typing,
             search,
+            has_newer: self.window.newer,
+            highlight: self.window.highlight.clone(),
+            thread_highlight: self.window.thread_highlight.clone(),
         }
     }
 
@@ -456,7 +475,7 @@ impl Model {
         let channel = rec.channel.clone();
         let root = rec.thread_ts.clone().filter(|t| *t != rec.ts);
         let in_channel = root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast");
-        if in_channel && self.selected.as_deref() == Some(channel.as_str()) {
+        if in_channel && self.shows_latest(&channel) {
             insert_sorted(&mut self.messages, rec.clone());
         }
         let root = root?;
@@ -694,6 +713,7 @@ impl Model {
             self.messages.clear();
             self.divider_cursor = None;
             self.older = Older::default();
+            self.window = Window::default();
         }
         if self.thread.as_ref().is_some_and(|t| t.channel == channel) {
             self.thread = None;
@@ -791,10 +811,14 @@ impl Model {
     /// The newest message of `channel` as far as known: the last loaded one when it is open,
     /// else the latest ts from counts.
     pub fn latest(&self, channel: &str) -> Option<String> {
-        if self.selected.as_deref() == Some(channel)
-            && let Some(m) = self.messages.last()
-        {
-            return Some(m.ts.clone());
+        if self.selected.as_deref() == Some(channel) {
+            if let Some(m) = self.messages.last() {
+                return Some(m.ts.clone());
+            }
+            // A jumped window still loading: nothing is shown to be read.
+            if self.window.newer {
+                return None;
+            }
         }
         self.convs
             .iter()
@@ -849,7 +873,12 @@ impl Model {
     }
 
     /// Opens `id` on `msgs` (its latest cached page) and fixes the divider at its read cursor.
+    /// Ends a jump; a conversation the sidebar lacks stays shown while it is the one opened.
     pub fn open(&mut self, id: String, msgs: Vec<MessageRecord>, cached_older: bool) {
+        self.window = Window {
+            visiting: self.window.visiting.take().filter(|v| v.id == id),
+            ..Window::default()
+        };
         self.divider_cursor = self
             .convs
             .iter()
@@ -876,6 +905,7 @@ impl Model {
             self.messages.set(page);
             self.older.cached = false;
             self.older.on_server = false;
+            self.window.active = false;
         } else if let Some(from) = page.first().map(|m| ts_num(&m.ts)) {
             let reaches = self.messages.last().is_some_and(|m| ts_num(&m.ts) >= from);
             if reaches {
@@ -885,6 +915,7 @@ impl Model {
                 self.messages.set(page);
                 self.older.cached = cached_older;
                 self.older.on_server = true;
+                self.window.active = false;
             }
         }
         for rec in arrived {

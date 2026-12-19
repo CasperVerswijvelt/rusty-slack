@@ -111,7 +111,14 @@ impl SlackSource for Fake {
     async fn user_info(&self, id: &str) -> slack_api::Result<User> {
         Ok(user(id))
     }
-    async fn history_before(&self, _: &str, _: &str, _: u32) -> slack_api::Result<HistoryPage> {
+    async fn history_range(
+        &self,
+        _: &str,
+        _: Option<&str>,
+        _: Option<&str>,
+        _: bool,
+        _: u32,
+    ) -> slack_api::Result<HistoryPage> {
         Ok(HistoryPage {
             messages: vec![],
             has_more: false,
@@ -125,7 +132,7 @@ impl SlackSource for Fake {
         _: u32,
         _: Option<&str>,
     ) -> slack_api::Result<HistoryPage> {
-        self.history_before("", "", 0).await
+        self.history_range("", None, None, false, 0).await
     }
     async fn post_message(
         &self,

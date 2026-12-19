@@ -113,13 +113,15 @@ impl SlackSource for Fake {
         pass(&self.user_gate).await;
         Ok(user_of(user, &format!("Peer {user}")))
     }
-    async fn history_before(
+    async fn history_range(
         &self,
         channel: &str,
-        latest: &str,
+        _oldest: Option<&str>,
+        latest: Option<&str>,
+        _inclusive: bool,
         _limit: u32,
     ) -> slack_api::Result<HistoryPage> {
-        let key = (channel.to_string(), latest.to_string());
+        let key = (channel.to_string(), latest.unwrap_or_default().to_string());
         Ok(self.older.get(&key).cloned().unwrap_or_else(empty_page))
     }
     async fn replies(
