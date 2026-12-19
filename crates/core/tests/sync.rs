@@ -61,6 +61,10 @@ struct Fake {
     replies_calls: Arc<Mutex<Vec<String>>>,
     /// When set, `replies` waits for a permit.
     replies_gate: Option<Arc<Semaphore>>,
+    /// `replies` calls that reached the gate (or would have).
+    replies_started: Arc<AtomicUsize>,
+    /// Pages `replies` answers with before `threads`, in call order after the gate.
+    replies_once: Arc<Mutex<std::collections::VecDeque<HistoryPage>>>,
     /// Write calls as "method args", recorded before `write_gate`.
     writes: Arc<Mutex<Vec<String>>>,
     /// Write methods that fail with a Slack error.
@@ -289,8 +293,12 @@ impl SlackSource for Fake {
         limit: u32,
         cursor: Option<&str>,
     ) -> slack_api::Result<HistoryPage> {
+        self.replies_started.fetch_add(1, Ordering::SeqCst);
         if let Some(g) = &self.replies_gate {
             g.acquire().await.unwrap().forget();
+        }
+        if let Some(page) = self.replies_once.lock().unwrap().pop_front() {
+            return Ok(page);
         }
         self.replies_calls
             .lock()
@@ -523,6 +531,8 @@ fn fake(auth: AuthResult) -> Fake {
         endless_threads: false,
         replies_calls: Arc::default(),
         replies_gate: None,
+        replies_started: Arc::default(),
+        replies_once: Arc::default(),
         writes: Arc::default(),
         write_errors: Arc::default(),
         write_gate: None,
@@ -3826,7 +3836,9 @@ fn jump_loads_window_around_ts_and_sets_highlight() {
         "{calls:?}"
     );
 
-    core.send(Command::ClearHighlight);
+    core.send(Command::HighlightSeen {
+        pane: HighlightPane::Channel,
+    });
     let v = wait_for(&core, &rx, |v| v.highlight.is_none());
     assert_eq!(shown(&v).len(), 50);
 }
@@ -3863,6 +3875,184 @@ fn jump_to_reply_opens_thread_with_highlight() {
     let t = v.thread.as_ref().unwrap();
     assert_eq!(t.root_ts, ts_at(50));
     assert_eq!(t.rows[1].ts, reply_ts);
+}
+
+/// A fake with a thread on message 50 holding one reply, `REPLY_TS`.
+fn threaded_fake(with_reply: bool) -> Fake {
+    let mut f = fake(AuthResult::Ok);
+    let mut all = history_of(100);
+    all[50].reply_count = 1;
+    all[50].thread_ts = Some(ts_at(50));
+    f.full.insert("C1".into(), all.clone());
+    let mut messages = vec![all[50].clone()];
+    if with_reply {
+        messages.push(Message {
+            thread_ts: Some(ts_at(50)),
+            ..api_msg(REPLY_TS, "U2", "the reply")
+        });
+    }
+    f.threads.insert(
+        ts_at(50),
+        vec![HistoryPage {
+            messages,
+            has_more: false,
+            next_cursor: None,
+        }],
+    );
+    f
+}
+
+const REPLY_TS: &str = "1700003030.000100";
+
+fn reply_jumped(core: &Core, rx: &Receiver<()>) -> Arc<ViewState> {
+    jump_to(core, "C1", REPLY_TS, Some(&ts_at(50)));
+    wait_for(core, rx, |v| {
+        window_loaded(v, "C1") && v.thread.as_ref().is_some_and(|t| t.rows.len() == 2)
+    })
+}
+
+#[test]
+fn close_thread_clears_thread_highlight() {
+    let (core, rx) = ready(threaded_fake(true));
+    let v = reply_jumped(&core, &rx);
+    assert_eq!(v.thread_highlight.as_deref(), Some(REPLY_TS));
+
+    core.send(Command::CloseThread);
+    let v = wait_for(&core, &rx, |v| v.thread.is_none());
+    assert_eq!(v.thread_highlight, None);
+    // Opening it again does not flash the reply.
+    core.send(Command::OpenThread {
+        channel: "C1".into(),
+        ts: ts_at(50),
+    });
+    let v = wait_for(&core, &rx, |v| {
+        v.thread.as_ref().is_some_and(|t| t.rows.len() == 2)
+    });
+    assert_eq!(v.thread_highlight, None);
+}
+
+#[test]
+fn highlight_seen_clears_only_that_pane() {
+    let (core, rx) = ready(threaded_fake(true));
+    reply_jumped(&core, &rx);
+
+    core.send(Command::HighlightSeen {
+        pane: HighlightPane::Thread,
+    });
+    let v = wait_for(&core, &rx, |v| v.thread_highlight.is_none());
+    assert_eq!(v.highlight, Some(("C1".into(), ts_at(50))));
+
+    core.send(Command::HighlightSeen {
+        pane: HighlightPane::Channel,
+    });
+    let v = wait_for(&core, &rx, |v| v.highlight.is_none());
+    assert_eq!(v.thread_highlight, None);
+}
+
+/// Releases one gated thread fetch and waits for its end. A thread open settles, then
+/// publishes once: the first publish after the release is that final one.
+fn finish_fetch(gate: &Semaphore, rx: &Receiver<()>) {
+    while rx.try_recv().is_ok() {}
+    gate.add_permits(1);
+    rx.recv_timeout(Duration::from_secs(10))
+        .expect("the fetch ended with a publish");
+}
+
+#[test]
+fn stale_thread_fetch_keeps_newer_jump_highlight() {
+    let gate = Arc::new(Semaphore::new(0));
+    let mut f = threaded_fake(true);
+    f.replies_gate = Some(gate.clone());
+    let started = f.replies_started.clone();
+    let (core, rx) = ready(f);
+
+    // Thread C opens, its fetch is slow.
+    core.send(Command::OpenThread {
+        channel: "C1".into(),
+        ts: ts_at(10),
+    });
+    while started.load(Ordering::SeqCst) < 1 {
+        std::thread::yield_now();
+    }
+    // A jump to a reply in thread A.
+    jump_to(&core, "C1", REPLY_TS, Some(&ts_at(50)));
+    wait_for(&core, &rx, |v| {
+        v.thread_highlight.as_deref() == Some(REPLY_TS)
+    });
+    while started.load(Ordering::SeqCst) < 2 {
+        std::thread::yield_now();
+    }
+    // C's fetch ends first.
+    finish_fetch(&gate, &rx);
+    assert_eq!(core.view().thread_highlight.as_deref(), Some(REPLY_TS));
+    // A's fetch brings the reply.
+    gate.add_permits(1);
+    let v = wait_for(&core, &rx, |v| {
+        v.thread.as_ref().is_some_and(|t| t.rows.len() == 2)
+    });
+    assert_eq!(v.thread_highlight.as_deref(), Some(REPLY_TS));
+}
+
+#[test]
+fn second_jump_same_thread_keeps_highlight() {
+    const REPLY_2: &str = "1700003040.000100";
+    let gate = Arc::new(Semaphore::new(0));
+    let mut f = threaded_fake(true);
+    f.replies_gate = Some(gate.clone());
+    let started = f.replies_started.clone();
+    let root = f.threads[&ts_at(50)][0].messages[0].clone();
+    let first = f.threads[&ts_at(50)][0].messages.clone();
+    let reply_2 = Message {
+        thread_ts: Some(ts_at(50)),
+        ..api_msg(REPLY_2, "U2", "second reply")
+    };
+    // The first fetch lacks the second reply, the second has it.
+    f.replies_once.lock().unwrap().push_back(HistoryPage {
+        messages: first.clone(),
+        has_more: false,
+        next_cursor: None,
+    });
+    f.threads.get_mut(&ts_at(50)).unwrap()[0].messages = vec![root, first[1].clone(), reply_2];
+    let (core, rx) = ready(f);
+
+    jump_to(&core, "C1", REPLY_TS, Some(&ts_at(50)));
+    while started.load(Ordering::SeqCst) < 1 {
+        std::thread::yield_now();
+    }
+    jump_to(&core, "C1", REPLY_2, Some(&ts_at(50)));
+    wait_for(&core, &rx, |v| {
+        v.thread_highlight.as_deref() == Some(REPLY_2)
+    });
+    while started.load(Ordering::SeqCst) < 2 {
+        std::thread::yield_now();
+    }
+    // The first fetch ends without the second reply.
+    finish_fetch(&gate, &rx);
+    assert_eq!(core.view().thread_highlight.as_deref(), Some(REPLY_2));
+    gate.add_permits(1);
+    let v = wait_for(&core, &rx, |v| {
+        v.thread.as_ref().is_some_and(|t| t.rows.len() == 3)
+    });
+    assert_eq!(v.thread_highlight.as_deref(), Some(REPLY_2));
+}
+
+#[test]
+fn missing_parent_row_does_not_hold_thread_highlight() {
+    // The thread comes back without the reply: nothing can flash there.
+    let (core, rx) = ready(threaded_fake(false));
+    jump_to(&core, "C1", REPLY_TS, Some(&ts_at(50)));
+    let v = wait_for(&core, &rx, |v| {
+        window_loaded(v, "C1") && v.thread.as_ref().is_some_and(|t| !t.rows.is_empty())
+    });
+    assert_eq!(v.thread_highlight, None);
+    assert_eq!(v.highlight, Some(("C1".into(), ts_at(50))));
+
+    // A window without the message holds no highlight either.
+    jump_to(&core, "C1", "1700003000.000200", None);
+    let v = wait_for(&core, &rx, |v| {
+        window_loaded(v, "C1") && !v.messages.is_empty() && v.highlight.is_none()
+    });
+    assert_eq!(v.thread_highlight, None);
 }
 
 #[test]

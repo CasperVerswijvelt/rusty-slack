@@ -25,6 +25,11 @@ const PLACEHOLDER_ROWS: usize = 8;
 /// Key of the message list's scroll viewport.
 pub(super) const LIST_KEY: &str = "message-list";
 
+/// Key of the element around channel `id`'s content: the scope the jump centres its row in.
+pub(super) fn scope_key(id: &str) -> String {
+    format!("channel-{id}")
+}
+
 /// `composer` sits under the list: the open conversation's, when there is one.
 pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
     let v = s.view_state();
@@ -118,7 +123,7 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
         // Opening a channel swaps its content instantly, on purpose: Slack switches channels
         // without a fade. State changes inside one channel (loading to messages) fade through.
         instant(
-            format!("channel-{}", v.selected.as_deref().unwrap_or("none")),
+            scope_key(v.selected.as_deref().unwrap_or("none")),
             body(v, t),
         )
         .w_full()
@@ -214,7 +219,12 @@ fn body_content(v: &ViewState, t: &Theme) -> (&'static str, El) {
         .w_full()
         .grow(1.0)
         .key(LIST_KEY)
-        .scroll(ScrollSpec::stick_bottom())
+        // A jumped window with newer messages does not stick to its end: the pages loaded
+        // there land below the reader without moving the view.
+        .scroll(ScrollSpec {
+            stick_bottom: !v.has_newer,
+        })
+        .on_mount(|s: &mut State, tx: &mut Tx| s.flash_list_mounted(Pane::Channel, tx))
         // Reports on a change only, and never rebuilds the view.
         .on_at_bottom_if(|s: &mut State, at| {
             s.list_at_bottom(at);
@@ -225,6 +235,7 @@ fn body_content(v: &ViewState, t: &Theme) -> (&'static str, El) {
         // asks for the next one.
         .on_scroll_offset_state(|s: &mut State, pos: ScrollPos, tx: &mut Tx| {
             s.list_near_top(pos.offset[1] < LOAD_OLDER_DISTANCE);
+            s.list_at_end(pos.max[1] > 0.0 && pos.offset[1] >= pos.max[1] - LOAD_NEWER_DISTANCE);
             tx.live_only();
         })
         .child(
@@ -241,7 +252,8 @@ fn body_content(v: &ViewState, t: &Theme) -> (&'static str, El) {
                     move |s: &State, i| message(s, &s.view_state().messages[i], &t, Pane::Channel),
                 ),
         );
-    ("list", list)
+    // The swap re-keys its content with this id: the list keeps its own key.
+    (LIST_KEY, list)
 }
 
 pub(super) fn placeholders(t: &Theme) -> El {
@@ -318,6 +330,7 @@ pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
                 .color(t.text_tertiary),
         );
     }
+    let tint = super::jump::tint(s, pane, &m.ts, t);
     // The text swaps for the edit field and back (D16).
     let editing = s
         .editing
@@ -332,6 +345,7 @@ pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
                 m.spans.iter().map(|sp| (sp, NO_HITS)),
                 m.edited,
                 false,
+                tint.is_some(),
                 t,
             )),
         ),
@@ -380,6 +394,7 @@ pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
         .hover_group()
         .hover_motion(fade, fade)
         .child(backdrop)
+        .children(tint)
         .child(lead)
         .child(text_col)
         .children(message_actions::toolbar(s, m, t, pane));
@@ -639,12 +654,14 @@ fn push_hits(
 
 /// Inline spans as `rich()` text; a code block ends the run and is a box of its own. Each span
 /// comes with the byte ranges of its text to highlight (a search result), else none. In a search
-/// result (`in_search`) yellow means a hit: mentions take the link tint only.
+/// result (`in_search`) yellow means a hit: mentions take the link tint only. On a row under
+/// the jump's tint (`flash`) mention chips take a fill that stands out from it.
 pub(super) fn content<'a>(
     s: &State,
     spans: impl Iterator<Item = (&'a Span, &'a [Range<usize>])>,
     edited: bool,
     in_search: bool,
+    flash: bool,
     t: &Theme,
 ) -> Vec<El> {
     let mut out = Vec::new();
@@ -706,7 +723,9 @@ pub(super) fn content<'a>(
             }
             // Yours keeps the yellow highlight; anyone else's gets the link tint.
             Span::UserMention { name, is_self, .. } => {
-                let bg = if *is_self && !in_search {
+                let bg = if flash {
+                    t.mention_flash
+                } else if *is_self && !in_search {
                     t.highlight_yellow
                 } else {
                     t.mention_tint
@@ -714,7 +733,9 @@ pub(super) fn content<'a>(
                 mention(&mut cur, format!("@{name}"), bg, t)
             }
             Span::Broadcast { name } => {
-                let bg = if in_search {
+                let bg = if flash {
+                    t.mention_flash
+                } else if in_search {
                     t.mention_tint
                 } else {
                     t.highlight_yellow
@@ -722,7 +743,12 @@ pub(super) fn content<'a>(
                 mention(&mut cur, format!("@{name}"), bg, t)
             }
             Span::ChannelMention { name, .. } => {
-                mention(&mut cur, format!("#{name}"), t.mention_tint, t)
+                let bg = if flash {
+                    t.mention_flash
+                } else {
+                    t.mention_tint
+                };
+                mention(&mut cur, format!("#{name}"), bg, t)
             }
             Span::Emoji(e) => match reactions::custom_pixels(s, e) {
                 Some(px) => {

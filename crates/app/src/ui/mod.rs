@@ -6,6 +6,7 @@ mod composer;
 mod emoji_picker;
 mod files;
 mod icons;
+mod jump;
 mod media;
 mod message_actions;
 mod messages;
@@ -125,6 +126,8 @@ pub struct WsUi {
     jump: Option<quick_switcher::Jump>,
     /// The title bar search field and the paging of its results.
     search: search::SearchUi,
+    /// The jump to a message: its flash and the newer page asked.
+    flash: jump::Flash,
 }
 
 impl WsUi {
@@ -151,6 +154,7 @@ impl WsUi {
             media: media::Media::new(cache),
             jump: None,
             search: search::SearchUi::new(),
+            flash: jump::Flash::default(),
         }
     }
 }
@@ -457,6 +461,7 @@ impl State {
         }
         self.track_thread(&view);
         self.drop_stale(&view);
+        self.flash_view_taken(&view);
         self.view = view;
         self.report_read();
         self.load_older_if_needed();
@@ -526,6 +531,8 @@ impl State {
 
     /// The list came within, or left, one screen of its top.
     fn list_near_top(&mut self, near: bool) {
+        // A jump scrolls the list to its row first: the offset it mounts at is not the user's.
+        let near = near && !self.flash_centring();
         self.near_top = near;
         if !near {
             self.older_asked = None;

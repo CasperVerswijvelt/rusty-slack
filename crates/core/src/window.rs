@@ -24,6 +24,13 @@ const AFTER_CALLS: usize = 12;
 /// Messages [`after`] asks for once it narrows a range: Slack's most per call.
 const WIDE: u32 = 999;
 
+/// A pane of the open conversation that can show a jump's highlight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HighlightPane {
+    Channel,
+    Thread,
+}
+
 /// The open conversation's jump state. Reset whenever a conversation opens.
 #[derive(Debug, Default)]
 pub(crate) struct Window {
@@ -115,7 +122,7 @@ pub(crate) fn jump<S: SlackSource + 'static>(
         ts.clone()
     };
     drafts::opened(ctx, &channel);
-    let (req, fetch) = {
+    let (req, fetch, seq) = {
         let mut m = ctx.model.lock().unwrap();
         let in_sidebar = m.convs.iter().any(|c| c.id == channel);
         let visiting = match &m.window.visiting {
@@ -123,6 +130,8 @@ pub(crate) fn jump<S: SlackSource + 'static>(
             _ => (!in_sidebar).then(|| visiting_record(&m, &channel)),
         };
         m.scrolled_away(&channel);
+        m.jump_seq += 1;
+        m.thread_seq += 1;
         m.open(channel.clone(), Vec::new(), false);
         m.thread = None;
         m.window = Window {
@@ -133,7 +142,11 @@ pub(crate) fn jump<S: SlackSource + 'static>(
             thread_highlight: reply.then(|| ts.clone()),
             visiting,
         };
-        (m.bump_history(&channel), m.begin_fetch(&channel, None))
+        (
+            m.bump_history(&channel),
+            m.begin_fetch(&channel, None),
+            m.thread_seq,
+        )
     };
     ctx.publish();
     tokio::spawn(load_window(
@@ -144,7 +157,7 @@ pub(crate) fn jump<S: SlackSource + 'static>(
         fetch,
     ));
     if reply {
-        tokio::spawn(open_thread(ctx.clone(), channel, anchor));
+        tokio::spawn(open_thread(ctx.clone(), channel, anchor, seq));
     }
 }
 
@@ -241,6 +254,7 @@ async fn window_page<S: SlackSource + 'static>(
     };
     m.window.newer = newer;
     m.window.loading = false;
+    settle_channel(&mut m);
     Ok(Shown::Window)
 }
 
@@ -348,14 +362,7 @@ async fn to_latest<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String,
     }
     let mut m = ctx.model.lock().unwrap();
     // A newer jump owns its highlight.
-    let stale = !m.window.active
-        && m.selected.as_deref() == Some(&channel)
-        && m.window
-            .highlight
-            .as_ref()
-            .is_some_and(|(_, ts)| !m.messages.iter().any(|r| r.ts == *ts));
-    if stale {
-        m.window.highlight = None;
+    if !m.window.active && m.selected.as_deref() == Some(&channel) && settle_channel(&mut m) {
         drop(m);
         ctx.publish();
     }
@@ -442,10 +449,43 @@ fn micros_ts(us: i128) -> String {
     )
 }
 
-/// `Command::ClearHighlight`: the app's flash ended.
-pub(crate) fn clear_highlight(m: &mut Model) -> bool {
-    let had = m.window.highlight.is_some() || m.window.thread_highlight.is_some();
-    m.window.highlight = None;
-    m.window.thread_highlight = None;
-    had
+/// Clears the channel highlight when its row is not among the shown messages (the window
+/// ended without it), so nothing waits for a tint that cannot draw. Returns whether it cleared.
+pub(crate) fn settle_channel(m: &mut Model) -> bool {
+    let missing = m
+        .window
+        .highlight
+        .as_ref()
+        .is_some_and(|(_, ts)| !m.messages.iter().any(|r| r.ts == *ts));
+    if missing {
+        m.window.highlight = None;
+    }
+    missing
+}
+
+/// Clears the thread highlight unless thread (`channel`, `root`) is open and has the reply, once
+/// the thread's fetch ended. A fetch of an open that a newer one replaced settles nothing.
+/// Returns whether it cleared.
+pub(crate) fn settle_thread(m: &mut Model, channel: &str, root: &str, seq: u64) -> bool {
+    if m.thread_seq != seq {
+        return false;
+    }
+    let Some(ts) = m.window.thread_highlight.as_ref() else {
+        return false;
+    };
+    let shown = m.thread.as_ref().is_some_and(|t| {
+        t.channel == channel && t.root_ts == root && t.messages.iter().any(|r| r.ts == *ts)
+    });
+    if !shown {
+        m.window.thread_highlight = None;
+    }
+    !shown
+}
+
+/// `Command::HighlightSeen`: the app's tint of `pane` ended.
+pub(crate) fn seen(m: &mut Model, pane: HighlightPane) -> bool {
+    match pane {
+        HighlightPane::Channel => m.window.highlight.take().is_some(),
+        HighlightPane::Thread => m.window.thread_highlight.take().is_some(),
+    }
 }

@@ -6,6 +6,9 @@
 use rune::{Env, ImageCache, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{DemoWorkspace, SendState, Source};
+use support::step;
+
+mod support;
 
 type Scene = fn(&mut Runtime<State>);
 
@@ -28,6 +31,10 @@ const SCENES: &[(&str, Scene)] = &[
     ("search-results", |rt| search_for(rt, "deploy")),
     ("search-none", |rt| search_for(rt, "zzzqqqxxx")),
     ("search-error", search_error),
+    ("search-result-hover", search_result_hover),
+    ("jump-channel", jump_channel),
+    ("jump-thread", jump_thread),
+    ("jump-mention", jump_mention),
     ("new-divider", new_divider),
     ("connecting-banner", connecting_banner),
     ("older-loaded", older_loaded),
@@ -63,6 +70,9 @@ const SCENES: &[(&str, Scene)] = &[
     ("theme-custom-yellow", |rt| custom_theme(rt, "#f2c744")),
 ];
 
+/// Scenes shot a moment after their setup, before the tint of a jump has faded.
+const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
+
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
@@ -79,6 +89,10 @@ const WHOLE_WINDOW: &[&str] = &[
     "search-results",
     "search-none",
     "search-error",
+    "search-result-hover",
+    "jump-channel",
+    "jump-thread",
+    "jump-mention",
     "live-event",
     "thread-open",
     "thread-broadcast-checked",
@@ -304,6 +318,104 @@ fn search_for(rt: &mut Runtime<State>, query: &str) {
             .as_ref()
             .is_some_and(|v| v.status == slack_core::SearchStatus::Done)
     });
+}
+
+/// A result row under the pointer.
+fn search_result_hover(rt: &mut Runtime<State>) {
+    search_for(rt, "deploy");
+    let key = result_keys(rt).remove(1);
+    hover_row(rt, &key);
+}
+
+/// The keys (`<channel>-<ts>`) of the results, newest first.
+fn result_keys(rt: &Runtime<State>) -> Vec<String> {
+    rt.state
+        .view_state()
+        .search
+        .as_ref()
+        .map(|v| {
+            v.rows
+                .iter()
+                .map(|r| format!("{}-{}", r.channel_id, r.ts))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Scrolls the results until the row `key` shows whole, then clicks it.
+fn click_result(rt: &mut Runtime<State>, key: &str) {
+    for _ in 0..200 {
+        let whole = rt
+            .elements()
+            .into_iter()
+            .any(|e| e.key.as_deref() == Some(key) && (e.visible[3] - e.rect[3]).abs() < 0.5);
+        if whole {
+            break;
+        }
+        rt.wheel(600.0, 400.0, -200.0);
+        rt.frame(1.0 / 60.0);
+    }
+    rt.click(key);
+    rt.frame(1.0 / 60.0);
+}
+
+/// Seconds after the jump the held scenes are shot: the tint is whole (the hold starts when the
+/// entrance is over).
+const HELD_AT: f64 = 0.6;
+
+/// A search result of an old message clicked: its channel opens on a window around it, the row in
+/// the middle with its tint (still holding).
+fn jump_channel(rt: &mut Runtime<State>) {
+    search_for(rt, "the");
+    let key = result_keys(rt).pop().unwrap();
+    click_result(rt, &key);
+    wait(rt, "the window", |s| {
+        let v = s.view_state();
+        v.search.is_none() && v.highlight.is_some() && v.messages.len() > 10
+    });
+    for _ in 0..(HELD_AT * 60.0) as usize {
+        step(rt, 1.0 / 60.0);
+    }
+    // The measured error of the centring, for the report of a scene run (`--nocapture`).
+    let find = |f: &dyn Fn(&rune::ElementInfo) -> bool| rt.elements().into_iter().find(|e| f(e));
+    let list = find(&|e| e.key.as_deref() == Some("message-list"));
+    let tint = find(&|e| e.key.as_deref() == Some("flash"));
+    if let (Some(list), Some(tint)) = (list, tint) {
+        let mid = |r: [f32; 4]| r[1] + r[3] / 2.0;
+        eprintln!(
+            "jump-channel: tint centre {:.1} px, list centre {:.1} px",
+            mid(tint.rect),
+            mid(list.visible)
+        );
+    }
+}
+
+/// A result with a mention clicked: the chip on the tinted row keeps a fill that shows.
+fn jump_mention(rt: &mut Runtime<State>) {
+    search_for(rt, "nice one");
+    let key = result_keys(rt).remove(0);
+    click_result(rt, &key);
+    wait(rt, "the window", |s| {
+        let v = s.view_state();
+        v.search.is_none() && v.highlight.is_some() && v.messages.len() > 10
+    });
+    for _ in 0..(HELD_AT * 60.0) as usize {
+        step(rt, 1.0 / 60.0);
+    }
+}
+
+/// A reply found by search clicked: the thread opens beside the channel, the reply tinted.
+fn jump_thread(rt: &mut Runtime<State>) {
+    search_for(rt, "is:thread");
+    let key = result_keys(rt).remove(0);
+    click_result(rt, &key);
+    wait(rt, "the thread", |s| {
+        let v = s.view_state();
+        v.thread.as_ref().is_some_and(|t| !t.rows.is_empty()) && v.thread_highlight.is_some()
+    });
+    for _ in 0..(HELD_AT * 60.0) as usize {
+        step(rt, 1.0 / 60.0);
+    }
 }
 
 /// A search that failed (the demo cannot fail one).
@@ -691,9 +803,15 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
     rt.frame(1.0 / 60.0);
     setup(&mut rt);
     rt.invalidate();
-    // Let size changes finish.
-    for _ in 0..40 {
-        rt.frame(0.05);
+    // Let size changes finish, except where the state shown is a moment of an animation.
+    if !HELD.contains(&name) {
+        for _ in 0..40 {
+            rt.frame(0.05);
+        }
+    } else {
+        for _ in 0..3 {
+            rt.frame(1.0 / 60.0);
+        }
     }
     let root = if WHOLE_WINDOW.contains(&name) {
         "kit-root"

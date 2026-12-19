@@ -5,7 +5,7 @@
 use super::{
     Pane, State, clickable::clickable, composer, icons, messages, switcher::fade_through, theme::*,
 };
-use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, col, el, icon, row, spacer, text};
+use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, Tx, col, el, icon, row, spacer, text};
 use slack_core::{ThreadView, reply_label};
 use std::borrow::Cow;
 
@@ -17,7 +17,7 @@ pub(super) fn list_key(root: &str) -> String {
 /// The pane's content. It stays while the pane closes (the thread that just closed is drawn),
 /// and is empty until the first thread opens.
 pub(super) fn view(s: &State, t: &Theme) -> El {
-    let pane = col().key("thread").w_full().h_full().fill(t.pane_bg);
+    let pane = col().key(scope_key()).w_full().h_full().fill(t.pane_bg);
     let Some(thread) = s.thread_shown() else {
         return pane;
     };
@@ -76,14 +76,23 @@ fn body(s: &State, thread: &ThreadView, t: &Theme) -> El {
         let rows = col()
             .w_full()
             .children(root.map(|m| messages::message(s, m, t, Pane::Thread).key(row_key(&m.ts))));
-        ("loading", rows)
+        ("loading".to_string(), rows)
     } else {
-        ("list", list(&thread.root_ts, thread.rows.len(), t))
+        // The swap re-keys its content with this id: the list keeps its own key.
+        (
+            list_key(&thread.root_ts),
+            list(&thread.root_ts, thread.rows.len(), t),
+        )
     };
     fade_through(id, content).w_full().grow(1.0).min_h(0.0)
 }
 
-fn row_key(ts: &str) -> String {
+/// Key of the pane: the scope the jump centres a reply in.
+pub(super) fn scope_key() -> &'static str {
+    "thread"
+}
+
+pub(super) fn row_key(ts: &str) -> String {
     format!("thread-{ts}")
 }
 
@@ -98,6 +107,7 @@ fn list(root: &str, count: usize, t: &Theme) -> El {
         .grow(1.0)
         .key(list_key(root))
         .scroll(ScrollSpec::stick_bottom())
+        .on_mount(|s: &mut State, tx: &mut Tx| s.flash_list_mounted(Pane::Thread, tx))
         .child(
             col()
                 .key("thread-rows")

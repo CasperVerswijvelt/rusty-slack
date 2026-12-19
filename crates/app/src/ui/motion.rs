@@ -25,6 +25,15 @@ impl Motion {
     /// Not motion: how long `--snap --settle` waits for the avatars and previews.
     pub const SNAP_SETTLE: Duration = Duration::from_secs(10);
 
+    /// Not motion: how long the highlighted message of a jump keeps its tint before it fades
+    /// (`Motion::flash` delays by it). A hold like `SNAP_SETTLE`, not a duration of movement.
+    pub const HIGHLIGHT_HOLD: Duration = Duration::from_secs(2);
+
+    /// Not motion: how long a pane opening and the swap of its content take to land (`MEDIUM`
+    /// plus one leg of the swap). A tint inside them waits that long before its hold starts:
+    /// Rune lands an animation in a subtree nobody sees yet.
+    pub const ENTRANCE: Duration = Self::MEDIUM.saturating_add(Self::HALF_MEDIUM);
+
     /// Not motion: how long the quit hook may flush drafts before the app exits.
     pub const QUIT_CLEANUP: Duration = Duration::from_secs(3);
 
@@ -61,6 +70,14 @@ impl Motion {
         let mut a = Anim::new(Curve::tween(Self::fade_of(d).as_secs_f32(), Self::FADE));
         a.delay = delay.as_secs_f32();
         a.preserve_reduced_easing = true;
+        a
+    }
+
+    /// The tint of a jumped-to message fading out over `MEDIUM` after `HIGHLIGHT_HOLD`.
+    /// `token` names it for `on_anim_complete`.
+    pub fn flash(token: u64) -> Anim {
+        let mut a = Self::fade(Self::MEDIUM, Self::HIGHLIGHT_HOLD);
+        a.token = token;
         a
     }
 

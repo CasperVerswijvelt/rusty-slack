@@ -167,9 +167,11 @@ pub enum Command {
     LoadNewer {
         channel: String,
     },
-    /// The highlight flash ended: clears [`ViewState::highlight`] and
-    /// [`ViewState::thread_highlight`].
-    ClearHighlight,
+    /// The tint of `pane` ended its fade: clears that pane's highlight
+    /// ([`ViewState::highlight`] or [`ViewState::thread_highlight`]), the other stays.
+    HighlightSeen {
+        pane: window::HighlightPane,
+    },
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, then acknowledges the ticket.
     /// Only the core can make a ticket.
     #[doc(hidden)]
@@ -261,10 +263,12 @@ pub struct ViewState {
     /// The open conversation shows a jumped window with newer messages on Slack:
     /// [`Command::LoadNewer`] at the end of the list.
     pub has_newer: bool,
-    /// The message to scroll to and flash: (channel, ts), until [`Command::ClearHighlight`].
+    /// The message to scroll to and flash: (channel, ts), until [`Command::HighlightSeen`].
     pub highlight: Option<(String, String)>,
     /// The reply to flash in the open thread.
     pub thread_highlight: Option<String>,
+    /// Counts jumps: a new value means a new flash, also for the same message.
+    pub highlight_seq: u64,
 }
 
 /// What a workspace's rail tile shows besides its icon.
@@ -1148,10 +1152,22 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
             }
             Command::OpenThread { channel, .. } if !ctx.has_conversation(&channel) => {}
             Command::OpenThread { channel, ts } => {
-                tokio::spawn(open_thread(ctx.clone(), channel, ts));
+                // Another thread than the open one has no reply to flash.
+                let seq = {
+                    let mut m = ctx.model.lock().unwrap();
+                    if !m.thread.as_ref().is_some_and(|t| t.is(&channel, &ts)) {
+                        m.window.thread_highlight = None;
+                    }
+                    m.thread_seq += 1;
+                    m.thread_seq
+                };
+                tokio::spawn(open_thread(ctx.clone(), channel, ts, seq));
             }
             Command::CloseThread => {
-                ctx.model.lock().unwrap().thread = None;
+                let mut m = ctx.model.lock().unwrap();
+                m.thread = None;
+                m.window.thread_highlight = None;
+                drop(m);
                 ctx.publish();
             }
             Command::Send { channel, .. } if !ctx.has_conversation(&channel) => {}
@@ -1249,8 +1265,8 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
                 thread_ts,
             } => window::jump(&ctx, channel, ts, thread_ts),
             Command::LoadNewer { channel } => window::load_newer(&ctx, channel),
-            Command::ClearHighlight => {
-                if window::clear_highlight(&mut ctx.model.lock().unwrap()) {
+            Command::HighlightSeen { pane } => {
+                if window::seen(&mut ctx.model.lock().unwrap(), pane) {
                     ctx.publish();
                 }
             }
@@ -1934,6 +1950,7 @@ pub(crate) async fn open_thread<S: SlackSource + 'static>(
     ctx: Arc<Ctx<S>>,
     channel: String,
     ts: String,
+    seq: u64,
 ) {
     let cached = (|| -> Result<(), SyncError> {
         let msgs = ctx.store.lock().unwrap().thread_messages(&channel, &ts)?;
@@ -1946,10 +1963,15 @@ pub(crate) async fn open_thread<S: SlackSource + 'static>(
         Ok(())
     })();
     if let Err(e) = cached {
+        // The highlight of this open must not stay stuck.
+        window::settle_thread(&mut ctx.model.lock().unwrap(), &channel, &ts, seq);
         return ctx.fail(e);
     }
     ctx.publish();
-    match fetch_thread(&ctx, &channel, &ts).await {
+    let fetched = fetch_thread(&ctx, &channel, &ts).await;
+    // The reply of a jump that the thread lacks, or a thread that went away, flashes nothing.
+    window::settle_thread(&mut ctx.model.lock().unwrap(), &channel, &ts, seq);
+    match fetched {
         Ok(()) => ctx.publish(),
         Err(e) => ctx.fail(e),
     }
