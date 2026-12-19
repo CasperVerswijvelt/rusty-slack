@@ -1,0 +1,329 @@
+//! Opening a conversation or thread: history, older pages and replies.
+
+use super::serve::*;
+use super::users::*;
+use super::*;
+use crate::model::{Model, Thread, insert_sorted};
+use crate::source::SlackSource;
+use crate::window;
+use slack_store::{MessageRecord, Store};
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+pub(super) async fn open_channel<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String) {
+    let cached = (|| -> Result<(), SyncError> {
+        // Open again: keep what is loaded and the divider, refetch only. A jumped window
+        // goes back to the latest.
+        {
+            let m = ctx.model.lock().unwrap();
+            if m.selected.as_deref() == Some(id.as_str()) && !m.window.active {
+                return Ok(());
+            }
+        }
+        open_latest(&ctx, &id, |m, msgs, older| {
+            m.open(id.clone(), msgs, older);
+            // Another conversation closes the thread pane (D38).
+            m.thread = None;
+        })
+    })();
+    match cached {
+        Ok(()) => ctx.publish(),
+        Err(e) => return ctx.fail(e),
+    }
+    if fetch_history(&ctx, id).await {
+        sync(ctx, false).await;
+    }
+}
+
+/// Loads the cached latest messages of `id` and their known authors, then hands them to `open`
+/// under the model lock. Shared by an open and a jump that ends.
+pub(crate) fn open_latest<S>(
+    ctx: &Ctx<S>,
+    id: &str,
+    open: impl FnOnce(&mut Model, Vec<MessageRecord>, bool),
+) -> Result<(), SyncError> {
+    let (msgs, older) = {
+        let store = ctx.store.lock().unwrap();
+        let msgs = store.latest_messages(id, HISTORY_LIMIT)?;
+        let older = cached_before(&store, id, msgs.first())?;
+        (msgs, older)
+    };
+    ctx.known_users(authors(&msgs))?;
+    open(&mut ctx.model.lock().unwrap(), msgs, older);
+    Ok(())
+}
+
+/// Fetches the latest messages and their unknown authors, drops cached
+/// messages Slack no longer has, then publishes. Messages that arrive meanwhile stay (D29).
+/// A newer history request of `id` drops the answer (#5). While `id` shows a jumped window
+/// with newer messages, only the cache takes the page.
+/// Returns true when the fetch worked but the last full sync did not: the caller should sync
+/// again.
+pub(crate) async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: String) -> bool {
+    let (fetch, req, jumped) = {
+        let mut m = ctx.model.lock().unwrap();
+        let jumped = m.jumped(&id);
+        let req = if jumped {
+            m.history_now(&id)
+        } else {
+            m.bump_history(&id)
+        };
+        (m.begin_fetch(&id, None), req, jumped)
+    };
+    let current = |m: &Model| m.history_now(&id) == req;
+    let r = async {
+        let page = ctx
+            .source
+            .conversation_history(&id, HISTORY_LIMIT as u32, None)
+            .await?;
+        let recs = records(&id, page.messages);
+        // The page covers everything from its oldest message on, or the
+        // whole history when there is no more.
+        let oldest = recs.first();
+        let arrived = {
+            let m = ctx.model.lock().unwrap();
+            if !current(&m) {
+                return Ok(false);
+            }
+            m.arrivals(fetch, &recs)
+        };
+        let cached_older = {
+            let store = ctx.store.lock().unwrap();
+            if !page.has_more || oldest.is_some() {
+                let from = oldest.map(|m| m.ts.as_str()).filter(|_| page.has_more);
+                let all: Vec<_> = recs.iter().chain(&arrived).cloned().collect();
+                store.replace_messages(&id, &all, from)?;
+            }
+            cached_before(&store, &id, oldest)?
+        };
+        let missing = ctx.known_users(authors(&recs))?;
+        let fetched = fetch_users(&ctx.source, missing).await?;
+        ctx.add_users(fetched)?;
+        let page_from = recs.first().map(|m| m.ts.clone());
+        let mut m = ctx.model.lock().unwrap();
+        let joined = if !jumped && current(&m) && m.shows_latest(&id) {
+            let arrived = m.arrivals(fetch, &recs);
+            m.merge_latest(recs, page.has_more, cached_older, arrived)
+        } else {
+            Vec::new()
+        };
+        let resync = !ctx.sync_ok.load(Ordering::SeqCst);
+        if !resync && matches!(m.status, Status::Offline | Status::Error(_)) {
+            m.status = Status::Ready;
+        }
+        drop(m);
+        // The cache now backs a window that reached the latest: it takes the window's rows.
+        if let (Some(first), Some(to)) = (joined.first(), page_from) {
+            let from = first.ts.clone();
+            ctx.store
+                .lock()
+                .unwrap()
+                .replace_range(&id, &joined, &from, &to)?;
+        }
+        Ok::<bool, SyncError>(resync)
+    }
+    .await;
+    ctx.model.lock().unwrap().end_fetch(fetch);
+    match r {
+        Ok(resync) => {
+            ctx.publish();
+            resync
+        }
+        Err(e) => {
+            ctx.fail(e);
+            false
+        }
+    }
+}
+
+/// The page before `oldest`, the oldest shown message: from Slack, else (offline) from the
+/// cache. Prepended only while the shown rows still start there. `detached`: the rows were a
+/// jumped window when the page was asked for, so it stays out of the cache.
+pub(super) async fn load_older<S: SlackSource + 'static>(
+    ctx: Arc<Ctx<S>>,
+    id: String,
+    oldest: String,
+    detached: bool,
+) {
+    let r = older_page(&ctx, &id, &oldest, detached).await;
+    {
+        let mut m = ctx.model.lock().unwrap();
+        if m.selected.as_deref() == Some(id.as_str()) {
+            m.older.loading = false;
+        }
+    }
+    match r {
+        Ok(()) => ctx.publish(),
+        Err(e) => ctx.fail(e),
+    }
+}
+
+async fn older_page<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    id: &str,
+    oldest: &str,
+    detached: bool,
+) -> Result<(), SyncError> {
+    let limit = HISTORY_LIMIT as u32;
+    let page = match ctx
+        .source
+        .history_range(id, None, Some(oldest), false, limit)
+        .await
+    {
+        Ok(page) => page,
+        Err(e) => {
+            // Show what the cache has; Slack is not asked again until the conversation reopens.
+            let (recs, cached_older) = {
+                let store = ctx.store.lock().unwrap();
+                let recs = store.messages_before(id, oldest, HISTORY_LIMIT)?;
+                let cached_older = cached_before(&store, id, recs.first())?;
+                (recs, cached_older)
+            };
+            ctx.known_users(authors(&recs))?;
+            let mut m = ctx.model.lock().unwrap();
+            if m.selected.as_deref() == Some(id) {
+                m.older.on_server = false;
+                if m.prepend(oldest, recs) {
+                    m.older.cached = cached_older;
+                }
+            }
+            return Err(e.into());
+        }
+    };
+    let recs = records(id, page.messages);
+    let more = page.has_more && !recs.is_empty();
+    // A jumped window is not joined to the cache: its pages stay out of it.
+    let cached_older = if detached {
+        false
+    } else {
+        let store = ctx.store.lock().unwrap();
+        // Without more, the page reaches the start: nothing older stays cached.
+        let from = recs.first().filter(|_| more).map_or("0", |m| m.ts.as_str());
+        store.replace_range(id, &recs, from, oldest)?;
+        more && cached_before(&store, id, recs.first())?
+    };
+    let missing = ctx.known_users(authors(&recs))?;
+    let fetched = fetch_users(&ctx.source, missing).await?;
+    ctx.add_users(fetched)?;
+    let mut m = ctx.model.lock().unwrap();
+    if m.selected.as_deref() == Some(id) && m.prepend(oldest, recs) {
+        m.older.on_server = more;
+        m.older.cached = cached_older;
+        // Joined to the cache meanwhile: this page is not in it, so older ones stay out too.
+        m.window.active |= detached;
+    }
+    Ok(())
+}
+
+/// Shows the cached thread, then fetches all of it (D31) and stores it (D30).
+pub(crate) async fn open_thread<S: SlackSource + 'static>(
+    ctx: Arc<Ctx<S>>,
+    channel: String,
+    ts: String,
+    seq: u64,
+) {
+    let cached = (|| -> Result<(), SyncError> {
+        let msgs = ctx.store.lock().unwrap().thread_messages(&channel, &ts)?;
+        ctx.known_users(authors(&msgs))?;
+        ctx.model.lock().unwrap().thread = Some(Thread {
+            channel: channel.clone(),
+            root_ts: ts.clone(),
+            messages: msgs.into(),
+        });
+        Ok(())
+    })();
+    if let Err(e) = cached {
+        // The highlight of this open must not stay stuck.
+        window::settle_thread(&mut ctx.model.lock().unwrap(), &channel, &ts, seq);
+        return ctx.fail(e);
+    }
+    ctx.publish();
+    let fetched = fetch_thread(&ctx, &channel, &ts).await;
+    // The reply of a jump that the thread lacks, or a thread that went away, flashes nothing.
+    window::settle_thread(&mut ctx.model.lock().unwrap(), &channel, &ts, seq);
+    match fetched {
+        Ok(()) => ctx.publish(),
+        Err(e) => ctx.fail(e),
+    }
+}
+
+/// Fetches all of thread `ts` (D31) and stores it (D30). Replies that arrive meanwhile stay.
+pub(crate) async fn fetch_thread<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    channel: &str,
+    ts: &str,
+) -> Result<(), SyncError> {
+    let fetch = ctx.model.lock().unwrap().begin_fetch(channel, Some(ts));
+    let r = fetch_thread_inner(ctx, channel, ts, fetch).await;
+    ctx.model.lock().unwrap().end_fetch(fetch);
+    r
+}
+
+async fn fetch_thread_inner<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    channel: &str,
+    ts: &str,
+    fetch: u64,
+) -> Result<(), SyncError> {
+    let mut msgs = Vec::new();
+    let mut seen = HashSet::new();
+    let mut replies = 0;
+    let mut cursor: Option<String> = None;
+    let more = loop {
+        let page = ctx
+            .source
+            .replies(channel, ts, THREAD_PAGE, cursor.as_deref())
+            .await?;
+        // Every page starts with the parent.
+        for m in page.messages {
+            if seen.insert(m.ts.clone()) {
+                replies += usize::from(m.ts != ts);
+                msgs.push(m);
+            }
+        }
+        match page.next_cursor {
+            Some(next) if page.has_more && replies < THREAD_CAP => cursor = Some(next),
+            _ => break page.has_more,
+        }
+    };
+    let mut recs = records(channel, msgs);
+    let mut kept = 0;
+    recs.retain(|m| {
+        let reply = m.ts != ts;
+        kept += usize::from(reply);
+        !reply || kept <= THREAD_CAP
+    });
+    // Stopped at the cap: replies after the newest kept one stay cached.
+    let upto = (more || kept > THREAD_CAP).then(|| recs.last().map_or(ts, |m| m.ts.as_str()));
+    let arrived = ctx.model.lock().unwrap().arrivals(fetch, &recs);
+    let all: Vec<_> = recs.iter().chain(&arrived).cloned().collect();
+    ctx.store
+        .lock()
+        .unwrap()
+        .replace_thread(channel, ts, &all, upto)?;
+    let missing = ctx.known_users(authors(&recs))?;
+    let fetched = fetch_users(&ctx.source, missing).await?;
+    ctx.add_users(fetched)?;
+    let mut m = ctx.model.lock().unwrap();
+    let arrived = m.arrivals(fetch, &recs);
+    if let Some(t) = m.thread.as_mut().filter(|t| t.is(channel, ts)) {
+        t.messages.set(recs);
+        for rec in arrived {
+            insert_sorted(&mut t.messages, rec);
+        }
+    }
+    Ok(())
+}
+
+/// Whether the cache holds top-level messages of `id` older than `first`.
+pub(crate) fn cached_before(
+    store: &Store,
+    id: &str,
+    first: Option<&MessageRecord>,
+) -> Result<bool, SyncError> {
+    Ok(match first {
+        Some(m) => !store.messages_before(id, &m.ts, 1)?.is_empty(),
+        None => false,
+    })
+}

@@ -1,0 +1,298 @@
+//! Commands that write: post, edit, delete, reactions and read marks.
+
+use super::serve::*;
+use super::users::*;
+use super::*;
+use crate::compose::encode_outgoing;
+use crate::drafts::{self, composer_key};
+use crate::model::ReadState;
+use crate::source::SlackSource;
+use slack_store::ReactionRecord;
+use std::sync::Arc;
+
+/// Now as a Slack ts: the time label of a message being sent.
+pub(super) fn now_ts() -> String {
+    let now = chrono::Utc::now();
+    format!("{}.{:06}", now.timestamp(), now.timestamp_subsec_micros())
+}
+
+/// Posts local message `id`. Sent, it becomes the posted message in the model and the store,
+/// and its composer's draft goes unless edited since its Send ([`Drafts::generation`]);
+/// failed, it stays as a failed row (signed out on invalid auth).
+pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
+    let Some((channel, thread_ts, text, broadcast, draft)) = ({
+        let mut m = ctx.model.lock().unwrap();
+        m.local_mut(id).map(|l| {
+            (
+                l.rec.channel.clone(),
+                l.rec.thread_ts.clone(),
+                l.rec.text.clone(),
+                l.broadcast,
+                l.draft,
+            )
+        })
+    }) else {
+        return;
+    };
+    let r = ctx
+        .source
+        .post_message(&channel, &text, thread_ts.as_deref(), broadcast)
+        .await;
+    let msg = match r {
+        Ok(msg) => msg,
+        Err(e) => {
+            let mut m = ctx.model.lock().unwrap();
+            // Its echo arrived by text: Slack has it after all. A fallback echo, or one that
+            // belongs to another send already posted, may not be this one, so the send fails
+            // visibly and that message stays (D29).
+            let posted = |ts: &str| m.recent_posts.iter().any(|(c, t)| *c == channel && t == ts);
+            let own_echo = m
+                .local
+                .iter()
+                .find(|l| l.id == id)
+                .is_some_and(|l| l.echo_by_text && !l.echo.as_deref().is_some_and(posted));
+            if own_echo {
+                m.local.retain(|l| l.id != id);
+            } else if let Some(l) = m.local_mut(id) {
+                l.failed = true;
+                l.echo = None;
+            }
+            drop(m);
+            return match e {
+                slack_api::Error::InvalidAuth => ctx.fail(e.into()),
+                _ => ctx.publish(),
+            };
+        }
+    };
+    let key = composer_key(&channel, thread_ts.as_deref());
+    let Some(mut rec) = records(&channel, vec![msg]).pop() else {
+        return;
+    };
+    if rec.thread_ts.is_none() {
+        rec.thread_ts = thread_ts;
+    }
+    if rec.user.is_none() {
+        rec.user = ctx.model.lock().unwrap().self_id.clone();
+    }
+    let parent = ctx.model.lock().unwrap().posted(id, rec.clone());
+    let stored = ctx.store.lock().unwrap().put_messages(
+        &channel,
+        &[rec].into_iter().chain(parent).collect::<Vec<_>>(),
+    );
+    // The store guard above is gone: `sent` takes the drafts lock first.
+    let stored = stored.and_then(|()| drafts::sent(&ctx, &key, draft));
+    match stored {
+        Ok(()) => ctx.publish(),
+        Err(e) => ctx.fail(e.into()),
+    }
+}
+
+/// Shows the new text at once; stores it once Slack confirms, puts the old text back if not.
+pub(super) fn edit<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    ts: String,
+    text: String,
+) {
+    let Some(text) = encode_outgoing(&text) else {
+        return;
+    };
+    let mut before = None;
+    ctx.model.lock().unwrap().update(&channel, &ts, |m| {
+        before = Some((m.text.clone(), m.edited));
+        m.text = text.clone();
+        m.edited = true;
+    });
+    let Some((old_text, old_edited)) = before else {
+        return;
+    };
+    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let r = ctx.source.update_message(&channel, &ts, &text).await;
+        let mut m = ctx.model.lock().unwrap();
+        match r {
+            Ok(()) => {
+                let rec = m.find(&channel, &ts).cloned();
+                drop(m);
+                ctx.store_message(rec);
+            }
+            Err(e) => {
+                m.update(&channel, &ts, |r| {
+                    if r.text == text {
+                        r.text = old_text.clone();
+                        r.edited = old_edited;
+                    }
+                });
+                drop(m);
+                ctx.fail(e.into());
+            }
+        }
+    });
+}
+
+/// Hides the message at once; deletes it from the store once Slack confirms (D33), puts it
+/// back if not.
+pub(super) fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String) {
+    let Some((rec, in_channel, in_thread)) = ctx.model.lock().unwrap().remove(&channel, &ts) else {
+        return;
+    };
+    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        match ctx.source.delete_message(&channel, &ts).await {
+            Ok(()) => match ctx.store.lock().unwrap().delete_message(&channel, &ts) {
+                Ok(()) => ctx.publish(),
+                Err(e) => ctx.fail(e.into()),
+            },
+            Err(e) => {
+                ctx.model
+                    .lock()
+                    .unwrap()
+                    .restore(rec, in_channel, in_thread);
+                ctx.fail(e.into());
+            }
+        }
+    });
+}
+
+/// Adds or removes the signed-in user's reaction at once; stores it once Slack confirms,
+/// undoes it if not.
+pub(super) fn toggle_reaction<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    ts: String,
+    name: String,
+) {
+    let (me, add) = {
+        let mut m = ctx.model.lock().unwrap();
+        let Some(me) = m.self_id.clone() else { return };
+        let Some(add) = m.find(&channel, &ts).map(|r| {
+            !r.reactions
+                .iter()
+                .any(|r| r.name == name && r.users.contains(&me))
+        }) else {
+            return;
+        };
+        m.update(&channel, &ts, |r| toggle(&mut r.reactions, &name, &me, add));
+        (me, add)
+    };
+    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let r = if add {
+            ctx.source.add_reaction(&channel, &ts, &name).await
+        } else {
+            ctx.source.remove_reaction(&channel, &ts, &name).await
+        };
+        let mut m = ctx.model.lock().unwrap();
+        match r {
+            Ok(()) => {
+                let rec = m.find(&channel, &ts).cloned();
+                drop(m);
+                ctx.store_message(rec);
+            }
+            Err(e) => {
+                // Undoes this toggle only: other reactions changed meanwhile stay.
+                m.update(&channel, &ts, |r| {
+                    let listed = r
+                        .reactions
+                        .iter()
+                        .any(|x| x.name == name && x.users.contains(&me));
+                    if listed == add {
+                        toggle(&mut r.reactions, &name, &me, !add);
+                    }
+                });
+                drop(m);
+                ctx.fail(e.into());
+            }
+        }
+    });
+}
+
+/// Adds (`add`) or removes `me` from reaction `name`; a reaction nobody has left goes away.
+pub(crate) fn toggle(reactions: &mut Vec<ReactionRecord>, name: &str, me: &str, add: bool) {
+    let at = reactions.iter().position(|r| r.name == name);
+    match (at, add) {
+        (Some(i), true) => {
+            let r = &mut reactions[i];
+            if !r.users.iter().any(|u| u == me) {
+                r.users.push(me.to_string());
+                r.count += 1;
+            }
+        }
+        (None, true) => reactions.push(ReactionRecord {
+            name: name.to_string(),
+            count: 1,
+            users: vec![me.to_string()],
+        }),
+        (Some(i), false) => {
+            let r = &mut reactions[i];
+            if let Some(u) = r.users.iter().position(|u| u == me) {
+                r.users.remove(u);
+                r.count = r.count.saturating_sub(1);
+            } else if r.count as usize > r.users.len() {
+                // `users` may list fewer than `count`: someone unlisted took theirs back.
+                r.count -= 1;
+            }
+            if r.count == 0 {
+                reactions.remove(i);
+            }
+        }
+        (None, false) => {}
+    }
+}
+
+/// Marks `channel` read at `ts` after [`VIEWED_DELAY`], unless another mark replaced this one
+/// or the conversation closed meanwhile.
+pub(super) async fn mark_after_delay<S: SlackSource + 'static>(
+    ctx: Arc<Ctx<S>>,
+    channel: String,
+    ts: String,
+) {
+    tokio::time::sleep(VIEWED_DELAY).await;
+    {
+        let mut m = ctx.model.lock().unwrap();
+        let key = (channel.clone(), ts.clone());
+        if m.pending_mark.as_ref() != Some(&key) {
+            return;
+        }
+        m.pending_mark = None;
+        if m.selected.as_deref() != Some(channel.as_str()) || !m.needs_mark(&channel, &ts) {
+            return;
+        }
+    }
+    mark(&ctx, channel, ts);
+}
+
+/// Marks `channel` read up to `ts` at once; stores the cursor once Slack confirms, puts the
+/// read state back if not.
+pub(super) fn mark<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String) {
+    let Some(before): Option<ReadState> = ctx.model.lock().unwrap().mark(&channel, &ts) else {
+        return;
+    };
+    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        match ctx.source.mark(&channel, &ts).await {
+            Ok(()) => {
+                let conv = {
+                    let m = ctx.model.lock().unwrap();
+                    m.convs.iter().find(|c| c.id == channel).cloned()
+                };
+                let stored = match conv {
+                    Some(conv) => ctx.store.lock().unwrap().put_conversations(&[conv]),
+                    None => Ok(()),
+                };
+                match stored {
+                    Ok(()) => ctx.publish(),
+                    Err(e) => ctx.fail(e.into()),
+                }
+            }
+            Err(e) => {
+                ctx.model.lock().unwrap().unmark(&channel, &ts, before);
+                ctx.fail(e.into());
+            }
+        }
+    });
+}

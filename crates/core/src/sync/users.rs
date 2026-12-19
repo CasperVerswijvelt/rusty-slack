@@ -1,0 +1,284 @@
+//! Records from Slack replies, user fetches and the sidebar merge.
+
+use super::*;
+use crate::source::SlackSource;
+use crate::view::ts_num;
+use slack_api::{ConversationCounts, Counts, User, UserBoot};
+use slack_store::{
+    ConversationKind, ConversationRecord, FileRecord, MessageRecord, ReactionRecord, ThumbRecord,
+    UserRecord,
+};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
+use tokio::task::JoinSet;
+
+/// Records of a fetched page, oldest first.
+pub(crate) fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<MessageRecord> {
+    let mut recs: Vec<MessageRecord> = msgs
+        .into_iter()
+        .map(|m| MessageRecord {
+            channel: channel.to_string(),
+            ts: m.ts,
+            user: m.user,
+            text: m.text,
+            edited: m.edited,
+            reply_count: m.reply_count,
+            subtype: m.subtype,
+            author_name: m.username.or(m.bot_id),
+            thread_ts: m.thread_ts,
+            latest_reply: m.latest_reply,
+            reactions: m
+                .reactions
+                .into_iter()
+                .map(|r| ReactionRecord {
+                    name: r.name,
+                    count: r.count,
+                    users: r.users,
+                })
+                .collect(),
+            files: m.files.into_iter().flatten().map(file_record).collect(),
+        })
+        .collect();
+    recs.sort_by_key(|m| ts_num(&m.ts));
+    recs
+}
+
+/// `users.info` for each id, at most [`USER_FETCHES`] in flight. A user that
+/// cannot be fetched is skipped (shown by id); invalid auth stops everything.
+pub(crate) async fn fetch_users<S: SlackSource + 'static>(
+    src: &Arc<S>,
+    ids: Vec<String>,
+) -> slack_api::Result<Vec<UserRecord>> {
+    let mut ids = ids.into_iter();
+    let mut set = JoinSet::new();
+    let mut out = Vec::new();
+    loop {
+        while set.len() < USER_FETCHES {
+            let Some(id) = ids.next() else { break };
+            let src = src.clone();
+            set.spawn(async move { src.user_info(&id).await });
+        }
+        let Some(done) = set.join_next().await else {
+            return Ok(out);
+        };
+        match done.expect("users.info task panicked") {
+            Ok(u) => out.push(user_record(u)),
+            Err(slack_api::Error::InvalidAuth) => return Err(slack_api::Error::InvalidAuth),
+            Err(_) => {}
+        }
+    }
+}
+
+pub(crate) fn user_record(u: User) -> UserRecord {
+    UserRecord {
+        id: u.id,
+        name: u.name,
+        real_name: u.real_name.unwrap_or_default(),
+        display_name: u.display_name.unwrap_or_default(),
+        avatar_url: u.avatar_url.map(drop_token),
+    }
+}
+
+/// A media URL without Slack's `t` file token query parameter: fetching sends the `d`
+/// cookie, and a token must never reach SQLite or a cache key.
+pub(super) fn drop_token(url: String) -> String {
+    let Ok(mut u) = url::Url::parse(&url) else {
+        return url;
+    };
+    if !u.query_pairs().any(|(k, _)| k == "t") {
+        return url;
+    }
+    let kept: Vec<(String, String)> = u
+        .query_pairs()
+        .filter(|(k, _)| k != "t")
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    if kept.is_empty() {
+        u.set_query(None);
+    } else {
+        u.query_pairs_mut().clear().extend_pairs(kept);
+    }
+    u.into()
+}
+
+pub(crate) fn file_record(f: slack_api::File) -> FileRecord {
+    let thumbs = [
+        (360, f.thumb_360, f.thumb_360_w, f.thumb_360_h),
+        (480, f.thumb_480, f.thumb_480_w, f.thumb_480_h),
+        (720, f.thumb_720, f.thumb_720_w, f.thumb_720_h),
+    ]
+    .into_iter()
+    .filter_map(|(size, url, w, h)| {
+        Some(ThumbRecord {
+            size,
+            url: drop_token(url?),
+            w,
+            h,
+        })
+    })
+    .collect();
+    FileRecord {
+        id: f.id,
+        name: f.name,
+        title: f.title,
+        mimetype: f.mimetype,
+        filetype: f.filetype,
+        size: f.size,
+        url_private: f.url_private.map(drop_token),
+        url_private_download: f.url_private_download.map(drop_token),
+        thumbs,
+        original_w: f.original_w,
+        original_h: f.original_h,
+    }
+}
+
+pub(crate) fn authors(msgs: &[MessageRecord]) -> BTreeSet<String> {
+    msgs.iter().filter_map(|m| m.user.clone()).collect()
+}
+
+/// DM peers and group DM members.
+pub(super) fn peers(convs: &[ConversationRecord]) -> Vec<String> {
+    let ids: BTreeSet<&String> = convs
+        .iter()
+        .flat_map(|c| c.dm_peer.iter().chain(&c.mpim_members))
+        .collect();
+    ids.into_iter().cloned().collect()
+}
+
+/// DMs and group DMs Slack lists open: in boot's `is_open` list or by their own `is_open`.
+pub(super) fn open_dms(boot: &UserBoot) -> impl Iterator<Item = &str> {
+    let dms = boot.ims.iter().chain(&boot.mpims);
+    let own = dms
+        .filter(|c| c.is_open == Some(true))
+        .map(|c| c.id.as_str());
+    boot.is_open.iter().map(String::as_str).chain(own)
+}
+
+/// Sidebar conversations from boot and counts: member channels, plus DMs and
+/// group DMs that are open or unread; nothing archived. A DM is open when boot's
+/// `is_open` list names it or its own `is_open` is true; with neither known, all
+/// show. Unread state and latest ts come from counts (boot's `latest` is unreliable).
+///
+/// Also returns whether a conversation was dropped without an explicit reason (`is_member`
+/// false, archived, or closed by its own `is_open` or boot's open list): a sign of a reply
+/// shape this app does not know.
+pub(super) fn merge(
+    boot: &UserBoot,
+    counts: &Counts,
+    self_id: &str,
+) -> (Vec<ConversationRecord>, bool) {
+    let counts: HashMap<&str, &ConversationCounts> =
+        counts.all().map(|c| (c.id.as_str(), c)).collect();
+    let open: HashSet<&str> = boot.is_open.iter().map(String::as_str).collect();
+    let dms = || boot.ims.iter().chain(&boot.mpims);
+    let open_known = !open.is_empty() || dms().any(|c| c.is_open.is_some());
+    let unread = |id: &str| counts.get(id).is_some_and(|n| n.has_unreads);
+    let mut unexplained = false;
+    let channels = boot
+        .channels
+        .iter()
+        .filter(|c| c.is_member && !c.is_archived);
+    let dms = dms().filter(|c| {
+        let is_open = open.contains(c.id.as_str()) || c.is_open == Some(true);
+        let keep = !c.is_archived && (!open_known || is_open || unread(&c.id));
+        let closed = c.is_open == Some(false) || !open.is_empty();
+        if !keep && !c.is_archived && !closed {
+            unexplained = true;
+        }
+        keep
+    });
+    let convs = channels
+        .chain(dms)
+        .map(|c| conv_record(c, counts.get(c.id.as_str()).copied(), self_id))
+        .collect();
+    (convs, unexplained)
+}
+
+/// A sidebar conversation from Slack's, with its unread state from counts when known.
+pub(crate) fn conv_record(
+    c: &slack_api::Conversation,
+    n: Option<&ConversationCounts>,
+    self_id: &str,
+) -> ConversationRecord {
+    let kind = match c.kind {
+        slack_api::ConversationKind::Channel => ConversationKind::Channel,
+        slack_api::ConversationKind::Im => ConversationKind::Im,
+        slack_api::ConversationKind::Mpim => ConversationKind::Mpim,
+    };
+    ConversationRecord {
+        id: c.id.clone(),
+        name: c.name.clone(),
+        kind,
+        is_private: c.is_private,
+        unread: n.is_some_and(|n| n.has_unreads),
+        mentions: n.map_or(0, |n| n.mention_count),
+        latest_ts: n.and_then(|n| n.latest.clone()),
+        dm_peer: c.user.clone(),
+        mpim_members: if kind == ConversationKind::Mpim {
+            c.members
+                .iter()
+                .filter(|m| *m != self_id)
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        },
+        last_read: n
+            .and_then(|n| n.last_read.clone())
+            .or_else(|| c.last_read.clone()),
+    }
+}
+
+/// Keeps the known read cursor of conversations for which Slack gave none.
+pub(super) fn keep_last_read(convs: &mut [ConversationRecord], known: &[ConversationRecord]) {
+    let known: HashMap<&str, &String> = known
+        .iter()
+        .filter_map(|c| Some((c.id.as_str(), c.last_read.as_ref()?)))
+        .collect();
+    for c in convs.iter_mut().filter(|c| c.last_read.is_none()) {
+        c.last_read = known.get(c.id.as_str()).map(|ts| (*ts).clone());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_urls_drop_token_query() {
+        let tok = |u: &str| Some(u.to_string());
+        let f = file_record(slack_api::File {
+            id: "F1".into(),
+            url_private: tok("https://files.slack.com/files-pri/T1-F1/a.png?t=xoxe-1"),
+            url_private_download: tok("https://files.slack.com/a.png?t=xoxe-1&dl=1"),
+            thumb_360: tok("https://files.slack.com/a_360.png?t=xoxe-1"),
+            ..slack_api::File::default()
+        });
+        assert_eq!(
+            f.url_private.as_deref(),
+            Some("https://files.slack.com/files-pri/T1-F1/a.png")
+        );
+        assert_eq!(
+            f.url_private_download.as_deref(),
+            Some("https://files.slack.com/a.png?dl=1")
+        );
+        assert_eq!(f.thumbs[0].url, "https://files.slack.com/a_360.png");
+        let u = user_record(User {
+            id: "U1".into(),
+            name: "u".into(),
+            real_name: None,
+            display_name: None,
+            is_bot: false,
+            deleted: false,
+            avatar_url: tok("https://avatars.slack-edge.com/a_72.png?t=xoxe-1"),
+        });
+        assert_eq!(
+            u.avatar_url.as_deref(),
+            Some("https://avatars.slack-edge.com/a_72.png")
+        );
+        // Untouched without a token, demo keys included.
+        assert_eq!(drop_token("demo:image-wide".into()), "demo:image-wide");
+        let plain = "https://files.slack.com/a.png?x=1&y=%20";
+        assert_eq!(drop_token(plain.into()), plain);
+    }
+}
