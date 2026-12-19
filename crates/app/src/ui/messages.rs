@@ -339,6 +339,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     };
     text_col = text_col.child(body.w_full());
     if list.is_some() {
+        text_col = text_col.children(super::attachments::rich(s, m, t, pane));
         text_col = text_col.children(files::files(s, m, t, pane));
         text_col = text_col.children(reactions::bar(s, m, t, pane));
     }

@@ -81,6 +81,8 @@ pub struct WsUi {
     pub(super) view_ui: views::ViewUi,
     /// The same for the side list (DMs, Activity; D21).
     pub(super) side_ui: views::ViewUi,
+    /// Attachments whose long text is expanded: `(message ts, attachment id)`.
+    pub(super) shown_more: HashSet<(String, i64)>,
 }
 
 impl WsUi {
@@ -118,6 +120,7 @@ impl WsUi {
             flash: jump::Flash::default(),
             view_ui: views::ViewUi::default(),
             side_ui: views::ViewUi::default(),
+            shown_more: HashSet::new(),
         }
     }
 }
@@ -200,6 +203,19 @@ pub(super) struct Editing {
 }
 
 impl State {
+    /// Whether the long text of attachment `id` of message `ts` is expanded.
+    pub(super) fn shows_more(&self, ts: &str, id: i64) -> bool {
+        self.shown_more.contains(&(ts.to_string(), id))
+    }
+
+    /// "Show more" / "Show less" of an attachment's long text.
+    pub(super) fn toggle_show_more(&mut self, ts: &str, id: i64) {
+        let k = (ts.to_string(), id);
+        if !self.shown_more.remove(&k) {
+            self.shown_more.insert(k);
+        }
+    }
+
     /// `source` is `None` when there is no session: the sign-in screen shows.
     pub fn new(app: Option<AppHandle<State>>, source: Option<Source>, tz: chrono_tz::Tz) -> State {
         State::with_downloads(app, source, tz, None)

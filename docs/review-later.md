@@ -359,6 +359,11 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · T3b The optimistic removal renumbers the later attachments' ids down by one, as Slack does, so a second hide right after addresses the right one; a failed call restores the old list only if the message still equals the one this removal made · alt: no renumbering · cost: one helper.
 - Phase 7 · T3b `message_changed` is no edit when its text is the known text (or empty) and only attachments or blocks differ: `edited` is left as it was, even when Slack flags it; a present attachments or blocks list replaces the known one, an absent one keeps it · alt: trust Slack's flag · cost: one comparison.
 - Phase 7 · T3b The demo's `chat_delete_attachment` removes the attachment from the stored message (and renumbers), so a hidden #links preview stays hidden · alt: not stored · cost: none.
+- Phase 7 · T4 "Show more" expansion is UI state (`WsUi::shown_more`, keyed by message ts and attachment id), kept while the app runs, with a "Show less" link once open · alt: a core command · cost: none; the state is lost on restart.
+- Phase 7 · T4 A card without a colour takes the new `card_bar` token, the sourced `base-ter` (#eaeaea light, #212428 dark); in dark it is close to the pane fill, as Slack's own · alt: a lighter dark bar · cost: one token value.
+- Phase 7 · T4 Block Kit rows are capped at the card's 600 px width; the section's image accessory is 80 px and its fields use two equal columns; context text takes the 13 px secondary look on top of the span renderer · alt: no cap · cost: one constant.
+- Phase 7 · T4 The hide X shows on the card's hover through a nested hover group (opacity, SHORT in, instant out like the toolbar) and is built whenever `can_hide`; it has no keyboard focus path other than Tab · alt: build on hover only · cost: a hover state.
+- Phase 7 · T4 A snap opens another demo channel with `RUSTY_SLACK_DEMO_OPEN=<channel id>` (honoured only in demo, read in `main.rs`); `--size WxH` makes the view tall enough for #links · alt: a scene test · cost: three lines.
 
 ## Phase 5 live check
 

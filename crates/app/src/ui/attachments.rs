@@ -1,0 +1,402 @@
+//! Rich content under a message: link unfurls, bot attachments and forwarded cards, then its
+//! Block Kit blocks (`blocks.rs`). Sizes in `slack-ui.md` "Unfurl attachment": design units,
+//! which `z` scales (480 is 600 px at 100%). Core decides every fact (what hides, what is long,
+//! where an image's box ends); this only draws it.
+
+use super::{
+    Pane, State,
+    clickable::clickable,
+    icons,
+    inline::{NO_HITS, content},
+    motion::Motion,
+    theme::*,
+};
+use rune::{Color, El, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
+use slack_core::{
+    AttachmentKind, AttachmentRow, Command, FieldRow, IconLabel, ImagePreview, MediaKey,
+    MessageRow, Rgb, Span,
+};
+use std::time::Duration;
+
+pub(super) const CARD_MAX_W: f32 = z(480.0);
+const BAR_W: f32 = z(3.2);
+const BAR_RADIUS: f32 = z(6.4);
+const BODY_PAD_X: f32 = z(9.6);
+const LINE_GAP: f32 = z(3.2);
+/// Space above (4) and below (8) a card.
+const CARD_TOP: f32 = z(3.2);
+const CARD_BOTTOM: f32 = z(6.4);
+const SMALL_ICON: f32 = z(12.8);
+const AVATAR_ICON: f32 = z(16.0);
+const THUMB: f32 = z(64.0);
+const IMAGE_RADIUS: f32 = z(6.4);
+const HIDE_BUTTON: f32 = z(19.2);
+const HIDE_GLYPH: f32 = z(11.0);
+/// A long text shows this many lines until "Show more".
+const CLIP_LINES: usize = 5;
+
+/// What hangs under message `m`: its blocks, then its attachments, in order.
+pub(super) fn rich(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El> {
+    let mut out = super::blocks::blocks(s, &m.blocks, &format!("m-{}", m.ts), t);
+    for a in &m.attachments {
+        out.extend(attachment(s, m, a, t, pane));
+    }
+    out
+}
+
+pub(super) fn spans(s: &State, spans: &[Span], t: &Theme) -> Vec<El> {
+    content(
+        s,
+        spans.iter().map(|sp| (sp, NO_HITS)),
+        false,
+        false,
+        false,
+        t,
+    )
+}
+
+fn color_of(c: Rgb) -> Color {
+    let Rgb(r, g, b) = c;
+    Color::srgba(u32::from(r) << 24 | u32::from(g) << 16 | u32::from(b) << 8 | 0xff)
+}
+
+/// A decoded image of `key` filling `w` x `h`, an empty rounded box until it is decoded.
+pub(super) fn image_box(s: &State, key: &MediaKey, w: f32, h: f32, radius: f32, t: &Theme) -> El {
+    let b = el().size(w, h).radius(radius);
+    match s.image(key) {
+        Some(img) => b.pixels_fit(img.pixels(), SurfaceFit::Fill),
+        None => b.fill(t.pane_bg_raised),
+    }
+}
+
+/// A preview image in the box core reserved for it.
+pub(super) fn preview(s: &State, key: String, p: &ImagePreview, t: &Theme) -> El {
+    image_box(
+        s,
+        &p.key,
+        z(p.display_w as f32),
+        z(p.display_h as f32),
+        IMAGE_RADIUS,
+        t,
+    )
+    .key(key)
+    .mt(z(3.2))
+    // Over the image, so the edge shows on a dark one too.
+    .child(
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .radius(IMAGE_RADIUS)
+            .border(1.0, t.preview_edge),
+    )
+}
+
+/// A link: bold link colour, opens `url` in the browser.
+pub(super) fn link(key: String, label: &str, url: String, weight: f32, size: f32, t: &Theme) -> El {
+    clickable(
+        row().key(key).role("button").radius(z(3.0)).child(
+            text(label.to_string())
+                .font(TextStyle::new(size, weight))
+                .color(t.link)
+                .wrap(),
+        ),
+        t.hover_pane,
+        Some(move |_: &mut State, tx: &mut Tx| {
+            let _ = tx.open_url(url.as_str());
+        }),
+    )
+}
+
+fn icon_tile(s: &State, key: Option<&MediaKey>, size: f32, t: &Theme) -> Option<El> {
+    key.map(|k| image_box(s, k, size, size, z(2.4), t))
+}
+
+/// The service or author line: a small icon and a name, a link when it has one.
+fn icon_label(s: &State, k: &str, l: &IconLabel, size: f32, t: &Theme) -> El {
+    let name = match &l.link {
+        Some(url) => link(
+            format!("{k}-link"),
+            &l.name,
+            url.clone(),
+            700.0,
+            BODY_FONT,
+            t,
+        ),
+        None => text(l.name.clone())
+            .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
+            .color(t.text_strong),
+    };
+    row()
+        .key(k.to_string())
+        .gap(z(6.4))
+        .center_y()
+        .children(icon_tile(s, l.icon.as_ref(), size, t))
+        .child(name)
+}
+
+fn field(s: &State, f: &FieldRow, t: &Theme) -> El {
+    col()
+        .w(0.0)
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .child(
+            text(f.title.clone())
+                .font(TextStyle::new(SECONDARY_FONT, 700.0))
+                .color(t.text_secondary),
+        )
+        .children(spans(s, &f.spans, t))
+}
+
+/// Two short fields side by side, any other on a line of its own.
+fn fields(s: &State, list: &[FieldRow], t: &Theme) -> Vec<El> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < list.len() {
+        let f = &list[i];
+        let pair = f.short && list.get(i + 1).is_some_and(|n| n.short);
+        let r = row().w_full().gap(z(9.6));
+        out.push(if pair {
+            r.child(field(s, f, t)).child(field(s, &list[i + 1], t))
+        } else if f.short {
+            r.child(field(s, f, t))
+                .child(el().w(0.0).grow(1.0).min_w(0.0))
+        } else {
+            r.child(field(s, f, t))
+        });
+        i += if pair { 2 } else { 1 };
+    }
+    out
+}
+
+/// The text, clipped to five lines with "Show more" when core says it is long.
+fn body_text(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme) -> Vec<El> {
+    let lines = spans(s, &a.text, t);
+    if !a.text_long {
+        return lines;
+    }
+    let open = s.shows_more(&m.ts, a.id);
+    let key = format!("show-more-{}-{}", m.ts, a.id);
+    let (ts, id) = (m.ts.clone(), a.id);
+    let toggle = clickable(
+        row().key(key).role("button").radius(z(3.0)).child(
+            text(if open { "Show less" } else { "Show more" })
+                .font(TextStyle::new(SECONDARY_FONT, 600.0))
+                .color(t.link),
+        ),
+        t.hover_pane,
+        Some(move |s: &mut State| s.toggle_show_more(&ts, id)),
+    );
+    let shown: Vec<El> = if open {
+        lines
+    } else {
+        lines.into_iter().map(|e| e.max_lines(CLIP_LINES)).collect()
+    };
+    shown.into_iter().chain([toggle]).collect()
+}
+
+fn footer(s: &State, a: &AttachmentRow, t: &Theme) -> Option<El> {
+    if a.footer.is_none() && a.time_label.is_none() {
+        return None;
+    }
+    let label = [a.footer.as_deref(), a.time_label.as_deref()]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" | ");
+    Some(
+        row()
+            .gap(z(6.4))
+            .center_y()
+            .children(icon_tile(s, a.footer_icon.as_ref(), SMALL_ICON, t))
+            .child(
+                text(label)
+                    .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                    .color(t.text_tertiary)
+                    .wrap(),
+            ),
+    )
+}
+
+/// The X at the card's top right: shown by the card's hover, sends `HideUnfurl`.
+fn hide_button(m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pane) -> El {
+    let (ts, id) = (m.ts.clone(), a.id);
+    let fade_in = Motion::fade(Motion::SHORT, Duration::ZERO);
+    clickable(
+        row()
+            .key(format!("hide-unfurl-{}-{}", m.ts, a.id))
+            .role("button")
+            .label("Remove preview")
+            .help("Remove preview")
+            .pin(Some(z(3.2)), Some(z(3.2)), None, None)
+            .size(HIDE_BUTTON, HIDE_BUTTON)
+            .radius(z(4.8))
+            .center()
+            .fill(t.popup_bg)
+            .border(TOOLBAR_RING, t.popup_ring)
+            .group_opacity(0.0, 1.0)
+            .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade_in)
+            .child(icon(&icons::CLOSE, HIDE_GLYPH).color(t.toolbar_glyph)),
+        t.hover_pane,
+        Some(move |s: &mut State| {
+            let channel = s.pane_channel(pane).unwrap_or_default().to_string();
+            s.command(Command::HideUnfurl {
+                channel,
+                ts: ts.clone(),
+                attachment_id: id,
+            });
+        }),
+    )
+}
+
+/// "Posted in #general | Dec 3, 2026" and View message.
+fn forward_footer(m: &MessageRow, a: &AttachmentRow, t: &Theme) -> El {
+    let Some(f) = &a.forward else {
+        return el();
+    };
+    let lead = if f.from_thread {
+        "From a thread in"
+    } else {
+        "Posted in"
+    };
+    let place = [f.channel_label.as_str(), f.time_label.as_str()]
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join(" | ");
+    let key = format!("view-message-{}-{}", m.ts, a.id);
+    let view = match (&f.channel_id, &f.ts, &f.link) {
+        (Some(channel), Some(ts), _) => {
+            let (channel, ts) = (channel.clone(), ts.clone());
+            Some(clickable(
+                row().key(key).role("button").radius(z(3.0)).child(
+                    text("View message")
+                        .font(TextStyle::new(SECONDARY_FONT, 600.0))
+                        .color(t.link),
+                ),
+                t.hover_pane,
+                Some(move |s: &mut State| {
+                    s.command(Command::JumpToMessage {
+                        channel: channel.clone(),
+                        ts: ts.clone(),
+                        thread_ts: None,
+                    })
+                }),
+            ))
+        }
+        (_, _, Some(url)) => Some(link(
+            key,
+            "View message",
+            url.clone(),
+            600.0,
+            SECONDARY_FONT,
+            t,
+        )),
+        _ => None,
+    };
+    row()
+        .gap(z(6.4))
+        .center_y()
+        .child(
+            text(format!("{lead} {place}").trim_end().to_string())
+                .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                .color(t.text_tertiary)
+                .wrap(),
+        )
+        .children(view)
+}
+
+fn forward_body(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme) -> Vec<El> {
+    let Some(f) = &a.forward else {
+        return Vec::new();
+    };
+    let who = row()
+        .key(format!("forward-author-{}-{}", m.ts, a.id))
+        .gap(z(6.4))
+        .center_y()
+        .child(super::avatar::tile(
+            s,
+            f.avatar.as_ref(),
+            slack_core::initial(&f.author),
+            AVATAR_ICON,
+            z(3.2),
+            SECONDARY_FONT,
+            (t.badge_text, t.badge_bg),
+        ))
+        .child(
+            text(f.author.clone())
+                .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
+                .color(t.text_strong),
+        );
+    let mut out = vec![who];
+    out.extend(spans(s, &f.spans, t));
+    out.push(forward_footer(m, a, t));
+    out
+}
+
+fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pane) -> Vec<El> {
+    let id = format!("{}-{}", m.ts, a.id);
+    let mut out = Vec::new();
+    if !a.pretext.is_empty() {
+        out.push(col().mt(z(6.4)).children(spans(s, &a.pretext, t)));
+    }
+    let mut body = col().grow(1.0).shrink().min_w(0.0).gap(LINE_GAP);
+    if a.kind == AttachmentKind::Forward && a.forward.is_some() {
+        body = body.children(forward_body(s, m, a, t));
+    } else {
+        if let Some(l) = &a.service {
+            body = body.child(icon_label(s, &format!("service-{id}"), l, SMALL_ICON, t));
+        }
+        if let Some(l) = &a.author {
+            body = body.child(icon_label(s, &format!("author-{id}"), l, SMALL_ICON, t));
+        }
+        if let Some((title, url)) = &a.title {
+            let key = format!("title-{id}");
+            body = body.child(match url {
+                Some(url) => link(key, title, url.clone(), 700.0, BODY_FONT, t),
+                None => text(title.clone())
+                    .key(key)
+                    .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
+                    .color(t.text_strong)
+                    .wrap(),
+            });
+        }
+        body = body.children(body_text(s, m, a, t));
+        body = body.children(fields(s, &a.fields, t));
+        body = body.children(super::blocks::blocks(s, &a.blocks, &format!("a-{id}"), t));
+        if let Some(p) = &a.image {
+            body = body.child(preview(s, format!("attachment-image-{id}"), p, t));
+        }
+        body = body.children(footer(s, a, t));
+    }
+    let bar = a.bar_color.map_or(t.card_bar, color_of);
+    let mut card = row()
+        .key(format!("attachment-{id}"))
+        .w_full()
+        .max_w(CARD_MAX_W)
+        .mt(CARD_TOP)
+        .mb(CARD_BOTTOM)
+        .hover_group()
+        .child(
+            el().key(format!("bar-{id}"))
+                .w(BAR_W)
+                .radius(BAR_RADIUS)
+                .fill(bar),
+        )
+        .child(
+            row()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .px(BODY_PAD_X)
+                .gap(z(9.6))
+                .items_start()
+                .child(body)
+                .children(a.thumb.as_ref().map(|k| {
+                    image_box(s, k, THUMB, THUMB, IMAGE_RADIUS, t).key(format!("thumb-{id}"))
+                })),
+        );
+    if a.can_hide {
+        card = card.child(hide_button(m, a, t, pane));
+    }
+    out.push(card);
+    out
+}

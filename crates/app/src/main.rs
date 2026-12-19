@@ -36,6 +36,10 @@ fn main() {
             // No data directory: the sign-in screen.
             Err(_) => ui::State::new(handle, None, tz),
         };
+        // Demo only (a snap of a channel other than the first): `RUSTY_SLACK_DEMO_OPEN=<id>`.
+        if let Some(id) = std::env::var("RUSTY_SLACK_DEMO_OPEN").ok().filter(|_| demo) {
+            state.open_channel(&id);
+        }
         state.set_notifier(notifier);
         state
     })

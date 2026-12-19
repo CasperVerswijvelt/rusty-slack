@@ -29,7 +29,7 @@ References: `docs/reference/slack-web-api.md` "## Phase 7: content features" (sh
 - [x] T2 slack-api: types and methods for unfurls, profiles, pins, bookmarks, share, schedule
 - [x] T3a core: rich content in store and rows, image proxy, demo #links
 - [x] T3b core: hide unfurl, unfurls arriving in message_changed
-- [ ] T4 app: draw rich content and hide unfurl
+- [x] T4 app: draw rich content and hide unfurl
 - [ ] T5 core: upload pipeline and pending files per composer. Model: opus
 - [ ] T6 app: Cmd+O, drag and drop, paste, preview strip, progress
 - [ ] T7a core: status math, set and clear status, status emoji, expiry

@@ -1,6 +1,8 @@
 //! The window: workspace rail, sidebar and message pane. Draws `slack-core` view data.
 
+mod attachments;
 mod avatar;
+mod blocks;
 mod channel_browser;
 mod channel_header;
 mod clickable;
@@ -52,7 +54,7 @@ use slack_core::{
     Status, ThreadView, ViewState, composer_key, encode_outgoing, rail_policy, signed_in_count,
 };
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 use std::sync::Arc;
