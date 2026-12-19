@@ -199,3 +199,8 @@ Ruling: fix X1 and X2 (Opus), fresh correctness review, merge at A- or better. I
 
 - [x] G: fix G1-G3 and the toast minor (one local fix, then an independent verifier; a remaining major stops the merge).
   Model: opus
+- Wave G done (2765196, +70 production lines). Undo of mark all stays spaced 1.2 s (implementer's choice to avoid rate limits; log as a phase 5 default at landing). Verifier: G1-G3 fixed; toast minor partly fixed (latest can move while a mark-all wish waits). New major H1: read_state.rs:104-112 `server_read` clears a mark-all wish on any server cursor at or after it, without knowing when that value was fetched. A full sync (serve.rs:666-670), reconnect counts or an older queued event read before a landed Mark unread can clear a later Mark all read wish, so Slack stays unread. Needs a slow sync plus Mark unread then Mark all read in that window. Stopped per the ruling; not merged.
+Ruling: fix H1 by removing the clearing rule; a queued Mark all read mark sends the channel's newest message position at send time; regression test; verifier; land at A- or better, else report and keep the branch.
+
+- [x] H: Mark all read wishes resolve to the newest message at send time; drop server_read clearing; H1 test.
+  Model: opus

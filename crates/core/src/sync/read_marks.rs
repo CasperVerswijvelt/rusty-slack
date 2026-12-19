@@ -5,8 +5,8 @@ use super::serve::Ctx;
 use super::toast::UNDO_TOAST_FOR;
 use crate::nav::NavTarget;
 use crate::read_state::Next;
+use crate::read_state::Wish;
 use crate::source::SlackSource;
-use crate::view::ts_num;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -94,17 +94,20 @@ async fn drain<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     }
 }
 
-/// `conversations.mark` with the wish `channel` has at each call: tried again after a rate
-/// limit's `Retry-After`, and sent again when the wish changed during a call. A wish Slack
-/// took is dropped; one it refused too, with a toast, and the next server value shows.
+/// `conversations.mark` with the wish `channel` has at each call ([`Model::send_wish`]): tried
+/// again after a rate limit's `Retry-After`, and sent again when the wish changed during a
+/// call. A wish Slack took is dropped; one it refused too, with a toast, and the next server
+/// value shows.
+///
+/// [`Model::send_wish`]: crate::model::Model::send_wish
 async fn send_wish<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
     let mut tries = 1;
     loop {
-        let Some(ts) = ctx.model.lock().unwrap().reads.wishes.get(channel).cloned() else {
+        let Some(wish) = ctx.model.lock().unwrap().send_wish(channel) else {
             return;
         };
-        let r = ctx.source.mark(channel, &ts).await;
-        let current = ctx.model.lock().unwrap().reads.wishes.get(channel) == Some(&ts);
+        let r = ctx.source.mark(channel, &wish.0).await;
+        let current = ctx.model.lock().unwrap().send_wish(channel).as_ref() == Some(&wish);
         match r {
             Ok(()) if current => {
                 ctx.model.lock().unwrap().reads.wishes.remove(channel);
@@ -115,16 +118,14 @@ async fn send_wish<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
                 tokio::time::sleep(retry_after.min(MAX_RETRY_WAIT)).await;
             }
             Err(e) if current || matches!(e, slack_api::Error::InvalidAuth) => {
-                let unread = {
+                {
                     let mut m = ctx.model.lock().unwrap();
                     if matches!(e, slack_api::Error::InvalidAuth) {
                         m.reads.wishes.clear();
                     }
                     m.reads.wishes.remove(channel);
-                    // The failed cursor leaves a newer message unread: a mark unread.
-                    m.latest(channel).is_some_and(|l| ts_num(&l) > ts_num(&ts))
-                };
-                let text = if unread {
+                }
+                let text = if wish.1 != Wish::MarkAll && wish.2 {
                     "Could not mark as unread."
                 } else {
                     "Could not mark as read."

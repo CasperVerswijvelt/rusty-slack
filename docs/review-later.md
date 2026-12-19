@@ -172,8 +172,9 @@ Taken while Casper was away, one heading per task of the backlog phase.
 ## Phase 5 defaults
 
 - Phase 5 · Hover toolbar built only for the hovered or focused row (alternative: build hidden on every row, as before; cost: about 40% slower scroll frames). Changing later: one function in message_actions.rs.
-- Read state: Slack's read position is the only truth, local marks show optimistically and one shared drain sends each channel's latest wish, single marks first, batch marks 1.2 s apart; a queued mark all wish is dropped once Slack's cursor reaches it (alternative: track own echoes and confirmed cursors, as in waves C to E; cost of the alternative: four review rounds of races). Changing later: read_state.rs and read_marks.rs.
+- Read state: Slack's read position is the only truth, local marks show optimistically and one shared drain sends each channel's latest wish, single marks first, batch marks 1.2 s apart; a queued Mark all read mark sends the newest message position when it goes out, and server values never cancel it (alternative: track own echoes and confirmed cursors, as in waves C to E; cost of the alternative: four review rounds of races). Changing later: read_state.rs and read_marks.rs.
 - Read wishes live in memory only; quitting before a queued mark is sent leaves Slack at its old cursor (alternative: persist wishes in the store; cost: a table and replay on start).
+- Undo of Mark all read sends its marks 1.2 s apart like the batch (alternative: send at once; cost: likely rate limits on large undos with 3 tries).
 
 ### Plan defaults (D1 to D21)
 

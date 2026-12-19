@@ -3,8 +3,10 @@
 //! Slack's read position is the only truth: every server value shows as it is, except for a
 //! conversation with a wish still to send ([`Model::wished`]). A local mark shows at once and
 //! leaves its cursor as the conversation's wish; one drain sends each wish as it is at send
-//! time, so Slack ends at the user's last action. A single mark goes first; the marks of a
-//! batch (mark all read, its undo) go `MARK_ALL_SPACING` apart.
+//! time, so Slack ends at the user's last action. A mark all read wish sends the newest message
+//! position when it goes out, so it never moves Slack back past a newer read; server values
+//! never cancel a wish. A single mark goes first; the marks of a batch (mark all read, its
+//! undo) go `MARK_ALL_SPACING` apart.
 
 use crate::model::{Model, ReadState};
 use crate::view::ts_num;
@@ -32,8 +34,9 @@ pub(crate) struct ReadMarks {
     pub wishes: HashMap<String, String>,
     /// Conversations with a wish, in the order to send them.
     pub queue: VecDeque<String>,
-    /// Where each wish came from; a batch's wishes are spaced.
-    pub kinds: HashMap<String, Wish>,
+    /// Where each wish came from (a batch's wishes are spaced), and whether it left the
+    /// conversation unread.
+    pub kinds: HashMap<String, (Wish, bool)>,
     /// Wakes the drain from its spacing when a single mark comes.
     pub wake: Arc<Notify>,
     /// The drain of the queue runs.
@@ -45,7 +48,7 @@ pub(crate) struct ReadMarks {
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Wish {
     Single,
-    /// From mark all read: done once Slack's cursor is at or after it, from any client.
+    /// From mark all read: sends the newest message position when it goes out.
     MarkAll,
     Undo,
 }
@@ -100,30 +103,31 @@ impl Model {
         self.reads.wishes.contains_key(channel)
     }
 
-    /// Slack's cursor for `channel` is `cursor`: a mark all read wish it reached is done.
-    pub(crate) fn server_read(&mut self, channel: &str, cursor: Option<&str>) {
-        let reached = self.reads.kinds.get(channel) == Some(&Wish::MarkAll)
-            && cursor
-                .zip(self.reads.wishes.get(channel))
-                .is_some_and(|(c, w)| ts_num(c) >= ts_num(w));
-        if reached {
-            self.reads.wishes.remove(channel);
-        }
+    /// The wish of `channel` as it goes out now: its cursor, kind and whether it marks unread.
+    /// A mark all read wish sends the newest message position, never an older one.
+    pub(crate) fn send_wish(&self, channel: &str) -> Option<(String, Wish, bool)> {
+        let ts = self.reads.wishes.get(channel)?.clone();
+        let (kind, unread) = *self.reads.kinds.get(channel)?;
+        let ts = match self.latest(channel) {
+            Some(l) if kind == Wish::MarkAll && ts_num(&l) > ts_num(&ts) => l,
+            _ => ts,
+        };
+        Some((ts, kind, unread))
     }
 
     /// Makes the local cursor of `channel` its wish and queues it. Returns whether the drain
     /// must start.
     pub(crate) fn wish(&mut self, channel: &str, kind: Wish) -> bool {
-        let Some(ts) = self
+        let Some((ts, unread)) = self
             .convs
             .iter()
             .find(|c| c.id == channel)
-            .and_then(|c| c.last_read.clone())
+            .and_then(|c| Some((c.last_read.clone()?, c.unread)))
         else {
             return false;
         };
         self.reads.wishes.insert(channel.to_string(), ts);
-        self.reads.kinds.insert(channel.to_string(), kind);
+        self.reads.kinds.insert(channel.to_string(), (kind, unread));
         if !self.reads.queue.iter().any(|q| q == channel) {
             self.reads.queue.push_back(channel.to_string());
         }
@@ -141,7 +145,7 @@ impl Model {
         let single = r
             .queue
             .iter()
-            .position(|c| r.kinds.get(c) == Some(&Wish::Single));
+            .position(|c| r.kinds.get(c).is_some_and(|k| k.0 == Wish::Single));
         let at = match single {
             Some(i) => i,
             None if r.queue.is_empty() => {

@@ -672,7 +672,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     if convs.is_empty() && unexplained {
         return Err(SyncError::Unreadable);
     }
-    keep_last_read(&mut convs, &mut ctx.model.lock().unwrap());
+    keep_last_read(&mut convs, &ctx.model.lock().unwrap());
     let icon = boot.team.icon.clone().map(drop_token);
     let me = user_record(boot.self_user.clone());
     let team_url = {

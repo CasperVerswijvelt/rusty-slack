@@ -708,7 +708,6 @@ impl Model {
         {
             self.pending_mark = None;
         }
-        self.server_read(channel, Some(ts));
         if self.wished(channel) {
             return None;
         }
@@ -736,9 +735,6 @@ impl Model {
         let by_id: HashMap<&str, &ConversationCounts> =
             counts.all().map(|c| (c.id.as_str(), c)).collect();
         self.views.set_thread_counts(counts.threads);
-        for n in by_id.values() {
-            self.server_read(&n.id, n.last_read.as_deref());
-        }
         let mut changed = Vec::new();
         let wishes = &self.reads.wishes;
         for c in &mut self.convs {

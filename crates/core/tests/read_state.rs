@@ -44,6 +44,8 @@ struct Shared {
     histories: Mutex<Vec<String>>,
     /// When set, `user_boot` waits for a permit after the first boot.
     boot_gate: Mutex<Option<Arc<Semaphore>>>,
+    /// Extra channels whose counts say read at this cursor (a stale fetch).
+    counts_read: Mutex<HashMap<String, String>>,
 }
 
 struct Fake {
@@ -158,7 +160,13 @@ impl SlackSource for Fake {
                 counts("C3", false, 0, Some(T3)),
             ]
             .into_iter()
-            .chain(self.extra().map(|id| counts(&id, true, 0, Some(T1))))
+            .chain(
+                self.extra()
+                    .map(|id| match self.s.counts_read.lock().unwrap().get(&id) {
+                        Some(ts) => counts(&id, false, 0, Some(ts)),
+                        None => counts(&id, true, 0, Some(T1)),
+                    }),
+            )
             .collect(),
             mpims: vec![],
             ims: vec![counts("D1", true, 1, Some(T2))],
@@ -1062,16 +1070,61 @@ async fn single_read_is_not_queued_behind_mark_all() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn other_device_read_clears_queued_mark_all_wish() {
+async fn queued_mark_all_does_not_move_back_past_other_device_read() {
     let r = start_with(80).await;
     r.send(Command::MarkAllRead);
     r.until(|v| unread_ids(v).is_empty()).await;
     r.settle().await;
-    // C40 waits in the batch with T3; another device marks it read further.
-    let later = "1700000300.000001";
-    echo(&r, "C40", later, 0);
+    // C40 waits in the batch; a newer message comes and another device reads it.
+    let t4 = "1700000400.000000";
+    r.gw.send(GatewayEvent::Event(Event::Message {
+        channel: "C40".into(),
+        message: msg(t4, "U1"),
+    }))
+    .unwrap();
+    r.settle().await;
+    echo(&r, "C40", t4, 0);
     tokio::time::sleep(Duration::from_secs(150)).await;
-    assert!(!r.marks().iter().any(|m| m.0 == "C40"));
-    assert!(landed(&r, "C4").contains(&T3.to_string()));
+    let c40: Vec<String> = r
+        .marks()
+        .into_iter()
+        .filter(|m| m.0 == "C40")
+        .map(|m| m.1)
+        .collect();
+    assert_eq!(c40, [t4]);
     assert_eq!(landed(&r, "C83"), [T3]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn stale_sync_does_not_cancel_mark_all() {
+    let r = start_with(80).await;
+    r.open("C40").await;
+    r.send(Command::MarkRead {
+        channel: "C40".into(),
+    });
+    r.until(|v| !row(v, "C40").unread).await;
+    r.settle().await;
+    r.send(Command::MarkUnread {
+        channel: "C40".into(),
+        ts: T3.into(),
+    });
+    r.until(|v| row(v, "C40").unread).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(landed(&r, "C40"), [T3.to_string(), ts_before(T3)]);
+    r.open("C1").await;
+    // Counts fetched before the mark unread landed still say read at T3.
+    r.s.counts_read
+        .lock()
+        .unwrap()
+        .insert("C40".into(), T3.into());
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    r.settle().await;
+    // C40 still waits in the batch when the stale counts apply.
+    r.gw.send(GatewayEvent::Connected).unwrap();
+    r.settle().await;
+    r.send(Command::Refresh);
+    tokio::time::sleep(Duration::from_secs(150)).await;
+    assert_eq!(landed(&r, "C40").last().map(String::as_str), Some(T3));
+    assert!(!row(&r.core.view(), "C40").unread);
 }
