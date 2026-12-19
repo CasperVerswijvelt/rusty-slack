@@ -169,6 +169,8 @@ pub struct State {
     /// The read-position reports (`ViewedLatest`, `ScrolledAway`), kept apart so a test of
     /// something else is not bothered by the list's own reports.
     sent_reads: Vec<Command>,
+    /// The `WindowFocus` values sent per workspace team, when a test asked for the record.
+    focus_sent: RefCell<Option<Vec<(String, bool)>>>,
     /// The window is the active one. Rune reports changes; until it does, it counts as focused.
     window_focused: bool,
     /// A hidden workspace is taking a view: it reports no read position.
@@ -241,6 +243,7 @@ impl State {
             sent: None,
             media_sent: RefCell::new(None),
             sent_reads: Vec::new(),
+            focus_sent: RefCell::new(None),
             window_focused: true,
             taking_hidden: false,
             prefs: None,
@@ -371,8 +374,10 @@ impl State {
     }
 
     /// A workspace that has no saved session goes when another exists: the rail has no tile for
-    /// it. Keeps the same workspace active.
+    /// it. Keeps the same workspace active; when the active one goes, the first takes over and
+    /// gets the focus and read report that `set_active` gives.
     fn drop_unsessioned(&mut self) {
+        let mut dropped = false;
         while self.workspaces.len() > 1
             && let Some(i) = self
                 .workspaces
@@ -380,11 +385,16 @@ impl State {
                 .position(|w| w.view.status == Status::NoSession)
         {
             self.workspaces.remove(i);
+            dropped = true;
             if i < self.active {
                 self.active -= 1;
             } else if i == self.active {
                 self.active = 0;
             }
+        }
+        if dropped {
+            self.sync_focus();
+            self.report_read();
         }
     }
 
@@ -505,6 +515,9 @@ impl State {
     fn sync_focus(&self) {
         for (i, w) in self.workspaces.iter().enumerate() {
             let shown = self.window_focused && i == self.active;
+            if let Some(sent) = self.focus_sent.borrow_mut().as_mut() {
+                sent.push((w.view.team_id.clone(), shown));
+            }
             w.core.send(Command::WindowFocus(shown));
         }
     }
@@ -1121,6 +1134,13 @@ impl State {
     pub fn record_commands(&mut self) {
         self.sent = Some(Vec::new());
         *self.media_sent.borrow_mut() = Some(Vec::new());
+        *self.focus_sent.borrow_mut() = Some(Vec::new());
+    }
+
+    /// The `(team, shown)` focus values sent since [`State::record_commands`].
+    #[cfg(feature = "test-support")]
+    pub fn focus_sent(&self) -> Vec<(String, bool)> {
+        self.focus_sent.borrow().clone().unwrap_or_default()
     }
 
     /// The read-position reports recorded since [`State::record_commands`].

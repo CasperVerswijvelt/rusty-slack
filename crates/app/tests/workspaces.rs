@@ -99,10 +99,13 @@ fn no_session_workspace_dropped_keeps_active() {
         with_secret: vec!["TB"],
     };
     let mut s = launch(&dir, sessions.clone());
+    s.record_commands();
     assert_eq!(s.workspace_teams().0, ["TA", "TB"]);
     wait_for(&mut s, "TA dropped", |s| s.workspace_teams().0 == ["TB"]);
     assert_eq!(s.workspace_teams().1, 0);
     assert_eq!(s.view_state().team_id, "TB");
+    // The workspace that took over the window is told it is shown.
+    assert_eq!(s.focus_sent().last(), Some(&("TB".to_string(), true)));
 
     // Dropping one before the active workspace keeps the same one active.
     std::fs::write(dir.join("settings.json"), r#"{"active_team":"TB"}"#).unwrap();
