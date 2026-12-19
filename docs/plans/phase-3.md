@@ -300,3 +300,4 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T6a B, T6b B, fixed over 3 rounds (Slack history order handled both ways); T6 A
 - T8 B, fixed over 3 rounds (broadcast span, typing row height); T8 A. Light self-mention fill kept: Slack's base-hgl-3 #fffae0.
 - T9 D (sidebar open kept results up), fixed; round 2 A. 24-hour result stamp.
+- T10 B (stuck highlight; send-scroll keyed wrong since phase 2), fixed; round 2 B (stale thread settle), fixed; T10 A. Thread to thread now fades through (motion.md), for the live check.
