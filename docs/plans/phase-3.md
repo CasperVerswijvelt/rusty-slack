@@ -228,6 +228,7 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T4a: `Status::SignedOut { by_user }`; after a user sign-out the core ignores further commands. Sign-out from `Core::start(Source::Session)` (today's post-sign-in path) changes memory only: T7 starts added workspaces with `launch_team`. A failed platform store delete still signs out; the session returns at the next launch. Alt: an error status. Cost: one branch.
 - T4b: the second demo ticks every 9 s (main 5 s), its users take avatars `demo:avatar-6..12` (two more avatar colours, so all 13 differ), and it shares the main demo's custom emoji. Alt: its own emoji set. Cost: a profile field.
 - T4b: both demo teams get a generated icon `demo:team-<id>` in cache and userBoot, so the main demo's `workspace_icon` is now set (the app draws none until T7). Alt: initials for the main demo. Cost: one line.
+- T7a: each workspace owns its image handles (`Media`), sharing one decoder cache, instead of one map keyed by team id plus media key (no per-draw key allocation). The decoded-size budget is per workspace. `State` derefs to the active workspace's `WsUi`. Alt: one map with a team-keyed pair. Cost: budget split in `media.rs`.
 
 ## Rulings and notes
 

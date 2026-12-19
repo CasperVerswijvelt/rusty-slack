@@ -15,6 +15,7 @@ use slack_core::{Core, MEDIA_RETRY_AFTER, MediaKey, MediaState};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -54,8 +55,13 @@ struct Ask {
     retry: bool,
 }
 
+/// The decoder cache every workspace's [`Media`] decodes in: one per app.
+pub(super) type SharedCache = Rc<RefCell<Option<ImageCache>>>;
+
+/// One workspace's images. Each workspace owns its own, so two teams never mix keys (core media
+/// keys are only unique within a team); they share the decoder cache.
 pub(super) struct Media {
-    cache: RefCell<Option<ImageCache>>,
+    cache: SharedCache,
     images: RefCell<HashMap<MediaKey, Loaded>>,
     pending: RefCell<HashMap<MediaKey, Ask>>,
     /// Failed keys and when.
@@ -69,10 +75,10 @@ pub(super) struct Media {
     budget: Cell<usize>,
 }
 
-impl Default for Media {
-    fn default() -> Self {
+impl Media {
+    pub(super) fn new(cache: SharedCache) -> Self {
         Media {
-            cache: RefCell::default(),
+            cache,
             images: RefCell::default(),
             pending: RefCell::default(),
             failed: RefCell::default(),
@@ -86,13 +92,18 @@ impl Default for Media {
 }
 
 impl Media {
+    /// Installs the shared decoder cache. Every `Media` must then call [`Media::cache_changed`].
     pub(super) fn set_cache(&self, cache: ImageCache) {
         ImageCache::set_gpu_budget(Some(GpuBudget {
             resident: GPU_RESIDENT,
             volatile: GPU_VOLATILE,
         }));
         *self.cache.borrow_mut() = Some(cache);
-        // Bytes that arrived before the cache existed.
+        self.cache_changed();
+    }
+
+    /// The shared cache was replaced: bytes that arrived before it existed are taken next refresh.
+    pub(super) fn cache_changed(&self) {
         self.generation.set(u64::MAX);
     }
 
