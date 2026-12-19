@@ -278,6 +278,14 @@ pub const MODAL_BUTTON_FONT: f32 = z(12.0);
 pub const MODAL_BUTTON_RADIUS: f32 = z(6.4);
 pub const MODAL_BUTTON_GAP: f32 = z(9.6);
 
+// Toast (derived: Slack's dark pill near the bottom of the message pane; unmeasured).
+pub const TOAST_H: f32 = z(36.0);
+pub const TOAST_PAD_X: f32 = z(16.0);
+pub const TOAST_FONT: f32 = z(12.0);
+pub const TOAST_GAP: f32 = z(14.0);
+/// Distance from the pane's bottom edge: clear of the composer.
+pub const TOAST_BOTTOM: f32 = z(104.0);
+
 // Reaction pills ("Reaction pill").
 /// Pill height 19.5, padding 6.5, emoji 12, count 9.6, gap emoji to count 3.2, gap between pills 3.2.
 pub const REACTION_H: f32 = z(19.5);
@@ -522,6 +530,11 @@ tokens! {
     modal_shadow: Tok { light: 0x0000004d, dark: 0x0000004d },
     /// Primary button fill: `base-inv-hgl-2`, dark `presence_active`.
     primary_bg: Tok::solid(0x007a5a, 0x177e56),
+    /// Toast pill and its text: derived, dark in both appearances like Slack's.
+    toast_bg: Tok::solid(0x1d1c1d, 0x2e3034),
+    toast_text: Tok::solid(0xffffff, 0xf8f8f8),
+    /// The toast's Undo: `link` lightened to read on the dark pill (derived).
+    toast_action: Tok::solid(0x36c5f0, 0x36c5f0),
     /// Rail count, "Unread mentions" pill.
     badge_bg: Tok::solid(0x83388a, 0xcfa1de),
     badge_text: Tok::solid(0xf9edff, 0x200221),

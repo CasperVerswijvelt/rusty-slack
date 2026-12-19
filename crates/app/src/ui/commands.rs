@@ -202,6 +202,7 @@ impl State {
             || self.prefs.is_some()
             || self.confirm_delete.is_some()
             || self.confirm_sign_out.is_some()
+            || self.form.is_some()
             || self.ws_menu
     }
 

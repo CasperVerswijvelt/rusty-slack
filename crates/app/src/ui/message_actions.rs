@@ -3,11 +3,16 @@
 //! state and rebuilds no row. It appears at once and fades out over `Motion::SHORT`.
 
 use super::{
-    Pane, State, clickable::clickable, emoji_picker::Target, icons, motion::Motion,
-    switcher::appear_now, theme::*,
+    Pane, State,
+    clickable::clickable,
+    emoji_picker::Target,
+    icons,
+    menu::{Anchor, Item, Menu},
+    motion::Motion,
+    theme::*,
 };
-use rune::{El, Icon, TextStyle, Tx, col, icon, row, text};
-use rune_kit::{FloatingPlacement, Placement};
+use rune::{El, Icon, Tx, icon, row};
+use rune_kit::Placement;
 use slack_core::MessageRow;
 use std::time::Duration;
 
@@ -86,7 +91,7 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
             }),
         ));
     }
-    let open = s.menu.as_ref().is_some_and(|m| m.0 == pane && m.1 == ts);
+    let open = s.menu_is_for(pane, &ts);
     if m.is_own {
         let more = button(more_key(pane, &ts), "More", &icons::MORE);
         // Pressed while its menu is open.
@@ -98,7 +103,7 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
                 let ts = ts.clone();
                 move |s: &mut State| {
                     s.msg_focus = None;
-                    s.menu = Some((pane, ts.clone()));
+                    s.open_menu(more_menu(pane, &ts));
                 }
             }),
         ));
@@ -111,60 +116,35 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
     Some(group)
 }
 
-/// The More menu, while one is open: Edit message and Delete message.
-pub(super) fn menu(s: &State, t: &Theme) -> Option<El> {
-    let (pane, ts) = s.menu.clone()?;
-    let item =
-        |key: &str, label: &'static str, color, action: fn(&mut State, &mut Tx, Pane, &str)| {
-            let ts = ts.clone();
-            clickable(
-                row()
-                    .key(key.to_string())
-                    .role("menuitem")
-                    .w_full()
-                    .h(MENU_ITEM_H)
-                    .px(MENU_ITEM_PAD_X)
-                    .radius(MENU_ITEM_RADIUS)
-                    .center_y()
-                    .child(
-                        text(label)
-                            .font(TextStyle::new(SIDEBAR_FONT, 400.0))
-                            .color(color),
-                    ),
-                t.hover_pane,
-                Some(move |s: &mut State, tx: &mut Tx| action(s, tx, pane, &ts)),
-            )
-        };
-    let surface = col()
-        .key("message-menu")
-        .role("menu")
-        .min_w(MENU_MIN_W)
-        .padding(MENU_PAD)
-        .radius(MENU_RADIUS)
-        .fill(t.popup_bg)
-        .border(TOOLBAR_RING, t.popup_ring)
-        .child(item(
-            "menu-edit",
-            "Edit message",
-            t.text_strong,
-            |s, tx, pane, ts| s.start_edit(pane, ts, tx),
-        ))
-        .child(item(
-            "menu-delete",
-            "Delete message",
-            t.danger,
-            |s, tx, pane, ts| {
-                if let Some(channel) = s.view_state().selected.clone() {
-                    s.ask_delete(pane, channel, ts.to_string(), tx);
-                }
-            },
-        ))
-        // Esc and a press outside close it.
-        .modal(true, |s: &mut State| s.menu = None);
-    let placed = FloatingPlacement::new(Placement::BottomEnd)
-        // Anchored to the toolbar, so its right edges line up; the gap is the old one from the
-        // More button less the toolbar padding.
-        .gap(MENU_GAP - TOOLBAR_PAD)
-        .apply(surface, &format!("{}actions-{ts}", pane.prefix()));
-    Some(appear_now(placed))
+/// The More menu of your message `ts`: Edit message and Delete message. Anchored to the
+/// toolbar, so their right edges line up; the gap is the old one from the More button less the
+/// toolbar padding.
+fn more_menu(pane: Pane, ts: &str) -> Menu {
+    let edit = {
+        let ts = ts.to_string();
+        move |s: &mut State, tx: &mut Tx| s.start_edit(pane, &ts, tx)
+    };
+    let delete = {
+        let ts = ts.to_string();
+        move |s: &mut State, tx: &mut Tx| {
+            if let Some(channel) = s.view_state().selected.clone() {
+                s.ask_delete(pane, channel, ts.clone(), tx);
+            }
+        }
+    };
+    Menu::new(
+        "message-menu",
+        Anchor::Element {
+            key: format!("{}actions-{ts}", pane.prefix()),
+            placement: Placement::BottomEnd,
+            gap: MENU_GAP - TOOLBAR_PAD,
+        },
+        vec![
+            Item::new("menu-edit", "Edit message").on(edit),
+            Item::new("menu-delete", "Delete message")
+                .danger()
+                .on(delete),
+        ],
+    )
+    .owned_by(pane, ts)
 }

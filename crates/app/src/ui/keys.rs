@@ -74,6 +74,9 @@ pub(super) fn hide_right_sidebar(s: &mut State, ev: &KeyEvent) -> bool {
 /// Keys that work whatever has focus: Cmd+K opens the switcher, Cmd+, the Preferences, Cmd = / + / - / 0 zoom.
 pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let m = ev.mods;
+    if s.menu_key(ev, tx) {
+        return true;
+    }
     // Ctrl+Tab and Ctrl+Shift+Tab move between workspaces, unless a modal is open.
     if ev.key == Key::Tab && m.ctrl && !m.alt {
         let key = if m.shift {

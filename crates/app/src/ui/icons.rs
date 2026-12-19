@@ -146,6 +146,11 @@ line_icon!(
     "rs-chevron-down",
     r#"<path d="m6 9 6 6 6-6"/>"#
 );
+line_icon!(
+    CHEVRON_RIGHT,
+    "rs-chevron-right",
+    r#"<path d="m9 6 6 6-6 6"/>"#
+);
 
 line_icon!(
     CHECK,

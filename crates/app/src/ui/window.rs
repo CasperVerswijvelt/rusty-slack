@@ -88,11 +88,12 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
         );
     root(
         window,
-        message_actions::menu(s, t)
+        menu::view(s, t)
             .into_iter()
             .chain(emoji_picker::popover(s, t))
             .chain(modal::delete_confirm(s, t))
             .chain(modal::sign_out_confirm(s, t))
+            .chain(form_modal::view(s, t))
             .chain(workspace_menu::popover(s, t))
             .chain(search::dropdown(s, t))
             .chain(quick_switcher::modal(s, t))

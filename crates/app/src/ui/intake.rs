@@ -23,6 +23,7 @@ impl State {
         if matches!(view.status, Status::SignedOut { .. } | Status::NoSession) {
             self.jump = None;
             self.prefs = None;
+            self.form = None;
         }
         if view.selected != self.view.selected {
             // An edit, menu or confirm belongs to the conversation it was opened in.
@@ -75,7 +76,8 @@ impl State {
         {
             self.focus_composer(pane);
         }
-        self.menu.take_if(|m| gone(m.0, &m.1));
+        self.menu
+            .take_if(|m| m.owner().is_some_and(|o| gone(o.0, &o.1)));
         self.picker
             .take_if(|p| p.message().is_some_and(|(pane, ts)| gone(pane, ts)));
         self.confirm_delete.take_if(|c| gone(c.0, &c.2));

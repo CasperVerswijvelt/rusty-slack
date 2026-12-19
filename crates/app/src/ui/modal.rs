@@ -42,7 +42,7 @@ pub(super) const SMALL: Size = Size {
 };
 
 /// The modal's footer buttons (`c-button--medium`).
-const MEDIUM: Size = Size {
+pub(super) const MEDIUM: Size = Size {
     h: MODAL_BUTTON_H,
     min_w: MODAL_BUTTON_MIN_W,
     pad_x: MODAL_BUTTON_PAD_X,
@@ -53,11 +53,23 @@ const MEDIUM: Size = Size {
 /// A labelled button that runs `action`.
 pub(super) fn button(
     key: &str,
-    label: &'static str,
+    label: &str,
     kind: Kind,
     size: Size,
     t: &Theme,
     action: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
+    button_opt(key, label, kind, size, t, Some(action))
+}
+
+/// As [`button`]; with no action it renders disabled.
+pub(super) fn button_opt(
+    key: &str,
+    label: &str,
+    kind: Kind,
+    size: Size,
+    t: &Theme,
+    action: Option<impl Fn(&mut State, &mut Tx) + 'static>,
 ) -> El {
     let (fill, color, hover) = match kind {
         Kind::Outline => (t.pane_bg, t.text_strong, t.hover_pane),
@@ -74,14 +86,16 @@ pub(super) fn button(
         .fill(fill)
         .center()
         .child(
-            text(label)
+            text(label.to_string())
                 .font(TextStyle::new(size.font, 700.0))
                 .color(color),
         );
     if matches!(kind, Kind::Outline) {
         b = b.border(z(0.8), t.composer_border);
     }
-    clickable(b, hover, Some(action)).press_on_return()
+    let enabled = action.is_some();
+    let b = clickable(b, hover, action);
+    if enabled { b.press_on_return() } else { b }
 }
 
 /// The delete confirm and its scrim, while one is asked.

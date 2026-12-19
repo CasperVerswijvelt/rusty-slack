@@ -1,0 +1,282 @@
+//! The form modal: a title, one labelled text field, an optional toggle row, an error line under
+//! the field, and Cancel and a primary button. Generic: the caller gives the texts and what
+//! submit does. Enter submits, Esc cancels, the primary button is disabled while the field is
+//! blank or the form is busy. Submitting does not close it: the caller closes it with
+//! `State::close_form` (or shows an error and clears `busy`) once its work is done.
+//! It shows at once and fades out over `Motion::SHORT`, like every modal.
+
+use super::{
+    Pane, State,
+    clickable::clickable,
+    icons,
+    modal::{self, Kind},
+    switcher::appear_now,
+    theme::*,
+};
+use rune::{
+    El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, spacer,
+    text, text_input,
+};
+use std::sync::Arc;
+
+/// Key of the text field: focused on open.
+pub(super) const INPUT_KEY: &str = "form-input";
+
+/// What the form shows.
+pub(super) struct Spec {
+    pub title: String,
+    pub label: String,
+    pub placeholder: String,
+    pub primary: String,
+    /// The label of the toggle row, when the form has one.
+    pub toggle: Option<String>,
+    /// The field's text on open.
+    pub initial: String,
+}
+
+/// What submit does: gets the trimmed text and the toggle.
+pub(super) type Submit = Arc<dyn Fn(&mut State, &mut Tx, String, bool)>;
+
+/// The open form.
+pub(super) struct Form {
+    spec: Spec,
+    field: TextEdit,
+    on: bool,
+    error: Option<String>,
+    busy: bool,
+    submit: Submit,
+    /// The pane whose composer had the focus: it gets it back on close.
+    from: Pane,
+}
+
+impl Form {
+    fn can_submit(&self) -> bool {
+        !self.busy && !self.field.text.trim().is_empty()
+    }
+}
+
+impl State {
+    /// Opens a form with its field focused. Nothing opens over another modal.
+    pub(super) fn open_form(&mut self, spec: Spec, submit: Submit, tx: &mut Tx) {
+        let Some(from) = self.begin_modal() else {
+            return;
+        };
+        let mut field = TextEdit::new(spec.initial.clone());
+        field.set_caret(field.text.len());
+        self.form = Some(Form {
+            spec,
+            field,
+            on: false,
+            error: None,
+            busy: false,
+            submit,
+            from,
+        });
+        tx.focus(INPUT_KEY, true);
+    }
+
+    /// Closes the form; the focus goes back to the composer it came from.
+    pub(super) fn close_form(&mut self) {
+        if let Some(f) = self.form.take() {
+            self.focus_composer(f.from);
+        }
+    }
+
+    /// The line under the field (`None` clears it).
+    #[allow(dead_code)] // Callers arrive with T8b.
+    pub(super) fn set_form_error(&mut self, error: Option<String>) {
+        if let Some(f) = &mut self.form {
+            f.error = error;
+        }
+    }
+
+    /// While busy the primary button is disabled.
+    #[allow(dead_code)] // Callers arrive with T8b.
+    pub(super) fn set_form_busy(&mut self, busy: bool) {
+        if let Some(f) = &mut self.form {
+            f.busy = busy;
+        }
+    }
+
+    /// Enter or the primary button: runs the caller's submit, unless blank or busy.
+    fn submit_form(&mut self, tx: &mut Tx) {
+        let Some(f) = self.form.as_mut().filter(|f| f.can_submit()) else {
+            return;
+        };
+        // A new try clears the last error.
+        f.error = None;
+        let (submit, text, on) = (f.submit.clone(), f.field.text.trim().to_string(), f.on);
+        submit(self, tx, text, on);
+    }
+}
+
+/// The form and its scrim, while open.
+pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
+    let f = s.form.as_ref()?;
+    let title = text(f.spec.title.clone())
+        .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
+        .color(t.text_strong);
+    let label = text(f.spec.label.clone())
+        .font(TextStyle::new(MODAL_BODY_FONT, 700.0))
+        .color(t.text_strong);
+    let field = text_input(&f.field, TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
+        .key(INPUT_KEY)
+        .grow(1.0)
+        .color(t.text_body)
+        .placeholder(f.spec.placeholder.clone(), t.text_tertiary)
+        .no_focus_ring()
+        .label(f.spec.label.clone())
+        .on_edit_opt(edit_access_opt(|s: &mut State| {
+            s.form.as_mut().map(|f| &mut f.field)
+        }))
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+            if ev.key == Key::Escape && ev.mods == Mods::NONE {
+                s.close_form();
+                return true;
+            }
+            false
+        })
+        .on_submit(|s: &mut State, tx: &mut Tx| s.submit_form(tx));
+    let boxed = row()
+        .w_full()
+        .h(z(34.0))
+        .px(z(10.0))
+        .radius(MODAL_BUTTON_RADIUS)
+        .border(z(0.8), t.composer_border)
+        .center_y()
+        .child(field);
+    let mut body = col().w_full().gap(z(6.0)).child(label).child(boxed);
+    if let Some(err) = &f.error {
+        body = body.child(
+            text(err.clone())
+                .key("form-error")
+                .font(TextStyle::new(SECONDARY_FONT + z(1.0), 400.0))
+                .color(t.danger),
+        );
+    }
+    if let Some(label) = &f.spec.toggle {
+        body = body.child(toggle_row(label, f.on, t));
+    }
+    let primary = f
+        .can_submit()
+        .then_some(|s: &mut State, tx: &mut Tx| s.submit_form(tx));
+    let footer = row()
+        .w_full()
+        .gap(MODAL_BUTTON_GAP)
+        .child(spacer())
+        .child(modal::button(
+            "form-cancel",
+            "Cancel",
+            Kind::Outline,
+            modal::MEDIUM,
+            t,
+            |s: &mut State, _: &mut Tx| s.close_form(),
+        ))
+        .child(modal::button_opt(
+            "form-submit",
+            &f.spec.primary,
+            Kind::Primary,
+            modal::MEDIUM,
+            t,
+            primary,
+        ));
+    let surface = col()
+        .key("form-modal")
+        .role("dialog")
+        .label(f.spec.title.clone())
+        .w(MODAL_W)
+        .radius(MODAL_RADIUS)
+        .fill(t.pane_bg)
+        .border(z(0.8), t.popup_ring)
+        .shadow(18.0, 48.0, t.modal_shadow)
+        .px(MODAL_PAD_X)
+        .pt(MODAL_TITLE_TOP)
+        .pb(MODAL_FOOTER_PAD_Y)
+        .gap(z(12.0))
+        .child(title)
+        .child(body)
+        .child(footer)
+        // Esc and a press outside cancel.
+        .modal(true, |s: &mut State| s.close_form());
+    let layer = col()
+        .key("form-scrim")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .center()
+        .fill(t.scrim)
+        .child(surface);
+    Some(appear_now(layer))
+}
+
+/// A checkbox and its label; a press flips it.
+fn toggle_row(label: &str, on: bool, t: &Theme) -> El {
+    let size = z(14.0);
+    let boxed = row()
+        .size(size, size)
+        .radius(CHECKBOX_RADIUS)
+        .fill(if on { t.accent_blue } else { t.checkbox_fill })
+        .border(1.0, if on { t.accent_blue } else { t.checkbox_border })
+        .center()
+        .child(if on {
+            icon(&icons::CHECK, size * 0.8).color(t.send_text)
+        } else {
+            el()
+        });
+    // The hover covers the box and the label only, not the row.
+    row().w_full().child(clickable(
+        row()
+            .key("form-toggle")
+            .role("checkbox")
+            .label(label.to_string())
+            .checked(on)
+            .gap(CHECKBOX_GAP)
+            .center_y()
+            .child(boxed)
+            .child(
+                text(label.to_string())
+                    .font(TextStyle::new(MODAL_BODY_FONT, 400.0))
+                    .color(t.text_strong),
+            ),
+        t.hover_pane,
+        Some(|s: &mut State| {
+            if let Some(f) = &mut s.form {
+                f.on = !f.on;
+            }
+        }),
+    ))
+}
+
+/// Test seams: a form that sends its text on submit.
+#[cfg(feature = "test-support")]
+impl State {
+    /// Opens a demo form (with a toggle when `toggle`). Submit sends `OpenChannel(text)`, or
+    /// `OpenChannel("text+on")` with the toggle on, and closes the form.
+    pub fn open_demo_form(&mut self, toggle: bool, tx: &mut Tx) {
+        use slack_core::Command;
+        let spec = Spec {
+            title: "Create a channel".into(),
+            label: "Name".into(),
+            placeholder: "e.g. plan-budget".into(),
+            primary: "Create".into(),
+            toggle: toggle.then(|| "Make private".to_string()),
+            initial: String::new(),
+        };
+        let submit: Submit = Arc::new(move |s, _, text, on| {
+            let id = if on { format!("{text}+on") } else { text };
+            s.command(Command::OpenChannel(id));
+            s.close_form();
+        });
+        self.open_form(spec, submit, tx);
+    }
+
+    /// Shows `error` under the open form's field.
+    pub fn demo_form_error(&mut self, error: &str) {
+        self.set_form_error(Some(error.to_string()));
+    }
+
+    /// Whether a form is open.
+    pub fn form_open(&self) -> bool {
+        self.form.is_some()
+    }
+}

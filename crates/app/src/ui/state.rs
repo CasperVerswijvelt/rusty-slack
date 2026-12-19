@@ -35,8 +35,10 @@ pub struct WsUi {
     pub(super) msg_focus: Option<(Pane, String, String)>,
     /// The emoji picker, while one is open.
     pub(super) picker: Option<emoji_picker::Picker>,
-    /// The message whose More menu is open.
-    pub(super) menu: Option<(Pane, String)>,
+    /// The open popover menu (a message's More menu, later the row menus).
+    pub(super) menu: Option<menu::Menu>,
+    /// The open form modal: one text field, an optional toggle.
+    pub(super) form: Option<form_modal::Form>,
     /// The message the delete confirm asks about: `(list, channel, ts)`.
     pub(super) confirm_delete: Option<(Pane, String, String)>,
     /// The thread pane: right of the channel, opens with the thread and closes with it.
@@ -73,6 +75,7 @@ impl WsUi {
             msg_focus: None,
             picker: None,
             menu: None,
+            form: None,
             confirm_delete: None,
             // Closed until a thread opens. Dragging stops at the limits; the edge snaps to the
             // default (`thread_width_changed`).

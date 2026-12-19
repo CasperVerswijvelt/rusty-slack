@@ -52,3 +52,13 @@ pub(super) fn appear_now(content: El) -> El {
             Motion::fade(Motion::SHORT, Duration::ZERO),
         )
 }
+
+/// A pill that fades in and out over `Motion::SHORT` (a toast).
+pub(super) fn fade_in_out(content: El) -> El {
+    content
+        .transition(Transition::opacity())
+        .transition_opacity_motion(
+            Motion::fade(Motion::SHORT, Duration::ZERO),
+            Motion::fade(Motion::SHORT, Duration::ZERO),
+        )
+}

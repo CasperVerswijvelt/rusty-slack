@@ -1,0 +1,431 @@
+//! The generic popover menu. A caller builds a [`Menu`] (items, an anchor) and opens it with
+//! `State::open_menu`; this module draws it, runs its keys and closes it. One level of submenu
+//! opens to the side on hover or Right. A menu appears at once and fades out over `Motion::SHORT`.
+//!
+//! Keys: Up and Down move over the enabled items (wrapping), Enter runs the item, Right opens a
+//! submenu, Left closes it, Esc closes the menu. A pointer hover clears the key highlight.
+
+use super::{
+    Pane, State,
+    clickable::{DISABLED, clickable},
+    icons,
+    switcher::appear_now,
+    theme::*,
+};
+use rune::{Color, El, Key, KeyEvent, Mods, TextStyle, Tx, col, icon, row, spacer, text};
+use rune_kit::{FloatingPlacement, Placement};
+use std::sync::Arc;
+
+/// What an item does when picked.
+pub(super) type Action = Arc<dyn Fn(&mut State, &mut Tx)>;
+
+/// One row of a menu: an item, a separator or a submenu parent. Without an action (and without
+/// a submenu) an item is disabled.
+pub(super) struct Item {
+    key: String,
+    label: String,
+    hint: Option<String>,
+    danger: bool,
+    action: Option<Action>,
+    sub: Vec<Item>,
+    separator: bool,
+}
+
+impl Item {
+    /// A disabled item until [`Item::on`] gives it an action. `key` is its element key.
+    pub(super) fn new(key: impl Into<String>, label: impl Into<String>) -> Item {
+        Item {
+            key: key.into(),
+            label: label.into(),
+            hint: None,
+            danger: false,
+            action: None,
+            sub: Vec::new(),
+            separator: false,
+        }
+    }
+
+    pub(super) fn separator() -> Item {
+        Item {
+            separator: true,
+            ..Item::new("", "")
+        }
+    }
+
+    /// The shortcut hint at the right edge.
+    pub(super) fn hint(mut self, hint: impl Into<String>) -> Item {
+        self.hint = Some(hint.into());
+        self
+    }
+
+    /// Danger style (red label).
+    pub(super) fn danger(mut self) -> Item {
+        self.danger = true;
+        self
+    }
+
+    /// Runs `f` when picked; the menu closes first.
+    pub(super) fn on(mut self, f: impl Fn(&mut State, &mut Tx) + 'static) -> Item {
+        self.action = Some(Arc::new(f));
+        self
+    }
+
+    /// Makes the item open `items` to the side. One level only.
+    pub(super) fn submenu(mut self, items: Vec<Item>) -> Item {
+        self.sub = items;
+        self
+    }
+
+    fn enabled(&self) -> bool {
+        !self.separator && (self.action.is_some() || !self.sub.is_empty())
+    }
+}
+
+/// Where a menu sits.
+pub(super) enum Anchor {
+    /// Beside the element keyed `key`.
+    Element {
+        key: String,
+        placement: Placement,
+        gap: f32,
+    },
+    /// At a window point (a right click), kept inside the window.
+    #[allow(dead_code)] // The row menus of T8b.
+    Point(f32, f32),
+}
+
+/// An open menu and its highlight.
+pub(super) struct Menu {
+    key: String,
+    anchor: Anchor,
+    items: Vec<Item>,
+    /// The top-level item with the key highlight, or whose submenu is open.
+    hot: Option<usize>,
+    sub_open: bool,
+    sub_hot: Option<usize>,
+    /// The message the menu belongs to, so it closes with the message.
+    owner: Option<(Pane, String)>,
+}
+
+impl Menu {
+    /// `key` is the surface's element key.
+    pub(super) fn new(key: &str, anchor: Anchor, items: Vec<Item>) -> Menu {
+        Menu {
+            key: key.to_string(),
+            anchor,
+            items,
+            hot: None,
+            sub_open: false,
+            sub_hot: None,
+            owner: None,
+        }
+    }
+
+    pub(super) fn owned_by(mut self, pane: Pane, ts: &str) -> Menu {
+        self.owner = Some((pane, ts.to_string()));
+        self
+    }
+
+    /// The open menu belongs to message `ts` of `pane`.
+    pub(super) fn is_for(&self, pane: Pane, ts: &str) -> bool {
+        self.owner
+            .as_ref()
+            .is_some_and(|o| o.0 == pane && o.1 == ts)
+    }
+
+    /// The message the menu belongs to.
+    pub(super) fn owner(&self) -> Option<&(Pane, String)> {
+        self.owner.as_ref()
+    }
+
+    /// The list the keys move in: the open submenu, else the top level.
+    fn list(&self) -> &[Item] {
+        match self.hot.and_then(|h| self.items.get(h)) {
+            Some(parent) if self.sub_open => &parent.sub,
+            _ => &self.items,
+        }
+    }
+
+    fn cur(&self) -> Option<usize> {
+        if self.sub_open {
+            self.sub_hot
+        } else {
+            self.hot
+        }
+    }
+
+    fn set_cur(&mut self, i: Option<usize>) {
+        if self.sub_open {
+            self.sub_hot = i;
+        } else {
+            self.hot = i;
+        }
+    }
+
+    /// Up or Down: the next enabled item, wrapping.
+    fn step(&mut self, down: bool) {
+        let n = self.list().len();
+        let mut i = self.cur();
+        for _ in 0..n {
+            let next = match (i, down) {
+                (None, true) => 0,
+                (None, false) => n - 1,
+                (Some(i), true) => (i + 1) % n,
+                (Some(i), false) => (i + n - 1) % n,
+            };
+            i = Some(next);
+            if self.list()[next].enabled() {
+                self.set_cur(i);
+                return;
+            }
+        }
+    }
+
+    /// Opens the submenu of `top`, with its first enabled item highlighted when keys asked.
+    fn open_sub(&mut self, top: usize, by_key: bool) {
+        self.hot = Some(top);
+        self.sub_open = true;
+        self.sub_hot = None;
+        if by_key {
+            self.step(true);
+        }
+    }
+
+    fn item_at(&self, at: (usize, Option<usize>)) -> Option<&Item> {
+        let top = self.items.get(at.0)?;
+        match at.1 {
+            Some(j) => top.sub.get(j),
+            None => Some(top),
+        }
+    }
+}
+
+impl State {
+    /// Opens `menu`, replacing any open one.
+    pub(super) fn open_menu(&mut self, menu: Menu) {
+        self.menu = Some(menu);
+    }
+
+    /// The open menu belongs to message `ts` of `pane`.
+    pub(super) fn menu_is_for(&self, pane: Pane, ts: &str) -> bool {
+        self.menu.as_ref().is_some_and(|m| m.is_for(pane, ts))
+    }
+
+    /// A press on the item at `at` (top-level index, submenu index): a submenu parent opens its
+    /// submenu, any other enabled item closes the menu and runs.
+    fn menu_press(&mut self, at: (usize, Option<usize>), tx: &mut Tx) {
+        let Some(m) = self.menu.as_mut() else {
+            return;
+        };
+        let Some(item) = m.item_at(at) else {
+            return;
+        };
+        if at.1.is_none() && !item.sub.is_empty() {
+            m.open_sub(at.0, false);
+            return;
+        }
+        let Some(action) = item.action.clone() else {
+            return;
+        };
+        self.menu = None;
+        action(self, tx);
+    }
+
+    /// The pointer entered the item at `at`: a submenu parent opens, another top-level item
+    /// closes the submenu. Either way the key highlight goes.
+    fn menu_hover(&mut self, at: (usize, Option<usize>)) {
+        let Some(m) = self.menu.as_mut() else {
+            return;
+        };
+        match at {
+            (top, None) if !m.items[top].sub.is_empty() => m.open_sub(top, false),
+            (_, None) => {
+                m.hot = None;
+                m.sub_open = false;
+                m.sub_hot = None;
+            }
+            (_, Some(_)) => m.sub_hot = None,
+        }
+    }
+
+    /// A key while a menu is open. It takes the menu's keys, whatever has the focus.
+    pub(super) fn menu_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        let Some(m) = self.menu.as_mut() else {
+            return false;
+        };
+        if ev.mods != Mods::NONE {
+            return false;
+        }
+        match ev.key {
+            Key::Escape => self.menu = None,
+            Key::Down => m.step(true),
+            Key::Up => m.step(false),
+            Key::Right => {
+                if let Some(h) = m.hot.filter(|&h| !m.sub_open && !m.items[h].sub.is_empty()) {
+                    m.open_sub(h, true);
+                }
+            }
+            Key::Left => {
+                m.sub_open = false;
+                m.sub_hot = None;
+            }
+            Key::Enter => {
+                let at = match (m.hot, m.sub_open.then_some(m.sub_hot).flatten()) {
+                    (Some(h), sub) if !m.sub_open || sub.is_some() => Some((h, sub)),
+                    _ => None,
+                };
+                if let Some(at) = at {
+                    if at.1.is_none() && !m.items[at.0].sub.is_empty() {
+                        m.open_sub(at.0, true);
+                    } else {
+                        self.menu_press(at, tx);
+                    }
+                }
+            }
+            _ => return false,
+        }
+        // The highlight is the menu's own: no focus ring beside it.
+        if self.menu.is_some() {
+            tx.blur();
+        }
+        true
+    }
+}
+
+/// The menu and, beside its parent item, the open submenu.
+pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
+    let m = s.menu.as_ref()?;
+    let mut surface = surface(&m.key, t).children(
+        m.items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| item_el(item, (i, None), m.hot == Some(i), t)),
+    );
+    if let Some(parent) = m.hot.filter(|_| m.sub_open).map(|h| (h, &m.items[h])) {
+        let sub = self::surface(&format!("{}-sub", m.key), t).children(
+            parent
+                .1
+                .sub
+                .iter()
+                .enumerate()
+                .map(|(j, item)| item_el(item, (parent.0, Some(j)), m.sub_hot == Some(j), t)),
+        );
+        let placed = FloatingPlacement::new(Placement::RightStart)
+            .gap(MENU_GAP)
+            .apply(sub, &parent.1.key);
+        surface = surface.child(appear_now(placed));
+    }
+    // Esc and a press outside close it.
+    let surface = surface.modal(true, |s: &mut State| s.menu = None);
+    let placed = match &m.anchor {
+        Anchor::Element {
+            key,
+            placement,
+            gap,
+        } => FloatingPlacement::new(*placement)
+            .gap(*gap)
+            .apply(surface, key),
+        Anchor::Point(x, y) => FloatingPlacement::new(Placement::BottomStart)
+            .gap(0.0)
+            .apply_rect(surface, [*x, *y, 0.0, 0.0]),
+    };
+    Some(appear_now(placed))
+}
+
+fn surface(key: &str, t: &Theme) -> El {
+    col()
+        .key(key.to_string())
+        .role("menu")
+        .min_w(MENU_MIN_W)
+        .padding(MENU_PAD)
+        .radius(MENU_RADIUS)
+        .fill(t.popup_bg)
+        .border(TOOLBAR_RING, t.popup_ring)
+}
+
+fn item_el(item: &Item, at: (usize, Option<usize>), hot: bool, t: &Theme) -> El {
+    if item.separator {
+        return col()
+            .w_full()
+            .py(z(4.0))
+            .child(col().w_full().h(HAIRLINE).fill(t.divider));
+    }
+    let color = if item.danger { t.danger } else { t.text_strong };
+    let font = TextStyle::new(SIDEBAR_FONT, 400.0);
+    let mut line = row()
+        .key(item.key.clone())
+        .role("menuitem")
+        .w_full()
+        .h(MENU_ITEM_H)
+        .px(MENU_ITEM_PAD_X)
+        .gap(z(16.0))
+        .radius(MENU_ITEM_RADIUS)
+        .center_y()
+        .child(text(item.label.clone()).font(font).color(color));
+    if let Some(hint) = &item.hint {
+        line = line.child(spacer()).child(
+            text(hint.clone())
+                .font(TextStyle::new(SIDEBAR_FONT - z(1.0), 400.0))
+                .color(t.text_tertiary),
+        );
+    }
+    if !item.sub.is_empty() {
+        line = line
+            .child(spacer())
+            .child(icon(&icons::CHEVRON_RIGHT, z(12.0)).color(t.text_tertiary));
+    }
+    // The key highlight is the hover tint, held.
+    let hover = if hot {
+        line = line.fill(t.hover_pane);
+        Color::TRANSPARENT
+    } else {
+        t.hover_pane
+    };
+    if !item.enabled() {
+        return clickable(line, hover, DISABLED);
+    }
+    clickable(
+        line,
+        hover,
+        Some(move |s: &mut State, tx: &mut Tx| s.menu_press(at, tx)),
+    )
+    .on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
+        if inside {
+            s.menu_hover(at);
+        }
+    })
+}
+
+/// Test seams: a menu with a separator, a disabled item, a danger item and a submenu, whose
+/// actions send recognisable commands.
+#[cfg(feature = "test-support")]
+impl State {
+    /// Opens the demo menu at window point `at`.
+    pub fn open_demo_menu(&mut self, at: (f32, f32)) {
+        use slack_core::Command;
+        let send = |id: &'static str| {
+            move |s: &mut State, _: &mut Tx| s.command(Command::OpenChannel(id.to_string()))
+        };
+        let items = vec![
+            Item::new("demo-alpha", "Alpha")
+                .hint("Cmd+A")
+                .on(send("alpha")),
+            Item::separator(),
+            Item::new("demo-beta", "Beta"),
+            Item::new("demo-more", "More").submenu(vec![
+                Item::new("demo-sub-one", "Sub one").on(send("sub-one")),
+                Item::new("demo-sub-off", "Sub off"),
+                Item::new("demo-sub-two", "Sub two").on(send("sub-two")),
+            ]),
+            Item::new("demo-danger", "Delete")
+                .danger()
+                .on(send("delete")),
+        ];
+        self.open_menu(Menu::new("demo-menu", Anchor::Point(at.0, at.1), items));
+    }
+
+    /// Whether a menu is open.
+    pub fn menu_open(&self) -> bool {
+        self.menu.is_some()
+    }
+}

@@ -132,7 +132,7 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
         // Moves with the banner above it: same start, curve and duration.
         .frame_motion(Motion::size(Motion::MEDIUM)),
     );
-    c.children(composer)
+    c.children(composer).child(super::toast::slot(s, t))
 }
 
 /// A banner's button: its label and what it does.
@@ -373,10 +373,7 @@ pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
         .fill(Color::TRANSPARENT);
     let backdrop = if editing.is_some() {
         backdrop.fill(t.row_editing)
-    } else if s
-        .menu
-        .as_ref()
-        .is_some_and(|menu| menu.0 == pane && menu.1 == m.ts)
+    } else if s.menu_is_for(pane, &m.ts)
         || s.picker.as_ref().is_some_and(|p| p.is_for(pane, &m.ts))
         || s.is_message_focused(pane, &m.ts)
     {

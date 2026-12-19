@@ -68,6 +68,9 @@ const SCENES: &[(&str, Scene)] = &[
     ("theme-gray", |rt| theme(rt, "gray")),
     ("theme-moodindigo", |rt| theme(rt, "moodindigo")),
     ("theme-custom-yellow", |rt| custom_theme(rt, "#f2c744")),
+    ("menu-submenu", menu_submenu),
+    ("form-modal-error", form_modal_error),
+    ("toast-undo", toast_undo),
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
@@ -122,6 +125,8 @@ const WHOLE_WINDOW: &[&str] = &[
     "theme-gray",
     "theme-moodindigo",
     "theme-custom-yellow",
+    "menu-submenu",
+    "form-modal-error",
 ];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {
@@ -787,6 +792,45 @@ fn live_event(rt: &mut Runtime<State>) {
         rt.state.demo_tick();
     }
     wait(rt, "live events", |s| s.view_state().messages.len() > n);
+}
+
+/// The demo menu at a point, its submenu open (opened by keys: Down, Down, Right).
+fn menu_submenu(rt: &mut Runtime<State>) {
+    // The host wires the app's key handler; the scene runtime does not by default.
+    rt.on_key = Some(ui::on_key);
+    rt.state.open_demo_menu((520.0, 260.0));
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    for key in [Key::Down, Key::Down, Key::Right] {
+        rt.key(KeyEvent {
+            key,
+            mods: Mods::NONE,
+        });
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+/// The form modal with text typed, its toggle on and an error under the field.
+fn form_modal_error(rt: &mut Runtime<State>) {
+    rt.update(|s, tx| s.open_demo_form(true, tx));
+    rt.frame(1.0 / 60.0);
+    type_text(rt, "general");
+    rt.state
+        .demo_form_error("A channel with that name already exists.");
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.click("form-toggle");
+}
+
+/// A toast with an Undo.
+fn toast_undo(rt: &mut Runtime<State>) {
+    rt.state.edit_view(|v| {
+        v.toast = Some(slack_core::Toast {
+            text: "Moved #general to Later".into(),
+            undo: Some(slack_core::Command::Refresh),
+            seq: 1,
+        })
+    });
 }
 
 fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
