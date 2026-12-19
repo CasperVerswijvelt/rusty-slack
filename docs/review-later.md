@@ -318,6 +318,8 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 6 · #30 A failed sync runs again only when a Refresh (or another sync ask) came during it, once per ask, with its refetch of the open conversation; a failure alone never retries, a sign-out never · alt: retry with backoff · cost: a timer.
 - Phase 6 · #36 A sync works out its raises and the read state it keeps again under the lock that applies its convs: a wish or mark made during the fetch is neither raised nor overwritten · alt: decide before the store write · cost: none.
 - Phase 6 · #35 A fetch (counts or full sync) that started before a channel's read state last changed here (a mark, mark unread, Mark all read, Undo, a mark Slack took or refused) leaves that channel's read state alone; the next server value corrects it. A newer cursor that raises a queued Mark all read still applies; realtime `*_marked` events always apply. The record of changes is cleared past 1024 channels, so a fetch in flight then may show an older read state · alt: forward-only apply of stale values · cost: breaks Mark unread.
+- Phase 6 · #28 A move or star removes the channel from every section that lists it, also when it moves into the section it already shows in · alt: only the shown one (old) · cost: none.
+- Phase 6 · #28 The move still inserts into the target section when that section already lists the channel (one code path; Slack's handling of a repeat insert is unprobed) · alt: send only the removes · cost: one condition.
 
 ## Phase 5 live check
 

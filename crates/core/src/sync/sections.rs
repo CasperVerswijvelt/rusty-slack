@@ -356,9 +356,11 @@ fn move_with<S: SlackSource + 'static>(
             return;
         };
         let from = shown_in(list, &c);
+        // Already shown in `to` and listed nowhere else: nothing to do.
+        let only_to = listing(list, &channel).iter().all(|s| *s == to);
         if to.starts_with(PENDING)
             || !list.iter().any(|s| s.id == to)
-            || from.as_deref() == Some(&*to)
+            || (from.as_deref() == Some(&*to) && only_to)
         {
             return;
         }
@@ -374,7 +376,9 @@ fn move_with<S: SlackSource + 'static>(
     });
 }
 
-/// The bulkUpdate of a move made in the model; rolls it back and toasts on failure.
+/// The bulkUpdate of a move made in the model; rolls it back and toasts on failure. It
+/// removes the channel from every section that listed it (`before`), else from the built-in
+/// it showed in (`from`).
 async fn send_move<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
@@ -385,9 +389,18 @@ async fn send_move<S: SlackSource + 'static>(
     verb: &str,
 ) {
     let insert = [(to.clone(), vec![channel.clone()])];
-    let remove: Vec<_> = from
+    let sources = if before.is_empty() {
+        from.into_iter().collect()
+    } else {
+        before
+            .iter()
+            .filter(|s| **s != to && !s.starts_with(PENDING))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let remove: Vec<_> = sources
         .into_iter()
-        .map(|f| (f, vec![channel.clone()]))
+        .map(|s| (s, vec![channel.clone()]))
         .collect();
     let Err(e) = ctx.source.move_channels(&insert, &remove).await else {
         return;

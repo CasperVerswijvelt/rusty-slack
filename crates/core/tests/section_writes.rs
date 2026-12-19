@@ -43,6 +43,8 @@ struct Fake {
     gate: Option<Arc<Semaphore>>,
     calls: Arc<Mutex<Vec<Call>>>,
     realtime: Mutex<Option<Realtime>>,
+    /// The section list every fetch returns.
+    sections: Vec<ChannelSection>,
 }
 
 impl Fake {
@@ -228,21 +230,7 @@ impl SlackSource for Fake {
             return Err(slack_api::Error::Unsupported);
         }
         Ok(SectionsPage {
-            sections: vec![
-                api_sec("LST", "", ApiSectionKind::Stars, Some("LPR"), &["C1", "D1"]),
-                ChannelSection {
-                    emoji: "rocket".into(),
-                    ..api_sec(
-                        "LPR",
-                        "Projects",
-                        ApiSectionKind::Standard,
-                        Some("LCH"),
-                        &["C2"],
-                    )
-                },
-                api_sec("LCH", "", ApiSectionKind::Channels, Some("LDM"), &[]),
-                api_sec("LDM", "", ApiSectionKind::DirectMessages, None, &[]),
-            ],
+            sections: self.sections.clone(),
             next_cursor: None,
         })
     }
@@ -288,8 +276,51 @@ fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         gate: None,
         calls: Arc::default(),
         realtime: Mutex::new(Some(Realtime::from_channel(rx))),
+        sections: vec![
+            api_sec("LST", "", ApiSectionKind::Stars, Some("LPR"), &["C1", "D1"]),
+            ChannelSection {
+                emoji: "rocket".into(),
+                ..api_sec(
+                    "LPR",
+                    "Projects",
+                    ApiSectionKind::Standard,
+                    Some("LCH"),
+                    &["C2"],
+                )
+            },
+            api_sec("LCH", "", ApiSectionKind::Channels, Some("LDM"), &[]),
+            api_sec("LDM", "", ApiSectionKind::DirectMessages, None, &[]),
+        ],
     };
     (f, tx)
+}
+
+/// C2 listed in Projects and in Team after it, plus an empty Later section.
+fn two_listings(f: &mut Fake) {
+    f.sections[1].next_id = Some("LTM".into());
+    f.sections.insert(
+        2,
+        api_sec(
+            "LTM",
+            "Team",
+            ApiSectionKind::Standard,
+            Some("LLA"),
+            &["C2"],
+        ),
+    );
+    f.sections.insert(
+        3,
+        api_sec("LLA", "Later", ApiSectionKind::Standard, Some("LCH"), &[]),
+    );
+}
+
+/// How many sidebar rows show `id`.
+fn shown_count(v: &ViewState, id: &str) -> usize {
+    v.sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .filter(|r| r.id == id)
+        .count()
 }
 
 fn store() -> Store {
@@ -861,4 +892,87 @@ async fn demo_has_starred_and_projects_sections() {
     let v = core.view();
     assert_eq!(titles(&v), ["Starred", "Channels", "Direct messages"]);
     assert_eq!(v.sections[0].rows.len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn move_removes_channel_from_every_listing_section() {
+    let (mut f, gw) = fake();
+    two_listings(&mut f);
+    f.fail.store(true, Ordering::SeqCst);
+    let fail = f.fail.clone();
+    let r = start(f, gw).await;
+    assert_eq!(section_of(&r.core.view(), "C2").as_deref(), Some("LPR"));
+    // A refused move puts both listings back.
+    r.send(Command::MoveToSection {
+        channel: "C2".into(),
+        section: "LLA".into(),
+    });
+    let v = r.until(|v| v.toast.is_some()).await;
+    assert_eq!(section_of(&v, "C2").as_deref(), Some("LPR"));
+    fail.store(false, Ordering::SeqCst);
+    r.send(Command::MoveToSection {
+        channel: "C2".into(),
+        section: "LLA".into(),
+    });
+    let v = r
+        .until(|v| section_of(v, "C2").as_deref() == Some("LLA"))
+        .await;
+    assert_eq!(shown_count(&v, "C2"), 1);
+    r.settle().await;
+    let both = Call::Move {
+        insert: pairs(&[("LLA", &["C2"])]),
+        remove: pairs(&[("LPR", &["C2"]), ("LTM", &["C2"])]),
+    };
+    assert_eq!(r.calls(), [both.clone(), both]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn star_removes_channel_from_every_listing_section() {
+    let (mut f, gw) = fake();
+    two_listings(&mut f);
+    let r = start(f, gw).await;
+    r.send(Command::SetStarred {
+        channel: "C2".into(),
+        starred: true,
+    });
+    let v = r
+        .until(|v| section_of(v, "C2").as_deref() == Some("LST"))
+        .await;
+    assert_eq!(shown_count(&v, "C2"), 1);
+    r.settle().await;
+    assert_eq!(
+        r.calls(),
+        [Call::Move {
+            insert: pairs(&[("LST", &["C2"])]),
+            remove: pairs(&[("LPR", &["C2"]), ("LTM", &["C2"])]),
+        }]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn move_to_shown_section_removes_other_listing() {
+    let (mut f, gw) = fake();
+    two_listings(&mut f);
+    let r = start(f, gw).await;
+    // C2 shows in Projects, Team lists it too.
+    r.send(Command::MoveToSection {
+        channel: "C2".into(),
+        section: "LPR".into(),
+    });
+    r.settle().await;
+    assert_eq!(
+        r.calls(),
+        [Call::Move {
+            insert: pairs(&[("LPR", &["C2"])]),
+            remove: pairs(&[("LTM", &["C2"])]),
+        }]
+    );
+    assert_eq!(section_of(&r.core.view(), "C2").as_deref(), Some("LPR"));
+    // Listed only there now: a second move sends nothing.
+    r.send(Command::MoveToSection {
+        channel: "C2".into(),
+        section: "LPR".into(),
+    });
+    r.settle().await;
+    assert_eq!(r.calls().len(), 1);
 }
