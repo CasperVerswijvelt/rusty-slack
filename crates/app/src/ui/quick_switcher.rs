@@ -7,7 +7,7 @@ use rune::{
     Color, El, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon,
     rich, row, text, text_input,
 };
-use slack_core::{Command, JUMP_LIMIT, JumpKind, JumpRow, initial, jump_results};
+use slack_core::{Command, JUMP_LIMIT, JumpKind, JumpRow, jump_results};
 
 /// Key of the query field: focused on open.
 pub(super) const INPUT_KEY: &str = "quick-switcher-input";
@@ -200,7 +200,7 @@ fn result_row(s: &State, t: &Theme, r: &JumpRow, selected: bool) -> El {
         JumpKind::Dm | JumpKind::GroupDm => avatar::tile(
             s,
             r.item.avatar.as_ref(),
-            initial(&r.item.label),
+            r.item.tile.clone(),
             GLYPH,
             z(3.0),
             11.0,

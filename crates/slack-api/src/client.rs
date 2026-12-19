@@ -118,6 +118,7 @@ impl Client {
     ///
     /// # Panics
     /// If the API base is not loopback.
+    #[cfg(feature = "test-support")]
     #[doc(hidden)]
     pub fn with_media_http(mut self, http: reqwest::Client) -> Self {
         assert!(self.loopback, "media override needs a loopback API base");

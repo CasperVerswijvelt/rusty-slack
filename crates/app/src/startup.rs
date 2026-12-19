@@ -2,34 +2,131 @@
 
 use std::ffi::OsString;
 
-/// Rune's headless flags (`--snap` and friends): they render without a window.
-const HEADLESS_FLAGS: &[&str] = &[
+/// Every flag Rune's tooling parser reads (`rune-host/src/app/flags.rs` at the pinned rev,
+/// including the `hot` ones), plus its `-h` alias. A test checks it against `rune::tooling::flags()`.
+/// A run with any of them is headless or drives the app from outside: demo data only.
+const TOOLING_FLAGS: &[&str] = &[
+    "--hot",
+    "--snap-on-patch",
+    "--hot-control",
     "--snap",
-    "--tree",
+    "--plan",
+    "--scene",
+    "--stage-only",
+    "--seekable",
+    "--video-fps",
+    "--until-idle",
+    "--max-duration",
+    "--clip-out",
+    "--json",
+    "--list-stories",
+    "--inspect-socket",
+    "--inspect-background",
+    "--list-scenes",
+    "--playground",
+    "--variant",
+    "--whole-window",
+    "--settle",
+    "--at",
+    "--size",
+    "--stage",
+    "--scale",
+    "--theme",
+    "--prefer",
+    "--text-scale",
+    "--scroll-bars",
+    "--font-smoothing",
     "--script",
-    "--trace",
-    "--strip",
-    "--video",
     "--frames",
-    "--html",
+    "--start",
+    "--fps",
+    "--shutter",
+    "--out",
+    "--video",
+    "--codec",
+    "--prores",
+    "--crf",
+    "--bitrate",
+    "--duration",
+    "--keys",
+    "--keys-theme",
+    "--pointer",
     "--desktop",
+    "--strip",
+    "--crop",
+    "--every",
+    "--cols",
+    "--tree",
+    "--tree-at",
+    "--html",
+    "--html-widths",
+    "--html-template",
+    "--trace",
+    "--trace-all",
+    "--native",
+    "--realtime",
+    "--window-script",
+    "--first-pixels",
+    "--window",
+    "--list-windows",
+    "--chrome",
+    "--cpu-boot",
+    "--cpu-boot-threads",
+    "--help",
+    "-h",
 ];
 
-/// Whether this run uses generated demo data: `--demo`, or `RUSTY_SLACK_DEMO=1` (what
-/// `scripts/run --demo` sets). A headless run without demo data is refused: it would read the
-/// Keychain.
-pub fn demo_selected(
+/// Environment variables Rune's tooling reads to open its inspect socket.
+const INSPECT_ENV: &[&str] = &["RUNE_INSPECT_SOCKET", "RUNE_INSPECT_BACKGROUND"];
+
+/// Whether this build parses Rune's tooling flags: debug builds, and release builds with the
+/// `snap` feature. Without it Rune ignores them and would open a window.
+const TOOLING_BUILT: bool = cfg!(any(debug_assertions, feature = "snap"));
+
+/// How this run starts, decided once in `main` and passed down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RunMode {
+    /// Generated demo data instead of the real account.
+    pub demo: bool,
+    /// A Rune tooling run (`--snap` and friends): no real settings, notifications or downloads.
+    pub headless: bool,
+}
+
+/// The run mode from the environment and arguments: demo is `--demo` or `RUSTY_SLACK_DEMO=1`.
+/// Tooling flags and `RUNE_INSPECT_*` variables are refused without demo data (a socket could
+/// drive a signed-in session, a snap would read the Keychain), in every build.
+pub fn run_mode(
     env: impl Fn(&str) -> Option<OsString>,
     args: &[String],
-) -> Result<bool, String> {
+) -> Result<RunMode, String> {
+    run_mode_for(env, args, TOOLING_BUILT)
+}
+
+fn run_mode_for(
+    env: impl Fn(&str) -> Option<OsString>,
+    args: &[String],
+    tooling_built: bool,
+) -> Result<RunMode, String> {
     let demo =
         args.iter().any(|a| a == "--demo") || env("RUSTY_SLACK_DEMO").is_some_and(|v| v == "1");
-    match args.iter().find(|a| HEADLESS_FLAGS.contains(&a.as_str())) {
-        Some(flag) if !demo => Err(format!(
-            "{flag} runs on demo data only: add --demo (or RUSTY_SLACK_DEMO=1). It never reads the Keychain."
-        )),
-        _ => Ok(demo),
+    let flag = args.iter().find(|a| TOOLING_FLAGS.contains(&a.as_str()));
+    let inspect_env = INSPECT_ENV.iter().find(|k| env(k).is_some());
+    if !demo && let Some(what) = flag.map(String::as_str).or(inspect_env.copied()) {
+        return Err(format!(
+            "{what} runs on demo data only: add --demo (or RUSTY_SLACK_DEMO=1). It never reads the Keychain."
+        ));
     }
+    if let Some(flag) = flag
+        && !tooling_built
+    {
+        return Err(format!(
+            "{flag} needs a build with the `snap` feature: cargo build --release -p rusty-slack --features snap"
+        ));
+    }
+    Ok(RunMode {
+        demo,
+        headless: flag.is_some(),
+    })
 }
 
 #[cfg(test)]
@@ -42,6 +139,15 @@ mod tests {
                 .then(|| demo.map(OsString::from))
                 .flatten()
         }
+    }
+    fn env_with(key: &'static str) -> impl Fn(&str) -> Option<OsString> {
+        move |k| (k == key).then(|| OsString::from("/tmp/x.sock"))
+    }
+    fn demo_selected(
+        env: impl Fn(&str) -> Option<OsString>,
+        args: &[String],
+    ) -> Result<bool, String> {
+        run_mode_for(env, args, true).map(|m| m.demo)
     }
     fn args(a: &[&str]) -> Vec<String> {
         std::iter::once("rusty-slack")
@@ -70,5 +176,67 @@ mod tests {
         assert_eq!(demo_selected(env(Some("1")), &args(&snap)), Ok(true));
         let flagged = ["--demo", "--snap", "a.png"];
         assert_eq!(demo_selected(env(None), &args(&flagged)), Ok(true));
+    }
+
+    #[test]
+    fn inspect_socket_needs_demo() {
+        let a = args(&["--inspect-socket", "x.sock"]);
+        assert!(
+            demo_selected(env(None), &a)
+                .unwrap_err()
+                .contains("--inspect-socket")
+        );
+        assert!(demo_selected(env(None), &args(&["--inspect-background"])).is_err());
+        let with_demo = args(&["--demo", "--inspect-socket", "x.sock"]);
+        assert_eq!(demo_selected(env(None), &with_demo), Ok(true));
+    }
+
+    #[test]
+    fn inspect_env_needs_demo() {
+        for key in INSPECT_ENV {
+            let err = demo_selected(env_with(key), &args(&[])).unwrap_err();
+            assert!(err.contains(key));
+            let both = |k: &str| (k == *key || k == "RUSTY_SLACK_DEMO").then(|| "1".into());
+            assert_eq!(demo_selected(both, &args(&[])), Ok(true));
+        }
+    }
+
+    #[test]
+    fn window_script_needs_demo() {
+        let a = args(&["--window-script", "s.json"]);
+        assert!(
+            demo_selected(env(None), &a)
+                .unwrap_err()
+                .contains("--window-script")
+        );
+        for flag in ["--realtime", "--native", "--playground", "-h"] {
+            assert!(demo_selected(env(None), &args(&[flag])).is_err(), "{flag}");
+        }
+    }
+
+    #[test]
+    fn tooling_flags_cover_rune() {
+        for f in rune::tooling::flags() {
+            assert!(TOOLING_FLAGS.contains(&f.name), "{}", f.name);
+            if let Some(short) = f.short {
+                assert!(TOOLING_FLAGS.contains(&short), "{short}");
+            }
+        }
+    }
+
+    #[test]
+    fn release_without_snap_feature_refuses_tooling() {
+        let a = args(&["--demo", "--snap", "a.png"]);
+        let err = run_mode_for(env(None), &a, false).unwrap_err();
+        assert!(err.contains("`snap` feature"));
+        assert!(run_mode_for(env(None), &args(&["--demo"]), false).is_ok());
+    }
+
+    #[test]
+    fn headless_only_with_tooling_flags() {
+        let plain = run_mode_for(env(None), &args(&["--demo"]), true).unwrap();
+        assert!(plain.demo && !plain.headless);
+        let snap = run_mode_for(env(None), &args(&["--demo", "--snap", "a.png"]), true).unwrap();
+        assert!(snap.headless);
     }
 }

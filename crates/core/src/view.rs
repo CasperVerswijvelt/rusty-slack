@@ -30,6 +30,17 @@ pub struct ChannelRow {
     pub member_count: u32,
 }
 
+impl ChannelRow {
+    /// The text on a direct message's avatar tile when it has no picture: a group DM counts its
+    /// people (you included), a person shows their initial.
+    pub fn tile_label(&self) -> String {
+        match self.kind {
+            ChannelKind::Mpim => self.member_count.to_string(),
+            _ => initial(&self.name),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct SidebarSection {
     pub title: String,
@@ -554,6 +565,23 @@ mod tests {
     fn reply_label_pluralises() {
         assert_eq!(reply_label(1), "1 reply");
         assert_eq!(reply_label(4), "4 replies");
+    }
+
+    #[test]
+    fn group_dm_tile_label() {
+        let mut r = ChannelRow {
+            id: "G1".into(),
+            name: "ada, bo".into(),
+            kind: ChannelKind::Mpim,
+            unread: false,
+            mentions: 0,
+            avatar: None,
+            has_draft: false,
+            member_count: 3,
+        };
+        assert_eq!(r.tile_label(), "3");
+        r.kind = ChannelKind::Im;
+        assert_eq!(r.tile_label(), "A");
     }
 
     #[test]

@@ -22,6 +22,7 @@ pub mod theme;
 mod thread;
 
 use crate::notify::{NoopNotifier, Notifier};
+use crate::startup::RunMode;
 use rune::{
     AppHandle, Cx, El, Image, ImageCache, Key, KeyEvent, Mods, TextEdit, Tx, Waker, col, row,
 };
@@ -201,10 +202,9 @@ impl State {
         tz: chrono_tz::Tz,
     ) -> State {
         let mut s = State::new(app, None, tz);
-        // A snap always renders at 100%, whatever zoom is saved.
-        if !std::env::args().any(|a| a == "--snap") {
-            s.settings = Settings::load(&data_dir);
-        }
+        // Only a real-account run gets here: a headless run is demo only (`startup::run_mode`),
+        // so it never reads the saved settings.
+        s.settings = Settings::load(&data_dir);
         s.settings_dir = Some(data_dir.clone());
         let core = Core::launch(data_dir, sessions, tz, downloads_dir(), s.wake());
         s.set_core(core);
@@ -911,11 +911,11 @@ impl State {
     }
 }
 
-/// Where the demo saves files: the Downloads folder when a person runs it (no arguments), none
-/// under Claude Code, in a headless run (`--snap` and the like) or in tests, which never reach it.
-pub fn demo_downloads() -> Option<PathBuf> {
-    let headless = std::env::var_os("CLAUDECODE").is_some() || std::env::args().len() > 1;
-    (!headless).then(downloads_dir).flatten()
+/// Where the demo saves files: the Downloads folder when a person runs it, none under Claude Code
+/// or in a headless run (`--snap` and the like). Tests never reach it.
+pub fn demo_downloads(mode: RunMode) -> Option<PathBuf> {
+    let agent = std::env::var_os("CLAUDECODE").is_some();
+    (!agent && !mode.headless).then(downloads_dir).flatten()
 }
 
 /// The user's Downloads folder.

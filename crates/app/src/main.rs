@@ -6,16 +6,17 @@ use slack_auth::KeychainStore;
 use slack_core::Source;
 
 fn main() {
-    let demo = match startup::demo_selected(
+    let mode = match startup::run_mode(
         |k| std::env::var_os(k),
         &std::env::args().collect::<Vec<_>>(),
     ) {
-        Ok(demo) => demo,
+        Ok(mode) => mode,
         Err(e) => {
             eprintln!("rusty-slack: {e}");
             std::process::exit(2);
         }
     };
+    let demo = mode.demo;
     // Simulated demo events: on unless "0".
     let live = std::env::var_os("RUSTY_SLACK_DEMO_LIVE").is_none_or(|v| v != "0");
     let app = App::new(AppSpec {
@@ -29,14 +30,13 @@ fn main() {
     app.init(move || {
         let tz = system_tz();
         // The only place the real notifier can be built (never in tests or under Claude Code).
-        let args: Vec<String> = std::env::args().collect();
-        let notifier = notify::notifier_for(|k| std::env::var_os(k), &args, handle.clone());
+        let notifier = notify::notifier_for(|k| std::env::var_os(k), mode, handle.clone());
         let mut state = match KeychainStore::new() {
             _ if demo => ui::State::with_downloads(
                 handle,
                 Some(Source::Demo { live }),
                 tz,
-                ui::demo_downloads(),
+                ui::demo_downloads(mode),
             ),
             Ok(store) => ui::State::launch(handle, store.data_dir().to_path_buf(), store, tz),
             // No data directory: the sign-in screen.

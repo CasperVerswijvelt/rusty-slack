@@ -308,10 +308,11 @@ pub const PICKER_TAB_ICON: f32 = z(14.4);
 pub const PICKER_ROW_H: f32 = PICKER_CELL_H + PICKER_CELL_GAP;
 /// Section header (derived): a row tall, 10.4 bold.
 pub const PICKER_HEADER_FONT: f32 = z(10.4);
-/// Footer with the hovered name: 48 (Slack's 60 at 80%), emoji 16 (20 at 100%).
 /// Placeholder box of a custom emoji that has not loaded.
 pub const PICKER_PLACEHOLDER_RADIUS: f32 = z(3.2);
+/// Footer with the hovered name: 48 tall (Slack's 60 at 80%).
 pub const PICKER_FOOTER_H: f32 = z(48.0);
+/// Footer emoji: 16 (20 at 100%).
 pub const PICKER_FOOTER_EMOJI: f32 = z(16.0);
 
 /// Opacity of a pending (sending) message row (derived: Slack dims it by about half).

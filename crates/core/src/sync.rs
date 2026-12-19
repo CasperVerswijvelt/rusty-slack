@@ -201,6 +201,7 @@ impl ViewState {
                     ChannelKind::Mpim => JumpKind::GroupDm,
                 },
                 avatar: r.avatar.clone(),
+                tile: r.tile_label(),
                 unread: r.unread,
             })
             .collect()

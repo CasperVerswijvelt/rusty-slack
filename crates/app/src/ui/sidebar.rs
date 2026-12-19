@@ -2,7 +2,7 @@
 
 use super::{State, avatar, clickable::clickable, icons, theme::*};
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
-use slack_core::{ChannelKind, ChannelRow, SidebarSection, Status, badge_text, initial};
+use slack_core::{ChannelKind, ChannelRow, SidebarSection, Status, badge_text};
 
 const PLACEHOLDER_ROWS: usize = 10;
 
@@ -120,11 +120,7 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
             .color(color),
         ChannelKind::PrivateChannel => icon(&icons::LOCK, glyph_size).color(color),
         ChannelKind::Im | ChannelKind::Mpim => {
-            // A group DM's tile counts its people.
-            let label = match r.kind {
-                ChannelKind::Mpim => r.member_count.to_string(),
-                _ => initial(&r.name),
-            };
+            let label = r.tile_label();
             let colors = if selected {
                 (t.sidebar_selected_text, t.rail_selected_tile)
             } else {

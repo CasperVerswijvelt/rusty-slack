@@ -32,6 +32,8 @@ pub struct JumpItem {
     pub label: String,
     pub kind: JumpKind,
     pub avatar: Option<MediaKey>,
+    /// The avatar tile's text when there is no picture (`ChannelRow::tile_label`).
+    pub tile: String,
     pub unread: bool,
 }
 
@@ -158,6 +160,7 @@ mod tests {
             label: label.into(),
             kind: JumpKind::Channel,
             avatar: None,
+            tile: String::new(),
             unread: false,
         }
     }

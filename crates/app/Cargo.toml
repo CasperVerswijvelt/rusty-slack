@@ -8,11 +8,12 @@ publish.workspace = true
 [features]
 # State helpers only tests use. Enabled by the dev-dependencies.
 test-support = []
+# Release builds with Rune's tooling (`--snap` and the other headless flags, an inspect socket).
+# Off by default: a shipped build must not serve a socket that drives a signed-in session.
+snap = ["rune/tooling"]
 
 [dependencies]
-# `tooling`: release builds keep `--snap` and the other headless flags (without it Rune ignores
-# them and opens a window).
-rune = { workspace = true, features = ["tooling"] }
+rune.workspace = true
 rune-kit.workspace = true
 rune-notify.workspace = true
 slack-core.workspace = true

@@ -2,6 +2,7 @@
 //! under Claude Code, in a snap, in tests and in a headless run the sink is a no-op (the first
 //! real post raises the macOS permission prompt).
 
+use crate::startup::RunMode;
 use crate::ui::State;
 use rune::AppHandle;
 use slack_core::Notification;
@@ -88,12 +89,12 @@ impl Notifier for RealNotifier {
     }
 }
 
-/// Whether this run may post to the system: `CLAUDECODE` unset, no `--snap`, `RUNE_NOTIFY` not
-/// `memory`, and Rune not headless.
-pub fn real_allowed(env: impl Fn(&str) -> Option<OsString>, args: &[String]) -> bool {
+/// Whether this run may post to the system: `CLAUDECODE` unset, not a headless run, `RUNE_NOTIFY`
+/// not `memory`, and Rune not headless.
+pub fn real_allowed(env: impl Fn(&str) -> Option<OsString>, mode: RunMode) -> bool {
     env("CLAUDECODE").is_none()
         && !env("RUNE_NOTIFY").is_some_and(|v| v == "memory")
-        && !args.iter().any(|a| a == "--snap")
+        && !mode.headless
         && !rune_notify::is_headless()
 }
 
@@ -101,11 +102,11 @@ pub fn real_allowed(env: impl Fn(&str) -> Option<OsString>, args: &[String]) -> 
 /// deliver clicks to; otherwise a no-op.
 pub fn notifier_for(
     env: impl Fn(&str) -> Option<OsString>,
-    args: &[String],
+    mode: RunMode,
     app: Option<AppHandle<State>>,
 ) -> Arc<dyn Notifier> {
     match app {
-        Some(app) if real_allowed(env, args) => Arc::new(RealNotifier::new(app)),
+        Some(app) if real_allowed(env, mode) => Arc::new(RealNotifier::new(app)),
         _ => Arc::new(NoopNotifier),
     }
 }
@@ -123,13 +124,20 @@ mod tests {
 
     #[test]
     fn notifier_is_noop_under_claude_code() {
-        let none: [String; 0] = [];
-        assert!(real_allowed(env(&[]), &none));
-        assert!(!real_allowed(env(&["CLAUDECODE"]), &none));
-        assert!(!real_allowed(env(&["RUNE_NOTIFY"]), &none));
-        assert!(!real_allowed(env(&[]), &["--snap".to_string()]));
+        let none = RunMode {
+            demo: false,
+            headless: false,
+        };
+        let snap = RunMode {
+            headless: true,
+            ..none
+        };
+        assert!(real_allowed(env(&[]), none));
+        assert!(!real_allowed(env(&["CLAUDECODE"]), none));
+        assert!(!real_allowed(env(&["RUNE_NOTIFY"]), none));
+        assert!(!real_allowed(env(&[]), snap));
         // Without a window handle, or when not allowed, nothing real is built.
-        assert!(!notifier_for(env(&[]), &none, None).is_real());
-        assert!(!notifier_for(env(&["CLAUDECODE"]), &none, None).is_real());
+        assert!(!notifier_for(env(&[]), none, None).is_real());
+        assert!(!notifier_for(env(&["CLAUDECODE"]), none, None).is_real());
     }
 }

@@ -169,6 +169,11 @@ Review log · T8: round 1 grade D, all fixed in 4c828ea; round 2 verified all fi
 - [x] done
 Reported by the coordinator (README work on main, ad543ea): a release binary run with `--snap` and `RUSTY_SLACK_DEMO=1` hung, wrote no PNG, and may have opened a window. Diagnose to the cause and fix: a snap finishes headless in release too, never opens a window. Test: a release-mode snap run in the fast gate or a test that pins the cause. Done together with the T8 review fix wave.
 
+Closing review round 1 (1182cd6..bf31352): correctness 1 blocker (release `tooling` lets `--inspect-socket`, `--window-script`, `RUNE_INSPECT_SOCKET` etc. drive a real signed-in session; guard only knew capture flags) + 1 minor (`demo_downloads` treats `--demo` as headless); architecture A- with 5 minors (theme.rs picker doc comments misplaced; `Client::with_media_http` seam not behind a feature; headless detection in four places; group DM tile label decided in two app files; app-side media retry clock duplicates core's). Fix wave open.
+- Closing fix default · `tooling` is off in default release builds; an app cargo feature `snap` turns it on for release snaps and the bench; release `--snap` without it fails fast with a clear message. The startup guard refuses every Rune tooling flag and `RUNE_INSPECT_*` env without demo, in all builds · alt: tooling always on in release with a full guard · cost: one feature flag.
+- Closing fix default · App media retry clock left as is, filed as a follow-up issue (a refactor of `ui/media.rs`, which needed three fix rounds in T4a).
+- Closing fix · The guard refuses every flag in Rune's tooling table (listed in `startup.rs`, a test checks it against `rune::tooling::flags()`), so `--theme`, `--help` and the like also need `--demo`; any such flag makes the run headless (no notifications, no downloads folder). `State::launch` no longer checks `--snap`: a headless run is demo only and never reaches it. The scroll bench runs without the `snap` feature (it uses the headless Runtime, not the flags).
+
 ### T9 docs and close
 - [ ] done
 `docs/review-later.md`: `## Phase 2 defaults` (one line per ruling plus implementer defaults) and phase 2 live-check steps; follow-up issues (mute flag, any others) via `gh issue create`; delete this plan file. Done by the last fix wave's implementer together with landing.
