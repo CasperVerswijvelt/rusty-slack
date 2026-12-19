@@ -179,6 +179,8 @@ pub struct State {
     /// The read-position reports (`ViewedLatest`, `ScrolledAway`), kept apart so a test of
     /// something else is not bothered by the list's own reports.
     sent_reads: Vec<Command>,
+    /// The `Typing` frames, kept apart for the same reason: every edit sends one.
+    sent_typing: Vec<Command>,
     /// The `WindowFocus` values sent per workspace team, when a test asked for the record.
     focus_sent: RefCell<Option<Vec<(String, bool)>>>,
     /// The window is the active one. Rune reports changes; until it does, it counts as focused.
@@ -257,6 +259,7 @@ impl State {
             sent: None,
             media_sent: RefCell::new(None),
             sent_reads: Vec::new(),
+            sent_typing: Vec::new(),
             focus_sent: RefCell::new(None),
             window_focused: true,
             taking_hidden: false,
@@ -675,6 +678,14 @@ impl State {
         }
     }
 
+    /// Your avatar and presence at the bottom of the rail.
+    fn self_tile(&self) -> rail::SelfTile {
+        rail::SelfTile {
+            avatar: self.view.self_avatar.as_ref().and_then(|k| self.image(k)),
+            presence: self.view.self_presence,
+        }
+    }
+
     /// What every tile draws, in rail order.
     fn tiles(&self) -> Vec<rail::TileData> {
         (0..self.workspaces.len())
@@ -965,8 +976,11 @@ impl State {
             Command::ViewedLatest { .. } | Command::ScrolledAway { .. }
         );
         let draft = matches!(cmd, Command::SaveDraft { .. });
+        let typing = matches!(cmd, Command::Typing { .. });
         if let Some(sent) = &mut self.sent {
-            if draft {
+            if typing {
+                self.sent_typing.push(cmd);
+            } else if draft {
                 self.sent_drafts.push(cmd);
             } else if reads {
                 self.sent_reads.push(cmd);
@@ -1005,6 +1019,23 @@ impl State {
                 key: id.to_string(),
                 text,
             });
+        }
+    }
+
+    /// A composer was edited: with text in it, tells the core you are typing (it throttles).
+    fn typing_edited(&mut self, pane: Pane, id: &str) {
+        if self.composers.get(id).is_none_or(|e| e.text.is_empty()) {
+            return;
+        }
+        let (channel, thread_ts) = match pane {
+            Pane::Channel => (self.view.selected.clone(), None),
+            Pane::Thread => match self.thread_shown() {
+                Some(t) => (Some(t.channel.clone()), Some(t.root_ts.clone())),
+                None => return,
+            },
+        };
+        if let Some(channel) = channel {
+            self.command(Command::Typing { channel, thread_ts });
         }
     }
 
@@ -1313,8 +1344,14 @@ impl State {
         &self.sent_reads
     }
 
+    /// The `Typing` commands recorded since [`State::record_commands`].
+    #[cfg(feature = "test-support")]
+    pub fn sent_typing(&self) -> &[Command] {
+        &self.sent_typing
+    }
+
     /// The commands recorded since [`State::record_commands`], except the read-position
-    /// reports ([`State::sent_reads`]).
+    /// reports ([`State::sent_reads`]) and typing ([`State::sent_typing`]).
     #[cfg(feature = "test-support")]
     pub fn sent_commands(&self) -> &[Command] {
         self.sent.as_deref().unwrap_or_default()
@@ -1567,7 +1604,13 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .child(rail::view(&s.tiles(), s.active, s.can_add_workspace(), t))
+                .child(rail::view(
+                    &s.tiles(),
+                    s.active,
+                    s.can_add_workspace(),
+                    &s.self_tile(),
+                    t,
+                ))
                 .child(split),
         );
     root(

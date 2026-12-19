@@ -156,7 +156,7 @@ Interfaces: `State { workspaces: Vec<Workspace>, active: usize, .. }`, `Workspac
 - Demo shows both demo workspaces.
 Tests: `demo_shows_two_workspace_tiles`, `cmd_number_switches_workspace`, `ctrl_tab_cycles_workspaces`, `other_workspace_unread_shows_dot`, `sign_out_removes_tile_and_activates_next`, `notification_click_switches_workspace`, `add_workspace_disabled_in_demo`, `signin_failure_text_is_plain`.
 
-### [ ] T8 app: presence, typing, mute, self-mention
+### [x] T8 app: presence, typing, mute, self-mention
 Depends: T7.
 Files: `crates/app/src/ui/sidebar.rs`, `avatar.rs`, `rail.rs`, `messages.rs`, `composer.rs`, `thread.rs`, `quick_switcher.rs`, `theme.rs`, app tests.
 - Presence dot: sidebar DM avatars (dot 7 incl. a 1.5 ring in the sidebar colour at the avatar's bottom right; active filled `presence_active`, away a hollow ring in the sidebar text colour), DM header, switcher DM rows, rail self avatar (29 x 29 at the bottom, dot 9).
@@ -254,6 +254,9 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T5b: mute is cached in a `muted` table (schema 8, every cache resets once), so the cached sidebar shows it before the first sync. Alt: memory only. Cost: a muted row shows bold until sync.
 - T5b: an `im_close` for the open conversation keeps its row until another conversation opens. Alt: hide at once. Cost: the header title would go blank.
 - T5b: demo mutes #random (unread, 3 mentions) in the main workspace and #lab-notes in Northwind, through `Profile.muted` outside the pinned data.
+- T8: `ChannelMention` also gets the link tint (not yellow): it is not about you. `@here`, `@channel` and `@everyone` are plain text in core today (no span), so they show no tint at all. Alt: a broadcast span with the yellow tint. Cost: a core span kind.
+- T8: the main demo's #firehose gets one mention of you near its end (pin digest updated), so the default view shows both mention kinds. Typing shows in demo only on the live ticker; the scene snap `presence-typing` shows it.
+- T8: the rail self avatar has no initial (core has no own name): a plain tile until the image loads. The DM header dot sits left of the title, 9 across, with no gutter ring. Test builds record `Typing` in `State::sent_typing()`, apart from `sent_commands()`.
 
 ## Rulings and notes
 

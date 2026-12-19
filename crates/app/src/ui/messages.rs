@@ -39,6 +39,20 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
                 .h(CHANNEL_HEADER_H)
                 .center_y()
                 .pl(CHANNEL_TITLE_INSET)
+                .gap(z(6.0))
+                .children(
+                    v.selected_presence
+                        .zip(v.selected.as_deref())
+                        .map(|(p, id)| {
+                            let d = avatar::Dot {
+                                size: HEADER_DOT,
+                                ring: 0.0,
+                                ring_color: t.pane_bg,
+                                away_ink: t.text_secondary,
+                            };
+                            avatar::dot(&format!("header-{id}"), p, d, t)
+                        }),
+                )
                 .child(
                     text(v.channel_title.clone())
                         .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))
@@ -640,8 +654,18 @@ fn content(s: &State, m: &MessageRow, t: &Theme) -> Vec<El> {
                         .hover(LinkPaint::new().underline(c)),
                 );
             }
-            Span::UserMention { name, .. } => mention(&mut cur, format!("@{name}"), t),
-            Span::ChannelMention { name, .. } => mention(&mut cur, format!("#{name}"), t),
+            // Yours keeps the yellow highlight; anyone else's gets the link tint.
+            Span::UserMention { name, is_self, .. } => {
+                let bg = if *is_self {
+                    t.highlight_yellow
+                } else {
+                    t.mention_tint
+                };
+                mention(&mut cur, format!("@{name}"), bg, t)
+            }
+            Span::ChannelMention { name, .. } => {
+                mention(&mut cur, format!("#{name}"), t.mention_tint, t)
+            }
             Span::Emoji(e) => match reactions::custom_pixels(s, e) {
                 Some(px) => {
                     let name = format!(":{}:", e.name);
@@ -665,8 +689,8 @@ fn content(s: &State, m: &MessageRow, t: &Theme) -> Vec<El> {
     out
 }
 
-fn mention(cur: &mut Inline, label: String, t: &Theme) {
-    let (c, bg) = (t.link, t.highlight_yellow);
+fn mention(cur: &mut Inline, label: String, bg: Color, t: &Theme) {
+    let c = t.link;
     cur.push(&label, |r| r.color(c).bg(bg, 2.0));
 }
 

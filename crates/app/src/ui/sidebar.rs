@@ -114,11 +114,18 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
         (false, false) => t.sidebar_text,
     };
     let glyph_size = z(13.0);
+    // A muted row's text is dimmed (not its avatar); a selected row keeps its white.
+    let dim = if r.muted && !selected {
+        MUTED_OPACITY
+    } else {
+        1.0
+    };
     let glyph = match r.kind {
         ChannelKind::Channel => text("#")
             .font(TextStyle::new(SIDEBAR_FONT, 400.0))
-            .color(color),
-        ChannelKind::PrivateChannel => icon(&icons::LOCK, glyph_size).color(color),
+            .color(color)
+            .opacity(dim),
+        ChannelKind::PrivateChannel => icon(&icons::LOCK, glyph_size).color(color).opacity(dim),
         ChannelKind::Im | ChannelKind::Mpim => {
             let label = r.tile_label();
             let colors = if selected {
@@ -126,7 +133,7 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
             } else {
                 (t.badge_text, t.badge_bg)
             };
-            avatar::tile(
+            let tile = avatar::tile(
                 s,
                 r.avatar.as_ref(),
                 label,
@@ -134,7 +141,19 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
                 z(3.0),
                 z(9.0),
                 colors,
-            )
+            );
+            let behind = if selected {
+                t.sidebar_selected_bg
+            } else {
+                t.sidebar_bg
+            };
+            let d = avatar::Dot {
+                size: PRESENCE_DOT,
+                ring: PRESENCE_RING,
+                ring_color: behind,
+                away_ink: color,
+            };
+            avatar::with_presence(&r.id, tile, glyph_size, r.presence, d, t)
         }
     };
     let id = r.id.clone();
@@ -155,6 +174,7 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
                     if r.unread { 700.0 } else { 400.0 },
                 ))
                 .color(color)
+                .opacity(dim)
                 .truncate(),
         )
         .child(spacer());

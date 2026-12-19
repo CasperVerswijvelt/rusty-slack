@@ -20,6 +20,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("workspace-menu", workspace_menu),
     ("sign-out-confirm", sign_out_confirm),
     ("rail-unread", rail_unread),
+    ("presence-typing", presence_typing),
     ("new-divider", new_divider),
     ("connecting-banner", connecting_banner),
     ("older-loaded", older_loaded),
@@ -62,6 +63,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "workspace-menu",
     "sign-out-confirm",
     "rail-unread",
+    "presence-typing",
     "live-event",
     "thread-open",
     "thread-broadcast-checked",
@@ -230,6 +232,27 @@ fn rail_unread(rt: &mut Runtime<State>) {
             });
         }
     });
+}
+
+/// Someone typing under the composer (the demo only types while live).
+fn presence_typing(rt: &mut Runtime<State>) {
+    wait(rt, "presence", |s| {
+        let rows = || s.view_state().sections.iter().flat_map(|s| &s.rows);
+        rows().any(|r| r.presence == Some(slack_core::Presence::Away)) && rows().any(|r| r.muted)
+    });
+    let channel = rt.state.view_state().selected.clone().expect("a channel");
+    rt.state.edit_view(|v| {
+        v.typing = vec![slack_core::TypingEntry {
+            channel,
+            thread_ts: None,
+            user: "UDEMO1".into(),
+            name: "Ada Lovelace".into(),
+        }];
+    });
+    rt.invalidate();
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
 }
 
 /// Reactions on the last two messages: yours, someone else's and a custom emoji.

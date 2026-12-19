@@ -1,8 +1,8 @@
 //! The avatar tile: a person's image, or a label on a tint until the image is decoded.
 
-use super::State;
+use super::{State, theme::*};
 use rune::{Color, El, SurfaceFit, TextStyle, el, text};
-use slack_core::MediaKey;
+use slack_core::{MediaKey, Presence};
 
 /// A `size` square with `radius`. `key`'s image fills it once decoded; until then (or with no
 /// key) `label` shows in `font` px, bold, as `(ink, fill)`.
@@ -23,4 +23,54 @@ pub(super) fn tile(
             .center()
             .child(text(label).font(TextStyle::new(font, 700.0)).color(ink)),
     }
+}
+
+/// Where a presence dot sits and what it is drawn against.
+#[derive(Clone, Copy)]
+pub(super) struct Dot {
+    /// Across, the gutter ring included.
+    pub size: f32,
+    /// Gutter ring width, in `ring_color` (the colour behind the avatar).
+    pub ring: f32,
+    pub ring_color: Color,
+    /// The hollow ring of "away".
+    pub away_ink: Color,
+}
+
+/// The dot itself, keyed `presence-<state>-<id>`: filled `presence_active`, or a hollow ring.
+pub(super) fn dot(id: &str, presence: Presence, d: Dot, t: &Theme) -> El {
+    let n = d.size - 2.0 * d.ring;
+    let disc = el().size(n, n).radius(n / 2.0);
+    let (name, inner) = match presence {
+        Presence::Active => ("active", disc.fill(t.presence_active)),
+        Presence::Away => (
+            "away",
+            disc.fill(d.ring_color)
+                .border(PRESENCE_AWAY_STROKE.min(n / 2.0), d.away_ink),
+        ),
+    };
+    el().key(format!("presence-{name}-{id}"))
+        .size(d.size, d.size)
+        .radius(d.size / 2.0)
+        .fill(d.ring_color)
+        .center()
+        .child(inner)
+}
+
+/// `tile` (a `size` square) with the presence dot at its bottom right, when presence is known.
+pub(super) fn with_presence(
+    id: &str,
+    tile: El,
+    size: f32,
+    presence: Option<Presence>,
+    d: Dot,
+    t: &Theme,
+) -> El {
+    let Some(p) = presence else {
+        return tile;
+    };
+    let out = -d.size / 4.0;
+    el().size(size, size)
+        .child(tile)
+        .child(dot(id, p, d, t).pin(None, None, Some(out), Some(out)))
 }

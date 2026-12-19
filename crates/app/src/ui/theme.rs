@@ -343,6 +343,28 @@ pub const PENDING_OPACITY: f32 = 0.5;
 /// (`.c-tabs__tab--disabled`), the same in light and dark. See `slack-ui.md`, "Disabled controls".
 pub const DISABLED_OPACITY: f32 = 0.67;
 
+/// Opacity of a muted conversation's name in the sidebar (text only).
+pub const MUTED_OPACITY: f32 = 0.5;
+
+// Presence (phase 3 default 10).
+/// Sidebar and switcher dots: 7 across, the gutter ring in the row colour included.
+pub const PRESENCE_DOT: f32 = z(7.0);
+pub const PRESENCE_RING: f32 = z(1.5);
+/// The hollow "away" ring's stroke.
+pub const PRESENCE_AWAY_STROKE: f32 = z(1.5);
+/// The rail self avatar: 29 square, its dot 9.
+pub const RAIL_SELF_SIZE: f32 = z(29.0);
+pub const RAIL_SELF_DOT: f32 = z(9.0);
+/// Space under the rail's self avatar.
+pub const RAIL_SELF_BOTTOM: f32 = z(14.0);
+/// The DM header's dot.
+pub const HEADER_DOT: f32 = z(9.0);
+
+// Typing line.
+/// The row under a composer, always reserved so the line never shifts the layout.
+pub const TYPING_ROW_H: f32 = z(16.0);
+pub const TYPING_FONT: f32 = z(12.0);
+
 /// One colour token: its light and dark value as `0xRRGGBBAA`.
 #[derive(Clone, Copy)]
 struct Tok {
@@ -395,6 +417,10 @@ tokens! {
     /// Outline of a secondary button: `otl-pry`.
     border_strong: Tok::solid(0x7c7a7f, 0x797c81),
     link: Tok::solid(0x1264a3, 0x2ba5ce),
+    /// Active presence dot: `base-inv-hgl-2` (not the 2019 #2bac76).
+    presence_active: Tok::solid(0x007a5a, 0x177e56),
+    /// Mention of someone else in a message: `link` at 15%.
+    mention_tint: Tok { light: 0x1264a326, dark: 0x2ba5ce26 },
     /// Focus ring, primary button.
     accent_blue: Tok::solid(0x1264a3, 0x0a77a7),
     /// "New" divider line and label: F `.p-threads_flexpane__separator_line__unread`, dark

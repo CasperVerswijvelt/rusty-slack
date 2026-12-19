@@ -2,13 +2,15 @@
 //! and More.
 
 use super::{
-    State,
+    State, avatar,
     clickable::{DISABLED, clickable},
     icons,
     theme::*,
 };
-use rune::{Color, El, Icon, Image, ScrollSpec, SurfaceFit, TextStyle, col, el, icon, row, text};
-use slack_core::{ViewState, count_label, initial, tile_badge};
+use rune::{
+    Color, El, Icon, Image, ScrollSpec, SurfaceFit, TextStyle, col, el, icon, row, spacer, text,
+};
+use slack_core::{Presence, ViewState, count_label, initial, tile_badge};
 
 /// What one workspace tile draws, built from that workspace's view.
 pub(super) struct TileData {
@@ -37,12 +39,25 @@ impl TileData {
     }
 }
 
+/// You, at the bottom of the rail: your avatar and presence.
+#[derive(Default)]
+pub(super) struct SelfTile {
+    pub avatar: Option<Image>,
+    pub presence: Option<Presence>,
+}
+
 /// Key of workspace `team`'s tile: the menu anchors to it.
 pub(super) fn tile_key(team: &str) -> String {
     format!("workspace-tile-{team}")
 }
 
-pub(super) fn view(tiles: &[TileData], active: usize, can_add: bool, t: &Theme) -> El {
+pub(super) fn view(
+    tiles: &[TileData],
+    active: usize,
+    can_add: bool,
+    me: &SelfTile,
+    t: &Theme,
+) -> El {
     // The tiles scroll when there are too many for the rail; Home and the items stay in place.
     let mut stack = col()
         .key("rail-tiles")
@@ -71,6 +86,38 @@ pub(super) fn view(tiles: &[TileData], active: usize, can_add: bool, t: &Theme) 
         .child(item(t, "Activity", &icons::ACTIVITY, false))
         .child(item(t, "Files", &icons::FILES, false))
         .child(item(t, "More", &icons::MORE, false))
+        .child(spacer())
+        .child(self_tile(me, t))
+}
+
+/// Your avatar (29 square, x 13.5) with the presence dot at its bottom right.
+fn self_tile(me: &SelfTile, t: &Theme) -> El {
+    let face = el()
+        .key("rail-self")
+        .size(RAIL_SELF_SIZE, RAIL_SELF_SIZE)
+        .radius(RAIL_TILE_RADIUS);
+    let face = match &me.avatar {
+        Some(img) => face.pixels_fit(img.pixels(), SurfaceFit::Fill),
+        None => face.fill(t.rail_selected_tile),
+    };
+    let d = avatar::Dot {
+        size: RAIL_SELF_DOT,
+        ring: RAIL_DOT_RING / 2.0,
+        ring_color: t.frame,
+        away_ink: t.sidebar_selected_text,
+    };
+    row()
+        .w_full()
+        .pl(RAIL_TILE_X)
+        .pb(RAIL_SELF_BOTTOM)
+        .child(avatar::with_presence(
+            "self",
+            face,
+            RAIL_SELF_SIZE,
+            me.presence,
+            d,
+            t,
+        ))
 }
 
 /// One workspace: its icon (or initial), the ring when active, then the dot or count (not on the
@@ -226,7 +273,9 @@ mod tests {
         let height = 600.0;
         let mut rt = Runtime::new(
             tiles(9),
-            |tiles: &Vec<TileData>, _| view(tiles, 0, true, &Theme::new(false)),
+            |tiles: &Vec<TileData>, _| {
+                view(tiles, 0, true, &SelfTile::default(), &Theme::new(false))
+            },
             (200.0, height),
             Env::new(true, 1.0),
         );
