@@ -5,7 +5,8 @@ use crate::media::MediaKey;
 use crate::model::{Model, Names};
 use crate::mrkdwn::NameLookup;
 use crate::notify::{plain, truncate};
-use crate::view::{MessageRow, RowContext, build_row, title, ts_num};
+use crate::rows::EntryRows;
+use crate::view::{MessageRow, RowContext, title, ts_num};
 use crate::view_sidebar::channel_row;
 use crate::views::{ActivityFilter, ViewStatus};
 use chrono::TimeZone;
@@ -186,6 +187,8 @@ pub(crate) struct Feed {
     pub loading_more: bool,
     /// Numbers first-page loads: a page for an older one is dropped.
     pub seq: u64,
+    /// The rows of the items, kept between publishes.
+    pub rows: EntryRows,
 }
 
 pub(crate) struct Entry {
@@ -257,11 +260,20 @@ impl Model {
     /// The Activity view's list for `filter`.
     /// The items of `filter`, seen at `now` (unix seconds).
     pub(crate) fn activity_rows(
-        &self,
+        &mut self,
         filter: ActivityFilter,
         now: i64,
         tz: chrono_tz::Tz,
     ) -> ActivityList {
+        let key = self.row_parts(tz);
+        let mut cache = self
+            .views
+            .activity
+            .feeds
+            .get_mut(&filter)
+            .map(|f| std::mem::take(&mut f.rows))
+            .unwrap_or_default();
+        cache.start(&key);
         let names = Names::new(
             &self.users,
             &self.convs,
@@ -286,13 +298,18 @@ impl Model {
             .entries
             .iter()
             .filter(|e| !a.hidden.contains(&e.item.key))
-            .filter_map(|e| self.activity_item(e, &names, ctx, (now, tz)))
+            .filter_map(|e| self.activity_item(e, &names, ctx, (now, tz), &mut cache))
             .collect();
+        cache.finish();
+        let (has_more, loading_more) = (feed.cursor.is_some(), feed.loading_more);
+        if let Some(f) = self.views.activity.feeds.get_mut(&filter) {
+            f.rows = cache;
+        }
         ActivityList {
             filter,
             items,
-            has_more: feed.cursor.is_some(),
-            loading_more: feed.loading_more,
+            has_more,
+            loading_more,
         }
     }
 
@@ -307,6 +324,7 @@ impl Model {
         names: &Names,
         ctx: RowContext,
         (now, tz): (i64, chrono_tz::Tz),
+        cache: &mut EntryRows,
     ) -> Option<ActivityItem> {
         let i = &e.item;
         let channel = i.channel.clone()?;
@@ -354,10 +372,7 @@ impl Model {
                 .msg
                 .as_ref()
                 .map_or_else(String::new, |m| truncate(&plain(&m.text, names))),
-            message: e
-                .msg
-                .as_ref()
-                .map(|m| Arc::new(build_row(m, None, names, tz, ctx, false, None))),
+            message: e.msg.as_ref().map(|m| cache.row(m, names, tz, ctx)),
             reaction: i.reaction.clone(),
             unread_replies: i.unread_replies,
         })

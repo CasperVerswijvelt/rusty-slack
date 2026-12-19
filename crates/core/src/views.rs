@@ -594,7 +594,7 @@ impl Model {
             .collect()
     }
 
-    fn row_parts(&self, tz: chrono_tz::Tz) -> RowKey {
+    pub(crate) fn row_parts(&self, tz: chrono_tz::Tz) -> RowKey {
         RowKey {
             names: (self.users.generation, self.channel_names.1),
             emoji: self.emoji_gen,

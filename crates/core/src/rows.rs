@@ -4,6 +4,7 @@
 use crate::mrkdwn::NameLookup;
 use crate::view::{MessageRow, RowContext, SendState, build_row, divider_index, ts_num};
 use slack_store::MessageRecord;
+use std::collections::HashMap;
 use std::ops::{Deref, Range};
 use std::sync::Arc;
 
@@ -160,6 +161,56 @@ impl Messages {
             prev = Some(m);
         }
         out
+    }
+}
+
+/// Rows of single messages shown out of context (Later, Activity), kept between publishes.
+/// An entry is reused while its message equals the one it was built from and the [`RowKey`] is
+/// the same; entries not asked for in a publish are dropped.
+#[derive(Default)]
+pub(crate) struct EntryRows {
+    built_for: Option<RowKey>,
+    /// Built at the previous publish, by (channel, ts).
+    old: HashMap<(String, String), (MessageRecord, Arc<MessageRow>)>,
+    /// Built or kept at this publish; replaces `old` at [`EntryRows::finish`].
+    next: HashMap<(String, String), (MessageRecord, Arc<MessageRow>)>,
+}
+
+impl EntryRows {
+    /// Starts a publish; another key forgets every row.
+    pub fn start(&mut self, key: &RowKey) {
+        if self.built_for.as_ref() != Some(key) {
+            self.old.clear();
+            self.built_for = Some(key.clone());
+        }
+        self.next.clear();
+    }
+
+    /// The row of `m`, built only when it changed since the last publish.
+    pub fn row(
+        &mut self,
+        m: &MessageRecord,
+        names: &impl NameLookup,
+        tz: chrono_tz::Tz,
+        ctx: RowContext,
+    ) -> Arc<MessageRow> {
+        let id = (m.channel.clone(), m.ts.clone());
+        let row = match self.old.get(&id) {
+            Some((rec, row)) if rec == m => row.clone(),
+            _ => Arc::new(build_row(m, None, names, tz, ctx, false, None)),
+        };
+        self.next.insert(id, (m.clone(), row.clone()));
+        row
+    }
+
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.old.len()
+    }
+
+    /// Ends the publish: only the rows it used stay.
+    pub fn finish(&mut self) {
+        std::mem::swap(&mut self.old, &mut self.next);
     }
 }
 

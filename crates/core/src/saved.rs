@@ -3,7 +3,8 @@
 
 use crate::model::{Model, Names};
 use crate::mrkdwn::Span;
-use crate::view::{MessageRow, RowContext, build_row, title, ts_num};
+use crate::rows::EntryRows;
+use crate::view::{MessageRow, RowContext, title, ts_num};
 use crate::view_sidebar::channel_row;
 use crate::views::ViewStatus;
 use slack_store::MessageRecord;
@@ -107,6 +108,8 @@ pub(crate) struct Saved {
     pub bodies: HashMap<(String, String), MessageRecord>,
     /// Bodies being fetched.
     pub fetching: HashSet<(String, String)>,
+    /// The rows of the Later view, kept between publishes.
+    pub rows: EntryRows,
 }
 
 impl Saved {
@@ -212,7 +215,10 @@ impl Model {
     }
 
     /// The Later view's items at `now`.
-    pub(crate) fn later_rows(&self, now: i64, tz: chrono_tz::Tz) -> Vec<SavedItem> {
+    pub(crate) fn later_rows(&mut self, now: i64, tz: chrono_tz::Tz) -> Vec<SavedItem> {
+        let key = self.row_parts(tz);
+        let mut cache = std::mem::take(&mut self.views.saved.rows);
+        cache.start(&key);
         let names = Names::new(
             &self.users,
             &self.convs,
@@ -224,7 +230,8 @@ impl Model {
             read_cursor: None,
             saved: Some(self.views.saved.open()),
         };
-        self.views
+        let items = self
+            .views
             .saved
             .listed()
             .into_iter()
@@ -236,7 +243,7 @@ impl Model {
                 };
                 let message = self
                     .saved_body(&e.channel, &e.ts)
-                    .map(|m| Arc::new(build_row(m, None, &names, tz, ctx, false, None)));
+                    .map(|m| cache.row(m, &names, tz, ctx));
                 let preview = message
                     .as_ref()
                     .map_or_else(String::new, |m| plain_line(&m.spans));
@@ -252,7 +259,10 @@ impl Model {
                     completed: e.completed.is_some(),
                 }
             })
-            .collect()
+            .collect();
+        cache.finish();
+        self.views.saved.rows = cache;
+        items
     }
 }
 
