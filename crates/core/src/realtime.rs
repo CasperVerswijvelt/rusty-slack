@@ -273,12 +273,15 @@ pub(crate) fn handle_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event
             user,
             thread_ts,
         } => Ok(typing::typing_in(ctx, channel, user, thread_ts)),
-        // Handled from phase 3 T5b on.
-        Event::PrefChange { .. }
-        | Event::ImCreated { .. }
-        | Event::MpimJoined { .. }
-        | Event::ImClose { .. }
-        | Event::Unknown => Ok(false),
+        Event::PrefChange { name, value } => on_pref(ctx, &name, &value),
+        // Sync lists the new conversation and its people, as for an unknown one.
+        Event::ImCreated { channel, .. } | Event::MpimJoined { channel } => {
+            let shown = ctx.model.lock().unwrap().hidden.remove(&channel);
+            tokio::spawn(sync(ctx.clone(), false));
+            Ok(shown)
+        }
+        Event::ImClose { channel } => Ok(ctx.model.lock().unwrap().hidden.insert(channel)),
+        Event::Unknown => Ok(false),
     };
     match r {
         Ok(changed) => changed,
@@ -287,6 +290,16 @@ pub(crate) fn handle_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event
             false
         }
     }
+}
+
+/// A mute pref changed: its list replaces the muted set (#14).
+fn on_pref<S>(ctx: &Ctx<S>, name: &str, value: &serde_json::Value) -> Result<bool, SyncError> {
+    let Some(muted) = slack_api::muted_in_pref(name, value) else {
+        return Ok(false);
+    };
+    ctx.store.lock().unwrap().replace_muted(&muted)?;
+    ctx.model.lock().unwrap().muted = muted.into_iter().collect();
+    Ok(true)
 }
 
 fn store_convs<S>(
@@ -311,6 +324,8 @@ fn on_message<S: SlackSource + 'static>(
     };
     let (to_store, conv, unknown, note) = {
         let mut m = ctx.model.lock().unwrap();
+        // A closed DM shows again with its next message.
+        m.hidden.remove(channel);
         if !m.convs.iter().any(|c| c.id == channel) {
             // A conversation the sidebar lacks (a new DM): it still notifies, and sync lists
             // it when Slack does.
@@ -415,6 +430,7 @@ fn notification(m: &mut Model, rec: &MessageRecord, demo: bool) -> Option<Notifi
         focused: !m.unfocused,
         open: m.selected.as_deref(),
         conv,
+        muted: m.muted.contains(&rec.channel),
         names: &names,
     };
     let note = should_notify(rec, &ctx)?;

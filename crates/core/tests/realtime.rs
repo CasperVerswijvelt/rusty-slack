@@ -1949,3 +1949,175 @@ async fn typing_frames_throttled_per_conversation() {
     r.settle().await;
     assert_eq!(frames(&out), [typing_out("C1", None)]);
 }
+
+/// The fake with `muted` muted at boot.
+fn fake_muted(muted: &[&str]) -> (Fake, UnboundedSender<GatewayEvent>) {
+    let (f, gw) = fake();
+    f.boot.lock().unwrap().muted = muted.iter().map(|s| s.to_string()).collect();
+    (f, gw)
+}
+
+#[tokio::test(start_paused = true)]
+async fn muted_channel_never_notifies() {
+    let (f, gw) = fake_muted(&["C2"]);
+    let r = start(f, gw).await;
+    r.event(new_message("C2", msg(C, "U1", "<@U0> look")));
+    r.event(new_message("C2", msg(D, "U1", "<!channel> all")));
+    r.event(new_message("C1", msg(E, "U1", "<@U0> here")));
+    r.settle().await;
+    let got = r.core.take_notifications();
+    let channels: Vec<_> = got.iter().map(|n| n.channel.as_str()).collect();
+    assert_eq!(channels, ["C1"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn muted_dm_never_notifies() {
+    let (f, gw) = fake_muted(&["D1", "G1"]);
+    let r = start(f, gw).await;
+    r.send(Command::WindowFocus(false));
+    r.event(new_message("D1", msg(C, "U1", "ping <@U0>")));
+    r.event(new_message("G1", msg(D, "U2", "group ping")));
+    r.settle().await;
+    assert!(r.core.take_notifications().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn muted_row_not_bold_but_keeps_mentions() {
+    let (f, gw) = fake_muted(&["C2"]);
+    *f.counts.lock().unwrap() = counts(&[
+        ("C1", true, 0, C, B),
+        ("C2", true, 0, C, B),
+        ("D1", false, 0, B, B),
+        ("G1", false, 0, B, B),
+    ]);
+    let r = start(f, gw).await;
+    let v = r.core.view();
+    assert!(row(&v, "C1").unread && !row(&v, "C1").muted);
+    let c2 = row(&v, "C2");
+    assert!(c2.muted);
+    assert!(!c2.unread, "a muted row is not bold for plain unreads");
+    r.event(new_message("C2", msg(D, "U1", "<@U0> see this")));
+    let v = r.until(|v| row(v, "C2").mentions == 1).await;
+    let c2 = row(&v, "C2");
+    assert!(
+        c2.muted && !c2.unread,
+        "the mention badge shows, the row stays dim"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn rail_badge_skips_muted_unread() {
+    let (f, gw) = fake_muted(&["C2"]);
+    *f.counts.lock().unwrap() = counts(&[
+        ("C1", false, 0, B, B),
+        ("C2", true, 0, C, B),
+        ("D1", false, 0, B, B),
+        ("G1", false, 0, B, B),
+    ]);
+    let r = start(f, gw).await;
+    assert_eq!(r.core.view().rail_badge(), RailBadge::default());
+    r.event(new_message("C2", msg(D, "U1", "<@U0> ping")));
+    let v = r.until(|v| v.rail_badge().mentions == 1).await;
+    assert!(!v.rail_badge().unread, "muted unreads leave the dot off");
+    r.event(new_message("C1", msg(E, "U1", "plain")));
+    let v = r.until(|v| v.rail_badge().unread).await;
+    assert_eq!(v.rail_badge().mentions, 1);
+}
+
+fn pref(name: &str, value: serde_json::Value) -> Event {
+    Event::PrefChange {
+        name: name.into(),
+        value,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn pref_change_updates_mute() {
+    let (f, gw) = fake_muted(&["C2"]);
+    let boot = f.boot.clone();
+    let r = start(f, gw).await;
+    assert!(row(&r.core.view(), "C2").muted);
+    r.event(pref("muted_channels", serde_json::json!("C1, D1")));
+    let v = r.until(|v| row(v, "C1").muted).await;
+    assert!(row(&v, "D1").muted && !row(&v, "C2").muted);
+    r.event(new_message("D1", msg(C, "U1", "quiet")));
+    r.settle().await;
+    assert!(r.core.take_notifications().is_empty());
+    // The newer form, as a JSON string; other prefs and unreadable values change nothing.
+    r.event(pref(
+        "all_notifications_prefs",
+        serde_json::json!(r#"{"channels":{"C2":{"muted":true},"C1":{"muted":false}}}"#),
+    ));
+    let v = r.until(|v| row(v, "C2").muted).await;
+    assert!(!row(&v, "C1").muted && !row(&v, "D1").muted);
+    r.event(pref("muted_channels", serde_json::json!(42)));
+    r.event(pref(
+        "all_notifications_prefs",
+        serde_json::json!("{broken"),
+    ));
+    r.event(pref("dnd_enabled", serde_json::json!(true)));
+    r.settle().await;
+    assert!(row(&r.core.view(), "C2").muted);
+    // A sync takes boot's list again.
+    boot.lock().unwrap().muted = vec!["G1".into()];
+    r.send(Command::Refresh);
+    let v = r.until(|v| row(v, "G1").muted).await;
+    assert!(!row(&v, "C2").muted);
+}
+
+#[tokio::test(start_paused = true)]
+async fn im_created_triggers_sync_and_shows_dm() {
+    let (f, gw) = fake();
+    let boot = f.boot.clone();
+    let calls = f.calls.clone();
+    let r = start(f, gw).await;
+    calls.lock().unwrap().clear();
+    {
+        let mut b = boot.lock().unwrap();
+        b.ims.push(api_conv("D2", "", ApiKind::Im, Some("U3")));
+        b.is_open.push("D2".into());
+        let mut g2 = api_conv("G2", "mpdm-u3--u4-1", ApiKind::Mpim, None);
+        g2.members = vec![ME.into(), "U3".into(), "U4".into()];
+        b.mpims.push(g2);
+        b.is_open.push("G2".into());
+    }
+    r.event(Event::ImCreated {
+        channel: "D2".into(),
+        user: Some("U3".into()),
+    });
+    let v = r.until(|v| has_row(v, "D2")).await;
+    assert_eq!(row(&v, "D2").name, "Peer U3");
+    assert!(calls.lock().unwrap().iter().any(|c| c == "counts"));
+    r.event(Event::MpimJoined {
+        channel: "G2".into(),
+    });
+    r.until(|v| has_row(v, "G2")).await;
+    // A DM closed here and opened again shows again.
+    r.event(Event::ImClose {
+        channel: "D1".into(),
+    });
+    r.until(|v| !has_row(v, "D1")).await;
+    r.event(Event::ImCreated {
+        channel: "D1".into(),
+        user: Some("U1".into()),
+    });
+    r.until(|v| has_row(v, "D1")).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn im_close_hides_dm_until_new_message() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.event(Event::ImClose {
+        channel: "D1".into(),
+    });
+    let v = r.until(|v| !has_row(v, "D1")).await;
+    assert!(v.jump_items().iter().all(|j| j.id != "D1"));
+    // A sync, where Slack still lists it, keeps it hidden.
+    r.send(Command::Refresh);
+    r.settle().await;
+    assert!(!has_row(&r.core.view(), "D1"));
+    r.event(new_message("D1", msg(C, "U1", "back again")));
+    let v = r.until(|v| has_row(v, "D1")).await;
+    assert!(row(&v, "D1").unread);
+}

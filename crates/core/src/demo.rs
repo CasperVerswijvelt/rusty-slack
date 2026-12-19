@@ -44,6 +44,9 @@ pub(crate) struct Profile {
     pub threads: &'static str,
     /// The one draft at start: (composer key, text).
     pub draft: Option<(&'static str, &'static str)>,
+    /// Muted conversations, as userBoot lists them. Kept outside the generated data, so the
+    /// pinned main demo stays as it is.
+    pub muted: &'static [&'static str],
 }
 
 impl Profile {
@@ -69,6 +72,8 @@ pub(crate) const MAIN: Profile = Profile {
     open: FIREHOSE,
     threads: GENERAL,
     draft: Some(DRAFT),
+    // Unread with mentions: the row is not bold and keeps its badge.
+    muted: &["CDEMORND"],
 };
 
 /// The data of `w`.
@@ -1226,7 +1231,7 @@ impl SlackSource for DemoSource {
             ims: Vec::new(),
             mpims: Vec::new(),
             is_open: Vec::new(),
-            muted: Vec::new(),
+            muted: self.p.muted.iter().map(|id| id.to_string()).collect(),
         };
         for c in self
             .convs()?
@@ -1354,6 +1359,34 @@ mod tests {
         assert_eq!(d.messages.len(), 11_454);
         let all = format!("{:?}{:?}{:?}", d.convs, d.users, d.messages);
         assert_eq!(digest(&all), 6_764_592_639_994_172_688);
+    }
+
+    /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.
+    #[tokio::test(start_paused = true)]
+    async fn demo_has_a_muted_channel() {
+        for w in [DemoWorkspace::Main, DemoWorkspace::Second] {
+            let d = build_for(w);
+            assert!(!d.profile.muted.is_empty());
+            for id in d.profile.muted {
+                let c = d
+                    .convs
+                    .iter()
+                    .find(|c| c.id == *id)
+                    .expect("muted conversation");
+                assert!(c.unread, "{id} has unreads");
+            }
+            let core = crate::Core::start_demo_in_runtime(false, w, chrono_tz::UTC, || {});
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let v = core.view();
+            let muted: Vec<_> = v
+                .sections
+                .iter()
+                .flat_map(|s| &s.rows)
+                .filter(|r| r.muted)
+                .map(|r| r.id.as_str())
+                .collect();
+            assert_eq!(muted, d.profile.muted);
+        }
     }
 
     /// `api_file` is the inverse of `sync::file_record` for every demo file.

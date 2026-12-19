@@ -338,35 +338,56 @@ impl<'de> Deserialize<'de> for SelfWithPrefs {
     }
 }
 
-/// Muted ids from `muted_channels` (comma list) and `all_notifications_prefs`
-/// (a JSON string, or an object, with `channels.<id>.muted == true`).
+/// Muted ids from `muted_channels` and `all_notifications_prefs` in both prefs objects.
 fn muted_from_prefs(prefs: [&serde_json::Value; 2]) -> Vec<String> {
-    use serde_json::Value;
     let mut muted = std::collections::BTreeSet::new();
     for prefs in prefs {
-        if let Some(list) = prefs.get("muted_channels").and_then(Value::as_str) {
-            muted.extend(
-                list.split(',')
-                    .map(str::trim)
-                    .filter(|id| !id.is_empty())
-                    .map(str::to_owned),
-            );
-        }
-        let notifications = match prefs.get("all_notifications_prefs") {
-            Some(Value::String(text)) => serde_json::from_str(text).unwrap_or(Value::Null),
-            Some(other) => other.clone(),
-            None => Value::Null,
-        };
-        if let Some(channels) = notifications.get("channels").and_then(Value::as_object) {
-            muted.extend(
-                channels
-                    .iter()
-                    .filter(|(_, c)| c.get("muted").and_then(Value::as_bool) == Some(true))
-                    .map(|(id, _)| id.clone()),
-            );
+        for name in ["muted_channels", "all_notifications_prefs"] {
+            if let Some(v) = prefs.get(name) {
+                muted.extend(muted_in_pref(name, v).unwrap_or_default());
+            }
         }
     }
     muted.into_iter().collect()
+}
+
+/// The muted conversation ids pref `name` lists, for `muted_channels` (a comma list) and
+/// `all_notifications_prefs` (a JSON string, or an object, with `channels.<id>.muted == true`).
+/// `None` for another pref or a value that cannot be read.
+pub fn muted_in_pref(name: &str, value: &serde_json::Value) -> Option<Vec<String>> {
+    use serde_json::Value;
+    match name {
+        "muted_channels" => Some(
+            value
+                .as_str()?
+                .split(',')
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned)
+                .collect(),
+        ),
+        "all_notifications_prefs" => {
+            let parsed;
+            let prefs = match value {
+                Value::String(text) => {
+                    parsed = serde_json::from_str::<Value>(text).ok()?;
+                    &parsed
+                }
+                other => other,
+            };
+            prefs.as_object()?;
+            let channels = prefs.get("channels").and_then(Value::as_object);
+            Some(
+                channels
+                    .into_iter()
+                    .flatten()
+                    .filter(|(_, c)| c.get("muted").and_then(Value::as_bool) == Some(true))
+                    .map(|(id, _)| id.clone())
+                    .collect(),
+            )
+        }
+        _ => None,
+    }
 }
 
 /// `icon.image_132`, else `icon.image_68`; empty strings and other shapes read as none.

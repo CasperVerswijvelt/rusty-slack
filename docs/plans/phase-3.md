@@ -117,7 +117,7 @@ Interfaces:
 - `workspaces.rs`: `pub enum RailKey { Number(u8), Next, Prev }`, `pub fn rail_target(current: usize, count: usize, key: RailKey) -> Option<usize>` (Number 1..9 out of range gives None, Next and Prev wrap).
 Tests: `second_demo_workspace_has_own_team_and_data`, `launch_all_one_core_per_session_in_order`, `launch_all_skips_team_without_secret`, `sign_out_deletes_session_and_cache_file`, `rail_badge_counts_unread_and_mentions`, `rail_target_numbers_and_wrap`, `notification_carries_team_id`, `active_team_round_trips_in_settings`.
 
-### [ ] T5 core: presence, typing, mute, DM events
+### [x] T5 core: presence, typing, mute, DM events
 Model: opus
 Depends: T4.
 Files: `crates/core/src/realtime.rs`, `model.rs`, `sync.rs`, `view.rs` / `rows/`, `notify.rs`, `demo.rs`, `source.rs`, core tests.
@@ -232,6 +232,11 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T5a: core cannot tell a snap run, but snap runs are demo only, so `Command::Typing` there reaches only the demo's recording sender; T8 needs no guard. Typing frames go out only while connected; one that could not be sent starts no throttle.
 - T5a: a typing user not yet known shows as "Someone" until `users.info` answers. Alt: hide until named. Cost: one fallback.
 - T5a: demo presence: you active, every second other user away (outside the pinned data); each tick flips the next user. Typing comes 2 s ahead only of the live ticker's plain message in the open conversation, never on `DemoTick`. Alt: typing before every message. Cost: planning each event ahead.
+- T5b: a muted row has `ChannelRow.unread` false (the app draws it not bold with no change), `muted` true and its mention count; "unread" in the view means drawn as unread. Alt: raw `unread` plus a `bold` flag. Cost: one field, and the app switches.
+- T5b: a `pref_change` of `muted_channels` or `all_notifications_prefs` replaces the whole muted set with that pref's list; an unreadable value changes nothing; the next sync takes userBoot's merged list. Alt: track each pref's list apart. Cost: two sets.
+- T5b: mute is cached in a `muted` table (schema 8, every cache resets once), so the cached sidebar shows it before the first sync. Alt: memory only. Cost: a muted row shows bold until sync.
+- T5b: an `im_close` for the open conversation keeps its row until another conversation opens. Alt: hide at once. Cost: the header title would go blank.
+- T5b: demo mutes #random (unread, 3 mentions) in the main workspace and #lab-notes in Northwind, through `Profile.muted` outside the pinned data.
 
 ## Rulings and notes
 

@@ -814,6 +814,7 @@ fn load_cache(store: &Store) -> Model {
     }
     m.drafts = Arc::new(store.drafts().unwrap_or_default().into_iter().collect());
     m.recents = store.recents().unwrap_or_default();
+    m.muted = store.muted().unwrap_or_default().into_iter().collect();
     m
 }
 
@@ -1542,6 +1543,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
             icon_url: icon.clone(),
         })?;
         store.replace_conversations(&convs)?;
+        store.replace_muted(&boot.muted)?;
     }
     let peers = peers(&convs).into_iter().collect();
     {
@@ -1551,6 +1553,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         m.team_id = Some(auth.team_id);
         m.workspace_icon = icon;
         m.convs = convs;
+        m.muted = boot.muted.iter().cloned().collect();
     }
     presence::subscribe(ctx);
     ctx.add_users(vec![me])?;

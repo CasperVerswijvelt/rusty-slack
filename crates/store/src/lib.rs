@@ -242,6 +242,26 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// Muted conversation ids, replacing the ones stored.
+    pub fn replace_muted(&self, ids: &[String]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM muted", [])?;
+        {
+            let mut st = tx.prepare("INSERT OR IGNORE INTO muted (id) VALUES (?1)")?;
+            for id in ids {
+                st.execute(params![id])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn muted(&self) -> Result<Vec<String>> {
+        let mut st = self.conn.prepare("SELECT id FROM muted ORDER BY id")?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     /// Saves the draft of composer `key` (see `slack_core::composer_key`), `updated_at` in
     /// milliseconds.
     pub fn save_draft(&self, key: &str, text: &str, updated_at: i64) -> Result<()> {

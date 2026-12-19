@@ -21,6 +21,7 @@ pub struct ChannelRow {
     pub id: String,
     pub name: String,
     pub kind: ChannelKind,
+    /// Drawn as unread (bold). Never for a muted conversation: only its mentions show.
     pub unread: bool,
     pub mentions: u32,
     /// A direct message's person.
@@ -29,7 +30,7 @@ pub struct ChannelRow {
     pub has_draft: bool,
     /// A group DM's people, you included; 0 for any other row.
     pub member_count: u32,
-    /// Muted: its unreads leave the rail's dot off; its mentions still count.
+    /// Muted: drawn dimmed, never bold; its mentions still count.
     pub muted: bool,
     /// A direct message's person is active or away; `None` when unknown or not a DM.
     pub presence: Option<Presence>,

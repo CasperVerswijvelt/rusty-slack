@@ -12,7 +12,7 @@ use crate::view::{
 };
 use slack_api::{ConversationCounts, Counts, Presence};
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecord};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use tokio::time::Instant;
 
@@ -90,6 +90,11 @@ pub(crate) struct Model {
     pub typing: Vec<Typing>,
     /// When our last `typing` frame went out, by (channel, thread).
     pub typing_sent: HashMap<(String, Option<String>), Instant>,
+    /// Muted conversations (#14): never notify, not bold for plain unreads.
+    pub muted: HashSet<String>,
+    /// Conversations closed with `im_close`, hidden from the sidebar until reopened or a new
+    /// message arrives. Kept across syncs.
+    pub hidden: HashSet<String>,
 }
 
 /// A latest-page (`thread`: `None`) or thread refetch in flight. Messages that arrive while it
@@ -206,6 +211,13 @@ impl Model {
             tz,
         };
         let mut sections = sidebar(&self.convs, &names);
+        for s in &mut sections {
+            // The open conversation stays until another opens.
+            s.rows.retain(|r| {
+                !self.hidden.contains(&r.id) || self.selected.as_deref() == Some(r.id.as_str())
+            });
+        }
+        sections.retain(|s| !s.rows.is_empty());
         let peers: HashMap<&str, &str> = self
             .convs
             .iter()
@@ -214,6 +226,9 @@ impl Model {
             .collect();
         for r in sections.iter_mut().flat_map(|s| &mut s.rows) {
             r.has_draft = self.drafts.contains_key(&composer_key(&r.id, None));
+            r.muted = self.muted.contains(&r.id);
+            // Muted: only mentions draw attention.
+            r.unread &= !r.muted;
             r.presence = peers
                 .get(r.id.as_str())
                 .and_then(|p| self.presence.get(*p))
