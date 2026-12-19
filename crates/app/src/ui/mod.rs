@@ -3,10 +3,12 @@
 mod avatar;
 mod clickable;
 mod composer;
+mod edit_flow;
 mod emoji_picker;
 mod files;
 mod icons;
 mod jump;
+mod keys;
 mod media;
 mod message_actions;
 mod messages;
@@ -23,9 +25,12 @@ mod switcher;
 pub mod theme;
 mod thread;
 mod workspace_menu;
+mod workspaces;
 
 use crate::notify::{NoopNotifier, Notifier};
 use crate::startup::RunMode;
+pub use keys::on_key;
+use keys::{global_keys, hide_right_sidebar};
 use rune::{
     AppHandle, Cx, El, Image, ImageCache, Key, KeyEvent, Mods, TextEdit, Tx, Waker, col, row,
 };
@@ -345,59 +350,6 @@ impl State {
         self.sync_focus();
     }
 
-    /// Adds `cores` and makes the one of `preferred` (a team id) active, else the first.
-    fn add_cores(&mut self, cores: Vec<Core>, preferred: Option<&str>) {
-        let first = self.workspaces.len();
-        for core in cores {
-            self.add_core(core);
-        }
-        let pick = self.workspaces[first..]
-            .iter()
-            .position(|w| Some(w.view.team_id.as_str()) == preferred)
-            .unwrap_or(0);
-        self.active = first + pick;
-        self.sync_focus();
-    }
-
-    /// Appends `core` as a workspace; returns its index.
-    fn add_core(&mut self, core: Core) -> usize {
-        self.put_core(core, None)
-    }
-
-    /// Takes `core` in place of the workspace of `team` (same rail position), else appends it;
-    /// returns its index.
-    fn add_or_replace_core(&mut self, core: Core, team: &str) -> usize {
-        let at = (!team.is_empty())
-            .then(|| self.workspaces.iter().position(|w| w.view.team_id == team))
-            .flatten();
-        if at.is_some() {
-            self.ws_menu = false;
-            self.confirm_sign_out = None;
-        }
-        self.put_core(core, at)
-    }
-
-    fn put_core(&mut self, core: Core, at: Option<usize>) -> usize {
-        self.prefs = None;
-        let view = core.view();
-        let ws = Workspace {
-            core,
-            ui: WsUi::new(self.image_cache.clone()),
-        };
-        let i = match at {
-            Some(i) => {
-                self.workspaces[i] = ws;
-                i
-            }
-            None => {
-                self.workspaces.push(ws);
-                self.workspaces.len() - 1
-            }
-        };
-        self.take_view_at(i, view);
-        i
-    }
-
     /// Runs `f` with workspace `i` as the active one, then restores.
     fn at<R>(&mut self, i: usize, f: impl FnOnce(&mut State) -> R) -> R {
         let before = std::mem::replace(&mut self.active, i);
@@ -571,163 +523,6 @@ impl State {
             }
             w.core.send(Command::WindowFocus(shown));
         }
-    }
-
-    /// Makes workspace `i` the active one. The old one reports its list scrolled away, so it
-    /// marks nothing read while hidden; the new one reports its list again.
-    fn set_active(&mut self, i: usize) {
-        if i >= self.workspaces.len() || i == self.active {
-            return;
-        }
-        if let Some(channel) = self.view.selected.clone() {
-            let state = (channel.clone(), None);
-            if self.reported.as_ref() != Some(&state) {
-                self.reported = Some(state);
-                self.command(Command::ScrolledAway { channel });
-            }
-        }
-        self.active = i;
-        self.ws_menu = false;
-        self.confirm_sign_out = None;
-        self.sync_focus();
-        self.report_read();
-        self.save_active_team();
-    }
-
-    /// Remembers the active workspace for the next start (a real account only).
-    fn save_active_team(&mut self) {
-        if let Some(team) = self.ws().map(|w| w.view.team_id.clone()) {
-            self.change_settings(|s| s.active_team = Some(team));
-        }
-    }
-
-    /// A press on tile `i`: another workspace becomes active, the active one opens its menu.
-    fn tile_pressed(&mut self, i: usize) {
-        if i == self.active {
-            self.msg_focus = None;
-            self.ws_menu = true;
-        } else {
-            self.set_active(i);
-        }
-    }
-
-    /// A rail key (Cmd+1..9, Ctrl+Tab, Ctrl+Shift+Tab) switches workspace.
-    fn rail_key(&mut self, key: RailKey) -> bool {
-        match rail_target(self.active, self.workspaces.len(), key) {
-            Some(i) => {
-                self.set_active(i);
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// Takes workspace `i` off the rail. The active one passing on makes the next (the one now at
-    /// its index, else the last) active and gives it the focus and read report.
-    fn remove_workspace(&mut self, i: usize) {
-        self.workspaces.remove(i);
-        self.ws_menu = false;
-        self.confirm_sign_out = None;
-        let was_active = i == self.active;
-        self.active = active_after_remove(self.active, i, self.workspaces.len());
-        if was_active {
-            self.sync_focus();
-            self.report_read();
-        }
-        self.save_active_team();
-    }
-
-    /// Takes the workspaces off the rail that the policy drops (no saved session while another
-    /// exists, or the user signed out), last first so the indices stay valid.
-    fn apply_rail_policy(&mut self) {
-        for i in self.rail_policy().remove.into_iter().rev() {
-            self.remove_workspace(i);
-        }
-    }
-
-    /// The sign-in screen shows: no workspace, or the only one has no session.
-    fn shows_signin(&self) -> bool {
-        self.rail_policy().show_signin
-    }
-
-    /// Starts a workspace for a session saved in `sessions`, replacing one of the same team, and
-    /// makes it the active one. It starts through `Core::launch_team`, so signing out later
-    /// deletes its cache and session.
-    pub fn add_session(
-        &mut self,
-        team: &str,
-        data_dir: PathBuf,
-        sessions: impl SessionStore + Send + 'static,
-        tz: chrono_tz::Tz,
-    ) {
-        let core = Core::launch_team(
-            data_dir,
-            team.to_string(),
-            sessions,
-            tz,
-            downloads_dir(),
-            self.wake(),
-        );
-        let i = self.add_or_replace_core(core, team);
-        if i == self.active {
-            self.sync_focus();
-            self.report_read();
-            self.save_active_team();
-        } else {
-            self.set_active(i);
-        }
-    }
-
-    /// Asks to sign out of the active workspace: the menu gives way to the confirm.
-    fn ask_sign_out(&mut self, tx: &mut Tx) {
-        self.ws_menu = false;
-        self.confirm_sign_out = self.ws().map(|w| w.view.team_id.clone());
-        tx.focus(modal::SIGN_OUT_KEY, true);
-    }
-
-    /// The name of the workspace the sign-out confirm asks about.
-    fn sign_out_name(&self) -> Option<String> {
-        let team = self.confirm_sign_out.as_ref()?;
-        let w = self.workspaces.iter().find(|w| &w.view.team_id == team)?;
-        Some(w.view.workspace_name.clone())
-    }
-
-    fn cancel_sign_out(&mut self) {
-        self.confirm_sign_out = None;
-    }
-
-    /// Signs out for good: the core forgets the session, then reports `SignedOut { by_user }`,
-    /// which takes the tile off.
-    fn sign_out_confirmed(&mut self) {
-        // Only the active workspace is ever asked about (`set_active` closes the confirm).
-        if self.confirm_sign_out.take().is_some() {
-            self.command(Command::SignOut);
-        }
-    }
-
-    /// Your avatar and presence at the bottom of the rail.
-    fn self_tile(&self) -> rail::SelfTile {
-        rail::SelfTile {
-            avatar: self.view.self_avatar.as_ref().and_then(|k| self.image(k)),
-            presence: self.view.self_presence,
-        }
-    }
-
-    /// What every tile draws, in rail order.
-    fn tiles(&self) -> Vec<rail::TileData> {
-        (0..self.workspaces.len())
-            .map(|i| {
-                let v = &self.workspaces[i].view;
-                let icon = v.workspace_icon.as_ref().and_then(|k| self.image_in(i, k));
-                rail::TileData::new(v, icon, i == self.active)
-            })
-            .collect()
-    }
-
-    /// Whether the "+" works: not in the demo, under Claude Code or while the helper runs.
-    fn can_add_workspace(&self) -> bool {
-        let agent = std::env::var_os("CLAUDECODE").is_some();
-        !self.demo && !agent && self.signin != Signin::Running
     }
 
     /// Whether the sign-in helper is running. For tests.
@@ -1275,177 +1070,6 @@ impl State {
         })
     }
 
-    /// A key while a message has the focus. Keys that do not apply do nothing.
-    fn message_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        let Some((pane, ts)) = self.focused().map(|(pane, ts)| (pane, ts.to_string())) else {
-            return false;
-        };
-        let Some(p) = pane_info(&self.view, pane) else {
-            return false;
-        };
-        let (prev, next) = slack_core::message_neighbours(p.rows, &ts);
-        let (prev, next) = (prev.map(str::to_string), next.map(str::to_string));
-        let channel = p.channel.to_string();
-        let own = self.message_in(pane, &ts).is_some_and(|m| m.is_own);
-        let letter = match &ev.key {
-            Key::Text(t) if ev.mods == Mods::NONE => t.to_lowercase(),
-            _ => String::new(),
-        };
-        match (&ev.key, letter.as_str()) {
-            (Key::Up, _) if ev.mods == Mods::NONE => {
-                if let Some(prev) = prev {
-                    self.focus_message(pane, &prev, tx);
-                }
-            }
-            (Key::Down, _) if ev.mods == Mods::NONE => match next {
-                Some(next) => self.focus_message(pane, &next, tx),
-                None => self.focus_composer(pane),
-            },
-            (Key::Escape, _) if ev.mods == Mods::NONE => self.focus_composer(pane),
-            (Key::Delete | Key::Backspace, _) if ev.mods == Mods::NONE => {
-                if own {
-                    self.ask_delete(pane, channel, ts, tx);
-                }
-            }
-            (_, "e") => {
-                if own {
-                    self.start_edit(pane, &ts, tx);
-                }
-            }
-            (_, "r") => {
-                let target = emoji_picker::Target::Message {
-                    pane,
-                    ts: ts.clone(),
-                };
-                self.open_picker(target, format!("{}react-{ts}", pane.prefix()), tx);
-            }
-            (_, "t") => {
-                // Replies have no thread of their own: T does nothing in the thread pane.
-                if pane == Pane::Channel {
-                    // A broadcast reply opens its parent's thread.
-                    let root = self
-                        .message_in(pane, &ts)
-                        .map_or(ts, |m| m.thread_root().to_string());
-                    self.open_thread(&root);
-                }
-            }
-            _ => return false,
-        }
-        true
-    }
-
-    /// Edits message `ts` of `pane` in place if it is yours and sent. Brings its row into view.
-    fn start_edit(&mut self, pane: Pane, ts: &str, tx: &mut Tx) {
-        self.menu = None;
-        self.msg_focus = None;
-        let Some(text) = self.message_in(pane, ts).and_then(|m| m.edit_text.clone()) else {
-            return;
-        };
-        let mut edit = TextEdit::new(text.clone());
-        edit.set_caret(text.len());
-        edit.focused = true;
-        self.editing = Some(Editing {
-            pane,
-            ts: ts.to_string(),
-            original: encode_outgoing(&text).unwrap_or_default(),
-            edit,
-        });
-        tx.scroll_into_view(format!("{}{ts}", pane.prefix()));
-    }
-
-    /// Cmd+Up in an empty composer: edits your newest message there. False when there is none.
-    fn edit_last_own(&mut self, pane: Pane, tx: &mut Tx) -> bool {
-        let ts = pane_info(&self.view, pane).and_then(|p| p.last_own_ts.map(str::to_string));
-        ts.is_some_and(|ts| {
-            self.start_edit(pane, &ts, tx);
-            true
-        })
-    }
-
-    /// Enter or Save in the edit field. Blank text asks to delete the message (D16); text that
-    /// did not change sends nothing.
-    fn save_edit(&mut self, tx: &mut Tx) {
-        let (Some(channel), Some(e)) = (self.view.selected.clone(), &self.editing) else {
-            return;
-        };
-        let pane = e.pane;
-        if encode_outgoing(&e.edit.text).is_none() {
-            let ts = e.ts.clone();
-            self.ask_delete(pane, channel, ts, tx);
-            return;
-        }
-        let (ts, text) = (e.ts.clone(), e.edit.text.clone());
-        if edit_changed(&e.original, &text) {
-            self.command(Command::Edit { channel, ts, text });
-        }
-        self.editing = None;
-        self.focus_composer(pane);
-    }
-
-    fn cancel_edit(&mut self) {
-        let pane = self.editing.take().map_or(Pane::Channel, |e| e.pane);
-        self.focus_composer(pane);
-    }
-
-    /// Starts a top-level modal (Cmd+K, Cmd+,): `None` over another modal or the sign-in screen.
-    /// Otherwise closes the menu and picker, drops the composer focus and returns the pane that
-    /// had it, to give it back on close.
-    fn begin_modal(&mut self) -> Option<Pane> {
-        if self.shows_signin() || self.modal_open() {
-            return None;
-        }
-        self.menu = None;
-        self.picker = None;
-        self.msg_focus = None;
-        let thread_focused = pane_info(&self.view, Pane::Thread)
-            .is_some_and(|p| self.composers.get(&p.id).is_some_and(|c| c.focused));
-        for c in self.composers.values_mut() {
-            c.focused = false;
-        }
-        Some(if thread_focused {
-            Pane::Thread
-        } else {
-            Pane::Channel
-        })
-    }
-
-    /// Focuses the composer under `pane`'s list.
-    fn focus_composer(&mut self, pane: Pane) {
-        self.msg_focus = None;
-        if let Some(p) = pane_info(&self.view, pane) {
-            let id = p.id;
-            self.composer_mut(&id).focused = true;
-        }
-    }
-
-    /// Opens the delete confirm, with Delete focused so Enter confirms.
-    fn ask_delete(&mut self, pane: Pane, channel: String, ts: String, tx: &mut Tx) {
-        self.menu = None;
-        self.msg_focus = None;
-        self.confirm_delete = Some((pane, channel, ts));
-        tx.focus(modal::DELETE_KEY, true);
-    }
-
-    fn delete_confirmed(&mut self) {
-        if let Some((pane, channel, ts)) = self.confirm_delete.take() {
-            if self.editing.as_ref().is_some_and(|e| e.ts == ts) {
-                self.editing = None;
-            }
-            self.command(Command::Delete { channel, ts });
-            self.focus_composer(pane);
-        }
-    }
-
-    /// Closes the delete confirm; an edit it came from stays open.
-    fn cancel_delete(&mut self) {
-        let pane = self.confirm_delete.take().map_or(Pane::Channel, |c| c.0);
-        if let Some(e) = &mut self.editing {
-            e.edit.focused = true;
-        } else {
-            self.focus_composer(pane);
-        }
-    }
-
     /// The text in the open conversation's composer.
     pub fn composer_text(&self) -> &str {
         self.composer_text_of(Pane::Channel)
@@ -1584,57 +1208,6 @@ fn status_fades(tx: &Tx) -> bool {
     tx.clock() >= motion::Motion::MEDIUM.as_secs_f64()
 }
 
-/// Cmd+. closes the thread pane.
-fn hide_right_sidebar(s: &mut State, ev: &KeyEvent) -> bool {
-    let m = ev.mods;
-    ev.is_command('.') && !m.shift && !m.alt && !m.ctrl && s.close_thread()
-}
-
-/// Keys that work whatever has focus: Cmd+K opens the switcher, Cmd+, the Preferences, Cmd = / + / - / 0 zoom.
-fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let m = ev.mods;
-    // Ctrl+Tab and Ctrl+Shift+Tab move between workspaces, unless a modal is open.
-    if ev.key == Key::Tab && m.ctrl && !m.alt {
-        let key = if m.shift {
-            RailKey::Prev
-        } else {
-            RailKey::Next
-        };
-        return !s.modal_open() && s.rail_key(key);
-    }
-    if !m.cmd || m.alt || m.ctrl {
-        return false;
-    }
-    let number = match ev.key {
-        Key::Command(c) if !m.shift => c
-            .to_digit(10)
-            .filter(|d| *d >= 1)
-            .and_then(|d| u8::try_from(d).ok()),
-        _ => None,
-    };
-    if let Some(n) = number {
-        return !s.modal_open() && s.rail_key(RailKey::Number(n));
-    }
-    if ev.is_command('f') && !m.shift {
-        return s.focus_search(true);
-    } else if ev.is_command('g') && !m.shift {
-        return s.focus_search(false);
-    } else if ev.is_command('k') && !m.shift {
-        s.open_switcher(tx);
-    } else if ev.is_command(',') && !m.shift {
-        s.open_prefs();
-    } else if ev.is_command('=') || ev.is_command('+') {
-        s.change_settings(Settings::zoom_in);
-    } else if ev.is_command('-') {
-        s.change_settings(Settings::zoom_out);
-    } else if ev.is_command('0') {
-        s.change_settings(Settings::zoom_reset);
-    } else {
-        return false;
-    }
-    true
-}
-
 /// What one pane's list and composer are about.
 struct PaneInfo<'a> {
     channel: &'a str,
@@ -1678,27 +1251,6 @@ fn pane_info(v: &ViewState, pane: Pane) -> Option<PaneInfo<'_>> {
 /// A hidden or covered window holds animated emoji and images on their frame; shown, they play.
 pub fn on_visibility(_: &mut State, visible: bool, tx: &mut Tx) {
     tx.set_animated_images_paused(!visible);
-}
-
-/// Cmd+Shift+D (Slack's "Hide sidebar") shows or hides the sidebar; Cmd+. (Slack's "Hide the
-/// right sidebar") closes the thread pane.
-pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let m = ev.mods;
-    if s.message_key(ev, tx) {
-        return true;
-    }
-    if ev.key == Key::Escape && m == Mods::NONE {
-        return s.esc_closes_results() || s.mark_read_on_esc();
-    }
-    // Rune skips the window's key preview while nothing has focus: the global keys run here too.
-    if hide_right_sidebar(s, ev) || global_keys(s, ev, tx) {
-        return true;
-    }
-    if ev.is_command('d') && m.shift && !m.alt && !m.ctrl {
-        s.sidebar.toggle();
-        return true;
-    }
-    false
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {

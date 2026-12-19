@@ -1,0 +1,117 @@
+//! The edit, delete and modal flow.
+
+use super::*;
+
+impl State {
+    /// Edits message `ts` of `pane` in place if it is yours and sent. Brings its row into view.
+    pub(super) fn start_edit(&mut self, pane: Pane, ts: &str, tx: &mut Tx) {
+        self.menu = None;
+        self.msg_focus = None;
+        let Some(text) = self.message_in(pane, ts).and_then(|m| m.edit_text.clone()) else {
+            return;
+        };
+        let mut edit = TextEdit::new(text.clone());
+        edit.set_caret(text.len());
+        edit.focused = true;
+        self.editing = Some(Editing {
+            pane,
+            ts: ts.to_string(),
+            original: encode_outgoing(&text).unwrap_or_default(),
+            edit,
+        });
+        tx.scroll_into_view(format!("{}{ts}", pane.prefix()));
+    }
+
+    /// Cmd+Up in an empty composer: edits your newest message there. False when there is none.
+    pub(super) fn edit_last_own(&mut self, pane: Pane, tx: &mut Tx) -> bool {
+        let ts = pane_info(&self.view, pane).and_then(|p| p.last_own_ts.map(str::to_string));
+        ts.is_some_and(|ts| {
+            self.start_edit(pane, &ts, tx);
+            true
+        })
+    }
+
+    /// Enter or Save in the edit field. Blank text asks to delete the message (D16); text that
+    /// did not change sends nothing.
+    pub(super) fn save_edit(&mut self, tx: &mut Tx) {
+        let (Some(channel), Some(e)) = (self.view.selected.clone(), &self.editing) else {
+            return;
+        };
+        let pane = e.pane;
+        if encode_outgoing(&e.edit.text).is_none() {
+            let ts = e.ts.clone();
+            self.ask_delete(pane, channel, ts, tx);
+            return;
+        }
+        let (ts, text) = (e.ts.clone(), e.edit.text.clone());
+        if edit_changed(&e.original, &text) {
+            self.command(Command::Edit { channel, ts, text });
+        }
+        self.editing = None;
+        self.focus_composer(pane);
+    }
+
+    pub(super) fn cancel_edit(&mut self) {
+        let pane = self.editing.take().map_or(Pane::Channel, |e| e.pane);
+        self.focus_composer(pane);
+    }
+
+    /// Starts a top-level modal (Cmd+K, Cmd+,): `None` over another modal or the sign-in screen.
+    /// Otherwise closes the menu and picker, drops the composer focus and returns the pane that
+    /// had it, to give it back on close.
+    pub(super) fn begin_modal(&mut self) -> Option<Pane> {
+        if self.shows_signin() || self.modal_open() {
+            return None;
+        }
+        self.menu = None;
+        self.picker = None;
+        self.msg_focus = None;
+        let thread_focused = pane_info(&self.view, Pane::Thread)
+            .is_some_and(|p| self.composers.get(&p.id).is_some_and(|c| c.focused));
+        for c in self.composers.values_mut() {
+            c.focused = false;
+        }
+        Some(if thread_focused {
+            Pane::Thread
+        } else {
+            Pane::Channel
+        })
+    }
+
+    /// Focuses the composer under `pane`'s list.
+    pub(super) fn focus_composer(&mut self, pane: Pane) {
+        self.msg_focus = None;
+        if let Some(p) = pane_info(&self.view, pane) {
+            let id = p.id;
+            self.composer_mut(&id).focused = true;
+        }
+    }
+
+    /// Opens the delete confirm, with Delete focused so Enter confirms.
+    pub(super) fn ask_delete(&mut self, pane: Pane, channel: String, ts: String, tx: &mut Tx) {
+        self.menu = None;
+        self.msg_focus = None;
+        self.confirm_delete = Some((pane, channel, ts));
+        tx.focus(modal::DELETE_KEY, true);
+    }
+
+    pub(super) fn delete_confirmed(&mut self) {
+        if let Some((pane, channel, ts)) = self.confirm_delete.take() {
+            if self.editing.as_ref().is_some_and(|e| e.ts == ts) {
+                self.editing = None;
+            }
+            self.command(Command::Delete { channel, ts });
+            self.focus_composer(pane);
+        }
+    }
+
+    /// Closes the delete confirm; an edit it came from stays open.
+    pub(super) fn cancel_delete(&mut self) {
+        let pane = self.confirm_delete.take().map_or(Pane::Channel, |c| c.0);
+        if let Some(e) = &mut self.editing {
+            e.edit.focused = true;
+        } else {
+            self.focus_composer(pane);
+        }
+    }
+}

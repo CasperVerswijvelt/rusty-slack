@@ -126,7 +126,7 @@ Acceptance: `cargo test --workspace` green with no test changed; a script compar
 
 ### T7b · Split ui/mod.rs (#20, app half) · App lane, after T6b
 
-- [ ] T7b landed. Review: pending.
+- [x] T7b landed. Review: pending.
 
 Move only: `crates/app/src/ui/mod.rs` keeps `State`, its fields and the glue; workspace and rail management goes to `ui/workspaces.rs`, the edit, delete and modal flow to `ui/edit_flow.rs`, `global_keys` and `on_key` to `ui/keys.rs`. No behaviour change, `motion_rules` and `ui_boundary` green.
 Same scripted line check as T7a.

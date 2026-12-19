@@ -1,0 +1,215 @@
+//! Workspace and rail management: adding, switching and removing workspaces, sign-out.
+
+use super::*;
+
+impl State {
+    /// Adds `cores` and makes the one of `preferred` (a team id) active, else the first.
+    pub(super) fn add_cores(&mut self, cores: Vec<Core>, preferred: Option<&str>) {
+        let first = self.workspaces.len();
+        for core in cores {
+            self.add_core(core);
+        }
+        let pick = self.workspaces[first..]
+            .iter()
+            .position(|w| Some(w.view.team_id.as_str()) == preferred)
+            .unwrap_or(0);
+        self.active = first + pick;
+        self.sync_focus();
+    }
+
+    /// Appends `core` as a workspace; returns its index.
+    pub(super) fn add_core(&mut self, core: Core) -> usize {
+        self.put_core(core, None)
+    }
+
+    /// Takes `core` in place of the workspace of `team` (same rail position), else appends it;
+    /// returns its index.
+    pub(super) fn add_or_replace_core(&mut self, core: Core, team: &str) -> usize {
+        let at = (!team.is_empty())
+            .then(|| self.workspaces.iter().position(|w| w.view.team_id == team))
+            .flatten();
+        if at.is_some() {
+            self.ws_menu = false;
+            self.confirm_sign_out = None;
+        }
+        self.put_core(core, at)
+    }
+
+    pub(super) fn put_core(&mut self, core: Core, at: Option<usize>) -> usize {
+        self.prefs = None;
+        let view = core.view();
+        let ws = Workspace {
+            core,
+            ui: WsUi::new(self.image_cache.clone()),
+        };
+        let i = match at {
+            Some(i) => {
+                self.workspaces[i] = ws;
+                i
+            }
+            None => {
+                self.workspaces.push(ws);
+                self.workspaces.len() - 1
+            }
+        };
+        self.take_view_at(i, view);
+        i
+    }
+
+    /// Makes workspace `i` the active one. The old one reports its list scrolled away, so it
+    /// marks nothing read while hidden; the new one reports its list again.
+    pub(super) fn set_active(&mut self, i: usize) {
+        if i >= self.workspaces.len() || i == self.active {
+            return;
+        }
+        if let Some(channel) = self.view.selected.clone() {
+            let state = (channel.clone(), None);
+            if self.reported.as_ref() != Some(&state) {
+                self.reported = Some(state);
+                self.command(Command::ScrolledAway { channel });
+            }
+        }
+        self.active = i;
+        self.ws_menu = false;
+        self.confirm_sign_out = None;
+        self.sync_focus();
+        self.report_read();
+        self.save_active_team();
+    }
+
+    /// Remembers the active workspace for the next start (a real account only).
+    pub(super) fn save_active_team(&mut self) {
+        if let Some(team) = self.ws().map(|w| w.view.team_id.clone()) {
+            self.change_settings(|s| s.active_team = Some(team));
+        }
+    }
+
+    /// A press on tile `i`: another workspace becomes active, the active one opens its menu.
+    pub(super) fn tile_pressed(&mut self, i: usize) {
+        if i == self.active {
+            self.msg_focus = None;
+            self.ws_menu = true;
+        } else {
+            self.set_active(i);
+        }
+    }
+
+    /// A rail key (Cmd+1..9, Ctrl+Tab, Ctrl+Shift+Tab) switches workspace.
+    pub(super) fn rail_key(&mut self, key: RailKey) -> bool {
+        match rail_target(self.active, self.workspaces.len(), key) {
+            Some(i) => {
+                self.set_active(i);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Takes workspace `i` off the rail. The active one passing on makes the next (the one now at
+    /// its index, else the last) active and gives it the focus and read report.
+    pub(super) fn remove_workspace(&mut self, i: usize) {
+        self.workspaces.remove(i);
+        self.ws_menu = false;
+        self.confirm_sign_out = None;
+        let was_active = i == self.active;
+        self.active = active_after_remove(self.active, i, self.workspaces.len());
+        if was_active {
+            self.sync_focus();
+            self.report_read();
+        }
+        self.save_active_team();
+    }
+
+    /// Takes the workspaces off the rail that the policy drops (no saved session while another
+    /// exists, or the user signed out), last first so the indices stay valid.
+    pub(super) fn apply_rail_policy(&mut self) {
+        for i in self.rail_policy().remove.into_iter().rev() {
+            self.remove_workspace(i);
+        }
+    }
+
+    /// The sign-in screen shows: no workspace, or the only one has no session.
+    pub(super) fn shows_signin(&self) -> bool {
+        self.rail_policy().show_signin
+    }
+
+    /// Starts a workspace for a session saved in `sessions`, replacing one of the same team, and
+    /// makes it the active one. It starts through `Core::launch_team`, so signing out later
+    /// deletes its cache and session.
+    pub fn add_session(
+        &mut self,
+        team: &str,
+        data_dir: PathBuf,
+        sessions: impl SessionStore + Send + 'static,
+        tz: chrono_tz::Tz,
+    ) {
+        let core = Core::launch_team(
+            data_dir,
+            team.to_string(),
+            sessions,
+            tz,
+            downloads_dir(),
+            self.wake(),
+        );
+        let i = self.add_or_replace_core(core, team);
+        if i == self.active {
+            self.sync_focus();
+            self.report_read();
+            self.save_active_team();
+        } else {
+            self.set_active(i);
+        }
+    }
+
+    /// Asks to sign out of the active workspace: the menu gives way to the confirm.
+    pub(super) fn ask_sign_out(&mut self, tx: &mut Tx) {
+        self.ws_menu = false;
+        self.confirm_sign_out = self.ws().map(|w| w.view.team_id.clone());
+        tx.focus(modal::SIGN_OUT_KEY, true);
+    }
+
+    /// The name of the workspace the sign-out confirm asks about.
+    pub(super) fn sign_out_name(&self) -> Option<String> {
+        let team = self.confirm_sign_out.as_ref()?;
+        let w = self.workspaces.iter().find(|w| &w.view.team_id == team)?;
+        Some(w.view.workspace_name.clone())
+    }
+
+    pub(super) fn cancel_sign_out(&mut self) {
+        self.confirm_sign_out = None;
+    }
+
+    /// Signs out for good: the core forgets the session, then reports `SignedOut { by_user }`,
+    /// which takes the tile off.
+    pub(super) fn sign_out_confirmed(&mut self) {
+        // Only the active workspace is ever asked about (`set_active` closes the confirm).
+        if self.confirm_sign_out.take().is_some() {
+            self.command(Command::SignOut);
+        }
+    }
+
+    /// Your avatar and presence at the bottom of the rail.
+    pub(super) fn self_tile(&self) -> rail::SelfTile {
+        rail::SelfTile {
+            avatar: self.view.self_avatar.as_ref().and_then(|k| self.image(k)),
+            presence: self.view.self_presence,
+        }
+    }
+
+    /// What every tile draws, in rail order.
+    pub(super) fn tiles(&self) -> Vec<rail::TileData> {
+        (0..self.workspaces.len())
+            .map(|i| {
+                let v = &self.workspaces[i].view;
+                let icon = v.workspace_icon.as_ref().and_then(|k| self.image_in(i, k));
+                rail::TileData::new(v, icon, i == self.active)
+            })
+            .collect()
+    }
+
+    /// Whether the "+" works: not in the demo, under Claude Code or while the helper runs.
+    pub(super) fn can_add_workspace(&self) -> bool {
+        let agent = std::env::var_os("CLAUDECODE").is_some();
+        !self.demo && !agent && self.signin != Signin::Running
+    }
+}

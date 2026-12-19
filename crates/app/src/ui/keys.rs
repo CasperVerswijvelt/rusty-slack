@@ -1,0 +1,136 @@
+//! Keyboard routing: the focused-message keys, the global keys and `on_key`.
+
+use super::*;
+
+impl State {
+    /// A key while a message has the focus. Keys that do not apply do nothing.
+    pub(super) fn message_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        let Some((pane, ts)) = self.focused().map(|(pane, ts)| (pane, ts.to_string())) else {
+            return false;
+        };
+        let Some(p) = pane_info(&self.view, pane) else {
+            return false;
+        };
+        let (prev, next) = slack_core::message_neighbours(p.rows, &ts);
+        let (prev, next) = (prev.map(str::to_string), next.map(str::to_string));
+        let channel = p.channel.to_string();
+        let own = self.message_in(pane, &ts).is_some_and(|m| m.is_own);
+        let letter = match &ev.key {
+            Key::Text(t) if ev.mods == Mods::NONE => t.to_lowercase(),
+            _ => String::new(),
+        };
+        match (&ev.key, letter.as_str()) {
+            (Key::Up, _) if ev.mods == Mods::NONE => {
+                if let Some(prev) = prev {
+                    self.focus_message(pane, &prev, tx);
+                }
+            }
+            (Key::Down, _) if ev.mods == Mods::NONE => match next {
+                Some(next) => self.focus_message(pane, &next, tx),
+                None => self.focus_composer(pane),
+            },
+            (Key::Escape, _) if ev.mods == Mods::NONE => self.focus_composer(pane),
+            (Key::Delete | Key::Backspace, _) if ev.mods == Mods::NONE => {
+                if own {
+                    self.ask_delete(pane, channel, ts, tx);
+                }
+            }
+            (_, "e") => {
+                if own {
+                    self.start_edit(pane, &ts, tx);
+                }
+            }
+            (_, "r") => {
+                let target = emoji_picker::Target::Message {
+                    pane,
+                    ts: ts.clone(),
+                };
+                self.open_picker(target, format!("{}react-{ts}", pane.prefix()), tx);
+            }
+            (_, "t") => {
+                // Replies have no thread of their own: T does nothing in the thread pane.
+                if pane == Pane::Channel {
+                    // A broadcast reply opens its parent's thread.
+                    let root = self
+                        .message_in(pane, &ts)
+                        .map_or(ts, |m| m.thread_root().to_string());
+                    self.open_thread(&root);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
+/// Cmd+. closes the thread pane.
+pub(super) fn hide_right_sidebar(s: &mut State, ev: &KeyEvent) -> bool {
+    let m = ev.mods;
+    ev.is_command('.') && !m.shift && !m.alt && !m.ctrl && s.close_thread()
+}
+
+/// Keys that work whatever has focus: Cmd+K opens the switcher, Cmd+, the Preferences, Cmd = / + / - / 0 zoom.
+pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let m = ev.mods;
+    // Ctrl+Tab and Ctrl+Shift+Tab move between workspaces, unless a modal is open.
+    if ev.key == Key::Tab && m.ctrl && !m.alt {
+        let key = if m.shift {
+            RailKey::Prev
+        } else {
+            RailKey::Next
+        };
+        return !s.modal_open() && s.rail_key(key);
+    }
+    if !m.cmd || m.alt || m.ctrl {
+        return false;
+    }
+    let number = match ev.key {
+        Key::Command(c) if !m.shift => c
+            .to_digit(10)
+            .filter(|d| *d >= 1)
+            .and_then(|d| u8::try_from(d).ok()),
+        _ => None,
+    };
+    if let Some(n) = number {
+        return !s.modal_open() && s.rail_key(RailKey::Number(n));
+    }
+    if ev.is_command('f') && !m.shift {
+        return s.focus_search(true);
+    } else if ev.is_command('g') && !m.shift {
+        return s.focus_search(false);
+    } else if ev.is_command('k') && !m.shift {
+        s.open_switcher(tx);
+    } else if ev.is_command(',') && !m.shift {
+        s.open_prefs();
+    } else if ev.is_command('=') || ev.is_command('+') {
+        s.change_settings(Settings::zoom_in);
+    } else if ev.is_command('-') {
+        s.change_settings(Settings::zoom_out);
+    } else if ev.is_command('0') {
+        s.change_settings(Settings::zoom_reset);
+    } else {
+        return false;
+    }
+    true
+}
+
+/// Cmd+Shift+D (Slack's "Hide sidebar") shows or hides the sidebar; Cmd+. (Slack's "Hide the
+/// right sidebar") closes the thread pane.
+pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let m = ev.mods;
+    if s.message_key(ev, tx) {
+        return true;
+    }
+    if ev.key == Key::Escape && m == Mods::NONE {
+        return s.esc_closes_results() || s.mark_read_on_esc();
+    }
+    // Rune skips the window's key preview while nothing has focus: the global keys run here too.
+    if hide_right_sidebar(s, ev) || global_keys(s, ev, tx) {
+        return true;
+    }
+    if ev.is_command('d') && m.shift && !m.alt && !m.ctrl {
+        s.sidebar.toggle();
+        return true;
+    }
+    false
+}
