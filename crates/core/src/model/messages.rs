@@ -52,6 +52,12 @@ impl Model {
     /// thread parent whose reply count went up.
     pub fn posted(&mut self, id: u64, rec: MessageRecord) -> Option<MessageRecord> {
         self.local.retain(|l| l.id != id);
+        self.confirmed(rec)
+    }
+
+    /// Shows `rec`, a message Slack confirmed posting without a local row (a send with
+    /// files), as [`Model::posted`] does.
+    pub fn confirmed(&mut self, rec: MessageRecord) -> Option<MessageRecord> {
         for l in &mut self.local {
             if l.rec.channel == rec.channel && l.echo.as_deref() == Some(rec.ts.as_str()) {
                 l.echo = None;

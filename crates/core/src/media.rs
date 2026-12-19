@@ -29,7 +29,7 @@ const FETCHES: usize = 6;
 /// A failed key is fetched again only after this long.
 pub const RETRY_AFTER: Duration = Duration::from_secs(60);
 /// Largest image accepted.
-const MEDIA_MAX: usize = 16 * 1024 * 1024;
+pub(crate) const MEDIA_MAX: usize = 16 * 1024 * 1024;
 
 /// An image: its URL, or `demo:<name>` for generated demo media.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -231,6 +231,10 @@ pub(crate) fn request<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: MediaKey
 /// From disk, else from the source (stored on disk then). `None` when it failed or is not
 /// an image.
 async fn load<S: SlackSource + 'static>(ctx: &Ctx<S>, key: &MediaKey) -> Option<Arc<[u8]>> {
+    // A pending file's preview: its own bytes, never the network or the disk cache.
+    if crate::uploads::is_local(key) {
+        return crate::sync::local_media(ctx, key).await;
+    }
     let media = ctx.media();
     if let Some(disk) = media.disk.clone() {
         let k = key.0.clone();

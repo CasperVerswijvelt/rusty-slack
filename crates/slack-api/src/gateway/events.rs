@@ -159,6 +159,15 @@ pub enum Event {
     UserStatusChanged(User),
     /// `user_profile_changed`: a user with the changed profile fields; the handle may be missing.
     UserProfileChanged(User),
+    /// `file_shared`: file `file_id` was shared, in `channel` when the event names it.
+    FileShared {
+        file_id: String,
+        channel: Option<String>,
+    },
+    /// `file_change`: file `file_id` changed, such as its processing ended.
+    FileChange {
+        file_id: String,
+    },
     /// Any other event type.
     Unknown,
 }
@@ -342,6 +351,18 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
                 Event::UserStatusChanged(user)
             } else {
                 Event::UserProfileChanged(user)
+            }
+        }
+        kind @ ("file_shared" | "file_change") => {
+            let file_id =
+                text_at(v, "file_id").or_else(|| v.get("file").and_then(|f| text_at(f, "id")))?;
+            if kind == "file_shared" {
+                Event::FileShared {
+                    file_id,
+                    channel: text_at(v, "channel_id"),
+                }
+            } else {
+                Event::FileChange { file_id }
             }
         }
         "channel_section_upserted" => Event::SectionUpserted {

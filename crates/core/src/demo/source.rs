@@ -25,6 +25,7 @@ pub(crate) struct DemoSource {
     pub(super) activity: super::activity::DemoActivity,
     pub(super) saved: super::saved::DemoSaved,
     pub(super) channels: super::channels::DemoChannels,
+    pub(super) uploads: super::uploads::DemoUploads,
 }
 
 /// The simulated event sequence: seeded, so every run emits the same one.
@@ -90,6 +91,7 @@ impl DemoSource {
             activity: Default::default(),
             saved: Default::default(),
             channels: Default::default(),
+            uploads: Default::default(),
         }
     }
 

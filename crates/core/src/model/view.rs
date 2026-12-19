@@ -193,6 +193,8 @@ impl Model {
             browser,
             create_channel: self.channels.create.clone(),
             people,
+            pending_files: self.uploads.view(),
+            composer_restore: self.uploads.restore.clone(),
         }
     }
 

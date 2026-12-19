@@ -5,7 +5,7 @@ use super::history::{load_older, open_channel, open_thread};
 use super::launch::Forget;
 use super::writes::{delete, edit, mark, mark_after_delay, now_ts, post, toggle_reaction};
 use super::{Command, FlushTicket, Shared, Status};
-use super::{activity, channels, files, later, read_marks, sections, unfurl, views};
+use super::{activity, channels, files, later, read_marks, sections, unfurl, uploads, views};
 use crate::compose::encode_outgoing;
 use crate::demo;
 use crate::drafts::{self, Drafts, Unsaved, composer_key};
@@ -183,6 +183,11 @@ impl<S> Ctx<S> {
         self.publish();
     }
 
+    /// The user's zone.
+    pub(super) fn tz(&self) -> Tz {
+        self.tz
+    }
+
     pub fn media(&self) -> &MediaCache {
         &self.shared.media
     }
@@ -354,6 +359,10 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::UncompleteSaved { .. }
             | Command::OpenSavedItem { .. } => later::handle(&ctx, cmd),
             Command::DownloadViewFile { id } => files::download(&ctx, id),
+            Command::AttachFiles { .. }
+            | Command::AttachBytes { .. }
+            | Command::RemovePending { .. }
+            | Command::RetryPending { .. } => uploads::handle(&ctx, cmd),
             Command::BrowseChannels { .. }
             | Command::CloseBrowser
             | Command::Join { .. }
@@ -393,7 +402,11 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 thread_ts,
                 text,
                 broadcast,
-            } => send_text(&ctx, channel, thread_ts, &text, broadcast),
+            } => {
+                if !uploads::send(&ctx, &channel, thread_ts.clone(), &text) {
+                    send_text(&ctx, channel, thread_ts, &text, broadcast)
+                }
+            }
             Command::RetrySend { local_id } => {
                 let retry = ctx
                     .model

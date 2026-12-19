@@ -1319,3 +1319,29 @@ async fn gateway_parses_pin_bookmark_and_user_change_events() {
         .await;
     assert!(matches!(next_event(&mut gateway).await, Event::UserChange(u) if u.id == "U9"));
 }
+
+#[tokio::test]
+async fn file_shared_and_file_change_parsed() {
+    let (_server, mut gateway, mut conn) = connected().await;
+    conn.send(
+        json!({"type": "file_shared", "channel_id": "C1", "file_id": "F1",
+        "user_id": "U1", "file": {"id": "F1"}, "event_ts": "1700000000.000100"}),
+    )
+    .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::FileShared {
+            file_id: "F1".into(),
+            channel: Some("C1".into())
+        }
+    );
+    // Only the nested id.
+    conn.send(json!({"type": "file_change", "file": {"id": "F2"}}))
+        .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::FileChange {
+            file_id: "F2".into()
+        }
+    );
+}

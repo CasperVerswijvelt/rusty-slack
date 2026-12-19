@@ -339,6 +339,10 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         | Event::UserStatusChanged(_)
         | Event::UserProfileChanged(_)
         | Event::Unknown => Ok(false),
+        Event::FileShared { file_id, .. } | Event::FileChange { file_id } => {
+            crate::sync::file_event(ctx, &file_id);
+            Ok(false)
+        }
     }
 }
 

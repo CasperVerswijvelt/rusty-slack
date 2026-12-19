@@ -14,6 +14,7 @@ mod slack;
 mod source;
 #[cfg(test)]
 mod tests;
+mod uploads;
 mod views;
 
 pub(crate) use decorate::{BROADCAST, decorate, fill, reaction};

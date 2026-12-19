@@ -349,6 +349,34 @@ impl SlackSource for DemoSource {
         self.write(|s| s.delete_message(channel, ts))
     }
 
+    async fn get_upload_url(
+        &self,
+        filename: &str,
+        length: u64,
+    ) -> slack_api::Result<slack_api::UploadSlot> {
+        Ok(self.upload_slot(filename, length))
+    }
+
+    async fn upload_bytes<R: tokio::io::AsyncRead + Send + 'static>(
+        &self,
+        slot: &slack_api::UploadSlot,
+        reader: R,
+        length: u64,
+        progress: impl Fn(u64) + Send + Sync + 'static,
+    ) -> slack_api::Result<()> {
+        self.upload_paced(slot, reader, length, progress).await
+    }
+
+    async fn complete_upload(
+        &self,
+        files: &[(String, String)],
+        channel: &str,
+        thread_ts: Option<&str>,
+        initial_comment: Option<&str>,
+    ) -> slack_api::Result<slack_api::CompletedUpload> {
+        self.upload_complete(files, channel, thread_ts, initial_comment)
+    }
+
     async fn chat_delete_attachment(
         &self,
         channel: &str,

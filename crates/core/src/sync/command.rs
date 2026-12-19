@@ -3,6 +3,7 @@
 use super::FlushTicket;
 use crate::media::MediaKey;
 use crate::window;
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -18,7 +19,10 @@ pub enum Command {
     },
     CloseThread,
     /// Sends `text` as typed (escaped here); blank text is ignored. With `thread_ts`, a reply
-    /// in that thread, `broadcast` also posting it to the conversation.
+    /// in that thread, `broadcast` also posting it to the conversation. When the composer has
+    /// pending files, they go with the text as one message once uploaded (no local row; the
+    /// strip shows sending; `broadcast` is ignored, D3); a failure hands the text back through
+    /// [`ViewState::composer_restore`] and keeps the files.
     Send {
         channel: String,
         thread_ts: Option<String>,
@@ -290,6 +294,33 @@ pub enum Command {
     OpenDmAndSend {
         users: Vec<String>,
         text: String,
+    },
+    /// Adds files to composer `key` ([`composer_key`]) and starts their uploads (D1, D2). Over
+    /// 10 files in the composer, a file over 1 GB, an empty or unreadable one: nothing is
+    /// added and a toast says why (D4). The files are read from `paths`, never copied.
+    /// [`ViewState::pending_files`] shows them; a [`Command::Send`] of that composer posts
+    /// them with its text as one message, once every upload is done.
+    AttachFiles {
+        key: String,
+        paths: Vec<PathBuf>,
+    },
+    /// As [`Command::AttachFiles`] for pasted bytes of type `mime`; without a `name` it is
+    /// "Pasted image <date and time>.<type>" (D4).
+    AttachBytes {
+        key: String,
+        name: Option<String>,
+        bytes: Vec<u8>,
+        mime: String,
+    },
+    /// Drops a pending file, cancelling its upload. Ignored while its message is being posted.
+    RemovePending {
+        key: String,
+        local_id: u64,
+    },
+    /// Uploads a failed pending file again.
+    RetryPending {
+        key: String,
+        local_id: u64,
     },
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, then acknowledges the ticket.
     /// Only the core can make a ticket.

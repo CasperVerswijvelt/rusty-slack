@@ -30,7 +30,7 @@ References: `docs/reference/slack-web-api.md` "## Phase 7: content features" (sh
 - [x] T3a core: rich content in store and rows, image proxy, demo #links
 - [x] T3b core: hide unfurl, unfurls arriving in message_changed
 - [x] T4 app: draw rich content and hide unfurl
-- [ ] T5 core: upload pipeline and pending files per composer. Model: opus
+- [x] T5 core: upload pipeline and pending files per composer. Model: opus
 - [ ] T6 app: Cmd+O, drag and drop, paste, preview strip, progress
 - [ ] T7a core: status math, set and clear status, status emoji, expiry
 - [ ] T7b core: profile view data, user change merge, demo statuses
@@ -294,6 +294,14 @@ T11: `permalink()` is a public core function; the app passes `workspace_url` and
 T13: the composer clears on schedule success through a view-data signal (the text lives in app State). Per-channel scheduled counts load at launch and after each schedule write. Remind me Custom uses the same date and time dialog with limits 1 minute to 1 year.
 
 T14b: the sidebar "Scheduled" row shows only when the count is above 0 (D23 updated; keeps the first view unchanged).
+
+## Critique findings (fixed in one wave before the review, unless a major: then fixed before the next task)
+
+T4 critique (no blockers or majors):
+- [ ] c1 Card footers (unfurl footer, forward "Posted in") use `text_tertiary`; should be `content-sec` (#454447 light, #b9babd dark), attachments.rs:213, :301.
+- [ ] c2 Legacy attachment field titles are 13 px secondary; should be body size, bold, primary, like the Block Kit fields.
+- [ ] c3 Neutral card bar nearly invisible in dark (#212428 on #1a1d21): use a visible neutral (dark `otl-ter`-like, about #35373b), keep light #eaeaea. Log the default.
+- [ ] c4 Forward and attachment footer dates: Slack style "Nov 30th" (ordinal, no year in the current year, year otherwise) and "Posted in #channel | Nov 30th | View message" with the separator before View message. Date label is core.
 
 ## Open questions
 

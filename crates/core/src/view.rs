@@ -544,7 +544,7 @@ pub fn size_label(bytes: u64) -> String {
 }
 
 /// A short file type label from Slack's `filetype`, else the mimetype's family.
-fn kind_label(filetype: Option<&str>, mimetype: Option<&str>) -> &'static str {
+pub(crate) fn kind_label(filetype: Option<&str>, mimetype: Option<&str>) -> &'static str {
     let known = match filetype.unwrap_or("") {
         "pdf" => "PDF",
         "png" => "PNG",

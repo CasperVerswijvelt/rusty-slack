@@ -137,6 +137,8 @@ pub(crate) struct Model {
     pub views: crate::views::Views,
     /// Channel browser, create modal and people picker state.
     pub channels: crate::channels::Channels,
+    /// Files waiting in composers.
+    pub uploads: crate::uploads::Uploads,
 }
 
 /// The [`Model::muted`] key of the list the cache gives before the first sync.

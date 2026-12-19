@@ -14,6 +14,7 @@ mod sections;
 mod serve;
 mod toast;
 mod unfurl;
+mod uploads;
 mod users;
 mod views;
 mod writes;
@@ -45,6 +46,7 @@ pub use toast::Toast;
 pub(crate) use toast::ToastState;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 pub(crate) use unfurl::remove_attachment;
+pub(crate) use uploads::{file_event, local_media};
 #[cfg(test)]
 pub(crate) use users::file_record;
 pub(crate) use users::{authors, conv_record, fetch_users, records, user_record};
@@ -190,6 +192,12 @@ pub struct ViewState {
     pub create_channel: Option<crate::channels::CreateChannelState>,
     /// The new message picker's matches, best first.
     pub people: Vec<crate::channels::PersonRow>,
+    /// Pending files by [`composer_key`]; a composer without any has no entry. The same `Arc`
+    /// until a strip changes.
+    pub pending_files: Arc<HashMap<String, crate::uploads::PendingStrip>>,
+    /// The last send with files that failed: put its text back into that composer once per
+    /// new `seq`.
+    pub composer_restore: Option<crate::uploads::ComposerRestore>,
 }
 
 /// What a workspace's rail tile shows besides its icon.

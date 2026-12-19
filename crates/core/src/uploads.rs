@@ -1,0 +1,289 @@
+//! Files waiting in a composer (D1 to D4): per composer key, uploaded at attach time, sent with
+//! the next Send as one message. The state and its view rows; the tasks are `sync/uploads.rs`.
+
+use crate::media::MediaKey;
+use crate::view::{kind_label, size_label};
+use slack_store::FileRecord;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tokio::task::AbortHandle;
+
+/// Most files in one message (D4).
+pub const MAX_FILES: usize = 10;
+/// Largest file Slack takes (D4).
+pub const MAX_FILE_BYTES: u64 = 1024 * 1024 * 1024;
+/// Largest local image served as its own preview: the media cap.
+pub(crate) const PREVIEW_MAX: u64 = crate::media::MEDIA_MAX as u64;
+/// Media keys of local previews: `local:<local id>`, served from memory or the file.
+const LOCAL: &str = "local:";
+/// Image types the app decodes, by extension.
+const PREVIEWABLE: [(&str, &str); 5] = [
+    ("png", "image/png"),
+    ("jpg", "image/jpeg"),
+    ("jpeg", "image/jpeg"),
+    ("gif", "image/gif"),
+    ("webp", "image/webp"),
+];
+
+/// One file of a composer's strip, ready to draw.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingFileRow {
+    /// [`crate::Command::RemovePending`] and [`crate::Command::RetryPending`] name it by this.
+    pub local_id: u64,
+    pub name: String,
+    /// "1.2 MB".
+    pub size_label: String,
+    /// "PDF", "PNG", "File".
+    pub kind_label: String,
+    /// An image under the media cap: its bytes load through [`crate::Command::LoadMedia`],
+    /// from the file or the pasted bytes, never the network.
+    pub preview: Option<MediaKey>,
+    /// 0 to 1 while waiting or uploading; `None` once uploaded or failed.
+    pub progress: Option<f32>,
+    /// Why the upload failed, in plain words; Retry or remove it.
+    pub failed: Option<String>,
+}
+
+/// A composer's pending files.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PendingStrip {
+    pub files: Vec<PendingFileRow>,
+    /// A Send waits for the uploads or the post: the strip shows "Sending".
+    pub sending: bool,
+    /// Send may go with these files: some exist, none failed, no send runs. Uploads still
+    /// running are fine; Send waits for them.
+    pub can_send_files: bool,
+}
+
+/// A send with files failed after the composer was cleared: its text goes back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComposerRestore {
+    /// The composer ([`crate::composer_key`]).
+    pub key: String,
+    /// As typed.
+    pub text: String,
+    /// A new value is a new restore, also with the same text.
+    pub seq: u64,
+}
+
+/// Where a pending file's bytes are: the chosen file (never copied) or pasted bytes.
+#[derive(Clone)]
+pub(crate) enum Source {
+    Path(PathBuf),
+    Bytes(Arc<[u8]>),
+}
+
+pub(crate) enum UploadState {
+    Queued,
+    Uploading { sent: u64 },
+    Uploaded { file_id: String },
+    Failed(String),
+}
+
+pub(crate) struct PendingFile {
+    pub local_id: u64,
+    pub name: String,
+    pub size: u64,
+    pub mime: Option<String>,
+    pub source: Source,
+    pub state: UploadState,
+    /// The running upload; aborting it drops the request.
+    pub task: Option<AbortHandle>,
+    /// Bumped at each start: an answer from an earlier attempt is dropped.
+    pub attempt: u64,
+}
+
+/// A Send waiting for its files.
+pub(crate) struct SendJob {
+    pub channel: String,
+    pub thread_ts: Option<String>,
+    /// As typed.
+    pub text: String,
+    /// The composer's draft generation at Send.
+    pub draft: u64,
+    /// The complete call runs: the files are fixed.
+    pub completing: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Composer {
+    pub files: Vec<PendingFile>,
+    pub send: Option<SendJob>,
+}
+
+impl Composer {
+    pub fn failed(&self) -> Option<&PendingFile> {
+        self.files
+            .iter()
+            .find(|f| matches!(f.state, UploadState::Failed(_)))
+    }
+
+    fn strip(&self) -> PendingStrip {
+        PendingStrip {
+            files: self.files.iter().map(row).collect(),
+            sending: self.send.is_some(),
+            can_send_files: !self.files.is_empty()
+                && self.failed().is_none()
+                && self.send.is_none(),
+        }
+    }
+}
+
+/// Every composer's pending files, in the model.
+#[derive(Default)]
+pub(crate) struct Uploads {
+    pub composers: HashMap<String, Composer>,
+    next_id: u64,
+    pub restore: Option<ComposerRestore>,
+    view: Arc<HashMap<String, PendingStrip>>,
+}
+
+impl Uploads {
+    pub fn next_id(&mut self) -> u64 {
+        self.next_id += 1;
+        self.next_id
+    }
+
+    pub fn file_mut(&mut self, key: &str, local_id: u64) -> Option<&mut PendingFile> {
+        self.composers
+            .get_mut(key)?
+            .files
+            .iter_mut()
+            .find(|f| f.local_id == local_id)
+    }
+
+    /// Hands `text` back to composer `key`.
+    pub fn restore(&mut self, key: &str, text: String) {
+        let seq = self.restore.as_ref().map_or(1, |r| r.seq + 1);
+        self.restore = Some(ComposerRestore {
+            key: key.to_string(),
+            text,
+            seq,
+        });
+    }
+
+    /// Drops composer `key` once it holds nothing.
+    pub fn tidy(&mut self, key: &str) {
+        if self
+            .composers
+            .get(key)
+            .is_some_and(|c| c.files.is_empty() && c.send.is_none())
+        {
+            self.composers.remove(key);
+        }
+    }
+
+    /// The strips by composer key: the same `Arc` while they did not change.
+    pub fn view(&mut self) -> Arc<HashMap<String, PendingStrip>> {
+        let now: HashMap<String, PendingStrip> = self
+            .composers
+            .iter()
+            .map(|(k, c)| (k.clone(), c.strip()))
+            .collect();
+        if *self.view != now {
+            self.view = Arc::new(now);
+        }
+        self.view.clone()
+    }
+
+    /// The bytes behind local preview `key`, when it is one of a pending file.
+    pub fn local_source(&self, key: &MediaKey) -> Option<Source> {
+        let id: u64 = key.0.strip_prefix(LOCAL)?.parse().ok()?;
+        self.composers
+            .values()
+            .flat_map(|c| &c.files)
+            .find(|f| f.local_id == id)
+            .map(|f| f.source.clone())
+    }
+}
+
+/// Whether `key` names a local preview (never fetched from the network).
+pub(crate) fn is_local(key: &MediaKey) -> bool {
+    key.0.starts_with(LOCAL)
+}
+
+/// The lowercase extension of `name`.
+fn extension(name: &str) -> Option<String> {
+    let (stem, ext) = name.rsplit_once('.')?;
+    (!stem.is_empty()).then(|| ext.to_ascii_lowercase())
+}
+
+/// The image type of a file by its extension, when the app can draw it.
+pub(crate) fn image_mime(name: &str) -> Option<&'static str> {
+    let ext = extension(name)?;
+    PREVIEWABLE.iter().find(|(e, _)| *e == ext).map(|(_, m)| *m)
+}
+
+/// A pasted file's name (D4): "Pasted image 2026-12-20 at 14.03.22.png" in the local zone.
+pub(crate) fn pasted_name(mime: &str, now: chrono::DateTime<chrono_tz::Tz>) -> String {
+    let ext = match mime {
+        "image/jpeg" => "jpg",
+        m => m
+            .strip_prefix("image/")
+            .filter(|s| s.chars().all(|c| c.is_ascii_alphanumeric()))
+            .unwrap_or("png"),
+    };
+    format!("Pasted image {}.{ext}", now.format("%Y-%m-%d at %H.%M.%S"))
+}
+
+/// A file Slack has not finished: size 0 and no type (the message came before processing).
+pub(crate) fn is_stub(f: &FileRecord) -> bool {
+    f.size.unwrap_or(0) == 0 && f.mimetype.as_deref().unwrap_or("").is_empty()
+}
+
+fn row(f: &PendingFile) -> PendingFileRow {
+    let ext = extension(&f.name);
+    let previewable = f
+        .mime
+        .as_deref()
+        .is_some_and(|m| PREVIEWABLE.iter().any(|(_, p)| *p == m));
+    let (progress, failed) = match &f.state {
+        UploadState::Queued => (Some(0.0), None),
+        UploadState::Uploading { sent } => (Some(*sent as f32 / f.size.max(1) as f32), None),
+        UploadState::Uploaded { .. } => (None, None),
+        UploadState::Failed(why) => (None, Some(why.clone())),
+    };
+    PendingFileRow {
+        local_id: f.local_id,
+        name: f.name.clone(),
+        size_label: size_label(f.size),
+        kind_label: kind_label(ext.as_deref(), f.mime.as_deref()).into(),
+        preview: (previewable && f.size <= PREVIEW_MAX)
+            .then(|| MediaKey(format!("{LOCAL}{}", f.local_id))),
+        progress,
+        failed,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    #[test]
+    fn pasted_names_use_the_local_time_and_type() {
+        let now = chrono_tz::Europe::Brussels
+            .with_ymd_and_hms(2026, 12, 20, 14, 3, 22)
+            .unwrap();
+        assert_eq!(
+            pasted_name("image/png", now),
+            "Pasted image 2026-12-20 at 14.03.22.png"
+        );
+        assert_eq!(
+            pasted_name("image/jpeg", now),
+            "Pasted image 2026-12-20 at 14.03.22.jpg"
+        );
+        assert_eq!(
+            pasted_name("text/plain", now),
+            "Pasted image 2026-12-20 at 14.03.22.png"
+        );
+    }
+
+    #[test]
+    fn images_preview_by_extension() {
+        assert_eq!(image_mime("Photo.JPG"), Some("image/jpeg"));
+        assert_eq!(image_mime("notes.txt"), None);
+        assert_eq!(image_mime(".png"), None);
+    }
+}
