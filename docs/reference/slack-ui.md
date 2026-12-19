@@ -415,3 +415,108 @@ Not sourceable without a signed-in client: the exact current sidebar overlay, th
 - Thread: replying opens the thread beside the conversation, and a thread can be opened in its own window. "Hide the right sidebar" (Cmd .) names the panel. `https://slack.com/help/articles/115000769927-Use-threads-to-organize-discussions`, `https://slack.com/help/articles/201374536-Slack-keyboard-shortcuts`
 - Composer: a message field with a formatting strip (bold, italic, underline, strikethrough, link, lists, quote, code, code block), then attach, emoji, mention, video clip, voice clip, shortcuts and send. The strip and the shortcuts list are in `https://slack.com/help/articles/201374536-Slack-keyboard-shortcuts` (Format messages) and are visible in the shots.
 - Slack web CSS: Slack's client loads its tokens from `a.slack-edge.com` (sources A and B above), including radii (`--dt_static_radius-*`: 2, 4, 8, 10, 12, 16, 20) and spacing (`--dt_space-*`, 4 px steps). At 80% zoom, radius 8 gives 6.4, which matches the measured 6.
+
+## Phase 7 reference (derived)
+
+Numbers are px at 100% zoom, x horizontal, y vertical. At the 80% capture zoom multiply by 0.8. Status: Measured (source named: F = Slack client CSS bv1-13 `client-boot-styles`, CL = clack audits and code) or Derived (computed from other rows or the sections above, not seen in Slack).
+
+### Composer file preview strip and upload progress
+
+| Item | 100% | Status |
+|---|---|---|
+| Pending thumbnail | radius 4 (8 in the flex gallery), cover fit, 50% opacity while pending | Measured: F `.c-pending_files__thumbnail`, `--pending` |
+| Gallery cell | max width 354 in the mixed v3 grid | Measured: F `.c-file_gallery__mixed_file_format--v3` |
+| Strip tile | 72 x 72 thumb, 8 gap, 12 padding in the composer, remove button 20 at top right | Derived (Slack's tile size is in lazy chunks) |
+| Progress | 3 tall bar under the tile, `accent_blue`, width = bytes sent / length, no animation | Derived; Slack gives no server progress |
+| Failed | tile outlined 1 `danger`, retry and remove buttons | Derived |
+
+### Unfurl attachment
+
+| Item | 100% | Status |
+|---|---|---|
+| Card | max width 600, margin 0 0 8, flex row (border then body); full card 716 | Measured: F `.c-message_attachment`, `--full_card` |
+| Left border | 4 wide, radius 8, `color` or `base-ter` | Measured: F `.c-message_attachment__border` |
+| Body | padding 0 12, 15 px / 1.5 | Measured: F `.c-message_attachment__body` |
+| Text limit | 700 characters or 5 lines, then "Show more" | Measured: CL EMBEDS |
+| Image | contain inside 360 x 360, floored, 5 above | Measured: CL EMBEDS |
+| Thumb | 80 on the right (`thumb_url` alone) | Measured: CL EMBEDS |
+| Image card | max width 358 | Measured: F `.c-message_attachment__body--image_card` |
+| Pretext gap | 8 above the card | Measured: F `.c-message_attachment__pretext + .c-message_attachment` |
+| Author row, title, footer | icon 16 then name 15 bold; title 15 bold link colour; footer 13 `content-sec`, icon 16 | Derived (message row type scale) |
+
+### Profile popover
+
+| Item | 100% | Status |
+|---|---|---|
+| Width | 300 | Derived (no source for the card) |
+| Avatar | full width square on top, radius 8 | Derived |
+| Name, title | name 18 weight 900, title 15 `content-sec` | Derived |
+| Status row | emoji 20 x 20, margin-top 6, then text 15 | Measured: F `.c-custom_status__emoji_in_member_profile` |
+| Buttons | 36 tall, 8 gap, radius 8 | Derived (as the delete confirm buttons) |
+
+### Set-status modal
+
+| Item | 100% | Status |
+|---|---|---|
+| Surface | width 520 max, radius 8, padding 28 sides | Measured: as the delete confirm (F `.c-sk-modal`) |
+| Title | "Set a status", 22 weight 900 | Measured: as the delete confirm title |
+| Input | 44 tall, radius 8, emoji button 28 at left, text 15 | Derived (CL: 44 tall) |
+| Preset rows | 40 tall, emoji 20, text 15, duration `content-sec` | Derived |
+| Clear-after select | 44 tall, full width | Derived (CL: 44 tall) |
+| Footer | Clear status left, Cancel and Save right, buttons as the delete confirm | Derived |
+
+### Pinned list popover
+
+| Item | 100% | Status |
+|---|---|---|
+| Size | 400 wide, max 480 tall, scrolls | Derived |
+| Row header | 28 tall (sender, time), padding right 12, text one line with ellipsis, file pills radius 12 | Measured: F `.p-pinned_message_header`, `.p-pinned_message`, `.p-pinned_message_text` |
+| Row padding | 12 y, 16 x | Derived |
+| Title | "Pinned" 15 bold, 48 tall | Derived |
+
+### Bookmarks bar
+
+| Item | 100% | Status |
+|---|---|---|
+| Bar | 44 tall (banners shift down 44 when open; Slack animates 0.2 s linear, the app does not) | Measured: F `.p-message_pane__banners_with_bookmarks_bar--open { top: 44px }` |
+| Pins button | followed by a 1 x 16 divider, 12 margin x | Measured: F `.p-bookmarks_bar__pins_popover_button_wrapper:before` |
+| Chip | 28 tall, radius 6, 8 gap, emoji or favicon 16, title 13 | Derived |
+| Overflow | "More" menu at the right | Derived |
+
+### Forward modal
+
+| Item | 100% | Status |
+|---|---|---|
+| Surface | width 520, radius 8, footer padding 24 / 28 | Measured: CL `popups/modal.go` default 520, F `.c-sk-modal` |
+| Destination field | 44 tall, chip avatar 20 | Derived (CL: avatar 20) |
+| Note field | min 72 tall | Derived |
+| Message preview | the unfurl card (border 4, padding 12) | Derived |
+| Footer | Cancel, Forward (primary) | Derived |
+
+### Send-button menu and custom schedule modal
+
+| Item | 100% | Status |
+|---|---|---|
+| Menu | width 260, header "Schedule message", rows, separator, "Custom time" | Measured: CL `schedule_menu.go` |
+| Row | 36 tall, 15 px, time right aligned `content-sec` | Derived |
+| Dialog | width 520; header 18 / 24 weight 900 over "Time zone: ..." 13 / 18 at 70% | Measured: CL `schedule_picker.go` |
+| Date and time row | date 60%, 12 gap, time 40%, quarter hour steps | Measured: CL `schedule_picker.go` |
+| Radio text | 15 bold, subtext 13 / 1.38 at 70%, 8 below each | Measured: F `.p-schedule_message__radio_button*` |
+| Limits | 5 minutes to 120 days ahead; Schedule off outside | Measured: CL |
+
+### Scheduled messages list
+
+| Item | 100% | Status |
+|---|---|---|
+| Row | min 72 tall, padding 12 x 20, message row with "Scheduled for {date}" 13 `content-sec` above | Derived |
+| Actions | edit, reschedule, delete icons 28, on hover | Derived |
+| Empty state | centred 15 `content-sec` | Derived |
+
+### Status emoji size next to names
+
+| Item | 100% | Status |
+|---|---|---|
+| Next to a name | emoji 16 (1rem), margin-left 8 | Measured: F `.c-custom_status`, `.emoji-sizer` |
+| Sidebar | margin-left 0 | Measured: F `.p-channel_sidebar__custom_status.c-custom_status` |
+| Dense sender | 1 border 13% foreground, radius 5, padding 1 x 2 | Measured: F `.c-message_kit__sender--dense .c-custom_status` |
+| Profile | 20 x 20 | Measured: F `.c-custom_status__emoji_in_member_profile` |
