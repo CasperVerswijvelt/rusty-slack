@@ -122,6 +122,10 @@ pub(crate) struct Model {
     /// The open conversation's jump state: highlight, newer pages, a conversation the
     /// sidebar lacks.
     pub window: Window,
+    /// Mark unread holds and the undoable mark all read.
+    pub reads: crate::read_state::ReadMarks,
+    /// Back and forward (D15).
+    pub history: crate::nav::History,
 }
 
 /// The [`Model::muted`] key of the list the cache gives before the first sync.
@@ -391,6 +395,8 @@ impl Model {
             thread_highlight: self.window.thread_highlight.clone(),
             highlight_seq: self.jump_seq,
             toast: self.toast.current.clone(),
+            can_back: self.history.can_back(),
+            can_forward: self.history.can_forward(),
         }
     }
 
@@ -612,7 +618,9 @@ impl Model {
 
     /// `channel` is open and the app last reported its newest message in view (D9).
     pub fn at_latest(&self, channel: &str) -> bool {
-        self.selected.as_deref() == Some(channel)
+        // Marked unread: what arrives stays unread too.
+        !self.auto_read_held(channel)
+            && self.selected.as_deref() == Some(channel)
             && self.viewed.as_ref().is_some_and(|(c, ts)| {
                 c == channel && self.messages.last().is_some_and(|m| m.ts == *ts)
             })
@@ -662,6 +670,10 @@ impl Model {
             .is_some_and(|(c, p)| c == channel && ts_num(p) <= ts_num(ts))
         {
             self.pending_mark = None;
+        }
+        // Our own mark unread: the model already shows it, whatever counts it carries.
+        if self.own_unread_echo(channel, ts) {
+            return None;
         }
         let c = self.convs.iter_mut().find(|c| c.id == channel)?;
         let older = c
@@ -897,6 +909,10 @@ impl Model {
             visiting: self.window.visiting.take().filter(|v| v.id == id),
             ..Window::default()
         };
+        // Opened again: a mark unread no longer holds off the auto read.
+        if self.selected.as_deref() != Some(id.as_str()) {
+            self.reads.held.remove(&id);
+        }
         self.divider_cursor = self
             .convs
             .iter()

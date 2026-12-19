@@ -2,6 +2,7 @@
 
 mod history;
 mod launch;
+mod read_marks;
 mod sections;
 mod serve;
 mod toast;
@@ -211,6 +212,23 @@ pub enum Command {
     SetAllCollapsed(bool),
     /// Sets the sidebar's `channel_sort` pref (D3), fallback mode included.
     SetSort(crate::view_sidebar::Sort),
+    /// Marks message `ts` of `channel` and every later one unread (D12): the cursor moves to
+    /// just before it, with the divider when open. Seeing the newest message does not mark it
+    /// read again until the conversation is opened again; Esc ([`Command::MarkRead`]) does.
+    MarkUnread {
+        channel: String,
+        ts: String,
+    },
+    /// Marks every conversation read at once; Slack hears of them one by one (D11). Shows a
+    /// toast with [`Command::UndoMarkAllRead`].
+    MarkAllRead,
+    /// Within the toast's time: puts back the read state [`Command::MarkAllRead`] changed;
+    /// marks still queued are dropped, sent ones are marked back to their old cursor.
+    UndoMarkAllRead,
+    /// Opens the previous place in the history (D15); recorded opens are not changed.
+    Back,
+    /// Opens the next place in the history.
+    Forward,
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, then acknowledges the ticket.
     /// Only the core can make a ticket.
     #[doc(hidden)]
@@ -316,6 +334,9 @@ pub struct ViewState {
     /// A short message over the window, such as a failed section write (P1); the core
     /// clears it after its time.
     pub toast: Option<Toast>,
+    /// [`Command::Back`] and [`Command::Forward`] have somewhere to go (D15).
+    pub can_back: bool,
+    pub can_forward: bool,
 }
 
 /// What a workspace's rail tile shows besides its icon.

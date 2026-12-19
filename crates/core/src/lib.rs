@@ -13,8 +13,10 @@ mod jump;
 mod media;
 mod model;
 mod mrkdwn;
+mod nav;
 mod notify;
 mod presence;
+mod read_state;
 mod realtime;
 mod realtime_sections;
 mod rows;
@@ -43,7 +45,9 @@ pub use media::{
     DEFAULT_CACHE_CAP, DEFAULT_MEMORY_CAP, DownloadState, MediaKey, MediaOptions, MediaState,
 };
 pub use mrkdwn::{EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn};
+pub use nav::{HISTORY_CAP, History, NavDir, NavTarget, first_unread_ts, next_row, next_unread};
 pub use notify::Notification;
+pub use read_state::ts_before;
 pub use realtime::Realtime;
 pub use search::{
     DateRange, Filter, LocalMsg, SearchQuery, Term, api_query, highlight, matches_local, parse,

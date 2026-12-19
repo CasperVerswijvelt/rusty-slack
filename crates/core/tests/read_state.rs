@@ -1,0 +1,582 @@
+//! Mark unread, mark all read and its undo, Refresh during a sync (#25), Cmd+J and history,
+//! against a fake source and a channel-fed gateway. Paused tokio time, no network.
+
+use slack_api::{
+    AuthTest, Conversation, ConversationCounts, ConversationKind as ApiKind, Counts, Event,
+    GatewayEvent, HistoryPage, Message, Team, User, UserBoot,
+};
+use slack_core::*;
+use slack_store::{Store, WorkspaceRecord};
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::sync::{Notify, Semaphore};
+use tokio::time::Instant;
+
+const ME: &str = "U0";
+const T1: &str = "1700000100.000000";
+const T2: &str = "1700000200.000000";
+const T3: &str = "1700000300.000000";
+
+/// (channel, ts, when it was called).
+type MarkCall = (String, String, Instant);
+
+#[derive(Default)]
+struct Shared {
+    marks: Mutex<Vec<MarkCall>>,
+    /// Channels whose marks fail.
+    fail: Mutex<HashSet<String>>,
+    /// Channels whose next mark is rate limited for this long.
+    limit_once: Mutex<HashMap<String, Duration>>,
+    boots: AtomicUsize,
+    histories: Mutex<Vec<String>>,
+    /// When set, `user_boot` waits for a permit after the first boot.
+    boot_gate: Mutex<Option<Arc<Semaphore>>>,
+}
+
+struct Fake {
+    s: Arc<Shared>,
+    realtime: Mutex<Option<Realtime>>,
+}
+
+fn api_conv(id: &str, name: &str, kind: ApiKind, user: Option<&str>) -> Conversation {
+    Conversation {
+        id: id.into(),
+        name: name.into(),
+        kind,
+        is_private: false,
+        is_archived: false,
+        is_member: true,
+        is_open: Some(true),
+        user: user.map(Into::into),
+        members: vec![],
+        latest: None,
+        last_read: None,
+    }
+}
+
+fn user(id: &str) -> User {
+    User {
+        id: id.into(),
+        name: id.to_lowercase(),
+        real_name: None,
+        display_name: None,
+        is_bot: false,
+        deleted: false,
+        avatar_url: None,
+    }
+}
+
+fn msg(ts: &str, user: &str) -> Message {
+    Message {
+        ts: ts.into(),
+        user: Some(user.into()),
+        text: format!("at {ts}"),
+        edited: false,
+        reply_count: 0,
+        thread_ts: None,
+        latest_reply: None,
+        subtype: None,
+        bot_id: None,
+        username: None,
+        reactions: Vec::new(),
+        files: None,
+    }
+}
+
+fn counts(id: &str, unread: bool, mentions: u32, last_read: Option<&str>) -> ConversationCounts {
+    ConversationCounts {
+        id: id.into(),
+        has_unreads: unread,
+        mention_count: mentions,
+        latest: Some(T3.into()),
+        last_read: last_read.map(Into::into),
+    }
+}
+
+impl SlackSource for Fake {
+    async fn auth_test(&self) -> slack_api::Result<AuthTest> {
+        Ok(AuthTest {
+            user_id: ME.into(),
+            team_id: "T1".into(),
+            team: "Acme".into(),
+            url: "https://acme.slack.com/".parse().unwrap(),
+            user: None,
+        })
+    }
+    async fn user_boot(&self) -> slack_api::Result<UserBoot> {
+        if self.s.boots.fetch_add(1, Ordering::SeqCst) > 0 {
+            let gate = self.s.boot_gate.lock().unwrap().clone();
+            if let Some(g) = gate {
+                g.acquire().await.unwrap().forget();
+            }
+        }
+        Ok(UserBoot {
+            self_user: user(ME),
+            team: Team {
+                id: "T1".into(),
+                name: "Acme".into(),
+                domain: None,
+                url: None,
+                icon: None,
+            },
+            channels: vec![
+                api_conv("C1", "general", ApiKind::Channel, None),
+                api_conv("C2", "random", ApiKind::Channel, None),
+                api_conv("C3", "design", ApiKind::Channel, None),
+            ],
+            ims: vec![api_conv("D1", "", ApiKind::Im, Some("U1"))],
+            mpims: vec![],
+            is_open: vec!["D1".into()],
+            muted: Default::default(),
+            channel_sort: None,
+        })
+    }
+    async fn counts(&self) -> slack_api::Result<Counts> {
+        Ok(Counts {
+            channels: vec![
+                counts("C1", true, 0, Some(T1)),
+                counts("C2", true, 2, None),
+                counts("C3", false, 0, Some(T3)),
+            ],
+            mpims: vec![],
+            ims: vec![counts("D1", true, 1, Some(T2))],
+            threads: Default::default(),
+        })
+    }
+    async fn conversation_history(
+        &self,
+        id: &str,
+        _: u32,
+        _: Option<&str>,
+    ) -> slack_api::Result<HistoryPage> {
+        self.s.histories.lock().unwrap().push(id.into());
+        Ok(HistoryPage {
+            // Newest first, as Slack returns them.
+            messages: [T3, T2, T1].iter().map(|ts| msg(ts, "U1")).collect(),
+            has_more: false,
+            next_cursor: None,
+        })
+    }
+    async fn user_info(&self, id: &str) -> slack_api::Result<User> {
+        Ok(user(id))
+    }
+    async fn history_range(
+        &self,
+        _: &str,
+        _: Option<&str>,
+        _: Option<&str>,
+        _: bool,
+        _: u32,
+    ) -> slack_api::Result<HistoryPage> {
+        Ok(HistoryPage {
+            messages: vec![],
+            has_more: false,
+            next_cursor: None,
+        })
+    }
+    async fn replies(
+        &self,
+        _: &str,
+        _: &str,
+        _: u32,
+        _: Option<&str>,
+    ) -> slack_api::Result<HistoryPage> {
+        Ok(HistoryPage {
+            messages: vec![],
+            has_more: false,
+            next_cursor: None,
+        })
+    }
+    async fn post_message(
+        &self,
+        _: &str,
+        _: &str,
+        _: Option<&str>,
+        _: bool,
+    ) -> slack_api::Result<Message> {
+        Err(slack_api::Error::Slack { code: "no".into() })
+    }
+    async fn update_message(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn delete_message(&self, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn mark(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
+        self.s
+            .marks
+            .lock()
+            .unwrap()
+            .push((channel.into(), ts.into(), Instant::now()));
+        if let Some(wait) = self.s.limit_once.lock().unwrap().remove(channel) {
+            return Err(slack_api::Error::RateLimited { retry_after: wait });
+        }
+        if self.s.fail.lock().unwrap().contains(channel) {
+            return Err(slack_api::Error::Slack {
+                code: "internal_error".into(),
+            });
+        }
+        Ok(())
+    }
+    async fn add_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn remove_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn search(&self, _: &str, _: u32) -> slack_api::Result<slack_api::SearchPage> {
+        Err(slack_api::Error::Slack {
+            code: "not_used".into(),
+        })
+    }
+    fn realtime(&self, _: &str) -> Option<Realtime> {
+        self.realtime.lock().unwrap().take()
+    }
+}
+
+fn store() -> Store {
+    let store = Store::open_in_memory().unwrap();
+    store
+        .put_workspace(&WorkspaceRecord {
+            team_id: "T1".into(),
+            team_name: "Acme".into(),
+            team_url: "https://acme.slack.com/".into(),
+            self_user_id: ME.into(),
+            icon_url: None,
+        })
+        .unwrap();
+    store
+}
+
+struct Run {
+    core: Core,
+    n: Arc<Notify>,
+    gw: UnboundedSender<GatewayEvent>,
+    s: Arc<Shared>,
+}
+
+impl Run {
+    fn send(&self, cmd: Command) {
+        self.core.send(cmd);
+    }
+
+    fn marks(&self) -> Vec<(String, String)> {
+        let marks = self.s.marks.lock().unwrap();
+        marks
+            .iter()
+            .map(|(c, t, _)| (c.clone(), t.clone()))
+            .collect()
+    }
+
+    async fn until(&self, pred: impl Fn(&ViewState) -> bool) -> Arc<ViewState> {
+        let wait = async {
+            loop {
+                let v = self.core.view();
+                if pred(&v) {
+                    return v;
+                }
+                self.n.notified().await;
+            }
+        };
+        match tokio::time::timeout(Duration::from_secs(20), wait).await {
+            Ok(v) => v,
+            Err(_) => panic!("no matching publish; last view: {:?}", self.core.view()),
+        }
+    }
+
+    async fn settle(&self) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    async fn open(&self, id: &str) -> Arc<ViewState> {
+        self.send(Command::OpenChannel(id.into()));
+        self.until(|v| v.selected.as_deref() == Some(id) && v.messages.len() == 3)
+            .await
+    }
+}
+
+async fn start() -> Run {
+    let (tx, rx) = unbounded_channel();
+    let s = Arc::new(Shared::default());
+    let f = Fake {
+        s: s.clone(),
+        realtime: Mutex::new(Some(Realtime::from_channel(rx))),
+    };
+    let n = Arc::new(Notify::new());
+    let notify = n.clone();
+    let core = Core::start_in_runtime(
+        store(),
+        f,
+        chrono_tz::UTC,
+        MediaOptions::default(),
+        move || notify.notify_one(),
+    );
+    let run = Run { core, n, gw: tx, s };
+    run.until(|v| v.status == Status::Ready).await;
+    run.gw.send(GatewayEvent::Connected).unwrap();
+    run.settle().await;
+    run
+}
+
+fn row<'a>(v: &'a ViewState, id: &str) -> &'a ChannelRow {
+    v.sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .find(|r| r.id == id)
+        .unwrap()
+}
+
+fn divider(v: &ViewState) -> Option<String> {
+    first_unread_ts(v)
+}
+
+#[test]
+fn ts_before_handles_carry() {
+    assert_eq!(ts_before("1700000000.000100"), "1700000000.000099");
+    assert_eq!(ts_before("1700000000.000000"), "1699999999.999999");
+    assert_eq!(ts_before("1700000000.5"), "1700000000.499999");
+    assert_eq!(ts_before("1700000000"), "1699999999.999999");
+}
+
+#[tokio::test(start_paused = true)]
+async fn mark_unread_sets_cursor_before_message() {
+    let r = start().await;
+    r.open("C1").await;
+    r.send(Command::MarkRead {
+        channel: "C1".into(),
+    });
+    r.until(|v| !row(v, "C1").unread).await;
+    r.send(Command::MarkUnread {
+        channel: "C1".into(),
+        ts: T2.into(),
+    });
+    r.until(|v| row(v, "C1").unread).await;
+    r.settle().await;
+    let before = "1700000199.999999";
+    assert_eq!(
+        r.marks(),
+        [("C1".into(), T3.into()), ("C1".into(), before.into())]
+    );
+    // Our own echo of the backwards mark keeps it unread.
+    r.gw.send(GatewayEvent::Event(Event::Marked {
+        channel: "C1".into(),
+        ts: before.into(),
+        unread_count: Some(0),
+        mention_count: None,
+    }))
+    .unwrap();
+    r.settle().await;
+    assert!(row(&r.core.view(), "C1").unread);
+}
+
+#[tokio::test(start_paused = true)]
+async fn first_unread_is_divider_ts() {
+    let r = start().await;
+    // C1's cursor is at T1: the divider sits on T2.
+    let v = r.open("C1").await;
+    assert_eq!(first_unread_ts(&v).as_deref(), Some(T2));
+    // C3 is read: no divider.
+    let v = r.open("C3").await;
+    assert_eq!(first_unread_ts(&v), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn mark_unread_moves_divider() {
+    let r = start().await;
+    let v = r.open("C1").await;
+    assert_eq!(divider(&v).as_deref(), Some(T2));
+    r.send(Command::MarkUnread {
+        channel: "C1".into(),
+        ts: T3.into(),
+    });
+    let v = r.until(|v| divider(v).as_deref() == Some(T3)).await;
+    assert!(row(&v, "C1").unread);
+    r.send(Command::MarkUnread {
+        channel: "C1".into(),
+        ts: T1.into(),
+    });
+    r.until(|v| divider(v).as_deref() == Some(T1)).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn mark_unread_survives_viewed_latest_until_reopen() {
+    let r = start().await;
+    r.open("C1").await;
+    r.send(Command::MarkUnread {
+        channel: "C1".into(),
+        ts: T3.into(),
+    });
+    r.until(|v| row(v, "C1").unread).await;
+    r.settle().await;
+    let sent = r.marks().len();
+    // Seeing the newest message does not mark it read again.
+    r.send(Command::ViewedLatest {
+        channel: "C1".into(),
+    });
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(row(&r.core.view(), "C1").unread);
+    assert_eq!(r.marks().len(), sent);
+    // Esc still marks it read.
+    r.send(Command::MarkRead {
+        channel: "C1".into(),
+    });
+    r.until(|v| !row(v, "C1").unread).await;
+    assert_eq!(r.marks().last().unwrap().1, T3);
+    // Unread again, then opened again: seeing the newest message marks it.
+    r.send(Command::MarkUnread {
+        channel: "C1".into(),
+        ts: T3.into(),
+    });
+    r.until(|v| row(v, "C1").unread).await;
+    r.open("C3").await;
+    r.open("C1").await;
+    r.send(Command::ViewedLatest {
+        channel: "C1".into(),
+    });
+    r.until(|v| !row(v, "C1").unread).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn mark_unread_failure_restores() {
+    let r = start().await;
+    r.open("C1").await;
+    r.send(Command::MarkRead {
+        channel: "C1".into(),
+    });
+    r.until(|v| !row(v, "C1").unread).await;
+    r.settle().await;
+    r.s.fail.lock().unwrap().insert("C1".into());
+    r.send(Command::MarkUnread {
+        channel: "C1".into(),
+        ts: T3.into(),
+    });
+    let v = r.until(|v| v.toast.is_some()).await;
+    assert!(!row(&v, "C1").unread);
+    assert_eq!(divider(&v).as_deref(), Some(T2));
+    assert_eq!(v.toast.as_ref().unwrap().text, "Could not mark as unread.");
+    assert_eq!(v.status, Status::Ready);
+}
+
+fn unread_ids(v: &ViewState) -> Vec<String> {
+    v.sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .filter(|r| r.unread || r.mentions > 0)
+        .map(|r| r.id.clone())
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn mark_all_read_is_optimistic_and_spaces_calls() {
+    let r = start().await;
+    assert_eq!(unread_ids(&r.core.view()), ["C1", "C2", "D1"]);
+    let t0 = Instant::now();
+    r.send(Command::MarkAllRead);
+    let v = r.until(|v| unread_ids(v).is_empty()).await;
+    let toast = v.toast.clone().unwrap();
+    assert_eq!(toast.text, "Marked all as read");
+    assert_eq!(toast.undo, Some(Command::UndoMarkAllRead));
+    // Optimistic: shown read before Slack heard of more than one.
+    assert!(r.marks().len() <= 1);
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let marks = r.s.marks.lock().unwrap().clone();
+    let ids: Vec<&str> = marks.iter().map(|m| m.0.as_str()).collect();
+    assert_eq!(ids, ["C1", "C2", "D1"]);
+    assert!(marks.iter().all(|m| m.1 == T3));
+    assert!(marks[0].2 - t0 < Duration::from_millis(100));
+    assert_eq!(marks[1].2 - marks[0].2, Duration::from_millis(1200));
+    assert_eq!(marks[2].2 - marks[1].2, Duration::from_millis(1200));
+    assert!(unread_ids(&r.core.view()).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn mark_all_read_failure_unmarks_that_one() {
+    let r = start().await;
+    r.s.fail.lock().unwrap().insert("C2".into());
+    r.s.limit_once
+        .lock()
+        .unwrap()
+        .insert("D1".into(), Duration::from_secs(3));
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    let v = r.until(|v| unread_ids(v) == ["C2"]).await;
+    assert_eq!(row(&v, "C2").mentions, 2);
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    // D1 was rate limited once: tried again after its Retry-After, then read.
+    let marks = r.s.marks.lock().unwrap().clone();
+    let d1: Vec<Instant> = marks.iter().filter(|m| m.0 == "D1").map(|m| m.2).collect();
+    assert_eq!(d1.len(), 2);
+    assert_eq!(d1[1] - d1[0], Duration::from_secs(3));
+    assert_eq!(unread_ids(&r.core.view()), ["C2"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn undo_mark_all_read_restores_cursors() {
+    let r = start().await;
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    // C1 and C2 are sent (0 s, 1.2 s); D1 still waits (2.4 s).
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    r.send(Command::UndoMarkAllRead);
+    let v = r.until(|v| unread_ids(v) == ["C1", "C2", "D1"]).await;
+    assert_eq!(row(&v, "C2").mentions, 2);
+    assert_eq!(row(&v, "D1").mentions, 1);
+    assert_eq!(v.toast, None);
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    // C1 goes back to its old cursor; C2 had none (local only), D1 was never sent.
+    assert_eq!(
+        r.marks(),
+        [
+            ("C1".into(), T3.into()),
+            ("C2".into(), T3.into()),
+            ("C1".into(), T1.into()),
+        ]
+    );
+    assert_eq!(unread_ids(&r.core.view()), ["C1", "C2", "D1"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn refresh_during_sync_runs_again_with_refetch() {
+    let r = start().await;
+    r.open("C1").await;
+    r.settle().await;
+    let gate = Arc::new(Semaphore::new(0));
+    *r.s.boot_gate.lock().unwrap() = Some(gate.clone());
+    let boots = r.s.boots.load(Ordering::SeqCst);
+    let fetched = r.s.histories.lock().unwrap().len();
+    r.send(Command::Refresh);
+    r.settle().await;
+    // The first refresh waits in `user_boot`; a second one is asked for meanwhile.
+    assert_eq!(r.s.boots.load(Ordering::SeqCst), boots + 1);
+    r.send(Command::Refresh);
+    r.settle().await;
+    gate.add_permits(10);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(r.s.boots.load(Ordering::SeqCst), boots + 2);
+    // Each run refetched the open conversation.
+    let histories = r.s.histories.lock().unwrap()[fetched..].to_vec();
+    assert_eq!(histories, ["C1", "C1"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn back_does_not_push() {
+    let r = start().await;
+    r.open("C1").await;
+    r.open("C2").await;
+    r.open("C3").await;
+    assert!(r.core.view().can_back);
+    r.send(Command::Back);
+    let v = r.until(|v| v.selected.as_deref() == Some("C2")).await;
+    assert!(v.can_back && v.can_forward);
+    r.send(Command::Back);
+    let v = r.until(|v| v.selected.as_deref() == Some("C1")).await;
+    assert!(!v.can_back && v.can_forward);
+    r.send(Command::Forward);
+    r.until(|v| v.selected.as_deref() == Some("C2")).await;
+    r.send(Command::Forward);
+    let v = r.until(|v| v.selected.as_deref() == Some("C3")).await;
+    assert!(v.can_back && !v.can_forward);
+}

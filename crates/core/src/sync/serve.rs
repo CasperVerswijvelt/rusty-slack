@@ -2,16 +2,17 @@
 
 use super::history::{fetch_history, load_older, open_channel, open_thread};
 use super::launch::Forget;
-use super::sections;
 use super::users::{drop_token, fetch_users, keep_last_read, merge, open_dms, peers, user_record};
 use super::writes::{delete, edit, mark, mark_after_delay, now_ts, post, toggle_reaction};
 use super::{Command, FlushTicket, MEMORY_CACHE, Shared, Status};
+use super::{read_marks, sections};
 use crate::compose::encode_outgoing;
 use crate::custom_emoji::CustomEmoji;
 use crate::demo;
 use crate::drafts::{self, Drafts, Unsaved, composer_key};
 use crate::media::{self, MediaCache};
 use crate::model::Model;
+use crate::nav::NavTarget;
 use crate::notify::Notification;
 use crate::realtime;
 use crate::search_state;
@@ -75,6 +76,8 @@ pub(crate) struct Ctx<S> {
     syncing: AtomicBool,
     /// A sync was asked for while one ran: another follows it ([`sync_fresh`]).
     sync_again: AtomicBool,
+    /// A Refresh came while a sync ran: the next run refetches the open conversation (#25).
+    refetch_again: AtomicBool,
     /// The last full sync succeeded.
     pub(super) sync_ok: AtomicBool,
     /// The realtime stream was asked for (once per core).
@@ -127,6 +130,7 @@ impl<S> Ctx<S> {
             tz,
             syncing: AtomicBool::new(false),
             sync_again: AtomicBool::new(false),
+            refetch_again: AtomicBool::new(false),
             sync_ok: AtomicBool::new(false),
             realtime_started: AtomicBool::new(false),
             emoji_fetched: AtomicBool::new(false),
@@ -317,17 +321,26 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             // Only a row of this sidebar: a click on another team's preview never lands here.
             Command::OpenChannel(id) if !ctx.has_conversation(&id) => {}
             Command::OpenChannel(id) => {
-                // Opening a conversation leaves the results.
-                if ctx.model.lock().unwrap().search.is_some() {
-                    search_state::close(&mut ctx.model.lock().unwrap());
-                    ctx.publish();
+                let target = NavTarget::Conversation(id.clone());
+                ctx.model.lock().unwrap().history.push(target);
+                open(&ctx, id);
+            }
+            Command::Back | Command::Forward => {
+                let id = read_marks::step(&ctx, cmd == Command::Forward);
+                match id.filter(|id| ctx.has_conversation(id)) {
+                    Some(id) => open(&ctx, id),
+                    None => ctx.publish(),
                 }
-                drafts::opened(&ctx, &id);
-                tokio::spawn(open_channel(ctx.clone(), id));
             }
+            // A sync already running runs once more, refetching then (#25).
             Command::Refresh => {
-                tokio::spawn(sync(ctx.clone(), true));
+                ctx.refetch_again.store(true, Ordering::SeqCst);
+                ctx.sync_again.store(true, Ordering::SeqCst);
+                tokio::spawn(sync(ctx.clone(), false));
             }
+            Command::MarkUnread { channel, ts } => read_marks::mark_unread(&ctx, channel, ts),
+            Command::MarkAllRead => read_marks::mark_all_read(&ctx),
+            Command::UndoMarkAllRead => read_marks::undo_mark_all_read(&ctx),
             // Checked here, in order, so a burst of requests fetches one page.
             Command::LoadOlder => {
                 if let Some((id, oldest, detached)) = ctx.begin_older() {
@@ -415,6 +428,8 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                     if m.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
                         m.pending_mark = None;
                     }
+                    // Esc ends a mark unread's hold.
+                    m.reads.held.remove(&channel);
                     m.latest(&channel).filter(|ts| m.needs_mark(&channel, ts))
                 };
                 if let Some(ts) = ts {
@@ -447,7 +462,11 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 channel,
                 ts,
                 thread_ts,
-            } => window::jump(&ctx, channel, ts, thread_ts),
+            } => {
+                let target = NavTarget::Conversation(channel.clone());
+                ctx.model.lock().unwrap().history.push(target);
+                window::jump(&ctx, channel, ts, thread_ts)
+            }
             Command::LoadNewer { channel } => window::load_newer(&ctx, channel),
             Command::CreateSection { name, with_channel } => {
                 sections::create(&ctx, name, with_channel)
@@ -481,8 +500,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::ViewedLatest { channel } => {
                 let ts = {
                     let mut m = ctx.model.lock().unwrap();
-                    // Newer messages are not loaded: none of them is seen.
-                    if m.jumped(&channel) {
+                    // Newer messages are not loaded: none of them is seen. Marked unread:
+                    // read only once opened again (D12).
+                    if m.jumped(&channel) || m.auto_read_held(&channel) {
                         continue;
                     }
                     let latest = (m.selected.as_deref() == Some(channel.as_str()))
@@ -504,6 +524,16 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             }
         }
     }
+}
+
+/// Opens conversation `id`, leaving the search results.
+fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
+    if ctx.model.lock().unwrap().search.is_some() {
+        search_state::close(&mut ctx.model.lock().unwrap());
+        ctx.publish();
+    }
+    drafts::opened(ctx, &id);
+    tokio::spawn(open_channel(ctx.clone(), id));
 }
 
 /// Asks the source for live events once the team is known, unless signed out.
@@ -534,6 +564,7 @@ pub(crate) async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut refetch
         }
         // This sync answers every ask made before it started.
         ctx.sync_again.store(false, Ordering::SeqCst);
+        refetch_selected |= ctx.refetch_again.swap(false, Ordering::SeqCst);
         let r = sync_inner(&ctx).await;
         ctx.sync_ok.store(r.is_ok(), Ordering::SeqCst);
         ctx.syncing.store(false, Ordering::SeqCst);

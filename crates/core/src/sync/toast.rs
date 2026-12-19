@@ -9,7 +9,7 @@ use std::time::Duration;
 /// How long a toast stays.
 const TOAST_FOR: Duration = Duration::from_secs(5);
 /// How long a toast with an undo stays.
-const UNDO_TOAST_FOR: Duration = Duration::from_secs(10);
+pub(super) const UNDO_TOAST_FOR: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Toast {
