@@ -1836,21 +1836,21 @@ fn typing_line_formats_one_two_many() {
     v.typing.push(typing_entry("C1", None, "Ana"));
     v.typing.push(typing_entry("C1", Some(A), "Zed"));
     v.typing.push(typing_entry("C2", None, "Kim"));
-    assert_eq!(v.typing_line("C1", None).as_deref(), Some("Ana is typing"));
+    assert_eq!(v.typing_line("C1", None).as_deref(), Some("Ana is typing…"));
     assert_eq!(
         v.typing_line("C1", Some(A)).as_deref(),
-        Some("Zed is typing")
+        Some("Zed is typing…")
     );
     assert_eq!(v.typing_line("C1", Some(B)), None);
     v.typing.push(typing_entry("C1", None, "Bo"));
     assert_eq!(
         v.typing_line("C1", None).as_deref(),
-        Some("Ana and Bo are typing")
+        Some("Ana and Bo are typing…")
     );
     v.typing.push(typing_entry("C1", None, "Cy"));
     assert_eq!(
         v.typing_line("C1", None).as_deref(),
-        Some("Several people are typing")
+        Some("Several people are typing…")
     );
 }
 
@@ -1870,7 +1870,7 @@ async fn typing_expires_after_6s() {
     let v = r.until(|v| v.typing_line("C1", None).is_some()).await;
     assert_eq!(
         v.typing_line("C1", None).as_deref(),
-        Some("Peer U1 is typing")
+        Some("Peer U1 is typing…")
     );
     // Another event 5 s in starts the 6 s again.
     tokio::time::sleep(Duration::from_secs(5)).await;
@@ -1890,10 +1890,10 @@ async fn unknown_typer_named_after_fetch() {
     let r = start(f, gw).await;
     hold(&gate);
     r.event(typing("C1", "U9", None));
-    r.until(|v| v.typing_line("C1", None).as_deref() == Some("Someone is typing"))
+    r.until(|v| v.typing_line("C1", None).as_deref() == Some("Someone is typing…"))
         .await;
     release(&gate);
-    r.until(|v| v.typing_line("C1", None).as_deref() == Some("Peer U9 is typing"))
+    r.until(|v| v.typing_line("C1", None).as_deref() == Some("Peer U9 is typing…"))
         .await;
 }
 
@@ -1905,11 +1905,11 @@ async fn message_clears_typing() {
     r.event(typing("C1", "U1", None));
     r.event(typing("C1", "U2", None));
     r.event(typing("C1", "U1", Some(A)));
-    r.until(|v| v.typing_line("C1", None).as_deref() == Some("Peer U1 and Peer U2 are typing"))
+    r.until(|v| v.typing_line("C1", None).as_deref() == Some("Peer U1 and Peer U2 are typing…"))
         .await;
     r.event(new_message("C1", msg(C, "U1", "three")));
     let v = r
-        .until(|v| v.typing_line("C1", None).as_deref() == Some("Peer U2 is typing"))
+        .until(|v| v.typing_line("C1", None).as_deref() == Some("Peer U2 is typing…"))
         .await;
     // Their typing in a thread of that channel ends too.
     assert_eq!(v.typing_line("C1", Some(A)), None);
@@ -1925,7 +1925,7 @@ async fn own_typing_never_shown() {
     assert_eq!(v.typing.len(), 1);
     assert_eq!(
         v.typing_line("C1", None).as_deref(),
-        Some("Peer U1 is typing")
+        Some("Peer U1 is typing…")
     );
 }
 

@@ -289,9 +289,10 @@ pub(crate) fn build() -> Data {
             ];
         }
         if c.id == FIREHOSE {
-            // The default view shows a mention of you, beside the others'.
+            // The default view shows a mention of you and a broadcast, beside the others'.
             let n = top.len();
             top[n - 4].text = format!("<@{SELF}> the deploy is waiting on your review");
+            top[n - 2].text = "<!here> standup moved to 10:30".into();
         }
         if c.id == DESIGN {
             attach_files(&mut top);
@@ -1366,7 +1367,7 @@ mod tests {
     }
 
     /// Snaps and the scroll bench depend on the main demo's data and ids staying as they are.
-    /// (T8 gave #firehose one mention of you, near its end, so the default view shows both kinds.)
+    /// (T8 gave #firehose one mention of you, near its end and one `@here`, so the default view shows every mention kind.)
     #[test]
     fn main_demo_unchanged() {
         let d = build();
@@ -1374,7 +1375,7 @@ mod tests {
         assert_eq!(d.users.len(), 6);
         assert_eq!(d.messages.len(), 11_454);
         let all = format!("{:?}{:?}{:?}", d.convs, d.users, d.messages);
-        assert_eq!(digest(&all), 8_365_976_508_046_246_060);
+        assert_eq!(digest(&all), 5_394_721_718_289_837_316);
     }
 
     /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.

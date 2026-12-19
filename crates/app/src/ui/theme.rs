@@ -347,9 +347,10 @@ pub const DISABLED_OPACITY: f32 = 0.67;
 pub const MUTED_OPACITY: f32 = 0.5;
 
 // Presence (phase 3 default 10).
-/// Sidebar and switcher dots: 7 across, the gutter ring in the row colour included.
-pub const PRESENCE_DOT: f32 = z(7.0);
-pub const PRESENCE_RING: f32 = z(1.5);
+/// Sidebar dot: 6 across, no gutter ring (the row's hover tint would show around one).
+pub const PRESENCE_DOT: f32 = z(6.0);
+/// Quick switcher dot, on its larger avatar.
+pub const PRESENCE_DOT_LARGE: f32 = z(8.0);
 /// The hollow "away" ring's stroke.
 pub const PRESENCE_AWAY_STROKE: f32 = z(1.5);
 /// The rail self avatar: 29 square, its dot 9.
@@ -361,8 +362,6 @@ pub const RAIL_SELF_BOTTOM: f32 = z(14.0);
 pub const HEADER_DOT: f32 = z(9.0);
 
 // Typing line.
-/// The row under a composer, always reserved so the line never shifts the layout.
-pub const TYPING_ROW_H: f32 = z(16.0);
 pub const TYPING_FONT: f32 = z(12.0);
 
 /// One colour token: its light and dark value as `0xRRGGBBAA`.
@@ -419,8 +418,8 @@ tokens! {
     link: Tok::solid(0x1264a3, 0x2ba5ce),
     /// Active presence dot: `base-inv-hgl-2` (not the 2019 #2bac76).
     presence_active: Tok::solid(0x007a5a, 0x177e56),
-    /// Mention of someone else in a message: `link` at 15%.
-    mention_tint: Tok { light: 0x1264a326, dark: 0x2ba5ce26 },
+    /// Mention of someone else in a message: `link` at 15% (25% in dark).
+    mention_tint: Tok { light: 0x1264a326, dark: 0x2ba5ce40 },
     /// Focus ring, primary button.
     accent_blue: Tok::solid(0x1264a3, 0x0a77a7),
     /// "New" divider line and label: F `.p-threads_flexpane__separator_line__unread`, dark
@@ -428,8 +427,8 @@ tokens! {
     new_marker: Tok::solid(0xe01e5a, 0xde4e2b),
     /// Error, unread mention red.
     danger: Tok::solid(0xe01e5a, 0xd3305d),
-    /// Mention highlight in a message.
-    highlight_yellow: Tok::solid(0xfffae0, 0x2f1e00),
+    /// Mention highlight in a message (dark: Slack yellow at about 27% on the pane).
+    highlight_yellow: Tok::solid(0xfffae0, 0x4f3d12),
     /// Rail and title bar.
     frame: Tok::solid(0x611f69, 0x431349),
     sidebar_bg: Tok::solid(0xefe9f0, 0x211325),

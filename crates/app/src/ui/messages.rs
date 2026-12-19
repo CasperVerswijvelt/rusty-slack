@@ -663,6 +663,9 @@ fn content(s: &State, m: &MessageRow, t: &Theme) -> Vec<El> {
                 };
                 mention(&mut cur, format!("@{name}"), bg, t)
             }
+            Span::Broadcast { name } => {
+                mention(&mut cur, format!("@{name}"), t.highlight_yellow, t)
+            }
             Span::ChannelMention { name, .. } => {
                 mention(&mut cur, format!("#{name}"), t.mention_tint, t)
             }

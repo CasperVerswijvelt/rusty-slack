@@ -127,7 +127,7 @@ fn typing_line_shows_under_composer() {
 
     show_typing(&mut rt, vec![typing(&channel, None, "Ana")]);
     let line = live(&rt, "typing-line").expect("the line");
-    assert_eq!(line.text.as_deref(), Some("Ana is typing"));
+    assert_eq!(line.text.as_deref(), Some("Ana is typing…"));
     let row = live(&rt, "typing-row").unwrap();
     let box_ = live(&rt, "composer").unwrap();
     assert!(
@@ -135,7 +135,7 @@ fn typing_line_shows_under_composer() {
         "under the box"
     );
     assert!(
-        (row.rect[3] - theme::TYPING_ROW_H).abs() < 0.5,
+        (row.rect[3] - theme::COMPOSER_MARGIN_B).abs() < 0.5,
         "got {}",
         row.rect[3]
     );
@@ -146,7 +146,7 @@ fn typing_line_shows_under_composer() {
     );
     assert_eq!(
         live(&rt, "typing-line").unwrap().text.as_deref(),
-        Some("Ana and Bo are typing")
+        Some("Ana and Bo are typing…")
     );
 
     // Nobody typing: the row keeps its height, the line fades out.
@@ -213,7 +213,7 @@ fn thread_composer_shows_own_typing_line() {
     show_typing(&mut rt, vec![typing("CDEMOGEN", Some(&root), "Ana")]);
     assert_eq!(
         live(&rt, "thread-typing-line").unwrap().text.as_deref(),
-        Some("Ana is typing")
+        Some("Ana is typing…")
     );
     assert!(live(&rt, "typing-line").is_none(), "not in the channel's");
 
@@ -221,6 +221,6 @@ fn thread_composer_shows_own_typing_line() {
     assert!(live(&rt, "thread-typing-line").is_none());
     assert_eq!(
         live(&rt, "typing-line").unwrap().text.as_deref(),
-        Some("Bo is typing")
+        Some("Bo is typing…")
     );
 }

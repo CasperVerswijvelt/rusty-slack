@@ -249,7 +249,7 @@ async fn demo_live_emits_presence_and_typing() {
     let v = core.view();
     assert_eq!(v.messages.len(), n + 1);
     let author = &v.messages.last().unwrap().author;
-    assert_eq!(line, format!("{author} is typing"));
+    assert_eq!(line, format!("{author} is typing…"));
     // The message ends the typing.
     assert_eq!(v.typing_line(&open, None), None);
 }

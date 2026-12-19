@@ -149,7 +149,7 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
             };
             let d = avatar::Dot {
                 size: PRESENCE_DOT,
-                ring: PRESENCE_RING,
+                ring: 0.0,
                 ring_color: behind,
                 away_ink: color,
             };

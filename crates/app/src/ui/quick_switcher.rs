@@ -208,8 +208,8 @@ fn result_row(s: &State, t: &Theme, r: &JumpRow, selected: bool) -> El {
                 (t.badge_text, t.badge_bg),
             );
             let d = avatar::Dot {
-                size: PRESENCE_DOT * 1.4,
-                ring: PRESENCE_RING,
+                size: PRESENCE_DOT_LARGE,
+                ring: 0.0,
                 ring_color: if selected { t.accent_blue } else { t.pane_bg },
                 away_ink: ink,
             };

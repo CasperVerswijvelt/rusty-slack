@@ -34,6 +34,10 @@ pub enum Span {
         id: String,
         name: String,
     },
+    /// `@here`, `@channel` or `@everyone`: `name` is without the `@`. Styled like a mention of you.
+    Broadcast {
+        name: String,
+    },
     Emoji(EmojiRef),
 }
 
@@ -347,6 +351,9 @@ fn token(inner: &str, names: &impl NameLookup) -> Option<Span> {
         });
     }
     if let Some(cmd) = head.strip_prefix('!') {
+        if matches!(cmd, "here" | "channel" | "everyone") {
+            return Some(Span::Broadcast { name: cmd.into() });
+        }
         let text = match label {
             Some(l) => l.to_string(),
             None if cmd.contains('^') => return None,

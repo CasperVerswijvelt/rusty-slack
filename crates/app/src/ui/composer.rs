@@ -139,20 +139,19 @@ fn build(
             .thread_shown()
             .and_then(|t| v.typing_line(&t.channel, Some(&t.root_ts))),
     };
-    let typing = typing_row(pre, line, t);
     let outer = match pane {
         Pane::Channel => col()
             .w_full()
             .px(COMPOSER_MARGIN_X)
-            .pb(COMPOSER_MARGIN_B - TYPING_ROW_H)
             .child(boxed)
-            .child(typing),
+            .child(typing_row(pre, line, COMPOSER_MARGIN_B, t)),
         Pane::Thread => col()
             .w_full()
             .px(THREAD_COMPOSER_MARGIN_X)
             .pt(THREAD_COMPOSER_MARGIN_TOP)
             .child(boxed)
-            .child(typing),
+            // The margin under the box is 9.6: the row takes all of it.
+            .child(typing_row(pre, line, THREAD_COMPOSER_MARGIN_TOP, t)),
     };
     // Another conversation brings its own composer, whole, with no swap.
     let which = match pane {
@@ -165,13 +164,14 @@ fn build(
     instant(format!("{pre}composer-{which}"), outer).w_full()
 }
 
-/// The fixed row under the box: "Ana is typing" in the secondary colour, left aligned with the
-/// composer text. The line shows at once and fades out over `SHORT`.
-fn typing_row(pre: &str, line: Option<String>, t: &Theme) -> El {
+/// The fixed row under the box, `h` tall (the whole margin below it): "Ana is typing…" in the
+/// secondary colour, centred vertically, left aligned with the composer text. The line shows at
+/// once and fades out over `SHORT`.
+fn typing_row(pre: &str, line: Option<String>, h: f32, t: &Theme) -> El {
     row()
         .key(format!("{pre}typing-row"))
         .w_full()
-        .h(TYPING_ROW_H)
+        .h(h)
         .px(COMPOSER_INSET)
         .center_y()
         .children(line.map(|l| {

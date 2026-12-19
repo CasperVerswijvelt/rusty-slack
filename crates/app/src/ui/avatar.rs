@@ -30,7 +30,7 @@ pub(super) fn tile(
 pub(super) struct Dot {
     /// Across, the gutter ring included.
     pub size: f32,
-    /// Gutter ring width, in `ring_color` (the colour behind the avatar).
+    /// Gutter ring width, in `ring_color` (the colour behind the avatar); 0 for none.
     pub ring: f32,
     pub ring_color: Color,
     /// The hollow ring of "away".
@@ -49,12 +49,19 @@ pub(super) fn dot(id: &str, presence: Presence, d: Dot, t: &Theme) -> El {
                 .border(PRESENCE_AWAY_STROKE.min(n / 2.0), d.away_ink),
         ),
     };
-    el().key(format!("presence-{name}-{id}"))
+    let outer = el()
+        .key(format!("presence-{name}-{id}"))
         .size(d.size, d.size)
         .radius(d.size / 2.0)
-        .fill(d.ring_color)
         .center()
-        .child(inner)
+        .child(inner);
+    // No ring on a hoverable row: the row's hover tint is drawn under the children, so an
+    // opaque ring would show as a halo there.
+    if d.ring > 0.0 {
+        outer.fill(d.ring_color)
+    } else {
+        outer
+    }
 }
 
 /// `tile` (a `size` square) with the presence dot at its bottom right, when presence is known.

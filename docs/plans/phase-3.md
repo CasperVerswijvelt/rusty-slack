@@ -254,7 +254,7 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T5b: mute is cached in a `muted` table (schema 8, every cache resets once), so the cached sidebar shows it before the first sync. Alt: memory only. Cost: a muted row shows bold until sync.
 - T5b: an `im_close` for the open conversation keeps its row until another conversation opens. Alt: hide at once. Cost: the header title would go blank.
 - T5b: demo mutes #random (unread, 3 mentions) in the main workspace and #lab-notes in Northwind, through `Profile.muted` outside the pinned data.
-- T8: `ChannelMention` also gets the link tint (not yellow): it is not about you. `@here`, `@channel` and `@everyone` are plain text in core today (no span), so they show no tint at all. Alt: a broadcast span with the yellow tint. Cost: a core span kind.
+- T8: `ChannelMention` also gets the link tint (not yellow): it is not about you. `@here`, `@channel` and `@everyone` get a core `Span::Broadcast`, drawn with the yellow self tint (default 15).
 - T8: the main demo's #firehose gets one mention of you near its end (pin digest updated), so the default view shows both mention kinds. Typing shows in demo only on the live ticker; the scene snap `presence-typing` shows it.
 - T8: the rail self avatar has no initial (core has no own name): a plain tile until the image loads. The DM header dot sits left of the title, 9 across, with no gutter ring. Test builds record `Typing` in `State::sent_typing()`, apart from `sent_commands()`.
 
