@@ -35,6 +35,11 @@ pub struct ChannelRow {
     pub muted: bool,
     /// A direct message's person is active or away; `None` when unknown or not a DM.
     pub presence: Option<Presence>,
+    /// Its section is collapsed and the row is not unread, mentioned or open (D6): not drawn,
+    /// but kept for Cmd+K, the rail badge and the collapse animation.
+    pub collapsed_hidden: bool,
+    /// In the Starred section.
+    pub starred: bool,
 }
 
 impl ChannelRow {
@@ -52,6 +57,13 @@ impl ChannelRow {
 pub struct SidebarSection {
     pub title: String,
     pub rows: Vec<ChannelRow>,
+    /// Slack's `channel_section_id`; `channels` and `direct_messages` in fallback mode.
+    pub id: String,
+    pub kind: crate::view_sidebar::SectionKind,
+    pub collapsed: bool,
+    /// Custom sections only.
+    pub can_rename: bool,
+    pub can_delete: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -373,13 +385,12 @@ pub(crate) fn build_row(
     }
 }
 
-fn ts_key(ts: &Option<String>) -> (i64, i64) {
+pub(crate) fn ts_key(ts: &Option<String>) -> (i64, i64) {
     let Some(ts) = ts else { return (-1, 0) };
     let (a, b) = ts.split_once('.').unwrap_or((ts, "0"));
     (a.parse().unwrap_or(0), b.parse().unwrap_or(0))
 }
 
-/// "Channels" (alphabetical), then "Direct messages" (most recent first). Empty sections are omitted.
 /// How a conversation is named: the channel's name, the person's name, or the group's people.
 /// The one naming the sidebar, the jump list and notifications share.
 pub(crate) fn conversation_name(c: &ConversationRecord, names: &impl NameLookup) -> String {
@@ -395,74 +406,6 @@ pub(crate) fn conversation_name(c: &ConversationRecord, names: &impl NameLookup)
             .collect::<Vec<_>>()
             .join(", "),
     }
-}
-
-pub fn sidebar(convs: &[ConversationRecord], names: &impl NameLookup) -> Vec<SidebarSection> {
-    let row = |c: &ConversationRecord, name: String, kind| ChannelRow {
-        id: c.id.clone(),
-        name,
-        kind,
-        unread: c.unread,
-        mentions: c.mentions,
-        avatar: None,
-        has_draft: false,
-        member_count: 0,
-        muted: false,
-        presence: None,
-    };
-    let mut channels: Vec<_> = convs
-        .iter()
-        .filter(|c| c.kind == ConversationKind::Channel)
-        .collect();
-    channels.sort_by_key(|c| c.name.to_lowercase());
-    let mut dms: Vec<_> = convs
-        .iter()
-        .filter(|c| c.kind != ConversationKind::Channel)
-        .collect();
-    dms.sort_by_key(|c| std::cmp::Reverse(ts_key(&c.latest_ts)));
-
-    let mut sections = Vec::new();
-    let rows: Vec<_> = channels
-        .into_iter()
-        .map(|c| {
-            let kind = if c.is_private {
-                ChannelKind::PrivateChannel
-            } else {
-                ChannelKind::Channel
-            };
-            row(c, c.name.clone(), kind)
-        })
-        .collect();
-    if !rows.is_empty() {
-        sections.push(SidebarSection {
-            title: "Channels".into(),
-            rows,
-        });
-    }
-    let rows: Vec<_> = dms
-        .into_iter()
-        .map(|c| match c.kind {
-            ConversationKind::Im => ChannelRow {
-                avatar: c
-                    .dm_peer
-                    .as_deref()
-                    .and_then(|p| names.avatar(p))
-                    .map(MediaKey),
-                ..row(c, conversation_name(c, names), ChannelKind::Im)
-            },
-            _ => ChannelRow {
-                member_count: c.mpim_members.len() as u32 + 1,
-                ..row(c, conversation_name(c, names), ChannelKind::Mpim)
-            },
-        })
-        .collect();
-    if !rows.is_empty() {
-        sections.push(SidebarSection {
-            title: "Direct messages".into(),
-            rows,
-        });
-    }
-    sections
 }
 
 /// The largest image preview box side in the app's design units (ruling 4: 360 px at 100%
@@ -626,6 +569,8 @@ mod tests {
             member_count: 3,
             muted: false,
             presence: None,
+            collapsed_hidden: false,
+            starred: false,
         };
         assert_eq!(r.tile_label(), "3");
         r.kind = ChannelKind::Im;

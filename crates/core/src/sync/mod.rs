@@ -2,6 +2,7 @@
 
 mod history;
 mod launch;
+mod sections;
 mod serve;
 mod users;
 mod writes;
@@ -223,6 +224,11 @@ pub struct ViewState {
     /// The team icon, for the rail; `None` draws the initial.
     pub workspace_icon: Option<MediaKey>,
     pub sections: Vec<SidebarSection>,
+    /// Slack's section list is known: sections can be created, renamed and moved into.
+    /// False in fallback mode (D1).
+    pub sections_editable: bool,
+    /// The sidebar's row order (`channel_sort`).
+    pub sort: crate::view_sidebar::Sort,
     pub selected: Option<String>,
     /// `#name` for channels, the peer names for DMs, empty when nothing is selected.
     pub channel_title: String,

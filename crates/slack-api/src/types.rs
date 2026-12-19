@@ -53,6 +53,9 @@ pub struct UserBoot {
     /// Muted conversation ids by the pref that lists them (`muted_channels`,
     /// `all_notifications_prefs`), each sorted. Shapes unprobed: anything unreadable is skipped.
     pub muted: BTreeMap<String, Vec<String>>,
+    /// The `channel_sort` pref (`default`, `recent`, ...) from either prefs object; `None`
+    /// when absent.
+    pub channel_sort: Option<String>,
 }
 
 impl UserBoot {
@@ -348,6 +351,9 @@ impl From<RawUserBoot> for UserBoot {
             mpims,
             is_open: raw.is_open,
             muted: muted_from_prefs([&raw.prefs, &raw.self_user.prefs]),
+            channel_sort: [&raw.prefs, &raw.self_user.prefs]
+                .into_iter()
+                .find_map(|p| p.get("channel_sort")?.as_str().map(str::to_owned)),
         }
     }
 }

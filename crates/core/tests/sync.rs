@@ -512,6 +512,7 @@ fn fake(auth: AuthResult) -> Fake {
         ],
         is_open: ims.iter().map(|c| c.id.clone()).collect(),
         muted: Default::default(),
+        channel_sort: None,
         ims,
         mpims: vec![],
     };
@@ -1117,8 +1118,10 @@ fn real_shaped_boot_fills_the_sidebar() {
     );
     let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
     assert_eq!(v.status, Status::Ready);
-    // Member channels without the archived one.
-    assert_eq!(row_names(&v, 0), ["alpha", "beta-private"]);
+    // Member channels without the archived one, newest first: the fixture's
+    // `channel_sort` is `recent`.
+    assert_eq!(v.sort, Sort::Recent);
+    assert_eq!(row_names(&v, 0), ["beta-private", "alpha"]);
     // Open DMs, the unread closed one, and the open group DM.
     let mut dms: Vec<_> = v.sections[1].rows.iter().map(|r| r.id.as_str()).collect();
     dms.sort();

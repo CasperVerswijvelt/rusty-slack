@@ -1,0 +1,99 @@
+//! Sidebar sections, prefs and the collapsed set.
+
+use crate::{Result, SectionRecord, Store};
+use rusqlite::{OptionalExtension, params};
+
+impl Store {
+    /// Makes `sections` the whole list, in this order.
+    pub fn replace_sections(&self, sections: &[SectionRecord]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM sections", [])?;
+        tx.execute("DELETE FROM section_channels", [])?;
+        {
+            let mut sec = tx.prepare(
+                "INSERT OR REPLACE INTO sections (id, name, kind, next_id, position)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?;
+            let mut chan = tx.prepare(
+                "INSERT OR IGNORE INTO section_channels (section_id, channel_id, position)
+                 VALUES (?1, ?2, ?3)",
+            )?;
+            for (i, s) in sections.iter().enumerate() {
+                sec.execute(params![s.id, s.name, s.kind, s.next_id, i as i64])?;
+                for (j, c) in s.channel_ids.iter().enumerate() {
+                    chan.execute(params![s.id, c, j as i64])?;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The stored sections in list order; empty when none were stored.
+    pub fn sections(&self) -> Result<Vec<SectionRecord>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT id, name, kind, next_id FROM sections ORDER BY position")?;
+        let mut sections: Vec<SectionRecord> = st
+            .query_map([], |r| {
+                Ok(SectionRecord {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    kind: r.get(2)?,
+                    next_id: r.get(3)?,
+                    channel_ids: Vec::new(),
+                })
+            })?
+            .collect::<std::result::Result<_, _>>()?;
+        let mut st = self.conn.prepare(
+            "SELECT section_id, channel_id FROM section_channels ORDER BY section_id, position",
+        )?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))?;
+        for row in rows {
+            let (section, channel) = row?;
+            if let Some(s) = sections.iter_mut().find(|s| s.id == section) {
+                s.channel_ids.push(channel);
+            }
+        }
+        Ok(sections)
+    }
+
+    pub fn set_pref(&self, name: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO prefs (name, value) VALUES (?1, ?2)",
+            params![name, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn pref(&self, name: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM prefs WHERE name = ?1",
+                params![name],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Collapses or expands section `section_id`.
+    pub fn set_collapsed(&self, section_id: &str, collapsed: bool) -> Result<()> {
+        let sql = if collapsed {
+            "INSERT OR IGNORE INTO collapsed (section_id) VALUES (?1)"
+        } else {
+            "DELETE FROM collapsed WHERE section_id = ?1"
+        };
+        self.conn.execute(sql, params![section_id])?;
+        Ok(())
+    }
+
+    /// The collapsed section ids, sorted.
+    pub fn collapsed(&self) -> Result<Vec<String>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT section_id FROM collapsed ORDER BY section_id")?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+}

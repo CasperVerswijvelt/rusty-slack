@@ -111,3 +111,17 @@ pub struct ThumbRecord {
     #[serde(default)]
     pub h: Option<u32>,
 }
+
+/// A sidebar section from `users.channelSections.list`, in list order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SectionRecord {
+    pub id: String,
+    /// Empty for built-in sections.
+    pub name: String,
+    /// The wire `type`: `standard`, `channels`, `direct_messages`, `stars`, ...
+    pub kind: String,
+    /// The next section in the sidebar; `None` on the tail.
+    pub next_id: Option<String>,
+    /// The section's conversations, in the order Slack listed them.
+    pub channel_ids: Vec<String>,
+}

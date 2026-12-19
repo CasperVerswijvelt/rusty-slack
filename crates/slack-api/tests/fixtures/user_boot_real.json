@@ -91,7 +91,7 @@
   "app_commands_cache_ts": 1700000000,
   "cache_ts_version": "v2-example",
   "dnd": { "dnd_enabled": false, "next_dnd_start_ts": 1, "next_dnd_end_ts": 1, "snooze_enabled": false },
-  "prefs": { "all_notifications_prefs": "{}", "color_names_in_list": true },
+  "prefs": { "all_notifications_prefs": "{}", "channel_sort": "recent", "color_names_in_list": true },
   "subteams": { "self": [] },
   "mobile_app_requires_upgrade": false,
   "starred": [],

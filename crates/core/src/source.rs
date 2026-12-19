@@ -4,7 +4,7 @@ use crate::realtime::Realtime;
 use crate::search_state::SEARCH_PAGE;
 use slack_api::{
     AuthTest, Client, Counts, EmojiList, HistoryPage, Media, MediaError, Message, Result,
-    SearchPage, User, UserBoot,
+    SearchPage, SectionsPage, User, UserBoot,
 };
 use slack_auth::StoredSession;
 use std::future::Future;
@@ -119,6 +119,14 @@ pub trait SlackSource: Send + Sync {
     /// The team's custom emoji. The default has none.
     fn emoji_list(&self) -> impl Future<Output = Result<EmojiList>> + Send {
         async { Ok(EmojiList::default()) }
+    }
+    /// One page of the sidebar sections (`users.channelSections.list`), after `cursor`. The
+    /// default has none: the sidebar uses its fallback sections.
+    fn channel_sections(
+        &self,
+        _cursor: Option<&str>,
+    ) -> impl Future<Output = Result<SectionsPage>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
     }
     /// Sends later calls to `api_base` (`<team url>/api/`). Sync passes only
     /// a checked Slack https url. The default ignores it.
@@ -248,6 +256,12 @@ impl SlackSource for Client {
     fn emoji_list(&self) -> impl Future<Output = Result<EmojiList>> + Send {
         Client::emoji_list(self)
     }
+    fn channel_sections(
+        &self,
+        cursor: Option<&str>,
+    ) -> impl Future<Output = Result<SectionsPage>> + Send {
+        Client::channel_sections(self, cursor)
+    }
 }
 
 /// A session client whose API base can move to the one `auth.test` reports.
@@ -371,6 +385,9 @@ impl SlackSource for SessionClient {
     }
     async fn emoji_list(&self) -> Result<EmojiList> {
         self.client().emoji_list().await
+    }
+    async fn channel_sections(&self, cursor: Option<&str>) -> Result<SectionsPage> {
+        self.client().channel_sections(cursor).await
     }
     fn realtime(&self, team_id: &str) -> Option<Realtime> {
         let config = slack_api::GatewayConfig::new(team_id);

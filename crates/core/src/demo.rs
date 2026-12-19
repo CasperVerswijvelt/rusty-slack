@@ -1315,6 +1315,7 @@ impl SlackSource for DemoSource {
                 self.p.muted.iter().map(|id| id.to_string()).collect(),
             )]
             .into(),
+            channel_sort: None,
         };
         for c in self
             .convs()?

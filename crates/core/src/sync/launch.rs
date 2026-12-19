@@ -1,5 +1,6 @@
 //! Starting a core: the launch variants, session and store plumbing, and sign-out cleanup.
 
+use super::sections::SORT_PREF;
 use super::serve::{Ctx, run, serve};
 use super::users::{authors, peers};
 use super::{Command, Core, FlushTicket, KEYCHAIN_UNREADABLE, Shared, Status, ViewState};
@@ -8,6 +9,7 @@ use crate::demo::{self, DemoSource};
 use crate::media::MediaOptions;
 use crate::model::{CACHED_MUTE, Model};
 use crate::source::{DemoWorkspace, SessionClient, SlackSource, Source, api_base};
+use crate::view_sidebar::Sort;
 use chrono_tz::Tz;
 use slack_auth::{SessionStore, StoredSession};
 use slack_store::Store;
@@ -538,5 +540,11 @@ fn load_cache(store: &Store) -> Model {
     m.recents = store.recents().unwrap_or_default();
     let cached = store.muted().unwrap_or_default().into_iter().collect();
     m.muted = BTreeMap::from([(CACHED_MUTE.to_owned(), cached)]);
+    let sections = store.sections().unwrap_or_default();
+    m.layout.sections = (!sections.is_empty()).then_some(sections);
+    if let Ok(Some(sort)) = store.pref(SORT_PREF) {
+        m.layout.sort = Sort::from_pref(&sort);
+    }
+    m.layout.collapsed = store.collapsed().unwrap_or_default().into_iter().collect();
     m
 }

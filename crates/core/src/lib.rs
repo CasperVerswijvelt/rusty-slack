@@ -27,6 +27,7 @@ mod typing;
 mod tz;
 mod user_refresh;
 mod view;
+mod view_sidebar;
 mod window;
 mod workspaces;
 
@@ -60,8 +61,9 @@ pub use tz::{system_tz, tz_from};
 pub use view::{
     ChannelKind, ChannelRow, FileRow, ImagePreview, MessageRow, ReactionRow, RowContext, SendState,
     SidebarSection, ThreadView, badge_text, initial, message_neighbours, message_rows,
-    newest_message, reply_label, sidebar, size_label,
+    newest_message, reply_label, size_label,
 };
+pub use view_sidebar::{SectionKind, SidebarLayout, Sort, sidebar};
 pub use window::HighlightPane;
 pub use workspaces::{
     RailKey, RailPolicy, active_after_remove, count_label, rail_policy, rail_target,

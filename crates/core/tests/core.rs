@@ -452,7 +452,13 @@ fn sidebar_orders_channels_alpha_and_dms_by_recency() {
         conv("D3", "", Im, Some("9999.0")),
         mp,
     ];
-    let s = sidebar(&convs, &Names);
+    let s = sidebar(
+        &convs,
+        &SidebarLayout::default(),
+        None,
+        &Default::default(),
+        &Names,
+    );
     assert_eq!(s.len(), 2);
     assert_eq!(s[0].title, "Channels");
     let n: Vec<_> = s[0].rows.iter().map(|r| r.name.as_str()).collect();
@@ -480,16 +486,28 @@ fn rail_badge_counts_unread_and_mentions() {
         member_count: 0,
         muted,
         presence: None,
+        collapsed_hidden: false,
+        starred: false,
     };
     let view = |rows: Vec<ChannelRow>| ViewState {
         sections: vec![
             SidebarSection {
                 title: "Channels".into(),
                 rows: rows[..1].to_vec(),
+                id: "channels".into(),
+                kind: SectionKind::Channels,
+                collapsed: false,
+                can_rename: false,
+                can_delete: false,
             },
             SidebarSection {
                 title: "Direct messages".into(),
                 rows: rows[1..].to_vec(),
+                id: "direct_messages".into(),
+                kind: SectionKind::DirectMessages,
+                collapsed: false,
+                can_rename: false,
+                can_delete: false,
             },
         ],
         ..ViewState::default()
@@ -522,7 +540,13 @@ fn dm_row_uses_display_name() {
     d.dm_peer = Some("U2".into());
     d.unread = true;
     d.mentions = 2;
-    let s = sidebar(&[d], &Names);
+    let s = sidebar(
+        &[d],
+        &SidebarLayout::default(),
+        None,
+        &Default::default(),
+        &Names,
+    );
     assert_eq!(
         s[0].rows[0],
         ChannelRow {
@@ -536,6 +560,8 @@ fn dm_row_uses_display_name() {
             member_count: 0,
             muted: false,
             presence: None,
+            collapsed_hidden: false,
+            starred: false,
         }
     );
 }

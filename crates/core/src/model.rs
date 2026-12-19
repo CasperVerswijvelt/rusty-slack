@@ -8,9 +8,8 @@ use crate::rows::{Messages, RowKey};
 use crate::search_state::SearchState;
 use crate::sync::{Status, ViewState};
 use crate::typing::{Typing, TypingEntry};
-use crate::view::{
-    ChannelRow, RowContext, SendState, ThreadView, broadcast_label, sidebar, title, ts_num,
-};
+use crate::view::{ChannelRow, RowContext, SendState, ThreadView, broadcast_label, title, ts_num};
+use crate::view_sidebar::{SidebarLayout, channel_row, hidden_when_collapsed, sidebar};
 use crate::window::Window;
 use slack_api::{ConversationCounts, Counts, Presence};
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecord};
@@ -105,6 +104,8 @@ pub(crate) struct Model {
     pub hidden: HashSet<String>,
     /// Counts `im_close` and `mpim_close`: a sync that started before one does not unhide.
     pub hidden_gen: u64,
+    /// Sections, sort and collapse: what arranges the sidebar.
+    pub layout: SidebarLayout,
     /// The open search.
     pub search: Option<SearchState>,
     /// Numbers search requests: only the newest one's answer is shown.
@@ -247,35 +248,34 @@ impl Model {
             self_id: self.self_id.clone(),
             tz,
         };
-        let mut sections = sidebar(&self.convs, &names);
-        for s in &mut sections {
-            // The open conversation stays until another opens.
-            s.rows.retain(|r| {
-                !self.hidden.contains(&r.id) || self.selected.as_deref() == Some(r.id.as_str())
-            });
-        }
-        sections.retain(|s| !s.rows.is_empty());
+        // A hidden conversation stays while open, until another opens.
+        let selected = self.selected.as_deref();
+        let mut sections = sidebar(&self.convs, &self.layout, selected, &self.hidden, &names);
         let peers: HashMap<&str, &str> = self
             .convs
             .iter()
             .filter(|c| c.kind == ConversationKind::Im)
             .filter_map(|c| Some((c.id.as_str(), c.dm_peer.as_deref()?)))
             .collect();
-        for r in sections.iter_mut().flat_map(|s| &mut s.rows) {
-            r.has_draft = self.drafts.contains_key(&composer_key(&r.id, None));
-            r.muted = self.is_muted(&r.id);
-            // Muted: only mentions draw attention.
-            r.unread &= !r.muted;
-            r.presence = peers
-                .get(r.id.as_str())
-                .and_then(|p| self.presence.get(*p))
-                .copied();
+        for s in &mut sections {
+            for r in &mut s.rows {
+                r.has_draft = self.drafts.contains_key(&composer_key(&r.id, None));
+                r.muted = self.is_muted(&r.id);
+                // Muted: only mentions draw attention.
+                r.unread &= !r.muted;
+                r.collapsed_hidden = s.collapsed && hidden_when_collapsed(r, selected);
+                r.presence = peers
+                    .get(r.id.as_str())
+                    .and_then(|p| self.presence.get(*p))
+                    .copied();
+            }
         }
         // The open conversation when the sidebar lacks it.
-        let visiting = self.window.visiting.as_ref().and_then(|v| {
-            let rows = sidebar(std::slice::from_ref(v), &names);
-            rows.into_iter().flat_map(|s| s.rows).next()
-        });
+        let visiting = self
+            .window
+            .visiting
+            .as_ref()
+            .map(|v| channel_row(v, &names));
         let row = |id: &str| -> Option<&ChannelRow> {
             sections
                 .iter()
@@ -357,6 +357,8 @@ impl Model {
             workspace_url: crate::workspaces::url_host(&self.workspace_url),
             workspace_icon: self.workspace_icon.clone().map(MediaKey),
             sections,
+            sections_editable: self.layout.sections.is_some(),
+            sort: self.layout.sort,
             selected: self.selected.clone(),
             channel_title,
             messages,

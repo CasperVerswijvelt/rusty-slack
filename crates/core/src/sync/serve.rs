@@ -550,7 +550,12 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         let m = ctx.model.lock().unwrap();
         (m.mute_gen, m.hidden_gen)
     };
-    let (boot, counts) = tokio::try_join!(src.user_boot(), src.counts())?;
+    // Sections load alongside; their failure never fails the sync.
+    let (boot_counts, sections) = tokio::join!(
+        async { tokio::try_join!(src.user_boot(), src.counts()) },
+        super::sections::fetch_sections(&**src),
+    );
+    let (boot, counts) = boot_counts?;
     let (mut convs, unexplained) = merge(&boot, &counts, &auth.user_id);
     if convs.is_empty() && unexplained {
         return Err(SyncError::Unreadable);
@@ -602,6 +607,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     if let Some(ids) = muted {
         ctx.store.lock().unwrap().replace_muted(&ids)?;
     }
+    super::sections::apply(ctx, sections, boot.channel_sort.as_deref())?;
     presence::subscribe(ctx);
     ctx.add_users(vec![me])?;
     let missing = ctx.known_users(peers)?;

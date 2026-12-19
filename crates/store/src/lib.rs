@@ -3,10 +3,11 @@
 
 mod records;
 mod schema;
+mod sections;
 
 pub use records::{
-    ConversationKind, ConversationRecord, FileRecord, MessageRecord, ReactionRecord, ThumbRecord,
-    UserRecord, WorkspaceRecord,
+    ConversationKind, ConversationRecord, FileRecord, MessageRecord, ReactionRecord, SectionRecord,
+    ThumbRecord, UserRecord, WorkspaceRecord,
 };
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};

@@ -1,0 +1,303 @@
+//! The sidebar: Slack's sections in list order, rows by the sort pref, collapse (D1 to D6).
+
+use crate::media::MediaKey;
+use crate::mrkdwn::NameLookup;
+use crate::view::{ChannelKind, ChannelRow, SidebarSection, conversation_name, ts_key};
+use slack_store::{ConversationKind, ConversationRecord, SectionRecord};
+use std::collections::{HashMap, HashSet};
+
+/// How rows inside a section are ordered: Slack's `channel_sort` pref (D3).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Sort {
+    #[default]
+    Alphabetical,
+    /// Newest activity first.
+    Recent,
+}
+
+impl Sort {
+    /// `default` and anything unknown read as alphabetical; `recent`, `priority` and
+    /// `recent_dms` as recent activity.
+    pub fn from_pref(value: &str) -> Sort {
+        match value {
+            "recent" | "priority" | "recent_dms" => Sort::Recent,
+            _ => Sort::Alphabetical,
+        }
+    }
+
+    /// The `channel_sort` value to write.
+    pub fn pref(self) -> &'static str {
+        match self {
+            Sort::Alphabetical => "default",
+            Sort::Recent => "recent",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SectionKind {
+    /// `stars`.
+    Starred,
+    /// `standard`: made by the user.
+    Custom,
+    Channels,
+    DirectMessages,
+    /// Any other type (`recent_apps`, `slack_connect`, ...): shown only with rows.
+    Other,
+}
+
+impl SectionKind {
+    /// From the wire `type`.
+    pub fn from_wire(kind: &str) -> SectionKind {
+        match kind {
+            "stars" => SectionKind::Starred,
+            "standard" => SectionKind::Custom,
+            "channels" => SectionKind::Channels,
+            "direct_messages" => SectionKind::DirectMessages,
+            _ => SectionKind::Other,
+        }
+    }
+}
+
+/// What arranges the sidebar besides the conversations.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SidebarLayout {
+    /// Slack's sections in list order; `None` is fallback mode (no list yet, or it failed):
+    /// the built-in Channels and Direct messages only, not editable.
+    pub sections: Option<Vec<SectionRecord>>,
+    pub sort: Sort,
+    /// Collapsed section ids (client-local, D2).
+    pub collapsed: HashSet<String>,
+}
+
+/// One section being filled.
+struct Slot<'a> {
+    id: &'a str,
+    name: &'a str,
+    wire: &'a str,
+    kind: SectionKind,
+    convs: Vec<&'a ConversationRecord>,
+}
+
+/// The sidebar's sections in order. Every row is kept (a collapsed section marks rows
+/// [`ChannelRow::collapsed_hidden`]); a conversation in `hidden` is left out unless it is
+/// `selected`. Empty built-in and other sections are left out, empty custom ones stay.
+pub fn sidebar(
+    convs: &[ConversationRecord],
+    layout: &SidebarLayout,
+    selected: Option<&str>,
+    hidden: &HashSet<String>,
+    names: &impl NameLookup,
+) -> Vec<SidebarSection> {
+    let shown = |c: &ConversationRecord| !hidden.contains(&c.id) || selected == Some(&*c.id);
+    let mut slots: Vec<Slot> = match &layout.sections {
+        Some(list) => list_order(list)
+            .into_iter()
+            .map(|s| Slot {
+                id: &s.id,
+                name: &s.name,
+                wire: &s.kind,
+                kind: SectionKind::from_wire(&s.kind),
+                convs: Vec::new(),
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    for (kind, id) in [
+        (SectionKind::Channels, "channels"),
+        (SectionKind::DirectMessages, "direct_messages"),
+    ] {
+        if !slots.iter().any(|s| s.kind == kind) {
+            slots.push(Slot {
+                id,
+                name: "",
+                wire: id,
+                kind,
+                convs: Vec::new(),
+            });
+        }
+    }
+    let by_id: HashMap<&str, &ConversationRecord> =
+        convs.iter().map(|c| (c.id.as_str(), c)).collect();
+    let mut placed: HashSet<&str> = HashSet::new();
+    if let Some(list) = &layout.sections {
+        for slot in &mut slots {
+            let Some(s) = list.iter().find(|s| s.id == slot.id) else {
+                continue;
+            };
+            for id in &s.channel_ids {
+                if let Some(c) = by_id.get(id.as_str())
+                    && placed.insert(&c.id)
+                    && shown(c)
+                {
+                    slot.convs.push(c);
+                }
+            }
+        }
+    }
+    let default_slot = |slots: &[Slot], kind| slots.iter().position(|s| s.kind == kind);
+    let channels = default_slot(&slots, SectionKind::Channels);
+    let dms = default_slot(&slots, SectionKind::DirectMessages);
+    for c in convs {
+        if placed.contains(c.id.as_str()) || !shown(c) {
+            continue;
+        }
+        let slot = match c.kind {
+            ConversationKind::Channel => channels,
+            _ => dms,
+        };
+        if let Some(i) = slot {
+            slots[i].convs.push(c);
+        }
+    }
+    slots
+        .into_iter()
+        .filter(|s| s.kind == SectionKind::Custom || !s.convs.is_empty())
+        .map(|s| section(s, layout, selected, names))
+        .collect()
+}
+
+fn section(
+    slot: Slot,
+    layout: &SidebarLayout,
+    selected: Option<&str>,
+    names: &impl NameLookup,
+) -> SidebarSection {
+    let sort = match slot.kind {
+        // Slack sorts direct messages by recent activity whatever the pref (D3).
+        SectionKind::DirectMessages => Sort::Recent,
+        _ => layout.sort,
+    };
+    let mut pairs: Vec<(ChannelRow, &ConversationRecord)> = slot
+        .convs
+        .iter()
+        .map(|c| (channel_row(c, names), *c))
+        .collect();
+    match sort {
+        Sort::Alphabetical => pairs.sort_by_cached_key(|(r, _)| r.name.to_lowercase()),
+        Sort::Recent => pairs.sort_by_key(|(_, c)| std::cmp::Reverse(ts_key(&c.latest_ts))),
+    }
+    let collapsed = layout.collapsed.contains(slot.id);
+    let starred = slot.kind == SectionKind::Starred;
+    let rows = pairs
+        .into_iter()
+        .map(|(mut r, _)| {
+            r.starred = starred;
+            r.collapsed_hidden = collapsed && hidden_when_collapsed(&r, selected);
+            r
+        })
+        .collect();
+    let custom = slot.kind == SectionKind::Custom;
+    SidebarSection {
+        title: title(&slot),
+        rows,
+        id: slot.id.to_owned(),
+        kind: slot.kind,
+        collapsed,
+        can_rename: custom,
+        can_delete: custom,
+    }
+}
+
+/// A row a collapsed section does not show: not unread, no mentions, not open (D6).
+pub(crate) fn hidden_when_collapsed(r: &ChannelRow, selected: Option<&str>) -> bool {
+    !r.unread && r.mentions == 0 && selected != Some(&*r.id)
+}
+
+fn title(s: &Slot) -> String {
+    if !s.name.is_empty() {
+        return s.name.to_owned();
+    }
+    match s.kind {
+        SectionKind::Starred => "Starred".into(),
+        SectionKind::Channels => "Channels".into(),
+        SectionKind::DirectMessages => "Direct messages".into(),
+        // `recent_apps` reads "Recent apps".
+        SectionKind::Custom | SectionKind::Other => {
+            let words = s.wire.replace('_', " ");
+            let mut chars = words.chars();
+            chars
+                .next()
+                .map(|f| f.to_uppercase().chain(chars).collect())
+                .unwrap_or_default()
+        }
+    }
+}
+
+/// Sections in sidebar order: the longest chain from a section nobody points to (Slack's
+/// linked list), then the rest in list position.
+fn list_order(list: &[SectionRecord]) -> Vec<&SectionRecord> {
+    let index: HashMap<&str, usize> = list
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(i, s)| (s.id.as_str(), i))
+        .collect();
+    let next = |i: usize| {
+        list[i]
+            .next_id
+            .as_deref()
+            .and_then(|n| index.get(n).copied())
+    };
+    let pointed: HashSet<usize> = (0..list.len()).filter_map(next).collect();
+    let chain = |head: usize| {
+        let mut seen = vec![false; list.len()];
+        let mut out = Vec::new();
+        let mut at = Some(head);
+        while let Some(i) = at.filter(|&i| !seen[i]) {
+            seen[i] = true;
+            out.push(i);
+            at = next(i);
+        }
+        out
+    };
+    let mut best: Vec<usize> = Vec::new();
+    for head in (0..list.len()).filter(|i| !pointed.contains(i) && index[&*list[*i].id] == *i) {
+        let c = chain(head);
+        if c.len() > best.len() {
+            best = c;
+        }
+    }
+    let mut used = vec![false; list.len()];
+    for &i in &best {
+        used[i] = true;
+    }
+    let rest = (0..list.len()).filter(|&i| !used[i] && index[&*list[i].id] == i);
+    best.iter().copied().chain(rest).map(|i| &list[i]).collect()
+}
+
+/// A conversation's row, outside any section.
+pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> ChannelRow {
+    let row = |name: String, kind| ChannelRow {
+        id: c.id.clone(),
+        name,
+        kind,
+        unread: c.unread,
+        mentions: c.mentions,
+        avatar: None,
+        has_draft: false,
+        member_count: 0,
+        muted: false,
+        presence: None,
+        collapsed_hidden: false,
+        starred: false,
+    };
+    match c.kind {
+        ConversationKind::Channel if c.is_private => {
+            row(c.name.clone(), ChannelKind::PrivateChannel)
+        }
+        ConversationKind::Channel => row(c.name.clone(), ChannelKind::Channel),
+        ConversationKind::Im => ChannelRow {
+            avatar: c
+                .dm_peer
+                .as_deref()
+                .and_then(|p| names.avatar(p))
+                .map(MediaKey),
+            ..row(conversation_name(c, names), ChannelKind::Im)
+        },
+        ConversationKind::Mpim => ChannelRow {
+            member_count: c.mpim_members.len() as u32 + 1,
+            ..row(conversation_name(c, names), ChannelKind::Mpim)
+        },
+    }
+}

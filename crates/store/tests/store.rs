@@ -265,7 +265,7 @@ fn old_schema_cache_resets() {
     let v: i32 = c
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 8);
+    assert_eq!(v, 9);
     drop(c);
     let _ = std::fs::remove_file(&path);
 }
@@ -608,6 +608,10 @@ fn drafts_survive_schema_bump() {
         s.save_draft("C2", "gone", 12).unwrap();
         s.delete_draft("C2").unwrap();
         s.touch_recent("C1", 10).unwrap();
+        s.replace_sections(&[section("L1", "standard", None, &["C1"])])
+            .unwrap();
+        s.set_collapsed("L1", true).unwrap();
+        s.set_pref("channel_sort", "recent").unwrap();
     }
     {
         let c = rusqlite::Connection::open(&path).unwrap();
@@ -616,6 +620,12 @@ fn drafts_survive_schema_bump() {
     let s = Store::open(&path).unwrap();
     assert!(s.latest_messages("C1", 10).unwrap().is_empty());
     assert!(s.recents().unwrap().is_empty(), "recents are cache");
+    assert!(s.sections().unwrap().is_empty(), "sections are cache");
+    assert!(
+        s.collapsed().unwrap().is_empty(),
+        "collapse resets (logged cost)"
+    );
+    assert_eq!(s.pref("channel_sort").unwrap(), None);
     let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
     assert_eq!(
         s.drafts().unwrap(),
@@ -637,4 +647,54 @@ fn recents_keep_the_newest_fifty() {
     assert_eq!(r.len(), slack_store::MAX_RECENTS);
     assert_eq!(r[0], format!("C{}", slack_store::MAX_RECENTS));
     assert!(!r.contains(&"C0".to_string()), "the oldest goes");
+}
+
+fn section(id: &str, kind: &str, next: Option<&str>, channels: &[&str]) -> SectionRecord {
+    SectionRecord {
+        id: id.into(),
+        name: format!("name {id}"),
+        kind: kind.into(),
+        next_id: next.map(Into::into),
+        channel_ids: channels.iter().map(|c| c.to_string()).collect(),
+    }
+}
+
+#[test]
+fn sections_replace_and_read_in_list_order() {
+    let s = Store::open_in_memory().unwrap();
+    let a = section("L2", "standard", Some("L1"), &["C2", "C1"]);
+    let b = section("L1", "channels", None, &[]);
+    s.replace_sections(&[a.clone(), b.clone()]).unwrap();
+    assert_eq!(s.sections().unwrap(), vec![a.clone(), b]);
+    s.replace_sections(std::slice::from_ref(&a)).unwrap();
+    assert_eq!(s.sections().unwrap(), vec![a], "replace drops the rest");
+}
+
+#[test]
+fn prefs_set_and_overwrite() {
+    let s = Store::open_in_memory().unwrap();
+    assert_eq!(s.pref("channel_sort").unwrap(), None);
+    s.set_pref("channel_sort", "default").unwrap();
+    s.set_pref("channel_sort", "recent").unwrap();
+    assert_eq!(s.pref("channel_sort").unwrap().as_deref(), Some("recent"));
+}
+
+#[test]
+fn collapse_survives_restart() {
+    let path = std::env::temp_dir().join(format!(
+        "slack-store-collapse-{}.sqlite",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&path);
+    {
+        let s = Store::open(&path).unwrap();
+        s.set_collapsed("L1", true).unwrap();
+        s.set_collapsed("L2", true).unwrap();
+        s.set_collapsed("L2", false).unwrap();
+        s.set_collapsed("L3", true).unwrap();
+    }
+    let s = Store::open(&path).unwrap();
+    assert_eq!(s.collapsed().unwrap(), ["L1", "L3"]);
+    drop(s);
+    let _ = std::fs::remove_file(&path);
 }

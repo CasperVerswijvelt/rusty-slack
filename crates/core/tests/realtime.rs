@@ -322,6 +322,7 @@ fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         ],
         is_open: vec!["D1".into(), "G1".into()],
         muted: Default::default(),
+        channel_sort: None,
         ims: vec![api_conv("D1", "", ApiKind::Im, Some("U1"))],
         mpims: vec![g1],
     };

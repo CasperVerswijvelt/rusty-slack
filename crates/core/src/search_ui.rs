@@ -260,6 +260,8 @@ mod tests {
             member_count: 0,
             muted: false,
             presence: None,
+            collapsed_hidden: false,
+            starred: false,
         }
     }
 
@@ -275,6 +277,11 @@ mod tests {
                     row("G1", "ann, bob", ChannelKind::Mpim),
                     row("C2", "random", ChannelKind::Channel),
                 ],
+                id: "channels".into(),
+                kind: crate::SectionKind::Channels,
+                collapsed: false,
+                can_rename: false,
+                can_delete: false,
             }],
             ..ViewState::default()
         }
