@@ -89,7 +89,7 @@ Acceptance: tests pass; `get_media` and the image path (`MEDIA_MAX` 16 MB in `cr
 
 ### T5 · Emoji picker glitches (#18) and the sign-in text pin (#6) · App lane
 
-- [ ] T5 landed. Review: pending.
+- [x] T5 landed. Review: pending.
 
 #18 in `crates/app/src/ui/emoji_picker.rs`: (1) the footer drops `hovered` when its row leaves the virtual window (scroll handler :243 or the row range); (2) a tab click sets the active tab to the clicked one and keeps it until the user scrolls: a pinned `(tab, target offset)` makes the scroll events of the jump itself, including the clamped maximum offset, keep the clicked tab; a scroll to any other offset clears the pin. The tab jump also fires `on_scroll_offset_state` (:243). Keep the decision as small pure functions in the same file, unit-tested.
 #6: a test that `end_signin(&HelperFailed("<detail>"))` leaves exactly `signin::FAILED_TEXT` on screen and never the detail (the `data_dir()` error path cannot be forced safely; not tested).

@@ -258,6 +258,38 @@ mod tests {
         assert!(!s.signin_failed);
     }
 
+    /// A failed sign-in says the plain text on screen, never the error's detail.
+    #[test]
+    fn signin_failure_shows_plain_text() {
+        let detail = "secret-helper-detail";
+        let shown = |rt: &Runtime<State>, t: &str| {
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref().is_some_and(|x| x.contains(t)))
+        };
+        let run = |mut state: State| {
+            state.end_signin(&Error::HelperFailed(detail.into()));
+            let mut rt = Runtime::new(
+                state,
+                super::super::view,
+                (800.0, 600.0),
+                Env::new(true, 1.0),
+            );
+            rt.frame(0.0);
+            rt.frame(0.5);
+            rt
+        };
+        // The sign-in screen, and the banner over the main view.
+        for state in [
+            State::new(None, None, chrono_tz::Tz::UTC),
+            State::demo(None, false, chrono_tz::Tz::UTC, None),
+        ] {
+            let rt = run(state);
+            assert!(shown(&rt, FAILED_TEXT), "the plain text shows");
+            assert!(!shown(&rt, detail), "the detail never does");
+        }
+    }
+
     /// The note after a cancel fades in over the second half of 250 ms and the column eases with it.
     #[test]
     fn signin_note_fades_in_and_the_column_eases() {

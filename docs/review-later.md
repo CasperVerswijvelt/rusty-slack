@@ -142,6 +142,8 @@ Taken while Casper was away, one heading per task of the backlog phase.
 
 ### Emoji picker and sign-in text (#18, #6)
 
+- Phase 4 · The footer clears when the hovered emoji's row leaves the viewport itself (not the built overscan); a tab click pins its tab until a scroll lands elsewhere than its target (clamped at the grid end) · alt: clear on leaving the built window; pin by scroll source (programmatic) instead of offset · cost: one small pure function each.
+
 ### Keyboard message actions (#10)
 
 - Phase 4 · Up in an empty composer focuses the newest message (Casper's ask for #10); Cmd+Up edits your last message instead (phase 1 had Up, as Slack's default); in a focused message E edit, Delete or Backspace delete, R react, T thread, Up and Down move, Esc or Down past the newest back to the composer; it shows its hover look and toolbar · alt: keep Up = edit (Slack's default) and enter messages with Shift+Up · cost: swap two key branches and their tests.

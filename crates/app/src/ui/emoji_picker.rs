@@ -42,6 +42,16 @@ pub(super) struct Picker {
     rows: Rc<Vec<GridRow>>,
     /// The section at the top of the grid, for the active tab.
     top: usize,
+    /// The tab last clicked and the offset it scrolled to: the scroll events of that jump keep it
+    /// active, even when the end of the grid clamps the offset. Any other scroll clears it.
+    pin: Option<Pin>,
+}
+
+/// A tab jump: the clicked tab and the offset it asked for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pin {
+    tab: usize,
+    target: f32,
 }
 
 /// One row of the sectioned grid.
@@ -80,6 +90,24 @@ fn query(text: &str) -> &str {
 }
 
 impl Picker {
+    /// Applies a scroll of the grid; true when something drawn changed (active tab, footer).
+    fn scrolled(&mut self, pos: &ScrollPos) -> bool {
+        let y = pos.offset[1];
+        let (top, pin) = active_after_scroll(&self.rows, self.pin, y, pos.max[1]);
+        self.pin = pin;
+        let mut changed = top != self.top;
+        self.top = top;
+        let gone = self.hovered.as_ref().is_some_and(|h| {
+            row_of(&self.groups, &self.rows, &h.name)
+                .is_some_and(|r| !row_in_view(r, y, pos.viewport[1]))
+        });
+        if gone {
+            self.hovered = None;
+            changed = true;
+        }
+        changed
+    }
+
     /// The message the picker is for, in `pane`.
     pub fn is_for(&self, pane: Pane, ts: &str) -> bool {
         matches!(&self.target, Target::Message { pane: p, ts: t } if *p == pane && t == ts)
@@ -114,6 +142,7 @@ impl State {
             rows: Rc::new(grid_rows(&groups)),
             groups: Rc::new(groups),
             top: 0,
+            pin: None,
         });
         tx.focus(SEARCH_KEY, true);
     }
@@ -241,12 +270,8 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         };
         scroller()
             .on_scroll_offset_state(|s: &mut State, pos: ScrollPos, tx: &mut Tx| {
-                if let Some(p) = s.picker.as_mut() {
-                    let at = section_at(&p.rows, pos.offset[1]);
-                    if at != p.top {
-                        p.top = at;
-                        return;
-                    }
+                if s.picker.as_mut().is_some_and(|p| p.scrolled(&pos)) {
+                    return;
                 }
                 tx.live_only();
             })
@@ -345,6 +370,37 @@ fn section_at(rows: &[GridRow], y: f32) -> usize {
         .unwrap_or(0)
 }
 
+/// The active tab and pin after a scroll to offset `y` (`max` the largest offset): the pinned tab
+/// while the scroll is the jump itself (its target, clamped at `max`), else the section at `y`.
+fn active_after_scroll(
+    rows: &[GridRow],
+    pin: Option<Pin>,
+    y: f32,
+    max: f32,
+) -> (usize, Option<Pin>) {
+    match pin {
+        Some(p) if (y - p.target.min(max)).abs() < 1.0 => (p.tab, Some(p)),
+        _ => (section_at(rows, y), None),
+    }
+}
+
+/// The grid row holding emoji `name`.
+fn row_of(groups: &[EmojiGroup], rows: &[GridRow], name: &str) -> Option<usize> {
+    rows.iter().position(|r| match *r {
+        GridRow::Cells(g, at) => groups[g].emoji
+            [at..(at + PICKER_COLUMNS).min(groups[g].emoji.len())]
+            .iter()
+            .any(|e| e.name == name),
+        GridRow::Header(_) => false,
+    })
+}
+
+/// Whether row `row` shows in a viewport `height` tall scrolled to `y`.
+fn row_in_view(row: usize, y: f32, height: f32) -> bool {
+    let top = row as f32 * PICKER_ROW_H;
+    top + PICKER_ROW_H > y && top < y + height
+}
+
 /// An emoji at `size`: the unicode character, or a custom emoji's image (a `hover_pane` box
 /// while it loads or after it failed, never its name). `scope` keeps keys unique.
 fn glyph(s: &State, e: &EmojiRef, size: f32, scope: &str, t: &Theme) -> El {
@@ -377,7 +433,13 @@ fn tab_row(p: &Picker, searching: bool, t: &Theme) -> El {
         .children(p.groups.iter().enumerate().map(|(i, g)| {
             let jump = (!searching).then(|| {
                 let y = section_offset(&p.rows, i);
-                move |_: &mut State, tx: &mut Tx| tx.scroll_to_y(GRID_KEY, y)
+                move |s: &mut State, tx: &mut Tx| {
+                    if let Some(p) = s.picker.as_mut() {
+                        p.top = i;
+                        p.pin = Some(Pin { tab: i, target: y });
+                    }
+                    tx.scroll_to_y(GRID_KEY, y)
+                }
             });
             let tab = row()
                 .key(format!("emoji-tab-{i}"))
@@ -418,4 +480,74 @@ fn footer(s: &State, p: &Picker, t: &Theme) -> El {
                 .font(TextStyle::new(PICKER_SEARCH_FONT, 400.0))
                 .color(t.text_secondary),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn group(n: usize) -> EmojiGroup {
+        EmojiGroup {
+            name: "g",
+            icon: "i",
+            emoji: (0..n)
+                .map(|i| EmojiRef {
+                    name: format!("e{i}"),
+                    unicode: None,
+                    custom: None,
+                })
+                .collect(),
+        }
+    }
+
+    /// Group 0: header + 1 row (rows 0..2), group 1: header + 2 rows (2..5), group 2: 1 + 1 (5..7).
+    fn sample() -> (Vec<EmojiGroup>, Vec<GridRow>) {
+        let groups = vec![group(3), group(12), group(1)];
+        let rows = grid_rows(&groups);
+        (groups, rows)
+    }
+
+    #[test]
+    fn clamped_jump_keeps_the_clicked_tab() {
+        let (_, rows) = sample();
+        let target = section_offset(&rows, 2);
+        let pin = Some(Pin { tab: 2, target });
+        // The grid ends sooner: the offset is clamped to 3 rows, which is inside section 1.
+        let max = 3.0 * PICKER_ROW_H;
+        assert_eq!(section_at(&rows, max), 1);
+        assert_eq!(active_after_scroll(&rows, pin, max, max), (2, pin));
+        // The exact target keeps it too.
+        assert_eq!(active_after_scroll(&rows, pin, target, 1e6), (2, pin));
+    }
+
+    #[test]
+    fn scrolling_elsewhere_clears_the_pin() {
+        let (_, rows) = sample();
+        let pin = Some(Pin {
+            tab: 2,
+            target: section_offset(&rows, 2),
+        });
+        let y = section_offset(&rows, 1);
+        assert_eq!(active_after_scroll(&rows, pin, y, 1e6), (1, None));
+        assert_eq!(active_after_scroll(&rows, None, y, 1e6), (1, None));
+    }
+
+    #[test]
+    fn row_of_finds_the_cell_row() {
+        let (groups, rows) = sample();
+        assert_eq!(row_of(&groups, &rows, "e0"), Some(1));
+        assert_eq!(row_of(&groups, &rows, "e9"), Some(4));
+        assert_eq!(row_of(&groups, &rows, "nope"), None);
+    }
+
+    #[test]
+    fn row_in_view_is_the_viewport_only() {
+        let h = 3.0 * PICKER_ROW_H;
+        assert!(row_in_view(0, 0.0, h) && row_in_view(2, 0.0, h));
+        assert!(!row_in_view(3, 0.0, h));
+        // Scrolled one and a half rows: row 0 is half visible, row 1 and up show, row 5 not.
+        let y = 1.5 * PICKER_ROW_H;
+        assert!(row_in_view(1, y, h) && row_in_view(4, y, h));
+        assert!(!row_in_view(0, y + PICKER_ROW_H, h) && !row_in_view(5, y, h));
+    }
 }
