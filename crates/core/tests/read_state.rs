@@ -1098,6 +1098,30 @@ async fn queued_mark_all_does_not_move_back_past_other_device_read() {
     assert_eq!(landed(&r, "C83"), [T3]);
 }
 
+#[tokio::test(start_paused = true)]
+async fn rate_limited_changed_wish_waits() {
+    let r = start().await;
+    let gate = Arc::new(Semaphore::new(0));
+    *r.s.mark_gate.lock().unwrap() = Some(gate.clone());
+    r.s.limit_once
+        .lock()
+        .unwrap()
+        .insert("C1".into(), Duration::from_secs(30));
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    r.settle().await;
+    // Another device reads C1 further while the first mark is in the call, then Slack limits it.
+    let t4 = "1700000400.000000";
+    echo(&r, "C1", t4, 0);
+    r.settle().await;
+    gate.add_permits(100);
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    let marks = r.s.marks.lock().unwrap().clone();
+    let c1: Vec<Instant> = marks.iter().filter(|m| m.0 == "C1").map(|m| m.2).collect();
+    assert_eq!(c1.len(), 2, "{marks:?}");
+    assert!(c1[1] - c1[0] >= Duration::from_secs(30));
+}
+
 /// The marks sent for `channel`, in order.
 fn sent(r: &Run, channel: &str) -> Vec<String> {
     r.marks()
