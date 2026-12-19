@@ -3,7 +3,7 @@
 use crate::compose::encode_outgoing;
 use crate::custom_emoji::CustomEmoji;
 use crate::demo::{self, DemoSource};
-use crate::drafts::{self, Drafts, composer_key};
+use crate::drafts::{self, Drafts, Unsaved, composer_key};
 use crate::jump::{JumpItem, JumpKind};
 use crate::media::{self, DownloadState, MediaCache, MediaKey, MediaOptions, MediaState};
 use crate::model::{CACHED_MUTE, Model, ReadState, Thread, insert_sorted};
@@ -323,9 +323,29 @@ struct Shared {
     flushed: (Mutex<u64>, Condvar),
     /// Notifications waiting for [`Core::take_notifications`].
     notifications: Mutex<Vec<Notification>>,
+    /// Drafts sent and not on disk yet, for [`Core::flush_drafts`].
+    unsaved: Unsaved,
+    /// [`Command::SignOut`] ran: every later publish keeps that status, and no draft is
+    /// written to the team's cache any more. Set while holding [`Unsaved::lock_disk`].
+    signed_out: AtomicBool,
 }
 
 impl Shared {
+    /// Marks the team signed out once no draft write is running; none starts after.
+    fn sign_out(&self) {
+        let _disk = self.unsaved.lock_disk();
+        self.signed_out.store(true, Ordering::SeqCst);
+    }
+
+    /// Writes the unsaved drafts through a connection of its own (the core thread did not
+    /// answer a flush).
+    fn write_unsaved(&self) {
+        let disk = self.unsaved.lock_disk();
+        if !self.signed_out.load(Ordering::SeqCst) {
+            self.unsaved.write_direct(&disk);
+        }
+    }
+
     fn flushed(&self, ticket: u64) {
         let mut done = self.flushed.0.lock().unwrap();
         *done = (*done).max(ticket);
@@ -424,18 +444,21 @@ impl Core {
                     if let Ok(s) = sessions.load_all() {
                         break s.into_iter().next();
                     }
-                    let mut preview = |status| {
+                    let preview = |cached: &mut Option<(String, (Store, bool), Model)>, status| {
                         let mut v = cached.as_mut().map(|c| c.2.view(tz)).unwrap_or_default();
                         v.status = status;
                         v
                     };
-                    shared.publish(preview(Status::Error(KEYCHAIN_UNREADABLE.into())));
-                    match wait_without_session(&mut rx, &shared, true) {
-                        Waited::Retry => shared.publish(preview(Status::Loading)),
+                    let unreadable = Status::Error(KEYCHAIN_UNREADABLE.into());
+                    shared.publish(preview(&mut cached, unreadable));
+                    let store = cached.as_ref().map(|c| &c.1.0);
+                    match wait_without_session(&mut rx, &shared, true, store) {
+                        Waited::Retry => shared.publish(preview(&mut cached, Status::Loading)),
                         // Forgets the previewed team, the one the index lists first.
                         Waited::SignOut => {
                             let mut model = match cached {
                                 Some((t, store, model)) => {
+                                    shared.sign_out();
                                     drop(store);
                                     forget_team(data_dir, t, sessions)();
                                     model
@@ -497,6 +520,10 @@ impl Core {
             ..ViewState::default()
         };
         let (core, mut rx) = Self::new(first, media, on_change);
+        // Known before the thread opens it: a quit during a Keychain prompt writes there.
+        core.shared
+            .unsaved
+            .set_path(Some(cache_path(&data_dir, &team)));
         let shared = core.shared.clone();
         std::thread::Builder::new()
             .name("slack-core".into())
@@ -521,12 +548,13 @@ impl Core {
                         Status::NoSession
                     };
                     shared.publish(model.view(tz));
-                    match wait_without_session(&mut rx, &shared, unreadable) {
+                    match wait_without_session(&mut rx, &shared, unreadable, Some(&store)) {
                         Waited::Retry => {
                             model.status = Status::Loading;
                             shared.publish(model.view(tz));
                         }
                         Waited::SignOut => {
+                            shared.sign_out();
                             drop(store);
                             forget_team(data_dir, team, sessions)();
                             model.status = Status::SignedOut { by_user: true };
@@ -711,6 +739,8 @@ impl Core {
             flush_ticket: AtomicU64::new(0),
             flushed: (Mutex::new(0), Condvar::new()),
             notifications: Mutex::default(),
+            unsaved: Unsaved::default(),
+            signed_out: AtomicBool::new(false),
         });
         (Core { shared, tx }, rx)
     }
@@ -737,24 +767,34 @@ impl Core {
     }
 
     pub fn send(&self, cmd: Command) {
+        if let Command::SaveDraft { key, text } = &cmd {
+            self.shared.unsaved.edited(key, text);
+        }
         // Fails only once the sync thread is gone; nothing is left to do then.
         let _ = self.tx.send(cmd);
     }
 
     /// Writes the drafts still waiting out their delay, after every command sent before it.
-    /// Blocks until done, at most a second (for quit). Must not run on the core's own runtime.
+    /// Blocks until done (for quit): a second for the core thread, then, when it has not
+    /// answered (busy or gone), the drafts it has not written go to the cache file directly.
+    /// Must not run on the core's own runtime.
     pub fn flush_drafts(&self) {
         let ticket = self.shared.flush_ticket.fetch_add(1, Ordering::SeqCst) + 1;
-        if self
+        let answered = self
             .tx
             .send(Command::FlushDrafts(FlushTicket(ticket)))
-            .is_err()
-        {
-            return;
+            .is_ok()
+            && {
+                let (done, cv) = &self.shared.flushed;
+                let guard = done.lock().unwrap();
+                let (done, _) = cv
+                    .wait_timeout_while(guard, FLUSH_WAIT, |d| *d < ticket)
+                    .unwrap();
+                *done >= ticket
+            };
+        if !answered {
+            self.shared.write_unsaved();
         }
-        let (done, cv) = &self.shared.flushed;
-        let guard = done.lock().unwrap();
-        let _ = cv.wait_timeout_while(guard, FLUSH_WAIT, |d| *d < ticket);
     }
 }
 
@@ -768,17 +808,29 @@ enum Waited {
 }
 
 /// Waits for a command a core without a session can act on: [`Command::SignOut`], and
-/// [`Command::Refresh`] when `retry`. Acknowledges draft flushes (none can be pending).
+/// [`Command::Refresh`] when `retry`. Drafts go into `store` (the team's cache) at once, so a
+/// flush has nothing left to wait for.
 fn wait_without_session(
     rx: &mut UnboundedReceiver<Command>,
     shared: &Shared,
     retry: bool,
+    store: Option<&Store>,
 ) -> Waited {
+    let write = || {
+        if let Some(store) = store {
+            let _disk = shared.unsaved.lock_disk();
+            shared.unsaved.write_into(store);
+        }
+    };
     loop {
         match rx.blocking_recv() {
             Some(Command::Refresh) if retry => return Waited::Retry,
             Some(Command::SignOut) => return Waited::SignOut,
-            Some(Command::FlushDrafts(FlushTicket(t))) => shared.flushed(t),
+            Some(Command::SaveDraft { .. }) => write(),
+            Some(Command::FlushDrafts(FlushTicket(t))) => {
+                write();
+                shared.flushed(t);
+            }
             Some(_) => {}
             None => return Waited::Gone,
         }
@@ -918,7 +970,7 @@ pub(crate) struct Ctx<S> {
     pub source: Arc<S>,
     pub store: Mutex<Store>,
     pub model: Mutex<Model>,
-    /// Lock order: `drafts`, then `store` or `model`.
+    /// Lock order: `drafts`, then [`Unsaved::lock_disk`], then `store` or `model`.
     pub drafts: Mutex<Drafts>,
     shared: Arc<Shared>,
     tz: Tz,
@@ -937,8 +989,6 @@ pub(crate) struct Ctx<S> {
     in_memory: AtomicBool,
     /// Run by [`Command::SignOut`]: deletes the team's files and saved session.
     forget: Mutex<Option<Forget>>,
-    /// [`Command::SignOut`] ran: every later publish keeps that status.
-    signed_out: AtomicBool,
     /// Writes frames to the live connection, while the realtime stream runs.
     pub gateway: Mutex<Option<GatewaySender>>,
 }
@@ -960,6 +1010,8 @@ impl<S> Ctx<S> {
     }
 
     fn new(store: Store, model: Model, source: S, shared: Arc<Shared>, tz: Tz) -> Arc<Self> {
+        // `None` in memory (demo, a cache file that could not be opened).
+        shared.unsaved.set_path(store.path());
         Arc::new(Ctx {
             source: Arc::new(source),
             store: Mutex::new(store),
@@ -975,7 +1027,6 @@ impl<S> Ctx<S> {
             stop: watch::Sender::new(false),
             in_memory: AtomicBool::new(false),
             forget: Mutex::default(),
-            signed_out: AtomicBool::new(false),
             gateway: Mutex::default(),
         })
     }
@@ -993,7 +1044,7 @@ impl<S> Ctx<S> {
         let v = {
             let mut m = self.model.lock().unwrap();
             // A task still in flight at sign-out must not bring the workspace back.
-            if self.signed_out.load(Ordering::SeqCst) {
+            if self.shared.signed_out.load(Ordering::SeqCst) {
                 m.status = Status::SignedOut { by_user: true };
             }
             m.view(self.tz)
@@ -1004,7 +1055,7 @@ impl<S> Ctx<S> {
     /// [`Command::SignOut`]: stops the live connection, closes the cache file before
     /// [`Ctx::forget`] deletes it, then publishes the signed-out state.
     async fn sign_out(&self) {
-        self.signed_out.store(true, Ordering::SeqCst);
+        self.shared.sign_out();
         self.stop.send_replace(true);
         *self.store.lock().unwrap() = Store::open_in_memory().expect("in-memory SQLite");
         let forget = self.forget.lock().unwrap().take();
@@ -1022,6 +1073,10 @@ impl<S> Ctx<S> {
 
     pub fn media(&self) -> &MediaCache {
         &self.shared.media
+    }
+
+    pub(crate) fn unsaved(&self) -> &Unsaved {
+        &self.shared.unsaved
     }
 
     /// Queues `n` for the app and wakes it.

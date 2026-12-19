@@ -44,6 +44,11 @@ struct Fake {
     users: HashMap<String, User>,
     /// `client.userBoot` answers with a reply that does not decode.
     boot_undecodable: bool,
+    /// When set, `client.userBoot` blocks its thread this long (not an async wait), so the
+    /// core thread serves nothing meanwhile.
+    boot_block: Option<Duration>,
+    /// Told when `client.userBoot` starts.
+    boot_entered: Option<std::sync::mpsc::Sender<()>>,
     /// When set, `auth_test` waits for a permit.
     auth_gate: Option<Arc<Semaphore>>,
     /// When set, `conversation_history` waits for a permit.
@@ -190,6 +195,12 @@ impl SlackSource for Fake {
         }
     }
     async fn user_boot(&self) -> slack_api::Result<UserBoot> {
+        if let Some(tx) = &self.boot_entered {
+            let _ = tx.send(());
+        }
+        if let Some(d) = self.boot_block {
+            std::thread::sleep(d);
+        }
         if self.boot_undecodable {
             let e = serde_json::from_str::<UserBoot>(r#"{"self":1}"#).unwrap_err();
             return Err(slack_api::Error::Decode(e));
@@ -521,6 +532,8 @@ fn fake(auth: AuthResult) -> Fake {
             .map(|p| (p.to_string(), user(p, &format!("Peer {p}"))))
             .collect(),
         boot_undecodable: false,
+        boot_block: None,
+        boot_entered: None,
         auth_gate: None,
         history_gate: None,
         user_gate: None,
@@ -3456,6 +3469,123 @@ fn failed_draft_write_is_retried() {
         stored_drafts(&path),
         [pair("C1", "kept"), pair("C2", "other")]
     );
+}
+
+// Drafts on quit while the core thread is busy (#19).
+
+/// `launch_team` for "T1" in `dir`.
+fn launch_team(
+    dir: &std::path::Path,
+    sessions: impl slack_auth::SessionStore + Send + 'static,
+) -> (Core, Receiver<()>) {
+    let (tx, rx) = channel();
+    let tx = Mutex::new(tx);
+    let core = Core::launch_team(
+        dir.to_path_buf(),
+        "T1".into(),
+        sessions,
+        chrono_tz::UTC,
+        None,
+        move || {
+            let _ = tx.lock().unwrap().send(());
+        },
+    );
+    (core, rx)
+}
+
+#[test]
+fn flush_before_session_loaded_writes_draft() {
+    let dir = temp_dir("flush-before-session");
+    let (release, wait) = channel();
+    let sessions = SlowSessions {
+        teams: vec!["T1".into()],
+        release: Mutex::new(wait),
+    };
+    let (core, _rx) = launch_team(&dir, sessions);
+    core.send(save_draft("C1", "typed during the Keychain prompt"));
+    core.flush_drafts();
+    assert_eq!(
+        stored_drafts(&dir.join("cache-T1.sqlite")),
+        [pair("C1", "typed during the Keychain prompt")]
+    );
+    let _ = release.send(());
+    drop(core);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn flush_while_core_thread_blocked_writes_draft() {
+    let (store, path) = file_store("flush-thread-blocked");
+    let mut f = fake(AuthResult::Ok);
+    f.boot_block = Some(Duration::from_secs(3));
+    let (entered, booting) = channel();
+    f.boot_entered = Some(entered);
+    let (core, _rx) = start(store, f);
+    booting.recv_timeout(Duration::from_secs(5)).unwrap();
+    core.send(save_draft("C1", "typed during a slow first sync"));
+    let quit = Instant::now();
+    core.flush_drafts();
+    assert!(
+        quit.elapsed() < Duration::from_millis(2500),
+        "quit stays bounded"
+    );
+    assert_eq!(
+        stored_drafts(&path),
+        [pair("C1", "typed during a slow first sync")]
+    );
+}
+
+#[test]
+fn draft_saved_while_keychain_unreadable() {
+    let dir = temp_dir("draft-keychain-unreadable");
+    let sessions = ScriptedSessions {
+        teams: vec!["T1".into()],
+        loads: Mutex::new(vec![Err(slack_auth::Error::Keychain("denied".into()))]),
+        gate: None,
+        calls: Arc::default(),
+        deleted: Arc::default(),
+    };
+    let (core, rx) = launch_team(&dir, sessions);
+    wait_for(&core, &rx, |v| matches!(v.status, Status::Error(_)));
+    core.send(save_draft("C1", "typed on the error screen"));
+    let quit = Instant::now();
+    core.flush_drafts();
+    assert!(
+        quit.elapsed() < Duration::from_millis(500),
+        "answered at once"
+    );
+    assert_eq!(
+        stored_drafts(&dir.join("cache-T1.sqlite")),
+        [pair("C1", "typed on the error screen")]
+    );
+    drop(core);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn flush_does_not_resurrect_sent_draft() {
+    let dir = temp_dir("flush-no-resurrect");
+    let cache = Store::open(&dir.join("cache-T1.sqlite")).unwrap();
+    cache.save_draft("C1", "old", 1).unwrap();
+    cache.save_draft("C2", "keep", 1).unwrap();
+    drop(cache);
+    let (release, wait) = channel();
+    let sessions = SlowSessions {
+        teams: vec!["T1".into()],
+        release: Mutex::new(wait),
+    };
+    let (core, _rx) = launch_team(&dir, sessions);
+    core.send(save_draft("C1", "new words"));
+    core.send(save_draft("C1", ""));
+    core.flush_drafts();
+    assert_eq!(
+        stored_drafts(&dir.join("cache-T1.sqlite")),
+        [pair("C2", "keep")],
+        "the cleared draft is deleted, not written back"
+    );
+    let _ = release.send(());
+    drop(core);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 // Search.

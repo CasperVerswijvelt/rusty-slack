@@ -36,7 +36,7 @@ Each task gets one review (one Opus reviewer covering every area, then the judge
 
 ### T1 · Drafts survive quit during a slow first sync (#19) · Core lane · Model: opus
 
-- [ ] T1 landed. Review: pending.
+- [x] T1 landed. Review: pending.
 
 Goal: a draft sent with `Command::SaveDraft` before `Core::flush_drafts` is on disk when `flush_drafts` returns, even when the core thread is busy (slow Keychain read before `run()`, slow first sync) or has not started serving.
 Files: `crates/core/src/sync.rs` (`Core::send`, `Core::flush_drafts` near :746, `Shared` near :316, `FLUSH_WAIT` :43, `cache_path` :838), `crates/core/src/drafts.rs`, `crates/store/src/lib.rs` (`Store::open`, `save_draft` :267).

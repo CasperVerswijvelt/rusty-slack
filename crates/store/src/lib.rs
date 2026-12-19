@@ -10,7 +10,7 @@ pub use records::{
 };
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[derive(Debug, thiserror::Error)]
@@ -108,6 +108,14 @@ impl Store {
 
     pub fn open_in_memory() -> Result<Store> {
         Self::init(Connection::open_in_memory()?)
+    }
+
+    /// The cache file; `None` in memory.
+    pub fn path(&self) -> Option<PathBuf> {
+        self.conn
+            .path()
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from)
     }
 
     fn init(conn: Connection) -> Result<Store> {
