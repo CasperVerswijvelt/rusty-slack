@@ -25,13 +25,19 @@ fn same(a: &str, b: &str) -> bool {
     a == b || (a.trim().is_empty() && b.trim().is_empty())
 }
 
-/// The newest text of each composer sent to the core and not on disk yet, kept on the
-/// caller's side, so quit can write it when the core thread is busy (a Keychain prompt, a
-/// slow first sync) or not serving. Every draft write of the cache holds `disk`, so a late
-/// write from the core thread never lands over a newer one.
+/// A composer's newest text sent to the core this run.
+struct Edit {
+    text: String,
+    on_disk: bool,
+}
+
+/// The newest text of each composer sent to the core, kept on the caller's side, so quit can
+/// write it when the core thread is busy (a Keychain prompt, a slow first sync) or not
+/// serving. Every draft write of the cache holds `disk`, and a write of any other text is
+/// older and skipped, so a late write from the core thread never lands over a newer one.
 #[derive(Default)]
 pub(crate) struct Unsaved {
-    texts: Mutex<HashMap<String, String>>,
+    edits: Mutex<HashMap<String, Edit>>,
     /// The cache file, when there is one.
     disk: Mutex<Option<PathBuf>>,
 }
@@ -39,15 +45,30 @@ pub(crate) struct Unsaved {
 impl Unsaved {
     /// `text` for `key` is on its way to the core.
     pub fn edited(&self, key: &str, text: &str) {
-        let mut texts = self.texts.lock().unwrap();
-        texts.insert(key.to_string(), text.to_string());
+        let edit = Edit {
+            text: text.to_string(),
+            on_disk: false,
+        };
+        self.edits.lock().unwrap().insert(key.to_string(), edit);
     }
 
-    /// Forgets `key` when `text` is its newest edit: that is on disk now.
+    /// `key`'s draft on disk is `text` now; marked written when that is its newest edit.
     fn written(&self, key: &str, text: &str) {
-        let mut texts = self.texts.lock().unwrap();
-        if texts.get(key).is_some_and(|t| same(t, text)) {
-            texts.remove(key);
+        if let Some(e) = self.edits.lock().unwrap().get_mut(key)
+            && same(&e.text, text)
+        {
+            e.on_disk = true;
+        }
+    }
+
+    /// `key`'s message was posted and its draft deleted: when `seen` (the text the core had)
+    /// is its newest edit, none is left to write.
+    fn posted(&self, key: &str, seen: &str) {
+        if let Some(e) = self.edits.lock().unwrap().get_mut(key)
+            && same(&e.text, seen)
+        {
+            e.text.clear();
+            e.on_disk = true;
         }
     }
 
@@ -69,11 +90,11 @@ impl Unsaved {
     ) -> slack_store::Result<()> {
         let _disk = self.lock_disk();
         let newer = self
-            .texts
+            .edits
             .lock()
             .unwrap()
             .get(key)
-            .is_some_and(|t| !same(t, text));
+            .is_some_and(|e| !same(&e.text, text));
         if !newer {
             write()?;
             self.written(key, text);
@@ -81,32 +102,32 @@ impl Unsaved {
         Ok(())
     }
 
-    /// Writes every edit into `store`; the caller holds [`Unsaved::lock_disk`]. Each is
-    /// tried; a failed one stays.
-    pub fn write_into(&self, store: &Store) {
-        let texts: Vec<(String, String)> = self
-            .texts
+    /// The edits not on disk yet.
+    fn unwritten(&self) -> Vec<(String, String)> {
+        self.edits
             .lock()
             .unwrap()
             .iter()
-            .map(|(k, t)| (k.clone(), t.clone()))
-            .collect();
-        for (key, text) in texts {
-            let r = if text.trim().is_empty() {
-                store.delete_draft(&key)
-            } else {
-                store.save_draft(&key, &text, now_ms())
-            };
-            if r.is_ok() {
+            .filter(|(_, e)| !e.on_disk)
+            .map(|(k, e)| (k.clone(), e.text.clone()))
+            .collect()
+    }
+
+    /// Writes every edit not on disk into `store`; the caller holds [`Unsaved::lock_disk`].
+    /// Each is tried; a failed one stays.
+    pub fn write_into(&self, store: &Store) {
+        for (key, text) in self.unwritten() {
+            if put(store, &key, &text).is_ok() {
                 self.written(&key, &text);
             }
         }
     }
 
-    /// Writes every edit through a connection of its own to the cache file, if any. The
-    /// caller holds `disk` (`path` is its value) and checked the team is not signed out.
+    /// Writes every edit not on disk through a connection of its own to the cache file, if
+    /// any. The caller holds `disk` (`path` is its value) and checked the team is not signed
+    /// out.
     pub fn write_direct(&self, path: &Option<PathBuf>) {
-        if self.texts.lock().unwrap().is_empty() {
+        if self.unwritten().is_empty() {
             return;
         }
         // Waits out a write of the core thread (the store's busy timeout).
@@ -179,17 +200,20 @@ fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
+/// Saves `text` as `key`'s draft in `store`; blank deletes it.
+fn put(store: &Store, key: &str, text: &str) -> slack_store::Result<()> {
+    if text.trim().is_empty() {
+        store.delete_draft(key)
+    } else {
+        store.save_draft(key, text, now_ms())
+    }
+}
+
 /// Writes `text` (blank deletes) for `key`. The caller holds the drafts lock, so writes of one
 /// key land in edit order.
 fn write<S>(ctx: &Ctx<S>, key: &str, text: &str) -> slack_store::Result<()> {
-    ctx.unsaved().write(key, text, || {
-        let store = ctx.store.lock().unwrap();
-        if text.trim().is_empty() {
-            store.delete_draft(key)
-        } else {
-            store.save_draft(key, text, now_ms())
-        }
-    })
+    ctx.unsaved()
+        .write(key, text, || put(&ctx.store.lock().unwrap(), key, text))
 }
 
 /// Shows the edit and writes it once `key` has had no edit for [`DEBOUNCE`]. Publishes at
@@ -249,7 +273,7 @@ pub(crate) fn sent<S>(ctx: &Ctx<S>, key: &str, generation: u64) -> slack_store::
     {
         let _disk = ctx.unsaved().lock_disk();
         ctx.store.lock().unwrap().delete_draft(key)?;
-        ctx.unsaved().written(key, seen.as_deref().unwrap_or(""));
+        ctx.unsaved().posted(key, seen.as_deref().unwrap_or(""));
     }
     ctx.model.lock().unwrap().set_draft(key, "");
     Ok(())
@@ -262,4 +286,28 @@ pub(crate) fn opened<S>(ctx: &Ctx<S>, id: &str) {
     m.recents.retain(|r| r != id);
     m.recents.insert(0, id.to_string());
     m.recents.truncate(slack_store::MAX_RECENTS);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// After a direct quit write, a late core write of an older text is skipped.
+    #[test]
+    fn late_core_write_of_older_text_skipped() {
+        let unsaved = Unsaved::default();
+        let store = Store::open_in_memory().unwrap();
+        unsaved.edited("C1", "ab");
+        unsaved.edited("C1", "abc");
+        unsaved.write_into(&store);
+        let mut wrote = false;
+        unsaved
+            .write("C1", "ab", || {
+                wrote = true;
+                Ok(())
+            })
+            .unwrap();
+        assert!(!wrote, "the stale write is skipped");
+        assert_eq!(store.drafts().unwrap(), [("C1".into(), "abc".into())]);
+    }
 }

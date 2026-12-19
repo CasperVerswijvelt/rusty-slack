@@ -125,7 +125,7 @@ Taken while Casper was away, one heading per task of the backlog phase.
 ### Drafts on quit (#19)
 
 - Phase 4 · Unsaved drafts are mirrored on the caller side; when the core thread is busy past the 1 s quit wait (Keychain read, a blocking first sync), quit writes them through its own SQLite connection · alt: a longer quit wait only · cost: a slow start can still lose a draft at quit.
-- Phase 4 · Every core on a cache file (also `start_with` and `launch`) knows its path from `Store::path`, so the direct quit write covers it; the plan had `None` there · alt: only `launch_team` and `start(Session)` · cost: one line in `Ctx::new`.
+- Phase 4 · `launch_team` knows its cache path before its thread starts; every other core (`start_with`, and `launch`, which only tests use) learns it from `Store::path` in `Ctx::new`, so a quit before that (during `launch`'s Keychain read) has no path and writes nothing directly; the plan had `None` there · alt: only `launch_team` and `start(Session)` · cost: one line in `Ctx::new`.
 - Phase 4 · A core still waiting for a readable session writes each draft edit into its cache at once, without the 400 ms debounce · alt: write them only at flush · cost: a few lines in `wait_without_session`.
 
 ### User names (#2)

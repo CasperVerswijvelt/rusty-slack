@@ -78,6 +78,9 @@ struct Fake {
     write_errors: Arc<Mutex<HashSet<&'static str>>>,
     /// When set, every write waits for a permit after it is recorded.
     write_gate: Option<Arc<Semaphore>>,
+    /// When set, a write of this method tells the sender, then blocks its thread this long
+    /// (not an async wait), so the core thread serves nothing meanwhile.
+    write_block: Option<(&'static str, Duration, std::sync::mpsc::Sender<()>)>,
     posted: Arc<AtomicUsize>,
     /// `emoji.list` fails this many more times, then answers `emoji`.
     emoji_failures: Arc<AtomicUsize>,
@@ -149,6 +152,12 @@ impl Fake {
     async fn write(&self, method: &'static str, args: String) -> slack_api::Result<()> {
         let fail = self.write_errors.lock().unwrap().contains(method);
         self.writes.lock().unwrap().push(format!("{method} {args}"));
+        if let Some((m, d, entered)) = &self.write_block
+            && *m == method
+        {
+            let _ = entered.send(());
+            std::thread::sleep(*d);
+        }
         if let Some(g) = &self.write_gate {
             g.acquire().await.unwrap().forget();
         }
@@ -551,6 +560,7 @@ fn fake(auth: AuthResult) -> Fake {
         writes: Arc::default(),
         write_errors: Arc::default(),
         write_gate: None,
+        write_block: None,
         posted: Arc::default(),
         emoji_failures: Arc::default(),
         emoji: vec![],
@@ -3593,6 +3603,37 @@ fn flush_while_core_thread_blocked_writes_draft() {
         stored_drafts(&path),
         [pair("C1", "typed during a slow first sync")]
     );
+    drop(core);
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
+fn flush_while_core_thread_blocked_skips_posted_draft() {
+    let (store, path) = file_store("flush-blocked-posted");
+    let mut f = writes_fake();
+    let (entered, blocking) = channel();
+    f.write_block = Some(("react", Duration::from_millis(1500), entered));
+    let (core, rx) = ready_on(store, f, "C1", 2);
+    core.send(save_draft("C1", "hello"));
+    // The app clears the composer on send without a `SaveDraft("")`.
+    core.send(send("C1", "hello"));
+    wait_for(&core, &rx, |v| {
+        last_row(v).send_state == SendState::Sent && v.drafts.is_empty()
+    });
+    core.send(Command::ToggleReaction {
+        channel: "C1".into(),
+        ts: HELLO.into(),
+        name: "tada".into(),
+    });
+    blocking.recv_timeout(Duration::from_secs(5)).unwrap();
+    core.flush_drafts();
+    assert_eq!(
+        stored_drafts(&path),
+        Vec::<(String, String)>::new(),
+        "the posted draft is not written back"
+    );
+    drop(core);
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
 #[test]
