@@ -22,7 +22,7 @@ Out, left open: #8, #12, #29, #31, #37 (need Casper's session or a live Slack). 
 - [x] T7 #33: Later and Activity rows use a row cache
 - [x] T8 #27: split demo.rs and model.rs, core file size rule
 - [x] T9 #24: Windows snap check with a recorded per-platform tolerance (Windows measures 54.50 against 53.12 on "message row, with header", run 50530880290; 1.58 px for that check)
-- [ ] T10 #26: docs and issue update only (no API exists)
+- [x] T10 #26: docs and issue update only (no API exists)
 
 ### T1 #30 and #36 (crates/core/src/sync/serve.rs, sync/users.rs, read_state.rs)
 
@@ -147,6 +147,8 @@ T10: one commit with the plan close. The `slack-web-api.md:31` edit adds the sou
 T1's #36 fix left a gap: after a failed store write the wish is not raised, so a queued Mark all read can send its press-time position after another device read further, moving Slack backward. That breaks "moving only forward". Ruling: Slack's newer cursor is truth whether or not the cache write succeeds. On a failed store write, the raises are still applied to the model, to the wish and to the row together (last_read, unread, mentions from the fetched value), under one lock, while the rest of the fetched convs are not applied. T2 does this (it reworks the same code), with a regression test `failed_store_write_still_raises_mark_all_wish_and_row`, and updates the #36 default line in docs/review-later.md.
 
 ## Review round 1 (grade B: 2 majors, both docs; minors below). Every finding goes to the fix.
+
+Round 2: B, one docs major (#33 line) fixed in this commit.
 
 Fix wave 1a (core, Model: opus):
 - [x] activity reload overwrites a read mark made while it was in flight (sync/activity.rs ~122, activity.rs ~211): keep the local read state of items toggled after the reload started.
