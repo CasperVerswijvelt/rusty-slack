@@ -1,6 +1,6 @@
 //! Records from Slack replies, user fetches and the sidebar merge.
 
-use super::*;
+use super::USER_FETCHES;
 use crate::source::SlackSource;
 use crate::view::ts_num;
 use slack_api::{ConversationCounts, Counts, User, UserBoot};

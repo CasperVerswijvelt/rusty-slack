@@ -1,19 +1,19 @@
 //! The sync thread: its context, the command loop and the sync itself.
 
-use super::history::*;
-use super::launch::*;
-use super::users::*;
-use super::writes::*;
-use super::*;
+use super::history::{fetch_history, load_older, open_channel, open_thread};
+use super::launch::Forget;
+use super::users::{drop_token, fetch_users, keep_last_read, merge, open_dms, peers, user_record};
+use super::writes::{delete, edit, mark, mark_after_delay, now_ts, post, toggle_reaction};
+use super::{Command, FlushTicket, MEMORY_CACHE, Shared, Status};
 use crate::compose::encode_outgoing;
 use crate::custom_emoji::CustomEmoji;
-use crate::demo::{self};
+use crate::demo;
 use crate::drafts::{self, Drafts, Unsaved, composer_key};
 use crate::media::{self, MediaCache};
 use crate::model::Model;
 use crate::notify::Notification;
 use crate::realtime;
-use crate::search_state::{self};
+use crate::search_state;
 use crate::source::{SlackSource, api_base};
 use crate::user_refresh::{self, UserRefresh};
 use crate::{presence, typing, window};

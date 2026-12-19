@@ -119,7 +119,7 @@ Acceptance: tests pass; scroll bench p95 within 10% of #firehose and under 8.3 m
 
 ### T7a · Split sync.rs (#20, core half) · Core lane, after T1 to T4
 
-- [x] T7a landed. Review: pending.
+- [x] T7a landed. Review: A- (3 minors, fixed).
 
 Move only, no behaviour change: `crates/core/src/sync.rs` becomes `crates/core/src/sync/` with `mod.rs` (public types `Command`, `Status`, `ViewState`, `Shared`, consts, `Core` handle), `launch.rs` (launch variants, session and store plumbing, `forget_team`, `cache_path`, `media_options`), `serve.rs` (`run`, `serve`, `Ctx`), `writes.rs` (post, edit, delete, reactions, mark), `history.rs` (open, history, older pages, threads), `users.rs` (records, users, merge). Public paths (`slack_core::...`) unchanged, and `crate::sync::{Ctx, SyncError, fetch_users, ...}` kept through re-exports in `sync/mod.rs`, so `realtime.rs`, `window.rs`, `search_state.rs`, `drafts.rs` and `media` do not change; `pub(crate)` where needed, no new `pub`. No file over about 800 lines. Split by line ranges with a script.
 Acceptance: `cargo test --workspace` green with no test changed; a script comparing the sorted non-`use`, non-blank lines of the old file against the new files shows only `mod`/`pub use`/visibility lines differ (report its output).

@@ -1,8 +1,8 @@
 //! Commands that write: post, edit, delete, reactions and read marks.
 
-use super::serve::*;
-use super::users::*;
-use super::*;
+use super::VIEWED_DELAY;
+use super::serve::Ctx;
+use super::users::records;
 use crate::compose::encode_outgoing;
 use crate::drafts::{self, composer_key};
 use crate::model::ReadState;

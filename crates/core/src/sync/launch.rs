@@ -1,8 +1,8 @@
 //! Starting a core: the launch variants, session and store plumbing, and sign-out cleanup.
 
-use super::serve::*;
-use super::users::*;
-use super::*;
+use super::serve::{Ctx, run, serve};
+use super::users::{authors, peers};
+use super::{Command, Core, FlushTicket, KEYCHAIN_UNREADABLE, Shared, Status, ViewState};
 use crate::custom_emoji::CustomEmoji;
 use crate::demo::{self, DemoSource};
 use crate::media::MediaOptions;
