@@ -376,7 +376,7 @@ fn on_message<S: SlackSource + 'static>(
         let in_channel = root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast");
         let at_latest = m.at_latest(channel);
         let mut to_store = vec![rec.clone()];
-        if in_channel && m.selected.as_deref() == Some(channel) {
+        if in_channel && m.shows_latest(channel) {
             insert_sorted(&mut m.messages, rec.clone());
         }
         if let Some(root) = &root {

@@ -20,6 +20,9 @@ enum AuthResult {
     Unreachable,
 }
 
+/// Gated `conversation_history` answers, taken in call order.
+type HistoryQueue = Arc<Mutex<std::collections::VecDeque<(Arc<Semaphore>, HistoryPage)>>>;
+
 struct Fake {
     auth: Arc<Mutex<AuthResult>>,
     auth_url: String,
@@ -68,6 +71,66 @@ struct Fake {
     /// `emoji.list` fails this many more times, then answers `emoji`.
     emoji_failures: Arc<AtomicUsize>,
     emoji: Vec<(String, slack_api::EmojiValue)>,
+    /// `search` answers by (api query, page); a missing one is an empty page.
+    search_pages: HashMap<(String, u32), slack_api::SearchPage>,
+    /// `search` fails with a Slack error.
+    search_fails: bool,
+    /// `search` fails once for each of these "api query|page".
+    search_fail_once: Arc<Mutex<HashSet<String>>>,
+    /// `search` for this api query waits for a permit.
+    search_gates: HashMap<String, Arc<Semaphore>>,
+    /// `search` calls as "api query|page".
+    search_calls: Arc<Mutex<Vec<String>>>,
+    /// `search` calls answered.
+    searches_done: Arc<AtomicUsize>,
+    /// Whole histories by channel, oldest first: `history_range` and `conversation_history`
+    /// answer from them as Slack would.
+    full: HashMap<String, Vec<Message>>,
+    /// `history_range` calls on `full` channels as "channel oldest latest inclusive limit".
+    range_calls: Arc<Mutex<Vec<String>>>,
+    /// `history_range` on `full` channels answers the `limit` closest to `latest` (or the
+    /// newest) even when only `oldest` is set: the other order Slack may use.
+    newest_first: bool,
+    /// `history_range` fails for these channels.
+    range_errors: HashSet<String>,
+    /// Each `conversation_history` call takes the next entry, if any: it waits for the
+    /// permit, then answers the page.
+    history_queue: HistoryQueue,
+    /// `conversation_history` calls answered from `history_queue`.
+    history_done: Arc<AtomicUsize>,
+}
+
+/// What Slack's `conversations.history` gives for a range of `all` (oldest first): the
+/// `limit` closest to `latest` when set, else closest to `oldest`; newest first.
+/// `newest_first`: always the `limit` closest to `latest` (or the newest).
+fn range_of(
+    all: &[Message],
+    oldest: Option<&str>,
+    latest: Option<&str>,
+    inclusive: bool,
+    limit: u32,
+    newest_first: bool,
+) -> HistoryPage {
+    let num = |ts: &str| ts.parse::<f64>().unwrap();
+    let inside: Vec<&Message> = all
+        .iter()
+        .filter(|m| {
+            let t = num(&m.ts);
+            oldest.is_none_or(|o| t > num(o) || (inclusive && t == num(o)))
+                && latest.is_none_or(|l| t < num(l) || (inclusive && t == num(l)))
+        })
+        .collect();
+    let limit = limit as usize;
+    let page: Vec<&Message> = if newest_first || latest.is_some() || oldest.is_none() {
+        inside[inside.len().saturating_sub(limit)..].to_vec()
+    } else {
+        inside[..limit.min(inside.len())].to_vec()
+    };
+    HistoryPage {
+        messages: page.into_iter().rev().cloned().collect(),
+        has_more: inside.len() > limit,
+        next_cursor: None,
+    }
 }
 
 impl Fake {
@@ -148,12 +211,36 @@ impl SlackSource for Fake {
         let now = self.counts_now.lock().unwrap().clone();
         Ok(now.unwrap_or_else(|| self.counts.clone()))
     }
-    async fn history_before(
+    async fn history_range(
         &self,
         channel: &str,
-        latest: &str,
-        _limit: u32,
+        oldest: Option<&str>,
+        latest: Option<&str>,
+        inclusive: bool,
+        limit: u32,
     ) -> slack_api::Result<HistoryPage> {
+        if self.range_errors.contains(channel) {
+            return Err(slack_api::Error::Slack {
+                code: "internal_error".into(),
+            });
+        }
+        if let Some(all) = self.full.get(channel) {
+            self.range_calls.lock().unwrap().push(format!(
+                "{channel} {} {} {inclusive} {limit}",
+                oldest.unwrap_or("-"),
+                latest.unwrap_or("-")
+            ));
+            return Ok(range_of(
+                all,
+                oldest,
+                latest,
+                inclusive,
+                limit,
+                self.newest_first,
+            ));
+        }
+        assert!(oldest.is_none() && !inclusive, "older pages only");
+        let latest = latest.unwrap();
         self.older_calls
             .lock()
             .unwrap()
@@ -168,11 +255,20 @@ impl SlackSource for Fake {
     async fn conversation_history(
         &self,
         channel: &str,
-        _limit: u32,
+        limit: u32,
         _cursor: Option<&str>,
     ) -> slack_api::Result<HistoryPage> {
+        let queued = self.history_queue.lock().unwrap().pop_front();
+        if let Some((gate, page)) = queued {
+            gate.acquire().await.unwrap().forget();
+            self.history_done.fetch_add(1, Ordering::SeqCst);
+            return Ok(page);
+        }
         if let Some(g) = &self.history_gate {
             g.acquire().await.unwrap().forget();
+        }
+        if let Some(all) = self.full.get(channel) {
+            return Ok(range_of(all, None, None, false, limit, false));
         }
         if let Some(code) = self.history_errors.get(channel) {
             return Err(slack_api::Error::Slack { code: code.clone() });
@@ -263,6 +359,37 @@ impl SlackSource for Fake {
     async fn remove_reaction(&self, channel: &str, ts: &str, name: &str) -> slack_api::Result<()> {
         self.write("unreact", format!("{channel} {ts} {name}"))
             .await
+    }
+    async fn search(&self, api_query: &str, page: u32) -> slack_api::Result<slack_api::SearchPage> {
+        self.search_calls
+            .lock()
+            .unwrap()
+            .push(format!("{api_query}|{page}"));
+        if let Some(g) = self.search_gates.get(api_query) {
+            g.acquire().await.unwrap().forget();
+        }
+        self.searches_done.fetch_add(1, Ordering::SeqCst);
+        let once = self
+            .search_fail_once
+            .lock()
+            .unwrap()
+            .remove(&format!("{api_query}|{page}"));
+        if self.search_fails || once {
+            return Err(slack_api::Error::Slack {
+                code: "internal_error".into(),
+            });
+        }
+        let key = (api_query.to_string(), page);
+        Ok(self
+            .search_pages
+            .get(&key)
+            .cloned()
+            .unwrap_or(slack_api::SearchPage {
+                total: 0,
+                page,
+                pages: 0,
+                matches: vec![],
+            }))
     }
     fn set_api_base(&self, api_base: url::Url) {
         self.api_bases.lock().unwrap().push(api_base.to_string());
@@ -402,6 +529,18 @@ fn fake(auth: AuthResult) -> Fake {
         posted: Arc::default(),
         emoji_failures: Arc::default(),
         emoji: vec![],
+        search_pages: HashMap::new(),
+        search_fails: false,
+        search_fail_once: Arc::default(),
+        search_gates: HashMap::new(),
+        search_calls: Arc::default(),
+        searches_done: Arc::default(),
+        full: HashMap::new(),
+        range_calls: Arc::default(),
+        newest_first: false,
+        range_errors: HashSet::new(),
+        history_queue: Arc::default(),
+        history_done: Arc::default(),
     }
 }
 
@@ -3299,4 +3438,903 @@ fn failed_draft_write_is_retried() {
         stored_drafts(&path),
         [pair("C1", "kept"), pair("C2", "other")]
     );
+}
+
+// Search.
+
+/// One highlight range.
+fn one(start: usize, end: usize) -> Vec<std::ops::Range<usize>> {
+    std::iter::once(start..end).collect()
+}
+
+fn search_match(channel: &str, ts: &str, user: &str, text: &str) -> slack_api::SearchMatch {
+    slack_api::SearchMatch {
+        ts: ts.into(),
+        channel_id: channel.into(),
+        channel_name: Some("general".into()),
+        is_im: false,
+        is_mpim: false,
+        user: Some(user.into()),
+        username: None,
+        text: text.into(),
+        thread_ts: None,
+    }
+}
+
+fn search_page(
+    matches: Vec<slack_api::SearchMatch>,
+    total: u32,
+    page: u32,
+) -> slack_api::SearchPage {
+    slack_api::SearchPage {
+        total,
+        page,
+        pages: total.div_ceil(20),
+        matches,
+    }
+}
+
+fn search(core: &Core, query: &str, page: u32) {
+    core.send(Command::Search {
+        query: query.into(),
+        page,
+    });
+}
+
+fn search_done(v: &ViewState, query: &str) -> bool {
+    v.search
+        .as_ref()
+        .is_some_and(|s| s.query == query && s.status != SearchStatus::Loading)
+}
+
+fn ready(f: Fake) -> (Core, Receiver<()>) {
+    let (core, rx) = start(cached_store(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    (core, rx)
+}
+
+#[test]
+fn search_rows_resolve_channel_author_and_highlights() {
+    let mut f = fake(AuthResult::Ok);
+    f.users.insert(
+        "U7".into(),
+        User {
+            avatar_url: Some("https://avatars.slack-edge.com/zed.png".into()),
+            ..user("U7", "Zed")
+        },
+    );
+    let dm = slack_api::SearchMatch {
+        channel_name: Some("U1".into()),
+        is_im: true,
+        thread_ts: Some("1699999000.000100".into()),
+        ..search_match(
+            "D1",
+            "1700000100.000200",
+            "U1",
+            "\u{E000}deploy\u{E001} too",
+        )
+    };
+    let elsewhere = slack_api::SearchMatch {
+        channel_name: Some("secret".into()),
+        ..search_match("C9", "1700000200.000100", "U1", "a \u{E000}deploy\u{E001}")
+    };
+    let group = slack_api::SearchMatch {
+        channel_name: Some("mpdm-ann--bob-1".into()),
+        is_mpim: true,
+        ..search_match("G9", "1700000300.000100", "U2", "\u{E000}deploy\u{E001}")
+    };
+    let first = search_match(
+        "C1",
+        "1700000000.000100",
+        "U7",
+        "Time to \u{E000}deploy\u{E001} *the \u{E000}app\u{E001}*",
+    );
+    f.search_pages.insert(
+        ("deploy".into(), 1),
+        search_page(vec![first, dm, elsewhere, group], 4, 1),
+    );
+    let calls = f.user_calls.clone();
+    let (core, rx) = ready(f);
+
+    search(&core, "deploy", 1);
+    let v = wait_for(&core, &rx, |v| {
+        search_done(v, "deploy") && v.search.as_ref().unwrap().rows[0].author == "Zed"
+    });
+    assert!(calls.lock().unwrap().contains(&"U7".to_string()));
+    let s = v.search.as_ref().unwrap();
+    assert_eq!(s.status, SearchStatus::Done);
+    assert_eq!((s.total, s.has_more), (4, false));
+    let r = &s.rows[0];
+    assert_eq!(r.channel_id, "C1");
+    assert_eq!(r.channel_label, "#general");
+    assert_eq!(
+        r.avatar,
+        Some(MediaKey("https://avatars.slack-edge.com/zed.png".into()))
+    );
+    assert_eq!(r.thread_ts, None);
+    // 2023-11-14 22:13:20 UTC in Brussels.
+    assert_eq!(r.time_label, "23:13");
+    assert_eq!(r.date_label, "November 14, 2023");
+    let texts: Vec<_> = r
+        .spans
+        .iter()
+        .map(|s| match &s.span {
+            Span::Text { text, style } => (text.as_str(), style.bold, s.highlights.clone()),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        texts,
+        vec![
+            ("Time to deploy ", false, one(8, 14)),
+            ("the app", true, one(4, 7))
+        ]
+    );
+    let r = &s.rows[1];
+    assert_eq!(
+        (r.channel_label.as_str(), r.author.as_str()),
+        ("Peer U1", "Peer U1")
+    );
+    assert_eq!(r.thread_ts.as_deref(), Some("1699999000.000100"));
+    assert_eq!(r.spans[0].highlights, one(0, 6));
+    assert_eq!(s.rows[2].channel_label, "#secret");
+    assert_eq!(s.rows[3].channel_label, "ann, bob");
+}
+
+#[test]
+fn newer_search_wins_over_older() {
+    let mut f = fake(AuthResult::Ok);
+    let gate = Arc::new(Semaphore::new(0));
+    f.search_gates.insert("old".into(), gate.clone());
+    f.search_pages.insert(
+        ("old".into(), 1),
+        search_page(vec![search_match("C1", "1.000100", "U1", "old")], 1, 1),
+    );
+    f.search_pages.insert(
+        ("new".into(), 1),
+        search_page(vec![search_match("C1", "2.000100", "U1", "new")], 1, 1),
+    );
+    let done = f.searches_done.clone();
+    let (core, rx) = ready(f);
+
+    search(&core, "old", 1);
+    search(&core, "new", 1);
+    wait_for(&core, &rx, |v| search_done(v, "new"));
+    gate.add_permits(1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while done.load(Ordering::SeqCst) < 2 {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // The old answer was handled before the next command.
+    settle(&core, &rx);
+    let v = core.view();
+    let s = v.search.as_ref().unwrap();
+    assert_eq!(s.query, "new");
+    assert_eq!(s.rows.len(), 1);
+    assert_eq!(s.rows[0].ts, "2.000100");
+}
+
+#[test]
+fn search_error_is_plain_words() {
+    let mut f = fake(AuthResult::Ok);
+    f.search_fails = true;
+    let (core, rx) = ready(f);
+    search(&core, "deploy", 1);
+    let v = wait_for(&core, &rx, |v| search_done(v, "deploy"));
+    let s = v.search.as_ref().unwrap();
+    assert_eq!(
+        s.status,
+        SearchStatus::Error("Couldn't search. Try again.".into())
+    );
+    assert!(s.rows.is_empty());
+    // A failed search is not a failed workspace.
+    assert_eq!(v.status, Status::Ready);
+}
+
+#[test]
+fn search_pages_append() {
+    let mut f = fake(AuthResult::Ok);
+    let matches = |from: u32, n: u32| {
+        (from..from + n)
+            .map(|i| search_match("C1", &format!("{}.000100", 2000 - i), "U1", "x"))
+            .collect::<Vec<_>>()
+    };
+    f.search_pages
+        .insert(("x".into(), 1), search_page(matches(0, 20), 25, 1));
+    f.search_pages
+        .insert(("x".into(), 2), search_page(matches(20, 5), 25, 2));
+    let calls = f.search_calls.clone();
+    let (core, rx) = ready(f);
+
+    search(&core, "x", 1);
+    let v = wait_for(&core, &rx, |v| search_done(v, "x"));
+    let s = v.search.as_ref().unwrap();
+    assert_eq!((s.rows.len(), s.total, s.has_more), (20, 25, true));
+
+    search(&core, "x", 2);
+    let v = wait_for(&core, &rx, |v| {
+        search_done(v, "x") && v.search.as_ref().unwrap().rows.len() == 25
+    });
+    let s = v.search.as_ref().unwrap();
+    assert!(!s.has_more);
+    let ts: Vec<_> = s.rows.iter().map(|r| r.ts.clone()).collect();
+    let want: Vec<_> = (0..25).map(|i| format!("{}.000100", 2000 - i)).collect();
+    assert_eq!(ts, want);
+
+    // Nothing more to load: a further page is not asked for.
+    search(&core, "x", 3);
+    search(&core, "x", 1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while calls.lock().unwrap().len() < 3 {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(*calls.lock().unwrap(), ["x|1", "x|2", "x|1"]);
+}
+
+#[test]
+fn failed_search_page_retries() {
+    let mut f = fake(AuthResult::Ok);
+    let matches = |from: u32, n: u32| {
+        (from..from + n)
+            .map(|i| search_match("C1", &format!("{}.000100", 2000 - i), "U1", "x"))
+            .collect::<Vec<_>>()
+    };
+    f.search_pages
+        .insert(("x".into(), 1), search_page(matches(0, 20), 25, 1));
+    f.search_pages
+        .insert(("x".into(), 2), search_page(matches(20, 5), 25, 2));
+    f.search_fail_once.lock().unwrap().insert("x|2".into());
+    let calls = f.search_calls.clone();
+    let (core, rx) = ready(f);
+
+    search(&core, "x", 1);
+    wait_for(&core, &rx, |v| search_done(v, "x"));
+    search(&core, "x", 2);
+    let v = wait_for(&core, &rx, |v| {
+        v.search
+            .as_ref()
+            .is_some_and(|s| matches!(s.status, SearchStatus::Error(_)))
+    });
+    let s = v.search.as_ref().unwrap();
+    assert_eq!((s.rows.len(), s.has_more), (20, true));
+
+    // The next page request asks for page 2 again.
+    search(&core, "x", 2);
+    let v = wait_for(&core, &rx, |v| {
+        v.search
+            .as_ref()
+            .is_some_and(|s| s.status == SearchStatus::Done && s.rows.len() == 25)
+    });
+    assert!(!v.search.as_ref().unwrap().has_more);
+    assert_eq!(*calls.lock().unwrap(), ["x|1", "x|2", "x|2"]);
+}
+
+#[test]
+fn search_from_name_resolves_to_user_id() {
+    let f = fake(AuthResult::Ok);
+    let calls = f.search_calls.clone();
+    let (core, rx) = ready(f);
+    search(&core, "hello from:@u3 in:@u4 -from:@nobody", 1);
+    wait_for(&core, &rx, |v| {
+        v.search
+            .as_ref()
+            .is_some_and(|s| s.status == SearchStatus::Done)
+    });
+    assert_eq!(
+        *calls.lock().unwrap(),
+        ["from:<@U3> in:<@U4> -from:@nobody hello|1"]
+    );
+}
+
+#[test]
+fn close_search_clears_view() {
+    let mut f = fake(AuthResult::Ok);
+    let gate = Arc::new(Semaphore::new(0));
+    f.search_gates.insert("late".into(), gate.clone());
+    let done = f.searches_done.clone();
+    let (core, rx) = ready(f);
+
+    search(&core, "late", 1);
+    wait_for(&core, &rx, |v| v.search.is_some());
+    core.send(Command::CloseSearch);
+    wait_for(&core, &rx, |v| v.search.is_none());
+    gate.add_permits(1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while done.load(Ordering::SeqCst) < 1 {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // The late answer was handled before the next command.
+    settle(&core, &rx);
+    assert!(core.view().search.is_none());
+}
+
+/// The ts of message `i` of a [`history_of`] history.
+fn ts_at(i: usize) -> String {
+    format!("{}.000100", 1_700_000_000 + i * 60)
+}
+
+/// `n` messages a minute apart, texts "m0" to "m<n-1>", oldest first.
+fn history_of(n: usize) -> Vec<Message> {
+    (0..n)
+        .map(|i| api_msg(&ts_at(i), "U1", &format!("m{i}")))
+        .collect()
+}
+
+fn jump_to(core: &Core, channel: &str, ts: &str, thread_ts: Option<&str>) {
+    core.send(Command::JumpToMessage {
+        channel: channel.into(),
+        ts: ts.into(),
+        thread_ts: thread_ts.map(Into::into),
+    });
+}
+
+/// The ts of the shown rows, as indexes into a [`history_of`] history.
+fn shown(v: &ViewState) -> Vec<usize> {
+    v.messages
+        .iter()
+        .map(|r| {
+            let secs: usize = r.ts.split('.').next().unwrap().parse().unwrap();
+            (secs - 1_700_000_000) / 60
+        })
+        .collect()
+}
+
+fn window_loaded(v: &ViewState, channel: &str) -> bool {
+    v.selected.as_deref() == Some(channel) && !v.messages.is_empty()
+}
+
+#[test]
+fn jump_loads_window_around_ts_and_sets_highlight() {
+    let mut f = fake(AuthResult::Ok);
+    f.full.insert("C1".into(), history_of(100));
+    let calls = f.range_calls.clone();
+    let (core, rx) = ready(f);
+
+    jump_to(&core, "C1", &ts_at(50), None);
+    let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
+    assert_eq!(shown(&v), (26..=75).collect::<Vec<_>>());
+    assert_eq!(v.highlight, Some(("C1".into(), ts_at(50))));
+    assert_eq!(v.thread_highlight, None);
+    assert!(v.has_older && v.has_newer);
+    assert_eq!(v.channel_title, "#general");
+    let calls = calls.lock().unwrap();
+    assert!(
+        calls.contains(&format!("C1 - {} true 25", ts_at(50))),
+        "{calls:?}"
+    );
+    assert!(
+        calls.contains(&format!("C1 {} - false 25", ts_at(50))),
+        "{calls:?}"
+    );
+
+    core.send(Command::ClearHighlight);
+    let v = wait_for(&core, &rx, |v| v.highlight.is_none());
+    assert_eq!(shown(&v).len(), 50);
+}
+
+#[test]
+fn jump_to_reply_opens_thread_with_highlight() {
+    let mut f = fake(AuthResult::Ok);
+    let mut all = history_of(100);
+    all[50].reply_count = 1;
+    all[50].thread_ts = Some(ts_at(50));
+    f.full.insert("C1".into(), all.clone());
+    let reply_ts = "1700003030.000100";
+    let reply = Message {
+        thread_ts: Some(ts_at(50)),
+        ..api_msg(reply_ts, "U2", "the reply")
+    };
+    f.threads.insert(
+        ts_at(50),
+        vec![HistoryPage {
+            messages: vec![all[50].clone(), reply],
+            has_more: false,
+            next_cursor: None,
+        }],
+    );
+    let (core, rx) = ready(f);
+
+    jump_to(&core, "C1", reply_ts, Some(&ts_at(50)));
+    let v = wait_for(&core, &rx, |v| {
+        window_loaded(v, "C1") && v.thread.as_ref().is_some_and(|t| t.rows.len() == 2)
+    });
+    assert_eq!(shown(&v), (26..=75).collect::<Vec<_>>());
+    assert_eq!(v.highlight, Some(("C1".into(), ts_at(50))));
+    assert_eq!(v.thread_highlight.as_deref(), Some(reply_ts));
+    let t = v.thread.as_ref().unwrap();
+    assert_eq!(t.root_ts, ts_at(50));
+    assert_eq!(t.rows[1].ts, reply_ts);
+}
+
+#[test]
+fn jump_to_conversation_not_in_sidebar() {
+    let mut f = fake(AuthResult::Ok);
+    f.full.insert("C9".into(), history_of(10));
+    f.search_pages.insert(
+        ("lunch".into(), 1),
+        search_page(
+            vec![slack_api::SearchMatch {
+                channel_name: Some("random".into()),
+                ..search_match("C9", &ts_at(4), "U1", "lunch")
+            }],
+            1,
+            1,
+        ),
+    );
+    let (core, rx) = ready(f);
+    search(&core, "lunch", 1);
+    wait_for(&core, &rx, |v| search_done(v, "lunch"));
+
+    jump_to(&core, "C9", &ts_at(4), None);
+    let v = wait_for(&core, &rx, |v| window_loaded(v, "C9"));
+    assert_eq!(shown(&v), (0..10).collect::<Vec<_>>());
+    assert_eq!(v.channel_title, "#random");
+    assert_eq!(v.composer_placeholder, "Message #random");
+    assert!(!v.has_newer, "the window reaches the latest");
+    assert!(!row_ids(&v).contains("C9"), "the sidebar does not gain it");
+
+    // It opens like a sidebar conversation: threads open there.
+    core.send(Command::OpenThread {
+        channel: "C9".into(),
+        ts: ts_at(4),
+    });
+    wait_for(&core, &rx, |v| v.thread.is_some());
+    // Another conversation ends the visit.
+    core.send(Command::OpenChannel("C1".into()));
+    let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C1"));
+    assert_eq!(v.channel_title, "#general");
+}
+
+#[test]
+fn newer_pages_load_after_jump_until_latest() {
+    let mut f = fake(AuthResult::Ok);
+    f.full.insert("C1".into(), history_of(300));
+    let (core, rx) = ready(f);
+
+    jump_to(&core, "C1", &ts_at(10), None);
+    let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
+    assert_eq!(shown(&v), (0..=35).collect::<Vec<_>>());
+    assert!(!v.has_older && v.has_newer);
+
+    let load = || {
+        core.send(Command::LoadNewer {
+            channel: "C1".into(),
+        })
+    };
+    load();
+    // A second ask while one loads fetches nothing more.
+    load();
+    let v = wait_for(&core, &rx, |v| v.messages.len() > 36);
+    assert_eq!(shown(&v), (0..=135).collect::<Vec<_>>());
+    assert!(v.has_newer);
+    load();
+    let v = wait_for(&core, &rx, |v| v.messages.len() > 136);
+    assert_eq!(shown(&v), (0..=235).collect::<Vec<_>>());
+    load();
+    let v = wait_for(&core, &rx, |v| !v.has_newer);
+    assert_eq!(shown(&v), (0..300).collect::<Vec<_>>());
+    assert_eq!(v.highlight, Some(("C1".into(), ts_at(10))));
+}
+
+/// The shown rows are one run of a [`history_of`] history.
+fn contiguous(v: &ViewState) -> bool {
+    shown(v).windows(2).all(|w| w[1] == w[0] + 1)
+}
+
+#[test]
+fn jump_after_half_contiguous_when_newest_first() {
+    let mut f = fake(AuthResult::Ok);
+    f.full.insert("C1".into(), history_of(1000));
+    f.newest_first = true;
+    let (core, rx) = ready(f);
+
+    jump_to(&core, "C1", &ts_at(100), None);
+    let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
+    let rows = shown(&v);
+    assert!(contiguous(&v), "{rows:?}");
+    assert_eq!(rows[0], 76);
+    assert!(rows.contains(&101), "{rows:?}");
+    assert!(v.has_newer);
+}
+
+#[test]
+fn newer_page_contiguous_when_newest_first() {
+    let mut f = fake(AuthResult::Ok);
+    f.full.insert("C1".into(), history_of(300));
+    f.newest_first = true;
+    let (core, rx) = ready(f);
+
+    jump_to(&core, "C1", &ts_at(10), None);
+    let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
+    assert!(contiguous(&v) && v.has_newer);
+    let mut pages = 0;
+    while core.view().has_newer {
+        let len = core.view().messages.len();
+        core.send(Command::LoadNewer {
+            channel: "C1".into(),
+        });
+        let v = wait_for(&core, &rx, |v| v.messages.len() > len || !v.has_newer);
+        assert!(contiguous(&v), "{:?}", shown(&v));
+        pages += 1;
+        assert!(pages < 20);
+    }
+    assert_eq!(shown(&core.view()), (0..300).collect::<Vec<_>>());
+}
+
+/// Messages at these microsecond offsets from 1_700_000_000, oldest first.
+fn history_at(offsets: &[u64]) -> Vec<Message> {
+    offsets
+        .iter()
+        .map(|us| {
+            let us = 1_700_000_000_000_000 + us;
+            let ts = format!("{}.{:06}", us / 1_000_000, us % 1_000_000);
+            api_msg(&ts, "U1", "m")
+        })
+        .collect()
+}
+
+fn shown_ts(v: &ViewState) -> Vec<String> {
+    v.messages.iter().map(|r| r.ts.clone()).collect()
+}
+
+#[test]
+fn after_dense_newest_first_finds_rows() {
+    // 500 a day for a year and a month; the jump goes a year back.
+    let step = 86_400_000_000 / 500;
+    let all = history_at(&(0..500 * 395).map(|i| i * step).collect::<Vec<_>>());
+    let ts: Vec<String> = all.iter().map(|m| m.ts.clone()).collect();
+    let target = 500 * 30;
+    let mut f = fake(AuthResult::Ok);
+    f.full.insert("C1".into(), all);
+    f.newest_first = true;
+    let calls = f.range_calls.clone();
+    let (core, rx) = ready(f);
+
+    let before = calls.lock().unwrap().len();
+    jump_to(&core, "C1", &ts[target], None);
+    let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
+    assert_eq!(shown_ts(&v), ts[target - 24..=target + 25].to_vec());
+    assert!(v.has_newer);
+    // One call for the rows before the target, the rest for the rows after it.
+    let n = calls.lock().unwrap().len() - before;
+    assert!(n <= 1 + 12, "{n} calls");
+}
+
+#[test]
+fn after_gives_up_without_dead_end() {
+    // 51 a minute apart (the target is the 26th), then a burst whose gaps grow from 1us:
+    // too dense near its start for 12 calls to find the messages right after the sparse run.
+    let mut offsets: Vec<u64> = (0..51).map(|i| i * 60_000_000).collect();
+    let burst = offsets[50] + 60_000_000;
+    offsets.extend((0..20_000).map(|k| burst + (1000.0 * 1.001f64.powi(k)).round() as u64));
+    let all = history_at(&offsets);
+    let ts: Vec<String> = all.iter().map(|m| m.ts.clone()).collect();
+    let mut f = fake(AuthResult::Ok);
+    f.full.insert("C1".into(), all);
+    f.newest_first = true;
+    let calls = f.range_calls.clone();
+    let (core, rx) = ready(f);
+
+    jump_to(&core, "C1", &ts[25], None);
+    let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
+    assert!(v.has_newer);
+    let latest = ts[ts.len() - 100..].to_vec();
+    let mut pages = 0;
+    while core.view().has_newer {
+        let rows = shown_ts(&core.view());
+        assert_eq!(
+            rows,
+            ts[1..=rows.len()].to_vec(),
+            "a run from the window start"
+        );
+        assert!(rows.len() > 25, "rows after the target");
+        let before = calls.lock().unwrap().len();
+        core.send(Command::LoadNewer {
+            channel: "C1".into(),
+        });
+        let v = wait_for(&core, &rx, |v| {
+            v.messages.len() > rows.len() || !v.has_newer
+        });
+        assert!(calls.lock().unwrap().len() - before <= 12);
+        pages += 1;
+        assert!(pages < 5);
+        if !v.has_newer {
+            // The search gave up: the conversation shows its latest messages.
+            let v = wait_for(&core, &rx, |v| shown_ts(v) == latest);
+            assert!(!v.has_newer);
+        }
+    }
+    // Asking again calls Slack no more.
+    let before = calls.lock().unwrap().len();
+    core.send(Command::LoadNewer {
+        channel: "C1".into(),
+    });
+    core.flush_drafts();
+    assert_eq!(calls.lock().unwrap().len(), before);
+    assert_eq!(shown_ts(&core.view()), latest);
+}
+
+#[test]
+fn jump_give_up_returns_to_latest() {
+    // 51 messages a minute apart, then a burst too dense right after the last of them for
+    // the after search: a jump to that last one gives up at once.
+    let mut offsets: Vec<u64> = (0..51).map(|i| i * 60_000_000).collect();
+    let burst = offsets[50] + 60_000_000;
+    offsets.extend((0..20_000).map(|k| burst + (1000.0 * 1.001f64.powi(k)).round() as u64));
+    let all = history_at(&offsets);
+    let ts: Vec<String> = all.iter().map(|m| m.ts.clone()).collect();
+    let latest = ts[ts.len() - 100..].to_vec();
+    let fake_with = |all: Vec<Message>| {
+        let mut f = fake(AuthResult::Ok);
+        f.full.insert("C1".into(), all);
+        f.newest_first = true;
+        f
+    };
+
+    // The jumped-to row is not among the latest: the highlight goes.
+    let (core, rx) = ready(fake_with(all.clone()));
+    jump_to(&core, "C1", &ts[50], None);
+    let v = wait_for(&core, &rx, |v| {
+        shown_ts(v) == latest && v.highlight.is_none() && !v.has_newer
+    });
+    assert_eq!(v.selected.as_deref(), Some("C1"));
+
+    // The latest page holds it: the highlight stays.
+    let f = fake_with(all.clone());
+    let mut page: Vec<Message> = all[all.len() - 99..].to_vec();
+    page.insert(0, all[50].clone());
+    f.history_queue.lock().unwrap().push_back((
+        Arc::new(Semaphore::new(1)),
+        HistoryPage {
+            messages: page.into_iter().rev().collect(),
+            has_more: true,
+            next_cursor: None,
+        },
+    ));
+    let done = f.history_done.clone();
+    let (core, rx) = ready(f);
+    jump_to(&core, "C1", &ts[50], None);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while done.load(Ordering::SeqCst) < 1 {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let v = wait_for(&core, &rx, |v| shown_ts(v).first() == Some(&ts[50]));
+    core.flush_drafts();
+    let v2 = core.view();
+    assert_eq!(shown_ts(&v2), shown_ts(&v));
+    assert!(!v2.has_newer);
+    assert_eq!(v2.highlight, Some(("C1".into(), ts[50].clone())));
+}
+
+#[test]
+fn refresh_during_jump_keeps_window_and_highlight() {
+    let mut f = fake(AuthResult::Ok);
+    let all = history_of(101);
+    f.full.insert("C1".into(), all[..100].to_vec());
+    let queue = f.history_queue.clone();
+    let done = f.history_done.clone();
+    let (core, rx) = ready(f);
+
+    jump_to(&core, "C1", &ts_at(50), None);
+    let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
+    assert_eq!(shown(&v), (26..=75).collect::<Vec<_>>());
+
+    // The latest page now holds a newer message: the window must not take it.
+    let gate = Arc::new(Semaphore::new(1));
+    queue.lock().unwrap().push_back((
+        gate,
+        HistoryPage {
+            messages: all[1..].iter().rev().cloned().collect(),
+            has_more: true,
+            next_cursor: None,
+        },
+    ));
+    core.send(Command::Refresh);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while done.load(Ordering::SeqCst) < 1 {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // The refetch finished before the next command ran.
+    core.flush_drafts();
+    let v = core.view();
+    assert_eq!(shown(&v), (26..=75).collect::<Vec<_>>());
+    assert_eq!(v.highlight, Some(("C1".into(), ts_at(50))));
+    assert!(v.has_newer);
+}
+
+#[test]
+fn jump_window_failure_falls_back_to_cached_latest() {
+    let store = cached_store();
+    let cached: Vec<_> = (90..100)
+        .map(|i| cached_msg("C1", &ts_at(i), &format!("m{i}")))
+        .collect();
+    store.put_messages("C1", &cached).unwrap();
+    let mut f = fake(AuthResult::Ok);
+    f.range_errors.insert("C1".into());
+    let (core, rx) = start(store, f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+
+    jump_to(&core, "C1", &ts_at(50), None);
+    let v = wait_for(&core, &rx, |v| matches!(v.status, Status::Error(_)));
+    assert_eq!(v.selected.as_deref(), Some("C1"));
+    assert_eq!(shown(&v), (90..100).collect::<Vec<_>>());
+    assert!(!v.has_newer);
+    assert_eq!(v.highlight, None);
+}
+
+#[test]
+fn mark_read_stops_at_loaded_end_after_jump() {
+    let mut f = fake(AuthResult::Ok);
+    f.full.insert("C1".into(), history_of(100));
+    f.counts = Counts {
+        channels: vec![ConversationCounts {
+            id: "C1".into(),
+            has_unreads: true,
+            mention_count: 0,
+            latest: Some(ts_at(99)),
+            last_read: Some(ts_at(10)),
+        }],
+        mpims: vec![],
+        ims: vec![],
+    };
+    let writes = writes_of(&f);
+    let (core, rx) = ready(f);
+
+    jump_to(&core, "C1", &ts_at(50), None);
+    wait_for(&core, &rx, |v| window_loaded(v, "C1"));
+    core.send(Command::ViewedLatest {
+        channel: "C1".into(),
+    });
+    std::thread::sleep(Duration::from_millis(1300));
+    assert!(
+        writes.lock().unwrap().is_empty(),
+        "nothing past the loaded end is seen"
+    );
+
+    core.send(Command::MarkRead {
+        channel: "C1".into(),
+    });
+    let v = wait_for(&core, &rx, |v| !v.sections[0].rows[0].unread);
+    assert_eq!(v.sections[0].rows[0].id, "C1");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while writes.lock().unwrap().is_empty() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(*writes.lock().unwrap(), [format!("mark C1 {}", ts_at(75))]);
+}
+
+#[test]
+fn jumped_window_not_cached_as_latest() {
+    let store = cached_store();
+    let cached: Vec<_> = (90..100)
+        .map(|i| cached_msg("C1", &ts_at(i), &format!("m{i}")))
+        .collect();
+    store.put_messages("C1", &cached).unwrap();
+    let mut f = fake(AuthResult::Ok);
+    f.full.insert("C1".into(), history_of(100));
+    f.history_gate = Some(Arc::new(Semaphore::new(0)));
+    let (core, rx) = start(store, f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+
+    jump_to(&core, "C1", &ts_at(50), None);
+    wait_for(&core, &rx, |v| window_loaded(v, "C1"));
+    core.send(Command::LoadOlder);
+    wait_for(&core, &rx, |v| v.messages.len() == 76);
+    core.send(Command::LoadNewer {
+        channel: "C1".into(),
+    });
+    let v = wait_for(&core, &rx, |v| !v.has_newer);
+    assert_eq!(shown(&v), (0..100).collect::<Vec<_>>());
+
+    // Opened again from the cache (Slack held back by the gate): only its old suffix.
+    core.send(Command::OpenChannel("C2".into()));
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+    core.send(Command::OpenChannel("C1".into()));
+    let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C1"));
+    assert_eq!(shown(&v), (90..100).collect::<Vec<_>>());
+}
+
+#[test]
+fn stale_history_response_dropped() {
+    let f = fake(AuthResult::Ok);
+    let (first, second) = (Arc::new(Semaphore::new(0)), Arc::new(Semaphore::new(0)));
+    let page = |n: usize| HistoryPage {
+        messages: history_of(n).into_iter().rev().collect(),
+        has_more: false,
+        next_cursor: None,
+    };
+    f.history_queue
+        .lock()
+        .unwrap()
+        .extend([(first.clone(), page(2)), (second.clone(), page(3))]);
+    let queue = f.history_queue.clone();
+    let done = f.history_done.clone();
+    let (core, rx) = ready(f);
+
+    core.send(Command::OpenChannel("C1".into()));
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C1"));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while queue.lock().unwrap().len() > 1 {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    core.send(Command::Refresh);
+    while !queue.lock().unwrap().is_empty() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // The newer request answers first, then the older one.
+    second.add_permits(1);
+    wait_for(&core, &rx, |v| v.messages.len() == 3);
+    first.add_permits(1);
+    while done.load(Ordering::SeqCst) < 2 {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(shown(&core.view()), [0, 1, 2]);
+}
+
+#[test]
+fn demo_jump_works() {
+    let (core, rx) = demo_core(DemoWorkspace::Main);
+    search(&core, "deploy", 1);
+    let v = wait_for(&core, &rx, |v| search_done(v, "deploy"));
+    let rows = v.search.as_ref().unwrap().rows.clone();
+    let firehose = v.selected.clone().unwrap();
+    let hit = rows
+        .iter()
+        .find(|r| r.channel_id != firehose && r.thread_ts.is_none())
+        .expect("a result outside #firehose");
+
+    jump_to(&core, &hit.channel_id, &hit.ts, None);
+    let v = wait_for(&core, &rx, |v| window_loaded(v, &hit.channel_id));
+    assert_eq!(v.highlight, Some((hit.channel_id.clone(), hit.ts.clone())));
+    let at = v.messages.iter().position(|m| m.ts == hit.ts).unwrap();
+    assert!(
+        at < 25 && v.messages.len() - at <= 26,
+        "{at} of {}",
+        v.messages.len()
+    );
+    let mut pages = 0;
+    while core.view().has_newer {
+        let len = core.view().messages.len();
+        core.send(Command::LoadNewer {
+            channel: hit.channel_id.clone(),
+        });
+        wait_for(&core, &rx, |v| v.messages.len() > len || !v.has_newer);
+        pages += 1;
+        assert!(pages < 100);
+    }
+    let v = core.view();
+    assert!(v.messages.windows(2).all(|w| w[0].ts < w[1].ts));
+
+    // A reply opens its thread.
+    if let Some(reply) = rows
+        .iter()
+        .find(|r| r.thread_ts.as_ref().is_some_and(|t| *t != r.ts))
+    {
+        jump_to(
+            &core,
+            &reply.channel_id,
+            &reply.ts,
+            reply.thread_ts.as_deref(),
+        );
+        let v = wait_for(&core, &rx, |v| {
+            v.thread_highlight.as_deref() == Some(reply.ts.as_str())
+                && v.thread
+                    .as_ref()
+                    .is_some_and(|t| t.rows.iter().any(|r| r.ts == reply.ts))
+        });
+        assert_eq!(
+            v.highlight.as_ref().unwrap().1,
+            *reply.thread_ts.as_ref().unwrap()
+        );
+    }
 }

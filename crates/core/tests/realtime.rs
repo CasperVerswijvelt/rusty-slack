@@ -113,13 +113,15 @@ impl SlackSource for Fake {
         pass(&self.user_gate).await;
         Ok(user_of(user, &format!("Peer {user}")))
     }
-    async fn history_before(
+    async fn history_range(
         &self,
         channel: &str,
-        latest: &str,
+        _oldest: Option<&str>,
+        latest: Option<&str>,
+        _inclusive: bool,
         _limit: u32,
     ) -> slack_api::Result<HistoryPage> {
-        let key = (channel.to_string(), latest.to_string());
+        let key = (channel.to_string(), latest.unwrap_or_default().to_string());
         Ok(self.older.get(&key).cloned().unwrap_or_else(empty_page))
     }
     async fn replies(
@@ -168,6 +170,11 @@ impl SlackSource for Fake {
     }
     async fn delete_message(&self, _: &str, _: &str) -> slack_api::Result<()> {
         Ok(())
+    }
+    async fn search(&self, _: &str, _: u32) -> slack_api::Result<slack_api::SearchPage> {
+        Err(slack_api::Error::Slack {
+            code: "not_used".into(),
+        })
     }
     async fn mark(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
         self.call(format!("mark {channel} {ts}"));
@@ -487,6 +494,36 @@ async fn new_message_in_open_channel_appends_row() {
     r.event(new_message("C9", msg(D, "U1", "elsewhere")));
     r.settle().await;
     assert_eq!(r.core.view().messages.len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn live_message_waits_while_jump_has_newer() {
+    let (mut f, gw) = fake();
+    // Around B: A and B up to it, C after it with more to load.
+    f.older.insert(
+        ("C1".into(), B.into()),
+        page(&[(A, "U1", "one"), (B, "U2", "two")], false),
+    );
+    f.older.insert(
+        ("C1".into(), String::new()),
+        page(&[(C, "U1", "three")], true),
+    );
+    let r = start(f, gw).await;
+    r.send(Command::JumpToMessage {
+        channel: "C1".into(),
+        ts: B.into(),
+        thread_ts: None,
+    });
+    let v = r
+        .until(|v| v.selected.as_deref() == Some("C1") && v.messages.len() == 3)
+        .await;
+    assert!(v.has_newer);
+
+    r.event(new_message("C1", msg(E, "U1", "live")));
+    r.settle().await;
+    let v = r.core.view();
+    assert_eq!(texts(&v.messages), ["one", "two", "three"]);
+    assert!(v.has_newer);
 }
 
 #[tokio::test(start_paused = true)]

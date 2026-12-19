@@ -5,11 +5,13 @@ use crate::drafts::composer_key;
 use crate::media::{DownloadState, MediaKey};
 use crate::mrkdwn::NameLookup;
 use crate::rows::{Messages, RowKey};
+use crate::search_state::SearchState;
 use crate::sync::{Status, ViewState};
 use crate::typing::{Typing, TypingEntry};
 use crate::view::{
     ChannelRow, RowContext, SendState, ThreadView, broadcast_label, sidebar, title, ts_num,
 };
+use crate::window::Window;
 use slack_api::{ConversationCounts, Counts, Presence};
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecord};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -103,6 +105,16 @@ pub(crate) struct Model {
     pub hidden: HashSet<String>,
     /// Counts `im_close` and `mpim_close`: a sync that started before one does not unhide.
     pub hidden_gen: u64,
+    /// The open search.
+    pub search: Option<SearchState>,
+    /// Numbers search requests: only the newest one's answer is shown.
+    pub search_seq: u64,
+    /// History requests by conversation, bumped on open, refresh and jump: an answer to an
+    /// earlier one is dropped (#5).
+    pub history_gen: HashMap<String, u64>,
+    /// The open conversation's jump state: highlight, newer pages, a conversation the
+    /// sidebar lacks.
+    pub window: Window,
 }
 
 /// The [`Model::muted`] key of the list the cache gives before the first sync.
@@ -255,8 +267,17 @@ impl Model {
                 .and_then(|p| self.presence.get(*p))
                 .copied();
         }
+        // The open conversation when the sidebar lacks it.
+        let visiting = self.window.visiting.as_ref().and_then(|v| {
+            let rows = sidebar(std::slice::from_ref(v), &names);
+            rows.into_iter().flat_map(|s| s.rows).next()
+        });
         let row = |id: &str| -> Option<&ChannelRow> {
-            sections.iter().flat_map(|s| &s.rows).find(|r| r.id == id)
+            sections
+                .iter()
+                .flat_map(|s| &s.rows)
+                .chain(&visiting)
+                .find(|r| r.id == id)
         };
         let channel_title = self
             .selected
@@ -309,6 +330,16 @@ impl Model {
                 name: names.user(&t.user).unwrap_or_else(|| "Someone".into()),
             })
             .collect();
+        let search_key = (
+            self.users.generation,
+            self.channel_names.1,
+            self.emoji_gen,
+            self.self_id.clone(),
+        );
+        let search = self
+            .search
+            .as_mut()
+            .map(|s| s.view(&names, &self.convs, search_key, tz));
         let me = self.self_id.as_deref();
         let composer_placeholder = if channel_title.is_empty() {
             String::new()
@@ -346,6 +377,10 @@ impl Model {
                 .and_then(|id| self.presence.get(*peers.get(id)?))
                 .copied(),
             typing,
+            search,
+            has_newer: self.window.newer,
+            highlight: self.window.highlight.clone(),
+            thread_highlight: self.window.thread_highlight.clone(),
         }
     }
 
@@ -448,7 +483,7 @@ impl Model {
         let channel = rec.channel.clone();
         let root = rec.thread_ts.clone().filter(|t| *t != rec.ts);
         let in_channel = root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast");
-        if in_channel && self.selected.as_deref() == Some(channel.as_str()) {
+        if in_channel && self.shows_latest(&channel) {
             insert_sorted(&mut self.messages, rec.clone());
         }
         let root = root?;
@@ -686,6 +721,7 @@ impl Model {
             self.messages.clear();
             self.divider_cursor = None;
             self.older = Older::default();
+            self.window = Window::default();
         }
         if self.thread.as_ref().is_some_and(|t| t.channel == channel) {
             self.thread = None;
@@ -783,10 +819,14 @@ impl Model {
     /// The newest message of `channel` as far as known: the last loaded one when it is open,
     /// else the latest ts from counts.
     pub fn latest(&self, channel: &str) -> Option<String> {
-        if self.selected.as_deref() == Some(channel)
-            && let Some(m) = self.messages.last()
-        {
-            return Some(m.ts.clone());
+        if self.selected.as_deref() == Some(channel) {
+            if let Some(m) = self.messages.last() {
+                return Some(m.ts.clone());
+            }
+            // A jumped window still loading: nothing is shown to be read.
+            if self.window.newer {
+                return None;
+            }
         }
         self.convs
             .iter()
@@ -841,7 +881,12 @@ impl Model {
     }
 
     /// Opens `id` on `msgs` (its latest cached page) and fixes the divider at its read cursor.
+    /// Ends a jump; a conversation the sidebar lacks stays shown while it is the one opened.
     pub fn open(&mut self, id: String, msgs: Vec<MessageRecord>, cached_older: bool) {
+        self.window = Window {
+            visiting: self.window.visiting.take().filter(|v| v.id == id),
+            ..Window::default()
+        };
         self.divider_cursor = self
             .convs
             .iter()
@@ -855,33 +900,42 @@ impl Model {
     /// Merges the fetched latest page (oldest first) into the shown rows (D29): rows older
     /// than the page stay when the page reaches them; otherwise the page replaces them.
     /// `cached_older`: the cache holds rows older than the page. `arrived`: messages that came
-    /// in while the page was fetched; they stay.
+    /// in while the page was fetched; they stay. Returns the rows of a jumped window the page
+    /// joined, older than the page: the cache must take them, as it now backs the rows.
     pub fn merge_latest(
         &mut self,
         page: Vec<MessageRecord>,
         has_more: bool,
         cached_older: bool,
         arrived: Vec<MessageRecord>,
-    ) {
+    ) -> Vec<MessageRecord> {
+        let mut joined = Vec::new();
         if !has_more {
             // The whole history.
             self.messages.set(page);
             self.older.cached = false;
             self.older.on_server = false;
+            self.window.active = false;
         } else if let Some(from) = page.first().map(|m| ts_num(&m.ts)) {
             let reaches = self.messages.last().is_some_and(|m| ts_num(&m.ts) >= from);
             if reaches {
                 let keep = self.messages.partition_point(|m| ts_num(&m.ts) < from);
+                if self.window.active {
+                    joined = self.messages[..keep].to_vec();
+                    self.window.active = false;
+                }
                 self.messages.splice(keep..self.messages.len(), page);
             } else {
                 self.messages.set(page);
                 self.older.cached = cached_older;
                 self.older.on_server = true;
+                self.window.active = false;
             }
         }
         for rec in arrived {
             insert_sorted(&mut self.messages, rec);
         }
+        joined
     }
 
     /// Puts an older page (oldest first) before the shown rows when they still start at
@@ -932,6 +986,20 @@ impl Users {
 
     pub fn contains_key(&self, id: &str) -> bool {
         self.map.contains_key(id)
+    }
+
+    /// The id of the user whose handle, display name or real name is `name` (any case); the
+    /// lowest id when several are.
+    pub fn find_by_name(&self, name: &str) -> Option<String> {
+        self.map
+            .values()
+            .filter(|u| {
+                [&u.name, &u.display_name, &u.real_name]
+                    .into_iter()
+                    .any(|n| !n.is_empty() && n.eq_ignore_ascii_case(name))
+            })
+            .map(|u| u.id.clone())
+            .min()
     }
 
     pub fn insert(&mut self, id: String, u: UserRecord) {

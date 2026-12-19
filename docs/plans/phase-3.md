@@ -132,7 +132,7 @@ Interfaces:
 - Demo: presence for every demo user (some away), live ticks flip one presence and send a typing event 2 s before a demo message; one muted channel in each demo workspace.
 Tests: `presence_sub_sent_on_connect_with_dm_peers`, `presence_sub_resent_when_dm_opens`, `presence_change_updates_dm_rows`, `typing_line_formats_one_two_many`, `typing_expires_after_6s`, `message_clears_typing`, `own_typing_never_shown`, `typing_frames_throttled_per_conversation`, `muted_channel_never_notifies`, `muted_row_not_bold_but_keeps_mentions`, `pref_change_updates_mute`, `im_created_adds_dm`, `im_close_hides_dm`, `demo_live_emits_presence_and_typing`.
 
-### [ ] T6 core: search and jump to a message in context
+### [x] T6 core: search and jump to a message in context
 Model: opus
 Depends: T4 (and T1, T3).
 Files: `crates/core/src/sync.rs`, `source.rs`, `model.rs`, `view.rs` / `rows/`, `demo.rs`, core tests.
@@ -254,12 +254,27 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T5b: mute is cached in a `muted` table (schema 8, every cache resets once), so the cached sidebar shows it before the first sync. Alt: memory only. Cost: a muted row shows bold until sync.
 - T5b: an `im_close` for the open conversation keeps its row until another conversation opens. Alt: hide at once. Cost: the header title would go blank.
 - T5b: demo mutes #random (unread, 3 mentions) in the main workspace and #lab-notes in Northwind, through `Profile.muted` outside the pinned data.
+- T6a: search highlights map onto spans by finding each highlighted word in the parsed text after the one before; a word only inside markup (a link address, a mention id) highlights nothing. Text, link and code block spans carry ranges. Alt: an offset map inside the mrkdwn parser. Cost: a parser change.
+- T6a: result rows show `time_label` "14:05" and `date_label` "December 14, 2026" in the core zone. Alt: Slack's "Today", "Yesterday". Cost: a clock in the row builder.
+- T6a: a result outside the sidebar is labelled from the match: "#name", the DM person (fetched like authors), a group DM's handles from its `mpdm-` name. `SearchView.rows` is an `Arc<Vec<SearchRow>>` rebuilt only when matches or names change.
+- T6a: a later page is only asked once the last page of the same query is done (or failed, which retries it) and has more; a blank query does nothing. A failed search shows "Couldn't search. Try again." on the search only; invalid auth signs out as elsewhere.
+- T6a: a `from:` name (`from:@ann`, `from:ann`, `from:"Ann Lee"`, `from:@"Ann Lee"`) and an `in:@` name (`in:@ann`, `in:@"Ann Lee"`) is matched against the handle, display name or real name of users in memory (authors seen, DM people, you), any case, lowest id on a tie, and sent as `<@U1>`; an unmatched one goes to Slack as typed, quoted when it holds a space. `in:#name` and `in:name` are channels. Alt: every cached user. Cost: a store query by name.
+- T6a: demo pins are `Profile.pins` (conversation, top-level messages back from the newest), outside the pinned data (digest unchanged). Demo search scans an index of the demo store built at the first search and again after a store write (about 0.25 s in a debug build for the main demo; repeat searches skip it) and takes `<@U1>` or any demo user's name for `from:`/`in:@`.
+- T6b: a jump selects the conversation at once with no rows until the window answers; a failed window falls back to the cached latest page and the error status. Alt: keep the old view until the answer. Cost: a navigation counter.
+- T6b: a reply jump centres the channel window on its parent (highlighted there) and flashes the reply in the thread through `ViewState.thread_highlight`. Alt: a field on `ThreadView`. Cost: none.
+- T6b: a conversation the sidebar lacks is named from the open search's match (else "#<id>"), never joins the sidebar, and ends when another conversation opens. Alt: `conversations.info`. Cost: a new source method.
+- T6b: while a jumped window has newer messages, latest-page refetches (refresh, reconnect) write the cache only and keep the history generation; live messages wait for the newer pages; Esc marks read up to the last loaded message. Opening the jumped conversation from the sidebar goes back to its latest. Older pages of a jumped window are not cached either. Newer pages hold 100. Alt: a refresh leaves the jump. Cost: one branch in `fetch_history`.
+- T6b: which end of a `history_range` with more than `limit` messages Slack answers (closest to `oldest` or to `latest`) is unprobed; code handles both orders. The demo and test fakes answer either way.
+- T6 review: messages after a ts (the after half of a jump, each newer page) trust only an answer that holds its whole range or is empty: a first page with more is kept when a second call finds nothing between the ts and it (2 calls when Slack starts at `oldest`). Else later calls ask for 999 (Slack's most) and lower the `latest` bound to the lowest of the page's oldest message, the midpoint, and the ts plus half the page's span; of a whole range they keep the messages closest to the ts (3 calls at a steady rate, 500 or 1000 a day up to 3 years back). At most 12 calls; past that the search gives up and the conversation leaves the jump for its latest messages (the highlight stays only if its row is there), so no window waits on a page it cannot load. Alt: probe Slack's order once and page one way. Cost: a probe run with Casper's session, then deleting the halving branch.
+- T6 review: a refetched latest page that overlaps a jumped window (all newer pages loaded) joins it: the window's older rows go to the cache and older pages cache again. Alt: keep the window detached until it reopens. Cost: one cache write in `fetch_history`.
+- T6 review: when the after search gives up, the app silently shows the latest messages. Alt: a notice such as "Couldn't load messages after this one". Cost: one view-state flag plus a line of copy.
 
 ## Rulings and notes
 
 - T1 A (1 round), T3 A (1 round), T4a A (2 rounds), T4b A- (1 round; the demo_workspaces major was refuted: planned for T7a, which must use it)
 - T5a A (1 round), T7a B then fixed (round 2 found one new major, fixed and verified)
 - has:pin demo data and a pin field: T6a
+- Closing docs (T11), "## Phase 3 live check": a jump 500 or more messages back shows no gap after it, through every newer page to the latest.
 - T5b B then fixed (round 2 A); T5 landed
 - T2 B then fixed (round 2 A); CI green on macOS, Windows, Linux in run 50427329285 (before the fix wave); issue #19 filed
 - Phase 3 review: drafts typed during a slow first sync can be lost on quit (`flush_drafts` gives up after `FLUSH_WAIT`). Filed as #19.

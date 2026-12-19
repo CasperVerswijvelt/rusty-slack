@@ -1,9 +1,10 @@
 //! Where data comes from: a signed-in session or generated demo data.
 
 use crate::realtime::Realtime;
+use crate::search_state::SEARCH_PAGE;
 use slack_api::{
-    AuthTest, Client, Counts, EmojiList, HistoryPage, Media, MediaError, Message, Result, User,
-    UserBoot,
+    AuthTest, Client, Counts, EmojiList, HistoryPage, Media, MediaError, Message, Result,
+    SearchPage, User, UserBoot,
 };
 use slack_auth::StoredSession;
 use std::future::Future;
@@ -23,11 +24,16 @@ pub trait SlackSource: Send + Sync {
         cursor: Option<&str>,
     ) -> impl Future<Output = Result<HistoryPage>> + Send;
     fn user_info(&self, user: &str) -> impl Future<Output = Result<User>> + Send;
-    /// Up to `limit` messages older than `latest` (left out), newest first.
-    fn history_before(
+    /// Up to `limit` messages between `oldest` and `latest` (either open), newest first;
+    /// `inclusive` keeps messages at exactly a bound. With `latest` the page ends there and
+    /// `has_more` means older remain; with only `oldest` it starts there and `has_more` means
+    /// newer remain (as Slack's "retrieving individual messages" guide relies on).
+    fn history_range(
         &self,
         channel: &str,
-        latest: &str,
+        oldest: Option<&str>,
+        latest: Option<&str>,
+        inclusive: bool,
         limit: u32,
     ) -> impl Future<Output = Result<HistoryPage>> + Send;
     /// A page of a thread: the parent first, then replies oldest first.
@@ -67,6 +73,10 @@ pub trait SlackSource: Send + Sync {
         ts: &str,
         name: &str,
     ) -> impl Future<Output = Result<()>> + Send;
+    /// Page `page` (from 1) of the messages matching `api_query` ([`crate::api_query`]),
+    /// [`crate::search_state::SEARCH_PAGE`] per page, matched terms between U+E000 and U+E001.
+    fn search(&self, api_query: &str, page: u32)
+    -> impl Future<Output = Result<SearchPage>> + Send;
     /// An image or file, at most `max_bytes` long. The default has none.
     fn get_media(
         &self,
@@ -123,13 +133,15 @@ impl SlackSource for Client {
     fn user_info(&self, user: &str) -> impl Future<Output = Result<User>> + Send {
         Client::user_info(self, user)
     }
-    fn history_before(
+    fn history_range(
         &self,
         channel: &str,
-        latest: &str,
+        oldest: Option<&str>,
+        latest: Option<&str>,
+        inclusive: bool,
         limit: u32,
     ) -> impl Future<Output = Result<HistoryPage>> + Send {
-        Client::history_before(self, channel, latest, limit)
+        Client::history_range(self, channel, oldest, latest, inclusive, limit)
     }
     fn replies(
         &self,
@@ -178,6 +190,13 @@ impl SlackSource for Client {
         name: &str,
     ) -> impl Future<Output = Result<()>> + Send {
         Client::remove_reaction(self, channel, ts, name)
+    }
+    fn search(
+        &self,
+        api_query: &str,
+        page: u32,
+    ) -> impl Future<Output = Result<SearchPage>> + Send {
+        Client::search_messages(self, api_query, page, SEARCH_PAGE)
     }
     fn get_media(
         &self,
@@ -240,8 +259,17 @@ impl SlackSource for SessionClient {
     async fn user_info(&self, user: &str) -> Result<User> {
         self.client().user_info(user).await
     }
-    async fn history_before(&self, channel: &str, latest: &str, limit: u32) -> Result<HistoryPage> {
-        self.client().history_before(channel, latest, limit).await
+    async fn history_range(
+        &self,
+        channel: &str,
+        oldest: Option<&str>,
+        latest: Option<&str>,
+        inclusive: bool,
+        limit: u32,
+    ) -> Result<HistoryPage> {
+        self.client()
+            .history_range(channel, oldest, latest, inclusive, limit)
+            .await
     }
     async fn replies(
         &self,
@@ -277,6 +305,11 @@ impl SlackSource for SessionClient {
     }
     async fn remove_reaction(&self, channel: &str, ts: &str, name: &str) -> Result<()> {
         self.client().remove_reaction(channel, ts, name).await
+    }
+    async fn search(&self, api_query: &str, page: u32) -> Result<SearchPage> {
+        self.client()
+            .search_messages(api_query, page, SEARCH_PAGE)
+            .await
     }
     async fn get_media(
         &self,
