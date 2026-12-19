@@ -64,7 +64,7 @@ Acceptance: tests pass, no blocking wait on the refetch, `users.list` never call
 
 ### T3 · Sign-out deletes the workspace's media (#22) · Core lane · Model: opus
 
-- [x] T3 landed. Review: pending.
+- [x] T3 landed. Review: A round 1 (2 minors), fixed.
 
 Default: media cache per team, `<data dir>/media/<team id>/` (team id kept to letters and digits, as `cache_path`), 300 MB cap per team; sign-out removes that folder (errors ignored) with the cache file; flat files left directly in `<data dir>/media/` by earlier builds are deleted once at launch (the cache is disposable). Demo keeps no media on disk, as today; `Core::launch` (tests only) gets no disk media; the legacy cleanup runs once in `launch_all`. `MediaCache` gets a closed flag, set by sign-out before the folder is deleted, after which disk writes are dropped, so an in-flight fetch cannot recreate the folder (`disk.rs:39` `create_dir_all`).
 Files: `crates/core/src/sync.rs` (`media_options` :829, `forget_team` :794, the launch paths that know the team), `crates/core/src/media/disk.rs`.

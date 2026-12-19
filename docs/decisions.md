@@ -23,5 +23,5 @@
 - 2026-12-19 · One Core (and gateway) per workspace, rail tiles switch between them (supersedes "MVP scope: one workspace") · isolates state, sync and reconnects per team; a signed-out or failing workspace never takes down the others
 - 2026-12-19 · Search goes through the documented `search.messages` only; `search.modules` (web-only, unprobed) is not used, so no file, channel or people tabs · keeps search on a stable method
 - 2026-12-19 · Outgoing gateway frames are sent: `presence_sub`, `presence_query` and `typing`, only after `hello` · web-only and undocumented, so they can change without notice
-- 2026-12-19 · Sign-out is local only: the session, `sessions.json` entry and cache file are deleted, `auth.signout` is not called · calling it would also end the browser session
+- 2026-12-19 · Sign-out is local only: the session, `sessions.json` entry, cache file and the team's media folder are deleted, `auth.signout` is not called · calling it would also end the browser session
 - 2026-12-19 · Windows Credential Manager and Linux Secret Service keep the macOS session format (service `rusty-slack`, account = team id, secret JSON) · one format, one store trait on every platform
