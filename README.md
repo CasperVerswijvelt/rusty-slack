@@ -22,9 +22,9 @@ Demo data, no real account.
 ## Features
 
 - **Messaging:** channels and DMs, history that loads as you scroll, live updates, send, edit and delete, threads, reactions with an emoji picker, mrkdwn formatting, drafts per channel and thread
-- **Navigation:** a rail with Home, DMs, Activity and Later, Unreads and Threads views, Starred and custom sidebar sections, Cmd+K quick switcher, search with modifiers that jumps to a result in context
+- **Navigation:** a rail with Home, DMs, Activity (live badge) and Later, Unreads and Threads views, Starred and custom sidebar sections, Cmd+K quick switcher, search with modifiers that jumps to a result in context
 - **Channels:** browse and join, leave, create, New message
-- **Read state:** unread and mention badges, the "New" divider, mark read and unread, mark all read, shortcuts for each
+- **Read state:** unread and mention badges, the "New" divider, mark read and unread, mark all read, shortcuts for each, steady across refreshes and reconnects
 - **Media:** images, files, avatars and animated custom emoji
 - **Awareness:** presence dots, typing indicators, system notifications
 - **Workspaces:** sign in with your browser session, several workspaces at once
@@ -56,7 +56,7 @@ Measured on one Mac. Sizes come from `du -sh` and a release build. Slack's memor
 
 ## Status
 
-An early MVP, macOS first. Phases 0 to 5 are done. It signs in with Slack's web client session, which is unofficial, can break, and may trigger security alerts in your workspace. The token stays in the macOS Keychain. Not affiliated with Slack.
+An early MVP, macOS first. Phases 0 to 6 are done. It signs in with Slack's web client session, which is unofficial, can break, and may trigger security alerts in your workspace. The token stays in the macOS Keychain. Not affiliated with Slack.
 
 ## Build and run
 
