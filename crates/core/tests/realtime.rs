@@ -2266,6 +2266,25 @@ async fn im_created_during_sync_runs_another_sync() {
     r.until(|v| has_row(v, "D2")).await;
 }
 
+/// A DM closed while a sync waits for boot: boot, read while it was still open, does not
+/// show it again.
+#[tokio::test(start_paused = true)]
+async fn im_close_during_sync_stays_hidden() {
+    let (f, gw) = fake();
+    let gate = f.boot_gate.clone();
+    let r = start(f, gw).await;
+    hold(&gate);
+    r.send(Command::Refresh);
+    r.settle().await;
+    r.event(Event::ImClose {
+        channel: "D1".into(),
+    });
+    r.until(|v| !has_row(v, "D1")).await;
+    release(&gate);
+    r.settle().await;
+    assert!(!has_row(&r.core.view(), "D1"));
+}
+
 /// A mute changed while a sync waits for boot: boot's older list does not undo it.
 #[tokio::test(start_paused = true)]
 async fn pref_change_during_sync_is_kept() {

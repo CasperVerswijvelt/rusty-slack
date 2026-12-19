@@ -1542,7 +1542,10 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     }
     // Off the critical path: the sidebar does not wait for it, a failed sync does not drop it.
     tokio::spawn(refresh_emoji(ctx.clone()));
-    let mute_gen = ctx.model.lock().unwrap().mute_gen;
+    let (mute_gen, hidden_gen) = {
+        let m = ctx.model.lock().unwrap();
+        (m.mute_gen, m.hidden_gen)
+    };
     let (boot, counts) = tokio::try_join!(src.user_boot(), src.counts())?;
     let (mut convs, unexplained) = merge(&boot, &counts, &auth.user_id);
     if convs.is_empty() && unexplained {
@@ -1574,8 +1577,11 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         m.team_id = Some(auth.team_id);
         m.workspace_icon = icon;
         m.convs = convs;
-        for id in open_dms(&boot) {
-            m.hidden.remove(id);
+        // A close since this sync began is newer than boot's open list.
+        if m.hidden_gen == hidden_gen {
+            for id in open_dms(&boot) {
+                m.hidden.remove(id);
+            }
         }
         // A mute pref_change since this sync began is newer than boot's lists.
         (m.mute_gen == mute_gen).then(|| {

@@ -292,7 +292,9 @@ pub(crate) fn handle_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event
             Ok(shown)
         }
         Event::ImClose { channel } | Event::MpimClose { channel } => {
-            Ok(ctx.model.lock().unwrap().hidden.insert(channel))
+            let mut m = ctx.model.lock().unwrap();
+            m.hidden_gen += 1;
+            Ok(m.hidden.insert(channel))
         }
         Event::Unknown => Ok(false),
     };

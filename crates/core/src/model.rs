@@ -99,6 +99,8 @@ pub(crate) struct Model {
     /// DMs and group DMs closed with `im_close` or `mpim_close`, hidden from the sidebar
     /// until a sync lists them open, `im_open`, or a new message.
     pub hidden: HashSet<String>,
+    /// Counts `im_close` and `mpim_close`: a sync that started before one does not unhide.
+    pub hidden_gen: u64,
 }
 
 /// The [`Model::muted`] key of the list the cache gives before the first sync.
