@@ -297,12 +297,14 @@ fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
             name: "Acme".into(),
             domain: None,
             url: None,
+            icon: None,
         },
         channels: vec![
             api_conv("C1", "general", ApiKind::Channel, None),
             api_conv("C2", "news", ApiKind::Channel, None),
         ],
         is_open: vec!["D1".into(), "G1".into()],
+        muted: Vec::new(),
         ims: vec![api_conv("D1", "", ApiKind::Im, Some("U1"))],
         mpims: vec![g1],
     };

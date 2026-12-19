@@ -1030,11 +1030,13 @@ impl SlackSource for DemoSource {
                 name: WORKSPACE.into(),
                 domain: None,
                 url: None,
+                icon: None,
             },
             channels: Vec::new(),
             ims: Vec::new(),
             mpims: Vec::new(),
             is_open: Vec::new(),
+            muted: Vec::new(),
         };
         for c in self.convs()?.into_iter().map(api_conv) {
             match c.kind {

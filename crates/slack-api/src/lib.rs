@@ -15,8 +15,10 @@ pub use client::{Client, Media, Session};
 pub use error::{Error, MediaError, Result};
 #[doc(hidden)]
 pub use gateway::tls_config as gateway_tls_config;
-pub use gateway::{Event, Gateway, GatewayConfig, GatewayEvent, connect};
+pub use gateway::{
+    Event, Gateway, GatewayConfig, GatewayEvent, GatewaySender, OutFrame, Presence, connect,
+};
 pub use types::{
     AuthTest, Conversation, ConversationCounts, ConversationKind, Counts, EmojiList, EmojiValue,
-    File, HistoryPage, Message, Reaction, Team, User, UserBoot,
+    File, HistoryPage, Message, Reaction, SearchMatch, SearchPage, Team, User, UserBoot,
 };

@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use url::{Host, Url};
 
 use crate::error::{Error, MediaError, Result};
-use crate::types::{AuthTest, Counts, EmojiList, HistoryPage, Message, User, UserBoot};
+use crate::types::{AuthTest, Counts, EmojiList, HistoryPage, Message, SearchPage, User, UserBoot};
 
 /// A Slack web session. `Debug` prints `[REDACTED]` for both secrets.
 #[derive(Debug, Clone)]
@@ -246,6 +246,43 @@ impl Client {
             ("limit", limit.as_str()),
         ];
         self.call("conversations.history", &params).await
+    }
+
+    /// `conversations.history` between `oldest` and `latest` (either may be open),
+    /// newest first. `inclusive` keeps messages at exactly the bounds.
+    pub async fn history_range(
+        &self,
+        channel: &str,
+        oldest: Option<&str>,
+        latest: Option<&str>,
+        inclusive: bool,
+        limit: u32,
+    ) -> Result<HistoryPage> {
+        let limit = limit.to_string();
+        let mut params = vec![("channel", channel)];
+        if let Some(oldest) = oldest {
+            params.push(("oldest", oldest));
+        }
+        if let Some(latest) = latest {
+            params.push(("latest", latest));
+        }
+        params.push(("inclusive", if inclusive { "true" } else { "false" }));
+        params.push(("limit", limit.as_str()));
+        self.call("conversations.history", &params).await
+    }
+
+    /// `search.messages` by relevance with highlight markers. `page` counts from 1.
+    pub async fn search_messages(&self, query: &str, page: u32, count: u32) -> Result<SearchPage> {
+        let (page, count) = (page.to_string(), count.to_string());
+        let params = [
+            ("query", query),
+            ("page", page.as_str()),
+            ("count", count.as_str()),
+            ("sort", "score"),
+            ("sort_dir", "desc"),
+            ("highlight", "true"),
+        ];
+        self.call("search.messages", &params).await
     }
 
     /// `conversations.replies`: the thread parent, then its replies oldest first.

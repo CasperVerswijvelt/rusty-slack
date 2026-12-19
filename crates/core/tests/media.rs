@@ -49,6 +49,7 @@ impl SlackSource for Fake {
                 name: "Acme".into(),
                 domain: None,
                 url: None,
+                icon: None,
             },
             channels: vec![Conversation {
                 id: "C1".into(),
@@ -66,6 +67,7 @@ impl SlackSource for Fake {
             ims: vec![],
             mpims: vec![],
             is_open: vec![],
+            muted: Vec::new(),
         })
     }
     async fn counts(&self) -> slack_api::Result<Counts> {

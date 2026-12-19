@@ -1,0 +1,101 @@
+{
+  "ok": true,
+  "query": "lunch",
+  "messages": {
+    "total": 41,
+    "pagination": {
+      "total_count": 41,
+      "page": 2,
+      "per_page": 20,
+      "page_count": 3,
+      "first": 21,
+      "last": 40
+    },
+    "paging": {
+      "count": 20,
+      "total": 41,
+      "page": 2,
+      "pages": 3
+    },
+    "matches": [
+      {
+        "iid": "i1",
+        "team": "T1",
+        "type": "message",
+        "channel": {
+          "id": "C1",
+          "is_channel": true,
+          "is_group": false,
+          "is_im": false,
+          "is_mpim": false,
+          "is_private": false,
+          "name": "general",
+          "pending_shared": []
+        },
+        "user": "U1",
+        "username": "user1",
+        "ts": "1700000400.000400",
+        "text": "Lunch at *noon*?",
+        "permalink": "https://example.slack.com/archives/C1/p1700000400000400"
+      },
+      {
+        "iid": "i2",
+        "type": "message",
+        "channel": {
+          "id": "C1",
+          "is_channel": true,
+          "is_mpim": false,
+          "name": "general"
+        },
+        "user": "U2",
+        "username": "user2",
+        "ts": "1700000350.000000",
+        "text": "a reply about lunch",
+        "permalink": "https://example.slack.com/archives/C1/p1700000350000000?thread_ts=1700000300.000300&cid=C1"
+      },
+      {
+        "iid": "i3",
+        "type": "message",
+        "channel": {
+          "id": "D1",
+          "is_im": true,
+          "is_mpim": false,
+          "name": "U2"
+        },
+        "user": "U2",
+        "username": "user2",
+        "ts": "1700000200.000200",
+        "text": "lunch?",
+        "permalink": "https://example.slack.com/archives/D1/p1700000200000200"
+      },
+      {
+        "iid": "i4",
+        "type": "message",
+        "channel": {
+          "id": "G1",
+          "is_mpim": true,
+          "is_private": true,
+          "name": "mpdm-user1--user2--user3-1"
+        },
+        "username": "deploybot",
+        "bot_id": "B1",
+        "ts": "1700000100.000100",
+        "text": "deploy after lunch",
+        "permalink": null
+      },
+      {
+        "iid": "i5",
+        "type": "message",
+        "channel": {"name": "no-id"},
+        "ts": "1700000050.000000",
+        "text": "dropped: no channel id"
+      },
+      {
+        "iid": "i6",
+        "type": "message",
+        "channel": {"id": "C1"},
+        "text": "dropped: no ts"
+      }
+    ]
+  }
+}

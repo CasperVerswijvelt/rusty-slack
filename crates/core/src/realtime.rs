@@ -237,7 +237,15 @@ pub(crate) fn handle_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event
                 Ok(false)
             }
         }
-        Event::Unknown => Ok(false),
+        // Handled from phase 3 T5 on.
+        Event::PresenceChange { .. }
+        | Event::ManualPresenceChange { .. }
+        | Event::UserTyping { .. }
+        | Event::PrefChange { .. }
+        | Event::ImCreated { .. }
+        | Event::MpimJoined { .. }
+        | Event::ImClose { .. }
+        | Event::Unknown => Ok(false),
     };
     match r {
         Ok(changed) => changed,
