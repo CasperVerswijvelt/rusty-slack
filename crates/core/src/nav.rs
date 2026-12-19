@@ -208,6 +208,7 @@ mod tests {
             presence: None,
             collapsed_hidden: hidden,
             starred: false,
+            status: None,
         }
     }
 

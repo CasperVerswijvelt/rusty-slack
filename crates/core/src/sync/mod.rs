@@ -12,6 +12,7 @@ mod launch;
 mod read_marks;
 mod sections;
 mod serve;
+mod status;
 mod toast;
 mod unfurl;
 mod uploads;
@@ -49,7 +50,7 @@ pub(crate) use unfurl::remove_attachment;
 pub(crate) use uploads::{file_event, local_media};
 #[cfg(test)]
 pub(crate) use users::file_record;
-pub(crate) use users::{authors, conv_record, fetch_users, records, user_record};
+pub(crate) use users::{authors, conv_record, drop_token, fetch_users, records, user_record};
 pub(crate) use writes::toggle;
 
 /// Messages fetched and shown per conversation.
@@ -198,6 +199,8 @@ pub struct ViewState {
     /// The last send with files that failed: put its text back into that composer once per
     /// new `seq`.
     pub composer_restore: Option<crate::uploads::ComposerRestore>,
+    /// Your status while it has an emoji or text and has not ended (workspace menu).
+    pub self_status: Option<crate::status::SelfStatus>,
 }
 
 /// What a workspace's rail tile shows besides its icon.

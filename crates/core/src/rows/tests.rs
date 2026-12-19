@@ -61,6 +61,7 @@ fn user(id: &str, display: &str) -> UserRecord {
         avatar_url: None,
         is_bot: false,
         deleted: false,
+        ..Default::default()
     }
 }
 
@@ -662,6 +663,7 @@ fn row_key_changes_when_attachments_change() {
         self_id: None,
         tz,
         saved: 0,
+        status: 0,
     };
     let names = Names2;
     let mut plain = rec(1_700_000_000, "U1", "x");

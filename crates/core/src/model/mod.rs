@@ -8,7 +8,7 @@ mod view;
 use crate::custom_emoji::{CustomEmoji, CustomTarget};
 use crate::drafts::composer_key;
 use crate::media::{DownloadState, MediaKey};
-use crate::mrkdwn::NameLookup;
+use crate::mrkdwn::{EmojiRef, NameLookup};
 use crate::rows::{Messages, RowKey};
 use crate::search_state::SearchState;
 use crate::sync::{Status, ViewState};
@@ -301,6 +301,8 @@ pub(crate) struct Users {
     map: HashMap<String, UserRecord>,
     /// Bumped by every insert that changed a user.
     pub generation: u64,
+    /// Bumped when a status ends (D10), so rows showing its emoji are built again.
+    pub expired: u64,
 }
 
 impl Users {
@@ -327,6 +329,15 @@ impl Users {
                     .any(|n| !n.is_empty() && n.eq_ignore_ascii_case(name))
             })
             .map(|u| u.id.clone())
+            .min()
+    }
+
+    /// The soonest end of a status after `now`, unix seconds.
+    pub fn next_expiry(&self, now: i64) -> Option<i64> {
+        self.map
+            .values()
+            .filter_map(|u| u.status_expiration)
+            .filter(|&e| e > now)
             .min()
     }
 
@@ -405,6 +416,10 @@ impl NameLookup for Names<'_> {
     }
     fn avatar(&self, id: &str) -> Option<String> {
         self.users.get(id)?.avatar_url.clone()
+    }
+    fn status(&self, id: &str) -> Option<EmojiRef> {
+        let u = self.users.get(id)?;
+        crate::status::emoji_of(u, crate::status::now_secs(), |n| self.emoji.resolve(n))
     }
     fn custom_emoji(&self, name: &str) -> Option<CustomTarget> {
         self.emoji.resolve(name)

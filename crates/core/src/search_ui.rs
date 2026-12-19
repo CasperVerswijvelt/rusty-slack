@@ -262,6 +262,7 @@ mod tests {
             presence: None,
             collapsed_hidden: false,
             starred: false,
+            status: None,
         }
     }
 
@@ -313,6 +314,7 @@ mod tests {
             attachments: vec![],
             blocks: vec![],
             pinned_by: None,
+            author_status: None,
         };
         let mut v = view("C1");
         v.has_newer = true;

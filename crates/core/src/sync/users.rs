@@ -83,12 +83,19 @@ pub(crate) fn user_record(u: User) -> UserRecord {
         avatar_url: u.avatar_url.map(drop_token),
         is_bot: u.is_bot,
         deleted: u.deleted,
+        title: u.title,
+        tz: u.tz,
+        tz_offset: u.tz_offset,
+        status_text: u.status_text,
+        status_emoji: u.status_emoji,
+        status_expiration: u.status_expiration,
+        image_192: u.image_192.map(drop_token),
     }
 }
 
 /// A media URL without Slack's `t` file token query parameter: fetching sends the `d`
 /// cookie, and a token must never reach SQLite or a cache key.
-pub(super) fn drop_token(url: String) -> String {
+pub(crate) fn drop_token(url: String) -> String {
     let Ok(mut u) = url::Url::parse(&url) else {
         return url;
     };

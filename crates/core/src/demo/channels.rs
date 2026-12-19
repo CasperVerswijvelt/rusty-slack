@@ -125,6 +125,7 @@ pub(crate) fn extend(data: &mut Data) {
             avatar_url: Some(format!("demo:avatar-{}", AVATAR_BASE + n)),
             is_bot: p.4,
             deleted: p.5,
+            ..Default::default()
         }));
 }
 

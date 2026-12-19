@@ -821,6 +821,7 @@ fn cached_user_refetched_once_per_run() {
         avatar_url: None,
         is_bot: false,
         deleted: false,
+        ..Default::default()
     };
     store.put_users(&[cached("U1"), cached("U7")]).unwrap();
     store
@@ -1155,6 +1156,7 @@ fn sidebar_shows_before_peers_resolve() {
             avatar_url: None,
             is_bot: false,
             deleted: false,
+            ..Default::default()
         }])
         .unwrap();
     let (core, rx) = start(store, f);

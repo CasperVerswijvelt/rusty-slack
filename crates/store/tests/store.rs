@@ -156,6 +156,13 @@ fn conversations_roundtrip_with_counts() {
         avatar_url: Some("https://avatars.slack-edge.com/a_72.png".into()),
         is_bot: false,
         deleted: false,
+        title: Some("Engineer".into()),
+        tz: Some("Europe/Brussels".into()),
+        tz_offset: Some(3600),
+        status_text: Some(String::new()),
+        status_emoji: Some(":calendar:".into()),
+        status_expiration: Some(1_700_003_600),
+        image_192: Some("https://avatars.slack-edge.com/a_192.png".into()),
     };
     s.put_users(std::slice::from_ref(&u)).unwrap();
     assert_eq!(s.users(&["U1".into(), "U9".into()]).unwrap(), vec![u]);
@@ -173,6 +180,7 @@ fn known_users_lists_cached_users() {
         avatar_url: None,
         is_bot,
         deleted,
+        ..Default::default()
     };
     let (bot, gone, person) = (
         user("U3", true, false),
@@ -294,7 +302,7 @@ fn old_schema_cache_resets() {
     let v: i32 = c
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 12);
+    assert_eq!(v, 13);
     drop(c);
     let _ = std::fs::remove_file(&path);
 }

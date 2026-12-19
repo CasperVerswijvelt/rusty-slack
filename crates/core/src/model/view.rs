@@ -21,6 +21,7 @@ impl Model {
             self_id: self.self_id.clone(),
             tz,
             saved: self.views.saved.generation,
+            status: self.users.expired,
         };
         // A hidden conversation stays while open, until another opens.
         let selected = self.selected.as_deref();
@@ -195,6 +196,11 @@ impl Model {
             people,
             pending_files: self.uploads.view(),
             composer_restore: self.uploads.restore.clone(),
+            self_status: me.and_then(|me| self.users.get(me)).and_then(|u| {
+                crate::status::self_status(u, crate::status::now_secs(), tz, |n| {
+                    self.emoji.resolve(n)
+                })
+            }),
         }
     }
 

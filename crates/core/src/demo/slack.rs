@@ -67,7 +67,13 @@ pub(super) fn api_user(u: UserRecord) -> slack_api::User {
         is_bot: u.is_bot,
         deleted: u.deleted,
         avatar_url: u.avatar_url,
-        ..Default::default()
+        title: u.title,
+        tz: u.tz,
+        tz_offset: u.tz_offset,
+        status_text: u.status_text,
+        status_emoji: u.status_emoji,
+        status_expiration: u.status_expiration,
+        image_192: u.image_192,
     }
 }
 
@@ -265,6 +271,31 @@ impl SlackSource for DemoSource {
     }
     async fn open_conversation(&self, users: &[String]) -> slack_api::Result<String> {
         self.channels.open(&self.store.lock().unwrap(), users)
+    }
+    /// Kept in the demo's own user record, so a refetch of you shows it too.
+    async fn users_profile_set_status(
+        &self,
+        text: &str,
+        emoji: &str,
+        expiration: i64,
+    ) -> slack_api::Result<()> {
+        let store = self.store.lock().unwrap();
+        let fail = |_| slack_api::Error::Slack {
+            code: "demo_store".into(),
+        };
+        let me = store
+            .users(&[self.p.self_id().to_string()])
+            .map_err(fail)?
+            .pop()
+            .ok_or(slack_api::Error::InvalidAuth)?;
+        store
+            .put_users(&[UserRecord {
+                status_text: Some(text.into()),
+                status_emoji: Some(emoji.into()),
+                status_expiration: Some(expiration),
+                ..me
+            }])
+            .map_err(fail)
     }
     async fn files_list(&self, _: u32, _: u32) -> slack_api::Result<slack_api::FilesPage> {
         self.read(|s| super::saved::files(s, api_file))

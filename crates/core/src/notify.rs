@@ -138,6 +138,7 @@ mod tests {
             avatar_url: None,
             is_bot: false,
             deleted: false,
+            ..Default::default()
         }
     }
 

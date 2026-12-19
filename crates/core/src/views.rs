@@ -601,6 +601,7 @@ impl Model {
             self_id: self.self_id.clone(),
             tz,
             saved: self.views.saved.generation,
+            status: self.users.expired,
         }
     }
 

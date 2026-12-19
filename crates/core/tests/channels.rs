@@ -37,6 +37,7 @@ fn record(id: &str) -> UserRecord {
         avatar_url: None,
         is_bot: p.4,
         deleted: p.5,
+        ..Default::default()
     }
 }
 

@@ -32,7 +32,7 @@ References: `docs/reference/slack-web-api.md` "## Phase 7: content features" (sh
 - [x] T4 app: draw rich content and hide unfurl
 - [x] T5 core: upload pipeline and pending files per composer. Model: opus
 - [x] T6 app: Cmd+O, drag and drop, paste, preview strip, progress
-- [ ] T7a core: status math, set and clear status, status emoji, expiry
+- [x] T7a core: status math, set and clear status, status emoji, expiry
 - [ ] T7b core: profile view data, user change merge, demo statuses
 - [ ] T8 app: profile popover, set status (Cmd+Shift+Y), status emoji next to names
 - [ ] T9 core: pins and bookmarks
@@ -303,6 +303,12 @@ T4 critique (no blockers or majors):
 - [ ] c3 Neutral card bar nearly invisible in dark (#212428 on #1a1d21): use a visible neutral (dark `otl-ter`-like, about #35373b), keep light #eaeaea. Log the default.
 - [ ] c4 Forward and attachment footer dates: Slack style "Nov 30th" (ordinal, no year in the current year, year otherwise) and "Posted in #channel | Nov 30th | View message" with the separator before View message. Date label is core.
 - [ ] c5 Demo: an uploaded image posts as a file card, not an image preview; the demo should keep the bytes as a `demo:` media key so the posted image previews (core demo only).
+
+T6 critique round 2 (round 1 blocker and majors fixed in c981442):
+- [ ] c6 Progress bar overhangs the card's 8 px bottom-left corner: clip it to the tile radius (pending_files.rs:262-268).
+- [ ] c7 Failed "!" mark is red on the pink PDF badge: drop it (outline, "Failed" and Retry suffice) or give it a white ring.
+- [ ] c8 Picture tile radius 8, reference says 4 (pending_files.rs:27).
+- [ ] c9 Strip bottom padding 8, reference says 12 (pending_files.rs:191).
 
 ## Open questions
 

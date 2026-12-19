@@ -92,7 +92,8 @@ fn message_from_row(r: &rusqlite::Row) -> rusqlite::Result<MessageRecord> {
     })
 }
 
-const USER_COLUMNS: &str = "id, name, real_name, display_name, avatar_url, is_bot, deleted";
+const USER_COLUMNS: &str = "id, name, real_name, display_name, avatar_url, is_bot, deleted, \
+     title, tz, tz_offset, status_text, status_emoji, status_expiration, image_192";
 
 fn user_row(r: &rusqlite::Row) -> rusqlite::Result<UserRecord> {
     Ok(UserRecord {
@@ -103,6 +104,13 @@ fn user_row(r: &rusqlite::Row) -> rusqlite::Result<UserRecord> {
         avatar_url: r.get(4)?,
         is_bot: r.get(5)?,
         deleted: r.get(6)?,
+        title: r.get(7)?,
+        tz: r.get(8)?,
+        tz_offset: r.get(9)?,
+        status_text: r.get(10)?,
+        status_emoji: r.get(11)?,
+        status_expiration: r.get(12)?,
+        image_192: r.get(13)?,
     })
 }
 
@@ -347,8 +355,9 @@ impl Store {
         {
             let mut st = tx.prepare(
                 "INSERT OR REPLACE INTO users
-                 (id, name, real_name, display_name, avatar_url, is_bot, deleted)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                 (id, name, real_name, display_name, avatar_url, is_bot, deleted,
+                  title, tz, tz_offset, status_text, status_emoji, status_expiration, image_192)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             )?;
             for r in u {
                 st.execute(params![
@@ -358,7 +367,14 @@ impl Store {
                     r.display_name,
                     r.avatar_url,
                     r.is_bot,
-                    r.deleted
+                    r.deleted,
+                    r.title,
+                    r.tz,
+                    r.tz_offset,
+                    r.status_text,
+                    r.status_emoji,
+                    r.status_expiration,
+                    r.image_192
                 ])?;
             }
         }

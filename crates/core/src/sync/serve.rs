@@ -5,7 +5,9 @@ use super::history::{load_older, open_channel, open_thread};
 use super::launch::Forget;
 use super::writes::{delete, edit, mark, mark_after_delay, now_ts, post, toggle_reaction};
 use super::{Command, FlushTicket, Shared, Status};
-use super::{activity, channels, files, later, read_marks, sections, unfurl, uploads, views};
+use super::{
+    activity, channels, files, later, read_marks, sections, status, unfurl, uploads, views,
+};
 use crate::compose::encode_outgoing;
 use crate::demo;
 use crate::drafts::{self, Drafts, Unsaved, composer_key};
@@ -73,7 +75,7 @@ pub(crate) struct Ctx<S> {
     /// Lock order: `drafts`, then [`Unsaved::lock_disk`], then `store` or `model`.
     pub drafts: Mutex<Drafts>,
     pub(super) shared: Arc<Shared>,
-    tz: Tz,
+    pub(super) tz: Tz,
     pub(super) syncing: AtomicBool,
     /// A sync was asked for while one ran: another follows it ([`sync_fresh`]).
     pub(super) sync_again: AtomicBool,
@@ -95,6 +97,8 @@ pub(crate) struct Ctx<S> {
     pub gateway: Mutex<Option<GatewaySender>>,
     /// Users fresh this run and the background refetch queue (#2).
     pub user_refresh: UserRefresh,
+    /// A user changed: the status timer ([`super::status::watch_expiry`]) looks again.
+    pub(super) status_wake: tokio::sync::Notify,
 }
 
 impl<S> Ctx<S> {
@@ -140,6 +144,7 @@ impl<S> Ctx<S> {
             forget: Mutex::default(),
             gateway: Mutex::default(),
             user_refresh: UserRefresh::default(),
+            status_wake: tokio::sync::Notify::new(),
         })
     }
 
@@ -283,6 +288,8 @@ impl<S> Ctx<S> {
         for u in users {
             m.users.insert(u.id.clone(), u);
         }
+        drop(m);
+        self.status_wake.notify_one();
         Ok(())
     }
 
@@ -322,6 +329,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
     }
     tokio::spawn(user_refresh::run(ctx.clone()));
     tokio::spawn(later::minute_ticks(ctx.clone()));
+    tokio::spawn(status::watch_expiry(ctx.clone()));
     tokio::spawn(sync(ctx.clone(), false));
     while let Some(cmd) = rx.recv().await {
         match cmd {
@@ -358,6 +366,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::CompleteSaved { .. }
             | Command::UncompleteSaved { .. }
             | Command::OpenSavedItem { .. } => later::handle(&ctx, cmd),
+            Command::SetStatus { .. } | Command::ClearStatus => status::handle(&ctx, cmd),
             Command::DownloadViewFile { id } => files::download(&ctx, id),
             Command::AttachFiles { .. }
             | Command::AttachBytes { .. }

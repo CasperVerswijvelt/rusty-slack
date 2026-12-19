@@ -113,6 +113,10 @@ pub trait NameLookup {
     fn avatar(&self, _id: &str) -> Option<String> {
         None
     }
+    /// The emoji of the user's status, when it has one that has not ended (D10).
+    fn status(&self, _id: &str) -> Option<EmojiRef> {
+        None
+    }
     /// What custom emoji `name` (no colons, no skin tone) shows; `None` when not custom.
     fn custom_emoji(&self, _name: &str) -> Option<CustomTarget> {
         None

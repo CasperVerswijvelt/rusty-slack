@@ -35,7 +35,7 @@ pub struct ConversationRecord {
     pub last_read: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct UserRecord {
     pub id: String,
     pub name: String,
@@ -46,6 +46,19 @@ pub struct UserRecord {
     pub is_bot: bool,
     /// A deactivated account.
     pub deleted: bool,
+    pub title: Option<String>,
+    /// IANA zone, such as `Europe/Brussels`.
+    pub tz: Option<String>,
+    /// Seconds east of UTC.
+    pub tz_offset: Option<i32>,
+    /// `Some("")` is a cleared status; `None` is unknown.
+    pub status_text: Option<String>,
+    /// `:name:`.
+    pub status_emoji: Option<String>,
+    /// Unix seconds; 0 never.
+    pub status_expiration: Option<i64>,
+    /// Profile image, 192 px.
+    pub image_192: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

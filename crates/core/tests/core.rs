@@ -492,6 +492,7 @@ fn rail_badge_counts_unread_and_mentions() {
         presence: None,
         collapsed_hidden: false,
         starred: false,
+        status: None,
     };
     let view = |rows: Vec<ChannelRow>| ViewState {
         sections: vec![
@@ -566,6 +567,7 @@ fn dm_row_uses_display_name() {
             presence: None,
             collapsed_hidden: false,
             starred: false,
+            status: None,
         }
     );
 }

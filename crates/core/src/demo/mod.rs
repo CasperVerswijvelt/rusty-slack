@@ -394,6 +394,7 @@ pub(crate) fn user_records(p: &Profile) -> Vec<UserRecord> {
             avatar_url: Some(format!("demo:avatar-{}", p.avatar_base + n)),
             is_bot: false,
             deleted: false,
+            ..Default::default()
         })
         .collect()
 }

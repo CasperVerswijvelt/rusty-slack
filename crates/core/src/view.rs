@@ -41,6 +41,8 @@ pub struct ChannelRow {
     pub collapsed_hidden: bool,
     /// In the Starred section.
     pub starred: bool,
+    /// A direct message's person has a status with an emoji that has not ended (D10, D11).
+    pub status: Option<EmojiRef>,
 }
 
 impl ChannelRow {
@@ -123,6 +125,8 @@ pub struct MessageRow {
     pub blocks: Vec<BlockRow>,
     /// Who pinned the message, as the "Pinned by" line says it (filled by pins).
     pub pinned_by: Option<String>,
+    /// The author's status emoji while the status has not ended (D10, D11).
+    pub author_status: Option<EmojiRef>,
 }
 
 impl MessageRow {
@@ -426,6 +430,7 @@ pub(crate) fn build_row(
         attachments,
         blocks,
         pinned_by: None,
+        author_status: m.user.as_deref().and_then(|u| names.status(u)),
     }
 }
 
@@ -615,6 +620,7 @@ mod tests {
             presence: None,
             collapsed_hidden: false,
             starred: false,
+            status: None,
         };
         assert_eq!(r.tile_label(), "3");
         r.kind = ChannelKind::Im;
@@ -636,6 +642,7 @@ mod tests {
             presence: None,
             collapsed_hidden: false,
             starred: false,
+            status: None,
         };
         assert!(r.can_leave());
         r.kind = ChannelKind::PrivateChannel;
@@ -663,6 +670,7 @@ mod tests {
             presence: None,
             collapsed_hidden: false,
             starred: false,
+            status: None,
         };
         assert_eq!(r.default_section(), SectionKind::Channels);
         r.kind = ChannelKind::Mpim;

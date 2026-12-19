@@ -281,6 +281,7 @@ pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> Ch
         presence: None,
         collapsed_hidden: false,
         starred: false,
+        status: None,
     };
     match c.kind {
         ConversationKind::Channel if c.is_private => {
@@ -293,6 +294,7 @@ pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> Ch
                 .as_deref()
                 .and_then(|p| names.avatar(p))
                 .map(MediaKey),
+            status: c.dm_peer.as_deref().and_then(|p| names.status(p)),
             ..row(conversation_name(c, names), ChannelKind::Im)
         },
         ConversationKind::Mpim => ChannelRow {

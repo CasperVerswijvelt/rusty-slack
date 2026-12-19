@@ -5,7 +5,7 @@ use crate::realtime_messages::{on_changed, on_message};
 use crate::source::SlackSource;
 use crate::sync::{
     Ctx, SyncError, conv_record, fetch_history, fetch_thread, refresh_activity_badge, sync,
-    sync_fresh, toggle, user_record,
+    sync_fresh, toggle,
 };
 use crate::{presence, typing};
 use slack_api::{Event, Gateway, GatewayEvent, GatewaySender};
@@ -307,7 +307,9 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
             m.hidden_gen += 1;
             Ok(m.hidden.insert(channel))
         }
-        Event::UserChange(user) => on_user_change(ctx, user_record(user)),
+        Event::UserChange(user) | Event::UserStatusChanged(user) | Event::UserProfileChanged(user) => {
+            on_user_change(ctx, user)
+        }
         Event::ThreadMarked {
             channel,
             thread_ts,
@@ -330,14 +332,12 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         | Event::SectionDeleted { .. }
         | Event::SectionChannelsUpserted { .. }
         | Event::SectionChannelsRemoved { .. }
-        // Pins, bookmarks and status changes are read by later content tasks.
+        // Pins and bookmarks are read by later content tasks.
         | Event::PinAdded { .. }
         | Event::PinRemoved { .. }
         | Event::BookmarkAdded { .. }
         | Event::BookmarkUpdated { .. }
         | Event::BookmarkRemoved { .. }
-        | Event::UserStatusChanged(_)
-        | Event::UserProfileChanged(_)
         | Event::Unknown => Ok(false),
         Event::FileShared { file_id, .. } | Event::FileChange { file_id } => {
             crate::sync::file_event(ctx, &file_id);
@@ -346,25 +346,69 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
     }
 }
 
-/// A user's profile changed (#2). Only users this client already knows (in memory or
-/// cached) are written: the cache does not fill with the whole workspace. A user without a
-/// handle is a partial object and would blank the cached names, so it is dropped.
-fn on_user_change<S>(ctx: &Ctx<S>, user: slack_store::UserRecord) -> Result<bool, SyncError> {
-    if user.name.is_empty() {
-        return Ok(false);
-    }
-    let known = ctx.model.lock().unwrap().users.contains_key(&user.id)
-        || !ctx
+/// A user's profile or status changed (#2). Only users this client already knows (in memory or
+/// cached) are written: the cache does not fill with the whole workspace. A payload without a
+/// handle is partial (`user_status_changed`): what it carries is merged into the known record.
+fn on_user_change<S>(ctx: &Ctx<S>, user: slack_api::User) -> Result<bool, SyncError> {
+    let known = {
+        let m = ctx.model.lock().unwrap();
+        m.users.get(&user.id).cloned()
+    };
+    let known = match known {
+        Some(k) => Some(k),
+        None => ctx
             .store
             .lock()
             .unwrap()
             .users(std::slice::from_ref(&user.id))?
-            .is_empty();
-    if !known {
+            .pop(),
+    };
+    let Some(known) = known else {
         return Ok(false);
-    }
+    };
     ctx.user_refresh.changed_live(&user.id);
-    ctx.update_users(vec![user])
+    ctx.update_users(vec![merge_user(known, user)])
+}
+
+/// `known` with what `event` carries. A whole user (it has a handle) sets the names too; the
+/// other fields change only when sent. A new status without an expiration never ends.
+fn merge_user(known: slack_store::UserRecord, event: slack_api::User) -> slack_store::UserRecord {
+    let mut u = known;
+    let status_sent = event.status_text.is_some() || event.status_emoji.is_some();
+    if !event.name.is_empty() {
+        u.name = event.name;
+        u.real_name = event.real_name.unwrap_or_default();
+        u.display_name = event.display_name.unwrap_or_default();
+        u.is_bot = event.is_bot;
+        u.deleted = event.deleted;
+    } else {
+        u.real_name = event.real_name.unwrap_or(u.real_name);
+        u.display_name = event.display_name.unwrap_or(u.display_name);
+    }
+    let set = |old: &mut Option<String>, new: Option<String>| {
+        if new.is_some() {
+            *old = new;
+        }
+    };
+    set(
+        &mut u.avatar_url,
+        event.avatar_url.map(crate::sync::drop_token),
+    );
+    set(&mut u.title, event.title);
+    set(&mut u.tz, event.tz);
+    set(&mut u.status_text, event.status_text);
+    set(&mut u.status_emoji, event.status_emoji);
+    set(
+        &mut u.image_192,
+        event.image_192.map(crate::sync::drop_token),
+    );
+    u.tz_offset = event.tz_offset.or(u.tz_offset);
+    u.status_expiration = match (event.status_expiration, status_sent) {
+        (Some(e), _) => Some(e),
+        (None, true) => Some(0),
+        (None, false) => u.status_expiration,
+    };
+    u
 }
 
 /// `channel_sort` sets the sort. A mute pref's list replaces that pref's muted set, the

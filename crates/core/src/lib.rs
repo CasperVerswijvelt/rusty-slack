@@ -27,6 +27,7 @@ mod search_state;
 mod search_ui;
 mod settings;
 mod source;
+pub mod status;
 mod sync;
 mod theme;
 mod typing;
@@ -73,6 +74,7 @@ pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
 pub use settings::{Rgb, Settings, ThemeId, ZOOM_STEPS};
 pub use slack_api::Presence;
 pub use source::{DemoWorkspace, SlackSource, Source};
+pub use status::{ClearAfter, SelfStatus};
 pub use sync::MPIM_MAX;
 #[cfg(feature = "test-support")]
 pub use sync::team_media_dir;
