@@ -515,6 +515,25 @@ async fn saved_set_loaded_flag_follows_the_load() {
     r.until(|v| v.saved_loaded).await;
 }
 
+/// A list answer that crossed a local write is stale and asks again: not the end of the load.
+#[tokio::test(start_paused = true)]
+async fn stale_saved_answer_does_not_set_loaded() {
+    let s = Shared::default();
+    s.hold_list.store(true, Ordering::SeqCst);
+    let r = start_with(s, MediaOptions::default()).await;
+    r.open_general().await;
+    r.send(Command::SaveMessage {
+        channel: "C1".into(),
+        ts: T1.into(),
+    });
+    r.until(|v| row_saved(v, T1) == Some(true)).await;
+    r.s.release_list.notify_one();
+    r.settle().await;
+    assert!(!r.core.view().saved_loaded);
+    r.s.release_list.notify_one();
+    r.until(|v| v.saved_loaded).await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn save_marks_row_saved_and_toasts() {
     let r = start(vec![]).await;

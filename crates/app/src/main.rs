@@ -50,7 +50,7 @@ fn main() {
             cleanup.finish();
         },
     )
-    // `--snap` waits for the visible avatars and previews.
+    // `--snap` waits for the visible avatars and previews, and the saved set in each Ready workspace.
     .settle_ready(ui::motion::Motion::SNAP_SETTLE, |s: &ui::State| {
         s.images_settled()
     })

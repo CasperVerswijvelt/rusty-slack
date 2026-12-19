@@ -24,7 +24,7 @@ Any other OS fails to build `slack-auth` on purpose: keyring would fall back to 
 
 ## CI
 
-One job per OS runs `scripts/gate full` (fmt, clippy, `cargo test --workspace`). Linux installs GTK 3, WebKitGTK 4.1, libsoup 3, libdbus, xkbcommon, Wayland and the Vulkan loader with Mesa first. The demo snap step and its geometry check run on macOS and Linux and are skipped on Windows (`skip_snap` in the matrix of `ci.yml`). Hosted runners need no real GPU: Linux uses Mesa lavapipe, and all three OSes rendered in the probe (run 50459572405). Windows is skipped only because the geometry check misses with the runner's fonts.
+One job per OS runs `scripts/gate full` (fmt, clippy, `cargo test --workspace`). Linux installs GTK 3, WebKitGTK 4.1, libsoup 3, libdbus, xkbcommon, Wayland and the Vulkan loader with Mesa first. The demo snap step and its geometry check run on all three. Hosted runners need no real GPU: Linux uses Mesa lavapipe, and all three OSes rendered in the probe (run 50459572405). On Windows the runner's fonts measure "message row, with header" at 54.50 against 53.12, so that check allows 1.58 px there and every other check 1.0 (`PLATFORM_TOLERANCE` in `scripts/check-snap`).
 
 No test is skipped on Windows or Linux. The UI tests draw with Rune's CPU painter and need no GPU or display, so there is no GPU skip switch; add one only when a test needs a real device.
 

@@ -158,12 +158,12 @@ Fix wave 1a (core, Model: opus):
 - [x] read_state tests: merge the duplicate half of `failed_store_write_keeps_mark_all_row_and_wish_in_step` into the other test; comment in `apply_raises` that the row write matters only on the failure path; test that the retry after a failed sync keeps `refetch_selected`.
 - [x] small pre-existing in touched code: full.rs ~99 writes first-pass convs to the cache, overwriting a mark that settled during the write (cache only); FailingStore leaves its temp folder.
 Fix wave 1b (docs and snap, Sonnet):
-- [ ] major: docs/platforms.md ~27 still says Windows skips the snap.
-- [ ] major: docs/reference/slack-behaviour.md ~126 lacks the #35 exception (a channel whose read state changed here after the fetch began keeps it) and the failed-write raise.
-- [ ] main.rs ~53 settle comment: also waits for the saved set.
-- [ ] later.rs ~126 test: a stale answer that asks again does not set `loaded`.
-- [ ] review-later.md: #24 line gets its tag; #33, #34, #38 lines move under "## Phase 6 defaults"; a default line for "a refused mark touches the channel, so an in-flight fetch leaves it locally read until the next server value".
-- [ ] #38 second point: the continuation-pitch scan counts "Saved for later" label tops; skip them if clean, else a follow-up issue.
+- [x] major: docs/platforms.md ~27 still says Windows skips the snap.
+- [x] major: docs/reference/slack-behaviour.md ~126 lacks the #35 exception (a channel whose read state changed here after the fetch began keeps it) and the failed-write raise.
+- [x] main.rs ~53 settle comment: also waits for the saved set.
+- [x] later.rs ~126 test: a stale answer that asks again does not set `loaded`.
+- [x] review-later.md: #24 line gets its tag; #33, #34, #38 lines move under "## Phase 6 defaults"; a default line for "a refused mark touches the channel, so an in-flight fetch leaves it locally read until the next server value".
+- [x] #38 second point: the continuation-pitch scan counts "Saved for later" label tops; skip them if clean, else a follow-up issue (not clean: the demo snap shows no saved label, filed as #39).
 
 ## Open questions
 
