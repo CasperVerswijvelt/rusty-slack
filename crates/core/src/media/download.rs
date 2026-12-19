@@ -342,7 +342,7 @@ mod tests {
     }
 
     fn no_link(_: &Path, _: &Path) -> io::Result<()> {
-        Err(io::Error::from_raw_os_error(libc::EPERM))
+        Err(io::Error::from(io::ErrorKind::PermissionDenied))
     }
 
     #[test]
