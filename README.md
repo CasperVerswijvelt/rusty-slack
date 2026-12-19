@@ -1,6 +1,10 @@
-# <img src="crates/app/assets/icon.svg" width="40" align="center" alt=""> Rusty Slack
+<p align="center">
+  <img src="crates/app/assets/icon.svg" width="96" height="96" alt="Rusty Slack icon">
+</p>
 
-A native Slack client in Rust that looks and behaves like Slack, without the browser engine.
+<h1 align="center">Rusty Slack</h1>
+
+<p align="center">A native Slack client in Rust that looks and behaves like Slack, without the browser engine.</p>
 
 ## Why it exists
 
@@ -17,26 +21,25 @@ Demo data, no real account.
 
 ## Features
 
-- Sign in with your browser session
-- Channels and DMs with unreads and mention badges
-- History, with older pages loading as you scroll up
-- Live updates
-- Send, edit and delete
-- Threads
-- Reactions and an emoji picker
-- Mark read, with the "New" divider
-- mrkdwn formatting
-- Dark and light, plus theme presets in Preferences (Cmd+,)
-- A local cache for an instant start
-- Search with modifiers, and jump to a result in context
-- Multiple workspaces
-- Presence dots and typing indicators
-- Images, files, avatars and animated custom emoji
-- System notifications
-- Cmd+K quick switcher
-- Drafts kept per channel and thread
-- Zoom
-- Windows and Linux builds (CI only, not yet run by hand)
+- **Messaging:** channels and DMs, history that loads as you scroll, live updates, send, edit and delete, threads, reactions with an emoji picker, mrkdwn formatting, drafts per channel and thread
+- **Navigation:** a rail with Home, DMs, Activity and Later, Unreads and Threads views, Starred and custom sidebar sections, Cmd+K quick switcher, search with modifiers that jumps to a result in context
+- **Channels:** browse and join, leave, create, New message
+- **Read state:** unread and mention badges, the "New" divider, mark read and unread, mark all read, shortcuts for each
+- **Media:** images, files, avatars and animated custom emoji
+- **Awareness:** presence dots, typing indicators, system notifications
+- **Workspaces:** sign in with your browser session, several workspaces at once
+- **Look:** dark and light, theme presets in Preferences (Cmd+,), zoom
+- **Speed:** a local cache for an instant start
+- **Platforms:** macOS. Windows and Linux builds exist but are only built in CI, not yet run by hand.
+
+## Coming
+
+- File upload and paste
+- Link previews
+- Profiles and status
+- Pins and bookmarks
+- Forwarding
+- Scheduled messages and reminders
 
 ## Tech stack
 
@@ -53,7 +56,7 @@ Measured on one Mac. Sizes come from `du -sh` and a release build. Slack's memor
 
 ## Status
 
-An early MVP, macOS first. It signs in with Slack's web client session, which is unofficial, can break, and may trigger security alerts in your workspace. The token stays in the macOS Keychain. Not affiliated with Slack.
+An early MVP, macOS first. Phases 0 to 5 are done. It signs in with Slack's web client session, which is unofficial, can break, and may trigger security alerts in your workspace. The token stays in the macOS Keychain. Not affiliated with Slack.
 
 ## Build and run
 
