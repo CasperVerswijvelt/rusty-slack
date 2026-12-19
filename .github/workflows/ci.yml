@@ -22,10 +22,8 @@ jobs:
             skip_snap: "0"
           - os: ubuntu-latest
             skip_snap: "0"
-          # Windows draws the snaps (Rune gets a GPU device) but the geometry check misses:
-          # "message row, with header" measures 54.50 against 53.12 with the runner's fonts.
           - os: windows-latest
-            skip_snap: "1"
+            skip_snap: "0"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:

@@ -167,7 +167,7 @@ Taken while Casper was away, one heading per task of the backlog phase.
 
 ### Snap check in CI (#3)
 
-- Phase 4 · Snap on macOS and Linux, skipped on Windows (per-OS `skip_snap`) · alt: skip on all three, or loosen the geometry check for Windows fonts · cost: Windows has no snap coverage; #3 stays open for the Windows font miss.
+- Phase 4 · Snap on macOS and Linux, skipped on Windows (per-OS `skip_snap`) · alt: skip on all three, or loosen the geometry check for Windows fonts · cost: Windows has no snap coverage; #3 stays open for the Windows font miss. (Phase 6: Windows runs it, see below)
 
 ## Phase 5 defaults
 
@@ -323,6 +323,7 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 6 · #32 The Activity badge reloads page 1 of the All feed after a live mention the sidebar counted (not in a DM, not a reply only in its thread), a reaction by someone else to your own message when that message is loaded, and `thread_marked`; one reload at a time, at most one per 10 s (`ACTIVITY_REFRESH`), a trigger meanwhile asks for one more after it; a failure stays quiet · alt: local count math per event · cost: extra `activity.feed` calls (web-only), up to 6 a minute.
 - Phase 6 · #32 Each badge reload starts 2 s after its trigger (`ACTIVITY_SETTLE`), so Slack's feed has the new item · alt: reload at once · cost: one constant.
 - Phase 6 · #32 A badge reload puts page 1 on top of the loaded All feed, replacing items by key; older items, loaded pages and the cursor stay, and items that left page 1 keep their state · alt: replace the list as opening the view does · cost: the open view can keep an item Slack dropped until it loads again.
+- Phase 6 · Windows snap check allows 1.58 px on "message row, with header" (runner fonts measure 54.50 against 53.12), 1.0 elsewhere · alt: skip the snap on Windows · cost: one table entry
 
 ## Phase 5 live check
 

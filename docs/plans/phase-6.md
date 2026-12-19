@@ -21,7 +21,7 @@ Out, left open: #8, #12, #29, #31, #37 (need Casper's session or a live Slack). 
 - [x] T6 #38: snap waits for the saved set
 - [x] T7 #33: Later and Activity rows use a row cache
 - [x] T8 #27: split demo.rs and model.rs, core file size rule
-- [x] T9 #24: Windows snap check with a recorded per-platform tolerance (reverted, #24 stays open: check-snap fails on demo-light.png "found 1 avatars" on Linux and Windows CI before any Windows value is measured; run 50526846897)
+- [x] T9 #24: Windows snap check with a recorded per-platform tolerance (Windows measures 54.50 against 53.12 on "message row, with header", run 50530880290; 1.58 px for that check)
 - [ ] T10 #26: docs and issue update only (no API exists)
 
 ### T1 #30 and #36 (crates/core/src/sync/serve.rs, sync/users.rs, read_state.rs)
