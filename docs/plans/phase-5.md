@@ -138,7 +138,7 @@ Final task order: T1a and T2 in parallel; T1b; T3a; T3b; T4; T5; T6a; T6b; T7; T
 Tick here, in the task's last commit.
 
 - [x] T1a API: sections, prefs_set, threads, activity, messages.list, counts threads, gateway events, Error::Unsupported
-- [ ] T2 App: split ui/mod.rs and messages.rs (#23), Main enum, 800-line rule test
+- [x] T2 App: split ui/mod.rs and messages.rs (#23), Main enum, 800-line rule test
 - [x] T1b API: saved, conversations.*, files.list
 - [x] T3a Core: schema 9, sidebar sections view, sort, collapse, fallback
 - [ ] T3b Core: section commands, rollback, toast, realtime, demo sections

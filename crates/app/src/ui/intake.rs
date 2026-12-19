@@ -1,0 +1,421 @@
+//! Taking the views `Core` publishes: focus, wake-ups, images and notifications.
+
+use super::window::status_fades;
+use super::*;
+
+impl State {
+    /// Takes a view published by workspace `i`, drawn or not.
+    pub(super) fn take_view_at(&mut self, i: usize, view: Arc<ViewState>) {
+        // The Preferences are the app's, not this workspace's.
+        let hidden = i != self.active;
+        let prefs = hidden.then(|| self.prefs.take());
+        self.taking_hidden = hidden;
+        self.at(i, |s| s.take_view(view));
+        self.taking_hidden = false;
+        if let Some(p) = prefs {
+            self.prefs = p;
+        }
+    }
+
+    /// Takes a published view. A conversation that just opened gets its composer focused (D18).
+    pub(super) fn take_view(&mut self, view: Arc<ViewState>) {
+        // The sign-in screen takes over: nothing of the old workspace stays open behind it.
+        if matches!(view.status, Status::SignedOut { .. } | Status::NoSession) {
+            self.jump = None;
+            self.prefs = None;
+        }
+        if view.selected != self.view.selected {
+            // An edit, menu or confirm belongs to the conversation it was opened in.
+            self.editing = None;
+            self.menu = None;
+            self.picker = None;
+            self.confirm_delete = None;
+            // The list is a new one: it reports again.
+            self.at_bottom = None;
+            self.reported = None;
+            self.near_top = false;
+            self.older_asked = None;
+            // Rune no longer draws the old composers, so none may keep the typing focus.
+            for c in self.composers.values_mut() {
+                c.focused = false;
+            }
+            if let Some(id) = &view.selected {
+                self.composer_with(id, &view.drafts).focused = true;
+            }
+        }
+        // Older rows arrived above: the list keeps the same message in place, so it is no longer
+        // near the top, whatever it last reported (it reports again only on a change).
+        if self.view.messages.first().map(|m| &m.ts) != view.messages.first().map(|m| &m.ts)
+            && self.view.selected == view.selected
+        {
+            self.near_top = false;
+        }
+        self.track_thread(&view);
+        self.drop_stale(&view);
+        self.flash_view_taken(&view);
+        self.view = view;
+        self.report_read();
+        self.load_older_if_needed();
+        self.search_view_taken();
+    }
+
+    /// An edit, menu, picker or confirm whose message left the rows (a delete by someone else)
+    /// closes with it, so Esc belongs to the list again.
+    pub(super) fn drop_stale(&mut self, next: &ViewState) {
+        let gone = |pane: Pane, ts: &str| {
+            pane_info(next, pane).is_none_or(|p| !p.rows.iter().any(|m| m.ts == ts))
+        };
+        self.editing.take_if(|e| gone(e.pane, &e.ts));
+        // The focused message was deleted: the focus goes back to its composer.
+        if let Some(pane) = self
+            .msg_focus
+            .as_ref()
+            .filter(|f| gone(f.0, &f.2))
+            .map(|f| f.0)
+        {
+            self.focus_composer(pane);
+        }
+        self.menu.take_if(|m| gone(m.0, &m.1));
+        self.picker
+            .take_if(|p| p.message().is_some_and(|(pane, ts)| gone(pane, ts)));
+        self.confirm_delete.take_if(|c| gone(c.0, &c.2));
+    }
+
+    /// The thread pane follows the view's thread: it opens with one and closes without. A thread
+    /// that opens gets its reply composer focused; one that closes is drawn while the pane closes.
+    pub(super) fn track_thread(&mut self, next: &ViewState) {
+        let id = |v: &ViewState| {
+            v.thread
+                .as_ref()
+                .map(|t| (t.channel.clone(), t.root_ts.clone()))
+        };
+        if id(next) != id(&self.view) {
+            // A picker in the old thread goes with it (its messages: `drop_stale`).
+            if self
+                .picker
+                .as_ref()
+                .is_some_and(|p| p.pane() == Pane::Thread)
+            {
+                self.picker = None;
+            }
+            self.thread_broadcast = false;
+            self.thread_closing = if next.thread.is_none() {
+                self.view.thread.clone()
+            } else {
+                None
+            };
+            if let Some((channel, root)) = id(&self.view) {
+                self.composer_mut(&composer_key(&channel, Some(&root)))
+                    .focused = false;
+            }
+            if let Some((channel, root)) = id(next) {
+                self.composer_with(&channel, &next.drafts).focused = false;
+                self.composer_with(&composer_key(&channel, Some(&root)), &next.drafts)
+                    .focused = true;
+            } else if let Some(channel) = next
+                .selected
+                .as_ref()
+                .filter(|c| Some(*c) == self.view.selected.as_ref())
+            {
+                self.composer_with(channel, &next.drafts).focused = true;
+            }
+        }
+        self.thread_pane.set_open(next.thread.is_some());
+    }
+
+    /// The list reached or left its bottom.
+    pub(super) fn list_at_bottom(&mut self, at: bool) {
+        self.at_bottom = Some(at);
+        self.report_read();
+    }
+
+    /// The list came within, or left, one screen of its top.
+    pub(super) fn list_near_top(&mut self, near: bool) {
+        // A jump scrolls the list to its row first: the offset it mounts at is not the user's.
+        let near = near && !self.flash_centring();
+        self.near_top = near;
+        if !near {
+            self.older_asked = None;
+        }
+        self.load_older_if_needed();
+    }
+
+    pub(super) fn window_focus(&mut self, focused: bool) {
+        self.window_focused = focused;
+        self.sync_focus();
+        self.report_read();
+    }
+
+    /// Tells every core whether the window shows it: only the active workspace's core counts as
+    /// focused, so a hidden workspace's open conversation still notifies.
+    pub(super) fn sync_focus(&self) {
+        for (i, w) in self.workspaces.iter().enumerate() {
+            let shown = self.window_focused && i == self.active;
+            if let Some(sent) = self.focus_sent.borrow_mut().as_mut() {
+                sent.push((w.view.team_id.clone(), shown));
+            }
+            w.core.send(Command::WindowFocus(shown));
+        }
+    }
+
+    /// Whether the sign-in helper is running. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn signing_in(&self) -> bool {
+        self.signin == Signin::Running
+    }
+
+    /// Where notifications go from now on.
+    pub fn set_notifier(&mut self, notifier: Arc<dyn Notifier>) {
+        self.notifier = notifier;
+    }
+
+    /// A notification was clicked: open its conversation, and its thread when it has one. The
+    /// caller brings the window forward.
+    pub fn notification_clicked(&mut self, channel: &str, thread_ts: Option<&str>) {
+        self.jump = None;
+        self.command(Command::OpenChannel(channel.to_string()));
+        if let Some(ts) = thread_ts {
+            self.command(Command::OpenThread {
+                channel: channel.to_string(),
+                ts: ts.to_string(),
+            });
+        }
+    }
+
+    /// As [`State::notification_clicked`] for a notification of workspace `team`: it becomes the
+    /// active one first.
+    pub fn notification_clicked_in(&mut self, team: &str, channel: &str, thread_ts: Option<&str>) {
+        // A team that is no longer a workspace has nothing to open.
+        let Some(i) = self.workspaces.iter().position(|w| w.view.team_id == team) else {
+            return;
+        };
+        self.set_active(i);
+        self.notification_clicked(channel, thread_ts);
+    }
+
+    /// Posts what every workspace's `Core` raised since the last wake.
+    pub(super) fn post_notifications(&self) {
+        let statuses: Vec<Status> = self
+            .workspaces
+            .iter()
+            .map(|w| w.view.status.clone())
+            .collect();
+        let count = signed_in_count(&statuses);
+        for w in &self.workspaces {
+            for n in w.core.take_notifications() {
+                self.notifier
+                    .post(&n.named_for(&w.view.workspace_name, count));
+            }
+        }
+    }
+
+    /// Tells `Core` whether the open conversation shows its newest message: only when that
+    /// changes, and never "viewing" while the window is not focused (D9).
+    pub(super) fn report_read(&mut self) {
+        if self.taking_hidden {
+            return;
+        }
+        let (Some(channel), Some(at)) = (self.view.selected.clone(), self.at_bottom) else {
+            return;
+        };
+        let latest = self
+            .view
+            .messages
+            .iter()
+            .rev()
+            .find(|m| m.send_state == SendState::Sent)
+            .map(|m| m.ts.clone());
+        let viewing = at && self.window_focused;
+        if viewing && latest.is_none() {
+            return;
+        }
+        let state = (channel.clone(), viewing.then_some(latest).flatten());
+        if self.reported.as_ref() == Some(&state) {
+            return;
+        }
+        self.reported = Some(state);
+        self.command(if viewing {
+            Command::ViewedLatest { channel }
+        } else {
+            Command::ScrolledAway { channel }
+        });
+    }
+
+    /// Near the top with older messages out there: asks for the page, once per row count (D20).
+    pub(super) fn load_older_if_needed(&mut self) {
+        let rows = self.view.messages.len();
+        if self.near_top && self.view.has_older && self.older_asked != Some(rows) {
+            self.older_asked = Some(rows);
+            self.command(Command::LoadOlder);
+        }
+    }
+
+    /// Esc outside a field with text and with nothing open: marks the conversation read.
+    pub(super) fn mark_read_on_esc(&mut self) -> bool {
+        let Some(channel) = self.view.selected.clone() else {
+            return false;
+        };
+        let thread = self
+            .view
+            .thread
+            .as_ref()
+            .map(|t| composer_key(&t.channel, Some(&t.root_ts)));
+        let typing = [Some(channel.clone()), thread].iter().flatten().any(|id| {
+            self.composers
+                .get(id)
+                .is_some_and(|c| c.focused && !c.text.is_empty())
+        });
+        if typing || self.editing.is_some() || self.overlay_open() {
+            return false;
+        }
+        self.command(Command::MarkRead { channel });
+        true
+    }
+
+    /// Wakes the UI through `AppHandle` (callable from any thread) to take `Core`'s latest view.
+    pub(super) fn wake(&self) -> impl Fn() + Clone + Send + Sync + 'static {
+        let app = self.app.clone();
+        move || {
+            if let Some(app) = &app {
+                app.update(|s, tx| {
+                    let before = std::mem::discriminant(&s.view.status);
+                    s.refresh();
+                    // Data arrives unprompted and would land at once. A change of status
+                    // (loading to ready, offline, error) is a swap: let it fade through,
+                    // unless it lands while the window is still appearing.
+                    if std::mem::discriminant(&s.view.status) != before && status_fades(tx) {
+                        tx.animated();
+                    }
+                });
+            }
+        }
+    }
+
+    /// Takes the latest published view from `Core`.
+    pub fn refresh(&mut self) {
+        for i in 0..self.workspaces.len() {
+            let view = self.workspaces[i].core.view();
+            self.take_view_at(i, view);
+            let w = &self.workspaces[i];
+            w.media.refresh(&w.core);
+        }
+        self.apply_rail_policy();
+        self.post_notifications();
+    }
+
+    /// `AppSpec.setup`: a finished decode wakes the app and rebuilds the view, which then draws
+    /// the image instead of its placeholder.
+    pub fn setup(&mut self, waker: Waker) {
+        let wake = self.wake();
+        self.set_image_cache(ImageCache::new(Arc::new(move || {
+            waker();
+            wake();
+        })));
+    }
+
+    /// The cache avatars and previews decode in. Tests make their own: a headless run has no waker.
+    #[doc(hidden)]
+    pub fn set_image_cache(&mut self, cache: ImageCache) {
+        self.media.set_cache(cache);
+        for w in &self.workspaces {
+            w.media.cache_changed();
+        }
+        self.idle.media.cache_changed();
+        self.refresh();
+    }
+
+    /// The decoded image of `key`; asks core for it the first time.
+    pub(super) fn image(&self, key: &MediaKey) -> Option<Image> {
+        self.image_in(self.active, key)
+    }
+
+    /// As [`State::image`] for workspace `i`'s images, drawn or not (the rail's icons).
+    pub(super) fn image_in(&self, i: usize, key: &MediaKey) -> Option<Image> {
+        let w = self.workspaces.get(i)?;
+        w.media.image(
+            w.core.media_generation(),
+            key,
+            || w.core.media(key),
+            || {
+                w.core.send(Command::LoadMedia(key.clone()));
+                if let Some(sent) = self.media_sent.borrow_mut().as_mut() {
+                    sent.push(key.clone());
+                }
+            },
+        )
+    }
+
+    /// Core says `key` failed and is not due a retry: its placeholder stays.
+    pub(super) fn image_failed(&self, key: &MediaKey) -> bool {
+        self.workspaces
+            .get(self.active)
+            .is_some_and(|w| w.core.media(key) == Some(MediaState::Failed))
+    }
+
+    /// `key` failed and has not loaded since, retry or not: its `:name:` stays.
+    pub(super) fn image_has_failed(&self, key: &MediaKey) -> bool {
+        self.media.has_failed(key)
+    }
+
+    /// Makes failed images due a retry. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn expire_image_failures(&self) {
+        for w in &self.workspaces {
+            w.core.expire_media_failures();
+        }
+    }
+
+    /// Nothing is waiting on core or the decoder, and the first data is in (`--snap` waits for it).
+    pub fn images_settled(&self) -> bool {
+        (self.workspaces.is_empty() || self.view.status != Status::Loading)
+            && self.workspaces.iter().all(|w| w.media.settled())
+    }
+
+    /// The `LoadMedia` keys the UI sent, in order, since [`State::record_commands`].
+    #[cfg(feature = "test-support")]
+    pub fn media_requests(&self) -> Vec<MediaKey> {
+        self.media_sent.borrow().clone().unwrap_or_default()
+    }
+
+    /// The decoded size of `key`'s image; `None` while loading, failed or evicted. Asks for it.
+    #[cfg(feature = "test-support")]
+    pub fn image_size(&self, key: &MediaKey) -> Option<[u32; 2]> {
+        self.image(key)?;
+        self.media.size_of(key)
+    }
+
+    /// How many image handles are kept, and how many keys failed. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn image_counts(&self) -> (usize, usize) {
+        (self.media.handles(), self.media.failed())
+    }
+
+    /// Changes the decoded-size budget handles are evicted over. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn set_image_budget(&mut self, bytes: usize) {
+        self.media.set_budget(bytes);
+    }
+
+    /// The team ids of the workspaces, in order, and the index of the active one. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn workspace_teams(&self) -> (Vec<String>, usize) {
+        let teams = self.workspaces.iter().map(|w| w.view.team_id.clone());
+        (teams.collect(), self.active)
+    }
+
+    /// As [`State::image_size`] for workspace `team`'s images, drawn or not. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn image_size_in(&self, team: &str, key: &MediaKey) -> Option<[u32; 2]> {
+        let i = self
+            .workspaces
+            .iter()
+            .position(|w| w.view.team_id == team)?;
+        self.image_in(i, key)?;
+        self.workspaces[i].media.size_of(key)
+    }
+
+    /// The view the UI draws.
+    pub fn view_state(&self) -> &ViewState {
+        &self.view
+    }
+}
