@@ -83,7 +83,8 @@ Interfaces:
 Tests (`tests/gateway.rs`): `presence_change_single_and_batched_forms`, `manual_presence_change_parsed`, `user_typing_parsed_with_optional_thread`, `im_created_mpim_joined_im_close_parsed`, `pref_change_parsed`, `sender_writes_presence_sub_and_typing_frames` (local ws server sees the JSON), `sender_after_shutdown_returns_false`. (`tests/client.rs`): `search_messages_parses_matches_and_paging`, `search_messages_thread_ts_from_permalink`, `search_messages_sends_query_and_highlight`, `user_boot_reads_muted_channels_both_forms`.
 Acceptance: tests green, fixtures hold no real tokens, ids or names.
 
-### [ ] T2 Windows and Linux: keyring backends, helper, CI
+### [x] T2 Windows and Linux: keyring backends, helper, CI
+T2a done (keyring targets, guard, helper on Linux, `docs/platforms.md`); T2b done (CI green on macOS, Windows, Linux).
 Model: opus
 Files: `crates/auth/Cargo.toml`, `crates/auth/src/keychain.rs` (name stays; doc comment says platform store), workspace `Cargo.toml` if needed, `crates/app/Cargo.toml` only for target cfgs, `crates/core/src/media/download.rs` only if it fails to build, `.github/workflows/ci.yml`, `scripts/gate` (portable bash), new `docs/platforms.md`.
 Interfaces: `SessionStore` unchanged; `keyring` features per target (`apple-native` on macOS, `windows-native` on Windows, `sync-secret-service` plus a crypto feature on Linux) through target tables. Same service `rusty-slack`, account team id, secret JSON. No in-memory mock backend may be selected on any target (a compile-time check or test asserts the backend).
@@ -214,6 +215,11 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - Look checks: demo snaps on the Mac only (headless); a fresh critique reviewer per visual round.
 
 ## Defaults (added)
+- T2a: Linux Secret Service uses keyring `crypto-rust` (no OpenSSL to install). Alt: `crypto-openssl`. Cost: one feature name.
+- T2a: Windows downloads get no Mark of the Web (quarantine stays a macOS-only no-op elsewhere). Alt: write the `Zone.Identifier` stream. Cost: one cfg'd function.
+- T2b: no `RUSTY_SLACK_SKIP_GPU` switch: no test failed for want of a GPU or display on CI (UI tests use the CPU painter). Alt: the helper anyway. Cost: one helper and an env line when a test first needs it.
+- T2b: `scripts/gate full` runs `cargo test --no-fail-fast` so one CI round shows every failing test binary. Alt: stop at the first. Cost: one flag.
+- T2b: CI runs on `workflow_dispatch` too, with `CARGO_INCREMENTAL=0`, `Swatinem/rust-cache` (pinned to a commit) and a 60 min job timeout. Alt: push and PR only, no cache. Cost: a few workflow lines.
 
 - T1: `search.messages` is a form POST like every other call (token in the body, never the URL), not a GET. Alt: GET with the token in the query. Cost: one line, but puts the token in URLs.
 - T1: mute prefs read from top-level `prefs` (where the recorded real userBoot has `all_notifications_prefs`) and from `self.prefs`, merged and sorted. Alt: `self.prefs` only. Cost: none.
@@ -248,3 +254,5 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T5a A (1 round), T7a B then fixed (round 2 found one new major, fixed and verified)
 - has:pin demo data and a pin field: T6a
 - T5b B then fixed (round 2 A); T5 landed
+- T2 B then fixed (round 2 A); CI green on macOS, Windows, Linux in run 50427329285 (before the fix wave); issue #19 filed
+- Phase 3 review: drafts typed during a slow first sync can be lost on quit (`flush_drafts` gives up after `FLUSH_WAIT`). Filed as #19.

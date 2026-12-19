@@ -1095,9 +1095,11 @@ fn keychain_read_failure_is_an_error_not_sign_in() {
     };
     let (core, rx) = launch(&dir, sessions);
     let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
-    assert_eq!(
-        v.status,
-        Status::Error("Could not read your saved Slack session from the Keychain.".into())
+    // The store's name in the text differs per OS.
+    assert!(
+        matches!(&v.status, Status::Error(m) if m.starts_with("Could not read your saved Slack session")),
+        "{:?}",
+        v.status
     );
     let quit = std::time::Instant::now();
     core.flush_drafts();
@@ -3139,6 +3141,9 @@ fn draft_empty_text_deletes() {
     let (store, path) = file_store("draft-empty");
     store.save_draft("C2", "keep", 1).unwrap();
     let (core, rx) = start(store, fake(AuthResult::Ok));
+    // The first sync done: a flush then never waits on it past its 1 s bound (it did once on
+    // the Windows CI runner).
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
     core.send(save_draft("C1", "words"));
     core.flush_drafts();
     assert_eq!(

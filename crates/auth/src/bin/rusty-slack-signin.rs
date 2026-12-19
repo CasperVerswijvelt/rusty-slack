@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoop};
-use tao::window::WindowBuilder;
+use tao::window::{Window, WindowBuilder};
 use wry::{WebView, WebViewBuilder};
 
 const SIGNIN_URL: &str = "https://app.slack.com/signin";
@@ -72,7 +72,7 @@ const INSTALL_READER: &str = r#"(function () {
 /// What the page knows, as a JSON string. No `webview.url()`: wry panics while
 /// the view has no URL (a failed first load).
 const READ_PAGE: &str = "window.__rustySlackSnapshot()";
-const ERROR_PAGE: &str = "<!doctype html><meta charset=utf-8><body style=\"font: 15px -apple-system, sans-serif; padding: 32px\"><p>Sign-in did not finish. Close this window and try again.</p></body>";
+const ERROR_PAGE: &str = "<!doctype html><meta charset=utf-8><body style=\"font: 15px -apple-system, system-ui, sans-serif; padding: 32px\"><p>Sign-in did not finish. Close this window and try again.</p></body>";
 
 /// One reading of [`READ_PAGE`].
 #[derive(Deserialize)]
@@ -89,15 +89,16 @@ fn main() {
         .with_inner_size(LogicalSize::new(480.0, 720.0))
         .build(&event_loop)
         .unwrap_or_else(|e| fail(&format!("cannot open window: {e}")));
-    let webview = WebViewBuilder::new()
+    let builder = WebViewBuilder::new()
         .with_url(SIGNIN_URL)
         .with_user_agent(SAFARI_USER_AGENT)
         .with_initialization_script(INSTALL_READER)
-        // macOS: WKWebsiteDataStore.nonPersistentDataStore; `cookies()` reads the same store.
+        // Non-persistent store on every platform (macOS WKWebsiteDataStore.nonPersistentDataStore,
+        // WebView2 InPrivate, an ephemeral WebKitGTK context); `cookies()` reads the same store.
         .with_incognito(true)
         // Slack's handoff page opens `slack://` for the desktop app: stay in the view.
-        .with_navigation_handler(|url| classify_url(&url) != PageKind::DesktopHandoff)
-        .build(&window)
+        .with_navigation_handler(|url| classify_url(&url) != PageKind::DesktopHandoff);
+    let webview = build_webview(builder, &window)
         .unwrap_or_else(|e| fail(&format!("cannot open web view: {e}")));
 
     // Filled by the script callback; read on the next tick.
@@ -119,6 +120,24 @@ fn main() {
         }),
         _ => {}
     });
+}
+
+/// macOS and Windows: the web view fills the window.
+#[cfg(not(target_os = "linux"))]
+fn build_webview<'a>(builder: WebViewBuilder<'a>, window: &'a Window) -> wry::Result<WebView> {
+    builder.build(window)
+}
+
+/// Linux: `build` supports X11 only, so the web view goes in the window's GTK box
+/// (X11 and Wayland). tao initialises GTK and drives its loop.
+#[cfg(target_os = "linux")]
+fn build_webview<'a>(builder: WebViewBuilder<'a>, window: &'a Window) -> wry::Result<WebView> {
+    use tao::platform::unix::WindowExtUnix;
+    use wry::WebViewBuilderExtUnix;
+    let Some(vbox) = window.default_vbox() else {
+        fail("window has no GTK box");
+    };
+    builder.build_gtk(vbox)
 }
 
 fn poll(webview: &WebView, snapshot: &Arc<Mutex<Option<Snapshot>>>, flow: &mut SigninFlow) {
