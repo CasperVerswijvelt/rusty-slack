@@ -32,7 +32,7 @@ impl Motion {
     /// Not motion: how long a pane opening and the swap of its content take to land (`MEDIUM`
     /// plus one leg of the swap). A tint inside them waits that long before its hold starts:
     /// Rune lands an animation in a subtree nobody sees yet.
-    pub const ENTRANCE: Duration = Duration::from_millis(375);
+    pub const ENTRANCE: Duration = Self::MEDIUM.saturating_add(Self::HALF_MEDIUM);
 
     /// Not motion: how long the quit hook may flush drafts before the app exits.
     pub const QUIT_CLEANUP: Duration = Duration::from_secs(3);

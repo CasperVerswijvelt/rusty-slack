@@ -109,6 +109,8 @@ pub(crate) struct Model {
     pub search: Option<SearchState>,
     /// Numbers search requests: only the newest one's answer is shown.
     pub search_seq: u64,
+    /// Numbers jumps: a second jump to the same message starts its flash again.
+    pub jump_seq: u64,
     /// History requests by conversation, bumped on open, refresh and jump: an answer to an
     /// earlier one is dropped (#5).
     pub history_gen: HashMap<String, u64>,
@@ -381,6 +383,7 @@ impl Model {
             has_newer: self.window.newer,
             highlight: self.window.highlight.clone(),
             thread_highlight: self.window.thread_highlight.clone(),
+            highlight_seq: self.jump_seq,
         }
     }
 

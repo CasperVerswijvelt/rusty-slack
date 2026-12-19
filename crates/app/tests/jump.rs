@@ -1,10 +1,12 @@
 //! Jumping to a message from a search result: the click, the centred row with its tint, the
 //! thread of a reply, and the newer pages at the end of a jumped window. Headless, on demo data.
 
-use rune::{Env, Key, KeyEvent, Mods, PresentedOutcome, Runtime};
+use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, DemoWorkspace, SearchRow, SearchStatus, Source};
+use slack_core::{Command, DemoWorkspace, HighlightPane, SearchRow, SearchStatus, Source};
 use std::time::{Duration, Instant};
+
+mod support;
 
 const FRAME: f64 = 1.0 / 60.0;
 
@@ -30,13 +32,8 @@ fn press(rt: &mut Runtime<State>, key: Key, mods: Mods) {
     rt.frame(FRAME);
 }
 
-/// One frame, then what the host does after it presented: runs the `after_presented` callbacks.
 fn step(rt: &mut Runtime<State>) {
-    rt.frame(FRAME);
-    for id in rt.core_mut().take_after_presented() {
-        rt.core_mut()
-            .answer_after_presented(id, PresentedOutcome::Presented(None));
-    }
+    support::step(rt, FRAME);
 }
 
 fn frames(rt: &mut Runtime<State>, seconds: f64) {
@@ -80,11 +77,11 @@ fn rect(rt: &Runtime<State>, key: &str) -> Option<[f32; 4]> {
         .map(|e| e.rect)
 }
 
-/// The message list's viewport: the `list` of the channel pane (the thread's is keyed alike).
+/// The message list's viewport of the channel pane.
 fn channel_list(rt: &Runtime<State>) -> [f32; 4] {
     rt.elements()
         .into_iter()
-        .find(|e| e.key.as_deref() == Some("list") && e.path.contains("/channel-"))
+        .find(|e| e.key.as_deref() == Some("message-list"))
         .map(|e| e.visible)
         .expect("the channel list")
 }
@@ -149,8 +146,7 @@ fn jumped(r: &SearchRow) -> impl Fn(&State) -> bool {
         let v = s.view_state();
         v.search.is_none()
             && v.selected.as_deref() == Some(&channel)
-            && v.messages.iter().any(|m| m.ts == ts || m.ts != ts)
-            && !v.messages.is_empty()
+            && v.messages.iter().any(|m| m.ts == ts)
             && v.highlight.is_some()
     }
 }
@@ -195,7 +191,7 @@ fn highlight_holds_then_fades_then_clears() {
             .find(|e| e.key.as_deref() == Some("flash"))
             .map(|e| e.opacity)
     };
-    let cleared = |rt: &Runtime<State>| sent(rt, |c| matches!(c, Command::ClearHighlight));
+    let cleared = |rt: &Runtime<State>| sent(rt, |c| matches!(c, Command::HighlightSeen { .. }));
     // `wait` ran about 0.3 s of frames: still whole well into the hold.
     frames(&mut rt, 1.0);
     assert_eq!(opacity(&rt), Some(1.0), "held");
@@ -234,9 +230,50 @@ fn reply_result_opens_thread() {
         .filter(|e| e.key.as_deref() == Some("flash"))
         .any(|e| e.rect[1] >= row[1] - 1.0 && e.rect[1] + e.rect[3] <= row[1] + row[3] + 1.0);
     assert!(tint, "the reply is tinted in the thread");
-    // After both fades core clears the highlights.
+    // Each pane tells core when its own fade ended.
     frames(&mut rt, 3.0);
-    assert_eq!(sent(&rt, |c| matches!(c, Command::ClearHighlight)), 1);
+    let seen = |pane| {
+        sent(
+            &rt,
+            |c| matches!(c, Command::HighlightSeen { pane: p } if *p == pane),
+        )
+    };
+    assert_eq!(seen(HighlightPane::Channel), 1);
+    assert_eq!(seen(HighlightPane::Thread), 1);
+}
+
+#[test]
+fn closing_the_thread_during_the_hold_leaves_no_highlight() {
+    let mut rt = runtime();
+    search_for(&mut rt, "is:thread");
+    let r = visible_result(&mut rt, is_reply);
+    click_result(&mut rt, &r);
+    wait(&mut rt, "the thread", |s| {
+        let v = s.view_state();
+        v.thread.as_ref().is_some_and(|t| !t.rows.is_empty()) && v.thread_highlight.is_some()
+    });
+    rt.click("thread-close");
+    wait(&mut rt, "the thread to close", |s| {
+        let v = s.view_state();
+        v.thread.is_none() && v.thread_highlight.is_none()
+    });
+    // Opening it again from the channel does not flash the reply.
+    let root = r.thread_ts.clone().unwrap();
+    rt.click(&format!("replies-{root}"));
+    wait(&mut rt, "the thread to open", |s| {
+        s.view_state()
+            .thread
+            .as_ref()
+            .is_some_and(|t| !t.rows.is_empty())
+    });
+    assert_eq!(rt.state.view_state().thread_highlight, None);
+    let row = rect(&rt, &format!("thread-{}", r.ts)).expect("the reply is built");
+    let tinted = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.key.as_deref() == Some("flash"))
+        .any(|e| e.rect[1] >= row[1] - 1.0 && e.rect[1] + e.rect[3] <= row[1] + row[3] + 1.0);
+    assert!(!tinted, "no tint on the reply");
 }
 
 #[test]

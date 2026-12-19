@@ -100,6 +100,54 @@ fn enter_sends_and_clears_composer() {
     });
 }
 
+/// The rows of the channel list that are drawn whole, by ts.
+fn whole_rows(rt: &Runtime<State>) -> Vec<String> {
+    let list = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("message-list"))
+        .expect("the message list")
+        .visible;
+    let rows = rt.state.view_state().messages.clone();
+    rows.iter()
+        .filter_map(|m| {
+            let r = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(m.ts.as_str()) && !e.exiting)?
+                .rect;
+            (r[1] >= list[1] - 0.5 && r[1] + r[3] <= list[1] + list[3] + 0.5).then(|| m.ts.clone())
+        })
+        .collect()
+}
+
+#[test]
+fn send_scrolls_list_to_bottom() {
+    let mut rt = demo_runtime();
+    wait_for(&mut rt, "the messages", |s| {
+        s.view_state().messages.len() > 10
+    });
+    let last = |rt: &Runtime<State>| rt.state.view_state().messages.last().unwrap().ts.clone();
+    for _ in 0..20 {
+        rt.wheel(600.0, 400.0, 400.0);
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(!whole_rows(&rt).contains(&last(&rt)), "scrolled up");
+
+    type_text(&mut rt, "hello there");
+    key(&mut rt, Key::Enter, Mods::NONE);
+    wait_for(&mut rt, "the sent message", |s| {
+        s.view_state().messages.last().is_some_and(|m| m.is_own)
+    });
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(
+        whole_rows(&rt).contains(&last(&rt)),
+        "the new message shows"
+    );
+}
+
 #[test]
 fn shift_enter_inserts_newline() {
     let mut rt = demo_runtime();

@@ -492,7 +492,7 @@ fn result(s: &State, r: &SearchRow, t: &Theme) -> El {
         .spans
         .iter()
         .map(|sp| (&sp.span, sp.highlights.as_slice()));
-    let body = col().children(messages::content(s, spans, false, true, t));
+    let body = col().children(messages::content(s, spans, false, true, false, t));
     let lead = avatar::tile(
         s,
         r.avatar.as_ref(),

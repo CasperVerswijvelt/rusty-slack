@@ -471,6 +471,8 @@ tokens! {
     presence_active: Tok::solid(0x007a5a, 0x177e56),
     /// Mention of someone else in a message: `link` at 15% (25% in dark).
     mention_tint: Tok { light: 0x1264a326, dark: 0x2ba5ce40 },
+    /// A mention chip on a row under the jump tint: the tint's yellow would swallow `mention_tint`.
+    mention_flash: Tok { light: 0x1264a340, dark: 0x2ba5ce66 },
     /// Focus ring, primary button.
     accent_blue: Tok::solid(0x1264a3, 0x0a77a7),
     /// "New" divider line and label: F `.p-threads_flexpane__separator_line__unread`, dark
@@ -504,11 +506,9 @@ tokens! {
     tile_bg: Tok::solid(0xf2f2f2, 0x2e3034),
     /// Message row under the pointer: F `surf-pry` over the pane.
     row_hover: Tok { light: 0x1d1c1d0f, dark: 0xf8f8f80f },
-    /// The tint of a message jumped to from a search: the editing row's yellow.
-    row_flash: Tok { light: 0xf2c74433, dark: 0xf2c74433 },
     /// The 4 px halo around a focused edit field: `accent_blue` at 30%.
     accent_halo: Tok { light: 0x1264a34d, dark: 0x0a77a74d },
-    /// Message row being edited: F yellow at 20%.
+    /// Message row being edited: F yellow at 20%. The tint of a message jumped to from a search.
     row_editing: Tok { light: 0xf2c74433, dark: 0xf2c74433 },
     /// Hover toolbar and menus: light white, dark the composer's fill.
     popup_bg: Tok::solid(0xffffff, 0x212428),

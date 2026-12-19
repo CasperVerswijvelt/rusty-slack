@@ -6,6 +6,9 @@
 use rune::{Env, ImageCache, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{DemoWorkspace, SendState, Source};
+use support::step;
+
+mod support;
 
 type Scene = fn(&mut Runtime<State>);
 
@@ -31,6 +34,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("search-result-hover", search_result_hover),
     ("jump-channel", jump_channel),
     ("jump-thread", jump_thread),
+    ("jump-mention", jump_mention),
     ("new-divider", new_divider),
     ("connecting-banner", connecting_banner),
     ("older-loaded", older_loaded),
@@ -67,7 +71,7 @@ const SCENES: &[(&str, Scene)] = &[
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
-const HELD: &[&str] = &["jump-channel", "jump-thread"];
+const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
@@ -88,6 +92,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "search-result-hover",
     "jump-channel",
     "jump-thread",
+    "jump-mention",
     "live-event",
     "thread-open",
     "thread-broadcast-checked",
@@ -337,16 +342,6 @@ fn result_keys(rt: &Runtime<State>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// One frame, then what the host does once it presented: runs the `after_presented` callbacks
-/// (the tint's fade waits for them).
-fn step(rt: &mut Runtime<State>, dt: f64) {
-    rt.frame(dt);
-    for id in rt.core_mut().take_after_presented() {
-        rt.core_mut()
-            .answer_after_presented(id, rune::PresentedOutcome::Presented(None));
-    }
-}
-
 /// Scrolls the results until the row `key` shows whole, then clicks it.
 fn click_result(rt: &mut Runtime<State>, key: &str) {
     for _ in 0..200 {
@@ -383,7 +378,7 @@ fn jump_channel(rt: &mut Runtime<State>) {
     }
     // The measured error of the centring, for the report of a scene run (`--nocapture`).
     let find = |f: &dyn Fn(&rune::ElementInfo) -> bool| rt.elements().into_iter().find(|e| f(e));
-    let list = find(&|e| e.key.as_deref() == Some("list") && e.path.contains("/channel-"));
+    let list = find(&|e| e.key.as_deref() == Some("message-list"));
     let tint = find(&|e| e.key.as_deref() == Some("flash"));
     if let (Some(list), Some(tint)) = (list, tint) {
         let mid = |r: [f32; 4]| r[1] + r[3] / 2.0;
@@ -392,6 +387,20 @@ fn jump_channel(rt: &mut Runtime<State>) {
             mid(tint.rect),
             mid(list.visible)
         );
+    }
+}
+
+/// A result with a mention clicked: the chip on the tinted row keeps a fill that shows.
+fn jump_mention(rt: &mut Runtime<State>) {
+    search_for(rt, "nice one");
+    let key = result_keys(rt).remove(0);
+    click_result(rt, &key);
+    wait(rt, "the window", |s| {
+        let v = s.view_state();
+        v.search.is_none() && v.highlight.is_some() && v.messages.len() > 10
+    });
+    for _ in 0..(HELD_AT * 60.0) as usize {
+        step(rt, 1.0 / 60.0);
     }
 }
 

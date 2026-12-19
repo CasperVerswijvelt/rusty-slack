@@ -3826,7 +3826,9 @@ fn jump_loads_window_around_ts_and_sets_highlight() {
         "{calls:?}"
     );
 
-    core.send(Command::ClearHighlight);
+    core.send(Command::HighlightSeen {
+        pane: HighlightPane::Channel,
+    });
     let v = wait_for(&core, &rx, |v| v.highlight.is_none());
     assert_eq!(shown(&v).len(), 50);
 }
@@ -3863,6 +3865,97 @@ fn jump_to_reply_opens_thread_with_highlight() {
     let t = v.thread.as_ref().unwrap();
     assert_eq!(t.root_ts, ts_at(50));
     assert_eq!(t.rows[1].ts, reply_ts);
+}
+
+/// A fake with a thread on message 50 holding one reply, `REPLY_TS`.
+fn threaded_fake(with_reply: bool) -> Fake {
+    let mut f = fake(AuthResult::Ok);
+    let mut all = history_of(100);
+    all[50].reply_count = 1;
+    all[50].thread_ts = Some(ts_at(50));
+    f.full.insert("C1".into(), all.clone());
+    let mut messages = vec![all[50].clone()];
+    if with_reply {
+        messages.push(Message {
+            thread_ts: Some(ts_at(50)),
+            ..api_msg(REPLY_TS, "U2", "the reply")
+        });
+    }
+    f.threads.insert(
+        ts_at(50),
+        vec![HistoryPage {
+            messages,
+            has_more: false,
+            next_cursor: None,
+        }],
+    );
+    f
+}
+
+const REPLY_TS: &str = "1700003030.000100";
+
+fn reply_jumped(core: &Core, rx: &Receiver<()>) -> Arc<ViewState> {
+    jump_to(core, "C1", REPLY_TS, Some(&ts_at(50)));
+    wait_for(core, rx, |v| {
+        window_loaded(v, "C1") && v.thread.as_ref().is_some_and(|t| t.rows.len() == 2)
+    })
+}
+
+#[test]
+fn close_thread_clears_thread_highlight() {
+    let (core, rx) = ready(threaded_fake(true));
+    let v = reply_jumped(&core, &rx);
+    assert_eq!(v.thread_highlight.as_deref(), Some(REPLY_TS));
+
+    core.send(Command::CloseThread);
+    let v = wait_for(&core, &rx, |v| v.thread.is_none());
+    assert_eq!(v.thread_highlight, None);
+    // Opening it again does not flash the reply.
+    core.send(Command::OpenThread {
+        channel: "C1".into(),
+        ts: ts_at(50),
+    });
+    let v = wait_for(&core, &rx, |v| {
+        v.thread.as_ref().is_some_and(|t| t.rows.len() == 2)
+    });
+    assert_eq!(v.thread_highlight, None);
+}
+
+#[test]
+fn highlight_seen_clears_only_that_pane() {
+    let (core, rx) = ready(threaded_fake(true));
+    reply_jumped(&core, &rx);
+
+    core.send(Command::HighlightSeen {
+        pane: HighlightPane::Thread,
+    });
+    let v = wait_for(&core, &rx, |v| v.thread_highlight.is_none());
+    assert_eq!(v.highlight, Some(("C1".into(), ts_at(50))));
+
+    core.send(Command::HighlightSeen {
+        pane: HighlightPane::Channel,
+    });
+    let v = wait_for(&core, &rx, |v| v.highlight.is_none());
+    assert_eq!(v.thread_highlight, None);
+}
+
+#[test]
+fn missing_parent_row_does_not_hold_thread_highlight() {
+    // The thread comes back without the reply: nothing can flash there.
+    let (core, rx) = ready(threaded_fake(false));
+    jump_to(&core, "C1", REPLY_TS, Some(&ts_at(50)));
+    let v = wait_for(&core, &rx, |v| {
+        window_loaded(v, "C1") && v.thread.as_ref().is_some_and(|t| !t.rows.is_empty())
+    });
+    assert_eq!(v.thread_highlight, None);
+    assert_eq!(v.highlight, Some(("C1".into(), ts_at(50))));
+
+    // A window without the message holds no highlight either.
+    jump_to(&core, "C1", "1700003000.000200", None);
+    let v = wait_for(&core, &rx, |v| {
+        window_loaded(v, "C1") && !v.messages.is_empty() && v.highlight.is_none()
+    });
+    assert_eq!(v.thread_highlight, None);
 }
 
 #[test]

@@ -215,6 +215,7 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - Look checks: demo snaps on the Mac only (headless); a fresh critique reviewer per visual round.
 
 ## Defaults (added)
+- T10 fixes: result rows use the message hover (`row_hover`). Alt: a stronger hover or a "Jump" affordance. Cost: one token.
 - T9 fixes: the result stamp follows the message clock (24-hour, "Dec 14th at 16:28"). Alt: a 12/24 preference read by both. Cost: a setting plus two call sites.
 - T9 fixes: the query field already draws at weight 400; the heavy look is white on purple, so no change. Alt: weight 300 (renders the same). Cost: none.
 - T8: the thread composer's bottom space is the typing line height (`TYPING_ROW_H`, 18.75 px) instead of the measured 9.6. Alt: a tighter line height that clips nothing. Cost: a few px less reply list height.
@@ -281,7 +282,7 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T9: the title bar's left stretch is keyed `title-drag` (the field covers the old click target in tests).
 - T10: Rune's `Tx::scroll_center_in_instant` mounts the virtual row from the list's estimates and places it again from its layout in the same frame, so the app only calls it when the list mounts (`on_mount`). Measured error against the list's centre: under 1 px (headless, demo). Alt: scroll to an offset computed from the estimate, then correct. Cost: our own correction code.
 - T10: a jumped list with newer messages does not stick to its end (`stick_bottom` off while `has_newer`), so a page landing below never moves the view; it sticks again at the latest. The next newer page is asked when the offset is within 400 px of the end (`LOAD_NEWER_DISTANCE`), once per last message. Alt: only at the very end. Cost: a visible wait.
-- T10: the tint is Slack's yellow at 20% (`row_flash`, the editing row's colour). It holds `HIGHLIGHT_HOLD` from `Motion::ENTRANCE` (375 ms) after its list mounted, so it is seen whole: Rune lands an animation inside a pane that is still opening at once. Then it fades over MEDIUM, and `ClearHighlight` is sent when every tint of the jump (channel row, and the thread reply) ended. Reduce Motion keeps the fade (an opacity change). Alt: start the hold at mount. Cost: a pane opening eats its hold.
+- T10: the tint is Slack's yellow at 20% (`row_editing`'s colour). It holds `HIGHLIGHT_HOLD` from `Motion::ENTRANCE` (375 ms) after its list mounted, so it is seen whole: Rune lands an animation inside a pane that is still opening at once. Then it fades over MEDIUM, and each pane sends `HighlightSeen` when its tint ended; core also drops a highlight its pane cannot show (thread closed or changed, row missing). Mention chips on a tinted row use `mention_flash`. Reduce Motion keeps the fade (an opacity change). Alt: start the hold at mount. Cost: a pane opening eats its hold.
 - T10: the hold starts from `after_presented` callbacks (the host answers them each frame; headless tests and scenes answer them by hand), not from a state change in the mounting frame, which Rune would draw already faded.
 - T10: a click on a result sends `JumpToMessage` then `CloseSearch`; the field keeps its text. A list that mounts again after its jump started (results opened and closed) ends the flash at once and is not centred again. Search results hover with `row_hover`.
 
