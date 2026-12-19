@@ -1,0 +1,247 @@
+//! The title bar search field, its hints and the results view. Headless, on demo data.
+
+use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use rusty_slack::ui::{self, State};
+use slack_core::{Command, DemoWorkspace, SearchStatus, Source};
+use std::time::{Duration, Instant};
+
+fn runtime() -> Runtime<State> {
+    let mut state = State::new(
+        None,
+        Some(Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        }),
+        chrono_tz::Tz::UTC,
+    );
+    state.record_commands();
+    let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
+    // What Rune's host does with a key nothing focused handled.
+    rt.on_key = Some(ui::on_key);
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
+    rt
+}
+
+fn press(rt: &mut Runtime<State>, key: Key, mods: Mods) {
+    rt.key(KeyEvent { key, mods });
+    rt.frame(1.0 / 60.0);
+}
+
+fn cmd(rt: &mut Runtime<State>, c: char) {
+    press(rt, Key::Command(c), Mods::CMD);
+}
+
+fn type_text(rt: &mut Runtime<State>, s: &str) {
+    press(rt, Key::Text(s.into()), Mods::NONE);
+}
+
+fn settle(rt: &mut Runtime<State>) {
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
+}
+
+fn has_key(rt: &Runtime<State>, k: &str) -> bool {
+    rt.elements()
+        .into_iter()
+        .any(|e| e.key.as_deref() == Some(k) && !e.exiting)
+}
+
+fn focused_key(rt: &Runtime<State>) -> Option<String> {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.focused)
+        .and_then(|e| e.key)
+}
+
+fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !done(&rt.state) {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(10));
+        rt.state.refresh();
+    }
+    rt.invalidate();
+    settle(rt);
+}
+
+fn searches(rt: &Runtime<State>) -> Vec<(String, u32)> {
+    rt.state
+        .sent_commands()
+        .iter()
+        .filter_map(|c| match c {
+            Command::Search { query, page } => Some((query.clone(), *page)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn rows(s: &State) -> usize {
+    s.view_state().search.as_ref().map_or(0, |v| v.rows.len())
+}
+
+fn done(s: &State) -> bool {
+    s.view_state()
+        .search
+        .as_ref()
+        .is_some_and(|v| v.status == SearchStatus::Done)
+}
+
+/// Cmd+G, the query typed, Enter, and the first page in.
+fn search_for(rt: &mut Runtime<State>, query: &str) {
+    cmd(rt, 'g');
+    type_text(rt, query);
+    press(rt, Key::Enter, Mods::NONE);
+    wait(rt, "results", done);
+}
+
+#[test]
+fn cmd_f_prefills_in_channel() {
+    let mut rt = runtime();
+    let title = rt.state.view_state().channel_title.clone();
+    assert!(title.starts_with('#'), "demo opens a channel: {title}");
+    cmd(&mut rt, 'f');
+    assert_eq!(rt.state.search_text(), format!("in:{title} "));
+    assert_eq!(focused_key(&rt).as_deref(), Some("search-field"));
+    // Cmd+G focuses it empty.
+    cmd(&mut rt, 'g');
+    assert_eq!(rt.state.search_text(), "");
+    assert_eq!(focused_key(&rt).as_deref(), Some("search-field"));
+}
+
+#[test]
+fn enter_runs_search_and_shows_results() {
+    let mut rt = runtime();
+    cmd(&mut rt, 'g');
+    assert!(has_key(&rt, "search-dropdown"), "hints on focus");
+    type_text(&mut rt, "the");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(searches(&rt), [("the".to_string(), 1)]);
+    wait(&mut rt, "results", done);
+    assert!(has_key(&rt, "search-pane"));
+    let first = rt.state.view_state().search.as_ref().unwrap().rows[0].clone();
+    assert!(has_key(&rt, &format!("{}-{}", first.channel_id, first.ts)));
+    assert!(!has_key(&rt, "search-dropdown"), "dropdown closed");
+    assert!(rows(&rt.state) > 0);
+}
+
+#[test]
+fn no_results_and_error_states() {
+    let mut rt = runtime();
+    search_for(&mut rt, "zzzqqqxxx");
+    assert_eq!(rows(&rt.state), 0);
+    let found = |rt: &Runtime<State>, t: &str| {
+        rt.elements()
+            .into_iter()
+            .any(|e| e.text.as_deref() == Some(t))
+    };
+    assert!(found(&rt, "No results"));
+    rt.state.edit_view(|v| {
+        let v = v.search.as_mut().unwrap();
+        v.status = SearchStatus::Error("Couldn't search. Try again.".into());
+        // A failed first page: nothing loaded.
+        v.page = 0;
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(found(&rt, "Couldn't search. Try again."));
+    // Try again asks for page 1 again (nothing loaded).
+    rt.click("search-retry");
+    assert_eq!(searches(&rt).last(), Some(&("zzzqqqxxx".to_string(), 1)));
+}
+
+#[test]
+fn modifier_hint_inserts_prefix() {
+    let mut rt = runtime();
+    cmd(&mut rt, 'g');
+    assert!(has_key(&rt, "search-hint-from:"));
+    rt.click("search-hint-from:");
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.search_text(), "from:");
+    assert!(rt.state.search_focused(), "the field keeps the focus");
+    // The next hints are people.
+    settle(&mut rt);
+    assert!(
+        rt.elements().into_iter().any(|e| e
+            .key
+            .as_deref()
+            .is_some_and(|k| k.starts_with("search-hint-from:@"))),
+        "people offered after from:"
+    );
+}
+
+#[test]
+fn results_page_appends_on_scroll_end() {
+    let mut rt = runtime();
+    search_for(&mut rt, "the");
+    let first = rows(&rt.state);
+    assert_eq!(first, 20, "a full page");
+    assert!(rt.state.view_state().search.as_ref().unwrap().has_more);
+    for _ in 0..200 {
+        rt.wheel(600.0, 400.0, -600.0);
+        rt.frame(1.0 / 60.0);
+        if searches(&rt).len() > 1 {
+            break;
+        }
+    }
+    assert_eq!(searches(&rt).last(), Some(&("the".to_string(), 2)));
+    wait(&mut rt, "page 2", |s| done(s) && rows(s) > first);
+    // Asked once for the page, however long the end shows.
+    assert_eq!(searches(&rt).iter().filter(|s| s.1 == 2).count(), 1);
+}
+
+#[test]
+fn sidebar_click_closes_results() {
+    let mut rt = runtime();
+    search_for(&mut rt, "the");
+    assert!(has_key(&rt, "search-pane"));
+    // Another conversation than the open one: click its sidebar row.
+    let open = rt.state.view_state().selected.clone();
+    let other = ["CDEMOGEN", "CDEMOENG"]
+        .into_iter()
+        .find(|id| Some(*id) != open.as_deref())
+        .unwrap();
+    rt.click(other);
+    wait(&mut rt, "results closed", |s| {
+        s.view_state().search.is_none() && s.view_state().selected.as_deref() == Some(other)
+    });
+    assert!(!has_key(&rt, "search-pane"));
+    assert!(has_key(&rt, "channel-header"));
+}
+
+#[test]
+fn esc_closes_results() {
+    let mut rt = runtime();
+    search_for(&mut rt, "the");
+    assert!(!rt.state.search_focused());
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert!(
+        rt.state
+            .sent_commands()
+            .iter()
+            .any(|c| matches!(c, Command::CloseSearch))
+    );
+    wait(&mut rt, "results closed", |s| {
+        s.view_state().search.is_none()
+    });
+    assert!(!has_key(&rt, "search-pane"));
+    assert!(has_key(&rt, "channel-header"));
+}
+
+#[test]
+fn esc_in_field_closes_dropdown_then_clears_then_leaves() {
+    let mut rt = runtime();
+    cmd(&mut rt, 'g');
+    type_text(&mut rt, "fr");
+    assert!(has_key(&rt, "search-dropdown"));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "search-dropdown"));
+    assert_eq!(rt.state.search_text(), "fr");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert_eq!(rt.state.search_text(), "");
+    assert!(rt.state.search_focused());
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert!(!rt.state.search_focused());
+}

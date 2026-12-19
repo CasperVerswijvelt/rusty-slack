@@ -92,7 +92,7 @@ fn cmd_k_works_with_nothing_focused() {
     let mut rt = demo_runtime();
     // What Rune's host does: the app's `on_key` sees every key nothing focused handled.
     rt.on_key = Some(ui::on_key);
-    rt.click("title-bar");
+    rt.click("title-drag");
     rt.frame(1.0 / 60.0);
     assert_eq!(focused_key(&rt), None, "nothing has focus");
     key(&mut rt, Key::Command('k'), Mods::CMD);
@@ -102,7 +102,7 @@ fn cmd_k_works_with_nothing_focused() {
         rt.frame(0.05);
     }
     assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
-    rt.click("title-bar");
+    rt.click("title-drag");
     key(&mut rt, Key::Command('='), Mods::CMD);
     assert_eq!(rt.state.zoom_percent(), 110);
 }

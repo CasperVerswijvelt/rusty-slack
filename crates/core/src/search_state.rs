@@ -36,8 +36,73 @@ pub struct SearchView {
     pub total: u32,
     /// Another page exists: [`crate::Command::Search`] with the next page appends it.
     pub has_more: bool,
+    /// The last page loaded, 0 before the first. The next page, and the retry of a failed
+    /// one, is `page + 1`.
+    pub page: u32,
     /// Loaded results, page order. Shared until they change.
     pub rows: Arc<Vec<SearchRow>>,
+}
+
+impl SearchView {
+    /// "1 result", "1,469 results".
+    pub fn count_label(&self) -> String {
+        match self.total {
+            1 => "1 result".into(),
+            n => format!("{} results", grouped(n)),
+        }
+    }
+
+    /// What the header says next to the query: "Searching…" before the first page, the count
+    /// once there is one, nothing after a failure.
+    pub fn header_label(&self) -> String {
+        match &self.status {
+            SearchStatus::Loading if self.page == 0 => "Searching\u{2026}".into(),
+            SearchStatus::Error(_) => String::new(),
+            _ => self.count_label(),
+        }
+    }
+
+    /// The footer under the last result while a page loads.
+    pub fn loading_more_label(&self) -> &'static str {
+        "Loading more\u{2026}"
+    }
+
+    /// The list shows its end (`at_end`) with more results out there and the next page not
+    /// asked for yet (`asked`, the page last asked for): ask for it. A failed page is not
+    /// asked again here; the retry button does.
+    pub fn wants_more(&self, at_end: bool, asked: Option<u32>) -> bool {
+        at_end && self.status == SearchStatus::Done && self.has_more && asked != Some(self.page + 1)
+    }
+}
+
+/// `n` with thousands separated by commas (en-US).
+fn grouped(n: u32) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// "Dec 14th at 16:28": the day with its ordinal, then the 24-hour time messages use.
+fn stamp<Tz: TimeZone>(t: &chrono::DateTime<Tz>) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    use chrono::Datelike;
+    let d = t.day();
+    let suffix = match (d % 10, d / 10) {
+        (_, 1) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{} {d}{suffix} at {}", t.format("%b"), t.format("%H:%M"))
 }
 
 /// One result.
@@ -51,10 +116,8 @@ pub struct SearchRow {
     pub ts: String,
     /// The thread of a reply; `None` for any other message.
     pub thread_ts: Option<String>,
-    /// "14:05".
-    pub time_label: String,
-    /// "December 14, 2026".
-    pub date_label: String,
+    /// "Dec 14th at 16:28".
+    pub stamp_label: String,
     pub spans: Vec<SearchSpan>,
 }
 
@@ -261,6 +324,7 @@ impl SearchState {
             status: self.status.clone(),
             total: self.total,
             has_more: self.has_more,
+            page: self.page,
             rows,
         }
     }
@@ -292,8 +356,7 @@ fn row(
             .map(MediaKey),
         ts: m.ts.clone(),
         thread_ts: m.thread_ts.clone().filter(|t| *t != m.ts),
-        time_label: local.format("%H:%M").to_string(),
-        date_label: local.format("%B %-d, %Y").to_string(),
+        stamp_label: stamp(&local),
         spans: spans(&m.text, names),
     }
 }
@@ -415,6 +478,75 @@ mod tests {
         assert_eq!(s[3].highlights, one(0, 6));
         assert!(matches!(&s[5].span, Span::UserMention { name, .. } if name == "Ann"));
         assert!(s[5].highlights.is_empty());
+    }
+
+    #[test]
+    fn counts_group_thousands() {
+        let v = |total| SearchView {
+            query: String::new(),
+            status: SearchStatus::Done,
+            total,
+            has_more: false,
+            page: 1,
+            rows: Arc::default(),
+        };
+        assert_eq!(v(1).count_label(), "1 result");
+        assert_eq!(v(42).count_label(), "42 results");
+        assert_eq!(v(1000).count_label(), "1,000 results");
+        assert_eq!(v(1469).count_label(), "1,469 results");
+        assert_eq!(v(1_234_567).count_label(), "1,234,567 results");
+    }
+
+    #[test]
+    fn header_says_what_is_going_on() {
+        let mut v = SearchView {
+            query: "x".into(),
+            status: SearchStatus::Loading,
+            total: 0,
+            has_more: false,
+            page: 0,
+            rows: Arc::default(),
+        };
+        assert_eq!(v.header_label(), "Searching\u{2026}");
+        v.page = 1;
+        v.total = 40;
+        assert_eq!(v.header_label(), "40 results");
+        v.status = SearchStatus::Error("no".into());
+        assert_eq!(v.header_label(), "");
+    }
+
+    #[test]
+    fn wants_more_asks_once_at_the_end() {
+        let mut v = SearchView {
+            query: "x".into(),
+            status: SearchStatus::Done,
+            total: 40,
+            has_more: true,
+            page: 1,
+            rows: Arc::default(),
+        };
+        assert!(v.wants_more(true, None));
+        assert!(!v.wants_more(false, None), "not at the end");
+        assert!(!v.wants_more(true, Some(2)), "page 2 already asked");
+        assert!(v.wants_more(true, Some(1)));
+        v.status = SearchStatus::Loading;
+        assert!(!v.wants_more(true, None));
+        v.status = SearchStatus::Error("no".into());
+        assert!(!v.wants_more(true, Some(1)), "retry is the button's");
+        v.status = SearchStatus::Done;
+        v.has_more = false;
+        assert!(!v.wants_more(true, None));
+    }
+
+    #[test]
+    fn stamp_is_short_with_ordinal_day() {
+        let t = |d: u32, h: u32| chrono::Utc.with_ymd_and_hms(2026, 12, d, h, 28, 0).unwrap();
+        assert_eq!(stamp(&t(14, 16)), "Dec 14th at 16:28");
+        assert_eq!(stamp(&t(1, 0)), "Dec 1st at 00:28");
+        assert_eq!(stamp(&t(2, 12)), "Dec 2nd at 12:28");
+        assert_eq!(stamp(&t(3, 9)), "Dec 3rd at 09:28");
+        assert_eq!(stamp(&t(11, 9)), "Dec 11th at 09:28");
+        assert_eq!(stamp(&t(22, 9)), "Dec 22nd at 09:28");
     }
 
     #[test]

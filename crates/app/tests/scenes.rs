@@ -21,6 +21,13 @@ const SCENES: &[(&str, Scene)] = &[
     ("sign-out-confirm", sign_out_confirm),
     ("rail-unread", rail_unread),
     ("presence-typing", presence_typing),
+    ("search-empty", |_| {}),
+    ("search-hints", search_hints),
+    ("search-hints-people", search_hints_people),
+    ("search-hints-empty", search_hints_empty),
+    ("search-results", |rt| search_for(rt, "deploy")),
+    ("search-none", |rt| search_for(rt, "zzzqqqxxx")),
+    ("search-error", search_error),
     ("new-divider", new_divider),
     ("connecting-banner", connecting_banner),
     ("older-loaded", older_loaded),
@@ -65,6 +72,13 @@ const WHOLE_WINDOW: &[&str] = &[
     "sign-out-confirm",
     "rail-unread",
     "presence-typing",
+    "search-empty",
+    "search-hints",
+    "search-hints-people",
+    "search-hints-empty",
+    "search-results",
+    "search-none",
+    "search-error",
     "live-event",
     "thread-open",
     "thread-broadcast-checked",
@@ -255,6 +269,51 @@ fn presence_typing(rt: &mut Runtime<State>) {
     for _ in 0..20 {
         rt.frame(0.05);
     }
+}
+
+/// Cmd+G, a word half typed: the dropdown lists the modifiers it starts and the people and
+/// channels it matches.
+fn search_hints(rt: &mut Runtime<State>) {
+    cmd(rt, 'g');
+    type_text(rt, "fr");
+}
+
+/// Cmd+G, `gr` typed: the dropdown lists the demo people it matches, with their avatars.
+fn search_hints_people(rt: &mut Runtime<State>) {
+    cmd(rt, 'g');
+    type_text(rt, "gr");
+}
+
+/// Cmd+G, nothing typed: the dropdown lists the modifiers.
+fn search_hints_empty(rt: &mut Runtime<State>) {
+    cmd(rt, 'g');
+}
+
+/// Cmd+G, `query` typed and run, the first page shown.
+fn search_for(rt: &mut Runtime<State>, query: &str) {
+    cmd(rt, 'g');
+    type_text(rt, query);
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::NONE,
+    });
+    rt.frame(1.0 / 60.0);
+    wait(rt, "search results", |s| {
+        s.view_state()
+            .search
+            .as_ref()
+            .is_some_and(|v| v.status == slack_core::SearchStatus::Done)
+    });
+}
+
+/// A search that failed (the demo cannot fail one).
+fn search_error(rt: &mut Runtime<State>) {
+    search_for(rt, "zzzqqqxxx");
+    rt.state.edit_view(|v| {
+        let s = v.search.as_mut().expect("a search");
+        s.status = slack_core::SearchStatus::Error("Couldn't search. Try again.".into());
+        s.page = 0;
+    });
 }
 
 /// Reactions on the last two messages: yours, someone else's and a custom emoji.

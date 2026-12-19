@@ -15,6 +15,7 @@ mod prefs;
 mod quick_switcher;
 mod rail;
 mod reactions;
+mod search;
 mod sidebar;
 mod signin;
 mod switcher;
@@ -122,6 +123,8 @@ pub struct WsUi {
     media: media::Media,
     /// The Cmd+K switcher, while open.
     jump: Option<quick_switcher::Jump>,
+    /// The title bar search field and the paging of its results.
+    search: search::SearchUi,
 }
 
 impl WsUi {
@@ -147,6 +150,7 @@ impl WsUi {
             older_asked: None,
             media: media::Media::new(cache),
             jump: None,
+            search: search::SearchUi::new(),
         }
     }
 }
@@ -456,6 +460,7 @@ impl State {
         self.view = view;
         self.report_read();
         self.load_older_if_needed();
+        self.search_view_taken();
     }
 
     /// An edit, menu, picker or confirm whose message left the rows (a delete by someone else)
@@ -1463,7 +1468,11 @@ fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if let Some(n) = number {
         return !s.modal_open() && s.rail_key(RailKey::Number(n));
     }
-    if ev.is_command('k') && !m.shift {
+    if ev.is_command('f') && !m.shift {
+        return s.focus_search(true);
+    } else if ev.is_command('g') && !m.shift {
+        return s.focus_search(false);
+    } else if ev.is_command('k') && !m.shift {
         s.open_switcher(tx);
     } else if ev.is_command(',') && !m.shift {
         s.open_prefs();
@@ -1529,7 +1538,7 @@ pub fn on_visibility(_: &mut State, visible: bool, tx: &mut Tx) {
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let m = ev.mods;
     if ev.key == Key::Escape && m == Mods::NONE {
-        return s.mark_read_on_esc();
+        return s.esc_closes_results() || s.mark_read_on_esc();
     }
     // Rune skips the window's key preview while nothing has focus: the global keys run here too.
     if hide_right_sidebar(s, ev) || global_keys(s, ev, tx) {
@@ -1559,7 +1568,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 fn main_window(s: &State, t: &Theme, dark: bool) -> El {
     let kit = Kit::neutral(dark);
-    let split = SplitView::new(messages::pane(s, t, composer::view(s, t)))
+    let main = search::pane(s, t).unwrap_or_else(|| messages::pane(s, t, composer::view(s, t)));
+    let split = SplitView::new(main)
         .sidebar(
             &s.sidebar,
             |s: &mut State| &mut s.sidebar,
@@ -1597,7 +1607,8 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
                 .w_full()
                 .h(TITLE_BAR_H)
                 .fill(t.frame)
-                .window_drag(),
+                .window_drag()
+                .children(search::title_bar_content(s, t)),
         )
         .child(
             row()
@@ -1621,6 +1632,7 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
             .chain(modal::delete_confirm(s, t))
             .chain(modal::sign_out_confirm(s, t))
             .chain(workspace_menu::popover(s, t))
+            .chain(search::dropdown(s, t))
             .chain(quick_switcher::modal(s, t))
             .chain(prefs::modal(s, t, dark)),
     )

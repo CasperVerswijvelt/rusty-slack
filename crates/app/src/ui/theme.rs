@@ -296,6 +296,50 @@ pub const REACTION_BAR_TOP: f32 = z(5.1);
 pub const REACTION_ADD_W: f32 = z(26.0);
 pub const REACTION_ADD_GLYPH: f32 = z(16.0);
 
+// Title bar search field ("Title bar") and its dropdown.
+pub const TITLE_SEARCH_X: f32 = z(228.5);
+pub const TITLE_SEARCH_W: f32 = z(296.0);
+pub const TITLE_SEARCH_H: f32 = z(22.0);
+pub const TITLE_SEARCH_TOP: f32 = z(5.0);
+/// Derived: the magnifier inside the field, and its inset.
+pub const TITLE_SEARCH_ICON: f32 = z(12.0);
+pub const TITLE_SEARCH_PAD: f32 = z(8.0);
+/// Derived: the dropdown's corner radius (8 in the plan) and its gap under the field.
+pub const SEARCH_DROPDOWN_RADIUS: f32 = z(8.0);
+pub const SEARCH_DROPDOWN_GAP: f32 = z(4.0);
+/// Derived: the gap between the magnifier and the text in the field.
+pub const SEARCH_FIELD_GAP: f32 = TITLE_SEARCH_PAD - z(2.0);
+/// Derived: a hint row's gap between its parts and its person's avatar tile.
+pub const SEARCH_HINT_GAP: f32 = z(8.0);
+pub const SEARCH_HINT_AVATAR: f32 = z(16.0);
+pub const SEARCH_HINT_AVATAR_RADIUS: f32 = z(3.0);
+/// Derived: the results header's gap, the close button and its glyph.
+pub const SEARCH_HEADER_GAP: f32 = z(10.0);
+pub const SEARCH_CLOSE: f32 = z(28.0);
+pub const SEARCH_CLOSE_RADIUS: f32 = z(6.0);
+pub const SEARCH_CLOSE_ICON: f32 = z(16.0);
+/// Derived: the line under the last result, and the gap in its error and retry parts.
+pub const SEARCH_FOOTER_H: f32 = z(40.0);
+pub const SEARCH_RETRY_PAD_X: f32 = z(8.0);
+pub const SEARCH_RETRY_PAD_Y: f32 = z(2.0);
+pub const SEARCH_RETRY_RADIUS: f32 = z(4.0);
+pub const SEARCH_RETRY_BORDER: f32 = 1.0;
+/// Derived: a result row's padding, the gap between its lines, its where-line, and the gap in it.
+pub const SEARCH_ROW_PAD_TOP: f32 = z(8.0);
+pub const SEARCH_ROW_PAD_BOTTOM: f32 = z(6.0);
+pub const SEARCH_ROW_GAP: f32 = z(4.0);
+pub const SEARCH_PLACE_H: f32 = z(14.0);
+pub const SEARCH_PLACE_GAP: f32 = z(6.0);
+/// Derived: a result row's height estimate for the virtual list: the where-line, the author
+/// line and about a line and a half of text.
+pub const SEARCH_ROW_H: f32 = SEARCH_ROW_PAD_TOP
+    + SEARCH_PLACE_H
+    + SEARCH_ROW_GAP
+    + BODY_LINE_H * 2.5
+    + SEARCH_ROW_PAD_BOTTOM;
+/// Derived: the corner radius of a search hit's tint.
+pub const SEARCH_HIT_RADIUS: f32 = 2.0;
+
 // Emoji picker popover ("Emoji picker popover").
 pub const PICKER_W: f32 = z(288.8);
 pub const PICKER_H: f32 = z(326.4);
@@ -498,6 +542,14 @@ tokens! {
     hover_accent: Tok { light: 0x122a5921, dark: 0xd8eef614 },
     /// Hover overlay on a rail item: white at 15% (derived, unpublished).
     hover_rail: Tok { light: 0xffffff26, dark: 0xffffff26 },
+    /// Title bar search field at rest: measured (`slack-ui.md`, "Title bar search fill").
+    title_search_bg: Tok::solid(0x6e5967, 0x665862),
+    /// Its text and magnifier at rest.
+    title_search_text: Tok::solid(0xffffff, 0xffffff),
+    /// Its placeholder at rest: white at 70% (derived).
+    title_search_hint: Tok { light: 0xffffffb3, dark: 0xffffffb3 },
+    /// A search hit in a result: Slack yellow (`row_editing`'s colour) at 40%, 25% in dark.
+    search_hit: Tok { light: 0xf2c74466, dark: 0xf2c74440 },
 }
 
 impl Theme {

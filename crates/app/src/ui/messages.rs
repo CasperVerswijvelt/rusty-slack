@@ -17,6 +17,7 @@ use rune::{
 };
 use slack_core::{Command, MessageRow, SendState, Span, Status, ViewState, initial, reply_label};
 use std::borrow::Cow;
+use std::ops::Range;
 use std::time::Duration;
 
 const PLACEHOLDER_ROWS: usize = 8;
@@ -243,7 +244,7 @@ fn body_content(v: &ViewState, t: &Theme) -> (&'static str, El) {
     ("list", list)
 }
 
-fn placeholders(t: &Theme) -> El {
+pub(super) fn placeholders(t: &Theme) -> El {
     let bar = |w: f32| el().w(w).h(z(9.0)).radius(z(4.0)).fill(t.divider);
     col()
         .w_full()
@@ -324,7 +325,16 @@ pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
         .filter(|e| e.pane == pane && e.ts == m.ts);
     let body = match editing {
         Some(e) => fade_through("edit", edit_box(e, m.show_header, t)),
-        None => fade_through("view", col().children(content(s, m, t))),
+        None => fade_through(
+            "view",
+            col().children(content(
+                s,
+                m.spans.iter().map(|sp| (sp, NO_HITS)),
+                m.edited,
+                false,
+                t,
+            )),
+        ),
     };
     text_col = text_col.child(body.w_full());
     text_col = text_col.children(files::files(s, m, t, pane));
@@ -599,15 +609,51 @@ impl Inline {
     }
 }
 
-/// Inline spans as `rich()` text; a code block ends the run and is a box of its own.
-fn content(s: &State, m: &MessageRow, t: &Theme) -> Vec<El> {
+/// No highlighted ranges: a message in the channel.
+const NO_HITS: &[Range<usize>] = &[];
+
+/// Pushes `text` with `base` applied; each of `hits` (byte ranges of `text`) is also bold on the
+/// search tint.
+fn push_hits(
+    cur: &mut Inline,
+    text: &str,
+    hits: &[Range<usize>],
+    t: &Theme,
+    base: impl Fn(Run) -> Run,
+) {
+    let bg = t.search_hit;
+    let mut at = 0;
+    for h in hits {
+        let (a, b) = (h.start.max(at), h.end.min(text.len()));
+        if a >= b || !text.is_char_boundary(a) || !text.is_char_boundary(b) {
+            continue;
+        }
+        cur.push(&text[at..a], &base);
+        cur.push(&text[a..b], |r| {
+            base(r).weight(700.0).bg(bg, SEARCH_HIT_RADIUS)
+        });
+        at = b;
+    }
+    cur.push(&text[at..], &base);
+}
+
+/// Inline spans as `rich()` text; a code block ends the run and is a box of its own. Each span
+/// comes with the byte ranges of its text to highlight (a search result), else none. In a search
+/// result (`in_search`) yellow means a hit: mentions take the link tint only.
+pub(super) fn content<'a>(
+    s: &State,
+    spans: impl Iterator<Item = (&'a Span, &'a [Range<usize>])>,
+    edited: bool,
+    in_search: bool,
+    t: &Theme,
+) -> Vec<El> {
     let mut out = Vec::new();
     let mut cur = Inline::default();
-    for span in &m.spans {
+    for (span, hits) in spans {
         match span {
             Span::Text { text, style } => {
-                let (t, style) = (*t, *style);
-                cur.push(text, |mut r| {
+                let (th, style) = (*t, *style);
+                push_hits(&mut cur, text, hits, t, |mut r| {
                     if style.bold {
                         r = r.weight(700.0);
                     }
@@ -615,17 +661,26 @@ fn content(s: &State, m: &MessageRow, t: &Theme) -> Vec<El> {
                         r = r.italic();
                     }
                     if style.code {
-                        r = r.mono().color(t.danger).bg(t.divider, 2.0);
+                        r = r.mono().color(th.danger).bg(th.divider, 2.0);
                     }
                     // Rune spans have no strike-through: dim the text instead.
                     if style.strike {
-                        r = r.color(t.text_tertiary);
+                        r = r.color(th.text_tertiary);
                     }
                     r
                 });
             }
             Span::CodeBlock(code) => {
                 cur.flush(t, &mut out);
+                let code = code.trim_end_matches('\n');
+                let font = TextStyle::new(BODY_FONT * 0.92, 400.0).mono();
+                let body = if hits.is_empty() {
+                    text(code.to_string())
+                } else {
+                    let mut runs = Inline::default();
+                    push_hits(&mut runs, code, hits, t, |r| r);
+                    rich(runs.text, runs.runs)
+                };
                 out.push(
                     col()
                         .w_full()
@@ -635,18 +690,13 @@ fn content(s: &State, m: &MessageRow, t: &Theme) -> Vec<El> {
                         .radius(z(4.0))
                         .fill(t.pane_bg_raised)
                         .border(1.0, t.divider)
-                        .child(
-                            text(code.trim_end_matches('\n').to_string())
-                                .font(TextStyle::new(BODY_FONT * 0.92, 400.0).mono())
-                                .color(t.text_body)
-                                .selectable(true),
-                        ),
+                        .child(body.font(font).color(t.text_body).selectable(true)),
                 );
             }
             Span::Link { url, text } => {
                 let c = t.link;
                 let start = cur.text.len();
-                cur.push(text, |r| r.color(c));
+                push_hits(&mut cur, text, hits, t, |r| r.color(c));
                 let end = cur.text.len();
                 cur.links.push(
                     Link::new(start..end, url.clone())
@@ -656,7 +706,7 @@ fn content(s: &State, m: &MessageRow, t: &Theme) -> Vec<El> {
             }
             // Yours keeps the yellow highlight; anyone else's gets the link tint.
             Span::UserMention { name, is_self, .. } => {
-                let bg = if *is_self {
+                let bg = if *is_self && !in_search {
                     t.highlight_yellow
                 } else {
                     t.mention_tint
@@ -664,7 +714,12 @@ fn content(s: &State, m: &MessageRow, t: &Theme) -> Vec<El> {
                 mention(&mut cur, format!("@{name}"), bg, t)
             }
             Span::Broadcast { name } => {
-                mention(&mut cur, format!("@{name}"), t.highlight_yellow, t)
+                let bg = if in_search {
+                    t.mention_tint
+                } else {
+                    t.highlight_yellow
+                };
+                mention(&mut cur, format!("@{name}"), bg, t)
             }
             Span::ChannelMention { name, .. } => {
                 mention(&mut cur, format!("#{name}"), t.mention_tint, t)
@@ -684,7 +739,7 @@ fn content(s: &State, m: &MessageRow, t: &Theme) -> Vec<El> {
             },
         }
     }
-    if m.edited {
+    if edited {
         let c = t.text_tertiary;
         cur.push(" (edited)", |r| r.color(c).size(SECONDARY_FONT));
     }
