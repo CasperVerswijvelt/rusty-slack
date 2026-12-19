@@ -264,3 +264,4 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T2 B then fixed (round 2 A); CI green on macOS, Windows, Linux in run 50427329285 (before the fix wave); issue #19 filed
 - Phase 3 review: drafts typed during a slow first sync can be lost on quit (`flush_drafts` gives up after `FLUSH_WAIT`). Filed as #19.
 - T7b visual critique 1 major (active tile badge), fixed; round 2 A
+- T7c B (docs major), fixed; T7 landed
