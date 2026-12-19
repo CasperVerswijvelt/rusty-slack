@@ -7,35 +7,69 @@ use super::{
     switcher::{fade_through, fade_through_slot},
     theme::{Theme, z},
 };
-use rune::{El, TextStyle, col, row, text};
+use rune::{El, TextStyle, Tx, col, row, text};
 use slack_auth::{
     Error, KeychainStore, SessionStore, StoredSession, helper_path, run_signin_helper,
 };
-use slack_core::{Source, Status};
+use slack_core::Status;
 
 impl State {
-    /// Runs the helper off the UI thread, saves the sessions, then starts `Core` on the first team.
+    /// Runs the helper off the UI thread, saves the sessions, then starts a workspace for each
+    /// team (one that is already on the rail is replaced). The first team becomes the active one.
     pub(super) fn sign_in(&mut self) {
         self.signin = Signin::Running;
+        self.signin_failed = false;
         let Some(app) = self.app.clone() else { return };
         std::thread::spawn(move || {
             let result = run_signin_helper(&helper_path()).and_then(save_sessions);
             // The result arrives unprompted, so the note asks for its fade (`Tx::animated`).
             app.update(move |s, tx| match result {
-                Ok(first) => {
+                Ok(teams) => {
                     s.signin = Signin::Idle;
-                    s.start_core(Source::Session(first), crate::system_tz(), None);
+                    s.start_saved(&teams);
                 }
                 Err(Error::Cancelled) => {
                     s.signin = Signin::Cancelled;
-                    tx.animated();
+                    s.signin_ended(tx);
                 }
                 Err(e) => {
                     s.signin = Signin::Failed(failure_text(&e));
-                    tx.animated();
+                    s.signin_ended(tx);
                 }
             });
         });
+    }
+
+    /// A helper run failed or was cancelled. Over the main view it shows as a banner, and the
+    /// sign-in screen's own note is cleared so it does not turn up stale later.
+    fn signin_ended(&mut self, tx: &mut Tx) {
+        if !self.shows_signin() {
+            self.signin = Signin::Idle;
+            self.signin_failed = true;
+        }
+        tx.animated();
+    }
+
+    /// The "+" and "Sign in again": the same helper run as the sign-in screen's button.
+    pub(super) fn add_workspace(&mut self) {
+        if self.can_add_workspace() {
+            self.sign_in();
+        }
+    }
+
+    /// Starts the workspaces of `teams`, whose sessions the helper just saved.
+    fn start_saved(&mut self, teams: &[String]) {
+        let store = match KeychainStore::new() {
+            Ok(store) => store,
+            Err(e) => {
+                self.signin = Signin::Failed(failure_text(&e));
+                return;
+            }
+        };
+        let dir = store.data_dir().to_path_buf();
+        for team in teams.iter().rev() {
+            self.add_session(team, dir.clone(), store.clone(), crate::system_tz());
+        }
     }
 }
 
@@ -48,13 +82,17 @@ fn failure_text(e: &Error) -> String {
     }
 }
 
-/// Saves every session and returns the first. Errors never contain a token or cookie.
-fn save_sessions(sessions: Vec<StoredSession>) -> slack_auth::Result<StoredSession> {
+/// Saves every session and returns the team ids, the first one the helper listed first. Errors
+/// never contain a token or cookie.
+fn save_sessions(sessions: Vec<StoredSession>) -> slack_auth::Result<Vec<String>> {
     let store = KeychainStore::new()?;
     for s in &sessions {
         store.save(s)?;
     }
-    sessions.into_iter().next().ok_or(Error::Cancelled)
+    match sessions.is_empty() {
+        true => Err(Error::Cancelled),
+        false => Ok(sessions.into_iter().map(|s| s.team_id).collect()),
+    }
 }
 
 pub(super) fn screen(s: &State, t: &Theme) -> El {

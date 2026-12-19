@@ -125,7 +125,6 @@ fn disabled_control_ignores_press() {
         rt.state.view_state().channel_title.clone(),
     );
     rt.click("rail-DMs");
-    rt.click("workspace-tile");
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
     let after = (

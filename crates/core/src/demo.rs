@@ -527,7 +527,7 @@ pub(crate) fn fill(store: &Store, data: &Data) -> slack_store::Result<()> {
     store.put_workspace(&WorkspaceRecord {
         team_id: p.team_id.into(),
         team_name: p.name.into(),
-        team_url: String::new(),
+        team_url: format!("https://{}.slack.com/", p.team_id.to_lowercase()),
         self_user_id: p.self_id().into(),
         icon_url: Some(p.icon()),
     })?;

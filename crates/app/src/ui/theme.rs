@@ -39,6 +39,25 @@ pub const RAIL_TILE_RADIUS: f32 = z(8.0);
 pub const RAIL_ITEM_PITCH: f32 = z(54.4);
 /// "Workspace rail", Label: about 9 pt.
 pub const RAIL_LABEL_FONT: f32 = z(9.0);
+/// "Workspace rail", Workspace tile: x 13.5.
+pub const RAIL_TILE_X: f32 = z(13.5);
+/// "Workspace rail", Workspace tile: first top at y 38.5, below the 32 title bar.
+pub const RAIL_TILES_TOP: f32 = z(38.5) - TITLE_BAR_H;
+/// Derived: tile pitch 38 (29 tall plus 9). Slack's multi-workspace rail was not measured.
+pub const RAIL_TILE_PITCH: f32 = z(38.0);
+/// Active tile ring: its distance outside the tile, corner radius and line width.
+pub const RAIL_RING_GAP: f32 = z(2.0);
+pub const RAIL_RING_RADIUS: f32 = z(10.0);
+pub const RAIL_RING_W: f32 = z(1.5);
+/// Derived: the unread dot is 8 across, its rail-coloured ring 2 wide outside it.
+pub const RAIL_DOT: f32 = z(8.0);
+pub const RAIL_DOT_RING: f32 = z(2.0);
+/// "Workspace rail", Count badge: 12 wide x 13 tall, 8 pt bold digit.
+pub const RAIL_BADGE_W: f32 = z(12.0);
+pub const RAIL_BADGE_H: f32 = z(13.0);
+pub const RAIL_BADGE_FONT: f32 = z(8.0);
+/// Derived: how far the dot and badge reach past the tile's top right corner.
+pub const RAIL_BADGE_OUT: f32 = z(4.0);
 
 // Sidebar.
 /// "Sidebar", Inner margin: 6.5 left and right inside the card.
@@ -238,6 +257,8 @@ pub const MENU_ITEM_H: f32 = z(24.0);
 pub const MENU_ITEM_PAD_X: f32 = z(10.0);
 pub const MENU_ITEM_RADIUS: f32 = z(4.0);
 pub const MENU_GAP: f32 = z(4.0);
+/// The workspace menu: wide enough for "Sign out of <name>" (derived).
+pub const WORKSPACE_MENU_MIN_W: f32 = z(220.0);
 
 // Delete confirm ("Delete confirm modal").
 pub const MODAL_W: f32 = z(416.0);

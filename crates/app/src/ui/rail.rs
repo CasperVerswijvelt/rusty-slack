@@ -1,40 +1,177 @@
-//! The workspace rail: workspace tile, then Home, DMs, Activity, Files and More.
+//! The workspace rail: a tile per workspace and the "+" add tile, then Home, DMs, Activity, Files
+//! and More.
 
 use super::{
+    State,
     clickable::{DISABLED, clickable},
     icons,
     theme::*,
 };
-use rune::{Color, El, Icon, TextStyle, col, el, icon, text};
-use slack_core::{ViewState, initial};
+use rune::{Color, El, Icon, Image, ScrollSpec, SurfaceFit, TextStyle, col, el, icon, row, text};
+use slack_core::{ViewState, count_label, initial, tile_badge};
 
-pub(super) fn view(v: &ViewState, t: &Theme) -> El {
-    let tile = col()
-        .key("workspace-tile")
-        .w(RAIL_TILE_W)
-        .h(RAIL_TILE_H)
-        .radius(RAIL_TILE_RADIUS)
-        .border(1.0, t.rail_selected_tile)
-        .center()
-        .child(
-            text(initial(&v.workspace_name))
-                .font(TextStyle::new(RAIL_LABEL_FONT * 1.6, 700.0))
-                .color(t.sidebar_selected_text),
-        );
-    // Nothing behind it yet (a workspace switcher comes later).
-    let tile = clickable(tile, t.hover_rail, DISABLED);
+/// What one workspace tile draws, built from that workspace's view.
+pub(super) struct TileData {
+    pub team_id: String,
+    pub name: String,
+    pub icon: Option<Image>,
+    /// The white dot: an unread conversation that is not muted.
+    pub unread: bool,
+    /// The red count, which wins over the dot.
+    pub mentions: u32,
+    /// Slack ended this workspace's session: the tile is dimmed.
+    pub signed_out: bool,
+}
+
+impl TileData {
+    pub(super) fn new(v: &ViewState, icon: Option<Image>, active: bool) -> TileData {
+        let badge = tile_badge(v.rail_badge(), active);
+        TileData {
+            team_id: v.team_id.clone(),
+            name: v.workspace_name.clone(),
+            icon,
+            unread: badge.unread,
+            mentions: badge.mentions,
+            signed_out: v.status.session_ended(),
+        }
+    }
+}
+
+/// Key of workspace `team`'s tile: the menu anchors to it.
+pub(super) fn tile_key(team: &str) -> String {
+    format!("workspace-tile-{team}")
+}
+
+pub(super) fn view(tiles: &[TileData], active: usize, can_add: bool, t: &Theme) -> El {
+    // The tiles scroll when there are too many for the rail; Home and the items stay in place.
+    let mut stack = col()
+        .key("rail-tiles")
+        .w_full()
+        .min_h(0.0)
+        .shrink()
+        .scroll(ScrollSpec::default())
+        .pl(RAIL_TILE_X)
+        .pt(RAIL_TILES_TOP)
+        .pb(z(6.0))
+        .gap(RAIL_TILE_PITCH - RAIL_TILE_H)
+        .items_start();
+    for (i, tile) in tiles.iter().enumerate() {
+        stack = stack.child(workspace_tile(i, tile, i == active, t));
+    }
+    stack = stack.child(add_tile(can_add, t));
     col()
         .key("rail")
         .w(RAIL_W)
         .h_full()
         .fill(t.frame)
         .items_start()
-        .child(col().w_full().h(RAIL_ITEM_PITCH).center().child(tile))
+        .child(stack)
         .child(item(t, "Home", &icons::HOME, true))
         .child(item(t, "DMs", &icons::DMS, false))
         .child(item(t, "Activity", &icons::ACTIVITY, false))
         .child(item(t, "Files", &icons::FILES, false))
         .child(item(t, "More", &icons::MORE, false))
+}
+
+/// One workspace: its icon (or initial), the ring when active, then the dot or count (not on the
+/// active one). A press on
+/// another workspace switches to it; on the active one it opens the workspace menu.
+fn workspace_tile(i: usize, tile: &TileData, active: bool, t: &Theme) -> El {
+    let mut face = el()
+        .key(format!("tile-face-{}", tile.team_id))
+        .w(RAIL_TILE_W)
+        .h(RAIL_TILE_H)
+        .radius(RAIL_TILE_RADIUS)
+        .center();
+    face = match &tile.icon {
+        Some(img) => face.pixels_fit(img.pixels(), SurfaceFit::Fill),
+        None => face.fill(t.rail_selected_tile).child(
+            text(initial(&tile.name))
+                .font(TextStyle::new(RAIL_LABEL_FONT * 1.6, 700.0))
+                .color(t.sidebar_selected_text),
+        ),
+    };
+    if tile.signed_out {
+        face = face.opacity(DISABLED_OPACITY);
+    }
+    let mut outer = el()
+        .key(tile_key(&tile.team_id))
+        .role("button")
+        .label(tile.name.clone())
+        .w(RAIL_TILE_W)
+        .h(RAIL_TILE_H)
+        .radius(RAIL_TILE_RADIUS)
+        .child(face);
+    if active {
+        outer = outer.child(
+            // Outside the tile, so it shows on initial tiles too.
+            el().key(format!("tile-ring-{}", tile.team_id))
+                .absolute(-RAIL_RING_GAP, -RAIL_RING_GAP)
+                .w(RAIL_TILE_W + 2.0 * RAIL_RING_GAP)
+                .h(RAIL_TILE_H + 2.0 * RAIL_RING_GAP)
+                .radius(RAIL_RING_RADIUS)
+                .border(RAIL_RING_W, t.sidebar_selected_text.alpha(0.6)),
+        );
+    }
+    if tile.mentions > 0 {
+        outer = outer.child(count_badge(&tile.team_id, tile.mentions, t));
+    } else if tile.unread {
+        outer = outer.child(unread_dot(&tile.team_id, t));
+    }
+    clickable(
+        outer,
+        t.hover_rail,
+        Some(move |s: &mut State| s.tile_pressed(i)),
+    )
+}
+
+/// The white dot at the tile's top right, ringed in the rail colour.
+fn unread_dot(team: &str, t: &Theme) -> El {
+    let size = RAIL_DOT + 2.0 * RAIL_DOT_RING;
+    el().key(format!("rail-dot-{team}"))
+        .pin(None, Some(-RAIL_BADGE_OUT), Some(-RAIL_BADGE_OUT), None)
+        .size(size, size)
+        .radius(size / 2.0)
+        .fill(t.frame)
+        .center()
+        .child(
+            el().size(RAIL_DOT, RAIL_DOT)
+                .radius(RAIL_DOT / 2.0)
+                .fill(Color::WHITE),
+        )
+}
+
+/// The red mention count at the tile's top right.
+fn count_badge(team: &str, mentions: u32, t: &Theme) -> El {
+    row()
+        .key(format!("rail-badge-{team}"))
+        .pin(None, Some(-RAIL_BADGE_OUT), Some(-RAIL_BADGE_OUT), None)
+        .min_w(RAIL_BADGE_W)
+        .h(RAIL_BADGE_H)
+        .px(z(3.0))
+        .radius(RAIL_BADGE_H / 2.0)
+        .fill(t.danger)
+        .center()
+        .child(
+            text(count_label(mentions))
+                .font(TextStyle::new(RAIL_BADGE_FONT, 700.0))
+                .color(Color::WHITE),
+        )
+}
+
+/// The "+" under the last tile: adds a workspace through the sign-in helper.
+fn add_tile(can_add: bool, t: &Theme) -> El {
+    let tile = el()
+        .key("rail-add")
+        .role("button")
+        .label("Add a workspace")
+        .w(RAIL_TILE_W)
+        .h(RAIL_TILE_H)
+        .radius(RAIL_TILE_RADIUS)
+        .center()
+        .child(icon(&icons::PLUS, RAIL_LABEL_FONT * 1.7).color(t.sidebar_selected_text));
+    let action = can_add.then_some(|s: &mut State| s.add_workspace());
+    clickable(tile, t.hover_rail, action)
 }
 
 /// Home is the current view, so it has nothing to press. The others are not built yet: disabled.
@@ -63,4 +200,45 @@ fn item(t: &Theme, label: &'static str, glyph: &'static Icon, selected: bool) ->
         .gap(2.0)
         .child(tile)
         .child(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Runtime};
+
+    fn tiles(n: usize) -> Vec<TileData> {
+        (0..n)
+            .map(|i| TileData {
+                team_id: format!("T{i}"),
+                name: format!("Team {i}"),
+                icon: None,
+                unread: false,
+                mentions: 0,
+                signed_out: false,
+            })
+            .collect()
+    }
+
+    /// With many workspaces the tiles scroll: Home and the items below stay inside the window.
+    #[test]
+    fn many_tiles_scroll_and_keep_the_items_reachable() {
+        let height = 600.0;
+        let mut rt = Runtime::new(
+            tiles(9),
+            |tiles: &Vec<TileData>, _| view(tiles, 0, true, &Theme::new(false)),
+            (200.0, height),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.frame(1.0 / 60.0);
+        for label in ["Home", "More"] {
+            let e = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(&format!("rail-{label}")))
+                .expect("item");
+            assert!(e.rect[1] + e.rect[3] <= height + 0.5, "{label} is in view");
+        }
+    }
 }

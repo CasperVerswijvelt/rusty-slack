@@ -174,6 +174,13 @@ pub enum Status {
     Error(String),
 }
 
+impl Status {
+    /// Slack ended the session (the user did not sign out).
+    pub fn session_ended(&self) -> bool {
+        *self == Status::SignedOut { by_user: false }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ViewState {
     pub status: Status,
@@ -181,6 +188,8 @@ pub struct ViewState {
     /// while unknown.
     pub team_id: String,
     pub workspace_name: String,
+    /// The workspace address without scheme and slash (`acme.slack.com`); empty while unknown.
+    pub workspace_url: String,
     /// The team icon, for the rail; `None` draws the initial.
     pub workspace_icon: Option<MediaKey>,
     pub sections: Vec<SidebarSection>,
@@ -807,6 +816,7 @@ fn load_cache(store: &Store) -> Model {
     let mut m = Model::default();
     if let Ok(Some(ws)) = store.workspace() {
         m.workspace_name = ws.team_name;
+        m.workspace_url = ws.team_url;
         m.self_id = Some(ws.self_user_id).filter(|id| !id.is_empty());
         m.team_id = Some(ws.team_id).filter(|id| !id.is_empty());
         m.workspace_icon = ws.icon_url;
@@ -1560,7 +1570,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     keep_last_read(&mut convs, &ctx.model.lock().unwrap().convs);
     let icon = boot.team.icon.clone().map(drop_token);
     let me = user_record(boot.self_user.clone());
-    {
+    let team_url = {
         let store = ctx.store.lock().unwrap();
         let team_url = match accepted {
             Some(_) => auth.url.to_string(),
@@ -1569,16 +1579,18 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         store.put_workspace(&WorkspaceRecord {
             team_id: auth.team_id.clone(),
             team_name: auth.team.clone(),
-            team_url,
+            team_url: team_url.clone(),
             self_user_id: auth.user_id.clone(),
             icon_url: icon.clone(),
         })?;
         store.replace_conversations(&convs)?;
-    }
+        team_url
+    };
     let peers = peers(&convs).into_iter().collect();
     let muted = {
         let mut m = ctx.model.lock().unwrap();
         m.workspace_name = auth.team;
+        m.workspace_url = team_url;
         m.self_id = Some(auth.user_id);
         m.team_id = Some(auth.team_id);
         m.workspace_icon = icon;

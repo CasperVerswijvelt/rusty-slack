@@ -22,6 +22,8 @@ const RECENT_POSTS: usize = 64;
 #[derive(Default)]
 pub(crate) struct Model {
     pub workspace_name: String,
+    /// The team url as Slack gave it (`https://acme.slack.com/`); empty while unknown.
+    pub workspace_url: String,
     pub status: Status,
     pub convs: Vec<ConversationRecord>,
     pub users: Users,
@@ -317,6 +319,7 @@ impl Model {
             status: self.status.clone(),
             team_id: self.team_key(),
             workspace_name: self.workspace_name.clone(),
+            workspace_url: crate::workspaces::url_host(&self.workspace_url),
             workspace_icon: self.workspace_icon.clone().map(MediaKey),
             sections,
             selected: self.selected.clone(),

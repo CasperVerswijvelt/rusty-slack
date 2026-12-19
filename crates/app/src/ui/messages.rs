@@ -47,6 +47,17 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
         )
         .child(el().w_full().h(HAIRLINE).fill(t.divider));
     let banner = match &v.status {
+        _ if s.signin_failed => Some((
+            "banner-signin",
+            banner(
+                "banner-signin",
+                "Couldn't sign in. Try again.",
+                t.danger,
+                t.sidebar_selected_text,
+                Some(("Dismiss", |s: &mut State| s.signin_failed = false)),
+                t,
+            ),
+        )),
         Status::Offline => Some((
             "banner-offline",
             banner(
@@ -54,7 +65,7 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
                 "Offline, showing cached messages",
                 t.highlight_yellow,
                 t.text_body,
-                true,
+                RETRY,
                 t,
             ),
         )),
@@ -65,7 +76,7 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
                 msg,
                 t.danger,
                 t.sidebar_selected_text,
-                true,
+                RETRY,
                 t,
             ),
         )),
@@ -77,7 +88,7 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
                 "Connecting to Slack",
                 t.highlight_yellow,
                 t.text_body,
-                false,
+                None,
                 t,
             ),
         )),
@@ -104,7 +115,19 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
     c.children(composer)
 }
 
-fn banner(key: &'static str, msg: &str, fill: Color, color: Color, retry: bool, t: &Theme) -> El {
+/// A banner's button: its label and what it does.
+type BannerButton = Option<(&'static str, fn(&mut State))>;
+
+const RETRY: BannerButton = Some(("Try again", |s| s.retry()));
+
+fn banner(
+    key: &'static str,
+    msg: &str,
+    fill: Color,
+    color: Color,
+    button: BannerButton,
+    t: &Theme,
+) -> El {
     let font = TextStyle::new(SECONDARY_FONT, 400.0);
     let bar = row()
         .key(key)
@@ -115,9 +138,9 @@ fn banner(key: &'static str, msg: &str, fill: Color, color: Color, retry: bool, 
         .center_y()
         .fill(fill)
         .child(text(msg.to_string()).font(font).color(color));
-    if !retry {
+    let Some((label, action)) = button else {
         return bar;
-    }
+    };
     bar.child(spacer()).child(clickable(
         row()
             .key(format!("{key}-retry"))
@@ -127,12 +150,12 @@ fn banner(key: &'static str, msg: &str, fill: Color, color: Color, retry: bool, 
             .radius(z(4.0))
             .fill(t.pane_bg)
             .child(
-                text("Try again")
+                text(label)
                     .font(TextStyle::new(SECONDARY_FONT, 600.0))
                     .color(t.text_strong),
             ),
         t.hover_pane,
-        Some(|s: &mut State| s.retry()),
+        Some(action),
     ))
 }
 
