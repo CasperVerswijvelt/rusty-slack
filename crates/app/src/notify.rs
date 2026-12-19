@@ -78,8 +78,9 @@ impl RealNotifier {
 impl Notifier for RealNotifier {
     fn post(&self, n: &Notification) {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let body = n.shown_body();
         let mut note = rune_notify::Notification::new(format!("msg-{id}"), &n.title)
-            .body(&n.body)
+            .body(&body)
             .info("channel", &n.channel)
             .info("team_id", &n.team_id)
             .sound(true);

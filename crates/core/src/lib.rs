@@ -54,4 +54,6 @@ pub use view::{
     SidebarSection, ThreadView, badge_text, initial, message_rows, reply_label, sidebar,
     size_label,
 };
-pub use workspaces::{RailKey, RailPolicy, count_label, rail_policy, rail_target, tile_badge};
+pub use workspaces::{
+    RailKey, RailPolicy, count_label, rail_policy, rail_target, signed_in_count, tile_badge,
+};

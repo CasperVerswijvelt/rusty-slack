@@ -28,26 +28,28 @@ impl State {
                     s.signin = Signin::Idle;
                     s.start_saved(&teams);
                 }
-                Err(Error::Cancelled) => {
-                    s.signin = Signin::Cancelled;
-                    s.signin_ended(tx);
-                }
-                Err(e) => {
-                    s.signin = Signin::Failed(failure_text(&e));
-                    s.signin_ended(tx);
-                }
+                Err(e) => s.signin_failed_with(&e, tx),
             });
         });
     }
 
-    /// A helper run failed or was cancelled. Over the main view it shows as a banner, and the
-    /// sign-in screen's own note is cleared so it does not turn up stale later.
-    fn signin_ended(&mut self, tx: &mut Tx) {
+    /// A helper run ended without a session. The sign-in screen shows a note for either end. Over
+    /// the main view only a failure shows a banner: a cancel the person chose says nothing.
+    fn signin_failed_with(&mut self, e: &Error, tx: &mut Tx) {
+        self.end_signin(e);
+        tx.animated();
+    }
+
+    fn end_signin(&mut self, e: &Error) {
+        let cancelled = matches!(e, Error::Cancelled);
+        self.signin = match cancelled {
+            true => Signin::Cancelled,
+            false => Signin::Failed(FAILED_TEXT.to_string()),
+        };
         if !self.shows_signin() {
             self.signin = Signin::Idle;
-            self.signin_failed = true;
+            self.signin_failed = !cancelled;
         }
-        tx.animated();
     }
 
     /// The "+" and "Sign in again": the same helper run as the sign-in screen's button.
@@ -62,7 +64,7 @@ impl State {
         let store = match KeychainStore::new() {
             Ok(store) => store,
             Err(e) => {
-                self.signin = Signin::Failed(failure_text(&e));
+                self.end_signin(&e);
                 return;
             }
         };
@@ -73,14 +75,8 @@ impl State {
     }
 }
 
-/// The sentence shown for a failed sign-in.
-fn failure_text(e: &Error) -> String {
-    match e {
-        // Already a full sentence.
-        Error::NotFinished => e.to_string(),
-        e => format!("Sign-in failed: {e}"),
-    }
-}
+/// The sentence for a failed sign-in, on the sign-in screen and in the banner.
+pub(super) const FAILED_TEXT: &str = "Couldn't sign in. Try again.";
 
 /// Saves every session and returns the team ids, the first one the helper listed first. Errors
 /// never contain a token or cookie.
@@ -245,6 +241,21 @@ mod tests {
             (t250.width - t250.target).abs() < 0.5,
             "button at its target at 250 ms"
         );
+    }
+
+    #[test]
+    fn cancelled_signin_shows_no_banner() {
+        let mut s = State::demo(None, false, chrono_tz::Tz::UTC, None);
+        s.end_signin(&Error::Cancelled);
+        assert!(!s.signin_failed, "a cancel over the main view is silent");
+        assert_eq!(s.signin, Signin::Idle);
+        s.end_signin(&Error::HelperFailed("x".into()));
+        assert!(s.signin_failed, "a failure shows the banner");
+        // On the sign-in screen a cancel keeps its own note.
+        let mut s = State::new(None, None, chrono_tz::Tz::UTC);
+        s.end_signin(&Error::Cancelled);
+        assert_eq!(s.signin, Signin::Cancelled);
+        assert!(!s.signin_failed);
     }
 
     /// The note after a cancel fades in over the second half of 250 ms and the column eases with it.

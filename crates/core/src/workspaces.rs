@@ -79,6 +79,15 @@ pub fn rail_policy(statuses: &[Status]) -> RailPolicy {
     }
 }
 
+/// How many of `statuses` are signed in: the count that decides whether a notification names its
+/// workspace.
+pub fn signed_in_count(statuses: &[Status]) -> usize {
+    statuses
+        .iter()
+        .filter(|s| !matches!(s, Status::SignedOut { .. } | Status::NoSession))
+        .count()
+}
+
 /// What a tile shows: the open workspace's tile shows nothing, its sidebar has it all.
 pub fn tile_badge(badge: RailBadge, active: bool) -> RailBadge {
     if active { RailBadge::default() } else { badge }
@@ -90,6 +99,16 @@ mod tests {
 
     const ENDED: Status = Status::SignedOut { by_user: false };
     const LEFT: Status = Status::SignedOut { by_user: true };
+
+    #[test]
+    fn signed_in_count_skips_signed_out_tiles() {
+        assert_eq!(
+            signed_in_count(&[Status::Ready, ENDED, Status::NoSession]),
+            1
+        );
+        assert_eq!(signed_in_count(&[Status::Ready, Status::Offline, LEFT]), 2);
+        assert_eq!(signed_in_count(&[]), 0);
+    }
 
     #[test]
     fn policy_with_no_workspace_shows_signin() {

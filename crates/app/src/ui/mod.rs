@@ -34,7 +34,7 @@ use slack_auth::{SessionStore, data_dir};
 use slack_core::{
     Command, Core, MediaKey, MediaState, MessageRow, RailKey, RailPolicy, SendState, Settings,
     Source, Status, ThreadView, ViewState, composer_key, edit_changed, encode_outgoing,
-    rail_policy, rail_target,
+    rail_policy, rail_target, signed_in_count,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -315,8 +315,8 @@ impl State {
         let dir = match (&source, data_dir()) {
             (Source::Demo { .. }, _) => PathBuf::new(),
             (_, Ok(d)) => d,
-            (_, Err(e)) => {
-                self.signin = Signin::Failed(e.to_string());
+            (_, Err(_)) => {
+                self.signin = Signin::Failed(signin::FAILED_TEXT.to_string());
                 return;
             }
         };
@@ -729,9 +729,16 @@ impl State {
 
     /// Posts what every workspace's `Core` raised since the last wake.
     fn post_notifications(&self) {
+        let statuses: Vec<Status> = self
+            .workspaces
+            .iter()
+            .map(|w| w.view.status.clone())
+            .collect();
+        let count = signed_in_count(&statuses);
         for w in &self.workspaces {
             for n in w.core.take_notifications() {
-                self.notifier.post(&n);
+                self.notifier
+                    .post(&n.named_for(&w.view.workspace_name, count));
             }
         }
     }

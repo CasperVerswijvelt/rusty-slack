@@ -20,6 +20,25 @@ pub struct Notification {
     pub thread_ts: Option<String>,
     /// The workspace: a click switches to it first.
     pub team_id: String,
+    /// The workspace name, set only when several workspaces are signed in
+    /// ([`Notification::named_for`]).
+    pub subtitle: Option<String>,
+}
+
+impl Notification {
+    /// Names the workspace in the subtitle when more than one is signed in.
+    pub fn named_for(mut self, workspace: &str, workspaces: usize) -> Self {
+        self.subtitle = (workspaces > 1 && !workspace.is_empty()).then(|| workspace.to_string());
+        self
+    }
+
+    /// The body as shown: `rune-notify` has no subtitle, so the workspace name leads the body.
+    pub fn shown_body(&self) -> String {
+        match &self.subtitle {
+            Some(w) => format!("{w}: {}", self.body),
+            None => self.body.clone(),
+        }
+    }
 }
 
 /// What [`should_notify`] needs to know besides the message.
@@ -63,6 +82,7 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
         channel: msg.channel.clone(),
         thread_ts: msg.thread_ts.clone().filter(|t| *t != msg.ts),
         team_id: ctx.team_id.to_string(),
+        subtitle: None,
     })
 }
 
@@ -211,6 +231,24 @@ mod tests {
             let n = run(&c, &msg("C1", "U1", t), true, None).unwrap();
             assert_eq!(n.title, "#general", "{t}");
         }
+    }
+
+    #[test]
+    fn notification_subtitle_names_workspace_when_several() {
+        let dm = conv("D1", "", ConversationKind::Im);
+        let n = run(&dm, &msg("D1", "U1", "hi"), true, None).unwrap();
+        assert_eq!(n.subtitle, None);
+        assert_eq!(n.clone().named_for("Acme", 1).subtitle, None);
+        assert_eq!(
+            n.clone().named_for("Acme", 2).subtitle.as_deref(),
+            Some("Acme")
+        );
+        assert_eq!(n.clone().named_for("", 2).subtitle, None);
+        assert_eq!(n.shown_body(), n.body);
+        assert_eq!(
+            n.clone().named_for("Acme", 2).shown_body(),
+            format!("Acme: {}", n.body)
+        );
     }
 
     #[test]
