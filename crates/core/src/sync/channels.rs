@@ -51,7 +51,7 @@ fn browse<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, query: String) {
         let mut m = ctx.model.lock().unwrap();
         let c = &mut m.channels;
         c.query = Some(query);
-        let start = c.list.is_none() && !c.loading;
+        let start = c.list().is_none() && !c.loading;
         if start {
             c.loading = true;
             c.error = None;
@@ -104,7 +104,7 @@ async fn load_list<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
             failed => {
                 // A page failed, or more remain after the cap.
                 c.partial = failed.is_some() || cursor.is_some();
-                c.list = Some(all);
+                *c.list_mut() = Some(all);
             }
         }
     }
@@ -114,7 +114,12 @@ async fn load_list<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
 /// `#name` of a channel the browser or sidebar knows, else "the channel".
 fn label<S>(ctx: &Ctx<S>, channel: &str) -> String {
     let m = ctx.model.lock().unwrap();
-    let listed = m.channels.list.iter().flatten().find(|c| c.id == channel);
+    let listed = m
+        .channels
+        .list()
+        .into_iter()
+        .flatten()
+        .find(|c| c.id == channel);
     let name = listed.map(|c| c.name.as_str()).or_else(|| {
         m.convs
             .iter()
@@ -176,11 +181,12 @@ fn insert_channel<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, info: &ChannelInf
         let mut m = ctx.model.lock().unwrap();
         let rec = conv_record(&conv, None, m.self_id.as_deref().unwrap_or_default());
         m.joined(rec.clone());
-        if let Some(list) = &mut m.channels.list
-            && !info.is_private
-            && !list.iter().any(|c| c.id == info.id)
-        {
-            list.push(info.clone());
+        let listed = m.channels.list().map(|l| l.iter().any(|c| c.id == info.id));
+        if listed == Some(false) && !info.is_private {
+            m.channels
+                .list_mut()
+                .get_or_insert_default()
+                .push(info.clone());
         }
         rec
     };
@@ -330,17 +336,27 @@ fn create<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, name: String, private: bo
     });
 }
 
-/// The people matching `query` among the cached and loaded users (D13).
+/// The people matching `query` among the cached and loaded users (D13). The cache is read once
+/// per picker, and again when users change.
 fn people<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, query: &str) {
-    let cached = if query.trim().is_empty() {
-        Vec::new()
-    } else {
-        ctx.store.lock().unwrap().known_users().unwrap_or_default()
+    let read = {
+        let m = ctx.model.lock().unwrap();
+        let users_gen = m.users.generation;
+        let fresh = m.channels.known.as_ref().is_some_and(|k| k.0 == users_gen);
+        (!query.trim().is_empty() && !fresh).then_some(users_gen)
     };
+    let cached = read.map(|users_gen| {
+        let users = ctx.store.lock().unwrap().known_users().unwrap_or_default();
+        (users_gen, users)
+    });
     {
         let mut m = ctx.model.lock().unwrap();
+        if cached.is_some() {
+            m.channels.known = cached;
+        }
+        let known = m.channels.known.as_ref().map_or(&[][..], |k| &k.1[..]);
         let mut all: HashMap<&str, &UserRecord> =
-            cached.iter().map(|u| (u.id.as_str(), u)).collect();
+            known.iter().map(|u| (u.id.as_str(), u)).collect();
         // Loaded users are the newest.
         all.extend(m.users.values().map(|u| (u.id.as_str(), u)));
         let found = match_people(all.into_values(), query, m.self_id.as_deref());
@@ -370,6 +386,7 @@ fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>, text
     let shown = {
         let mut m = ctx.model.lock().unwrap();
         m.channels.people.clear();
+        m.channels.known = None;
         let me = m.self_id.as_deref();
         let others: BTreeSet<&str> = users
             .iter()

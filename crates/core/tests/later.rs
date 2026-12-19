@@ -708,6 +708,24 @@ async fn saved_event_from_other_device_updates_row() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn later_body_survives_switching_conversation() {
+    let r = start(vec![saved(T2, 10, None, None)]).await;
+    r.open_general().await;
+    r.later(1).await;
+    // The body came from the open conversation; another one opens.
+    r.send(Command::OpenChannel("D1".into()));
+    r.until(|v| v.selected.as_deref() == Some("D1")).await;
+    // A user change builds the list again.
+    let mut u1 = user("U1");
+    u1.real_name = Some("Ann".into());
+    r.event(Event::UserChange(u1));
+    r.settle().await;
+    let v = r.core.view();
+    let item = &later(&v).unwrap()[0];
+    assert_eq!(item.preview, "second");
+}
+
+#[tokio::test(start_paused = true)]
 async fn open_saved_item_jumps() {
     let r = start(vec![saved(T2, 10, None, None)]).await;
     r.later(1).await;

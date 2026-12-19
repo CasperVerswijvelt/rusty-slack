@@ -246,8 +246,9 @@ async fn unread_group<S: SlackSource + 'static>(
     after(&ctx, err);
 }
 
-/// [`Command::MarkGroupRead`]: drops the group and marks its conversation read up to the
-/// newest of its messages and Slack's latest.
+/// [`Command::MarkGroupRead`]: marks its conversation read up to the newest of its messages and
+/// Slack's latest. The group hides while the conversation is read, so a failed mark shows it
+/// again; with nothing to mark it goes.
 fn mark_group<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
     let ts = {
         let mut m = ctx.model.lock().unwrap();
@@ -257,11 +258,6 @@ fn mark_group<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
             .iter()
             .find(|g| g.channel == channel)
             .and_then(|g| g.msgs.last().map(|r| r.ts.clone()));
-        let before = m.views.unreads.len();
-        m.views.unreads.retain(|g| g.channel != channel);
-        if m.views.unreads.len() != before {
-            m.views.touch();
-        }
         if m.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
             m.pending_mark = None;
         }
@@ -270,7 +266,12 @@ fn mark_group<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
             .into_iter()
             .flatten()
             .max_by_key(|ts| ts_num(ts));
-        ts.filter(|ts| m.needs_mark(&channel, ts))
+        let ts = ts.filter(|ts| m.needs_mark(&channel, ts));
+        if ts.is_none() {
+            m.views.unreads.retain(|g| g.channel != channel);
+            m.views.touch();
+        }
+        ts
     };
     match ts {
         Some(ts) => mark(ctx, channel, ts),
@@ -425,9 +426,9 @@ fn open_from_view<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, 
                 .find(|e| e.channel == channel && e.root_ts == ts && e.unread == 0)
             {
                 e.unread = before;
+                refresh_thread_counts(&mut m, true);
+                m.views.touch();
             }
-            refresh_thread_counts(&mut m, true);
-            m.views.touch();
         }
         ctx.write_failed(e, Some("Could not mark the thread as read."));
     });

@@ -132,22 +132,34 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, changes: u64
     after(&ctx, err);
 }
 
-/// While Later shows: fetches the bodies of its items not loaded, from the cache, else with
-/// `messages.list`. A failure leaves the items without.
+/// While Later shows: keeps the bodies of its items, copied from loaded messages (so they stay
+/// when another conversation opens), else from the cache, else fetched with `messages.list`.
+/// A failure leaves the items without.
 fn fill_bodies<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let missing: Vec<(String, String)> = {
-        let m = ctx.model.lock().unwrap();
+        let mut m = ctx.model.lock().unwrap();
         if m.views.side != Some(ViewKind::Later) {
             return;
         }
-        let s = &m.views.saved;
-        s.listed()
+        let keys: Vec<(String, String)> = m
+            .views
+            .saved
+            .listed()
             .into_iter()
             .map(|e| (e.channel.clone(), e.ts.clone()))
-            .filter(|(c, t)| {
-                m.saved_body(c, t).is_none() && !s.fetching.contains(&(c.clone(), t.clone()))
-            })
-            .collect()
+            .filter(|k| !m.views.saved.bodies.contains_key(k))
+            .collect();
+        let mut missing = Vec::new();
+        for (c, t) in keys {
+            match m.find(&c, &t).cloned() {
+                Some(rec) => drop(m.views.saved.bodies.insert((c, t), rec)),
+                None if !m.views.saved.fetching.contains(&(c.clone(), t.clone())) => {
+                    missing.push((c, t))
+                }
+                None => {}
+            }
+        }
+        missing
     };
     if missing.is_empty() {
         return;
@@ -240,12 +252,13 @@ fn put<S: SlackSource + 'static>(
     before
 }
 
-/// Runs `call`; a failure puts `before` back and shows `text`.
+/// Runs `call` for the write that set the item to `after`; a failure shows `text` and puts
+/// `before` back, unless a later write or live event changed the item since.
 fn send<S, F>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
     ts: String,
-    before: Option<Entry>,
+    (before, after): (Option<Entry>, Option<Entry>),
     text: &'static str,
     call: F,
 ) where
@@ -257,8 +270,10 @@ fn send<S, F>(
         let Err(e) = call.await else { return };
         {
             let mut m = ctx.model.lock().unwrap();
-            m.views.saved.set(&channel, &ts, before);
-            m.views.touch();
+            if m.views.saved.entry(&channel, &ts) == after.as_ref() {
+                m.views.saved.set(&channel, &ts, before);
+                m.views.touch();
+            }
         }
         ctx.write_failed(e, Some(text));
         fill_bodies(&ctx);
@@ -280,17 +295,14 @@ fn save<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String
         Some(_) => return complete(ctx, channel, ts, false),
         None => {}
     }
-    put(
-        ctx,
-        &channel,
-        &ts,
-        Some(new_entry(&channel, &ts, now_secs(), None)),
-    );
+    let after = Some(new_entry(&channel, &ts, now_secs(), None));
+    put(ctx, &channel, &ts, after.clone());
     ctx.toast("Saved for later", None);
     let source = ctx.clone();
     let (c, t) = (channel.clone(), ts.clone());
     let call = async move { source.source.saved_add(&c, &t, None).await.map(drop) };
-    send(ctx, channel, ts, None, "Could not save the message.", call);
+    let text = "Could not save the message.";
+    send(ctx, channel, ts, (None, after), text, call);
 }
 
 /// [`Command::UnsaveMessage`].
@@ -311,14 +323,8 @@ fn unsave<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: Stri
     let source = ctx.clone();
     let (c, t) = (channel.clone(), ts.clone());
     let call = async move { source.source.saved_delete(&c, &t).await };
-    send(
-        ctx,
-        channel,
-        ts,
-        before,
-        "Could not remove the saved item.",
-        call,
-    );
+    let text = "Could not remove the saved item.";
+    send(ctx, channel, ts, (before, None), text, call);
 }
 
 /// [`Command::SetDue`]: an unsaved message is saved with it.
@@ -344,7 +350,8 @@ fn set_due<S: SlackSource + 'static>(
         Some(mut e) => {
             let before = Some(e.clone());
             e.due = due;
-            put(ctx, &channel, &ts, Some(e));
+            let after = Some(e);
+            put(ctx, &channel, &ts, after.clone());
             ctx.publish();
             let call = async move {
                 source
@@ -352,18 +359,14 @@ fn set_due<S: SlackSource + 'static>(
                     .saved_update(&c, &t, SavedUpdate::Due(due))
                     .await
             };
-            send(ctx, channel, ts, before, text, call);
+            send(ctx, channel, ts, (before, after), text, call);
         }
         None => {
-            put(
-                ctx,
-                &channel,
-                &ts,
-                Some(new_entry(&channel, &ts, now_secs(), due)),
-            );
+            let after = Some(new_entry(&channel, &ts, now_secs(), due));
+            put(ctx, &channel, &ts, after.clone());
             ctx.publish();
             let call = async move { source.source.saved_add(&c, &t, due).await.map(drop) };
-            send(ctx, channel, ts, None, text, call);
+            send(ctx, channel, ts, (None, after), text, call);
         }
     }
 }
@@ -383,7 +386,8 @@ fn complete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: St
     };
     let before = Some(e.clone());
     e.completed = done.then(now_secs);
-    put(ctx, &channel, &ts, Some(e));
+    let after = Some(e);
+    put(ctx, &channel, &ts, after.clone());
     let undo = Command::UncompleteSaved {
         channel: channel.clone(),
         ts: ts.clone(),
@@ -407,7 +411,7 @@ fn complete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: St
         false => (SavedUpdate::Uncomplete, "Could not reopen the item."),
     };
     let call = async move { source.source.saved_update(&c, &t, update).await };
-    send(ctx, channel, ts, before, text, call);
+    send(ctx, channel, ts, (before, after), text, call);
 }
 
 /// [`Command::OpenSavedItem`]: jumps to the message, in its thread for a reply.

@@ -214,8 +214,13 @@ pub(crate) fn match_people<'a>(
 /// What the channel commands keep in the model.
 #[derive(Debug, Default)]
 pub(crate) struct Channels {
-    /// The team's public channels, loaded once per run.
-    pub list: Option<Vec<ChannelInfo>>,
+    /// The team's public channels, loaded once per run. Changed through [`Channels::list_mut`].
+    list: Option<Vec<ChannelInfo>>,
+    /// Bumped by every change of `list`.
+    list_gen: u64,
+    /// The browser rows of `list` for a (query, `list_gen`): typing elsewhere and presence
+    /// publish without filtering and sorting the list again.
+    rows: Option<(String, u64, Vec<BrowserRow>)>,
     pub loading: bool,
     pub error: Option<String>,
     pub partial: bool,
@@ -226,25 +231,59 @@ pub(crate) struct Channels {
     pub create: Option<CreateChannelState>,
     /// The people the last [`crate::Command::PeopleSearch`] found, best first.
     pub people: Vec<UserRecord>,
+    /// The cached users a people search reads, with the user generation they were read at;
+    /// read again when users change, dropped when the picker opens a conversation.
+    pub known: Option<(u64, Vec<UserRecord>)>,
 }
 
 impl Channels {
+    pub fn list(&self) -> Option<&[ChannelInfo]> {
+        self.list.as_deref()
+    }
+
+    pub fn list_mut(&mut self) -> &mut Option<Vec<ChannelInfo>> {
+        self.list_gen += 1;
+        &mut self.list
+    }
+
     /// The open browser, rebuilt only when what it shows changed.
     pub fn browser_view(&mut self, joined: &HashSet<&str>) -> Option<Arc<Browser>> {
         let Some(query) = &self.query else {
             self.browser = None;
+            self.rows = None;
             return None;
         };
-        let next = Browser {
-            query: query.clone(),
-            rows: browser_rows(self.list.as_deref().unwrap_or_default(), query, joined),
-            loading: self.loading,
-            error: self.error.clone(),
-            partial: self.partial,
+        let fresh = !matches!(&self.rows, Some((q, g, _)) if q == query && *g == self.list_gen);
+        if fresh {
+            let list = self.list.as_deref().unwrap_or_default();
+            let rows = browser_rows(list, query, joined);
+            self.rows = Some((query.clone(), self.list_gen, rows));
+        }
+        let rows = &mut self.rows.as_mut().expect("rows set above").2;
+        let mut changed = fresh;
+        for r in rows.iter_mut() {
+            let j = joined.contains(r.id.as_str());
+            changed |= r.joined != j;
+            r.joined = j;
+        }
+        let same_rest = |b: &Browser| {
+            b.query == *query
+                && b.loading == self.loading
+                && b.error == self.error
+                && b.partial == self.partial
         };
-        match &self.browser {
-            Some(b) if **b == next => {}
-            _ => self.browser = Some(Arc::new(next)),
+        let keep = match &self.browser {
+            Some(b) => same_rest(b) && (!changed || b.rows == *rows),
+            None => false,
+        };
+        if !keep {
+            self.browser = Some(Arc::new(Browser {
+                query: query.clone(),
+                rows: rows.clone(),
+                loading: self.loading,
+                error: self.error.clone(),
+                partial: self.partial,
+            }));
         }
         self.browser.clone()
     }

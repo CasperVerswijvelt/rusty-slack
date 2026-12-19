@@ -49,6 +49,8 @@ struct Shared {
     thread_marks: Mutex<Vec<(String, String, String, bool)>>,
     /// Threads marked read: their next `getView` shows no unread reply.
     read_threads: Mutex<HashSet<String>>,
+    /// `conversations.mark` fails.
+    fail_marks: AtomicBool,
 }
 
 struct Fake {
@@ -287,6 +289,12 @@ impl SlackSource for Fake {
             .lock()
             .unwrap()
             .push((channel.into(), ts.into()));
+        if self.s.fail_marks.load(Ordering::SeqCst) {
+            return Err(slack_api::Error::Slack { code: "no".into() });
+        }
+        Ok(())
+    }
+    async fn leave(&self, _: &str) -> slack_api::Result<()> {
         Ok(())
     }
     async fn add_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
@@ -669,6 +677,62 @@ async fn unreads_group_mark_read_removes_group() {
     r.settle().await;
     // Up to the newest of Slack's latest and the group's messages.
     assert_eq!(*r.s.marks.lock().unwrap(), [("C1".into(), T3.into())]);
+}
+
+/// Group ids of the shown Unreads view.
+fn group_ids(v: &ViewState) -> Vec<String> {
+    groups(v).iter().map(|g| g.channel.clone()).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn unreads_drops_group_on_remote_mark() {
+    let r = start().await;
+    r.show(ViewKind::Unreads).await;
+    r.until(loaded).await;
+    r.gw.send(GatewayEvent::Event(Event::Marked {
+        channel: "C1".into(),
+        ts: T3.into(),
+        unread_count: Some(0),
+        mention_count: Some(0),
+    }))
+    .unwrap();
+    r.until(|v| group_ids(v) == ["C2", "D1"]).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn unreads_drops_group_on_row_menu_mark_read() {
+    let r = start().await;
+    r.show(ViewKind::Unreads).await;
+    r.until(loaded).await;
+    r.send(Command::MarkRead {
+        channel: "C1".into(),
+    });
+    r.until(|v| group_ids(v) == ["C2", "D1"]).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn unreads_drops_group_on_leave() {
+    let r = start().await;
+    r.show(ViewKind::Unreads).await;
+    r.until(loaded).await;
+    r.send(Command::Leave {
+        channel: "C1".into(),
+    });
+    r.until(|v| group_ids(v) == ["C2", "D1"]).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn unreads_group_back_when_mark_fails() {
+    let r = start().await;
+    r.s.fail_marks.store(true, Ordering::SeqCst);
+    r.show(ViewKind::Unreads).await;
+    r.until(loaded).await;
+    r.send(Command::MarkGroupRead {
+        channel: "C1".into(),
+    });
+    r.settle().await;
+    let v = r.until(|v| group_ids(v) == ["C2", "D1", "C1"]).await;
+    assert!(row(&v, "C1").unread);
 }
 
 #[tokio::test(start_paused = true)]

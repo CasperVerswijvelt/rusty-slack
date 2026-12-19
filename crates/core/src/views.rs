@@ -307,6 +307,9 @@ struct BuildKey {
     minute: i64,
     /// Rows show the saved state.
     saved: u64,
+    /// Unreads only: its groups still unread. Read state changes in many places (marks here
+    /// and elsewhere, leave, mute), so it is read here rather than counted.
+    unread: Vec<String>,
 }
 
 type DmKey = (String, bool, u32, Option<String>, Option<Presence>);
@@ -499,6 +502,11 @@ impl Model {
             dms,
             minute: if kind.is_side_list() { now / 60 } else { 0 },
             saved: self.views.saved.generation,
+            unread: if kind == ViewKind::Unreads {
+                self.unread_group_ids()
+            } else {
+                Vec::new()
+            },
         };
         if let Some((k, data)) = &self.views.built[slot]
             && *k == key
@@ -569,6 +577,23 @@ impl Model {
         ViewData { kind, state, body }
     }
 
+    /// The Unreads groups whose conversation is still unread, in order. One read since (mark
+    /// read here or elsewhere, leave, mute) leaves; an undo brings it back.
+    fn unread_group_ids(&self) -> Vec<String> {
+        let unread: std::collections::HashSet<&str> = self
+            .convs
+            .iter()
+            .filter(|c| self.draws_unread(c))
+            .map(|c| c.id.as_str())
+            .collect();
+        self.views
+            .unreads
+            .iter()
+            .filter(|g| unread.contains(g.channel.as_str()))
+            .map(|g| g.channel.clone())
+            .collect()
+    }
+
     fn row_parts(&self, tz: chrono_tz::Tz) -> RowKey {
         RowKey {
             names: (self.users.generation, self.channel_names.1),
@@ -592,13 +617,8 @@ impl Model {
             read_cursor: None,
             saved: Some(self.views.saved.open()),
         };
-        // A conversation read since (mark all read, another device) leaves; an undo brings it back.
-        let unread: std::collections::HashSet<String> = self
-            .convs
-            .iter()
-            .filter(|c| self.draws_unread(c))
-            .map(|c| c.id.clone())
-            .collect();
+        let unread: std::collections::HashSet<String> =
+            self.unread_group_ids().into_iter().collect();
         self.views
             .unreads
             .iter_mut()
