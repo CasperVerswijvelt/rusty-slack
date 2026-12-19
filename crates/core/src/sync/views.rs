@@ -247,8 +247,8 @@ async fn unread_group<S: SlackSource + 'static>(
 }
 
 /// [`Command::MarkGroupRead`]: marks its conversation read up to the newest of its messages and
-/// Slack's latest. The group hides while the conversation is read, so a failed mark shows it
-/// again; with nothing to mark it goes.
+/// Slack's latest. The group hides while the conversation is read; with nothing to mark it
+/// goes.
 fn mark_group<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
     let ts = {
         let mut m = ctx.model.lock().unwrap();

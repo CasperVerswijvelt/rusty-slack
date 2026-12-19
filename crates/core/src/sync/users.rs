@@ -1,6 +1,7 @@
 //! Records from Slack replies, user fetches and the sidebar merge.
 
 use super::USER_FETCHES;
+use crate::model::Model;
 use crate::source::SlackSource;
 use crate::view::ts_num;
 use slack_api::{ConversationCounts, Counts, User, UserBoot};
@@ -231,14 +232,20 @@ pub(crate) fn conv_record(
     }
 }
 
-/// Keeps the known read cursor of conversations for which Slack gave none.
-pub(super) fn keep_last_read(convs: &mut [ConversationRecord], known: &[ConversationRecord]) {
-    let known: HashMap<&str, &String> = known
-        .iter()
-        .filter_map(|c| Some((c.id.as_str(), c.last_read.as_ref()?)))
-        .collect();
-    for c in convs.iter_mut().filter(|c| c.last_read.is_none()) {
-        c.last_read = known.get(c.id.as_str()).map(|ts| (*ts).clone());
+/// Keeps the known read cursor of conversations for which Slack gave none, and the read
+/// state of those with a local mark still to send ([`Model::wished`]).
+pub(super) fn keep_last_read(convs: &mut [ConversationRecord], model: &Model) {
+    let known: HashMap<&str, &ConversationRecord> =
+        model.convs.iter().map(|c| (c.id.as_str(), c)).collect();
+    for c in convs.iter_mut() {
+        let Some(k) = known.get(c.id.as_str()) else {
+            continue;
+        };
+        if model.wished(&c.id) {
+            (c.unread, c.mentions, c.last_read) = (k.unread, k.mentions, k.last_read.clone());
+        } else if c.last_read.is_none() {
+            c.last_read = k.last_read.clone();
+        }
     }
 }
 

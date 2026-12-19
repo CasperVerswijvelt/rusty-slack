@@ -123,6 +123,7 @@ Chosen in phase 5, not documented by Slack (defaults in `docs/review-later.md`, 
 
 - Mark unread writes the cursor to the chosen message's ts minus 1 µs, so that message and all after it are unread (the help page's "above the focused one" wording is not what the cursor can express).
 - Mark all read runs one `conversations.mark` per conversation, spaced out; Undo restores the old cursors.
+- Slack's read position is the only truth: every `*_marked` event (ours included), reconnect counts and full sync show as they are. A local mark shows at once and its cursor is sent as it is at send time, so Slack ends at the user's last action; a conversation with a mark still to send keeps its local state. A refused mark shows a toast and the next server value.
 - Cmd J goes to the message under the "New" divider, not to the newest unread one.
 
 Not documented (confirm when building phase 1): when the cursor advances on its own. The working assumption is: conversation open, window focused and the list scrolled to the bottom, after a short delay. Phase 0 never writes the cursor (read-only).

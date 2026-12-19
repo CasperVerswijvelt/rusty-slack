@@ -4,127 +4,47 @@ use super::Command;
 use super::serve::Ctx;
 use super::toast::UNDO_TOAST_FOR;
 use crate::nav::NavTarget;
-use crate::read_state::{MarkAllEntry, MarkAllUndo, MarkState};
 use crate::source::SlackSource;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The wait between two `conversations.mark` calls of a mark all read (D11).
+/// The least time between two `conversations.mark` calls, as for mark all read (D11).
 pub(crate) const MARK_ALL_SPACING: Duration = Duration::from_millis(1200);
 /// Calls one mark makes at most when Slack keeps rate limiting it.
 const MARK_TRIES: usize = 3;
 /// The longest `Retry-After` a mark waits, as `Client::call` caps it.
 const MAX_RETRY_WAIT: Duration = Duration::from_secs(60);
 
-/// [`Command::MarkUnread`]: shows it at once, puts it back with a toast if Slack refuses.
+/// [`Command::MarkUnread`]: shows it at once, then sends it.
 pub(super) fn mark_unread<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
     ts: String,
 ) {
-    let Some(undo) = ctx.model.lock().unwrap().mark_unread(&channel, &ts) else {
-        return;
-    };
+    let start = ctx.model.lock().unwrap().mark_unread(&channel, &ts);
     ctx.publish();
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
-        match send_mark(&ctx, &channel).await {
-            Ok(()) => store_convs(&ctx, &[channel]),
-            Err(e) => {
-                // A later cursor failed: not the unread one.
-                let unread = ctx.model.lock().unwrap().restore_unread(&channel, undo);
-                ctx.write_failed(e, unread.then_some("Could not mark as unread."));
-            }
-        }
-    });
+    send_wishes(ctx, start);
 }
 
 /// [`Command::MarkAllRead`]: marks every unread conversation at once, then sends the marks
 /// one by one, [`MARK_ALL_SPACING`] apart.
 pub(super) fn mark_all_read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
-    let drain = {
+    let (n, start) = {
         let mut m = ctx.model.lock().unwrap();
-        if m.mark_all(UNDO_TOAST_FOR) == 0 {
-            return;
-        }
         m.views.touch();
-        !std::mem::replace(&mut m.reads.draining, true)
+        m.mark_all()
     };
+    if n == 0 {
+        return;
+    }
     ctx.toast("Marked all as read", Some(Command::UndoMarkAllRead));
-    if drain {
-        tokio::spawn(drain_marks(ctx.clone()));
-    }
+    send_wishes(ctx, start);
 }
 
-/// Sends the queued marks in order until none is left.
-async fn drain_marks<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
-    let mut first = true;
-    loop {
-        if !first {
-            tokio::time::sleep(MARK_ALL_SPACING).await;
-        }
-        first = false;
-        let next = {
-            let mut m = ctx.model.lock().unwrap();
-            let next = m.reads.all.as_mut().and_then(|all| {
-                let e = all
-                    .entries
-                    .iter_mut()
-                    .find(|e| e.state == MarkState::Queued)?;
-                e.state = MarkState::InFlight;
-                Some(e.channel.clone())
-            });
-            if next.is_none() {
-                m.reads.draining = false;
-            }
-            next
-        };
-        let Some(channel) = next else {
-            return;
-        };
-        let r = send_mark(&ctx, &channel).await;
-        let state = if r.is_ok() {
-            MarkState::Sent
-        } else {
-            MarkState::Failed
-        };
-        // An undo took it out: the send above took its cursor to Slack.
-        let Some(entry) = set_state(&ctx, &channel, state) else {
-            continue;
-        };
-        match r {
-            Ok(()) => store_convs(&ctx, &[channel]),
-            Err(slack_api::Error::InvalidAuth) => {
-                return ctx.fail(slack_api::Error::InvalidAuth.into());
-            }
-            Err(_) => {
-                {
-                    let mut m = ctx.model.lock().unwrap();
-                    m.restore_entry(&entry);
-                    m.views.touch();
-                }
-                ctx.publish();
-            }
-        }
-    }
-}
-
-/// The in-flight entry of `channel` takes `state`; `None` when an undo took it out.
-fn set_state<S>(ctx: &Ctx<S>, channel: &str, state: MarkState) -> Option<MarkAllEntry> {
-    let mut m = ctx.model.lock().unwrap();
-    let all = m.reads.all.as_mut()?;
-    let e = all
-        .entries
-        .iter_mut()
-        .find(|e| e.channel == channel && e.state == MarkState::InFlight)?;
-    e.state = state;
-    Some(e.clone())
-}
-
-/// [`Command::UndoMarkAllRead`]: puts the read state back at once, then marks the sent ones
-/// back on Slack, one by one.
+/// [`Command::UndoMarkAllRead`]: puts the read state back at once, then sends the old
+/// cursors.
 pub(super) fn undo_mark_all_read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
-    let MarkAllUndo { remark, restored } = {
+    let (restored, start) = {
         let mut m = ctx.model.lock().unwrap();
         let Some(undo) = m.undo_mark_all(UNDO_TOAST_FOR) else {
             return;
@@ -137,55 +57,67 @@ pub(super) fn undo_mark_all_read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
         undo
     };
     store_convs(ctx, &restored);
-    if remark.is_empty() {
-        return;
-    }
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
-        let mut failed = false;
-        for (i, channel) in remark.into_iter().enumerate() {
-            if i > 0 {
-                tokio::time::sleep(MARK_ALL_SPACING).await;
-            }
-            match send_mark(&ctx, &channel).await {
-                Ok(()) => {}
-                Err(slack_api::Error::InvalidAuth) => {
-                    return ctx.fail(slack_api::Error::InvalidAuth.into());
-                }
-                Err(_) => failed = true,
-            }
-        }
-        if failed {
-            ctx.toast("Could not mark every conversation unread again.", None);
-        }
-    });
+    send_wishes(ctx, start);
 }
 
-/// `conversations.mark` with the read cursor `channel` has at each call, so the latest action
-/// wins: tried again after a rate limit's `Retry-After`, and sent again when the cursor moved
-/// during a call. `Ok` when Slack took the last cursor sent, or there was none to send (no
-/// cursor, or the one Slack holds as far as we know).
-pub(super) async fn send_mark<S: SlackSource>(
-    ctx: &Ctx<S>,
-    channel: &str,
-) -> slack_api::Result<()> {
+/// Starts the drain when a wish asked for it.
+pub(super) fn send_wishes<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, start: bool) {
+    if start {
+        tokio::spawn(drain(ctx.clone()));
+    }
+}
+
+/// Sends the queued wishes in order, [`MARK_ALL_SPACING`] apart, until none is left.
+async fn drain<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+    let mut last = None;
+    loop {
+        if let Some(at) = last {
+            tokio::time::sleep_until(at + MARK_ALL_SPACING).await;
+        }
+        let Some(channel) = ctx.model.lock().unwrap().next_wish() else {
+            return;
+        };
+        last = Some(tokio::time::Instant::now());
+        send_wish(&ctx, &channel).await;
+    }
+}
+
+/// `conversations.mark` with the wish `channel` has at each call: tried again after a rate
+/// limit's `Retry-After`, and sent again when the wish changed during a call. A wish Slack
+/// took is dropped; one it refused too, with a toast, and the next server value shows.
+async fn send_wish<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
     let mut tries = 1;
     loop {
-        let Some(ts) = ctx.model.lock().unwrap().next_mark(channel) else {
-            return Ok(());
+        let Some(ts) = ctx.model.lock().unwrap().reads.wishes.get(channel).cloned() else {
+            return;
         };
-        match ctx.source.mark(channel, &ts).await {
-            Ok(()) => {
-                let mut m = ctx.model.lock().unwrap();
-                m.reads.acked.insert(channel.to_string(), ts);
+        let r = ctx.source.mark(channel, &ts).await;
+        let current = ctx.model.lock().unwrap().reads.wishes.get(channel) == Some(&ts);
+        match r {
+            Ok(()) if current => {
+                ctx.model.lock().unwrap().reads.wishes.remove(channel);
+                return store_convs(ctx, &[channel.to_string()]);
             }
+            Ok(()) => tries = 1,
             Err(slack_api::Error::RateLimited { retry_after }) if tries < MARK_TRIES => {
                 tries += 1;
                 tokio::time::sleep(retry_after.min(MAX_RETRY_WAIT)).await;
             }
             Err(e) => {
-                ctx.model.lock().unwrap().forget_sent(channel, &ts);
-                return Err(e);
+                let unread = {
+                    let mut m = ctx.model.lock().unwrap();
+                    if matches!(e, slack_api::Error::InvalidAuth) {
+                        m.reads.wishes.clear();
+                    }
+                    m.reads.wishes.remove(channel);
+                    m.convs.iter().any(|c| c.id == channel && c.unread)
+                };
+                let text = if unread {
+                    "Could not mark as unread."
+                } else {
+                    "Could not mark as read."
+                };
+                return ctx.write_failed(e, Some(text));
             }
         }
     }

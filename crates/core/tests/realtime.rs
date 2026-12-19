@@ -1718,27 +1718,6 @@ async fn own_reaction_removal_echo_counts_once() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn older_marked_echo_keeps_read_state() {
-    let (f, gw) = fake();
-    let r = start(f, gw).await;
-    r.event(new_message("C2", msg(D, "U1", "one")));
-    r.event(new_message("C2", msg(E, "U1", "two")));
-    r.until(|v| row(v, "C2").unread).await;
-    let marked = |ts: &str| Event::Marked {
-        channel: "C2".into(),
-        ts: ts.into(),
-        unread_count: None,
-        mention_count: None,
-    };
-    r.event(marked(E));
-    r.until(|v| !row(v, "C2").unread).await;
-    // An older cursor arrives late.
-    r.event(marked(D));
-    r.settle().await;
-    assert!(!row(&r.core.view(), "C2").unread);
-}
-
-#[tokio::test(start_paused = true)]
 async fn mark_unread_from_another_client_moves_cursor_back() {
     let (f, gw) = fake();
     let r = start(f, gw).await;

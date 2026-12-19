@@ -1,4 +1,9 @@
 //! Read state the user sets: mark unread (D12) and mark all read (D11), in the model.
+//!
+//! Slack's read position is the only truth: every server value shows as it is, except for a
+//! conversation with a wish still to send ([`Model::wished`]). A local mark shows at once and
+//! leaves its cursor as the conversation's wish; one drain sends each wish as it is at send
+//! time, so Slack ends at the user's last action.
 
 use crate::model::{Model, ReadState};
 use crate::view::ts_num;
@@ -15,120 +20,49 @@ pub fn ts_before(ts: &str) -> String {
     }
 }
 
-/// Unechoed sent cursors kept per conversation.
-const SENT_KEEP: usize = 8;
-
-/// Read marks the user made that the model must remember. A conversation's read cursor is
-/// what the user wants Slack to hold: every mark sends it as it is at send time.
 #[derive(Default)]
 pub(crate) struct ReadMarks {
     /// Conversations marked unread: seeing their newest message does not mark them read until
     /// they are opened again (or Esc).
     pub held: HashSet<String>,
-    /// Cursors sent and not echoed yet, by conversation, the last [`SENT_KEEP`]: their echoes
-    /// are our own.
-    pub sent: HashMap<String, VecDeque<String>>,
-    /// The cursor Slack holds as far as we know (our send it took, an echo from another
-    /// device, counts), by conversation.
-    pub acked: HashMap<String, String>,
-    /// The marks of mark all read still to send, and the last batch while it can be undone.
-    pub all: Option<MarkAll>,
-    /// A drain of the queued marks runs.
+    /// The cursor the user last asked for, by conversation, until Slack took it.
+    pub wishes: HashMap<String, String>,
+    /// Conversations with a wish, in the order to send them.
+    pub queue: VecDeque<String>,
+    /// The drain of the queue runs.
     pub draining: bool,
+    /// The last mark all read, while its undo is offered.
+    pub all: Option<MarkAll>,
 }
 
 pub(crate) struct MarkAll {
-    pub entries: Vec<MarkAllEntry>,
-    /// When it was last asked for: the undo is offered for the toast's time.
+    /// (conversation, read state before, cursor it set).
+    pub entries: Vec<(String, ReadState, Option<String>)>,
     pub since: Instant,
-}
-
-#[derive(Clone)]
-pub(crate) struct MarkAllEntry {
-    pub channel: String,
-    /// Before the mark, to put back.
-    pub before: ReadState,
-    /// The cursor after the local mark: put back only while it is still there.
-    pub after: Option<String>,
-    pub state: MarkState,
-    /// In the last batch, within its undo window.
-    pub undoable: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum MarkState {
-    Queued,
-    InFlight,
-    Sent,
-    Failed,
-}
-
-/// What [`Model::undo_mark_all`] put back.
-pub(crate) struct MarkAllUndo {
-    /// Sent conversations that had a cursor: Slack marks them back.
-    pub remark: Vec<String>,
-    /// Every conversation put back, for the cache.
-    pub restored: Vec<String>,
-}
-
-/// What [`Model::mark_unread`] changed, to put back.
-pub(crate) struct UnreadUndo {
-    pub cursor: String,
-    pub before: ReadState,
-    /// The divider before, when the conversation is open.
-    pub divider: Option<Option<String>>,
 }
 
 impl Model {
     /// Moves the read cursor of `channel` (and the open divider) to just before message `ts`,
-    /// so it and all after it are unread, and holds off the auto read (D12).
-    pub fn mark_unread(&mut self, channel: &str, ts: &str) -> Option<UnreadUndo> {
+    /// so it and all after it are unread, and holds off the auto read (D12). Returns whether
+    /// the drain must start.
+    pub fn mark_unread(&mut self, channel: &str, ts: &str) -> bool {
         let cursor = ts_before(ts);
         let latest = self.latest(channel);
-        let c = self.convs.iter_mut().find(|c| c.id == channel)?;
-        let before = (c.unread, c.mentions, c.last_read.clone());
+        let Some(c) = self.convs.iter_mut().find(|c| c.id == channel) else {
+            return false;
+        };
         c.last_read = Some(cursor.clone());
         c.unread = latest
             .or_else(|| c.latest_ts.clone())
             .is_some_and(|l| ts_num(&l) > ts_num(&cursor));
-        let divider = (self.selected.as_deref() == Some(channel))
-            .then(|| self.divider_cursor.replace(cursor.clone()));
+        if self.selected.as_deref() == Some(channel) {
+            self.divider_cursor = Some(cursor);
+        }
         self.reads.held.insert(channel.to_string());
         if self.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
             self.pending_mark = None;
         }
-        // A queued mark all read would mark it read again.
-        if let Some(all) = &mut self.reads.all {
-            all.entries
-                .retain(|e| e.channel != channel || e.state != MarkState::Queued);
-        }
-        Some(UnreadUndo {
-            cursor,
-            before,
-            divider,
-        })
-    }
-
-    /// Undoes [`Model::mark_unread`] where nothing moved the cursor since; `false` when
-    /// something did.
-    pub fn restore_unread(&mut self, channel: &str, undo: UnreadUndo) -> bool {
-        if let Some(c) = self
-            .convs
-            .iter_mut()
-            .find(|c| c.id == channel && c.last_read.as_ref() == Some(&undo.cursor))
-        {
-            (c.unread, c.mentions, c.last_read) = undo.before;
-            self.reads.held.remove(channel);
-        } else {
-            return false;
-        }
-        if let Some(divider) = undo.divider
-            && self.selected.as_deref() == Some(channel)
-            && self.divider_cursor.as_ref() == Some(&undo.cursor)
-        {
-            self.divider_cursor = divider;
-        }
-        true
+        self.wish(channel)
     }
 
     /// `channel` was marked unread and not opened again since: no auto read.
@@ -136,47 +70,44 @@ impl Model {
         self.reads.held.contains(channel)
     }
 
-    /// Our own echo of a mark at `ts`, matched to its send once: the model already shows the
-    /// cursor wanted now.
-    pub fn own_echo(&mut self, channel: &str, ts: &str) -> bool {
-        self.forget_sent(channel, ts)
+    /// `channel` has a local mark Slack has not taken yet: server values leave its read state
+    /// alone, so they never fight the user's last action.
+    pub fn wished(&self, channel: &str) -> bool {
+        self.reads.wishes.contains_key(channel)
     }
 
-    /// Drops one sent `ts` of `channel` (echoed, or Slack refused it); whether it was there.
-    pub(crate) fn forget_sent(&mut self, channel: &str, ts: &str) -> bool {
-        let Some(sent) = self.reads.sent.get_mut(channel) else {
-            return false;
-        };
-        let Some(i) = sent.iter().position(|s| s == ts) else {
-            return false;
-        };
-        sent.remove(i);
-        true
-    }
-
-    /// The cursor to send for `channel` now, noted as sent; `None` when there is none or
-    /// Slack already holds it.
-    pub fn next_mark(&mut self, channel: &str) -> Option<String> {
-        let ts = self
+    /// Makes the local cursor of `channel` its wish and queues it. Returns whether the drain
+    /// must start.
+    pub(crate) fn wish(&mut self, channel: &str) -> bool {
+        let Some(ts) = self
             .convs
             .iter()
-            .find(|c| c.id == channel)?
-            .last_read
-            .clone()?;
-        if self.reads.acked.get(channel) == Some(&ts) {
-            return None;
+            .find(|c| c.id == channel)
+            .and_then(|c| c.last_read.clone())
+        else {
+            return false;
+        };
+        self.reads.wishes.insert(channel.to_string(), ts);
+        if !self.reads.queue.iter().any(|q| q == channel) {
+            self.reads.queue.push_back(channel.to_string());
         }
-        let sent = self.reads.sent.entry(channel.to_string()).or_default();
-        if sent.len() == SENT_KEEP {
-            sent.pop_front();
-        }
-        sent.push_back(ts.clone());
-        Some(ts)
+        !std::mem::replace(&mut self.reads.draining, true)
     }
 
-    /// Marks every unread conversation read at once (D11) and queues their marks. A batch
-    /// older than `window` can no longer be undone. Returns how many it marked.
-    pub fn mark_all(&mut self, window: std::time::Duration) -> usize {
+    /// The next conversation with a wish to send; `None` ends the drain.
+    pub(crate) fn next_wish(&mut self) -> Option<String> {
+        while let Some(channel) = self.reads.queue.pop_front() {
+            if self.wished(&channel) {
+                return Some(channel);
+            }
+        }
+        self.reads.draining = false;
+        None
+    }
+
+    /// Marks every unread conversation read at once (D11), replacing the last batch. Returns
+    /// how many it marked and whether the drain must start.
+    pub fn mark_all(&mut self) -> (usize, bool) {
         let ids: Vec<(String, String)> = self
             .convs
             .iter()
@@ -184,6 +115,7 @@ impl Model {
             .filter_map(|c| Some((c.id.clone(), self.latest(&c.id)?)))
             .collect();
         let mut entries = Vec::new();
+        let mut start = false;
         for (channel, ts) in ids {
             let Some(before) = self.mark(&channel, &ts) else {
                 continue;
@@ -192,76 +124,47 @@ impl Model {
             if self.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
                 self.pending_mark = None;
             }
-            let after = self
-                .convs
-                .iter()
-                .find(|c| c.id == channel)
-                .and_then(|c| c.last_read.clone());
-            entries.push(MarkAllEntry {
-                channel,
-                before,
-                after,
-                state: MarkState::Queued,
-                undoable: true,
-            });
+            start |= self.wish(&channel);
+            let after = self.reads.wishes.get(&channel).cloned();
+            entries.push((channel, before, after));
         }
         let n = entries.len();
-        if n == 0 {
-            return 0;
+        if n > 0 {
+            self.reads.all = Some(MarkAll {
+                entries,
+                since: Instant::now(),
+            });
         }
-        let all = self.reads.all.get_or_insert_with(|| MarkAll {
-            entries: Vec::new(),
-            since: Instant::now(),
-        });
+        (n, start)
+    }
+
+    /// Ends the last mark all read within `window`: each conversation whose cursor is still
+    /// the one it set goes back, and its old cursor becomes the wish (none: no wish). `None`
+    /// when there is nothing to undo; else the conversations put back and whether the drain
+    /// must start.
+    pub fn undo_mark_all(&mut self, window: std::time::Duration) -> Option<(Vec<String>, bool)> {
+        let all = self.reads.all.take()?;
         if all.since.elapsed() > window {
-            // The old batch: only its marks still to send stay, and no undo covers them.
-            all.entries
-                .retain(|e| matches!(e.state, MarkState::Queued | MarkState::InFlight));
-            for e in &mut all.entries {
-                e.undoable = false;
-            }
-        }
-        all.entries.extend(entries);
-        all.since = Instant::now();
-        n
-    }
-
-    /// Puts back the read state of a mark-all entry, where nothing moved its cursor since.
-    pub fn restore_entry(&mut self, e: &MarkAllEntry) -> bool {
-        let Some(c) = self
-            .convs
-            .iter_mut()
-            .find(|c| c.id == e.channel && c.last_read == e.after)
-        else {
-            return false;
-        };
-        (c.unread, c.mentions, c.last_read) = e.before.clone();
-        true
-    }
-
-    /// Ends the last mark all read within `window`: every entry of its batch not failed goes
-    /// back to its old state and leaves the queue. `None` when there is nothing to undo.
-    pub fn undo_mark_all(&mut self, window: std::time::Duration) -> Option<MarkAllUndo> {
-        let all = self.reads.all.as_mut()?;
-        if all.since.elapsed() > window || !all.entries.iter().any(|e| e.undoable) {
             return None;
         }
-        let (undone, left): (Vec<_>, _) = std::mem::take(&mut all.entries)
-            .into_iter()
-            .partition(|e| e.undoable);
-        all.entries = left;
-        let mut remark = Vec::new();
         let mut restored = Vec::new();
-        for e in &undone {
-            if e.state == MarkState::Failed || !self.restore_entry(e) {
+        let mut start = false;
+        for (channel, before, after) in all.entries {
+            let Some(c) = self
+                .convs
+                .iter_mut()
+                .find(|c| c.id == channel && c.last_read == after)
+            else {
                 continue;
+            };
+            (c.unread, c.mentions, c.last_read) = before;
+            if c.last_read.is_some() {
+                start |= self.wish(&channel);
+            } else {
+                self.reads.wishes.remove(&channel);
             }
-            restored.push(e.channel.clone());
-            // An entry in flight is marked back by its drain, which sends the cursor now.
-            if e.state == MarkState::Sent && e.before.2.is_some() {
-                remark.push(e.channel.clone());
-            }
+            restored.push(channel);
         }
-        Some(MarkAllUndo { remark, restored })
+        Some((restored, start))
     }
 }

@@ -722,7 +722,7 @@ async fn unreads_drops_group_on_leave() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn unreads_group_back_when_mark_fails() {
+async fn unreads_group_mark_failure_toasts() {
     let r = start().await;
     r.s.fail_marks.store(true, Ordering::SeqCst);
     r.show(ViewKind::Unreads).await;
@@ -730,9 +730,9 @@ async fn unreads_group_back_when_mark_fails() {
     r.send(Command::MarkGroupRead {
         channel: "C1".into(),
     });
-    r.settle().await;
-    let v = r.until(|v| group_ids(v) == ["C2", "D1", "C1"]).await;
-    assert!(row(&v, "C1").unread);
+    let v = r.until(|v| v.toast.is_some()).await;
+    assert_eq!(v.toast.as_ref().unwrap().text, "Could not mark as read.");
+    assert_eq!(group_ids(&v), ["C2", "D1"]);
 }
 
 #[tokio::test(start_paused = true)]

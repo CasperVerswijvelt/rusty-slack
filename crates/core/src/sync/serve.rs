@@ -672,12 +672,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     if convs.is_empty() && unexplained {
         return Err(SyncError::Unreadable);
     }
-    // The cursors Slack gave: it holds them.
-    let held: Vec<_> = convs
-        .iter()
-        .filter_map(|c| Some((c.id.clone(), c.last_read.clone()?)))
-        .collect();
-    keep_last_read(&mut convs, &ctx.model.lock().unwrap().convs);
+    keep_last_read(&mut convs, &ctx.model.lock().unwrap());
     let icon = boot.team.icon.clone().map(drop_token);
     let me = user_record(boot.self_user.clone());
     let team_url = {
@@ -705,7 +700,6 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         m.team_id = Some(auth.team_id);
         m.workspace_icon = icon;
         m.convs = convs;
-        m.reads.acked.extend(held);
         m.views.set_thread_counts(counts.threads);
         // A close since this sync began is newer than boot's open list.
         if m.hidden_gen == hidden_gen {

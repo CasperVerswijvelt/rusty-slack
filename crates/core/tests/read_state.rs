@@ -32,6 +32,8 @@ struct Shared {
     fail: Mutex<HashSet<String>>,
     /// Channels whose next mark is rate limited for this long.
     limit_once: Mutex<HashMap<String, Duration>>,
+    /// Marks fail with `invalid_auth`.
+    dead: std::sync::atomic::AtomicBool,
     boots: AtomicUsize,
     histories: Mutex<Vec<String>>,
     /// When set, `user_boot` waits for a permit after the first boot.
@@ -216,6 +218,9 @@ impl SlackSource for Fake {
         if let Some(wait) = self.s.limit_once.lock().unwrap().remove(channel) {
             return Err(slack_api::Error::RateLimited { retry_after: wait });
         }
+        if self.s.dead.load(Ordering::SeqCst) {
+            return Err(slack_api::Error::InvalidAuth);
+        }
         if self.s.fail.lock().unwrap().contains(channel) {
             return Err(slack_api::Error::Slack {
                 code: "internal_error".into(),
@@ -361,20 +366,16 @@ async fn mark_unread_sets_cursor_before_message() {
         ts: T2.into(),
     });
     r.until(|v| row(v, "C1").unread).await;
-    r.settle().await;
+    // The second mark waits out the spacing after the first.
+    tokio::time::sleep(Duration::from_secs(2)).await;
     let before = "1700000199.999999";
     assert_eq!(
         r.marks(),
         [("C1".into(), T3.into()), ("C1".into(), before.into())]
     );
-    // Our own echo of the backwards mark keeps it unread.
-    r.gw.send(GatewayEvent::Event(Event::Marked {
-        channel: "C1".into(),
-        ts: before.into(),
-        unread_count: Some(0),
-        mention_count: None,
-    }))
-    .unwrap();
+    assert_eq!(landed(&r, "C1").last().map(String::as_str), Some(before));
+    // Our own echo of the backwards mark: shown as it is, unread.
+    echo(&r, "C1", before, 2);
     r.settle().await;
     assert!(row(&r.core.view(), "C1").unread);
 }
@@ -431,7 +432,8 @@ async fn mark_unread_survives_viewed_latest_until_reopen() {
         channel: "C1".into(),
     });
     r.until(|v| !row(v, "C1").unread).await;
-    assert_eq!(r.marks().last().unwrap().1, T3);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(landed(&r, "C1").last().map(String::as_str), Some(T3));
     // Unread again, then opened again: seeing the newest message marks it.
     r.send(Command::MarkUnread {
         channel: "C1".into(),
@@ -447,24 +449,41 @@ async fn mark_unread_survives_viewed_latest_until_reopen() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn mark_unread_failure_restores() {
+async fn mark_failure_toasts_drops_wish_and_shows_next_server_value() {
     let r = start().await;
     r.open("C1").await;
     r.send(Command::MarkRead {
         channel: "C1".into(),
     });
     r.until(|v| !row(v, "C1").unread).await;
-    r.settle().await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
     r.s.fail.lock().unwrap().insert("C1".into());
     r.send(Command::MarkUnread {
         channel: "C1".into(),
         ts: T3.into(),
     });
     let v = r.until(|v| v.toast.is_some()).await;
-    assert!(!row(&v, "C1").unread);
-    assert_eq!(divider(&v).as_deref(), Some(T2));
     assert_eq!(v.toast.as_ref().unwrap().text, "Could not mark as unread.");
     assert_eq!(v.status, Status::Ready);
+    assert_eq!(landed(&r, "C1"), [T3]);
+    // No wish is left: the next server value shows.
+    echo(&r, "C1", T3, 0);
+    r.until(|v| !row(v, "C1").unread).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(landed(&r, "C1"), [T3]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn invalid_auth_on_mark_signs_out() {
+    let r = start().await;
+    r.open("C1").await;
+    r.s.dead.store(true, Ordering::SeqCst);
+    r.send(Command::MarkRead {
+        channel: "C1".into(),
+    });
+    r.until(|v| v.status == Status::SignedOut { by_user: false })
+        .await;
+    assert!(landed(&r, "C1").is_empty());
 }
 
 fn unread_ids(v: &ViewState) -> Vec<String> {
@@ -496,11 +515,14 @@ async fn mark_all_read_is_optimistic_and_spaces_calls() {
     assert!(marks[0].2 - t0 < Duration::from_millis(100));
     assert_eq!(marks[1].2 - marks[0].2, Duration::from_millis(1200));
     assert_eq!(marks[2].2 - marks[1].2, Duration::from_millis(1200));
+    for id in ["C1", "C2", "D1"] {
+        assert_eq!(landed(&r, id), [T3], "{id}");
+    }
     assert!(unread_ids(&r.core.view()).is_empty());
 }
 
 #[tokio::test(start_paused = true)]
-async fn mark_all_read_failure_unmarks_that_one() {
+async fn mark_all_read_failure_toasts_and_retries_rate_limit() {
     let r = start().await;
     r.s.fail.lock().unwrap().insert("C2".into());
     r.s.limit_once
@@ -509,15 +531,19 @@ async fn mark_all_read_failure_unmarks_that_one() {
         .insert("D1".into(), Duration::from_secs(3));
     r.send(Command::MarkAllRead);
     r.until(|v| unread_ids(v).is_empty()).await;
-    let v = r.until(|v| unread_ids(v) == ["C2"]).await;
-    assert_eq!(row(&v, "C2").mentions, 2);
+    let v = r
+        .until(|v| v.toast.as_ref().is_some_and(|t| t.undo.is_none()))
+        .await;
+    assert_eq!(v.toast.as_ref().unwrap().text, "Could not mark as read.");
     tokio::time::sleep(Duration::from_secs(10)).await;
     // D1 was rate limited once: tried again after its Retry-After, then read.
     let marks = r.s.marks.lock().unwrap().clone();
     let d1: Vec<Instant> = marks.iter().filter(|m| m.0 == "D1").map(|m| m.2).collect();
     assert_eq!(d1.len(), 2);
     assert_eq!(d1[1] - d1[0], Duration::from_secs(3));
-    assert_eq!(unread_ids(&r.core.view()), ["C2"]);
+    assert_eq!(landed(&r, "C1"), [T3]);
+    assert!(landed(&r, "C2").is_empty());
+    assert_eq!(landed(&r, "D1"), [T3]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -533,15 +559,10 @@ async fn undo_mark_all_read_restores_cursors() {
     assert_eq!(row(&v, "D1").mentions, 1);
     assert_eq!(v.toast, None);
     tokio::time::sleep(Duration::from_secs(10)).await;
-    // C1 goes back to its old cursor; C2 had none (local only), D1 was never sent.
-    assert_eq!(
-        r.marks(),
-        [
-            ("C1".into(), T3.into()),
-            ("C2".into(), T3.into()),
-            ("C1".into(), T1.into()),
-        ]
-    );
+    // C1 and D1 go back to their old cursors; C2 had none (local only).
+    assert_eq!(landed(&r, "C1"), [T3, T1]);
+    assert_eq!(landed(&r, "C2"), [T3]);
+    assert_eq!(landed(&r, "D1").last().map(String::as_str), Some(T2));
     assert_eq!(unread_ids(&r.core.view()), ["C1", "C2", "D1"]);
 }
 
@@ -588,6 +609,7 @@ async fn mark_unread_during_mark_all_drain_stays_unread() {
     r.until(|v| row(v, "D1").unread).await;
     tokio::time::sleep(Duration::from_secs(5)).await;
     assert!(row(&r.core.view(), "D1").unread);
+    assert_eq!(landed(&r, "D1"), [ts_before(T3)]);
     let d1: Vec<String> = r
         .marks()
         .into_iter()
@@ -692,6 +714,7 @@ async fn mark_unread_during_in_flight_mark_all_stays_unread() {
         .collect();
     // Slack's last word on C1 is the unread cursor.
     assert_eq!(c1.last(), Some(&ts_before(T3)), "{c1:?}");
+    assert_eq!(landed(&r, "C1"), [ts_before(T3)]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -699,7 +722,8 @@ async fn new_mark_all_cancels_rate_limited_undo_remark() {
     let r = start().await;
     r.send(Command::MarkAllRead);
     r.until(|v| unread_ids(v).is_empty()).await;
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    // Every mark is sent and the drain is idle.
+    tokio::time::sleep(Duration::from_secs(5)).await;
     // The undo's first mark back (C1) waits 30 s.
     r.s.limit_once
         .lock()
@@ -719,6 +743,7 @@ async fn new_mark_all_cancels_rate_limited_undo_remark() {
     assert_eq!(tried.count(), 1);
     let c1 = landed(&r, "C1");
     assert_eq!(c1.last().map(String::as_str), Some(T3), "{c1:?}");
+    assert!(unread_ids(&r.core.view()).is_empty());
 }
 
 /// The cursors Slack took for `channel`, in order.
@@ -819,10 +844,11 @@ async fn rate_limited_unread_resend_does_not_undo_a_later_read() {
     });
     r.until(|v| !row(v, "C1").unread).await;
     tokio::time::sleep(Duration::from_secs(40)).await;
-    let c1 = landed(&r, "C1");
-    assert_eq!(c1.last().map(String::as_str), Some(T3), "{c1:?}");
-    // The echo of the old unread mark does not make it unread again.
-    echo(&r, "C1", &ts_before(T3), 1);
+    // The retry sent the read wish: the unread cursor never landed.
+    assert_eq!(landed(&r, "C1"), [T3, T3]);
+    assert!(!row(&r.core.view(), "C1").unread);
+    // Slack's echo of the read keeps it read.
+    echo(&r, "C1", T3, 0);
     r.settle().await;
     assert!(!row(&r.core.view(), "C1").unread);
 }
@@ -852,6 +878,7 @@ async fn second_undo_keeps_rate_limited_remark() {
     assert!(row(&r.core.view(), "C1").unread);
     let c1 = landed(&r, "C1");
     assert_eq!(c1.last().map(String::as_str), Some(T1), "{c1:?}");
+    assert_eq!(landed(&r, "D1").last().map(String::as_str), Some(T2));
 }
 
 /// Opens C1 again and marks it read here.
@@ -862,7 +889,7 @@ async fn read_c1_again(r: &Run) {
         channel: "C1".into(),
     });
     r.until(|v| !row(v, "C1").unread).await;
-    r.settle().await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
 }
 
 #[tokio::test(start_paused = true)]
@@ -873,7 +900,7 @@ async fn read_after_other_device_unread_is_sent() {
         channel: "C1".into(),
     });
     r.until(|v| !row(v, "C1").unread).await;
-    r.settle().await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(landed(&r, "C1"), [T3]);
     // Another device marks it unread.
     echo(&r, "C1", &ts_before(T3), 1);
@@ -916,4 +943,43 @@ async fn other_device_read_at_earlier_sent_ts_applies() {
     r.until(|v| row(v, "C1").unread).await;
     echo(&r, "C1", T3, 0);
     r.until(|v| !row(v, "C1").unread).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(landed(&r, "C1"), [T3]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn counts_and_full_sync_during_pending_send_are_never_sent_back() {
+    let r = start().await;
+    r.open("C1").await;
+    r.send(Command::MarkRead {
+        channel: "C1".into(),
+    });
+    r.until(|v| !row(v, "C1").unread).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    // The mark unread waits 30 s for its retry.
+    r.s.limit_once
+        .lock()
+        .unwrap()
+        .insert("C1".into(), Duration::from_secs(30));
+    r.send(Command::MarkUnread {
+        channel: "C1".into(),
+        ts: T3.into(),
+    });
+    r.until(|v| row(v, "C1").unread).await;
+    r.settle().await;
+    // A reconnect's counts and a full sync both say T1 meanwhile.
+    r.gw.send(GatewayEvent::Connected).unwrap();
+    r.settle().await;
+    r.send(Command::Refresh);
+    tokio::time::sleep(Duration::from_secs(40)).await;
+    let wish = ts_before(T3);
+    assert_eq!(landed(&r, "C1"), [T3.to_string(), wish.clone()]);
+    assert!(!r.marks().contains(&("C1".into(), T1.into())));
+    assert!(row(&r.core.view(), "C1").unread);
+    assert_eq!(divider(&r.core.view()).as_deref(), Some(T3));
+    // Settled: the next counts show as they are, and are not sent.
+    let sent = r.marks().len();
+    r.gw.send(GatewayEvent::Connected).unwrap();
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(r.marks().len(), sent);
 }

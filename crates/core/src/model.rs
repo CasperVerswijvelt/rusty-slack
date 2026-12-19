@@ -691,9 +691,9 @@ impl Model {
         (*c != before).then(|| c.clone())
     }
 
-    /// Another client moved the read cursor of `channel` to `ts` (`*_marked`). Without counts,
-    /// it is unread while its latest message is newer. An older cursor counts only as a "Mark
-    /// unread" (unread count above 0); else it is a late echo. Returns the conversation.
+    /// Slack moved the read cursor of `channel` to `ts` (`*_marked`, from any client, ours
+    /// too): shown as it is, unless a local mark waits to be sent ([`Model::wished`]). Without
+    /// counts, it is unread while its latest message is newer. Returns the conversation.
     pub fn marked(
         &mut self,
         channel: &str,
@@ -708,20 +708,11 @@ impl Model {
         {
             self.pending_mark = None;
         }
-        // Our own mark: the model already shows it, whatever counts it carries.
-        if self.own_echo(channel, ts) {
+        if self.wished(channel) {
             return None;
         }
         let c = self.convs.iter_mut().find(|c| c.id == channel)?;
-        let older = c
-            .last_read
-            .as_deref()
-            .is_some_and(|r| ts_num(r) > ts_num(ts));
-        if older && unread_count.is_none_or(|n| n == 0) {
-            return None;
-        }
         c.last_read = Some(ts.to_string());
-        self.reads.acked.insert(channel.to_string(), ts.to_string());
         c.unread = match unread_count {
             Some(n) => n > 0,
             None => c
@@ -738,25 +729,28 @@ impl Model {
     }
 
     /// `client.counts` after a (re)connect overrides the read state of every conversation it
-    /// lists (D8). Returns the conversations that changed.
+    /// lists (D8), except one with a local mark still to send. Returns the conversations that
+    /// changed.
     pub fn apply_counts(&mut self, counts: &Counts) -> Vec<ConversationRecord> {
         let by_id: HashMap<&str, &ConversationCounts> =
             counts.all().map(|c| (c.id.as_str(), c)).collect();
         self.views.set_thread_counts(counts.threads);
         let mut changed = Vec::new();
+        let wishes = &self.reads.wishes;
         for c in &mut self.convs {
             let Some(n) = by_id.get(c.id.as_str()) else {
                 continue;
             };
             let before = c.clone();
-            c.unread = n.has_unreads;
-            c.mentions = n.mention_count;
             if n.latest.is_some() {
                 c.latest_ts = n.latest.clone();
             }
-            if let Some(ts) = &n.last_read {
-                c.last_read = Some(ts.clone());
-                self.reads.acked.insert(c.id.clone(), ts.clone());
+            if !wishes.contains_key(&c.id) {
+                c.unread = n.has_unreads;
+                c.mentions = n.mention_count;
+                if n.last_read.is_some() {
+                    c.last_read = n.last_read.clone();
+                }
             }
             if *c != before {
                 changed.push(c.clone());
@@ -925,17 +919,6 @@ impl Model {
             c.last_read = Some(ts.to_string());
         }
         Some(before)
-    }
-
-    /// Undoes [`Model::mark`] at `ts` when nothing moved the cursor since.
-    pub fn unmark(&mut self, channel: &str, ts: &str, before: ReadState) {
-        if let Some(c) = self
-            .convs
-            .iter_mut()
-            .find(|c| c.id == channel && c.last_read.as_deref() == Some(ts))
-        {
-            (c.unread, c.mentions, c.last_read) = before;
-        }
     }
 
     pub fn has_older(&self) -> bool {

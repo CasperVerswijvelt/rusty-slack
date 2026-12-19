@@ -191,3 +191,7 @@ Ruling: fix X1 and X2 (Opus), fresh correctness review, merge at A- or better. I
 
 - [x] E: fix X1 and X2 with a test each.
   Model: opus
+- Wave E done (90a2425). Fresh review: 0 blockers, 2 majors: (M1) a rate-limited send leaves its cursor in `sent`, so a later echo from another device at that ts is dropped (X2 again); (M2) stale counts or full-sync cursors are sent back to Slack as intent and our own corrective echo is dropped, undoing a user's read on every device. Echo bookkeeping is the root cause in both, so per the ruling's intent read state is rebuilt on the simpler model (phase 5 default).
+
+- [x] F: rebuild read marks on the simple model (Slack is the only truth, optimistic local marks, no echo bookkeeping); tests.
+  Model: opus

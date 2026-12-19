@@ -3375,7 +3375,7 @@ fn toggle_reaction_reverts_on_error() {
 }
 
 #[test]
-fn mark_read_reverts_on_error() {
+fn mark_read_error_toasts() {
     let gate = Arc::new(Semaphore::new(0));
     let mut f = writes_fake();
     f.write_gate = Some(gate.clone());
@@ -3390,9 +3390,11 @@ fn mark_read_reverts_on_error() {
     });
     wait_for(&core, &rx, |v| !c2_row(v).unread);
     gate.add_permits(1);
-    let v = wait_for(&core, &rx, |v| c2_row(v).unread);
-    assert_eq!(c2_row(&v).mentions, 2);
-    assert!(matches!(v.status, Status::Error(_)), "{:?}", v.status);
+    // Shown as marked until the next server value; the failure is a toast.
+    let v = wait_for(&core, &rx, |v| v.toast.is_some());
+    assert_eq!(v.toast.as_ref().unwrap().text, "Could not mark as read.");
+    assert!(!c2_row(&v).unread);
+    assert!(!matches!(v.status, Status::Error(_)), "{:?}", v.status);
 }
 
 // Drafts and recents (T5a).

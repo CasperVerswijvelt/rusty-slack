@@ -229,8 +229,8 @@ pub enum Command {
     /// Marks every conversation read at once; Slack hears of them one by one (D11). Shows a
     /// toast with [`Command::UndoMarkAllRead`].
     MarkAllRead,
-    /// Within the toast's time: puts back the read state [`Command::MarkAllRead`] changed;
-    /// marks still queued are dropped, sent ones are marked back to their old cursor.
+    /// Within the toast's time: puts back the read state [`Command::MarkAllRead`] changed where
+    /// nothing moved it since, and sends the old cursors.
     UndoMarkAllRead,
     /// Opens the previous place in the history (D15); recorded opens are not changed.
     Back,

@@ -172,6 +172,7 @@ Taken while Casper was away, one heading per task of the backlog phase.
 ## Phase 5 defaults
 
 - Phase 5 · Hover toolbar built only for the hovered or focused row (alternative: build hidden on every row, as before; cost: about 40% slower scroll frames). Changing later: one function in message_actions.rs.
+- Read state: Slack's read position is the only truth, local marks show optimistically and one sender per channel sends the latest wish (alternative: track own echoes and confirmed cursors, as in waves C to E; cost of the alternative: four review rounds of races). Changing later: read_state.rs and read_marks.rs.
 
 ### Plan defaults (D1 to D21)
 

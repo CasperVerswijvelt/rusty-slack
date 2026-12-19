@@ -5,7 +5,6 @@ use super::serve::Ctx;
 use super::users::records;
 use crate::compose::encode_outgoing;
 use crate::drafts::{self, composer_key};
-use crate::model::ReadState;
 use crate::source::SlackSource;
 use slack_store::ReactionRecord;
 use std::sync::Arc;
@@ -262,34 +261,12 @@ pub(super) async fn mark_after_delay<S: SlackSource + 'static>(
     mark(&ctx, channel, ts);
 }
 
-/// Marks `channel` read up to `ts` at once; stores the cursor once Slack confirms, puts the
-/// read state back if not.
+/// Marks `channel` read up to `ts` at once, then sends it.
 pub(super) fn mark<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String) {
-    let Some(before): Option<ReadState> = ctx.model.lock().unwrap().mark(&channel, &ts) else {
-        return;
+    let start = {
+        let mut m = ctx.model.lock().unwrap();
+        m.mark(&channel, &ts).is_some() && m.wish(&channel)
     };
     ctx.publish();
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
-        match super::read_marks::send_mark(&ctx, &channel).await {
-            Ok(()) => {
-                let conv = {
-                    let m = ctx.model.lock().unwrap();
-                    m.convs.iter().find(|c| c.id == channel).cloned()
-                };
-                let stored = match conv {
-                    Some(conv) => ctx.store.lock().unwrap().put_conversations(&[conv]),
-                    None => Ok(()),
-                };
-                match stored {
-                    Ok(()) => ctx.publish(),
-                    Err(e) => ctx.fail(e.into()),
-                }
-            }
-            Err(e) => {
-                ctx.model.lock().unwrap().unmark(&channel, &ts, before);
-                ctx.fail(e.into());
-            }
-        }
-    });
+    super::read_marks::send_wishes(ctx, start);
 }
