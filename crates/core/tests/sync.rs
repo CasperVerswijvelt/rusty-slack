@@ -5,7 +5,9 @@ use slack_api::{
     Message, Team, User, UserBoot,
 };
 use slack_core::*;
-use slack_store::{ConversationKind, ConversationRecord, MessageRecord, Store, WorkspaceRecord};
+use slack_store::{
+    ConversationKind, ConversationRecord, MessageRecord, Store, UserRecord, WorkspaceRecord,
+};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
@@ -773,6 +775,64 @@ fn open_channel_shows_cache_then_fetched() {
     );
     let calls = calls.lock().unwrap();
     assert_eq!(calls.iter().filter(|c| *c == "U9").count(), 1);
+}
+
+/// #2: a cached user shows from cache at once, is refetched once per run in the background,
+/// and a later need in the same run makes no call.
+#[test]
+fn cached_user_refetched_once_per_run() {
+    let store = cached_store();
+    store
+        .put_conversations(&[ConversationRecord {
+            id: "D1".into(),
+            name: String::new(),
+            kind: ConversationKind::Im,
+            is_private: true,
+            unread: false,
+            mentions: 0,
+            latest_ts: None,
+            dm_peer: Some("U1".into()),
+            mpim_members: vec![],
+            last_read: None,
+        }])
+        .unwrap();
+    store
+        .put_users(&[UserRecord {
+            id: "U1".into(),
+            name: "u1".into(),
+            real_name: String::new(),
+            display_name: "Old U1".into(),
+            avatar_url: None,
+        }])
+        .unwrap();
+    store
+        .put_messages("C1", &[cached_msg("C1", "1700000000.000100", "hello")])
+        .unwrap();
+    let gate = Arc::new(Semaphore::new(0));
+    let mut f = fake(AuthResult::Ok);
+    f.auth_gate = Some(gate.clone());
+    f.users.insert("U1".into(), user("U1", "New U1"));
+    let calls = f.user_calls.clone();
+    let (core, rx) = start(store, f);
+
+    let dm = |v: &ViewState| v.sections[1].rows.iter().find(|r| r.id == "D1").cloned();
+    let first = core.view();
+    assert_eq!(first.status, Status::Loading);
+    assert_eq!(dm(&first).unwrap().name, "Old U1");
+
+    gate.add_permits(1);
+    wait_for(&core, &rx, |v| {
+        v.status == Status::Ready && dm(v).is_some_and(|r| r.name == "New U1")
+    });
+    let v = open(&core, &rx, "C1", 1);
+    assert_eq!(v.messages[0].author, "New U1");
+    std::thread::sleep(Duration::from_millis(100));
+    let u1 = |c: &Vec<String>| c.iter().filter(|c| *c == "U1").count();
+    assert_eq!(u1(&calls.lock().unwrap()), 1);
+    // Another sync needs U1 again: no call.
+    core.send(Command::Refresh);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(u1(&calls.lock().unwrap()), 1);
 }
 
 fn cached_msg(channel: &str, ts: &str, text: &str) -> MessageRecord {

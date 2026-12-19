@@ -10,7 +10,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use slack_api::{
     ConversationKind, Event, Gateway, GatewayConfig, GatewayEvent, OutFrame, Presence, Session,
-    connect,
+    User, connect,
 };
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
@@ -839,6 +839,50 @@ async fn im_open_and_mpim_close_parsed() {
         Event::MpimClose {
             channel: "G1".into()
         }
+    );
+}
+
+#[tokio::test]
+async fn user_change_parsed() {
+    let (_server, mut gateway, mut conn) = connected().await;
+    // Hand-written from the documented RTM shape: the same user object as `users.info`.
+    conn.send(json!({"type": "user_change", "user": {
+        "id": "U1", "team_id": "T1", "name": "alice", "deleted": false,
+        "real_name": "Alice New", "is_bot": false, "updated": 1700000001,
+        "profile": {"real_name": "Alice New", "display_name": "ali",
+            "image_48": "https://avatars.example/U1_48.png",
+            "image_72": "https://avatars.example/U1_72.png"}
+    }}))
+    .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::UserChange(User {
+            id: "U1".into(),
+            name: "alice".into(),
+            real_name: Some("Alice New".into()),
+            display_name: Some("ali".into()),
+            is_bot: false,
+            deleted: false,
+            avatar_url: Some("https://avatars.example/U1_72.png".into()),
+        })
+    );
+    // Without a user or its id the frame is dropped; a bare id reads with defaults.
+    conn.send(json!({"type": "user_change"})).await;
+    conn.send(json!({"type": "user_change", "user": {"name": "x"}}))
+        .await;
+    conn.send(json!({"type": "user_change", "user": {"id": "U2"}}))
+        .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::UserChange(User {
+            id: "U2".into(),
+            name: String::new(),
+            real_name: None,
+            display_name: None,
+            is_bot: false,
+            deleted: false,
+            avatar_url: None,
+        })
     );
 }
 

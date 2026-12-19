@@ -4,7 +4,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::types::{Conversation, Message, conversation_from_event};
+use crate::types::{Conversation, Message, User, conversation_from_event};
 
 /// A realtime event the client acts on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,6 +93,8 @@ pub enum Event {
     MpimClose {
         channel: String,
     },
+    /// A user's profile changed (`user_change`): the same user object as `users.info`.
+    UserChange(User),
     /// Any other event type.
     Unknown,
 }
@@ -233,6 +235,7 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
         "mpim_close" => Event::MpimClose {
             channel: channel_id(v)?,
         },
+        "user_change" => Event::UserChange(User::deserialize(v.get("user")?).ok()?),
         _ => Event::Unknown,
     })
 }

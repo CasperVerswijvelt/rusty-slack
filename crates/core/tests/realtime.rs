@@ -1253,6 +1253,44 @@ async fn events_are_written_to_store() {
     let _ = std::fs::remove_file(&path);
 }
 
+#[tokio::test(start_paused = true)]
+async fn user_change_updates_name() {
+    let path = std::env::temp_dir().join(format!("rusty-slack-uc-{}.sqlite", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let store = Store::open(&path).unwrap();
+    store
+        .put_workspace(&WorkspaceRecord {
+            team_id: "T1".into(),
+            team_name: "Acme".into(),
+            team_url: "https://acme.slack.com/".into(),
+            self_user_id: ME.into(),
+            icon_url: None,
+        })
+        .unwrap();
+    let (f, gw) = fake();
+    let r = start_on(store, f, gw).await;
+    let v = r.open("C1", 2).await;
+    assert_eq!(v.messages[0].author, "Peer U1");
+    r.settle().await;
+
+    let mut changed = user_of("U1", "Alice");
+    changed.avatar_url = Some("https://avatars.example/U1.png".into());
+    r.event(Event::UserChange(changed));
+    let v = r.until(|v| v.messages[0].author == "Alice").await;
+    assert_eq!(v.messages[0].author, "Alice");
+    r.settle().await;
+
+    let check = Store::open(&path).unwrap();
+    let u = check.users(&["U1".to_string()]).unwrap();
+    assert_eq!(u[0].display_name, "Alice");
+    assert_eq!(
+        u[0].avatar_url.as_deref(),
+        Some("https://avatars.example/U1.png")
+    );
+    drop(r);
+    let _ = std::fs::remove_file(&path);
+}
+
 /// Holds every call behind `gate` from now on.
 fn hold(gate: &Gate) {
     *gate.lock().unwrap() = Some(Arc::new(Semaphore::new(0)));

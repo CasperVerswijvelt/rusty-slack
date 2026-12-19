@@ -51,7 +51,7 @@ Acceptance: the four tests pass, `cargo test -p slack-core` green.
 
 ### T2 · Refresh cached user names (#2) · Core lane · Model: opus
 
-- [ ] T2 landed. Review: pending.
+- [x] T2 landed. Review: pending.
 
 Goal: a changed display name, real name or avatar shows without clearing the cache.
 Default: (a) parse the gateway `user_change` event (documented RTM shape: `{"type":"user_change","user":{...same object as users.info}}`, lenient) and apply it to the store and the in-memory users, then publish; (b) a cached user is refetched with `users.info` once per app run, in the background, the first time it is shown, while the cached name shows meanwhile: a per-run `refreshed` set in `Ctx` covers every user shown, including those `load_cache` (`sync.rs:870-873`) already put in `model.users`; one background queue, at most `USER_FETCHES` at once. No schema change, no `users.list`. Exact `user_calls` counts in existing tests (`tests/sync.rs:651`, `:762` and any other) may be updated for the background refetch; list each in the report.

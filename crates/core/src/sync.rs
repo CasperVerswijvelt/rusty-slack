@@ -12,6 +12,7 @@ use crate::realtime;
 use crate::search_state::{self, SearchView};
 use crate::source::{DemoWorkspace, SessionClient, SlackSource, Source, api_base};
 use crate::typing::TypingEntry;
+use crate::user_refresh::{self, UserRefresh};
 use crate::view::{ChannelKind, MessageRow, SidebarSection, ThreadView, ts_num};
 use crate::{presence, typing, window};
 use chrono_tz::Tz;
@@ -991,6 +992,8 @@ pub(crate) struct Ctx<S> {
     forget: Mutex<Option<Forget>>,
     /// Writes frames to the live connection, while the realtime stream runs.
     pub gateway: Mutex<Option<GatewaySender>>,
+    /// Users fresh this run and the background refetch queue (#2).
+    pub user_refresh: UserRefresh,
 }
 
 impl<S> Ctx<S> {
@@ -1028,6 +1031,7 @@ impl<S> Ctx<S> {
             in_memory: AtomicBool::new(false),
             forget: Mutex::default(),
             gateway: Mutex::default(),
+            user_refresh: UserRefresh::default(),
         })
     }
 
@@ -1115,19 +1119,22 @@ impl<S> Ctx<S> {
         self.publish();
     }
 
-    /// Loads cached users among `ids` into the model; returns the ids still unknown.
+    /// Loads cached users among `ids` into the model and queues them for their once-per-run
+    /// refetch; returns the ids still unknown.
     pub fn known_users(&self, ids: BTreeSet<String>) -> Result<Vec<String>, SyncError> {
         let mut m = self.model.lock().unwrap();
         let unknown: Vec<String> = ids
-            .into_iter()
+            .iter()
             .filter(|id| !m.users.contains_key(id))
+            .cloned()
             .collect();
-        if unknown.is_empty() {
-            return Ok(unknown);
+        if !unknown.is_empty() {
+            for u in self.store.lock().unwrap().users(&unknown)? {
+                m.users.insert(u.id.clone(), u);
+            }
         }
-        for u in self.store.lock().unwrap().users(&unknown)? {
-            m.users.insert(u.id.clone(), u);
-        }
+        self.user_refresh
+            .need(ids.iter().filter(|id| m.users.contains_key(id)));
         Ok(unknown
             .into_iter()
             .filter(|id| !m.users.contains_key(id))
@@ -1158,11 +1165,26 @@ impl<S> Ctx<S> {
 
     pub fn add_users(&self, users: Vec<UserRecord>) -> Result<(), SyncError> {
         self.store.lock().unwrap().put_users(&users)?;
+        self.user_refresh.fresh(users.iter().map(|u| &u.id));
         let mut m = self.model.lock().unwrap();
         for u in users {
             m.users.insert(u.id.clone(), u);
         }
         Ok(())
+    }
+
+    /// Stores those of `users` that differ from the model; returns whether any did.
+    pub fn update_users(&self, users: Vec<UserRecord>) -> Result<bool, SyncError> {
+        let changed: Vec<UserRecord> = {
+            let m = self.model.lock().unwrap();
+            users
+                .into_iter()
+                .filter(|u| m.users.get(&u.id) != Some(u))
+                .collect()
+        };
+        let any = !changed.is_empty();
+        self.add_users(changed)?;
+        Ok(any)
     }
 }
 
@@ -1182,6 +1204,7 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
     if ctx.source.demo_live() {
         tokio::spawn(demo::ticker(ctx.clone()));
     }
+    tokio::spawn(user_refresh::run(ctx.clone()));
     tokio::spawn(sync(ctx.clone(), false));
     while let Some(cmd) = rx.recv().await {
         match cmd {
@@ -2169,7 +2192,7 @@ pub(crate) async fn fetch_users<S: SlackSource + 'static>(
     }
 }
 
-fn user_record(u: User) -> UserRecord {
+pub(crate) fn user_record(u: User) -> UserRecord {
     UserRecord {
         id: u.id,
         name: u.name,

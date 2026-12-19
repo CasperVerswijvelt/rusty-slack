@@ -7,7 +7,7 @@ use crate::notify::{Notification, NotifyCtx, should_notify};
 use crate::source::SlackSource;
 use crate::sync::{
     Ctx, SyncError, authors, conv_record, fetch_history, fetch_thread, fetch_users, records, sync,
-    sync_fresh, toggle,
+    sync_fresh, toggle, user_record,
 };
 use crate::{presence, typing};
 use slack_api::{Event, Gateway, GatewayEvent, GatewaySender};
@@ -296,6 +296,7 @@ pub(crate) fn handle_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event
             m.hidden_gen += 1;
             Ok(m.hidden.insert(channel))
         }
+        Event::UserChange(user) => on_user_change(ctx, user_record(user)),
         Event::Unknown => Ok(false),
     };
     match r {
@@ -305,6 +306,22 @@ pub(crate) fn handle_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event
             false
         }
     }
+}
+
+/// A user's profile changed (#2). Only users this client already knows (in memory or
+/// cached) are written: the cache does not fill with the whole workspace.
+fn on_user_change<S>(ctx: &Ctx<S>, user: slack_store::UserRecord) -> Result<bool, SyncError> {
+    let known = ctx.model.lock().unwrap().users.contains_key(&user.id)
+        || !ctx
+            .store
+            .lock()
+            .unwrap()
+            .users(std::slice::from_ref(&user.id))?
+            .is_empty();
+    if !known {
+        return Ok(false);
+    }
+    ctx.update_users(vec![user])
 }
 
 /// A mute pref changed: its list replaces that pref's muted set, the other pref's stays (#14).

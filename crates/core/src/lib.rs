@@ -25,6 +25,7 @@ mod sync;
 mod theme;
 mod typing;
 mod tz;
+mod user_refresh;
 mod view;
 mod window;
 mod workspaces;
