@@ -29,6 +29,10 @@ fn same(a: &str, b: &str) -> bool {
 struct Edit {
     text: String,
     on_disk: bool,
+    /// Edits of the key sent to the core, and how many of them it has taken off its queue.
+    /// Equal when the core has seen the newest, which tells identical texts apart.
+    sent: u64,
+    handled: u64,
 }
 
 /// The newest text of each composer sent to the core, kept on the caller's side, so quit can
@@ -45,11 +49,23 @@ pub(crate) struct Unsaved {
 impl Unsaved {
     /// `text` for `key` is on its way to the core.
     pub fn edited(&self, key: &str, text: &str) {
-        let edit = Edit {
-            text: text.to_string(),
+        let mut edits = self.edits.lock().unwrap();
+        let e = edits.entry(key.to_string()).or_insert(Edit {
+            text: String::new(),
             on_disk: false,
-        };
-        self.edits.lock().unwrap().insert(key.to_string(), edit);
+            sent: 0,
+            handled: 0,
+        });
+        e.text = text.to_string();
+        e.on_disk = false;
+        e.sent += 1;
+    }
+
+    /// The core took an edit of `key` off its queue, in the order they were sent.
+    pub fn handled(&self, key: &str) {
+        if let Some(e) = self.edits.lock().unwrap().get_mut(key) {
+            e.handled += 1;
+        }
     }
 
     /// `key`'s draft on disk is `text` now; marked written when that is its newest edit.
@@ -61,11 +77,11 @@ impl Unsaved {
         }
     }
 
-    /// `key`'s message was posted and its draft deleted: when `seen` (the text the core had)
-    /// is its newest edit, none is left to write.
-    fn posted(&self, key: &str, seen: &str) {
+    /// `key`'s message was posted and its draft deleted, and the core has handled no edit of
+    /// it since the send: when no edit is still queued, none is left to write.
+    fn posted(&self, key: &str) {
         if let Some(e) = self.edits.lock().unwrap().get_mut(key)
-            && same(&e.text, seen)
+            && e.handled == e.sent
         {
             e.text.clear();
             e.on_disk = true;
@@ -221,6 +237,8 @@ fn write<S>(ctx: &Ctx<S>, key: &str, text: &str) -> slack_store::Result<()> {
 pub(crate) fn save<S: Send + Sync + 'static>(ctx: &Arc<Ctx<S>>, key: String, text: String) {
     let generation = {
         let mut d = ctx.drafts.lock().unwrap();
+        // Under the drafts lock, so `sent` sees it move with the generation.
+        ctx.unsaved().handled(&key);
         d.next += 1;
         let generation = d.next;
         d.latest.insert(key.clone(), generation);
@@ -268,12 +286,11 @@ pub(crate) fn sent<S>(ctx: &Ctx<S>, key: &str, generation: u64) -> slack_store::
         return Ok(());
     }
     d.pending.remove(key);
-    // The text the core had at the send; a newer edit on its way stays unsaved.
-    let seen = ctx.model.lock().unwrap().drafts.get(key).cloned();
     {
         let _disk = ctx.unsaved().lock_disk();
         ctx.store.lock().unwrap().delete_draft(key)?;
-        ctx.unsaved().posted(key, seen.as_deref().unwrap_or(""));
+        // An edit still queued for the core stays unsaved.
+        ctx.unsaved().posted(key);
     }
     ctx.model.lock().unwrap().set_draft(key, "");
     Ok(())
@@ -309,5 +326,19 @@ mod tests {
             .unwrap();
         assert!(!wrote, "the stale write is skipped");
         assert_eq!(store.drafts().unwrap(), [("C1".into(), "abc".into())]);
+    }
+
+    /// The same text typed again after a post, before the core saw it, is kept.
+    #[test]
+    fn same_text_typed_after_post_kept() {
+        let unsaved = Unsaved::default();
+        let store = Store::open_in_memory().unwrap();
+        unsaved.edited("C1", "ok");
+        // The core handles that edit, then the Send; the app clears the composer.
+        unsaved.handled("C1");
+        unsaved.edited("C1", "ok");
+        unsaved.posted("C1");
+        unsaved.write_into(&store);
+        assert_eq!(store.drafts().unwrap(), [("C1".into(), "ok".into())]);
     }
 }

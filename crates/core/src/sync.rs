@@ -827,7 +827,10 @@ fn wait_without_session(
         match rx.blocking_recv() {
             Some(Command::Refresh) if retry => return Waited::Retry,
             Some(Command::SignOut) => return Waited::SignOut,
-            Some(Command::SaveDraft { .. }) => write(),
+            Some(Command::SaveDraft { key, .. }) => {
+                shared.unsaved.handled(&key);
+                write();
+            }
             Some(Command::FlushDrafts(FlushTicket(t))) => {
                 write();
                 shared.flushed(t);
