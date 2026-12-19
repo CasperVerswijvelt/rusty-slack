@@ -1286,21 +1286,21 @@ async fn stale_sync_does_not_cancel_mark_all() {
 }
 
 /// A cache file whose conversation writes fail while `fail` is set, through a trigger
-/// added by a second connection.
+/// added by a second connection. Its folder goes on drop.
 struct FailingStore(std::path::PathBuf);
 
 impl FailingStore {
     fn new(name: &str) -> (FailingStore, Store) {
-        let dir = std::env::temp_dir().join(format!("rusty-slack-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rusty-slack-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(format!("{name}.sqlite"));
-        let _ = std::fs::remove_file(&path);
-        let store = with_workspace(Store::open(&path).unwrap());
-        (FailingStore(path), store)
+        let store = with_workspace(Store::open(&dir.join("cache.sqlite")).unwrap());
+        (FailingStore(dir), store)
     }
 
     fn fail(&self, on: bool) {
-        let conn = rusqlite::Connection::open(&self.0).unwrap();
+        let conn = rusqlite::Connection::open(self.0.join("cache.sqlite")).unwrap();
         let sql = if on {
             "CREATE TRIGGER fail_convs BEFORE INSERT ON conversations \
              BEGIN SELECT RAISE(ABORT, 'test'); END"
@@ -1313,7 +1313,7 @@ impl FailingStore {
 
 impl Drop for FailingStore {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -1338,17 +1338,22 @@ async fn mark_all_then_failed_sync(name: &str, t4: &str) -> (Run, FailingStore) 
 }
 
 #[tokio::test(start_paused = true)]
-async fn failed_store_write_keeps_mark_all_row_and_wish_in_step() {
+async fn failed_store_write_still_raises_mark_all_wish_and_row() {
     let t4 = "1700000400.000000";
-    // The failed sync raised row and wish together: Undo leaves C40 at the other device's read.
-    let (r, _fs) = mark_all_then_failed_sync("failed-write-undo", t4).await;
+    let (r, _fs) = mark_all_then_failed_sync("failed-write-raise", t4).await;
+    // The failed sync raised row and wish together: Undo leaves C40 at the other device's
+    // read, and its queued mark goes out at that newer read.
     r.send(Command::UndoMarkAllRead);
     r.until(|v| unread_ids(v).contains(&"C1".to_string())).await;
     tokio::time::sleep(Duration::from_secs(150)).await;
     assert!(!row(&r.core.view(), "C40").unread);
     assert_eq!(sent(&r, "C40"), [t4]);
-    drop(r);
-    // The next good sync agrees: Undo still leaves C40 alone.
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_store_write_keeps_mark_all_row_and_wish_in_step() {
+    let t4 = "1700000400.000000";
+    // The next good sync agrees with the raise: Undo still leaves C40 alone.
     let (r, fs) = mark_all_then_failed_sync("failed-write-next", t4).await;
     fs.fail(false);
     r.send(Command::Refresh);
@@ -1359,16 +1364,6 @@ async fn failed_store_write_keeps_mark_all_row_and_wish_in_step() {
     tokio::time::sleep(Duration::from_secs(150)).await;
     assert!(!row(&r.core.view(), "C40").unread);
     assert_eq!(sent(&r, "C40"), [t4]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn failed_store_write_still_raises_mark_all_wish_and_row() {
-    let t4 = "1700000400.000000";
-    let (r, _fs) = mark_all_then_failed_sync("failed-write-raise", t4).await;
-    // C40 still waits in the batch: it goes out at the other device's newer read.
-    tokio::time::sleep(Duration::from_secs(150)).await;
-    assert_eq!(sent(&r, "C40"), [t4]);
-    assert!(!row(&r.core.view(), "C40").unread);
 }
 
 /// Opens C1 and holds `counts` from now on; each call takes its answer when it starts.
@@ -1475,4 +1470,28 @@ async fn failing_sync_without_refresh_does_not_retry() {
     tokio::time::sleep(Duration::from_secs(5)).await;
     assert_eq!(r.s.boots.load(Ordering::SeqCst), boots + 1);
     assert!(matches!(r.core.view().status, Status::Error(_)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn retry_after_failed_sync_refetches_open_conversation() {
+    let r = start().await;
+    r.open("C1").await;
+    r.settle().await;
+    let gate = Arc::new(Semaphore::new(0));
+    *r.s.boot_gate.lock().unwrap() = Some(gate.clone());
+    r.s.boot_fail.store(1, Ordering::SeqCst);
+    let fetched = r.s.histories.lock().unwrap().len();
+    r.send(Command::Refresh);
+    r.settle().await;
+    // A new conversation asks for a sync without a refetch while the Refresh waits.
+    r.gw.send(GatewayEvent::Event(Event::MpimJoined {
+        channel: "G9".into(),
+    }))
+    .unwrap();
+    r.settle().await;
+    gate.add_permits(10);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(r.core.view().status, Status::Ready);
+    // The retry run does the failed Refresh's refetch.
+    assert_eq!(r.s.histories.lock().unwrap()[fetched..], ["C1"]);
 }

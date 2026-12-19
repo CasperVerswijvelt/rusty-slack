@@ -146,6 +146,25 @@ T10: one commit with the plan close. The `slack-web-api.md:31` edit adds the sou
 
 T1's #36 fix left a gap: after a failed store write the wish is not raised, so a queued Mark all read can send its press-time position after another device read further, moving Slack backward. That breaks "moving only forward". Ruling: Slack's newer cursor is truth whether or not the cache write succeeds. On a failed store write, the raises are still applied to the model, to the wish and to the row together (last_read, unread, mentions from the fetched value), under one lock, while the rest of the fetched convs are not applied. T2 does this (it reworks the same code), with a regression test `failed_store_write_still_raises_mark_all_wish_and_row`, and updates the #36 default line in docs/review-later.md.
 
+## Review round 1 (grade B: 2 majors, both docs; minors below). Every finding goes to the fix.
+
+Fix wave 1a (core, Model: opus):
+- [x] activity reload overwrites a read mark made while it was in flight (sync/activity.rs ~122, activity.rs ~211): keep the local read state of items toggled after the reload started.
+- [x] a reload whose `messages_list` fails wipes loaded bodies: keep the old `msg` when the new entry has none.
+- [x] `badge_seq` guard is dead: remove it.
+- [x] tests for the reaction trigger, the `thread_marked` trigger, and refresh on a not-Ready feed; drop the `shown_count == 1` asserts in section_writes.rs that cannot fail.
+- [x] sections.rs ~301 `move_to` doc comment says "out of the one it shows in".
+- [x] rows.rs ~200 clones every MessageRecord per publish: move the stored copy on a hit. rows.rs ~196: key Activity cache entries by the entry key, not (channel, ts) (two entries can share a message).
+- [x] read_state tests: merge the duplicate half of `failed_store_write_keeps_mark_all_row_and_wish_in_step` into the other test; comment in `apply_raises` that the row write matters only on the failure path; test that the retry after a failed sync keeps `refetch_selected`.
+- [x] small pre-existing in touched code: full.rs ~99 writes first-pass convs to the cache, overwriting a mark that settled during the write (cache only); FailingStore leaves its temp folder.
+Fix wave 1b (docs and snap, Sonnet):
+- [ ] major: docs/platforms.md ~27 still says Windows skips the snap.
+- [ ] major: docs/reference/slack-behaviour.md ~126 lacks the #35 exception (a channel whose read state changed here after the fetch began keeps it) and the failed-write raise.
+- [ ] main.rs ~53 settle comment: also waits for the saved set.
+- [ ] later.rs ~126 test: a stale answer that asks again does not set `loaded`.
+- [ ] review-later.md: #24 line gets its tag; #33, #34, #38 lines move under "## Phase 6 defaults"; a default line for "a refused mark touches the channel, so an in-flight fetch leaves it locally read until the next server value".
+- [ ] #38 second point: the continuation-pitch scan counts "Saved for later" label tops; skip them if clean, else a follow-up issue.
+
 ## Open questions
 
 None. Casper's standing answer: take defaults.

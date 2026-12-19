@@ -298,7 +298,8 @@ fn failed<S: SlackSource + 'static>(
     ctx.write_failed(e, Some(text));
 }
 
-/// [`crate::Command::MoveToSection`]: `channel` into `section`, out of the one it shows in.
+/// [`crate::Command::MoveToSection`]: `channel` into `section`, out of every other section
+/// listing it.
 pub(crate) fn move_to<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,

@@ -5,6 +5,7 @@ use crate::mrkdwn::NameLookup;
 use crate::view::{MessageRow, RowContext, SendState, build_row, divider_index, ts_num};
 use slack_store::MessageRecord;
 use std::collections::HashMap;
+use std::hash::Hash;
 use std::ops::{Deref, Range};
 use std::sync::Arc;
 
@@ -166,17 +167,27 @@ impl Messages {
 
 /// Rows of single messages shown out of context (Later, Activity), kept between publishes.
 /// An entry is reused while its message equals the one it was built from and the [`RowKey`] is
-/// the same; entries not asked for in a publish are dropped.
-#[derive(Default)]
-pub(crate) struct EntryRows {
+/// the same; entries not asked for in a publish are dropped. `K` names an entry: (channel, ts)
+/// for Later, the item key for Activity (two items can show one message).
+pub(crate) struct EntryRows<K = (String, String)> {
     built_for: Option<RowKey>,
-    /// Built at the previous publish, by (channel, ts).
-    old: HashMap<(String, String), (MessageRecord, Arc<MessageRow>)>,
+    /// Built at the previous publish.
+    old: HashMap<K, (MessageRecord, Arc<MessageRow>)>,
     /// Built or kept at this publish; replaces `old` at [`EntryRows::finish`].
-    next: HashMap<(String, String), (MessageRecord, Arc<MessageRow>)>,
+    next: HashMap<K, (MessageRecord, Arc<MessageRow>)>,
 }
 
-impl EntryRows {
+impl<K> Default for EntryRows<K> {
+    fn default() -> Self {
+        EntryRows {
+            built_for: None,
+            old: HashMap::new(),
+            next: HashMap::new(),
+        }
+    }
+}
+
+impl<K: Hash + Eq> EntryRows<K> {
     /// Starts a publish; another key forgets every row.
     pub fn start(&mut self, key: &RowKey) {
         if self.built_for.as_ref() != Some(key) {
@@ -186,20 +197,27 @@ impl EntryRows {
         self.next.clear();
     }
 
-    /// The row of `m`, built only when it changed since the last publish.
+    /// The row of entry `id` showing `m`, built only when `m` changed since the last publish.
     pub fn row(
         &mut self,
+        id: K,
         m: &MessageRecord,
         names: &impl NameLookup,
         tz: chrono_tz::Tz,
         ctx: RowContext,
     ) -> Arc<MessageRow> {
-        let id = (m.channel.clone(), m.ts.clone());
-        let row = match self.old.get(&id) {
-            Some((rec, row)) if rec == m => row.clone(),
-            _ => Arc::new(build_row(m, None, names, tz, ctx, false, None)),
+        let kept = match self.old.remove(&id) {
+            Some(hit) => Some(hit),
+            None => self.next.remove(&id),
         };
-        self.next.insert(id, (m.clone(), row.clone()));
+        let (rec, row) = match kept {
+            Some((rec, row)) if rec == *m => (rec, row),
+            _ => (
+                m.clone(),
+                Arc::new(build_row(m, None, names, tz, ctx, false, None)),
+            ),
+        };
+        self.next.insert(id, (rec, row.clone()));
         row
     }
 

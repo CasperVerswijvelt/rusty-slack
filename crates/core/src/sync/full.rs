@@ -79,8 +79,13 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     if convs.is_empty() && unexplained {
         return Err(SyncError::Unreadable);
     }
-    // The cache's copy; the model's is checked again under the lock that applies it.
-    keep_last_read(&mut convs, &ctx.model.lock().unwrap(), since);
+    // The cache's copy; the model's is checked again under the lock that applies it, and
+    // rows whose read state changed in between are written again.
+    let kept_at = {
+        let m = ctx.model.lock().unwrap();
+        keep_last_read(&mut convs, &m, since);
+        m.reads.generation
+    };
     let icon = boot.team.icon.clone().map(drop_token);
     let me = user_record(boot.self_user.clone());
     let written = (|| {
@@ -108,7 +113,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         }
     };
     let peers = peers(&convs).into_iter().collect();
-    let muted = {
+    let (muted, rewrite) = {
         let mut m = ctx.model.lock().unwrap();
         m.workspace_name = auth.team;
         m.workspace_url = team_url;
@@ -117,6 +122,11 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         m.workspace_icon = icon;
         keep_last_read(&mut convs, &m, since);
         m.apply_raises(&convs);
+        let rewrite: Vec<_> = convs
+            .iter()
+            .filter(|c| m.reads.touched_since(&c.id, kept_at))
+            .cloned()
+            .collect();
         m.convs = convs;
         m.views.set_thread_counts(counts.threads);
         // A close since this sync began is newer than boot's open list.
@@ -126,15 +136,19 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
             }
         }
         // A mute pref_change since this sync began is newer than boot's lists.
-        (m.mute_gen == mute_gen).then(|| {
+        let muted = (m.mute_gen == mute_gen).then(|| {
             m.muted = boot
                 .muted
                 .iter()
                 .map(|(pref, ids)| (pref.clone(), ids.iter().cloned().collect()))
                 .collect();
             m.muted_ids()
-        })
+        });
+        (muted, rewrite)
     };
+    if !rewrite.is_empty() {
+        ctx.store.lock().unwrap().put_conversations(&rewrite)?;
+    }
     if let Some(ids) = muted {
         ctx.store.lock().unwrap().replace_muted(&ids)?;
     }

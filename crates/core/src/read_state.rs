@@ -177,6 +177,7 @@ impl Model {
             if !self.raise_mark_all(&f.id, ts) {
                 continue;
             }
+            // Matters only when the store write failed: on success `convs` is replaced next.
             if let Some(c) = self.convs.iter_mut().find(|c| c.id == f.id) {
                 (c.unread, c.mentions, c.last_read) = (f.unread, f.mentions, f.last_read.clone());
             }

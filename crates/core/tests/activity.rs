@@ -13,8 +13,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::sync::{Notify, Semaphore};
 
 const ME: &str = "U0";
 const T1: &str = "1700000100.000000";
@@ -45,6 +45,11 @@ struct Shared {
     read: Mutex<Vec<String>>,
     /// Newer items at the top of page 1, as Slack adds them.
     extra: Mutex<Vec<ApiItem>>,
+    fail_feed: AtomicBool,
+    fail_list: AtomicBool,
+    /// While set, a feed call takes its page, says so on `feed_entered`, then waits here.
+    feed_gate: Mutex<Option<Arc<Semaphore>>>,
+    feed_entered: Notify,
 }
 
 struct Fake {
@@ -292,6 +297,11 @@ impl SlackSource for Fake {
             .lock()
             .unwrap()
             .push((types.join(","), cursor.map(Into::into), limit));
+        if self.s.fail_feed.load(Ordering::SeqCst) {
+            return Err(slack_api::Error::Slack {
+                code: "internal_error".into(),
+            });
+        }
         let read = self.s.read.lock().unwrap().clone();
         let (mut items, next_cursor) = feed_items(cursor);
         if cursor.is_none() {
@@ -305,6 +315,11 @@ impl SlackSource for Fake {
                 i
             })
             .collect();
+        let gate = self.s.feed_gate.lock().unwrap().clone();
+        if let Some(gate) = gate {
+            self.s.feed_entered.notify_one();
+            gate.acquire().await.unwrap().forget();
+        }
         Ok(ActivityPage { items, next_cursor })
     }
     async fn activity_mark(&self, entries: &[ActivityEntry], read: bool) -> slack_api::Result<()> {
@@ -325,6 +340,11 @@ impl SlackSource for Fake {
         ids: &[(String, Vec<String>)],
     ) -> slack_api::Result<HashMap<String, Vec<Message>>> {
         self.s.lists.lock().unwrap().push(ids.to_vec());
+        if self.s.fail_list.load(Ordering::SeqCst) {
+            return Err(slack_api::Error::Slack {
+                code: "internal_error".into(),
+            });
+        }
         Ok(ids
             .iter()
             .map(|(c, ts)| (c.clone(), ts.iter().filter_map(|t| body(t)).collect()))
@@ -819,4 +839,107 @@ async fn badge_refresh_keeps_loaded_pages() {
     assert_eq!(l.items[4].key, KEY_M2);
     assert!(!l.has_more);
     assert_eq!(v.activity_unread, 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn badge_refresh_keeps_a_read_mark_made_during_it() {
+    let r = start().await;
+    r.activity(ActivityFilter::All, 3).await;
+    let gate = Arc::new(Semaphore::new(0));
+    *r.s.feed_gate.lock().unwrap() = Some(gate.clone());
+    new_mention(&r, 1);
+    r.gw.send(live(&live_ts(1), "hey <@U0>")).unwrap();
+    // The reload has its page, with KEY_M still unread, when the mark is made.
+    r.s.feed_entered.notified().await;
+    *r.s.feed_gate.lock().unwrap() = None;
+    r.send(Command::ActivityMarkRead {
+        key: KEY_M.into(),
+        read: true,
+    });
+    r.until(|v| unread_of(v, KEY_M) == Some(false)).await;
+    gate.add_permits(1);
+    let v = r
+        .until(|v| list(v).is_some_and(|l| l.items.len() == 4))
+        .await;
+    assert_eq!(unread_of(&v, KEY_M), Some(false));
+    assert_eq!(v.activity_unread, 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn badge_refresh_keeps_bodies_when_messages_list_fails() {
+    let r = start().await;
+    r.activity(ActivityFilter::All, 3).await;
+    r.s.fail_list.store(true, Ordering::SeqCst);
+    let key = new_mention(&r, 1);
+    r.gw.send(live(&live_ts(1), "hey <@U0>")).unwrap();
+    let v = r
+        .until(|v| list(v).is_some_and(|l| l.items.len() == 4))
+        .await;
+    for i in &list(&v).unwrap().items {
+        assert_eq!(i.message.is_some(), i.key != key, "{}", i.key);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_activity_load_recovers_at_live_trigger() {
+    let s = Shared::default();
+    s.fail_feed.store(true, Ordering::SeqCst);
+    let r = start_with(s).await;
+    r.send(Command::OpenView(ViewKind::Activity(ActivityFilter::All)));
+    r.until(|v| {
+        v.side
+            .as_ref()
+            .is_some_and(|d| matches!(d.state, ViewStatus::Error(_)))
+    })
+    .await;
+    r.s.fail_feed.store(false, Ordering::SeqCst);
+    new_mention(&r, 1);
+    r.gw.send(live(&live_ts(1), "hey <@U0>")).unwrap();
+    let v = r
+        .until(|v| v.side.as_ref().unwrap().state == ViewStatus::Ready)
+        .await;
+    let l = list(&v).unwrap();
+    assert_eq!(l.items.len(), 4);
+    // Page 1 came from the reload: its cursor pages on.
+    assert!(l.has_more);
+    assert_eq!(v.activity_unread, 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn others_reaction_to_own_message_refreshes_activity() {
+    let r = start().await;
+    r.until(|v| v.activity_unread == 2).await;
+    r.send(Command::OpenChannel("C1".into()));
+    r.until(|v| v.selected.as_deref() == Some("C1") && v.messages.len() == 2)
+        .await;
+    let react = |user: &str| {
+        GatewayEvent::Event(Event::ReactionAdded {
+            channel: "C1".into(),
+            ts: T1.into(),
+            name: "tada".into(),
+            user: user.into(),
+        })
+    };
+    let before = feed_calls(&r);
+    r.gw.send(react(ME)).unwrap();
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    assert_eq!(feed_calls(&r), before);
+    r.gw.send(react("U2")).unwrap();
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    assert_eq!(feed_calls(&r), before + 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn thread_marked_event_refreshes_activity() {
+    let r = start().await;
+    r.until(|v| v.activity_unread == 2).await;
+    let before = feed_calls(&r);
+    r.gw.send(GatewayEvent::Event(Event::ThreadMarked {
+        channel: "C1".into(),
+        thread_ts: R1.into(),
+        last_read: Some(T2.into()),
+    }))
+    .unwrap();
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    assert_eq!(feed_calls(&r), before + 1);
 }

@@ -243,7 +243,7 @@ impl Model {
                 };
                 let message = self
                     .saved_body(&e.channel, &e.ts)
-                    .map(|m| cache.row(m, &names, tz, ctx));
+                    .map(|m| cache.row((e.channel.clone(), e.ts.clone()), m, &names, tz, ctx));
                 let preview = message
                     .as_ref()
                     .map_or_else(String::new, |m| plain_line(&m.spans));

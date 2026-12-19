@@ -81,16 +81,15 @@ async fn refresh_loop<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
             last.map_or(settle, |l| (l + ACTIVITY_REFRESH).max(settle))
         };
         tokio::time::sleep_until(at).await;
-        let seq = {
+        {
             let mut m = ctx.model.lock().unwrap();
             let a = &mut m.views.activity;
             // Triggers until now are in this reload.
             a.refresh_again = false;
             a.refresh_last = Some(tokio::time::Instant::now());
-            a.badge_seq += 1;
-            a.badge_seq
-        };
-        refresh(&ctx, seq).await;
+            a.toggled.clear();
+        }
+        refresh(&ctx).await;
         let mut m = ctx.model.lock().unwrap();
         let a = &mut m.views.activity;
         if !a.refresh_again {
@@ -101,7 +100,7 @@ async fn refresh_loop<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
 }
 
 /// One badge reload: page 1 of All merged into the loaded feed. A failure stays quiet.
-async fn refresh<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, seq: u64) {
+async fn refresh<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let filter = ActivityFilter::All;
     let r = async {
         let page = ctx
@@ -116,13 +115,10 @@ async fn refresh<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, seq: u64) {
     {
         let mut m = ctx.model.lock().unwrap();
         let a = &mut m.views.activity;
-        if a.badge_seq != seq {
-            return;
-        }
         a.feeds
             .entry(filter)
             .or_default()
-            .refresh_first(entries, next);
+            .refresh_first(entries, next, &a.toggled);
         m.views.touch();
     }
     ctx.publish();

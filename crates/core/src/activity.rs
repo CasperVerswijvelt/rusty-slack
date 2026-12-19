@@ -168,8 +168,9 @@ pub(crate) struct Activity {
     pub hidden: HashSet<String>,
     /// The badge's load after the first sync was started.
     pub badge_started: bool,
-    /// Numbers badge reloads on live events: only the newest one applies.
-    pub badge_seq: u64,
+    /// Keys whose read state changed here since the running badge reload began: the reload
+    /// keeps their local state.
+    pub toggled: HashSet<String>,
     /// A badge reload waits or runs; triggers meanwhile set `refresh_again`.
     pub refresh_running: bool,
     /// A trigger came after the running reload started: one more after it.
@@ -188,7 +189,7 @@ pub(crate) struct Feed {
     /// Numbers first-page loads: a page for an older one is dropped.
     pub seq: u64,
     /// The rows of the items, kept between publishes.
-    pub rows: EntryRows,
+    pub rows: EntryRows<String>,
 }
 
 pub(crate) struct Entry {
@@ -207,15 +208,28 @@ impl Feed {
     }
 
     /// A fresh page 1 on top (#32): its entries replace theirs by key, older entries, the
-    /// cursor and paging stay. A feed not loaded yet takes the page as its first.
-    pub fn refresh_first(&mut self, page: Vec<Entry>, next: Option<String>) {
-        let old = std::mem::take(&mut self.entries);
-        self.add(page);
-        let kept: Vec<Entry> = old
-            .into_iter()
-            .filter(|o| !self.entries.iter().any(|e| e.item.key == o.item.key))
-            .collect();
-        self.entries.extend(kept);
+    /// cursor and paging stay. Keys in `toggled` keep their local read state, and an entry
+    /// without a body keeps the loaded one. A feed not loaded yet takes the page as its first.
+    pub fn refresh_first(
+        &mut self,
+        page: Vec<Entry>,
+        next: Option<String>,
+        toggled: &HashSet<String>,
+    ) {
+        let mut old = std::mem::take(&mut self.entries);
+        for mut e in page {
+            if let Some(at) = old.iter().position(|o| o.item.key == e.item.key) {
+                let o = old.remove(at);
+                if toggled.contains(&e.item.key) {
+                    e.item.is_unread = o.item.is_unread;
+                }
+                if e.msg.is_none() {
+                    e.msg = o.msg;
+                }
+            }
+            self.add(vec![e]);
+        }
+        self.entries.extend(old);
         if self.state != ViewStatus::Ready {
             self.cursor = next;
             self.state = ViewStatus::Ready;
@@ -245,6 +259,7 @@ impl Activity {
     /// Sets the unread state of `key` in every feed; returns the state before, `None` when
     /// no feed has it.
     pub fn set_unread(&mut self, key: &str, unread: bool) -> Option<bool> {
+        self.toggled.insert(key.to_string());
         let mut before = None;
         for e in self.feeds.values_mut().flat_map(|f| &mut f.entries) {
             if e.item.key == key {
@@ -324,7 +339,7 @@ impl Model {
         names: &Names,
         ctx: RowContext,
         (now, tz): (i64, chrono_tz::Tz),
-        cache: &mut EntryRows,
+        cache: &mut EntryRows<String>,
     ) -> Option<ActivityItem> {
         let i = &e.item;
         let channel = i.channel.clone()?;
@@ -372,7 +387,10 @@ impl Model {
                 .msg
                 .as_ref()
                 .map_or_else(String::new, |m| truncate(&plain(&m.text, names))),
-            message: e.msg.as_ref().map(|m| cache.row(m, names, tz, ctx)),
+            message: e
+                .msg
+                .as_ref()
+                .map(|m| cache.row(i.key.clone(), m, names, tz, ctx)),
             reaction: i.reaction.clone(),
             unread_replies: i.unread_replies,
         })
