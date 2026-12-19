@@ -9,9 +9,10 @@ use super::{
     icons,
     menu::{Anchor, Item, Menu},
     motion::Motion,
+    saving::{remind_items, save_item},
     theme::*,
 };
-use rune::{El, Icon, Tx, icon, row};
+use rune::{Color, El, Icon, Tx, icon, row};
 use rune_kit::Placement;
 use slack_core::MessageRow;
 use std::time::Duration;
@@ -22,7 +23,8 @@ fn more_key(pane: Pane, ts: &str) -> String {
 }
 
 /// The toolbar of row `m`, or `None` for a row that is not sent yet (or is being edited).
-/// Add reaction opens the picker; More is yours only. A thread has no "Reply in thread".
+/// Add reaction opens the picker, Save toggles Later, More has Remind me and, for yours, Edit and
+/// Delete. A thread has no "Reply in thread".
 pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Option<El> {
     let editing = s
         .editing
@@ -33,7 +35,7 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
     }
     let ts = m.ts.clone();
     let pre = pane.prefix();
-    let button = |key: String, label: &'static str, glyph: &'static Icon| {
+    let button = |key: String, label: &'static str, glyph: &'static Icon, ink: Color| {
         row()
             .key(key)
             .role("button")
@@ -41,7 +43,7 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
             .size(TOOLBAR_BUTTON, TOOLBAR_BUTTON)
             .radius(TOOLBAR_BUTTON_RADIUS)
             .center()
-            .child(icon(glyph, TOOLBAR_GLYPH).color(t.toolbar_glyph))
+            .child(icon(glyph, TOOLBAR_GLYPH).color(ink))
     };
     // A continuation row has no header line to overlap, so the group sits higher.
     let top = if m.show_header {
@@ -67,6 +69,7 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
                 format!("{pre}react-{ts}"),
                 "Add reaction",
                 &icons::EMOJI_ADD,
+                t.toolbar_glyph,
             ),
             t.hover_pane,
             Some({
@@ -82,7 +85,12 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
         ));
     if pane == Pane::Channel {
         group = group.child(clickable(
-            button(format!("reply-{ts}"), "Reply in thread", &icons::REPLY),
+            button(
+                format!("reply-{ts}"),
+                "Reply in thread",
+                &icons::REPLY,
+                t.toolbar_glyph,
+            ),
             t.hover_pane,
             Some({
                 // A broadcast reply opens its parent's thread.
@@ -92,22 +100,42 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
         ));
     }
     let open = s.menu_is_for(pane, &ts);
-    if m.is_own {
-        let more = button(more_key(pane, &ts), "More", &icons::MORE);
-        // Pressed while its menu is open.
-        let more = if open { more.fill(t.hover_pane) } else { more };
-        group = group.child(clickable(
-            more,
-            t.hover_pane,
-            Some({
-                let ts = ts.clone();
-                move |s: &mut State| {
-                    s.msg_focus = None;
-                    s.open_menu(more_menu(pane, &ts));
+    let saved = m.saved;
+    let (label, glyph) = if saved {
+        ("Remove from Later", &icons::BOOKMARK_FILLED)
+    } else {
+        ("Save for later", &icons::BOOKMARK)
+    };
+    let ink = if saved { t.danger } else { t.toolbar_glyph };
+    let save = button(format!("{pre}save-{ts}"), label, glyph, ink);
+    group = group.child(clickable(
+        save,
+        t.hover_pane,
+        Some({
+            let ts = ts.clone();
+            move |s: &mut State| {
+                let saved = s.is_saved(pane, &ts);
+                if let Some(channel) = s.pane_channel(pane).map(str::to_string) {
+                    s.toggle_save(&channel, &ts, saved);
                 }
-            }),
-        ));
-    }
+            }
+        }),
+    ));
+    let more = button(more_key(pane, &ts), "More", &icons::MORE, t.toolbar_glyph);
+    // Pressed while its menu is open.
+    let more = if open { more.fill(t.hover_pane) } else { more };
+    group = group.child(clickable(
+        more,
+        t.hover_pane,
+        Some({
+            let ts = ts.clone();
+            move |s: &mut State| {
+                s.msg_focus = None;
+                let menu = more_menu(s, pane, &ts);
+                s.open_menu(menu);
+            }
+        }),
+    ));
     // Kept while its picker is open.
     let picking = s.picker.as_ref().is_some_and(|p| p.is_for(pane, &ts));
     if open || picking || s.is_message_focused(pane, &ts) {
@@ -116,22 +144,37 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
     Some(group)
 }
 
-/// The More menu of your message `ts`: Edit message and Delete message. Anchored to the
-/// toolbar, so their right edges line up; the gap is the old one from the More button less the
-/// toolbar padding.
-fn more_menu(pane: Pane, ts: &str) -> Menu {
-    let edit = {
-        let ts = ts.to_string();
-        move |s: &mut State, tx: &mut Tx| s.start_edit(pane, &ts, tx)
-    };
-    let delete = {
-        let ts = ts.to_string();
-        move |s: &mut State, tx: &mut Tx| {
-            if let Some(channel) = s.view_state().selected.clone() {
-                s.ask_delete(pane, channel, ts.clone(), tx);
+/// The More menu of message `ts`: Remind me about this and Save for later (Remove from Later when
+/// saved), then Edit message and Delete message for your own. Anchored to the toolbar, so their
+/// right edges line up; the gap is the old one from the More button less the toolbar padding.
+fn more_menu(s: &State, pane: Pane, ts: &str) -> Menu {
+    let channel = s.pane_channel(pane).unwrap_or_default().to_string();
+    let mut items = vec![
+        Item::new("menu-remind", "Remind me about this")
+            .submenu(remind_items(s, &channel, ts, false)),
+        save_item(&channel, ts, s.is_saved(pane, ts)),
+    ];
+    if s.message_in(pane, ts).is_some_and(|m| m.is_own) {
+        let edit = {
+            let ts = ts.to_string();
+            move |s: &mut State, tx: &mut Tx| s.start_edit(pane, &ts, tx)
+        };
+        let delete = {
+            let ts = ts.to_string();
+            move |s: &mut State, tx: &mut Tx| {
+                if let Some(channel) = s.view_state().selected.clone() {
+                    s.ask_delete(pane, channel, ts.clone(), tx);
+                }
             }
-        }
-    };
+        };
+        items.push(Item::separator());
+        items.push(Item::new("menu-edit", "Edit message").on(edit));
+        items.push(
+            Item::new("menu-delete", "Delete message")
+                .danger()
+                .on(delete),
+        );
+    }
     Menu::new(
         "message-menu",
         Anchor::Element {
@@ -139,12 +182,7 @@ fn more_menu(pane: Pane, ts: &str) -> Menu {
             placement: Placement::BottomEnd,
             gap: MENU_GAP - TOOLBAR_PAD,
         },
-        vec![
-            Item::new("menu-edit", "Edit message").on(edit),
-            Item::new("menu-delete", "Delete message")
-                .danger()
-                .on(delete),
-        ],
+        items,
     )
     .owned_by(pane, ts)
 }

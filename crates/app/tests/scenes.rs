@@ -86,6 +86,11 @@ const SCENES: &[(&str, Scene)] = &[
     ("side-dms-with-thread", side_dms_with_thread),
     ("side-dms-picked", view_dms_picked),
     ("rail-activity-badge", rail_activity_badge),
+    ("side-later", side_later),
+    ("view-files", view_files),
+    ("rail-more-menu", rail_more_menu),
+    ("message-saved", message_saved),
+    ("remind-menu", remind_menu),
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
@@ -157,6 +162,11 @@ const WHOLE_WINDOW: &[&str] = &[
     "side-dms-with-thread",
     "side-dms-picked",
     "rail-activity-badge",
+    "side-later",
+    "view-files",
+    "rail-more-menu",
+    "message-saved",
+    "remind-menu",
 ];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {
@@ -1032,6 +1042,74 @@ fn view_activity_mentions(rt: &mut Runtime<State>) {
 /// The rail's Activity count, on the conversation.
 fn rail_activity_badge(rt: &mut Runtime<State>) {
     wait(rt, "the count", |s| s.view_state().activity_unread > 0);
+}
+
+/// The Later list in the sidebar column, the conversation beside it (D7, D21).
+fn side_later(rt: &mut Runtime<State>) {
+    rt.click("rail-tile-Later");
+    wait(rt, "later", |s| {
+        s.view_state().side.as_ref().is_some_and(|d| {
+            d.later().is_some_and(|l| l.len() > 1) && d.state == slack_core::ViewStatus::Ready
+        })
+    });
+}
+
+/// More menu: Ctrl+0 or a press on the rail item.
+fn rail_more_menu(rt: &mut Runtime<State>) {
+    rt.key(KeyEvent {
+        key: Key::Text("0".into()),
+        mods: Mods {
+            ctrl: true,
+            ..Mods::NONE
+        },
+    });
+    rt.frame(1.0 / 60.0);
+}
+
+/// Files from the More menu, downloads allowed.
+fn view_files(rt: &mut Runtime<State>) {
+    rt.click("rail-tile-More");
+    rt.frame(1.0 / 60.0);
+    rt.click("more-files");
+    wait(rt, "files", |s| {
+        s.view_state().view.as_ref().is_some_and(|d| {
+            d.files().is_some_and(|f| f.len() > 1) && d.state == slack_core::ViewStatus::Ready
+        })
+    });
+    rt.state.edit_view(|v| v.can_download = true);
+    rt.invalidate();
+}
+
+/// Two saved messages: Slack's "Saved for later" line, the bookmark filled on the hovered one.
+fn message_saved(rt: &mut Runtime<State>) {
+    let mut ts = String::new();
+    rt.state.edit_view(|v| {
+        let n = v.messages.len();
+        for m in &mut v.messages[n - 3..n - 1] {
+            std::sync::Arc::make_mut(m).saved = true;
+        }
+        ts = v.messages[n - 2].ts.clone();
+    });
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+    hover_row(rt, &ts);
+}
+
+/// The M key's menu on the focused message.
+fn remind_menu(rt: &mut Runtime<State>) {
+    rt.on_key = Some(ui::on_key);
+    for k in ["Up", "m"] {
+        rt.key(KeyEvent {
+            key: if k == "Up" {
+                Key::Up
+            } else {
+                Key::Text(k.into())
+            },
+            mods: Mods::NONE,
+        });
+        rt.frame(1.0 / 60.0);
+    }
 }
 
 fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {

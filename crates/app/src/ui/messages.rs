@@ -3,7 +3,7 @@
 use super::{
     Editing, Pane, State, avatar,
     clickable::clickable,
-    files,
+    files, icons,
     inline::{NO_HITS, content},
     message_actions,
     modal::{self, Kind},
@@ -14,7 +14,7 @@ use super::{
 };
 use rune::{
     Color, El, GrowthSpec, Key, KeyEvent, Mods, ScrollPos, ScrollSpec, Spring, TextStyle, Tx,
-    auto_grow, col, edit_access_opt, el, row, spacer, text, text_input,
+    auto_grow, col, edit_access_opt, el, icon, row, spacer, text, text_input,
 };
 use slack_core::{Command, MessageRow, SendState, Status, ViewState, initial, reply_label};
 use std::borrow::Cow;
@@ -402,6 +402,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         // A view row sits in a press target that draws the hover.
         backdrop
     };
+    let saved_label = m.saved.then(|| saved_label(m, list, t));
     let mut line = row()
         .w_full()
         .items_start()
@@ -420,7 +421,27 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     if m.send_state == SendState::Pending {
         line = line.opacity(PENDING_OPACITY);
     }
-    c.child(line.key("line"))
+    c.children(saved_label).child(line.key("line"))
+}
+
+/// Slack's small "Saved for later" line above a saved message: a bookmark and the words, level
+/// with the message text.
+fn saved_label(m: &MessageRow, list: Option<Pane>, t: &Theme) -> El {
+    let prefix = list.map_or("view-", Pane::prefix);
+    row()
+        .key(format!("{prefix}saved-label-{}", m.ts))
+        .w_full()
+        .h(SAVED_LABEL_H)
+        .pl(GUTTER + AVATAR + AVATAR_GAP)
+        .pt(z(2.0))
+        .gap(z(4.0))
+        .center_y()
+        .child(icon(&icons::BOOKMARK_FILLED, SAVED_LABEL_GLYPH).color(t.danger))
+        .child(
+            text("Saved for later")
+                .font(TextStyle::new(SAVED_LABEL_FONT, 400.0))
+                .color(t.text_tertiary),
+        )
 }
 
 /// "N replies" under a thread's root: opens the thread pane.

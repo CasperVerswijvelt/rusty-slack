@@ -6,6 +6,8 @@
 
 mod activity;
 mod dms;
+mod files;
+mod later;
 mod side;
 mod threads;
 mod unreads;
@@ -185,6 +187,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             unreads::body(s, data, t),
         ),
         ViewKind::Threads => ("threads", "Threads", None, threads::body(s, data, t)),
+        ViewKind::Files => ("files", "Files", None, files::body(data, t)),
         _ => return None,
     };
     let title = text(title)

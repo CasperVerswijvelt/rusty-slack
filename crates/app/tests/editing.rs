@@ -370,11 +370,18 @@ fn delete_asks_to_confirm() {
 #[test]
 fn edit_and_delete_only_on_own_messages() {
     let (mut rt, rows) = demo_runtime();
-    // Someone else's row has Reply and Add reaction, but no More menu.
+    // Someone else's row has Reply, Add reaction and More, but its menu has no Edit or Delete.
     assert!(has_key(&rt, &format!("reply-{}", rows.other)));
     assert!(has_key(&rt, &format!("react-{}", rows.other)));
-    assert!(!has_key(&rt, &format!("more-{}", rows.other)));
+    assert!(has_key(&rt, &format!("more-{}", rows.other)));
     assert!(has_key(&rt, &format!("more-{}", rows.own)));
+    hover(&mut rt, &rows.other);
+    rt.click(&format!("more-{}", rows.other));
+    settle(&mut rt);
+    assert!(has_key(&rt, "menu-save") && has_key(&rt, "menu-remind"));
+    assert!(!has_key(&rt, "menu-edit") && !has_key(&rt, "menu-delete"));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
 
     // Edit message from the menu starts the inline edit.
     hover(&mut rt, &rows.own);

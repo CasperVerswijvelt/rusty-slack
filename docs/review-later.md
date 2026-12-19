@@ -228,6 +228,17 @@ Taken while Casper was away, one heading per task of the backlog phase.
 - Phase 5 · Side list rows (derived, not measured): DMs two lines (name and time, preview), Activity three (who and time, the rest of the headline, the message as one plain line), 32 avatar, sidebar colours, the open DM's row on the selection fill; Activity filter tabs compact (11 pt, 4.5 padding) to fit the 218 card · alt: Activity's full message rows · cost: no reactions or formatting in the list.
 - Phase 5 · Opening a side list takes the focus from the composer so its keys (Activity: Up, Down, R, C, Enter) work; they act only while the composer is empty and not focused · alt: a list focus ring · cost: a click into the composer to type.
 
+### Later, Files, More and save (T11)
+
+- Phase 5 · The rail gets a Later item (bookmark) between Activity and Files; Files and More are pressable. More opens a menu (Unread messages, Threads, Browse channels disabled until T12a, Files) beside its item; the item shows selected while the menu is open, Ctrl+0 opens the same menu · alt: no Later item (sidebar row only) · cost: one rail slot.
+- Phase 5 · Core ticks at every full minute and publishes while a side list shows, so due and time labels move on (`minute_ticks`; the app has no timer) · alt: an app timer sending a command · cost: one task per core.
+- Phase 5 · `SavedItem.preview` (core): "Author: words" on one line, mentions with their sign, emoji as characters; empty while the body is unknown · alt: the app flattens spans · cost: logic in app.
+- Phase 5 · A Later item shows the conversation name, the due label (red when overdue) and the preview; on hover Complete, Remind me (the options, plus Remove reminder when a time is set) and Remove from Later appear, and stay while the Remind me menu is open · alt: a More menu per item · cost: one menu.
+- Phase 5 · The toolbar gets a Save button (bookmark, filled red when saved, "Remove from Later"); More now shows on every message, with Remind me about this (submenu) and Save for later above Edit and Delete (yours only) · alt: More stays yours only, Save and A and M the only ways for others' messages · cost: Remind me reachable only by M.
+- Phase 5 · A saves or removes the focused message; M opens the reminder options under its toolbar, a pick sends `SetDue` (which saves it); the message menu has no Remove reminder (a row does not know its time) · alt: add `due` to rows · cost: a field.
+- Phase 5 · "Saved for later" (bookmark, 10 pt, tertiary) sits above a saved message, level with its text, also in view rows · alt: a tint on the row · cost: none.
+- Phase 5 · A Files row is a type-neutral file tile, the name, "sharer · place · date" and "TYPE · size"; a click downloads, the right edge then says Downloading, Downloaded or "Failed, click to retry"; rows are disabled while there is no downloads folder · alt: a Download button per row · cost: one control.
+
 ## Live check (deferred phase-close check)
 
 Try these with your real account, on your Mac:

@@ -1,6 +1,6 @@
 //! Keyboard routing: the focused-message keys, the global keys and `on_key`.
 
-use super::{Pane, State, emoji_picker, pane_info};
+use super::{Pane, State, emoji_picker, pane_info, saving};
 use rune::{Key, KeyEvent, Mods, Tx};
 use slack_core::{ActivityFilter, RailKey, Settings, ViewKind};
 
@@ -49,6 +49,15 @@ impl State {
                 };
                 self.open_picker(target, format!("{}react-{ts}", pane.prefix()), tx);
             }
+            (_, "a") => {
+                let saved = self.is_saved(pane, &ts);
+                self.toggle_save(&channel, &ts, saved);
+            }
+            (_, "m") => {
+                self.msg_focus = None;
+                let menu = saving::remind_menu(self, pane, &channel, &ts);
+                self.open_menu(menu);
+            }
             (_, "t") => {
                 // Replies have no thread of their own: T does nothing in the thread pane.
                 if pane == Pane::Channel {
@@ -86,18 +95,23 @@ pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         };
         return !s.modal_open() && s.rail_key(key);
     }
-    // Ctrl+1 is Home, not a Cmd chord: it goes before the Cmd early return. It changes
-    // something only while a view or a side list shows.
-    let one = match &ev.key {
-        Key::Text(t) => t == "1",
-        Key::Command(c) => *c == '1',
-        _ => false,
+    // Ctrl+1 is Home and Ctrl+0 opens More, not Cmd chords: they go before the Cmd early return.
+    // Home changes something only while a view or a side list shows.
+    let ctrl_digit = |d: char| {
+        let hit = match &ev.key {
+            Key::Text(t) => t.chars().eq([d]),
+            Key::Command(c) => *c == d,
+            _ => false,
+        };
+        hit && m.ctrl && !m.cmd && !m.alt && !m.shift
     };
-    if one && m.ctrl && !m.cmd && !m.alt && !m.shift {
+    if ctrl_digit('1') || ctrl_digit('0') {
         if s.modal_open() {
             return false;
         }
-        if s.view_shown() || s.side_kind().is_some() {
+        if ctrl_digit('0') {
+            s.open_more_menu();
+        } else if s.view_shown() || s.side_kind().is_some() {
             s.open_view(ViewKind::Home);
         }
         return true;

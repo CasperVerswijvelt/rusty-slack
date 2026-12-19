@@ -55,7 +55,7 @@ pub use compose::{
 };
 pub use custom_emoji::{CustomEmoji, CustomTarget};
 pub use drafts::composer_key;
-pub use due::{due_label, remind_options};
+pub use due::{due_label, remind_options, remind_options_now};
 pub use files::FileItem;
 pub use jump::{JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, jump_results};
 pub use media::{

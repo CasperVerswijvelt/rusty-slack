@@ -20,6 +20,7 @@ mod prefs;
 mod quick_switcher;
 mod rail;
 mod reactions;
+mod saving;
 mod search;
 mod section_menus;
 mod sidebar;

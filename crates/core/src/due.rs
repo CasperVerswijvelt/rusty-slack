@@ -65,6 +65,11 @@ fn at_nine(date: chrono::NaiveDate, tz: Tz) -> i64 {
         .map_or(0, |d| d.timestamp())
 }
 
+/// [`remind_options`] at the current time.
+pub fn remind_options_now(tz: Tz) -> Vec<(String, i64)> {
+    remind_options(crate::saved::now_secs(), tz)
+}
+
 /// The "Remind me" choices at `now` (D7): label and due time (unix seconds).
 pub fn remind_options(now: i64, tz: Tz) -> Vec<(String, i64)> {
     let today = local(now, tz).date_naive();

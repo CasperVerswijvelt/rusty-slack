@@ -342,10 +342,11 @@ fn top_row_opens_view() {
         Some(&Command::OpenView(ViewKind::Threads))
     );
     wait(&mut rt, "threads", threads_loaded);
-    // Later has no view yet: it stays disabled.
-    let n = rt.state.sent_commands().len();
     rt.click("top-later");
-    assert_eq!(rt.state.sent_commands().len(), n);
+    assert_eq!(
+        rt.state.sent_commands().last(),
+        Some(&Command::OpenView(ViewKind::Later))
+    );
 }
 
 #[test]

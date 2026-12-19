@@ -10,9 +10,27 @@ use crate::source::SlackSource;
 use crate::views::{ViewKind, ViewStatus};
 use slack_api::{SavedRef, SavedUpdate};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Most `saved.list` pages a load reads (50 items each).
 const SAVED_PAGES: usize = 10;
+
+/// How long until the next full minute at `now` (unix seconds).
+fn until_next_minute(now: i64) -> Duration {
+    Duration::from_secs(60 - now.rem_euclid(60) as u64)
+}
+
+/// At every full minute, while a side list shows: publishes again, so its due and time labels
+/// move on (the list's build key holds the minute). Runs until the core is dropped.
+pub(super) async fn minute_ticks<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+    loop {
+        tokio::time::sleep(until_next_minute(now_secs())).await;
+        let shown = ctx.model.lock().unwrap().views.side.is_some();
+        if shown {
+            ctx.publish();
+        }
+    }
+}
 
 /// The Later commands; others are not sent here.
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
@@ -438,4 +456,16 @@ pub(crate) fn on_event<S: SlackSource + 'static>(
         fill_bodies(ctx);
     }
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_minute_tick_waits_for_the_next_full_minute() {
+        assert_eq!(until_next_minute(120), Duration::from_secs(60));
+        assert_eq!(until_next_minute(125), Duration::from_secs(55));
+        assert_eq!(until_next_minute(179), Duration::from_secs(1));
+    }
 }

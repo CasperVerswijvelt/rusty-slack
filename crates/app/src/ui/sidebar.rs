@@ -120,7 +120,7 @@ fn rows(s: &State, t: &Theme) -> El {
         .children(v.sections.iter().map(|sec| section(s, sec, selected, t)))
 }
 
-/// Unread messages, Threads and Later, then the divider. Later is disabled until its view (T11).
+/// Unread messages, Threads and Later, then the divider.
 fn top_group(s: &State, t: &Theme) -> Vec<El> {
     let v = s.view_state();
     let items = &v.top_items;
@@ -157,11 +157,9 @@ fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
         ViewKind::Later => ("later", &icons::BOOKMARK),
         _ => ("view", &icons::HOME),
     };
-    // Later has no view yet: regular weight and the plain colour, disabled. An enabled row is
-    // bold with unread, white on the selection fill while its view is open.
+    // Bold with unread, white on the selection fill while its view is open.
     let kind = item.kind;
-    let enabled = matches!(kind, ViewKind::Unreads | ViewKind::Threads);
-    let bold = enabled && item.bold && !selected;
+    let bold = item.bold && !selected;
     let color = match (selected, bold) {
         (true, _) => t.sidebar_selected_text,
         (false, true) => t.sidebar_text_unread,
@@ -202,8 +200,7 @@ fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
     } else {
         t.hover_sidebar
     };
-    let action = enabled.then_some(move |s: &mut State| s.open_view(kind));
-    clickable(line, hover, action)
+    clickable(line, hover, Some(move |s: &mut State| s.open_view(kind)))
 }
 
 fn count_badge(count: u32, t: &Theme) -> El {

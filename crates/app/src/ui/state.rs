@@ -152,6 +152,8 @@ pub struct State {
     pub(super) sent_drafts: Vec<Command>,
     /// Where `Core`'s notifications go: a no-op until the app installs the real one.
     pub(super) notifier: Arc<dyn Notifier>,
+    /// The time zone Remind me times are made in.
+    pub(super) tz: chrono_tz::Tz,
 }
 
 impl Deref for State {
@@ -223,6 +225,7 @@ impl State {
             settings_dir: None,
             sent_drafts: Vec::new(),
             notifier: Arc::new(NoopNotifier),
+            tz,
         };
         if let Some(source) = source {
             s.start_core(source, tz, downloads);

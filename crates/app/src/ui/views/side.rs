@@ -3,7 +3,7 @@
 //! A swap between the channel sidebar and a list is instant, as opening a conversation is
 //! (docs/motion.md); loading to content fades through.
 
-use super::{State, activity, dms, retry_button};
+use super::{State, activity, dms, later, retry_button};
 use crate::ui::{clickable::clickable, switcher, theme::*};
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, text};
 use slack_core::{ViewKind, ViewStatus};
@@ -14,6 +14,7 @@ pub(in crate::ui) fn column(s: &State, t: &Theme) -> Option<El> {
     let (slug, title, (id, body)) = match data.kind {
         ViewKind::Dms => ("dms", "Direct messages", dms::body(data, t)),
         ViewKind::Activity(_) => ("activity", "Activity", activity::body(data, t)),
+        ViewKind::Later => ("later", "Later", later::body(data, t)),
         _ => return None,
     };
     let tabs = match data.kind {

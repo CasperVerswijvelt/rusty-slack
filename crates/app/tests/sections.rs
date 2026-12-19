@@ -325,18 +325,6 @@ fn fallback_disables_section_items() {
     assert!(!info(&rt, "section-menu-collapse").unwrap().disabled);
 }
 
-/// Unreads and Threads open their views (T9); Later waits for its view (T11).
-#[test]
-fn top_later_disabled_until_its_view() {
-    let mut rt = ready();
-    for key in ["top-unreads", "top-threads"] {
-        assert!(!info(&rt, key).unwrap_or_else(|| panic!("{key}")).disabled);
-    }
-    assert!(info(&rt, "top-later").unwrap().disabled);
-    rt.click("top-later");
-    assert!(rt.state.sent_commands().is_empty());
-}
-
 #[test]
 fn header_opens_workspace_menu_and_compose_is_disabled() {
     let mut rt = ready();

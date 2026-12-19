@@ -2,6 +2,7 @@
 //! In memory only. Fetching and writes live in `sync/later.rs`.
 
 use crate::model::{Model, Names};
+use crate::mrkdwn::Span;
 use crate::view::{MessageRow, RowContext, build_row, title, ts_num};
 use crate::view_sidebar::channel_row;
 use crate::views::ViewStatus;
@@ -24,6 +25,38 @@ pub struct SavedItem {
     pub due_label: Option<String>,
     pub overdue: bool,
     pub completed: bool,
+    /// "Author: the message's words" in one line; empty while its body is not known.
+    pub preview: String,
+}
+
+/// The words of `spans` as one line: mentions with their sign, emoji as the character (or
+/// `:name:`), a code block as its text.
+pub(crate) fn plain_line(spans: &[Span]) -> String {
+    let mut out = String::new();
+    for s in spans {
+        match s {
+            Span::Text { text, .. } | Span::Link { text, .. } | Span::CodeBlock(text) => {
+                out.push_str(text)
+            }
+            Span::UserMention { name, .. } => {
+                out.push('@');
+                out.push_str(name);
+            }
+            Span::ChannelMention { name, .. } => {
+                out.push('#');
+                out.push_str(name);
+            }
+            Span::Broadcast { name } => {
+                out.push('@');
+                out.push_str(name);
+            }
+            Span::Emoji(e) => match &e.unicode {
+                Some(u) => out.push_str(u),
+                None => out.push_str(&format!(":{}:", e.name)),
+            },
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// One saved item as Slack has it.
@@ -195,13 +228,18 @@ impl Model {
                     None => crate::mrkdwn::NameLookup::channel(&names, &e.channel)
                         .map_or_else(|| e.channel.clone(), |n| format!("#{n}")),
                 };
+                let message = self
+                    .saved_body(&e.channel, &e.ts)
+                    .map(|m| Arc::new(build_row(m, None, &names, tz, ctx, false, None)));
+                let preview = message.as_ref().map_or_else(String::new, |m| {
+                    format!("{}: {}", m.author, plain_line(&m.spans))
+                });
                 SavedItem {
                     channel: e.channel.clone(),
                     ts: e.ts.clone(),
                     title,
-                    message: self
-                        .saved_body(&e.channel, &e.ts)
-                        .map(|m| Arc::new(build_row(m, None, &names, tz, ctx, false, None))),
+                    message,
+                    preview,
                     due: e.due,
                     due_label: e.due.map(|d| crate::due::due_label(now, d, tz)),
                     overdue: e.due.is_some_and(|d| d <= now),
@@ -209,5 +247,41 @@ impl Model {
                 }
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mrkdwn::{TextStyle, emoji_ref};
+
+    #[test]
+    fn plain_line_reads_spans_as_one_line() {
+        let text = |t: &str| Span::Text {
+            text: t.into(),
+            style: TextStyle::default(),
+        };
+        let spans = vec![
+            Span::UserMention {
+                id: "U1".into(),
+                name: "ana".into(),
+                is_self: false,
+            },
+            text(" ship it\n"),
+            Span::ChannelMention {
+                id: "C1".into(),
+                name: "dev".into(),
+            },
+            text("  "),
+            Span::Emoji(emoji_ref("+1")),
+            Span::Emoji(emoji_ref("no_such_emoji_zz")),
+            Span::Broadcast {
+                name: "here".into(),
+            },
+        ];
+        assert_eq!(
+            plain_line(&spans),
+            "@ana ship it #dev \u{1f44d}:no_such_emoji_zz:@here"
+        );
     }
 }

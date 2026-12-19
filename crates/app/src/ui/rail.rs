@@ -3,13 +3,15 @@
 
 use super::{
     State, avatar,
-    clickable::{DISABLED, clickable},
+    clickable::clickable,
     icons,
+    menu::{Anchor, Item, Menu},
     theme::*,
 };
 use rune::{
-    Color, El, Icon, Image, ScrollSpec, SurfaceFit, TextStyle, col, el, icon, row, spacer, text,
+    Color, El, Icon, Image, ScrollSpec, SurfaceFit, TextStyle, Tx, col, el, icon, row, spacer, text,
 };
+use rune_kit::Placement;
 use slack_core::{ActivityFilter, Presence, ViewKind, ViewState, count_label, initial, tile_badge};
 
 /// What one workspace tile draws, built from that workspace's view.
@@ -57,7 +59,7 @@ pub(super) fn view(
     can_add: bool,
     me: &SelfTile,
     (pane, side): (Option<ViewKind>, Option<ViewKind>),
-    activity_unread: u32,
+    (activity_unread, more_open): (u32, bool),
     t: &Theme,
 ) -> El {
     // The tiles scroll when there are too many for the rail; Home and the items stay in place.
@@ -83,8 +85,8 @@ pub(super) fn view(
         .fill(t.frame)
         .items_start()
         .child(stack)
-        // The current place is selected: Home is the channel sidebar, DMs and Activity their lists
-        // (D21). None is while a pane view covers the conversation; a press returns from it.
+        // The current place is selected: Home is the channel sidebar, DMs, Activity and Later their
+        // lists, Files its view (D21). None is while a pane view covers the conversation; a press returns from it.
         .child(item(
             t,
             "Home",
@@ -109,11 +111,62 @@ pub(super) fn view(
             Some(|s: &mut State| s.open_view(ViewKind::Activity(ActivityFilter::All))),
             activity_unread,
         ))
-        .child(item(t, "Files", &icons::FILES, false, DISABLED, 0))
-        .child(item(t, "More", &icons::MORE, false, DISABLED, 0))
+        .child(item(
+            t,
+            "Later",
+            &icons::BOOKMARK,
+            pane.is_none() && side == Some(ViewKind::Later),
+            Some(|s: &mut State| s.open_view(ViewKind::Later)),
+            0,
+        ))
+        .child(item(
+            t,
+            "Files",
+            &icons::FILES,
+            pane == Some(ViewKind::Files),
+            Some(|s: &mut State| s.open_view(ViewKind::Files)),
+            0,
+        ))
+        // Selected while its menu is open.
+        .child(item(
+            t,
+            "More",
+            &icons::MORE,
+            more_open,
+            Some(|s: &mut State| s.open_more_menu()),
+            0,
+        ))
         .child(spacer())
         .child(self_tile(me, t))
 }
+
+impl State {
+    /// The More menu beside the rail's More item (Ctrl+0): the views that have no item of their
+    /// own. Browse channels waits for its view.
+    pub(super) fn open_more_menu(&mut self) {
+        let open = |kind: ViewKind| move |s: &mut State, _: &mut Tx| s.open_view(kind);
+        let items = vec![
+            Item::new("more-unreads", "Unread messages").on(open(ViewKind::Unreads)),
+            Item::new("more-threads", "Threads").on(open(ViewKind::Threads)),
+            Item::new("more-browse", "Browse channels"),
+            Item::new("more-files", "Files").on(open(ViewKind::Files)),
+        ];
+        let anchor = Anchor::Element {
+            key: "rail-tile-More".into(),
+            placement: Placement::RightStart,
+            gap: z(8.0),
+        };
+        self.open_menu(Menu::new("rail-more-menu", anchor, items).target(MORE_TARGET));
+    }
+
+    /// The More menu is open.
+    pub(super) fn more_menu_open(&self) -> bool {
+        self.menu_target() == Some(MORE_TARGET)
+    }
+}
+
+/// What the More menu is about: the rail item shows selected while it is open.
+const MORE_TARGET: &str = "rail-more";
 
 /// Your avatar (29 square, x 13.5) with the presence dot at its bottom right.
 fn self_tile(me: &SelfTile, t: &Theme) -> El {
@@ -330,7 +383,7 @@ mod tests {
                     true,
                     &SelfTile::default(),
                     (None, None),
-                    0,
+                    (0, false),
                     &Theme::new(false),
                 )
             },

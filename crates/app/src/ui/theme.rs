@@ -387,6 +387,17 @@ pub const SIDE_TABS_H: f32 = z(30.0);
 pub const SIDE_TAB_PAD_X: f32 = z(4.5);
 pub const SIDE_TAB_FONT: f32 = z(11.0);
 pub const SIDE_TAB_UNDERLINE: f32 = z(2.0);
+/// Later items and the Files rows, derived: a Later item's hover action buttons, a Files row's
+/// height, icon tile and glyph, and the "Saved for later" line above a message.
+pub const LATER_ACTION: f32 = z(22.0);
+pub const LATER_ACTION_GLYPH: f32 = z(13.0);
+pub const FILE_ROW_H: f32 = z(56.0);
+pub const FILE_TILE: f32 = z(36.0);
+pub const FILE_TILE_RADIUS: f32 = z(6.0);
+pub const FILE_GLYPH: f32 = z(18.0);
+pub const SAVED_LABEL_H: f32 = z(16.0);
+pub const SAVED_LABEL_FONT: f32 = z(10.0);
+pub const SAVED_LABEL_GLYPH: f32 = z(10.0);
 pub const SEARCH_RETRY_PAD_X: f32 = z(8.0);
 pub const SEARCH_RETRY_PAD_Y: f32 = z(2.0);
 pub const SEARCH_RETRY_RADIUS: f32 = z(4.0);
