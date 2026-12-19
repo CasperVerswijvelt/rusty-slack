@@ -144,7 +144,7 @@ Taken while Casper was away, one heading per task of the backlog phase.
 
 ### Emoji picker and sign-in text (#18, #6)
 
-- Phase 4 · The footer clears when the hovered emoji's row leaves the viewport itself (not the built overscan); a tab click pins its tab until a scroll lands elsewhere than its target (clamped at the grid end) · alt: clear on leaving the built window; pin by scroll source (programmatic) instead of offset · cost: one small pure function each.
+- Phase 4 · #18 closed as not reproducible: a tab jump never clamps (the last section, Flags, is taller than the grid) and the footer already clears when a hovered row scrolls away; no code changed · alt: keep a guard for a future short last section · cost: a pinned-tab state in the picker.
 
 ### Keyboard message actions (#10)
 

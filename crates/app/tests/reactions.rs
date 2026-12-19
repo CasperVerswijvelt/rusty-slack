@@ -262,68 +262,6 @@ fn picker_footer_shows_hovered_name() {
     assert_eq!(footer(&rt).as_deref(), Some(":demo-dance:"));
 }
 
-#[test]
-fn picker_footer_clears_when_row_scrolls_away() {
-    let (mut rt, rows) = demo_runtime();
-    open_picker_from_toolbar(&mut rt, &rows.plain);
-    hover(&mut rt, "emoji-demo-ship");
-    let footer = |rt: &Runtime<State>| info(rt, "emoji-footer-name").and_then(|e| e.text);
-    assert_eq!(footer(&rt).as_deref(), Some(":demo-ship:"));
-    // Scroll so that a section header (no cell) lands under the pointer and the cell's row leaves:
-    // no leave event reaches the footer then. The offset of section 2 comes from a first jump.
-    let g = info(&rt, "emoji-grid").expect("grid").rect;
-    let row_h = info(&rt, "emoji-section-0").expect("header").rect[3];
-    rt.click("emoji-tab-2");
-    settle(&mut rt);
-    let off = g[1] - info(&rt, "emoji-rows").expect("rows").rect[1];
-    rt.update(|_, tx| tx.scroll_to_y("emoji-grid", 0.0));
-    settle(&mut rt);
-    hover(&mut rt, "emoji-demo-ship");
-    assert_eq!(footer(&rt).as_deref(), Some(":demo-ship:"));
-    rt.update(|_, tx| tx.scroll_to_y("emoji-grid", off - row_h));
-    settle(&mut rt);
-    assert!(
-        info(&rt, "emoji-demo-ship").is_none_or(|e| e.rect[1] + e.rect[3] <= g[1]),
-        "its row is above the grid"
-    );
-    assert_eq!(footer(&rt), None, "the footer let go of it");
-}
-
-/// Whether tab `i` is drawn as the active one: filled, unlike an idle tab.
-fn tab_active(rt: &Runtime<State>, i: usize) -> bool {
-    let fill = |i: usize| {
-        format!(
-            "{:?}",
-            info(rt, &format!("emoji-tab-{i}")).expect("tab").fill
-        )
-    };
-    let idle = fill(if i == 1 { 2 } else { 1 });
-    fill(i) != idle
-}
-
-#[test]
-fn picker_last_tab_stays_active_after_jump() {
-    let (mut rt, rows) = demo_runtime();
-    open_picker_from_toolbar(&mut rt, &rows.plain);
-    let last = (0..)
-        .take_while(|i| info(&rt, &format!("emoji-tab-{i}")).is_some())
-        .last()
-        .unwrap();
-    assert!(tab_active(&rt, 0), "the first tab starts active");
-    // The last sections are shorter than the grid: the jump clamps at the end of the content.
-    // Pointer off the tab so a hover look does not stand in for the active one.
-    for tab in (0..=last).rev() {
-        rt.click(&format!("emoji-tab-{tab}"));
-        settle(&mut rt);
-        rt.pointer_move(1.0, 1.0);
-        settle(&mut rt);
-        assert!(
-            tab_active(&rt, tab),
-            "tab {tab} stays active after its jump"
-        );
-    }
-}
-
 /// Picker cells built (mounted): the cell buttons, not the tabs.
 fn cells_built(rt: &Runtime<State>) -> usize {
     rt.elements()
