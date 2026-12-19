@@ -36,8 +36,21 @@ pub struct SearchView {
     pub total: u32,
     /// Another page exists: [`crate::Command::Search`] with the next page appends it.
     pub has_more: bool,
+    /// The last page loaded, 0 before the first. The next page, and the retry of a failed
+    /// one, is `page + 1`.
+    pub page: u32,
     /// Loaded results, page order. Shared until they change.
     pub rows: Arc<Vec<SearchRow>>,
+}
+
+impl SearchView {
+    /// "1 result", "42 results".
+    pub fn count_label(&self) -> String {
+        match self.total {
+            1 => "1 result".into(),
+            n => format!("{n} results"),
+        }
+    }
 }
 
 /// One result.
@@ -261,6 +274,7 @@ impl SearchState {
             status: self.status.clone(),
             total: self.total,
             has_more: self.has_more,
+            page: self.page,
             rows,
         }
     }

@@ -166,7 +166,7 @@ Files: `crates/app/src/ui/sidebar.rs`, `avatar.rs`, `rail.rs`, `messages.rs`, `c
 - #1: self mentions keep the yellow highlight, other mentions use Slack's blue link-style tint.
 Tests: `dm_rows_show_presence_from_view`, `typing_line_shows_under_composer`, `typing_sent_on_edit_not_on_empty`, `thread_composer_shows_own_typing_line`.
 
-### [ ] T9 app: search field and results
+### [x] T9 app: search field and results
 Depends: T8.
 Files: new `crates/app/src/ui/search.rs`, `ui/mod.rs` (keys, title bar), `ui/messages.rs` only for the results reuse of row pieces, app tests.
 - Title-bar field 296 x 22 at x 228.5, y 5 (`slack-ui.md`), placeholder "Search <workspace name>". Click, Cmd+G focus it empty; Cmd+F focuses it with `in:#channel ` (or `in:@partner `) prefilled for the open conversation.
@@ -272,6 +272,11 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T8: `ChannelMention` also gets the link tint (not yellow): it is not about you. `@here`, `@channel` and `@everyone` get a core `Span::Broadcast`, drawn with the yellow self tint (default 15).
 - T8: the main demo's #firehose gets one mention of you near its end (pin digest updated), so the default view shows both mention kinds. Typing shows in demo only on the live ticker; the scene snap `presence-typing` shows it.
 - T8: the rail self avatar has no initial (core has no own name): a plain tile until the image loads. The DM header dot sits left of the title, 9 across, with no gutter ring. Test builds record `Typing` in `State::sent_typing()`, apart from `sent_commands()`.
+- T9: the field gets the hint dropdown on focus (an empty field lists the five modifiers); a plain word also offers people (`from:@name`) and channels (`in:#name`), so nothing moves to T10. Hints are picked by click only, no arrow keys or Tab. Alt: keyboard selection. Cost: a selection index.
+- T9: Enter runs the search and drops the field's focus, so Esc closes the results; in the field Esc closes the dropdown, then clears the text (dropdown stays shut until the next edit), then leaves the field. Cmd+F and Cmd+G do nothing over a modal. Opening a conversation (sidebar, switcher, notification) closes the results first.
+- T9: the field at rest is the measured translucent pill; focused it takes the pane colour with dark text (Slack's look, derived). Placeholder white at 70%. Search hit tint `search_hit` is Slack yellow (`#f2c744`) at 40% (25% in dark), bold. Alt: reuse `highlight_yellow` (too pale). Cost: one token.
+- T9: result rows are plain, not clickable, until T10 adds the jump (a row with no action would render dimmed). `SearchView` gains `page` (the next page and the retry of a failed one are `page + 1`) and `count_label()`; core `search_hints` and `ViewState::search_prefill` decide the dropdown and Cmd+F text (group DMs prefill nothing).
+- T9: the title bar's left stretch is keyed `title-drag` (the field covers the old click target in tests).
 
 ## Rulings and notes
 

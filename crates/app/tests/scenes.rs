@@ -21,6 +21,11 @@ const SCENES: &[(&str, Scene)] = &[
     ("sign-out-confirm", sign_out_confirm),
     ("rail-unread", rail_unread),
     ("presence-typing", presence_typing),
+    ("search-empty", |_| {}),
+    ("search-hints", search_hints),
+    ("search-results", |rt| search_for(rt, "deploy")),
+    ("search-none", |rt| search_for(rt, "zzzqqqxxx")),
+    ("search-error", search_error),
     ("new-divider", new_divider),
     ("connecting-banner", connecting_banner),
     ("older-loaded", older_loaded),
@@ -65,6 +70,11 @@ const WHOLE_WINDOW: &[&str] = &[
     "sign-out-confirm",
     "rail-unread",
     "presence-typing",
+    "search-empty",
+    "search-hints",
+    "search-results",
+    "search-none",
+    "search-error",
     "live-event",
     "thread-open",
     "thread-broadcast-checked",
@@ -258,6 +268,39 @@ fn presence_typing(rt: &mut Runtime<State>) {
 }
 
 /// Reactions on the last two messages: yours, someone else's and a custom emoji.
+/// Cmd+G, a modifier half typed: the dropdown lists people.
+fn search_hints(rt: &mut Runtime<State>) {
+    cmd(rt, 'g');
+    type_text(rt, "from:a");
+}
+
+/// Cmd+G, `query` typed and run, the first page shown.
+fn search_for(rt: &mut Runtime<State>, query: &str) {
+    cmd(rt, 'g');
+    type_text(rt, query);
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::NONE,
+    });
+    rt.frame(1.0 / 60.0);
+    wait(rt, "search results", |s| {
+        s.view_state()
+            .search
+            .as_ref()
+            .is_some_and(|v| v.status == slack_core::SearchStatus::Done)
+    });
+}
+
+/// A search that failed (the demo cannot fail one).
+fn search_error(rt: &mut Runtime<State>) {
+    search_for(rt, "zzzqqqxxx");
+    rt.state.edit_view(|v| {
+        let s = v.search.as_mut().expect("a search");
+        s.status = slack_core::SearchStatus::Error("Couldn't search. Try again.".into());
+        s.page = 0;
+    });
+}
+
 fn reactions(rt: &mut Runtime<State>) {
     let reaction = |name: &str, unicode: Option<&str>, count, mine| slack_core::ReactionRow {
         emoji: slack_core::EmojiRef {

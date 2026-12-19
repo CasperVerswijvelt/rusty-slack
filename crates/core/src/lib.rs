@@ -18,6 +18,7 @@ mod realtime;
 mod rows;
 mod search;
 mod search_state;
+mod search_ui;
 mod settings;
 mod source;
 mod sync;
@@ -46,6 +47,7 @@ pub use search::{
     parse_at,
 };
 pub use search_state::{SearchRow, SearchSpan, SearchStatus, SearchView};
+pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
 pub use settings::{Rgb, Settings, ThemeId, ZOOM_STEPS};
 pub use slack_api::Presence;
 pub use source::{DemoWorkspace, SlackSource, Source};
