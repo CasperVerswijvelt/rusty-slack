@@ -1,7 +1,7 @@
 //! Keyboard navigation over the sidebar and back and forward history (D15, D16). Pure.
 
 use crate::sync::ViewState;
-use crate::views::ViewKind;
+use crate::views::{ViewBody, ViewData, ViewKind};
 
 /// A place the sidebar keys and history move to.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -22,8 +22,12 @@ pub const HISTORY_CAP: usize = 50;
 
 impl ViewState {
     /// What Option+Up/Down walk: the top group items, then the drawn sidebar rows in section
-    /// order; rows a collapsed section hides are skipped (D16).
+    /// order; rows a collapsed section hides are skipped (D16). While a side list shows (D21),
+    /// its conversations in list order instead, each once.
     pub fn sidebar_order(&self) -> Vec<NavTarget> {
+        if let Some(side) = &self.side {
+            return side_order(side);
+        }
         let top = self.top_items.iter().map(|t| NavTarget::View(t.kind));
         let rows = self
             .sections
@@ -33,6 +37,21 @@ impl ViewState {
             .map(|r| NavTarget::Conversation(r.id.clone()));
         top.chain(rows).collect()
     }
+}
+
+/// The conversations of side list `data`, in list order, each once.
+fn side_order(data: &ViewData) -> Vec<NavTarget> {
+    let ids: Vec<&String> = match &data.body {
+        ViewBody::Dms(rows) => rows.iter().map(|r| &r.id).collect(),
+        ViewBody::Activity(list) => list.items.iter().map(|i| &i.channel).collect(),
+        ViewBody::Later(items) => items.iter().map(|i| &i.channel).collect(),
+        _ => Vec::new(),
+    };
+    let mut seen = std::collections::HashSet::new();
+    ids.into_iter()
+        .filter(|id| seen.insert(*id))
+        .map(|id| NavTarget::Conversation(id.clone()))
+        .collect()
 }
 
 /// The entry after (`Down`) or before (`Up`) `current` in `order`, without wrapping. With no
@@ -88,24 +107,32 @@ pub fn first_unread_ts(view: &ViewState) -> Option<String> {
         .map(|r| r.ts.clone())
 }
 
-/// Places opened, oldest first, and the one shown (D15).
+/// Places opened, oldest first, and the one shown (D15). Each place keeps the side list shown
+/// with it (D21).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct History {
-    entries: Vec<NavTarget>,
+    entries: Vec<(NavTarget, Option<ViewKind>)>,
     index: usize,
 }
 
 impl History {
-    /// Records an open that is not a back or forward step: drops the entries after the
-    /// current one, keeps at most [`HISTORY_CAP`]. The current entry again changes nothing.
+    /// [`History::push_in`] with the channel sidebar.
     pub fn push(&mut self, target: NavTarget) {
-        if self.entries.get(self.index) == Some(&target) {
+        self.push_in(target, None);
+    }
+
+    /// Records an open that is not a back or forward step, shown beside side list `side`:
+    /// drops the entries after the current one, keeps at most [`HISTORY_CAP`]. The current
+    /// entry again changes nothing.
+    pub fn push_in(&mut self, target: NavTarget, side: Option<ViewKind>) {
+        let entry = (target, side);
+        if self.entries.get(self.index) == Some(&entry) {
             return;
         }
         if !self.entries.is_empty() {
             self.entries.truncate(self.index + 1);
         }
-        self.entries.push(target);
+        self.entries.push(entry);
         if self.entries.len() > HISTORY_CAP {
             self.entries.remove(0);
         }
@@ -118,7 +145,7 @@ impl History {
             return None;
         }
         self.index -= 1;
-        self.entries.get(self.index).cloned()
+        self.current().cloned()
     }
 
     /// Steps forward; the entry to open.
@@ -127,7 +154,7 @@ impl History {
             return None;
         }
         self.index += 1;
-        self.entries.get(self.index).cloned()
+        self.current().cloned()
     }
 
     pub fn can_back(&self) -> bool {
@@ -140,7 +167,12 @@ impl History {
 
     /// The entry shown.
     pub fn current(&self) -> Option<&NavTarget> {
-        self.entries.get(self.index)
+        self.entries.get(self.index).map(|e| &e.0)
+    }
+
+    /// The side list shown with the current entry; `None` for the channel sidebar.
+    pub fn current_side(&self) -> Option<ViewKind> {
+        self.entries.get(self.index).and_then(|e| e.1)
     }
 
     pub fn len(&self) -> usize {

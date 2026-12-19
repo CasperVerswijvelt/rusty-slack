@@ -1,0 +1,249 @@
+//! Side lists (D21): DMs and Activity drawn in the sidebar column in place of the channel
+//! sidebar, on the same card, with their own header. The message pane keeps the conversation.
+//! A swap between the channel sidebar and a list is instant, as opening a conversation is
+//! (docs/motion.md); loading to content fades through.
+
+use super::{State, activity, dms, retry_button};
+use crate::ui::{clickable::clickable, switcher, theme::*};
+use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, text};
+use slack_core::{ViewKind, ViewStatus};
+
+/// The side list's column; `None` while the channel sidebar shows (or for a list not drawn yet).
+pub(in crate::ui) fn column(s: &State, t: &Theme) -> Option<El> {
+    let data = s.view.side.as_ref()?;
+    let (slug, title, (id, body)) = match data.kind {
+        ViewKind::Dms => ("dms", "Direct messages", dms::body(data, t)),
+        ViewKind::Activity(_) => ("activity", "Activity", activity::body(data, t)),
+        _ => return None,
+    };
+    let tabs = match data.kind {
+        ViewKind::Activity(filter) => Some(activity::tabs(filter, t)),
+        _ => None,
+    };
+    let header = row()
+        .key("side-header")
+        .w_full()
+        .h(WORKSPACE_HEADER_H)
+        .center_y()
+        .px(WORKSPACE_NAME_INSET - SIDEBAR_MARGIN)
+        .child(
+            text(title)
+                .font(TextStyle::new(WORKSPACE_NAME_FONT, 700.0))
+                .color(t.sidebar_text_unread)
+                .truncate(),
+        );
+    let content = col()
+        .w_full()
+        .h_full()
+        .fill(t.sidebar_bg)
+        .px(SIDEBAR_MARGIN)
+        .child(header)
+        .children(tabs)
+        .child(
+            switcher::fade_through(id, body)
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0),
+        );
+    Some(
+        switcher::instant(format!("side-{slug}"), content)
+            .w_full()
+            .h_full(),
+    )
+}
+
+/// One row of a side list: the face, then the title and the time, an optional line under them,
+/// then the preview. Bold while unread, white on the selection fill when `selected`, the hover
+/// fill while `focused`.
+pub(super) struct Line {
+    pub key: String,
+    pub label: String,
+    pub face: El,
+    /// Before the face: an Activity item's unread dot.
+    pub lead: Option<El>,
+    pub title: El,
+    pub time: String,
+    /// A line between the title and the preview, its parts left to right; the last truncates.
+    pub middle: Vec<El>,
+    pub preview: String,
+    pub badge: Option<El>,
+    pub unread: bool,
+    pub selected: bool,
+    pub focused: bool,
+}
+
+/// The colours of a row: (title, secondary).
+pub(super) fn inks(unread: bool, selected: bool, t: &Theme) -> (Color, Color) {
+    match (selected, unread) {
+        (true, _) => (t.sidebar_selected_text, t.sidebar_selected_text),
+        (false, true) => (t.sidebar_text_unread, t.sidebar_text),
+        (false, false) => (t.sidebar_text, t.sidebar_text),
+    }
+}
+
+/// The title font of a row.
+pub(super) fn title_font(bold: bool) -> TextStyle {
+    TextStyle::new(SIDEBAR_FONT, if bold { 700.0 } else { 400.0 })
+}
+
+pub(super) fn line(l: Line, action: impl Fn(&mut State) + 'static, t: &Theme) -> El {
+    let (_, soft) = inks(l.unread, l.selected, t);
+    let height = if l.middle.is_empty() {
+        SIDE_ROW_H
+    } else {
+        SIDE_ROW_TALL_H
+    };
+    let middle = (!l.middle.is_empty()).then(|| {
+        let parts = l.middle.len();
+        let mut out = row().w_full().min_w(0.0).gap(z(3.0)).center_y();
+        for (i, part) in l.middle.into_iter().enumerate() {
+            out = out.child(if i + 1 == parts {
+                part.w(0.0).grow(1.0).truncate()
+            } else {
+                part
+            });
+        }
+        out
+    });
+    let top = row()
+        .w_full()
+        .gap(z(6.0))
+        .center_y()
+        .child(l.title.w(0.0).grow(1.0).truncate())
+        .child(
+            text(l.time)
+                .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
+                .color(soft),
+        );
+    let bottom = row()
+        .w_full()
+        .gap(z(6.0))
+        .center_y()
+        .child(
+            text(l.preview)
+                .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                .color(soft)
+                .opacity(if l.selected { 1.0 } else { 0.85 })
+                .w(0.0)
+                .grow(1.0)
+                .truncate(),
+        )
+        .children(l.badge);
+    let mut out = row()
+        .key(l.key)
+        .role("button")
+        .label(l.label)
+        .w_full()
+        .h(height)
+        .px(SIDE_ROW_PAD_X)
+        .gap(z(8.0))
+        .center_y()
+        .radius(SIDEBAR_ROW_RADIUS)
+        .children(l.lead)
+        .child(l.face)
+        .child(
+            col()
+                .w(0.0)
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(z(3.0))
+                .child(top)
+                .children(middle)
+                .child(bottom),
+        );
+    let hover = if l.selected {
+        out = out.fill(t.sidebar_selected_bg);
+        Color::TRANSPARENT
+    } else {
+        if l.focused {
+            out = out.fill(t.hover_sidebar);
+        }
+        t.hover_sidebar
+    };
+    clickable(out, hover, Some(action)).w_full()
+}
+
+/// The scroll container of a side list: reports its end for the next page.
+pub(super) fn scroll(key: &'static str) -> El {
+    col()
+        .w_full()
+        .grow(1.0)
+        .key(key)
+        .scroll(ScrollSpec::default())
+        // Reports on a change only, and never rebuilds the view.
+        .on_at_bottom_if(|s: &mut State, at| {
+            s.side_ui.at_end = at;
+            s.activity_page_if_needed();
+            false
+        })
+}
+
+/// A list without rows: loading bars, one line of copy, or the error with Try again.
+pub(super) fn not_listed(
+    state: Option<&ViewStatus>,
+    empty: &str,
+    kind: ViewKind,
+    t: &Theme,
+) -> (&'static str, El) {
+    match state {
+        Some(ViewStatus::Error(msg)) => (
+            "error",
+            col()
+                .key("side-error")
+                .w_full()
+                .grow(1.0)
+                .center()
+                .gap(SEARCH_HEADER_GAP)
+                .px(SIDE_ROW_PAD_X)
+                .child(copy(msg, t))
+                .child(retry_button("side-retry".into(), kind, t)),
+        ),
+        Some(_) => ("loading", loading(t)),
+        None => (
+            "empty",
+            col()
+                .key("side-empty")
+                .w_full()
+                .grow(1.0)
+                .center()
+                .child(copy(empty, t)),
+        ),
+    }
+}
+
+fn copy(line: &str, t: &Theme) -> El {
+    text(line.to_string())
+        .font(TextStyle::new(SIDEBAR_FONT, 400.0))
+        .color(t.sidebar_text)
+}
+
+/// Row-shaped placeholders while the first page loads.
+fn loading(t: &Theme) -> El {
+    let bar = |w: f32| {
+        el().w(w)
+            .h(z(8.0))
+            .radius(z(4.0))
+            .fill(t.badge_bg)
+            .opacity(0.3)
+    };
+    col().key("side-loading").w_full().children((0..8).map(|i| {
+        row()
+            .w_full()
+            .h(SIDE_ROW_H)
+            .px(SIDE_ROW_PAD_X)
+            .gap(z(8.0))
+            .center_y()
+            .child(
+                el().size(SIDE_AVATAR, SIDE_AVATAR)
+                    .radius(SIDE_AVATAR_RADIUS)
+                    .fill(t.badge_bg)
+                    .opacity(0.3),
+            )
+            .child(
+                col()
+                    .gap(z(6.0))
+                    .child(bar(z(70.0 + 15.0 * (i % 3) as f32)))
+                    .child(bar(z(120.0))),
+            )
+    }))
+}

@@ -1,5 +1,6 @@
-//! Views shown in place of a conversation (Unreads, Threads, DMs, ...): their data ready to
-//! draw, the state behind it, and the sidebar's top group. Fetching lives in `sync/views.rs`.
+//! Views: pane views shown in place of a conversation (Unreads, Threads, Files) and side lists
+//! shown in place of the channel sidebar (DMs, Activity, Later; D21). Their data ready to draw,
+//! the state behind it, and the sidebar's top group. Fetching lives in `sync/views.rs`.
 
 use crate::media::MediaKey;
 use crate::model::{Model, Names};
@@ -21,7 +22,7 @@ pub enum ActivityFilter {
     Reactions,
 }
 
-/// A place the main area shows. `Home` is the selected conversation.
+/// A place to show. `Home` is the channel sidebar and the selected conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ViewKind {
     Home,
@@ -31,6 +32,14 @@ pub enum ViewKind {
     Files,
     Unreads,
     Threads,
+}
+
+impl ViewKind {
+    /// A list shown in place of the channel sidebar, beside the conversation (D21). The others
+    /// but `Home` cover the message pane.
+    pub fn is_side_list(self) -> bool {
+        matches!(self, Self::Dms | Self::Activity(_) | Self::Later)
+    }
 }
 
 /// Whether a view (or an Unreads group) has its data.
@@ -188,10 +197,13 @@ const THREAD_REPLIES: usize = 2;
 /// Views state in the model. Every change that alters what a view shows bumps `generation`.
 #[derive(Default)]
 pub(crate) struct Views {
-    /// The shown view; `None` shows the selected conversation.
+    /// The shown pane view; `None` shows the selected conversation.
     pub shown: Option<ViewKind>,
+    /// The shown side list; `None` shows the channel sidebar (D21).
+    pub side: Option<ViewKind>,
     pub generation: u64,
-    built: Option<(BuildKey, Arc<ViewData>)>,
+    /// The last built pane view and side list.
+    built: [Option<(BuildKey, Arc<ViewData>)>; 2],
     pub unreads: Vec<Group>,
     /// Numbers Unreads loads: an answer for an older one is dropped.
     pub unreads_seq: u64,
@@ -291,7 +303,7 @@ struct BuildKey {
     tz: chrono_tz::Tz,
     /// The DMs view only: each DM's (id, unread, mentions, latest, presence).
     dms: Vec<DmKey>,
-    /// The Later view only: the minute, for its due labels.
+    /// Side lists only: the minute, for their time and due labels.
     minute: i64,
     /// Rows show the saved state.
     saved: u64,
@@ -361,13 +373,19 @@ impl Views {
 }
 
 impl Model {
-    /// The conversation shown: none while a view covers it, so nothing auto-marks or skips
-    /// a notification for it.
+    /// The conversation shown: none while a pane view covers it, so nothing auto-marks or
+    /// skips a notification for it. A side list leaves it shown (D21).
     pub fn shown_conversation(&self) -> Option<&str> {
         match self.views.shown {
             None => self.selected.as_deref(),
             Some(_) => None,
         }
+    }
+
+    /// Records an open of `target`, beside the side list shown (D21).
+    pub(crate) fn record(&mut self, target: crate::nav::NavTarget) {
+        let side = self.views.side;
+        self.history.push_in(target, side);
     }
 
     /// A message arrived live: a DM's preview follows it.
@@ -445,10 +463,24 @@ impl Model {
             .collect()
     }
 
-    /// The shown view, built again only when its inputs changed.
+    /// The shown pane view, built again only when its inputs changed.
     pub(crate) fn view_data(&mut self, tz: chrono_tz::Tz) -> Option<Arc<ViewData>> {
-        let Some(kind) = self.views.shown else {
-            self.views.built = None;
+        self.cached_view(0, self.views.shown, tz)
+    }
+
+    /// The shown side list, built again only when its inputs changed.
+    pub(crate) fn side_data(&mut self, tz: chrono_tz::Tz) -> Option<Arc<ViewData>> {
+        self.cached_view(1, self.views.side, tz)
+    }
+
+    fn cached_view(
+        &mut self,
+        slot: usize,
+        kind: Option<ViewKind>,
+        tz: chrono_tz::Tz,
+    ) -> Option<Arc<ViewData>> {
+        let Some(kind) = kind else {
+            self.views.built[slot] = None;
             return None;
         };
         let dms = if kind == ViewKind::Dms {
@@ -465,20 +497,16 @@ impl Model {
             self_id: self.self_id.clone(),
             tz,
             dms,
-            minute: if matches!(kind, ViewKind::Later | ViewKind::Dms) {
-                now / 60
-            } else {
-                0
-            },
+            minute: if kind.is_side_list() { now / 60 } else { 0 },
             saved: self.views.saved.generation,
         };
-        if let Some((k, data)) = &self.views.built
+        if let Some((k, data)) = &self.views.built[slot]
             && *k == key
         {
             return Some(data.clone());
         }
         let data = Arc::new(self.build_view(kind, now, tz));
-        self.views.built = Some((key, data.clone()));
+        self.views.built[slot] = Some((key, data.clone()));
         Some(data)
     }
 
@@ -526,7 +554,7 @@ impl Model {
             ViewKind::Dms => (ViewStatus::Ready, ViewBody::Dms(self.dm_rows(now, tz))),
             ViewKind::Activity(f) => (
                 self.activity_state(f),
-                ViewBody::Activity(self.activity_rows(f, tz)),
+                ViewBody::Activity(self.activity_rows(f, now, tz)),
             ),
             ViewKind::Later => (
                 self.views.saved.state.clone(),
@@ -681,7 +709,7 @@ impl Model {
 }
 
 /// The DMs view's time of a message at `ts`, seen at `now` (unix seconds) in `tz`.
-fn dm_time_label(ts: &str, now: i64, tz: chrono_tz::Tz) -> String {
+pub(crate) fn dm_time_label(ts: &str, now: i64, tz: chrono_tz::Tz) -> String {
     use chrono::{Datelike, TimeZone};
     let at = |secs: i64| tz.timestamp_opt(secs, 0).single();
     let (Some(then), Some(today)) = (at(ts_num(ts).0), at(now)) else {

@@ -400,6 +400,13 @@ impl Run {
         self.send(Command::OpenView(kind));
         self.until(|v| shown(v) == Some(kind)).await
     }
+
+    /// Shows side list `kind` (D21): the pane shows the conversation.
+    async fn show_side(&self, kind: ViewKind) -> Arc<ViewState> {
+        self.send(Command::OpenView(kind));
+        self.until(|v| side(v) == Some(kind) && v.view.is_none())
+            .await
+    }
 }
 
 async fn until(core: &Core, n: &Notify, pred: impl Fn(&ViewState) -> bool) -> Arc<ViewState> {
@@ -420,6 +427,10 @@ async fn until(core: &Core, n: &Notify, pred: impl Fn(&ViewState) -> bool) -> Ar
 
 fn shown(v: &ViewState) -> Option<ViewKind> {
     v.view.as_ref().map(|d| d.kind)
+}
+
+fn side(v: &ViewState) -> Option<ViewKind> {
+    v.side.as_ref().map(|d| d.kind)
 }
 
 async fn start_with(s: Shared, store: Store) -> Run {
@@ -488,19 +499,19 @@ async fn open_view_and_home_restores_conversation() {
         page: 1,
     });
     r.until(|v| v.search.is_some()).await;
-    let v = r.show(ViewKind::Dms).await;
+    let v = r.show_side(ViewKind::Dms).await;
     assert!(v.search.is_none(), "a view closes the search");
     assert_eq!(v.selected.as_deref(), Some("C1"));
     // A view the source cannot load shows its error.
-    r.show(ViewKind::Later).await;
+    r.show_side(ViewKind::Later).await;
     r.until(|v| {
-        v.view
+        v.side
             .as_ref()
             .is_some_and(|d| matches!(d.state, ViewStatus::Error(_)))
     })
     .await;
     r.send(Command::OpenView(ViewKind::Home));
-    let v = r.until(|v| v.view.is_none()).await;
+    let v = r.until(|v| v.view.is_none() && v.side.is_none()).await;
     assert_eq!(v.selected.as_deref(), Some("C1"));
     assert_eq!(v.messages.len(), 3);
 }
@@ -784,9 +795,9 @@ async fn dms_view_newest_first_with_preview() {
         )
         .unwrap();
     let r = start_with(Shared::default(), store).await;
-    r.show(ViewKind::Dms).await;
+    r.show_side(ViewKind::Dms).await;
     let dms = |v: &ViewState| -> Vec<(String, String)> {
-        v.view.as_ref().map_or(vec![], |d| {
+        v.side.as_ref().map_or(vec![], |d| {
             d.dms()
                 .iter()
                 .map(|d| (d.id.clone(), d.preview.clone()))
@@ -804,7 +815,7 @@ async fn dms_view_newest_first_with_preview() {
             ("G1".into(), format!("hello @u1 G1 {T3}")),
         ]
     );
-    let d1 = &v.view.as_ref().unwrap().dms()[1];
+    let d1 = &v.side.as_ref().unwrap().dms()[1];
     assert!(d1.unread);
     assert_eq!(d1.name, "u1");
     // Cached previews are not fetched; the rest with one message each.
@@ -813,8 +824,8 @@ async fn dms_view_newest_first_with_preview() {
     assert_eq!(fetched, [("D1".into(), 1), ("G1".into(), 1)]);
     // Once per run.
     r.send(Command::OpenView(ViewKind::Home));
-    r.until(|v| v.view.is_none()).await;
-    r.show(ViewKind::Dms).await;
+    r.until(|v| v.side.is_none()).await;
+    r.show_side(ViewKind::Dms).await;
     r.settle().await;
     assert_eq!(r.s.histories.lock().unwrap().len(), 2);
 }
@@ -850,12 +861,115 @@ async fn demo_views_have_data() {
 
     core.send(Command::OpenView(ViewKind::Dms));
     let v = until(&core, &n, |v| {
-        v.view.as_ref().is_some_and(|d| {
+        v.side.as_ref().is_some_and(|d| {
             d.kind == ViewKind::Dms
                 && !d.dms().is_empty()
                 && d.dms().iter().all(|r| !r.preview.is_empty())
         })
     })
     .await;
-    assert!(v.view.as_ref().unwrap().dms().len() >= 3);
+    assert!(v.side.as_ref().unwrap().dms().len() >= 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn side_list_keeps_conversation_open_for_auto_mark() {
+    let r = start().await;
+    r.open("D1").await;
+    let v = r.show_side(ViewKind::Dms).await;
+    assert_eq!(v.selected.as_deref(), Some("D1"));
+    // Option+Up/Down walk the side list's conversations.
+    let dms: Vec<NavTarget> = v
+        .side
+        .as_ref()
+        .unwrap()
+        .dms()
+        .iter()
+        .map(|d| NavTarget::Conversation(d.id.clone()))
+        .collect();
+    assert_eq!(dms.len(), 3);
+    assert_eq!(v.sidebar_order(), dms);
+    r.send(Command::WindowFocus(true));
+    r.send(Command::ViewedLatest {
+        channel: "D1".into(),
+    });
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let marks = r.s.marks.lock().unwrap().clone();
+    assert!(marks.iter().any(|m| m.0 == "D1"), "{marks:?}");
+    r.until(|v| !row(v, "D1").unread).await;
+    // The open conversation's new message is seen: no notification.
+    r.gw.send(GatewayEvent::Event(Event::Message {
+        channel: "D1".into(),
+        message: msg(T6, "U1", "are you there"),
+    }))
+    .unwrap();
+    r.settle().await;
+    assert!(r.core.take_notifications().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn pane_view_over_side_list_keeps_side() {
+    let r = start().await;
+    r.open("C1").await;
+    r.show_side(ViewKind::Dms).await;
+    let v = r.show(ViewKind::Unreads).await;
+    assert_eq!(side(&v), Some(ViewKind::Dms));
+    // The pane view hides the conversation: nothing auto-marks it.
+    r.send(Command::ViewedLatest {
+        channel: "C1".into(),
+    });
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(r.s.marks.lock().unwrap().is_empty());
+    // Another side list closes the pane view.
+    let v = r.show_side(ViewKind::Activity(ActivityFilter::All)).await;
+    assert_eq!(v.selected.as_deref(), Some("C1"));
+    // Home closes both.
+    r.send(Command::OpenView(ViewKind::Home));
+    let v = r.until(|v| v.view.is_none() && v.side.is_none()).await;
+    assert_eq!(v.selected.as_deref(), Some("C1"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn opening_conversation_closes_pane_view_keeps_side() {
+    let r = start().await;
+    r.open("C1").await;
+    r.show_side(ViewKind::Dms).await;
+    r.show(ViewKind::Threads).await;
+    let v = r.open("D2").await;
+    assert_eq!(side(&v), Some(ViewKind::Dms));
+    assert!(v.view.is_none());
+    // The side list is built once until its inputs change.
+    let before = v.side.clone().unwrap();
+    r.gw.send(GatewayEvent::Event(Event::UserTyping {
+        channel: "D2".into(),
+        user: "U2".into(),
+        thread_ts: None,
+    }))
+    .unwrap();
+    let v = r.until(|v| !v.typing.is_empty()).await;
+    assert!(Arc::ptr_eq(&before, v.side.as_ref().unwrap()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn history_restores_side_list() {
+    let r = start().await;
+    r.open("C1").await;
+    r.show_side(ViewKind::Dms).await;
+    r.open("D1").await;
+    r.send(Command::OpenView(ViewKind::Home));
+    r.until(|v| v.side.is_none()).await;
+    // Back to D1 as it was shown: beside the DMs list.
+    r.send(Command::Back);
+    let v = r.until(|v| side(v) == Some(ViewKind::Dms)).await;
+    assert_eq!(v.selected.as_deref(), Some("D1"));
+    r.send(Command::Back);
+    r.send(Command::Back);
+    // C1 was opened beside the channel sidebar.
+    let v = r
+        .until(|v| v.side.is_none() && v.selected.as_deref() == Some("C1"))
+        .await;
+    assert!(!v.can_back);
+    r.send(Command::Forward);
+    let v = r.until(|v| side(v) == Some(ViewKind::Dms)).await;
+    assert_eq!(v.selected.as_deref(), Some("C1"));
+    assert!(v.view.is_none());
 }

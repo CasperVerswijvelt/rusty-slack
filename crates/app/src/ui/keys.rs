@@ -87,7 +87,7 @@ pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return !s.modal_open() && s.rail_key(key);
     }
     // Ctrl+1 is Home, not a Cmd chord: it goes before the Cmd early return. It changes
-    // something only while a view covers the conversation.
+    // something only while a view or a side list shows.
     let one = match &ev.key {
         Key::Text(t) => t == "1",
         Key::Command(c) => *c == '1',
@@ -97,7 +97,7 @@ pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if s.modal_open() {
             return false;
         }
-        if s.view_shown() {
+        if s.view_shown() || s.side_kind().is_some() {
             s.open_view(ViewKind::Home);
         }
         return true;

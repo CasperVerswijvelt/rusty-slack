@@ -1,12 +1,16 @@
-//! Views shown in place of the message pane (Unreads, Threads, DMs, Activity): the header, the loading, empty
-//! and error states and the keys. What a view shows is `slack-core` view data
-//! (`ViewState.view`); this draws it and sends commands. Opening a view swaps instantly, as
-//! opening a conversation does; loading to content fades through (docs/motion.md).
+//! Views: pane views shown in place of the message pane (Unreads, Threads) and side lists shown
+//! in place of the channel sidebar (DMs, Activity; D21, `side.rs`). The header, the loading,
+//! empty and error states and the keys. What a view shows is `slack-core` view data
+//! (`ViewState.view`, `ViewState.side`); this draws it and sends commands. Opening a view swaps
+//! instantly, as opening a conversation does; loading to content fades through (docs/motion.md).
 
 mod activity;
 mod dms;
+mod side;
 mod threads;
 mod unreads;
+
+pub(super) use side::column as side_column;
 
 use super::{
     Pane, State, avatar, clickable::clickable, icons, messages, modal, pane_info, switcher,
@@ -35,21 +39,40 @@ pub(super) struct ViewUi {
 }
 
 impl State {
-    /// Opens view `kind` (`Home`: the conversation again). Closes the search.
+    /// Opens view `kind` (`Home`: the channel sidebar and the conversation). Closes the search.
+    /// A side list takes the keys: no composer keeps the focus.
     pub(super) fn open_view(&mut self, kind: ViewKind) {
         self.search_closed_by_view();
         self.msg_focus = None;
         self.view_ui = ViewUi::default();
+        if kind.is_side_list() || kind == ViewKind::Home {
+            self.side_ui = ViewUi::default();
+        }
+        if kind.is_side_list() {
+            for c in self.composers.values_mut() {
+                c.focused = false;
+            }
+        }
         self.command(Command::OpenView(kind));
     }
 
-    /// A view is shown in place of the conversation.
+    /// A pane view is shown in place of the conversation.
     pub(super) fn view_shown(&self) -> bool {
         self.view.view.is_some()
     }
 
+    /// The kind of the side list shown in place of the channel sidebar (D21).
+    pub(super) fn side_kind(&self) -> Option<ViewKind> {
+        self.view.side.as_ref().map(|d| d.kind)
+    }
+
     /// Called as `next` replaces the view: a view that opens or closes starts its own lists.
     pub(super) fn view_swapped(&mut self, next: &slack_core::ViewState) {
+        let side = |v: &slack_core::ViewState| v.side.as_ref().map(|d| d.kind);
+        if side(next) != side(&self.view) {
+            self.side_ui.at_end = false;
+            self.side_ui.asked = None;
+        }
         let kind = |v: &slack_core::ViewState| v.view.as_ref().map(|d| d.kind);
         if kind(next) == kind(&self.view) {
             return;
@@ -62,22 +85,42 @@ impl State {
         self.reported = None;
     }
 
-    /// Keys of a shown view. Esc never marks the hidden conversation read. False: not ours.
+    /// Keys of a shown pane view, else of the Activity list while the composer is empty and not
+    /// focused. Esc never marks a hidden conversation read; beside a side list Esc is the
+    /// conversation's. False: not ours.
     pub(super) fn view_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        let Some(data) = self.view.view.clone() else {
-            return false;
-        };
         if ev.mods != Mods::NONE || self.overlay_open() || self.search.field.focused {
             return false;
         }
-        let used = self.view_key_inner(ev, tx, &data);
+        let Some(data) = self.view.view.clone() else {
+            let activity = matches!(self.side_kind(), Some(ViewKind::Activity(_)));
+            if !activity || self.composer_busy() {
+                return false;
+            }
+            let used = self.activity_key(ev, tx);
+            if used {
+                self.side_ui.keyed = true;
+            }
+            return used;
+        };
+        let used = self.view_key_inner(ev, &data);
         if used {
             self.view_ui.keyed = true;
         }
         used
     }
 
-    fn view_key_inner(&mut self, ev: &KeyEvent, tx: &mut Tx, data: &slack_core::ViewData) -> bool {
+    /// The open conversation's composer has the focus or text, or a message is being edited.
+    fn composer_busy(&self) -> bool {
+        let composer = self
+            .view
+            .selected
+            .as_ref()
+            .and_then(|id| self.composers.get(id));
+        self.editing.is_some() || composer.is_some_and(|c| c.focused || !c.text.is_empty())
+    }
+
+    fn view_key_inner(&mut self, ev: &KeyEvent, data: &slack_core::ViewData) -> bool {
         let data = data.clone();
         match (&ev.key, data.kind) {
             (Key::Escape, ViewKind::Unreads) => {
@@ -92,7 +135,6 @@ impl State {
             (Key::Left | Key::Right, ViewKind::Unreads) => {
                 self.fold_focused_group(&data, ev.key == Key::Left)
             }
-            (_, ViewKind::Activity(_)) => self.activity_key(ev, tx),
             _ => false,
         }
     }
@@ -143,13 +185,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             unreads::body(s, data, t),
         ),
         ViewKind::Threads => ("threads", "Threads", None, threads::body(s, data, t)),
-        ViewKind::Dms => ("dms", "Direct messages", None, dms::body(data, t)),
-        ViewKind::Activity(_) => ("activity", "Activity", None, activity::body(data, t)),
         _ => return None,
-    };
-    let tabs = match data.kind {
-        ViewKind::Activity(filter) => Some(activity::tabs(filter, t)),
-        _ => None,
     };
     let title = text(title)
         .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))
@@ -157,11 +193,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
     let title_row = row()
         .key("view-header")
         .w_full()
-        .h(if tabs.is_some() {
-            VIEW_TITLE_ROW_H
-        } else {
-            VIEW_HEADER_H
-        })
+        .h(VIEW_HEADER_H)
         .center_y()
         .px(CHANNEL_TITLE_INSET)
         .gap(SEARCH_HEADER_GAP)
@@ -173,7 +205,6 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         .h_full()
         .fill(t.pane_bg)
         .child(title_row)
-        .children(tabs)
         .child(el().w_full().h(HAIRLINE).fill(t.divider))
         .child(
             switcher::fade_through(id, body)
@@ -286,7 +317,6 @@ fn list_scroll(key: &'static str) -> El {
         .on_at_bottom_if(|s: &mut State, at| {
             s.view_ui.at_end = at;
             s.threads_page_if_needed();
-            s.activity_page_if_needed();
             false
         })
 }

@@ -68,6 +68,8 @@ pub struct WsUi {
     pub(super) flash: jump::Flash,
     /// What the shown view (Unreads, Threads) keeps: focus, folds and paging.
     pub(super) view_ui: views::ViewUi,
+    /// The same for the side list (DMs, Activity; D21).
+    pub(super) side_ui: views::ViewUi,
 }
 
 impl WsUi {
@@ -99,6 +101,7 @@ impl WsUi {
             search: search::SearchUi::new(),
             flash: jump::Flash::default(),
             view_ui: views::ViewUi::default(),
+            side_ui: views::ViewUi::default(),
         }
     }
 }

@@ -41,6 +41,7 @@ Product defaults (each becomes a line in `docs/review-later.md`, Phase 5 default
 - D18 Create channel modal: name (normalised to lowercase, spaces to `-`), Private toggle; on success the new channel opens. No member invite step.
 - D19 Row menus: right-click a sidebar row gives Star or Unstar, Move to section (list + New section), Mark as read (when unread), Leave channel (channels only). Close DM is out. Right-click a section header: Rename, Delete (custom only), Collapse all.
 - D20 Section collapse animates its rows' height over MEDIUM (a size change, docs/motion.md); views swap instantly like conversations do.
+- D21 (taken after the T10 critique) Rail DMs, Activity and Later work as in current Slack desktop: their list replaces the sidebar column (same width, its own header), and the item you pick opens its conversation in the message pane; the sidebar comes back on Home. Unreads, Threads and Files stay in the message pane. Alt: all lists in the message pane (as first built in T10). Cost: a sidebar slot that swaps content; going back is a move of two list views.
 
 Decide yourself (implementers): names of private helpers, test fixture contents within the shapes doc, icon glyph choice from the existing icon set style, copy wording following Slack where a shot or the shapes doc has it. List each such pick in your report.
 
@@ -151,6 +152,7 @@ Tick here, in the task's last commit.
 - [x] T8b App: sidebar sections UI
 - [x] T9 App: Unreads, Threads views, Home
 - [x] T10 App: DMs, Activity views
+- [x] T10b App + core: DMs and Activity lists in the sidebar column (D21). Model: opus
 - [ ] T11 App: Later, Files, More menu, save and remind
 - [ ] T12a App: channel browser, join, leave, create
 - [ ] T12b App: new message (Cmd+N)

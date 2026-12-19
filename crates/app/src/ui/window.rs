@@ -84,7 +84,7 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
                     s.active,
                     s.can_add_workspace(),
                     &s.self_tile(),
-                    s.view_kind(),
+                    (s.view_kind(), s.side_kind()),
                     s.view_state().activity_unread,
                     t,
                 ))

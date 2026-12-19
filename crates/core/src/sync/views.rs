@@ -30,11 +30,14 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
         Command::OpenView(kind) => {
             {
                 let mut m = ctx.model.lock().unwrap();
-                let target = match (kind, m.selected.clone()) {
-                    (ViewKind::Home, Some(id)) => NavTarget::Conversation(id),
-                    _ => NavTarget::View(kind),
+                // Recorded with the side list it shows beside (D21).
+                let (target, side) = match (kind, m.selected.clone()) {
+                    (ViewKind::Home, Some(id)) => (NavTarget::Conversation(id), None),
+                    (ViewKind::Home, None) => (NavTarget::View(kind), None),
+                    (k, _) if k.is_side_list() => (NavTarget::View(k), Some(k)),
+                    (k, _) => (NavTarget::View(k), m.views.side),
                 };
-                m.history.push(target);
+                m.history.push_in(target, side);
             }
             show(ctx, kind);
         }
@@ -45,31 +48,64 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
     }
 }
 
-/// Hides the shown view, if any: the selected conversation shows again.
+/// Hides the shown pane view, if any: the selected conversation shows again. A side list
+/// stays (D21).
 pub(super) fn close(m: &mut Model) {
     if m.views.shown.take().is_some() {
         m.views.touch();
     }
 }
 
-/// Shows view `kind` (`Home`: the selected conversation) without recording it, and starts
-/// its loads. Closes the search, as opening a conversation does.
+/// Shows side list `side` (`None`: the channel sidebar), as a step back or forward does: the
+/// list loads again when it changes.
+pub(super) fn restore_side<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, side: Option<ViewKind>) {
+    {
+        let mut m = ctx.model.lock().unwrap();
+        if m.views.side == side {
+            return;
+        }
+        m.views.side = side;
+        m.views.touch();
+    }
+    if let Some(kind) = side {
+        start(ctx, kind);
+    }
+}
+
+/// Shows `kind` without recording it, and starts its loads. `Home` shows the channel sidebar
+/// and the selected conversation; a side list replaces the channel sidebar and closes a pane
+/// view; a pane view covers the conversation and keeps the side list (D21). Closes the search,
+/// as opening a conversation does.
 pub(super) fn show<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, kind: ViewKind) {
     {
         let mut m = ctx.model.lock().unwrap();
         if kind == ViewKind::Home {
             close(&mut m);
+            if m.views.side.take().is_some() {
+                m.views.touch();
+            }
         } else {
             if m.search.is_some() {
                 search_state::close(&mut m);
             }
-            m.views.shown = Some(kind);
+            if kind.is_side_list() {
+                close(&mut m);
+                m.views.side = Some(kind);
+            } else {
+                m.views.shown = Some(kind);
+                // The hidden conversation is not seen: no mark waits for it.
+                m.pending_mark = None;
+                m.viewed = None;
+            }
             m.views.touch();
-            // The hidden conversation is not seen: no mark waits for it.
-            m.pending_mark = None;
-            m.viewed = None;
         }
     }
+    start(ctx, kind);
+    ctx.publish();
+}
+
+/// Starts the loads of view `kind`.
+fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, kind: ViewKind) {
     match kind {
         ViewKind::Unreads => start_unreads(ctx),
         ViewKind::Threads => start_threads(ctx),
@@ -79,10 +115,9 @@ pub(super) fn show<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, kind: ViewKind) 
         ViewKind::Files => super::files::start(ctx),
         ViewKind::Home => {}
     }
-    ctx.publish();
 }
 
-/// [`Command::JumpToMessage`]: records `channel`, leaves any view and opens the message.
+/// [`Command::JumpToMessage`]: records `channel`, leaves any pane view and opens the message.
 pub(super) fn jump_to<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
@@ -91,7 +126,7 @@ pub(super) fn jump_to<S: SlackSource + 'static>(
 ) {
     {
         let mut m = ctx.model.lock().unwrap();
-        m.history.push(NavTarget::Conversation(channel.clone()));
+        m.record(NavTarget::Conversation(channel.clone()));
         close(&mut m);
     }
     crate::window::jump(ctx, channel, ts, thread_ts)

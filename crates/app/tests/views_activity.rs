@@ -1,8 +1,8 @@
-//! The DMs and Activity views, their rail items and keys (phase 5 T10). Headless, on the demo
-//! workspace.
+//! The DMs and Activity lists in the sidebar column (D21), their rail items and keys (phase 5
+//! T10, T10b). Headless, on the demo workspace.
 
 mod support;
-use rune::{Key, Mods, Runtime};
+use rune::{Color, Key, Mods, Runtime};
 use rusty_slack::ui::{State, theme};
 use slack_core::{ActivityFilter, Command, ViewKind, ViewStatus};
 use support::{demo_runtime_keys, has_key, info, press, settle, type_text, wait};
@@ -14,13 +14,13 @@ const CMD_SHIFT: Mods = Mods {
 };
 
 fn dms_loaded(s: &State) -> bool {
-    s.view_state().view.as_ref().is_some_and(|d| {
+    s.view_state().side.as_ref().is_some_and(|d| {
         d.kind == ViewKind::Dms && d.state == ViewStatus::Ready && !d.dms().is_empty()
     })
 }
 
 fn activity_loaded(s: &State) -> bool {
-    s.view_state().view.as_ref().is_some_and(|d| {
+    s.view_state().side.as_ref().is_some_and(|d| {
         matches!(d.kind, ViewKind::Activity(_))
             && d.state == ViewStatus::Ready
             && d.activity().is_some_and(|a| !a.items.is_empty())
@@ -36,7 +36,7 @@ fn open_activity() -> Runtime<State> {
 
 /// The shown Activity items as (key, unread).
 fn items(rt: &Runtime<State>) -> Vec<(String, bool)> {
-    let d = rt.state.view_state().view.clone().unwrap();
+    let d = rt.state.view_state().side.clone().unwrap();
     d.activity()
         .unwrap()
         .items
@@ -65,10 +65,16 @@ fn cmd_shift_k_opens_dms() {
     press(&mut rt, Key::Command('k'), CMD_SHIFT);
     assert_eq!(rt.state.sent_commands(), [Command::OpenView(ViewKind::Dms)]);
     wait(&mut rt, "dms", dms_loaded);
-    assert!(has_key(&rt, "view-dms"));
-    assert!(!has_key(&rt, "composer"), "the view replaces the pane");
-    // The rail's DMs item is the current place now.
-    assert!(has_key(&rt, "rail-tile-DMs"));
+    assert!(has_key(&rt, "side-dms"));
+    assert!(
+        !has_key(&rt, "sidebar-rows"),
+        "the list replaces the channel sidebar"
+    );
+    assert!(has_key(&rt, "composer"), "the pane keeps the conversation");
+    // The rail's DMs item is the current place now: nothing to press.
+    rt.state.record_commands();
+    rt.click("rail-tile-DMs");
+    assert!(rt.state.sent_commands().is_empty());
 }
 
 #[test]
@@ -76,11 +82,20 @@ fn dms_row_opens_conversation() {
     let mut rt = demo_runtime_keys();
     press(&mut rt, Key::Command('k'), CMD_SHIFT);
     wait(&mut rt, "dms", dms_loaded);
-    let d = rt.state.view_state().view.clone().unwrap();
+    let d = rt.state.view_state().side.clone().unwrap();
     let id = d.dms()[0].id.clone();
     rt.state.record_commands();
     rt.click(&format!("dm-row-{id}"));
-    assert_eq!(rt.state.sent_commands(), [Command::OpenChannel(id)]);
+    assert_eq!(rt.state.sent_commands(), [Command::OpenChannel(id.clone())]);
+    wait(&mut rt, "the conversation", |s| {
+        s.view_state().selected.as_deref() == Some(id.as_str())
+    });
+    // The list stays, with the open conversation's row filled as selected.
+    settle(&mut rt);
+    assert!(dms_loaded(&rt.state));
+    let fill = |rt: &Runtime<State>, id: &str| info(rt, &format!("dm-row-{id}")).unwrap().fill;
+    assert_ne!(fill(&rt, &id), Color::TRANSPARENT);
+    assert_eq!(fill(&rt, &d.dms()[1].id), Color::TRANSPARENT);
 }
 
 #[test]
@@ -92,7 +107,8 @@ fn cmd_shift_m_opens_activity() {
         [Command::OpenView(ViewKind::Activity(ActivityFilter::All))]
     );
     wait(&mut rt, "activity", activity_loaded);
-    assert!(has_key(&rt, "view-activity"));
+    assert!(has_key(&rt, "side-activity"));
+    assert!(has_key(&rt, "composer"), "the pane keeps the conversation");
     let (key, _) = items(&rt)[0].clone();
     assert!(has_key(&rt, &format!("activity-item-{key}")));
 }
@@ -115,7 +131,7 @@ fn activity_filter_tabs_send_filter() {
         );
         wait(&mut rt, "filtered", move |s| {
             s.view_state()
-                .view
+                .side
                 .as_ref()
                 .is_some_and(|d| d.kind == ViewKind::Activity(filter) && d.activity().is_some())
         });
@@ -222,4 +238,39 @@ fn rail_activity_badge_shows_count() {
             .any(|e| e.text.as_deref() == Some(&n.to_string())),
         "the count is drawn"
     );
+}
+
+#[test]
+fn home_rail_restores_channel_sidebar() {
+    let mut rt = open_activity();
+    assert!(!has_key(&rt, "sidebar-rows"));
+    rt.state.record_commands();
+    rt.click("rail-tile-Home");
+    assert_eq!(
+        rt.state.sent_commands(),
+        [Command::OpenView(ViewKind::Home)]
+    );
+    wait(&mut rt, "the channel sidebar", |s| {
+        s.view_state().side.is_none()
+    });
+    settle(&mut rt);
+    assert!(has_key(&rt, "sidebar-rows"));
+    assert!(!has_key(&rt, "side-activity"));
+}
+
+#[test]
+fn side_list_keeps_conversation_open() {
+    let mut rt = demo_runtime_keys();
+    press(&mut rt, Key::Command('k'), CMD_SHIFT);
+    wait(&mut rt, "dms", dms_loaded);
+    let channel = rt
+        .state
+        .view_state()
+        .selected
+        .clone()
+        .expect("a conversation");
+    // Esc marks the conversation beside the list read: it is open.
+    rt.state.record_commands();
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert_eq!(rt.state.sent_commands(), [Command::MarkRead { channel }]);
 }

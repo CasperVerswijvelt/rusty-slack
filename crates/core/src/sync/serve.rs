@@ -18,6 +18,7 @@ use crate::realtime;
 use crate::search_state;
 use crate::source::{SlackSource, api_base};
 use crate::user_refresh::{self, UserRefresh};
+use crate::views::ViewKind;
 use crate::{presence, typing, window};
 use chrono_tz::Tz;
 use slack_api::{GatewaySender, OutFrame};
@@ -323,10 +324,17 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             }
             Command::Back | Command::Forward => {
                 match read_marks::step(&ctx, cmd == Command::Forward) {
-                    Some(NavTarget::Conversation(id)) if ctx.has_conversation(&id) => {
+                    Some((NavTarget::Conversation(id), side)) if ctx.has_conversation(&id) => {
+                        views::restore_side(&ctx, side);
                         open(&ctx, id)
                     }
-                    Some(NavTarget::View(kind)) => views::show(&ctx, kind),
+                    Some((NavTarget::View(kind), side)) => {
+                        // A pane view comes back over the side list it covered.
+                        if !kind.is_side_list() && kind != ViewKind::Home {
+                            views::restore_side(&ctx, side);
+                        }
+                        views::show(&ctx, kind)
+                    }
                     _ => ctx.publish(),
                 }
             }
@@ -540,8 +548,10 @@ pub(super) fn open_recorded<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: Str
     if !ctx.has_conversation(&id) {
         return false;
     }
-    let target = NavTarget::Conversation(id.clone());
-    ctx.model.lock().unwrap().history.push(target);
+    ctx.model
+        .lock()
+        .unwrap()
+        .record(NavTarget::Conversation(id.clone()));
     open(ctx, id);
     true
 }
@@ -564,7 +574,7 @@ pub(super) fn open_thread_pane<S: SlackSource + 'static>(
     tokio::spawn(open_thread(ctx.clone(), channel, ts, seq));
 }
 
-/// Opens conversation `id`, leaving the search results and any view.
+/// Opens conversation `id`, leaving the search results and any pane view. A side list stays.
 fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
     let search = {
         let mut m = ctx.model.lock().unwrap();

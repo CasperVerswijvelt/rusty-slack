@@ -83,6 +83,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("view-dms", view_dms),
     ("view-activity", view_activity),
     ("view-activity-mentions", view_activity_mentions),
+    ("side-dms-with-thread", side_dms_with_thread),
+    ("side-dms-picked", view_dms_picked),
     ("rail-activity-badge", rail_activity_badge),
 ];
 
@@ -152,6 +154,8 @@ const WHOLE_WINDOW: &[&str] = &[
     "view-dms",
     "view-activity",
     "view-activity-mentions",
+    "side-dms-with-thread",
+    "side-dms-picked",
     "rail-activity-badge",
 ];
 
@@ -974,17 +978,36 @@ fn view_loading(rt: &mut Runtime<State>) {
     });
 }
 
+/// The DMs list in the sidebar column, the conversation beside it (D21).
 fn view_dms(rt: &mut Runtime<State>) {
     open_view(rt, 'k', |s| {
         s.view_state()
-            .view
+            .side
             .as_ref()
             .is_some_and(|d| !d.dms().is_empty())
     });
 }
 
+/// The DMs list with a DM picked: its row selected, the DM in the pane.
+fn view_dms_picked(rt: &mut Runtime<State>) {
+    view_dms(rt);
+    let id = rt.state.view_state().side.as_ref().unwrap().dms()[2]
+        .id
+        .clone();
+    rt.click(&format!("dm-row-{id}"));
+    wait(rt, "the DM", move |s| {
+        s.view_state().selected.as_deref() == Some(id.as_str())
+    });
+}
+
+/// The DMs list beside a conversation with its thread pane open.
+fn side_dms_with_thread(rt: &mut Runtime<State>) {
+    thread_open(rt);
+    view_dms(rt);
+}
+
 fn activity_ready(s: &State) -> bool {
-    s.view_state().view.as_ref().is_some_and(|d| {
+    s.view_state().side.as_ref().is_some_and(|d| {
         d.activity().is_some_and(|a| !a.items.is_empty())
             && d.state == slack_core::ViewStatus::Ready
     })
@@ -999,7 +1022,7 @@ fn view_activity_mentions(rt: &mut Runtime<State>) {
     rt.click("activity-tab-mentions");
     wait(rt, "mentions", |s| {
         activity_ready(s)
-            && s.shown_view()
+            && s.view_state().side.as_ref().map(|d| d.kind)
                 == Some(slack_core::ViewKind::Activity(
                     slack_core::ActivityFilter::Mentions,
                 ))

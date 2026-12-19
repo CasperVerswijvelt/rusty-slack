@@ -364,8 +364,6 @@ pub const VIEW_GROUP_GLYPH: f32 = z(14.0);
 pub const VIEW_BADGE_H: f32 = z(16.0);
 /// A view header without tabs: 48 px, title centre y 65 (like the thread pane header).
 pub const VIEW_HEADER_H: f32 = z(38.4);
-/// The title row of a view with tabs (Channel header numbers): 50 px, the tabs fill the rest.
-pub const VIEW_TITLE_ROW_H: f32 = z(40.0);
 /// A group or card title: 15 px bold; the DM tile in it is 16 px.
 pub const VIEW_GROUP_FONT: f32 = z(12.0);
 pub const VIEW_GROUP_AVATAR: f32 = z(12.8);
@@ -374,18 +372,21 @@ pub const VIEW_MORE_H: f32 = z(36.0);
 /// Estimated heights the virtual lists start from.
 pub const VIEW_ROW_EST: f32 = z(48.0);
 pub const VIEW_ITEM_EST: f32 = z(150.0);
-/// DMs view: a row, its avatar and the unread dot width of an Activity item.
-pub const VIEW_DM_H: f32 = z(60.0);
-pub const VIEW_DM_AVATAR: f32 = z(36.0);
-pub const VIEW_DM_AVATAR_RADIUS: f32 = z(8.0);
-/// Activity view: the filter tabs, an item's headline row, its small avatar and unread dot.
-pub const VIEW_TABS_H: f32 = CHANNEL_HEADER_H - VIEW_TITLE_ROW_H;
-pub const VIEW_TAB_PAD_X: f32 = z(10.0);
-pub const VIEW_TAB_UNDERLINE: f32 = z(2.0);
-pub const VIEW_ACTIVITY_HEAD_H: f32 = z(30.0);
-pub const VIEW_ACTIVITY_AVATAR: f32 = z(16.0);
-pub const VIEW_ACTIVITY_DOT: f32 = z(8.0);
-pub const VIEW_ACTIVITY_EST: f32 = z(110.0);
+/// Side lists in the sidebar column (DMs, Activity; D21), derived, not measured: a two-line row
+/// (name and time, then the preview), its avatar and padding, and the unread dot of an Activity
+/// item. The rows share the sidebar card's 6.5 margin.
+pub const SIDE_ROW_H: f32 = z(52.0);
+/// An Activity item: the headline's rest gets a line of its own.
+pub const SIDE_ROW_TALL_H: f32 = z(66.0);
+pub const SIDE_ROW_PAD_X: f32 = z(7.0);
+pub const SIDE_AVATAR: f32 = z(32.0);
+pub const SIDE_AVATAR_RADIUS: f32 = z(7.0);
+pub const SIDE_DOT: f32 = z(7.0);
+/// Activity's filter tabs, compact to fit the card: their row, padding and underline.
+pub const SIDE_TABS_H: f32 = z(30.0);
+pub const SIDE_TAB_PAD_X: f32 = z(4.5);
+pub const SIDE_TAB_FONT: f32 = z(11.0);
+pub const SIDE_TAB_UNDERLINE: f32 = z(2.0);
 pub const SEARCH_RETRY_PAD_X: f32 = z(8.0);
 pub const SEARCH_RETRY_PAD_Y: f32 = z(2.0);
 pub const SEARCH_RETRY_RADIUS: f32 = z(4.0);

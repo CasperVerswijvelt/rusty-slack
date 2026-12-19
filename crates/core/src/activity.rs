@@ -4,6 +4,7 @@
 use crate::media::MediaKey;
 use crate::model::{Model, Names};
 use crate::mrkdwn::NameLookup;
+use crate::notify::{plain, truncate};
 use crate::view::{MessageRow, RowContext, build_row, title, ts_num};
 use crate::view_sidebar::channel_row;
 use crate::views::{ActivityFilter, ViewStatus};
@@ -46,8 +47,12 @@ pub struct ActivityItem {
     pub thread_ts: Option<String>,
     /// When it happened, such as "Dec 14th at 16:28".
     pub time_label: String,
+    /// When it happened, short as in the DMs list: "16:28", "Yesterday", "Dec 14".
+    pub time_short: String,
     /// `None` while Slack did not give the body.
     pub message: Option<Arc<MessageRow>>,
+    /// The message as one plain line; empty while unknown.
+    pub preview: String,
     /// The emoji name, for a reaction.
     pub reaction: Option<String>,
     /// Unread replies, for a thread.
@@ -219,7 +224,13 @@ impl Activity {
 
 impl Model {
     /// The Activity view's list for `filter`.
-    pub(crate) fn activity_rows(&self, filter: ActivityFilter, tz: chrono_tz::Tz) -> ActivityList {
+    /// The items of `filter`, seen at `now` (unix seconds).
+    pub(crate) fn activity_rows(
+        &self,
+        filter: ActivityFilter,
+        now: i64,
+        tz: chrono_tz::Tz,
+    ) -> ActivityList {
         let names = Names::new(
             &self.users,
             &self.convs,
@@ -244,7 +255,7 @@ impl Model {
             .entries
             .iter()
             .filter(|e| !a.hidden.contains(&e.item.key))
-            .filter_map(|e| self.activity_item(e, &names, ctx, tz))
+            .filter_map(|e| self.activity_item(e, &names, ctx, (now, tz)))
             .collect();
         ActivityList {
             filter,
@@ -264,7 +275,7 @@ impl Model {
         e: &Entry,
         names: &Names,
         ctx: RowContext,
-        tz: chrono_tz::Tz,
+        (now, tz): (i64, chrono_tz::Tz),
     ) -> Option<ActivityItem> {
         let i = &e.item;
         let channel = i.channel.clone()?;
@@ -307,6 +318,11 @@ impl Model {
                 .or_else(|| e.msg.as_ref().and_then(|m| m.thread_ts.clone())),
             ts,
             time_label: crate::search_state::stamp(&local),
+            time_short: crate::views::dm_time_label(&i.feed_ts, now, tz),
+            preview: e
+                .msg
+                .as_ref()
+                .map_or_else(String::new, |m| truncate(&plain(&m.text, names))),
             message: e
                 .msg
                 .as_ref()
@@ -334,7 +350,9 @@ mod tests {
             ts: "1.0".into(),
             thread_ts: None,
             time_label: String::new(),
+            time_short: String::new(),
             message: None,
+            preview: String::new(),
             reaction: None,
             unread_replies: replies,
         }

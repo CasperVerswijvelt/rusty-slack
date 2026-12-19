@@ -372,7 +372,7 @@ impl Run {
                 l.filter == filter
                     && l.items.len() == n
                     && l.items.iter().all(|i| i.message.is_some())
-            }) && v.view.as_ref().unwrap().state == ViewStatus::Ready
+            }) && v.side.as_ref().unwrap().state == ViewStatus::Ready
         })
         .await
     }
@@ -395,7 +395,7 @@ async fn until(core: &Core, n: &Notify, pred: impl Fn(&ViewState) -> bool) -> Ar
 }
 
 fn list(v: &ViewState) -> Option<&ActivityList> {
-    v.view.as_ref()?.activity()
+    v.side.as_ref()?.activity()
 }
 
 fn item_of<'a>(v: &'a ViewState, key: &str) -> Option<&'a ActivityItem> {
@@ -555,7 +555,7 @@ async fn activity_clear_hides_until_restart() {
     assert!(marks[0].1);
     // Loading again keeps it hidden.
     r.send(Command::OpenView(ViewKind::Home));
-    r.until(|v| v.view.is_none()).await;
+    r.until(|v| v.side.is_none()).await;
     r.activity(ActivityFilter::Mentions, 0).await;
     r.activity(ActivityFilter::All, 2).await;
     // A new run shows it again.
@@ -570,7 +570,7 @@ async fn activity_badge_counts_unread() {
     let r = start().await;
     // Loaded once after the first sync, without opening the view.
     let v = r.until(|v| v.activity_unread == 2).await;
-    assert!(v.view.is_none());
+    assert!(v.side.is_none());
     assert_eq!(r.s.feeds.lock().unwrap()[0].0, ALL);
     r.activity(ActivityFilter::All, 3).await;
     r.send(Command::ActivityMarkRead {
@@ -611,10 +611,10 @@ async fn open_activity_item_marks_and_opens() {
     let r = start().await;
     r.activity(ActivityFilter::All, 3).await;
     r.send(Command::OpenActivityItem { key: KEY_M.into() });
-    let v = r
-        .until(|v| v.view.is_none() && v.selected.as_deref() == Some("C1"))
-        .await;
+    let v = r.until(|v| v.selected.as_deref() == Some("C1")).await;
     assert_eq!(v.highlight, Some(("C1".into(), T3.into())));
+    // The list stays beside the conversation (D21).
+    assert!(list(&v).is_some());
     r.settle().await;
     assert_eq!(r.s.marks.lock().unwrap()[0].0[0].key, KEY_M);
     // A thread item opens its thread pane.
@@ -626,12 +626,13 @@ async fn open_activity_item_marks_and_opens() {
     let marks = r.s.marks.lock().unwrap().clone();
     assert_eq!(marks.len(), 2);
     assert_eq!(marks[1].0[0].key, KEY_T);
-    // Back returns to the view.
+    // Back steps to the list's own entry.
     r.send(Command::Back);
     r.until(|v| {
-        v.view
+        v.side
             .as_ref()
             .is_some_and(|d| d.kind == ViewKind::Activity(ActivityFilter::All))
+            && v.can_forward
     })
     .await;
 }
@@ -706,7 +707,7 @@ async fn demo_activity_has_all_kinds() {
     )));
     let v = until(&core, &n, |v| {
         list(v).is_some_and(|l| l.filter == ActivityFilter::Reactions && !l.items.is_empty())
-            && v.view.as_ref().unwrap().state == ViewStatus::Ready
+            && v.side.as_ref().unwrap().state == ViewStatus::Ready
     })
     .await;
     assert!(

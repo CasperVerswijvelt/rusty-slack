@@ -58,7 +58,7 @@ pub(super) fn after_sync<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
 fn load_more<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let next = {
         let mut m = ctx.model.lock().unwrap();
-        let Some(ViewKind::Activity(filter)) = m.views.shown else {
+        let Some(ViewKind::Activity(filter)) = m.views.side else {
             return;
         };
         let Some(f) = m.views.activity.feeds.get_mut(&filter) else {

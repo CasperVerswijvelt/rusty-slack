@@ -34,7 +34,7 @@ pub(super) fn after_sync<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
         if std::mem::replace(&mut m.views.saved.started, true) {
             return;
         }
-        m.views.shown == Some(ViewKind::Later)
+        m.views.side == Some(ViewKind::Later)
     };
     begin(ctx, !shown);
 }
@@ -119,7 +119,7 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, changes: u64
 fn fill_bodies<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let missing: Vec<(String, String)> = {
         let m = ctx.model.lock().unwrap();
-        if m.views.shown != Some(ViewKind::Later) {
+        if m.views.side != Some(ViewKind::Later) {
             return;
         }
         let s = &m.views.saved;

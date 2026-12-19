@@ -56,7 +56,7 @@ pub(super) fn view(
     active: usize,
     can_add: bool,
     me: &SelfTile,
-    shown: Option<ViewKind>,
+    (pane, side): (Option<ViewKind>, Option<ViewKind>),
     activity_unread: u32,
     t: &Theme,
 ) -> El {
@@ -83,12 +83,13 @@ pub(super) fn view(
         .fill(t.frame)
         .items_start()
         .child(stack)
-        // Home is the conversation: selected unless a view covers it, then it returns to it.
+        // The current place is selected: Home is the channel sidebar, DMs and Activity their lists
+        // (D21). None is while a pane view covers the conversation; a press returns from it.
         .child(item(
             t,
             "Home",
             &icons::HOME,
-            shown.is_none(),
+            pane.is_none() && side.is_none(),
             Some(|s: &mut State| s.open_view(ViewKind::Home)),
             0,
         ))
@@ -96,7 +97,7 @@ pub(super) fn view(
             t,
             "DMs",
             &icons::DMS,
-            shown == Some(ViewKind::Dms),
+            pane.is_none() && side == Some(ViewKind::Dms),
             Some(|s: &mut State| s.open_view(ViewKind::Dms)),
             0,
         ))
@@ -104,7 +105,7 @@ pub(super) fn view(
             t,
             "Activity",
             &icons::ACTIVITY,
-            matches!(shown, Some(ViewKind::Activity(_))),
+            pane.is_none() && matches!(side, Some(ViewKind::Activity(_))),
             Some(|s: &mut State| s.open_view(ViewKind::Activity(ActivityFilter::All))),
             activity_unread,
         ))
@@ -328,7 +329,7 @@ mod tests {
                     0,
                     true,
                     &SelfTile::default(),
-                    None,
+                    (None, None),
                     0,
                     &Theme::new(false),
                 )

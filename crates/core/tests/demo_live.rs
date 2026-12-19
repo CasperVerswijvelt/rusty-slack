@@ -300,7 +300,7 @@ async fn wait(core: &Core, pred: impl Fn(&ViewState) -> bool) -> std::sync::Arc<
 #[tokio::test(start_paused = true)]
 async fn demo_later_and_files() {
     let core = ready(false).await;
-    let later = |v: &ViewState| v.view.as_ref().and_then(|d| d.later()).map(<[_]>::to_vec);
+    let later = |v: &ViewState| v.side.as_ref().and_then(|d| d.later()).map(<[_]>::to_vec);
     core.send(Command::OpenView(ViewKind::Later));
     let v = wait(&core, |v| {
         later(v).is_some_and(|l| l.len() == 3 && l.iter().all(|i| i.message.is_some()))

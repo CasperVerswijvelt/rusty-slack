@@ -247,6 +247,7 @@ impl Model {
     pub fn view(&mut self, tz: chrono_tz::Tz) -> ViewState {
         self.track_channel_names();
         let view = self.view_data(tz);
+        let side = self.side_data(tz);
         let top_items = self.top_items();
         let names = Names::new(
             &self.users,
@@ -425,6 +426,7 @@ impl Model {
             can_back: self.history.can_back(),
             can_forward: self.history.can_forward(),
             view,
+            side,
             top_items,
             activity_unread: self.views.activity.unread(),
             browser,

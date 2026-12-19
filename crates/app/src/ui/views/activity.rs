@@ -1,15 +1,16 @@
-//! The Activity view (D8): filter tabs, then mentions, thread replies and reactions, newest first.
-//! Up and Down move the focused item, R toggles read, C clears, Enter or a click opens it. The
-//! list is virtual and asks for the next page when its end shows (once per page).
+//! The Activity list in the sidebar column (D8, D21): filter tabs, then mentions, thread replies
+//! and reactions, newest first, two lines each. Up and Down move the focused item, R toggles
+//! read, C clears, Enter or a click opens it beside the list; the keys act while the composer is
+//! empty and not focused. The list is virtual and asks for the next page when its end shows (once
+//! per page).
 
-use super::{State, error_line, footer_line, loading, message_line, not_ready};
-use crate::ui::{avatar, clickable::clickable, icons, messages, reactions, theme::*};
-use rune::{
-    Color, El, GrowthSpec, Key, KeyEvent, Spring, TextStyle, Tx, col, el, icon, row, spacer, text,
-};
+use super::side::{self, Line};
+use super::{State, footer_line, not_ready};
+use crate::ui::{avatar, clickable::clickable, icons, reactions, theme::*};
+use rune::{Color, El, GrowthSpec, Key, KeyEvent, Spring, TextStyle, Tx, col, el, icon, row, text};
 use slack_core::{
     ActivityFilter, ActivityItem, ActivityKind, ActivityList, Command, ViewData, ViewKind,
-    ViewStatus, emoji_ref, initial,
+    emoji_ref, initial,
 };
 use std::borrow::Cow;
 
@@ -24,33 +25,35 @@ fn item_key(key: &str) -> String {
     format!("activity-item-{key}")
 }
 
-/// The filter tabs under the header: the shown one is underlined and bold.
+/// The filter tabs under the header, compact to fit the card: the shown one is underlined and
+/// bold.
 pub(super) fn tabs(shown: ActivityFilter, t: &Theme) -> El {
     let tabs = TABS.iter().map(|&(slug, label, filter)| {
         let selected = filter == shown;
+        let ink = if selected {
+            t.sidebar_text_unread
+        } else {
+            t.sidebar_text
+        };
         let tab = col()
             .key(format!("activity-tab-{slug}"))
             .role("tab")
             .label(label)
             .h_full()
-            .px(VIEW_TAB_PAD_X)
+            .px(SIDE_TAB_PAD_X)
             .items_center()
             .child(
                 row().grow(1.0).center().child(
                     text(label)
                         .font(TextStyle::new(
-                            SECONDARY_FONT + z(1.5),
+                            SIDE_TAB_FONT,
                             if selected { 700.0 } else { 400.0 },
                         ))
-                        .color(if selected {
-                            t.text_strong
-                        } else {
-                            t.text_secondary
-                        }),
+                        .color(ink),
                 ),
             )
-            .child(el().w_full().h(VIEW_TAB_UNDERLINE).fill(if selected {
-                t.accent_blue
+            .child(el().w_full().h(SIDE_TAB_UNDERLINE).fill(if selected {
+                t.sidebar_text_unread
             } else {
                 Color::TRANSPARENT
             }));
@@ -58,7 +61,7 @@ pub(super) fn tabs(shown: ActivityFilter, t: &Theme) -> El {
         let hover = if selected {
             Color::TRANSPARENT
         } else {
-            t.row_hover
+            t.hover_sidebar
         };
         clickable(
             tab,
@@ -68,26 +71,31 @@ pub(super) fn tabs(shown: ActivityFilter, t: &Theme) -> El {
             }),
         )
     });
-    // The header's one divider sits under these.
-    row()
-        .key("activity-tabs")
+    col()
         .w_full()
-        .h(VIEW_TABS_H)
-        .pl(CHANNEL_TITLE_INSET - VIEW_TAB_PAD_X)
-        .children(tabs)
+        .child(
+            row()
+                .key("activity-tabs")
+                .w_full()
+                .h(SIDE_TABS_H)
+                .px(SIDE_ROW_PAD_X - SIDE_TAB_PAD_X)
+                .children(tabs),
+        )
+        .child(
+            el().w_full()
+                .h(HAIRLINE)
+                .fill(t.sidebar_text)
+                .opacity(SIDEBAR_RULE_OPACITY),
+        )
 }
 
-/// The view's content and its id: another id fades through.
+/// The list and its id: another id fades through.
 pub(super) fn body(data: &ViewData, t: &Theme) -> (&'static str, El) {
     let ViewKind::Activity(filter) = data.kind else {
-        return ("loading", loading(t));
+        return side::not_listed(Some(&data.state), "", data.kind, t);
     };
     let Some(list) = data.activity().filter(|l| !l.items.is_empty()) else {
-        return match not_ready(data) {
-            Some(ViewStatus::Error(msg)) => ("error", error_line("view-error", msg, data.kind, t)),
-            Some(_) => ("loading", loading(t)),
-            None => ("empty", message_line("view-empty", empty_line(filter), t)),
-        };
+        return side::not_listed(not_ready(data), empty_line(filter), data.kind, t);
     };
     let t = *t;
     let growth = GrowthSpec {
@@ -99,11 +107,12 @@ pub(super) fn body(data: &ViewData, t: &Theme) -> (&'static str, El) {
     let rows = col()
         .key("activity-rows")
         .w_full()
+        .pt(z(4.0))
         .pb(LIST_BOTTOM_PAD)
         .growth(growth)
         .virtual_rows(
             n,
-            VIEW_ACTIVITY_EST,
+            SIDE_ROW_TALL_H,
             |s: &State, i| {
                 let key = s.activity_list().map(|l| match l.items.get(i) {
                     Some(it) => item_key(&it.key),
@@ -116,17 +125,17 @@ pub(super) fn body(data: &ViewData, t: &Theme) -> (&'static str, El) {
                     return el();
                 };
                 match list.items.get(i) {
-                    Some(item) => card(
+                    Some(item) => line(
                         s,
                         item,
-                        s.view_ui.keyed && s.focused_item(list) == Some(i),
+                        s.side_ui.keyed && s.focused_item(list) == Some(i),
                         &t,
                     ),
                     None => footer_line("activity-more-line".into(), "Loading more", &t),
                 }
             },
         );
-    ("list", super::list_scroll("view-list").child(rows))
+    ("list", side::scroll("side-list").child(rows))
 }
 
 fn empty_line(filter: ActivityFilter) -> &'static str {
@@ -138,130 +147,85 @@ fn empty_line(filter: ActivityFilter) -> &'static str {
     }
 }
 
-/// One item: an unread dot, the headline with the actor's avatar and the time, then the message.
-fn card(s: &State, item: &ActivityItem, focused: bool, t: &Theme) -> El {
-    let weight = if item.unread { 700.0 } else { 400.0 };
-    let ink = if item.unread {
-        t.text_strong
-    } else {
-        t.text_secondary
-    };
+/// One item: the unread dot, the actor's avatar, who (or how many replies) and the time, the rest
+/// of the headline, then the message.
+fn line(s: &State, item: &ActivityItem, focused: bool, t: &Theme) -> El {
+    let (ink, soft) = side::inks(item.unread, false, t);
+    let h = item.headline();
+    let title = text(h.name).font(side::title_font(true)).color(ink);
     let words = |w: String| {
         text(w)
-            .font(TextStyle::new(SECONDARY_FONT + z(1.5), weight))
-            .color(ink)
+            .font(TextStyle::new(SECONDARY_FONT, 400.0))
+            .color(soft)
     };
-    let h = item.headline();
-    let face = headline_face(s, item, t);
-    let mut head = row()
-        .w_full()
-        .h(VIEW_ACTIVITY_HEAD_H)
-        .pr(GUTTER)
-        .gap(z(5.0))
-        .center_y()
-        .child(
-            row()
-                .w(GUTTER + VIEW_ACTIVITY_DOT)
-                .pl(z(2.0))
-                .child(unread_dot(item, t)),
-        )
-        .children(face)
-        .child(
-            text(h.name)
-                .font(TextStyle::new(SECONDARY_FONT + z(1.5), 700.0))
-                .color(t.text_strong),
-        )
-        .child(words(h.before));
-    if item.kind == ActivityKind::Reaction
-        && let Some(name) = &item.reaction
-    {
-        head = head.child(reactions::emoji(&emoji_ref(name), BODY_FONT, t.text_strong));
-    }
-    if !h.after.is_empty() {
-        head = head.child(words(h.after));
-    }
-    head = head.child(spacer()).child(
-        text(item.time_label.clone())
-            .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
-            .color(t.text_tertiary),
-    );
-    let body = match &item.message {
-        Some(m) => messages::view_message(s, m, t),
-        None => row().w_full().pl(GUTTER).pb(z(8.0)).child(
-            text("Message not available")
-                .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.text_tertiary),
-        ),
+    let middle = match &item.reaction {
+        Some(name) if item.kind == ActivityKind::Reaction => vec![
+            words(h.before),
+            reactions::emoji(&emoji_ref(name), SECONDARY_FONT, ink),
+            words(h.after),
+        ],
+        _ => {
+            let rest = [h.before, h.after]
+                .into_iter()
+                .filter(|w| !w.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            vec![words(rest)]
+        }
     };
     let key = item.key.clone();
-    let card = col()
-        .key(item_key(&item.key))
-        .role("button")
-        .w_full()
-        .pt(z(4.0))
-        .child(head)
-        .child(body);
-    let card = if focused {
-        card.fill(t.row_hover)
-    } else {
-        card
-    };
-    col()
-        .w_full()
-        .child(
-            clickable(
-                card,
-                if focused {
-                    Color::TRANSPARENT
-                } else {
-                    t.row_hover
-                },
-                Some(move |s: &mut State| {
-                    s.focus_activity(&key);
-                    s.command(Command::OpenActivityItem { key: key.clone() });
-                }),
-            )
-            .w_full(),
-        )
-        .child(el().w_full().h(HAIRLINE).fill(t.divider))
+    side::line(
+        Line {
+            key: item_key(&item.key),
+            label: item.title.clone(),
+            face: face(s, item, t),
+            lead: Some(unread_dot(item, t)),
+            title,
+            time: item.time_short.clone(),
+            middle,
+            preview: item.preview.clone(),
+            badge: None,
+            unread: item.unread,
+            selected: false,
+            focused,
+        },
+        move |s: &mut State| {
+            s.focus_activity(&key);
+            s.command(Command::OpenActivityItem { key: key.clone() });
+        },
+        t,
+    )
 }
 
-/// The actor's avatar before the headline, unless the message row below shows that person's
-/// avatar already. A thread has no one actor in its headline: the latest replier's avatar, else a
-/// thread icon. Never an initial taken from the headline text.
-fn headline_face(s: &State, item: &ActivityItem, t: &Theme) -> Option<El> {
-    let message_shows_actor =
-        item.kind != ActivityKind::Reaction && item.message.as_ref().is_some_and(|m| m.show_header);
-    if message_shows_actor {
-        return None;
-    }
-    let size = VIEW_ACTIVITY_AVATAR;
+/// The actor's avatar. A thread has no one actor: the latest replier's avatar, else a thread
+/// icon. Never an initial taken from the headline text.
+fn face(s: &State, item: &ActivityItem, t: &Theme) -> El {
+    let size = SIDE_AVATAR;
     if item.kind == ActivityKind::Thread && item.actor_avatar.is_none() {
-        return Some(
-            el().size(size, size)
-                .radius(z(4.0))
-                .fill(t.badge_bg)
-                .center()
-                .child(icon(&icons::THREADS, size * 0.6).color(t.badge_text)),
-        );
+        return el()
+            .size(size, size)
+            .radius(SIDE_AVATAR_RADIUS)
+            .fill(t.badge_bg)
+            .center()
+            .child(icon(&icons::THREADS, size * 0.5).color(t.badge_text));
     }
-    Some(avatar::tile(
+    avatar::tile(
         s,
         item.actor_avatar.as_ref(),
         initial(&item.actor_name),
         size,
-        z(4.0),
-        z(9.0),
+        SIDE_AVATAR_RADIUS,
+        BODY_FONT,
         (t.badge_text, t.badge_bg),
-    ))
+    )
 }
 
-/// The blue dot of an unread item; an empty box keeps read items aligned.
+/// The dot of an unread item; an empty box keeps read items aligned.
 fn unread_dot(item: &ActivityItem, t: &Theme) -> El {
-    let dot = el().size(VIEW_ACTIVITY_DOT, VIEW_ACTIVITY_DOT);
+    let dot = el().size(SIDE_DOT, SIDE_DOT);
     if item.unread {
         dot.key(format!("activity-unread-{}", item.key))
-            .radius(VIEW_ACTIVITY_DOT / 2.0)
+            .radius(SIDE_DOT / 2.0)
             .fill(t.accent_blue)
     } else {
         dot
@@ -271,7 +235,7 @@ fn unread_dot(item: &ActivityItem, t: &Theme) -> El {
 impl State {
     /// The shown Activity list.
     fn activity_list(&self) -> Option<&ActivityList> {
-        self.view.view.as_ref().and_then(|d| d.activity())
+        self.view.side.as_ref().and_then(|d| d.activity())
     }
 
     /// The focused item: its key while it is there, else the one now at its index.
@@ -281,7 +245,7 @@ impl State {
             .focus_id
             .as_ref()
             .and_then(|id| list.items.iter().position(|i| i.key == *id))
-            .unwrap_or(self.view_ui.focus_idx);
+            .unwrap_or(self.side_ui.focus_idx);
         (!list.items.is_empty()).then(|| at.min(list.items.len() - 1))
     }
 
@@ -292,12 +256,12 @@ impl State {
         else {
             return;
         };
-        self.view_ui.focus_id = Some(key.to_string());
-        self.view_ui.focus_idx = i;
+        self.side_ui.focus_id = Some(key.to_string());
+        self.side_ui.focus_idx = i;
     }
 
-    /// Keys of the Activity view: Up and Down, R, C and Enter. None acts while a field has the
-    /// focus (`view_key` checks the search field, this the thread pane's composer).
+    /// Keys of the Activity list: Up and Down, R, C and Enter. None acts while a field has the
+    /// focus (`view_key` checks the search field and the composer, this the thread pane's).
     pub(super) fn activity_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if self.typing_in_thread() {
             return false;
@@ -334,8 +298,8 @@ impl State {
             (_, "r") => self.command(Command::ActivityMarkRead { key, read: unread }),
             (_, "c") => {
                 // The next item takes the focus.
-                self.view_ui.focus_id = None;
-                self.view_ui.focus_idx = at;
+                self.side_ui.focus_id = None;
+                self.side_ui.focus_idx = at;
                 self.command(Command::ActivityClear { key });
             }
             _ => return false,
@@ -349,12 +313,12 @@ impl State {
             return;
         };
         let items = list.items.len();
-        if self.view_ui.at_end
+        if self.side_ui.at_end
             && list.has_more
             && !list.loading_more
-            && self.view_ui.asked != Some(items)
+            && self.side_ui.asked != Some(items)
         {
-            self.view_ui.asked = Some(items);
+            self.side_ui.asked = Some(items);
             self.command(Command::LoadMoreActivity);
         }
     }

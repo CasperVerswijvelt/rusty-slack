@@ -411,7 +411,7 @@ impl Run {
         self.send(Command::OpenView(ViewKind::Later));
         self.until(|v| {
             later(v).is_some_and(|l| l.len() == n && l.iter().all(|i| i.message.is_some()))
-                && v.view.as_ref().unwrap().state == ViewStatus::Ready
+                && v.side.as_ref().unwrap().state == ViewStatus::Ready
         })
         .await
     }
@@ -442,7 +442,7 @@ async fn until(core: &Core, n: &Notify, pred: impl Fn(&ViewState) -> bool) -> Ar
 }
 
 fn later(v: &ViewState) -> Option<&[SavedItem]> {
-    v.view.as_ref()?.later()
+    v.side.as_ref()?.later()
 }
 
 fn files(v: &ViewState) -> Option<&[FileItem]> {
@@ -714,10 +714,10 @@ async fn open_saved_item_jumps() {
         channel: "C1".into(),
         ts: T2.into(),
     });
-    let v = r
-        .until(|v| v.view.is_none() && v.selected.as_deref() == Some("C1"))
-        .await;
+    let v = r.until(|v| v.selected.as_deref() == Some("C1")).await;
     assert_eq!(v.highlight, Some(("C1".into(), T2.into())));
+    // The list stays beside the conversation (D21).
+    assert!(later(&v).is_some());
     assert_eq!(row_saved(&v, T2), Some(true));
 }
 

@@ -1,4 +1,5 @@
-//! The sidebar: workspace name, then the sections and rows `slack-core` ordered.
+//! The sidebar column: workspace name, then the sections and rows `slack-core` ordered; or a
+//! side list (DMs, Activity; D21) in their place. The swap is instant.
 
 use super::{
     State, avatar,
@@ -21,14 +22,20 @@ const GLYPH_W: f32 = z(18.0);
 const BADGE_H: f32 = z(16.0);
 
 pub(super) fn view(s: &State, t: &Theme) -> El {
-    col()
-        .key("sidebar")
+    if let Some(side) = super::views::side_column(s, t) {
+        return side;
+    }
+    let content = col()
         .w_full()
         .h_full()
         .fill(t.sidebar_bg)
         .px(SIDEBAR_MARGIN)
         .child(header(s, t))
-        .child(rows(s, t))
+        .child(rows(s, t));
+    // A side list swaps in and out instantly, as opening a conversation does.
+    super::switcher::instant("sidebar", content)
+        .w_full()
+        .h_full()
 }
 
 /// The workspace name with its chevron (opens the workspace menu) and the compose icon. Compose
