@@ -42,6 +42,10 @@ struct Shared {
     saved: Mutex<Vec<Api>>,
     writes: Mutex<Vec<Write>>,
     fail_writes: AtomicBool,
+    /// `saved_list` waits for `release_list` while set.
+    hold_list: AtomicBool,
+    release_list: Notify,
+    fail_list: AtomicBool,
     /// The ids of `messages_list` calls.
     lists: Mutex<Vec<Ids>>,
     /// (page, count) of `files_list` calls.
@@ -306,6 +310,14 @@ impl SlackSource for Fake {
             .collect())
     }
     async fn saved_list(&self, cursor: Option<&str>) -> slack_api::Result<SavedPage> {
+        if self.s.hold_list.load(Ordering::SeqCst) {
+            self.s.release_list.notified().await;
+        }
+        if self.s.fail_list.load(Ordering::SeqCst) {
+            return Err(slack_api::Error::Slack {
+                code: "internal_error".into(),
+            });
+        }
         // Two pages: one item each, then the rest.
         let all = self.s.saved.lock().unwrap().clone();
         Ok(match cursor {
@@ -485,6 +497,22 @@ async fn start(items: Vec<Api>) -> Run {
     let s = Shared::default();
     *s.saved.lock().unwrap() = items;
     start_with(s, MediaOptions::default()).await
+}
+
+#[tokio::test(start_paused = true)]
+async fn saved_set_loaded_flag_follows_the_load() {
+    let s = Shared::default();
+    s.hold_list.store(true, Ordering::SeqCst);
+    *s.saved.lock().unwrap() = vec![saved(T1, now(), None, None)];
+    let r = start_with(s, MediaOptions::default()).await;
+    assert!(!r.core.view().saved_loaded);
+    r.s.release_list.notify_one();
+    r.until(|v| v.saved_loaded).await;
+
+    let s = Shared::default();
+    s.fail_list.store(true, Ordering::SeqCst);
+    let r = start_with(s, MediaOptions::default()).await;
+    r.until(|v| v.saved_loaded).await;
 }
 
 #[tokio::test(start_paused = true)]

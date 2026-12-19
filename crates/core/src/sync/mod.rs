@@ -447,6 +447,8 @@ pub struct ViewState {
     pub thread_highlight: Option<String>,
     /// Counts jumps: a new value means a new flash, also for the same message.
     pub highlight_seq: u64,
+    /// The saved set load has ended, ready or failed: saved rows are final for the first frame.
+    pub saved_loaded: bool,
     /// A short message over the window, such as a failed section write (P1); the core
     /// clears it after its time.
     pub toast: Option<Toast>,

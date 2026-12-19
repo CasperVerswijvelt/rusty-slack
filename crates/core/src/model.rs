@@ -424,6 +424,7 @@ impl Model {
             highlight: self.window.highlight.clone(),
             thread_highlight: self.window.thread_highlight.clone(),
             highlight_seq: self.jump_seq,
+            saved_loaded: self.views.saved.loaded,
             toast: self.toast.current.clone(),
             can_back: self.history.can_back(),
             can_forward: self.history.can_forward(),

@@ -95,10 +95,6 @@ class Snap:
                 start = None
         return out
 
-    def runs_down_bg(self, x, bg_x):
-        """As `runs_down`, with ink meaning a pixel that differs from the one at `bg_x` in its row."""
-        return self.runs_down(x, lambda p, y: not near(p, self.px(bg_x, y), 2))
-
 
 def near(a, b, tol=6):
     return all(abs(p - q) <= tol for p, q in zip(a, b))
@@ -124,11 +120,7 @@ def measure(path, scale, zoom, inp):
     assert sel, "no selected sidebar row found"
     # Avatars: ink in a column inside the avatar, clear of its rounded corners and its letter.
     avatar_left = pane_x + inp["gutter"] * zoom
-    # The row's own background is read in the gutter left of the avatar: a saved or highlighted
-    # row is tinted (the Later data lands after the first frame on a slow machine), and two
-    # tinted rows in a row would otherwise merge into one run.
-    gutter_x = avatar_left - 2
-    runs = s.runs_down_bg(avatar_left + 9, gutter_x)
+    runs = s.runs_down(avatar_left + 9, lambda p, y: not near(p, pane, 2))
     runs = [r for r in runs if r[0] > 100 and 15 < r[1] < 60]  # below the headers
     runs = [r for r in runs if r[1] >= max(h for _, h in runs) - 0.5]  # not clipped by the scroll edge
     assert len(runs) >= 3, "found %d avatars" % len(runs)
@@ -137,7 +129,7 @@ def measure(path, scale, zoom, inp):
     # Continuation row: the commonest line pitch between header-row pitch and wrapped lines.
     text_x = avatar_left + (29 + inp["gap"]) * zoom + 1
     ink = lambda yy: any(
-        not near(s.px(text_x + dx, yy), s.px(gutter_x, yy), 2) for dx in range(0, 300, 2)
+        not near(s.px(text_x + dx, yy), pane, 2) for dx in range(0, 300, 2)
     )
     tops, inside = [], False
     list_bottom = s.h - int((inp["composer_h"] + inp["composer_margin"] + 2) * zoom * scale)

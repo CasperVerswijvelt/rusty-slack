@@ -385,3 +385,5 @@ Agents never touched your workspace, so everything live below is unverified agai
 
 Follow-up issues: #9, #10, #11, #12, #13, #14, #15, #16, #17, #18, #19
 - Phase 6 · #34 The image tests' `wait` draws a frame each poll and ends only when every key asked for has a decoded handle (`all_requested_images_decoded`, test-support) after the last frames too; the cause was core forgetting an ask and only a draw asking again, with `wait` not drawing · alt: a production re-ask on wake · cost: none, a test-support predicate.
+- Phase 6 · #38 The saved set's `loaded` flag is set when a list load ends in success or failure (quiet loads too), but not for a stale answer that asks again; the snap settle waits for it only in a workspace whose status is Ready (other states never load) · alt: wait for it in every workspace (a failed sync would stall a snap) · cost: one condition.
+- Phase 6 · #38 check-snap scans against the pane colour instead of reading each row's own background: the demo viewport shows no saved row, so no tinted row needs allowing for · alt: keep the bg-aware scan · cost: none.

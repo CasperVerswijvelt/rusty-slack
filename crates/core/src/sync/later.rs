@@ -122,6 +122,8 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, changes: u64
                 Some(e)
             }
         };
+        // A stale answer that asks again is not the end of the load.
+        s.loaded |= !again;
         m.views.touch();
         (err, again)
     };

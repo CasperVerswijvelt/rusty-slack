@@ -365,10 +365,15 @@ impl State {
         }
     }
 
-    /// Nothing is waiting on core or the decoder, and the first data is in (`--snap` waits for it).
+    /// Nothing is waiting on core or the decoder, and the first data and saved set are in
+    /// (`--snap` waits for it).
     pub fn images_settled(&self) -> bool {
         (self.workspaces.is_empty() || self.view.status != Status::Loading)
             && self.workspaces.iter().all(|w| w.media.settled())
+            && self
+                .workspaces
+                .iter()
+                .all(|w| w.view.status != Status::Ready || w.view.saved_loaded)
     }
 
     /// The `LoadMedia` keys the UI sent, in order, since [`State::record_commands`].
