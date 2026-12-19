@@ -32,8 +32,9 @@ use rune_kit::root;
 use rune_kit::shell::{PaneState, SplitView};
 use slack_auth::{SessionStore, data_dir};
 use slack_core::{
-    Command, Core, MediaKey, MediaState, MessageRow, RailKey, SendState, Settings, Source, Status,
-    ThreadView, ViewState, composer_key, edit_changed, encode_outgoing, rail_target,
+    Command, Core, MediaKey, MediaState, MessageRow, RailKey, RailPolicy, SendState, Settings,
+    Source, Status, ThreadView, ViewState, composer_key, edit_changed, encode_outgoing,
+    rail_policy, rail_target,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -168,6 +169,8 @@ pub struct State {
     app: Option<AppHandle<State>>,
     sidebar: PaneState,
     signin: Signin,
+    /// A helper run from the main view failed or was cancelled: a banner says so until dismissed.
+    signin_failed: bool,
     /// Every command sent to `Core`, when a test asked for the record.
     sent: Option<Vec<Command>>,
     /// The `LoadMedia` keys sent, in order, when a test asked for the record (the view builds
@@ -250,6 +253,7 @@ impl State {
                 .range(theme::SIDEBAR_MIN_W, theme::SIDEBAR_MAX_W)
                 .auto_collapse(false),
             signin: Signin::Idle,
+            signin_failed: false,
             sent: None,
             media_sent: RefCell::new(None),
             sent_reads: Vec::new(),
@@ -322,13 +326,7 @@ impl State {
         };
         let core = Core::start(dir, source, tz, downloads, self.wake());
         let team = core.view().team_id.clone();
-        let replaced = (!team.is_empty())
-            .then(|| self.workspaces.iter().position(|w| w.view.team_id == team))
-            .flatten();
-        if let Some(i) = replaced {
-            self.workspaces.remove(i);
-        }
-        self.active = self.add_core(core);
+        self.active = self.add_or_replace_core(core, &team);
         self.sync_focus();
     }
 
@@ -348,13 +346,39 @@ impl State {
 
     /// Appends `core` as a workspace; returns its index.
     fn add_core(&mut self, core: Core) -> usize {
+        self.put_core(core, None)
+    }
+
+    /// Takes `core` in place of the workspace of `team` (same rail position), else appends it;
+    /// returns its index.
+    fn add_or_replace_core(&mut self, core: Core, team: &str) -> usize {
+        let at = (!team.is_empty())
+            .then(|| self.workspaces.iter().position(|w| w.view.team_id == team))
+            .flatten();
+        if at.is_some() {
+            self.ws_menu = false;
+            self.confirm_sign_out = None;
+        }
+        self.put_core(core, at)
+    }
+
+    fn put_core(&mut self, core: Core, at: Option<usize>) -> usize {
         self.prefs = None;
         let view = core.view();
-        self.workspaces.push(Workspace {
+        let ws = Workspace {
             core,
             ui: WsUi::new(self.image_cache.clone()),
-        });
-        let i = self.workspaces.len() - 1;
+        };
+        let i = match at {
+            Some(i) => {
+                self.workspaces[i] = ws;
+                i
+            }
+            None => {
+                self.workspaces.push(ws);
+                self.workspaces.len() - 1
+            }
+        };
         self.take_view_at(i, view);
         i
     }
@@ -385,29 +409,14 @@ impl State {
         self.workspaces.get(self.active)
     }
 
-    /// A workspace that has no saved session goes when another exists: the rail has no tile for
-    /// it. Keeps the same workspace active; when the active one goes, the first takes over and
-    /// gets the focus and read report that `set_active` gives.
-    fn drop_unsessioned(&mut self) {
-        let mut dropped = false;
-        while self.workspaces.len() > 1
-            && let Some(i) = self
-                .workspaces
-                .iter()
-                .position(|w| w.view.status == Status::NoSession)
-        {
-            self.workspaces.remove(i);
-            dropped = true;
-            if i < self.active {
-                self.active -= 1;
-            } else if i == self.active {
-                self.active = 0;
-            }
-        }
-        if dropped {
-            self.sync_focus();
-            self.report_read();
-        }
+    /// What the rail does with the workspaces' statuses (`slack_core::rail_policy`).
+    fn rail_policy(&self) -> RailPolicy {
+        let statuses: Vec<Status> = self
+            .workspaces
+            .iter()
+            .map(|w| w.view.status.clone())
+            .collect();
+        rail_policy(&statuses)
     }
 
     /// Takes a published view. A conversation that just opened gets its composer focused (D18).
@@ -598,32 +607,17 @@ impl State {
         self.save_active_team();
     }
 
-    /// Workspaces the user signed out of (`SignedOut { by_user: true }`) leave the rail.
-    fn drop_signed_out(&mut self) {
-        while let Some(i) = self
-            .workspaces
-            .iter()
-            .position(|w| w.view.status == (Status::SignedOut { by_user: true }))
-        {
+    /// Takes the workspaces off the rail that the policy drops (no saved session while another
+    /// exists, or the user signed out), last first so the indices stay valid.
+    fn apply_rail_policy(&mut self) {
+        for i in self.rail_policy().remove.into_iter().rev() {
             self.remove_workspace(i);
         }
     }
 
-    /// Slack ended the active workspace's session.
-    fn session_ended(&self) -> bool {
-        self.view.status == (Status::SignedOut { by_user: false })
-    }
-
     /// The sign-in screen shows: no workspace, or the only one has no session.
     fn shows_signin(&self) -> bool {
-        match self.workspaces.len() {
-            0 => true,
-            1 => matches!(
-                self.view.status,
-                Status::SignedOut { .. } | Status::NoSession
-            ),
-            _ => false,
-        }
+        self.rail_policy().show_signin
     }
 
     /// Starts a workspace for a session saved in `sessions`, replacing one of the same team, and
@@ -636,9 +630,6 @@ impl State {
         sessions: impl SessionStore + Send + 'static,
         tz: chrono_tz::Tz,
     ) {
-        if let Some(i) = self.workspaces.iter().position(|w| w.view.team_id == team) {
-            self.remove_workspace(i);
-        }
         let core = Core::launch_team(
             data_dir,
             team.to_string(),
@@ -647,7 +638,7 @@ impl State {
             downloads_dir(),
             self.wake(),
         );
-        let i = self.add_core(core);
+        let i = self.add_or_replace_core(core, team);
         if i == self.active {
             self.sync_focus();
             self.report_read();
@@ -690,7 +681,7 @@ impl State {
             .map(|i| {
                 let v = &self.workspaces[i].view;
                 let icon = v.workspace_icon.as_ref().and_then(|k| self.image_in(i, k));
-                rail::TileData::new(v, icon)
+                rail::TileData::new(v, icon, i == self.active)
             })
             .collect()
     }
@@ -835,8 +826,7 @@ impl State {
             let w = &self.workspaces[i];
             w.media.refresh(&w.core);
         }
-        self.drop_unsessioned();
-        self.drop_signed_out();
+        self.apply_rail_policy();
         self.post_notifications();
     }
 
@@ -1115,16 +1105,10 @@ impl State {
 
     /// Whether a menu or modal of the app is open (D36): Esc belongs to it, not to the list.
     pub fn overlay_open(&self) -> bool {
-        self.menu.is_some()
-            || self.picker.is_some()
-            || self.confirm_delete.is_some()
-            || self.jump.is_some()
-            || self.prefs.is_some()
-            || self.ws_menu
-            || self.confirm_sign_out.is_some()
+        self.menu.is_some() || self.picker.is_some() || self.modal_open()
     }
 
-    /// A modal that the rail keys must not switch workspace under.
+    /// A modal is open: the rail keys must not switch workspace under it, and no other starts.
     fn modal_open(&self) -> bool {
         self.jump.is_some()
             || self.prefs.is_some()
@@ -1220,13 +1204,7 @@ impl State {
     /// Otherwise closes the menu and picker, drops the composer focus and returns the pane that
     /// had it, to give it back on close.
     fn begin_modal(&mut self) -> Option<Pane> {
-        if self.shows_signin()
-            || self.jump.is_some()
-            || self.confirm_delete.is_some()
-            || self.prefs.is_some()
-            || self.ws_menu
-            || self.confirm_sign_out.is_some()
-        {
+        if self.shows_signin() || self.modal_open() {
             return None;
         }
         self.menu = None;
@@ -1348,6 +1326,30 @@ impl State {
         if let Some(w) = self.workspaces.iter_mut().find(|w| w.view.team_id == team) {
             f(Arc::make_mut(&mut w.ui.view));
         }
+    }
+
+    /// Workspace `team`'s view, drawn or not. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn view_in(&self, team: &str) -> Option<&ViewState> {
+        let w = self.workspaces.iter().find(|w| w.view.team_id == team)?;
+        Some(&w.view)
+    }
+
+    /// Adds the second demo workspace to a single-workspace demo (scene snaps).
+    #[cfg(feature = "test-support")]
+    pub fn add_second_demo(&mut self) {
+        let source = Source::Demo {
+            live: false,
+            workspace: slack_core::DemoWorkspace::Second,
+        };
+        let core = Core::start(
+            PathBuf::new(),
+            source,
+            chrono_tz::Tz::UTC,
+            None,
+            self.wake(),
+        );
+        self.add_core(core);
     }
 
     /// Demo only: the next simulated event at once (scene snaps).

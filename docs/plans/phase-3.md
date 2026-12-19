@@ -239,6 +239,8 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T7b: `rail::view` takes a fourth argument `can_add` (the "+" renders disabled in demo, snap, under `CLAUDECODE` and while the helper runs). Alt: the rail reads `State`. Cost: one parameter.
 - T7b: "Sign in again" runs the same helper as "+" (the helper picks the team; same team replaces). Every team the helper returns is added, the first one active. Alt: a per-team re-sign-in. Cost: helper arguments.
 - T7b: `ViewState.workspace_url` (host, from the cached `team_url`) feeds the menu; the demo teams get `<team id>.slack.com`. A switch (key, click, notification) closes the menu and the sign-out confirm; rail keys do nothing while a modal is open. After signing out of the active workspace the one now at its index (else the last) takes over.
+- T7b: Rail: the active workspace's tile never shows a dot or badge, as Slack (`tile_badge`); alt: show it; cost: one condition.
+- T7b: a helper run from "+" or "Sign in again" that fails or is cancelled shows the red banner "Couldn't sign in. Try again." with Dismiss over the main view, and clears the sign-in screen's note. Alt: a toast. Cost: one flag.
 - T5a: over 500 DM peers the presence subscription keeps the most recently active DMs; ids go sorted, you first. Alt: sidebar order. Cost: one sort.
 - T5a: core cannot tell a snap run, but snap runs are demo only, so `Command::Typing` there reaches only the demo's recording sender; T8 needs no guard. Typing frames go out only while connected; one that could not be sent starts no throttle.
 - T5a: a typing user not yet known shows as "Someone" until `users.info` answers. Alt: hide until named. Cost: one fallback.

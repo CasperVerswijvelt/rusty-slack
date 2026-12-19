@@ -62,7 +62,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
                         .color(t.text_secondary),
                 ),
         );
-    if s.session_ended() {
+    if s.view_state().status.session_ended() {
         let add = s
             .can_add_workspace()
             .then_some(sign_in_again as fn(&mut State, &mut Tx));

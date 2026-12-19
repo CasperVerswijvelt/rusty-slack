@@ -174,6 +174,13 @@ pub enum Status {
     Error(String),
 }
 
+impl Status {
+    /// Slack ended the session (the user did not sign out).
+    pub fn session_ended(&self) -> bool {
+        *self == Status::SignedOut { by_user: false }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ViewState {
     pub status: Status,

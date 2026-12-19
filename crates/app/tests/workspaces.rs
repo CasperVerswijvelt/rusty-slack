@@ -209,8 +209,8 @@ fn add_session_appends_activates_and_replaces_the_same_team() {
     let mut s = launch(&dir, sessions.clone());
     s.add_session("TB", dir.clone(), sessions.clone(), chrono_tz::Tz::UTC);
     assert_eq!(s.workspace_teams(), (vec!["TA".into(), "TB".into()], 1));
-    // The same team again replaces its workspace; it is not listed twice.
+    // The same team again replaces its workspace in place and takes over.
     s.add_session("TA", dir.clone(), sessions, chrono_tz::Tz::UTC);
-    assert_eq!(s.workspace_teams(), (vec!["TB".into(), "TA".into()], 1));
+    assert_eq!(s.workspace_teams(), (vec!["TA".into(), "TB".into()], 0));
     let _ = std::fs::remove_dir_all(&dir);
 }

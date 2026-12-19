@@ -7,7 +7,7 @@ use super::{
     switcher::{fade_through, fade_through_slot},
     theme::{Theme, z},
 };
-use rune::{El, TextStyle, col, row, text};
+use rune::{El, TextStyle, Tx, col, row, text};
 use slack_auth::{
     Error, KeychainStore, SessionStore, StoredSession, helper_path, run_signin_helper,
 };
@@ -18,6 +18,7 @@ impl State {
     /// team (one that is already on the rail is replaced). The first team becomes the active one.
     pub(super) fn sign_in(&mut self) {
         self.signin = Signin::Running;
+        self.signin_failed = false;
         let Some(app) = self.app.clone() else { return };
         std::thread::spawn(move || {
             let result = run_signin_helper(&helper_path()).and_then(save_sessions);
@@ -29,14 +30,24 @@ impl State {
                 }
                 Err(Error::Cancelled) => {
                     s.signin = Signin::Cancelled;
-                    tx.animated();
+                    s.signin_ended(tx);
                 }
                 Err(e) => {
                     s.signin = Signin::Failed(failure_text(&e));
-                    tx.animated();
+                    s.signin_ended(tx);
                 }
             });
         });
+    }
+
+    /// A helper run failed or was cancelled. Over the main view it shows as a banner, and the
+    /// sign-in screen's own note is cleared so it does not turn up stale later.
+    fn signin_ended(&mut self, tx: &mut Tx) {
+        if !self.shows_signin() {
+            self.signin = Signin::Idle;
+            self.signin_failed = true;
+        }
+        tx.animated();
     }
 
     /// The "+" and "Sign in again": the same helper run as the sign-in screen's button.

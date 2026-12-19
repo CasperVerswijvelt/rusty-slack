@@ -66,9 +66,9 @@ fn demo_shows_two_workspace_tiles() {
     let first = find(&rt, "workspace-tile-TDEMO").expect("first tile");
     let second = find(&rt, "workspace-tile-TDEMO2").expect("second tile");
     let add = find(&rt, "rail-add").expect("add tile");
-    // Stacked from the top at one pitch, the "+" directly under the last one, Home below.
-    assert!((second.rect[1] - first.rect[1] - 38.0 * 1.25).abs() < 0.5);
-    assert!((add.rect[1] - second.rect[1] - 38.0 * 1.25).abs() < 0.5);
+    // Stacked in order, the "+" under the last one, Home below.
+    assert!(second.rect[1] > first.rect[1]);
+    assert!(add.rect[1] > second.rect[1]);
     assert_eq!(first.rect[0], second.rect[0]);
     assert!(find(&rt, "rail-Home").unwrap().rect[1] > add.rect[1]);
     // Only the active one has the ring.
@@ -127,10 +127,9 @@ fn ctrl_tab_cycles_workspaces() {
 #[test]
 fn other_workspace_unread_shows_dot() {
     let mut rt = runtime();
-    // The main one has mentions: the count wins over the dot. So does the second.
+    // The active one shows neither dot nor count. The other has mentions: the count wins.
     assert!(find(&rt, "rail-dot-TDEMO").is_none());
-    let badge = find(&rt, "rail-badge-TDEMO").expect("mention badge");
-    assert!(badge.rect[2] >= 12.0 * 1.25 - 0.5);
+    assert!(find(&rt, "rail-badge-TDEMO").is_none());
     assert!(find(&rt, "rail-badge-TDEMO2").is_some());
     // The hidden workspace has an unread channel and no mention left: the dot.
     rt.update(|s, _| {

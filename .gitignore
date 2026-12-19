@@ -4,3 +4,4 @@
 *.db
 *.sqlite
 /reference-shots/
+__pycache__/

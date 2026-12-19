@@ -1,5 +1,7 @@
 //! Moving between signed-in workspaces on the rail.
 
+use crate::{RailBadge, Status};
+
 /// A rail key: Cmd+1..9 (`Number`, 1-based), Ctrl+Tab (`Next`), Ctrl+Shift+Tab (`Prev`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RailKey {
@@ -34,9 +36,108 @@ pub fn count_label(n: u32) -> String {
     if n > 99 { "99+".into() } else { n.to_string() }
 }
 
+/// What the rail does with the workspaces' statuses.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RailPolicy {
+    /// Indices to take off the rail, ascending: a workspace without a saved session while another
+    /// remains, and every one the user signed out of.
+    pub remove: Vec<usize>,
+    /// The sign-in screen shows: no workspace is left, or the only one has no session.
+    pub show_signin: bool,
+}
+
+/// Decides from each workspace's `statuses` which go and
+/// whether the sign-in screen takes over. `show_signin` is judged on what remains.
+pub fn rail_policy(statuses: &[Status]) -> RailPolicy {
+    let mut remaining = statuses.len();
+    let mut remove = Vec::new();
+    for (i, s) in statuses.iter().enumerate() {
+        let drop = match s {
+            Status::SignedOut { by_user: true } => true,
+            Status::NoSession => remaining > 1,
+            _ => false,
+        };
+        if drop {
+            remove.push(i);
+            remaining -= 1;
+        }
+    }
+    let kept: Vec<&Status> = statuses
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !remove.contains(i))
+        .map(|(_, s)| s)
+        .collect();
+    let show_signin = match kept.as_slice() {
+        [] => true,
+        [only] => matches!(only, Status::SignedOut { .. } | Status::NoSession),
+        _ => false,
+    };
+    RailPolicy {
+        remove,
+        show_signin,
+    }
+}
+
+/// What a tile shows: the open workspace's tile shows nothing, its sidebar has it all.
+pub fn tile_badge(badge: RailBadge, active: bool) -> RailBadge {
+    if active { RailBadge::default() } else { badge }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const ENDED: Status = Status::SignedOut { by_user: false };
+    const LEFT: Status = Status::SignedOut { by_user: true };
+
+    #[test]
+    fn policy_with_no_workspace_shows_signin() {
+        let p = rail_policy(&[]);
+        assert!(p.show_signin && p.remove.is_empty());
+    }
+
+    #[test]
+    fn policy_with_one_workspace() {
+        let p = rail_policy(&[Status::Ready]);
+        assert!(!p.show_signin && p.remove.is_empty());
+        // Slack ended the only session, or none is saved: the sign-in screen, the tile stays.
+        for s in [ENDED, Status::NoSession] {
+            let p = rail_policy(&[s]);
+            assert!(p.show_signin && p.remove.is_empty());
+        }
+        // The user signed out of it: it goes, then the sign-in screen shows.
+        let p = rail_policy(&[LEFT]);
+        assert!(p.show_signin);
+        assert_eq!(p.remove, vec![0]);
+    }
+
+    #[test]
+    fn policy_with_many_workspaces() {
+        let p = rail_policy(&[Status::Ready, ENDED, Status::Offline]);
+        assert!(!p.show_signin && p.remove.is_empty());
+        let p = rail_policy(&[Status::NoSession, Status::Ready, LEFT]);
+        assert_eq!(p.remove, vec![0, 2]);
+        assert!(!p.show_signin);
+        // Only sessionless workspaces: the last one stays.
+        let p = rail_policy(&[Status::NoSession, Status::NoSession]);
+        assert_eq!(p.remove, vec![0]);
+        assert!(p.show_signin);
+        // Everything signed out by the user: all go.
+        let p = rail_policy(&[LEFT, LEFT]);
+        assert_eq!(p.remove, vec![0, 1]);
+        assert!(p.show_signin);
+    }
+
+    #[test]
+    fn the_active_tile_shows_no_badge() {
+        let b = RailBadge {
+            unread: true,
+            mentions: 4,
+        };
+        assert_eq!(tile_badge(b, true), RailBadge::default());
+        assert_eq!(tile_badge(b, false), b);
+    }
 
     #[test]
     fn url_host_drops_scheme_and_slash() {

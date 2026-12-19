@@ -7,8 +7,8 @@ use super::{
     icons,
     theme::*,
 };
-use rune::{Color, El, Icon, Image, SurfaceFit, TextStyle, col, el, icon, row, text};
-use slack_core::{ViewState, count_label, initial};
+use rune::{Color, El, Icon, Image, ScrollSpec, SurfaceFit, TextStyle, col, el, icon, row, text};
+use slack_core::{ViewState, count_label, initial, tile_badge};
 
 /// What one workspace tile draws, built from that workspace's view.
 pub(super) struct TileData {
@@ -24,15 +24,15 @@ pub(super) struct TileData {
 }
 
 impl TileData {
-    pub(super) fn new(v: &ViewState, icon: Option<Image>) -> TileData {
-        let badge = v.rail_badge();
+    pub(super) fn new(v: &ViewState, icon: Option<Image>, active: bool) -> TileData {
+        let badge = tile_badge(v.rail_badge(), active);
         TileData {
             team_id: v.team_id.clone(),
             name: v.workspace_name.clone(),
             icon,
             unread: badge.unread,
             mentions: badge.mentions,
-            signed_out: matches!(v.status, slack_core::Status::SignedOut { by_user: false }),
+            signed_out: v.status.session_ended(),
         }
     }
 }
@@ -43,8 +43,13 @@ pub(super) fn tile_key(team: &str) -> String {
 }
 
 pub(super) fn view(tiles: &[TileData], active: usize, can_add: bool, t: &Theme) -> El {
+    // The tiles scroll when there are too many for the rail; Home and the items stay in place.
     let mut stack = col()
+        .key("rail-tiles")
         .w_full()
+        .min_h(0.0)
+        .shrink()
+        .scroll(ScrollSpec::default())
         .pl(RAIL_TILE_X)
         .pt(RAIL_TILES_TOP)
         .pb(z(6.0))
@@ -68,7 +73,8 @@ pub(super) fn view(tiles: &[TileData], active: usize, can_add: bool, t: &Theme) 
         .child(item(t, "More", &icons::MORE, false))
 }
 
-/// One workspace: its icon (or initial), the ring when active, then the dot or count. A press on
+/// One workspace: its icon (or initial), the ring when active, then the dot or count (not on the
+/// active one). A press on
 /// another workspace switches to it; on the active one it opens the workspace menu.
 fn workspace_tile(i: usize, tile: &TileData, active: bool, t: &Theme) -> El {
     let mut face = el()
@@ -98,12 +104,13 @@ fn workspace_tile(i: usize, tile: &TileData, active: bool, t: &Theme) -> El {
         .child(face);
     if active {
         outer = outer.child(
+            // Outside the tile, so it shows on initial tiles too.
             el().key(format!("tile-ring-{}", tile.team_id))
-                .absolute(0.0, 0.0)
-                .w(RAIL_TILE_W)
-                .h(RAIL_TILE_H)
-                .radius(RAIL_TILE_RADIUS)
-                .border(1.0, t.rail_selected_tile),
+                .absolute(-RAIL_RING_GAP, -RAIL_RING_GAP)
+                .w(RAIL_TILE_W + 2.0 * RAIL_RING_GAP)
+                .h(RAIL_TILE_H + 2.0 * RAIL_RING_GAP)
+                .radius(RAIL_RING_RADIUS)
+                .border(RAIL_RING_W, t.sidebar_selected_text.alpha(0.6)),
         );
     }
     if tile.mentions > 0 {
@@ -193,4 +200,45 @@ fn item(t: &Theme, label: &'static str, glyph: &'static Icon, selected: bool) ->
         .gap(2.0)
         .child(tile)
         .child(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Runtime};
+
+    fn tiles(n: usize) -> Vec<TileData> {
+        (0..n)
+            .map(|i| TileData {
+                team_id: format!("T{i}"),
+                name: format!("Team {i}"),
+                icon: None,
+                unread: false,
+                mentions: 0,
+                signed_out: false,
+            })
+            .collect()
+    }
+
+    /// With many workspaces the tiles scroll: Home and the items below stay inside the window.
+    #[test]
+    fn many_tiles_scroll_and_keep_the_items_reachable() {
+        let height = 600.0;
+        let mut rt = Runtime::new(
+            tiles(9),
+            |tiles: &Vec<TileData>, _| view(tiles, 0, true, &Theme::new(false)),
+            (200.0, height),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.frame(1.0 / 60.0);
+        for label in ["Home", "More"] {
+            let e = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(&format!("rail-{label}")))
+                .expect("item");
+            assert!(e.rect[1] + e.rect[3] <= height + 0.5, "{label} is in view");
+        }
+    }
 }

@@ -45,6 +45,10 @@ pub const RAIL_TILE_X: f32 = z(13.5);
 pub const RAIL_TILES_TOP: f32 = z(38.5) - TITLE_BAR_H;
 /// Derived: tile pitch 38 (29 tall plus 9). Slack's multi-workspace rail was not measured.
 pub const RAIL_TILE_PITCH: f32 = z(38.0);
+/// Active tile ring: its distance outside the tile, corner radius and line width.
+pub const RAIL_RING_GAP: f32 = z(2.0);
+pub const RAIL_RING_RADIUS: f32 = z(10.0);
+pub const RAIL_RING_W: f32 = z(1.5);
 /// Derived: the unread dot is 8 across, its rail-coloured ring 2 wide outside it.
 pub const RAIL_DOT: f32 = z(8.0);
 pub const RAIL_DOT_RING: f32 = z(2.0);
