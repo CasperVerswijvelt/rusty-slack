@@ -1,6 +1,7 @@
 //! The "Jump to..." matcher: recents when the query is empty, else a fuzzy ranking.
 
 use crate::media::MediaKey;
+use slack_api::Presence;
 
 /// Recents an empty query lists.
 pub const JUMP_RECENTS: usize = 8;
@@ -35,6 +36,8 @@ pub struct JumpItem {
     /// The avatar tile's text when there is no picture (`ChannelRow::tile_label`).
     pub tile: String,
     pub unread: bool,
+    /// A direct message's person is active or away.
+    pub presence: Option<Presence>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -162,6 +165,7 @@ mod tests {
             avatar: None,
             tile: String::new(),
             unread: false,
+            presence: None,
         }
     }
 

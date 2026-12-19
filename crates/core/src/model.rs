@@ -6,12 +6,13 @@ use crate::media::{DownloadState, MediaKey};
 use crate::mrkdwn::NameLookup;
 use crate::rows::{Messages, RowKey};
 use crate::sync::{Status, ViewState};
+use crate::typing::{Typing, TypingEntry};
 use crate::view::{
     ChannelRow, RowContext, SendState, ThreadView, broadcast_label, sidebar, title, ts_num,
 };
-use slack_api::{ConversationCounts, Counts};
+use slack_api::{ConversationCounts, Counts, Presence};
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecord};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use tokio::time::Instant;
 
@@ -81,7 +82,29 @@ pub(crate) struct Model {
     /// The (channel, ts) of the latest notified messages: a message delivered again (after a
     /// reconnect) does not notify twice.
     pub notified: VecDeque<(String, String)>,
+    /// Known presence by user id, from `presence_change` events.
+    pub presence: HashMap<String, Presence>,
+    /// The ids this connection's last `presence_sub` named; `None` until one is sent.
+    pub presence_sub: Option<Vec<String>>,
+    /// Who is typing where, oldest first.
+    pub typing: Vec<Typing>,
+    /// When our last `typing` frame went out, by (channel, thread).
+    pub typing_sent: HashMap<(String, Option<String>), Instant>,
+    /// Muted conversations (#14) by the pref that lists them (`muted_channels`,
+    /// `all_notifications_prefs`; [`CACHED_MUTE`] before the first sync). Muted when any
+    /// lists it: never notifies, not bold for plain unreads.
+    pub muted: BTreeMap<String, HashSet<String>>,
+    /// Counts mute `pref_change`s: a sync that started before one keeps the newer lists.
+    pub mute_gen: u64,
+    /// DMs and group DMs closed with `im_close` or `mpim_close`, hidden from the sidebar
+    /// until a sync lists them open, `im_open`, or a new message.
+    pub hidden: HashSet<String>,
+    /// Counts `im_close` and `mpim_close`: a sync that started before one does not unhide.
+    pub hidden_gen: u64,
 }
+
+/// The [`Model::muted`] key of the list the cache gives before the first sync.
+pub(crate) const CACHED_MUTE: &str = "cache";
 
 /// A latest-page (`thread`: `None`) or thread refetch in flight. Messages that arrive while it
 /// runs are kept, whatever the fetched page holds.
@@ -172,6 +195,16 @@ impl Older {
 }
 
 impl Model {
+    pub fn is_muted(&self, id: &str) -> bool {
+        self.muted.values().any(|ids| ids.contains(id))
+    }
+
+    /// Every muted id, sorted.
+    pub fn muted_ids(&self) -> Vec<String> {
+        let all: BTreeSet<&String> = self.muted.values().flatten().collect();
+        all.into_iter().cloned().collect()
+    }
+
     /// The team this core runs for: [`Model::home_team`], else the cached one; empty while
     /// unknown.
     pub fn team_key(&self) -> String {
@@ -197,8 +230,28 @@ impl Model {
             tz,
         };
         let mut sections = sidebar(&self.convs, &names);
+        for s in &mut sections {
+            // The open conversation stays until another opens.
+            s.rows.retain(|r| {
+                !self.hidden.contains(&r.id) || self.selected.as_deref() == Some(r.id.as_str())
+            });
+        }
+        sections.retain(|s| !s.rows.is_empty());
+        let peers: HashMap<&str, &str> = self
+            .convs
+            .iter()
+            .filter(|c| c.kind == ConversationKind::Im)
+            .filter_map(|c| Some((c.id.as_str(), c.dm_peer.as_deref()?)))
+            .collect();
         for r in sections.iter_mut().flat_map(|s| &mut s.rows) {
             r.has_draft = self.drafts.contains_key(&composer_key(&r.id, None));
+            r.muted = self.is_muted(&r.id);
+            // Muted: only mentions draw attention.
+            r.unread &= !r.muted;
+            r.presence = peers
+                .get(r.id.as_str())
+                .and_then(|p| self.presence.get(*p))
+                .copied();
         }
         let row = |id: &str| -> Option<&ChannelRow> {
             sections.iter().flat_map(|s| &s.rows).find(|r| r.id == id)
@@ -244,6 +297,17 @@ impl Model {
                 last_own_ts: last_own(&t.messages, ctx.self_id),
             }
         });
+        let typing = self
+            .typing
+            .iter()
+            .map(|t| TypingEntry {
+                channel: t.channel.clone(),
+                thread_ts: t.thread_ts.clone(),
+                user: t.user.clone(),
+                name: names.user(&t.user).unwrap_or_else(|| "Someone".into()),
+            })
+            .collect();
+        let me = self.self_id.as_deref();
         let composer_placeholder = if channel_title.is_empty() {
             String::new()
         } else {
@@ -269,6 +333,16 @@ impl Model {
             custom_emoji: self.emoji.clone(),
             drafts: self.drafts.clone(),
             recents: self.recents.clone(),
+            self_presence: me.and_then(|me| self.presence.get(me)).copied(),
+            self_avatar: me
+                .and_then(|me| self.users.get(me)?.avatar_url.clone())
+                .map(MediaKey),
+            selected_presence: self
+                .selected
+                .as_deref()
+                .and_then(|id| self.presence.get(*peers.get(id)?))
+                .copied(),
+            typing,
         }
     }
 

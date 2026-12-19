@@ -265,7 +265,7 @@ fn old_schema_cache_resets() {
     let v: i32 = c
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 7);
+    assert_eq!(v, 8);
     drop(c);
     let _ = std::fs::remove_file(&path);
 }
@@ -579,6 +579,19 @@ fn custom_emoji_replace_and_read() {
         .unwrap();
     s.replace_custom_emoji(&[pair("c", "alias:a")]).unwrap();
     assert_eq!(s.custom_emoji().unwrap(), vec![pair("c", "alias:a")]);
+}
+
+#[test]
+fn muted_replace_and_read() {
+    let s = Store::open_in_memory().unwrap();
+    let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert!(s.muted().unwrap().is_empty());
+    s.replace_muted(&ids(&["C2", "C1", "C2"])).unwrap();
+    assert_eq!(s.muted().unwrap(), ids(&["C1", "C2"]));
+    s.replace_muted(&ids(&["D1"])).unwrap();
+    assert_eq!(s.muted().unwrap(), ids(&["D1"]));
+    s.replace_muted(&[]).unwrap();
+    assert!(s.muted().unwrap().is_empty());
 }
 
 /// Drafts are user-authored: a schema version change drops the cache but keeps them.

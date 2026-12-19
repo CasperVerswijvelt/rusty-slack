@@ -62,6 +62,7 @@ pub(crate) const SECOND: Profile = Profile {
     open: GENERAL,
     threads: GENERAL,
     draft: None,
+    muted: &[LAB],
 };
 
 /// `count` messages a day for [`DAYS`] days, oldest first.

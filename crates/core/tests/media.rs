@@ -67,7 +67,7 @@ impl SlackSource for Fake {
             ims: vec![],
             mpims: vec![],
             is_open: vec![],
-            muted: Vec::new(),
+            muted: Default::default(),
         })
     }
     async fn counts(&self) -> slack_api::Result<Counts> {

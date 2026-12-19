@@ -7,8 +7,8 @@ use crate::source::{DemoWorkspace, SlackSource};
 use crate::sync::Ctx;
 use chrono::{TimeZone, Utc};
 use slack_api::{
-    AuthTest, Conversation, ConversationCounts, Counts, Event, GatewayEvent, HistoryPage, Message,
-    Team,
+    AuthTest, Conversation, ConversationCounts, Counts, Event, GatewayEvent, GatewaySender,
+    HistoryPage, Message, OutFrame, Presence, Team,
 };
 use slack_store::{
     ConversationKind, ConversationRecord, FileRecord, MessageRecord, ReactionRecord, Store,
@@ -17,7 +17,7 @@ use slack_store::{
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 /// (id, handle, real name, display name); the first is you.
 pub(crate) type DemoUser = (&'static str, &'static str, &'static str, &'static str);
@@ -44,6 +44,9 @@ pub(crate) struct Profile {
     pub threads: &'static str,
     /// The one draft at start: (composer key, text).
     pub draft: Option<(&'static str, &'static str)>,
+    /// Muted conversations, as userBoot lists them. Kept outside the generated data, so the
+    /// pinned main demo stays as it is.
+    pub muted: &'static [&'static str],
 }
 
 impl Profile {
@@ -69,6 +72,8 @@ pub(crate) const MAIN: Profile = Profile {
     open: FIREHOSE,
     threads: GENERAL,
     draft: Some(DRAFT),
+    // Unread with mentions: the row is not bold and keeps its badge.
+    muted: &["CDEMORND"],
 };
 
 /// The data of `w`.
@@ -560,6 +565,29 @@ struct Sim {
     elsewhere: usize,
     /// Thread replies so far: every fourth is also sent to the channel.
     replies: usize,
+    /// What the core sent over the "gateway"; drained at each tick.
+    frames: Option<UnboundedReceiver<OutFrame>>,
+    /// Each user's presence, by index in [`Profile::users`].
+    presence: Vec<Presence>,
+    /// The (conversation, user) announced as typing, who writes the next message there.
+    planned: Option<(String, String)>,
+}
+
+/// How long before a message in the open conversation its author is shown typing.
+const TYPING_LEAD: Duration = Duration::from_secs(2);
+
+/// The demo's starting presence: you active, every second other user away. Kept outside the
+/// generated data, so the pinned main demo stays as it is.
+fn start_presence(p: &Profile) -> Vec<Presence> {
+    (0..p.users.len())
+        .map(|n| {
+            if n > 0 && n % 2 == 0 {
+                Presence::Away
+            } else {
+                Presence::Active
+            }
+        })
+        .collect()
 }
 
 impl DemoSource {
@@ -577,6 +605,9 @@ impl DemoSource {
                 step: 0,
                 elsewhere: 0,
                 replies: 0,
+                frames: None,
+                presence: start_presence(data.profile),
+                planned: None,
             }),
         }
     }
@@ -667,12 +698,26 @@ impl DemoSource {
     fn tick(&self, open: Option<&str>) {
         let mut sim = self.sim.lock().unwrap();
         let Some(tx) = sim.tx.clone() else { return };
+        if let Some(frames) = sim.frames.as_mut() {
+            while frames.try_recv().is_ok() {}
+        }
         let convs = self.convs().unwrap_or_default();
         let open = open
             .filter(|o| convs.iter().any(|c| c.id == *o))
             .unwrap_or(self.p.open);
         let step = sim.step;
         sim.step += 1;
+        // Someone's presence flips, each other user in turn.
+        let who = 1 + step % (self.p.users.len() - 1);
+        let flipped = match sim.presence[who] {
+            Presence::Active => Presence::Away,
+            Presence::Away => Presence::Active,
+        };
+        sim.presence[who] = flipped;
+        let _ = tx.send(GatewayEvent::Event(Event::PresenceChange {
+            users: vec![self.p.users[who].0.into()],
+            presence: flipped,
+        }));
         let event = match step % 5 {
             0 => self.elsewhere(&mut sim, &convs, open),
             2 => self.reaction(&mut sim, open),
@@ -680,14 +725,47 @@ impl DemoSource {
             4 => self.thread_reply(&mut sim, &convs, open),
             _ => None,
         };
-        // A step with nothing to act on (no message to edit) falls back to a plain message.
+        // A step with nothing to act on (no message to edit) falls back to a plain message, in
+        // the conversation its author was shown typing in, even when another opened since.
+        let target = sim
+            .planned
+            .as_ref()
+            .map_or(open, |p| p.0.as_str())
+            .to_owned();
         let event = event.or_else(|| {
-            let conv = convs.iter().find(|c| c.id == open)?;
+            let conv = convs.iter().find(|c| c.id == target)?;
             self.new_message(&mut sim, conv, None, None)
         });
+        sim.planned = None;
         if let Some(e) = event {
             let _ = tx.send(GatewayEvent::Event(e));
         }
+    }
+
+    /// Live only, [`TYPING_LEAD`] before a tick: when that tick writes a message in the open
+    /// conversation, its author starts typing there now.
+    fn typing_ahead(&self, open: Option<&str>) {
+        let mut sim = self.sim.lock().unwrap();
+        sim.planned = None;
+        let Some(tx) = sim.tx.clone() else { return };
+        // The step whose event is a plain message in the open conversation.
+        if sim.step % 5 != 1 {
+            return;
+        }
+        let convs = self.convs().unwrap_or_default();
+        let open = open
+            .filter(|o| convs.iter().any(|c| c.id == *o))
+            .unwrap_or(self.p.open);
+        let Some(conv) = convs.iter().find(|c| c.id == open) else {
+            return;
+        };
+        let user = self.other_user(&mut sim.rng, conv);
+        sim.planned = Some((conv.id.clone(), user.clone()));
+        let _ = tx.send(GatewayEvent::Event(Event::UserTyping {
+            channel: conv.id.clone(),
+            user,
+            thread_ts: None,
+        }));
     }
 
     /// A message in a conversation that is not open: every third mentions you or is in a DM.
@@ -724,7 +802,10 @@ impl DemoSource {
         text: Option<String>,
         thread: Option<(&str, bool)>,
     ) -> Option<Event> {
-        let user = self.other_user(&mut sim.rng, conv);
+        let user = match sim.planned.take() {
+            Some((c, u)) if c == conv.id && thread.is_none() => u,
+            _ => self.other_user(&mut sim.rng, conv),
+        };
         let rec = MessageRecord {
             channel: conv.id.clone(),
             ts: self.next_ts(),
@@ -875,9 +956,16 @@ impl DemoSource {
 pub(crate) async fn ticker<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     let mut stop = ctx.stop.subscribe();
     let every = ctx.source.demo_tick_every();
+    let lead = TYPING_LEAD.min(every / 2);
     loop {
         tokio::select! {
-            _ = tokio::time::sleep(every) => {}
+            _ = tokio::time::sleep(every - lead) => {}
+            _ = stop.wait_for(|s| *s) => return,
+        }
+        let open = ctx.model.lock().unwrap().selected.clone();
+        ctx.source.demo_typing(open.as_deref());
+        tokio::select! {
+            _ = tokio::time::sleep(lead) => {}
             _ = stop.wait_for(|s| *s) => return,
         }
         let open = ctx.model.lock().unwrap().selected.clone();
@@ -980,8 +1068,26 @@ impl SlackSource for DemoSource {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         // Connected at once: no "Connecting" banner.
         let _ = tx.send(GatewayEvent::Connected);
-        self.sim.lock().unwrap().tx = Some(tx);
-        Some(Realtime::from_channel(rx))
+        let (sender, frames) = GatewaySender::recording();
+        let mut sim = self.sim.lock().unwrap();
+        // Everyone's presence, as Slack answers a `presence_sub`.
+        for p in [Presence::Active, Presence::Away] {
+            let users = self
+                .p
+                .users
+                .iter()
+                .zip(&sim.presence)
+                .filter(|(_, q)| **q == p)
+                .map(|(u, _)| u.0.to_string())
+                .collect();
+            let _ = tx.send(GatewayEvent::Event(Event::PresenceChange {
+                users,
+                presence: p,
+            }));
+        }
+        sim.tx = Some(tx);
+        sim.frames = Some(frames);
+        Some(Realtime::from_channel(rx).with_sender(sender))
     }
 
     fn demo_live(&self) -> bool {
@@ -990,6 +1096,10 @@ impl SlackSource for DemoSource {
 
     fn demo_tick(&self, open: Option<&str>) {
         self.tick(open);
+    }
+
+    fn demo_typing(&self, open: Option<&str>) {
+        self.typing_ahead(open);
     }
 
     fn demo_tick_every(&self) -> Duration {
@@ -1127,7 +1237,11 @@ impl SlackSource for DemoSource {
             ims: Vec::new(),
             mpims: Vec::new(),
             is_open: Vec::new(),
-            muted: Vec::new(),
+            muted: [(
+                "muted_channels".to_string(),
+                self.p.muted.iter().map(|id| id.to_string()).collect(),
+            )]
+            .into(),
         };
         for c in self
             .convs()?
@@ -1255,6 +1369,34 @@ mod tests {
         assert_eq!(d.messages.len(), 11_454);
         let all = format!("{:?}{:?}{:?}", d.convs, d.users, d.messages);
         assert_eq!(digest(&all), 6_764_592_639_994_172_688);
+    }
+
+    /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.
+    #[tokio::test(start_paused = true)]
+    async fn demo_has_a_muted_channel() {
+        for w in [DemoWorkspace::Main, DemoWorkspace::Second] {
+            let d = build_for(w);
+            assert!(!d.profile.muted.is_empty());
+            for id in d.profile.muted {
+                let c = d
+                    .convs
+                    .iter()
+                    .find(|c| c.id == *id)
+                    .expect("muted conversation");
+                assert!(c.unread, "{id} has unreads");
+            }
+            let core = crate::Core::start_demo_in_runtime(false, w, chrono_tz::UTC, || {});
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let v = core.view();
+            let muted: Vec<_> = v
+                .sections
+                .iter()
+                .flat_map(|s| &s.rows)
+                .filter(|r| r.muted)
+                .map(|r| r.id.as_str())
+                .collect();
+            assert_eq!(muted, d.profile.muted);
+        }
     }
 
     /// `api_file` is the inverse of `sync::file_record` for every demo file.

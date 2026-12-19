@@ -6,19 +6,21 @@ use crate::demo::{self, DemoSource};
 use crate::drafts::{self, Drafts, composer_key};
 use crate::jump::{JumpItem, JumpKind};
 use crate::media::{self, DownloadState, MediaCache, MediaKey, MediaOptions, MediaState};
-use crate::model::{Model, ReadState, Thread, insert_sorted};
+use crate::model::{CACHED_MUTE, Model, ReadState, Thread, insert_sorted};
 use crate::notify::Notification;
 use crate::realtime;
 use crate::source::{DemoWorkspace, SessionClient, SlackSource, Source, api_base};
+use crate::typing::TypingEntry;
 use crate::view::{ChannelKind, MessageRow, SidebarSection, ThreadView, ts_num};
+use crate::{presence, typing};
 use chrono_tz::Tz;
-use slack_api::{ConversationCounts, Counts, User, UserBoot};
+use slack_api::{ConversationCounts, Counts, GatewaySender, OutFrame, Presence, User, UserBoot};
 use slack_auth::{SessionStore, StoredSession};
 use slack_store::{
     ConversationKind, ConversationRecord, FileRecord, MessageRecord, ReactionRecord, Store,
     ThumbRecord, UserRecord, WorkspaceRecord,
 };
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -120,6 +122,13 @@ pub enum Command {
     /// The window gained or lost focus: a notification for the open conversation waits for
     /// the loss.
     WindowFocus(bool),
+    /// The composer of `channel` (thread `thread_ts`) was edited: a `typing` frame, at most
+    /// one per 3 s per conversation or thread, only while connected. Snap runs are demo only,
+    /// so their frames go to the demo's recording sender, never to Slack.
+    Typing {
+        channel: String,
+        thread_ts: Option<String>,
+    },
     /// Signs out of this workspace locally; Slack is never called. Stops the live connection,
     /// closes the cache, and for a core from [`Core::launch_team`] or [`Core::launch`] deletes
     /// `cache-<team>.sqlite` (with `-wal` and `-shm`) and the saved session. The demo and
@@ -195,6 +204,14 @@ pub struct ViewState {
     pub drafts: Arc<HashMap<String, String>>,
     /// Conversations by when they were last opened, most recent first.
     pub recents: Vec<String>,
+    /// Your presence; `None` until Slack says.
+    pub self_presence: Option<Presence>,
+    /// Your avatar, for the rail.
+    pub self_avatar: Option<MediaKey>,
+    /// The open direct message's person is active or away (the header dot).
+    pub selected_presence: Option<Presence>,
+    /// Who is typing, in every conversation; [`ViewState::typing_line`] words it.
+    pub typing: Vec<TypingEntry>,
 }
 
 /// What a workspace's rail tile shows besides its icon.
@@ -210,7 +227,8 @@ impl ViewState {
     pub fn rail_badge(&self) -> RailBadge {
         let rows = self.sections.iter().flat_map(|s| &s.rows);
         RailBadge {
-            unread: rows.clone().any(|r| r.unread && !r.muted),
+            // A muted row is never drawn unread.
+            unread: rows.clone().any(|r| r.unread),
             mentions: rows.map(|r| r.mentions).sum(),
         }
     }
@@ -233,6 +251,7 @@ impl ViewState {
                 avatar: r.avatar.clone(),
                 tile: r.tile_label(),
                 unread: r.unread,
+                presence: r.presence,
             })
             .collect()
     }
@@ -796,6 +815,8 @@ fn load_cache(store: &Store) -> Model {
     }
     m.drafts = Arc::new(store.drafts().unwrap_or_default().into_iter().collect());
     m.recents = store.recents().unwrap_or_default();
+    let cached = store.muted().unwrap_or_default().into_iter().collect();
+    m.muted = BTreeMap::from([(CACHED_MUTE.to_owned(), cached)]);
     m
 }
 
@@ -844,6 +865,8 @@ pub(crate) struct Ctx<S> {
     shared: Arc<Shared>,
     tz: Tz,
     syncing: AtomicBool,
+    /// A sync was asked for while one ran: another follows it ([`sync_fresh`]).
+    sync_again: AtomicBool,
     /// The last full sync succeeded.
     sync_ok: AtomicBool,
     /// The realtime stream was asked for (once per core).
@@ -858,6 +881,8 @@ pub(crate) struct Ctx<S> {
     forget: Mutex<Option<Forget>>,
     /// [`Command::SignOut`] ran: every later publish keeps that status.
     signed_out: AtomicBool,
+    /// Writes frames to the live connection, while the realtime stream runs.
+    pub gateway: Mutex<Option<GatewaySender>>,
 }
 
 impl<S> Ctx<S> {
@@ -883,6 +908,7 @@ impl<S> Ctx<S> {
             shared,
             tz,
             syncing: AtomicBool::new(false),
+            sync_again: AtomicBool::new(false),
             sync_ok: AtomicBool::new(false),
             realtime_started: AtomicBool::new(false),
             emoji_fetched: AtomicBool::new(false),
@@ -890,7 +916,17 @@ impl<S> Ctx<S> {
             in_memory: AtomicBool::new(false),
             forget: Mutex::default(),
             signed_out: AtomicBool::new(false),
+            gateway: Mutex::default(),
         })
+    }
+
+    /// Queues `frame` for the live connection; false without one.
+    pub fn send_frame(&self, frame: OutFrame) -> bool {
+        self.gateway
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|g| g.send(frame))
     }
 
     pub fn publish(&self) {
@@ -1136,6 +1172,8 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
             Command::WindowFocus(focused) => {
                 ctx.model.lock().unwrap().unfocused = !focused;
             }
+            Command::Typing { channel, .. } if !ctx.has_conversation(&channel) => {}
+            Command::Typing { channel, thread_ts } => typing::typing_out(&ctx, channel, thread_ts),
             Command::SignOut => return ctx.sign_out().await,
             #[cfg(feature = "test-support")]
             Command::DemoTick => {
@@ -1460,21 +1498,37 @@ fn start_realtime<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     }
 }
 
-pub(crate) async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, refetch_selected: bool) {
-    if ctx.syncing.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    let r = sync_inner(&ctx).await;
-    ctx.sync_ok.store(r.is_ok(), Ordering::SeqCst);
-    ctx.syncing.store(false, Ordering::SeqCst);
-    if let Err(e) = r {
-        return ctx.fail(e);
-    }
-    start_realtime(&ctx);
-    ctx.publish();
-    let selected = ctx.model.lock().unwrap().selected.clone();
-    if refetch_selected && let Some(id) = selected {
-        fetch_history(&ctx, id).await;
+/// A sync for an event that needs Slack's newer lists (a new or reopened DM): one already
+/// running started too early, so another follows it.
+pub(crate) async fn sync_fresh<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+    // Set before the try: a sync that ends after it sees the flag, else this one runs.
+    ctx.sync_again.store(true, Ordering::SeqCst);
+    sync(ctx, false).await;
+}
+
+pub(crate) async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut refetch_selected: bool) {
+    loop {
+        if ctx.syncing.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        // This sync answers every ask made before it started.
+        ctx.sync_again.store(false, Ordering::SeqCst);
+        let r = sync_inner(&ctx).await;
+        ctx.sync_ok.store(r.is_ok(), Ordering::SeqCst);
+        ctx.syncing.store(false, Ordering::SeqCst);
+        if let Err(e) = r {
+            return ctx.fail(e);
+        }
+        start_realtime(&ctx);
+        ctx.publish();
+        let selected = ctx.model.lock().unwrap().selected.clone();
+        if refetch_selected && let Some(id) = selected {
+            fetch_history(&ctx, id).await;
+        }
+        if !ctx.sync_again.load(Ordering::SeqCst) {
+            return;
+        }
+        refetch_selected = false;
     }
 }
 
@@ -1488,6 +1542,10 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     }
     // Off the critical path: the sidebar does not wait for it, a failed sync does not drop it.
     tokio::spawn(refresh_emoji(ctx.clone()));
+    let (mute_gen, hidden_gen) = {
+        let m = ctx.model.lock().unwrap();
+        (m.mute_gen, m.hidden_gen)
+    };
     let (boot, counts) = tokio::try_join!(src.user_boot(), src.counts())?;
     let (mut convs, unexplained) = merge(&boot, &counts, &auth.user_id);
     if convs.is_empty() && unexplained {
@@ -1495,7 +1553,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     }
     keep_last_read(&mut convs, &ctx.model.lock().unwrap().convs);
     let icon = boot.team.icon.clone().map(drop_token);
-    let me = user_record(boot.self_user);
+    let me = user_record(boot.self_user.clone());
     {
         let store = ctx.store.lock().unwrap();
         let team_url = match accepted {
@@ -1512,14 +1570,33 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         store.replace_conversations(&convs)?;
     }
     let peers = peers(&convs).into_iter().collect();
-    {
+    let muted = {
         let mut m = ctx.model.lock().unwrap();
         m.workspace_name = auth.team;
         m.self_id = Some(auth.user_id);
         m.team_id = Some(auth.team_id);
         m.workspace_icon = icon;
         m.convs = convs;
+        // A close since this sync began is newer than boot's open list.
+        if m.hidden_gen == hidden_gen {
+            for id in open_dms(&boot) {
+                m.hidden.remove(id);
+            }
+        }
+        // A mute pref_change since this sync began is newer than boot's lists.
+        (m.mute_gen == mute_gen).then(|| {
+            m.muted = boot
+                .muted
+                .iter()
+                .map(|(pref, ids)| (pref.clone(), ids.iter().cloned().collect()))
+                .collect();
+            m.muted_ids()
+        })
+    };
+    if let Some(ids) = muted {
+        ctx.store.lock().unwrap().replace_muted(&ids)?;
     }
+    presence::subscribe(ctx);
     ctx.add_users(vec![me])?;
     let missing = ctx.known_users(peers)?;
     // The sidebar shows now with the peers the cache knows; the rest fill in once fetched.
@@ -1939,6 +2016,15 @@ fn peers(convs: &[ConversationRecord]) -> Vec<String> {
         .flat_map(|c| c.dm_peer.iter().chain(&c.mpim_members))
         .collect();
     ids.into_iter().cloned().collect()
+}
+
+/// DMs and group DMs Slack lists open: in boot's `is_open` list or by their own `is_open`.
+fn open_dms(boot: &UserBoot) -> impl Iterator<Item = &str> {
+    let dms = boot.ims.iter().chain(&boot.mpims);
+    let own = dms
+        .filter(|c| c.is_open == Some(true))
+        .map(|c| c.id.as_str());
+    boot.is_open.iter().map(String::as_str).chain(own)
 }
 
 /// Sidebar conversations from boot and counts: member channels, plus DMs and

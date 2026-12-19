@@ -4,6 +4,7 @@ use crate::compose::edit_text;
 use crate::media::MediaKey;
 use crate::mrkdwn::{EmojiRef, NameLookup, Span, emoji_ref_with, parse_mrkdwn};
 use chrono::{DateTime, TimeZone};
+use slack_api::Presence;
 use slack_store::{ConversationKind, ConversationRecord, FileRecord, MessageRecord};
 use std::sync::Arc;
 
@@ -20,6 +21,7 @@ pub struct ChannelRow {
     pub id: String,
     pub name: String,
     pub kind: ChannelKind,
+    /// Drawn as unread (bold). Never for a muted conversation: only its mentions show.
     pub unread: bool,
     pub mentions: u32,
     /// A direct message's person.
@@ -28,8 +30,10 @@ pub struct ChannelRow {
     pub has_draft: bool,
     /// A group DM's people, you included; 0 for any other row.
     pub member_count: u32,
-    /// Muted: its unreads leave the rail's dot off; its mentions still count.
+    /// Muted: drawn dimmed, never bold; its mentions still count.
     pub muted: bool,
+    /// A direct message's person is active or away; `None` when unknown or not a DM.
+    pub presence: Option<Presence>,
 }
 
 impl ChannelRow {
@@ -366,6 +370,7 @@ pub fn sidebar(convs: &[ConversationRecord], names: &impl NameLookup) -> Vec<Sid
         has_draft: false,
         member_count: 0,
         muted: false,
+        presence: None,
     };
     let mut channels: Vec<_> = convs
         .iter()
@@ -582,6 +587,7 @@ mod tests {
             has_draft: false,
             member_count: 3,
             muted: false,
+            presence: None,
         };
         assert_eq!(r.tile_label(), "3");
         r.kind = ChannelKind::Im;

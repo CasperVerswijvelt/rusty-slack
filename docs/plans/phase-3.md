@@ -117,7 +117,7 @@ Interfaces:
 - `workspaces.rs`: `pub enum RailKey { Number(u8), Next, Prev }`, `pub fn rail_target(current: usize, count: usize, key: RailKey) -> Option<usize>` (Number 1..9 out of range gives None, Next and Prev wrap).
 Tests: `second_demo_workspace_has_own_team_and_data`, `launch_all_one_core_per_session_in_order`, `launch_all_skips_team_without_secret`, `sign_out_deletes_session_and_cache_file`, `rail_badge_counts_unread_and_mentions`, `rail_target_numbers_and_wrap`, `notification_carries_team_id`, `active_team_round_trips_in_settings`.
 
-### [ ] T5 core: presence, typing, mute, DM events
+### [x] T5 core: presence, typing, mute, DM events
 Model: opus
 Depends: T4.
 Files: `crates/core/src/realtime.rs`, `model.rs`, `sync.rs`, `view.rs` / `rows/`, `notify.rs`, `demo.rs`, `source.rs`, core tests.
@@ -229,9 +229,22 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T4b: the second demo ticks every 9 s (main 5 s), its users take avatars `demo:avatar-6..12` (two more avatar colours, so all 13 differ), and it shares the main demo's custom emoji. Alt: its own emoji set. Cost: a profile field.
 - T4b: both demo teams get a generated icon `demo:team-<id>` in cache and userBoot, so the main demo's `workspace_icon` is now set (the app draws none until T7). Alt: initials for the main demo. Cost: one line.
 - T7a: each workspace owns its image handles (`Media`), sharing one decoder cache, instead of one map keyed by team id plus media key (no per-draw key allocation). The decoded-size budget is per workspace. `State` derefs to the active workspace's `WsUi`. Alt: one map with a team-keyed pair. Cost: budget split in `media.rs`.
+- T5a: over 500 DM peers the presence subscription keeps the most recently active DMs; ids go sorted, you first. Alt: sidebar order. Cost: one sort.
+- T5a: core cannot tell a snap run, but snap runs are demo only, so `Command::Typing` there reaches only the demo's recording sender; T8 needs no guard. Typing frames go out only while connected; one that could not be sent starts no throttle.
+- T5a: a typing user not yet known shows as "Someone" until `users.info` answers. Alt: hide until named. Cost: one fallback.
+- T5a: demo presence: you active, every second other user away (outside the pinned data); each tick flips the next user. Typing comes 2 s ahead only of the live ticker's plain message in the open conversation, never on `DemoTick`. Alt: typing before every message. Cost: planning each event ahead.
+- T5b: a muted row has `ChannelRow.unread` false (the app draws it not bold with no change), `muted` true and its mention count; "unread" in the view means drawn as unread. Alt: raw `unread` plus a `bold` flag. Cost: one field, and the app switches.
+- T5b: muted is the union of two lists, `muted_channels` and `all_notifications_prefs`; a `pref_change` replaces only its own list; an unreadable value changes nothing. A sync takes boot's lists unless a mute `pref_change` came in while it ran (one generation counter: then all lists stay until the next sync). The cache keeps the union only. Alt: per-pref generations and a per-pref cache. Cost: a counter per pref, a table column.
+- T5b: a DM hidden by `im_close` or `mpim_close` shows again when a sync lists it open, on `im_open`, or with a new message. `mpim_close` is not in Slack's documented events; it is parsed like `im_close`. Alt: ignore it. Cost: one variant.
+- T5b: only DM events (`im_created`, `mpim_joined`, an unknown `im_open`) queue a follow-up sync when one is running; other sync asks keep being dropped while one runs. Alt: every ask queues one. Cost: more syncs on reconnect bursts.
+- T5a: the demo's planned message lands in the conversation its typing showed in, even when another opened in the 2 s between.
+- T5b: mute is cached in a `muted` table (schema 8, every cache resets once), so the cached sidebar shows it before the first sync. Alt: memory only. Cost: a muted row shows bold until sync.
+- T5b: an `im_close` for the open conversation keeps its row until another conversation opens. Alt: hide at once. Cost: the header title would go blank.
+- T5b: demo mutes #random (unread, 3 mentions) in the main workspace and #lab-notes in Northwind, through `Profile.muted` outside the pinned data.
 
 ## Rulings and notes
 
 - T1 A (1 round), T3 A (1 round), T4a A (2 rounds), T4b A- (1 round; the demo_workspaces major was refuted: planned for T7a, which must use it)
 - T5a A (1 round), T7a B then fixed (round 2 found one new major, fixed and verified)
 - has:pin demo data and a pin field: T6a
+- T5b B then fixed (round 2 A); T5 landed
