@@ -128,6 +128,8 @@ pub(crate) struct Model {
     pub history: crate::nav::History,
     /// The shown view and what the views hold.
     pub views: crate::views::Views,
+    /// Channel browser, create modal and people picker state.
+    pub channels: crate::channels::Channels,
 }
 
 /// The [`Model::muted`] key of the list the cache gives before the first sync.
@@ -357,6 +359,25 @@ impl Model {
             .as_mut()
             .map(|s| s.view(&names, &self.convs, search_key, tz));
         let me = self.self_id.as_deref();
+        let joined: HashSet<&str> = self
+            .convs
+            .iter()
+            .filter(|c| c.kind == ConversationKind::Channel)
+            .map(|c| c.id.as_str())
+            .collect();
+        let browser = self.channels.browser_view(&joined);
+        let people = self
+            .channels
+            .people
+            .iter()
+            .map(|u| crate::channels::PersonRow {
+                id: u.id.clone(),
+                name: crate::channels::person_name(u).to_string(),
+                real_name: u.real_name.clone(),
+                avatar: u.avatar_url.clone().map(MediaKey),
+                presence: self.presence.get(&u.id).copied(),
+            })
+            .collect();
         let composer_placeholder = if channel_title.is_empty() {
             String::new()
         } else {
@@ -406,6 +427,9 @@ impl Model {
             view,
             top_items,
             activity_unread: self.views.activity.unread(),
+            browser,
+            create_channel: self.channels.create.clone(),
+            people,
         }
     }
 
@@ -1022,6 +1046,10 @@ impl Users {
 
     pub fn contains_key(&self, id: &str) -> bool {
         self.map.contains_key(id)
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = &UserRecord> {
+        self.map.values()
     }
 
     /// The id of the user whose handle, display name or real name is `name` (any case); the

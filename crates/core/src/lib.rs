@@ -1,10 +1,12 @@
 //! Mrkdwn parsing, view rows, cache-first sync and demo data. No Rune.
 
 mod activity;
+mod channels;
 mod compose;
 mod custom_emoji;
 mod demo;
 mod demo_activity;
+mod demo_channels;
 mod demo_media;
 mod demo_saved;
 mod demo_search;
@@ -44,6 +46,10 @@ mod window;
 mod workspaces;
 
 pub use activity::{ActivityItem, ActivityKind, ActivityList};
+pub use channels::{
+    Browser, BrowserRow, CHANNEL_NAME_MAX, CreateChannelState, NameError, PEOPLE_LIMIT, PersonRow,
+    normalize_channel_name, validate_channel_name,
+};
 pub use compose::{
     EmojiGroup, edit_changed, edit_text, emoji_groups, encode_outgoing, search_emoji,
 };

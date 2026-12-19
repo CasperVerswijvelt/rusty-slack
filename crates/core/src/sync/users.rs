@@ -76,6 +76,8 @@ pub(crate) fn user_record(u: User) -> UserRecord {
         real_name: u.real_name.unwrap_or_default(),
         display_name: u.display_name.unwrap_or_default(),
         avatar_url: u.avatar_url.map(drop_token),
+        is_bot: u.is_bot,
+        deleted: u.deleted,
     }
 }
 

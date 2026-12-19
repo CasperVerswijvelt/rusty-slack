@@ -1,6 +1,7 @@
 //! Cache-first sync on its own runtime thread, and the published view.
 
 mod activity;
+mod channels;
 mod files;
 mod history;
 mod later;
@@ -304,6 +305,38 @@ pub enum Command {
     DownloadViewFile {
         id: String,
     },
+    /// Opens the channel browser (D14) on `query`, or changes its query. The team's public
+    /// channels load once per run; [`ViewState::browser`] filters them here.
+    BrowseChannels {
+        query: String,
+    },
+    CloseBrowser,
+    /// Joins `channel` and opens it, closing the browser. A refusal shows a toast.
+    Join {
+        channel: String,
+    },
+    /// Leaves `channel` at once: its row goes and, when it was open, the next sidebar row (else
+    /// the one before) opens. A refusal puts the row back with a toast.
+    Leave {
+        channel: String,
+    },
+    /// Creates channel `name` (normalised as [`crate::normalize_channel_name`]) and opens it.
+    /// [`ViewState::create_channel`] holds a refusal or invalid name for the modal.
+    CreateChannel {
+        name: String,
+        private: bool,
+    },
+    /// The create modal closed: forgets its error.
+    CloseCreateChannel,
+    /// The new message picker's people for `query` (D13), in [`ViewState::people`]; a blank
+    /// query lists nobody.
+    PeopleSearch {
+        query: String,
+    },
+    /// Opens the DM with one user, or the group DM with 2 to 8 (D13), new ones included.
+    OpenDm {
+        users: Vec<String>,
+    },
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, then acknowledges the ticket.
     /// Only the core can make a ticket.
     #[doc(hidden)]
@@ -419,6 +452,12 @@ pub struct ViewState {
     pub top_items: Vec<crate::views::TopItem>,
     /// Unread Activity items, for the rail's Activity badge: from the newest page of All.
     pub activity_unread: u32,
+    /// The open channel browser. The same `Arc` until what it shows changes.
+    pub browser: Option<Arc<crate::channels::Browser>>,
+    /// The create channel modal's error and busy state; `None` before a create.
+    pub create_channel: Option<crate::channels::CreateChannelState>,
+    /// The new message picker's matches, best first.
+    pub people: Vec<crate::channels::PersonRow>,
 }
 
 /// What a workspace's rail tile shows besides its icon.

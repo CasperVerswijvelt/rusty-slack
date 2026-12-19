@@ -1,0 +1,455 @@
+//! Channel browser, join, leave and create (D14, D18), and new message (D13). Joins, creates
+//! and opened DMs insert the conversation before opening it; the realtime `Joined` and `Left`
+//! events that follow change nothing more.
+
+use super::serve::{open_recorded, sync_fresh, user_message};
+use super::{Command, Ctx, SyncError, conv_record, fetch_users};
+use crate::channels::{
+    CreateChannelState, NameError, match_people, normalize_channel_name, validate_channel_name,
+};
+use crate::nav::{NavDir, NavTarget, next_row};
+use crate::source::SlackSource;
+use slack_api::{ChannelInfo, Conversation, ConversationKind as Kind};
+use slack_store::{ConversationKind, ConversationRecord, UserRecord};
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
+
+/// Channels per `conversations.list` page (D14).
+const BROWSE_PAGE: u32 = 200;
+/// Most `conversations.list` pages per run (D14).
+const BROWSE_PAGES: usize = 10;
+/// Most other people in a group DM (`conversations.open`).
+const MPIM_MAX: usize = 8;
+const NAME_TAKEN: &str = "That name is already taken by a channel, username, or user group.";
+
+/// The channel and new message commands; others are not sent here.
+pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
+    match cmd {
+        Command::BrowseChannels { query } => browse(ctx, query),
+        Command::CloseBrowser => {
+            ctx.model.lock().unwrap().channels.query = None;
+            ctx.publish();
+        }
+        Command::Join { channel } => join(ctx, channel),
+        Command::Leave { channel } => leave(ctx, channel),
+        Command::CreateChannel { name, private } => create(ctx, name, private),
+        Command::CloseCreateChannel => {
+            ctx.model.lock().unwrap().channels.create = None;
+            ctx.publish();
+        }
+        Command::PeopleSearch { query } => people(ctx, &query),
+        Command::OpenDm { users } => open_dm(ctx, users),
+        _ => {}
+    }
+}
+
+/// Shows the browser for `query`; the list loads at the first open of the run (or again
+/// after it failed outright).
+fn browse<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, query: String) {
+    let start = {
+        let mut m = ctx.model.lock().unwrap();
+        let c = &mut m.channels;
+        c.query = Some(query);
+        let start = c.list.is_none() && !c.loading;
+        if start {
+            c.loading = true;
+            c.error = None;
+        }
+        start
+    };
+    ctx.publish();
+    if start {
+        tokio::spawn(load_list(ctx.clone()));
+    }
+}
+
+/// Up to [`BROWSE_PAGES`] pages of public channels. A failed page keeps the pages before it.
+async fn load_list<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+    let mut all: Vec<ChannelInfo> = Vec::new();
+    let mut cursor: Option<String> = None;
+    let mut failed = None;
+    for _ in 0..BROWSE_PAGES {
+        match ctx
+            .source
+            .conversations_list(cursor.as_deref(), BROWSE_PAGE)
+            .await
+        {
+            Ok(page) => {
+                all.extend(page.channels);
+                cursor = page.next_cursor;
+                if cursor.is_none() {
+                    break;
+                }
+            }
+            Err(e) => {
+                failed = Some(e);
+                break;
+            }
+        }
+    }
+    {
+        let mut m = ctx.model.lock().unwrap();
+        let c = &mut m.channels;
+        c.loading = false;
+        match failed {
+            Some(e) if all.is_empty() => c.error = Some(user_message(&e.into())),
+            failed => {
+                // A page failed, or more remain after the cap.
+                c.partial = failed.is_some() || cursor.is_some();
+                c.list = Some(all);
+            }
+        }
+    }
+    ctx.publish();
+}
+
+/// `#name` of a channel the browser or sidebar knows, else "the channel".
+fn label<S>(ctx: &Ctx<S>, channel: &str) -> String {
+    let m = ctx.model.lock().unwrap();
+    let listed = m.channels.list.iter().flatten().find(|c| c.id == channel);
+    let name = listed.map(|c| c.name.as_str()).or_else(|| {
+        m.convs
+            .iter()
+            .find(|c| c.id == channel)
+            .map(|c| c.name.as_str())
+    });
+    match name {
+        Some(n) if !n.is_empty() => format!("#{n}"),
+        _ => "the channel".into(),
+    }
+}
+
+/// Joins `channel` and opens it, closing the browser. One already joined just opens.
+fn join<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
+    if ctx
+        .model
+        .lock()
+        .unwrap()
+        .convs
+        .iter()
+        .any(|c| c.id == channel)
+    {
+        ctx.model.lock().unwrap().channels.query = None;
+        open_recorded(ctx, channel);
+        return;
+    }
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        match ctx.source.join(&channel).await {
+            Ok(info) => {
+                let id = insert_channel(&ctx, &info);
+                ctx.model.lock().unwrap().channels.query = None;
+                open_recorded(&ctx, id);
+            }
+            Err(_) => {
+                let label = label(&ctx, &channel);
+                ctx.toast(format!("Couldn't join {label}. Try again."), None);
+            }
+        }
+    });
+}
+
+/// Adds a joined or created channel to the sidebar, the cache and the browser list; its id.
+fn insert_channel<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, info: &ChannelInfo) -> String {
+    let conv = Conversation {
+        id: info.id.clone(),
+        name: info.name.clone(),
+        kind: Kind::Channel,
+        is_private: info.is_private,
+        is_archived: false,
+        is_member: true,
+        is_open: None,
+        user: None,
+        members: Vec::new(),
+        latest: None,
+        last_read: None,
+    };
+    let rec = {
+        let mut m = ctx.model.lock().unwrap();
+        let rec = conv_record(&conv, None, m.self_id.as_deref().unwrap_or_default());
+        m.joined(rec.clone());
+        if let Some(list) = &mut m.channels.list
+            && !info.is_private
+            && !list.iter().any(|c| c.id == info.id)
+        {
+            list.push(info.clone());
+        }
+        rec
+    };
+    put_conv(ctx, rec)
+}
+
+/// Stores `rec`; its id.
+fn put_conv<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, rec: ConversationRecord) -> String {
+    if let Err(e) = ctx
+        .store
+        .lock()
+        .unwrap()
+        .put_conversations(std::slice::from_ref(&rec))
+    {
+        ctx.fail(e.into());
+    }
+    rec.id
+}
+
+/// Writes the sidebar's conversations to the cache.
+fn persist<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let convs = ctx.model.lock().unwrap().convs.clone();
+    if let Err(e) = ctx.store.lock().unwrap().replace_conversations(&convs) {
+        ctx.fail(e.into());
+    }
+}
+
+/// The sidebar row after `channel` in the shown sidebar, else the one before; `None` when
+/// `channel` is not shown or alone.
+fn neighbour(order: &[NavTarget], channel: &str) -> Option<String> {
+    let rows: Vec<NavTarget> = order
+        .iter()
+        .filter(|t| matches!(t, NavTarget::Conversation(_)))
+        .cloned()
+        .collect();
+    let at = NavTarget::Conversation(channel.into());
+    if !rows.contains(&at) {
+        return None;
+    }
+    [NavDir::Down, NavDir::Up]
+        .into_iter()
+        .find_map(|dir| match next_row(&rows, Some(&at), dir) {
+            Some(NavTarget::Conversation(id)) => Some(id),
+            _ => None,
+        })
+}
+
+/// Leaves `channel` at once: its row goes and, when it was open, the next row opens. Slack is
+/// told after; a refusal puts the row back with a toast.
+fn leave<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
+    let order = ctx.shared.view.lock().unwrap().sidebar_order();
+    let (rec, at, next) = {
+        let mut m = ctx.model.lock().unwrap();
+        let Some(at) = m.convs.iter().position(|c| c.id == channel) else {
+            return;
+        };
+        if m.convs[at].kind != ConversationKind::Channel {
+            return;
+        }
+        let rec = m.convs[at].clone();
+        let open = m.selected.as_deref() == Some(&channel) && m.views.shown.is_none();
+        let next = open.then(|| neighbour(&order, &channel)).flatten();
+        m.left(&channel);
+        (rec, at, next)
+    };
+    persist(ctx);
+    ctx.publish();
+    if let Some(next) = next {
+        open_recorded(ctx, next);
+    }
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let Err(e) = ctx.source.leave(&channel).await else {
+            return;
+        };
+        {
+            let mut m = ctx.model.lock().unwrap();
+            if !m.convs.iter().any(|c| c.id == channel) {
+                let at = at.min(m.convs.len());
+                m.convs.insert(at, rec.clone());
+            }
+        }
+        persist(&ctx);
+        let name = format!("#{}", rec.name);
+        let text = match e {
+            slack_api::Error::Slack { code } if code == "cant_leave_general" => {
+                format!("You can't leave {name}.")
+            }
+            _ => format!("Couldn't leave {name}. Try again."),
+        };
+        ctx.toast(text, None);
+    });
+}
+
+/// The create modal's error for a refused `conversations.create`.
+fn create_error(e: slack_api::Error) -> String {
+    match &e {
+        slack_api::Error::Slack { code } => match code.as_str() {
+            "name_taken" => NAME_TAKEN.into(),
+            "invalid_name_maxlength" => NameError::TooLong.message().into(),
+            "invalid_name_required" => NameError::Empty.message().into(),
+            c if c.starts_with("invalid_name") => NameError::Invalid.message().into(),
+            "restricted_action" => "You don't have permission to create channels.".into(),
+            _ => user_message(&SyncError::Api(e)),
+        },
+        _ => user_message(&SyncError::Api(e)),
+    }
+}
+
+/// Creates channel `name` (normalised first). A refusal shows in the modal's state; success
+/// clears that state and opens the channel.
+fn create<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, name: String, private: bool) {
+    let name = normalize_channel_name(&name);
+    {
+        let mut m = ctx.model.lock().unwrap();
+        if m.channels.create.as_ref().is_some_and(|c| c.busy) {
+            return;
+        }
+        let error = validate_channel_name(&name)
+            .err()
+            .map(|e| e.message().to_string());
+        let busy = error.is_none();
+        m.channels.create = Some(CreateChannelState { error, busy });
+        if !busy {
+            drop(m);
+            return ctx.publish();
+        }
+    }
+    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        match ctx.source.create_channel(&name, private).await {
+            Ok(info) => {
+                let id = insert_channel(&ctx, &info);
+                ctx.model.lock().unwrap().channels.create = None;
+                open_recorded(&ctx, id);
+            }
+            Err(e) => {
+                ctx.model.lock().unwrap().channels.create = Some(CreateChannelState {
+                    error: Some(create_error(e)),
+                    busy: false,
+                });
+                ctx.publish();
+            }
+        }
+    });
+}
+
+/// The people matching `query` among the cached and loaded users (D13).
+fn people<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, query: &str) {
+    let cached = if query.trim().is_empty() {
+        Vec::new()
+    } else {
+        ctx.store.lock().unwrap().known_users().unwrap_or_default()
+    };
+    {
+        let mut m = ctx.model.lock().unwrap();
+        let mut all: HashMap<&str, &UserRecord> =
+            cached.iter().map(|u| (u.id.as_str(), u)).collect();
+        // Loaded users are the newest.
+        all.extend(m.users.values().map(|u| (u.id.as_str(), u)));
+        let found = match_people(all.into_values(), query, m.self_id.as_deref());
+        m.channels.people = found;
+    }
+    ctx.publish();
+}
+
+/// Opens the DM with one person, or the group DM with 2 to [`MPIM_MAX`]: a DM the sidebar
+/// shows opens at once; others go through `conversations.open` and are added when new.
+fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>) {
+    let mut seen = BTreeSet::new();
+    let users: Vec<String> = users
+        .into_iter()
+        .filter(|u| seen.insert(u.clone()))
+        .collect();
+    if users.is_empty() {
+        return;
+    }
+    if users.len() > MPIM_MAX {
+        return ctx.toast(
+            format!("A group DM can have up to {MPIM_MAX} other people."),
+            None,
+        );
+    }
+    let shown = {
+        let mut m = ctx.model.lock().unwrap();
+        m.channels.people.clear();
+        let me = m.self_id.as_deref();
+        let others: BTreeSet<&str> = users
+            .iter()
+            .map(String::as_str)
+            .filter(|u| Some(*u) != me)
+            .collect();
+        let same = |c: &ConversationRecord| match c.kind {
+            ConversationKind::Im => users.len() == 1 && c.dm_peer.as_deref() == Some(&users[0]),
+            ConversationKind::Mpim => {
+                users.len() > 1
+                    && c.mpim_members
+                        .iter()
+                        .map(String::as_str)
+                        .collect::<BTreeSet<_>>()
+                        == others
+            }
+            ConversationKind::Channel => false,
+        };
+        m.convs
+            .iter()
+            .find(|c| same(c) && !m.hidden.contains(&c.id))
+            .map(|c| c.id.clone())
+    };
+    if let Some(id) = shown {
+        open_recorded(ctx, id);
+        return;
+    }
+    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let id = match ctx.source.open_conversation(&users).await {
+            Ok(id) => id,
+            Err(_) => {
+                return ctx.toast("Couldn't open the conversation. Try again.", None);
+            }
+        };
+        let known = {
+            let mut m = ctx.model.lock().unwrap();
+            m.hidden.remove(&id);
+            m.convs.iter().any(|c| c.id == id)
+        };
+        // The reply has the id only: a group DM's members and name come with the next sync.
+        if !known && users.len() > 1 {
+            sync_fresh(ctx.clone()).await;
+        }
+        let added = !ctx.has_conversation(&id);
+        if added {
+            insert_dm(&ctx, &id, &users);
+        }
+        open_recorded(&ctx, id);
+        if added {
+            load_users(&ctx, users).await;
+        }
+    });
+}
+
+/// Adds a DM (one user) or group DM Slack just opened to the sidebar and the cache.
+fn insert_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str, users: &[String]) {
+    let single = users.len() == 1;
+    let conv = Conversation {
+        id: id.into(),
+        name: String::new(),
+        kind: if single { Kind::Im } else { Kind::Mpim },
+        is_private: true,
+        is_archived: false,
+        is_member: true,
+        is_open: Some(true),
+        user: single.then(|| users[0].clone()),
+        members: if single { Vec::new() } else { users.to_vec() },
+        latest: None,
+        last_read: None,
+    };
+    let rec = {
+        let mut m = ctx.model.lock().unwrap();
+        let rec = conv_record(&conv, None, m.self_id.as_deref().unwrap_or_default());
+        m.joined(rec.clone());
+        rec
+    };
+    put_conv(ctx, rec);
+}
+
+/// Loads the named users from the cache, else from Slack, so the new row has their names.
+async fn load_users<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>) {
+    let Ok(missing) = ctx.known_users(users.into_iter().collect()) else {
+        return;
+    };
+    if !missing.is_empty()
+        && let Ok(fetched) = fetch_users(&ctx.source, missing).await
+    {
+        let _ = ctx.add_users(fetched);
+    }
+    ctx.publish();
+}

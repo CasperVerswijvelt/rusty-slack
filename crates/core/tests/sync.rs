@@ -814,6 +814,8 @@ fn cached_user_refetched_once_per_run() {
         real_name: String::new(),
         display_name: format!("Old {id}"),
         avatar_url: None,
+        is_bot: false,
+        deleted: false,
     };
     store.put_users(&[cached("U1"), cached("U7")]).unwrap();
     store
@@ -1143,6 +1145,8 @@ fn sidebar_shows_before_peers_resolve() {
             real_name: String::new(),
             display_name: "Cached U1".into(),
             avatar_url: None,
+            is_bot: false,
+            deleted: false,
         }])
         .unwrap();
     let (core, rx) = start(store, f);
@@ -1863,7 +1867,8 @@ fn demo_start_is_complete_and_selects_firehose() {
     assert_eq!(v.channel_title, "#firehose");
     assert_eq!(v.messages.len(), 10_000);
     assert_eq!(v.sections.len(), 2);
-    assert_eq!(v.sections[0].rows.len(), 5);
+    // Phase 5 added three joined channels (`demo_channels`).
+    assert_eq!(v.sections[0].rows.len(), 8);
     assert_eq!(v.sections[1].rows.len(), 3);
     let firehose = v.sections[0]
         .rows
@@ -2557,10 +2562,11 @@ fn demo_runs_through_the_normal_loop() {
 fn demo_design_channel_has_images() {
     let (core, rx) = start_demo();
     let v = core.view();
-    // Every DM row shows its person's avatar.
-    let dms: Vec<_> = v.sections[1]
-        .rows
+    // Every DM row shows its person's avatar. Any section: the sync may have loaded Slack's.
+    let dms: Vec<_> = v
+        .sections
         .iter()
+        .flat_map(|s| &s.rows)
         .filter(|r| r.kind == ChannelKind::Im)
         .collect();
     assert!(!dms.is_empty());

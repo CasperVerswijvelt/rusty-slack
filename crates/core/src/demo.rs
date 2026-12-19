@@ -85,7 +85,11 @@ pub(crate) const MAIN: Profile = Profile {
 /// The data of `w`.
 pub(crate) fn build_for(w: DemoWorkspace) -> Data {
     match w {
-        DemoWorkspace::Main => build(),
+        DemoWorkspace::Main => {
+            let mut d = build();
+            crate::demo_channels::extend(&mut d);
+            d
+        }
         DemoWorkspace::Second => crate::demo_second::build(),
     }
 }
@@ -361,6 +365,8 @@ pub(crate) fn user_records(p: &Profile) -> Vec<UserRecord> {
             real_name: real.into(),
             display_name: display.into(),
             avatar_url: Some(format!("demo:avatar-{}", p.avatar_base + n)),
+            is_bot: false,
+            deleted: false,
         })
         .collect()
 }
@@ -578,6 +584,7 @@ pub(crate) struct DemoSource {
     views: crate::demo_views::DemoViews,
     activity: crate::demo_activity::DemoActivity,
     saved: crate::demo_saved::DemoSaved,
+    channels: crate::demo_channels::DemoChannels,
 }
 
 /// The simulated event sequence: seeded, so every run emits the same one.
@@ -642,6 +649,7 @@ impl DemoSource {
             views: Default::default(),
             activity: Default::default(),
             saved: Default::default(),
+            channels: Default::default(),
         }
     }
 
@@ -766,10 +774,16 @@ impl DemoSource {
         if let Some(frames) = sim.frames.as_mut() {
             while frames.try_recv().is_ok() {}
         }
-        let convs = self.convs().unwrap_or_default();
+        let all = self.convs().unwrap_or_default();
         let open = open
-            .filter(|o| convs.iter().any(|c| c.id == *o))
+            .filter(|o| all.iter().any(|c| c.id == *o))
             .unwrap_or(self.p.open);
+        // The channels `demo_channels` adds stay out of the pools: the sequence stays as it was.
+        let convs: Vec<ConversationRecord> = all
+            .iter()
+            .filter(|c| !crate::demo_channels::added(&c.id))
+            .cloned()
+            .collect();
         let step = sim.step;
         sim.step += 1;
         // Someone's presence flips, each other user in turn.
@@ -798,7 +812,7 @@ impl DemoSource {
             .map_or(open, |p| p.0.as_str())
             .to_owned();
         let event = event.or_else(|| {
-            let conv = convs.iter().find(|c| c.id == target)?;
+            let conv = all.iter().find(|c| c.id == target)?;
             self.new_message(&mut sim, conv, None, None)
         });
         sim.planned = None;
@@ -1096,8 +1110,8 @@ fn api_user(u: UserRecord) -> slack_api::User {
         name: u.name,
         real_name: some(u.real_name),
         display_name: some(u.display_name),
-        is_bot: false,
-        deleted: false,
+        is_bot: u.is_bot,
+        deleted: u.deleted,
         avatar_url: u.avatar_url,
     }
 }
@@ -1268,6 +1282,34 @@ impl SlackSource for DemoSource {
     async fn saved_delete(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
         let me = self.p.self_id();
         self.read(|s| self.saved.update(s, me, self.tz, channel, ts, None))
+    }
+    async fn conversations_list(
+        &self,
+        _: Option<&str>,
+        _: u32,
+    ) -> slack_api::Result<slack_api::ChannelsPage> {
+        let channels = self.channels.list(&self.store.lock().unwrap())?;
+        Ok(slack_api::ChannelsPage {
+            channels,
+            next_cursor: None,
+        })
+    }
+    async fn join(&self, channel: &str) -> slack_api::Result<slack_api::ChannelInfo> {
+        self.channels.join(&self.store.lock().unwrap(), channel)
+    }
+    async fn leave(&self, channel: &str) -> slack_api::Result<()> {
+        self.channels.leave(&self.store.lock().unwrap(), channel)
+    }
+    async fn create_channel(
+        &self,
+        name: &str,
+        private: bool,
+    ) -> slack_api::Result<slack_api::ChannelInfo> {
+        self.channels
+            .create(&self.store.lock().unwrap(), name, private)
+    }
+    async fn open_conversation(&self, users: &[String]) -> slack_api::Result<String> {
+        self.channels.open(&self.store.lock().unwrap(), users)
     }
     async fn files_list(&self, _: u32, _: u32) -> slack_api::Result<slack_api::FilesPage> {
         self.read(|s| crate::demo_saved::files(s, api_file))
@@ -1585,6 +1627,7 @@ mod tests {
     }
 
     /// Snaps and the scroll bench depend on the main demo's data and ids staying as they are.
+    /// Phase 5 channels and people come after `build` (`demo_channels`).
     /// (T8 gave #firehose one mention of you, near its end and one `@here`, so the default view shows every mention kind.)
     #[test]
     fn main_demo_unchanged() {
@@ -1593,7 +1636,8 @@ mod tests {
         assert_eq!(d.users.len(), 6);
         assert_eq!(d.messages.len(), 11_454);
         let all = format!("{:?}{:?}{:?}", d.convs, d.users, d.messages);
-        assert_eq!(digest(&all), 5_394_721_718_289_837_316);
+        // Phase 5 T7 added `is_bot` and `deleted` to users: the data itself did not change.
+        assert_eq!(digest(&all), 17_229_001_692_883_006_014);
     }
 
     /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.

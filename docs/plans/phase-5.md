@@ -146,7 +146,7 @@ Tick here, in the task's last commit.
 - [x] T5 Core: views infra, Unreads, Threads, DMs
 - [x] T6a Core: Activity
 - [x] T6b Core: Later, Files
-- [ ] T7 Core: browse, join, leave, create, open DM, people search
+- [x] T7 Core: browse, join, leave, create, open DM, people search
 - [ ] T8a App: menu, form modal, toast
 - [ ] T8b App: sidebar sections UI
 - [ ] T9 App: Unreads, Threads views, Home

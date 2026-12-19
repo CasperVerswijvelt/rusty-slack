@@ -5,7 +5,7 @@ use super::launch::Forget;
 use super::users::{drop_token, fetch_users, keep_last_read, merge, open_dms, peers, user_record};
 use super::writes::{delete, edit, mark, mark_after_delay, now_ts, post, toggle_reaction};
 use super::{Command, FlushTicket, MEMORY_CACHE, Shared, Status};
-use super::{activity, files, later, read_marks, sections, views};
+use super::{activity, channels, files, later, read_marks, sections, views};
 use crate::compose::encode_outgoing;
 use crate::custom_emoji::CustomEmoji;
 use crate::demo;
@@ -345,6 +345,14 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::UncompleteSaved { .. }
             | Command::OpenSavedItem { .. } => later::handle(&ctx, cmd),
             Command::DownloadViewFile { id } => files::download(&ctx, id),
+            Command::BrowseChannels { .. }
+            | Command::CloseBrowser
+            | Command::Join { .. }
+            | Command::Leave { .. }
+            | Command::CreateChannel { .. }
+            | Command::CloseCreateChannel
+            | Command::PeopleSearch { .. }
+            | Command::OpenDm { .. } => channels::handle(&ctx, cmd),
             // A sync already running runs once more, refetching then (#25).
             Command::Refresh => {
                 ctx.refetch_again.store(true, Ordering::SeqCst);

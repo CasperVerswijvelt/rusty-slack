@@ -136,6 +136,8 @@ mod tests {
             real_name: name.into(),
             display_name: name.into(),
             avatar_url: None,
+            is_bot: false,
+            deleted: false,
         }
     }
 

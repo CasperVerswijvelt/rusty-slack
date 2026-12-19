@@ -1,0 +1,275 @@
+//! Channel browser rows (D14), channel names for the create modal (D18) and the people picker
+//! of a new message (D13). Pure; the commands live in `sync/channels.rs`.
+
+use crate::media::MediaKey;
+use slack_api::{ChannelInfo, Presence};
+use slack_store::UserRecord;
+use std::collections::HashSet;
+use std::sync::Arc;
+
+/// The longest channel name Slack takes, in characters.
+pub const CHANNEL_NAME_MAX: usize = 80;
+/// The most people [`crate::Command::PeopleSearch`] lists.
+pub const PEOPLE_LIMIT: usize = 20;
+
+/// The channel browser: public channels matching the query, by name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Browser {
+    pub query: String,
+    pub rows: Vec<BrowserRow>,
+    /// The list is still loading (the first time only: it is kept for the run).
+    pub loading: bool,
+    /// Plain words when the list could not load at all.
+    pub error: Option<String>,
+    /// Only part of the team's channels loaded: a page failed or the page cap was hit.
+    pub partial: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserRow {
+    pub id: String,
+    /// Without `#`.
+    pub name: String,
+    pub private: bool,
+    /// In your sidebar.
+    pub joined: bool,
+    /// "12 members"; empty when Slack did not say.
+    pub members: String,
+    /// The topic, else the purpose; empty when neither is set.
+    pub topic: String,
+}
+
+/// The create channel modal's core state: the last refusal and whether a create runs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CreateChannelState {
+    pub error: Option<String>,
+    pub busy: bool,
+}
+
+/// One person the new message picker offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersonRow {
+    pub id: String,
+    /// Display name, else real name, else handle.
+    pub name: String,
+    /// Empty when unknown.
+    pub real_name: String,
+    pub avatar: Option<MediaKey>,
+    pub presence: Option<Presence>,
+}
+
+/// Why a channel name is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NameError {
+    Empty,
+    TooLong,
+    /// Uppercase, spaces or characters other than letters, digits, `-` and `_`.
+    Invalid,
+}
+
+impl NameError {
+    pub fn message(self) -> &'static str {
+        match self {
+            NameError::Empty => "Don't forget to name your channel.",
+            NameError::TooLong => "Channel names can't be longer than 80 characters.",
+            NameError::Invalid => {
+                "Channel names can only contain lowercase letters, numbers, hyphens, and \
+                 underscores."
+            }
+        }
+    }
+}
+
+fn name_char(c: char) -> bool {
+    c == '_' || c == '-' || (c.is_alphanumeric() && !c.is_uppercase())
+}
+
+/// `name` as Slack takes it: lowercase, every other character (spaces included) a `-`, no
+/// repeated, leading or trailing `-`, at most [`CHANNEL_NAME_MAX`] characters.
+pub fn normalize_channel_name(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars().flat_map(char::to_lowercase) {
+        let c = if name_char(c) { c } else { '-' };
+        if c == '-' && (out.is_empty() || out.ends_with('-')) {
+            continue;
+        }
+        out.push(c);
+    }
+    let out: String = out.chars().take(CHANNEL_NAME_MAX).collect();
+    out.trim_end_matches('-').to_string()
+}
+
+/// Whether Slack would take `name` as it is.
+pub fn validate_channel_name(name: &str) -> Result<(), NameError> {
+    if name.is_empty() {
+        Err(NameError::Empty)
+    } else if name.chars().count() > CHANNEL_NAME_MAX {
+        Err(NameError::TooLong)
+    } else if !name.chars().all(name_char) {
+        Err(NameError::Invalid)
+    } else {
+        Ok(())
+    }
+}
+
+/// The browser rows of `list` for `query`: channels whose name contains it (any case) first,
+/// then those whose topic or purpose does, each by name. `joined` holds your channel ids.
+pub fn browser_rows(list: &[ChannelInfo], query: &str, joined: &HashSet<&str>) -> Vec<BrowserRow> {
+    let q = query.trim().to_lowercase();
+    let has = |s: &Option<String>| s.as_ref().is_some_and(|s| s.to_lowercase().contains(&q));
+    let mut hits: Vec<(bool, &ChannelInfo)> = list
+        .iter()
+        .filter(|c| !c.is_archived)
+        .filter_map(|c| {
+            if c.name.to_lowercase().contains(&q) {
+                Some((false, c))
+            } else if has(&c.topic) || has(&c.purpose) {
+                Some((true, c))
+            } else {
+                None
+            }
+        })
+        .collect();
+    hits.sort_by(|a, b| (a.0, &a.1.name, &a.1.id).cmp(&(b.0, &b.1.name, &b.1.id)));
+    hits.into_iter()
+        .map(|(_, c)| BrowserRow {
+            id: c.id.clone(),
+            name: c.name.clone(),
+            private: c.is_private,
+            joined: joined.contains(c.id.as_str()),
+            members: match c.num_members {
+                Some(1) => "1 member".into(),
+                Some(n) => format!("{n} members"),
+                None => String::new(),
+            },
+            topic: c
+                .topic
+                .clone()
+                .or_else(|| c.purpose.clone())
+                .unwrap_or_default(),
+        })
+        .collect()
+}
+
+/// The shown name of `u`: display name, else real name, else handle.
+pub(crate) fn person_name(u: &UserRecord) -> &str {
+    [&u.display_name, &u.real_name, &u.name]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .map_or("", |s| s.as_str())
+}
+
+/// People of `users` matching `query` by handle, display name or real name, without bots,
+/// deleted accounts and `me`: a name starting with the query first, then a word of a name
+/// starting with it, then the rest; by shown name within each. At most [`PEOPLE_LIMIT`]. A
+/// blank query matches nobody.
+pub(crate) fn match_people<'a>(
+    users: impl IntoIterator<Item = &'a UserRecord>,
+    query: &str,
+    me: Option<&str>,
+) -> Vec<UserRecord> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let rank = |u: &UserRecord| -> Option<u8> {
+        let names = [&u.display_name, &u.real_name, &u.name].map(|n| n.to_lowercase());
+        if names.iter().any(|n| n.starts_with(&q)) {
+            Some(0)
+        } else if names
+            .iter()
+            .any(|n| n.split([' ', '-', '_', '.']).any(|w| w.starts_with(&q)))
+        {
+            Some(1)
+        } else if names.iter().any(|n| n.contains(&q)) {
+            Some(2)
+        } else {
+            None
+        }
+    };
+    let mut hits: Vec<(u8, String, &UserRecord)> = users
+        .into_iter()
+        .filter(|u| !u.is_bot && !u.deleted && Some(u.id.as_str()) != me)
+        .filter_map(|u| Some((rank(u)?, person_name(u).to_lowercase(), u)))
+        .collect();
+    hits.sort_by(|a, b| (a.0, &a.1, &a.2.id).cmp(&(b.0, &b.1, &b.2.id)));
+    hits.into_iter()
+        .take(PEOPLE_LIMIT)
+        .map(|(_, _, u)| u.clone())
+        .collect()
+}
+
+/// What the channel commands keep in the model.
+#[derive(Debug, Default)]
+pub(crate) struct Channels {
+    /// The team's public channels, loaded once per run.
+    pub list: Option<Vec<ChannelInfo>>,
+    pub loading: bool,
+    pub error: Option<String>,
+    pub partial: bool,
+    /// The browser's query while it is open.
+    pub query: Option<String>,
+    /// The last browser built: kept while its rows are the same (P4).
+    pub browser: Option<Arc<Browser>>,
+    pub create: Option<CreateChannelState>,
+    /// The people the last [`crate::Command::PeopleSearch`] found, best first.
+    pub people: Vec<UserRecord>,
+}
+
+impl Channels {
+    /// The open browser, rebuilt only when what it shows changed.
+    pub fn browser_view(&mut self, joined: &HashSet<&str>) -> Option<Arc<Browser>> {
+        let Some(query) = &self.query else {
+            self.browser = None;
+            return None;
+        };
+        let next = Browser {
+            query: query.clone(),
+            rows: browser_rows(self.list.as_deref().unwrap_or_default(), query, joined),
+            loading: self.loading,
+            error: self.error.clone(),
+            partial: self.partial,
+        };
+        match &self.browser {
+            Some(b) if **b == next => {}
+            _ => self.browser = Some(Arc::new(next)),
+        }
+        self.browser.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_channel_name_cases() {
+        assert_eq!(normalize_channel_name("Design Team"), "design-team");
+        assert_eq!(normalize_channel_name("  #Launch!! Plan  "), "launch-plan");
+        assert_eq!(normalize_channel_name("a -- b__c"), "a-b__c");
+        assert_eq!(normalize_channel_name("---"), "");
+        assert_eq!(normalize_channel_name("Café Ünïcode"), "café-ünïcode");
+        let long = "x".repeat(79) + " yz";
+        // Cut at 80, then no trailing `-`.
+        assert_eq!(normalize_channel_name(&long), "x".repeat(79));
+        assert_eq!(normalize_channel_name(&"ab".repeat(50)).chars().count(), 80);
+    }
+
+    #[test]
+    fn validate_channel_name_cases() {
+        assert_eq!(validate_channel_name("release-2_0"), Ok(()));
+        assert_eq!(validate_channel_name(""), Err(NameError::Empty));
+        assert_eq!(
+            validate_channel_name(&"a".repeat(81)),
+            Err(NameError::TooLong)
+        );
+        assert_eq!(validate_channel_name(&"a".repeat(80)), Ok(()));
+        assert_eq!(validate_channel_name("Design"), Err(NameError::Invalid));
+        assert_eq!(validate_channel_name("two words"), Err(NameError::Invalid));
+        assert_eq!(validate_channel_name("a.b"), Err(NameError::Invalid));
+        // What normalising gives is always valid.
+        for raw in ["Design Team", "  #x!! ", "Café"] {
+            assert_eq!(validate_channel_name(&normalize_channel_name(raw)), Ok(()));
+        }
+    }
+}

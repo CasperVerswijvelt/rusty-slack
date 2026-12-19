@@ -84,6 +84,20 @@ fn message_from_row(r: &rusqlite::Row) -> rusqlite::Result<MessageRecord> {
     })
 }
 
+const USER_COLUMNS: &str = "id, name, real_name, display_name, avatar_url, is_bot, deleted";
+
+fn user_row(r: &rusqlite::Row) -> rusqlite::Result<UserRecord> {
+    Ok(UserRecord {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        real_name: r.get(2)?,
+        display_name: r.get(3)?,
+        avatar_url: r.get(4)?,
+        is_bot: r.get(5)?,
+        deleted: r.get(6)?,
+    })
+}
+
 fn kind_to_int(k: ConversationKind) -> i64 {
     match k {
         ConversationKind::Channel => 0,
@@ -324,8 +338,9 @@ impl Store {
         let tx = self.conn.unchecked_transaction()?;
         {
             let mut st = tx.prepare(
-                "INSERT OR REPLACE INTO users (id, name, real_name, display_name, avatar_url)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT OR REPLACE INTO users
+                 (id, name, real_name, display_name, avatar_url, is_bot, deleted)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             )?;
             for r in u {
                 st.execute(params![
@@ -333,7 +348,9 @@ impl Store {
                     r.name,
                     r.real_name,
                     r.display_name,
-                    r.avatar_url
+                    r.avatar_url,
+                    r.is_bot,
+                    r.deleted
                 ])?;
             }
         }
@@ -348,17 +365,18 @@ impl Store {
         }
         let marks = vec!["?"; ids.len()].join(",");
         let mut st = self.conn.prepare(&format!(
-            "SELECT id, name, real_name, display_name, avatar_url FROM users WHERE id IN ({marks}) ORDER BY id"
+            "SELECT {USER_COLUMNS} FROM users WHERE id IN ({marks}) ORDER BY id"
         ))?;
-        let rows = st.query_map(params_from_iter(ids), |r| {
-            Ok(UserRecord {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                real_name: r.get(2)?,
-                display_name: r.get(3)?,
-                avatar_url: r.get(4)?,
-            })
-        })?;
+        let rows = st.query_map(params_from_iter(ids), user_row)?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Every cached user, bots and deleted accounts included, by id.
+    pub fn known_users(&self) -> Result<Vec<UserRecord>> {
+        let mut st = self
+            .conn
+            .prepare(&format!("SELECT {USER_COLUMNS} FROM users ORDER BY id"))?;
+        let rows = st.query_map([], user_row)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 

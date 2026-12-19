@@ -189,6 +189,19 @@ Taken while Casper was away, one heading per task of the backlog phase.
 - Phase 5 · Complete shows "Marked as complete" with Undo (`Command::UncompleteSaved`, added for it) · alt: no undo · cost: one command.
 - Phase 5 · Files lists page 1 of `files.list` (50), loaded again on each open, with the first channel, then private channel, then DM it was shared in · alt: paging · cost: one load-more command.
 
+### Channels and new message (T7)
+
+- Phase 5 · The browser shows a partial list (`partial`) both when a page fails mid-way and when the 10-page cap leaves more; a first page that fails is an error, retried at the next open · alt: a Retry for the missing pages · cost: one command.
+- Phase 5 · The browser row shows the topic, else the purpose · alt: purpose first, as Slack's browser · cost: one line.
+- Phase 5 · Join closes the browser and opens the channel; Join on a channel already in the sidebar only opens it · alt: keep the browser open · cost: none.
+- Phase 5 · Leave applies to channels only (DMs and group DMs are closed, not left); a refused leave puts the row back but not the selection · alt: reopen it too · cost: a few lines.
+- Phase 5 · Channel names keep Unicode lowercase letters and digits; everything else becomes `-` · alt: ASCII only · cost: one predicate.
+- Phase 5 · `Command::CloseCreateChannel` (added) clears the modal's error when it closes · alt: the app ignores stale state · cost: one command.
+- Phase 5 · People search leaves you out, needs a non-blank query (blank lists nobody), ranks a name starting with the query, then a word starting with it, then any match, at most 20 · alt: list you last, or recent DM peers on a blank query · cost: a ranking rule.
+- Phase 5 · Users store `is_bot` and `deleted` (schema 10) so the picker can skip them; the bump resets the cache once (collapse state included) · alt: skip only users loaded this run · cost: one reset.
+- Phase 5 · OpenDm opens a shown DM or group DM with the same people without calling Slack; more than 8 people shows a toast · alt: always `conversations.open` · cost: none.
+- Phase 5 · A new group DM runs a sync first (the reply has only the id); one still missing after it is added from the picked people · alt: add it at once · cost: one sync per new group DM.
+
 ## Live check (deferred phase-close check)
 
 Try these with your real account, on your Mac:

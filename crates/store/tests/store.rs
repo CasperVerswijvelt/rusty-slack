@@ -151,9 +151,35 @@ fn conversations_roundtrip_with_counts() {
         real_name: "A B".into(),
         display_name: "ab".into(),
         avatar_url: Some("https://avatars.slack-edge.com/a_72.png".into()),
+        is_bot: false,
+        deleted: false,
     };
     s.put_users(std::slice::from_ref(&u)).unwrap();
     assert_eq!(s.users(&["U1".into(), "U9".into()]).unwrap(), vec![u]);
+}
+
+#[test]
+fn known_users_lists_cached_users() {
+    let s = Store::open_in_memory().unwrap();
+    assert_eq!(s.known_users().unwrap(), vec![]);
+    let user = |id: &str, is_bot: bool, deleted: bool| UserRecord {
+        id: id.into(),
+        name: id.to_lowercase(),
+        real_name: format!("Real {id}"),
+        display_name: String::new(),
+        avatar_url: None,
+        is_bot,
+        deleted,
+    };
+    let (bot, gone, person) = (
+        user("U3", true, false),
+        user("U2", false, true),
+        user("U1", false, false),
+    );
+    s.put_users(&[bot.clone(), gone.clone(), person.clone()])
+        .unwrap();
+    // Every user, flags kept, by id.
+    assert_eq!(s.known_users().unwrap(), vec![person, gone, bot]);
 }
 
 fn texts(s: &Store, channel: &str) -> Vec<String> {
@@ -265,7 +291,7 @@ fn old_schema_cache_resets() {
     let v: i32 = c
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 9);
+    assert_eq!(v, 10);
     drop(c);
     let _ = std::fs::remove_file(&path);
 }

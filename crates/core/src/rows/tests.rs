@@ -59,6 +59,8 @@ fn user(id: &str, display: &str) -> UserRecord {
         real_name: String::new(),
         display_name: display.into(),
         avatar_url: None,
+        is_bot: false,
+        deleted: false,
     }
 }
 

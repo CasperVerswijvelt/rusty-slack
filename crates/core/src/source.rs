@@ -3,9 +3,9 @@
 use crate::realtime::Realtime;
 use crate::search_state::SEARCH_PAGE;
 use slack_api::{
-    ActivityEntry, ActivityPage, AuthTest, Client, Counts, EmojiList, FilesPage, HistoryPage,
-    Media, MediaError, Message, Result, SavedItem, SavedPage, SavedUpdate, SearchPage,
-    SectionsPage, ThreadsView, User, UserBoot,
+    ActivityEntry, ActivityPage, AuthTest, ChannelInfo, ChannelsPage, Client, Counts, EmojiList,
+    FilesPage, HistoryPage, Media, MediaError, Message, Result, SavedItem, SavedPage, SavedUpdate,
+    SearchPage, SectionsPage, ThreadsView, User, UserBoot,
 };
 use slack_auth::StoredSession;
 use std::collections::HashMap;
@@ -229,6 +229,34 @@ pub trait SlackSource: Send + Sync {
     ) -> impl Future<Output = Result<FilesPage>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
+    /// `conversations.list`: one page of the team's public, not archived channels.
+    fn conversations_list(
+        &self,
+        _cursor: Option<&str>,
+        _limit: u32,
+    ) -> impl Future<Output = Result<ChannelsPage>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `conversations.join`; the joined channel.
+    fn join(&self, _channel: &str) -> impl Future<Output = Result<ChannelInfo>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `conversations.leave`; not being in the channel is no error.
+    fn leave(&self, _channel: &str) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `conversations.create`; the new channel.
+    fn create_channel(
+        &self,
+        _name: &str,
+        _private: bool,
+    ) -> impl Future<Output = Result<ChannelInfo>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `conversations.open`: the DM or group DM with `users`, opened if needed; its id.
+    fn open_conversation(&self, _users: &[String]) -> impl Future<Output = Result<String>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
     /// Sends later calls to `api_base` (`<team url>/api/`). Sync passes only
     /// a checked Slack https url. The default ignores it.
     fn set_api_base(&self, _api_base: Url) {}
@@ -444,6 +472,29 @@ impl SlackSource for Client {
     fn files_list(&self, page: u32, count: u32) -> impl Future<Output = Result<FilesPage>> + Send {
         Client::files_list(self, page, count)
     }
+    fn conversations_list(
+        &self,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> impl Future<Output = Result<ChannelsPage>> + Send {
+        Client::conversations_list(self, cursor, limit)
+    }
+    fn join(&self, channel: &str) -> impl Future<Output = Result<ChannelInfo>> + Send {
+        Client::join(self, channel)
+    }
+    fn leave(&self, channel: &str) -> impl Future<Output = Result<()>> + Send {
+        Client::leave(self, channel)
+    }
+    fn create_channel(
+        &self,
+        name: &str,
+        private: bool,
+    ) -> impl Future<Output = Result<ChannelInfo>> + Send {
+        Client::create_channel(self, name, private)
+    }
+    fn open_conversation(&self, users: &[String]) -> impl Future<Output = Result<String>> + Send {
+        Client::open_conversation(self, users)
+    }
 }
 
 /// A session client whose API base can move to the one `auth.test` reports.
@@ -635,6 +686,21 @@ impl SlackSource for SessionClient {
     }
     async fn files_list(&self, page: u32, count: u32) -> Result<FilesPage> {
         self.client().files_list(page, count).await
+    }
+    async fn conversations_list(&self, cursor: Option<&str>, limit: u32) -> Result<ChannelsPage> {
+        self.client().conversations_list(cursor, limit).await
+    }
+    async fn join(&self, channel: &str) -> Result<ChannelInfo> {
+        self.client().join(channel).await
+    }
+    async fn leave(&self, channel: &str) -> Result<()> {
+        self.client().leave(channel).await
+    }
+    async fn create_channel(&self, name: &str, private: bool) -> Result<ChannelInfo> {
+        self.client().create_channel(name, private).await
+    }
+    async fn open_conversation(&self, users: &[String]) -> Result<String> {
+        self.client().open_conversation(users).await
     }
     fn realtime(&self, team_id: &str) -> Option<Realtime> {
         let config = slack_api::GatewayConfig::new(team_id);

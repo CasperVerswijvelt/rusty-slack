@@ -43,6 +43,9 @@ pub struct UserRecord {
     pub display_name: String,
     /// Profile image URL.
     pub avatar_url: Option<String>,
+    pub is_bot: bool,
+    /// A deactivated account.
+    pub deleted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

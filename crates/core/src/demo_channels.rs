@@ -1,0 +1,296 @@
+//! The main demo's channel browser and people (D13, D14): three more joined channels so the
+//! Channels section has rows, five public channels to join, and twelve more people (one bot,
+//! one deactivated). Added after `demo::build`, so the pinned main demo stays as it is. Joins,
+//! leaves, creates and opened DMs change the demo store only.
+
+use crate::demo::{Data, MAIN, Rng, conv, messages, place};
+use slack_api::ChannelInfo;
+use slack_store::{ConversationKind, ConversationRecord, Store, UserRecord};
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// (id, name, topic, members) of the joined channels added to the sidebar.
+const JOINED: [(&str, &str, &str, u32); 3] = [
+    (
+        "CDEMOANN",
+        "announcements",
+        "Company news. Read only for most.",
+        64,
+    ),
+    ("CDEMOHLP", "help-desk", "Ask IT anything", 41),
+    (
+        "CDEMOREL",
+        "releases",
+        "Release notes and rollout status",
+        23,
+    ),
+];
+
+/// (id, name, topic, members) of public channels you are not in.
+const OTHERS: [(&str, &str, &str, u32); 5] = [
+    (
+        "CDEMOBOOK",
+        "book-club",
+        "This month: The Soul of a New Machine",
+        12,
+    ),
+    (
+        "CDEMOGHT",
+        "office-ghent",
+        "Lunch, parking and the coffee machine",
+        18,
+    ),
+    ("CDEMOMUS", "music", "What are you listening to?", 30),
+    (
+        "CDEMOPET",
+        "pets",
+        "Photos of colleagues' pets, mostly cats",
+        45,
+    ),
+    ("CDEMORUN", "running", "Weekly runs, Thursdays 18:00", 9),
+];
+
+/// Topics and member counts of the main demo's own public channels.
+const TOPICS: [(&str, &str, u32); 4] = [
+    ("CDEMOGEN", "Everyone, everything", 64),
+    ("CDEMORND", "Off topic", 58),
+    ("CDEMODSN", "Mockups and reviews", 14),
+    ("CDEMOFIRE", "Everything, all the time", 7),
+];
+
+/// (id, handle, real name, display name, bot, deleted). Avatars follow the second demo's.
+const PEOPLE: [(&str, &str, &str, &str, bool, bool); 12] = [
+    (
+        "UDEMO6",
+        "barbara",
+        "Barbara Liskov",
+        "barbara",
+        false,
+        false,
+    ),
+    ("UDEMO7", "dennis", "Dennis Ritchie", "", false, false),
+    (
+        "UDEMO8",
+        "edsger",
+        "Edsger Dijkstra",
+        "edsger",
+        false,
+        false,
+    ),
+    ("UDEMO9", "frances", "Frances Allen", "fran", false, false),
+    ("UDEMO10", "hedy", "Hedy Lamarr", "", false, false),
+    ("UDEMO11", "john", "John Backus", "", false, false),
+    (
+        "UDEMO12",
+        "katherine",
+        "Katherine Johnson",
+        "kj",
+        false,
+        false,
+    ),
+    ("UDEMO13", "radia", "Radia Perlman", "radia", false, false),
+    ("UDEMO14", "tim", "Tim Berners-Lee", "timbl", false, false),
+    ("UDEMO15", "alan", "Alan Turing", "", false, false),
+    ("UDEMO16", "deploybot", "Deploy Bot", "", true, false),
+    ("UDEMO17", "former", "Former Colleague", "", false, true),
+];
+const AVATAR_BASE: usize = 13;
+
+/// Adds the joined channels (with a few read messages each) and the people to the main demo.
+pub(crate) fn extend(data: &mut Data) {
+    use chrono::TimeZone;
+    // As `demo::build`: the newest messages end here.
+    let end = chrono::Utc
+        .with_ymd_and_hms(2026, 12, 14, 16, 30, 0)
+        .unwrap()
+        .timestamp();
+    let authors: Vec<&str> = MAIN.users.iter().map(|u| u.0).collect();
+    for (i, (id, name, _, _)) in JOINED.into_iter().enumerate() {
+        let mut c = conv(id, name, ConversationKind::Channel);
+        c.is_private = false;
+        let seed = 40 + i as u64;
+        let count = 6 + Rng(seed).below(6) as usize;
+        let before = 600 * (i as i64 + 1);
+        let top = messages(MAIN.texts, id, count, &authors, seed, end - before * 60);
+        place(&mut c, &top, &[], 0, MAIN.self_id());
+        data.messages.extend(top);
+        data.convs.push(c);
+    }
+    data.users
+        .extend(PEOPLE.iter().enumerate().map(|(n, p)| UserRecord {
+            id: p.0.into(),
+            name: p.1.into(),
+            real_name: p.2.into(),
+            display_name: p.3.into(),
+            avatar_url: Some(format!("demo:avatar-{}", AVATAR_BASE + n)),
+            is_bot: p.4,
+            deleted: p.5,
+        }));
+}
+
+/// One of the joined channels [`extend`] adds.
+pub(crate) fn added(id: &str) -> bool {
+    JOINED.iter().any(|c| c.0 == id)
+}
+
+fn info(id: &str, name: &str, private: bool, joined: bool) -> ChannelInfo {
+    let known = JOINED.iter().chain(&OTHERS).find(|c| c.0 == id);
+    let own = TOPICS.iter().find(|c| c.0 == id);
+    ChannelInfo {
+        id: id.into(),
+        name: name.into(),
+        is_private: private,
+        is_archived: false,
+        is_member: joined,
+        num_members: known.map(|c| c.3).or(own.map(|c| c.2)).or(Some(1)),
+        topic: known.map(|c| c.2).or(own.map(|c| c.1)).map(Into::into),
+        purpose: None,
+        created: None,
+    }
+}
+
+fn store_err(_: slack_store::Error) -> slack_api::Error {
+    slack_api::Error::Slack {
+        code: "demo_store".into(),
+    }
+}
+
+fn slack(code: &str) -> slack_api::Error {
+    slack_api::Error::Slack { code: code.into() }
+}
+
+/// The demo's `conversations.*` writes and the channel list, over its store.
+#[derive(Default)]
+pub(crate) struct DemoChannels {
+    created: AtomicUsize,
+}
+
+impl DemoChannels {
+    /// Every public channel: the joined ones from the store, then the others not joined.
+    pub fn list(&self, store: &Store) -> slack_api::Result<Vec<ChannelInfo>> {
+        let convs = store.conversations().map_err(store_err)?;
+        let public = convs
+            .iter()
+            .filter(|c| c.kind == ConversationKind::Channel && !c.is_private);
+        let mut out: Vec<ChannelInfo> = public.map(|c| info(&c.id, &c.name, false, true)).collect();
+        for (id, name, _, _) in OTHERS {
+            if !convs.iter().any(|c| c.id == id) {
+                out.push(info(id, name, false, false));
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn join(&self, store: &Store, channel: &str) -> slack_api::Result<ChannelInfo> {
+        let convs = store.conversations().map_err(store_err)?;
+        if let Some(c) = convs.iter().find(|c| c.id == channel) {
+            return Ok(info(&c.id, &c.name, c.is_private, true));
+        }
+        let (id, name, _, _) = OTHERS
+            .into_iter()
+            .chain(JOINED)
+            .find(|c| c.0 == channel)
+            .ok_or_else(|| slack("channel_not_found"))?;
+        let mut rec = conv(id, name, ConversationKind::Channel);
+        rec.is_private = false;
+        store.put_conversations(&[rec]).map_err(store_err)?;
+        Ok(info(id, name, false, true))
+    }
+
+    pub fn leave(&self, store: &Store, channel: &str) -> slack_api::Result<()> {
+        if channel == "CDEMOGEN" {
+            return Err(slack("cant_leave_general"));
+        }
+        let mut convs = store.conversations().map_err(store_err)?;
+        convs.retain(|c| c.id != channel);
+        store.replace_conversations(&convs).map_err(store_err)
+    }
+
+    pub fn create(
+        &self,
+        store: &Store,
+        name: &str,
+        private: bool,
+    ) -> slack_api::Result<ChannelInfo> {
+        let convs = store.conversations().map_err(store_err)?;
+        let taken = convs.iter().any(|c| c.name == name)
+            || OTHERS.iter().any(|c| c.1 == name)
+            || MAIN.users.iter().any(|u| u.1 == name);
+        if taken {
+            return Err(slack("name_taken"));
+        }
+        let id = format!(
+            "CDEMONEW{}",
+            self.created.fetch_add(1, Ordering::Relaxed) + 1
+        );
+        let mut rec = conv(&id, name, ConversationKind::Channel);
+        rec.is_private = private;
+        store.put_conversations(&[rec]).map_err(store_err)?;
+        Ok(info(&id, name, private, true))
+    }
+
+    /// The DM with one user or group DM with several, made when new.
+    pub fn open(&self, store: &Store, users: &[String]) -> slack_api::Result<String> {
+        let me = MAIN.self_id();
+        let others: BTreeSet<&str> = users
+            .iter()
+            .map(String::as_str)
+            .filter(|u| *u != me)
+            .collect();
+        if others.is_empty() {
+            return Err(slack("not_enough_users"));
+        }
+        let convs = store.conversations().map_err(store_err)?;
+        let single = others.len() == 1;
+        let same = |c: &ConversationRecord| match c.kind {
+            ConversationKind::Im => single && others.contains(c.dm_peer.as_deref().unwrap_or("")),
+            ConversationKind::Mpim => {
+                !single
+                    && c.mpim_members
+                        .iter()
+                        .map(String::as_str)
+                        .collect::<BTreeSet<_>>()
+                        == others
+            }
+            ConversationKind::Channel => false,
+        };
+        if let Some(c) = convs.iter().find(|c| same(c)) {
+            return Ok(c.id.clone());
+        }
+        let n = self.created.fetch_add(1, Ordering::Relaxed) + 1;
+        let rec = if single {
+            let mut rec = conv(&format!("DDEMONEW{n}"), "", ConversationKind::Im);
+            rec.dm_peer = others.first().map(|u| u.to_string());
+            rec
+        } else {
+            let mut rec = conv(&format!("GDEMONEW{n}"), "", ConversationKind::Mpim);
+            rec.mpim_members = others.iter().map(|u| u.to_string()).collect();
+            rec
+        };
+        let id = rec.id.clone();
+        store.put_conversations(&[rec]).map_err(store_err)?;
+        Ok(id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The browser has 12 channels, 5 to join; Channels gets 3 rows; 15 people to message.
+    #[test]
+    fn main_demo_has_browsable_channels_and_people() {
+        let data = crate::demo::build_for(crate::DemoWorkspace::Main);
+        let store = Store::open_in_memory().unwrap();
+        crate::demo::fill(&store, &data).unwrap();
+        let list = DemoChannels::default().list(&store).unwrap();
+        assert_eq!(list.len(), 12);
+        assert_eq!(list.iter().filter(|c| !c.is_member).count(), 5);
+        let people = data
+            .users
+            .iter()
+            .filter(|u| !u.is_bot && !u.deleted && u.id != MAIN.self_id())
+            .count();
+        assert!(people >= 15, "{people}");
+    }
+}
