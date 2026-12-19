@@ -16,7 +16,8 @@ use rune::{
 };
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::{
-    Command, HINT_LIMIT, SearchHint, SearchRow, SearchStatus, SearchView, initial, search_hints,
+    Command, HINT_LIMIT, HintKind, SearchHint, SearchRow, SearchStatus, SearchView, initial,
+    search_hints,
 };
 use std::borrow::Cow;
 
@@ -79,20 +80,32 @@ impl State {
         self.search.dismissed = false;
     }
 
-    /// The hints for what the field holds.
+    /// The hints for the word at the field's caret.
     fn hints(&self) -> Vec<SearchHint> {
-        search_hints(&self.search.field.text, &self.view.jump_items())
+        let f = &self.search.field;
+        search_hints(&f.text, f.range().1, &self.view.jump_items())
     }
 
-    /// A hint was picked: its text goes into the field, which keeps the focus.
-    fn pick_hint(&mut self, insert: String) {
-        self.set_search_text(insert);
+    /// A hint was picked: its text goes into the field, the caret after the hint, and the
+    /// field keeps the focus.
+    fn pick_hint(&mut self, h: &SearchHint) {
+        self.set_search_text(h.insert.clone());
+        self.search.field.set_caret(h.caret);
         self.search.field.focused = true;
+    }
+
+    /// The hints the dropdown shows: none while the field lacks focus or it was dismissed.
+    fn open_hints(&self) -> Vec<SearchHint> {
+        if self.search.field.focused && !self.search.dismissed {
+            self.hints()
+        } else {
+            Vec::new()
+        }
     }
 
     /// The dropdown shows while the field has focus, unless dismissed, and has hints.
     fn dropdown_open(&self) -> bool {
-        self.search.field.focused && !self.search.dismissed && !self.hints().is_empty()
+        !self.open_hints().is_empty()
     }
 
     /// Enter in the field: searches for its text, replacing the message pane (and closing the
@@ -152,16 +165,13 @@ impl State {
         }
     }
 
-    /// The list shows its end with more results out there: asks for the next page, once.
+    /// Asks for the next page when core says the list wants it.
     pub(super) fn search_page_if_needed(&mut self) {
-        let Some(v) = &self.view.search else {
-            return;
-        };
-        let next = v.page + 1;
-        if self.search.at_end
-            && v.status == SearchStatus::Done
-            && v.has_more
-            && self.search.asked != Some(next)
+        if self
+            .view
+            .search
+            .as_ref()
+            .is_some_and(|v| v.wants_more(self.search.at_end, self.search.asked))
         {
             self.search_next();
         }
@@ -222,7 +232,7 @@ pub(super) fn title_field(s: &State, t: &Theme) -> El {
         .radius(TITLE_SEARCH_H / 2.0)
         .fill(fill)
         .px(TITLE_SEARCH_PAD)
-        .gap(TITLE_SEARCH_PAD - z(2.0))
+        .gap(SEARCH_FIELD_GAP)
         .center_y()
         .child(icon(&icons::SEARCH, TITLE_SEARCH_ICON).color(hint))
         .child(field)
@@ -231,17 +241,20 @@ pub(super) fn title_field(s: &State, t: &Theme) -> El {
 /// The title bar's content: an empty stretch (drag area) and the field at its measured place.
 pub(super) fn title_bar_content(s: &State, t: &Theme) -> [El; 2] {
     [
-        el().key("title-drag").w(TITLE_SEARCH_X).h_full(),
+        el().key("title-drag")
+            .w(TITLE_SEARCH_X)
+            .h_full()
+            .window_drag(),
         col().pt(TITLE_SEARCH_TOP).child(title_field(s, t)),
     ]
 }
 
 /// The hint dropdown under the field, while it is open.
 pub(super) fn dropdown(s: &State, t: &Theme) -> Option<El> {
-    if !s.dropdown_open() {
+    let hints = s.open_hints();
+    if hints.is_empty() {
         return None;
     }
-    let hints = s.hints();
     let mut surface = col()
         .key("search-dropdown")
         .role("listbox")
@@ -253,7 +266,7 @@ pub(super) fn dropdown(s: &State, t: &Theme) -> Option<El> {
         .border(TOOLBAR_RING, t.popup_ring)
         .shadow(6.0, 18.0, t.modal_shadow);
     for h in hints.into_iter().take(HINT_LIMIT) {
-        surface = surface.child(hint_row(h, t));
+        surface = surface.child(hint_row(s, h, t));
     }
     let placed = FloatingPlacement::new(Placement::BottomStart)
         .gap(SEARCH_DROPDOWN_GAP)
@@ -261,23 +274,35 @@ pub(super) fn dropdown(s: &State, t: &Theme) -> Option<El> {
     Some(appear_now(placed))
 }
 
-fn hint_row(h: SearchHint, t: &Theme) -> El {
+fn hint_row(s: &State, h: SearchHint, t: &Theme) -> El {
     let key = format!("search-hint-{}", h.label);
+    let label = h.label.clone();
     let mut line = row()
         .key(key)
         .role("option")
-        .label(h.label.clone())
+        .label(label)
         .w_full()
         .h(MENU_ITEM_H)
         .px(MENU_ITEM_PAD_X)
-        .gap(z(8.0))
+        .gap(SEARCH_HINT_GAP)
         .radius(MENU_ITEM_RADIUS)
-        .center_y()
-        .child(
-            text(h.label.clone())
-                .font(TextStyle::new(SIDEBAR_FONT, 700.0))
-                .color(t.text_strong),
-        );
+        .center_y();
+    if h.kind == HintKind::Person {
+        line = line.child(avatar::tile(
+            s,
+            h.avatar.as_ref(),
+            h.tile.clone(),
+            SEARCH_HINT_AVATAR,
+            SEARCH_HINT_AVATAR_RADIUS,
+            SECONDARY_FONT,
+            (t.badge_text, t.badge_bg),
+        ));
+    }
+    line = line.child(
+        text(h.label.clone())
+            .font(TextStyle::new(SIDEBAR_FONT, 700.0))
+            .color(t.text_strong),
+    );
     if !h.detail.is_empty() {
         line = line.child(
             text(h.detail.clone())
@@ -285,13 +310,12 @@ fn hint_row(h: SearchHint, t: &Theme) -> El {
                 .color(t.text_tertiary),
         );
     }
-    let insert = h.insert;
     // Not focusable: a press must not take the focus from the field, which would close the
     // dropdown before the press lands.
     clickable(
         line,
         t.hover_pane,
-        Some(move |s: &mut State| s.pick_hint(insert.clone())),
+        Some(move |s: &mut State| s.pick_hint(&h)),
     )
     .focusable(false)
 }
@@ -304,25 +328,20 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             .key("search-close")
             .role("button")
             .label("Close search")
-            .size(z(28.0), z(28.0))
-            .radius(z(6.0))
+            .size(SEARCH_CLOSE, SEARCH_CLOSE)
+            .radius(SEARCH_CLOSE_RADIUS)
             .center()
-            .child(icon(&icons::CLOSE, z(16.0)).color(t.text_secondary)),
+            .child(icon(&icons::CLOSE, SEARCH_CLOSE_ICON).color(t.text_secondary)),
         t.hover_pane,
         Some(|s: &mut State| s.close_search()),
     );
-    let count = match &v.status {
-        SearchStatus::Done => v.count_label(),
-        SearchStatus::Loading => "Searching...".to_string(),
-        SearchStatus::Error(_) => String::new(),
-    };
     let header = row()
         .key("search-header")
         .w_full()
         .h(CHANNEL_HEADER_H)
         .center_y()
         .px(CHANNEL_TITLE_INSET)
-        .gap(z(10.0))
+        .gap(SEARCH_HEADER_GAP)
         .child(
             text(format!("Search results for \"{}\"", v.query))
                 .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))
@@ -331,13 +350,13 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
                 .shrink(),
         )
         .child(
-            text(count)
+            text(v.header_label())
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_tertiary),
         )
         .child(spacer())
         .child(close);
-    let (id, content) = body(v, t);
+    let (id, content) = body(s, v, t);
     Some(
         col()
             .key("search-pane")
@@ -364,18 +383,20 @@ fn message_line(text_: &'static str, t: &Theme) -> El {
     )
 }
 
-fn body(v: &SearchView, t: &Theme) -> (&'static str, El) {
+/// The pane's content and its id. The list's id names the workspace and the query, so another
+/// one mounts a fresh list: at the top, its end report new.
+fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
     if v.rows.is_empty() {
         return match &v.status {
-            SearchStatus::Loading => ("loading", messages::placeholders(t)),
-            SearchStatus::Done => ("empty", message_line("No results", t)),
+            SearchStatus::Loading => ("loading".into(), messages::placeholders(t)),
+            SearchStatus::Done => ("empty".into(), message_line("No results", t)),
             SearchStatus::Error(msg) => (
-                "error",
+                "error".into(),
                 col()
                     .w_full()
                     .grow(1.0)
                     .center()
-                    .gap(z(10.0))
+                    .gap(SEARCH_HEADER_GAP)
                     .child(
                         text(msg.clone())
                             .font(TextStyle::new(BODY_FONT, 400.0))
@@ -422,20 +443,20 @@ fn body(v: &SearchView, t: &Theme) -> (&'static str, El) {
                 ),
         )
         .child(footer(v, &t));
-    ("results", list)
+    (format!("results-{}-{}", s.view.team_id, v.query), list)
 }
 
 /// Under the last result: loading more, or the page that failed with a retry.
 fn footer(v: &SearchView, t: &Theme) -> El {
-    let line = row().w_full().h(z(40.0)).center();
+    let line = row().w_full().h(SEARCH_FOOTER_H).center();
     match &v.status {
         SearchStatus::Loading => line.child(
-            text("Loading more...")
+            text(v.loading_more_label())
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_tertiary),
         ),
         SearchStatus::Error(msg) => line
-            .gap(z(10.0))
+            .gap(SEARCH_HEADER_GAP)
             .child(
                 text(msg.clone())
                     .font(TextStyle::new(SECONDARY_FONT, 400.0))
@@ -451,10 +472,10 @@ fn retry_button(t: &Theme) -> El {
         row()
             .key("search-retry")
             .role("button")
-            .px(z(8.0))
-            .py(z(2.0))
-            .radius(z(4.0))
-            .border(1.0, t.border_strong)
+            .px(SEARCH_RETRY_PAD_X)
+            .py(SEARCH_RETRY_PAD_Y)
+            .radius(SEARCH_RETRY_RADIUS)
+            .border(SEARCH_RETRY_BORDER, t.border_strong)
             .child(
                 text("Try again")
                     .font(TextStyle::new(SECONDARY_FONT, 600.0))
@@ -471,7 +492,7 @@ fn result(s: &State, r: &SearchRow, t: &Theme) -> El {
         .spans
         .iter()
         .map(|sp| (&sp.span, sp.highlights.as_slice()));
-    let body = col().children(messages::content(s, spans, false, t));
+    let body = col().children(messages::content(s, spans, false, true, t));
     let lead = avatar::tile(
         s,
         r.avatar.as_ref(),
@@ -482,7 +503,7 @@ fn result(s: &State, r: &SearchRow, t: &Theme) -> El {
         (t.badge_text, t.badge_bg),
     );
     let place = row()
-        .gap(z(6.0))
+        .gap(SEARCH_PLACE_GAP)
         .center_y()
         .child(
             text(r.channel_label.clone())
@@ -490,29 +511,21 @@ fn result(s: &State, r: &SearchRow, t: &Theme) -> El {
                 .color(t.text_secondary),
         )
         .child(
-            text(r.date_label.clone())
+            text(r.stamp_label.clone())
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_tertiary),
         );
-    let who = row()
-        .gap(TIMESTAMP_GAP)
-        .center_y()
-        .child(
-            text(r.author.clone())
-                .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
-                .color(t.text_strong),
-        )
-        .child(
-            text(r.time_label.clone())
-                .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
-                .color(t.text_tertiary),
-        );
+    let who = row().gap(TIMESTAMP_GAP).center_y().child(
+        text(r.author.clone())
+            .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
+            .color(t.text_strong),
+    );
     col()
         .w_full()
         .px(GUTTER)
-        .pt(z(8.0))
-        .pb(z(6.0))
-        .gap(z(4.0))
+        .pt(SEARCH_ROW_PAD_TOP)
+        .pb(SEARCH_ROW_PAD_BOTTOM)
+        .gap(SEARCH_ROW_GAP)
         .child(place)
         .child(
             row()

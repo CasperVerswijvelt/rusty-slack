@@ -973,10 +973,6 @@ impl State {
 
     /// Sends `cmd` to `Core`.
     fn command(&mut self, cmd: Command) {
-        // Opening a conversation leaves the results.
-        if matches!(cmd, Command::OpenChannel(_)) && self.view.search.is_some() {
-            self.command(Command::CloseSearch);
-        }
         if let Some(w) = self.ws() {
             w.core.send(cmd.clone());
         }

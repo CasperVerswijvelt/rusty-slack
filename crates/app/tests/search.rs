@@ -192,6 +192,25 @@ fn results_page_appends_on_scroll_end() {
 }
 
 #[test]
+fn sidebar_click_closes_results() {
+    let mut rt = runtime();
+    search_for(&mut rt, "the");
+    assert!(has_key(&rt, "search-pane"));
+    // Another conversation than the open one: click its sidebar row.
+    let open = rt.state.view_state().selected.clone();
+    let other = ["CDEMOGEN", "CDEMOENG"]
+        .into_iter()
+        .find(|id| Some(*id) != open.as_deref())
+        .unwrap();
+    rt.click(other);
+    wait(&mut rt, "results closed", |s| {
+        s.view_state().search.is_none() && s.view_state().selected.as_deref() == Some(other)
+    });
+    assert!(!has_key(&rt, "search-pane"));
+    assert!(has_key(&rt, "channel-header"));
+}
+
+#[test]
 fn esc_closes_results() {
     let mut rt = runtime();
     search_for(&mut rt, "the");

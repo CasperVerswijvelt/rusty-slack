@@ -1129,6 +1129,11 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
             // Only a row of this sidebar: a click on another team's preview never lands here.
             Command::OpenChannel(id) if !ctx.has_conversation(&id) => {}
             Command::OpenChannel(id) => {
+                // Opening a conversation leaves the results.
+                if ctx.model.lock().unwrap().search.is_some() {
+                    search_state::close(&mut ctx.model.lock().unwrap());
+                    ctx.publish();
+                }
                 drafts::opened(&ctx, &id);
                 tokio::spawn(open_channel(ctx.clone(), id));
             }

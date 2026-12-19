@@ -23,6 +23,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("presence-typing", presence_typing),
     ("search-empty", |_| {}),
     ("search-hints", search_hints),
+    ("search-hints-empty", search_hints_empty),
     ("search-results", |rt| search_for(rt, "deploy")),
     ("search-none", |rt| search_for(rt, "zzzqqqxxx")),
     ("search-error", search_error),
@@ -72,6 +73,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "presence-typing",
     "search-empty",
     "search-hints",
+    "search-hints-empty",
     "search-results",
     "search-none",
     "search-error",
@@ -267,11 +269,16 @@ fn presence_typing(rt: &mut Runtime<State>) {
     }
 }
 
-/// Reactions on the last two messages: yours, someone else's and a custom emoji.
-/// Cmd+G, a modifier half typed: the dropdown lists people.
+/// Cmd+G, a word half typed: the dropdown lists the modifiers it starts and the people and
+/// channels it matches.
 fn search_hints(rt: &mut Runtime<State>) {
     cmd(rt, 'g');
-    type_text(rt, "from:a");
+    type_text(rt, "fr");
+}
+
+/// Cmd+G, nothing typed: the dropdown lists the modifiers.
+fn search_hints_empty(rt: &mut Runtime<State>) {
+    cmd(rt, 'g');
 }
 
 /// Cmd+G, `query` typed and run, the first page shown.
@@ -301,6 +308,7 @@ fn search_error(rt: &mut Runtime<State>) {
     });
 }
 
+/// Reactions on the last two messages: yours, someone else's and a custom emoji.
 fn reactions(rt: &mut Runtime<State>) {
     let reaction = |name: &str, unicode: Option<&str>, count, mine| slack_core::ReactionRow {
         emoji: slack_core::EmojiRef {

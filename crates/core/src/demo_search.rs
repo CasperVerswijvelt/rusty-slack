@@ -117,8 +117,9 @@ fn matching(
             .flatten();
         for m in all {
             let author = m.user.as_deref().and_then(|u| index.users.get(u));
+            let shown = visible_text(&m.text);
             let local = LocalMsg {
-                text: &m.text,
+                text: &shown,
                 channel_name: &c.name,
                 dm_partner: peer.as_deref(),
                 author_name: author.map_or("", |u| u.name.as_str()),
@@ -181,16 +182,48 @@ fn by_id(mut q: SearchQuery, users: &Users) -> SearchQuery {
     q
 }
 
-/// `text` with every occurrence of each of `words` (ASCII case ignored) between the markers.
+/// The byte ranges of `text` a reader sees as words: plain text and a link's label, not its
+/// address, a mention or a channel link. Slack matches and highlights only these.
+fn visible(text: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(open) = text[at..].find('<').map(|i| at + i) {
+        let Some(close) = text[open..].find('>').map(|i| open + i) else {
+            break;
+        };
+        out.push((at, open));
+        if let Some(bar) = text[open..close].find('|') {
+            out.push((open + bar + 1, close));
+        }
+        at = close + 1;
+    }
+    out.push((at, text.len()));
+    out
+}
+
+/// What demo search matches `text` against: its visible words only.
+fn visible_text(text: &str) -> String {
+    visible(text)
+        .into_iter()
+        .map(|(a, b)| &text[a..b])
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// `text` with every occurrence of each of `words` (ASCII case ignored) in its visible words
+/// between the markers.
 fn marked(text: &str, words: &[&str]) -> String {
     let mut hits: Vec<(usize, usize)> = Vec::new();
-    for (i, _) in text.char_indices() {
-        for w in words.iter().filter(|w| !w.is_empty()) {
-            if text
-                .get(i..i + w.len())
-                .is_some_and(|s| s.eq_ignore_ascii_case(w))
-            {
-                hits.push((i, i + w.len()));
+    for (a, b) in visible(text) {
+        for i in text[a..b].char_indices().map(|(i, _)| a + i) {
+            for w in words.iter().filter(|w| !w.is_empty()) {
+                if i + w.len() <= b
+                    && text
+                        .get(i..i + w.len())
+                        .is_some_and(|s| s.eq_ignore_ascii_case(w))
+                {
+                    hits.push((i, i + w.len()));
+                }
             }
         }
     }
@@ -355,6 +388,22 @@ mod tests {
         assert_eq!(p1.pages, p1.total.div_ceil(20));
         let p2 = search(&index, &pins, "in:#general", 2, chrono_tz::UTC);
         assert!(ts_num(&p1.matches[19].ts) > ts_num(&p2.matches[0].ts));
+    }
+
+    #[test]
+    fn only_visible_words_match_and_highlight() {
+        let raw = "see <https://x.io/deploy|the notes> and <https://x.io/deploy> <@U1>";
+        assert_eq!(marked(raw, &["deploy"]), raw, "an address is not a word");
+        assert!(!visible_text(raw).contains("deploy"));
+        assert_eq!(
+            marked("<https://x.io|deploy notes> deploy", &["deploy"]),
+            "<https://x.io|\u{E000}deploy\u{E001} notes> \u{E000}deploy\u{E001}"
+        );
+        let d = demo();
+        for (m, rec) in all(&d, "deploy") {
+            assert!(visible_text(&rec.text).to_lowercase().contains("deploy"));
+            assert!(m.text.contains('\u{E000}'));
+        }
     }
 
     #[test]

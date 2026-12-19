@@ -307,8 +307,38 @@ pub const TITLE_SEARCH_PAD: f32 = z(8.0);
 /// Derived: the dropdown's corner radius (8 in the plan) and its gap under the field.
 pub const SEARCH_DROPDOWN_RADIUS: f32 = z(8.0);
 pub const SEARCH_DROPDOWN_GAP: f32 = z(4.0);
-/// Derived: a search result row's height estimate for the virtual list.
-pub const SEARCH_ROW_H: f32 = z(78.0);
+/// Derived: the gap between the magnifier and the text in the field.
+pub const SEARCH_FIELD_GAP: f32 = TITLE_SEARCH_PAD - z(2.0);
+/// Derived: a hint row's gap between its parts and its person's avatar tile.
+pub const SEARCH_HINT_GAP: f32 = z(8.0);
+pub const SEARCH_HINT_AVATAR: f32 = z(16.0);
+pub const SEARCH_HINT_AVATAR_RADIUS: f32 = z(3.0);
+/// Derived: the results header's gap, the close button and its glyph.
+pub const SEARCH_HEADER_GAP: f32 = z(10.0);
+pub const SEARCH_CLOSE: f32 = z(28.0);
+pub const SEARCH_CLOSE_RADIUS: f32 = z(6.0);
+pub const SEARCH_CLOSE_ICON: f32 = z(16.0);
+/// Derived: the line under the last result, and the gap in its error and retry parts.
+pub const SEARCH_FOOTER_H: f32 = z(40.0);
+pub const SEARCH_RETRY_PAD_X: f32 = z(8.0);
+pub const SEARCH_RETRY_PAD_Y: f32 = z(2.0);
+pub const SEARCH_RETRY_RADIUS: f32 = z(4.0);
+pub const SEARCH_RETRY_BORDER: f32 = 1.0;
+/// Derived: a result row's padding, the gap between its lines, its where-line, and the gap in it.
+pub const SEARCH_ROW_PAD_TOP: f32 = z(8.0);
+pub const SEARCH_ROW_PAD_BOTTOM: f32 = z(6.0);
+pub const SEARCH_ROW_GAP: f32 = z(4.0);
+pub const SEARCH_PLACE_H: f32 = z(14.0);
+pub const SEARCH_PLACE_GAP: f32 = z(6.0);
+/// Derived: a result row's height estimate for the virtual list: the where-line, the author
+/// line and about a line and a half of text.
+pub const SEARCH_ROW_H: f32 = SEARCH_ROW_PAD_TOP
+    + SEARCH_PLACE_H
+    + SEARCH_ROW_GAP
+    + BODY_LINE_H * 2.5
+    + SEARCH_ROW_PAD_BOTTOM;
+/// Derived: the corner radius of a search hit's tint.
+pub const SEARCH_HIT_RADIUS: f32 = 2.0;
 
 // Emoji picker popover ("Emoji picker popover").
 pub const PICKER_W: f32 = z(288.8);

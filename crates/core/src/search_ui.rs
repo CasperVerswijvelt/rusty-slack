@@ -2,6 +2,7 @@
 //! and the hints under the field while typing.
 
 use crate::jump::{JumpItem, JumpKind, jump_results};
+use crate::media::MediaKey;
 use crate::sync::ViewState;
 
 /// Hints a dropdown lists at most.
@@ -36,6 +37,11 @@ pub struct SearchHint {
     pub detail: String,
     /// The whole field text after the hint is picked.
     pub insert: String,
+    /// Where the caret goes in `insert`: after the hint, before the rest of the field.
+    pub caret: usize,
+    /// A person's picture and, without one, the tile's text; empty for the other hints.
+    pub avatar: Option<MediaKey>,
+    pub tile: String,
 }
 
 impl ViewState {
@@ -80,11 +86,27 @@ fn last_token_start(text: &str) -> usize {
     start
 }
 
-/// The hints for the field holding `text`, for the word being typed (the last one). `items` are
-/// the conversations people and channels are taken from.
-pub fn search_hints(text: &str, items: &[JumpItem]) -> Vec<SearchHint> {
-    let start = last_token_start(text);
-    let (head, token) = text.split_at(start);
+/// Where the word of `text` that starts at `start` ends: before the next space outside quotes.
+fn token_end(text: &str, start: usize) -> usize {
+    let mut open = false;
+    for (i, c) in text[start..].char_indices() {
+        match c {
+            '"' => open = !open,
+            c if c.is_whitespace() && !open => return start + i,
+            _ => {}
+        }
+    }
+    text.len()
+}
+
+/// The hints for the field holding `text` with its caret at byte `caret`, for the word at the
+/// caret. Picking one replaces only that word. `items` are the conversations people and
+/// channels are taken from.
+pub fn search_hints(text: &str, caret: usize, items: &[JumpItem]) -> Vec<SearchHint> {
+    let caret = text.floor_char_boundary(caret.min(text.len()));
+    let start = last_token_start(&text[..caret]);
+    let end = token_end(text, start).max(caret);
+    let (head, token, tail) = (&text[..start], &text[start..end], &text[end..]);
     let mut out = Vec::new();
     if let Some((name, value)) = token.split_once(':') {
         let (neg, name) = match name.strip_prefix('-') {
@@ -108,12 +130,12 @@ pub fn search_hints(text: &str, items: &[JumpItem]) -> Vec<SearchHint> {
                     .iter()
                     .filter(|v| v.starts_with(&value.to_lowercase()))
                 {
-                    out.push(SearchHint {
-                        kind: HintKind::Modifier,
-                        label: format!("has:{v}"),
-                        detail: String::new(),
-                        insert: format!("{head}has:{v} "),
-                    });
+                    out.push(hint(
+                        HintKind::Modifier,
+                        format!("has:{v}"),
+                        "",
+                        format!("{head}has:{v} "),
+                    ));
                 }
             }
             _ => {}
@@ -121,12 +143,12 @@ pub fn search_hints(text: &str, items: &[JumpItem]) -> Vec<SearchHint> {
     } else {
         let lower = token.to_lowercase();
         for (name, detail) in MODIFIERS.iter().filter(|(n, _)| n.starts_with(&lower)) {
-            out.push(SearchHint {
-                kind: HintKind::Modifier,
-                label: (*name).into(),
-                detail: (*detail).into(),
-                insert: format!("{head}{name}"),
-            });
+            out.push(hint(
+                HintKind::Modifier,
+                (*name).into(),
+                detail,
+                format!("{head}{name}"),
+            ));
         }
         if !token.is_empty() {
             people(head, "", "from", token, items, &mut out);
@@ -134,7 +156,29 @@ pub fn search_hints(text: &str, items: &[JumpItem]) -> Vec<SearchHint> {
         }
     }
     out.truncate(HINT_LIMIT);
+    for h in &mut out {
+        h.caret = h.insert.len();
+        // The hint's own trailing space stands in for the one that follows the word.
+        let rest = if h.insert.ends_with(' ') {
+            tail.strip_prefix(' ').unwrap_or(tail)
+        } else {
+            tail
+        };
+        h.insert.push_str(rest);
+    }
     out
+}
+
+fn hint(kind: HintKind, label: String, detail: &str, insert: String) -> SearchHint {
+    SearchHint {
+        kind,
+        label,
+        detail: detail.into(),
+        insert,
+        caret: 0,
+        avatar: None,
+        tile: String::new(),
+    }
 }
 
 /// People (direct messages) matching `value`, as `<modifier>:@name`.
@@ -154,12 +198,15 @@ fn people(
         .collect();
     for r in jump_results(value, &dms, &[], 4) {
         let name = quoted(&r.item.label);
-        out.push(SearchHint {
-            kind: HintKind::Person,
-            label: format!("{neg}{modifier}:@{}", r.item.label),
-            detail: String::new(),
-            insert: format!("{head}{neg}{modifier}:@{name} "),
-        });
+        let mut h = hint(
+            HintKind::Person,
+            format!("{neg}{modifier}:@{}", r.item.label),
+            "",
+            format!("{head}{neg}{modifier}:@{name} "),
+        );
+        h.avatar = r.item.avatar.clone();
+        h.tile = r.item.tile.clone();
+        out.push(h);
     }
 }
 
@@ -172,12 +219,12 @@ fn channels(head: &str, neg: &str, value: &str, items: &[JumpItem], out: &mut Ve
         .cloned()
         .collect();
     for r in jump_results(value, &chans, &[], 4) {
-        out.push(SearchHint {
-            kind: HintKind::Channel,
-            label: format!("{neg}in:#{}", r.item.label),
-            detail: String::new(),
-            insert: format!("{head}{neg}in:#{} ", r.item.label),
-        });
+        out.push(hint(
+            HintKind::Channel,
+            format!("{neg}in:#{}", r.item.label),
+            "",
+            format!("{head}{neg}in:#{} ", r.item.label),
+        ));
     }
 }
 
@@ -185,6 +232,11 @@ fn channels(head: &str, neg: &str, value: &str, items: &[JumpItem], out: &mut Ve
 mod tests {
     use super::*;
     use crate::view::{ChannelKind, ChannelRow, SidebarSection};
+
+    /// The hints with the caret at the end of the field.
+    fn hints(text: &str, items: &[JumpItem]) -> Vec<SearchHint> {
+        search_hints(text, text.len(), items)
+    }
 
     fn row(id: &str, name: &str, kind: ChannelKind) -> ChannelRow {
         ChannelRow {
@@ -230,7 +282,7 @@ mod tests {
 
     #[test]
     fn empty_field_lists_the_modifiers() {
-        let h = search_hints("", &[]);
+        let h = hints("", &[]);
         let labels: Vec<_> = h.iter().map(|h| h.label.as_str()).collect();
         assert_eq!(labels, ["in:", "from:", "before:", "after:", "has:"]);
         assert_eq!(h[1].insert, "from:");
@@ -238,48 +290,65 @@ mod tests {
 
     #[test]
     fn a_modifier_replaces_only_the_last_word() {
-        let h = search_hints("lunch in:#general fr", &[]);
+        let h = hints("lunch in:#general fr", &[]);
         assert_eq!(h.len(), 1);
         assert_eq!(h[0].insert, "lunch in:#general from:");
         // After a space the next word starts empty: all modifiers again, text kept.
-        let h = search_hints("lunch ", &[]);
+        let h = hints("lunch ", &[]);
         assert_eq!(h[0].insert, "lunch in:");
     }
 
     #[test]
     fn from_lists_people_and_in_lists_channels() {
         let items = view("C1").jump_items();
-        let h = search_hints("from:a", &items);
+        let h = hints("from:a", &items);
         assert_eq!(h[0].label, "from:@Ann Lee");
         assert_eq!(h[0].insert, "from:@\"Ann Lee\" ");
         assert!(h.iter().all(|h| h.kind == HintKind::Person));
-        let h = search_hints("x in:ran", &items);
+        let h = hints("x in:ran", &items);
         assert_eq!(h[0].label, "in:#random");
         assert_eq!(h[0].insert, "x in:#random ");
-        let h = search_hints("-from:b", &items);
+        let h = hints("-from:b", &items);
         assert_eq!(h[0].insert, "-from:@bob ");
         // A quoted name with a space still matches.
-        let h = search_hints("from:\"Ann L", &items);
+        let h = hints("from:\"Ann L", &items);
         assert_eq!(h[0].insert, "from:@\"Ann Lee\" ");
     }
 
     #[test]
     fn a_plain_word_offers_people_and_channels() {
         let items = view("C1").jump_items();
-        let h = search_hints("ran", &items);
+        let h = hints("ran", &items);
         assert!(h.iter().any(|h| h.insert == "in:#random "));
-        let h = search_hints("bo", &items);
+        let h = hints("bo", &items);
         assert!(h.iter().any(|h| h.insert == "from:@bob "));
         // Nothing matches: no hints.
-        assert!(search_hints("zzzz", &items).is_empty());
+        assert!(hints("zzzz", &items).is_empty());
     }
 
     #[test]
     fn has_lists_its_values() {
-        let h = search_hints("has:", &[]);
+        let h = hints("has:", &[]);
         assert_eq!(h.len(), 4);
-        let h = search_hints("has:re", &[]);
+        let h = hints("has:re", &[]);
         assert_eq!(h[0].insert, "has:reaction ");
-        assert!(search_hints("before:2024", &[]).is_empty());
+        assert!(hints("before:2024", &[]).is_empty());
+    }
+
+    #[test]
+    fn hints_use_word_at_caret() {
+        // The caret inside the first word: only that word is replaced, the rest stays.
+        let h = search_hints("fr in:#general", 2, &[]);
+        assert_eq!(h.len(), 1);
+        assert_eq!(h[0].insert, "from: in:#general");
+        assert_eq!(h[0].caret, 5);
+        // A caret in the middle of a middle word.
+        let items = view("C1").jump_items();
+        let h = search_hints("x in:ran tail", 7, &items);
+        assert_eq!(h[0].insert, "x in:#random tail");
+        assert_eq!(h[0].caret, "x in:#random ".len());
+        // A caret in a later word does not look at the earlier ones.
+        let h = search_hints("from:bob has:", "from:bob has:".len(), &[]);
+        assert!(h.iter().all(|h| h.label.starts_with("has:")));
     }
 }

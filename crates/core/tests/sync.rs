@@ -2558,6 +2558,13 @@ fn writes_of(f: &Fake) -> Arc<Mutex<Vec<String>>> {
 
 /// Waits until every queued command ran: commands run in order, so once C2 shows the ones
 /// before it were handled (their spawned work may still run).
+/// Like [`settle`] without opening a channel, which would close a search: waits until the core
+/// has been quiet for a moment.
+fn settle_quiet(core: &Core, rx: &Receiver<()>) {
+    core.send(Command::CloseThread);
+    while rx.recv_timeout(Duration::from_millis(100)).is_ok() {}
+}
+
 fn settle(core: &Core, rx: &Receiver<()>) {
     core.send(Command::OpenChannel("C2".into()));
     wait_for(core, rx, |v| v.selected.as_deref() == Some("C2"));
@@ -3554,8 +3561,7 @@ fn search_rows_resolve_channel_author_and_highlights() {
     );
     assert_eq!(r.thread_ts, None);
     // 2023-11-14 22:13:20 UTC in Brussels.
-    assert_eq!(r.time_label, "23:13");
-    assert_eq!(r.date_label, "November 14, 2023");
+    assert_eq!(r.stamp_label, "Nov 14th at 11:13 PM");
     let texts: Vec<_> = r
         .spans
         .iter()
@@ -3607,8 +3613,8 @@ fn newer_search_wins_over_older() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));
     }
-    // The old answer was handled before the next command.
-    settle(&core, &rx);
+    // The old answer was handled by now.
+    settle_quiet(&core, &rx);
     let v = core.view();
     let s = v.search.as_ref().unwrap();
     assert_eq!(s.query, "new");
@@ -3750,6 +3756,15 @@ fn close_search_clears_view() {
     // The late answer was handled before the next command.
     settle(&core, &rx);
     assert!(core.view().search.is_none());
+}
+
+#[test]
+fn open_channel_closes_search() {
+    let (core, rx) = ready(fake(AuthResult::Ok));
+    search(&core, "hello", 1);
+    wait_for(&core, &rx, |v| search_done(v, "hello"));
+    core.send(Command::OpenChannel("C1".into()));
+    wait_for(&core, &rx, |v| v.search.is_none());
 }
 
 /// The ts of message `i` of a [`history_of`] history.
