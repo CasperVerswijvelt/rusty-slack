@@ -25,12 +25,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.shows_signin() {
         return signin::screen(s, &t);
     }
-    main_window(s, &t, dark)
+    main_window(s, &t, dark, cx.window_height())
 }
 
-fn main_window(s: &State, t: &Theme, dark: bool) -> El {
+fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32) -> El {
     let kit = Kit::neutral(dark);
-    let main = search::pane(s, t)
+    let main = new_message::pane(s, t)
+        .or_else(|| search::pane(s, t))
         .or_else(|| views::pane(s, t))
         .unwrap_or_else(|| messages::pane(s, t, composer::view(s, t)));
     let split = SplitView::new(main)
@@ -101,8 +102,9 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
             .chain(form_modal::view(s, t))
             .chain(workspace_menu::popover(s, t))
             .chain(search::dropdown(s, t))
+            .chain(new_message::dropdown(s, t))
             .chain(quick_switcher::modal(s, t))
-            .chain(channel_browser::view(s, t))
+            .chain(channel_browser::view(s, t, window_h))
             .chain(prefs::modal(s, t, dark)),
     )
     .on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))

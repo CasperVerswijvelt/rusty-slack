@@ -17,6 +17,7 @@ mod message_actions;
 mod messages;
 mod modal;
 pub mod motion;
+mod new_message;
 mod prefs;
 mod quick_switcher;
 mod rail;

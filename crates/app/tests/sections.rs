@@ -326,9 +326,8 @@ fn fallback_disables_section_items() {
 }
 
 #[test]
-fn header_opens_workspace_menu_and_compose_is_disabled() {
+fn header_opens_workspace_menu() {
     let mut rt = ready();
-    assert!(info(&rt, "sidebar-compose").unwrap().disabled);
     rt.click("workspace-header");
     settle(&mut rt);
     assert!(has_key(&rt, "workspace-menu"));

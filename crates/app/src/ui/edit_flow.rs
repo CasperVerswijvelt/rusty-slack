@@ -73,6 +73,9 @@ impl State {
         for c in self.composers.values_mut() {
             c.focused = false;
         }
+        if let Some(n) = &mut self.new_msg {
+            n.blur();
+        }
         Some(if thread_focused {
             Pane::Thread
         } else {
@@ -83,6 +86,11 @@ impl State {
     /// Focuses the composer under `pane`'s list.
     pub(super) fn focus_composer(&mut self, pane: Pane) {
         self.msg_focus = None;
+        // The New message pane covers the channel's composer: it takes the focus.
+        if let (Pane::Channel, Some(n)) = (pane, &mut self.new_msg) {
+            n.text.focused = true;
+            return;
+        }
         if let Some(p) = pane_info(&self.view, pane) {
             let id = p.id;
             self.composer_mut(&id).focused = true;

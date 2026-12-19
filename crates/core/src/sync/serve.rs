@@ -361,7 +361,8 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::CreateChannel { .. }
             | Command::CloseCreateChannel
             | Command::PeopleSearch { .. }
-            | Command::OpenDm { .. } => channels::handle(&ctx, cmd),
+            | Command::OpenDm { .. }
+            | Command::OpenDmAndSend { .. } => channels::handle(&ctx, cmd),
             // A sync already running runs once more, refetching then (#25).
             Command::Refresh => {
                 ctx.refetch_again.store(true, Ordering::SeqCst);
@@ -392,26 +393,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 thread_ts,
                 text,
                 broadcast,
-            } => {
-                let Some(text) = encode_outgoing(&text) else {
-                    continue;
-                };
-                let draft = ctx
-                    .drafts
-                    .lock()
-                    .unwrap()
-                    .generation(&composer_key(&channel, thread_ts.as_deref()));
-                let id = ctx.model.lock().unwrap().add_local(
-                    channel,
-                    thread_ts,
-                    text,
-                    broadcast,
-                    now_ts(),
-                    draft,
-                );
-                ctx.publish();
-                tokio::spawn(post(ctx.clone(), id));
-            }
+            } => send_text(&ctx, channel, thread_ts, &text, broadcast),
             Command::RetrySend { local_id } => {
                 let retry = ctx
                     .model
@@ -541,6 +523,32 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             }
         }
     }
+}
+
+/// [`Command::Send`] of a conversation this sidebar has: the local message shows at once and
+/// posts in the background. Blank text is ignored.
+pub(super) fn send_text<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    thread_ts: Option<String>,
+    text: &str,
+    broadcast: bool,
+) {
+    let Some(text) = encode_outgoing(text) else {
+        return;
+    };
+    let draft = ctx
+        .drafts
+        .lock()
+        .unwrap()
+        .generation(&composer_key(&channel, thread_ts.as_deref()));
+    let id =
+        ctx.model
+            .lock()
+            .unwrap()
+            .add_local(channel, thread_ts, text, broadcast, now_ts(), draft);
+    ctx.publish();
+    tokio::spawn(post(ctx.clone(), id));
 }
 
 /// [`Command::OpenChannel`]: records and opens `id`; false when this sidebar lacks it.

@@ -19,6 +19,9 @@ use rune::{
 };
 use std::sync::Arc;
 
+/// The field's inset on both sides: the "#" and the counter sit this far in.
+const FIELD_INSET: f32 = 12.0;
+
 /// Key of the text field: focused on open.
 pub(super) const INPUT_KEY: &str = "form-input";
 
@@ -37,6 +40,10 @@ pub(super) struct Spec {
     pub initial: String,
     /// Rewrites the text as it is typed (a channel name shows as Slack will take it).
     pub live: Option<fn(&str) -> String>,
+    /// A grey "#" before the text (a channel name).
+    pub hash: bool,
+    /// A characters-left counter at the field's right end, counting down from this many.
+    pub max_chars: Option<usize>,
 }
 
 /// What submit does: gets the trimmed text and the toggle.
@@ -180,10 +187,15 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             false
         })
         .on_submit(|s: &mut State, tx: &mut Tx| s.submit_form(tx));
+    let left = f
+        .spec
+        .max_chars
+        .map(|max| max as i64 - f.field.text.chars().count() as i64);
     let boxed = row()
         .w_full()
         .h(z(34.0))
-        .px(z(10.0))
+        .px(FIELD_INSET)
+        .gap(z(4.0))
         .radius(MODAL_BUTTON_RADIUS)
         .border(
             if f.error.is_some() { 1.0 } else { z(0.8) },
@@ -194,7 +206,18 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             },
         )
         .center_y()
-        .child(field);
+        .children(f.spec.hash.then(|| {
+            text("#")
+                .font(TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
+                .color(t.text_tertiary)
+        }))
+        .child(field)
+        .children(left.map(|n| {
+            text(n.to_string())
+                .key("form-counter")
+                .font(TextStyle::new(SECONDARY_FONT + z(1.0), 400.0))
+                .color(if n < 0 { t.danger } else { t.text_tertiary })
+        }));
     let mut body = col().w_full().gap(z(6.0)).child(label).child(boxed);
     if let Some(err) = &f.error {
         body = body.child(

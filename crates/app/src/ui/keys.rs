@@ -135,6 +135,11 @@ pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return s.focus_search(false);
     } else if ev.is_command('k') && !m.shift {
         s.open_switcher(tx);
+    } else if ev.is_command('n') && !m.shift {
+        if s.modal_open() {
+            return false;
+        }
+        s.open_new_message(tx);
     } else if ev.is_command('l') && m.shift {
         if s.modal_open() {
             return false;

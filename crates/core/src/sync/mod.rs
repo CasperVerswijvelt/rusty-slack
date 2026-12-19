@@ -337,6 +337,12 @@ pub enum Command {
     OpenDm {
         users: Vec<String>,
     },
+    /// As [`Command::OpenDm`], then sends `text` to the opened conversation (blank text sends
+    /// nothing). The new message pane's Send.
+    OpenDmAndSend {
+        users: Vec<String>,
+        text: String,
+    },
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, then acknowledges the ticket.
     /// Only the core can make a ticket.
     #[doc(hidden)]

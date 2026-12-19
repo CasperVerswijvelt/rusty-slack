@@ -10,6 +10,8 @@ use support::step;
 
 #[path = "scenes/channels.rs"]
 mod channels;
+#[path = "scenes/new_message.rs"]
+mod new_message;
 mod support;
 
 type Scene = fn(&mut Runtime<State>);
@@ -99,6 +101,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("create-channel", channels::create_channel),
     ("create-channel-error", channels::create_channel_error),
     ("sidebar-add-channels-menu", channels::add_channels_menu),
+    ("new-message", new_message::new_message),
+    ("new-message-chips", new_message::new_message_chips),
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
@@ -181,6 +185,8 @@ const WHOLE_WINDOW: &[&str] = &[
     "create-channel",
     "create-channel-error",
     "sidebar-add-channels-menu",
+    "new-message",
+    "new-message-chips",
 ];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {

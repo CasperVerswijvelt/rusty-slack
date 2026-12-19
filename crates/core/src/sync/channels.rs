@@ -2,7 +2,7 @@
 //! and opened DMs insert the conversation before opening it; the realtime `Joined` and `Left`
 //! events that follow change nothing more.
 
-use super::serve::{open_recorded, sync_fresh, user_message};
+use super::serve::{open_recorded, send_text, sync_fresh, user_message};
 use super::{Command, Ctx, SyncError, conv_record, fetch_users};
 use crate::channels::{
     CreateChannelState, NameError, match_people, normalize_channel_name, validate_channel_name,
@@ -38,7 +38,8 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             ctx.publish();
         }
         Command::PeopleSearch { query } => people(ctx, &query),
-        Command::OpenDm { users } => open_dm(ctx, users),
+        Command::OpenDm { users } => open_dm(ctx, users, None),
+        Command::OpenDmAndSend { users, text } => open_dm(ctx, users, Some(text)),
         _ => {}
     }
 }
@@ -341,8 +342,9 @@ fn people<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, query: &str) {
 }
 
 /// Opens the DM with one person, or the group DM with 2 to [`MPIM_MAX`]: a DM the sidebar
-/// shows opens at once; others go through `conversations.open` and are added when new.
-fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>) {
+/// shows opens at once; others go through `conversations.open` and are added when new. With
+/// `text`, it is sent to the opened conversation.
+fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>, text: Option<String>) {
     let mut seen = BTreeSet::new();
     let users: Vec<String> = users
         .into_iter()
@@ -384,7 +386,10 @@ fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>) {
             .map(|c| c.id.clone())
     };
     if let Some(id) = shown {
-        open_recorded(ctx, id);
+        open_recorded(ctx, id.clone());
+        if let Some(text) = text {
+            send_text(ctx, id, None, &text, false);
+        }
         return;
     }
     ctx.publish();
@@ -409,7 +414,10 @@ fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>) {
         if added {
             insert_dm(&ctx, &id, &users);
         }
-        open_recorded(&ctx, id);
+        open_recorded(&ctx, id.clone());
+        if let Some(text) = text {
+            send_text(&ctx, id, None, &text, false);
+        }
         if added {
             load_users(&ctx, users).await;
         }

@@ -5,6 +5,10 @@ use super::*;
 impl State {
     /// Sends `cmd` to `Core`.
     pub(super) fn command(&mut self, cmd: Command) {
+        // Something else is about to fill the message area: the New message pane makes way.
+        if new_message::replaces_pane(&cmd) {
+            self.close_new_message();
+        }
         if let Some(w) = self.ws() {
             w.core.send(cmd.clone());
         }

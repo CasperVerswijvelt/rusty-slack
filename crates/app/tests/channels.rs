@@ -133,6 +133,43 @@ fn browser_join_button_and_arrows() {
     );
 }
 
+/// The browser's one highlighted row (its Join or Leave button shows): hovering a row takes it
+/// from the keyboard selection, and an arrow takes it back from the pointer. A reproduced bug:
+/// both rows used to show highlighted.
+#[test]
+fn browser_hover_moves_selection() {
+    let mut rt = ready();
+    open_browser(&mut rt);
+    let ids: Vec<String> = rt
+        .state
+        .view_state()
+        .browser
+        .as_ref()
+        .unwrap()
+        .rows
+        .iter()
+        .map(|r| r.id.clone())
+        .collect();
+    let shown = |rt: &Runtime<State>| -> Vec<usize> {
+        let button = |id: &str| {
+            ["join", "leave"]
+                .iter()
+                .find_map(|k| info(rt, &format!("browse-{k}-{id}")))
+        };
+        (0..ids.len())
+            .filter(|i| button(&ids[*i]).is_some_and(|b| b.opacity > 0.5))
+            .collect()
+    };
+    assert_eq!(shown(&rt), [0], "the first row starts selected");
+    let (x, y) = centre(&rt, &format!("browse-{}", ids[2]));
+    rt.pointer_move(x, y);
+    settle(&mut rt);
+    assert_eq!(shown(&rt), [2], "the hover took the selection");
+    press(&mut rt, Key::Down, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(shown(&rt), [3], "an arrow moves on from the hovered row");
+}
+
 #[test]
 fn browser_esc_closes() {
     let mut rt = ready();

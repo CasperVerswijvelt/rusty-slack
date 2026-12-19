@@ -254,6 +254,18 @@ Taken while Casper was away, one heading per task of the backlog phase.
 - Phase 5 · Files rows show a type icon, no image thumbnails · alt: thumbnails through the media cache · cost: a media fetch per row
 - Phase 5 · Files opens in the message pane next to the Home sidebar · alt: its own sidebar column (All files, Canvases...) as Slack · cost: a side list like Later
 
+### New message and browser fixes (T12b)
+
+- Phase 5 · Create channel uses a Make private checkbox · alt: Slack's switch or its multi-step Public/Private radio flow · cost: a switch component
+- Phase 5 · The New message pane is not a modal: Cmd+K and the browser open over it. It closes on Esc, on Send, when the open conversation changes and when a command shows something else (OpenChannel, a view, a search, a jump, Back or Forward); the draft text and chips are dropped, also when the open then fails (a toast) · alt: keep a draft per pane · cost: a stored draft and a rule for when it clears.
+- Phase 5 · Send is core's `OpenDmAndSend { users, text }` (open, then send); the pane closes at once, so the old conversation shows until the DM opens · alt: keep the pane until `selected` changes · cost: a pending state and a rule for an already open DM.
+- Phase 5 · Send is disabled without a chip. Enter in the To field picks the highlighted person, or with an empty query and chips opens the conversation (and sends the text, if any); a query with no match does nothing · alt: Enter opens at once · cost: none.
+- Phase 5 · At 8 people the dropdown stops listing and Enter adds no more (Slack's group DM limit) · alt: a message under the field · cost: a line of copy.
+- Phase 5 · The emoji button of the New message composer is disabled (the picker inserts into a conversation's composer); the formatting strip is drawn disabled as everywhere · alt: route the picker to the pane's text · cost: a picker target.
+- Phase 5 · The To field hint says what D13 allows: only people you have talked to before are found · alt: Slack's own copy, not recorded here · cost: none.
+- Phase 5 · A hovered browser row takes the selection with an instant fill swap (no fade between rows); the Join or Leave button fades in over SHORT · alt: a fading fill under every row · cost: a layer per row.
+- Phase 5 · The browser is `min(window height - 96, 720)` tall whatever the number of rows, its list filling the rest · alt: height by content · cost: a measured list.
+
 ## Live check (deferred phase-close check)
 
 Try these with your real account, on your Mac:

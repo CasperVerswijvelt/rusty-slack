@@ -1,0 +1,465 @@
+//! New message (Cmd+N, the sidebar compose icon): Slack's "New message" view in the message
+//! area. A "To:" field takes people as chips, a dropdown lists the people `slack-core` found
+//! (`Command::PeopleSearch`, known users only: D13), and the normal composer sits below. Sending
+//! hands core the people and the text (`OpenDmAndSend`): it opens the DM or group DM, then
+//! sends. The pane closes on send, on Esc, and when anything else opens.
+
+use super::{State, avatar, clickable::clickable, composer, icons, switcher::appear_now, theme::*};
+use rune::{
+    El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, text,
+    text_input,
+};
+use rune_kit::{FloatingPlacement, Placement};
+use slack_core::{Command, PersonRow, initial};
+
+/// Key of the To field's text input: focused on open.
+pub(super) const TO_KEY: &str = "new-message-to";
+/// Key of the To box, which the dropdown hangs under.
+const BOX_KEY: &str = "new-message-box";
+/// The most people in a group DM besides you (`conversations.open`).
+pub(super) const MAX_PEOPLE: usize = 8;
+
+const TITLE: &str = "New message";
+const HINT_TITLE: &str = "Start a conversation";
+const HINT: &str = "Type a name to find people you've talked to before. People you've never \
+                    talked to can't be found here yet.";
+
+const ROW_H: f32 = 44.0;
+const CHIP_H: f32 = 24.0;
+const DROPDOWN_W: f32 = 380.0;
+const AVATAR: f32 = 28.0;
+
+/// One picked person.
+struct Chip {
+    id: String,
+    name: String,
+}
+
+/// The open pane.
+pub(super) struct NewMessage {
+    to: TextEdit,
+    chips: Vec<Chip>,
+    /// The highlighted row of the dropdown.
+    selected: usize,
+    /// The composer's text: dropped when the pane closes.
+    pub(super) text: TextEdit,
+}
+
+impl NewMessage {
+    pub(super) fn blur(&mut self) {
+        self.to.focused = false;
+        self.text.focused = false;
+    }
+
+    /// Whether Send works: someone to send to.
+    pub(super) fn has_people(&self) -> bool {
+        !self.chips.is_empty()
+    }
+}
+
+/// Commands that show something else in the message area: the pane makes way.
+pub(super) fn replaces_pane(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::OpenChannel(_)
+            | Command::OpenView(_)
+            | Command::Search { .. }
+            | Command::JumpToMessage { .. }
+            | Command::OpenThreadFromView { .. }
+            | Command::OpenSavedItem { .. }
+            | Command::OpenActivityItem { .. }
+            | Command::Back
+            | Command::Forward
+    )
+}
+
+impl State {
+    /// Cmd+N and the compose icon: opens the pane with the To field focused. Not over a modal.
+    pub(super) fn open_new_message(&mut self, tx: &mut Tx) {
+        if self.shows_signin() || self.modal_open() {
+            return;
+        }
+        if self.new_msg.is_none() {
+            self.menu = None;
+            self.picker = None;
+            self.msg_focus = None;
+            for c in self.composers.values_mut() {
+                c.focused = false;
+            }
+            self.new_msg = Some(NewMessage {
+                to: TextEdit::default(),
+                chips: Vec::new(),
+                selected: 0,
+                text: TextEdit::default(),
+            });
+        }
+        tx.focus(TO_KEY, true);
+    }
+
+    /// Closes the pane, its draft dropped; the open conversation's composer gets the focus.
+    pub(super) fn close_new_message(&mut self) {
+        if self.new_msg.take().is_some() {
+            self.focus_composer(super::Pane::Channel);
+        }
+    }
+
+    /// The people the dropdown lists: core's matches for the typed query, minus the chips.
+    fn person_rows(&self) -> Vec<&PersonRow> {
+        let Some(n) = self.new_msg.as_ref() else {
+            return Vec::new();
+        };
+        if n.to.text.trim().is_empty() || n.chips.len() >= MAX_PEOPLE {
+            return Vec::new();
+        }
+        self.view
+            .people
+            .iter()
+            .filter(|p| !n.chips.iter().any(|c| c.id == p.id))
+            .collect()
+    }
+
+    /// The To text changed: asks core for the matches, the first one highlighted.
+    fn field_changed(&mut self) {
+        let Some(n) = &mut self.new_msg else {
+            return;
+        };
+        n.selected = 0;
+        let query = n.to.text.clone();
+        self.command(Command::PeopleSearch { query });
+    }
+
+    /// Up or Down in the dropdown, wrapping.
+    fn field_move(&mut self, down: bool) {
+        let count = self.person_rows().len();
+        if let (Some(n), true) = (&mut self.new_msg, count > 0) {
+            let at = n.selected.min(count - 1);
+            n.selected = if down {
+                (at + 1) % count
+            } else {
+                (at + count - 1) % count
+            };
+        }
+    }
+
+    /// Makes a chip of `person` and empties the query.
+    fn add_chip(&mut self, person: &PersonRow) {
+        let Some(n) = &mut self.new_msg else {
+            return;
+        };
+        if n.chips.len() >= MAX_PEOPLE || n.chips.iter().any(|c| c.id == person.id) {
+            return;
+        }
+        n.chips.push(Chip {
+            id: person.id.clone(),
+            name: person.name.clone(),
+        });
+        n.to.clear();
+        n.selected = 0;
+        self.command(Command::PeopleSearch {
+            query: String::new(),
+        });
+    }
+
+    fn remove_chip(&mut self, id: &str) {
+        if let Some(n) = &mut self.new_msg {
+            n.chips.retain(|c| c.id != id);
+        }
+    }
+
+    /// Enter in the To field: picks the highlighted person, else opens the conversation.
+    fn field_enter(&mut self, tx: &mut Tx) {
+        let rows = self.person_rows();
+        let pick = self
+            .new_msg
+            .as_ref()
+            .and_then(|n| rows.get(n.selected.min(rows.len().saturating_sub(1))))
+            .map(|p| (*p).clone());
+        match pick {
+            Some(p) => self.add_chip(&p),
+            // A query with no match does nothing.
+            None if self
+                .new_msg
+                .as_ref()
+                .is_some_and(|n| n.to.text.trim().is_empty()) =>
+            {
+                self.new_message_send(tx)
+            }
+            None => {}
+        }
+    }
+
+    /// Send, or Enter on the chips alone: core opens the DM (a group DM for several people) and
+    /// sends the text there. The pane closes at once.
+    pub(super) fn new_message_send(&mut self, _tx: &mut Tx) {
+        let Some(n) = &self.new_msg else {
+            return;
+        };
+        if n.chips.is_empty() {
+            return;
+        }
+        let users: Vec<String> = n.chips.iter().map(|c| c.id.clone()).collect();
+        let text = n.text.text.clone();
+        self.close_new_message();
+        if slack_core::encode_outgoing(&text).is_some() {
+            self.command(Command::OpenDmAndSend { users, text });
+        } else {
+            self.command(Command::OpenDm { users });
+        }
+    }
+
+    /// The people chipped, for tests.
+    #[cfg(feature = "test-support")]
+    pub fn new_message_people(&self) -> Option<Vec<String>> {
+        let n = self.new_msg.as_ref()?;
+        Some(n.chips.iter().map(|c| c.id.clone()).collect())
+    }
+}
+
+/// The pane, in place of the conversation; `None` while it is closed.
+pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
+    let n = s.new_msg.as_ref()?;
+    let header = row()
+        .key("new-message-header")
+        .w_full()
+        .h(CHANNEL_HEADER_H)
+        .center_y()
+        .pl(CHANNEL_TITLE_INSET)
+        .child(
+            text(TITLE)
+                .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))
+                .color(t.text_strong),
+        );
+    let chips = n.chips.iter().map(|c| chip(c, t));
+    let field = text_input(&n.to, TextStyle::new(BODY_FONT, 400.0))
+        .key(TO_KEY)
+        .min_w(z(140.0))
+        .grow(1.0)
+        .color(t.text_body)
+        .placeholder(
+            if n.chips.is_empty() {
+                "Search for a person"
+            } else {
+                ""
+            },
+            t.text_tertiary,
+        )
+        .no_focus_ring()
+        .label("To")
+        .on_edit_opt(edit_access_opt(|s: &mut State| {
+            s.new_msg.as_mut().map(|n| &mut n.to)
+        }))
+        .on_input_change(|s: &mut State, _: &mut Tx| s.field_changed())
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+            if ev.mods != Mods::NONE {
+                return false;
+            }
+            match ev.key {
+                Key::Down => s.field_move(true),
+                Key::Up => s.field_move(false),
+                Key::Escape => s.close_new_message(),
+                Key::Backspace if s.new_msg.as_ref().is_some_and(|n| n.to.text.is_empty()) => {
+                    let last = s.new_msg.as_ref().and_then(|n| n.chips.last());
+                    let id = last.map(|c| c.id.clone());
+                    if let Some(id) = id {
+                        s.remove_chip(&id);
+                    }
+                }
+                _ => return false,
+            }
+            true
+        })
+        .on_submit(|s: &mut State, tx: &mut Tx| s.field_enter(tx));
+    let to = row()
+        .key(BOX_KEY)
+        .w_full()
+        .min_h(ROW_H)
+        .px(CHANNEL_TITLE_INSET)
+        .py(z(8.0))
+        .gap(z(8.0))
+        .items_start()
+        .child(
+            row().h(CHIP_H).center_y().child(
+                text("To:")
+                    .font(TextStyle::new(BODY_FONT, 700.0))
+                    .color(t.text_strong),
+            ),
+        )
+        .child(
+            row()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(z(6.0))
+                .flex_wrap()
+                .items_start()
+                .children(chips)
+                .child(row().h(CHIP_H).grow(1.0).center_y().child(field)),
+        );
+    let hint = (n.chips.is_empty() && n.to.text.is_empty()).then(|| {
+        col()
+            .key("new-message-hint")
+            .w_full()
+            .pt(z(56.0))
+            .gap(z(6.0))
+            .items_center()
+            .child(
+                text(HINT_TITLE)
+                    .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))
+                    .color(t.text_strong),
+            )
+            .child(
+                text(HINT)
+                    .w(z(420.0))
+                    .font(TextStyle::new(BODY_FONT, 400.0))
+                    .color(t.text_secondary)
+                    .wrap(),
+            )
+    });
+    Some(
+        col()
+            .key("pane")
+            .w_full()
+            .h_full()
+            .fill(t.pane_bg)
+            .child(header)
+            .child(el().w_full().h(HAIRLINE).fill(t.divider))
+            .child(to)
+            .child(el().w_full().h(HAIRLINE).fill(t.divider))
+            .child(
+                col()
+                    .key("new-message-body")
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .children(hint),
+            )
+            .children(composer::new_message_view(s, t)),
+    )
+}
+
+/// A picked person: name and a remove button.
+fn chip(c: &Chip, t: &Theme) -> El {
+    let id = c.id.clone();
+    row()
+        .key(format!("new-chip-{}", c.id))
+        .h(CHIP_H)
+        .pl(z(10.0))
+        .pr(z(4.0))
+        .gap(z(4.0))
+        .radius(CHIP_H / 2.0)
+        .fill(t.tile_bg)
+        .center_y()
+        .child(
+            text(c.name.clone())
+                .font(TextStyle::new(BODY_FONT, 600.0))
+                .color(t.text_strong),
+        )
+        .child(
+            clickable(
+                row()
+                    .key(format!("new-chip-remove-{}", c.id))
+                    .role("button")
+                    .label(format!("Remove {}", c.name))
+                    .size(z(16.0), z(16.0))
+                    .radius(z(8.0))
+                    .center()
+                    .child(icon(&icons::CLOSE, z(9.0)).color(t.text_secondary)),
+                t.hover_pane,
+                Some(move |s: &mut State| s.remove_chip(&id)),
+            )
+            // The field keeps the focus.
+            .focusable(false),
+        )
+}
+
+/// The people under the To field, while a query has matches.
+pub(super) fn dropdown(s: &State, t: &Theme) -> Option<El> {
+    let rows = s.person_rows();
+    if rows.is_empty() {
+        return None;
+    }
+    let selected = s
+        .new_msg
+        .as_ref()
+        .map_or(0, |n| n.selected.min(rows.len() - 1));
+    let mut surface = col()
+        .key("new-message-dropdown")
+        .role("listbox")
+        .label("People")
+        .w(DROPDOWN_W)
+        .padding(MENU_PAD)
+        .radius(SEARCH_DROPDOWN_RADIUS)
+        .fill(t.popup_bg)
+        .border(TOOLBAR_RING, t.popup_ring)
+        .shadow(6.0, 18.0, t.modal_shadow);
+    for (i, p) in rows.into_iter().enumerate() {
+        surface = surface.child(person_row(s, p, i == selected, t));
+    }
+    let placed = FloatingPlacement::new(Placement::BottomStart)
+        .gap(SEARCH_DROPDOWN_GAP)
+        .apply(surface, BOX_KEY);
+    Some(appear_now(placed))
+}
+
+fn person_row(s: &State, p: &PersonRow, selected: bool, t: &Theme) -> El {
+    let tile = avatar::tile(
+        s,
+        p.avatar.as_ref(),
+        initial(&p.name),
+        AVATAR,
+        z(4.0),
+        SECONDARY_FONT,
+        (t.badge_text, t.badge_bg),
+    );
+    let dot = avatar::Dot {
+        size: PRESENCE_DOT_LARGE,
+        ring: 0.0,
+        ring_color: t.popup_bg,
+        away_ink: t.text_secondary,
+    };
+    let mut line = row()
+        .key(format!("new-person-{}", p.id))
+        .role("option")
+        .label(p.name.clone())
+        .w_full()
+        .h(z(36.0))
+        .px(MENU_ITEM_PAD_X)
+        .gap(z(10.0))
+        .radius(MENU_ITEM_RADIUS)
+        .center_y()
+        .child(avatar::with_presence(
+            &format!("new-person-{}", p.id),
+            tile,
+            AVATAR,
+            p.presence,
+            dot,
+            t,
+        ))
+        .child(
+            text(p.name.clone())
+                .font(TextStyle::new(SIDEBAR_FONT, 700.0))
+                .color(t.text_strong),
+        );
+    if !p.real_name.is_empty() && p.real_name != p.name {
+        line = line.child(
+            text(p.real_name.clone())
+                .font(TextStyle::new(SIDEBAR_FONT, 400.0))
+                .color(t.text_tertiary)
+                .truncate(),
+        );
+    }
+    if selected {
+        line = line.fill(t.hover_pane);
+    }
+    let person = p.clone();
+    // Not focusable: a press must not take the focus from the field.
+    clickable(
+        line,
+        if selected {
+            rune::Color::TRANSPARENT
+        } else {
+            t.hover_pane
+        },
+        Some(move |s: &mut State| s.add_chip(&person)),
+    )
+    .focusable(false)
+}

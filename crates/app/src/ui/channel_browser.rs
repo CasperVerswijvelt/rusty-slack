@@ -22,7 +22,7 @@ use rune::{
     icon, row, spacer, text, text_input,
 };
 use rune_kit::Placement;
-use slack_core::{BrowserRow, Command, live_channel_name};
+use slack_core::{BrowserRow, CHANNEL_NAME_MAX, Command, live_channel_name};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -31,8 +31,12 @@ pub(super) const INPUT_KEY: &str = "browser-input";
 
 // Derived, in plain points like the quick switcher (Slack's browser was not measured).
 const W: f32 = 640.0;
-const TOP: f32 = 72.0;
-const LIST_H: f32 = 380.0;
+const TOP: f32 = 48.0;
+/// The modal is as tall as the window less this, up to `MAX_H`.
+const WINDOW_GAP: f32 = 96.0;
+const MAX_H: f32 = 720.0;
+/// Space under the last row, so it does not touch the modal's edge.
+const LIST_PAD_B: f32 = 12.0;
 const ROW_H: f32 = 56.0;
 const PAD: f32 = 20.0;
 const FIELD_H: f32 = 34.0;
@@ -101,6 +105,13 @@ impl State {
         }
     }
 
+    /// The pointer entered row `i`: it takes the selection from the keyboard.
+    fn browser_hover(&mut self, i: usize) {
+        if let Some(b) = &mut self.browser {
+            b.selected = i;
+        }
+    }
+
     fn browser_rows(&self) -> &[BrowserRow] {
         self.view.browser.as_ref().map_or(&[], |b| &b.rows)
     }
@@ -165,6 +176,8 @@ impl State {
             toggle: Some("Make private".into()),
             toggle_note: Some("Only specific people can view and join".into()),
             live: Some(live_channel_name),
+            hash: true,
+            max_chars: Some(CHANNEL_NAME_MAX),
             ..Spec::default()
         };
         let submit: form_modal::Submit = Arc::new(|s, _, name, private| {
@@ -223,7 +236,7 @@ impl State {
 pub(super) const ADD_CHANNELS_KEY: &str = "add-channels";
 
 /// The modal and its scrim, while open.
-pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
+pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
     let b = s.browser.as_ref()?;
     let title = row()
         .w_full()
@@ -307,21 +320,23 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         Some(_) if !rows.is_empty() => col().w_full().children(
             rows.iter()
                 .enumerate()
-                .map(|(i, r)| channel_row(r, i == selected.min(rows.len() - 1), t)),
+                .map(|(i, r)| channel_row(i, r, i == selected.min(rows.len() - 1), t)),
         ),
         _ => placeholders(t),
     };
     let list = col()
         .key("browser-list")
         .w_full()
-        .h(LIST_H)
+        .grow(1.0)
+        .min_h(0.0)
         .scroll(ScrollSpec::default())
-        .child(list);
+        .child(col().w_full().pb(LIST_PAD_B).child(list));
     let mut surface = col()
         .key("channel-browser")
         .role("dialog")
         .label("Channels")
         .w(W)
+        .h((window_h - WINDOW_GAP).min(MAX_H))
         .radius(MODAL_RADIUS)
         .fill(t.pane_bg)
         .border(z(0.8), t.popup_ring)
@@ -368,7 +383,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     Some(appear_now(layer))
 }
 
-fn channel_row(r: &BrowserRow, selected: bool, t: &Theme) -> El {
+fn channel_row(i: usize, r: &BrowserRow, selected: bool, t: &Theme) -> El {
     let glyph = if r.private {
         icon(&icons::LOCK, 14.0).color(t.text_strong)
     } else {
@@ -376,40 +391,45 @@ fn channel_row(r: &BrowserRow, selected: bool, t: &Theme) -> El {
             .font(TextStyle::new(ROW_FONT, 400.0))
             .color(t.text_strong)
     };
-    let mut head = row().gap(z(6.0)).center_y().child(glyph).child(
+    let head = row().gap(z(6.0)).center_y().child(glyph).child(
         text(r.name.clone())
             .font(TextStyle::new(ROW_FONT, 700.0))
             .color(t.text_strong)
             .truncate(),
     );
-    if r.joined {
-        head = head.child(
-            row()
-                .key(format!("browse-joined-{}", r.id))
-                .gap(z(3.0))
-                .center_y()
-                .pl(z(6.0))
-                .child(icon(&icons::CHECK, 11.0).color(t.primary_bg))
-                .child(
-                    text("Joined")
-                        .font(TextStyle::new(META_FONT - 1.0, 400.0))
-                        .color(t.primary_bg),
-                ),
-        );
-    }
+    // Second line: "✓ Joined · 64 members · topic", the joined mark first and green.
     let meta = [r.members.as_str(), r.topic.as_str()]
         .into_iter()
         .filter(|p| !p.is_empty())
         .collect::<Vec<_>>()
         .join(" \u{b7} ");
-    let mut info = col().grow(1.0).min_w(0.0).gap(z(3.0)).child(head);
+    let meta_font = TextStyle::new(META_FONT, 400.0);
+    let mut second = row().min_w(0.0).gap(z(3.0)).center_y();
+    if r.joined {
+        second = second
+            .child(
+                row()
+                    .key(format!("browse-joined-{}", r.id))
+                    .gap(z(3.0))
+                    .center_y()
+                    .child(icon(&icons::CHECK, 11.0).color(t.primary_bg))
+                    .child(text("Joined").font(meta_font).color(t.primary_bg)),
+            )
+            .children(
+                (!meta.is_empty()).then(|| text("\u{b7}").font(meta_font).color(t.text_secondary)),
+            );
+    }
     if !meta.is_empty() {
-        info = info.child(
-            text(meta)
-                .font(TextStyle::new(META_FONT, 400.0))
+        second = second.child(
+            text(meta.clone())
+                .font(meta_font)
                 .color(t.text_secondary)
                 .truncate(),
         );
+    }
+    let mut info = col().grow(1.0).min_w(0.0).gap(z(3.0)).child(head);
+    if r.joined || !meta.is_empty() {
+        info = info.child(second);
     }
     let id = r.id.clone();
     let button = if r.joined {
@@ -441,20 +461,13 @@ fn channel_row(r: &BrowserRow, selected: bool, t: &Theme) -> El {
             },
         )
     };
-    // The button shows on hover and on the keyboard selection.
-    let button = if selected {
-        row().child(button)
-    } else {
-        row()
-            .group_opacity(0.0, 1.0)
-            .group_motion(
-                Motion::fade(Motion::INSTANT, Duration::ZERO),
-                Motion::fade(Motion::SHORT, Duration::ZERO),
-            )
-            .child(button)
-    };
+    // One highlighted row, by keyboard or pointer: only it shows its button. The others keep
+    // the slot (the text wraps the same on every row) and fade it in when they get the row.
+    let button = row()
+        .opacity(if selected { 1.0 } else { 0.0 })
+        .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO))
+        .child(button);
     let mut line = row()
-        .hover_group_pointer()
         .key(format!("browse-{}", r.id))
         .role("button")
         .label(r.name.clone())
@@ -465,16 +478,19 @@ fn channel_row(r: &BrowserRow, selected: bool, t: &Theme) -> El {
         .radius(MODAL_BUTTON_RADIUS)
         .center_y()
         .child(info)
-        .child(button);
-    let hover = if selected {
+        .child(button)
+        .on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
+            if inside {
+                s.browser_hover(i);
+            }
+        });
+    if selected {
         line = line.fill(t.hover_pane);
-        Color::TRANSPARENT
-    } else {
-        t.hover_pane
-    };
+    }
+    // The hover tint is the selection's fill: the pointer moves the selection.
     clickable(
         line,
-        hover,
+        Color::TRANSPARENT,
         Some(move |s: &mut State| {
             s.command(Command::Join {
                 channel: id.clone(),

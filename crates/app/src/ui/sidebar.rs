@@ -2,11 +2,7 @@
 //! side list (DMs, Activity; D21) in their place. The swap is instant.
 
 use super::{
-    State, avatar,
-    channel_browser::ADD_CHANNELS_KEY,
-    clickable::{DISABLED, clickable},
-    icons,
-    motion::Motion,
+    State, avatar, channel_browser::ADD_CHANNELS_KEY, clickable::clickable, icons, motion::Motion,
     theme::*,
 };
 use rune::{
@@ -39,8 +35,7 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
         .h_full()
 }
 
-/// The workspace name with its chevron (opens the workspace menu) and the compose icon. Compose
-/// is Cmd+N (T12b): disabled until then.
+/// The workspace name with its chevron (opens the workspace menu) and the compose icon (Cmd+N).
 fn header(s: &State, t: &Theme) -> El {
     let v = s.view_state();
     let name = row()
@@ -76,7 +71,7 @@ fn header(s: &State, t: &Theme) -> El {
             .center()
             .child(icon(&icons::COMPOSE, COMPOSE_ICON_SIZE).color(t.sidebar_text_unread)),
         t.hover_sidebar,
-        DISABLED,
+        Some(|s: &mut State, tx: &mut Tx| s.open_new_message(tx)),
     );
     row()
         .key("sidebar-header")

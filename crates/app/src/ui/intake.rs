@@ -28,6 +28,7 @@ impl State {
             self.browser = None;
         }
         if view.selected != self.view.selected {
+            self.new_msg = None;
             // An edit, menu or confirm belongs to the conversation it was opened in.
             self.editing = None;
             self.menu = None;

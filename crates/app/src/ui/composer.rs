@@ -12,8 +12,8 @@ use super::{
     theme::*,
 };
 use rune::{
-    El, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, auto_grow, col, edit_access, el,
-    icon, rich, row, spacer, text, text_input,
+    El, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, auto_grow, col, edit_access,
+    edit_access_opt, el, icon, rich, row, spacer, text, text_input,
 };
 use slack_core::{composer_key, encode_outgoing};
 use std::time::Duration;
@@ -44,8 +44,17 @@ static STRIP: [&[(&str, &Icon)]; 3] = [
 /// The composer of the open conversation, `None` while none is open.
 pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let id = s.view_state().selected.clone()?;
-    Some(build(s, t, Pane::Channel, id, None))
+    Some(build(s, t, Pane::Channel, id, None, false))
 }
+
+/// The composer under the New message pane's To field, `None` while the pane is closed.
+pub(super) fn new_message_view(s: &State, t: &Theme) -> Option<El> {
+    s.new_msg.as_ref()?;
+    Some(build(s, t, Pane::Channel, NEW_KEY.into(), None, true))
+}
+
+/// Stands in for a conversation id: the new message composer's element keys and swap.
+const NEW_KEY: &str = "new-message";
 
 /// The reply composer of the thread pane: the same box with the "Also send" row, `None` while no
 /// thread was opened.
@@ -56,30 +65,39 @@ pub(super) fn thread_view(s: &State, t: &Theme) -> Option<El> {
         thread.broadcast_label.as_str(),
         thread.broadcast_target.as_deref(),
     );
-    Some(build(s, t, Pane::Thread, id, Some(also_send)))
+    Some(build(s, t, Pane::Thread, id, Some(also_send), false))
 }
 
 /// One composer. `id` keys its text in `State`; `also_send` is the label of the broadcast
-/// checkbox row of a reply composer and the channel name it bolds.
+/// checkbox row of a reply composer and the channel name it bolds. `new` is the New message
+/// pane's composer: its text lives in the pane, and Send needs someone in the To field.
 fn build(
     s: &State,
     t: &Theme,
     pane: Pane,
     id: String,
     also_send: Option<(&str, Option<&str>)>,
+    new: bool,
 ) -> El {
     let v = s.view_state();
     let fallback;
-    let edit = match s.composers.get(&id) {
+    let own = if new {
+        s.new_msg.as_ref().map(|n| &n.text)
+    } else {
+        s.composers.get(&id)
+    };
+    let edit = match own {
         Some(e) => e,
         None => {
             fallback = TextEdit::default();
             &fallback
         }
     };
-    let can_send = encode_outgoing(&edit.text).is_some();
+    let can_send = encode_outgoing(&edit.text).is_some()
+        && (!new || s.new_msg.as_ref().is_some_and(|n| n.has_people()));
     let pre = pane.prefix();
     let (placeholder, label) = match pane {
+        Pane::Channel if new => ("Start a new message".to_string(), "New message".to_string()),
         Pane::Channel => (
             v.composer_placeholder.clone(),
             format!("Message {}", v.channel_title),
@@ -94,27 +112,43 @@ fn build(
         .color(t.text_body)
         .placeholder(placeholder, t.text_tertiary)
         .no_focus_ring()
-        .label(label)
-        // Up in an empty composer focuses the newest message and Cmd+Up edits yours. Esc keeps
-        // the focus; in an empty composer it marks the conversation read.
-        .on_key_preview(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
-            if ev.key == Key::Escape && ev.mods == Mods::NONE {
-                s.mark_read_on_esc();
-                return true;
-            }
-            let empty = s.composers.get(&key).is_none_or(|e| e.text.is_empty());
-            match (ev.key == Key::Up, ev.mods) {
-                (true, Mods::NONE) => empty && s.focus_newest_message(pane, tx),
-                (true, Mods::CMD) => empty && s.edit_last_own(pane, tx),
-                _ => false,
-            }
-        })
-        .on_edit(edit_access(move |s: &mut State| s.composer_edit(&id)))
-        .on_input_change(move |s: &mut State, _: &mut Tx| {
-            s.draft_edited(&draft_key);
-            s.typing_edited(pane, &draft_key);
-        })
-        .on_submit(move |s: &mut State, tx: &mut Tx| s.submit(pane, tx));
+        .label(label);
+    let field = if new {
+        field
+            .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+                if ev.key == Key::Escape && ev.mods == Mods::NONE {
+                    s.close_new_message();
+                    return true;
+                }
+                false
+            })
+            .on_edit_opt(edit_access_opt(|s: &mut State| {
+                s.new_msg.as_mut().map(|n| &mut n.text)
+            }))
+            .on_submit(|s: &mut State, tx: &mut Tx| s.new_message_send(tx))
+    } else {
+        field
+            // Up in an empty composer focuses the newest message and Cmd+Up edits yours. Esc keeps
+            // the focus; in an empty composer it marks the conversation read.
+            .on_key_preview(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+                if ev.key == Key::Escape && ev.mods == Mods::NONE {
+                    s.mark_read_on_esc();
+                    return true;
+                }
+                let empty = s.composers.get(&key).is_none_or(|e| e.text.is_empty());
+                match (ev.key == Key::Up, ev.mods) {
+                    (true, Mods::NONE) => empty && s.focus_newest_message(pane, tx),
+                    (true, Mods::CMD) => empty && s.edit_last_own(pane, tx),
+                    _ => false,
+                }
+            })
+            .on_edit(edit_access(move |s: &mut State| s.composer_edit(&id)))
+            .on_input_change(move |s: &mut State, _: &mut Tx| {
+                s.draft_edited(&draft_key);
+                s.typing_edited(pane, &draft_key);
+            })
+            .on_submit(move |s: &mut State, tx: &mut Tx| s.submit(pane, tx))
+    };
     let input = col()
         .w_full()
         .px(COMPOSER_INSET)
@@ -134,9 +168,10 @@ fn build(
         .children(
             also_send.map(|(label, target)| also_send_row(s.thread_broadcast, label, target, t)),
         )
-        .child(bottom_row(t, can_send, pane));
+        .child(bottom_row(t, can_send, pane, new));
     // The typing line lives in the gap under the box: its row is always there.
     let line = match pane {
+        Pane::Channel if new => None,
         Pane::Channel => v.selected.as_deref().and_then(|c| v.typing_line(c, None)),
         Pane::Thread => s
             .thread_shown()
@@ -163,6 +198,7 @@ fn build(
     };
     // Another conversation brings its own composer, whole, with no swap.
     let which = match pane {
+        Pane::Channel if new => NEW_KEY.to_string(),
         Pane::Channel => v.selected.as_deref().unwrap_or_default().to_string(),
         Pane::Thread => s
             .thread_shown()
@@ -324,18 +360,23 @@ fn plus_button(pre: &str, content: El, t: &Theme) -> El {
 }
 
 /// The emoji button: opens the picker, which inserts `:name:` at the caret.
-fn emoji_button(pane: Pane, content: El, t: &Theme) -> El {
+fn emoji_button(pane: Pane, new: bool, content: El, t: &Theme) -> El {
     let key = format!("{}composer-emoji", pane.prefix());
     let anchor = key.clone();
+    let button = row()
+        .key(key)
+        .role("button")
+        .label("Emoji")
+        .size(COMPOSER_BUTTON, COMPOSER_BUTTON)
+        .radius(COMPOSER_BUTTON_RADIUS)
+        .center()
+        .child(content);
+    // The picker inserts into a conversation's composer: not for the new message one.
+    if new {
+        return clickable(button, t.hover_pane, DISABLED);
+    }
     clickable(
-        row()
-            .key(key)
-            .role("button")
-            .label("Emoji")
-            .size(COMPOSER_BUTTON, COMPOSER_BUTTON)
-            .radius(COMPOSER_BUTTON_RADIUS)
-            .center()
-            .child(content),
+        button,
         t.hover_pane,
         Some(move |s: &mut State, tx: &mut Tx| {
             s.open_picker(Target::Composer(pane), anchor.clone(), tx)
@@ -343,7 +384,7 @@ fn emoji_button(pane: Pane, content: El, t: &Theme) -> El {
     )
 }
 
-fn bottom_row(t: &Theme, can_send: bool, pane: Pane) -> El {
+fn bottom_row(t: &Theme, can_send: bool, pane: Pane, new: bool) -> El {
     let pre = pane.prefix();
     let glyph = |i: &'static Icon| icon(i, COMPOSER_GLYPH * 1.4).color(t.text_secondary);
     // The send button: filled and live with text to send, a bare dim glyph without.
@@ -362,7 +403,13 @@ fn bottom_row(t: &Theme, can_send: bool, pane: Pane) -> El {
     let send = clickable(
         tile,
         t.hover_send,
-        can_send.then_some(move |s: &mut State, tx: &mut Tx| s.submit(pane, tx)),
+        can_send.then_some(move |s: &mut State, tx: &mut Tx| {
+            if new {
+                s.new_message_send(tx)
+            } else {
+                s.submit(pane, tx)
+            }
+        }),
     );
     row()
         .w_full()
@@ -378,7 +425,7 @@ fn bottom_row(t: &Theme, can_send: bool, pane: Pane) -> El {
                 .color(t.text_secondary),
             t,
         ))
-        .child(emoji_button(pane, glyph(&icons::EMOJI), t))
+        .child(emoji_button(pane, new, glyph(&icons::EMOJI), t))
         .child(disabled_button(
             format!("{pre}composer-mention"),
             glyph(&icons::MENTION),

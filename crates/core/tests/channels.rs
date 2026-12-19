@@ -96,6 +96,8 @@ struct Shared {
     fail_leave: AtomicBool,
     creates: Mutex<Vec<(String, bool)>>,
     opens: Mutex<Vec<Vec<String>>>,
+    /// (channel, text) of each `chat.postMessage`.
+    posts: Mutex<Vec<(String, String)>>,
 }
 
 struct Fake {
@@ -194,11 +196,16 @@ impl SlackSource for Fake {
     }
     async fn post_message(
         &self,
-        _: &str,
-        _: &str,
+        channel: &str,
+        text: &str,
         _: Option<&str>,
         _: bool,
     ) -> slack_api::Result<Message> {
+        self.s
+            .posts
+            .lock()
+            .unwrap()
+            .push((channel.into(), text.into()));
         Err(slack("no"))
     }
     async fn update_message(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
@@ -627,6 +634,38 @@ async fn open_dm_with_two_users_is_mpim() {
     });
     r.until(|v| v.selected.as_deref() == Some("G1")).await;
     assert_eq!(r.s.opens.lock().unwrap().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn open_dm_and_send_sends_after_open() {
+    let r = start().await;
+    r.send(Command::OpenDmAndSend {
+        users: vec!["U1".into(), "U2".into()],
+        text: "hello both".into(),
+    });
+    r.until(|v| v.selected.as_deref() == Some("G1")).await;
+    r.settle().await;
+    assert_eq!(
+        *r.s.posts.lock().unwrap(),
+        [("G1".to_string(), "hello both".to_string())]
+    );
+    // A blank text only opens; a shown DM gets the text at once.
+    r.open("C1").await;
+    r.send(Command::OpenDmAndSend {
+        users: vec!["U1".into()],
+        text: "  ".into(),
+    });
+    r.until(|v| v.selected.as_deref() == Some("D1")).await;
+    r.send(Command::OpenDmAndSend {
+        users: vec!["U1".into()],
+        text: "hi".into(),
+    });
+    r.settle().await;
+    assert_eq!(
+        r.s.posts.lock().unwrap().last().cloned(),
+        Some(("D1".to_string(), "hi".to_string()))
+    );
+    assert_eq!(r.s.posts.lock().unwrap().len(), 2);
 }
 
 #[tokio::test(start_paused = true)]
