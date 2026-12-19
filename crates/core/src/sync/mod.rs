@@ -4,6 +4,7 @@ mod history;
 mod launch;
 mod sections;
 mod serve;
+mod toast;
 mod users;
 mod writes;
 
@@ -18,11 +19,14 @@ use crate::view::{ChannelKind, MessageRow, SidebarSection, ThreadView};
 use crate::window;
 pub(crate) use history::{fetch_history, fetch_thread, open_latest, open_thread};
 pub use launch::team_media_dir;
+pub(crate) use sections::{SORT_PREF, insert_section, place, remove_section};
 pub(crate) use serve::{Ctx, SyncError, sync, sync_fresh};
 use slack_api::Presence;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
+pub use toast::Toast;
+pub(crate) use toast::ToastState;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 #[cfg(test)]
 pub(crate) use users::file_record;
@@ -172,6 +176,41 @@ pub enum Command {
     HighlightSeen {
         pane: window::HighlightPane,
     },
+    /// Makes section `name` (D1), before Channels. With `with_channel`, that conversation
+    /// moves into it once Slack gave the section's id. Ignored in fallback mode, as are the
+    /// other section writes below.
+    CreateSection {
+        name: String,
+        with_channel: Option<String>,
+    },
+    /// Renames custom section `id`.
+    RenameSection {
+        id: String,
+        name: String,
+    },
+    /// Deletes custom section `id`; its conversations return to Channels or Direct messages.
+    DeleteSection {
+        id: String,
+    },
+    /// Moves conversation `channel` into section `section`, out of the one it shows in.
+    MoveToSection {
+        channel: String,
+        section: String,
+    },
+    /// Moves `channel` into Starred, or out of it into Channels or Direct messages (D5).
+    SetStarred {
+        channel: String,
+        starred: bool,
+    },
+    /// Collapses or expands one section; local only (D2), fallback mode included.
+    SetCollapsed {
+        section: String,
+        collapsed: bool,
+    },
+    /// Collapses or expands every section (Option-click a header).
+    SetAllCollapsed(bool),
+    /// Sets the sidebar's `channel_sort` pref (D3), fallback mode included.
+    SetSort(crate::view_sidebar::Sort),
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, then acknowledges the ticket.
     /// Only the core can make a ticket.
     #[doc(hidden)]
@@ -274,6 +313,9 @@ pub struct ViewState {
     pub thread_highlight: Option<String>,
     /// Counts jumps: a new value means a new flash, also for the same message.
     pub highlight_seq: u64,
+    /// A short message over the window, such as a failed section write (P1); the core
+    /// clears it after its time.
+    pub toast: Option<Toast>,
 }
 
 /// What a workspace's rail tile shows besides its icon.

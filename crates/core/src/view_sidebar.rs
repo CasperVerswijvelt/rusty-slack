@@ -226,7 +226,7 @@ fn title(s: &Slot) -> String {
 
 /// Sections in sidebar order: the longest chain from a section nobody points to (Slack's
 /// linked list), then the rest in list position.
-fn list_order(list: &[SectionRecord]) -> Vec<&SectionRecord> {
+pub(crate) fn list_order(list: &[SectionRecord]) -> Vec<&SectionRecord> {
     let index: HashMap<&str, usize> = list
         .iter()
         .enumerate()

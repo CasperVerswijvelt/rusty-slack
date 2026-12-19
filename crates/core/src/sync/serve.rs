@@ -2,6 +2,7 @@
 
 use super::history::{fetch_history, load_older, open_channel, open_thread};
 use super::launch::Forget;
+use super::sections;
 use super::users::{drop_token, fetch_users, keep_last_read, merge, open_dms, peers, user_record};
 use super::writes::{delete, edit, mark, mark_after_delay, now_ts, post, toggle_reaction};
 use super::{Command, FlushTicket, MEMORY_CACHE, Shared, Status};
@@ -448,6 +449,22 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 thread_ts,
             } => window::jump(&ctx, channel, ts, thread_ts),
             Command::LoadNewer { channel } => window::load_newer(&ctx, channel),
+            Command::CreateSection { name, with_channel } => {
+                sections::create(&ctx, name, with_channel)
+            }
+            Command::RenameSection { id, name } => sections::rename(&ctx, id, name),
+            Command::DeleteSection { id } => sections::delete(&ctx, id),
+            Command::MoveToSection { channel, section } => {
+                sections::move_to(&ctx, channel, section)
+            }
+            Command::SetStarred { channel, starred } => {
+                sections::set_starred(&ctx, channel, starred)
+            }
+            Command::SetCollapsed { section, collapsed } => {
+                sections::set_collapsed(&ctx, section, collapsed)
+            }
+            Command::SetAllCollapsed(collapsed) => sections::set_all_collapsed(&ctx, collapsed),
+            Command::SetSort(sort) => sections::set_sort(&ctx, sort),
             Command::HighlightSeen { pane } => {
                 if window::seen(&mut ctx.model.lock().unwrap(), pane) {
                     ctx.publish();

@@ -1,11 +1,17 @@
-//! Sidebar sections and the sort pref, loaded with each sync (D1, D3).
+//! Sidebar sections and the sort pref: loaded with each sync (D1, D3), and the section
+//! commands (D2, D5). Each write changes model and cache at once, then calls Slack; a failed
+//! call puts back what it changed, unless something newer changed it since, and toasts.
 
 use super::{Ctx, SyncError};
+use crate::model::{Model, Names};
 use crate::source::SlackSource;
-use crate::view_sidebar::Sort;
+use crate::view::title;
+use crate::view_sidebar::{Sort, channel_row, list_order};
 use slack_api::ChannelSection;
-use slack_store::SectionRecord;
+use slack_store::{ConversationKind, ConversationRecord, SectionRecord};
 use std::collections::HashSet;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The most `users.channelSections.list` pages one sync reads.
 const MAX_PAGES: usize = 50;
@@ -72,4 +78,518 @@ pub(super) fn apply<S: SlackSource>(
         m.layout.sort = Sort::from_pref(sort);
     }
     Ok(())
+}
+
+/// Wire types of the sections commands treat specially.
+const STARS: &str = "stars";
+const CUSTOM: &str = "standard";
+const CHANNELS: &str = "channels";
+const DIRECT_MESSAGES: &str = "direct_messages";
+/// Id prefix of a section being created, until Slack gives its id. Slack's ids start with `L`.
+const PENDING: &str = "pending:";
+
+static NEXT_PENDING: AtomicU64 = AtomicU64::new(1);
+
+// The section list: pure edits, shared with the section events (`realtime_sections`).
+
+/// The built-in section a conversation falls into when no section lists it.
+fn default_kind(c: &ConversationRecord) -> &'static str {
+    match c.kind {
+        ConversationKind::Channel => CHANNELS,
+        _ => DIRECT_MESSAGES,
+    }
+}
+
+fn builtin<'a>(list: &'a [SectionRecord], kind: &str) -> Option<&'a str> {
+    list.iter().find(|s| s.kind == kind).map(|s| s.id.as_str())
+}
+
+/// The section `c` shows in, as [`crate::view_sidebar::sidebar`] places it: the first in
+/// sidebar order that lists it, else the built-in for its kind.
+fn shown_in(list: &[SectionRecord], c: &ConversationRecord) -> Option<String> {
+    list_order(list)
+        .into_iter()
+        .find(|s| s.channel_ids.contains(&c.id))
+        .map(|s| s.id.as_str())
+        .or_else(|| builtin(list, default_kind(c)))
+        .map(str::to_owned)
+}
+
+/// The sections listing `channel`, in list position.
+fn listing(list: &[SectionRecord], channel: &str) -> Vec<String> {
+    list.iter()
+        .filter(|s| s.channel_ids.iter().any(|c| c == channel))
+        .map(|s| s.id.clone())
+        .collect()
+}
+
+/// Lists `channel` in section `to` only; returns the sections that listed it before.
+pub(crate) fn place(list: &mut [SectionRecord], channel: &str, to: &str) -> Vec<String> {
+    let before = listing(list, channel);
+    restore(list, channel, &[to.to_owned()]);
+    before
+}
+
+/// Lists `channel` in exactly the sections `ids`.
+fn restore(list: &mut [SectionRecord], channel: &str, ids: &[String]) {
+    for s in list.iter_mut() {
+        let wanted = ids.contains(&s.id);
+        let has = s.channel_ids.iter().any(|c| c == channel);
+        if has && !wanted {
+            s.channel_ids.retain(|c| c != channel);
+        } else if wanted && !has {
+            s.channel_ids.push(channel.to_owned());
+        }
+    }
+}
+
+/// A removed section: where it was, so a failed delete can put it back.
+struct Removed {
+    index: usize,
+    rec: SectionRecord,
+    /// The section that pointed to it.
+    prev: Option<String>,
+}
+
+/// Takes section `id` out of the list; the one before it points past it. Its channels fall
+/// back to the built-in sections.
+pub(crate) fn remove_section(list: &mut Vec<SectionRecord>, id: &str) -> bool {
+    take_section(list, id).is_some()
+}
+
+fn take_section(list: &mut Vec<SectionRecord>, id: &str) -> Option<Removed> {
+    let index = list.iter().position(|s| s.id == id)?;
+    let rec = list.remove(index);
+    let prev = list
+        .iter_mut()
+        .find(|s| s.next_id.as_deref() == Some(id))
+        .map(|p| {
+            p.next_id = rec.next_id.clone();
+            p.id.clone()
+        });
+    Some(Removed { index, rec, prev })
+}
+
+fn put_back(list: &mut Vec<SectionRecord>, r: Removed) {
+    if let Some(p) = r
+        .prev
+        .and_then(|prev| list.iter_mut().find(|s| s.id == prev))
+        .filter(|p| p.next_id == r.rec.next_id)
+    {
+        p.next_id = Some(r.rec.id.clone());
+    }
+    list.insert(r.index.min(list.len()), r.rec);
+}
+
+/// Adds `rec` (not in the list) before section `before`, or after the last section when
+/// `before` is `None` or unknown.
+pub(crate) fn insert_section(
+    list: &mut Vec<SectionRecord>,
+    mut rec: SectionRecord,
+    before: Option<&str>,
+) {
+    let at = before.and_then(|b| list.iter().position(|s| s.id == b));
+    match at {
+        Some(i) => {
+            let next = list[i].id.clone();
+            if let Some(p) = list
+                .iter_mut()
+                .find(|s| s.next_id.as_deref() == Some(next.as_str()))
+            {
+                p.next_id = Some(rec.id.clone());
+            }
+            rec.next_id = Some(next);
+            list.insert(i, rec);
+        }
+        None => {
+            let tail = list_order(list).last().map(|s| s.id.clone());
+            if let Some(t) = tail.and_then(|t| list.iter_mut().find(|s| s.id == t)) {
+                t.next_id = Some(rec.id.clone());
+            }
+            rec.next_id = None;
+            list.push(rec);
+        }
+    }
+}
+
+/// Every section id the sidebar can show, the built-ins it adds included.
+fn all_ids(list: Option<&[SectionRecord]>) -> Vec<String> {
+    let mut ids: Vec<String> = list
+        .unwrap_or_default()
+        .iter()
+        .map(|s| s.id.clone())
+        .collect();
+    for kind in [CHANNELS, DIRECT_MESSAGES] {
+        if builtin(list.unwrap_or_default(), kind).is_none() {
+            ids.push(kind.to_owned());
+        }
+    }
+    ids
+}
+
+// Commands.
+
+/// "#name" for a channel, the names for a DM.
+fn label(m: &Model, c: &ConversationRecord) -> String {
+    let names = Names::new(&m.users, &m.convs, &m.emoji, m.self_id.as_deref());
+    title(&channel_row(c, &names))
+}
+
+/// Writes the section list to the cache. The next sync rewrites it, so a failed write only
+/// loses the change until then.
+fn persist<S>(ctx: &Ctx<S>) {
+    let list = ctx.model.lock().unwrap().layout.sections.clone();
+    if let Some(list) = list {
+        let _ = ctx.store.lock().unwrap().replace_sections(&list);
+    }
+}
+
+/// [`crate::Command::MoveToSection`]: `channel` into `section`, out of the one it shows in.
+pub(crate) fn move_to<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    section: String,
+) {
+    move_with(ctx, channel, section, "move");
+}
+
+/// [`crate::Command::SetStarred`]: into the `stars` section, or out of it into the built-in
+/// for its kind (D5).
+pub(crate) fn set_starred<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    starred: bool,
+) {
+    let target = {
+        let m = ctx.model.lock().unwrap();
+        let (Some(list), Some(c)) = (&m.layout.sections, m.convs.iter().find(|c| c.id == channel))
+        else {
+            return;
+        };
+        let stars = builtin(list, STARS);
+        if starred {
+            stars.map(str::to_owned)
+        } else if stars.is_some() && shown_in(list, c).as_deref() == stars {
+            builtin(list, default_kind(c)).map(str::to_owned)
+        } else {
+            None
+        }
+    };
+    if let Some(target) = target {
+        move_with(
+            ctx,
+            channel,
+            target,
+            if starred { "star" } else { "unstar" },
+        );
+    }
+}
+
+/// Moves `channel` into section `to` at once, then asks Slack; `verb` words the toast.
+fn move_with<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    to: String,
+    verb: &'static str,
+) {
+    let plan = {
+        let mut m = ctx.model.lock().unwrap();
+        let Some(c) = m.convs.iter().find(|c| c.id == channel).cloned() else {
+            return;
+        };
+        let label = label(&m, &c);
+        let Some(list) = m.layout.sections.as_mut() else {
+            return;
+        };
+        let from = shown_in(list, &c);
+        if to.starts_with(PENDING)
+            || !list.iter().any(|s| s.id == to)
+            || from.as_deref() == Some(&*to)
+        {
+            return;
+        }
+        let before = place(list, &channel, &to);
+        (from, before, label)
+    };
+    persist(ctx);
+    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let (from, before, label) = plan;
+        send_move(&ctx, channel, to, from, before, &label, verb).await;
+    });
+}
+
+/// The bulkUpdate of a move made in the model; rolls it back and toasts on failure.
+async fn send_move<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    to: String,
+    from: Option<String>,
+    before: Vec<String>,
+    label: &str,
+    verb: &str,
+) {
+    let insert = [(to.clone(), vec![channel.clone()])];
+    let remove: Vec<_> = from
+        .into_iter()
+        .map(|f| (f, vec![channel.clone()]))
+        .collect();
+    if ctx.source.move_channels(&insert, &remove).await.is_ok() {
+        return;
+    }
+    {
+        let mut m = ctx.model.lock().unwrap();
+        if let Some(list) = m.layout.sections.as_mut()
+            && listing(list, &channel) == [to]
+        {
+            restore(list, &channel, &before);
+        }
+    }
+    persist(ctx);
+    ctx.toast(format!("Couldn't {verb} {label}. Try again."), None);
+}
+
+/// [`crate::Command::CreateSection`]: shown at once before Channels under a pending id, then
+/// created; `with_channel` moves into it once Slack gave the id.
+pub(crate) fn create<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    name: String,
+    with_channel: Option<String>,
+) {
+    let name = name.trim().to_owned();
+    if name.is_empty() {
+        return;
+    }
+    let pending = format!("{PENDING}{}", NEXT_PENDING.fetch_add(1, Ordering::Relaxed));
+    let moved = {
+        let mut m = ctx.model.lock().unwrap();
+        let conv = with_channel
+            .as_ref()
+            .and_then(|id| m.convs.iter().find(|c| c.id == *id).cloned());
+        let label = conv.as_ref().map(|c| label(&m, c));
+        let Some(list) = m.layout.sections.as_mut() else {
+            return;
+        };
+        let channels = builtin(list, CHANNELS).map(str::to_owned);
+        let rec = SectionRecord {
+            id: pending.clone(),
+            name: name.clone(),
+            kind: CUSTOM.into(),
+            next_id: None,
+            channel_ids: Vec::new(),
+        };
+        insert_section(list, rec, channels.as_deref());
+        conv.zip(label).map(|(c, label)| {
+            let from = shown_in(list, &c);
+            let before = place(list, &c.id, &pending);
+            (c.id, from, before, label)
+        })
+    };
+    persist(ctx);
+    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let created = ctx.source.create_section(&name).await;
+        let id = {
+            let mut m = ctx.model.lock().unwrap();
+            let Some(list) = m.layout.sections.as_mut() else {
+                return;
+            };
+            match created {
+                Ok(id) => {
+                    settle_pending(list, &pending, &id);
+                    Some(id)
+                }
+                Err(_) => {
+                    remove_section(list, &pending);
+                    if let Some((channel, _, before, _)) = &moved
+                        && listing(list, channel).is_empty()
+                    {
+                        restore(list, channel, before);
+                    }
+                    None
+                }
+            }
+        };
+        persist(&ctx);
+        let Some(id) = id else {
+            return ctx.toast("Couldn't create the section. Try again.", None);
+        };
+        ctx.publish();
+        if let Some((channel, from, before, label)) = moved {
+            send_move(&ctx, channel, id, from, before, &label, "move").await;
+        }
+    });
+}
+
+/// The pending section becomes section `id`. When Slack's event added `id` first, the
+/// pending one goes and its channels move over.
+fn settle_pending(list: &mut Vec<SectionRecord>, pending: &str, id: &str) {
+    if list.iter().any(|s| s.id == id) {
+        let channels = take_section(list, pending)
+            .map(|r| r.rec.channel_ids)
+            .unwrap_or_default();
+        for c in channels {
+            place(list, &c, id);
+        }
+        return;
+    }
+    for s in list.iter_mut() {
+        if s.id == pending {
+            s.id = id.to_owned();
+        }
+        if s.next_id.as_deref() == Some(pending) {
+            s.next_id = Some(id.to_owned());
+        }
+    }
+}
+
+/// A custom section the user can change: not built in, not waiting for its id.
+fn custom(list: &[SectionRecord], id: &str) -> bool {
+    !id.starts_with(PENDING) && list.iter().any(|s| s.id == id && s.kind == CUSTOM)
+}
+
+/// [`crate::Command::RenameSection`]: custom sections only.
+pub(crate) fn rename<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, name: String) {
+    let name = name.trim().to_owned();
+    let old = {
+        let mut m = ctx.model.lock().unwrap();
+        let Some(list) = m.layout.sections.as_mut().filter(|l| custom(l, &id)) else {
+            return;
+        };
+        let s = list.iter_mut().find(|s| s.id == id).expect("custom");
+        if name.is_empty() || s.name == name {
+            return;
+        }
+        std::mem::replace(&mut s.name, name.clone())
+    };
+    persist(ctx);
+    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        if ctx.source.rename_section(&id, &name).await.is_ok() {
+            return;
+        }
+        {
+            let mut m = ctx.model.lock().unwrap();
+            if let Some(s) = m
+                .layout
+                .sections
+                .as_mut()
+                .and_then(|l| l.iter_mut().find(|s| s.id == id && s.name == name))
+            {
+                s.name = old;
+            }
+        }
+        persist(&ctx);
+        ctx.toast("Couldn't rename the section. Try again.", None);
+    });
+}
+
+/// [`crate::Command::DeleteSection`]: custom sections only; its channels return to the
+/// built-in sections.
+pub(crate) fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
+    let removed = {
+        let mut m = ctx.model.lock().unwrap();
+        let Some(list) = m.layout.sections.as_mut().filter(|l| custom(l, &id)) else {
+            return;
+        };
+        take_section(list, &id).expect("custom")
+    };
+    persist(ctx);
+    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        if ctx.source.delete_section(&id).await.is_ok() {
+            return;
+        }
+        {
+            let mut m = ctx.model.lock().unwrap();
+            if let Some(list) = m.layout.sections.as_mut()
+                && !list.iter().any(|s| s.id == id)
+            {
+                put_back(list, removed);
+            }
+        }
+        persist(&ctx);
+        ctx.toast("Couldn't delete the section. Try again.", None);
+    });
+}
+
+/// [`crate::Command::SetCollapsed`]: local only (D2).
+pub(crate) fn set_collapsed<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    section: String,
+    collapsed: bool,
+) {
+    collapse(ctx, &[section], collapsed);
+}
+
+/// [`crate::Command::SetAllCollapsed`]: every section the sidebar can show.
+pub(crate) fn set_all_collapsed<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, collapsed: bool) {
+    let ids = {
+        let m = ctx.model.lock().unwrap();
+        let mut ids = all_ids(m.layout.sections.as_deref());
+        if !collapsed {
+            ids.extend(m.layout.collapsed.iter().cloned());
+        }
+        ids
+    };
+    collapse(ctx, &ids, collapsed);
+}
+
+fn collapse<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, ids: &[String], collapsed: bool) {
+    let changed: Vec<&String> = {
+        let mut m = ctx.model.lock().unwrap();
+        let set = &mut m.layout.collapsed;
+        ids.iter()
+            .filter(|id| {
+                if collapsed {
+                    set.insert((*id).clone())
+                } else {
+                    set.remove(*id)
+                }
+            })
+            .collect()
+    };
+    if changed.is_empty() {
+        return;
+    }
+    {
+        let store = ctx.store.lock().unwrap();
+        for id in changed {
+            // Local only: a failed write loses the state at the next start, no more.
+            let _ = store.set_collapsed(id, collapsed);
+        }
+    }
+    ctx.publish();
+}
+
+/// [`crate::Command::SetSort`]: the `channel_sort` pref (D3). Works in fallback mode too.
+pub(crate) fn set_sort<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, sort: Sort) {
+    let old = std::mem::replace(&mut ctx.model.lock().unwrap().layout.sort, sort);
+    if old == sort {
+        return;
+    }
+    let _ = ctx.store.lock().unwrap().set_pref(SORT_PREF, sort.pref());
+    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        if ctx.source.prefs_set(SORT_PREF, sort.pref()).await.is_ok() {
+            return;
+        }
+        let back = {
+            let mut m = ctx.model.lock().unwrap();
+            let ours = m.layout.sort == sort;
+            if ours {
+                m.layout.sort = old;
+            }
+            ours
+        };
+        if back {
+            let _ = ctx.store.lock().unwrap().set_pref(SORT_PREF, old.pref());
+        }
+        ctx.toast("Couldn't change the sort. Try again.", None);
+    });
 }

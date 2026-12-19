@@ -106,6 +106,8 @@ pub(crate) struct Model {
     pub hidden_gen: u64,
     /// Sections, sort and collapse: what arranges the sidebar.
     pub layout: SidebarLayout,
+    /// The shown toast (P1).
+    pub toast: crate::sync::ToastState,
     /// The open search.
     pub search: Option<SearchState>,
     /// Numbers search requests: only the newest one's answer is shown.
@@ -388,6 +390,7 @@ impl Model {
             highlight: self.window.highlight.clone(),
             thread_highlight: self.window.thread_highlight.clone(),
             highlight_seq: self.jump_seq,
+            toast: self.toast.current.clone(),
         }
     }
 

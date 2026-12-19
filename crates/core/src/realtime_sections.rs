@@ -1,0 +1,119 @@
+//! Section events and the sort pref from the gateway, applied to model and cache. Our own
+//! writes come back as events too: applying one again changes nothing.
+
+use crate::source::SlackSource;
+use crate::sync::{Ctx, SORT_PREF, SyncError, insert_section, place, remove_section};
+use crate::view_sidebar::Sort;
+use slack_api::{Event, SectionKind};
+use slack_store::SectionRecord;
+
+/// Applies a section event; `None` for any other event. Returns whether the view changed.
+/// Without a section list (fallback mode) they wait for the next sync.
+pub(crate) fn on_section_event<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    e: &Event,
+) -> Option<Result<bool, SyncError>> {
+    let changed = {
+        let mut m = ctx.model.lock().unwrap();
+        let list = m.layout.sections.as_mut();
+        match (e, list) {
+            (
+                Event::SectionUpserted { .. }
+                | Event::SectionDeleted { .. }
+                | Event::SectionChannelsUpserted { .. }
+                | Event::SectionChannelsRemoved { .. },
+                None,
+            ) => false,
+            (
+                Event::SectionUpserted {
+                    id,
+                    name,
+                    kind,
+                    next_id,
+                    ..
+                },
+                Some(list),
+            ) => upsert(list, id, name.as_deref(), kind.as_ref(), next_id.as_deref()),
+            (Event::SectionDeleted { id }, Some(list)) => remove_section(list, id),
+            (Event::SectionChannelsUpserted { section, channels }, Some(list)) => {
+                if !list.iter().any(|s| s.id == *section) {
+                    return Some(Ok(false));
+                }
+                // Every channel is placed, so no short-circuit.
+                let moved: Vec<bool> = channels
+                    .iter()
+                    .map(|c| place(list, c, section) != [section.clone()])
+                    .collect();
+                moved.contains(&true)
+            }
+            (Event::SectionChannelsRemoved { section, channels }, Some(list)) => {
+                let Some(s) = list.iter_mut().find(|s| s.id == *section) else {
+                    return Some(Ok(false));
+                };
+                let before = s.channel_ids.len();
+                s.channel_ids.retain(|c| !channels.contains(c));
+                s.channel_ids.len() != before
+            }
+            _ => return None,
+        }
+    };
+    if !changed {
+        return Some(Ok(false));
+    }
+    let list = ctx.model.lock().unwrap().layout.sections.clone();
+    let stored = match list {
+        Some(list) => ctx.store.lock().unwrap().replace_sections(&list),
+        None => Ok(()),
+    };
+    Some(stored.map(|()| true).map_err(SyncError::from))
+}
+
+/// A known section takes the fields the event carries. The event cannot tell an omitted
+/// `next_channel_section_id` from the tail, so `next_id` is cleared only when the event
+/// carries the type too (a whole section). A new section goes before the one it points to.
+fn upsert(
+    list: &mut Vec<SectionRecord>,
+    id: &str,
+    name: Option<&str>,
+    kind: Option<&SectionKind>,
+    next_id: Option<&str>,
+) -> bool {
+    if let Some(s) = list.iter_mut().find(|s| s.id == id) {
+        let before = s.clone();
+        if let Some(name) = name {
+            s.name = name.to_owned();
+        }
+        if let Some(kind) = kind {
+            s.kind = kind.as_str().to_owned();
+        }
+        if next_id.is_some() || kind.is_some() {
+            s.next_id = next_id.map(str::to_owned);
+        }
+        return *s != before;
+    }
+    let rec = SectionRecord {
+        id: id.to_owned(),
+        name: name.unwrap_or_default().to_owned(),
+        kind: kind.map_or("standard", SectionKind::as_str).to_owned(),
+        next_id: None,
+        channel_ids: Vec::new(),
+    };
+    insert_section(list, rec, next_id);
+    true
+}
+
+/// `channel_sort` from a `pref_change`: the sort follows (P2). `None` for another pref.
+pub(crate) fn on_sort_pref<S>(
+    ctx: &Ctx<S>,
+    name: &str,
+    value: &serde_json::Value,
+) -> Option<Result<bool, SyncError>> {
+    if name != SORT_PREF {
+        return None;
+    }
+    let value = value.as_str()?;
+    let sort = Sort::from_pref(value);
+    let old = std::mem::replace(&mut ctx.model.lock().unwrap().layout.sort, sort);
+    let stored = ctx.store.lock().unwrap().set_pref(SORT_PREF, value);
+    Some(stored.map(|()| old != sort).map_err(SyncError::from))
+}

@@ -1,0 +1,68 @@
+//! The toast: one short line over the window, cleared by a timer (P1). A newer toast
+//! replaces the older one and its timer.
+
+use super::{Command, Ctx};
+use crate::source::SlackSource;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// How long a toast stays.
+const TOAST_FOR: Duration = Duration::from_secs(5);
+/// How long a toast with an undo stays.
+const UNDO_TOAST_FOR: Duration = Duration::from_secs(10);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Toast {
+    /// Plain words: no URL, token or cookie.
+    pub text: String,
+    /// Sent when the user picks Undo.
+    pub undo: Option<Command>,
+    /// Counts toasts: a new value is a new toast, also with the same text.
+    pub seq: u64,
+}
+
+/// The shown toast and the last seq handed out.
+#[derive(Debug, Default)]
+pub(crate) struct ToastState {
+    pub current: Option<Toast>,
+    seq: u64,
+}
+
+impl<S: SlackSource + 'static> Ctx<S> {
+    /// Shows `text` (with an `undo` command, if any) in place of any toast, publishes, and
+    /// clears it after 5 s, 10 s with an undo.
+    pub(crate) fn toast(self: &Arc<Self>, text: impl Into<String>, undo: Option<Command>) {
+        let wait = if undo.is_some() {
+            UNDO_TOAST_FOR
+        } else {
+            TOAST_FOR
+        };
+        let seq = {
+            let mut m = self.model.lock().unwrap();
+            m.toast.seq += 1;
+            let seq = m.toast.seq;
+            m.toast.current = Some(Toast {
+                text: text.into(),
+                undo,
+                seq,
+            });
+            seq
+        };
+        self.publish();
+        let ctx = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(wait).await;
+            let cleared = {
+                let mut m = ctx.model.lock().unwrap();
+                let ours = m.toast.current.as_ref().is_some_and(|t| t.seq == seq);
+                if ours {
+                    m.toast.current = None;
+                }
+                ours
+            };
+            if cleared {
+                ctx.publish();
+            }
+        });
+    }
+}

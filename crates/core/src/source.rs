@@ -128,6 +128,29 @@ pub trait SlackSource: Send + Sync {
     ) -> impl Future<Output = Result<SectionsPage>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
+    /// `users.channelSections.create`; returns the new section's id.
+    fn create_section(&self, _name: &str) -> impl Future<Output = Result<String>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    fn rename_section(&self, _id: &str, _name: &str) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    fn delete_section(&self, _id: &str) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `users.channelSections.channels.bulkUpdate`: (section id, channel ids) to insert into
+    /// and to remove from, in one call.
+    fn move_channels(
+        &self,
+        _insert: &[(String, Vec<String>)],
+        _remove: &[(String, Vec<String>)],
+    ) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `users.prefs.set`.
+    fn prefs_set(&self, _name: &str, _value: &str) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
     /// Sends later calls to `api_base` (`<team url>/api/`). Sync passes only
     /// a checked Slack https url. The default ignores it.
     fn set_api_base(&self, _api_base: Url) {}
@@ -262,6 +285,25 @@ impl SlackSource for Client {
     ) -> impl Future<Output = Result<SectionsPage>> + Send {
         Client::channel_sections(self, cursor)
     }
+    fn create_section(&self, name: &str) -> impl Future<Output = Result<String>> + Send {
+        Client::create_section(self, name)
+    }
+    fn rename_section(&self, id: &str, name: &str) -> impl Future<Output = Result<()>> + Send {
+        Client::rename_section(self, id, name)
+    }
+    fn delete_section(&self, id: &str) -> impl Future<Output = Result<()>> + Send {
+        Client::delete_section(self, id)
+    }
+    fn move_channels(
+        &self,
+        insert: &[(String, Vec<String>)],
+        remove: &[(String, Vec<String>)],
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::move_channels(self, insert, remove)
+    }
+    fn prefs_set(&self, name: &str, value: &str) -> impl Future<Output = Result<()>> + Send {
+        Client::prefs_set(self, name, value)
+    }
 }
 
 /// A session client whose API base can move to the one `auth.test` reports.
@@ -388,6 +430,25 @@ impl SlackSource for SessionClient {
     }
     async fn channel_sections(&self, cursor: Option<&str>) -> Result<SectionsPage> {
         self.client().channel_sections(cursor).await
+    }
+    async fn create_section(&self, name: &str) -> Result<String> {
+        self.client().create_section(name).await
+    }
+    async fn rename_section(&self, id: &str, name: &str) -> Result<()> {
+        self.client().rename_section(id, name).await
+    }
+    async fn delete_section(&self, id: &str) -> Result<()> {
+        self.client().delete_section(id).await
+    }
+    async fn move_channels(
+        &self,
+        insert: &[(String, Vec<String>)],
+        remove: &[(String, Vec<String>)],
+    ) -> Result<()> {
+        self.client().move_channels(insert, remove).await
+    }
+    async fn prefs_set(&self, name: &str, value: &str) -> Result<()> {
+        self.client().prefs_set(name, value).await
     }
     fn realtime(&self, team_id: &str) -> Option<Realtime> {
         let config = slack_api::GatewayConfig::new(team_id);

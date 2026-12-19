@@ -574,6 +574,7 @@ pub(crate) struct DemoSource {
     /// Range calls answer the `limit` messages closest to `latest` (or now) even when only
     /// `oldest` is set: the other order Slack may use, for tests.
     newest_first: bool,
+    sections: crate::demo_sections::DemoSections,
 }
 
 /// The simulated event sequence: seeded, so every run emits the same one.
@@ -634,6 +635,7 @@ impl DemoSource {
             pins: crate::demo_search::pinned(data),
             search_index: Mutex::default(),
             newest_first: false,
+            sections: crate::demo_sections::DemoSections::new(data.profile.team_id),
         }
     }
 
@@ -1162,6 +1164,35 @@ impl SlackSource for DemoSource {
 
     fn demo_tick_every(&self) -> Duration {
         self.p.tick
+    }
+
+    async fn channel_sections(
+        &self,
+        _: Option<&str>,
+    ) -> slack_api::Result<slack_api::SectionsPage> {
+        Ok(self.sections.page())
+    }
+    async fn create_section(&self, name: &str) -> slack_api::Result<String> {
+        Ok(self.sections.create(name))
+    }
+    async fn rename_section(&self, id: &str, name: &str) -> slack_api::Result<()> {
+        self.sections.rename(id, name);
+        Ok(())
+    }
+    async fn delete_section(&self, id: &str) -> slack_api::Result<()> {
+        self.sections.delete(id);
+        Ok(())
+    }
+    async fn move_channels(
+        &self,
+        insert: &[(String, Vec<String>)],
+        remove: &[(String, Vec<String>)],
+    ) -> slack_api::Result<()> {
+        self.sections.move_channels(insert, remove);
+        Ok(())
+    }
+    async fn prefs_set(&self, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
     }
 
     async fn search(&self, api_query: &str, page: u32) -> slack_api::Result<slack_api::SearchPage> {

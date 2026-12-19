@@ -197,7 +197,21 @@ async fn catch_up<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
 /// Applies one Slack event to model and store; returns whether the view changed. The one
 /// entry for live events, from the gateway or simulated (demo). Publishing is the caller's.
 pub(crate) fn handle_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> bool {
-    let r = match e {
+    let r = match crate::realtime_sections::on_section_event(ctx, &e) {
+        Some(r) => r,
+        None => handle_other(ctx, e),
+    };
+    match r {
+        Ok(changed) => changed,
+        Err(e) => {
+            ctx.fail(e);
+            false
+        }
+    }
+}
+
+fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result<bool, SyncError> {
+    match e {
         Event::Message { channel, message } => on_message(ctx, &channel, message),
         Event::MessageChanged { channel, message } => on_changed(ctx, &channel, message),
         Event::MessageDeleted { channel, ts } => {
@@ -297,7 +311,7 @@ pub(crate) fn handle_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event
             Ok(m.hidden.insert(channel))
         }
         Event::UserChange(user) => on_user_change(ctx, user_record(user)),
-        // Sections and thread read state are handled from phase 5 T3b and T5.
+        // Section events go to `realtime_sections`; thread read state is phase 5 T5.
         Event::SectionUpserted { .. }
         | Event::SectionDeleted { .. }
         | Event::SectionChannelsUpserted { .. }
@@ -307,13 +321,6 @@ pub(crate) fn handle_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event
         | Event::SavedUpdated(_)
         | Event::SavedDeleted(_)
         | Event::Unknown => Ok(false),
-    };
-    match r {
-        Ok(changed) => changed,
-        Err(e) => {
-            ctx.fail(e);
-            false
-        }
     }
 }
 
@@ -338,8 +345,12 @@ fn on_user_change<S>(ctx: &Ctx<S>, user: slack_store::UserRecord) -> Result<bool
     ctx.update_users(vec![user])
 }
 
-/// A mute pref changed: its list replaces that pref's muted set, the other pref's stays (#14).
+/// `channel_sort` sets the sort. A mute pref's list replaces that pref's muted set, the
+/// other pref's stays (#14).
 fn on_pref<S>(ctx: &Ctx<S>, name: &str, value: &serde_json::Value) -> Result<bool, SyncError> {
+    if let Some(r) = crate::realtime_sections::on_sort_pref(ctx, name, value) {
+        return r;
+    }
     let Some(ids) = slack_api::muted_in_pref(name, value) else {
         return Ok(false);
     };
