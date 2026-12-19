@@ -7,14 +7,21 @@
 
 use rune::{Env, GesturePhase, ImageCache, Runtime, WheelEvent};
 use rusty_slack::ui::{self, State};
-use slack_core::Source;
+use slack_core::{DemoWorkspace, Source};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const DT: f64 = 1.0 / 120.0;
 
 fn demo_runtime(size: (f32, f32)) -> Runtime<State> {
-    let state = State::new(None, Some(Source::Demo { live: false }), chrono_tz::Tz::UTC);
+    let state = State::new(
+        None,
+        Some(Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        }),
+        chrono_tz::Tz::UTC,
+    );
     let mut rt = Runtime::new(state, ui::view, size, Env::new(true, 1.0));
     rt.set_trackpad_momentum(true);
     rt.frame(0.0);

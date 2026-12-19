@@ -2,10 +2,17 @@
 
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Rgb, Settings, Source, ThemeId};
+use slack_core::{DemoWorkspace, Rgb, Settings, Source, ThemeId};
 
 fn demo_runtime() -> Runtime<State> {
-    let state = State::new(None, Some(Source::Demo { live: false }), chrono_tz::Tz::UTC);
+    let state = State::new(
+        None,
+        Some(Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        }),
+        chrono_tz::Tz::UTC,
+    );
     let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
     rt.on_key = Some(ui::on_key);
     rt.frame(0.0);

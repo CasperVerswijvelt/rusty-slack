@@ -5,7 +5,7 @@
 
 use rune::{Env, ImageCache, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{SendState, Source};
+use slack_core::{DemoWorkspace, SendState, Source};
 
 type Scene = fn(&mut Runtime<State>);
 
@@ -527,7 +527,14 @@ fn live_event(rt: &mut Runtime<State>) {
 }
 
 fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
-    let state = State::new(None, Some(Source::Demo { live: false }), chrono_tz::Tz::UTC);
+    let state = State::new(
+        None,
+        Some(Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        }),
+        chrono_tz::Tz::UTC,
+    );
     let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(dark, 1.0));
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);

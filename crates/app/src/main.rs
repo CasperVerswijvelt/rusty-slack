@@ -3,7 +3,7 @@
 use rune::{App, AppSpec};
 use rusty_slack::{notify, startup, system_tz, ui};
 use slack_auth::KeychainStore;
-use slack_core::Source;
+use slack_core::{DemoWorkspace, Source};
 
 fn main() {
     let mode = match startup::run_mode(
@@ -34,7 +34,10 @@ fn main() {
         let mut state = match KeychainStore::new() {
             _ if demo => ui::State::with_downloads(
                 handle,
-                Some(Source::Demo { live }),
+                Some(Source::Demo {
+                    live,
+                    workspace: DemoWorkspace::Main,
+                }),
                 tz,
                 ui::demo_downloads(mode),
             ),

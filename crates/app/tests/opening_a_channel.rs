@@ -2,11 +2,18 @@
 
 use rune::{Env, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Source, Span};
+use slack_core::{DemoWorkspace, Source, Span};
 use std::time::{Duration, Instant};
 
 fn demo_runtime() -> Runtime<State> {
-    let state = State::new(None, Some(Source::Demo { live: false }), chrono_tz::Tz::UTC);
+    let state = State::new(
+        None,
+        Some(Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        }),
+        chrono_tz::Tz::UTC,
+    );
     let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt
@@ -67,7 +74,14 @@ fn opening_a_channel_shows_its_messages() {
 /// The sidebar scrolls: in a short window a row below the fold comes into view by wheel.
 #[test]
 fn sidebar_rows_scroll_in_a_short_window() {
-    let state = State::new(None, Some(Source::Demo { live: false }), chrono_tz::Tz::UTC);
+    let state = State::new(
+        None,
+        Some(Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        }),
+        chrono_tz::Tz::UTC,
+    );
     let mut rt = Runtime::new(state, ui::view, (1200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
     let last = rt

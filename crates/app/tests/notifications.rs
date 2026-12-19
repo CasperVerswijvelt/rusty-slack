@@ -3,12 +3,19 @@
 
 use rusty_slack::notify::RecordingNotifier;
 use rusty_slack::ui::State;
-use slack_core::{Command, Source};
+use slack_core::{Command, DemoWorkspace, Source};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 fn state(notes: &RecordingNotifier) -> State {
-    let mut s = State::new(None, Some(Source::Demo { live: false }), chrono_tz::Tz::UTC);
+    let mut s = State::new(
+        None,
+        Some(Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        }),
+        chrono_tz::Tz::UTC,
+    );
     s.set_notifier(Arc::new(notes.clone()));
     s.record_commands();
     s

@@ -87,9 +87,13 @@ pub trait SlackSource: Send + Sync {
     fn realtime(&self, _team_id: &str) -> Option<Realtime> {
         None
     }
-    /// Demo only: simulated events run every 5 s (D23).
+    /// Demo only: simulated events run (D23).
     fn demo_live(&self) -> bool {
         false
+    }
+    /// Demo only: the gap between simulated events. The default is the main demo profile's.
+    fn demo_tick_every(&self) -> std::time::Duration {
+        crate::demo::MAIN.tick
     }
     /// Demo only: emits the next simulated event, `open` being the open conversation.
     fn demo_tick(&self, _open: Option<&str>) {}
@@ -320,5 +324,15 @@ pub enum Source {
     /// Generated data: no account, no network, no cache file. `live`: simulated events (D23).
     Demo {
         live: bool,
+        workspace: DemoWorkspace,
     },
+}
+
+/// Which generated workspace [`Source::Demo`] runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DemoWorkspace {
+    /// "Demo workspace": the snaps and the scroll bench run on it.
+    Main,
+    /// "Northwind Labs": smaller, with slower simulated events.
+    Second,
 }

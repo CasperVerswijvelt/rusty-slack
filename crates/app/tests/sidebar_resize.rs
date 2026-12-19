@@ -2,7 +2,7 @@
 
 use rune::{Env, Runtime};
 use rusty_slack::ui::{self, State, theme};
-use slack_core::Source;
+use slack_core::{DemoWorkspace, Source};
 
 fn sidebar_width(rt: &Runtime<State>) -> f32 {
     rt.elements()
@@ -14,7 +14,14 @@ fn sidebar_width(rt: &Runtime<State>) -> f32 {
 
 #[test]
 fn sidebar_drag_stops_at_min_and_max() {
-    let state = State::new(None, Some(Source::Demo { live: false }), chrono_tz::Tz::UTC);
+    let state = State::new(
+        None,
+        Some(Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        }),
+        chrono_tz::Tz::UTC,
+    );
     let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
     rt.frame(0.0);
     let (x, y) = rt.find("sidebar-grip").expect("sidebar grip");

@@ -4,6 +4,7 @@ mod compose;
 mod custom_emoji;
 mod demo;
 mod demo_media;
+mod demo_second;
 mod drafts;
 mod emoji_alias;
 mod jump;
@@ -40,7 +41,7 @@ pub use search::{
     parse_at,
 };
 pub use settings::{Rgb, Settings, ThemeId, ZOOM_STEPS};
-pub use source::{SlackSource, Source};
+pub use source::{DemoWorkspace, SlackSource, Source};
 pub use sync::{Command, Core, RailBadge, Status, ViewState};
 pub use theme::{CUSTOM_SWATCHES, PRESETS, Palette, effective_theme, palette};
 pub use tz::{system_tz, tz_from};

@@ -1411,7 +1411,10 @@ fn sign_out_in_demo_touches_nothing_on_disk() {
     let tx = Mutex::new(tx);
     let core = Core::start(
         dir.clone(),
-        Source::Demo { live: false },
+        Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        },
         chrono_tz::UTC,
         None,
         move || {
@@ -1447,13 +1450,79 @@ struct Kinds {
     entity: bool,
 }
 
+fn demo_core(workspace: DemoWorkspace) -> (Core, Receiver<()>) {
+    let (tx, rx) = channel();
+    let tx = Mutex::new(tx);
+    let source = Source::Demo {
+        live: false,
+        workspace,
+    };
+    let core = Core::start(
+        std::path::PathBuf::new(),
+        source,
+        chrono_tz::UTC,
+        None,
+        move || {
+            let _ = tx.lock().unwrap().send(());
+        },
+    );
+    (core, rx)
+}
+
+fn row_ids(v: &ViewState) -> HashSet<String> {
+    v.sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .map(|r| r.id.clone())
+        .collect()
+}
+
+#[test]
+fn second_demo_workspace_has_own_team_and_data() {
+    let (main, _) = demo_core(DemoWorkspace::Main);
+    let (second, _) = demo_core(DemoWorkspace::Second);
+    let (m, v) = (main.view(), second.view());
+    assert_eq!(v.status, Status::Ready);
+    assert_eq!(v.team_id, "TDEMO2");
+    assert_eq!(v.workspace_name, "Northwind Labs");
+    assert_ne!(v.team_id, m.team_id);
+    assert_ne!(v.workspace_name, m.workspace_name);
+    assert!(row_ids(&v).is_disjoint(&row_ids(&m)));
+    assert_eq!(v.channel_title, "#general");
+    // Your own messages carry the second workspace's self user, not the main one's.
+    let names: HashSet<&str> = v.messages.iter().map(|r| r.author.as_str()).collect();
+    assert!(names.contains("Sam Rivera"), "{names:?}");
+    assert!(!names.contains("You"), "{names:?}");
+    assert!(v.last_own_ts.is_some());
+    assert_eq!(
+        v.rail_badge(),
+        RailBadge {
+            unread: true,
+            mentions: 1
+        }
+    );
+    assert_eq!(v.workspace_icon, Some(MediaKey("demo:team-TDEMO2".into())));
+    assert_eq!(m.workspace_icon, Some(MediaKey("demo:team-TDEMO".into())));
+}
+
+#[test]
+fn demo_workspaces_returns_main_then_second() {
+    let cores = Core::demo_workspaces(false, chrono_tz::UTC, None, || {});
+    let teams: Vec<String> = cores.iter().map(|c| c.view().team_id.clone()).collect();
+    assert_eq!(teams, ["TDEMO", "TDEMO2"]);
+    assert_eq!(cores[0].view().channel_title, "#firehose");
+}
+
 #[test]
 fn demo_start_is_complete_and_selects_firehose() {
     let (tx, rx) = channel();
     let tx = Mutex::new(tx);
     let core = Core::start(
         std::env::temp_dir(),
-        Source::Demo { live: false },
+        Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        },
         chrono_tz::Europe::Brussels,
         None,
         move || {
@@ -2103,7 +2172,10 @@ fn start_demo() -> (Core, Receiver<()>) {
     let tx = Mutex::new(tx);
     let core = Core::start(
         std::env::temp_dir(),
-        Source::Demo { live: false },
+        Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        },
         chrono_tz::Europe::Brussels,
         None,
         move || {

@@ -603,7 +603,10 @@ fn demo_media_is_served_in_memory() {
     rt.block_on(async {
         let n = Arc::new(Notify::new());
         let notify = n.clone();
-        let core = Core::start_demo_in_runtime(false, chrono_tz::UTC, move || notify.notify_one());
+        let core =
+            Core::start_demo_in_runtime(false, DemoWorkspace::Main, chrono_tz::UTC, move || {
+                notify.notify_one()
+            });
         let run = Run { core, n };
         for k in ["demo:avatar-1", "demo:image-wide", "demo:emoji-demo-dance"] {
             run.core.send(Command::LoadMedia(key(k)));

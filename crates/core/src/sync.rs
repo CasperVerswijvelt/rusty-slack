@@ -9,7 +9,7 @@ use crate::media::{self, DownloadState, MediaCache, MediaKey, MediaOptions, Medi
 use crate::model::{Model, ReadState, Thread, insert_sorted};
 use crate::notify::Notification;
 use crate::realtime;
-use crate::source::{SessionClient, SlackSource, Source, api_base};
+use crate::source::{DemoWorkspace, SessionClient, SlackSource, Source, api_base};
 use crate::view::{ChannelKind, MessageRow, SidebarSection, ThreadView, ts_num};
 use chrono_tz::Tz;
 use slack_api::{ConversationCounts, Counts, User, UserBoot};
@@ -284,12 +284,12 @@ impl Core {
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
         match source {
-            Source::Demo { live } => {
+            Source::Demo { live, workspace } => {
                 let media = MediaOptions {
                     downloads_dir: downloads,
                     ..MediaOptions::default()
                 };
-                let (core, ctx, rx) = Self::demo(live, tz, media, on_change);
+                let (core, ctx, rx) = Self::demo(live, workspace, tz, media, on_change);
                 std::thread::Builder::new()
                     .name("slack-core".into())
                     .spawn(move || run(ctx, rx))
@@ -534,10 +534,11 @@ impl Core {
     #[cfg(feature = "test-support")]
     pub fn start_demo_in_runtime(
         live: bool,
+        workspace: DemoWorkspace,
         tz: Tz,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
-        let (core, ctx, rx) = Self::demo(live, tz, MediaOptions::default(), on_change);
+        let (core, ctx, rx) = Self::demo(live, workspace, tz, MediaOptions::default(), on_change);
         tokio::spawn(serve(ctx, rx));
         core
     }
@@ -559,26 +560,52 @@ impl Core {
         core
     }
 
+    /// Every demo workspace, main first, each a [`Source::Demo`] core of its own. Downloads
+    /// and `on_change` as in [`Core::start`].
+    pub fn demo_workspaces(
+        live: bool,
+        tz: Tz,
+        downloads: Option<PathBuf>,
+        on_change: impl Fn() + Send + Sync + Clone + 'static,
+    ) -> Vec<Core> {
+        [DemoWorkspace::Main, DemoWorkspace::Second]
+            .into_iter()
+            .map(|workspace| {
+                let source = Source::Demo { live, workspace };
+                Core::start(
+                    PathBuf::new(),
+                    source,
+                    tz,
+                    downloads.clone(),
+                    on_change.clone(),
+                )
+            })
+            .collect()
+    }
+
     /// The demo: an in-memory [`DemoSource`] run by the normal loop (D27). The cache starts
-    /// warm with the same data and `#firehose` open in full, so the first view is complete.
+    /// warm with the same data and the profile's open conversation in full, so the first view
+    /// is complete.
     fn demo(
         live: bool,
+        workspace: DemoWorkspace,
         tz: Tz,
         media: MediaOptions,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> (Core, Arc<Ctx<DemoSource>>, UnboundedReceiver<Command>) {
-        let data = demo::build();
+        let data = demo::build_for(workspace);
+        let profile = data.profile;
         let store = Store::open_in_memory().expect("in-memory SQLite");
         demo::fill(&store, &data).expect("demo cache");
         // In memory like the rest: the demo writes no file.
-        store
-            .save_draft(demo::DRAFT.0, demo::DRAFT.1, 0)
-            .expect("demo cache");
+        if let Some((key, text)) = profile.draft {
+            store.save_draft(key, text, 0).expect("demo cache");
+        }
         let source = DemoSource::new(&data, live);
         let mut model = load_cache(&store);
         model.status = Status::Ready;
         let msgs = store
-            .latest_messages(demo::FIREHOSE, usize::MAX)
+            .latest_messages(profile.open, usize::MAX)
             .expect("demo cache");
         for u in store
             .users(&authors(&msgs).into_iter().collect::<Vec<_>>())
@@ -586,7 +613,7 @@ impl Core {
         {
             model.users.insert(u.id.clone(), u);
         }
-        model.open(demo::FIREHOSE.into(), msgs, false);
+        model.open(profile.open.into(), msgs, false);
         // The whole history is shown.
         model.older.on_server = false;
         let (core, rx) = Self::new(model.view(tz), media, on_change);

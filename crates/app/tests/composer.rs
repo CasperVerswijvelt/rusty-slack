@@ -2,11 +2,18 @@
 
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, SendState, Source};
+use slack_core::{Command, DemoWorkspace, SendState, Source};
 use std::time::{Duration, Instant};
 
 fn demo_runtime() -> Runtime<State> {
-    let mut state = State::new(None, Some(Source::Demo { live: false }), chrono_tz::Tz::UTC);
+    let mut state = State::new(
+        None,
+        Some(Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        }),
+        chrono_tz::Tz::UTC,
+    );
     state.record_commands();
     let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
     rt.frame(0.0);
