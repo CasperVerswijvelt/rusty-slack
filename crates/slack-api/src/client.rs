@@ -477,54 +477,66 @@ fn is_html(content_type: Option<&str>) -> bool {
         .is_some_and(|c| c.trim().eq_ignore_ascii_case("text/html"))
 }
 
-/// Streams the body into `dest`, refused past `max_bytes` by content-length and while writing.
+/// A response body read in chunks, refused past `max_bytes` by content-length up front and by
+/// the running total while streaming.
+struct Capped {
+    response: reqwest::Response,
+    max_bytes: usize,
+    total: usize,
+}
+
+impl Capped {
+    fn new(response: reqwest::Response, max_bytes: usize) -> Result<Self, MediaError> {
+        if response
+            .content_length()
+            .is_some_and(|n| n > max_bytes as u64)
+        {
+            return Err(MediaError::TooLarge { max_bytes });
+        }
+        Ok(Self {
+            response,
+            max_bytes,
+            total: 0,
+        })
+    }
+
+    async fn chunk(&mut self) -> Result<Option<impl AsRef<[u8]>>, MediaError> {
+        let Some(chunk) = self.response.chunk().await? else {
+            return Ok(None);
+        };
+        self.total += chunk.len();
+        if self.total > self.max_bytes {
+            return Err(MediaError::TooLarge {
+                max_bytes: self.max_bytes,
+            });
+        }
+        Ok(Some(chunk))
+    }
+}
+
+/// Streams the body into `dest`, refused past `max_bytes`.
 async fn write_capped(
-    mut response: reqwest::Response,
+    response: reqwest::Response,
     max_bytes: usize,
     dest: &Path,
 ) -> Result<(), MediaError> {
     use tokio::io::AsyncWriteExt;
-    let too_large = MediaError::TooLarge { max_bytes };
-    if response
-        .content_length()
-        .is_some_and(|n| n > max_bytes as u64)
-    {
-        return Err(too_large);
-    }
+    let mut body = Capped::new(response, max_bytes)?;
     let io = |e: std::io::Error| MediaError::Io(e.kind());
     let mut file = tokio::fs::File::create(dest).await.map_err(io)?;
-    let mut written = 0usize;
-    while let Some(chunk) = response.chunk().await? {
-        written += chunk.len();
-        if written > max_bytes {
-            return Err(too_large);
-        }
-        file.write_all(&chunk).await.map_err(io)?;
+    while let Some(chunk) = body.chunk().await? {
+        file.write_all(chunk.as_ref()).await.map_err(io)?;
     }
     file.flush().await.map_err(io)
 }
 
-/// The body, refused past `max_bytes` by content-length and while streaming.
-async fn read_capped(
-    mut response: reqwest::Response,
-    max_bytes: usize,
-) -> Result<Media, MediaError> {
-    let content_type = response
-        .headers()
-        .get(CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_owned);
-    let too_large = MediaError::TooLarge { max_bytes };
-    let declared = response.content_length();
-    if declared.is_some_and(|n| n > max_bytes as u64) {
-        return Err(too_large);
-    }
-    let mut body = Vec::with_capacity(declared.map_or(0, |n| n as usize));
-    while let Some(chunk) = response.chunk().await? {
-        if body.len() + chunk.len() > max_bytes {
-            return Err(too_large);
-        }
-        body.extend_from_slice(&chunk);
+/// The body, refused past `max_bytes`.
+async fn read_capped(response: reqwest::Response, max_bytes: usize) -> Result<Media, MediaError> {
+    let content_type = content_type_of(&response);
+    let mut capped = Capped::new(response, max_bytes)?;
+    let mut body = Vec::new();
+    while let Some(chunk) = capped.chunk().await? {
+        body.extend_from_slice(chunk.as_ref());
     }
     Ok(Media {
         bytes: body,

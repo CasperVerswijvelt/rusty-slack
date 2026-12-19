@@ -1657,3 +1657,41 @@ async fn download_media_over_cap_fails() {
     assert!(!dest.exists(), "part file removed");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn download_media_over_cap_without_content_length_fails() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    // Chunked reply: no Content-Length, so only the running total can stop it.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut sock, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 2048];
+        let _ = sock.read(&mut buf).await;
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nTransfer-Encoding: chunked\r\n\r\n";
+        let _ = sock.write_all(head.as_bytes()).await;
+        for _ in 0..5 {
+            let chunk = format!("400\r\n{}\r\n", "x".repeat(1024));
+            if sock.write_all(chunk.as_bytes()).await.is_err() {
+                return;
+            }
+        }
+        let _ = sock.write_all(b"0\r\n\r\n").await;
+    });
+    let server = MockServer::start().await;
+    let dir = download_dir("cap-chunked");
+    let dest = dir.join("out.part");
+    let url = format!("http://files.slack.com:{}/big", addr.port());
+    match media_client_to(&server, addr)
+        .download_media(&url, 2500, false, &dest)
+        .await
+    {
+        Err(MediaError::TooLarge { max_bytes: 2500 }) => {}
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        !dest.exists(),
+        "part file removed after the total passed the cap"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

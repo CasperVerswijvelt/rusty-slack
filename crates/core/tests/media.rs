@@ -29,6 +29,8 @@ struct Fake {
     /// URLs whose first fetch fails.
     fail_once: Mutex<Vec<String>>,
     files: Vec<File>,
+    /// When set, `download_media` writes some bytes into `dest` and then never finishes.
+    stall_download: bool,
 }
 
 impl SlackSource for Fake {
@@ -162,6 +164,28 @@ impl SlackSource for Fake {
     }
     async fn remove_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
         Ok(())
+    }
+    async fn download_media(
+        &self,
+        url: &str,
+        max_bytes: usize,
+        allow_html: bool,
+        dest: &Path,
+    ) -> Result<Option<String>, MediaError> {
+        if self.stall_download {
+            std::fs::write(dest, b"partial").unwrap();
+            return std::future::pending().await;
+        }
+        let m = self.get_media(url, max_bytes).await?;
+        let html = m
+            .content_type
+            .as_deref()
+            .is_some_and(|c| c.starts_with("text/html"));
+        if html && !allow_html {
+            return Err(MediaError::Html);
+        }
+        std::fs::write(dest, &m.bytes).unwrap();
+        Ok(m.content_type)
     }
     async fn get_media(&self, url: &str, _max_bytes: usize) -> Result<Media, MediaError> {
         self.calls.lock().unwrap().push(url.to_string());
@@ -667,4 +691,47 @@ fn demo_media_is_served_in_memory() {
             );
         }
     });
+}
+
+#[test]
+fn dropping_core_mid_download_removes_part_file() {
+    let dir = temp_dir("drop-part");
+    let url = "https://files.slack.com/f.pdf";
+    let f = Fake {
+        files: vec![file("F1", "f.pdf", url)],
+        stall_download: true,
+        ..Fake::default()
+    };
+    let core = Core::start_with(
+        store(),
+        f,
+        chrono_tz::UTC,
+        MediaOptions {
+            downloads_dir: Some(dir.clone()),
+            ..MediaOptions::default()
+        },
+        || {},
+    );
+    let wait = |ok: &dyn Fn() -> bool| {
+        for _ in 0..1000 {
+            if ok() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("timed out; dir: {:?}", names(&dir));
+    };
+    wait(&|| matches!(core.view().status, Status::Ready));
+    core.send(Command::OpenChannel("C1".into()));
+    wait(&|| core.view().messages.len() == 1);
+    core.send(Command::Download {
+        channel: "C1".into(),
+        ts: TS.into(),
+        file_id: "F1".into(),
+    });
+    wait(&|| !names(&dir).is_empty());
+    assert!(names(&dir)[0].ends_with(".part"), "streaming into a part");
+    drop(core);
+    wait(&|| names(&dir).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
 }

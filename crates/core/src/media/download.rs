@@ -1,5 +1,6 @@
 //! Saving a message's file to the downloads folder (ruling 6).
 
+use super::is_html;
 use crate::source::SlackSource;
 use crate::sync::Ctx;
 use std::fs;
@@ -66,23 +67,23 @@ pub(crate) fn start<S: SlackSource + 'static>(
         let name = clean_name(file.name.as_deref().or(file.title.as_deref()).unwrap_or(""));
         let part = part_path(&dir, &name);
         // Slack's login page instead of the file is refused, unless the file is a page itself.
-        let allow_html = file
-            .mimetype
-            .as_deref()
-            .and_then(|c| c.split(';').next())
-            .is_some_and(|c| c.trim().eq_ignore_ascii_case("text/html"));
+        let allow_html = is_html(file.mimetype.as_deref());
+        // Removes the part when this task is dropped mid-download (quit, sign-out).
+        let guard = PartGuard::new(part.clone());
         let got = ctx
             .source
             .download_media(&url, DOWNLOAD_MAX, allow_html, &part)
             .await;
         let saved = match got {
-            Ok(_) => tokio::task::spawn_blocking(move || finish(&part, &dir, &name).is_ok())
-                .await
-                .unwrap_or(false),
-            Err(_) => {
-                let _ = fs::remove_file(&part);
-                false
-            }
+            Ok(_) => tokio::task::spawn_blocking(move || {
+                let saved = finish(&guard.path, &dir, &name).is_ok();
+                guard.claim();
+                saved
+            })
+            .await
+            .unwrap_or(false),
+            // The source removes its own part on error; the guard covers the rest.
+            Err(_) => false,
         };
         let state = if saved {
             DownloadState::Done
@@ -137,6 +138,35 @@ fn part_path(dir: &Path, name: &str) -> PathBuf {
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
     dir.join(format!(".{name}.{}-{seq}.part", std::process::id()))
+}
+
+/// Removes its part file on drop unless claimed: a download task dropped mid-stream leaves no
+/// hidden file behind.
+struct PartGuard {
+    path: PathBuf,
+    claimed: bool,
+}
+
+impl PartGuard {
+    fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            claimed: false,
+        }
+    }
+
+    /// The part was handed on (`finish` removes it itself).
+    fn claim(mut self) {
+        self.claimed = true;
+    }
+}
+
+impl Drop for PartGuard {
+    fn drop(&mut self) {
+        if !self.claimed {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
 }
 
 /// Saves `bytes` as `dir/name`, or `name (1)`, `name (2)` and so on when taken.

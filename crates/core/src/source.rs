@@ -99,12 +99,7 @@ pub trait SlackSource: Send + Sync {
         let dest = dest.to_path_buf();
         async move {
             let m = media.await?;
-            let html = m
-                .content_type
-                .as_deref()
-                .and_then(|c| c.split(';').next())
-                .is_some_and(|c| c.trim().eq_ignore_ascii_case("text/html"));
-            if html && !allow_html {
+            if !allow_html && crate::media::is_html(m.content_type.as_deref()) {
                 return Err(MediaError::Html);
             }
             let bytes = m.bytes;
