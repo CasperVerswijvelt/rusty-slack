@@ -38,7 +38,6 @@ pub use drafts::composer_key;
 pub use jump::{JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, jump_results};
 pub use media::{
     DEFAULT_CACHE_CAP, DEFAULT_MEMORY_CAP, DownloadState, MediaKey, MediaOptions, MediaState,
-    RETRY_AFTER as MEDIA_RETRY_AFTER,
 };
 pub use mrkdwn::{EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn};
 pub use notify::Notification;

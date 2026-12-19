@@ -490,6 +490,53 @@ async fn failed_fetch_retries_after_backoff() {
     assert_eq!(calls.lock().unwrap().len(), 2);
 }
 
+#[tokio::test(start_paused = true)]
+async fn failed_media_retried_after_backoff() {
+    let url = "https://files.slack.com/flaky.png";
+    let f = Fake {
+        media: [png(url, b"ok")].into(),
+        fail_once: Mutex::new(vec![url.to_string()]),
+        ..Fake::default()
+    };
+    let run = Run::start(f, MediaOptions::default()).await;
+    run.core.send(Command::LoadMedia(key(url)));
+    assert_eq!(run.settled(&key(url)).await, MediaState::Failed);
+    // Core says failed while the backoff runs, then forgets it: the UI may ask again.
+    tokio::time::sleep(Duration::from_secs(59)).await;
+    assert_eq!(run.core.media(&key(url)), Some(MediaState::Failed));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(run.core.media(&key(url)), None);
+    run.core.send(Command::LoadMedia(key(url)));
+    run.until(|c, _| matches!(c.media(&key(url)), Some(MediaState::Ready(_))))
+        .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn decode_failure_reported_counts_as_failed() {
+    let url = "https://files.slack.com/bad.png";
+    let f = Fake {
+        media: [png(url, b"not an image")].into(),
+        ..Fake::default()
+    };
+    let calls = f.calls.clone();
+    let run = Run::start(f, MediaOptions::default()).await;
+    run.core.send(Command::LoadMedia(key(url)));
+    assert!(matches!(run.settled(&key(url)).await, MediaState::Ready(_)));
+    let generation = run.core.media_generation();
+    run.core.media_decode_failed(&key(url));
+    assert_eq!(run.core.media(&key(url)), Some(MediaState::Failed));
+    assert!(run.core.media_generation() > generation);
+    // Not fetched again during the backoff, fetched once after it.
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    run.core.send(Command::LoadMedia(key(url)));
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert_eq!(calls.lock().unwrap().len(), 1);
+    tokio::time::sleep(Duration::from_secs(31)).await;
+    assert_eq!(run.core.media(&key(url)), None);
+    run.core.send(Command::LoadMedia(key(url)));
+    run.until(|_, _| calls.lock().unwrap().len() == 2).await;
+}
+
 fn file(id: &str, name: &str, url: &str) -> File {
     File {
         id: id.into(),

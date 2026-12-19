@@ -694,21 +694,24 @@ impl State {
     /// As [`State::image`] for workspace `i`'s images, drawn or not (the rail's icons).
     fn image_in(&self, i: usize, key: &MediaKey) -> Option<Image> {
         let w = self.workspaces.get(i)?;
-        let ready = || match w.core.media(key)? {
-            MediaState::Ready(bytes) => Some(bytes),
-            _ => None,
-        };
-        w.media.image(w.core.media_generation(), key, ready, || {
-            w.core.send(Command::LoadMedia(key.clone()));
-            if let Some(sent) = self.media_sent.borrow_mut().as_mut() {
-                sent.push(key.clone());
-            }
-        })
+        w.media.image(
+            w.core.media_generation(),
+            key,
+            || w.core.media(key),
+            || {
+                w.core.send(Command::LoadMedia(key.clone()));
+                if let Some(sent) = self.media_sent.borrow_mut().as_mut() {
+                    sent.push(key.clone());
+                }
+            },
+        )
     }
 
-    /// `key` failed and is not due a retry: its placeholder stays.
+    /// Core says `key` failed and is not due a retry: its placeholder stays.
     fn image_failed(&self, key: &MediaKey) -> bool {
-        self.media.is_failed(key)
+        self.workspaces
+            .get(self.active)
+            .is_some_and(|w| w.core.media(key) == Some(MediaState::Failed))
     }
 
     /// `key` failed and has not loaded since, retry or not: its `:name:` stays.
@@ -719,7 +722,9 @@ impl State {
     /// Makes failed images due a retry. For tests.
     #[cfg(feature = "test-support")]
     pub fn expire_image_failures(&self) {
-        self.media.expire_failures();
+        for w in &self.workspaces {
+            w.core.expire_media_failures();
+        }
     }
 
     /// Nothing is waiting on core or the decoder, and the first data is in (`--snap` waits for it).
@@ -765,16 +770,17 @@ impl State {
     pub fn image_size_in(&self, team: &str, key: &MediaKey) -> Option<[u32; 2]> {
         let w = self.workspaces.iter().find(|w| w.view.team_id == team)?;
         let generation = w.core.media_generation();
-        let ready = || match w.core.media(key)? {
-            MediaState::Ready(bytes) => Some(bytes),
-            _ => None,
-        };
-        w.media.image(generation, key, ready, || {
-            w.core.send(Command::LoadMedia(key.clone()));
-            if let Some(sent) = self.media_sent.borrow_mut().as_mut() {
-                sent.push(key.clone());
-            }
-        })?;
+        w.media.image(
+            generation,
+            key,
+            || w.core.media(key),
+            || {
+                w.core.send(Command::LoadMedia(key.clone()));
+                if let Some(sent) = self.media_sent.borrow_mut().as_mut() {
+                    sent.push(key.clone());
+                }
+            },
+        )?;
         w.media.size_of(key)
     }
 

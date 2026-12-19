@@ -162,6 +162,9 @@ Taken while Casper was away, one heading per task of the backlog phase.
 
 ### Media retry (#17)
 
+- Phase 4 · `Core::media` answers `None` for a failure older than the retry interval, so the UI's normal ask goes through · alt: a separate "retry due" query or a `MediaState::RetryDue` · cost: `None` now also means "failed long ago"
+- Phase 4 · the app keeps a clockless set of keys that failed and have not loaded since, for the `:name:` fallback during a retry · alt: a core state for "failed, retry running" · cost: a second copy of the failed flag in the app
+
 ### Snap check in CI (#3)
 
 ## Live check (deferred phase-close check)

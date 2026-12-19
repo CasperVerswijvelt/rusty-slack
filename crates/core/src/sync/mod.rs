@@ -397,6 +397,19 @@ impl Core {
         self.shared.media.get(key)
     }
 
+    /// The UI could not decode the bytes of `key`: it counts as failed, and is asked for
+    /// again only after the retry interval, like a failed fetch.
+    pub fn media_decode_failed(&self, key: &MediaKey) {
+        self.shared.media.decode_failed(key);
+    }
+
+    /// Makes failed media due a retry. For tests.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn expire_media_failures(&self) {
+        self.shared.media.expire_failures();
+    }
+
     /// Bumped each time an image finishes loading or fails.
     pub fn media_generation(&self) -> u64 {
         self.shared.media.generation()

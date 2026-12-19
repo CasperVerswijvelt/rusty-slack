@@ -108,7 +108,8 @@ impl MediaCache {
         }
     }
 
-    /// The state of `key`, `None` when never asked for (or dropped from memory).
+    /// The state of `key`, `None` when never asked for, dropped from memory, or failed longer
+    /// than [`RETRY_AFTER`] ago (it may be asked for again).
     pub fn get(&self, key: &MediaKey) -> Option<MediaState> {
         let mut s = self.slots.lock().unwrap();
         s.tick += 1;
@@ -119,7 +120,8 @@ impl MediaCache {
                 *used = tick;
                 MediaState::Ready(bytes.clone())
             }
-            Slot::Failed { .. } => MediaState::Failed,
+            Slot::Failed { at } if at.elapsed() < RETRY_AFTER => MediaState::Failed,
+            Slot::Failed { .. } => return None,
         })
     }
 
@@ -148,6 +150,24 @@ impl MediaCache {
             s.map.insert(key.clone(), Slot::Loading);
         }
         idle
+    }
+
+    /// Records that the UI could not decode the bytes held for `key`: it fails like a fetch.
+    pub fn decode_failed(&self, key: &MediaKey) {
+        self.finish(key, None);
+    }
+
+    /// Makes every failure due a retry (tests).
+    #[cfg(feature = "test-support")]
+    pub fn expire_failures(&self) {
+        let old = Instant::now()
+            .checked_sub(RETRY_AFTER * 2)
+            .expect("clock is past the retry interval");
+        for slot in self.slots.lock().unwrap().map.values_mut() {
+            if let Slot::Failed { at } = slot {
+                *at = old;
+            }
+        }
     }
 
     /// Stores the outcome, drops the least recently used bytes over the memory cap (never
