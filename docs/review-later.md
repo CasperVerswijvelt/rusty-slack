@@ -133,6 +133,7 @@ Taken while Casper was away, one heading per task of the backlog phase.
 - Phase 4 · Names refresh live through the gateway `user_change` event (shape from public docs, unprobed) and by refetching each cached user once per app run, in the background, when first needed · alt: a 24 h TTL with a fetched-at column · cost: a schema bump and a stale check.
 - Phase 4 · A `user_change` is applied only to users already in memory or the cache, so the cache does not fill with the whole workspace · alt: store every changed user · cost: drop one check in `realtime::on_user_change`.
 - Phase 4 · A background refetch that fails keeps the cached user and is not retried that run · alt: requeue on failure · cost: a few lines in `user_refresh::run`.
+- Phase 4 · The background refetch yields to foreground user fetches: one `users.info` at a time, and none more that run after a rate limit · alt: share `USER_FETCHES` with the foreground and retry after `Retry-After` · cost: a retry timer and a shared limiter in `user_refresh`.
 
 ### Media on sign-out (#22)
 

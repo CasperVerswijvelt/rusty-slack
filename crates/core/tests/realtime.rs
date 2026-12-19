@@ -1291,6 +1291,72 @@ async fn user_change_updates_name() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// A store file holding the workspace, under a name unique to `tag` and this process.
+fn file_store(tag: &str) -> (std::path::PathBuf, Store) {
+    let path =
+        std::env::temp_dir().join(format!("rusty-slack-{tag}-{}.sqlite", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let store = Store::open(&path).unwrap();
+    store
+        .put_workspace(&WorkspaceRecord {
+            team_id: "T1".into(),
+            team_name: "Acme".into(),
+            team_url: "https://acme.slack.com/".into(),
+            self_user_id: ME.into(),
+            icon_url: None,
+        })
+        .unwrap();
+    (path, store)
+}
+
+/// Sends a known user's change and waits for it to show: every event sent before is handled.
+async fn barrier(r: &Run) {
+    r.event(Event::UserChange(user_of("U2", "Bob")));
+    r.until(|v| v.messages.get(1).is_some_and(|m| m.author == "Bob"))
+        .await;
+}
+
+#[tokio::test]
+async fn user_change_without_handle_keeps_cached_name() {
+    let (path, store) = file_store("uc-bare");
+    let (f, gw) = fake();
+    let r = start_on(store, f, gw).await;
+    r.open("C1", 2).await;
+    r.settle().await;
+
+    let mut bare = user_of("U1", "");
+    bare.name = String::new();
+    bare.display_name = None;
+    r.event(Event::UserChange(bare));
+    barrier(&r).await;
+    assert_eq!(r.core.view().messages[0].author, "Peer U1");
+
+    let u = Store::open(&path)
+        .unwrap()
+        .users(&["U1".to_string()])
+        .unwrap();
+    assert_eq!(u[0].display_name, "Peer U1");
+    drop(r);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[tokio::test]
+async fn user_change_of_unknown_user_not_stored() {
+    let (path, store) = file_store("uc-unknown");
+    let (f, gw) = fake();
+    let r = start_on(store, f, gw).await;
+    r.open("C1", 2).await;
+    r.settle().await;
+
+    r.event(Event::UserChange(user_of("U9", "Stranger")));
+    barrier(&r).await;
+
+    let check = Store::open(&path).unwrap();
+    assert!(check.users(&["U9".to_string()]).unwrap().is_empty());
+    drop(r);
+    let _ = std::fs::remove_file(&path);
+}
+
 /// Holds every call behind `gate` from now on.
 fn hold(gate: &Gate) {
     *gate.lock().unwrap() = Some(Arc::new(Semaphore::new(0)));

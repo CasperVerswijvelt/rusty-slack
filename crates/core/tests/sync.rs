@@ -806,15 +806,14 @@ fn cached_user_refetched_once_per_run() {
             last_read: None,
         }])
         .unwrap();
-    store
-        .put_users(&[UserRecord {
-            id: "U1".into(),
-            name: "u1".into(),
-            real_name: String::new(),
-            display_name: "Old U1".into(),
-            avatar_url: None,
-        }])
-        .unwrap();
+    let cached = |id: &str| UserRecord {
+        id: id.into(),
+        name: id.to_lowercase(),
+        real_name: String::new(),
+        display_name: format!("Old {id}"),
+        avatar_url: None,
+    };
+    store.put_users(&[cached("U1"), cached("U7")]).unwrap();
     store
         .put_messages("C1", &[cached_msg("C1", "1700000000.000100", "hello")])
         .unwrap();
@@ -822,7 +821,10 @@ fn cached_user_refetched_once_per_run() {
     let mut f = fake(AuthResult::Ok);
     f.auth_gate = Some(gate.clone());
     f.users.insert("U1".into(), user("U1", "New U1"));
+    f.users.insert("U7".into(), user("U7", "New U7"));
     let calls = f.user_calls.clone();
+    let history_now = f.history_now.clone();
+    let counts_now = f.counts_now.clone();
     let (core, rx) = start(store, f);
 
     let dm = |v: &ViewState| v.sections[1].rows.iter().find(|r| r.id == "D1").cloned();
@@ -836,13 +838,31 @@ fn cached_user_refetched_once_per_run() {
     });
     let v = open(&core, &rx, "C1", 1);
     assert_eq!(v.messages[0].author, "New U1");
-    std::thread::sleep(Duration::from_millis(100));
-    let u1 = |c: &Vec<String>| c.iter().filter(|c| *c == "U1").count();
-    assert_eq!(u1(&calls.lock().unwrap()), 1);
-    // Another sync needs U1 again: no call.
+    // A refresh needs U1 again (the DM peer); its sidebar publish, with C2 now read, comes
+    // after that need.
+    *counts_now.lock().unwrap() = Some(counts_for("C2", Some("1700000300.000100")));
+    gate.add_permits(10);
     core.send(Command::Refresh);
-    std::thread::sleep(Duration::from_millis(200));
-    assert_eq!(u1(&calls.lock().unwrap()), 1);
+    wait_for(&core, &rx, |v| {
+        v.sections[0].rows.iter().any(|r| r.id == "C2" && !r.unread)
+    });
+    // Then cached U7 is needed. The background queue runs in order, so once U7's new name
+    // shows, a second U1 call would have been made.
+    history_now.lock().unwrap().insert(
+        "C2".into(),
+        HistoryPage {
+            messages: vec![api_msg("1700000000.000200", "U7", "hi")],
+            has_more: false,
+            next_cursor: None,
+        },
+    );
+    core.send(Command::OpenChannel("C2".into()));
+    wait_for(&core, &rx, |v| {
+        v.selected.as_deref() == Some("C2")
+            && v.messages.first().is_some_and(|m| m.author == "New U7")
+    });
+    let count = |id: &str| calls.lock().unwrap().iter().filter(|c| *c == id).count();
+    assert_eq!((count("U1"), count("U7")), (1, 1));
 }
 
 fn cached_msg(channel: &str, ts: &str, text: &str) -> MessageRecord {

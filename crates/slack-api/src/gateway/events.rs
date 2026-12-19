@@ -235,7 +235,12 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
         "mpim_close" => Event::MpimClose {
             channel: channel_id(v)?,
         },
-        "user_change" => Event::UserChange(User::deserialize(v.get("user")?).ok()?),
+        "user_change" => {
+            // A user without its handle is partial: storing it would blank the names.
+            let user = v.get("user")?;
+            user.get("name")?.as_str().filter(|n| !n.is_empty())?;
+            Event::UserChange(User::deserialize(user).ok()?)
+        }
         _ => Event::Unknown,
     })
 }

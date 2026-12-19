@@ -866,17 +866,22 @@ async fn user_change_parsed() {
             avatar_url: Some("https://avatars.example/U1_72.png".into()),
         })
     );
-    // Without a user or its id the frame is dropped; a bare id reads with defaults.
+    // Without a user, its id or its handle the frame is dropped: a partial user would blank
+    // the cached names.
     conn.send(json!({"type": "user_change"})).await;
     conn.send(json!({"type": "user_change", "user": {"name": "x"}}))
         .await;
     conn.send(json!({"type": "user_change", "user": {"id": "U2"}}))
         .await;
+    conn.send(json!({"type": "user_change", "user": {"id": "U2", "name": ""}}))
+        .await;
+    conn.send(json!({"type": "user_change", "user": {"id": "U3", "name": "carol"}}))
+        .await;
     assert_eq!(
         next_event(&mut gateway).await,
         Event::UserChange(User {
-            id: "U2".into(),
-            name: String::new(),
+            id: "U3".into(),
+            name: "carol".into(),
             real_name: None,
             display_name: None,
             is_bot: false,

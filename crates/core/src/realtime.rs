@@ -309,8 +309,12 @@ pub(crate) fn handle_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event
 }
 
 /// A user's profile changed (#2). Only users this client already knows (in memory or
-/// cached) are written: the cache does not fill with the whole workspace.
+/// cached) are written: the cache does not fill with the whole workspace. A user without a
+/// handle is a partial object and would blank the cached names, so it is dropped.
 fn on_user_change<S>(ctx: &Ctx<S>, user: slack_store::UserRecord) -> Result<bool, SyncError> {
+    if user.name.is_empty() {
+        return Ok(false);
+    }
     let known = ctx.model.lock().unwrap().users.contains_key(&user.id)
         || !ctx
             .store
@@ -321,6 +325,7 @@ fn on_user_change<S>(ctx: &Ctx<S>, user: slack_store::UserRecord) -> Result<bool
     if !known {
         return Ok(false);
     }
+    ctx.user_refresh.changed_live(&user.id);
     ctx.update_users(vec![user])
 }
 
