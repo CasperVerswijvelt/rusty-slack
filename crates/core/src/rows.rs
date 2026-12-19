@@ -21,7 +21,7 @@ pub(crate) struct Messages {
 }
 
 /// Everything a row depends on besides its message and the previous one.
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct RowKey {
     /// Changes whenever a user or channel name may have.
     pub names: (u64, u64),

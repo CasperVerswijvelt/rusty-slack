@@ -1,0 +1,438 @@
+//! View commands and their fetches: Unreads (D10), Threads (D9) and DM previews. What these
+//! fetch stays in memory, never in the cache (P5).
+
+use super::Command;
+use super::serve::{Ctx, SyncError, open_recorded, open_thread_pane, user_message};
+use super::users::{authors, fetch_users, records};
+use super::writes::mark;
+use crate::model::Model;
+use crate::nav::NavTarget;
+use crate::search_state;
+use crate::source::SlackSource;
+use crate::view::ts_num;
+use crate::views::{UNREAD_MESSAGES, ViewKind, ViewStatus, thread_entry};
+use slack_api::ThreadCounts;
+use slack_store::ConversationKind;
+use std::future::Future;
+use std::sync::Arc;
+use tokio::task::JoinSet;
+
+/// Fetches a view runs at once.
+const VIEW_FETCHES: usize = 4;
+/// Threads per `subscriptions.thread.getView` page.
+const THREADS_PAGE: u32 = 20;
+/// DMs whose preview is fetched when the cache has none, newest first.
+const PREVIEW_FETCHES: usize = 30;
+
+/// The view commands; others are not sent here.
+pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
+    match cmd {
+        Command::OpenView(kind) => {
+            {
+                let mut m = ctx.model.lock().unwrap();
+                let target = match (kind, m.selected.clone()) {
+                    (ViewKind::Home, Some(id)) => NavTarget::Conversation(id),
+                    _ => NavTarget::View(kind),
+                };
+                m.history.push(target);
+            }
+            show(ctx, kind);
+        }
+        Command::MarkGroupRead { channel } => mark_group(ctx, channel),
+        Command::LoadMoreThreads => load_more(ctx),
+        Command::OpenThreadFromView { channel, ts } => open_from_view(ctx, channel, ts),
+        _ => {}
+    }
+}
+
+/// Hides the shown view, if any: the selected conversation shows again.
+pub(super) fn close(m: &mut Model) {
+    if m.views.shown.take().is_some() {
+        m.views.touch();
+    }
+}
+
+/// Shows view `kind` (`Home`: the selected conversation) without recording it, and starts
+/// its loads. Closes the search, as opening a conversation does.
+pub(super) fn show<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, kind: ViewKind) {
+    {
+        let mut m = ctx.model.lock().unwrap();
+        if kind == ViewKind::Home {
+            close(&mut m);
+        } else {
+            if m.search.is_some() {
+                search_state::close(&mut m);
+            }
+            m.views.shown = Some(kind);
+            m.views.touch();
+            // The hidden conversation is not seen: no mark waits for it.
+            m.pending_mark = None;
+            m.viewed = None;
+        }
+    }
+    match kind {
+        ViewKind::Unreads => start_unreads(ctx),
+        ViewKind::Threads => start_threads(ctx),
+        ViewKind::Dms => start_previews(ctx),
+        _ => {}
+    }
+    ctx.publish();
+}
+
+/// Runs `job` for each item, at most [`VIEW_FETCHES`] at once.
+async fn limited<T, F, Fut>(items: Vec<T>, job: F)
+where
+    F: Fn(T) -> Fut,
+    Fut: Future<Output = ()> + Send + 'static,
+{
+    let mut items = items.into_iter();
+    let mut set = JoinSet::new();
+    loop {
+        while set.len() < VIEW_FETCHES {
+            let Some(item) = items.next() else { break };
+            set.spawn(job(item));
+        }
+        if set.join_next().await.is_none() {
+            return;
+        }
+    }
+}
+
+/// Loads the authors of `recs` the model lacks: from the cache, else from Slack.
+async fn need_authors<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    recs: &[slack_store::MessageRecord],
+) -> Result<(), SyncError> {
+    let missing = ctx.known_users(authors(recs))?;
+    let fetched = fetch_users(&ctx.source, missing).await?;
+    ctx.add_users(fetched)
+}
+
+/// Publishes after a view fetch; a session that ended signs out.
+fn after<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, err: Option<SyncError>) {
+    match err {
+        Some(e @ SyncError::Api(slack_api::Error::InvalidAuth)) => ctx.fail(e),
+        _ => ctx.publish(),
+    }
+}
+
+fn start_unreads<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let (seq, jobs) = {
+        let mut m = ctx.model.lock().unwrap();
+        let groups = m.unread_groups();
+        let jobs: Vec<(String, Option<String>)> = groups
+            .iter()
+            .map(|g| {
+                let cursor = m.convs.iter().find(|c| c.id == g.channel);
+                (g.channel.clone(), cursor.and_then(|c| c.last_read.clone()))
+            })
+            .collect();
+        m.views.unreads = groups;
+        m.views.unreads_seq += 1;
+        (m.views.unreads_seq, jobs)
+    };
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let job = |(channel, oldest)| unread_group(ctx.clone(), seq, channel, oldest);
+        limited(jobs, job).await;
+    });
+}
+
+/// Fetches the messages of one Unreads group after its read cursor (`oldest`).
+async fn unread_group<S: SlackSource + 'static>(
+    ctx: Arc<Ctx<S>>,
+    seq: u64,
+    channel: String,
+    oldest: Option<String>,
+) {
+    let r = async {
+        let page = ctx
+            .source
+            .history_range(
+                &channel,
+                oldest.as_deref(),
+                None,
+                false,
+                UNREAD_MESSAGES as u32,
+            )
+            .await?;
+        let mut recs = records(&channel, page.messages);
+        // The first after the cursor, or the newest without one.
+        if recs.len() > UNREAD_MESSAGES {
+            match oldest {
+                Some(_) => recs.truncate(UNREAD_MESSAGES),
+                None => drop(recs.drain(..recs.len() - UNREAD_MESSAGES)),
+            }
+        }
+        need_authors(&ctx, &recs).await?;
+        Ok::<_, SyncError>(recs)
+    }
+    .await;
+    let err = {
+        let mut m = ctx.model.lock().unwrap();
+        if m.views.unreads_seq != seq {
+            return;
+        }
+        let Some(g) = m.views.unreads.iter_mut().find(|g| g.channel == channel) else {
+            return;
+        };
+        let err = match r {
+            Ok(recs) => {
+                g.msgs.set(recs);
+                g.state = ViewStatus::Ready;
+                None
+            }
+            Err(e) => {
+                g.state = ViewStatus::Error(user_message(&e));
+                Some(e)
+            }
+        };
+        m.views.touch();
+        err
+    };
+    after(&ctx, err);
+}
+
+/// [`Command::MarkGroupRead`]: drops the group and marks its conversation read up to the
+/// newest of its messages and Slack's latest.
+fn mark_group<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
+    let ts = {
+        let mut m = ctx.model.lock().unwrap();
+        let shown = m
+            .views
+            .unreads
+            .iter()
+            .find(|g| g.channel == channel)
+            .and_then(|g| g.msgs.last().map(|r| r.ts.clone()));
+        let before = m.views.unreads.len();
+        m.views.unreads.retain(|g| g.channel != channel);
+        if m.views.unreads.len() != before {
+            m.views.touch();
+        }
+        if m.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
+            m.pending_mark = None;
+        }
+        m.reads.held.remove(&channel);
+        let ts = [shown, m.latest(&channel)]
+            .into_iter()
+            .flatten()
+            .max_by_key(|ts| ts_num(ts));
+        ts.filter(|ts| m.needs_mark(&channel, ts))
+    };
+    match ts {
+        Some(ts) => mark(ctx, channel, ts),
+        None => ctx.publish(),
+    }
+}
+
+fn start_threads<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let seq = {
+        let mut m = ctx.model.lock().unwrap();
+        let t = &mut m.views.threads;
+        t.seq += 1;
+        t.loading_more = false;
+        // Loaded items stay shown while the first page loads again.
+        if t.items.is_empty() {
+            t.state = ViewStatus::Loading;
+        }
+        t.seq
+    };
+    tokio::spawn(load_threads(ctx.clone(), seq, None));
+}
+
+/// [`Command::LoadMoreThreads`]: the next page, one at a time.
+fn load_more<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let next = {
+        let mut m = ctx.model.lock().unwrap();
+        let t = &mut m.views.threads;
+        if !t.has_more || t.loading_more || t.state != ViewStatus::Ready || t.cursor.is_none() {
+            return;
+        }
+        t.loading_more = true;
+        let next = (t.seq, t.cursor.clone());
+        m.views.touch();
+        next
+    };
+    ctx.publish();
+    tokio::spawn(load_threads(ctx.clone(), next.0, next.1));
+}
+
+/// One page of followed threads: the first (`cursor` `None`) replaces the list.
+async fn load_threads<S: SlackSource + 'static>(
+    ctx: Arc<Ctx<S>>,
+    seq: u64,
+    cursor: Option<String>,
+) {
+    let r = async {
+        let page = ctx
+            .source
+            .threads_view(cursor.as_deref(), THREADS_PAGE)
+            .await?;
+        let next = page
+            .threads
+            .last()
+            .and_then(|t| t.root.latest_reply.clone());
+        let mut all = Vec::new();
+        let entries: Vec<_> = page
+            .threads
+            .into_iter()
+            .filter_map(|t| {
+                let root = records(&t.channel, vec![t.root]).pop()?;
+                let latest = root.latest_reply.clone();
+                let replies = records(&t.channel, t.latest_replies);
+                all.push(root.clone());
+                all.extend(replies.iter().cloned());
+                let unread = t.unread_replies.len() as u32;
+                Some(thread_entry(t.channel, root, replies, latest, unread))
+            })
+            .collect();
+        need_authors(&ctx, &all).await?;
+        Ok::<_, SyncError>((entries, page.has_more, next))
+    }
+    .await;
+    let err = {
+        let mut m = ctx.model.lock().unwrap();
+        let t = &mut m.views.threads;
+        if t.seq != seq {
+            return;
+        }
+        t.loading_more = false;
+        let err = match r {
+            Ok((entries, has_more, next)) => {
+                if cursor.is_none() {
+                    t.items.clear();
+                }
+                t.add(entries);
+                t.has_more = has_more && next.is_some();
+                t.cursor = next;
+                t.state = ViewStatus::Ready;
+                None
+            }
+            Err(e) => {
+                if cursor.is_none() {
+                    t.state = ViewStatus::Error(user_message(&e));
+                }
+                Some(e)
+            }
+        };
+        let unread = t.items.iter().any(|i| i.unread > 0);
+        refresh_thread_counts(&mut m, unread);
+        m.views.touch();
+        err
+    };
+    after(&ctx, err);
+}
+
+/// The Threads row is bold while a loaded thread is unread.
+fn refresh_thread_counts(m: &mut Model, unread: bool) {
+    let counts = m.views.thread_counts;
+    m.views.set_thread_counts(ThreadCounts {
+        has_unreads: unread,
+        ..counts
+    });
+}
+
+/// [`Command::OpenThreadFromView`]: opens the conversation and the thread, and marks the
+/// thread read when the last page called it unread.
+fn open_from_view<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String) {
+    if !open_recorded(ctx, channel.clone()) {
+        return;
+    }
+    open_thread_pane(ctx, channel.clone(), ts.clone());
+    let marked = {
+        let mut m = ctx.model.lock().unwrap();
+        let entry = m
+            .views
+            .threads
+            .items
+            .iter_mut()
+            .find(|e| e.channel == channel && e.root_ts == ts && e.unread > 0);
+        let marked = entry.map(|e| (e.latest.clone(), std::mem::take(&mut e.unread)));
+        if marked.is_some() {
+            let unread = m.views.threads.items.iter().any(|i| i.unread > 0);
+            refresh_thread_counts(&mut m, unread);
+            m.views.touch();
+        }
+        marked
+    };
+    let Some((latest, before)) = marked else {
+        return;
+    };
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let r = ctx.source.thread_mark(&channel, &ts, &latest, true).await;
+        let Err(e) = r else { return };
+        {
+            let mut m = ctx.model.lock().unwrap();
+            if let Some(e) = m
+                .views
+                .threads
+                .items
+                .iter_mut()
+                .find(|e| e.channel == channel && e.root_ts == ts && e.unread == 0)
+            {
+                e.unread = before;
+            }
+            refresh_thread_counts(&mut m, true);
+            m.views.touch();
+        }
+        match e {
+            slack_api::Error::InvalidAuth => ctx.fail(e.into()),
+            _ => ctx.toast("Could not mark the thread as read.", None),
+        }
+    });
+}
+
+/// DM previews: the cache's last message on every open, then once per run a one-message
+/// fetch for the newest DMs the cache has none for.
+fn start_previews<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let ids: Vec<String> = {
+        let m = ctx.model.lock().unwrap();
+        let mut dms: Vec<_> = m
+            .convs
+            .iter()
+            .filter(|c| c.kind != ConversationKind::Channel && !m.hidden.contains(&c.id))
+            .collect();
+        dms.sort_by_key(|c| std::cmp::Reverse(c.latest_ts.as_deref().map(ts_num)));
+        dms.into_iter().map(|c| c.id.clone()).collect()
+    };
+    let cached: Vec<_> = {
+        let store = ctx.store.lock().unwrap();
+        ids.iter()
+            .filter_map(|id| store.latest_messages(id, 1).ok()?.pop())
+            .collect()
+    };
+    let fetch: Vec<String> = {
+        let mut m = ctx.model.lock().unwrap();
+        for rec in &cached {
+            m.views.message_arrived(rec, true);
+        }
+        if m.views.previews_fetched {
+            return;
+        }
+        m.views.previews_fetched = true;
+        ids.into_iter()
+            .take(PREVIEW_FETCHES)
+            .filter(|id| !m.views.previews.contains_key(id))
+            .collect()
+    };
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        limited(fetch, |id| preview(ctx.clone(), id)).await;
+    });
+}
+
+/// The last message of DM `id`, for its preview; not cached.
+async fn preview<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String) {
+    let r = ctx.source.conversation_history(&id, 1, None).await;
+    let err = match r {
+        Ok(page) => {
+            if let Some(rec) = records(&id, page.messages).pop() {
+                ctx.model.lock().unwrap().views.message_arrived(&rec, true);
+            }
+            None
+        }
+        Err(e) => Some(SyncError::from(e)),
+    };
+    after(&ctx, err);
+}

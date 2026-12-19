@@ -258,7 +258,7 @@ pub(super) async fn mark_after_delay<S: SlackSource + 'static>(
             return;
         }
         m.pending_mark = None;
-        if m.selected.as_deref() != Some(channel.as_str()) || !m.needs_mark(&channel, &ts) {
+        if m.shown_conversation() != Some(channel.as_str()) || !m.needs_mark(&channel, &ts) {
             return;
         }
     }

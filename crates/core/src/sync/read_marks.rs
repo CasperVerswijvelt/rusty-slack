@@ -213,14 +213,14 @@ fn store_convs<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, ids: &[String]) {
 
 /// [`Command::Back`] (`forward` false) and [`Command::Forward`]: opens the entry without
 /// recording it. The step is taken even when the conversation is gone.
-pub(super) fn step<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, forward: bool) -> Option<String> {
+pub(super) fn step<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    forward: bool,
+) -> Option<NavTarget> {
     let mut m = ctx.model.lock().unwrap();
-    let target = if forward {
+    if forward {
         m.history.forward()
     } else {
         m.history.back()
-    }?;
-    match target {
-        NavTarget::Conversation(id) => Some(id),
     }
 }

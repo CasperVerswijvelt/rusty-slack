@@ -7,6 +7,7 @@ mod sections;
 mod serve;
 mod toast;
 mod users;
+mod views;
 mod writes;
 
 use crate::custom_emoji::CustomEmoji;
@@ -229,6 +230,23 @@ pub enum Command {
     Back,
     /// Opens the next place in the history.
     Forward,
+    /// Shows view `kind` in place of the conversation, recorded in the history (D15), and
+    /// loads it. `Home` shows the selected conversation again. Closes the search. While a view
+    /// shows, no conversation counts as open: nothing auto-marks and notifications come as
+    /// for a conversation that is not open.
+    OpenView(crate::views::ViewKind),
+    /// Unreads view: marks `channel` read (as [`Command::MarkRead`]) and drops its group.
+    MarkGroupRead {
+        channel: String,
+    },
+    /// Threads view: loads the next page, while [`crate::ThreadList::has_more`].
+    LoadMoreThreads,
+    /// Threads view: opens `channel` and the thread `ts` in its pane; a thread the view shows
+    /// unread is marked read on Slack.
+    OpenThreadFromView {
+        channel: String,
+        ts: String,
+    },
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, then acknowledges the ticket.
     /// Only the core can make a ticket.
     #[doc(hidden)]
@@ -337,6 +355,11 @@ pub struct ViewState {
     /// [`Command::Back`] and [`Command::Forward`] have somewhere to go (D15).
     pub can_back: bool,
     pub can_forward: bool,
+    /// The view shown in place of the conversation; `None` shows the conversation. The same
+    /// `Arc` until what it shows changes (P4).
+    pub view: Option<Arc<crate::views::ViewData>>,
+    /// The sidebar's top group: Unreads, Threads, Later.
+    pub top_items: Vec<crate::views::TopItem>,
 }
 
 /// What a workspace's rail tile shows besides its icon.

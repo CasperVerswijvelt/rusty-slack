@@ -4,7 +4,7 @@ use crate::realtime::Realtime;
 use crate::search_state::SEARCH_PAGE;
 use slack_api::{
     AuthTest, Client, Counts, EmojiList, HistoryPage, Media, MediaError, Message, Result,
-    SearchPage, SectionsPage, User, UserBoot,
+    SearchPage, SectionsPage, ThreadsView, User, UserBoot,
 };
 use slack_auth::StoredSession;
 use std::future::Future;
@@ -149,6 +149,25 @@ pub trait SlackSource: Send + Sync {
     }
     /// `users.prefs.set`.
     fn prefs_set(&self, _name: &str, _value: &str) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `subscriptions.thread.getView`: a page of followed threads; the next page passes the
+    /// `latest_reply` of the last thread of the page before as `current_ts`.
+    fn threads_view(
+        &self,
+        _current_ts: Option<&str>,
+        _limit: u32,
+    ) -> impl Future<Output = Result<ThreadsView>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `subscriptions.thread.mark`: thread `thread_ts` read up to `ts`, or unread from it.
+    fn thread_mark(
+        &self,
+        _channel: &str,
+        _thread_ts: &str,
+        _ts: &str,
+        _read: bool,
+    ) -> impl Future<Output = Result<()>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
     /// Sends later calls to `api_base` (`<team url>/api/`). Sync passes only
@@ -304,6 +323,22 @@ impl SlackSource for Client {
     fn prefs_set(&self, name: &str, value: &str) -> impl Future<Output = Result<()>> + Send {
         Client::prefs_set(self, name, value)
     }
+    fn threads_view(
+        &self,
+        current_ts: Option<&str>,
+        limit: u32,
+    ) -> impl Future<Output = Result<ThreadsView>> + Send {
+        Client::threads_view(self, current_ts, limit)
+    }
+    fn thread_mark(
+        &self,
+        channel: &str,
+        thread_ts: &str,
+        ts: &str,
+        read: bool,
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::thread_mark(self, channel, thread_ts, ts, read)
+    }
 }
 
 /// A session client whose API base can move to the one `auth.test` reports.
@@ -449,6 +484,20 @@ impl SlackSource for SessionClient {
     }
     async fn prefs_set(&self, name: &str, value: &str) -> Result<()> {
         self.client().prefs_set(name, value).await
+    }
+    async fn threads_view(&self, current_ts: Option<&str>, limit: u32) -> Result<ThreadsView> {
+        self.client().threads_view(current_ts, limit).await
+    }
+    async fn thread_mark(
+        &self,
+        channel: &str,
+        thread_ts: &str,
+        ts: &str,
+        read: bool,
+    ) -> Result<()> {
+        self.client()
+            .thread_mark(channel, thread_ts, ts, read)
+            .await
     }
     fn realtime(&self, team_id: &str) -> Option<Realtime> {
         let config = slack_api::GatewayConfig::new(team_id);

@@ -412,6 +412,7 @@ fn on_message<S: SlackSource + 'static>(
             m.echoed(&rec);
         }
         m.arrived(&rec);
+        m.preview_arrived(&rec);
         typing::message_from(&mut m, channel, rec.user.as_deref());
         let note = notification(&mut m, &rec, ctx.source.demo_live());
         let root = rec.thread_ts.clone().filter(|t| *t != rec.ts);
@@ -490,7 +491,7 @@ fn notification(m: &mut Model, rec: &MessageRecord, demo: bool) -> Option<Notifi
         me,
         team_id: &team_id,
         focused: !m.unfocused,
-        open: m.selected.as_deref(),
+        open: m.shown_conversation(),
         conv,
         muted: m.is_muted(&rec.channel),
         names: &names,

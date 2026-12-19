@@ -126,6 +126,8 @@ pub(crate) struct Model {
     pub reads: crate::read_state::ReadMarks,
     /// Back and forward (D15).
     pub history: crate::nav::History,
+    /// The shown view and what the views hold.
+    pub views: crate::views::Views,
 }
 
 /// The [`Model::muted`] key of the list the cache gives before the first sync.
@@ -242,6 +244,8 @@ impl Model {
     /// The view. Builds only the message rows that changed since the last call.
     pub fn view(&mut self, tz: chrono_tz::Tz) -> ViewState {
         self.track_channel_names();
+        let view = self.view_data(tz);
+        let top_items = self.top_items();
         let names = Names::new(
             &self.users,
             &self.convs,
@@ -397,6 +401,8 @@ impl Model {
             toast: self.toast.current.clone(),
             can_back: self.history.can_back(),
             can_forward: self.history.can_forward(),
+            view,
+            top_items,
         }
     }
 
@@ -620,7 +626,7 @@ impl Model {
     pub fn at_latest(&self, channel: &str) -> bool {
         // Marked unread: what arrives stays unread too.
         !self.auto_read_held(channel)
-            && self.selected.as_deref() == Some(channel)
+            && self.shown_conversation() == Some(channel)
             && self.viewed.as_ref().is_some_and(|(c, ts)| {
                 c == channel && self.messages.last().is_some_and(|m| m.ts == *ts)
             })
@@ -704,6 +710,7 @@ impl Model {
     pub fn apply_counts(&mut self, counts: &Counts) -> Vec<ConversationRecord> {
         let by_id: HashMap<&str, &ConversationCounts> =
             counts.all().map(|c| (c.id.as_str(), c)).collect();
+        self.views.set_thread_counts(counts.threads);
         let mut changed = Vec::new();
         for c in &mut self.convs {
             let Some(n) = by_id.get(c.id.as_str()) else {

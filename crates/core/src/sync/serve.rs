@@ -5,7 +5,7 @@ use super::launch::Forget;
 use super::users::{drop_token, fetch_users, keep_last_read, merge, open_dms, peers, user_record};
 use super::writes::{delete, edit, mark, mark_after_delay, now_ts, post, toggle_reaction};
 use super::{Command, FlushTicket, MEMORY_CACHE, Shared, Status};
-use super::{read_marks, sections};
+use super::{read_marks, sections, views};
 use crate::compose::encode_outgoing;
 use crate::custom_emoji::CustomEmoji;
 use crate::demo;
@@ -42,7 +42,7 @@ pub(crate) enum SyncError {
 }
 
 /// The status line text for an error: plain words, no URL or raw error.
-fn user_message(e: &SyncError) -> String {
+pub(super) fn user_message(e: &SyncError) -> String {
     use slack_api::Error as Api;
     match e {
         SyncError::Api(Api::Http(_)) => "Cannot reach Slack.".into(),
@@ -249,7 +249,7 @@ impl<S> Ctx<S> {
     }
 
     /// In the sidebar, or open from a jump though the sidebar lacks it.
-    fn has_conversation(&self, id: &str) -> bool {
+    pub(super) fn has_conversation(&self, id: &str) -> bool {
         let m = self.model.lock().unwrap();
         m.convs.iter().any(|c| c.id == id) || m.window.visiting.as_ref().is_some_and(|v| v.id == id)
     }
@@ -318,20 +318,22 @@ pub(super) async fn serve<S: SlackSource + 'static>(
     tokio::spawn(sync(ctx.clone(), false));
     while let Some(cmd) = rx.recv().await {
         match cmd {
-            // Only a row of this sidebar: a click on another team's preview never lands here.
-            Command::OpenChannel(id) if !ctx.has_conversation(&id) => {}
             Command::OpenChannel(id) => {
-                let target = NavTarget::Conversation(id.clone());
-                ctx.model.lock().unwrap().history.push(target);
-                open(&ctx, id);
+                open_recorded(&ctx, id);
             }
             Command::Back | Command::Forward => {
-                let id = read_marks::step(&ctx, cmd == Command::Forward);
-                match id.filter(|id| ctx.has_conversation(id)) {
-                    Some(id) => open(&ctx, id),
-                    None => ctx.publish(),
+                match read_marks::step(&ctx, cmd == Command::Forward) {
+                    Some(NavTarget::Conversation(id)) if ctx.has_conversation(&id) => {
+                        open(&ctx, id)
+                    }
+                    Some(NavTarget::View(kind)) => views::show(&ctx, kind),
+                    _ => ctx.publish(),
                 }
             }
+            Command::OpenView(_)
+            | Command::MarkGroupRead { .. }
+            | Command::LoadMoreThreads
+            | Command::OpenThreadFromView { .. } => views::handle(&ctx, cmd),
             // A sync already running runs once more, refetching then (#25).
             Command::Refresh => {
                 ctx.refetch_again.store(true, Ordering::SeqCst);
@@ -348,18 +350,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 }
             }
             Command::OpenThread { channel, .. } if !ctx.has_conversation(&channel) => {}
-            Command::OpenThread { channel, ts } => {
-                // Another thread than the open one has no reply to flash.
-                let seq = {
-                    let mut m = ctx.model.lock().unwrap();
-                    if !m.thread.as_ref().is_some_and(|t| t.is(&channel, &ts)) {
-                        m.window.thread_highlight = None;
-                    }
-                    m.thread_seq += 1;
-                    m.thread_seq
-                };
-                tokio::spawn(open_thread(ctx.clone(), channel, ts, seq));
-            }
+            Command::OpenThread { channel, ts } => open_thread_pane(&ctx, channel, ts),
             Command::CloseThread => {
                 let mut m = ctx.model.lock().unwrap();
                 m.thread = None;
@@ -463,8 +454,11 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 ts,
                 thread_ts,
             } => {
-                let target = NavTarget::Conversation(channel.clone());
-                ctx.model.lock().unwrap().history.push(target);
+                {
+                    let mut m = ctx.model.lock().unwrap();
+                    m.history.push(NavTarget::Conversation(channel.clone()));
+                    views::close(&mut m);
+                }
                 window::jump(&ctx, channel, ts, thread_ts)
             }
             Command::LoadNewer { channel } => window::load_newer(&ctx, channel),
@@ -502,7 +496,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                     let mut m = ctx.model.lock().unwrap();
                     // Newer messages are not loaded: none of them is seen. Marked unread:
                     // read only once opened again (D12).
-                    if m.jumped(&channel) || m.auto_read_held(&channel) {
+                    // A view hides it: not seen.
+                    let hidden = m.views.shown.is_some();
+                    if hidden || m.jumped(&channel) || m.auto_read_held(&channel) {
                         continue;
                     }
                     let latest = (m.selected.as_deref() == Some(channel.as_str()))
@@ -526,9 +522,44 @@ pub(super) async fn serve<S: SlackSource + 'static>(
     }
 }
 
-/// Opens conversation `id`, leaving the search results.
+/// [`Command::OpenChannel`]: records and opens `id`; false when this sidebar lacks it.
+pub(super) fn open_recorded<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) -> bool {
+    // Only a row of this sidebar: a click on another team's preview never lands here.
+    if !ctx.has_conversation(&id) {
+        return false;
+    }
+    let target = NavTarget::Conversation(id.clone());
+    ctx.model.lock().unwrap().history.push(target);
+    open(ctx, id);
+    true
+}
+
+/// [`Command::OpenThread`] of a conversation this sidebar has.
+pub(super) fn open_thread_pane<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    ts: String,
+) {
+    // Another thread than the open one has no reply to flash.
+    let seq = {
+        let mut m = ctx.model.lock().unwrap();
+        if !m.thread.as_ref().is_some_and(|t| t.is(&channel, &ts)) {
+            m.window.thread_highlight = None;
+        }
+        m.thread_seq += 1;
+        m.thread_seq
+    };
+    tokio::spawn(open_thread(ctx.clone(), channel, ts, seq));
+}
+
+/// Opens conversation `id`, leaving the search results and any view.
 fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
-    if ctx.model.lock().unwrap().search.is_some() {
+    let search = {
+        let mut m = ctx.model.lock().unwrap();
+        views::close(&mut m);
+        m.search.is_some()
+    };
+    if search {
         search_state::close(&mut ctx.model.lock().unwrap());
         ctx.publish();
     }
@@ -636,6 +667,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         m.team_id = Some(auth.team_id);
         m.workspace_icon = icon;
         m.convs = convs;
+        m.views.set_thread_counts(counts.threads);
         // A close since this sync began is newer than boot's open list.
         if m.hidden_gen == hidden_gen {
             for id in open_dms(&boot) {

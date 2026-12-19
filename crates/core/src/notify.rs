@@ -95,7 +95,7 @@ fn title(conv: &ConversationRecord, names: &Names) -> String {
 }
 
 /// `text` without mrkdwn: names for mentions, labels for links, one line.
-fn plain(text: &str, names: &Names) -> String {
+pub(crate) fn plain(text: &str, names: &Names) -> String {
     let mut out = String::new();
     for s in parse_mrkdwn(text, names) {
         match s {
@@ -114,7 +114,7 @@ fn plain(text: &str, names: &Names) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn truncate(s: &str) -> String {
+pub(crate) fn truncate(s: &str) -> String {
     if s.chars().count() <= BODY_MAX {
         return s.to_string();
     }

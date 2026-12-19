@@ -1,12 +1,13 @@
 //! Keyboard navigation over the sidebar and back and forward history (D15, D16). Pure.
 
 use crate::sync::ViewState;
-use crate::view::SidebarSection;
+use crate::views::ViewKind;
 
 /// A place the sidebar keys and history move to.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum NavTarget {
     Conversation(String),
+    View(ViewKind),
 }
 
 /// Up or down the sidebar.
@@ -20,15 +21,17 @@ pub enum NavDir {
 pub const HISTORY_CAP: usize = 50;
 
 impl ViewState {
-    /// What Option+Up/Down walk: the drawn sidebar rows in section order; rows a collapsed
-    /// section hides are skipped (D16).
+    /// What Option+Up/Down walk: the top group items, then the drawn sidebar rows in section
+    /// order; rows a collapsed section hides are skipped (D16).
     pub fn sidebar_order(&self) -> Vec<NavTarget> {
-        self.sections
+        let top = self.top_items.iter().map(|t| NavTarget::View(t.kind));
+        let rows = self
+            .sections
             .iter()
             .flat_map(|s| &s.rows)
             .filter(|r| !r.collapsed_hidden)
-            .map(|r| NavTarget::Conversation(r.id.clone()))
-            .collect()
+            .map(|r| NavTarget::Conversation(r.id.clone()));
+        top.chain(rows).collect()
     }
 }
 
@@ -42,18 +45,21 @@ pub fn next_row(
     step(order, current, dir, |_| true)
 }
 
-/// Like [`next_row`], over the rows of `sections` that are unread or have mentions only.
+/// Like [`next_row`], over the entries of `view` that are unread or have mentions only (bold
+/// top group items included).
 pub fn next_unread(
     order: &[NavTarget],
-    sections: &[SidebarSection],
+    view: &ViewState,
     current: Option<&NavTarget>,
     dir: NavDir,
 ) -> Option<NavTarget> {
     let unread = |t: &NavTarget| match t {
-        NavTarget::Conversation(id) => sections
+        NavTarget::Conversation(id) => view
+            .sections
             .iter()
             .flat_map(|s| &s.rows)
             .any(|r| r.id == *id && (r.unread || r.mentions > 0)),
+        NavTarget::View(kind) => view.top_items.iter().any(|i| i.kind == *kind && i.bold),
     };
     step(order, current, dir, unread)
 }
@@ -149,7 +155,7 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::view::{ChannelKind, ChannelRow};
+    use crate::view::{ChannelKind, ChannelRow, SidebarSection};
     use crate::view_sidebar::SectionKind;
 
     fn conv(id: &str) -> NavTarget {
@@ -234,7 +240,7 @@ mod tests {
             ],
         )]);
         let order = v.sidebar_order();
-        let next = |cur: &str, dir| next_unread(&order, &v.sections, Some(&conv(cur)), dir);
+        let next = |cur: &str, dir| next_unread(&order, &v, Some(&conv(cur)), dir);
         assert_eq!(next("C1", NavDir::Down), Some(conv("C3")));
         assert_eq!(next("C2", NavDir::Up), Some(conv("C1")));
         assert_eq!(next("C3", NavDir::Down), None);

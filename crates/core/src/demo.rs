@@ -575,6 +575,7 @@ pub(crate) struct DemoSource {
     /// `oldest` is set: the other order Slack may use, for tests.
     newest_first: bool,
     sections: crate::demo_sections::DemoSections,
+    views: crate::demo_views::DemoViews,
 }
 
 /// The simulated event sequence: seeded, so every run emits the same one.
@@ -636,6 +637,7 @@ impl DemoSource {
             search_index: Mutex::default(),
             newest_first: false,
             sections: crate::demo_sections::DemoSections::new(data.profile.team_id),
+            views: Default::default(),
         }
     }
 
@@ -1032,7 +1034,7 @@ pub(crate) async fn ticker<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     }
 }
 
-fn api_message(m: MessageRecord) -> Message {
+pub(crate) fn api_message(m: MessageRecord) -> Message {
     Message {
         ts: m.ts,
         user: m.user,
@@ -1192,6 +1194,23 @@ impl SlackSource for DemoSource {
         Ok(())
     }
     async fn prefs_set(&self, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn threads_view(
+        &self,
+        current_ts: Option<&str>,
+        _: u32,
+    ) -> slack_api::Result<slack_api::ThreadsView> {
+        self.read(|s| self.views.threads(s, current_ts))
+    }
+    async fn thread_mark(
+        &self,
+        _: &str,
+        thread_ts: &str,
+        _: &str,
+        read: bool,
+    ) -> slack_api::Result<()> {
+        self.views.mark(thread_ts, read);
         Ok(())
     }
 

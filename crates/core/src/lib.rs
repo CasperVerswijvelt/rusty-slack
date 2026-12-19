@@ -7,6 +7,7 @@ mod demo_media;
 mod demo_search;
 mod demo_second;
 mod demo_sections;
+mod demo_views;
 mod drafts;
 mod emoji_alias;
 mod jump;
@@ -32,6 +33,7 @@ mod tz;
 mod user_refresh;
 mod view;
 mod view_sidebar;
+mod views;
 mod window;
 mod workspaces;
 
@@ -70,6 +72,10 @@ pub use view::{
     newest_message, reply_label, size_label,
 };
 pub use view_sidebar::{SectionKind, SidebarLayout, Sort, sidebar};
+pub use views::{
+    ActivityFilter, DmRow, ThreadItem, ThreadList, TopItem, UnreadGroup, ViewBody, ViewData,
+    ViewKind, ViewStatus,
+};
 pub use window::HighlightPane;
 pub use workspaces::{
     RailKey, RailPolicy, active_after_remove, count_label, rail_policy, rail_target,

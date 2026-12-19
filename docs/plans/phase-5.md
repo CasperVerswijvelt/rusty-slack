@@ -143,7 +143,7 @@ Tick here, in the task's last commit.
 - [x] T3a Core: schema 9, sidebar sections view, sort, collapse, fallback
 - [x] T3b Core: section commands, rollback, toast, realtime, demo sections
 - [x] T4 Core: mark unread, mark all read and undo, nav, history, #25
-- [ ] T5 Core: views infra, Unreads, Threads, DMs
+- [x] T5 Core: views infra, Unreads, Threads, DMs
 - [ ] T6a Core: Activity
 - [ ] T6b Core: Later, Files
 - [ ] T7 Core: browse, join, leave, create, open DM, people search
