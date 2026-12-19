@@ -154,6 +154,13 @@ fn more_menu(s: &State, pane: Pane, ts: &str) -> Menu {
             .submenu(remind_items(s, &channel, ts, false)),
         save_item(&channel, ts, s.is_saved(pane, ts)),
     ];
+    if pane == Pane::Channel {
+        let (channel, ts) = (channel.clone(), ts.to_string());
+        items.push(
+            Item::new("menu-unread", "Mark unread")
+                .on(move |s: &mut State, _: &mut Tx| s.mark_unread(&channel, &ts)),
+        );
+    }
     if s.message_in(pane, ts).is_some_and(|m| m.is_own) {
         let edit = {
             let ts = ts.to_string();

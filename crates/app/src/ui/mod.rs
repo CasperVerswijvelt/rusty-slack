@@ -22,6 +22,7 @@ mod prefs;
 mod quick_switcher;
 mod rail;
 mod reactions;
+mod read_keys;
 mod saving;
 mod search;
 mod section_menus;

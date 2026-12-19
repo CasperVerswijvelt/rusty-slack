@@ -53,6 +53,11 @@ impl State {
                 let saved = self.is_saved(pane, &ts);
                 self.toggle_save(&channel, &ts, saved);
             }
+            (_, "u") => {
+                if pane == Pane::Channel {
+                    self.mark_unread(&channel, &ts);
+                }
+            }
             (_, "m") => {
                 self.msg_focus = None;
                 let menu = saving::remind_menu(self, pane, &channel, &ts);
@@ -114,6 +119,9 @@ pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         } else if s.view_shown() || s.side_kind().is_some() {
             s.open_view(ViewKind::Home);
         }
+        return true;
+    }
+    if s.read_state_key(ev, tx) {
         return true;
     }
     if !m.cmd || m.alt || m.ctrl {

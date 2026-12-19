@@ -171,6 +171,37 @@ Taken while Casper was away, one heading per task of the backlog phase.
 
 ## Phase 5 defaults
 
+### Plan defaults (D1 to D21)
+
+D21 is under "DMs and Activity views (T10)" below.
+
+- Phase 5 · D1 Sections use the web-only `users.channelSections.*`; a list call that fails or parses to nothing falls back to the built-in Channels and Direct messages sections, and writes then fail with an error toast · alt: local-only sections · cost: lenient parsers, and a wrong shape shows the fallback.
+- Phase 5 · D2 Collapse state is client-local, per workspace, in the core settings and cache (no API found) · alt: a guessed `is_collapsed` on `set` · cost: collapse does not sync between devices, and a cache schema bump resets it.
+- Phase 5 · D3 Sort is one sidebar-wide `channel_sort` pref written with `users.prefs.set`: Alphabetical (`default`) and Recent activity (`recent`); `priority` and `recent_dms` read as Recent activity; DMs always sort by recent activity · alt: per-section sort in the `channel_sections` pref · cost: one parser.
+- Phase 5 · D4 Sections are not reordered (no API found); order is the API's linked list, unknown sections after · alt: guess `next_channel_section_id` on `set` · cost: a menu entry later.
+- Phase 5 · D5 Starred is the `stars` section; star and unstar move the channel with `channels.bulkUpdate`, an unstarred channel back to Channels (a DM to Direct messages) · alt: a separate star flag · cost: none.
+- Phase 5 · D6 A collapsed section still shows its unread rows and the selected row (Slack's behaviour) · alt: hide all rows · cost: none.
+- Phase 5 · D7 Later uses web-only `saved.*`; Remind me sets `date_due` only (In 20 minutes, In 1 hour, In 3 hours, Tomorrow 9:00, Next week) and fires nothing · alt: documented `todos.*` (token scope unconfirmed) · cost: one source swap.
+- Phase 5 · D8 Activity uses web-only `activity.feed` plus `messages.list` for bodies; filters All, Mentions, Threads, Reactions; R toggles read, C clears (marks read and hides until the next run, no clear API found) · alt: C = read only · cost: a hidden-key set.
+- Phase 5 · D9 Threads uses web-only `subscriptions.thread.getView`, unread first then newest, root and up to 2 latest replies per item; opening marks it with `subscriptions.thread.mark` · alt: inline reply in the view · cost: a composer per item.
+- Phase 5 · D10 Unreads lists conversations with unread messages, mentions first then sidebar order, up to 20 messages per group and 25 groups; Esc marks a group read; Mark all read has Undo for 10 s · alt: Slack's sort options · cost: a menu.
+- Phase 5 · D11 Mark all read is optimistic, then `conversations.mark` per conversation, sequential, 1.2 s apart, honouring `Retry-After`; a failed one is unmarked · alt: parallel calls · cost: one constant.
+- Phase 5 · D12 Mark unread sends `conversations.mark` with the message's ts minus 1 µs, so it and everything after are unread; the divider moves at once. Option-click and U work in the channel pane only: thread replies are not on the channel read cursor · alt: a thread-level mark · cost: a second cursor path.
+- Phase 5 · D13 Cmd+N finds people already known locally (cache, DM peers, message authors); no `users.list` (decision 2026-12-18) · alt: edge `users/search` · cost: people you never met are not findable.
+- Phase 5 · D14 The browser lists public channels with `conversations.list` (200 per page, at most 10 pages), filters locally, joined ones marked; join only · alt: edge `channels/search` · cost: very large workspaces see the first 2000.
+- Phase 5 · D15 History back and forward: per workspace, 50 entries, records conversations and views, not thread panes · alt: unbounded · cost: none.
+- Phase 5 · D16 Option+Up/Down walk the visible sidebar rows (top items included, collapsed rows skipped); Option+Shift+Up/Down only unread rows, no wrapping; Cmd+J scrolls to the "New" divider message instantly, with no highlight hold (the divider marks the place), and does nothing without one · alt: wrap around, or highlight like a jump · cost: a flag.
+- Phase 5 · D17 Files uses documented `files.list`: the 50 newest files visible to you; a click downloads · alt: Files stays disabled · cost: one view.
+- Phase 5 · D18 Create channel: name normalised to lowercase with spaces as `-`, a Private toggle, the new channel opens; no invite step · alt: Slack's multi-step flow · cost: more screens.
+- Phase 5 · D19 Row menus: Star or Unstar, Move to section (list and New section), Mark as read when unread, Leave channel (channels only); header menu: Rename, Delete (custom only), Collapse all; Close DM is out · alt: Slack's full menus · cost: more items.
+- Phase 5 · D20 Section collapse animates its rows' height over MEDIUM (a size change); views swap instantly like conversations · alt: no animation · cost: none.
+
+### Extra logged costs
+
+- Phase 5 · A section's `channel_ids_page` is not paged, so channels past its first page show under Channels · alt: follow the cursor · cost: extra calls per section.
+- Phase 5 · Opening Unreads costs up to 25 history calls, DM previews up to 30 calls per run, the browser up to 10 calls (a rate limit leaves a partial list) · alt: lazy or cached loads · cost: complexity and stale data.
+- Phase 5 · View messages (Unreads, Threads, Activity, Later) stay in memory, never in the cache: no offline views · alt: cache them · cost: a schema and invalidation.
+
 ### Activity (T6a)
 
 - Phase 5 · The Activity badge counts unread items of the newest All page (30), loaded once after the first sync; `client.counts` has no activity count · alt: page until no unread is left · cost: a badge capped near 30 and stale until the view loads again.
@@ -204,7 +235,7 @@ Taken while Casper was away, one heading per task of the backlog phase.
 
 ### Channel browser, leave, create (T12a)
 
-- Phase 5 · The browser modal is derived, not measured (640 wide, 380 tall list, 56 tall rows, plain points like the quick switcher); a row shows `# name`, a "Joined" check, "N members · topic", and a Join or Leave button on hover and on the keyboard selection; a row press joins (a joined channel opens) · alt: View without joining (out in D14) · cost: none.
+- Phase 5 · The browser modal is derived, not measured (640 wide, 56 tall rows, plain points like the quick switcher; the height is `min(window - 96, 720)`, see T12b); a row shows `# name`, a "Joined" check, "N members · topic", and a Join or Leave button on hover and on the keyboard selection; a row press joins (a joined channel opens) · alt: View without joining (out in D14) · cost: none.
 - Phase 5 · Leaving from the browser keeps it open (the row flips to Join); leaving from the sidebar menu or the header name menu has no confirm, also for a private channel (it needs an invite to return) · alt: a confirm modal for private channels · cost: one modal.
 - Phase 5 · `#general` is told apart by its name (`ChannelRow::can_leave`), not Slack's `is_general` flag, which the API types do not carry; its Leave channel shows disabled · alt: parse `is_general` through the store · cost: a schema bump.
 - Phase 5 · The channel name in the header opens a one-item menu (Leave channel) for channels only; DMs keep a plain title · alt: Slack's channel details dialog · cost: a large dialog.
@@ -265,6 +296,34 @@ Taken while Casper was away, one heading per task of the backlog phase.
 - Phase 5 · The To field hint says what D13 allows: only people you have talked to before are found · alt: Slack's own copy, not recorded here · cost: none.
 - Phase 5 · A hovered browser row takes the selection with an instant fill swap (no fade between rows); the Join or Leave button fades in over SHORT · alt: a fading fill under every row · cost: a layer per row.
 - Phase 5 · The browser is `min(window height - 96, 720)` tall whatever the number of rows, its list filling the rest · alt: height by content · cost: a measured list.
+
+### Read-state keys (T13)
+
+- Phase 5 · Option-click acts on the whole message row; a link, reaction or button inside takes its own press. In the thread pane Option-click, U and the More menu entry do nothing or are absent (thread replies are not on the channel read cursor) · alt: mark the thread read state · cost: a thread mark path.
+- Phase 5 · The More menu's "Mark unread" sits under Save for later, for every channel message · alt: first in the menu, as Slack · cost: none.
+- Phase 5 · Shift+Esc, Option(+Shift)+Up/Down, Cmd+[, Cmd+] and Cmd+J go through the window's key preview, so they work from the composer; they do nothing under a menu or modal, and Shift+Esc not while a composer holds text or a message is edited · alt: only outside fields · cost: none.
+- Phase 5 · Option+Up/Down start from the view shown, else the open conversation; from a place not in the list, Down opens the first row and Up the last · alt: do nothing · cost: none.
+- Phase 5 · Cmd+J centres the divider message with an instant scroll unless it is already visible; none while a pane view shows · alt: align it to the top · cost: a scroll mode.
+
+## Phase 5 live check
+
+Agents never touched your workspace, so every web-only API shape phase 5 uses is unprobed (`users.channelSections.*`, `users.prefs.set`, `saved.*`, `activity.*`, `messages.list`, `subscriptions.thread.*`). A wrong shape shows as the fallback sections (Channels and Direct messages only, Star, Move and New section disabled), or an empty view with an error line, or a toast on a write. Report what you see and the probe can be pointed at it. On your real account, with `scripts/run`, check each against your phone or the web client:
+
+1. Sections: create, rename, move a channel in, star, unstar and delete one. Each shows on the phone and web client, and a change made there shows here.
+2. Collapse a section, collapse all with Option-click on a header, restart: the collapse stays (it is local, so the phone is not changed). Unread rows stay in a collapsed section.
+3. Sort Alphabetical and Recent activity from the header menu; the choice shows in Slack's other clients.
+4. Unreads (Cmd+Shift+A): groups with the messages after your cursor, Esc on a group, Mark all read and Undo.
+5. Threads (Cmd+Shift+T): unread first; opening one marks it read on the phone.
+6. Activity (Cmd+Shift+M): the All, Mentions, Threads and Reactions filters, R toggles read (also on the phone), C clears; the rail badge.
+7. Later: A saves a message, it shows on the phone; Remind me sets a due label ("Due in ..."), Complete removes it.
+8. Files: the list loads and a click downloads to ~/Downloads.
+9. Browse channels (Cmd+Shift+L): join and leave a test channel, check the sidebar and the phone.
+10. Create a private test channel and open it.
+11. Cmd+N: start a DM with one known person, then a group DM with two.
+12. Mark unread: Option-click a message, U on a focused one and More, Mark unread: the "New" divider moves, the channel is unread on your phone. Then Shift+Esc: everything reads (watch the calls take a while), Undo within 10 s brings the unread state back, also on your phone.
+13. Option+Up and Down move through the sidebar rows (try it from the composer); Option+Shift+Up and Down only unread rows.
+14. Cmd+[ and Cmd+] step through where you have been.
+15. Cmd+J in a channel with unreads scrolls to the "New" divider.
 
 ## Live check (deferred phase-close check)
 

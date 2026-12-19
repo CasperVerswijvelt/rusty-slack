@@ -50,6 +50,8 @@ Source: `https://slack.com/help/articles/201374536-Slack-keyboard-shortcuts` and
 | Switch workspace | Cmd [number] (number shown on hover in the rail), Ctrl Tab, Ctrl Shift Tab |
 | Expand or collapse the workspace switcher | Cmd Shift S |
 
+Phase 5 choices where Slack documents nothing (details in `docs/review-later.md`): section collapse is local to the app and not synced; Option+Up/Down walk the visible sidebar rows, top items first, collapsed rows skipped, and Option+Shift+Up/Down only unread ones, without wrapping (D16); history keeps 50 entries per workspace (D15).
+
 ### Read and unread
 
 | Action | Shortcut |
@@ -116,6 +118,12 @@ Documented:
 - In the Unreads view, "Mark as Read" clears a conversation, "Mark All Messages Read" clears all, and Undo restores them. `https://slack.com/help/articles/226410907-View-all-your-unread-messages`
 - Replying to a message in Activity marks it read. `https://slack.com/help/articles/19693583638803-Get-your-work-done-from-the-Activity-view`
 - The read cursor is written with `conversations.mark`. `https://docs.slack.dev/reference/methods/conversations.mark`
+
+Chosen in phase 5, not documented by Slack (defaults in `docs/review-later.md`, "Phase 5 defaults"):
+
+- Mark unread writes the cursor to the chosen message's ts minus 1 µs, so that message and all after it are unread (the help page's "above the focused one" wording is not what the cursor can express).
+- Mark all read runs one `conversations.mark` per conversation, spaced out; Undo restores the old cursors.
+- Cmd J goes to the message under the "New" divider, not to the newest unread one.
 
 Not documented (confirm when building phase 1): when the cursor advances on its own. The working assumption is: conversation open, window focused and the list scrolled to the bottom, after a short delay. Phase 0 never writes the cursor (read-only).
 

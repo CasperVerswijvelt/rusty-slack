@@ -265,17 +265,7 @@ impl State {
         let Some(channel) = self.view.selected.clone().filter(|_| !self.view_shown()) else {
             return false;
         };
-        let thread = self
-            .view
-            .thread
-            .as_ref()
-            .map(|t| composer_key(&t.channel, Some(&t.root_ts)));
-        let typing = [Some(channel.clone()), thread].iter().flatten().any(|id| {
-            self.composers
-                .get(id)
-                .is_some_and(|c| c.focused && !c.text.is_empty())
-        });
-        if typing || self.editing.is_some() || self.overlay_open() {
+        if self.typing_text() || self.overlay_open() {
             return false;
         }
         self.command(Command::MarkRead { channel });

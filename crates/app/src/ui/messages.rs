@@ -457,6 +457,14 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     if m.saved {
         line = line.fill(t.saved_row);
     }
+    // Option-click marks the message unread; a link, reaction or button inside takes its own press.
+    if list == Some(Pane::Channel) && m.send_state == SendState::Sent {
+        let (channel, ts) = (
+            s.pane_channel(pane).unwrap_or_default().to_string(),
+            m.ts.clone(),
+        );
+        line = line.on_press_with(Mods::ALT, move |s: &mut State| s.mark_unread(&channel, &ts));
+    }
     // Sending: dimmed until the real message replaces it (D7).
     if m.send_state == SendState::Pending {
         line = line.opacity(PENDING_OPACITY);

@@ -156,4 +156,4 @@ Tick here, in the task's last commit.
 - [x] T11 App: Later, Files, More menu, save and remind
 - [x] T12a App: channel browser, join, leave, create
 - [x] T12b App: new message (Cmd+N)
-- [ ] T13 App: read-state keys, docs, live check
+- [x] T13 App: read-state keys, docs, live check
