@@ -230,3 +230,6 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T4b: both demo teams get a generated icon `demo:team-<id>` in cache and userBoot, so the main demo's `workspace_icon` is now set (the app draws none until T7). Alt: initials for the main demo. Cost: one line.
 
 ## Rulings and notes
+
+- T1 A (1 round), T3 A (1 round), T4a A (2 rounds), T4b A- (1 round; the demo_workspaces major was refuted: planned for T7a, which must use it)
+- has:pin demo data and a pin field: T6a
