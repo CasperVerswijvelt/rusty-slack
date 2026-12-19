@@ -310,6 +310,14 @@ D21 is under "DMs and Activity views (T10)" below.
 - Phase 5 · Option+Up/Down start from the view shown, else the open conversation; from a place not in the list, Down opens the first row and Up the last · alt: do nothing · cost: none.
 - Phase 5 · Cmd+J centres the divider message with an instant scroll unless it is already visible; none while a pane view shows · alt: align it to the top · cost: a scroll mode.
 
+## Phase 6 defaults
+
+Casper: "Even after phase 1, just keep going and take defaults for your decisions, we can then go over them when i get back."
+
+- Phase 6 · #36 A failed full sync applies no read-state change at all: Mark all read raises it found wait for the next good sync, so a queued mark may still send its press-time position if its turn comes first · alt: apply raises to the row at once · cost: one function.
+- Phase 6 · #30 A failed sync runs again only when a Refresh (or another sync ask) came during it, once per ask, with its refetch of the open conversation; a failure alone never retries, a sign-out never · alt: retry with backoff · cost: a timer.
+- Phase 6 · #36 The raises a sync found are applied under the lock that sets its convs, each checked again then: a wish the user changed meanwhile is not raised, though its row shows the fetched value (#35) · alt: apply them unchecked · cost: none.
+
 ## Phase 5 live check
 
 Agents never touched your workspace, so every web-only API shape phase 5 uses is unprobed (`users.channelSections.*`, `users.prefs.set`, `saved.*`, `activity.*`, `messages.list`, `subscriptions.thread.*`). A wrong shape shows as the fallback sections (Channels and Direct messages only, Star, Move and New section disabled), or an empty view with an error line, or a toast on a write. Report what you see and the probe can be pointed at it. On your real account, with `scripts/run`, check each against your phone or the web client:

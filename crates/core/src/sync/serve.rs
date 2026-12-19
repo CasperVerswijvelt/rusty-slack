@@ -631,7 +631,13 @@ pub(crate) async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut refetch
         ctx.sync_ok.store(r.is_ok(), Ordering::SeqCst);
         ctx.syncing.store(false, Ordering::SeqCst);
         if let Err(e) = r {
-            return ctx.fail(e);
+            ctx.fail(e);
+            // An ask made during the failed run still runs, with its refetch (#30); a
+            // failure alone never retries, and a signed out session stops.
+            if *ctx.stop.borrow() || !ctx.sync_again.load(Ordering::SeqCst) {
+                return;
+            }
+            continue;
         }
         start_realtime(&ctx);
         activity::after_sync(&ctx);
@@ -672,7 +678,8 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     if convs.is_empty() && unexplained {
         return Err(SyncError::Unreadable);
     }
-    keep_last_read(&mut convs, &mut ctx.model.lock().unwrap());
+    // Applied with the convs below: a failed write leaves read state as it was (#36).
+    let raises = keep_last_read(&mut convs, &ctx.model.lock().unwrap());
     let icon = boot.team.icon.clone().map(drop_token);
     let me = user_record(boot.self_user.clone());
     let team_url = {
@@ -700,6 +707,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         m.team_id = Some(auth.team_id);
         m.workspace_icon = icon;
         m.convs = convs;
+        m.apply_raises(&raises);
         m.views.set_thread_counts(counts.threads);
         // A close since this sync began is newer than boot's open list.
         if m.hidden_gen == hidden_gen {

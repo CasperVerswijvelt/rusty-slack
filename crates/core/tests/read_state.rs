@@ -44,6 +44,8 @@ struct Shared {
     histories: Mutex<Vec<String>>,
     /// When set, `user_boot` waits for a permit after the first boot.
     boot_gate: Mutex<Option<Arc<Semaphore>>>,
+    /// The next this many boots fail, after the gate.
+    boot_fail: AtomicUsize,
     /// Extra channels whose counts say read at this cursor (a stale fetch).
     counts_read: Mutex<HashMap<String, String>>,
 }
@@ -124,6 +126,17 @@ impl SlackSource for Fake {
             if let Some(g) = gate {
                 g.acquire().await.unwrap().forget();
             }
+        }
+        let fail = |n: usize| n.checked_sub(1);
+        if self
+            .s
+            .boot_fail
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, fail)
+            .is_ok()
+        {
+            return Err(slack_api::Error::Slack {
+                code: "internal_error".into(),
+            });
         }
         Ok(UserBoot {
             self_user: user(ME),
@@ -285,7 +298,10 @@ impl Fake {
 }
 
 fn store() -> Store {
-    let store = Store::open_in_memory().unwrap();
+    with_workspace(Store::open_in_memory().unwrap())
+}
+
+fn with_workspace(store: Store) -> Store {
     store
         .put_workspace(&WorkspaceRecord {
             team_id: "T1".into(),
@@ -351,6 +367,10 @@ async fn start() -> Run {
 
 /// Starts with `extra` more unread channels.
 async fn start_with(extra: usize) -> Run {
+    start_on(store(), extra).await
+}
+
+async fn start_on(store: Store, extra: usize) -> Run {
     let (tx, rx) = unbounded_channel();
     let s = Arc::new(Shared::default());
     s.extra.store(extra, Ordering::SeqCst);
@@ -361,7 +381,7 @@ async fn start_with(extra: usize) -> Run {
     let n = Arc::new(Notify::new());
     let notify = n.clone();
     let core = Core::start_in_runtime(
-        store(),
+        store,
         f,
         chrono_tz::UTC,
         MediaOptions::default(),
@@ -1246,4 +1266,111 @@ async fn stale_sync_does_not_cancel_mark_all() {
     tokio::time::sleep(Duration::from_secs(150)).await;
     assert_eq!(landed(&r, "C40").last().map(String::as_str), Some(T3));
     assert!(!row(&r.core.view(), "C40").unread);
+}
+
+/// A cache file whose conversation writes fail while `fail` is set, through a trigger
+/// added by a second connection.
+struct FailingStore(std::path::PathBuf);
+
+impl FailingStore {
+    fn new(name: &str) -> (FailingStore, Store) {
+        let dir = std::env::temp_dir().join(format!("rusty-slack-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("{name}.sqlite"));
+        let _ = std::fs::remove_file(&path);
+        let store = with_workspace(Store::open(&path).unwrap());
+        (FailingStore(path), store)
+    }
+
+    fn fail(&self, on: bool) {
+        let conn = rusqlite::Connection::open(&self.0).unwrap();
+        let sql = if on {
+            "CREATE TRIGGER fail_convs BEFORE INSERT ON conversations \
+             BEGIN SELECT RAISE(ABORT, 'test'); END"
+        } else {
+            "DROP TRIGGER fail_convs"
+        };
+        conn.execute_batch(sql).unwrap();
+    }
+}
+
+impl Drop for FailingStore {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Mark all read, then a full sync in which another device read C40 to `t4` fails on its
+/// store write.
+async fn mark_all_then_failed_sync(name: &str, t4: &str) -> (Run, FailingStore) {
+    let (fs, store) = FailingStore::new(name);
+    let r = start_on(store, 80).await;
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    r.settle().await;
+    r.s.counts_read
+        .lock()
+        .unwrap()
+        .insert("C40".into(), t4.into());
+    fs.fail(true);
+    let boots = r.s.boots.load(Ordering::SeqCst);
+    r.send(Command::Refresh);
+    r.until(|v| matches!(v.status, Status::Error(_))).await;
+    assert_eq!(r.s.boots.load(Ordering::SeqCst), boots + 1);
+    (r, fs)
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_store_write_keeps_mark_all_row_and_wish_in_step() {
+    let t4 = "1700000400.000000";
+    // The failed sync changed nothing: Undo puts C40 back as with no sync at all.
+    let (r, _fs) = mark_all_then_failed_sync("failed-write-undo", t4).await;
+    r.send(Command::UndoMarkAllRead);
+    r.until(|v| unread_ids(v).contains(&"C40".to_string()))
+        .await;
+    tokio::time::sleep(Duration::from_secs(150)).await;
+    assert_eq!(sent(&r, "C40"), [T1]);
+    drop(r);
+    // The next good sync applies the raise: Undo leaves C40 at the other device's read.
+    let (r, fs) = mark_all_then_failed_sync("failed-write-next", t4).await;
+    fs.fail(false);
+    r.send(Command::Refresh);
+    r.until(|v| v.status == Status::Ready).await;
+    r.settle().await;
+    r.send(Command::UndoMarkAllRead);
+    r.until(|v| unread_ids(v).contains(&"C1".to_string())).await;
+    tokio::time::sleep(Duration::from_secs(150)).await;
+    assert!(!row(&r.core.view(), "C40").unread);
+    assert_eq!(sent(&r, "C40"), [t4]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn refresh_during_failed_sync_runs_again() {
+    let r = start().await;
+    let gate = Arc::new(Semaphore::new(0));
+    *r.s.boot_gate.lock().unwrap() = Some(gate.clone());
+    r.s.boot_fail.store(1, Ordering::SeqCst);
+    let boots = r.s.boots.load(Ordering::SeqCst);
+    r.send(Command::Refresh);
+    r.settle().await;
+    assert_eq!(r.s.boots.load(Ordering::SeqCst), boots + 1);
+    // Asked for while the first one waits in `user_boot`, which then fails.
+    r.send(Command::Refresh);
+    r.settle().await;
+    gate.add_permits(10);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(r.s.boots.load(Ordering::SeqCst), boots + 2);
+    assert_eq!(r.core.view().status, Status::Ready);
+}
+
+#[tokio::test(start_paused = true)]
+async fn failing_sync_without_refresh_does_not_retry() {
+    let r = start().await;
+    r.s.boot_fail.store(1, Ordering::SeqCst);
+    let boots = r.s.boots.load(Ordering::SeqCst);
+    r.send(Command::Refresh);
+    r.until(|v| matches!(v.status, Status::Error(_))).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(r.s.boots.load(Ordering::SeqCst), boots + 1);
+    assert!(matches!(r.core.view().status, Status::Error(_)));
 }

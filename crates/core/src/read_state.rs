@@ -114,16 +114,29 @@ impl Model {
     /// it and stays queued, so a read on another device is not undone. Returns whether it
     /// moved; then the server value shows.
     pub(crate) fn raise_mark_all(&mut self, channel: &str, ts: &str) -> bool {
-        let r = &mut self.reads;
-        if r.kinds.get(channel).is_none_or(|k| k.0 != Wish::MarkAll) {
-            return false;
+        let raise = self.would_raise(channel, ts);
+        if raise {
+            self.reads
+                .wishes
+                .insert(channel.to_string(), ts.to_string());
         }
-        match r.wishes.get_mut(channel) {
-            Some(w) if ts_num(ts) > ts_num(w) => {
-                *w = ts.to_string();
-                true
-            }
-            _ => false,
+        raise
+    }
+
+    /// Whether Slack's cursor `ts` for `channel` would raise its mark all read wish
+    /// ([`Model::raise_mark_all`]), without changing it.
+    pub(crate) fn would_raise(&self, channel: &str, ts: &str) -> bool {
+        let r = &self.reads;
+        r.kinds.get(channel).is_some_and(|k| k.0 == Wish::MarkAll)
+            && r.wishes
+                .get(channel)
+                .is_some_and(|w| ts_num(ts) > ts_num(w))
+    }
+
+    /// Applies the raises a full sync found ([`Model::would_raise`]), once its write is done.
+    pub(crate) fn apply_raises(&mut self, raises: &[(String, String)]) {
+        for (channel, ts) in raises {
+            self.raise_mark_all(channel, ts);
         }
     }
 
