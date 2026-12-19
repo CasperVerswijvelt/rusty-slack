@@ -1234,7 +1234,7 @@ fn demo_start_is_complete_and_selects_firehose() {
                     k.link_label |= url != text;
                     k.link_bare |= url == text;
                 }
-                Span::UserMention { id, name } => {
+                Span::UserMention { id, name, .. } => {
                     k.user_known |= id != name;
                     k.user_unknown |= id == name;
                 }

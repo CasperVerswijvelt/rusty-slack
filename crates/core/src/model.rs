@@ -171,7 +171,12 @@ impl Model {
     /// The view. Builds only the message rows that changed since the last call.
     pub fn view(&mut self, tz: chrono_tz::Tz) -> ViewState {
         self.track_channel_names();
-        let names = Names::new(&self.users, &self.convs, &self.emoji);
+        let names = Names::new(
+            &self.users,
+            &self.convs,
+            &self.emoji,
+            self.self_id.as_deref(),
+        );
         let key = || RowKey {
             names: (self.users.generation, self.channel_names.1),
             emoji: self.emoji_gen,
@@ -872,10 +877,16 @@ pub(crate) struct Names<'a> {
     users: &'a Users,
     channels: HashMap<&'a str, &'a str>,
     emoji: &'a CustomEmoji,
+    me: Option<&'a str>,
 }
 
 impl<'a> Names<'a> {
-    pub fn new(users: &'a Users, convs: &'a [ConversationRecord], emoji: &'a CustomEmoji) -> Self {
+    pub fn new(
+        users: &'a Users,
+        convs: &'a [ConversationRecord],
+        emoji: &'a CustomEmoji,
+        me: Option<&'a str>,
+    ) -> Self {
         let channels = convs
             .iter()
             .filter(|c| !c.name.is_empty())
@@ -885,11 +896,15 @@ impl<'a> Names<'a> {
             users,
             channels,
             emoji,
+            me,
         }
     }
 }
 
 impl NameLookup for Names<'_> {
+    fn me(&self) -> Option<&str> {
+        self.me
+    }
     fn user(&self, id: &str) -> Option<String> {
         let u = self.users.get(id)?;
         [&u.display_name, &u.real_name, &u.name]

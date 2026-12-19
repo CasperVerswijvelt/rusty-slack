@@ -107,12 +107,14 @@ fn mrkdwn_mentions_resolve_names() {
         vec![
             Span::UserMention {
                 id: "U1".into(),
-                name: "ann".into()
+                name: "ann".into(),
+                is_self: false
             },
             t(" "),
             Span::UserMention {
                 id: "U9".into(),
-                name: "U9".into()
+                name: "U9".into(),
+                is_self: false
             },
             t(" "),
             Span::ChannelMention {
@@ -935,4 +937,50 @@ fn emoji_groups_include_custom_first() {
         emoji_groups(&CustomEmoji::default())[0].name,
         "Smileys & Emotion"
     );
+}
+
+struct Me;
+impl NameLookup for Me {
+    fn user(&self, _: &str) -> Option<String> {
+        None
+    }
+    fn channel(&self, _: &str) -> Option<String> {
+        None
+    }
+    fn me(&self) -> Option<&str> {
+        Some("U1")
+    }
+}
+
+#[test]
+fn mention_of_other_user_is_not_self() {
+    let spans = parse_mrkdwn("<@U1> <@U2> <!here>", &Me);
+    let selfs: Vec<_> = spans
+        .iter()
+        .filter_map(|s| match s {
+            Span::UserMention { id, is_self, .. } => Some((id.as_str(), *is_self)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(selfs, vec![("U1", true), ("U2", false)]);
+    // Broadcasts keep their plain text span.
+    assert_eq!(spans.last(), Some(&t(" @here")));
+}
+
+#[test]
+fn mrkdwn_unmatched_markers_linear() {
+    fn time(chars: usize) -> std::time::Duration {
+        // Every marker opens (a word follows) and none closes (a space precedes).
+        let text = "*a _a ~a ".repeat(chars / 9);
+        let start = std::time::Instant::now();
+        let spans = parse_mrkdwn(&text, &Names);
+        let took = start.elapsed();
+        assert!(!spans.is_empty());
+        took
+    }
+    // Warm up, then compare 100k against 25k: linear is about 4x, quadratic 16x.
+    time(25_000);
+    let small = time(25_000).max(std::time::Duration::from_micros(50));
+    let big = time(100_000);
+    assert!(big <= small * 8, "{big:?} vs {small:?}");
 }

@@ -91,7 +91,7 @@ CI: keep the macOS job; add `windows-latest` and `ubuntu-latest` jobs that insta
 Tests: `auth` test `platform_backend_is_native` (or a `compile_error!` guard), existing auth tests stay green.
 Acceptance: macOS gate green locally; CI green on all three, or the red parts recorded with the error; `docs/platforms.md` lists per feature verified on macOS, built on CI, unverified on Windows and Linux (sign-in helper, notifications, Secret Service at runtime, GPU rendering).
 
-### [ ] T3 core: search query parser, mrkdwn fixes
+### [x] T3 core: search query parser, mrkdwn fixes
 Files: new `crates/core/src/search.rs`, `crates/core/src/lib.rs`, `crates/core/src/mrkdwn.rs`, view row code that marks mentions (`crates/core/src/view.rs` or `rows/`), core tests.
 Interfaces:
 - `pub struct SearchQuery { pub terms: Vec<Term>, pub filters: Vec<Filter> }`; `pub enum Term { Word { text: String, negate: bool }, Phrase { text: String, negate: bool } }`; `pub enum Filter { In { name: String, negate: bool }, From { name: String, negate: bool }, Before(NaiveDate), After(NaiveDate), On(NaiveDate), During(DateRange), Has(String), IsThread }`.
@@ -214,5 +214,9 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - Look checks: demo snaps on the Mac only (headless); a fresh critique reviewer per visual round.
 
 ## Defaults (added)
+
+- T3: `during:<month>` without a year takes the current month as already begun (this year), later months the previous year. Alternative: strictly past months. Cost: one comparison in `search::during`.
+- T3: `parse(q)` reads `today` in the system zone; `parse_at(q, today)` is the testable form. `Has` accepts any value; an unknown one matches nothing locally. A `from:` with an unresolved name goes to Slack as `from:@name`.
+- T3: `-before:`, `-after:`, `-on:`, `-during:` stay a word with the dash kept; `-has:`/`-is:` and unknown `-x:y` are negated words.
 
 ## Rulings and notes

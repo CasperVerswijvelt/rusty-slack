@@ -13,6 +13,7 @@ mod mrkdwn;
 mod notify;
 mod realtime;
 mod rows;
+mod search;
 mod settings;
 mod source;
 mod sync;
@@ -33,6 +34,10 @@ pub use media::{
 pub use mrkdwn::{EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn};
 pub use notify::Notification;
 pub use realtime::Realtime;
+pub use search::{
+    DateRange, Filter, LocalMsg, SearchQuery, Term, api_query, highlight, matches_local, parse,
+    parse_at,
+};
 pub use settings::{Rgb, Settings, ThemeId, ZOOM_STEPS};
 pub use source::{SlackSource, Source};
 pub use sync::{Command, Core, Status, ViewState};

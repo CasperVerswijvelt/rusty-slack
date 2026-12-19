@@ -3,6 +3,7 @@
 use crate::custom_emoji::CustomTarget;
 use crate::emoji_alias;
 use crate::media::MediaKey;
+use std::ops::Range;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TextStyle {
@@ -14,11 +15,25 @@ pub struct TextStyle {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Span {
-    Text { text: String, style: TextStyle },
+    Text {
+        text: String,
+        style: TextStyle,
+    },
     CodeBlock(String),
-    Link { url: String, text: String },
-    UserMention { id: String, name: String },
-    ChannelMention { id: String, name: String },
+    Link {
+        url: String,
+        text: String,
+    },
+    UserMention {
+        id: String,
+        name: String,
+        /// The mention is of the signed-in user.
+        is_self: bool,
+    },
+    ChannelMention {
+        id: String,
+        name: String,
+    },
     Emoji(EmojiRef),
 }
 
@@ -86,6 +101,10 @@ fn unicode(base: &str, tone: Option<emojis::SkinTone>) -> Option<String> {
 pub trait NameLookup {
     fn user(&self, id: &str) -> Option<String>;
     fn channel(&self, id: &str) -> Option<String>;
+    /// The signed-in user's id.
+    fn me(&self) -> Option<&str> {
+        None
+    }
     /// The user's profile image URL.
     fn avatar(&self, _id: &str) -> Option<String> {
         None
@@ -99,7 +118,15 @@ pub trait NameLookup {
 pub fn parse_mrkdwn(text: &str, names: &impl NameLookup) -> Vec<Span> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = Out::default();
-    parse(&chars, TextStyle::default(), names, &mut out);
+    let closers = Closers::new(&chars);
+    parse(
+        &chars,
+        0..chars.len(),
+        TextStyle::default(),
+        names,
+        &closers,
+        &mut out,
+    );
     out.flush(TextStyle::default());
     out.spans
 }
@@ -150,13 +177,22 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric()
 }
 
-fn parse(chars: &[char], style: TextStyle, names: &impl NameLookup, out: &mut Out) {
-    let mut i = 0;
-    while i < chars.len() {
+fn parse(
+    chars: &[char],
+    range: Range<usize>,
+    style: TextStyle,
+    names: &impl NameLookup,
+    closers: &Closers,
+    out: &mut Out,
+) {
+    let hi = range.end;
+    let chars_hi = &chars[..hi];
+    let mut i = range.start;
+    while i < hi {
         let c = chars[i];
-        let rest = &chars[i..];
+        let rest = &chars[i..hi];
         if rest.starts_with(&['`', '`', '`']) {
-            if let Some(end) = find(chars, i + 3, "```") {
+            if let Some(end) = find(chars_hi, i + 3, "```") {
                 let body: String = chars[i + 3..end].iter().collect();
                 let body = body.strip_prefix('\n').unwrap_or(&body);
                 out.push(Span::CodeBlock(unescape(body)));
@@ -164,7 +200,7 @@ fn parse(chars: &[char], style: TextStyle, names: &impl NameLookup, out: &mut Ou
                 continue;
             }
         } else if c == '`'
-            && let Some(end) = find(chars, i + 1, "`")
+            && let Some(end) = find(chars_hi, i + 1, "`")
             && end > i + 1
         {
             let body: String = chars[i + 1..end].iter().collect();
@@ -178,7 +214,7 @@ fn parse(chars: &[char], style: TextStyle, names: &impl NameLookup, out: &mut Ou
             i = end + 1;
             continue;
         } else if c == '<'
-            && let Some(end) = find(chars, i + 1, ">")
+            && let Some(end) = find(chars_hi, i + 1, ">")
         {
             let inner: String = chars[i + 1..end].iter().collect();
             if let Some(span) = token(&inner, names) {
@@ -190,7 +226,7 @@ fn parse(chars: &[char], style: TextStyle, names: &impl NameLookup, out: &mut Ou
                 continue;
             }
         } else if matches!(c, '*' | '_' | '~')
-            && let Some(end) = closing(chars, i)
+            && let Some(end) = closers.closing(chars, i, hi)
         {
             let mut inner = style;
             match c {
@@ -198,7 +234,7 @@ fn parse(chars: &[char], style: TextStyle, names: &impl NameLookup, out: &mut Ou
                 '_' => inner.italic = true,
                 _ => inner.strike = true,
             }
-            parse(&chars[i + 1..end], inner, names, out);
+            parse(chars, i + 1..end, inner, names, closers, out);
             i = end + 1;
             continue;
         } else if c == ':'
@@ -214,29 +250,51 @@ fn parse(chars: &[char], style: TextStyle, names: &impl NameLookup, out: &mut Ou
     }
 }
 
-/// Index of the marker closing the one at `open`, on the same line.
-fn closing(chars: &[char], open: usize) -> Option<usize> {
-    let m = chars[open];
-    if open > 0 && is_word(chars[open - 1]) {
-        return None;
-    }
-    if chars
-        .get(open + 1)
-        .is_none_or(|c| c.is_whitespace() || *c == m)
-    {
-        return None;
-    }
-    let mut j = open + 2;
-    while j < chars.len() && chars[j] != '\n' {
-        if chars[j] == m
-            && !chars[j - 1].is_whitespace()
-            && chars.get(j + 1).is_none_or(|c| !is_word(*c))
-        {
-            return Some(j);
+/// For each marker, the first valid closing position at or after each index, on the same
+/// line. Built once per text, so an unmatched marker costs O(1) instead of a scan.
+struct Closers {
+    next: [Vec<usize>; 3],
+}
+
+const NONE: usize = usize::MAX;
+
+fn marker_slot(c: char) -> Option<usize> {
+    ['*', '_', '~'].iter().position(|&m| m == c)
+}
+
+impl Closers {
+    fn new(chars: &[char]) -> Self {
+        let mut next = [(); 3].map(|_| vec![NONE; chars.len() + 1]);
+        let mut cur = [NONE; 3];
+        for j in (0..chars.len()).rev() {
+            if chars[j] == '\n' {
+                cur = [NONE; 3];
+            } else if let Some(k) = marker_slot(chars[j])
+                && j > 0
+                && !chars[j - 1].is_whitespace()
+                && chars.get(j + 1).is_none_or(|c| !is_word(*c))
+            {
+                cur[k] = j;
+            }
+            for k in 0..3 {
+                next[k][j] = cur[k];
+            }
         }
-        j += 1;
+        Self { next }
     }
-    None
+
+    /// Index of the marker closing the one at `open`, on the same line and before `hi`.
+    fn closing(&self, chars: &[char], open: usize, hi: usize) -> Option<usize> {
+        let m = chars[open];
+        if open > 0 && is_word(chars[open - 1]) {
+            return None;
+        }
+        if open + 1 >= hi || chars[open + 1].is_whitespace() || chars[open + 1] == m {
+            return None;
+        }
+        let j = *self.next[marker_slot(m)?].get(open + 2)?;
+        (j < hi).then_some(j)
+    }
 }
 
 fn token(inner: &str, names: &impl NameLookup) -> Option<Span> {
@@ -247,6 +305,7 @@ fn token(inner: &str, names: &impl NameLookup) -> Option<Span> {
     if let Some(id) = head.strip_prefix('@') {
         let name = names.user(id).or_else(|| label.map(str::to_string));
         return Some(Span::UserMention {
+            is_self: names.me() == Some(id),
             id: id.into(),
             name: name.unwrap_or_else(|| id.into()),
         });

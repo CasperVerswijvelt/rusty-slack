@@ -267,7 +267,7 @@ fn incremental_rows_match_full_rebuild() {
                 chrono_tz::Europe::Brussels
             };
             let v = m.view(tz);
-            let names = Names::new(&m.users, &m.convs, &m.emoji);
+            let names = Names::new(&m.users, &m.convs, &m.emoji, m.self_id.as_deref());
             let ctx = RowContext {
                 self_id: m.self_id.as_deref(),
                 read_cursor: m.divider_cursor.as_deref(),
