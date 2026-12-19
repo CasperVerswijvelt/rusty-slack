@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Where notifications go. A click comes back through [`State::notification_clicked`].
+/// Where notifications go. A click comes back through [`State::notification_clicked_in`].
 pub trait Notifier: Send + Sync {
     fn post(&self, n: &Notification);
     /// Whether this posts to the system.
@@ -60,9 +60,13 @@ impl RealNotifier {
                 return;
             };
             let thread = click.get("thread_ts").map(str::to_string);
+            let team = click.get("team_id").map(str::to_string);
             app.update(move |s, _| {
                 rune_notify::bring_to_front();
-                s.notification_clicked(&channel, thread.as_deref());
+                match team {
+                    Some(team) => s.notification_clicked_in(&team, &channel, thread.as_deref()),
+                    None => s.notification_clicked(&channel, thread.as_deref()),
+                }
             });
         });
         RealNotifier {
@@ -77,6 +81,7 @@ impl Notifier for RealNotifier {
         let mut note = rune_notify::Notification::new(format!("msg-{id}"), &n.title)
             .body(&n.body)
             .info("channel", &n.channel)
+            .info("team_id", &n.team_id)
             .sound(true);
         if let Some(ts) = &n.thread_ts {
             note = note.info("thread_ts", ts);

@@ -4,19 +4,20 @@ use rune::{Env, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_auth::{SessionStore, StoredSession};
 use slack_core::Status;
-use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// A session store whose Keychain read waits until the test lets it go (5 s at most).
-struct SlowSessions(Mutex<Receiver<()>>);
+#[derive(Clone)]
+struct SlowSessions(Arc<Mutex<Receiver<()>>>);
 
 impl SessionStore for SlowSessions {
     fn save(&self, _: &StoredSession) -> slack_auth::Result<()> {
         Ok(())
     }
     fn team_ids(&self) -> slack_auth::Result<Vec<String>> {
-        Ok(Vec::new())
+        Ok(vec!["T1".into()])
     }
     fn load_all(&self) -> slack_auth::Result<Vec<StoredSession>> {
         let _ = self.0.lock().unwrap().recv_timeout(Duration::from_secs(5));
@@ -40,7 +41,7 @@ fn startup_does_not_block_on_session_load() {
     let state = State::launch(
         None,
         dir.clone(),
-        SlowSessions(Mutex::new(wait)),
+        SlowSessions(Arc::new(Mutex::new(wait))),
         chrono_tz::Tz::UTC,
     );
     let mut rt = Runtime::new(state, ui::view, (800.0, 600.0), Env::new(true, 1.0));

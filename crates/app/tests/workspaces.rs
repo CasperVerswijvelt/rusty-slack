@@ -1,0 +1,200 @@
+//! Several workspaces in one `State`: the demo starts both, the first is active, and each keeps
+//! its own images.
+
+use rune::{Env, Runtime};
+use rusty_slack::notify::RecordingNotifier;
+use rusty_slack::ui::{self, State};
+use slack_auth::{SessionStore, StoredSession};
+use slack_core::{Command, MediaKey};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+fn demo() -> State {
+    let mut s = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    s.record_commands();
+    s
+}
+
+#[test]
+fn demo_starts_two_workspaces_first_active() {
+    let s = demo();
+    let (teams, active) = s.workspace_teams();
+    assert_eq!(teams, ["TDEMO", "TDEMO2"]);
+    assert_eq!(active, 0);
+    assert_eq!(s.view_state().team_id, "TDEMO");
+}
+
+#[test]
+fn image_cache_keys_by_team() {
+    let s = demo();
+    // The same key asked in both workspaces goes to each team's own core: a cache keyed by the
+    // media key alone would treat the second ask as already pending.
+    let key = MediaKey("demo:avatar-0".into());
+    assert_eq!(s.image_size_in("TDEMO", &key), None);
+    assert_eq!(s.image_size_in("TDEMO2", &key), None);
+    assert_eq!(s.media_requests(), [key.clone(), key.clone()]);
+    // Asking again while pending sends nothing more, per team.
+    assert_eq!(s.image_size_in("TDEMO", &key), None);
+    assert_eq!(s.image_size_in("TDEMO2", &key), None);
+    assert_eq!(s.media_requests().len(), 2);
+}
+
+/// A session store in memory: `teams` are listed, only `with_secret` have a secret.
+#[derive(Clone)]
+struct FakeSessions {
+    teams: Vec<&'static str>,
+    with_secret: Vec<&'static str>,
+}
+
+impl SessionStore for FakeSessions {
+    fn save(&self, _: &StoredSession) -> slack_auth::Result<()> {
+        Ok(())
+    }
+    fn team_ids(&self) -> slack_auth::Result<Vec<String>> {
+        Ok(self.teams.iter().map(|t| t.to_string()).collect())
+    }
+    fn load_all(&self) -> slack_auth::Result<Vec<StoredSession>> {
+        Ok(Vec::new())
+    }
+    fn load(&self, team: &str) -> slack_auth::Result<Option<StoredSession>> {
+        Ok(self.with_secret.contains(&team).then(|| StoredSession {
+            team_id: team.into(),
+            team_name: format!("Team {team}"),
+            // Nothing listens there: the sync fails, it never reaches a network.
+            team_url: "http://127.0.0.1:1/".parse().unwrap(),
+            token: secrecy::SecretString::from("t"),
+            d_cookie: secrecy::SecretString::from("d"),
+        }))
+    }
+    fn delete(&self, _: &str) -> slack_auth::Result<()> {
+        Ok(())
+    }
+}
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("rusty-slack-ws-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn launch(dir: &Path, sessions: FakeSessions) -> State {
+    State::launch(None, dir.to_path_buf(), sessions, chrono_tz::Tz::UTC)
+}
+
+fn wait_for(s: &mut State, what: &str, done: impl Fn(&State) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !done(s) {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(10));
+        s.refresh();
+    }
+}
+
+#[test]
+fn no_session_workspace_dropped_keeps_active() {
+    let dir = temp_dir("dropped");
+    let sessions = FakeSessions {
+        teams: vec!["TA", "TB"],
+        with_secret: vec!["TB"],
+    };
+    let mut s = launch(&dir, sessions.clone());
+    s.record_commands();
+    assert_eq!(s.workspace_teams().0, ["TA", "TB"]);
+    wait_for(&mut s, "TA dropped", |s| s.workspace_teams().0 == ["TB"]);
+    assert_eq!(s.workspace_teams().1, 0);
+    assert_eq!(s.view_state().team_id, "TB");
+    // The workspace that took over the window is told it is shown.
+    assert_eq!(s.focus_sent().last(), Some(&("TB".to_string(), true)));
+
+    // Dropping one before the active workspace keeps the same one active.
+    std::fs::write(dir.join("settings.json"), r#"{"active_team":"TB"}"#).unwrap();
+    let mut s = launch(&dir, sessions);
+    assert_eq!(s.workspace_teams().1, 1);
+    wait_for(&mut s, "TA dropped", |s| s.workspace_teams().0 == ["TB"]);
+    assert_eq!(s.workspace_teams().1, 0);
+    assert_eq!(s.view_state().team_id, "TB");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn active_team_setting_picks_that_workspace() {
+    let dir = temp_dir("active-team");
+    let sessions = FakeSessions {
+        teams: vec!["TA", "TB", "TC"],
+        with_secret: vec!["TA", "TB", "TC"],
+    };
+    let s = launch(&dir, sessions.clone());
+    assert_eq!(s.workspace_teams().1, 0, "no setting: the first");
+    std::fs::write(dir.join("settings.json"), r#"{"active_team":"TB"}"#).unwrap();
+    let s = launch(&dir, sessions.clone());
+    assert_eq!(
+        s.workspace_teams(),
+        (vec!["TA".into(), "TB".into(), "TC".into()], 1)
+    );
+    std::fs::write(dir.join("settings.json"), r#"{"active_team":"TZ"}"#).unwrap();
+    let s = launch(&dir, sessions);
+    assert_eq!(s.workspace_teams().1, 0, "unknown team: the first");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn click_for_unknown_team_does_nothing() {
+    let mut s = demo();
+    s.notification_clicked_in("TGONE", "C1", None);
+    assert_eq!(s.workspace_teams().1, 0);
+    assert!(s.sent_commands().is_empty());
+}
+
+#[test]
+fn hidden_workspace_selected_conversation_still_notifies() {
+    let notes = RecordingNotifier::default();
+    let mut s = demo();
+    s.set_notifier(Arc::new(notes.clone()));
+    // The second workspace is hidden and has a DM open; the window is focused.
+    s.open_channel_in("TDEMO2", "DNWL1");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !notes.posted().iter().any(|n| n.channel == "DNWL1") {
+        assert!(Instant::now() < deadline, "no notification for the open DM");
+        s.demo_tick_in("TDEMO2");
+        std::thread::sleep(Duration::from_millis(20));
+        s.refresh();
+    }
+}
+
+#[test]
+fn hidden_workspace_never_marks_read() {
+    let mut rt = Runtime::new(demo(), ui::view, (1200.0, 800.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
+    let viewed = |s: &State| {
+        let reads = s.sent_reads().iter();
+        reads
+            .filter(|c| matches!(c, Command::ViewedLatest { .. }))
+            .count()
+    };
+    let channel = rt.state.view_state().selected.clone().unwrap();
+    assert_eq!(viewed(&rt.state), 1, "the list at its bottom is read");
+
+    rt.state.notification_clicked_in("TDEMO2", "CNWLGEN", None);
+    assert_eq!(rt.state.workspace_teams().1, 1);
+    assert!(
+        rt.state
+            .sent_reads()
+            .contains(&Command::ScrolledAway { channel }),
+        "the old workspace reports its list scrolled away"
+    );
+    // New messages in the hidden workspace's open conversation are not seen.
+    let before = rt.state.view_state().team_id.clone();
+    assert_eq!(before, "TDEMO2");
+    for _ in 0..8 {
+        rt.state.demo_tick_in("TDEMO");
+        std::thread::sleep(Duration::from_millis(20));
+        rt.state.refresh();
+    }
+    assert_eq!(
+        viewed(&rt.state),
+        1,
+        "a hidden workspace marks nothing read"
+    );
+}

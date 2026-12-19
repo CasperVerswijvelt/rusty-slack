@@ -3470,10 +3470,12 @@ dependencies = [
  "rune-kit",
  "rune-notify",
  "rusty-slack",
+ "secrecy",
  "serde_json",
  "slack-auth",
  "slack-core",
  "tokio",
+ "url",
 ]
 
 [[package]]

@@ -36,6 +36,7 @@ use slack_core::{
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 use std::sync::Arc;
 use theme::{TITLE_BAR_H, Theme};
@@ -66,24 +67,32 @@ impl Pane {
     }
 }
 
-pub struct State {
-    core: Option<Core>,
-    /// The last view published by `core`: rows borrow from it while the UI draws.
+/// One signed-in workspace: its `Core` and everything the UI keeps for it.
+pub(crate) struct Workspace {
+    core: Core,
+    ui: WsUi,
+}
+
+impl Deref for Workspace {
+    type Target = WsUi;
+    fn deref(&self) -> &WsUi {
+        &self.ui
+    }
+}
+
+impl DerefMut for Workspace {
+    fn deref_mut(&mut self) -> &mut WsUi {
+        &mut self.ui
+    }
+}
+
+/// The UI state of one workspace. [`State`] derefs to the active one (or an empty one while there
+/// is none), so code about "the open conversation" reads `self.view`, `self.composers` and so on.
+pub struct WsUi {
+    /// The last view published by the workspace's core: rows borrow from it while the UI draws.
     view: Arc<ViewState>,
-    /// `None` in headless tests: nothing wakes the UI, the test refreshes by hand.
-    app: Option<AppHandle<State>>,
-    sidebar: PaneState,
-    signin: Signin,
     /// Composer text per conversation id: app UI state, kept while the app runs.
     composers: HashMap<String, TextEdit>,
-    /// Every command sent to `Core`, when a test asked for the record.
-    sent: Option<Vec<Command>>,
-    /// The `LoadMedia` keys sent, in order, when a test asked for the record (the view builds
-    /// from `&State`, so these cannot go through `command`).
-    media_sent: RefCell<Option<Vec<MediaKey>>>,
-    /// The read-position reports (`ViewedLatest`, `ScrolledAway`), kept apart so a test of
-    /// something else is not bothered by the list's own reports.
-    sent_reads: Vec<Command>,
     /// The message being edited in place (D16).
     editing: Option<Editing>,
     /// The emoji picker, while one is open.
@@ -98,8 +107,6 @@ pub struct State {
     thread_closing: Option<ThreadView>,
     /// The "Also send" checkbox of the reply composer.
     thread_broadcast: bool,
-    /// The window is the active one. Rune reports changes; until it does, it counts as focused.
-    window_focused: bool,
     /// Whether the message list shows its bottom, as the list last reported it.
     at_bottom: Option<bool>,
     /// What the open conversation was last told: `Some(ts)` for viewing the latest, `None` for
@@ -109,10 +116,65 @@ pub struct State {
     near_top: bool,
     /// The row count an older page was last asked for: one request per page.
     older_asked: Option<usize>,
-    /// Avatars and previews: key to decoded image.
+    /// Avatars and previews: key to decoded image. Per workspace, so keys of two teams never mix.
     media: media::Media,
     /// The Cmd+K switcher, while open.
     jump: Option<quick_switcher::Jump>,
+}
+
+impl WsUi {
+    fn new(cache: media::SharedCache) -> WsUi {
+        WsUi {
+            view: Arc::new(ViewState::default()),
+            composers: HashMap::new(),
+            editing: None,
+            picker: None,
+            menu: None,
+            confirm_delete: None,
+            // Closed until a thread opens. Dragging stops at the limits; the edge snaps to the
+            // default (`thread_width_changed`).
+            thread_pane: PaneState::new(theme::THREAD_W)
+                .range(theme::THREAD_MIN_W, theme::THREAD_MAX_W)
+                .auto_collapse(false)
+                .collapsed(),
+            thread_closing: None,
+            thread_broadcast: false,
+            at_bottom: None,
+            reported: None,
+            near_top: false,
+            older_asked: None,
+            media: media::Media::new(cache),
+            jump: None,
+        }
+    }
+}
+
+pub struct State {
+    /// Every signed-in workspace, in the order of `sessions.json`; only `active` is drawn.
+    workspaces: Vec<Workspace>,
+    active: usize,
+    /// Stands in for the active workspace while there is none (the sign-in screen).
+    idle: WsUi,
+    /// The decoder cache all workspaces share.
+    image_cache: media::SharedCache,
+    /// `None` in headless tests: nothing wakes the UI, the test refreshes by hand.
+    app: Option<AppHandle<State>>,
+    sidebar: PaneState,
+    signin: Signin,
+    /// Every command sent to `Core`, when a test asked for the record.
+    sent: Option<Vec<Command>>,
+    /// The `LoadMedia` keys sent, in order, when a test asked for the record (the view builds
+    /// from `&State`, so these cannot go through `command`).
+    media_sent: RefCell<Option<Vec<MediaKey>>>,
+    /// The read-position reports (`ViewedLatest`, `ScrolledAway`), kept apart so a test of
+    /// something else is not bothered by the list's own reports.
+    sent_reads: Vec<Command>,
+    /// The `WindowFocus` values sent per workspace team, when a test asked for the record.
+    focus_sent: RefCell<Option<Vec<(String, bool)>>>,
+    /// The window is the active one. Rune reports changes; until it does, it counts as focused.
+    window_focused: bool,
+    /// A hidden workspace is taking a view: it reports no read position.
+    taking_hidden: bool,
     /// The Cmd+, Preferences, while open.
     prefs: Option<prefs::Prefs>,
     /// Zoom and theme: defaults until `launch` loads the file.
@@ -123,6 +185,24 @@ pub struct State {
     sent_drafts: Vec<Command>,
     /// Where `Core`'s notifications go: a no-op until the app installs the real one.
     notifier: Arc<dyn Notifier>,
+}
+
+impl Deref for State {
+    type Target = WsUi;
+    fn deref(&self) -> &WsUi {
+        self.workspaces
+            .get(self.active)
+            .map_or(&self.idle, |w| &w.ui)
+    }
+}
+
+impl DerefMut for State {
+    fn deref_mut(&mut self) -> &mut WsUi {
+        match self.workspaces.get_mut(self.active) {
+            Some(w) => &mut w.ui,
+            None => &mut self.idle,
+        }
+    }
 }
 
 /// The inline edit field of one message.
@@ -148,38 +228,24 @@ impl State {
         tz: chrono_tz::Tz,
         downloads: Option<PathBuf>,
     ) -> State {
+        let image_cache = media::SharedCache::default();
         let mut s = State {
-            core: None,
-            view: Arc::new(ViewState::default()),
+            workspaces: Vec::new(),
+            active: 0,
+            idle: WsUi::new(image_cache.clone()),
+            image_cache,
             app,
             // Dragging stops at the minimum: a sidebar dragged shut had no way back.
             sidebar: PaneState::new(theme::SIDEBAR_W)
                 .range(theme::SIDEBAR_MIN_W, theme::SIDEBAR_MAX_W)
                 .auto_collapse(false),
             signin: Signin::Idle,
-            composers: HashMap::new(),
             sent: None,
             media_sent: RefCell::new(None),
             sent_reads: Vec::new(),
-            editing: None,
-            picker: None,
-            menu: None,
-            confirm_delete: None,
-            // Closed until a thread opens. Dragging stops at the limits; the edge snaps to the
-            // default (`thread_width_changed`).
-            thread_pane: PaneState::new(theme::THREAD_W)
-                .range(theme::THREAD_MIN_W, theme::THREAD_MAX_W)
-                .auto_collapse(false)
-                .collapsed(),
-            thread_closing: None,
-            thread_broadcast: false,
+            focus_sent: RefCell::new(None),
             window_focused: true,
-            at_bottom: None,
-            reported: None,
-            near_top: false,
-            older_asked: None,
-            media: media::Media::default(),
-            jump: None,
+            taking_hidden: false,
             prefs: None,
             settings: Settings::default(),
             settings_dir: None,
@@ -192,13 +258,28 @@ impl State {
         s
     }
 
-    /// The signed-in start: returns at once in the loading state. Reading `sessions` (which may
-    /// wait on a Keychain prompt) and the cache run on `Core`'s thread; with no session the
-    /// sign-in screen shows.
+    /// The demo: both demo workspaces, the main one active. `downloads` as in
+    /// [`State::with_downloads`].
+    pub fn demo(
+        app: Option<AppHandle<State>>,
+        live: bool,
+        tz: chrono_tz::Tz,
+        downloads: Option<PathBuf>,
+    ) -> State {
+        let mut s = State::new(app, None, tz);
+        let cores = Core::demo_workspaces(live, tz, downloads, s.wake());
+        s.add_cores(cores, None);
+        s
+    }
+
+    /// The signed-in start: returns at once in the loading state. One workspace per team in
+    /// `sessions.json`; reading each secret (which may wait on a Keychain prompt) and the cache
+    /// run on that `Core`'s thread. With no session the sign-in screen shows. The workspace of
+    /// the saved `active_team` is the active one, else the first.
     pub fn launch(
         app: Option<AppHandle<State>>,
         data_dir: PathBuf,
-        sessions: impl SessionStore + Send + 'static,
+        sessions: impl SessionStore + Clone + Send + 'static,
         tz: chrono_tz::Tz,
     ) -> State {
         let mut s = State::new(app, None, tz);
@@ -206,12 +287,14 @@ impl State {
         // so it never reads the saved settings.
         s.settings = Settings::load(&data_dir);
         s.settings_dir = Some(data_dir.clone());
-        let core = Core::launch(data_dir, sessions, tz, downloads_dir(), s.wake());
-        s.set_core(core);
+        let cores = Core::launch_all(data_dir, sessions, tz, downloads_dir(), s.wake());
+        let active = s.settings.active_team.clone();
+        s.add_cores(cores, active.as_deref());
         s
     }
 
-    /// Starts `Core`, which wakes the UI after each publish.
+    /// Starts `Core`, which wakes the UI after each publish. The workspace is appended, or
+    /// replaces the one of the same team, and becomes the active one.
     fn start_core(&mut self, source: Source, tz: chrono_tz::Tz, demo_downloads: Option<PathBuf>) {
         let dir = match (&source, data_dir()) {
             (Source::Demo { .. }, _) => PathBuf::new(),
@@ -226,14 +309,93 @@ impl State {
             _ => downloads_dir(),
         };
         let core = Core::start(dir, source, tz, downloads, self.wake());
-        self.set_core(core);
+        let team = core.view().team_id.clone();
+        let replaced = (!team.is_empty())
+            .then(|| self.workspaces.iter().position(|w| w.view.team_id == team))
+            .flatten();
+        if let Some(i) = replaced {
+            self.workspaces.remove(i);
+        }
+        self.active = self.add_core(core);
+        self.sync_focus();
     }
 
-    fn set_core(&mut self, core: Core) {
-        self.jump = None;
+    /// Adds `cores` and makes the one of `preferred` (a team id) active, else the first.
+    fn add_cores(&mut self, cores: Vec<Core>, preferred: Option<&str>) {
+        let first = self.workspaces.len();
+        for core in cores {
+            self.add_core(core);
+        }
+        let pick = self.workspaces[first..]
+            .iter()
+            .position(|w| Some(w.view.team_id.as_str()) == preferred)
+            .unwrap_or(0);
+        self.active = first + pick;
+        self.sync_focus();
+    }
+
+    /// Appends `core` as a workspace; returns its index.
+    fn add_core(&mut self, core: Core) -> usize {
         self.prefs = None;
-        self.take_view(core.view());
-        self.core = Some(core);
+        let view = core.view();
+        self.workspaces.push(Workspace {
+            core,
+            ui: WsUi::new(self.image_cache.clone()),
+        });
+        let i = self.workspaces.len() - 1;
+        self.take_view_at(i, view);
+        i
+    }
+
+    /// Runs `f` with workspace `i` as the active one, then restores.
+    fn at<R>(&mut self, i: usize, f: impl FnOnce(&mut State) -> R) -> R {
+        let before = std::mem::replace(&mut self.active, i);
+        let out = f(self);
+        self.active = before;
+        out
+    }
+
+    /// Takes a view published by workspace `i`, drawn or not.
+    fn take_view_at(&mut self, i: usize, view: Arc<ViewState>) {
+        // The Preferences are the app's, not this workspace's.
+        let hidden = i != self.active;
+        let prefs = hidden.then(|| self.prefs.take());
+        self.taking_hidden = hidden;
+        self.at(i, |s| s.take_view(view));
+        self.taking_hidden = false;
+        if let Some(p) = prefs {
+            self.prefs = p;
+        }
+    }
+
+    /// The active workspace.
+    fn ws(&self) -> Option<&Workspace> {
+        self.workspaces.get(self.active)
+    }
+
+    /// A workspace that has no saved session goes when another exists: the rail has no tile for
+    /// it. Keeps the same workspace active; when the active one goes, the first takes over and
+    /// gets the focus and read report that `set_active` gives.
+    fn drop_unsessioned(&mut self) {
+        let mut dropped = false;
+        while self.workspaces.len() > 1
+            && let Some(i) = self
+                .workspaces
+                .iter()
+                .position(|w| w.view.status == Status::NoSession)
+        {
+            self.workspaces.remove(i);
+            dropped = true;
+            if i < self.active {
+                self.active -= 1;
+            } else if i == self.active {
+                self.active = 0;
+            }
+        }
+        if dropped {
+            self.sync_focus();
+            self.report_read();
+        }
     }
 
     /// Takes a published view. A conversation that just opened gets its composer focused (D18).
@@ -344,7 +506,37 @@ impl State {
 
     fn window_focus(&mut self, focused: bool) {
         self.window_focused = focused;
-        self.command(Command::WindowFocus(focused));
+        self.sync_focus();
+        self.report_read();
+    }
+
+    /// Tells every core whether the window shows it: only the active workspace's core counts as
+    /// focused, so a hidden workspace's open conversation still notifies.
+    fn sync_focus(&self) {
+        for (i, w) in self.workspaces.iter().enumerate() {
+            let shown = self.window_focused && i == self.active;
+            if let Some(sent) = self.focus_sent.borrow_mut().as_mut() {
+                sent.push((w.view.team_id.clone(), shown));
+            }
+            w.core.send(Command::WindowFocus(shown));
+        }
+    }
+
+    /// Makes workspace `i` the active one. The old one reports its list scrolled away, so it
+    /// marks nothing read while hidden; the new one reports its list again.
+    fn set_active(&mut self, i: usize) {
+        if i >= self.workspaces.len() || i == self.active {
+            return;
+        }
+        if let Some(channel) = self.view.selected.clone() {
+            let state = (channel.clone(), None);
+            if self.reported.as_ref() != Some(&state) {
+                self.reported = Some(state);
+                self.command(Command::ScrolledAway { channel });
+            }
+        }
+        self.active = i;
+        self.sync_focus();
         self.report_read();
     }
 
@@ -366,10 +558,21 @@ impl State {
         }
     }
 
-    /// Posts what `Core` raised since the last wake.
+    /// As [`State::notification_clicked`] for a notification of workspace `team`: it becomes the
+    /// active one first.
+    pub fn notification_clicked_in(&mut self, team: &str, channel: &str, thread_ts: Option<&str>) {
+        // A team that is no longer a workspace has nothing to open.
+        let Some(i) = self.workspaces.iter().position(|w| w.view.team_id == team) else {
+            return;
+        };
+        self.set_active(i);
+        self.notification_clicked(channel, thread_ts);
+    }
+
+    /// Posts what every workspace's `Core` raised since the last wake.
     fn post_notifications(&self) {
-        if let Some(core) = &self.core {
-            for n in core.take_notifications() {
+        for w in &self.workspaces {
+            for n in w.core.take_notifications() {
                 self.notifier.post(&n);
             }
         }
@@ -378,6 +581,9 @@ impl State {
     /// Tells `Core` whether the open conversation shows its newest message: only when that
     /// changes, and never "viewing" while the window is not focused (D9).
     fn report_read(&mut self) {
+        if self.taking_hidden {
+            return;
+        }
         let (Some(channel), Some(at)) = (self.view.selected.clone(), self.at_bottom) else {
             return;
         };
@@ -436,7 +642,7 @@ impl State {
     }
 
     /// Wakes the UI through `AppHandle` (callable from any thread) to take `Core`'s latest view.
-    fn wake(&self) -> impl Fn() + Send + Sync + 'static {
+    fn wake(&self) -> impl Fn() + Clone + Send + Sync + 'static {
         let app = self.app.clone();
         move || {
             if let Some(app) = &app {
@@ -456,12 +662,13 @@ impl State {
 
     /// Takes the latest published view from `Core`.
     pub fn refresh(&mut self) {
-        if let Some(view) = self.core.as_ref().map(|c| c.view()) {
-            self.take_view(view);
+        for i in 0..self.workspaces.len() {
+            let view = self.workspaces[i].core.view();
+            self.take_view_at(i, view);
+            let w = &self.workspaces[i];
+            w.media.refresh(&w.core);
         }
-        if let Some(core) = &self.core {
-            self.media.refresh(core);
-        }
+        self.drop_unsessioned();
         self.post_notifications();
     }
 
@@ -479,19 +686,23 @@ impl State {
     #[doc(hidden)]
     pub fn set_image_cache(&mut self, cache: ImageCache) {
         self.media.set_cache(cache);
+        for w in &self.workspaces {
+            w.media.cache_changed();
+        }
+        self.idle.media.cache_changed();
         self.refresh();
     }
 
     /// The decoded image of `key`; asks core for it the first time.
     fn image(&self, key: &MediaKey) -> Option<Image> {
-        let generation = self.core.as_ref().map_or(0, Core::media_generation);
-        let ready = || match self.core.as_ref()?.media(key)? {
+        let generation = self.ws().map_or(0, |w| w.core.media_generation());
+        let ready = || match self.ws()?.core.media(key)? {
             MediaState::Ready(bytes) => Some(bytes),
             _ => None,
         };
         self.media.image(generation, key, ready, || {
-            if let Some(core) = &self.core {
-                core.send(Command::LoadMedia(key.clone()));
+            if let Some(w) = self.ws() {
+                w.core.send(Command::LoadMedia(key.clone()));
             }
             if let Some(sent) = self.media_sent.borrow_mut().as_mut() {
                 sent.push(key.clone());
@@ -517,7 +728,8 @@ impl State {
 
     /// Nothing is waiting on core or the decoder, and the first data is in (`--snap` waits for it).
     pub fn images_settled(&self) -> bool {
-        (self.core.is_none() || self.view.status != Status::Loading) && self.media.settled()
+        (self.workspaces.is_empty() || self.view.status != Status::Loading)
+            && self.workspaces.iter().all(|w| w.media.settled())
     }
 
     /// The `LoadMedia` keys the UI sent, in order, since [`State::record_commands`].
@@ -545,6 +757,31 @@ impl State {
         self.media.set_budget(bytes);
     }
 
+    /// The team ids of the workspaces, in order, and the index of the active one. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn workspace_teams(&self) -> (Vec<String>, usize) {
+        let teams = self.workspaces.iter().map(|w| w.view.team_id.clone());
+        (teams.collect(), self.active)
+    }
+
+    /// As [`State::image_size`] for workspace `team`'s images, drawn or not. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn image_size_in(&self, team: &str, key: &MediaKey) -> Option<[u32; 2]> {
+        let w = self.workspaces.iter().find(|w| w.view.team_id == team)?;
+        let generation = w.core.media_generation();
+        let ready = || match w.core.media(key)? {
+            MediaState::Ready(bytes) => Some(bytes),
+            _ => None,
+        };
+        w.media.image(generation, key, ready, || {
+            w.core.send(Command::LoadMedia(key.clone()));
+            if let Some(sent) = self.media_sent.borrow_mut().as_mut() {
+                sent.push(key.clone());
+            }
+        })?;
+        w.media.size_of(key)
+    }
+
     /// The view the UI draws.
     pub fn view_state(&self) -> &ViewState {
         &self.view
@@ -552,8 +789,8 @@ impl State {
 
     /// Sends `cmd` to `Core`.
     fn command(&mut self, cmd: Command) {
-        if let Some(core) = &self.core {
-            core.send(cmd.clone());
+        if let Some(w) = self.ws() {
+            w.core.send(cmd.clone());
         }
         let reads = matches!(
             cmd,
@@ -605,8 +842,8 @@ impl State {
 
     /// Writes the drafts still waiting out their delay (quit).
     pub fn flush_drafts(&self) {
-        if let Some(core) = &self.core {
-            core.flush_drafts();
+        for w in &self.workspaces {
+            w.core.flush_drafts();
         }
     }
 
@@ -801,7 +1038,7 @@ impl State {
     /// Otherwise closes the menu and picker, drops the composer focus and returns the pane that
     /// had it, to give it back on close.
     fn begin_modal(&mut self) -> Option<Pane> {
-        let signed_out = self.core.is_none()
+        let signed_out = self.workspaces.is_empty()
             || matches!(
                 self.view.status,
                 Status::SignedOut { .. } | Status::NoSession
@@ -873,11 +1110,37 @@ impl State {
             .map_or("", |e| e.text.as_str())
     }
 
+    /// Demo only: the next simulated event of workspace `team`, drawn or not.
+    #[cfg(feature = "test-support")]
+    pub fn demo_tick_in(&self, team: &str) {
+        self.send_to(team, Command::DemoTick);
+    }
+
+    /// Asks workspace `team`'s core to open a channel, drawn or not.
+    #[cfg(feature = "test-support")]
+    pub fn open_channel_in(&self, team: &str, id: &str) {
+        self.send_to(team, Command::OpenChannel(id.to_string()));
+    }
+
+    #[cfg(feature = "test-support")]
+    fn send_to(&self, team: &str, cmd: Command) {
+        if let Some(w) = self.workspaces.iter().find(|w| w.view.team_id == team) {
+            w.core.send(cmd);
+        }
+    }
+
     /// Starts recording every command sent to `Core`, for tests.
     #[cfg(feature = "test-support")]
     pub fn record_commands(&mut self) {
         self.sent = Some(Vec::new());
         *self.media_sent.borrow_mut() = Some(Vec::new());
+        *self.focus_sent.borrow_mut() = Some(Vec::new());
+    }
+
+    /// The `(team, shown)` focus values sent since [`State::record_commands`].
+    #[cfg(feature = "test-support")]
+    pub fn focus_sent(&self) -> Vec<(String, bool)> {
+        self.focus_sent.borrow().clone().unwrap_or_default()
     }
 
     /// The read-position reports recorded since [`State::record_commands`].
@@ -908,8 +1171,8 @@ impl State {
 
     /// Asks `Core` to open a channel; the result arrives through the wake-up.
     pub fn open_channel(&self, id: &str) {
-        if let Some(core) = &self.core {
-            core.send(Command::OpenChannel(id.to_string()));
+        if let Some(w) = self.ws() {
+            w.core.send(Command::OpenChannel(id.to_string()));
         }
     }
 }
@@ -1034,7 +1297,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         dark,
         &slack_core::palette(s.settings.theme, s.settings.custom_sidebar),
     );
-    if s.core.is_none() || matches!(s.view.status, Status::SignedOut { .. } | Status::NoSession) {
+    if s.workspaces.is_empty()
+        || matches!(s.view.status, Status::SignedOut { .. } | Status::NoSession)
+    {
         return signin::screen(s, &t);
     }
     main_window(s, &t, dark)
