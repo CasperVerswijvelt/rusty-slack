@@ -1,6 +1,7 @@
 //! Opening a conversation or thread: history, older pages and replies.
 
-use super::serve::{Ctx, SyncError, sync};
+use super::full::sync;
+use super::serve::{Ctx, SyncError};
 use super::users::{authors, fetch_users, records};
 use super::{HISTORY_LIMIT, Status, THREAD_CAP, THREAD_PAGE};
 use crate::model::{Model, Thread, insert_sorted};

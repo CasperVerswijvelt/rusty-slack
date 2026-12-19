@@ -2,7 +2,8 @@
 //! and opened DMs insert the conversation before opening it; the realtime `Joined` and `Left`
 //! events that follow change nothing more.
 
-use super::serve::{open_recorded, send_text, sync_fresh, user_message};
+use super::full::sync_fresh;
+use super::serve::{open_recorded, send_text, user_message};
 use super::{Command, Ctx, SyncError, conv_record, fetch_users};
 use crate::channels::{
     CreateChannelState, NameError, match_people, normalize_channel_name, validate_channel_name,

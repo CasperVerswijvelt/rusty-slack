@@ -1,0 +1,187 @@
+//! `Model` methods: unread.
+
+use super::*;
+
+impl Model {
+    /// Counts a new message of `channel` (top-level or broadcast) in the sidebar (D8): the
+    /// latest ts moves; a message of someone else after the cursor marks unread, unless the
+    /// user is at the latest of the open conversation, and raises mentions in a DM, a group DM
+    /// or for a mention of the user or everyone. Returns the conversation when it changed.
+    pub fn count_message(
+        &mut self,
+        rec: &MessageRecord,
+        at_latest: bool,
+    ) -> Option<ConversationRecord> {
+        let me = self.self_id.clone();
+        let own = me.is_some() && rec.user == me;
+        let c = self.convs.iter_mut().find(|c| c.id == rec.channel)?;
+        let before = c.clone();
+        let key = ts_num(&rec.ts);
+        if c.latest_ts.as_deref().is_none_or(|l| ts_num(l) < key) {
+            c.latest_ts = Some(rec.ts.clone());
+        }
+        let unseen = c.last_read.as_deref().is_none_or(|r| ts_num(r) < key);
+        if !own && !at_latest && unseen {
+            c.unread = true;
+            let dm = matches!(c.kind, ConversationKind::Im | ConversationKind::Mpim);
+            if dm || me.as_deref().is_some_and(|me| mentions(&rec.text, me)) {
+                c.mentions += 1;
+            }
+        }
+        (*c != before).then(|| c.clone())
+    }
+
+    /// Slack moved the read cursor of `channel` to `ts` (`*_marked`, from any client, ours
+    /// too): shown as it is, unless a local mark waits to be sent ([`Model::wished`]). Without
+    /// counts, it is unread while its latest message is newer. Returns the conversation.
+    pub fn marked(
+        &mut self,
+        channel: &str,
+        ts: &str,
+        unread_count: Option<u32>,
+        mention_count: Option<u32>,
+    ) -> Option<ConversationRecord> {
+        if self
+            .pending_mark
+            .as_ref()
+            .is_some_and(|(c, p)| c == channel && ts_num(p) <= ts_num(ts))
+        {
+            self.pending_mark = None;
+        }
+        if !self.raise_mark_all(channel, ts) && self.wished(channel) {
+            return None;
+        }
+        let c = self.convs.iter_mut().find(|c| c.id == channel)?;
+        c.last_read = Some(ts.to_string());
+        c.unread = match unread_count {
+            Some(n) => n > 0,
+            None => c
+                .latest_ts
+                .as_deref()
+                .is_some_and(|l| ts_num(l) > ts_num(ts)),
+        };
+        c.mentions = match mention_count {
+            Some(n) => n,
+            None if c.unread => c.mentions,
+            None => 0,
+        };
+        Some(c.clone())
+    }
+
+    /// `client.counts` after a (re)connect overrides the read state of every conversation it
+    /// lists (D8), except one with a local mark still to send or whose read state changed here
+    /// after the fetch noted `since` (`reads.generation`, #35). Returns the conversations that changed.
+    pub fn apply_counts(&mut self, counts: &Counts, since: u64) -> Vec<ConversationRecord> {
+        let by_id: HashMap<&str, &ConversationCounts> =
+            counts.all().map(|c| (c.id.as_str(), c)).collect();
+        self.views.set_thread_counts(counts.threads);
+        let raised: HashSet<&str> = by_id
+            .values()
+            .filter_map(|n| Some((n.id.as_str(), n.last_read.as_deref()?)))
+            .filter(|(id, ts)| self.raise_mark_all(id, ts))
+            .map(|(id, _)| id)
+            .collect();
+        let mut changed = Vec::new();
+        let reads = &self.reads;
+        for c in &mut self.convs {
+            let Some(n) = by_id.get(c.id.as_str()) else {
+                continue;
+            };
+            let before = c.clone();
+            if n.latest.is_some() {
+                c.latest_ts = n.latest.clone();
+            }
+            let local = reads.wishes.contains_key(&c.id) || reads.touched_since(&c.id, since);
+            if !local || raised.contains(c.id.as_str()) {
+                c.unread = n.has_unreads;
+                c.mentions = n.mention_count;
+                if n.last_read.is_some() {
+                    c.last_read = n.last_read.clone();
+                }
+            }
+            if *c != before {
+                changed.push(c.clone());
+            }
+        }
+        changed
+    }
+
+    /// Adds a conversation the user joined; an existing one is replaced.
+    pub fn joined(&mut self, conv: ConversationRecord) {
+        match self.convs.iter_mut().find(|c| c.id == conv.id) {
+            Some(c) => *c = conv,
+            None => self.convs.push(conv),
+        }
+    }
+
+    /// Removes a conversation the user left; when open, nothing is selected any more.
+    /// Returns whether it was there.
+    pub fn left(&mut self, channel: &str) -> bool {
+        let before = self.convs.len();
+        self.convs.retain(|c| c.id != channel);
+        if self.selected.as_deref() == Some(channel) {
+            self.selected = None;
+            self.messages.clear();
+            self.divider_cursor = None;
+            self.older = Older::default();
+            self.window = Window::default();
+        }
+        if self.thread.as_ref().is_some_and(|t| t.channel == channel) {
+            self.thread = None;
+        }
+        if self.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
+            self.pending_mark = None;
+        }
+        self.convs.len() != before
+    }
+
+    /// The newest message of `channel` as far as known: the last loaded one when it is open,
+    /// else the latest ts from counts.
+    pub fn latest(&self, channel: &str) -> Option<String> {
+        if self.selected.as_deref() == Some(channel) {
+            if let Some(m) = self.messages.last() {
+                return Some(m.ts.clone());
+            }
+            // A jumped window still loading: nothing is shown to be read.
+            if self.window.newer {
+                return None;
+            }
+        }
+        self.convs
+            .iter()
+            .find(|c| c.id == channel)?
+            .latest_ts
+            .clone()
+    }
+
+    /// Whether marking `channel` read at `ts` changes anything: it is unread, has mentions,
+    /// or its cursor is older than `ts`.
+    pub fn needs_mark(&self, channel: &str, ts: &str) -> bool {
+        self.convs
+            .iter()
+            .find(|c| c.id == channel)
+            .is_some_and(|c| {
+                c.unread
+                    || c.mentions > 0
+                    || c.last_read
+                        .as_deref()
+                        .is_none_or(|r| ts_num(r) < ts_num(ts))
+            })
+    }
+
+    /// Marks `channel` read up to `ts`: no unread, no mentions. Returns the state before.
+    pub fn mark(&mut self, channel: &str, ts: &str) -> Option<ReadState> {
+        let c = self.convs.iter_mut().find(|c| c.id == channel)?;
+        let before = (c.unread, c.mentions, c.last_read.clone());
+        self.reads.touch(channel);
+        c.unread = false;
+        c.mentions = 0;
+        if c.last_read
+            .as_deref()
+            .is_none_or(|r| ts_num(r) < ts_num(ts))
+        {
+            c.last_read = Some(ts.to_string());
+        }
+        Some(before)
+    }
+}

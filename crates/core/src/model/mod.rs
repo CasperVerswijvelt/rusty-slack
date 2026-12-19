@@ -1,0 +1,428 @@
+//! In-memory state behind the view, and name lookup from it.
+
+mod fetch;
+mod messages;
+mod unread;
+mod view;
+
+use crate::custom_emoji::{CustomEmoji, CustomTarget};
+use crate::drafts::composer_key;
+use crate::media::{DownloadState, MediaKey};
+use crate::mrkdwn::NameLookup;
+use crate::rows::{Messages, RowKey};
+use crate::search_state::SearchState;
+use crate::sync::{Status, ViewState};
+use crate::typing::{Typing, TypingEntry};
+use crate::view::{ChannelRow, RowContext, SendState, ThreadView, broadcast_label, title, ts_num};
+use crate::view_sidebar::{SidebarLayout, channel_row, hidden_when_collapsed, sidebar};
+use crate::window::Window;
+use slack_api::{ConversationCounts, Counts, Presence};
+use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecord};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::sync::Arc;
+use tokio::time::Instant;
+
+/// How many posted messages are remembered to recognise their late echo (D33).
+const RECENT_POSTS: usize = 64;
+
+#[derive(Default)]
+pub(crate) struct Model {
+    pub workspace_name: String,
+    /// The team url as Slack gave it (`https://acme.slack.com/`); empty while unknown.
+    pub workspace_url: String,
+    pub status: Status,
+    pub convs: Vec<ConversationRecord>,
+    pub users: Users,
+    /// Channel names as the rows last saw them, and a count bumped when they change.
+    pub channel_names: (Vec<(String, String)>, u64),
+    pub selected: Option<String>,
+    /// Messages of the selected conversation, oldest first.
+    pub messages: Messages,
+    /// The signed-in user (D28).
+    pub self_id: Option<String>,
+    /// The selected conversation's read cursor as it was when it opened (D10).
+    pub divider_cursor: Option<String>,
+    /// What lies before the oldest of `messages` (D32).
+    pub older: Older,
+    /// The open thread pane.
+    pub thread: Option<Thread>,
+    /// Messages not sent yet, of every conversation (D7, D29), oldest first.
+    pub local: Vec<Local>,
+    pub next_local: u64,
+    /// The mark waiting out the viewing delay (D9): (channel, ts).
+    pub pending_mark: Option<(String, String)>,
+    /// The team the cache belongs to, from `auth.test`: the gateway's team.
+    pub team_id: Option<String>,
+    /// The team this core was started for, known before the cache or Slack.
+    pub home_team: Option<String>,
+    /// The team icon URL from userBoot.
+    pub workspace_icon: Option<String>,
+    /// The newest message the app last reported in view (`ViewedLatest`): (channel, ts).
+    pub viewed: Option<(String, String)>,
+    /// The gateway is connected.
+    pub connected: bool,
+    /// Bumped at each connection change; a pending banner timer checks it.
+    pub link_gen: u64,
+    /// Disconnected for 3 s (D21).
+    pub connecting_banner: bool,
+    /// Refetches in flight, with the messages that arrived meanwhile (D29).
+    pub fetches: Vec<Fetch>,
+    pub next_fetch: u64,
+    /// Messages Slack confirmed posting, newest last: (channel, ts). A later echo of one of
+    /// them changes nothing (D33).
+    pub recent_posts: VecDeque<(String, String)>,
+    /// When a message last asked for a sync for a conversation the sidebar lacks, by id.
+    pub unknown_synced: HashMap<String, Instant>,
+    /// Downloads by file id.
+    pub downloads: HashMap<String, DownloadState>,
+    /// The team's custom emoji, and a count bumped when the list changes.
+    pub emoji: Arc<CustomEmoji>,
+    pub emoji_gen: u64,
+    /// Composer drafts by [`crate::composer_key`], as last edited (written later, `drafts.rs`).
+    /// Shared with the views until the next edit (copy on write).
+    pub drafts: Arc<HashMap<String, String>>,
+    /// Opened conversations, most recent first.
+    pub recents: Vec<String>,
+    /// The window lost focus (the app says so with `Command::WindowFocus`).
+    pub unfocused: bool,
+    /// When the demo's live events last notified.
+    pub demo_notified: Option<Instant>,
+    /// The (channel, ts) of the latest notified messages: a message delivered again (after a
+    /// reconnect) does not notify twice.
+    pub notified: VecDeque<(String, String)>,
+    /// Known presence by user id, from `presence_change` events.
+    pub presence: HashMap<String, Presence>,
+    /// The ids this connection's last `presence_sub` named; `None` until one is sent.
+    pub presence_sub: Option<Vec<String>>,
+    /// Who is typing where, oldest first.
+    pub typing: Vec<Typing>,
+    /// When our last `typing` frame went out, by (channel, thread).
+    pub typing_sent: HashMap<(String, Option<String>), Instant>,
+    /// Muted conversations (#14) by the pref that lists them (`muted_channels`,
+    /// `all_notifications_prefs`; [`CACHED_MUTE`] before the first sync). Muted when any
+    /// lists it: never notifies, not bold for plain unreads.
+    pub muted: BTreeMap<String, HashSet<String>>,
+    /// Counts mute `pref_change`s: a sync that started before one keeps the newer lists.
+    pub mute_gen: u64,
+    /// DMs and group DMs closed with `im_close` or `mpim_close`, hidden from the sidebar
+    /// until a sync lists them open, `im_open`, or a new message.
+    pub hidden: HashSet<String>,
+    /// Counts `im_close` and `mpim_close`: a sync that started before one does not unhide.
+    pub hidden_gen: u64,
+    /// Sections, sort and collapse: what arranges the sidebar.
+    pub layout: SidebarLayout,
+    /// Counts sort changes (ours and `pref_change`): a sync that started before one keeps it.
+    pub sort_gen: u64,
+    /// The shown toast (P1).
+    pub toast: crate::sync::ToastState,
+    /// The open search.
+    pub search: Option<SearchState>,
+    /// Numbers search requests: only the newest one's answer is shown.
+    pub search_seq: u64,
+    /// Numbers jumps: a second jump to the same message starts its flash again.
+    pub jump_seq: u64,
+    /// Numbers thread opens: a fetch that ends after a newer open leaves the highlight alone.
+    pub thread_seq: u64,
+    /// History requests by conversation, bumped on open, refresh and jump: an answer to an
+    /// earlier one is dropped (#5).
+    pub history_gen: HashMap<String, u64>,
+    /// The open conversation's jump state: highlight, newer pages, a conversation the
+    /// sidebar lacks.
+    pub window: Window,
+    /// Mark unread holds and the undoable mark all read.
+    pub reads: crate::read_state::ReadMarks,
+    /// Back and forward (D15).
+    pub history: crate::nav::History,
+    /// The shown view and what the views hold.
+    pub views: crate::views::Views,
+    /// Channel browser, create modal and people picker state.
+    pub channels: crate::channels::Channels,
+}
+
+/// The [`Model::muted`] key of the list the cache gives before the first sync.
+pub(crate) const CACHED_MUTE: &str = "cache";
+
+/// A latest-page (`thread`: `None`) or thread refetch in flight. Messages that arrive while it
+/// runs are kept, whatever the fetched page holds.
+pub(crate) struct Fetch {
+    id: u64,
+    channel: String,
+    thread: Option<String>,
+    arrived: Vec<MessageRecord>,
+}
+
+impl Fetch {
+    /// Whether `rec` belongs to what this fetch replaces.
+    fn covers(&self, rec: &MessageRecord) -> bool {
+        if rec.channel != self.channel {
+            return false;
+        }
+        let root = rec.thread_ts.as_deref().filter(|t| *t != rec.ts);
+        match &self.thread {
+            None => root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast"),
+            Some(t) => root == Some(t.as_str()),
+        }
+    }
+}
+
+/// A message being sent, or one that failed: the user's only copy of its text.
+pub(crate) struct Local {
+    pub id: u64,
+    /// `ts`: when it was written; `text`: as it will be sent; `user`: the signed-in user.
+    pub rec: MessageRecord,
+    pub broadcast: bool,
+    pub failed: bool,
+    /// Its composer's draft generation at Send: a post, also a retry, deletes the draft only
+    /// when the composer had no edit since.
+    pub draft: u64,
+    /// The ts of the gateway echo that arrived before Slack answered (D33): the real row is
+    /// shown, so this one is hidden.
+    pub echo: Option<String>,
+    /// Whether `echo` matched by text. A fallback match may be another client's message, so
+    /// a failed send then stays as a failed row instead of being dropped.
+    pub echo_by_text: bool,
+}
+
+/// A conversation's read state, to put back when a mark fails.
+pub(crate) type ReadState = (bool, u32, Option<String>);
+
+/// An open thread: the parent, then its replies, oldest first.
+pub(crate) struct Thread {
+    pub channel: String,
+    pub root_ts: String,
+    pub messages: Messages,
+}
+
+impl Thread {
+    pub fn is(&self, channel: &str, root_ts: &str) -> bool {
+        self.channel == channel && self.root_ts == root_ts
+    }
+}
+
+/// The newest message of `me` among `msgs` (oldest first).
+fn last_own(msgs: &[MessageRecord], me: Option<&str>) -> Option<String> {
+    let me = me?;
+    msgs.iter()
+        .rev()
+        .find(|m| m.user.as_deref() == Some(me))
+        .map(|m| m.ts.clone())
+}
+
+/// Older history of the selected conversation, before the oldest shown message.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Older {
+    /// The cache holds older top-level messages.
+    pub cached: bool,
+    /// Slack may hold older messages: no answer said otherwise since the conversation opened.
+    pub on_server: bool,
+    /// An older page is being fetched.
+    pub loading: bool,
+}
+
+impl Older {
+    /// Just opened: nothing known from Slack yet.
+    pub fn opened(cached: bool) -> Self {
+        Older {
+            cached,
+            on_server: true,
+            loading: false,
+        }
+    }
+}
+
+impl Model {
+    pub fn is_muted(&self, id: &str) -> bool {
+        self.muted.values().any(|ids| ids.contains(id))
+    }
+
+    /// Every muted id, sorted.
+    pub fn muted_ids(&self) -> Vec<String> {
+        let all: BTreeSet<&String> = self.muted.values().flatten().collect();
+        all.into_iter().cloned().collect()
+    }
+
+    /// The team this core runs for: [`Model::home_team`], else the cached one; empty while
+    /// unknown.
+    pub fn team_key(&self) -> String {
+        self.home_team
+            .clone()
+            .or_else(|| self.team_id.clone())
+            .unwrap_or_default()
+    }
+
+    /// Shows `text` as the draft of composer `key`; blank text removes it. Returns whether
+    /// the key gained or lost its draft.
+    pub fn set_draft(&mut self, key: &str, text: &str) -> bool {
+        if text.trim().is_empty() {
+            self.drafts.contains_key(key) && Arc::make_mut(&mut self.drafts).remove(key).is_some()
+        } else {
+            Arc::make_mut(&mut self.drafts)
+                .insert(key.to_string(), text.to_string())
+                .is_none()
+        }
+    }
+
+    /// Replaces the custom emoji; rows rebuild only when the list differs.
+    pub fn set_emoji(&mut self, emoji: CustomEmoji) {
+        if *self.emoji != emoji {
+            self.emoji = Arc::new(emoji);
+            self.emoji_gen += 1;
+        }
+    }
+}
+
+/// Local rows of a conversation (`thread`: `None`) or of one of its threads.
+pub(crate) fn local_rows<'a>(
+    local: &'a [Local],
+    channel: &str,
+    thread: Option<&str>,
+) -> Vec<(&'a MessageRecord, u64, SendState)> {
+    local
+        .iter()
+        .filter(|l| {
+            l.echo.is_none() && l.rec.channel == channel && l.rec.thread_ts.as_deref() == thread
+        })
+        .map(|l| {
+            let state = if l.failed {
+                SendState::Failed
+            } else {
+                SendState::Pending
+            };
+            (&l.rec, l.id, state)
+        })
+        .collect()
+}
+
+/// Known users by id. Counts its changes, so rows showing names know when to build again.
+#[derive(Default)]
+pub(crate) struct Users {
+    map: HashMap<String, UserRecord>,
+    /// Bumped by every insert that changed a user.
+    pub generation: u64,
+}
+
+impl Users {
+    pub fn get(&self, id: &str) -> Option<&UserRecord> {
+        self.map.get(id)
+    }
+
+    pub fn contains_key(&self, id: &str) -> bool {
+        self.map.contains_key(id)
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = &UserRecord> {
+        self.map.values()
+    }
+
+    /// The id of the user whose handle, display name or real name is `name` (any case); the
+    /// lowest id when several are.
+    pub fn find_by_name(&self, name: &str) -> Option<String> {
+        self.map
+            .values()
+            .filter(|u| {
+                [&u.name, &u.display_name, &u.real_name]
+                    .into_iter()
+                    .any(|n| !n.is_empty() && n.eq_ignore_ascii_case(name))
+            })
+            .map(|u| u.id.clone())
+            .min()
+    }
+
+    pub fn insert(&mut self, id: String, u: UserRecord) {
+        if self.map.get(&id) != Some(&u) {
+            self.map.insert(id, u);
+            self.generation += 1;
+        }
+    }
+}
+
+/// Whether `text` (mrkdwn as Slack sends it) mentions `me` or everyone: `<@me>`,
+/// `<!channel>`, `<!here>` or `<!everyone>`, each also with a `|label`.
+pub(crate) fn mentions(text: &str, me: &str) -> bool {
+    let user = format!("@{me}");
+    text.split('<').skip(1).any(|t| {
+        let token = t.split(['>', '|']).next().unwrap_or("");
+        token == user || matches!(token, "!channel" | "!here" | "!everyone")
+    })
+}
+
+/// Inserts `rec` in ts order unless a message with its ts is there. Returns whether it did.
+pub(crate) fn insert_sorted(rows: &mut Messages, rec: MessageRecord) -> bool {
+    if rows.iter().any(|m| m.ts == rec.ts) {
+        return false;
+    }
+    let key = ts_num(&rec.ts);
+    let at = rows.partition_point(|m| ts_num(&m.ts) <= key);
+    rows.insert(at, rec);
+    true
+}
+
+/// Names from cached users and conversations. A user shows as display name,
+/// then real name, then handle; `None` when nothing is known.
+pub(crate) struct Names<'a> {
+    users: &'a Users,
+    channels: HashMap<&'a str, &'a str>,
+    emoji: &'a CustomEmoji,
+    me: Option<&'a str>,
+}
+
+impl<'a> Names<'a> {
+    pub fn new(
+        users: &'a Users,
+        convs: &'a [ConversationRecord],
+        emoji: &'a CustomEmoji,
+        me: Option<&'a str>,
+    ) -> Self {
+        let channels = convs
+            .iter()
+            .filter(|c| !c.name.is_empty())
+            .map(|c| (c.id.as_str(), c.name.as_str()))
+            .collect();
+        Self {
+            users,
+            channels,
+            emoji,
+            me,
+        }
+    }
+}
+
+impl NameLookup for Names<'_> {
+    fn me(&self) -> Option<&str> {
+        self.me
+    }
+    fn user(&self, id: &str) -> Option<String> {
+        let u = self.users.get(id)?;
+        [&u.display_name, &u.real_name, &u.name]
+            .into_iter()
+            .find(|s| !s.is_empty())
+            .cloned()
+    }
+    fn channel(&self, id: &str) -> Option<String> {
+        self.channels.get(id).map(|s| s.to_string())
+    }
+    fn avatar(&self, id: &str) -> Option<String> {
+        self.users.get(id)?.avatar_url.clone()
+    }
+    fn custom_emoji(&self, name: &str) -> Option<CustomTarget> {
+        self.emoji.resolve(name)
+    }
+}
+
+/// `text` with each `<target>` token shown as its target and `<target|label>` as its label, to
+/// match a sent text with its echo after Slack auto-links it.
+fn unlinked(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find('<') {
+        out.push_str(&rest[..start]);
+        let Some(len) = rest[start..].find('>') else {
+            break;
+        };
+        let inner = &rest[start + 1..start + len];
+        out.push_str(inner.split_once('|').map_or(inner, |(_, label)| label));
+        rest = &rest[start + len + 1..];
+    }
+    out.push_str(rest);
+    out
+}

@@ -1,0 +1,216 @@
+//! `Model` methods: view.
+
+use super::*;
+
+impl Model {
+    /// The view. Builds only the message rows that changed since the last call.
+    pub fn view(&mut self, tz: chrono_tz::Tz) -> ViewState {
+        self.track_channel_names();
+        let view = self.view_data(tz);
+        let side = self.side_data(tz);
+        let top_items = self.top_items();
+        let names = Names::new(
+            &self.users,
+            &self.convs,
+            &self.emoji,
+            self.self_id.as_deref(),
+        );
+        let key = || RowKey {
+            names: (self.users.generation, self.channel_names.1),
+            emoji: self.emoji_gen,
+            self_id: self.self_id.clone(),
+            tz,
+            saved: self.views.saved.generation,
+        };
+        // A hidden conversation stays while open, until another opens.
+        let selected = self.selected.as_deref();
+        let mut sections = sidebar(&self.convs, &self.layout, selected, &self.hidden, &names);
+        let peers: HashMap<&str, &str> = self
+            .convs
+            .iter()
+            .filter(|c| c.kind == ConversationKind::Im)
+            .filter_map(|c| Some((c.id.as_str(), c.dm_peer.as_deref()?)))
+            .collect();
+        for s in &mut sections {
+            for r in &mut s.rows {
+                r.has_draft = self.drafts.contains_key(&composer_key(&r.id, None));
+                r.muted = self.is_muted(&r.id);
+                // Muted: only mentions draw attention.
+                r.unread &= !r.muted;
+                r.collapsed_hidden = s.collapsed && hidden_when_collapsed(r, selected);
+                r.presence = peers
+                    .get(r.id.as_str())
+                    .and_then(|p| self.presence.get(*p))
+                    .copied();
+            }
+        }
+        // The open conversation when the sidebar lacks it.
+        let visiting = self
+            .window
+            .visiting
+            .as_ref()
+            .map(|v| channel_row(v, &names));
+        let row = |id: &str| -> Option<&ChannelRow> {
+            sections
+                .iter()
+                .flat_map(|s| &s.rows)
+                .chain(&visiting)
+                .find(|r| r.id == id)
+        };
+        let channel_title = self
+            .selected
+            .as_deref()
+            .and_then(row)
+            .map(title)
+            .unwrap_or_default();
+        let ctx = RowContext {
+            self_id: self.self_id.as_deref(),
+            read_cursor: self.divider_cursor.as_deref(),
+            saved: Some(self.views.saved.open()),
+        };
+        let last_own_ts = last_own(&self.messages, ctx.self_id);
+        let channel_local = self
+            .selected
+            .as_deref()
+            .map(|id| local_rows(&self.local, id, None))
+            .unwrap_or_default();
+        let messages = self.messages.rows(&channel_local, &names, key(), ctx);
+        let thread_key = key();
+        let thread = self.thread.as_mut().map(|t| {
+            let conv = row(&t.channel);
+            let local = local_rows(&self.local, &t.channel, Some(&t.root_ts));
+            let label = conv.map(broadcast_label).unwrap_or_default();
+            ThreadView {
+                channel: t.channel.clone(),
+                root_ts: t.root_ts.clone(),
+                title: conv.map(title).unwrap_or_default(),
+                // No "New" divider in a thread.
+                rows: t.messages.rows(
+                    &local,
+                    &names,
+                    thread_key,
+                    RowContext {
+                        read_cursor: None,
+                        ..ctx
+                    },
+                ),
+                broadcast_label: label.0,
+                broadcast_target: label.1,
+                last_own_ts: last_own(&t.messages, ctx.self_id),
+            }
+        });
+        let typing = self
+            .typing
+            .iter()
+            .map(|t| TypingEntry {
+                channel: t.channel.clone(),
+                thread_ts: t.thread_ts.clone(),
+                user: t.user.clone(),
+                name: names.user(&t.user).unwrap_or_else(|| "Someone".into()),
+            })
+            .collect();
+        let search_key = (
+            self.users.generation,
+            self.channel_names.1,
+            self.emoji_gen,
+            self.self_id.clone(),
+        );
+        let search = self
+            .search
+            .as_mut()
+            .map(|s| s.view(&names, &self.convs, search_key, tz));
+        let me = self.self_id.as_deref();
+        let joined: HashSet<&str> = self
+            .convs
+            .iter()
+            .filter(|c| c.kind == ConversationKind::Channel)
+            .map(|c| c.id.as_str())
+            .collect();
+        let browser = self.channels.browser_view(&joined);
+        let people = self
+            .channels
+            .people
+            .iter()
+            .map(|u| crate::channels::PersonRow {
+                id: u.id.clone(),
+                name: crate::channels::person_name(u).to_string(),
+                real_name: u.real_name.clone(),
+                avatar: u.avatar_url.clone().map(MediaKey),
+                presence: self.presence.get(&u.id).copied(),
+            })
+            .collect();
+        let composer_placeholder = if channel_title.is_empty() {
+            String::new()
+        } else {
+            format!("Message {channel_title}")
+        };
+        ViewState {
+            status: self.status.clone(),
+            team_id: self.team_key(),
+            workspace_name: self.workspace_name.clone(),
+            workspace_url: crate::workspaces::url_host(&self.workspace_url),
+            workspace_icon: self.workspace_icon.clone().map(MediaKey),
+            sections,
+            sections_editable: self.layout.sections.is_some(),
+            sort: self.layout.sort,
+            selected: self.selected.clone(),
+            channel_title,
+            messages,
+            has_older: self.has_older(),
+            last_own_ts,
+            composer_placeholder,
+            thread,
+            connecting_banner: self.connecting_banner,
+            downloads: self.downloads.clone(),
+            // Set when published (it depends on the media options, not the model).
+            can_download: false,
+            custom_emoji: self.emoji.clone(),
+            drafts: self.drafts.clone(),
+            recents: self.recents.clone(),
+            self_presence: me.and_then(|me| self.presence.get(me)).copied(),
+            self_avatar: me
+                .and_then(|me| self.users.get(me)?.avatar_url.clone())
+                .map(MediaKey),
+            selected_presence: self
+                .selected
+                .as_deref()
+                .and_then(|id| self.presence.get(*peers.get(id)?))
+                .copied(),
+            typing,
+            search,
+            has_newer: self.window.newer,
+            highlight: self.window.highlight.clone(),
+            thread_highlight: self.window.thread_highlight.clone(),
+            highlight_seq: self.jump_seq,
+            saved_loaded: self.views.saved.loaded,
+            toast: self.toast.current.clone(),
+            can_back: self.history.can_back(),
+            can_forward: self.history.can_forward(),
+            view,
+            side,
+            top_items,
+            activity_unread: self.views.activity.unread(),
+            browser,
+            create_channel: self.channels.create.clone(),
+            people,
+        }
+    }
+
+    /// Bumps the channel names count when a name the rows may show changed.
+    fn track_channel_names(&mut self) {
+        let now = self
+            .convs
+            .iter()
+            .filter(|c| !c.name.is_empty())
+            .map(|c| (c.id.as_str(), c.name.as_str()));
+        let known = self
+            .channel_names
+            .0
+            .iter()
+            .map(|(i, n)| (i.as_str(), n.as_str()));
+        if !now.clone().eq(known) {
+            self.channel_names.0 = now.map(|(i, n)| (i.into(), n.into())).collect();
+            self.channel_names.1 += 1;
+        }
+    }
+}

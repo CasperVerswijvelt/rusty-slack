@@ -1,13 +1,12 @@
-//! The sync thread: its context, the command loop and the sync itself.
+//! The sync thread: its context, and the command loop.
 
-use super::history::{fetch_history, load_older, open_channel, open_thread};
+use super::full::sync;
+use super::history::{load_older, open_channel, open_thread};
 use super::launch::Forget;
-use super::users::{drop_token, fetch_users, keep_last_read, merge, open_dms, peers, user_record};
 use super::writes::{delete, edit, mark, mark_after_delay, now_ts, post, toggle_reaction};
-use super::{Command, FlushTicket, MEMORY_CACHE, Shared, Status};
+use super::{Command, FlushTicket, Shared, Status};
 use super::{activity, channels, files, later, read_marks, sections, views};
 use crate::compose::encode_outgoing;
-use crate::custom_emoji::CustomEmoji;
 use crate::demo;
 use crate::drafts::{self, Drafts, Unsaved, composer_key};
 use crate::media::{self, MediaCache};
@@ -16,13 +15,13 @@ use crate::nav::NavTarget;
 use crate::notify::Notification;
 use crate::realtime;
 use crate::search_state;
-use crate::source::{SlackSource, api_base};
+use crate::source::SlackSource;
 use crate::user_refresh::{self, UserRefresh};
 use crate::views::ViewKind;
-use crate::{presence, typing, window};
+use crate::{typing, window};
 use chrono_tz::Tz;
 use slack_api::{GatewaySender, OutFrame};
-use slack_store::{MessageRecord, Store, UserRecord, WorkspaceRecord};
+use slack_store::{MessageRecord, Store, UserRecord};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -74,17 +73,17 @@ pub(crate) struct Ctx<S> {
     pub drafts: Mutex<Drafts>,
     pub(super) shared: Arc<Shared>,
     tz: Tz,
-    syncing: AtomicBool,
+    pub(super) syncing: AtomicBool,
     /// A sync was asked for while one ran: another follows it ([`sync_fresh`]).
-    sync_again: AtomicBool,
+    pub(super) sync_again: AtomicBool,
     /// A Refresh came while a sync ran: the next run refetches the open conversation (#25).
-    refetch_again: AtomicBool,
+    pub(super) refetch_again: AtomicBool,
     /// The last full sync succeeded.
     pub(super) sync_ok: AtomicBool,
     /// The realtime stream was asked for (once per core).
     realtime_started: AtomicBool,
     /// `emoji.list` was fetched this launch.
-    emoji_fetched: AtomicBool,
+    pub(super) emoji_fetched: AtomicBool,
     /// Set on sign-out: the realtime stream stops.
     pub stop: watch::Sender<bool>,
     /// The cache is in memory (its file could not be opened) and that was not shown yet.
@@ -599,7 +598,7 @@ fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
 }
 
 /// Asks the source for live events once the team is known, unless signed out.
-fn start_realtime<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+pub(super) fn start_realtime<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let Some(team) = ctx.model.lock().unwrap().team_id.clone() else {
         return;
     };
@@ -609,176 +608,6 @@ fn start_realtime<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     if let Some(rt) = ctx.source.realtime(&team) {
         tokio::spawn(realtime::run(ctx.clone(), rt));
     }
-}
-
-/// A sync for an event that needs Slack's newer lists (a new or reopened DM): one already
-/// running started too early, so another follows it.
-pub(crate) async fn sync_fresh<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
-    // Set before the try: a sync that ends after it sees the flag, else this one runs.
-    ctx.sync_again.store(true, Ordering::SeqCst);
-    sync(ctx, false).await;
-}
-
-pub(crate) async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut refetch_selected: bool) {
-    loop {
-        if ctx.syncing.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        // This sync answers every ask made before it started.
-        ctx.sync_again.store(false, Ordering::SeqCst);
-        refetch_selected |= ctx.refetch_again.swap(false, Ordering::SeqCst);
-        let r = sync_inner(&ctx).await;
-        ctx.sync_ok.store(r.is_ok(), Ordering::SeqCst);
-        ctx.syncing.store(false, Ordering::SeqCst);
-        if let Err(e) = r {
-            ctx.fail(e);
-            // An ask made during the failed run still runs, with its refetch (#30); a
-            // failure alone never retries, and a signed out session stops.
-            if *ctx.stop.borrow() || !ctx.sync_again.load(Ordering::SeqCst) {
-                return;
-            }
-            continue;
-        }
-        start_realtime(&ctx);
-        activity::after_sync(&ctx);
-        later::after_sync(&ctx);
-        ctx.publish();
-        let selected = ctx.model.lock().unwrap().selected.clone();
-        if refetch_selected && let Some(id) = selected {
-            fetch_history(&ctx, id).await;
-        }
-        if !ctx.sync_again.load(Ordering::SeqCst) {
-            return;
-        }
-        refetch_selected = false;
-    }
-}
-
-async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), SyncError> {
-    let src = &ctx.source;
-    let auth = src.auth_test().await?;
-    // Later calls go to the team url `auth.test` gives, if it is Slack's.
-    let accepted = api_base(&auth.url);
-    if let Some(api) = &accepted {
-        src.set_api_base(api.clone());
-    }
-    // Off the critical path: the sidebar does not wait for it, a failed sync does not drop it.
-    tokio::spawn(refresh_emoji(ctx.clone()));
-    let (mute_gen, hidden_gen, sort_gen, since) = {
-        let m = ctx.model.lock().unwrap();
-        (m.mute_gen, m.hidden_gen, m.sort_gen, m.reads.generation)
-    };
-    // Sections load alongside; their failure never fails the sync.
-    let (boot_counts, sections) = tokio::join!(
-        async { tokio::try_join!(src.user_boot(), src.counts()) },
-        super::sections::fetch_sections(&**src),
-    );
-    let (boot, counts) = boot_counts?;
-    let (mut convs, unexplained) = merge(&boot, &counts, &auth.user_id);
-    if convs.is_empty() && unexplained {
-        return Err(SyncError::Unreadable);
-    }
-    // The cache's copy; the model's is checked again under the lock that applies it.
-    keep_last_read(&mut convs, &ctx.model.lock().unwrap(), since);
-    let icon = boot.team.icon.clone().map(drop_token);
-    let me = user_record(boot.self_user.clone());
-    let written = (|| {
-        let store = ctx.store.lock().unwrap();
-        let team_url = match accepted {
-            Some(_) => auth.url.to_string(),
-            None => store.workspace()?.map(|w| w.team_url).unwrap_or_default(),
-        };
-        store.put_workspace(&WorkspaceRecord {
-            team_id: auth.team_id.clone(),
-            team_name: auth.team.clone(),
-            team_url: team_url.clone(),
-            self_user_id: auth.user_id.clone(),
-            icon_url: icon.clone(),
-        })?;
-        store.replace_conversations(&convs)?;
-        Ok::<_, SyncError>(team_url)
-    })();
-    let team_url = match written {
-        Ok(url) => url,
-        Err(e) => {
-            // Slack's newer read cursor stands without the cache: raises apply, nothing else.
-            ctx.model.lock().unwrap().apply_raises(&convs);
-            return Err(e);
-        }
-    };
-    let peers = peers(&convs).into_iter().collect();
-    let muted = {
-        let mut m = ctx.model.lock().unwrap();
-        m.workspace_name = auth.team;
-        m.workspace_url = team_url;
-        m.self_id = Some(auth.user_id);
-        m.team_id = Some(auth.team_id);
-        m.workspace_icon = icon;
-        keep_last_read(&mut convs, &m, since);
-        m.apply_raises(&convs);
-        m.convs = convs;
-        m.views.set_thread_counts(counts.threads);
-        // A close since this sync began is newer than boot's open list.
-        if m.hidden_gen == hidden_gen {
-            for id in open_dms(&boot) {
-                m.hidden.remove(id);
-            }
-        }
-        // A mute pref_change since this sync began is newer than boot's lists.
-        (m.mute_gen == mute_gen).then(|| {
-            m.muted = boot
-                .muted
-                .iter()
-                .map(|(pref, ids)| (pref.clone(), ids.iter().cloned().collect()))
-                .collect();
-            m.muted_ids()
-        })
-    };
-    if let Some(ids) = muted {
-        ctx.store.lock().unwrap().replace_muted(&ids)?;
-    }
-    super::sections::apply(ctx, sections, boot.channel_sort.as_deref(), sort_gen)?;
-    presence::subscribe(ctx);
-    ctx.add_users(vec![me])?;
-    let missing = ctx.known_users(peers)?;
-    // The sidebar shows now with the peers the cache knows; the rest fill in once fetched.
-    ctx.publish();
-    let fetched = fetch_users(src, missing).await?;
-    ctx.add_users(fetched)?;
-    // Shown once: "Try again" or the next success clears it.
-    ctx.model.lock().unwrap().status = if ctx.in_memory.swap(false, Ordering::SeqCst) {
-        Status::Error(MEMORY_CACHE.into())
-    } else {
-        Status::Ready
-    };
-    Ok(())
-}
-
-/// Fetches `emoji.list` once per launch into the cache and the model. The flag stays set
-/// only after a success: a failure keeps what the cache had and tries again at the next sync.
-async fn refresh_emoji<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
-    if ctx.emoji_fetched.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    let Ok(list) = ctx.source.emoji_list().await else {
-        ctx.emoji_fetched.store(false, Ordering::SeqCst);
-        return;
-    };
-    let pairs: Vec<(String, String)> = list
-        .emoji
-        .into_iter()
-        .map(|(name, v)| match v {
-            slack_api::EmojiValue::Url(url) => (name, drop_token(url)),
-            slack_api::EmojiValue::Alias(target) => (name, format!("alias:{target}")),
-        })
-        .collect();
-    // A cache that cannot be written still gives this launch its emoji.
-    let _ = ctx.store.lock().unwrap().replace_custom_emoji(&pairs);
-    ctx.model
-        .lock()
-        .unwrap()
-        .set_emoji(CustomEmoji::from_pairs(pairs));
-    ctx.publish();
 }
 
 #[cfg(test)]
