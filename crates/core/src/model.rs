@@ -2,7 +2,7 @@
 
 use crate::custom_emoji::{CustomEmoji, CustomTarget};
 use crate::drafts::composer_key;
-use crate::media::DownloadState;
+use crate::media::{DownloadState, MediaKey};
 use crate::mrkdwn::NameLookup;
 use crate::rows::{Messages, RowKey};
 use crate::sync::{Status, ViewState};
@@ -44,6 +44,10 @@ pub(crate) struct Model {
     pub pending_mark: Option<(String, String)>,
     /// The team the cache belongs to, from `auth.test`: the gateway's team.
     pub team_id: Option<String>,
+    /// The team this core was started for, known before the cache or Slack.
+    pub home_team: Option<String>,
+    /// The team icon URL from userBoot.
+    pub workspace_icon: Option<String>,
     /// The newest message the app last reported in view (`ViewedLatest`): (channel, ts).
     pub viewed: Option<(String, String)>,
     /// The gateway is connected.
@@ -168,6 +172,15 @@ impl Older {
 }
 
 impl Model {
+    /// The team this core runs for: [`Model::home_team`], else the cached one; empty while
+    /// unknown.
+    pub fn team_key(&self) -> String {
+        self.home_team
+            .clone()
+            .or_else(|| self.team_id.clone())
+            .unwrap_or_default()
+    }
+
     /// The view. Builds only the message rows that changed since the last call.
     pub fn view(&mut self, tz: chrono_tz::Tz) -> ViewState {
         self.track_channel_names();
@@ -238,7 +251,9 @@ impl Model {
         };
         ViewState {
             status: self.status.clone(),
+            team_id: self.team_key(),
             workspace_name: self.workspace_name.clone(),
+            workspace_icon: self.workspace_icon.clone().map(MediaKey),
             sections,
             selected: self.selected.clone(),
             channel_title,

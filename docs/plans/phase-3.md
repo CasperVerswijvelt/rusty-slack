@@ -103,7 +103,7 @@ Interfaces:
 - #1: mention spans in view rows carry `self_mention: bool` (true only for the signed-in user, `@here`, `@channel`, `@everyone` keep today's style decision: treat as self).
 Tests: `parse_modifiers_and_terms`, `parse_quoted_phrase_and_negation`, `parse_dates_and_during`, `unknown_modifier_stays_word`, `api_query_resolves_from_to_user_id`, `highlight_strips_markers_into_ranges`, `matches_local_applies_each_filter`, `mrkdwn_unmatched_markers_linear` (100k-char line of markers parses under 50 ms in debug), `mention_of_other_user_is_not_self`.
 
-### [ ] T4 core: workspaces, second demo workspace, sign-out
+### [ ] T4 core: workspaces, second demo workspace, sign-out (T4a done)
 Model: opus
 Depends: T1, T3 merged.
 Files: `crates/core/src/sync.rs`, `source.rs`, `demo.rs`, `demo_media.rs`, `notify.rs`, `settings.rs`, new `crates/core/src/workspaces.rs`, core tests.
@@ -222,5 +222,9 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T3: `during:<month>` without a year takes the current month as already begun (this year), later months the previous year. Alternative: strictly past months. Cost: one comparison in `search::during`.
 - T3: `parse(q)` reads `today` in the system zone; `parse_at(q, today)` is the testable form. `Has` accepts any value; an unknown one matches nothing locally. A `from:` with an unresolved name goes to Slack as `from:@name`.
 - T3: `-before:`, `-after:`, `-on:`, `-during:` stay a word with the dash kept; `-has:`/`-is:` and unknown `-x:y` are negated words.
+- T4a: `SessionStore::load(team)` reads one team's secret (default through `load_all`; `KeychainStore` reads only that item). Alt: `load_all` per core. Cost: one trait method.
+- T4a: the team icon is cached in the workspace table (`icon_url`, schema 7: every cache resets once). Alt: memory only, initials until the first sync. Cost: one column.
+- T4a: the mute flag is `ChannelRow.muted` (false until T5b); `rail_badge` reads the sidebar rows. Alt: a `ConversationRecord` column. Cost: one field.
+- T4a: `Status::SignedOut { by_user }`; after a user sign-out the core ignores further commands. Sign-out from `Core::start(Source::Session)` (today's post-sign-in path) changes memory only: T7 starts added workspaces with `launch_team`. A failed platform store delete still signs out; the session returns at the next launch. Alt: an error status. Cost: one branch.
 
 ## Rulings and notes

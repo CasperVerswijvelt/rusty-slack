@@ -448,6 +448,7 @@ pub(crate) fn fill(store: &Store, data: &Data) -> slack_store::Result<()> {
         team_name: WORKSPACE.into(),
         team_url: String::new(),
         self_user_id: SELF.into(),
+        icon_url: None,
     })?;
     store.replace_conversations(&data.convs)?;
     store.put_users(&data.users)?;

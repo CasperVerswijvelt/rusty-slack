@@ -21,6 +21,11 @@ pub trait SessionStore {
     fn team_ids(&self) -> Result<Vec<String>>;
     /// All sessions, in the order they were first saved. May block on a Keychain prompt.
     fn load_all(&self) -> Result<Vec<StoredSession>>;
+    /// The session of one team; `None` when it is not listed or has no secret. May block on a
+    /// Keychain prompt for that team's item only.
+    fn load(&self, team_id: &str) -> Result<Option<StoredSession>> {
+        Ok(self.load_all()?.into_iter().find(|s| s.team_id == team_id))
+    }
     /// Removes a team's session; unknown teams are a no-op.
     fn delete(&self, team_id: &str) -> Result<()>;
 }

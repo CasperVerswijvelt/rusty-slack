@@ -132,9 +132,16 @@ impl Store {
 
     pub fn put_workspace(&self, w: &WorkspaceRecord) -> Result<()> {
         self.conn.execute(
-            "INSERT OR REPLACE INTO workspace (id, team_id, team_name, team_url, self_user_id)
-             VALUES (1, ?1, ?2, ?3, ?4)",
-            params![w.team_id, w.team_name, w.team_url, w.self_user_id],
+            "INSERT OR REPLACE INTO workspace
+             (id, team_id, team_name, team_url, self_user_id, icon_url)
+             VALUES (1, ?1, ?2, ?3, ?4, ?5)",
+            params![
+                w.team_id,
+                w.team_name,
+                w.team_url,
+                w.self_user_id,
+                w.icon_url
+            ],
         )?;
         Ok(())
     }
@@ -143,7 +150,8 @@ impl Store {
         Ok(self
             .conn
             .query_row(
-                "SELECT team_id, team_name, team_url, self_user_id FROM workspace WHERE id = 1",
+                "SELECT team_id, team_name, team_url, self_user_id, icon_url
+                 FROM workspace WHERE id = 1",
                 [],
                 |r| {
                     Ok(WorkspaceRecord {
@@ -151,6 +159,7 @@ impl Store {
                         team_name: r.get(1)?,
                         team_url: r.get(2)?,
                         self_user_id: r.get(3)?,
+                        icon_url: r.get(4)?,
                     })
                 },
             )

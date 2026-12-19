@@ -374,8 +374,10 @@ fn notification(m: &mut Model, rec: &MessageRecord, demo: bool) -> Option<Notifi
             &stub
         }
     };
+    let team_id = m.team_key();
     let ctx = NotifyCtx {
         me,
+        team_id: &team_id,
         focused: !m.unfocused,
         open: m.selected.as_deref(),
         conv,

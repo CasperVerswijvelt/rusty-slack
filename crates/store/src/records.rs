@@ -6,6 +6,8 @@ pub struct WorkspaceRecord {
     pub team_name: String,
     pub team_url: String,
     pub self_user_id: String,
+    /// The team icon from userBoot, for the workspace rail.
+    pub icon_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

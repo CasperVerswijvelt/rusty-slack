@@ -18,11 +18,15 @@ pub struct Notification {
     pub channel: String,
     /// The thread's root when the message is a reply: a click opens it.
     pub thread_ts: Option<String>,
+    /// The workspace: a click switches to it first.
+    pub team_id: String,
 }
 
 /// What [`should_notify`] needs to know besides the message.
 pub(crate) struct NotifyCtx<'a> {
     pub me: &'a str,
+    /// The core's team.
+    pub team_id: &'a str,
     /// The window has focus.
     pub focused: bool,
     /// The open conversation.
@@ -56,6 +60,7 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
         body: truncate(&format!("{author}: {}", plain(&msg.text, ctx.names))),
         channel: msg.channel.clone(),
         thread_ts: msg.thread_ts.clone().filter(|t| *t != msg.ts),
+        team_id: ctx.team_id.to_string(),
     })
 }
 
@@ -160,6 +165,7 @@ mod tests {
             msg,
             &NotifyCtx {
                 me: "U0",
+                team_id: "T1",
                 focused,
                 open,
                 conv,

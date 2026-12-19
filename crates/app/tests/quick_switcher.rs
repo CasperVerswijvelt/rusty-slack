@@ -164,7 +164,7 @@ fn switcher_closed_after_session_expires() {
     assert!(rt.state.overlay_open());
     let ready = std::sync::Arc::new(rt.state.view_state().clone());
     let mut out = rt.state.view_state().clone();
-    out.status = slack_core::Status::SignedOut;
+    out.status = slack_core::Status::SignedOut { by_user: false };
     rt.state.publish_view(std::sync::Arc::new(out));
     assert!(!rt.state.overlay_open(), "closed when sign-in takes over");
     // Signing in again must not bring the old switcher back.

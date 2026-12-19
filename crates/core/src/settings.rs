@@ -1,4 +1,4 @@
-//! App settings: zoom, theme and custom sidebar colour, in `<data dir>/settings.json`. No secrets.
+//! App settings: zoom, theme, custom sidebar colour and the active workspace, in `<data dir>/settings.json`. No secrets.
 
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -34,11 +34,13 @@ impl ThemeId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rgb(pub u8, pub u8, pub u8);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Settings {
     pub zoom_percent: u16,
     pub theme: ThemeId,
     pub custom_sidebar: Option<Rgb>,
+    /// The team id of the workspace shown last.
+    pub active_team: Option<String>,
 }
 
 impl Default for Settings {
@@ -47,6 +49,7 @@ impl Default for Settings {
             zoom_percent: 100,
             theme: ThemeId::default(),
             custom_sidebar: None,
+            active_team: None,
         }
     }
 }
@@ -71,6 +74,7 @@ impl Settings {
             custom_sidebar: field("custom_sidebar")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.custom_sidebar),
+            active_team: field("active_team").and_then(|v| v.as_str().map(str::to_owned)),
         };
         s.zoom_percent = s
             .zoom_percent
@@ -129,10 +133,27 @@ mod tests {
             zoom_percent: 125,
             theme: ThemeId::MoodIndigo,
             custom_sidebar: Some(Rgb(1, 2, 3)),
+            active_team: None,
         };
         s.save(&d).unwrap();
         assert_eq!(Settings::load(&d), s);
         assert!(!d.join("settings.json.tmp").exists());
+    }
+
+    #[test]
+    fn active_team_round_trips_in_settings() {
+        let d = dir("active-team");
+        let s = Settings {
+            active_team: Some("T2".into()),
+            ..Settings::default()
+        };
+        s.save(&d).unwrap();
+        assert_eq!(Settings::load(&d), s);
+        // A file from before the field, or a bad value, has none.
+        std::fs::write(d.join("settings.json"), r#"{"zoom_percent":150}"#).unwrap();
+        assert_eq!(Settings::load(&d).active_team, None);
+        std::fs::write(d.join("settings.json"), r#"{"active_team":7}"#).unwrap();
+        assert_eq!(Settings::load(&d).active_team, None);
     }
 
     #[test]

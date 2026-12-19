@@ -20,6 +20,7 @@ mod sync;
 mod theme;
 mod tz;
 mod view;
+mod workspaces;
 
 pub use compose::{
     EmojiGroup, edit_changed, edit_text, emoji_groups, encode_outgoing, search_emoji,
@@ -40,7 +41,7 @@ pub use search::{
 };
 pub use settings::{Rgb, Settings, ThemeId, ZOOM_STEPS};
 pub use source::{SlackSource, Source};
-pub use sync::{Command, Core, Status, ViewState};
+pub use sync::{Command, Core, RailBadge, Status, ViewState};
 pub use theme::{CUSTOM_SWATCHES, PRESETS, Palette, effective_theme, palette};
 pub use tz::{system_tz, tz_from};
 pub use view::{
@@ -48,3 +49,4 @@ pub use view::{
     SidebarSection, ThreadView, badge_text, initial, message_rows, reply_label, sidebar,
     size_label,
 };
+pub use workspaces::{RailKey, rail_target};
