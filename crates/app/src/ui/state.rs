@@ -1,0 +1,322 @@
+//! The UI state: types, construction and launch.
+
+use super::*;
+
+/// One signed-in workspace: its `Core` and everything the UI keeps for it.
+pub(crate) struct Workspace {
+    pub(super) core: Core,
+    pub(super) ui: WsUi,
+}
+
+impl Deref for Workspace {
+    type Target = WsUi;
+    fn deref(&self) -> &WsUi {
+        &self.ui
+    }
+}
+
+impl DerefMut for Workspace {
+    fn deref_mut(&mut self) -> &mut WsUi {
+        &mut self.ui
+    }
+}
+
+/// The UI state of one workspace. [`State`] derefs to the active one (or an empty one while there
+/// is none), so code about "the open conversation" reads `self.view`, `self.composers` and so on.
+pub struct WsUi {
+    /// The last view published by the workspace's core: rows borrow from it while the UI draws.
+    pub(super) view: Arc<ViewState>,
+    /// Composer text per conversation id: app UI state, kept while the app runs.
+    pub(super) composers: HashMap<String, TextEdit>,
+    /// The message being edited in place (D16).
+    pub(super) editing: Option<Editing>,
+    /// The message with keyboard focus: `(pane, composer id of the pane's conversation, ts)`.
+    /// See [`State::focused_message`].
+    pub(super) msg_focus: Option<(Pane, String, String)>,
+    /// The emoji picker, while one is open.
+    pub(super) picker: Option<emoji_picker::Picker>,
+    /// The message whose More menu is open.
+    pub(super) menu: Option<(Pane, String)>,
+    /// The message the delete confirm asks about: `(list, channel, ts)`.
+    pub(super) confirm_delete: Option<(Pane, String, String)>,
+    /// The thread pane: right of the channel, opens with the thread and closes with it.
+    pub(super) thread_pane: PaneState,
+    /// The thread that just closed, drawn while the pane closes.
+    pub(super) thread_closing: Option<ThreadView>,
+    /// The "Also send" checkbox of the reply composer.
+    pub(super) thread_broadcast: bool,
+    /// Whether the message list shows its bottom, as the list last reported it.
+    pub(super) at_bottom: Option<bool>,
+    /// What the open conversation was last told: `Some(ts)` for viewing the latest, `None` for
+    /// away from it. Each is sent on a change only.
+    pub(super) reported: Option<(String, Option<String>)>,
+    /// The message list is within one screen of its top.
+    pub(super) near_top: bool,
+    /// The row count an older page was last asked for: one request per page.
+    pub(super) older_asked: Option<usize>,
+    /// Avatars and previews: key to decoded image. Per workspace, so keys of two teams never mix.
+    pub(super) media: media::Media,
+    /// The Cmd+K switcher, while open.
+    pub(super) jump: Option<quick_switcher::Jump>,
+    /// The title bar search field and the paging of its results.
+    pub(super) search: search::SearchUi,
+    /// The jump to a message: its flash and the newer page asked.
+    pub(super) flash: jump::Flash,
+}
+
+impl WsUi {
+    pub(super) fn new(cache: media::SharedCache) -> WsUi {
+        WsUi {
+            view: Arc::new(ViewState::default()),
+            composers: HashMap::new(),
+            editing: None,
+            msg_focus: None,
+            picker: None,
+            menu: None,
+            confirm_delete: None,
+            // Closed until a thread opens. Dragging stops at the limits; the edge snaps to the
+            // default (`thread_width_changed`).
+            thread_pane: PaneState::new(theme::THREAD_W)
+                .range(theme::THREAD_MIN_W, theme::THREAD_MAX_W)
+                .auto_collapse(false)
+                .collapsed(),
+            thread_closing: None,
+            thread_broadcast: false,
+            at_bottom: None,
+            reported: None,
+            near_top: false,
+            older_asked: None,
+            media: media::Media::new(cache),
+            jump: None,
+            search: search::SearchUi::new(),
+            flash: jump::Flash::default(),
+        }
+    }
+}
+
+pub struct State {
+    /// Every signed-in workspace, in the order of `sessions.json`; only `active` is drawn.
+    pub(super) workspaces: Vec<Workspace>,
+    pub(super) active: usize,
+    /// Stands in for the active workspace while there is none (the sign-in screen).
+    pub(super) idle: WsUi,
+    /// The decoder cache all workspaces share.
+    pub(super) image_cache: media::SharedCache,
+    /// The demo: no account behind it, so nothing is added, saved or signed out for real.
+    pub(super) demo: bool,
+    /// The workspace menu of the active tile is open.
+    pub(super) ws_menu: bool,
+    /// The team the sign-out confirm asks about.
+    pub(super) confirm_sign_out: Option<String>,
+    /// `None` in headless tests: nothing wakes the UI, the test refreshes by hand.
+    pub(super) app: Option<AppHandle<State>>,
+    pub(super) sidebar: PaneState,
+    pub(super) signin: Signin,
+    /// A helper run from the main view failed or was cancelled: a banner says so until dismissed.
+    pub(super) signin_failed: bool,
+    /// Every command sent to `Core`, when a test asked for the record.
+    pub(super) sent: Option<Vec<Command>>,
+    /// The `LoadMedia` keys sent, in order, when a test asked for the record (the view builds
+    /// from `&State`, so these cannot go through `command`).
+    pub(super) media_sent: RefCell<Option<Vec<MediaKey>>>,
+    /// The read-position reports (`ViewedLatest`, `ScrolledAway`), kept apart so a test of
+    /// something else is not bothered by the list's own reports.
+    pub(super) sent_reads: Vec<Command>,
+    /// The `Typing` frames, kept apart for the same reason: every edit sends one.
+    pub(super) sent_typing: Vec<Command>,
+    /// The `WindowFocus` values sent per workspace team, when a test asked for the record.
+    pub(super) focus_sent: RefCell<Option<Vec<(String, bool)>>>,
+    /// The window is the active one. Rune reports changes; until it does, it counts as focused.
+    pub(super) window_focused: bool,
+    /// A hidden workspace is taking a view: it reports no read position.
+    pub(super) taking_hidden: bool,
+    /// The Cmd+, Preferences, while open.
+    pub(super) prefs: Option<prefs::Prefs>,
+    /// Zoom and theme: defaults until `launch` loads the file.
+    pub(super) settings: Settings,
+    /// Where `settings` are saved; `None` in the demo, snaps and tests.
+    pub(super) settings_dir: Option<PathBuf>,
+    /// The `SaveDraft` commands sent, when a test asked for the record.
+    pub(super) sent_drafts: Vec<Command>,
+    /// Where `Core`'s notifications go: a no-op until the app installs the real one.
+    pub(super) notifier: Arc<dyn Notifier>,
+}
+
+impl Deref for State {
+    type Target = WsUi;
+    fn deref(&self) -> &WsUi {
+        self.workspaces
+            .get(self.active)
+            .map_or(&self.idle, |w| &w.ui)
+    }
+}
+
+impl DerefMut for State {
+    fn deref_mut(&mut self) -> &mut WsUi {
+        match self.workspaces.get_mut(self.active) {
+            Some(w) => &mut w.ui,
+            None => &mut self.idle,
+        }
+    }
+}
+
+/// The inline edit field of one message.
+pub(super) struct Editing {
+    pub(super) pane: Pane,
+    pub(super) ts: String,
+    /// The message's raw text: saving the field unchanged sends nothing.
+    pub(super) original: String,
+    pub(super) edit: TextEdit,
+}
+
+impl State {
+    /// `source` is `None` when there is no session: the sign-in screen shows.
+    pub fn new(app: Option<AppHandle<State>>, source: Option<Source>, tz: chrono_tz::Tz) -> State {
+        State::with_downloads(app, source, tz, None)
+    }
+
+    /// As [`State::new`]; `downloads` is where the demo saves files (`None`: Download is
+    /// disabled). A session uses the user's Downloads folder.
+    pub fn with_downloads(
+        app: Option<AppHandle<State>>,
+        source: Option<Source>,
+        tz: chrono_tz::Tz,
+        downloads: Option<PathBuf>,
+    ) -> State {
+        let image_cache = media::SharedCache::default();
+        let mut s = State {
+            workspaces: Vec::new(),
+            active: 0,
+            idle: WsUi::new(image_cache.clone()),
+            image_cache,
+            demo: false,
+            ws_menu: false,
+            confirm_sign_out: None,
+            app,
+            // Dragging stops at the minimum: a sidebar dragged shut had no way back.
+            sidebar: PaneState::new(theme::SIDEBAR_W)
+                .range(theme::SIDEBAR_MIN_W, theme::SIDEBAR_MAX_W)
+                .auto_collapse(false),
+            signin: Signin::Idle,
+            signin_failed: false,
+            sent: None,
+            media_sent: RefCell::new(None),
+            sent_reads: Vec::new(),
+            sent_typing: Vec::new(),
+            focus_sent: RefCell::new(None),
+            window_focused: true,
+            taking_hidden: false,
+            prefs: None,
+            settings: Settings::default(),
+            settings_dir: None,
+            sent_drafts: Vec::new(),
+            notifier: Arc::new(NoopNotifier),
+        };
+        if let Some(source) = source {
+            s.start_core(source, tz, downloads);
+        }
+        s
+    }
+
+    /// The demo: both demo workspaces, the main one active. `downloads` as in
+    /// [`State::with_downloads`].
+    pub fn demo(
+        app: Option<AppHandle<State>>,
+        live: bool,
+        tz: chrono_tz::Tz,
+        downloads: Option<PathBuf>,
+    ) -> State {
+        let mut s = State::new(app, None, tz);
+        s.demo = true;
+        let cores = Core::demo_workspaces(live, tz, downloads, s.wake());
+        s.add_cores(cores, None);
+        s
+    }
+
+    /// The signed-in start: returns at once in the loading state. One workspace per team in
+    /// `sessions.json`; reading each secret (which may wait on a Keychain prompt) and the cache
+    /// run on that `Core`'s thread. With no session the sign-in screen shows. The workspace of
+    /// the saved `active_team` is the active one, else the first.
+    pub fn launch(
+        app: Option<AppHandle<State>>,
+        data_dir: PathBuf,
+        sessions: impl SessionStore + Clone + Send + 'static,
+        tz: chrono_tz::Tz,
+    ) -> State {
+        let mut s = State::new(app, None, tz);
+        // Only a real-account run gets here: a headless run is demo only (`startup::run_mode`),
+        // so it never reads the saved settings.
+        s.settings = Settings::load(&data_dir);
+        s.settings_dir = Some(data_dir.clone());
+        let cores = Core::launch_all(data_dir, sessions, tz, downloads_dir(), s.wake());
+        let active = s.settings.active_team.clone();
+        s.add_cores(cores, active.as_deref());
+        s
+    }
+
+    /// Starts `Core`, which wakes the UI after each publish. The workspace is appended, or
+    /// replaces the one of the same team, and becomes the active one.
+    pub(super) fn start_core(
+        &mut self,
+        source: Source,
+        tz: chrono_tz::Tz,
+        demo_downloads: Option<PathBuf>,
+    ) {
+        self.demo |= matches!(source, Source::Demo { .. });
+        let dir = match (&source, data_dir()) {
+            (Source::Demo { .. }, _) => PathBuf::new(),
+            (_, Ok(d)) => d,
+            (_, Err(_)) => {
+                self.signin = Signin::Failed(signin::FAILED_TEXT.to_string());
+                return;
+            }
+        };
+        let downloads = match source {
+            Source::Demo { .. } => demo_downloads,
+            _ => downloads_dir(),
+        };
+        let core = Core::start(dir, source, tz, downloads, self.wake());
+        let team = core.view().team_id.clone();
+        self.active = self.add_or_replace_core(core, &team);
+        self.sync_focus();
+    }
+
+    /// Runs `f` with workspace `i` as the active one, then restores.
+    pub(super) fn at<R>(&mut self, i: usize, f: impl FnOnce(&mut State) -> R) -> R {
+        let before = std::mem::replace(&mut self.active, i);
+        let out = f(self);
+        self.active = before;
+        out
+    }
+
+    /// The active workspace.
+    pub(super) fn ws(&self) -> Option<&Workspace> {
+        self.workspaces.get(self.active)
+    }
+
+    /// What the rail does with the workspaces' statuses (`slack_core::rail_policy`).
+    pub(super) fn rail_policy(&self) -> RailPolicy {
+        let statuses: Vec<Status> = self
+            .workspaces
+            .iter()
+            .map(|w| w.view.status.clone())
+            .collect();
+        rail_policy(&statuses)
+    }
+}
+
+/// Where the demo saves files: the Downloads folder when a person runs it, none under Claude Code
+/// or in a headless run (`--snap` and the like). Tests never reach it.
+pub fn demo_downloads(mode: RunMode) -> Option<PathBuf> {
+    let agent = std::env::var_os("CLAUDECODE").is_some();
+    (!agent && !mode.headless).then(downloads_dir).flatten()
+}
+
+/// The user's Downloads folder.
+pub(super) fn downloads_dir() -> Option<PathBuf> {
+    let dirs = directories::UserDirs::new()?;
+    Some(
+        dirs.download_dir()
+            .map_or_else(|| dirs.home_dir().join("Downloads"), PathBuf::from),
+    )
+}

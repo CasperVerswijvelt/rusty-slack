@@ -3,7 +3,9 @@
 use super::{
     Editing, Pane, State, avatar,
     clickable::clickable,
-    files, message_actions,
+    files,
+    inline::{NO_HITS, content},
+    message_actions,
     modal::{self, Kind},
     motion::Motion,
     reactions,
@@ -11,13 +13,11 @@ use super::{
     theme::*,
 };
 use rune::{
-    Color, El, GrowthSpec, InlineImage, Key, KeyEvent, Link, LinkPaint, Mods, Pixels, ScrollPos,
-    ScrollSpec, Span as Run, Spring, TextStyle, Tx, auto_grow, col, edit_access_opt, el, rich, row,
-    spacer, text, text_input,
+    Color, El, GrowthSpec, Key, KeyEvent, Mods, ScrollPos, ScrollSpec, Spring, TextStyle, Tx,
+    auto_grow, col, edit_access_opt, el, row, spacer, text, text_input,
 };
-use slack_core::{Command, MessageRow, SendState, Span, Status, ViewState, initial, reply_label};
+use slack_core::{Command, MessageRow, SendState, Status, ViewState, initial, reply_label};
 use std::borrow::Cow;
-use std::ops::Range;
 use std::time::Duration;
 
 const PLACEHOLDER_ROWS: usize = 8;
@@ -574,210 +574,6 @@ fn new_divider(t: &Theme) -> El {
                 ),
         );
     col().w_full().py(NEW_DIVIDER_MARGIN).child(line)
-}
-
-/// The inline spans of one message, collected into one `rich()` text.
-#[derive(Default)]
-struct Inline {
-    text: String,
-    runs: Vec<Run>,
-    links: Vec<Link>,
-    /// Custom emoji drawn over their `:name:` bytes (pixels once loaded; none reserves the space).
-    images: Vec<(std::ops::Range<usize>, String, Option<Pixels>)>,
-}
-
-impl Inline {
-    fn push(&mut self, s: &str, style: impl FnOnce(Run) -> Run) {
-        let start = self.text.len();
-        self.text.push_str(s);
-        if !s.is_empty() {
-            self.runs.push(style(Run::new(start, self.text.len())));
-        }
-    }
-
-    fn flush(&mut self, t: &Theme, out: &mut Vec<El>) {
-        if self.text.is_empty() {
-            return;
-        }
-        let this = std::mem::take(self);
-        let mut e = rich(this.text, this.runs)
-            .font(TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
-            .color(t.text_body)
-            .selectable(true);
-        if !this.links.is_empty() {
-            for l in this.links {
-                e = e.link(l);
-            }
-            // The link id is the address.
-            e = e.on_link(|_: &mut State, url, tx| {
-                let _ = tx.open_url(url);
-            });
-        }
-        for (range, name, px) in this.images {
-            // The bytes stay for selection, copy and search; the label names it for readers.
-            // Without pixels yet the image still takes its width, so landing moves nothing.
-            let s = EMOJI_TEXT_IMAGE;
-            e = e.inline_image(
-                range,
-                InlineImage::new(px.unwrap_or_else(Pixels::new), s, s * 0.8, s * 0.2).label(name),
-            );
-        }
-        out.push(e);
-    }
-}
-
-/// No highlighted ranges: a message in the channel.
-const NO_HITS: &[Range<usize>] = &[];
-
-/// Pushes `text` with `base` applied; each of `hits` (byte ranges of `text`) is also bold on the
-/// search tint.
-fn push_hits(
-    cur: &mut Inline,
-    text: &str,
-    hits: &[Range<usize>],
-    t: &Theme,
-    base: impl Fn(Run) -> Run,
-) {
-    let bg = t.search_hit;
-    let mut at = 0;
-    for h in hits {
-        let (a, b) = (h.start.max(at), h.end.min(text.len()));
-        if a >= b || !text.is_char_boundary(a) || !text.is_char_boundary(b) {
-            continue;
-        }
-        cur.push(&text[at..a], &base);
-        cur.push(&text[a..b], |r| {
-            base(r).weight(700.0).bg(bg, SEARCH_HIT_RADIUS)
-        });
-        at = b;
-    }
-    cur.push(&text[at..], &base);
-}
-
-/// Inline spans as `rich()` text; a code block ends the run and is a box of its own. Each span
-/// comes with the byte ranges of its text to highlight (a search result), else none. In a search
-/// result (`in_search`) yellow means a hit: mentions take the link tint only. On a row under
-/// the jump's tint (`flash`) mention chips take a fill that stands out from it.
-pub(super) fn content<'a>(
-    s: &State,
-    spans: impl Iterator<Item = (&'a Span, &'a [Range<usize>])>,
-    edited: bool,
-    in_search: bool,
-    flash: bool,
-    t: &Theme,
-) -> Vec<El> {
-    let mut out = Vec::new();
-    let mut cur = Inline::default();
-    for (span, hits) in spans {
-        match span {
-            Span::Text { text, style } => {
-                let (th, style) = (*t, *style);
-                push_hits(&mut cur, text, hits, t, |mut r| {
-                    if style.bold {
-                        r = r.weight(700.0);
-                    }
-                    if style.italic {
-                        r = r.italic();
-                    }
-                    if style.code {
-                        r = r.mono().color(th.danger).bg(th.divider, 2.0);
-                    }
-                    // Rune spans have no strike-through: dim the text instead.
-                    if style.strike {
-                        r = r.color(th.text_tertiary);
-                    }
-                    r
-                });
-            }
-            Span::CodeBlock(code) => {
-                cur.flush(t, &mut out);
-                let code = code.trim_end_matches('\n');
-                let font = TextStyle::new(BODY_FONT * 0.92, 400.0).mono();
-                let body = if hits.is_empty() {
-                    text(code.to_string())
-                } else {
-                    let mut runs = Inline::default();
-                    push_hits(&mut runs, code, hits, t, |r| r);
-                    rich(runs.text, runs.runs)
-                };
-                out.push(
-                    col()
-                        .w_full()
-                        .my(z(3.0))
-                        .px(z(8.0))
-                        .py(z(8.0))
-                        .radius(z(4.0))
-                        .fill(t.pane_bg_raised)
-                        .border(1.0, t.divider)
-                        .child(body.font(font).color(t.text_body).selectable(true)),
-                );
-            }
-            Span::Link { url, text } => {
-                let c = t.link;
-                let start = cur.text.len();
-                push_hits(&mut cur, text, hits, t, |r| r.color(c));
-                let end = cur.text.len();
-                cur.links.push(
-                    Link::new(start..end, url.clone())
-                        .href(url.clone())
-                        .hover(LinkPaint::new().underline(c)),
-                );
-            }
-            // Yours keeps the yellow highlight; anyone else's gets the link tint.
-            Span::UserMention { name, is_self, .. } => {
-                let bg = if flash {
-                    t.mention_flash
-                } else if *is_self && !in_search {
-                    t.highlight_yellow
-                } else {
-                    t.mention_tint
-                };
-                mention(&mut cur, format!("@{name}"), bg, t)
-            }
-            Span::Broadcast { name } => {
-                let bg = if flash {
-                    t.mention_flash
-                } else if in_search {
-                    t.mention_tint
-                } else {
-                    t.highlight_yellow
-                };
-                mention(&mut cur, format!("@{name}"), bg, t)
-            }
-            Span::ChannelMention { name, .. } => {
-                let bg = if flash {
-                    t.mention_flash
-                } else {
-                    t.mention_tint
-                };
-                mention(&mut cur, format!("#{name}"), bg, t)
-            }
-            Span::Emoji(e) => match reactions::custom_pixels(s, e) {
-                Some(px) => {
-                    let name = format!(":{}:", e.name);
-                    let start = cur.text.len();
-                    cur.push(&name, |r| r);
-                    let end = cur.text.len();
-                    cur.images.push((start..end, name, px));
-                }
-                None => {
-                    let name = e.unicode.clone().unwrap_or_else(|| format!(":{}:", e.name));
-                    cur.push(&name, |r| r);
-                }
-            },
-        }
-    }
-    if edited {
-        let c = t.text_tertiary;
-        cur.push(" (edited)", |r| r.color(c).size(SECONDARY_FONT));
-    }
-    cur.flush(t, &mut out);
-    out
-}
-
-fn mention(cur: &mut Inline, label: String, bg: Color, t: &Theme) {
-    let c = t.link;
-    cur.push(&label, |r| r.color(c).bg(bg, 2.0));
 }
 
 #[cfg(test)]

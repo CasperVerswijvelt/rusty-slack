@@ -1,0 +1,406 @@
+//! Commands to `Core` and the UI state around them: composers, drafts, settings, threads.
+
+use super::*;
+
+impl State {
+    /// Sends `cmd` to `Core`.
+    pub(super) fn command(&mut self, cmd: Command) {
+        if let Some(w) = self.ws() {
+            w.core.send(cmd.clone());
+        }
+        let reads = matches!(
+            cmd,
+            Command::ViewedLatest { .. } | Command::ScrolledAway { .. }
+        );
+        let draft = matches!(cmd, Command::SaveDraft { .. });
+        let typing = matches!(cmd, Command::Typing { .. });
+        if let Some(sent) = &mut self.sent {
+            if typing {
+                self.sent_typing.push(cmd);
+            } else if draft {
+                self.sent_drafts.push(cmd);
+            } else if reads {
+                self.sent_reads.push(cmd);
+            } else {
+                sent.push(cmd);
+            }
+        }
+    }
+
+    /// Asks `Core` to sync again (the "Try again" buttons).
+    pub fn retry(&mut self) {
+        self.command(Command::Refresh);
+    }
+
+    /// The composer of conversation `id`. A new one starts with the view's draft; one that
+    /// exists is never touched, so live typing is not overwritten.
+    pub(super) fn composer_mut(&mut self, id: &str) -> &mut TextEdit {
+        let drafts = self.view.drafts.clone();
+        self.composer_with(id, &drafts)
+    }
+
+    /// The composer as the text input reaches it. Once it holds the focus (a click gave it),
+    /// a message focus is dropped, so none comes back when the composer blurs again.
+    pub(super) fn composer_edit(&mut self, id: &str) -> &mut TextEdit {
+        if self.composers.get(id).is_some_and(|c| c.focused) {
+            self.msg_focus = None;
+        }
+        self.composer_mut(id)
+    }
+
+    /// As [`State::composer_mut`], with the drafts of a view not yet taken.
+    pub(super) fn composer_with(
+        &mut self,
+        id: &str,
+        drafts: &HashMap<String, String>,
+    ) -> &mut TextEdit {
+        self.composers.entry(id.to_string()).or_insert_with(|| {
+            let mut edit = TextEdit::new(drafts.get(id).cloned().unwrap_or_default());
+            edit.set_caret(edit.text.len());
+            edit
+        })
+    }
+
+    /// The composer `id` changed: its text is the draft, saved by core after a pause.
+    pub(super) fn draft_edited(&mut self, id: &str) {
+        let text = self.composers.get(id).map(|e| e.text.clone());
+        if let Some(text) = text {
+            self.command(Command::SaveDraft {
+                key: id.to_string(),
+                text,
+            });
+        }
+    }
+
+    /// A composer was edited: with text in it, tells the core you are typing (it throttles).
+    pub(super) fn typing_edited(&mut self, pane: Pane, id: &str) {
+        if self.composers.get(id).is_none_or(|e| e.text.is_empty()) {
+            return;
+        }
+        let (channel, thread_ts) = match pane {
+            Pane::Channel => (self.view.selected.clone(), None),
+            Pane::Thread => match self.thread_shown() {
+                Some(t) => (Some(t.channel.clone()), Some(t.root_ts.clone())),
+                None => return,
+            },
+        };
+        if let Some(channel) = channel {
+            self.command(Command::Typing { channel, thread_ts });
+        }
+    }
+
+    /// Writes the drafts still waiting out their delay (quit).
+    pub fn flush_drafts(&self) {
+        for w in &self.workspaces {
+            w.core.flush_drafts();
+        }
+    }
+
+    /// The zoom in percent.
+    pub fn zoom_percent(&self) -> u16 {
+        self.settings.zoom_percent
+    }
+
+    /// Where the settings are saved. For tests: the demo and snaps keep none.
+    #[cfg(feature = "test-support")]
+    pub fn set_settings_dir(&mut self, dir: PathBuf) {
+        self.settings_dir = Some(dir);
+    }
+
+    /// Changes the settings (zoom, theme) and saves them.
+    pub(super) fn change_settings(&mut self, f: impl FnOnce(&mut Settings)) {
+        f(&mut self.settings);
+        if let Some(dir) = &self.settings_dir {
+            // A write that fails leaves the change for this run only.
+            let _ = self.settings.save(dir);
+        }
+    }
+
+    /// The `SaveDraft` commands recorded since [`State::record_commands`].
+    #[cfg(feature = "test-support")]
+    pub fn sent_drafts(&self) -> &[Command] {
+        &self.sent_drafts
+    }
+
+    /// Enter or the Send button of `pane`'s composer: sends its text and clears it. Blank text
+    /// does nothing. Your own message jumps the list to the bottom, at once (D18). A reply is also
+    /// sent to the channel when the "Also send" box is checked; the box is unchecked afterwards.
+    pub(super) fn submit(&mut self, pane: Pane, tx: &mut Tx) {
+        let Some(p) = pane_info(&self.view, pane) else {
+            return;
+        };
+        let (channel, id, thread_ts, key) = (
+            p.channel.to_string(),
+            p.id,
+            p.thread_ts.map(str::to_string),
+            p.list_key,
+        );
+        let edit = self.composer_mut(&id);
+        if encode_outgoing(&edit.text).is_none() {
+            return;
+        }
+        let text = edit.text.clone();
+        edit.clear();
+        let broadcast = pane == Pane::Thread && std::mem::take(&mut self.thread_broadcast);
+        self.command(Command::Send {
+            channel,
+            thread_ts,
+            text,
+            broadcast,
+        });
+        tx.scroll_to_bottom_instant(&key);
+    }
+
+    /// The open thread, or the one that is closing.
+    pub(super) fn thread_shown(&self) -> Option<&ThreadView> {
+        self.view.thread.as_ref().or(self.thread_closing.as_ref())
+    }
+
+    /// Closes the thread pane (the X, Cmd+.): `Core` drops the thread and the pane follows.
+    pub(super) fn close_thread(&mut self) -> bool {
+        if self.view.thread.is_none() {
+            return false;
+        }
+        self.command(Command::CloseThread);
+        true
+    }
+
+    /// The edge of the thread pane moved by a user resize. A drag within `THREAD_SNAP` of the
+    /// default width snaps to it (Slack's `BaseResizer`); arrow keys and double click do not.
+    pub(super) fn thread_width_changed(&mut self, width: f32) {
+        let default = self.thread_pane.default_width();
+        if self.thread_pane.is_resizing() && (width - default).abs() <= theme::THREAD_SNAP {
+            self.thread_pane.set_width(default);
+        }
+    }
+
+    /// The conversation `pane` shows.
+    pub(super) fn pane_channel(&self, pane: Pane) -> Option<&str> {
+        pane_info(&self.view, pane).map(|p| p.channel)
+    }
+
+    /// The text in the open thread's reply composer.
+    #[cfg(feature = "test-support")]
+    pub fn thread_composer_text(&self) -> &str {
+        self.composer_text_of(Pane::Thread)
+    }
+
+    /// Takes `view` as `Core`'s next publish, as `refresh` would. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn publish_view(&mut self, view: Arc<ViewState>) {
+        self.take_view(view);
+    }
+
+    /// Whether a menu or modal of the app is open (D36): Esc belongs to it, not to the list.
+    pub fn overlay_open(&self) -> bool {
+        self.menu.is_some() || self.picker.is_some() || self.modal_open()
+    }
+
+    /// A modal is open: the rail keys must not switch workspace under it, and no other starts.
+    pub(super) fn modal_open(&self) -> bool {
+        self.jump.is_some()
+            || self.prefs.is_some()
+            || self.confirm_delete.is_some()
+            || self.confirm_sign_out.is_some()
+            || self.ws_menu
+    }
+
+    /// The ts of the message being edited in place.
+    #[cfg(feature = "test-support")]
+    pub fn editing(&self) -> Option<&str> {
+        self.editing.as_ref().map(|e| e.ts.as_str())
+    }
+
+    /// The text in the inline edit field.
+    #[cfg(feature = "test-support")]
+    pub fn edit_field_text(&self) -> Option<&str> {
+        self.editing.as_ref().map(|e| e.edit.text.as_str())
+    }
+
+    /// Opens the thread with root `ts`.
+    pub(super) fn open_thread(&mut self, ts: &str) {
+        if let Some(channel) = self.view.selected.clone() {
+            self.command(Command::OpenThread {
+                channel,
+                ts: ts.to_string(),
+            });
+        }
+    }
+
+    /// The sent message `ts` of `pane`'s list.
+    pub(super) fn message_in(&self, pane: Pane, ts: &str) -> Option<&MessageRow> {
+        pane_info(&self.view, pane)?
+            .rows
+            .iter()
+            .map(|m| &**m)
+            .find(|m| m.ts == ts && m.send_state == SendState::Sent)
+    }
+
+    /// The message with keyboard focus and its pane: set while its row is there, nothing is
+    /// edited, no composer and not the search field holds the focus and the list is shown (no
+    /// search results over it).
+    pub(super) fn focused(&self) -> Option<(Pane, &str)> {
+        let (pane, id, ts) = self.msg_focus.as_ref()?;
+        let p = pane_info(&self.view, *pane)?;
+        let list_shown = self.view.search.is_none() && !self.search.field.focused;
+        let typing = self.composers.values().any(|c| c.focused);
+        (p.id == *id && self.editing.is_none() && !typing && list_shown && !self.overlay_open())
+            .then_some(())?;
+        self.message_in(*pane, ts).map(|m| (*pane, m.ts.as_str()))
+    }
+
+    /// Whether message `ts` of `pane` has keyboard focus.
+    pub(super) fn is_message_focused(&self, pane: Pane, ts: &str) -> bool {
+        self.focused() == Some((pane, ts))
+    }
+
+    /// The message with keyboard focus, in either pane.
+    #[cfg(feature = "test-support")]
+    pub fn focused_message(&self) -> Option<&str> {
+        self.focused().map(|(_, ts)| ts)
+    }
+
+    /// The message the open emoji picker is for.
+    #[cfg(feature = "test-support")]
+    pub fn picker_message(&self) -> Option<&str> {
+        self.picker.as_ref()?.message().map(|(_, ts)| ts)
+    }
+
+    /// Gives message `ts` of `pane` the keyboard focus and brings it into view at once.
+    pub(super) fn focus_message(&mut self, pane: Pane, ts: &str, tx: &mut Tx) {
+        let Some(p) = pane_info(&self.view, pane) else {
+            return;
+        };
+        let (scope, key) = jump::row_target(pane, p.channel, ts);
+        let id = p.id.clone();
+        self.composer_mut(&id).focused = false;
+        tx.blur();
+        tx.scroll_center_unless_visible_in_instant(scope, key);
+        self.msg_focus = Some((pane, id, ts.to_string()));
+    }
+
+    /// Up in an empty composer: focuses the newest message of `pane`. False when there is none.
+    pub(super) fn focus_newest_message(&mut self, pane: Pane, tx: &mut Tx) -> bool {
+        let ts = pane_info(&self.view, pane)
+            .and_then(|p| slack_core::newest_message(p.rows).map(str::to_string));
+        ts.is_some_and(|ts| {
+            self.focus_message(pane, &ts, tx);
+            true
+        })
+    }
+
+    /// The text in the open conversation's composer.
+    pub fn composer_text(&self) -> &str {
+        self.composer_text_of(Pane::Channel)
+    }
+
+    pub(super) fn composer_text_of(&self, pane: Pane) -> &str {
+        pane_info(&self.view, pane)
+            .and_then(|p| self.composers.get(&p.id))
+            .map_or("", |e| e.text.as_str())
+    }
+
+    /// Demo only: the next simulated event of workspace `team`, drawn or not.
+    #[cfg(feature = "test-support")]
+    pub fn demo_tick_in(&self, team: &str) {
+        self.send_to(team, Command::DemoTick);
+    }
+
+    /// Asks workspace `team`'s core to open a channel, drawn or not.
+    #[cfg(feature = "test-support")]
+    pub fn open_channel_in(&self, team: &str, id: &str) {
+        self.send_to(team, Command::OpenChannel(id.to_string()));
+    }
+
+    #[cfg(feature = "test-support")]
+    pub(super) fn send_to(&self, team: &str, cmd: Command) {
+        if let Some(w) = self.workspaces.iter().find(|w| w.view.team_id == team) {
+            w.core.send(cmd);
+        }
+    }
+
+    /// Starts recording every command sent to `Core`, for tests.
+    #[cfg(feature = "test-support")]
+    pub fn record_commands(&mut self) {
+        self.sent = Some(Vec::new());
+        *self.media_sent.borrow_mut() = Some(Vec::new());
+        *self.focus_sent.borrow_mut() = Some(Vec::new());
+    }
+
+    /// The `(team, shown)` focus values sent since [`State::record_commands`].
+    #[cfg(feature = "test-support")]
+    pub fn focus_sent(&self) -> Vec<(String, bool)> {
+        self.focus_sent.borrow().clone().unwrap_or_default()
+    }
+
+    /// The read-position reports recorded since [`State::record_commands`].
+    #[cfg(feature = "test-support")]
+    pub fn sent_reads(&self) -> &[Command] {
+        &self.sent_reads
+    }
+
+    /// The `Typing` commands recorded since [`State::record_commands`].
+    #[cfg(feature = "test-support")]
+    pub fn sent_typing(&self) -> &[Command] {
+        &self.sent_typing
+    }
+
+    /// The commands recorded since [`State::record_commands`], except the read-position
+    /// reports ([`State::sent_reads`]) and typing ([`State::sent_typing`]).
+    #[cfg(feature = "test-support")]
+    pub fn sent_commands(&self) -> &[Command] {
+        self.sent.as_deref().unwrap_or_default()
+    }
+
+    /// Changes the view in place, until the next publish. Tests and scene snaps use it to show
+    /// a state `Core` cannot be made to produce on demand (a failed send).
+    #[cfg(feature = "test-support")]
+    pub fn edit_view(&mut self, f: impl FnOnce(&mut ViewState)) {
+        f(Arc::make_mut(&mut self.view));
+    }
+
+    /// As [`State::edit_view`] for workspace `team`, drawn or not.
+    #[cfg(feature = "test-support")]
+    pub fn edit_view_in(&mut self, team: &str, f: impl FnOnce(&mut ViewState)) {
+        if let Some(w) = self.workspaces.iter_mut().find(|w| w.view.team_id == team) {
+            f(Arc::make_mut(&mut w.ui.view));
+        }
+    }
+
+    /// Workspace `team`'s view, drawn or not. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn view_in(&self, team: &str) -> Option<&ViewState> {
+        let w = self.workspaces.iter().find(|w| w.view.team_id == team)?;
+        Some(&w.view)
+    }
+
+    /// Adds the second demo workspace to a single-workspace demo (scene snaps).
+    #[cfg(feature = "test-support")]
+    pub fn add_second_demo(&mut self) {
+        let source = Source::Demo {
+            live: false,
+            workspace: slack_core::DemoWorkspace::Second,
+        };
+        let core = Core::start(
+            PathBuf::new(),
+            source,
+            chrono_tz::Tz::UTC,
+            None,
+            self.wake(),
+        );
+        self.add_core(core);
+    }
+
+    /// Demo only: the next simulated event at once (scene snaps).
+    #[cfg(feature = "test-support")]
+    pub fn demo_tick(&mut self) {
+        self.command(Command::DemoTick);
+    }
+
+    /// Asks `Core` to open a channel; the result arrives through the wake-up.
+    pub fn open_channel(&self, id: &str) {
+        if let Some(w) = self.ws() {
+            w.core.send(Command::OpenChannel(id.to_string()));
+        }
+    }
+}

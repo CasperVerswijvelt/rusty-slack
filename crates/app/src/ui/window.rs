@@ -1,0 +1,126 @@
+//! The window: `view`, the main layout and the status fades.
+
+use super::*;
+
+/// Whether a status change fades. One that lands within `Motion::MEDIUM` of the window's start
+/// (its logical clock, which is 0 until the first frame) comes in with the window instead.
+pub(super) fn status_fades(tx: &Tx) -> bool {
+    tx.clock() >= motion::Motion::MEDIUM.as_secs_f64()
+}
+
+/// A hidden or covered window holds animated emoji and images on their frame; shown, they play.
+pub fn on_visibility(_: &mut State, visible: bool, tx: &mut Tx) {
+    tx.set_animated_images_paused(!visible);
+}
+
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    // Follows the macOS appearance; Rune re-runs the view when it changes.
+    let dark = cx.system_dark();
+    cx.zoom(f32::from(s.settings.zoom_percent) / 100.0);
+    motion::Motion::sync(cx);
+    let t = Theme::themed(
+        dark,
+        &slack_core::palette(s.settings.theme, s.settings.custom_sidebar),
+    );
+    if s.shows_signin() {
+        return signin::screen(s, &t);
+    }
+    main_window(s, &t, dark)
+}
+
+fn main_window(s: &State, t: &Theme, dark: bool) -> El {
+    let kit = Kit::neutral(dark);
+    let main = search::pane(s, t).unwrap_or_else(|| messages::pane(s, t, composer::view(s, t)));
+    let split = SplitView::new(main)
+        .sidebar(
+            &s.sidebar,
+            |s: &mut State| &mut s.sidebar,
+            sidebar::view(s, t),
+        )
+        .inspector(
+            &s.thread_pane,
+            |s: &mut State| &mut s.thread_pane,
+            thread::view(s, t),
+        )
+        .on_inspector_width_change(|s: &mut State, w| s.thread_width_changed(w))
+        .grip_step(theme::THREAD_KEY_STEP, theme::THREAD_KEY_STEP * 4.0)
+        .grip_tab_stop(true)
+        .main_min_width(theme::MAIN_MIN_W)
+        .pane_motion(motion::Motion::pane())
+        .reduced_motion(motion::Motion::reduced())
+        .titlebar(false)
+        .flat_main(true)
+        .background(Some(t.sidebar_bg))
+        .build(&kit)
+        .grow(1.0)
+        .min_h(0.0);
+
+    let window = col()
+        .w_full()
+        .h_full()
+        .fill(t.pane_bg)
+        // Whatever has focus, Cmd+. closes the thread pane and the global keys work.
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            hide_right_sidebar(s, ev) || global_keys(s, ev, tx)
+        })
+        .child(
+            row()
+                .key("title-bar")
+                .w_full()
+                .h(TITLE_BAR_H)
+                .fill(t.frame)
+                .window_drag()
+                .children(search::title_bar_content(s, t)),
+        )
+        .child(
+            row()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .child(rail::view(
+                    &s.tiles(),
+                    s.active,
+                    s.can_add_workspace(),
+                    &s.self_tile(),
+                    t,
+                ))
+                .child(split),
+        );
+    root(
+        window,
+        message_actions::menu(s, t)
+            .into_iter()
+            .chain(emoji_picker::popover(s, t))
+            .chain(modal::delete_confirm(s, t))
+            .chain(modal::sign_out_confirm(s, t))
+            .chain(workspace_menu::popover(s, t))
+            .chain(search::dropdown(s, t))
+            .chain(quick_switcher::modal(s, t))
+            .chain(prefs::modal(s, t, dark)),
+    )
+    .on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Runtime};
+
+    /// A status change fades only once the window has been up for `Motion::MEDIUM`.
+    #[test]
+    fn status_changes_landing_with_the_window_do_not_fade() {
+        let state = State::new(None, None, chrono_tz::Tz::UTC);
+        let mut rt = Runtime::new(state, view, (800.0, 600.0), Env::new(true, 1.0));
+        let fades = |rt: &mut Runtime<State>| {
+            let mut out = false;
+            rt.update(|_, tx| out = status_fades(tx));
+            out
+        };
+        assert!(!fades(&mut rt), "before the first frame");
+        rt.frame(0.0);
+        rt.frame(0.1);
+        assert!(!fades(&mut rt), "100 ms in");
+        rt.frame(0.2);
+        assert!(fades(&mut rt), "300 ms in");
+    }
+}
