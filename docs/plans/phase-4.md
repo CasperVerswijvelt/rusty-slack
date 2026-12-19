@@ -36,7 +36,7 @@ Each task gets one review (one Opus reviewer covering every area, then the judge
 
 ### T1 · Drafts survive quit during a slow first sync (#19) · Core lane · Model: opus
 
-- [x] T1 landed. Review: B round 1, all fixed; round 2 found 1 major (identical text after a post), fixed in this wave; verifier pending.
+- [x] T1 landed. Review: B round 1, round 2 one major, fixed and verified (A).
 
 Goal: a draft sent with `Command::SaveDraft` before `Core::flush_drafts` is on disk when `flush_drafts` returns, even when the core thread is busy (slow Keychain read before `run()`, slow first sync) or has not started serving.
 Files: `crates/core/src/sync.rs` (`Core::send`, `Core::flush_drafts` near :746, `Shared` near :316, `FLUSH_WAIT` :43, `cache_path` :838), `crates/core/src/drafts.rs`, `crates/store/src/lib.rs` (`Store::open`, `save_draft` :267).
@@ -77,7 +77,7 @@ Acceptance: tests pass; `sign_out_in_demo_touches_nothing_on_disk` still green.
 
 ### T4 · Streamed downloads with a no-hard-link fallback (#15, #16) · Core lane
 
-- [ ] T4 landed. Review: pending.
+- [x] T4 landed. Review: pending.
 
 Goal: a download streams to its part file (no whole file in memory) and succeeds on a folder without hard links or xattrs.
 Default: `slack_api::Client::download_media(&self, url, max_bytes, dest: &Path) -> Result<Option<String> /* content type */, MediaError>` (name free) reusing the redirect and allowlist loop of `get_media` (`crates/slack-api/src/client.rs:132`) and `response.chunk()`, writing to the part file; an HTML content type is rejected before any body is written unless the file itself is HTML (pass the file's mimetype or an `allow_html` flag, as `download.rs:69` decides today); cap 1 GB (Slack's upload limit), over it the part file is removed and the download fails. On `SlackSource` (`crates/core/src/source.rs` :81, :201, :314) a default method buffers through `get_media` and writes the file, so the demo and test fakes stay unchanged; `Client` and `SessionClient` override it with the streaming call. Writing must not block the core's current-thread runtime (tokio fs or `spawn_blocking`). In `crates/core/src/media/download.rs`, `claim` falls back, on a hard-link error other than `AlreadyExists`, to creating the final name with `create_new` and copying the part into it, then removing the part, and sets quarantine again on the final file; a quarantine `setxattr` failing with `ENOTSUP` is ignored.

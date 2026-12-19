@@ -1,6 +1,5 @@
 //! Saving a message's file to the downloads folder (ruling 6).
 
-use super::is_html;
 use crate::source::SlackSource;
 use crate::sync::Ctx;
 use std::fs;
@@ -9,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Largest file saved.
-const DOWNLOAD_MAX: usize = 512 * 1024 * 1024;
+/// Largest file saved (Slack's upload limit).
+const DOWNLOAD_MAX: usize = 1024 * 1024 * 1024;
 /// Longest saved name, in bytes.
 const NAME_MAX: usize = 200;
 
@@ -64,18 +63,26 @@ pub(crate) fn start<S: SlackSource + 'static>(
     };
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        let saved = match ctx.source.get_media(&url, DOWNLOAD_MAX).await {
-            // Slack's login page instead of the file, unless the file is a page itself.
-            Ok(m) if is_html(m.content_type.as_deref()) && !is_html(file.mimetype.as_deref()) => {
+        let name = clean_name(file.name.as_deref().or(file.title.as_deref()).unwrap_or(""));
+        let part = part_path(&dir, &name);
+        // Slack's login page instead of the file is refused, unless the file is a page itself.
+        let allow_html = file
+            .mimetype
+            .as_deref()
+            .and_then(|c| c.split(';').next())
+            .is_some_and(|c| c.trim().eq_ignore_ascii_case("text/html"));
+        let got = ctx
+            .source
+            .download_media(&url, DOWNLOAD_MAX, allow_html, &part)
+            .await;
+        let saved = match got {
+            Ok(_) => tokio::task::spawn_blocking(move || finish(&part, &dir, &name).is_ok())
+                .await
+                .unwrap_or(false),
+            Err(_) => {
+                let _ = fs::remove_file(&part);
                 false
             }
-            Ok(m) => {
-                let name = clean_name(file.name.as_deref().or(file.title.as_deref()).unwrap_or(""));
-                tokio::task::spawn_blocking(move || save(&dir, &name, &m.bytes).is_ok())
-                    .await
-                    .unwrap_or(false)
-            }
-            Err(_) => false,
         };
         let state = if saved {
             DownloadState::Done
@@ -125,31 +132,77 @@ fn numbered(name: &str, n: u32) -> String {
     }
 }
 
-/// Saves `bytes` as `dir/name`, or `name (1)`, `name (2)` and so on when taken. The bytes
-/// go to a hidden part file first, which is then hard linked under the first free name (a
-/// link never overwrites), so a crash leaves at most the part file.
-pub(crate) fn save(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+/// The hidden part file a download is written to before it gets its final name.
+fn part_path(dir: &Path, name: &str) -> PathBuf {
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    let part = dir.join(format!(".{name}.{}-{seq}.part", std::process::id()));
-    let r = fs::write(&part, bytes)
-        .and_then(|()| quarantine(&part))
-        .and_then(|()| claim(&part, dir, name));
+    dir.join(format!(".{name}.{}-{seq}.part", std::process::id()))
+}
+
+/// Saves `bytes` as `dir/name`, or `name (1)`, `name (2)` and so on when taken.
+#[cfg(test)]
+pub(crate) fn save(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+    let part = part_path(dir, name);
+    let r = fs::write(&part, bytes).and_then(|()| finish(&part, dir, name));
     let _ = fs::remove_file(&part);
     r
 }
 
-/// Links `part` under the first free numbered `name` in `dir`.
-fn claim(part: &Path, dir: &Path, name: &str) -> io::Result<PathBuf> {
+/// Gives the written `part` file its final free name in `dir` and removes the part, which
+/// is hard linked under the first free name (a link never overwrites), so a crash leaves at
+/// most the part file. The part is removed on failure too.
+fn finish(part: &Path, dir: &Path, name: &str) -> io::Result<PathBuf> {
+    finish_with(part, dir, name, &|a, b| fs::hard_link(a, b))
+}
+
+fn finish_with(
+    part: &Path,
+    dir: &Path,
+    name: &str,
+    link: &dyn Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<PathBuf> {
+    let r = quarantine(part).and_then(|()| claim(part, dir, name, link));
+    let _ = fs::remove_file(part);
+    r
+}
+
+/// Links `part` under the first free numbered `name` in `dir`. Where `link` fails for a
+/// reason other than a taken name (a folder without hard links or xattrs), the final name is
+/// created with `create_new` and the part copied into it.
+fn claim(
+    part: &Path,
+    dir: &Path,
+    name: &str,
+    link: &dyn Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<PathBuf> {
     for n in 0..1000 {
         let path = dir.join(numbered(name, n));
-        match fs::hard_link(part, &path) {
+        match link(part, &path) {
             Ok(()) => return Ok(path),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e),
+            Err(_) => match copy_new(part, &path) {
+                Ok(()) => return Ok(path),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e),
+            },
         }
     }
     Err(io::ErrorKind::AlreadyExists.into())
+}
+
+/// Copies `part` into the new file `path`; a failed copy leaves no file.
+fn copy_new(part: &Path, path: &Path) -> io::Result<()> {
+    let mut to = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    let r = io::copy(&mut fs::File::open(part)?, &mut to)
+        .map(|_| ())
+        .and_then(|()| quarantine(path));
+    if r.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    r
 }
 
 #[cfg(target_os = "macos")]
@@ -177,9 +230,14 @@ fn quarantine(path: &Path) -> io::Result<()> {
         )
     };
     if r == 0 {
+        return Ok(());
+    }
+    let e = io::Error::last_os_error();
+    // A volume without xattrs (exFAT, a share) cannot carry the flag: save the file anyway.
+    if e.raw_os_error() == Some(libc::ENOTSUP) {
         Ok(())
     } else {
-        Err(io::Error::last_os_error())
+        Err(e)
     }
 }
 
@@ -240,6 +298,45 @@ mod tests {
         assert_eq!(fs::read(dir.join("a (2).pdf")).unwrap(), b"data");
         // No temporary file left.
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 6);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn temp(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("slack-core-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn no_link(_: &Path, _: &Path) -> io::Result<()> {
+        Err(io::Error::from_raw_os_error(libc::EPERM))
+    }
+
+    #[test]
+    fn claim_falls_back_without_hard_links() {
+        let dir = temp("nolink");
+        let part = dir.join(".a.part");
+        fs::write(&part, b"data").unwrap();
+        let path = claim(&part, &dir, "a.pdf", &no_link).unwrap();
+        assert_eq!(path, dir.join("a.pdf"));
+        assert_eq!(fs::read(&path).unwrap(), b"data");
+        // A link error that is not a taken name used to fail the download.
+        assert!(finish_with(&part, &dir, "b.pdf", &no_link).is_ok());
+        assert!(!part.exists(), "part removed");
+        assert_eq!(fs::read(dir.join("b.pdf")).unwrap(), b"data");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn download_numbering_kept_in_fallback() {
+        let dir = temp("nolink-num");
+        fs::write(dir.join("a.pdf"), b"old").unwrap();
+        let part = dir.join(".a.part");
+        fs::write(&part, b"new").unwrap();
+        let path = claim(&part, &dir, "a.pdf", &no_link).unwrap();
+        assert_eq!(path, dir.join("a (1).pdf"));
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert_eq!(fs::read(dir.join("a.pdf")).unwrap(), b"old");
         let _ = fs::remove_dir_all(&dir);
     }
 

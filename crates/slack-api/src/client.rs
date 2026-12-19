@@ -1,5 +1,6 @@
 use std::fmt;
 use std::net::Ipv4Addr;
+use std::path::Path;
 use std::time::Duration;
 
 use reqwest::StatusCode;
@@ -130,6 +131,34 @@ impl Client {
     /// `max_bytes` long. Only Slack hosts get the `d` cookie. Redirects are
     /// followed up to 3 times, each hop checked against the allowlist.
     pub async fn get_media(&self, url: &str, max_bytes: usize) -> Result<Media, MediaError> {
+        let response = self.media_response(url).await?;
+        read_capped(response, max_bytes).await
+    }
+
+    /// Like [`Self::get_media`] but streams the body into the file `dest` (created, or
+    /// truncated) without holding it in memory; returns the content type. A web page is
+    /// refused before any body is written unless `allow_html`. On any error `dest` is removed.
+    pub async fn download_media(
+        &self,
+        url: &str,
+        max_bytes: usize,
+        allow_html: bool,
+        dest: &Path,
+    ) -> Result<Option<String>, MediaError> {
+        let response = self.media_response(url).await?;
+        let content_type = content_type_of(&response);
+        if !allow_html && is_html(content_type.as_deref()) {
+            return Err(MediaError::Html);
+        }
+        let r = write_capped(response, max_bytes, dest).await;
+        if r.is_err() {
+            let _ = tokio::fs::remove_file(dest).await;
+        }
+        r.map(|()| content_type)
+    }
+
+    /// The first successful response for `url`, following allowlisted redirects.
+    async fn media_response(&self, url: &str) -> Result<reqwest::Response, MediaError> {
         let mut url = Url::parse(url).map_err(|_| MediaError::NotAllowed)?;
         let mut redirects = 0;
         loop {
@@ -156,7 +185,7 @@ impl Client {
             if !status.is_success() {
                 return Err(MediaError::Status(status.as_u16()));
             }
-            return read_capped(response, max_bytes).await;
+            return Ok(response);
         }
     }
 
@@ -432,6 +461,47 @@ fn media_http(user_agent: &str, loopback: bool) -> reqwest::Client {
         .read_timeout(Duration::from_secs(30))
         .build()
         .expect("HTTP client")
+}
+
+fn content_type_of(response: &reqwest::Response) -> Option<String> {
+    response
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned)
+}
+
+fn is_html(content_type: Option<&str>) -> bool {
+    content_type
+        .and_then(|c| c.split(';').next())
+        .is_some_and(|c| c.trim().eq_ignore_ascii_case("text/html"))
+}
+
+/// Streams the body into `dest`, refused past `max_bytes` by content-length and while writing.
+async fn write_capped(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+    dest: &Path,
+) -> Result<(), MediaError> {
+    use tokio::io::AsyncWriteExt;
+    let too_large = MediaError::TooLarge { max_bytes };
+    if response
+        .content_length()
+        .is_some_and(|n| n > max_bytes as u64)
+    {
+        return Err(too_large);
+    }
+    let io = |e: std::io::Error| MediaError::Io(e.kind());
+    let mut file = tokio::fs::File::create(dest).await.map_err(io)?;
+    let mut written = 0usize;
+    while let Some(chunk) = response.chunk().await? {
+        written += chunk.len();
+        if written > max_bytes {
+            return Err(too_large);
+        }
+        file.write_all(&chunk).await.map_err(io)?;
+    }
+    file.flush().await.map_err(io)
 }
 
 /// The body, refused past `max_bytes` by content-length and while streaming.

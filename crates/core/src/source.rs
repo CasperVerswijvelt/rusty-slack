@@ -8,6 +8,7 @@ use slack_api::{
 };
 use slack_auth::StoredSession;
 use std::future::Future;
+use std::path::Path;
 use std::sync::RwLock;
 use url::Url;
 
@@ -84,6 +85,35 @@ pub trait SlackSource: Send + Sync {
         _max_bytes: usize,
     ) -> impl Future<Output = std::result::Result<Media, MediaError>> + Send {
         async { Err(MediaError::NotAllowed) }
+    }
+    /// Streams a file into `dest`, at most `max_bytes` long, and returns its content type. A
+    /// web page is refused unless `allow_html`. The default buffers through [`Self::get_media`].
+    fn download_media(
+        &self,
+        url: &str,
+        max_bytes: usize,
+        allow_html: bool,
+        dest: &Path,
+    ) -> impl Future<Output = std::result::Result<Option<String>, MediaError>> + Send {
+        let media = self.get_media(url, max_bytes);
+        let dest = dest.to_path_buf();
+        async move {
+            let m = media.await?;
+            let html = m
+                .content_type
+                .as_deref()
+                .and_then(|c| c.split(';').next())
+                .is_some_and(|c| c.trim().eq_ignore_ascii_case("text/html"));
+            if html && !allow_html {
+                return Err(MediaError::Html);
+            }
+            let bytes = m.bytes;
+            tokio::task::spawn_blocking(move || std::fs::write(dest, bytes))
+                .await
+                .map_err(|_| MediaError::Io(std::io::ErrorKind::Other))?
+                .map_err(|e| MediaError::Io(e.kind()))?;
+            Ok(m.content_type)
+        }
     }
     /// The team's custom emoji. The default has none.
     fn emoji_list(&self) -> impl Future<Output = Result<EmojiList>> + Send {
@@ -205,6 +235,15 @@ impl SlackSource for Client {
     ) -> impl Future<Output = std::result::Result<Media, MediaError>> + Send {
         Client::get_media(self, url, max_bytes)
     }
+    fn download_media(
+        &self,
+        url: &str,
+        max_bytes: usize,
+        allow_html: bool,
+        dest: &Path,
+    ) -> impl Future<Output = std::result::Result<Option<String>, MediaError>> + Send {
+        Client::download_media(self, url, max_bytes, allow_html, dest)
+    }
     fn emoji_list(&self) -> impl Future<Output = Result<EmojiList>> + Send {
         Client::emoji_list(self)
     }
@@ -317,6 +356,17 @@ impl SlackSource for SessionClient {
         max_bytes: usize,
     ) -> std::result::Result<Media, MediaError> {
         self.client().get_media(url, max_bytes).await
+    }
+    async fn download_media(
+        &self,
+        url: &str,
+        max_bytes: usize,
+        allow_html: bool,
+        dest: &Path,
+    ) -> std::result::Result<Option<String>, MediaError> {
+        self.client()
+            .download_media(url, max_bytes, allow_html, dest)
+            .await
     }
     async fn emoji_list(&self) -> Result<EmojiList> {
         self.client().emoji_list().await

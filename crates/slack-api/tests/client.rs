@@ -1573,3 +1573,87 @@ async fn user_boot_reads_team_icon() {
     assert_eq!(icon(c.user_boot().await.unwrap()), None);
     assert_eq!(icon(c.user_boot().await.unwrap()), None);
 }
+
+fn download_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("slack-api-dl-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[tokio::test]
+async fn download_media_streams_to_file() {
+    let server = MockServer::start().await;
+    let body = vec![7u8; 300_000];
+    Mock::given(method("GET"))
+        .and(path("/file"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(body.clone(), "application/pdf"))
+        .mount(&server)
+        .await;
+    let dir = download_dir("ok");
+    let dest = dir.join("out.part");
+    let ct = media_client(&server)
+        .download_media(
+            &media_url(&server, "files.slack.com", "/file"),
+            1 << 20,
+            false,
+            &dest,
+        )
+        .await
+        .unwrap();
+    assert_eq!(ct.as_deref(), Some("application/pdf"));
+    assert_eq!(std::fs::read(&dest).unwrap(), body);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn download_media_rejects_login_page() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/login"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw(b"<html>sign in</html>".to_vec(), "text/html; charset=utf-8"),
+        )
+        .mount(&server)
+        .await;
+    let dir = download_dir("html");
+    let dest = dir.join("out.part");
+    let c = media_client(&server);
+    let url = media_url(&server, "files.slack.com", "/login");
+    match c.download_media(&url, 1 << 20, false, &dest).await {
+        Err(MediaError::Html) => {}
+        other => panic!("{other:?}"),
+    }
+    assert!(!dest.exists(), "no body written");
+    // A file that is a page itself is kept.
+    c.download_media(&url, 1 << 20, true, &dest).await.unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), b"<html>sign in</html>");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn download_media_over_cap_fails() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/big"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(vec![1u8; 5000], "application/zip"))
+        .mount(&server)
+        .await;
+    let dir = download_dir("cap");
+    let dest = dir.join("out.part");
+    match media_client(&server)
+        .download_media(
+            &media_url(&server, "files.slack.com", "/big"),
+            1000,
+            false,
+            &dest,
+        )
+        .await
+    {
+        Err(MediaError::TooLarge { max_bytes: 1000 }) => {}
+        other => panic!("{other:?}"),
+    }
+    assert!(!dest.exists(), "part file removed");
+    let _ = std::fs::remove_dir_all(&dir);
+}

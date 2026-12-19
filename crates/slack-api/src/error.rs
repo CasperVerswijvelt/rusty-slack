@@ -58,6 +58,12 @@ pub enum MediaError {
     /// Transport failure. The URL is stripped.
     #[error("media request failed: {0}")]
     Http(reqwest::Error),
+    /// A web page (such as the sign-in page) instead of the file.
+    #[error("media is a web page, not the file")]
+    Html,
+    /// The destination file could not be written.
+    #[error("could not write the download: {0:?}")]
+    Io(std::io::ErrorKind),
 }
 
 impl From<reqwest::Error> for MediaError {
