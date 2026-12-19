@@ -1,49 +1,16 @@
 //! The Cmd+K "Jump to..." modal. Headless, on demo data.
 
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+mod support;
+use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{DemoWorkspace, Source};
-use std::time::{Duration, Instant};
-
-fn demo_runtime() -> Runtime<State> {
-    let state = State::new(
-        None,
-        Some(Source::Demo {
-            live: false,
-            workspace: DemoWorkspace::Main,
-        }),
-        chrono_tz::Tz::UTC,
-    );
-    let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
-    rt.frame(0.0);
-    rt.frame(1.0 / 60.0);
-    rt
-}
-
-fn key(rt: &mut Runtime<State>, key: Key, mods: Mods) {
-    rt.key(KeyEvent { key, mods });
-    rt.frame(1.0 / 60.0);
-}
-
-fn has_key(rt: &Runtime<State>, k: &str) -> bool {
-    rt.elements()
-        .into_iter()
-        .any(|e| e.key.as_deref() == Some(k))
-}
-
-fn focused_key(rt: &Runtime<State>) -> Option<String> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.focused)
-        .and_then(|e| e.key)
-}
+use support::{demo_runtime, focused_key, has_key, press, settle, wait};
 
 #[test]
 fn switcher_opens_with_cmd_k_in_composer() {
     let mut rt = demo_runtime();
     assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
     assert!(!has_key(&rt, "quick-switcher"));
-    key(&mut rt, Key::Command('k'), Mods::CMD);
+    press(&mut rt, Key::Command('k'), Mods::CMD);
     assert!(has_key(&rt, "quick-switcher"));
     assert_eq!(focused_key(&rt).as_deref(), Some("quick-switcher-input"));
 }
@@ -51,31 +18,23 @@ fn switcher_opens_with_cmd_k_in_composer() {
 #[test]
 fn switcher_enter_opens_conversation() {
     let mut rt = demo_runtime();
-    key(&mut rt, Key::Command('k'), Mods::CMD);
-    key(&mut rt, Key::Text("engi".into()), Mods::NONE);
+    press(&mut rt, Key::Command('k'), Mods::CMD);
+    press(&mut rt, Key::Text("engi".into()), Mods::NONE);
     assert!(has_key(&rt, "jump-CDEMOENG"));
-    key(&mut rt, Key::Enter, Mods::NONE);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while rt.state.view_state().selected.as_deref() != Some("CDEMOENG") {
-        assert!(Instant::now() < deadline, "timed out opening the channel");
-        std::thread::sleep(Duration::from_millis(10));
-        rt.state.refresh();
-    }
-    for _ in 0..20 {
-        rt.frame(0.05);
-    }
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOENG")
+    });
     assert!(!has_key(&rt, "quick-switcher"), "the modal closed");
 }
 
 #[test]
 fn switcher_esc_closes() {
     let mut rt = demo_runtime();
-    key(&mut rt, Key::Command('k'), Mods::CMD);
+    press(&mut rt, Key::Command('k'), Mods::CMD);
     assert!(has_key(&rt, "quick-switcher"));
-    key(&mut rt, Key::Escape, Mods::NONE);
-    for _ in 0..20 {
-        rt.frame(0.05);
-    }
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
     assert!(!has_key(&rt, "quick-switcher"));
 }
 
@@ -95,15 +54,13 @@ fn cmd_k_works_with_nothing_focused() {
     rt.click("title-drag");
     rt.frame(1.0 / 60.0);
     assert_eq!(focused_key(&rt), None, "nothing has focus");
-    key(&mut rt, Key::Command('k'), Mods::CMD);
+    press(&mut rt, Key::Command('k'), Mods::CMD);
     assert!(has_key(&rt, "quick-switcher"));
-    key(&mut rt, Key::Escape, Mods::NONE);
-    for _ in 0..20 {
-        rt.frame(0.05);
-    }
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
     assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
     rt.click("title-drag");
-    key(&mut rt, Key::Command('='), Mods::CMD);
+    press(&mut rt, Key::Command('='), Mods::CMD);
     assert_eq!(rt.state.zoom_percent(), 110);
 }
 
@@ -111,12 +68,10 @@ fn cmd_k_works_with_nothing_focused() {
 fn jump_to_open_conversation_refocuses_composer() {
     let mut rt = demo_runtime();
     let open = open_demo_channel_id(&rt);
-    key(&mut rt, Key::Command('k'), Mods::CMD);
+    press(&mut rt, Key::Command('k'), Mods::CMD);
     assert!(has_key(&rt, &format!("jump-{open}")));
     rt.click(&format!("jump-{open}"));
-    for _ in 0..20 {
-        rt.frame(0.05);
-    }
+    settle(&mut rt);
     assert!(!has_key(&rt, "quick-switcher"));
     assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
 }
@@ -146,7 +101,7 @@ fn cmd_k_ignored_while_delete_confirm_open() {
     rt.click("menu-delete");
     rt.frame(1.0 / 60.0);
     assert!(has_key(&rt, "delete-confirm"), "the confirm is open");
-    key(&mut rt, Key::Command('k'), Mods::CMD);
+    press(&mut rt, Key::Command('k'), Mods::CMD);
     assert!(!has_key(&rt, "quick-switcher"));
     assert!(has_key(&rt, "delete-confirm"));
 }
@@ -158,7 +113,7 @@ fn cmd_k_ignored_on_sign_in() {
     rt.on_key = Some(ui::on_key);
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);
-    key(&mut rt, Key::Command('k'), Mods::CMD);
+    press(&mut rt, Key::Command('k'), Mods::CMD);
     assert!(!rt.state.overlay_open(), "no switcher state on sign-in");
     assert!(!has_key(&rt, "quick-switcher"));
 }
@@ -167,7 +122,7 @@ fn cmd_k_ignored_on_sign_in() {
 fn switcher_closed_after_session_expires() {
     let mut rt = demo_runtime();
     rt.on_key = Some(ui::on_key);
-    key(&mut rt, Key::Command('k'), Mods::CMD);
+    press(&mut rt, Key::Command('k'), Mods::CMD);
     assert!(rt.state.overlay_open());
     let ready = std::sync::Arc::new(rt.state.view_state().clone());
     let mut out = rt.state.view_state().clone();

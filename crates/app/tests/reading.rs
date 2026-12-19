@@ -1,52 +1,10 @@
 //! Read state, the "New" divider, older history and the connection banner. Headless, on demo data.
 
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+mod support;
+use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{Command, DemoWorkspace, Source};
-use std::time::{Duration, Instant};
-
-fn runtime() -> Runtime<State> {
-    let mut state = State::new(
-        None,
-        Some(Source::Demo {
-            live: false,
-            workspace: DemoWorkspace::Main,
-        }),
-        chrono_tz::Tz::UTC,
-    );
-    state.record_commands();
-    let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
-    rt.frame(0.0);
-    rt.frame(1.0 / 60.0);
-    rt
-}
-
-fn settle(rt: &mut Runtime<State>) {
-    for _ in 0..40 {
-        rt.frame(0.05);
-    }
-}
-
-fn key(rt: &mut Runtime<State>, key: Key) {
-    rt.key(KeyEvent {
-        key,
-        mods: Mods::NONE,
-    });
-    rt.frame(1.0 / 60.0);
-}
-
-/// Takes `Core`'s publishes until `done` holds.
-fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !done(&rt.state) {
-        assert!(Instant::now() < deadline, "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(10));
-        rt.state.refresh();
-    }
-    rt.invalidate();
-    rt.frame(1.0 / 60.0);
-    rt.frame(1.0 / 60.0);
-}
+use support::{demo_runtime, info, press, settle, wait};
 
 fn open(rt: &mut Runtime<State>, id: &str) {
     rt.click(id);
@@ -55,12 +13,6 @@ fn open(rt: &mut Runtime<State>, id: &str) {
         s.view_state().selected.as_deref() == Some(id.as_str())
     });
     settle(rt);
-}
-
-fn info(rt: &Runtime<State>, k: &str) -> Option<rune::ElementInfo> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(k) && !e.exiting)
 }
 
 fn count(rt: &Runtime<State>, f: impl Fn(&Command) -> bool) -> usize {
@@ -86,21 +38,21 @@ fn is_older(c: &Command) -> bool {
 
 #[test]
 fn esc_marks_conversation_read() {
-    let mut rt = runtime();
+    let mut rt = demo_runtime();
     let channel = rt.state.view_state().selected.clone().unwrap();
 
     // Text in the focused composer: Esc is not ours.
-    key(&mut rt, Key::Text("draft".into()));
-    key(&mut rt, Key::Escape);
+    press(&mut rt, Key::Text("draft".into()), Mods::NONE);
+    press(&mut rt, Key::Escape, Mods::NONE);
     assert_eq!(count(&rt, is_mark), 0);
 
     // An empty composer counts as not typing.
-    key(&mut rt, Key::End);
+    press(&mut rt, Key::End, Mods::NONE);
     for _ in 0..5 {
-        key(&mut rt, Key::Backspace);
+        press(&mut rt, Key::Backspace, Mods::NONE);
     }
     assert_eq!(rt.state.composer_text(), "");
-    key(&mut rt, Key::Escape);
+    press(&mut rt, Key::Escape, Mods::NONE);
     let marks: Vec<_> = rt
         .state
         .sent_commands()
@@ -112,7 +64,7 @@ fn esc_marks_conversation_read() {
 
 #[test]
 fn esc_closes_an_open_menu_without_marking_read() {
-    let mut rt = runtime();
+    let mut rt = demo_runtime();
     let mut ts = String::new();
     rt.state.edit_view(|v| {
         let m = std::sync::Arc::make_mut(v.messages.last_mut().unwrap());
@@ -128,14 +80,14 @@ fn esc_closes_an_open_menu_without_marking_read() {
     rt.click(&format!("more-{ts}"));
     rt.frame(1.0 / 60.0);
     assert!(rt.state.overlay_open());
-    key(&mut rt, Key::Escape);
+    press(&mut rt, Key::Escape, Mods::NONE);
     assert!(!rt.state.overlay_open());
     assert_eq!(count(&rt, is_mark), 0);
 }
 
 #[test]
 fn reaching_bottom_reports_viewed_latest() {
-    let mut rt = runtime();
+    let mut rt = demo_runtime();
     settle(&mut rt);
     // Open at the bottom: reported once, not per frame.
     assert_eq!(count(&rt, is_viewed), 1, "{:?}", rt.state.sent_reads());
@@ -181,7 +133,7 @@ fn an_unfocused_window_does_not_report_viewed() {
 
 #[test]
 fn new_divider_shows_above_first_unread() {
-    let mut rt = runtime();
+    let mut rt = demo_runtime();
     open(&mut rt, "CDEMOENG");
     let rows = rt.state.view_state().messages.clone();
     let i = rows
@@ -210,7 +162,7 @@ fn new_divider_shows_above_first_unread() {
 
 #[test]
 fn scrolling_to_top_loads_older_and_keeps_position() {
-    let mut rt = runtime();
+    let mut rt = demo_runtime();
     open(&mut rt, "CDEMOGEN");
     assert!(rt.state.view_state().has_older);
     let n = rt.state.view_state().messages.len();
@@ -251,7 +203,7 @@ fn scrolling_to_top_loads_older_and_keeps_position() {
 
 #[test]
 fn connecting_banner_follows_state() {
-    let mut rt = runtime();
+    let mut rt = demo_runtime();
     assert!(info(&rt, "banner-connecting").is_none());
     rt.state.edit_view(|v| v.connecting_banner = true);
     rt.invalidate();
@@ -273,7 +225,7 @@ fn connecting_banner_follows_state() {
 /// a change, so the next page has to be asked for by looking at the position again.
 #[test]
 fn short_older_page_keeps_loading() {
-    let mut rt = runtime();
+    let mut rt = demo_runtime();
     open(&mut rt, "CDEMOGEN");
     let all = rt.state.view_state().messages.clone();
     let n = all.len();

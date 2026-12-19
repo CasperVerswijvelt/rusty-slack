@@ -1,70 +1,14 @@
 //! The thread pane: opening, replying with "Also send", closing and resizing. Headless, on demo
 //! data (#general has one thread with three replies, one of them also sent to the channel).
 
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
-use rusty_slack::ui::{self, State, theme};
-use slack_core::{Command, DemoWorkspace, Source};
-use std::time::{Duration, Instant};
-
-fn runtime() -> Runtime<State> {
-    let mut state = State::new(
-        None,
-        Some(Source::Demo {
-            live: false,
-            workspace: DemoWorkspace::Main,
-        }),
-        chrono_tz::Tz::UTC,
-    );
-    state.record_commands();
-    let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
-    // What Rune's host does: the app's `on_key` sees every key nothing focused handled.
-    rt.on_key = Some(ui::on_key);
-    rt.frame(0.0);
-    rt.frame(1.0 / 60.0);
-    rt
-}
-
-fn settle(rt: &mut Runtime<State>) {
-    for _ in 0..40 {
-        rt.frame(0.05);
-    }
-}
-
-fn key(rt: &mut Runtime<State>, key: Key, mods: Mods) {
-    rt.key(KeyEvent { key, mods });
-    rt.frame(1.0 / 60.0);
-}
-
-fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !done(&rt.state) {
-        assert!(Instant::now() < deadline, "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(10));
-        rt.state.refresh();
-    }
-    rt.invalidate();
-    rt.frame(1.0 / 60.0);
-    rt.frame(1.0 / 60.0);
-}
-
-fn info(rt: &Runtime<State>, k: &str) -> Option<rune::ElementInfo> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(k) && !e.exiting)
-}
-
-fn has_text(rt: &Runtime<State>, t: &str) -> bool {
-    rt.elements()
-        .into_iter()
-        .any(|e| e.text.as_deref() == Some(t) && !e.exiting)
-}
+mod support;
+use rune::{Key, Mods, Runtime};
+use rusty_slack::ui::{State, theme};
+use slack_core::Command;
+use support::{count, demo_runtime_keys, has_text, info, press, settle, wait};
 
 fn pane_width(rt: &Runtime<State>) -> f32 {
     info(rt, "inspector-pane").map_or(0.0, |e| e.rect[2])
-}
-
-fn count(rt: &Runtime<State>, f: impl Fn(&Command) -> bool) -> usize {
-    rt.state.sent_commands().iter().filter(|c| f(c)).count()
 }
 
 /// Opens #general and its thread from the "N replies" label; returns the root's ts.
@@ -91,7 +35,7 @@ fn open_thread(rt: &mut Runtime<State>) -> String {
 
 #[test]
 fn reply_in_thread_on_broadcast_opens_the_parent_thread() {
-    let mut rt = runtime();
+    let mut rt = demo_runtime_keys();
     rt.click("CDEMOGEN");
     wait(&mut rt, "the channel", |s| {
         s.view_state().selected.as_deref() == Some("CDEMOGEN")
@@ -124,7 +68,7 @@ fn reply_in_thread_on_broadcast_opens_the_parent_thread() {
 
 #[test]
 fn reply_count_opens_thread_pane() {
-    let mut rt = runtime();
+    let mut rt = demo_runtime_keys();
     let root = open_thread(&mut rt);
     let channel = rt.state.view_state().selected.clone().unwrap();
     assert!(rt.state.sent_commands().contains(&Command::OpenThread {
@@ -170,16 +114,16 @@ fn reply_count_opens_thread_pane() {
 
 #[test]
 fn reply_with_also_send_broadcasts() {
-    let mut rt = runtime();
+    let mut rt = demo_runtime_keys();
     let root = open_thread(&mut rt);
     let channel = rt.state.view_state().selected.clone().unwrap();
     let is_send = |c: &Command| matches!(c, Command::Send { .. });
 
     // Checked: the reply goes to the channel too.
-    key(&mut rt, Key::Text("on it".into()), Mods::NONE);
+    press(&mut rt, Key::Text("on it".into()), Mods::NONE);
     assert_eq!(rt.state.thread_composer_text(), "on it");
     rt.click("thread-broadcast");
-    key(&mut rt, Key::Enter, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
     assert_eq!(
         rt.state
             .sent_commands()
@@ -197,8 +141,8 @@ fn reply_with_also_send_broadcasts() {
 
     // The checkbox resets: the next reply stays in the thread.
     rt.click("thread-composer-input");
-    key(&mut rt, Key::Text("and again".into()), Mods::NONE);
-    key(&mut rt, Key::Enter, Mods::NONE);
+    press(&mut rt, Key::Text("and again".into()), Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
     let sends: Vec<_> = rt
         .state
         .sent_commands()
@@ -220,7 +164,7 @@ fn reply_with_also_send_broadcasts() {
 
 #[test]
 fn close_button_and_cmd_period_close_the_pane() {
-    let mut rt = runtime();
+    let mut rt = demo_runtime_keys();
     open_thread(&mut rt);
     let is_close = |c: &Command| matches!(c, Command::CloseThread);
 
@@ -234,7 +178,7 @@ fn close_button_and_cmd_period_close_the_pane() {
 
     open_thread(&mut rt);
     assert_eq!(pane_width(&rt), theme::THREAD_W);
-    key(&mut rt, Key::Command('.'), Mods::CMD);
+    press(&mut rt, Key::Command('.'), Mods::CMD);
     wait(&mut rt, "the thread to close", |s| {
         s.view_state().thread.is_none()
     });
@@ -245,7 +189,7 @@ fn close_button_and_cmd_period_close_the_pane() {
 
 #[test]
 fn thread_pane_resize_clamps() {
-    let mut rt = runtime();
+    let mut rt = demo_runtime_keys();
     open_thread(&mut rt);
     let (x, y) = rt.find("inspector-grip").expect("thread grip");
     rt.pointer_move(x, y);
@@ -263,7 +207,7 @@ fn thread_pane_resize_clamps() {
 
 #[test]
 fn cmd_up_in_empty_reply_composer_edits_last_own_reply() {
-    let mut rt = runtime();
+    let mut rt = demo_runtime_keys();
     open_thread(&mut rt);
     let mut own = String::new();
     rt.state.edit_view(|v| {
@@ -278,14 +222,14 @@ fn cmd_up_in_empty_reply_composer_edits_last_own_reply() {
     settle(&mut rt);
 
     // Plain Up focuses a reply instead.
-    key(&mut rt, Key::Up, Mods::CMD);
+    press(&mut rt, Key::Up, Mods::CMD);
     settle(&mut rt);
     assert_eq!(rt.state.editing(), Some(own.as_str()));
     assert_eq!(rt.state.edit_field_text(), Some("my reply"));
     assert!(info(&rt, "edit-input").is_some());
     // Enter saves it as an edit of that reply, and the reply field has the focus back.
-    key(&mut rt, Key::Text(" too".into()), Mods::NONE);
-    key(&mut rt, Key::Enter, Mods::NONE);
+    press(&mut rt, Key::Text(" too".into()), Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
     let channel = rt.state.view_state().selected.clone().unwrap();
     assert_eq!(
         rt.state.sent_commands().last(),
@@ -305,25 +249,25 @@ fn cmd_up_in_empty_reply_composer_edits_last_own_reply() {
 
 #[test]
 fn composer_emoji_button_inserts_in_the_reply() {
-    let mut rt = runtime();
+    let mut rt = demo_runtime_keys();
     open_thread(&mut rt);
     // The demo prefills a channel draft: it must stay as it is.
     let channel_draft = rt.state.composer_text().to_string();
-    key(&mut rt, Key::Text("ok ".into()), Mods::NONE);
+    press(&mut rt, Key::Text("ok ".into()), Mods::NONE);
     rt.click("thread-composer-emoji");
     settle(&mut rt);
-    key(&mut rt, Key::Text("tada".into()), Mods::NONE);
+    press(&mut rt, Key::Text("tada".into()), Mods::NONE);
     let first = slack_core::search_emoji("tada", 1, &Default::default())[0]
         .name
         .clone();
-    key(&mut rt, Key::Enter, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
     assert_eq!(rt.state.thread_composer_text(), format!("ok :{first}:"));
     assert_eq!(rt.state.composer_text(), channel_draft);
 }
 
 #[test]
 fn thread_up_focuses_newest_reply() {
-    let mut rt = runtime();
+    let mut rt = demo_runtime_keys();
     open_thread(&mut rt);
     let (mut own, mut other) = (String::new(), String::new());
     rt.state.edit_view(|v| {
@@ -341,36 +285,36 @@ fn thread_up_focuses_newest_reply() {
     rt.invalidate();
     settle(&mut rt);
 
-    key(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::NONE);
     settle(&mut rt);
     assert_eq!(rt.state.focused_message(), Some(own.as_str()));
     assert_eq!(rt.state.editing(), None);
     // Up and Down move; T does nothing; E edits a reply of yours.
-    key(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::NONE);
     assert_eq!(rt.state.focused_message(), Some(other.as_str()));
     let sent = rt.state.sent_commands().len();
-    key(&mut rt, Key::Text("t".into()), Mods::NONE);
+    press(&mut rt, Key::Text("t".into()), Mods::NONE);
     assert_eq!(rt.state.sent_commands().len(), sent);
-    key(&mut rt, Key::Down, Mods::NONE);
-    key(&mut rt, Key::Text("e".into()), Mods::NONE);
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Text("e".into()), Mods::NONE);
     settle(&mut rt);
     assert_eq!(rt.state.editing(), Some(own.as_str()));
-    key(&mut rt, Key::Escape, Mods::NONE);
+    press(&mut rt, Key::Escape, Mods::NONE);
     // Delete asks, R opens the picker for the reply, Down past the newest returns to the composer.
-    key(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::NONE);
     assert_eq!(rt.state.focused_message(), Some(own.as_str()));
-    key(&mut rt, Key::Text("r".into()), Mods::NONE);
+    press(&mut rt, Key::Text("r".into()), Mods::NONE);
     settle(&mut rt);
     assert_eq!(rt.state.picker_message(), Some(own.as_str()));
-    key(&mut rt, Key::Escape, Mods::NONE);
-    key(&mut rt, Key::Up, Mods::NONE);
-    key(&mut rt, Key::Backspace, Mods::NONE);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Backspace, Mods::NONE);
     settle(&mut rt);
     assert!(info(&rt, "delete-confirm").is_some());
-    key(&mut rt, Key::Escape, Mods::NONE);
+    press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);
-    key(&mut rt, Key::Up, Mods::NONE);
-    key(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Down, Mods::NONE);
     settle(&mut rt);
     assert_eq!(rt.state.focused_message(), None);
     let focused = rt
@@ -383,11 +327,11 @@ fn thread_up_focuses_newest_reply() {
 
 #[test]
 fn focus_dropped_when_the_thread_changes() {
-    let mut rt = runtime();
+    let mut rt = demo_runtime_keys();
     open_thread(&mut rt);
-    key(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::NONE);
     assert!(rt.state.focused_message().is_some());
-    key(&mut rt, Key::Command('.'), Mods::CMD);
+    press(&mut rt, Key::Command('.'), Mods::CMD);
     wait(&mut rt, "the thread to close", |s| {
         s.view_state().thread.is_none()
     });
@@ -398,7 +342,7 @@ fn focus_dropped_when_the_thread_changes() {
 
 #[test]
 fn focused_reply_is_scrolled_into_view() {
-    let mut rt = runtime();
+    let mut rt = demo_runtime_keys();
     let root = open_thread(&mut rt);
     // A thread much longer than the pane.
     rt.state.edit_view(|v| {
@@ -414,7 +358,7 @@ fn focused_reply_is_scrolled_into_view() {
     settle(&mut rt);
     let n = rt.state.view_state().thread.as_ref().unwrap().rows.len();
     for _ in 0..n {
-        key(&mut rt, Key::Up, Mods::NONE);
+        press(&mut rt, Key::Up, Mods::NONE);
     }
     settle(&mut rt);
     assert_eq!(rt.state.focused_message(), Some(root.as_str()));

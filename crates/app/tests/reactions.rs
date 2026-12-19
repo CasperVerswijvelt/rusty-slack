@@ -1,12 +1,12 @@
 //! Reaction pills, the emoji picker and the composer's emoji button. Headless, on demo data with
 //! reactions put on the last two rows.
 
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
-use rusty_slack::ui::{self, State};
-use slack_core::{
-    Command, CustomEmoji, DemoWorkspace, EmojiRef, ReactionRow, Source, search_emoji,
-};
+mod support;
+use rune::{Key, Mods, Runtime};
+use rusty_slack::ui::State;
+use slack_core::{Command, CustomEmoji, EmojiRef, ReactionRow, search_emoji};
 use std::sync::Arc;
+use support::{channel, demo_state, focused_key, has_text, hover, info, launch, press, settle};
 
 struct Rows {
     /// Has an own and a custom reaction.
@@ -16,15 +16,7 @@ struct Rows {
 }
 
 fn demo_runtime() -> (Runtime<State>, Rows) {
-    let mut state = State::new(
-        None,
-        Some(Source::Demo {
-            live: false,
-            workspace: DemoWorkspace::Main,
-        }),
-        chrono_tz::Tz::UTC,
-    );
-    state.record_commands();
+    let mut state = demo_state();
     let mut rows = None;
     state.edit_view(|v| {
         let n = v.messages.len();
@@ -57,50 +49,8 @@ fn demo_runtime() -> (Runtime<State>, Rows) {
             plain: plain.ts.clone(),
         });
     });
-    let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
-    rt.frame(0.0);
-    rt.frame(1.0 / 60.0);
+    let rt = launch(state, false);
     (rt, rows.unwrap())
-}
-
-fn key(rt: &mut Runtime<State>, key: Key, mods: Mods) {
-    rt.key(KeyEvent { key, mods });
-    rt.frame(1.0 / 60.0);
-}
-
-fn settle(rt: &mut Runtime<State>) {
-    for _ in 0..30 {
-        rt.frame(0.05);
-    }
-}
-
-fn info(rt: &Runtime<State>, k: &str) -> Option<rune::ElementInfo> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(k) && !e.exiting)
-}
-
-fn has_text(rt: &Runtime<State>, t: &str) -> bool {
-    rt.elements()
-        .into_iter()
-        .any(|e| e.text.as_deref() == Some(t) && !e.exiting)
-}
-
-fn focused_key(rt: &Runtime<State>) -> Option<String> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.focused)
-        .and_then(|e| e.key)
-}
-
-fn hover(rt: &mut Runtime<State>, k: &str) {
-    let r = info(rt, k).unwrap_or_else(|| panic!("{k} not shown")).rect;
-    rt.pointer_move(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
-    rt.frame(1.0 / 60.0);
-}
-
-fn channel(rt: &Runtime<State>) -> String {
-    rt.state.view_state().selected.clone().unwrap()
 }
 
 fn open_picker_from_toolbar(rt: &mut Runtime<State>, ts: &str) {
@@ -152,12 +102,12 @@ fn picker_filters_and_enter_picks_first() {
     assert_eq!(rect(&all[0].name)[0], rect(&all[9].name)[0]);
 
     // Typing filters; Enter picks the first match and closes.
-    key(&mut rt, Key::Text("thumbs".into()), Mods::NONE);
+    press(&mut rt, Key::Text("thumbs".into()), Mods::NONE);
     let found = search_emoji("thumbs", 50, &CustomEmoji::default());
     assert!(found.len() >= 2);
     assert!(info(&rt, &format!("emoji-{}", found[0].name)).is_some());
     assert!(info(&rt, &format!("emoji-{}", all[0].name)).is_none());
-    key(&mut rt, Key::Enter, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
     assert_eq!(
         rt.state.sent_commands(),
         [Command::ToggleReaction {
@@ -189,7 +139,7 @@ fn picker_filters_and_enter_picks_first() {
 fn picker_enter_with_blank_query_does_nothing() {
     let (mut rt, rows) = demo_runtime();
     open_picker_from_toolbar(&mut rt, &rows.plain);
-    key(&mut rt, Key::Enter, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
     assert!(rt.state.sent_commands().is_empty());
     assert!(rt.state.overlay_open(), "the picker stays open");
 }
@@ -199,7 +149,7 @@ fn picker_esc_closes() {
     let (mut rt, rows) = demo_runtime();
     open_picker_from_toolbar(&mut rt, &rows.plain);
     assert!(rt.state.overlay_open());
-    key(&mut rt, Key::Escape, Mods::NONE);
+    press(&mut rt, Key::Escape, Mods::NONE);
     assert!(!rt.state.overlay_open());
     settle(&mut rt);
     assert!(info(&rt, "emoji-search").is_none());
@@ -210,15 +160,15 @@ fn picker_esc_closes() {
 #[test]
 fn composer_emoji_button_inserts_shortcode() {
     let (mut rt, _) = demo_runtime();
-    key(&mut rt, Key::Text("hi ".into()), Mods::NONE);
+    press(&mut rt, Key::Text("hi ".into()), Mods::NONE);
     rt.click("composer-emoji");
     settle(&mut rt);
     assert_eq!(focused_key(&rt).as_deref(), Some("emoji-search"));
-    key(&mut rt, Key::Text("smile".into()), Mods::NONE);
+    press(&mut rt, Key::Text("smile".into()), Mods::NONE);
     let first = search_emoji("smile", 1, &CustomEmoji::default())[0]
         .name
         .clone();
-    key(&mut rt, Key::Enter, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
     assert_eq!(rt.state.composer_text(), format!("hi :{first}:"));
     assert!(rt.state.sent_commands().is_empty());
     assert!(!rt.state.overlay_open());
@@ -304,7 +254,7 @@ fn picker_builds_visible_rows_only() {
 fn picker_colon_query_shows_sections() {
     let (mut rt, rows) = demo_runtime();
     open_picker_from_toolbar(&mut rt, &rows.plain);
-    key(&mut rt, Key::Text(":".into()), Mods::NONE);
+    press(&mut rt, Key::Text(":".into()), Mods::NONE);
     assert!(
         info(&rt, "emoji-section-0").is_some(),
         "sections, not a flat list"

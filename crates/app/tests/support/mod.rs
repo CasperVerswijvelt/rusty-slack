@@ -1,8 +1,9 @@
 //! Helpers shared by the headless UI tests (`mod support;`).
 #![allow(dead_code)]
 
-use rune::{Key, KeyEvent, Mods, PresentedOutcome, Runtime};
-use rusty_slack::ui::State;
+use rune::{Env, Key, KeyEvent, Mods, PresentedOutcome, Runtime};
+use rusty_slack::ui::{self, State};
+use slack_core::{Command, DemoWorkspace, Source};
 use std::time::{Duration, Instant};
 
 /// How long a wait for the core lasts before the test fails.
@@ -64,4 +65,70 @@ pub fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) 
     wait_state(&mut rt.state, what, done);
     rt.invalidate();
     settle(rt);
+}
+
+/// A demo state (Main workspace, UTC) that records the commands it sends.
+pub fn demo_state() -> State {
+    let mut state = State::new(
+        None,
+        Some(Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        }),
+        chrono_tz::Tz::UTC,
+    );
+    state.record_commands();
+    state
+}
+
+/// A 1200x800 runtime on `state`, past its first frames. `on_key` wires the app's key handler,
+/// as Rune's host does for every key nothing focused handled.
+pub fn launch(state: State, on_key: bool) -> Runtime<State> {
+    let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
+    if on_key {
+        rt.on_key = Some(ui::on_key);
+    }
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
+    rt
+}
+
+pub fn demo_runtime() -> Runtime<State> {
+    launch(demo_state(), false)
+}
+
+/// [`demo_runtime`] with the app's `on_key` wired.
+pub fn demo_runtime_keys() -> Runtime<State> {
+    launch(demo_state(), true)
+}
+
+/// The on-screen (not leaving) element with key `k`.
+pub fn info(rt: &Runtime<State>, k: &str) -> Option<rune::ElementInfo> {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(k) && !e.exiting)
+}
+
+/// An element with text `t` is on screen (not leaving).
+pub fn has_text(rt: &Runtime<State>, t: &str) -> bool {
+    rt.elements()
+        .into_iter()
+        .any(|e| e.text.as_deref() == Some(t) && !e.exiting)
+}
+
+/// Moves the pointer onto the element with key `k` and renders a frame.
+pub fn hover(rt: &mut Runtime<State>, k: &str) {
+    let r = info(rt, k).unwrap_or_else(|| panic!("{k} not shown")).rect;
+    rt.pointer_move(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    rt.frame(1.0 / 60.0);
+}
+
+/// The open conversation's id.
+pub fn channel(rt: &Runtime<State>) -> String {
+    rt.state.view_state().selected.clone().unwrap()
+}
+
+/// How many recorded sent commands match `f`.
+pub fn count(rt: &Runtime<State>, f: impl Fn(&Command) -> bool) -> usize {
+    rt.state.sent_commands().iter().filter(|c| f(c)).count()
 }

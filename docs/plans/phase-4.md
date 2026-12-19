@@ -134,7 +134,7 @@ Acceptance: app tests green with no test changed.
 
 ### T8 · Shared app test helpers (#21) · App lane, after T7b
 
-- [ ] T8 landed. Review: pending.
+- [x] T8 landed. Review: pending.
 
 Move the local helpers of `crates/app/tests/{composer,drafts,editing,reactions,prefs,quick_switcher,reading,thread}.rs` into `crates/app/tests/support/mod.rs`: one wait timeout (20 s), `press` for `key`, `wait`/`wait_state` for the local polls, and every helper defined in three or more files (`info`, `has_text`, `hover`, `channel`, `count`, `demo_runtime`/`runtime` where they are the same, and the copies of `has_key`, `focused_key`, `type_text` already in `support`) once. Test bodies and assertions unchanged.
 Acceptance: app tests green, no local `wait`/`settle`/`key` helper left in those files.
