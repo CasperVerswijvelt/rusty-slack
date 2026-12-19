@@ -357,6 +357,24 @@ async fn null_fields_read_as_defaults() {
     assert!(!counts.ims[0].has_unreads);
 }
 
+/// `threads` is web-only: an odd shape must not fail the counts.
+#[tokio::test]
+async fn counts_with_odd_threads_shape_still_parses() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/client.counts"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            r#"{"ok":true,"channels":[{"id":"C0X","has_unreads":true,"mention_count":1}],
+                "threads":{"has_unreads":"yes","mention_count":[1]}}"#,
+            "application/json",
+        ))
+        .mount(&server)
+        .await;
+    let counts = client(&server).counts().await.unwrap();
+    assert_eq!(counts.channels[0].id, "C0X");
+    assert!(!counts.threads.has_unreads);
+    assert_eq!(counts.threads.mention_count, 0);
+}
+
 #[tokio::test]
 async fn user_info_parses_names() {
     let server = MockServer::start().await;

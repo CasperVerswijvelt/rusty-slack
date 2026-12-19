@@ -157,3 +157,11 @@ Tick here, in the task's last commit.
 - [x] T12a App: channel browser, join, leave, create
 - [x] T12b App: new message (Cmd+N)
 - [x] T13 App: read-state keys, docs, live check
+
+## Review state
+
+- Round 1 at c27514d (base a8c5b13): areas correctness (core sections and read state; core views and channels), protocol and security, architecture, UI and product.
+- Pending for the fix wave from the T12b critique: sidebar keeps the conversation selected while New message shows; people dropdown not under the To field; chips without avatar; no divider under To; browser search text too big; create form 20 px gap and focus ring.
+- Scroll bench: p50 0.72 / p95 1.41 ms against phase 4 p50 0.54 / p95 1.02 ms (rise from phase 5 core work, cause open).
+- Flaky under load: `image_handles_are_evicted`, `evicted_image_reloads_without_extra_wake` (passed alone).
+- Round 1 result: 2 blockers (mark-all batch never cleared so a later Undo undoes an old batch; section rename sends emoji "" and erases it), 7 majors (mark unread overwritten by queued mark-all; undo re-mark loop not cancelled by a new batch; Unreads view not rebuilt on read changes; Later body lost after switching conversation; write-failure handling copied in 5+ places with InvalidAuth inconsistent; view_key swallows message keys while Activity is open; Activity focus_id read from the wrong UI state), minors as listed by the area reports. All go to fix waves (no verify step, per my-review: every finding fixed anyway). Waves: A1 core read state, sections, API; A2 core views, Later, channels; B app and T12b critique. Round 2: verifier plus a review of the fix commits (sync code touched).

@@ -429,10 +429,7 @@ fn open_from_view<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, 
             refresh_thread_counts(&mut m, true);
             m.views.touch();
         }
-        match e {
-            slack_api::Error::InvalidAuth => ctx.fail(e.into()),
-            _ => ctx.toast("Could not mark the thread as read.", None),
-        }
+        ctx.write_failed(e, Some("Could not mark the thread as read."));
     });
 }
 

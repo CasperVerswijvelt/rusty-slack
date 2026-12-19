@@ -227,11 +227,12 @@ fn send<S: SlackSource + 'static>(
             }
             m.views.touch();
         }
-        match e {
-            slack_api::Error::InvalidAuth => ctx.fail(e.into()),
-            _ if read => ctx.toast("Could not mark as read.", None),
-            _ => ctx.toast("Could not mark as unread.", None),
-        }
+        let text = if read {
+            "Could not mark as read."
+        } else {
+            "Could not mark as unread."
+        };
+        ctx.write_failed(e, Some(text));
     });
 }
 

@@ -106,6 +106,8 @@ pub(crate) struct Model {
     pub hidden_gen: u64,
     /// Sections, sort and collapse: what arranges the sidebar.
     pub layout: SidebarLayout,
+    /// Counts sort changes (ours and `pref_change`): a sync that started before one keeps it.
+    pub sort_gen: u64,
     /// The shown toast (P1).
     pub toast: crate::sync::ToastState,
     /// The open search.

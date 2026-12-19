@@ -28,12 +28,13 @@ pub(crate) fn on_section_event<S: SlackSource + 'static>(
                 Event::SectionUpserted {
                     id,
                     name,
+                    emoji,
                     kind,
                     next_id,
                     ..
                 },
                 Some(list),
-            ) => upsert(list, id, name.as_deref(), kind.as_ref(), next_id.as_deref()),
+            ) => upsert(list, id, [name, emoji], kind.as_ref(), next_id.as_deref()),
             (Event::SectionDeleted { id }, Some(list)) => remove_section(list, id),
             (Event::SectionChannelsUpserted { section, channels }, Some(list)) => {
                 if !list.iter().any(|s| s.id == *section) {
@@ -74,14 +75,17 @@ pub(crate) fn on_section_event<S: SlackSource + 'static>(
 fn upsert(
     list: &mut Vec<SectionRecord>,
     id: &str,
-    name: Option<&str>,
+    [name, emoji]: [&Option<String>; 2],
     kind: Option<&SectionKind>,
     next_id: Option<&str>,
 ) -> bool {
     if let Some(s) = list.iter_mut().find(|s| s.id == id) {
         let before = s.clone();
         if let Some(name) = name {
-            s.name = name.to_owned();
+            s.name.clone_from(name);
+        }
+        if let Some(emoji) = emoji {
+            s.emoji.clone_from(emoji);
         }
         if let Some(kind) = kind {
             s.kind = kind.as_str().to_owned();
@@ -93,7 +97,8 @@ fn upsert(
     }
     let rec = SectionRecord {
         id: id.to_owned(),
-        name: name.unwrap_or_default().to_owned(),
+        name: name.clone().unwrap_or_default(),
+        emoji: emoji.clone().unwrap_or_default(),
         kind: kind.map_or("standard", SectionKind::as_str).to_owned(),
         next_id: None,
         channel_ids: Vec::new(),
@@ -113,7 +118,11 @@ pub(crate) fn on_sort_pref<S>(
     }
     let value = value.as_str()?;
     let sort = Sort::from_pref(value);
-    let old = std::mem::replace(&mut ctx.model.lock().unwrap().layout.sort, sort);
+    let old = {
+        let mut m = ctx.model.lock().unwrap();
+        m.sort_gen += 1;
+        std::mem::replace(&mut m.layout.sort, sort)
+    };
     let stored = ctx.store.lock().unwrap().set_pref(SORT_PREF, value);
     Some(stored.map(|()| old != sort).map_err(SyncError::from))
 }

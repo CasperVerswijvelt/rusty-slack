@@ -134,7 +134,13 @@ pub trait SlackSource: Send + Sync {
     fn create_section(&self, _name: &str) -> impl Future<Output = Result<String>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
-    fn rename_section(&self, _id: &str, _name: &str) -> impl Future<Output = Result<()>> + Send {
+    /// `users.channelSections.set`: `emoji` is the section's current one, sent back.
+    fn rename_section(
+        &self,
+        _id: &str,
+        _name: &str,
+        _emoji: &str,
+    ) -> impl Future<Output = Result<()>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
     fn delete_section(&self, _id: &str) -> impl Future<Output = Result<()>> + Send {
@@ -394,8 +400,13 @@ impl SlackSource for Client {
     fn create_section(&self, name: &str) -> impl Future<Output = Result<String>> + Send {
         Client::create_section(self, name)
     }
-    fn rename_section(&self, id: &str, name: &str) -> impl Future<Output = Result<()>> + Send {
-        Client::rename_section(self, id, name)
+    fn rename_section(
+        &self,
+        id: &str,
+        name: &str,
+        emoji: &str,
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::rename_section(self, id, name, emoji)
     }
     fn delete_section(&self, id: &str) -> impl Future<Output = Result<()>> + Send {
         Client::delete_section(self, id)
@@ -625,8 +636,8 @@ impl SlackSource for SessionClient {
     async fn create_section(&self, name: &str) -> Result<String> {
         self.client().create_section(name).await
     }
-    async fn rename_section(&self, id: &str, name: &str) -> Result<()> {
-        self.client().rename_section(id, name).await
+    async fn rename_section(&self, id: &str, name: &str, emoji: &str) -> Result<()> {
+        self.client().rename_section(id, name, emoji).await
     }
     async fn delete_section(&self, id: &str) -> Result<()> {
         self.client().delete_section(id).await

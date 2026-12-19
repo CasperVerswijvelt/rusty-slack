@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 
 use crate::client::Client;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::types::{ActivityEntry, ActivityPage, Message, ThreadsView, messages_at};
 
 /// `messages.list` refuses more channels per call (`too_many_channels`).
@@ -82,6 +82,7 @@ impl Client {
         ids: &[(String, Vec<String>)],
     ) -> Result<HashMap<String, Vec<Message>>> {
         let mut found: HashMap<String, Vec<Message>> = HashMap::new();
+        let mut failed = None;
         for chunk in ids.chunks(MESSAGES_LIST_CHANNELS) {
             let message_ids: Vec<_> = chunk
                 .iter()
@@ -92,13 +93,24 @@ impl Client {
                 ("message_ids", message_ids.as_str()),
                 ("org_wide_aware", "true"),
             ];
-            let reply: Value = self.call("messages.list", &params).await?;
+            let reply: Value = match self.call("messages.list", &params).await {
+                Ok(reply) => reply,
+                Err(e @ Error::InvalidAuth) => return Err(e),
+                Err(e) => {
+                    failed = Some(e);
+                    continue;
+                }
+            };
             let data = reply.get("messages_data").and_then(Value::as_object);
             for (channel, entry) in data.into_iter().flatten() {
                 let messages = messages_at(entry, "messages");
                 found.entry(channel.clone()).or_default().extend(messages);
             }
         }
-        Ok(found)
+        // Chunks that loaded are kept; the error only when none did.
+        match failed {
+            Some(e) if found.is_empty() => Err(e),
+            _ => Ok(found),
+        }
     }
 }

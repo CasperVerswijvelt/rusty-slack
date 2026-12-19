@@ -539,6 +539,82 @@ async fn undo_mark_all_read_restores_cursors() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn second_mark_all_after_window_undo_restores_only_new_batch() {
+    let r = start().await;
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    // Every mark is sent and the undo window is over.
+    tokio::time::sleep(Duration::from_secs(15)).await;
+    let t4 = "1700000400.000000";
+    r.gw.send(GatewayEvent::Event(Event::Message {
+        channel: "C3".into(),
+        message: msg(t4, "U1"),
+    }))
+    .unwrap();
+    r.until(|v| unread_ids(v) == ["C3"]).await;
+    let sent = r.marks().len();
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    r.settle().await;
+    r.send(Command::UndoMarkAllRead);
+    let v = r.until(|v| unread_ids(v) == ["C3"]).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(unread_ids(&r.core.view()), ["C3"]);
+    assert_eq!(unread_ids(&v), ["C3"]);
+    // Only C3 is marked, then marked back; the first batch stays read on Slack.
+    assert_eq!(
+        r.marks()[sent..],
+        [("C3".into(), t4.into()), ("C3".into(), T3.into())]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn mark_unread_during_mark_all_drain_stays_unread() {
+    let r = start().await;
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    // C1 is sent at once; D1 waits its turn (2.4 s).
+    r.send(Command::MarkUnread {
+        channel: "D1".into(),
+        ts: T3.into(),
+    });
+    r.until(|v| row(v, "D1").unread).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert!(row(&r.core.view(), "D1").unread);
+    let d1: Vec<String> = r
+        .marks()
+        .into_iter()
+        .filter(|m| m.0 == "D1")
+        .map(|m| m.1)
+        .collect();
+    assert_eq!(d1, [ts_before(T3)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn new_mark_all_cancels_undo_remarks() {
+    let r = start().await;
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let sent = r.marks().len();
+    // Marks C1 back to T1 now, D1 back to T2 1.2 s later.
+    r.send(Command::UndoMarkAllRead);
+    r.until(|v| unread_ids(v) == ["C1", "C2", "D1"]).await;
+    r.settle().await;
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let after = r.marks()[sent..].to_vec();
+    assert!(
+        !after.contains(&("D1".into(), T2.into())),
+        "the undo's marks back stop: {after:?}"
+    );
+    // The new batch's marks are the last word on Slack.
+    assert_eq!(after.last(), Some(&("D1".into(), T3.into())));
+    assert!(unread_ids(&r.core.view()).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
 async fn refresh_during_sync_runs_again_with_refetch() {
     let r = start().await;
     r.open("C1").await;

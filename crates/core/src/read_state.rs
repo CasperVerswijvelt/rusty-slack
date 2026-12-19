@@ -21,11 +21,11 @@ pub(crate) struct ReadMarks {
     /// Conversations marked unread, by the cursor sent: seeing their newest message does not
     /// mark them read until they are opened again (or Esc).
     pub held: HashMap<String, String>,
-    /// The last mark all read, while it can be undone.
+    /// The marks of mark all read still to send, and the last batch while it can be undone.
     pub all: Option<MarkAll>,
-    /// Counts mark-all batches: a drain of an undone batch stops.
+    /// Counts mark all reads and their undos: an undo's marks back stop at a newer one.
     pub batch: u64,
-    /// A drain of the current batch runs.
+    /// A drain of the queued marks runs.
     pub draining: bool,
 }
 
@@ -45,6 +45,8 @@ pub(crate) struct MarkAllEntry {
     /// The cursor after the local mark: put back only while it is still there.
     pub after: Option<String>,
     pub state: MarkState,
+    /// In the last batch, within its undo window.
+    pub undoable: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +91,11 @@ impl Model {
         if self.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
             self.pending_mark = None;
         }
+        // A queued mark all read would mark it read again.
+        if let Some(all) = &mut self.reads.all {
+            all.entries
+                .retain(|e| e.channel != channel || e.state != MarkState::Queued);
+        }
         Some(UnreadUndo {
             cursor,
             before,
@@ -126,9 +133,9 @@ impl Model {
         self.reads.held.get(channel).is_some_and(|c| c == ts)
     }
 
-    /// Marks every unread conversation read at once (D11) and queues their marks. Returns
-    /// how many it marked.
-    pub fn mark_all(&mut self) -> usize {
+    /// Marks every unread conversation read at once (D11) and queues their marks. A batch
+    /// older than `window` can no longer be undone. Returns how many it marked.
+    pub fn mark_all(&mut self, window: std::time::Duration) -> usize {
         let ids: Vec<(String, String)> = self
             .convs
             .iter()
@@ -155,24 +162,28 @@ impl Model {
                 before,
                 after,
                 state: MarkState::Queued,
+                undoable: true,
             });
         }
         let n = entries.len();
         if n == 0 {
             return 0;
         }
-        let since = Instant::now();
-        match &mut self.reads.all {
-            Some(all) => {
-                all.entries.extend(entries);
-                all.since = since;
-            }
-            None => {
-                self.reads.batch += 1;
-                self.reads.draining = false;
-                self.reads.all = Some(MarkAll { entries, since });
+        self.reads.batch += 1;
+        let all = self.reads.all.get_or_insert_with(|| MarkAll {
+            entries: Vec::new(),
+            since: Instant::now(),
+        });
+        if all.since.elapsed() > window {
+            // The old batch: only its marks still to send stay, and no undo covers them.
+            all.entries
+                .retain(|e| matches!(e.state, MarkState::Queued | MarkState::InFlight));
+            for e in &mut all.entries {
+                e.undoable = false;
             }
         }
+        all.entries.extend(entries);
+        all.since = Instant::now();
         n
     }
 
@@ -189,18 +200,21 @@ impl Model {
         true
     }
 
-    /// Ends the last mark all read within `window`: every entry not failed goes back to its
-    /// old state. `None` when there is nothing to undo.
+    /// Ends the last mark all read within `window`: every entry of its batch not failed goes
+    /// back to its old state and leaves the queue. `None` when there is nothing to undo.
     pub fn undo_mark_all(&mut self, window: std::time::Duration) -> Option<MarkAllUndo> {
-        let all = self.reads.all.take()?;
-        self.reads.batch += 1;
-        self.reads.draining = false;
-        if all.since.elapsed() > window {
+        let all = self.reads.all.as_mut()?;
+        if all.since.elapsed() > window || !all.entries.iter().any(|e| e.undoable) {
             return None;
         }
+        let (undone, left): (Vec<_>, _) = std::mem::take(&mut all.entries)
+            .into_iter()
+            .partition(|e| e.undoable);
+        all.entries = left;
+        self.reads.batch += 1;
         let mut remark = Vec::new();
         let mut restored = Vec::new();
-        for e in &all.entries {
+        for e in &undone {
             if e.state == MarkState::Failed || !self.restore_entry(e) {
                 continue;
             }

@@ -11,15 +11,15 @@ impl Store {
         tx.execute("DELETE FROM section_channels", [])?;
         {
             let mut sec = tx.prepare(
-                "INSERT OR REPLACE INTO sections (id, name, kind, next_id, position)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT OR REPLACE INTO sections (id, name, emoji, kind, next_id, position)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             )?;
             let mut chan = tx.prepare(
                 "INSERT OR IGNORE INTO section_channels (section_id, channel_id, position)
                  VALUES (?1, ?2, ?3)",
             )?;
             for (i, s) in sections.iter().enumerate() {
-                sec.execute(params![s.id, s.name, s.kind, s.next_id, i as i64])?;
+                sec.execute(params![s.id, s.name, s.emoji, s.kind, s.next_id, i as i64])?;
                 for (j, c) in s.channel_ids.iter().enumerate() {
                     chan.execute(params![s.id, c, j as i64])?;
                 }
@@ -33,14 +33,15 @@ impl Store {
     pub fn sections(&self) -> Result<Vec<SectionRecord>> {
         let mut st = self
             .conn
-            .prepare("SELECT id, name, kind, next_id FROM sections ORDER BY position")?;
+            .prepare("SELECT id, name, emoji, kind, next_id FROM sections ORDER BY position")?;
         let mut sections: Vec<SectionRecord> = st
             .query_map([], |r| {
                 Ok(SectionRecord {
                     id: r.get(0)?,
                     name: r.get(1)?,
-                    kind: r.get(2)?,
-                    next_id: r.get(3)?,
+                    emoji: r.get(2)?,
+                    kind: r.get(3)?,
+                    next_id: r.get(4)?,
                     channel_ids: Vec::new(),
                 })
             })?

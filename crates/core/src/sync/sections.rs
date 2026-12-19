@@ -48,36 +48,75 @@ fn record(s: ChannelSection) -> SectionRecord {
         kind: s.kind.as_str().to_owned(),
         id: s.id,
         name: s.name,
+        emoji: s.emoji,
         next_id: s.next_id,
         channel_ids: s.channel_ids,
     }
 }
 
 /// Stores a fetched section list and the boot's sort pref. A failed or empty list keeps the
-/// cached sections (fallback mode when there are none); no sort pref keeps the cached one.
+/// cached sections (fallback mode when there are none); no sort pref, or a sort change since
+/// the sync began (`sort_gen`), keeps the current one. Sections still being created stay.
 pub(super) fn apply<S: SlackSource>(
     ctx: &Ctx<S>,
     sections: slack_api::Result<Vec<SectionRecord>>,
     channel_sort: Option<&str>,
+    sort_gen: u64,
 ) -> Result<(), SyncError> {
-    let sections = sections.ok().filter(|s| !s.is_empty());
-    {
-        let store = ctx.store.lock().unwrap();
-        if let Some(list) = &sections {
-            store.replace_sections(list)?;
+    let mut sections = sections.ok().filter(|s| !s.is_empty());
+    let (sort, collapsed) = {
+        let mut m = ctx.model.lock().unwrap();
+        let sort = channel_sort.filter(|_| m.sort_gen == sort_gen);
+        if let Some(sort) = sort {
+            m.layout.sort = Sort::from_pref(sort);
         }
-        if let Some(sort) = channel_sort {
-            store.set_pref(SORT_PREF, sort)?;
+        let mut collapsed = Vec::new();
+        if let Some(list) = &mut sections {
+            keep_pending(m.layout.sections.as_deref(), list);
+            // Collapsed in fallback mode under a built-in's kind: now under its id.
+            for kind in [CHANNELS, DIRECT_MESSAGES] {
+                if let Some(id) = builtin(list, kind)
+                    && m.layout.collapsed.remove(kind)
+                {
+                    m.layout.collapsed.insert(id.to_owned());
+                    collapsed.push((kind, id.to_owned()));
+                }
+            }
+            m.layout.sections = Some(list.clone());
         }
+        (sort, collapsed)
+    };
+    let store = ctx.store.lock().unwrap();
+    if let Some(list) = &sections {
+        store.replace_sections(list)?;
     }
-    let mut m = ctx.model.lock().unwrap();
-    if let Some(list) = sections {
-        m.layout.sections = Some(list);
+    if let Some(sort) = sort {
+        store.set_pref(SORT_PREF, sort)?;
     }
-    if let Some(sort) = channel_sort {
-        m.layout.sort = Sort::from_pref(sort);
+    for (kind, id) in collapsed {
+        store.set_collapsed(kind, false)?;
+        store.set_collapsed(&id, true)?;
     }
     Ok(())
+}
+
+/// The sections of `old` still waiting for their id go into the fetched `list`, with their
+/// channels, so the create's answer still finds them.
+fn keep_pending(old: Option<&[SectionRecord]>, list: &mut Vec<SectionRecord>) {
+    for p in old.unwrap_or_default() {
+        if !p.id.starts_with(PENDING) {
+            continue;
+        }
+        let channels = builtin(list, CHANNELS).map(str::to_owned);
+        let rec = SectionRecord {
+            channel_ids: Vec::new(),
+            ..p.clone()
+        };
+        insert_section(list, rec, channels.as_deref());
+        for c in &p.channel_ids {
+            place(list, c, &p.id);
+        }
+    }
 }
 
 /// Wire types of the sections commands treat specially.
@@ -244,6 +283,21 @@ fn persist<S>(ctx: &Ctx<S>) {
     }
 }
 
+/// A refused section write: `revert` puts back what it changed where nothing newer did, the
+/// list is stored, then a dead session signs out or `text` shows.
+fn failed<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    e: slack_api::Error,
+    text: &str,
+    revert: impl FnOnce(&mut Vec<SectionRecord>),
+) {
+    if let Some(list) = ctx.model.lock().unwrap().layout.sections.as_mut() {
+        revert(list);
+    }
+    persist(ctx);
+    ctx.write_failed(e, Some(text));
+}
+
 /// [`crate::Command::MoveToSection`]: `channel` into `section`, out of the one it shows in.
 pub(crate) fn move_to<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
@@ -335,19 +389,15 @@ async fn send_move<S: SlackSource + 'static>(
         .into_iter()
         .map(|f| (f, vec![channel.clone()]))
         .collect();
-    if ctx.source.move_channels(&insert, &remove).await.is_ok() {
+    let Err(e) = ctx.source.move_channels(&insert, &remove).await else {
         return;
-    }
-    {
-        let mut m = ctx.model.lock().unwrap();
-        if let Some(list) = m.layout.sections.as_mut()
-            && listing(list, &channel) == [to]
-        {
+    };
+    let text = format!("Couldn't {verb} {label}. Try again.");
+    failed(ctx, e, &text, |list| {
+        if listing(list, &channel) == [to] {
             restore(list, &channel, &before);
         }
-    }
-    persist(ctx);
-    ctx.toast(format!("Couldn't {verb} {label}. Try again."), None);
+    });
 }
 
 /// [`crate::Command::CreateSection`]: shown at once before Channels under a pending id, then
@@ -375,6 +425,7 @@ pub(crate) fn create<S: SlackSource + 'static>(
         let rec = SectionRecord {
             id: pending.clone(),
             name: name.clone(),
+            emoji: String::new(),
             kind: CUSTOM.into(),
             next_id: None,
             channel_ids: Vec::new(),
@@ -390,32 +441,24 @@ pub(crate) fn create<S: SlackSource + 'static>(
     ctx.publish();
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        let created = ctx.source.create_section(&name).await;
-        let id = {
-            let mut m = ctx.model.lock().unwrap();
-            let Some(list) = m.layout.sections.as_mut() else {
-                return;
-            };
-            match created {
-                Ok(id) => {
-                    settle_pending(list, &pending, &id);
-                    Some(id)
-                }
-                Err(_) => {
+        let id = match ctx.source.create_section(&name).await {
+            Ok(id) => id,
+            Err(e) => {
+                let text = "Couldn't create the section. Try again.";
+                return failed(&ctx, e, text, |list| {
                     remove_section(list, &pending);
                     if let Some((channel, _, before, _)) = &moved
                         && listing(list, channel).is_empty()
                     {
                         restore(list, channel, before);
                     }
-                    None
-                }
+                });
             }
         };
+        if let Some(list) = ctx.model.lock().unwrap().layout.sections.as_mut() {
+            settle_pending(list, &pending, &id);
+        }
         persist(&ctx);
-        let Some(id) = id else {
-            return ctx.toast("Couldn't create the section. Try again.", None);
-        };
         ctx.publish();
         if let Some((channel, from, before, label)) = moved {
             send_move(&ctx, channel, id, from, before, &label, "move").await;
@@ -453,7 +496,7 @@ fn custom(list: &[SectionRecord], id: &str) -> bool {
 /// [`crate::Command::RenameSection`]: custom sections only.
 pub(crate) fn rename<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, name: String) {
     let name = name.trim().to_owned();
-    let old = {
+    let (old, emoji) = {
         let mut m = ctx.model.lock().unwrap();
         let Some(list) = m.layout.sections.as_mut().filter(|l| custom(l, &id)) else {
             return;
@@ -462,28 +505,23 @@ pub(crate) fn rename<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, na
         if name.is_empty() || s.name == name {
             return;
         }
-        std::mem::replace(&mut s.name, name.clone())
+        (
+            std::mem::replace(&mut s.name, name.clone()),
+            s.emoji.clone(),
+        )
     };
     persist(ctx);
     ctx.publish();
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        if ctx.source.rename_section(&id, &name).await.is_ok() {
+        let Err(e) = ctx.source.rename_section(&id, &name, &emoji).await else {
             return;
-        }
-        {
-            let mut m = ctx.model.lock().unwrap();
-            if let Some(s) = m
-                .layout
-                .sections
-                .as_mut()
-                .and_then(|l| l.iter_mut().find(|s| s.id == id && s.name == name))
-            {
+        };
+        failed(&ctx, e, "Couldn't rename the section. Try again.", |list| {
+            if let Some(s) = list.iter_mut().find(|s| s.id == id && s.name == name) {
                 s.name = old;
             }
-        }
-        persist(&ctx);
-        ctx.toast("Couldn't rename the section. Try again.", None);
+        });
     });
 }
 
@@ -501,19 +539,14 @@ pub(crate) fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
     ctx.publish();
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        if ctx.source.delete_section(&id).await.is_ok() {
+        let Err(e) = ctx.source.delete_section(&id).await else {
             return;
-        }
-        {
-            let mut m = ctx.model.lock().unwrap();
-            if let Some(list) = m.layout.sections.as_mut()
-                && !list.iter().any(|s| s.id == id)
-            {
+        };
+        failed(&ctx, e, "Couldn't delete the section. Try again.", |list| {
+            if !list.iter().any(|s| s.id == id) {
                 put_back(list, removed);
             }
-        }
-        persist(&ctx);
-        ctx.toast("Couldn't delete the section. Try again.", None);
+        });
     });
 }
 
@@ -568,7 +601,11 @@ fn collapse<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, ids: &[String], collaps
 
 /// [`crate::Command::SetSort`]: the `channel_sort` pref (D3). Works in fallback mode too.
 pub(crate) fn set_sort<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, sort: Sort) {
-    let old = std::mem::replace(&mut ctx.model.lock().unwrap().layout.sort, sort);
+    let old = {
+        let mut m = ctx.model.lock().unwrap();
+        m.sort_gen += 1;
+        std::mem::replace(&mut m.layout.sort, sort)
+    };
     if old == sort {
         return;
     }
@@ -576,9 +613,9 @@ pub(crate) fn set_sort<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, sort: Sort) 
     ctx.publish();
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        if ctx.source.prefs_set(SORT_PREF, sort.pref()).await.is_ok() {
+        let Err(e) = ctx.source.prefs_set(SORT_PREF, sort.pref()).await else {
             return;
-        }
+        };
         let back = {
             let mut m = ctx.model.lock().unwrap();
             let ours = m.layout.sort == sort;
@@ -590,6 +627,6 @@ pub(crate) fn set_sort<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, sort: Sort) 
         if back {
             let _ = ctx.store.lock().unwrap().set_pref(SORT_PREF, old.pref());
         }
-        ctx.toast("Couldn't change the sort. Try again.", None);
+        ctx.write_failed(e, Some("Couldn't change the sort. Try again."));
     });
 }

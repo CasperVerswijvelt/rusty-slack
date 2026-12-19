@@ -58,10 +58,7 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
                 l.echo = None;
             }
             drop(m);
-            return match e {
-                slack_api::Error::InvalidAuth => ctx.fail(e.into()),
-                _ => ctx.publish(),
-            };
+            return ctx.write_failed(e, None);
         }
     };
     let key = composer_key(&channel, thread_ts.as_deref());

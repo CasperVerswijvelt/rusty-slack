@@ -8,7 +8,7 @@ use slack_api::{
 };
 use slack_core::*;
 use slack_store::{Store, WorkspaceRecord};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -21,7 +21,7 @@ type Pairs = Vec<(String, Vec<String>)>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Call {
     Create(String),
-    Rename(String, String),
+    Rename(String, String, String),
     Delete(String),
     Move { insert: Pairs, remove: Pairs },
     Pref(String, String),
@@ -32,6 +32,13 @@ struct Fake {
     no_sections: bool,
     /// Every write fails.
     fail: Arc<AtomicBool>,
+    /// Writes fail with a dead session instead.
+    auth_dead: bool,
+    /// `channel_sort` in every boot.
+    channel_sort: Option<String>,
+    boots: AtomicUsize,
+    /// When set, every boot after the first waits for a permit.
+    boot_gate: Arc<Mutex<Option<Arc<Semaphore>>>>,
     /// When set, every write waits for a permit before it answers.
     gate: Option<Arc<Semaphore>>,
     calls: Arc<Mutex<Vec<Call>>>,
@@ -43,6 +50,9 @@ impl Fake {
         self.calls.lock().unwrap().push(c);
         if let Some(g) = &self.gate {
             g.acquire().await.unwrap().forget();
+        }
+        if self.fail.load(Ordering::SeqCst) && self.auth_dead {
+            return Err(slack_api::Error::InvalidAuth);
         }
         if self.fail.load(Ordering::SeqCst) {
             return Err(slack_api::Error::Slack {
@@ -119,6 +129,12 @@ impl SlackSource for Fake {
         })
     }
     async fn user_boot(&self) -> slack_api::Result<UserBoot> {
+        if self.boots.fetch_add(1, Ordering::SeqCst) > 0 {
+            let gate = self.boot_gate.lock().unwrap().clone();
+            if let Some(g) = gate {
+                g.acquire().await.unwrap().forget();
+            }
+        }
         Ok(UserBoot {
             self_user: user(ME),
             team: Team {
@@ -137,7 +153,7 @@ impl SlackSource for Fake {
             mpims: vec![],
             is_open: vec!["D1".into()],
             muted: Default::default(),
-            channel_sort: None,
+            channel_sort: self.channel_sort.clone(),
         })
     }
     async fn counts(&self) -> slack_api::Result<Counts> {
@@ -214,13 +230,16 @@ impl SlackSource for Fake {
         Ok(SectionsPage {
             sections: vec![
                 api_sec("LST", "", ApiSectionKind::Stars, Some("LPR"), &["C1", "D1"]),
-                api_sec(
-                    "LPR",
-                    "Projects",
-                    ApiSectionKind::Standard,
-                    Some("LCH"),
-                    &["C2"],
-                ),
+                ChannelSection {
+                    emoji: "rocket".into(),
+                    ..api_sec(
+                        "LPR",
+                        "Projects",
+                        ApiSectionKind::Standard,
+                        Some("LCH"),
+                        &["C2"],
+                    )
+                },
                 api_sec("LCH", "", ApiSectionKind::Channels, Some("LDM"), &[]),
                 api_sec("LDM", "", ApiSectionKind::DirectMessages, None, &[]),
             ],
@@ -231,8 +250,9 @@ impl SlackSource for Fake {
         self.write(Call::Create(name.into())).await?;
         Ok("LNEW".into())
     }
-    async fn rename_section(&self, id: &str, name: &str) -> slack_api::Result<()> {
-        self.write(Call::Rename(id.into(), name.into())).await
+    async fn rename_section(&self, id: &str, name: &str, emoji: &str) -> slack_api::Result<()> {
+        self.write(Call::Rename(id.into(), name.into(), emoji.into()))
+            .await
     }
     async fn delete_section(&self, id: &str) -> slack_api::Result<()> {
         self.write(Call::Delete(id.into())).await
@@ -261,6 +281,10 @@ fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
     let f = Fake {
         no_sections: false,
         fail: Arc::default(),
+        auth_dead: false,
+        channel_sort: None,
+        boots: AtomicUsize::new(0),
+        boot_gate: Arc::default(),
         gate: None,
         calls: Arc::default(),
         realtime: Mutex::new(Some(Realtime::from_channel(rx))),
@@ -532,7 +556,96 @@ async fn rename_section_failure_restores_name() {
         v.toast.as_ref().unwrap().text,
         "Couldn't rename the section. Try again."
     );
-    assert_eq!(r.calls(), [Call::Rename("LPR".into(), "Ops".into())]);
+    assert_eq!(
+        r.calls(),
+        [Call::Rename("LPR".into(), "Ops".into(), "rocket".into())]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn rename_keeps_section_emoji() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.send(Command::RenameSection {
+        id: "LPR".into(),
+        name: "Ops".into(),
+    });
+    r.until(|v| titles(v).contains(&"Ops")).await;
+    // An emoji set elsewhere arrives by event.
+    r.event(Event::SectionUpserted {
+        id: "LPR".into(),
+        name: None,
+        emoji: Some("fire".into()),
+        kind: None,
+        next_id: None,
+        last_update: None,
+    });
+    r.settle().await;
+    r.send(Command::RenameSection {
+        id: "LPR".into(),
+        name: "Work".into(),
+    });
+    r.until(|v| titles(v).contains(&"Work")).await;
+    r.settle().await;
+    assert_eq!(
+        r.calls(),
+        [
+            Call::Rename("LPR".into(), "Ops".into(), "rocket".into()),
+            Call::Rename("LPR".into(), "Work".into(), "fire".into()),
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn section_write_with_invalid_auth_signs_out() {
+    let (mut f, gw) = fake();
+    f.auth_dead = true;
+    f.fail.store(true, Ordering::SeqCst);
+    let r = start(f, gw).await;
+    r.send(Command::DeleteSection { id: "LPR".into() });
+    let v = r
+        .until(|v| v.status == Status::SignedOut { by_user: false })
+        .await;
+    assert_eq!(v.toast, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn sync_keeps_pending_section() {
+    let (mut f, gw) = fake();
+    let gate = Arc::new(Semaphore::new(0));
+    f.gate = Some(gate.clone());
+    let r = start(f, gw).await;
+    r.send(Command::CreateSection {
+        name: "Later".into(),
+        with_channel: Some("C3".into()),
+    });
+    r.until(|v| titles(v).contains(&"Later")).await;
+    // A sync while Slack has not answered the create yet.
+    r.send(Command::Refresh);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let v = r.core.view();
+    assert_eq!(titles(&v), ["Starred", "Projects", "Later"]);
+    gate.add_permits(2);
+    r.until(|v| section_of(v, "C3").as_deref() == Some("LNEW"))
+        .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn boot_sort_does_not_override_newer_set_sort() {
+    let (mut f, gw) = fake();
+    f.channel_sort = Some("default".into());
+    let boot_gate = f.boot_gate.clone();
+    let r = start(f, gw).await;
+    let gate = Arc::new(Semaphore::new(0));
+    *boot_gate.lock().unwrap() = Some(gate.clone());
+    // A sync starts and waits in its boot; the user picks a sort meanwhile.
+    r.send(Command::Refresh);
+    r.settle().await;
+    r.send(Command::SetSort(Sort::Recent));
+    r.until(|v| v.sort == Sort::Recent).await;
+    gate.add_permits(1);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(r.core.view().sort, Sort::Recent);
 }
 
 #[tokio::test(start_paused = true)]

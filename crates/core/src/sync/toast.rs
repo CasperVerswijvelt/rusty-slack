@@ -65,4 +65,14 @@ impl<S: SlackSource + 'static> Ctx<S> {
             }
         });
     }
+
+    /// A failed write: a dead session signs out, anything else shows `text` (or only
+    /// publishes without one).
+    pub(crate) fn write_failed(self: &Arc<Self>, e: slack_api::Error, text: Option<&str>) {
+        match (e, text) {
+            (e @ slack_api::Error::InvalidAuth, _) => self.fail(e.into()),
+            (_, Some(text)) => self.toast(text, None),
+            (_, None) => self.publish(),
+        }
+    }
 }

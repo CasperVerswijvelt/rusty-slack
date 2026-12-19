@@ -658,9 +658,9 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     }
     // Off the critical path: the sidebar does not wait for it, a failed sync does not drop it.
     tokio::spawn(refresh_emoji(ctx.clone()));
-    let (mute_gen, hidden_gen) = {
+    let (mute_gen, hidden_gen, sort_gen) = {
         let m = ctx.model.lock().unwrap();
-        (m.mute_gen, m.hidden_gen)
+        (m.mute_gen, m.hidden_gen, m.sort_gen)
     };
     // Sections load alongside; their failure never fails the sync.
     let (boot_counts, sections) = tokio::join!(
@@ -720,7 +720,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     if let Some(ids) = muted {
         ctx.store.lock().unwrap().replace_muted(&ids)?;
     }
-    super::sections::apply(ctx, sections, boot.channel_sort.as_deref())?;
+    super::sections::apply(ctx, sections, boot.channel_sort.as_deref(), sort_gen)?;
     presence::subscribe(ctx);
     ctx.add_users(vec![me])?;
     let missing = ctx.known_users(peers)?;

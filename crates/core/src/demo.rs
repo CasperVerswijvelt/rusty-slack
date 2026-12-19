@@ -1195,7 +1195,7 @@ impl SlackSource for DemoSource {
     async fn create_section(&self, name: &str) -> slack_api::Result<String> {
         Ok(self.sections.create(name))
     }
-    async fn rename_section(&self, id: &str, name: &str) -> slack_api::Result<()> {
+    async fn rename_section(&self, id: &str, name: &str, _: &str) -> slack_api::Result<()> {
         self.sections.rename(id, name);
         Ok(())
     }

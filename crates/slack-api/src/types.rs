@@ -131,13 +131,22 @@ pub struct Counts {
     pub threads: ThreadCounts,
 }
 
-/// `client.counts` `threads`: unread state of followed threads.
+/// `client.counts` `threads`: unread state of followed threads. Read leniently: an odd
+/// shape gives no unreads rather than failing the counts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(from = "serde_json::Value")]
 pub struct ThreadCounts {
-    #[serde(default, deserialize_with = "nullable")]
     pub has_unreads: bool,
-    #[serde(default, deserialize_with = "nullable")]
     pub mention_count: u32,
+}
+
+impl From<serde_json::Value> for ThreadCounts {
+    fn from(v: serde_json::Value) -> Self {
+        Self {
+            has_unreads: value::bool_at(&v, "has_unreads"),
+            mention_count: value::count_at(&v, "mention_count"),
+        }
+    }
 }
 
 impl Counts {

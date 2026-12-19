@@ -1,7 +1,7 @@
 //! Schema and version. Bump `VERSION` on any change: the cache is disposable and is reset,
 //! all but [`DRAFTS_SQL`].
 
-pub const VERSION: i32 = 10;
+pub const VERSION: i32 = 11;
 
 /// The one table a version change keeps: drafts are user-authored (docs/decisions.md). Runs on
 /// every open. Any change to this table needs a real migration, never a drop.
@@ -74,6 +74,7 @@ CREATE TABLE recents (
 CREATE TABLE sections (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
+    emoji TEXT NOT NULL,
     kind TEXT NOT NULL,
     next_id TEXT,
     position INTEGER NOT NULL

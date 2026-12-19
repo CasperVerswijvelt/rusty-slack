@@ -291,7 +291,7 @@ fn old_schema_cache_resets() {
     let v: i32 = c
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 10);
+    assert_eq!(v, 11);
     drop(c);
     let _ = std::fs::remove_file(&path);
 }
@@ -679,6 +679,7 @@ fn section(id: &str, kind: &str, next: Option<&str>, channels: &[&str]) -> Secti
     SectionRecord {
         id: id.into(),
         name: format!("name {id}"),
+        emoji: format!("e{id}"),
         kind: kind.into(),
         next_id: next.map(Into::into),
         channel_ids: channels.iter().map(|c| c.to_string()).collect(),

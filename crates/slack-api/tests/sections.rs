@@ -139,7 +139,7 @@ async fn rename_section_uses_set_with_name_and_emoji() {
         .await;
 
     client(&server)
-        .rename_section("L0PROJECTS", "Work")
+        .rename_section("L0PROJECTS", "Work", "rocket")
         .await
         .unwrap();
     let sent = requests(&server, "users.channelSections.set").await;
@@ -148,7 +148,7 @@ async fn rename_section_uses_set_with_name_and_emoji() {
         [
             ("channel_section_id".to_owned(), "L0PROJECTS".to_owned()),
             ("name".to_owned(), "Work".to_owned()),
-            ("emoji".to_owned(), String::new())
+            ("emoji".to_owned(), "rocket".to_owned())
         ]
     );
 }

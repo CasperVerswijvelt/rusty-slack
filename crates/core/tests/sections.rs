@@ -60,6 +60,7 @@ fn sec(id: &str, kind: &str, next: Option<&str>, channels: &[&str]) -> SectionRe
     SectionRecord {
         id: id.into(),
         name,
+        emoji: String::new(),
         kind: kind.into(),
         next_id: next.map(Into::into),
         channel_ids: channels.iter().map(|c| c.to_string()).collect(),

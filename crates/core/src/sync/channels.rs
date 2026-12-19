@@ -11,7 +11,7 @@ use crate::nav::{NavDir, NavTarget, next_row};
 use crate::source::SlackSource;
 use slack_api::{ChannelInfo, Conversation, ConversationKind as Kind};
 use slack_store::{ConversationKind, ConversationRecord, UserRecord};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 /// Channels per `conversations.list` page (D14).
@@ -64,9 +64,12 @@ fn browse<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, query: String) {
     }
 }
 
-/// Up to [`BROWSE_PAGES`] pages of public channels. A failed page keeps the pages before it.
+/// Up to [`BROWSE_PAGES`] pages of public channels, until the cursor is empty or repeats;
+/// a channel listed twice keeps its first place. A failed page keeps the pages before it.
 async fn load_list<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     let mut all: Vec<ChannelInfo> = Vec::new();
+    let mut ids = HashSet::new();
+    let mut cursors = HashSet::new();
     let mut cursor: Option<String> = None;
     let mut failed = None;
     for _ in 0..BROWSE_PAGES {
@@ -76,8 +79,12 @@ async fn load_list<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
             .await
         {
             Ok(page) => {
-                all.extend(page.channels);
-                cursor = page.next_cursor;
+                all.extend(
+                    page.channels
+                        .into_iter()
+                        .filter(|c| ids.insert(c.id.clone())),
+                );
+                cursor = page.next_cursor.filter(|c| cursors.insert(c.clone()));
                 if cursor.is_none() {
                     break;
                 }
@@ -142,9 +149,9 @@ fn join<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
                 ctx.model.lock().unwrap().channels.query = None;
                 open_recorded(&ctx, id);
             }
-            Err(_) => {
-                let label = label(&ctx, &channel);
-                ctx.toast(format!("Couldn't join {label}. Try again."), None);
+            Err(e) => {
+                let text = format!("Couldn't join {}. Try again.", label(&ctx, &channel));
+                ctx.write_failed(e, Some(&text));
             }
         }
     });
@@ -258,13 +265,13 @@ fn leave<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
         }
         persist(&ctx);
         let name = format!("#{}", rec.name);
-        let text = match e {
+        let text = match &e {
             slack_api::Error::Slack { code } if code == "cant_leave_general" => {
                 format!("You can't leave {name}.")
             }
             _ => format!("Couldn't leave {name}. Try again."),
         };
-        ctx.toast(text, None);
+        ctx.write_failed(e, Some(&text));
     });
 }
 
@@ -311,6 +318,7 @@ fn create<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, name: String, private: bo
                 ctx.model.lock().unwrap().channels.create = None;
                 open_recorded(&ctx, id);
             }
+            Err(e @ slack_api::Error::InvalidAuth) => ctx.write_failed(e, None),
             Err(e) => {
                 ctx.model.lock().unwrap().channels.create = Some(CreateChannelState {
                     error: Some(create_error(e)),
@@ -397,8 +405,8 @@ fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>, text
     tokio::spawn(async move {
         let id = match ctx.source.open_conversation(&users).await {
             Ok(id) => id,
-            Err(_) => {
-                return ctx.toast("Couldn't open the conversation. Try again.", None);
+            Err(e) => {
+                return ctx.write_failed(e, Some("Couldn't open the conversation. Try again."));
             }
         };
         let known = {

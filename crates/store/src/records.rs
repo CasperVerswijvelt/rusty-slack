@@ -121,6 +121,8 @@ pub struct SectionRecord {
     pub id: String,
     /// Empty for built-in sections.
     pub name: String,
+    /// Bare emoji name, empty for none. Kept so a rename sends it back.
+    pub emoji: String,
     /// The wire `type`: `standard`, `channels`, `direct_messages`, `stars`, ...
     pub kind: String,
     /// The next section in the sidebar; `None` on the tail.

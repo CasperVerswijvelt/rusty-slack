@@ -32,9 +32,10 @@ impl Client {
         Ok(created.channel_section_id)
     }
 
-    /// `users.channelSections.set`. It clears omitted keys, so the emoji is sent empty.
-    pub async fn rename_section(&self, id: &str, name: &str) -> Result<()> {
-        let params = [("channel_section_id", id), ("name", name), ("emoji", "")];
+    /// `users.channelSections.set`. It clears omitted keys, so the section's `emoji` (bare
+    /// name, empty for none) is sent back.
+    pub async fn rename_section(&self, id: &str, name: &str, emoji: &str) -> Result<()> {
+        let params = [("channel_section_id", id), ("name", name), ("emoji", emoji)];
         self.call_ok("users.channelSections.set", &params).await
     }
 

@@ -260,10 +260,7 @@ fn send<S, F>(
             m.views.saved.set(&channel, &ts, before);
             m.views.touch();
         }
-        match e {
-            slack_api::Error::InvalidAuth => ctx.fail(e.into()),
-            _ => ctx.toast(text, None),
-        }
+        ctx.write_failed(e, Some(text));
         fill_bodies(&ctx);
     });
 }
