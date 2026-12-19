@@ -122,7 +122,7 @@ pub(crate) fn jump<S: SlackSource + 'static>(
         ts.clone()
     };
     drafts::opened(ctx, &channel);
-    let (req, fetch) = {
+    let (req, fetch, seq) = {
         let mut m = ctx.model.lock().unwrap();
         let in_sidebar = m.convs.iter().any(|c| c.id == channel);
         let visiting = match &m.window.visiting {
@@ -131,6 +131,7 @@ pub(crate) fn jump<S: SlackSource + 'static>(
         };
         m.scrolled_away(&channel);
         m.jump_seq += 1;
+        m.thread_seq += 1;
         m.open(channel.clone(), Vec::new(), false);
         m.thread = None;
         m.window = Window {
@@ -141,7 +142,11 @@ pub(crate) fn jump<S: SlackSource + 'static>(
             thread_highlight: reply.then(|| ts.clone()),
             visiting,
         };
-        (m.bump_history(&channel), m.begin_fetch(&channel, None))
+        (
+            m.bump_history(&channel),
+            m.begin_fetch(&channel, None),
+            m.thread_seq,
+        )
     };
     ctx.publish();
     tokio::spawn(load_window(
@@ -152,7 +157,7 @@ pub(crate) fn jump<S: SlackSource + 'static>(
         fetch,
     ));
     if reply {
-        tokio::spawn(open_thread(ctx.clone(), channel, anchor));
+        tokio::spawn(open_thread(ctx.clone(), channel, anchor, seq));
     }
 }
 
@@ -459,8 +464,12 @@ pub(crate) fn settle_channel(m: &mut Model) -> bool {
 }
 
 /// Clears the thread highlight unless thread (`channel`, `root`) is open and has the reply, once
-/// the thread's fetch ended. Returns whether it cleared.
-pub(crate) fn settle_thread(m: &mut Model, channel: &str, root: &str) -> bool {
+/// the thread's fetch ended. A fetch of an open that a newer one replaced settles nothing.
+/// Returns whether it cleared.
+pub(crate) fn settle_thread(m: &mut Model, channel: &str, root: &str, seq: u64) -> bool {
+    if m.thread_seq != seq {
+        return false;
+    }
     let Some(ts) = m.window.thread_highlight.as_ref() else {
         return false;
     };

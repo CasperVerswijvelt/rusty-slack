@@ -111,6 +111,8 @@ pub(crate) struct Model {
     pub search_seq: u64,
     /// Numbers jumps: a second jump to the same message starts its flash again.
     pub jump_seq: u64,
+    /// Numbers thread opens: a fetch that ends after a newer open leaves the highlight alone.
+    pub thread_seq: u64,
     /// History requests by conversation, bumped on open, refresh and jump: an answer to an
     /// earlier one is dropped (#5).
     pub history_gen: HashMap<String, u64>,

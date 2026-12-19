@@ -1153,13 +1153,15 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
             Command::OpenThread { channel, .. } if !ctx.has_conversation(&channel) => {}
             Command::OpenThread { channel, ts } => {
                 // Another thread than the open one has no reply to flash.
-                {
+                let seq = {
                     let mut m = ctx.model.lock().unwrap();
                     if !m.thread.as_ref().is_some_and(|t| t.is(&channel, &ts)) {
                         m.window.thread_highlight = None;
                     }
-                }
-                tokio::spawn(open_thread(ctx.clone(), channel, ts));
+                    m.thread_seq += 1;
+                    m.thread_seq
+                };
+                tokio::spawn(open_thread(ctx.clone(), channel, ts, seq));
             }
             Command::CloseThread => {
                 let mut m = ctx.model.lock().unwrap();
@@ -1948,6 +1950,7 @@ pub(crate) async fn open_thread<S: SlackSource + 'static>(
     ctx: Arc<Ctx<S>>,
     channel: String,
     ts: String,
+    seq: u64,
 ) {
     let cached = (|| -> Result<(), SyncError> {
         let msgs = ctx.store.lock().unwrap().thread_messages(&channel, &ts)?;
@@ -1965,7 +1968,7 @@ pub(crate) async fn open_thread<S: SlackSource + 'static>(
     ctx.publish();
     let fetched = fetch_thread(&ctx, &channel, &ts).await;
     // The reply of a jump that the thread lacks, or a thread that went away, flashes nothing.
-    window::settle_thread(&mut ctx.model.lock().unwrap(), &channel, &ts);
+    window::settle_thread(&mut ctx.model.lock().unwrap(), &channel, &ts, seq);
     match fetched {
         Ok(()) => ctx.publish(),
         Err(e) => ctx.fail(e),

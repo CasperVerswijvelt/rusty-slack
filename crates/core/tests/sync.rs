@@ -61,6 +61,10 @@ struct Fake {
     replies_calls: Arc<Mutex<Vec<String>>>,
     /// When set, `replies` waits for a permit.
     replies_gate: Option<Arc<Semaphore>>,
+    /// `replies` calls that reached the gate (or would have).
+    replies_started: Arc<AtomicUsize>,
+    /// Pages `replies` answers with before `threads`, in call order after the gate.
+    replies_once: Arc<Mutex<std::collections::VecDeque<HistoryPage>>>,
     /// Write calls as "method args", recorded before `write_gate`.
     writes: Arc<Mutex<Vec<String>>>,
     /// Write methods that fail with a Slack error.
@@ -289,8 +293,12 @@ impl SlackSource for Fake {
         limit: u32,
         cursor: Option<&str>,
     ) -> slack_api::Result<HistoryPage> {
+        self.replies_started.fetch_add(1, Ordering::SeqCst);
         if let Some(g) = &self.replies_gate {
             g.acquire().await.unwrap().forget();
+        }
+        if let Some(page) = self.replies_once.lock().unwrap().pop_front() {
+            return Ok(page);
         }
         self.replies_calls
             .lock()
@@ -523,6 +531,8 @@ fn fake(auth: AuthResult) -> Fake {
         endless_threads: false,
         replies_calls: Arc::default(),
         replies_gate: None,
+        replies_started: Arc::default(),
+        replies_once: Arc::default(),
         writes: Arc::default(),
         write_errors: Arc::default(),
         write_gate: None,
@@ -3937,6 +3947,91 @@ fn highlight_seen_clears_only_that_pane() {
     });
     let v = wait_for(&core, &rx, |v| v.highlight.is_none());
     assert_eq!(v.thread_highlight, None);
+}
+
+/// Waits until no publish comes for a moment: the spawned work ended.
+fn drain(rx: &Receiver<()>) {
+    while rx.recv_timeout(Duration::from_millis(100)).is_ok() {}
+}
+
+#[test]
+fn stale_thread_fetch_keeps_newer_jump_highlight() {
+    let gate = Arc::new(Semaphore::new(0));
+    let mut f = threaded_fake(true);
+    f.replies_gate = Some(gate.clone());
+    let started = f.replies_started.clone();
+    let (core, rx) = ready(f);
+
+    // Thread C opens, its fetch is slow.
+    core.send(Command::OpenThread {
+        channel: "C1".into(),
+        ts: ts_at(10),
+    });
+    while started.load(Ordering::SeqCst) < 1 {
+        std::thread::yield_now();
+    }
+    // A jump to a reply in thread A.
+    jump_to(&core, "C1", REPLY_TS, Some(&ts_at(50)));
+    wait_for(&core, &rx, |v| {
+        v.thread_highlight.as_deref() == Some(REPLY_TS)
+    });
+    while started.load(Ordering::SeqCst) < 2 {
+        std::thread::yield_now();
+    }
+    // C's fetch ends first.
+    gate.add_permits(1);
+    drain(&rx);
+    assert_eq!(core.view().thread_highlight.as_deref(), Some(REPLY_TS));
+    // A's fetch brings the reply.
+    gate.add_permits(1);
+    let v = wait_for(&core, &rx, |v| {
+        v.thread.as_ref().is_some_and(|t| t.rows.len() == 2)
+    });
+    assert_eq!(v.thread_highlight.as_deref(), Some(REPLY_TS));
+}
+
+#[test]
+fn second_jump_same_thread_keeps_highlight() {
+    const REPLY_2: &str = "1700003040.000100";
+    let gate = Arc::new(Semaphore::new(0));
+    let mut f = threaded_fake(true);
+    f.replies_gate = Some(gate.clone());
+    let started = f.replies_started.clone();
+    let root = f.threads[&ts_at(50)][0].messages[0].clone();
+    let first = f.threads[&ts_at(50)][0].messages.clone();
+    let reply_2 = Message {
+        thread_ts: Some(ts_at(50)),
+        ..api_msg(REPLY_2, "U2", "second reply")
+    };
+    // The first fetch lacks the second reply, the second has it.
+    f.replies_once.lock().unwrap().push_back(HistoryPage {
+        messages: first.clone(),
+        has_more: false,
+        next_cursor: None,
+    });
+    f.threads.get_mut(&ts_at(50)).unwrap()[0].messages = vec![root, first[1].clone(), reply_2];
+    let (core, rx) = ready(f);
+
+    jump_to(&core, "C1", REPLY_TS, Some(&ts_at(50)));
+    while started.load(Ordering::SeqCst) < 1 {
+        std::thread::yield_now();
+    }
+    jump_to(&core, "C1", REPLY_2, Some(&ts_at(50)));
+    wait_for(&core, &rx, |v| {
+        v.thread_highlight.as_deref() == Some(REPLY_2)
+    });
+    while started.load(Ordering::SeqCst) < 2 {
+        std::thread::yield_now();
+    }
+    // The first fetch ends without the second reply.
+    gate.add_permits(1);
+    drain(&rx);
+    assert_eq!(core.view().thread_highlight.as_deref(), Some(REPLY_2));
+    gate.add_permits(1);
+    let v = wait_for(&core, &rx, |v| {
+        v.thread.as_ref().is_some_and(|t| t.rows.len() == 3)
+    });
+    assert_eq!(v.thread_highlight.as_deref(), Some(REPLY_2));
 }
 
 #[test]
