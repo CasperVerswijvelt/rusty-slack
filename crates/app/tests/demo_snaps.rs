@@ -2,11 +2,18 @@
 
 use rune::{Env, Runtime};
 use rusty_slack::ui::{self, State, theme::Theme};
-use slack_core::Source;
+use slack_core::{DemoWorkspace, Source};
 
 /// A pixel of the pane's own fill (top right corner of the channel header), as `[r, g, b]`.
 fn pane_pixel(system_dark: bool) -> [u8; 3] {
-    let state = State::new(None, Some(Source::Demo { live: false }), chrono_tz::Tz::UTC);
+    let state = State::new(
+        None,
+        Some(Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        }),
+        chrono_tz::Tz::UTC,
+    );
     let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(system_dark, 1.0));
     rt.frame(0.0);
     let (w, _h, rgba) = rt

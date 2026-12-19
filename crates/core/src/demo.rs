@@ -1,8 +1,9 @@
-//! Generated demo workspace behind [`DemoSource`] (D27). Deterministic: same data on every run.
+//! Generated demo workspaces behind [`DemoSource`] (D27). Deterministic: same data on every run.
+//! The main one is here; the second lives in `demo_second`.
 
 use crate::model::mentions;
 use crate::realtime::Realtime;
-use crate::source::SlackSource;
+use crate::source::{DemoWorkspace, SlackSource};
 use crate::sync::Ctx;
 use chrono::{TimeZone, Utc};
 use slack_api::{
@@ -18,18 +19,74 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 
-/// The gap between simulated events (D23).
-const TICK: Duration = Duration::from_secs(5);
+/// (id, handle, real name, display name); the first is you.
+pub(crate) type DemoUser = (&'static str, &'static str, &'static str, &'static str);
+/// (emoji, who reacted)
+pub(crate) type DemoReaction = (&'static str, &'static [&'static str]);
+
+/// What sets one demo workspace apart.
+pub(crate) struct Profile {
+    pub team_id: &'static str,
+    pub name: &'static str,
+    /// Everyone, you first. User `n` of this list has avatar `demo:avatar-<avatar_base + n>`.
+    pub users: &'static [DemoUser],
+    pub avatar_base: usize,
+    /// What simulated and generated messages say.
+    pub texts: &'static [&'static str],
+    pub reactions: &'static [DemoReaction],
+    /// The gap between simulated events (D23).
+    pub tick: Duration,
+    /// Seeds the simulated event sequence.
+    pub sim_seed: u64,
+    /// Open at start, and where events go when nothing is open.
+    pub open: &'static str,
+    /// Where thread replies go when the open conversation has no thread.
+    pub threads: &'static str,
+    /// The one draft at start: (composer key, text).
+    pub draft: Option<(&'static str, &'static str)>,
+}
+
+impl Profile {
+    pub fn self_id(&self) -> &'static str {
+        self.users[0].0
+    }
+
+    /// The generated team icon (`demo_media`).
+    pub fn icon(&self) -> String {
+        format!("demo:team-{}", self.team_id)
+    }
+}
+
+pub(crate) const MAIN: Profile = Profile {
+    team_id: "TDEMO",
+    name: "Demo workspace",
+    users: &USERS,
+    avatar_base: 0,
+    texts: TEXTS,
+    reactions: REACTIONS,
+    tick: Duration::from_secs(5),
+    sim_seed: 0xD3_5EED,
+    open: FIREHOSE,
+    threads: GENERAL,
+    draft: Some(DRAFT),
+};
+
+/// The data of `w`.
+pub(crate) fn build_for(w: DemoWorkspace) -> Data {
+    match w {
+        DemoWorkspace::Main => build(),
+        DemoWorkspace::Second => crate::demo_second::build(),
+    }
+}
 
 pub(crate) const FIREHOSE: &str = "CDEMOFIRE";
 const FIREHOSE_COUNT: usize = 10_000;
 /// The newest #firehose messages carry no reactions: the first screen stays as it was.
 const FIREHOSE_PLAIN_TAIL: usize = 40;
 const SELF: &str = "UDEMO0";
-const WORKSPACE: &str = "Demo workspace";
 
 /// (id, handle, real name, display name)
-const USERS: [(&str, &str, &str, &str); 6] = [
+const USERS: [DemoUser; 6] = [
     ("UDEMO0", "you", "You", ""),
     ("UDEMO1", "ada", "Ada Lovelace", "ada"),
     ("UDEMO2", "grace", "Grace Hopper", ""),
@@ -61,7 +118,7 @@ const TEXTS: &[&str] = &[
 ];
 
 /// (emoji, who reacted). `party_parrot` is a custom name: no unicode, drawn as text.
-const REACTIONS: &[(&str, &[&str])] = &[
+const REACTIONS: &[DemoReaction] = &[
     ("+1", &["UDEMO1", "UDEMO0", "UDEMO3"]),
     ("eyes", &["UDEMO2"]),
     ("tada", &["UDEMO4", "UDEMO5"]),
@@ -70,8 +127,9 @@ const REACTIONS: &[(&str, &[&str])] = &[
     ("heart", &["UDEMO3", "UDEMO0"]),
 ];
 
-/// Everything the demo workspace holds.
+/// Everything a demo workspace holds.
 pub(crate) struct Data {
+    pub profile: &'static Profile,
     pub convs: Vec<ConversationRecord>,
     pub users: Vec<UserRecord>,
     /// Every message, thread replies included.
@@ -79,10 +137,10 @@ pub(crate) struct Data {
 }
 
 /// xorshift64*: deterministic and dependency free.
-struct Rng(u64);
+pub(crate) struct Rng(pub u64);
 
 impl Rng {
-    fn below(&mut self, n: u64) -> u64 {
+    pub fn below(&mut self, n: u64) -> u64 {
         self.0 ^= self.0 >> 12;
         self.0 ^= self.0 << 25;
         self.0 ^= self.0 >> 27;
@@ -92,7 +150,8 @@ impl Rng {
 
 /// `count` messages ending at `end` (unix seconds), oldest first. Authors run
 /// in streaks; gaps are mostly seconds, sometimes minutes, rarely hours.
-fn messages(
+pub(crate) fn messages(
+    texts: &[&str],
     channel: &str,
     count: usize,
     authors: &[&str],
@@ -111,7 +170,7 @@ fn messages(
             channel: channel.to_string(),
             ts: format!("{t}.000100"),
             user: Some(author.to_string()),
-            text: TEXTS[rng.below(TEXTS.len() as u64) as usize].to_string(),
+            text: texts[rng.below(texts.len() as u64) as usize].to_string(),
             edited: rng.below(30) == 0,
             reply_count: if rng.below(40) == 0 {
                 1 + rng.below(5) as u32
@@ -135,7 +194,7 @@ fn messages(
     out
 }
 
-fn conv(id: &str, name: &str, kind: ConversationKind) -> ConversationRecord {
+pub(crate) fn conv(id: &str, name: &str, kind: ConversationKind) -> ConversationRecord {
     ConversationRecord {
         id: id.into(),
         name: name.into(),
@@ -207,7 +266,7 @@ pub(crate) fn build() -> Data {
     let mut convs = Vec::with_capacity(plan.len());
     let mut all_msgs = Vec::new();
     for (mut c, count, authors, seed, before) in plan {
-        let mut top = messages(&c.id, count, &authors, seed, end - before * 60);
+        let mut top = messages(TEXTS, &c.id, count, &authors, seed, end - before * 60);
         let plain_tail = if c.id == FIREHOSE {
             FIREHOSE_PLAIN_TAIL
         } else {
@@ -228,35 +287,55 @@ pub(crate) fn build() -> Data {
             attach_files(&mut top);
             add_custom_emoji(&mut top);
         }
-        let replies = decorate(&mut top, &authors, seed, plain_tail, broadcast_in);
-        if c.unread {
-            // The read cursor: unread messages follow it, so the "New" divider shows.
-            let back = match c.id.as_str() {
-                FIREHOSE => 300,
-                "CDEMOENG" => 6,
-                "DDEMO1" => 3,
-                _ => 4,
-            };
-            // The first unread message is someone else's: your own never shows the divider.
-            let mut first = top.len() + 1 - back;
-            while first > 1 && top[first].user.as_deref() == Some(SELF) {
-                first -= 1;
-            }
-            c.last_read = Some(top[first - 1].ts.clone());
-        }
-        let shown = top.iter().chain(
-            replies
-                .iter()
-                .filter(|r| r.subtype.as_deref() == Some(BROADCAST)),
-        );
-        c.latest_ts = shown
-            .map(|m| m.ts.clone())
-            .max_by_key(|ts| crate::view::ts_num(ts));
+        let replies = decorate(&MAIN, &mut top, &authors, seed, plain_tail, broadcast_in);
+        let back = match c.id.as_str() {
+            FIREHOSE => 300,
+            "CDEMOENG" => 6,
+            "DDEMO1" => 3,
+            _ => 4,
+        };
+        place(&mut c, &top, &replies, back, SELF);
         all_msgs.extend(top);
         all_msgs.extend(replies);
         convs.push(c);
     }
-    let users = USERS
+    Data {
+        profile: &MAIN,
+        convs,
+        users: user_records(&MAIN),
+        messages: all_msgs,
+    }
+}
+
+/// Sets the read cursor of an unread `c` (`back` messages from the end, so the "New" divider
+/// shows) and its latest ts.
+pub(crate) fn place(
+    c: &mut ConversationRecord,
+    top: &[MessageRecord],
+    replies: &[MessageRecord],
+    back: usize,
+    self_id: &str,
+) {
+    if c.unread {
+        // The first unread message is someone else's: your own never shows the divider.
+        let mut first = top.len() + 1 - back;
+        while first > 1 && top[first].user.as_deref() == Some(self_id) {
+            first -= 1;
+        }
+        c.last_read = Some(top[first - 1].ts.clone());
+    }
+    let shown = top.iter().chain(
+        replies
+            .iter()
+            .filter(|r| r.subtype.as_deref() == Some(BROADCAST)),
+    );
+    c.latest_ts = shown
+        .map(|m| m.ts.clone())
+        .max_by_key(|ts| crate::view::ts_num(ts));
+}
+
+pub(crate) fn user_records(p: &Profile) -> Vec<UserRecord> {
+    p.users
         .iter()
         .enumerate()
         .map(|(n, &(id, name, real, display))| UserRecord {
@@ -264,17 +343,12 @@ pub(crate) fn build() -> Data {
             name: name.into(),
             real_name: real.into(),
             display_name: display.into(),
-            avatar_url: Some(format!("demo:avatar-{n}")),
+            avatar_url: Some(format!("demo:avatar-{}", p.avatar_base + n)),
         })
-        .collect();
-    Data {
-        convs,
-        users,
-        messages: all_msgs,
-    }
+        .collect()
 }
 
-const BROADCAST: &str = "thread_broadcast";
+pub(crate) const BROADCAST: &str = "thread_broadcast";
 /// #design: image-heavy, for previews, file cards and the scroll bench (ruling 16).
 const DESIGN: &str = "CDEMODSN";
 const DESIGN_COUNT: usize = 300;
@@ -370,14 +444,14 @@ fn add_custom_emoji(top: &mut [MessageRecord]) {
 
 const GENERAL: &str = "CDEMOGEN";
 /// The demo's one draft, so the sidebar shows its pencil: (composer key, text).
-pub(crate) const DRAFT: (&str, &str) = (
+const DRAFT: (&str, &str) = (
     GENERAL,
     "Notes for Friday's demo: start with the scroll bench",
 );
 /// #general holds a few pages of history, so older pages load in the demo.
 const GENERAL_COUNT: usize = 260;
 
-fn reaction(name: &str, users: &[&str]) -> ReactionRecord {
+pub(crate) fn reaction(name: &str, users: &[&str]) -> ReactionRecord {
     ReactionRecord {
         name: name.into(),
         count: users.len() as u32,
@@ -388,7 +462,8 @@ fn reaction(name: &str, users: &[&str]) -> ReactionRecord {
 /// Adds reactions (none on the last `plain_tail` messages) and the replies of every message
 /// with a reply count. The reply of thread `broadcast_in` numbered 2 is also sent to the
 /// channel. Uses its own generator, so the messages stay as they were. Returns the replies.
-fn decorate(
+pub(crate) fn decorate(
+    p: &Profile,
     top: &mut [MessageRecord],
     authors: &[&str],
     seed: u64,
@@ -400,10 +475,10 @@ fn decorate(
     let mut replies = Vec::new();
     for (i, m) in top.iter_mut().enumerate() {
         if i < decorated && m.reactions.is_empty() && rng.below(6) == 0 {
-            let first = rng.below(REACTIONS.len() as u64) as usize;
+            let first = rng.below(p.reactions.len() as u64) as usize;
             let n = 1 + rng.below(2) as usize;
             m.reactions = (0..n)
-                .map(|k| REACTIONS[(first + k) % REACTIONS.len()])
+                .map(|k| p.reactions[(first + k) % p.reactions.len()])
                 .map(|(name, users)| reaction(name, users))
                 .collect();
         }
@@ -415,7 +490,7 @@ fn decorate(
         for k in 1..=m.reply_count as i64 {
             // Every second reply is yours.
             let author = if k % 2 == 0 {
-                SELF
+                p.self_id()
             } else {
                 authors[rng.below(authors.len() as u64) as usize]
             };
@@ -425,7 +500,7 @@ fn decorate(
                 // `.0001xx`: never the ts of a top-level message (`.000100`) or another reply.
                 ts: format!("{}.{:06}", secs + 20 * k, 100 + k),
                 user: Some(author.into()),
-                text: TEXTS[rng.below(TEXTS.len() as u64) as usize].to_string(),
+                text: p.texts[rng.below(p.texts.len() as u64) as usize].to_string(),
                 edited: false,
                 reply_count: 0,
                 subtype: broadcast.then(|| BROADCAST.into()),
@@ -443,12 +518,13 @@ fn decorate(
 
 /// Writes `data` into `store`, as a sync would have.
 pub(crate) fn fill(store: &Store, data: &Data) -> slack_store::Result<()> {
+    let p = data.profile;
     store.put_workspace(&WorkspaceRecord {
-        team_id: "TDEMO".into(),
-        team_name: WORKSPACE.into(),
+        team_id: p.team_id.into(),
+        team_name: p.name.into(),
         team_url: String::new(),
-        self_user_id: SELF.into(),
-        icon_url: None,
+        self_user_id: p.self_id().into(),
+        icon_url: Some(p.icon()),
     })?;
     store.replace_conversations(&data.convs)?;
     store.put_users(&data.users)?;
@@ -465,10 +541,11 @@ pub(crate) fn fill(store: &Store, data: &Data) -> slack_store::Result<()> {
 
 /// The demo's Slack: answers from its own in-memory store. Never touches the network.
 pub(crate) struct DemoSource {
+    p: &'static Profile,
     store: Mutex<Store>,
     /// The ts of the last message written here: each new one is later.
     last_ts: Mutex<(i64, u32)>,
-    /// Simulated events every [`TICK`] (D23).
+    /// Simulated events every [`Profile::tick`] (D23).
     live: bool,
     sim: Mutex<Sim>,
 }
@@ -490,12 +567,13 @@ impl DemoSource {
         let store = Store::open_in_memory().expect("in-memory SQLite");
         fill(&store, data).expect("demo data");
         DemoSource {
+            p: data.profile,
             store: Mutex::new(store),
             last_ts: Mutex::new((0, 0)),
             live,
             sim: Mutex::new(Sim {
                 tx: None,
-                rng: Rng(0xD3_5EED),
+                rng: Rng(data.profile.sim_seed),
                 step: 0,
                 elsewhere: 0,
                 replies: 0,
@@ -592,7 +670,7 @@ impl DemoSource {
         let convs = self.convs().unwrap_or_default();
         let open = open
             .filter(|o| convs.iter().any(|c| c.id == *o))
-            .unwrap_or(FIREHOSE);
+            .unwrap_or(self.p.open);
         let step = sim.step;
         sim.step += 1;
         let event = match step % 5 {
@@ -629,9 +707,9 @@ impl DemoSource {
             pool
         };
         let conv = *pool.get(sim.rng.below(pool.len().max(1) as u64) as usize)?;
-        let text = pool_text(&mut sim.rng);
+        let text = self.pool_text(&mut sim.rng);
         let text = if mention {
-            format!("<@{SELF}> {text}")
+            format!("<@{}> {text}", self.p.self_id())
         } else {
             text
         };
@@ -646,12 +724,12 @@ impl DemoSource {
         text: Option<String>,
         thread: Option<(&str, bool)>,
     ) -> Option<Event> {
-        let user = other_user(&mut sim.rng, conv);
+        let user = self.other_user(&mut sim.rng, conv);
         let rec = MessageRecord {
             channel: conv.id.clone(),
             ts: self.next_ts(),
             user: Some(user),
-            text: text.unwrap_or_else(|| pool_text(&mut sim.rng)),
+            text: text.unwrap_or_else(|| self.pool_text(&mut sim.rng)),
             edited: false,
             reply_count: 0,
             subtype: thread.filter(|t| t.1).map(|_| BROADCAST.into()),
@@ -671,7 +749,7 @@ impl DemoSource {
             let mut c = conv.clone();
             c.latest_ts = Some(rec.ts.clone());
             c.unread = true;
-            if c.kind != ConversationKind::Channel || mentions(&rec.text, SELF) {
+            if c.kind != ConversationKind::Channel || mentions(&rec.text, self.p.self_id()) {
                 c.mentions += 1;
             }
             self.read(|s| s.put_conversations(&[c])).ok()?;
@@ -692,16 +770,18 @@ impl DemoSource {
     fn reaction(&self, sim: &mut Sim, open: &str) -> Option<Event> {
         let recent = self.recent(open);
         let m = recent.get(sim.rng.below(recent.len().max(1) as u64) as usize)?;
-        let name = REACTIONS[sim.rng.below(REACTIONS.len() as u64) as usize].0;
+        let reactions = self.p.reactions;
+        let name = reactions[sim.rng.below(reactions.len() as u64) as usize].0;
         let had: &[String] = m
             .reactions
             .iter()
             .find(|r| r.name == name)
             .map_or(&[], |r| &r.users);
-        let others = USERS.len() - 1;
+        let users = self.p.users;
+        let others = users.len() - 1;
         let first = sim.rng.below(others as u64) as usize;
         let user = (0..others)
-            .map(|k| USERS[1 + (first + k) % others].0)
+            .map(|k| users[1 + (first + k) % others].0)
             .find(|u| !had.iter().any(|h| h == u))?;
         self.change(open, &m.ts, |m| {
             match m.reactions.iter_mut().find(|r| r.name == name) {
@@ -726,14 +806,14 @@ impl DemoSource {
         let theirs: Vec<_> = self
             .recent(open)
             .into_iter()
-            .filter(|m| m.user.as_deref().is_some_and(|u| u != SELF))
+            .filter(|m| m.user.as_deref().is_some_and(|u| u != self.p.self_id()))
             .collect();
         let mut m = theirs
             .get(sim.rng.below(theirs.len().max(1) as u64) as usize)?
             .clone();
         let old = m.text.clone();
         while m.text == old {
-            m.text = pool_text(&mut sim.rng);
+            m.text = self.pool_text(&mut sim.rng);
         }
         m.edited = true;
         self.read(|s| s.put_messages(open, std::slice::from_ref(&m)))
@@ -744,7 +824,8 @@ impl DemoSource {
         })
     }
 
-    /// A reply by someone else in a demo thread, of the open conversation or else #general.
+    /// A reply by someone else in a demo thread, of the open conversation or else
+    /// [`Profile::threads`].
     /// Every fourth is also sent to the channel.
     fn thread_reply(
         &self,
@@ -762,7 +843,7 @@ impl DemoSource {
         let mut channel = open;
         let mut found = parents(channel);
         if found.is_empty() {
-            channel = GENERAL;
+            channel = self.p.threads;
             found = parents(channel);
         }
         let root = found.get(sim.rng.below(found.len().max(1) as u64) as usize)?;
@@ -771,29 +852,32 @@ impl DemoSource {
         sim.replies += 1;
         self.new_message(sim, conv, None, Some((&root.ts, broadcast)))
     }
+
+    /// A text from the workspace's pool.
+    fn pool_text(&self, rng: &mut Rng) -> String {
+        self.p.texts[rng.below(self.p.texts.len() as u64) as usize].to_string()
+    }
+
+    /// A demo user other than you who can write in `conv`.
+    fn other_user(&self, rng: &mut Rng, conv: &ConversationRecord) -> String {
+        let who: Vec<&str> = match (&conv.dm_peer, conv.kind) {
+            (Some(peer), _) => vec![peer.as_str()],
+            (None, ConversationKind::Mpim) => {
+                conv.mpim_members.iter().map(String::as_str).collect()
+            }
+            _ => self.p.users[1..].iter().map(|u| u.0).collect(),
+        };
+        who[rng.below(who.len() as u64) as usize].to_string()
+    }
 }
 
-/// A text from the demo's pool.
-fn pool_text(rng: &mut Rng) -> String {
-    TEXTS[rng.below(TEXTS.len() as u64) as usize].to_string()
-}
-
-/// A demo user other than you who can write in `conv`.
-fn other_user(rng: &mut Rng, conv: &ConversationRecord) -> String {
-    let who: Vec<&str> = match (&conv.dm_peer, conv.kind) {
-        (Some(peer), _) => vec![peer.as_str()],
-        (None, ConversationKind::Mpim) => conv.mpim_members.iter().map(String::as_str).collect(),
-        _ => USERS[1..].iter().map(|u| u.0).collect(),
-    };
-    who[rng.below(who.len() as u64) as usize].to_string()
-}
-
-/// Emits a simulated event every [`TICK`] until the user signs out.
+/// Emits a simulated event every [`SlackSource::demo_tick_every`] until the user signs out.
 pub(crate) async fn ticker<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     let mut stop = ctx.stop.subscribe();
+    let every = ctx.source.demo_tick_every();
     loop {
         tokio::select! {
-            _ = tokio::time::sleep(TICK) => {}
+            _ = tokio::time::sleep(every) => {}
             _ = stop.wait_for(|s| *s) => return,
         }
         let open = ctx.model.lock().unwrap().selected.clone();
@@ -865,7 +949,7 @@ fn api_user(u: UserRecord) -> slack_api::User {
     }
 }
 
-fn api_conv(c: ConversationRecord) -> Conversation {
+fn api_conv(c: ConversationRecord, self_id: &str) -> Conversation {
     let kind = match c.kind {
         ConversationKind::Channel => slack_api::ConversationKind::Channel,
         ConversationKind::Im => slack_api::ConversationKind::Im,
@@ -873,7 +957,7 @@ fn api_conv(c: ConversationRecord) -> Conversation {
     };
     let mut members = c.mpim_members;
     if kind == slack_api::ConversationKind::Mpim {
-        members.push(SELF.into());
+        members.push(self_id.into());
     }
     Conversation {
         id: c.id,
@@ -908,6 +992,10 @@ impl SlackSource for DemoSource {
         self.tick(open);
     }
 
+    fn demo_tick_every(&self) -> Duration {
+        self.p.tick
+    }
+
     async fn emoji_list(&self) -> slack_api::Result<slack_api::EmojiList> {
         Ok(slack_api::EmojiList {
             emoji: emoji_pairs()
@@ -940,7 +1028,7 @@ impl SlackSource for DemoSource {
         let rec = MessageRecord {
             channel: channel.into(),
             ts: self.next_ts(),
-            user: Some(SELF.into()),
+            user: Some(self.p.self_id().into()),
             text: text.into(),
             edited: false,
             reply_count: 0,
@@ -982,22 +1070,24 @@ impl SlackSource for DemoSource {
     }
 
     async fn add_reaction(&self, channel: &str, ts: &str, name: &str) -> slack_api::Result<()> {
+        let me = self.p.self_id();
         self.change(channel, ts, |m| {
             match m.reactions.iter_mut().find(|r| r.name == name) {
-                Some(r) if r.users.iter().any(|u| u == SELF) => {}
+                Some(r) if r.users.iter().any(|u| u == me) => {}
                 Some(r) => {
-                    r.users.push(SELF.into());
+                    r.users.push(me.into());
                     r.count += 1;
                 }
-                None => m.reactions.push(reaction(name, &[SELF])),
+                None => m.reactions.push(reaction(name, &[me])),
             }
         })
     }
 
     async fn remove_reaction(&self, channel: &str, ts: &str, name: &str) -> slack_api::Result<()> {
+        let me = self.p.self_id();
         self.change(channel, ts, |m| {
             if let Some(r) = m.reactions.iter_mut().find(|r| r.name == name)
-                && let Some(i) = r.users.iter().position(|u| u == SELF)
+                && let Some(i) = r.users.iter().position(|u| u == me)
             {
                 r.users.remove(i);
                 r.count = r.count.saturating_sub(1);
@@ -1008,9 +1098,9 @@ impl SlackSource for DemoSource {
 
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
         Ok(AuthTest {
-            user_id: SELF.into(),
-            team_id: "TDEMO".into(),
-            team: WORKSPACE.into(),
+            user_id: self.p.self_id().into(),
+            team_id: self.p.team_id.into(),
+            team: self.p.name.into(),
             // Not a Slack host: sync keeps no API base for it.
             url: "https://demo.invalid/".parse().expect("demo url"),
             user: Some("you".into()),
@@ -1018,7 +1108,7 @@ impl SlackSource for DemoSource {
     }
 
     async fn user_boot(&self) -> slack_api::Result<slack_api::UserBoot> {
-        let me = self.read(|s| s.users(&[SELF.to_string()]))?;
+        let me = self.read(|s| s.users(&[self.p.self_id().to_string()]))?;
         let me = me
             .into_iter()
             .next()
@@ -1027,11 +1117,11 @@ impl SlackSource for DemoSource {
         let mut boot = slack_api::UserBoot {
             self_user: me,
             team: Team {
-                id: "TDEMO".into(),
-                name: WORKSPACE.into(),
+                id: self.p.team_id.into(),
+                name: self.p.name.into(),
                 domain: None,
                 url: None,
-                icon: None,
+                icon: Some(self.p.icon()),
             },
             channels: Vec::new(),
             ims: Vec::new(),
@@ -1039,7 +1129,11 @@ impl SlackSource for DemoSource {
             is_open: Vec::new(),
             muted: Vec::new(),
         };
-        for c in self.convs()?.into_iter().map(api_conv) {
+        for c in self
+            .convs()?
+            .into_iter()
+            .map(|c| api_conv(c, self.p.self_id()))
+        {
             match c.kind {
                 slack_api::ConversationKind::Channel => boot.channels.push(c),
                 slack_api::ConversationKind::Im => {
@@ -1144,6 +1238,24 @@ impl SlackSource for DemoSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// FNV-1a: a stable digest of the generated data.
+    fn digest(s: &str) -> u64 {
+        s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+            (h ^ b as u64).wrapping_mul(0x0100_0000_01b3)
+        })
+    }
+
+    /// Snaps and the scroll bench depend on the main demo's data and ids staying as they are.
+    #[test]
+    fn main_demo_unchanged() {
+        let d = build();
+        assert_eq!(d.convs.len(), 8);
+        assert_eq!(d.users.len(), 6);
+        assert_eq!(d.messages.len(), 11_454);
+        let all = format!("{:?}{:?}{:?}", d.convs, d.users, d.messages);
+        assert_eq!(digest(&all), 6_764_592_639_994_172_688);
+    }
 
     /// `api_file` is the inverse of `sync::file_record` for every demo file.
     #[test]

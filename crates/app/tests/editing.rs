@@ -3,7 +3,7 @@
 
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, Source};
+use slack_core::{Command, DemoWorkspace, Source};
 use std::sync::Arc;
 
 const OWN_TEXT: &str = "my words & more";
@@ -14,7 +14,14 @@ struct Rows {
 }
 
 fn demo_runtime() -> (Runtime<State>, Rows) {
-    let mut state = State::new(None, Some(Source::Demo { live: false }), chrono_tz::Tz::UTC);
+    let mut state = State::new(
+        None,
+        Some(Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        }),
+        chrono_tz::Tz::UTC,
+    );
     state.record_commands();
     let mut rows = None;
     state.edit_view(|v| {

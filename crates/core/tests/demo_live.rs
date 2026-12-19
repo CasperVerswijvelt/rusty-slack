@@ -5,7 +5,12 @@ use slack_core::*;
 use std::time::Duration;
 
 fn start(live: bool) -> Core {
-    Core::start_demo_in_runtime(live, chrono_tz::Europe::Brussels, || {})
+    Core::start_demo_in_runtime(
+        live,
+        DemoWorkspace::Main,
+        chrono_tz::Europe::Brussels,
+        || {},
+    )
 }
 
 /// Lets every queued command and event run to the end.
@@ -125,6 +130,24 @@ async fn demo_live_emits_every_five_seconds() {
     assert_eq!(*core.view(), *before);
     tokio::time::sleep(Duration::from_millis(5_300)).await;
     assert_eq!(core.view().messages.len(), before.messages.len() + 1);
+}
+
+/// The second workspace ticks every 9 s, and each kind of event works on its data.
+#[tokio::test(start_paused = true)]
+async fn second_demo_live_ticks_slower() {
+    let core = Core::start_demo_in_runtime(true, DemoWorkspace::Second, chrono_tz::UTC, || {});
+    settle().await;
+    let before = core.view();
+    assert_eq!(before.team_id, "TDEMO2");
+    tokio::time::sleep(Duration::from_millis(17_900)).await;
+    assert_eq!(core.view().messages.len(), before.messages.len());
+    tokio::time::sleep(Duration::from_millis(9_000)).await;
+    assert_ne!(*core.view(), *before);
+    for _ in 0..10 {
+        core.send(Command::DemoTick);
+        settle().await;
+    }
+    assert!(core.view().messages.len() > before.messages.len());
 }
 
 #[tokio::test(start_paused = true)]

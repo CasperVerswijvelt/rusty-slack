@@ -2,7 +2,7 @@
 
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Settings, Source};
+use slack_core::{DemoWorkspace, Settings, Source};
 
 fn key(rt: &mut Runtime<State>, key: Key, mods: Mods) {
     rt.key(KeyEvent { key, mods });
@@ -13,7 +13,14 @@ fn key(rt: &mut Runtime<State>, key: Key, mods: Mods) {
 fn zoom_steps_and_saves() {
     let dir = std::env::temp_dir().join(format!("rs-zoom-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let mut state = State::new(None, Some(Source::Demo { live: false }), chrono_tz::Tz::UTC);
+    let mut state = State::new(
+        None,
+        Some(Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        }),
+        chrono_tz::Tz::UTC,
+    );
     state.set_settings_dir(dir.clone());
     let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
     rt.frame(0.0);

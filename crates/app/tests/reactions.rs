@@ -3,7 +3,9 @@
 
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, CustomEmoji, EmojiRef, ReactionRow, Source, search_emoji};
+use slack_core::{
+    Command, CustomEmoji, DemoWorkspace, EmojiRef, ReactionRow, Source, search_emoji,
+};
 use std::sync::Arc;
 
 struct Rows {
@@ -14,7 +16,14 @@ struct Rows {
 }
 
 fn demo_runtime() -> (Runtime<State>, Rows) {
-    let mut state = State::new(None, Some(Source::Demo { live: false }), chrono_tz::Tz::UTC);
+    let mut state = State::new(
+        None,
+        Some(Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        }),
+        chrono_tz::Tz::UTC,
+    );
     state.record_commands();
     let mut rows = None;
     state.edit_view(|v| {
