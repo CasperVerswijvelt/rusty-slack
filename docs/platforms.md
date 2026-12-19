@@ -16,7 +16,7 @@ Status words:
 | Downloads quarantine | verified: `com.apple.quarantine` xattr | none: no-op (no Mark of the Web) | none: no-op (Linux has no equivalent) |
 | UI tests (headless `Runtime`, Rune's CPU painter) | verified | built on CI, all pass | built on CI, all pass |
 | GPU rendering (Rune) | verified | unverified: no window or GPU device opened on CI | unverified: no window or GPU device opened on CI |
-| Snaps (`scripts/run --demo --snap`) | verified locally; skipped on CI (`RUSTY_SLACK_SKIP_SNAP=1`) | unverified: skipped on CI | unverified: skipped on CI |
+| Snaps (`scripts/run --demo --snap`) | verified locally; skipped on CI (`RUSTY_SLACK_SKIP_SNAP=1`) | unverified: skipped on CI, including the gate's Windows snap branch (`.exe`, `python` fallback) | unverified: skipped on CI |
 
 Same session format everywhere: service `rusty-slack`, account = team id, secret = JSON `{token, d_cookie}`; team names and urls in `<data dir>/sessions.json`. Data dir: `~/Library/Application Support/rusty-slack` (macOS), `%APPDATA%\rusty-slack\data` (Windows), `~/.local/share/rusty-slack` (Linux).
 
@@ -33,10 +33,6 @@ Fixed for CI, both timing assumptions the Windows runner broke:
 - `draft_empty_text_deletes` (`crates/core/tests/sync.rs`) flushed during the first sync, and the flush gave up after its 1 s bound; it now waits for `Ready` first, like the other flush tests.
 
 The trigger is push to main, pull requests and `workflow_dispatch` (`gh workflow run ci.yml --ref <branch>`).
-
-## How the cross-target checks ran before CI
-
-From a Mac with the `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu` std installed (`rustup target add`), `cargo check --all-targets` for every workspace crate, `slack-auth` also with `--features signin`. There is no cross C toolchain or Linux sysroot on the Mac, so the C parts (`ring`, bundled SQLite, `libdbus-sys`, the GTK and WebKitGTK sys crates) ran with a stub compiler and a stub `pkg-config` that create empty outputs. That checks every line of our Rust code for the target, but not the C builds or linking: those come from CI.
 
 ## Not run by anyone yet
 

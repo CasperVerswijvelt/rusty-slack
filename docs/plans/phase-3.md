@@ -219,5 +219,7 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T2a: Windows downloads get no Mark of the Web (quarantine stays a macOS-only no-op elsewhere). Alt: write the `Zone.Identifier` stream. Cost: one cfg'd function.
 - T2b: no `RUSTY_SLACK_SKIP_GPU` switch: no test failed for want of a GPU or display on CI (UI tests use the CPU painter). Alt: the helper anyway. Cost: one helper and an env line when a test first needs it.
 - T2b: `scripts/gate full` runs `cargo test --no-fail-fast` so one CI round shows every failing test binary. Alt: stop at the first. Cost: one flag.
+- T2b: CI runs on `workflow_dispatch` too, with `CARGO_INCREMENTAL=0`, `Swatinem/rust-cache` (pinned to a commit) and a 60 min job timeout. Alt: push and PR only, no cache. Cost: a few workflow lines.
 
 ## Rulings and notes
+- Phase 3 review: drafts typed during a slow first sync can be lost on quit (`flush_drafts` gives up after `FLUSH_WAIT`). Filed as #19.

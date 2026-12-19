@@ -25,13 +25,18 @@ case "${1:-}" in
       snaps="$(mktemp -d)"
       trap 'rm -rf "$snaps"' EXIT
       target_dir="${CARGO_TARGET_DIR:-target}"
+      # The Windows branch (.exe here, the python fallback below) is unverified: CI skips snaps.
       exe=""
       case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=".exe" ;; esac
       for theme in light dark; do
         RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/demo-$theme.png" --theme "$theme"
       done
       # Git Bash on Windows often has `python` but no `python3`.
-      py="$(command -v python3 || command -v python)"
+      py="$(command -v python3 || command -v python || true)"
+      if [ -z "$py" ]; then
+        echo "scripts/gate: the snap check needs python3 or python on PATH" >&2
+        exit 1
+      fi
       "$py" scripts/check-snap "$snaps/demo-light.png" "$snaps/demo-dark.png"
     fi
     ;;

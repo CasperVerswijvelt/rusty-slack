@@ -1073,9 +1073,11 @@ fn keychain_read_failure_is_an_error_not_sign_in() {
     };
     let (core, rx) = launch(&dir, sessions);
     let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
-    assert_eq!(
-        v.status,
-        Status::Error("Could not read your saved Slack session from the Keychain.".into())
+    // The store's name in the text differs per OS.
+    assert!(
+        matches!(&v.status, Status::Error(m) if m.starts_with("Could not read your saved Slack session")),
+        "{:?}",
+        v.status
     );
     let quit = std::time::Instant::now();
     core.flush_drafts();
