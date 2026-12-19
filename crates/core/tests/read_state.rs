@@ -26,6 +26,8 @@ type MarkCall = (String, String, Instant);
 #[derive(Default)]
 struct Shared {
     marks: Mutex<Vec<MarkCall>>,
+    /// The marks Slack took: (channel, ts).
+    landed: Mutex<Vec<(String, String)>>,
     /// Channels whose marks fail.
     fail: Mutex<HashSet<String>>,
     /// Channels whose next mark is rate limited for this long.
@@ -219,6 +221,11 @@ impl SlackSource for Fake {
                 code: "internal_error".into(),
             });
         }
+        self.s
+            .landed
+            .lock()
+            .unwrap()
+            .push((channel.into(), ts.into()));
         Ok(())
     }
     async fn add_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
@@ -609,8 +616,10 @@ async fn new_mark_all_cancels_undo_remarks() {
         !after.contains(&("D1".into(), T2.into())),
         "the undo's marks back stop: {after:?}"
     );
-    // The new batch's marks are the last word on Slack.
-    assert_eq!(after.last(), Some(&("D1".into(), T3.into())));
+    // The new batch's cursors are the last word on Slack.
+    for id in ["C1", "C2", "D1"] {
+        assert_eq!(landed(&r, id).last().map(String::as_str), Some(T3), "{id}");
+    }
     assert!(unread_ids(&r.core.view()).is_empty());
 }
 
@@ -691,7 +700,6 @@ async fn new_mark_all_cancels_rate_limited_undo_remark() {
     r.send(Command::MarkAllRead);
     r.until(|v| unread_ids(v).is_empty()).await;
     tokio::time::sleep(Duration::from_secs(3)).await;
-    let sent = r.marks().len();
     // The undo's first mark back (C1) waits 30 s.
     r.s.limit_once
         .lock()
@@ -703,11 +711,145 @@ async fn new_mark_all_cancels_rate_limited_undo_remark() {
     r.send(Command::MarkAllRead);
     r.until(|v| unread_ids(v).is_empty()).await;
     tokio::time::sleep(Duration::from_secs(40)).await;
-    let c1: Vec<String> = r.marks()[sent..]
-        .iter()
-        .filter(|m| m.0 == "C1")
-        .map(|m| m.1.clone())
-        .collect();
-    // The new batch's mark is the last word; the undo's retry of T1 stops.
+    // Slack still holds T3, the new batch's cursor: the undo's retry of T1 is not sent.
+    let tried = r
+        .marks()
+        .into_iter()
+        .filter(|m| *m == ("C1".into(), T1.into()));
+    assert_eq!(tried.count(), 1);
+    let c1 = landed(&r, "C1");
     assert_eq!(c1.last().map(String::as_str), Some(T3), "{c1:?}");
+}
+
+/// The cursors Slack took for `channel`, in order.
+fn landed(r: &Run, channel: &str) -> Vec<String> {
+    let landed = r.s.landed.lock().unwrap().clone();
+    landed
+        .into_iter()
+        .filter(|m| m.0 == channel)
+        .map(|m| m.1)
+        .collect()
+}
+
+fn echo(r: &Run, channel: &str, ts: &str, unread: u32) {
+    r.gw.send(GatewayEvent::Event(Event::Marked {
+        channel: channel.into(),
+        ts: ts.into(),
+        unread_count: Some(unread),
+        mention_count: None,
+    }))
+    .unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn undo_after_mark_unread_keeps_unread_cursor() {
+    let r = start().await;
+    // C1's mark all read mark waits 30 s for its retry.
+    r.s.limit_once
+        .lock()
+        .unwrap()
+        .insert("C1".into(), Duration::from_secs(30));
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    r.settle().await;
+    r.send(Command::MarkUnread {
+        channel: "C1".into(),
+        ts: T2.into(),
+    });
+    r.until(|v| row(v, "C1").unread).await;
+    r.settle().await;
+    r.send(Command::UndoMarkAllRead);
+    r.until(|v| unread_ids(v) == ["C1", "C2", "D1"]).await;
+    tokio::time::sleep(Duration::from_secs(40)).await;
+    assert!(row(&r.core.view(), "C1").unread);
+    let c1 = landed(&r, "C1");
+    // The user's mark unread came after the mark all read: Slack keeps it.
+    assert_eq!(c1.last(), Some(&ts_before(T2)), "{c1:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn late_mark_all_echo_does_not_override_mark_unread() {
+    let r = start().await;
+    r.s.limit_once
+        .lock()
+        .unwrap()
+        .insert("C1".into(), Duration::from_secs(30));
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    r.settle().await;
+    r.send(Command::MarkUnread {
+        channel: "C1".into(),
+        ts: T3.into(),
+    });
+    r.until(|v| row(v, "C1").unread).await;
+    tokio::time::sleep(Duration::from_secs(40)).await;
+    // The echoes of what was sent, in order: the mark all read's, then the unread one.
+    echo(&r, "C1", T3, 0);
+    echo(&r, "C1", &ts_before(T3), 1);
+    r.settle().await;
+    assert!(row(&r.core.view(), "C1").unread);
+    assert_eq!(landed(&r, "C1").last(), Some(&ts_before(T3)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn rate_limited_unread_resend_does_not_undo_a_later_read() {
+    let r = start().await;
+    r.open("C1").await;
+    r.send(Command::MarkRead {
+        channel: "C1".into(),
+    });
+    r.until(|v| !row(v, "C1").unread).await;
+    r.settle().await;
+    // The mark unread waits 30 s for its retry.
+    r.s.limit_once
+        .lock()
+        .unwrap()
+        .insert("C1".into(), Duration::from_secs(30));
+    r.send(Command::MarkUnread {
+        channel: "C1".into(),
+        ts: T3.into(),
+    });
+    r.until(|v| row(v, "C1").unread).await;
+    r.settle().await;
+    // Opened again and seen: read.
+    r.open("C3").await;
+    r.open("C1").await;
+    r.send(Command::ViewedLatest {
+        channel: "C1".into(),
+    });
+    r.until(|v| !row(v, "C1").unread).await;
+    tokio::time::sleep(Duration::from_secs(40)).await;
+    let c1 = landed(&r, "C1");
+    assert_eq!(c1.last().map(String::as_str), Some(T3), "{c1:?}");
+    // The echo of the old unread mark does not make it unread again.
+    echo(&r, "C1", &ts_before(T3), 1);
+    r.settle().await;
+    assert!(!row(&r.core.view(), "C1").unread);
+}
+
+#[tokio::test(start_paused = true)]
+async fn second_undo_keeps_rate_limited_remark() {
+    let r = start().await;
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    // C1 is sent at once; C2 and D1 still wait.
+    r.settle().await;
+    r.s.limit_once
+        .lock()
+        .unwrap()
+        .insert("C1".into(), Duration::from_secs(30));
+    // Marks C1 back to T1: rate limited.
+    r.send(Command::UndoMarkAllRead);
+    r.until(|v| unread_ids(v) == ["C1", "C2", "D1"]).await;
+    r.settle().await;
+    // Queued behind the running drain's spacing, then undone before it is sent.
+    r.send(Command::MarkAllRead);
+    r.until(|v| unread_ids(v).is_empty()).await;
+    r.settle().await;
+    r.send(Command::UndoMarkAllRead);
+    r.until(|v| unread_ids(v) == ["C1", "C2", "D1"]).await;
+    tokio::time::sleep(Duration::from_secs(40)).await;
+    assert!(row(&r.core.view(), "C1").unread);
+    let c1 = landed(&r, "C1");
+    assert_eq!(c1.last().map(String::as_str), Some(T1), "{c1:?}");
 }

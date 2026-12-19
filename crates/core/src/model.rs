@@ -708,8 +708,8 @@ impl Model {
         {
             self.pending_mark = None;
         }
-        // Our own mark unread: the model already shows it, whatever counts it carries.
-        if self.own_unread_echo(channel, ts) {
+        // Our own mark: the model already shows it, whatever counts it carries.
+        if self.own_echo(channel, ts) {
             return None;
         }
         let c = self.convs.iter_mut().find(|c| c.id == channel)?;

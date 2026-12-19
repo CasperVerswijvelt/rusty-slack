@@ -2,7 +2,7 @@
 
 use crate::model::{Model, ReadState};
 use crate::view::ts_num;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use tokio::time::Instant;
 
 /// The Slack ts one microsecond before `ts`: the cursor that leaves the message at `ts`
@@ -15,16 +15,19 @@ pub fn ts_before(ts: &str) -> String {
     }
 }
 
-/// Read marks the user made that the model must remember.
+/// Read marks the user made that the model must remember. A conversation's read cursor is
+/// what the user wants Slack to hold: every mark sends it as it is at send time.
 #[derive(Default)]
 pub(crate) struct ReadMarks {
-    /// Conversations marked unread, by the cursor sent: seeing their newest message does not
-    /// mark them read until they are opened again (or Esc).
-    pub held: HashMap<String, String>,
+    /// Conversations marked unread: seeing their newest message does not mark them read until
+    /// they are opened again (or Esc).
+    pub held: HashSet<String>,
+    /// Every cursor sent, by conversation: their echoes are our own.
+    pub sent: HashMap<String, HashSet<String>>,
+    /// The cursor Slack last took, by conversation.
+    pub acked: HashMap<String, String>,
     /// The marks of mark all read still to send, and the last batch while it can be undone.
     pub all: Option<MarkAll>,
-    /// Counts mark all reads and their undos: an undo's marks back stop at a newer one.
-    pub batch: u64,
     /// A drain of the queued marks runs.
     pub draining: bool,
 }
@@ -38,8 +41,6 @@ pub(crate) struct MarkAll {
 #[derive(Clone)]
 pub(crate) struct MarkAllEntry {
     pub channel: String,
-    /// The cursor sent.
-    pub ts: String,
     /// Before the mark, to put back.
     pub before: ReadState,
     /// The cursor after the local mark: put back only while it is still there.
@@ -59,8 +60,8 @@ pub(crate) enum MarkState {
 
 /// What [`Model::undo_mark_all`] put back.
 pub(crate) struct MarkAllUndo {
-    /// Sent conversations that had a cursor, with it: Slack marks them back.
-    pub remark: Vec<(String, String)>,
+    /// Sent conversations that had a cursor: Slack marks them back.
+    pub remark: Vec<String>,
     /// Every conversation put back, for the cache.
     pub restored: Vec<String>,
 }
@@ -87,7 +88,7 @@ impl Model {
             .is_some_and(|l| ts_num(&l) > ts_num(&cursor));
         let divider = (self.selected.as_deref() == Some(channel))
             .then(|| self.divider_cursor.replace(cursor.clone()));
-        self.reads.held.insert(channel.to_string(), cursor.clone());
+        self.reads.held.insert(channel.to_string());
         if self.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
             self.pending_mark = None;
         }
@@ -105,15 +106,13 @@ impl Model {
 
     /// Undoes [`Model::mark_unread`] where nothing moved the cursor since.
     pub fn restore_unread(&mut self, channel: &str, undo: UnreadUndo) {
-        if self.reads.held.get(channel) == Some(&undo.cursor) {
-            self.reads.held.remove(channel);
-        }
         if let Some(c) = self
             .convs
             .iter_mut()
             .find(|c| c.id == channel && c.last_read.as_ref() == Some(&undo.cursor))
         {
             (c.unread, c.mentions, c.last_read) = undo.before;
+            self.reads.held.remove(channel);
         }
         if let Some(divider) = undo.divider
             && self.selected.as_deref() == Some(channel)
@@ -125,12 +124,29 @@ impl Model {
 
     /// `channel` was marked unread and not opened again since: no auto read.
     pub fn auto_read_held(&self, channel: &str) -> bool {
-        self.reads.held.contains_key(channel)
+        self.reads.held.contains(channel)
     }
 
-    /// Our own echo of a mark unread at `ts`.
-    pub fn own_unread_echo(&self, channel: &str, ts: &str) -> bool {
-        self.reads.held.get(channel).is_some_and(|c| c == ts)
+    /// Our own echo of a mark at `ts`: the model already shows the cursor wanted now.
+    pub fn own_echo(&self, channel: &str, ts: &str) -> bool {
+        self.reads.sent.get(channel).is_some_and(|s| s.contains(ts))
+    }
+
+    /// The cursor to send for `channel` now, noted as sent; `None` when there is none or
+    /// Slack already holds it.
+    pub fn next_mark(&mut self, channel: &str) -> Option<String> {
+        let ts = self
+            .convs
+            .iter()
+            .find(|c| c.id == channel)?
+            .last_read
+            .clone()?;
+        if self.reads.acked.get(channel) == Some(&ts) {
+            return None;
+        }
+        let sent = self.reads.sent.entry(channel.to_string()).or_default();
+        sent.insert(ts.clone());
+        Some(ts)
     }
 
     /// Marks every unread conversation read at once (D11) and queues their marks. A batch
@@ -158,7 +174,6 @@ impl Model {
                 .and_then(|c| c.last_read.clone());
             entries.push(MarkAllEntry {
                 channel,
-                ts,
                 before,
                 after,
                 state: MarkState::Queued,
@@ -169,7 +184,6 @@ impl Model {
         if n == 0 {
             return 0;
         }
-        self.reads.batch += 1;
         let all = self.reads.all.get_or_insert_with(|| MarkAll {
             entries: Vec::new(),
             since: Instant::now(),
@@ -211,7 +225,6 @@ impl Model {
             .into_iter()
             .partition(|e| e.undoable);
         all.entries = left;
-        self.reads.batch += 1;
         let mut remark = Vec::new();
         let mut restored = Vec::new();
         for e in &undone {
@@ -219,11 +232,9 @@ impl Model {
                 continue;
             }
             restored.push(e.channel.clone());
-            // An entry in flight is marked back by its drain once Slack answers.
-            if e.state == MarkState::Sent
-                && let Some(old) = &e.before.2
-            {
-                remark.push((e.channel.clone(), old.clone()));
+            // An entry in flight is marked back by its drain, which sends the cursor now.
+            if e.state == MarkState::Sent && e.before.2.is_some() {
+                remark.push(e.channel.clone());
             }
         }
         Some(MarkAllUndo { remark, restored })

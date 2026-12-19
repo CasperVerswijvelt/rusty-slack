@@ -28,7 +28,7 @@ pub(super) fn mark_unread<S: SlackSource + 'static>(
     ctx.publish();
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        match mark_retrying(&ctx, &channel, &undo.cursor, None).await {
+        match send_mark(&ctx, &channel).await {
             Ok(()) => store_convs(&ctx, &[channel]),
             Err(e) => {
                 ctx.model.lock().unwrap().restore_unread(&channel, undo);
@@ -71,36 +71,24 @@ async fn drain_marks<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
                     .iter_mut()
                     .find(|e| e.state == MarkState::Queued)?;
                 e.state = MarkState::InFlight;
-                Some((e.channel.clone(), e.ts.clone(), e.before.2.clone()))
+                Some(e.channel.clone())
             });
             if next.is_none() {
                 m.reads.draining = false;
             }
             next
         };
-        let Some((channel, ts, old)) = next else {
+        let Some(channel) = next else {
             return;
         };
-        let r = mark_retrying(&ctx, &channel, &ts, None).await;
-        // A Mark unread that came meanwhile wins: its cursor goes to Slack again.
-        let held = ctx.model.lock().unwrap().reads.held.get(&channel).cloned();
-        if r.is_ok()
-            && let Some(held) = held
-        {
-            let _ = mark_retrying(&ctx, &channel, &held, None).await;
-        }
+        let r = send_mark(&ctx, &channel).await;
         let state = if r.is_ok() {
             MarkState::Sent
         } else {
             MarkState::Failed
         };
+        // An undo took it out: the send above took its cursor to Slack.
         let Some(entry) = set_state(&ctx, &channel, state) else {
-            // An undo took it out and put it back here already; Slack goes back too.
-            if r.is_ok()
-                && let Some(old) = old
-            {
-                let _ = mark_retrying(&ctx, &channel, &old, None).await;
-            }
             continue;
         };
         match r {
@@ -135,7 +123,7 @@ fn set_state<S>(ctx: &Ctx<S>, channel: &str, state: MarkState) -> Option<MarkAll
 /// [`Command::UndoMarkAllRead`]: puts the read state back at once, then marks the sent ones
 /// back on Slack, one by one.
 pub(super) fn undo_mark_all_read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
-    let (MarkAllUndo { remark, restored }, batch) = {
+    let MarkAllUndo { remark, restored } = {
         let mut m = ctx.model.lock().unwrap();
         let Some(undo) = m.undo_mark_all(UNDO_TOAST_FOR) else {
             return;
@@ -145,7 +133,7 @@ pub(super) fn undo_mark_all_read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
             m.toast.current = None;
         }
         m.views.touch();
-        (undo, m.reads.batch)
+        undo
     };
     store_convs(ctx, &restored);
     if remark.is_empty() {
@@ -154,15 +142,11 @@ pub(super) fn undo_mark_all_read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let ctx = ctx.clone();
     tokio::spawn(async move {
         let mut failed = false;
-        for (i, (channel, ts)) in remark.into_iter().enumerate() {
+        for (i, channel) in remark.into_iter().enumerate() {
             if i > 0 {
                 tokio::time::sleep(MARK_ALL_SPACING).await;
             }
-            // A newer mark all read wins over marking back.
-            if ctx.model.lock().unwrap().reads.batch != batch {
-                return;
-            }
-            match mark_retrying(&ctx, &channel, &ts, Some(batch)).await {
+            match send_mark(&ctx, &channel).await {
                 Ok(()) => {}
                 Err(slack_api::Error::InvalidAuth) => {
                     return ctx.fail(slack_api::Error::InvalidAuth.into());
@@ -176,25 +160,28 @@ pub(super) fn undo_mark_all_read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     });
 }
 
-/// `conversations.mark`, tried again after a rate limit's `Retry-After`. With `batch`, a retry
-/// is dropped (`Ok`) once a newer mark all read moved the batch on.
-async fn mark_retrying<S: SlackSource>(
+/// `conversations.mark` with the read cursor `channel` has at each call, so the latest action
+/// wins: tried again after a rate limit's `Retry-After`, and sent again when the cursor moved
+/// during a call. `Ok` once Slack holds it.
+pub(super) async fn send_mark<S: SlackSource>(
     ctx: &Ctx<S>,
     channel: &str,
-    ts: &str,
-    batch: Option<u64>,
 ) -> slack_api::Result<()> {
     let mut tries = 1;
     loop {
-        match ctx.source.mark(channel, ts).await {
+        let Some(ts) = ctx.model.lock().unwrap().next_mark(channel) else {
+            return Ok(());
+        };
+        match ctx.source.mark(channel, &ts).await {
+            Ok(()) => {
+                let mut m = ctx.model.lock().unwrap();
+                m.reads.acked.insert(channel.to_string(), ts);
+            }
             Err(slack_api::Error::RateLimited { retry_after }) if tries < MARK_TRIES => {
                 tries += 1;
                 tokio::time::sleep(retry_after.min(MAX_RETRY_WAIT)).await;
-                if batch.is_some_and(|b| ctx.model.lock().unwrap().reads.batch != b) {
-                    return Ok(());
-                }
             }
-            r => return r,
+            Err(e) => return Err(e),
         }
     }
 }

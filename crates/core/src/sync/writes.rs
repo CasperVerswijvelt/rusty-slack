@@ -271,7 +271,7 @@ pub(super) fn mark<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String,
     ctx.publish();
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        match ctx.source.mark(&channel, &ts).await {
+        match super::read_marks::send_mark(&ctx, &channel).await {
             Ok(()) => {
                 let conv = {
                     let m = ctx.model.lock().unwrap();
