@@ -328,8 +328,10 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 6 · #38 The saved set's `loaded` flag is set when a list load ends in success or failure (quiet loads too), but not for a stale answer that asks again; the snap settle waits for it only in a workspace whose status is Ready (other states never load) · alt: wait for it in every workspace (a failed sync would stall a snap) · cost: one condition.
 - Phase 6 · #38 check-snap keeps reading each row's own background (gutter column) in its avatar and continuation scans: the snap waits for the saved set, so tinted saved rows are always present · alt: scan against the pane colour (breaks on tinted rows, failed Linux and Windows CI) · cost: none.
 - Phase 6 · #33 Later rows are cached per (channel, ts) and Activity rows per item key, each with the message record they were built from; a hit moves the stored record and row to the next publish and is reused while the message equals the record and the `RowKey` is unchanged, a rebuild copies the message once; an unlisted entry leaves the cache at the next publish · alt: a body revision bumped at every write site (the plan's wording) · cost: one message copy per rebuilt entry, a compare per publish, no write site to miss.
-- Phase 6 · #26 Section collapse stays local: public research found no collapse field, param, pref or event, and the web client keeps it client-local; #26 stays open for a probe · alt: guess is_collapsed on users.channelSections.set · cost: a probe, then one field
+- Phase 6 · #26 Section collapse stays local: public research found no collapse field, param, pref or event, and the web client keeps it client-local; #26 stays open for a probe · alt: guess is_collapsed on users.channelSections.set · cost: a probe, then one field.
 - Phase 6 · #35 A refused mark touches the channel, so a fetch already in flight leaves it locally read until the next server value (reconnect or Refresh) · alt: a refusal does not touch · cost: one line in read_marks.rs
+
+Follow-up issues: #39
 
 ## Phase 5 live check
 
