@@ -377,6 +377,14 @@ impl State {
         self.media_sent.borrow().clone().unwrap_or_default()
     }
 
+    /// Every key the UI asked core for has a decoded handle. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn all_requested_images_decoded(&self) -> bool {
+        self.media_requests()
+            .iter()
+            .all(|k| self.media.size_of(k).is_some())
+    }
+
     /// The decoded size of `key`'s image; `None` while loading, failed or evicted. Asks for it.
     #[cfg(feature = "test-support")]
     pub fn image_size(&self, key: &MediaKey) -> Option<[u32; 2]> {

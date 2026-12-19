@@ -17,7 +17,7 @@ Out, left open: #8, #12, #29, #31, #37 (need Casper's session or a live Slack). 
 - [x] T2 #35: stale counts or full sync during a mark. Model: opus
 - [x] T3 #28: a channel in two sections. Model: opus
 - [x] T4 #32: Activity badge follows live events. Model: opus
-- [ ] T5 #34: deterministic image eviction tests
+- [x] T5 #34: deterministic image eviction tests
 - [ ] T6 #38: snap waits for the saved set
 - [ ] T7 #33: Later and Activity rows use a row cache
 - [ ] T8 #27: split demo.rs and model.rs, core file size rule

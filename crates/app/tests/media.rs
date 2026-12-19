@@ -25,17 +25,37 @@ fn runtime() -> Runtime<State> {
     rt
 }
 
+/// Refreshes and draws until `done` holds after the final frames too: a draw can ask for more
+/// (core also forgets an ask dropped before launch, and only a draw asks again).
 fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !done(&rt.state) {
-        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+    loop {
+        if done(&rt.state) {
+            rt.invalidate();
+            for _ in 0..4 {
+                rt.frame(1.0 / 60.0);
+            }
+            if done(&rt.state) {
+                return;
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for {what}: settled={} counts={:?} asked={}",
+            rt.state.images_settled(),
+            rt.state.image_counts(),
+            rt.state.media_requests().len()
+        );
         std::thread::sleep(Duration::from_millis(10));
         rt.state.refresh();
-    }
-    rt.invalidate();
-    for _ in 0..4 {
+        rt.invalidate();
         rt.frame(1.0 / 60.0);
     }
+}
+
+/// Every image the tests wait on: settled, with a decoded handle for every key asked for.
+fn all_decoded(s: &State) -> bool {
+    s.images_settled() && s.image_counts().0 > 2 && s.all_requested_images_decoded()
 }
 
 fn open_design(rt: &mut Runtime<State>) {
@@ -238,9 +258,7 @@ fn avatar_keys(rt: &Runtime<State>) -> Vec<MediaKey> {
 fn image_handles_are_evicted() {
     let mut rt = runtime();
     rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
-    wait(&mut rt, "avatars", |s| {
-        s.images_settled() && s.image_counts().0 > 2
-    });
+    wait(&mut rt, "avatars", all_decoded);
     let decoy = MediaKey("demo:decoy".into());
     // Below one avatar, and drawn two epochs ago: all go.
     rt.state.set_image_budget(1);
@@ -253,9 +271,7 @@ fn image_handles_are_evicted() {
 fn visible_images_are_never_evicted() {
     let mut rt = runtime();
     rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
-    wait(&mut rt, "avatars", |s| {
-        s.images_settled() && s.image_counts().0 > 2
-    });
+    wait(&mut rt, "avatars", all_decoded);
     let all = rt.state.image_counts().0;
     let asked = rt.state.media_requests().len();
     // Far under what the visible set needs: it stays, and nothing is decoded again.
@@ -273,9 +289,7 @@ fn visible_images_are_never_evicted() {
 fn evicted_image_reloads_without_extra_wake() {
     let mut rt = runtime();
     rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
-    wait(&mut rt, "avatars", |s| {
-        s.images_settled() && s.image_counts().0 > 2
-    });
+    wait(&mut rt, "avatars", all_decoded);
     let good = avatar_keys(&rt).remove(0);
     let decoy = MediaKey("demo:decoy".into());
     rt.state.set_image_budget(1);

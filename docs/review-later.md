@@ -384,3 +384,4 @@ Agents never touched your workspace, so everything live below is unverified agai
 7. Windows and Linux smoke runs: build, sign in, store round-trip (`docs/platforms.md` lists what is unverified).
 
 Follow-up issues: #9, #10, #11, #12, #13, #14, #15, #16, #17, #18, #19
+- Phase 6 · #34 The image tests' `wait` draws a frame each poll and ends only when every key asked for has a decoded handle (`all_requested_images_decoded`, test-support) after the last frames too; the cause was core forgetting an ask and only a draw asking again, with `wait` not drawing · alt: a production re-ask on wake · cost: none, a test-support predicate.
