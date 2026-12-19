@@ -141,7 +141,7 @@ Acceptance: app tests green, no local `wait`/`settle`/`key` helper left in those
 
 ### T9 · Core owns media retry (#17) · App lane, after T4, T7a and T8
 
-- [x] T9 landed. Review: pending.
+- [x] T9 landed. Review: A (1 minor, fixed).
 
 Remove the app's retry clock (`failed: RefCell<HashMap<MediaKey, Instant>>` and its users in `crates/app/src/ui/media.rs`); core decides when failed media may be asked again (`crates/core/src/media.rs`, `Slot::Failed { at }`, `RETRY_AFTER`), and the app reports a decode failure to core (one `Core` method) instead of timing it. The app only draws `MediaState`.
 Tests: core `failed_media_retried_after_backoff` and `decode_failure_reported_counts_as_failed` (`crates/core/tests/media.rs`, with an injectable clock or a short retry in `MediaOptions`); app `crates/app/tests/media.rs` and `custom_emoji.rs` stay green unchanged: `State::expire_image_failures` stays as a thin pass-through to a `test-support` Core hook. Drop `Motion::RETRY_MARGIN` if it becomes unused.

@@ -88,6 +88,7 @@ pub trait SlackSource: Send + Sync {
     }
     /// Streams a file into `dest`, at most `max_bytes` long, and returns its content type. A
     /// web page is refused unless `allow_html`. The default buffers through [`Self::get_media`].
+    /// On `Err` the source leaves no file at `dest`.
     fn download_media(
         &self,
         url: &str,
@@ -103,10 +104,15 @@ pub trait SlackSource: Send + Sync {
                 return Err(MediaError::Html);
             }
             let bytes = m.bytes;
-            tokio::task::spawn_blocking(move || std::fs::write(dest, bytes))
-                .await
-                .map_err(|_| MediaError::Io(std::io::ErrorKind::Other))?
-                .map_err(|e| MediaError::Io(e.kind()))?;
+            tokio::task::spawn_blocking(move || {
+                std::fs::write(&dest, bytes).inspect_err(|_| {
+                    // A partial write must not leave `dest` behind.
+                    let _ = std::fs::remove_file(&dest);
+                })
+            })
+            .await
+            .map_err(|_| MediaError::Io(std::io::ErrorKind::Other))?
+            .map_err(|e| MediaError::Io(e.kind()))?;
             Ok(m.content_type)
         }
     }
