@@ -1,8 +1,8 @@
 //! Saving a message's file to the downloads folder (ruling 6).
 
-use super::is_html;
 use crate::source::SlackSource;
 use crate::sync::Ctx;
+use slack_api::is_html;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};

@@ -401,6 +401,10 @@ impl State {
             self.reported = None;
             self.near_top = false;
             self.older_asked = None;
+            // Rune no longer draws the old composers, so none may keep the typing focus.
+            for c in self.composers.values_mut() {
+                c.focused = false;
+            }
             if let Some(id) = &view.selected {
                 self.composer_with(id, &view.drafts).focused = true;
             }
@@ -768,20 +772,12 @@ impl State {
     /// As [`State::image_size`] for workspace `team`'s images, drawn or not. For tests.
     #[cfg(feature = "test-support")]
     pub fn image_size_in(&self, team: &str, key: &MediaKey) -> Option<[u32; 2]> {
-        let w = self.workspaces.iter().find(|w| w.view.team_id == team)?;
-        let generation = w.core.media_generation();
-        w.media.image(
-            generation,
-            key,
-            || w.core.media(key),
-            || {
-                w.core.send(Command::LoadMedia(key.clone()));
-                if let Some(sent) = self.media_sent.borrow_mut().as_mut() {
-                    sent.push(key.clone());
-                }
-            },
-        )?;
-        w.media.size_of(key)
+        let i = self
+            .workspaces
+            .iter()
+            .position(|w| w.view.team_id == team)?;
+        self.image_in(i, key)?;
+        self.workspaces[i].media.size_of(key)
     }
 
     /// The view the UI draws.

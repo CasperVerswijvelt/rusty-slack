@@ -26,7 +26,7 @@ Defaults taken while Casper was away ("Even after phase 1, just keep going and t
 - Phase 2 · emoji.list shape taken from public knowledge, no probe run · alt: one probe run · cost: a parser tweak if the live shape differs.
 - Phase 2 · Media requests send only the `d` cookie, GET and https only, to an allowlist (`*.slack.com`, `*.slack-edge.com`, `*.slack-files.com`; gravatar and wp.com without cookie), redirects followed within it, max 3 · alt: also send the xoxc token as Bearer for files.slack.com · cost: one header if files return the login page live.
 - Phase 2 · The cookie goes to any `*.slack.com` host, including other workspaces' subdomains · alt: only the team's own host plus files and edge hosts · cost: small.
-- Phase 2 · Disk media cache in `<data dir>/media/`, file name is the sha256 of the URL, cap 300 MB, oldest access evicted first, no index · alt: SQLite index · cost: contained in one module.
+- Phase 2 · Disk media cache in `<data dir>/media/`, file name is the sha256 of the URL, cap 300 MB, oldest access evicted first, no index (superseded in phase 4: `<data dir>/media/<team id>/`) · alt: SQLite index · cost: contained in one module.
 - Phase 2 · Image preview box max 360 x 360 at 100%, never upscaled; file card 288 wide x 60 tall (design units); numbers derived, not measured · alt: measure live Slack · cost: constants.
 - Phase 2 · Custom emoji are 22 px in text and 16 px in reactions; unknown or failed ones show `:name:` (in the picker a placeholder box) · alt: other sizes · cost: constants.
 - Phase 2 · Download button saves to ~/Downloads with ` (1)`, ` (2)` on a clash, shows Downloaded, no Finder reveal, quarantine flag set, files held in memory up to 512 MB (issue filed for streaming) (superseded in phase 4: streamed, 1 GB cap) · alt: save dialog, reveal in Finder · cost: small.
@@ -45,7 +45,7 @@ Defaults taken while Casper was away ("Even after phase 1, just keep going and t
 - Phase 2 · Emoji picker (#9): tabs per group (one representative emoji each, Custom first and only when the workspace has custom emoji), footer with the hovered `:name:` always present, tabs disabled while searching, no frequently used, each emoji once under its first shortcode, search results unchanged (max 288) · alt: usage tracking, hidden footer · cost: small.
 - Phase 2 · Tab jump is an instant scroll from fixed row heights (section header as tall as a cell row) · alt: sticky headers or measured offsets · cost: offsets must match layout constants.
 - Phase 2 · Scroll bench has a `#design` channel (avatars, an image every 3rd message, animated emoji); acceptance is p95 within 10% of #firehose and under 8.3 ms in release; decoded image budget 64 MB, memory LRU 64 MB of encoded bytes · alt: other budgets · cost: constants.
-- Phase 2 · Failed media is retried after 60 s, and the app also keeps its own retry clock (issue filed to let core own it) · alt: core only · cost: a refactor of `ui/media.rs`.
+- Phase 2 · Failed media is retried after 60 s, and the app also keeps its own retry clock (issue filed to let core own it) (superseded in phase 4: core owns the retry, the app keeps no clock) · alt: core only · cost: a refactor of `ui/media.rs`.
 - Phase 2 · Core drops the `t` file token query from file and avatar URLs before storage; group DM rows get no avatar; cache schema is bumped for avatars, files, custom emoji and recents (disposable) · alt: keep tokens · cost: none.
 - Phase 2 · `tooling` is off in default release builds; the app cargo feature `snap` enables it for release snaps; release `--snap` without it fails fast; the startup guard refuses every Rune tooling flag and `RUNE_INSPECT_*` without demo, and such a run is headless · alt: tooling always on in release with a full guard · cost: one feature flag.
 
@@ -162,12 +162,12 @@ Taken while Casper was away, one heading per task of the backlog phase.
 
 ### Media retry (#17)
 
-- Phase 4 · `Core::media` answers `None` for a failure older than the retry interval, so the UI's normal ask goes through · alt: a separate "retry due" query or a `MediaState::RetryDue` · cost: `None` now also means "failed long ago"
-- Phase 4 · the app keeps a clockless set of keys that failed and have not loaded since, for the `:name:` fallback during a retry · alt: a core state for "failed, retry running" · cost: a second copy of the failed flag in the app
+- Phase 4 · The `Core::media` call answers `None` for a failure older than the retry interval, so the UI's normal ask goes through · alt: a separate "retry due" query or a `MediaState::RetryDue` · cost: `None` now also means "failed long ago".
+- Phase 4 · The app keeps a clockless set of keys that failed and have not loaded since, for the `:name:` fallback during a retry · alt: a core state for "failed, retry running" · cost: a second copy of the failed flag in the app.
 
 ### Snap check in CI (#3)
 
-- Phase 4 · snap on macOS and Linux, skipped on Windows (per-OS `skip_snap`) · alt: skip on all three, or loosen the geometry check for Windows fonts · cost: Windows has no snap coverage; #3 stays open for the Windows font miss
+- Phase 4 · Snap on macOS and Linux, skipped on Windows (per-OS `skip_snap`) · alt: skip on all three, or loosen the geometry check for Windows fonts · cost: Windows has no snap coverage; #3 stays open for the Windows font miss.
 
 ## Live check (deferred phase-close check)
 

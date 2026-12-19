@@ -10,6 +10,7 @@ pub(crate) use download::start as download;
 use crate::source::SlackSource;
 use crate::sync::Ctx;
 use disk::DiskCache;
+use slack_api::is_html;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -210,13 +211,6 @@ impl MediaCache {
         drop(s);
         self.generation.fetch_add(1, Ordering::SeqCst);
     }
-}
-
-/// Whether a reply is an HTML page: Slack's login page instead of the file.
-pub(crate) fn is_html(content_type: Option<&str>) -> bool {
-    content_type
-        .and_then(|ct| ct.split(';').next())
-        .is_some_and(|ct| ct.trim().eq_ignore_ascii_case("text/html"))
 }
 
 /// Loads `key` unless it is loading, loaded or failed recently. Once done, bumps the media

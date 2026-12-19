@@ -50,3 +50,4 @@ jobs:
       - name: Gate
         env:
           RUSTY_SLACK_SKIP_SNAP: ${{ matrix.skip_snap }}
+        run: scripts/gate full

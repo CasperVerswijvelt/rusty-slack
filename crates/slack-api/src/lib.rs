@@ -11,7 +11,7 @@ mod error;
 mod gateway;
 mod types;
 
-pub use client::{Client, Media, Session};
+pub use client::{Client, Media, Session, is_html};
 pub use error::{Error, MediaError, Result};
 #[doc(hidden)]
 pub use gateway::tls_config as gateway_tls_config;

@@ -459,3 +459,30 @@ fn edit_and_menu_close_when_message_is_deleted() {
     rt.state.publish_view(Arc::new(v));
     assert_eq!(rt.state.editing(), None);
 }
+
+/// A conversation opened from outside the window (a notification click) leaves no stale composer
+/// focus behind: Up from the emptied composer then focuses a message.
+#[test]
+fn up_after_notification_switch_focuses_a_message() {
+    let mut rt = launch(demo_state(), true);
+    settle(&mut rt);
+    let open = channel(&rt);
+    let other = ["CDEMOGEN", "CDEMOENG"]
+        .into_iter()
+        .find(|id| *id != open)
+        .unwrap();
+    rt.state.notification_clicked(other, None);
+    wait(&mut rt, "other", |s| {
+        s.view_state().selected.as_deref() == Some(other)
+    });
+    press(&mut rt, Key::End, Mods::NONE);
+    while !rt.state.composer_text().is_empty() {
+        press(&mut rt, Key::Backspace, Mods::NONE);
+    }
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    assert!(
+        rt.state.focused_message().is_some(),
+        "Up focused no message"
+    );
+}

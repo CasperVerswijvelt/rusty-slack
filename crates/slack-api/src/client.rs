@@ -471,7 +471,8 @@ fn content_type_of(response: &reqwest::Response) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn is_html(content_type: Option<&str>) -> bool {
+/// Whether a reply is an HTML page: Slack's login page instead of the file.
+pub fn is_html(content_type: Option<&str>) -> bool {
     content_type
         .and_then(|c| c.split(';').next())
         .is_some_and(|c| c.trim().eq_ignore_ascii_case("text/html"))
