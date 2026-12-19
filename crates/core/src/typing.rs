@@ -34,8 +34,8 @@ pub struct TypingEntry {
 }
 
 impl ViewState {
-    /// The line under the composer of `channel` (and thread `thread_ts`): "Ana is typing",
-    /// "Ana and Bo are typing", "Several people are typing"; `None` when nobody is.
+    /// The line under the composer of `channel` (and thread `thread_ts`): "Ana is typing…",
+    /// "Ana and Bo are typing…", "Several people are typing…"; `None` when nobody is.
     pub fn typing_line(&self, channel: &str, thread_ts: Option<&str>) -> Option<String> {
         let names: Vec<&str> = self
             .typing
@@ -45,9 +45,9 @@ impl ViewState {
             .collect();
         match names.as_slice() {
             [] => None,
-            [a] => Some(format!("{a} is typing")),
-            [a, b] => Some(format!("{a} and {b} are typing")),
-            _ => Some("Several people are typing".into()),
+            [a] => Some(format!("{a} is typing…")),
+            [a, b] => Some(format!("{a} and {b} are typing…")),
+            _ => Some("Several people are typing…".into()),
         }
     }
 }

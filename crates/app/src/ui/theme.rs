@@ -343,6 +343,32 @@ pub const PENDING_OPACITY: f32 = 0.5;
 /// (`.c-tabs__tab--disabled`), the same in light and dark. See `slack-ui.md`, "Disabled controls".
 pub const DISABLED_OPACITY: f32 = 0.67;
 
+/// Opacity of a muted conversation's name in the sidebar (text only).
+pub const MUTED_OPACITY: f32 = 0.5;
+
+// Presence (phase 3 default 10).
+/// Sidebar dot: 6 across, no gutter ring (the row's hover tint would show around one).
+pub const PRESENCE_DOT: f32 = z(6.0);
+/// Quick switcher dot, on its larger avatar.
+pub const PRESENCE_DOT_LARGE: f32 = z(8.0);
+/// Extra push of a dot out past the avatar corner, so it covers less of the glyph.
+pub const DOT_NUDGE: f32 = z(0.8);
+/// The hollow "away" ring's stroke.
+pub const PRESENCE_AWAY_STROKE: f32 = z(1.5);
+/// The rail self avatar: 29 square, its dot 9.
+pub const RAIL_SELF_SIZE: f32 = z(29.0);
+pub const RAIL_SELF_DOT: f32 = z(9.0);
+/// Space under the rail's self avatar.
+pub const RAIL_SELF_BOTTOM: f32 = z(14.0);
+/// The DM header's dot.
+pub const HEADER_DOT: f32 = z(9.0);
+
+// Typing line.
+pub const TYPING_FONT: f32 = z(12.0);
+/// The typing row: one line box of `TYPING_FONT` at Rune's default 1.25 line height. In the
+/// thread composer it is all the space under the box.
+pub const TYPING_ROW_H: f32 = TYPING_FONT * 1.25;
+
 /// One colour token: its light and dark value as `0xRRGGBBAA`.
 #[derive(Clone, Copy)]
 struct Tok {
@@ -395,6 +421,10 @@ tokens! {
     /// Outline of a secondary button: `otl-pry`.
     border_strong: Tok::solid(0x7c7a7f, 0x797c81),
     link: Tok::solid(0x1264a3, 0x2ba5ce),
+    /// Active presence dot: `base-inv-hgl-2` (not the 2019 #2bac76).
+    presence_active: Tok::solid(0x007a5a, 0x177e56),
+    /// Mention of someone else in a message: `link` at 15% (25% in dark).
+    mention_tint: Tok { light: 0x1264a326, dark: 0x2ba5ce40 },
     /// Focus ring, primary button.
     accent_blue: Tok::solid(0x1264a3, 0x0a77a7),
     /// "New" divider line and label: F `.p-threads_flexpane__separator_line__unread`, dark
@@ -402,8 +432,8 @@ tokens! {
     new_marker: Tok::solid(0xe01e5a, 0xde4e2b),
     /// Error, unread mention red.
     danger: Tok::solid(0xe01e5a, 0xd3305d),
-    /// Mention highlight in a message.
-    highlight_yellow: Tok::solid(0xfffae0, 0x2f1e00),
+    /// Mention highlight in a message (dark: Slack yellow at about 27% on the pane).
+    highlight_yellow: Tok::solid(0xfffae0, 0x4f3d12),
     /// Rail and title bar.
     frame: Tok::solid(0x611f69, 0x431349),
     sidebar_bg: Tok::solid(0xefe9f0, 0x211325),

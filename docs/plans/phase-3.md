@@ -62,7 +62,7 @@ T6a (search state, command, rows, demo search) and T6b (jump window, newer pagin
 - Jump to a conversation not in the sidebar opens it through the `OpenChannel` path. A jumped window stays in the model only, never written as the cached latest page. `Model.history_gen` per channel, bumped on open, refresh and jump; stale responses dropped. `ViewedLatest` is ignored while the channel has newer pages.
 T7a (State to `workspaces: Vec<Workspace>` with one workspace, no UI change, tests green), T7b (rail tiles, switching, add, menu, sign out, `check-snap` updated for two tiles), T7c (notifications from all workspaces with team id on click, #6):
 - Decoded image cache keyed by team id plus media key. `rail::view(tiles: &[TileData], active, t)`, `TileData` built in `mod.rs`. New rail constants beside the existing ones. "+" directly under the last tile, then Home and the rest. Menu: small popover in `workspace_menu.rs`, fade-out SHORT; sign-out confirm reuses the delete-confirm modal pattern. `begin_modal` adapts to many cores. Ctrl+Tab handled in `global_keys`, tested by key events. `active_team` restored only when that core exists, else the first. Add flow reuses the sign-in launch in `signin.rs` and a new `State::add_session`.
-T8: rail self avatar uses `self_avatar`. Away ring 1.5 px stroke. Typing line row of fixed 16 px always reserved (no layout shift), opacity fade. Muted dim applies to text only. #1 other-user mention tint: the link colour at 15% alpha. Presence colour: the measured `presence_active` already in `theme.rs`.
+T8: rail self avatar uses `self_avatar`. Away ring 1.5 px stroke. Typing line row always reserved (channel 19.5 px, thread 18.75 px, one line box) (no layout shift), opacity fade. Muted dim applies to text only. #1 other-user mention tint: the link colour at 15% alpha. Presence colour: the measured `presence_active` already in `theme.rs`.
 T9: the title bar exists (`TITLE_BAR_H` 32, `titlebar(false)`, key "title-bar" in `ui/mod.rs`); the field goes in it. Search row rendering in `search.rs` reusing the span renderer (`pub(super)` if needed). Error copy "Couldn't search. Try again.", empty "No results". Esc: dropdown open closes it; field with text clears it; results open and field unfocused closes the results. If it runs long, the people and channel suggestions move to T10.
 T10: `Motion::HIGHLIGHT_HOLD` in `motion.rs` documented as a hold (as `SNAP_SETTLE`) and in `docs/motion.md`; the fade uses the Rune animation path with a delay. Scroll to the row index, centre with an estimated height, correct after layout (riskiest item). Appending newer rows below does not shift the view.
 T11: `decisions.md` also supersedes "MVP scope: one workspace" and logs outgoing gateway frames (presence_sub, typing) and local-only sign-out. "## Phase 3 live check" covers search, jump, two workspaces with real sign-in, presence, typing both ways, muted channel, and Windows and Linux smoke runs.
@@ -156,7 +156,7 @@ Interfaces: `State { workspaces: Vec<Workspace>, active: usize, .. }`, `Workspac
 - Demo shows both demo workspaces.
 Tests: `demo_shows_two_workspace_tiles`, `cmd_number_switches_workspace`, `ctrl_tab_cycles_workspaces`, `other_workspace_unread_shows_dot`, `sign_out_removes_tile_and_activates_next`, `notification_click_switches_workspace`, `add_workspace_disabled_in_demo`, `signin_failure_text_is_plain`.
 
-### [ ] T8 app: presence, typing, mute, self-mention
+### [x] T8 app: presence, typing, mute, self-mention
 Depends: T7.
 Files: `crates/app/src/ui/sidebar.rs`, `avatar.rs`, `rail.rs`, `messages.rs`, `composer.rs`, `thread.rs`, `quick_switcher.rs`, `theme.rs`, app tests.
 - Presence dot: sidebar DM avatars (dot 7 incl. a 1.5 ring in the sidebar colour at the avatar's bottom right; active filled `presence_active`, away a hollow ring in the sidebar text colour), DM header, switcher DM rows, rail self avatar (29 x 29 at the bottom, dot 9).
@@ -215,6 +215,7 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - Look checks: demo snaps on the Mac only (headless); a fresh critique reviewer per visual round.
 
 ## Defaults (added)
+- T8: the thread composer's bottom space is the typing line height (`TYPING_ROW_H`, 18.75 px) instead of the measured 9.6. Alt: a tighter line height that clips nothing. Cost: a few px less reply list height.
 - T2a: Linux Secret Service uses keyring `crypto-rust` (no OpenSSL to install). Alt: `crypto-openssl`. Cost: one feature name.
 - T2a: Windows downloads get no Mark of the Web (quarantine stays a macOS-only no-op elsewhere). Alt: write the `Zone.Identifier` stream. Cost: one cfg'd function.
 - T2b: no `RUSTY_SLACK_SKIP_GPU` switch: no test failed for want of a GPU or display on CI (UI tests use the CPU painter). Alt: the helper anyway. Cost: one helper and an env line when a test first needs it.
@@ -268,6 +269,9 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T6 review: messages after a ts (the after half of a jump, each newer page) trust only an answer that holds its whole range or is empty: a first page with more is kept when a second call finds nothing between the ts and it (2 calls when Slack starts at `oldest`). Else later calls ask for 999 (Slack's most) and lower the `latest` bound to the lowest of the page's oldest message, the midpoint, and the ts plus half the page's span; of a whole range they keep the messages closest to the ts (3 calls at a steady rate, 500 or 1000 a day up to 3 years back). At most 12 calls; past that the search gives up and the conversation leaves the jump for its latest messages (the highlight stays only if its row is there), so no window waits on a page it cannot load. Alt: probe Slack's order once and page one way. Cost: a probe run with Casper's session, then deleting the halving branch.
 - T6 review: a refetched latest page that overlaps a jumped window (all newer pages loaded) joins it: the window's older rows go to the cache and older pages cache again. Alt: keep the window detached until it reopens. Cost: one cache write in `fetch_history`.
 - T6 review: when the after search gives up, the app silently shows the latest messages. Alt: a notice such as "Couldn't load messages after this one". Cost: one view-state flag plus a line of copy.
+- T8: `ChannelMention` also gets the link tint (not yellow): it is not about you. `@here`, `@channel` and `@everyone` get a core `Span::Broadcast`, drawn with the yellow self tint (default 15).
+- T8: the main demo's #firehose gets one mention of you near its end (pin digest updated), so the default view shows both mention kinds. Typing shows in demo only on the live ticker; the scene snap `presence-typing` shows it.
+- T8: the rail self avatar has no initial (core has no own name): a plain tile until the image loads. The DM header dot sits left of the title, 9 across, with no gutter ring. Test builds record `Typing` in `State::sent_typing()`, apart from `sent_commands()`.
 
 ## Rulings and notes
 
@@ -281,3 +285,4 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T7b visual critique 1 major (active tile badge), fixed; round 2 A
 - T7c B (docs major), fixed; T7 landed
 - T6a B, T6b B, fixed over 3 rounds (Slack history order handled both ways); T6 A
+- T8 B, fixed over 3 rounds (broadcast span, typing row height); T8 A. Light self-mention fill kept: Slack's base-hgl-3 #fffae0.

@@ -197,15 +197,31 @@ fn result_row(s: &State, t: &Theme, r: &JumpRow, selected: bool) -> El {
     let glyph = match r.item.kind {
         JumpKind::Channel => text("#").font(TextStyle::new(MARK, 400.0)).color(ink),
         JumpKind::PrivateChannel => icon(&icons::LOCK, MARK).color(ink),
-        JumpKind::Dm | JumpKind::GroupDm => avatar::tile(
-            s,
-            r.item.avatar.as_ref(),
-            r.item.tile.clone(),
-            GLYPH,
-            z(3.0),
-            11.0,
-            (t.badge_text, t.badge_bg),
-        ),
+        JumpKind::Dm | JumpKind::GroupDm => {
+            let tile = avatar::tile(
+                s,
+                r.item.avatar.as_ref(),
+                r.item.tile.clone(),
+                GLYPH,
+                z(3.0),
+                11.0,
+                (t.badge_text, t.badge_bg),
+            );
+            let d = avatar::Dot {
+                size: PRESENCE_DOT_LARGE,
+                ring: 0.0,
+                ring_color: if selected { t.accent_blue } else { t.pane_bg },
+                away_ink: ink,
+            };
+            avatar::with_presence(
+                &format!("jump-{}", r.item.id),
+                tile,
+                GLYPH,
+                r.item.presence,
+                d,
+                t,
+            )
+        }
     };
     let label = r.item.label.as_str();
     let byte = |ci: usize| label.char_indices().nth(ci).map_or(label.len(), |(b, _)| b);

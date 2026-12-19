@@ -20,6 +20,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("workspace-menu", workspace_menu),
     ("sign-out-confirm", sign_out_confirm),
     ("rail-unread", rail_unread),
+    ("presence-typing", presence_typing),
     ("new-divider", new_divider),
     ("connecting-banner", connecting_banner),
     ("older-loaded", older_loaded),
@@ -27,6 +28,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("thread-open", thread_open),
     ("thread-broadcast-checked", thread_broadcast_checked),
     ("thread-resized", thread_resized),
+    ("thread-typing", thread_typing),
     ("reactions", reactions),
     ("emoji-picker", emoji_picker),
     ("emoji-picker-composer", emoji_picker_composer),
@@ -62,10 +64,12 @@ const WHOLE_WINDOW: &[&str] = &[
     "workspace-menu",
     "sign-out-confirm",
     "rail-unread",
+    "presence-typing",
     "live-event",
     "thread-open",
     "thread-broadcast-checked",
     "thread-resized",
+    "thread-typing",
     "emoji-picker",
     "emoji-picker-composer",
     "emoji-picker-scrolled",
@@ -232,6 +236,27 @@ fn rail_unread(rt: &mut Runtime<State>) {
     });
 }
 
+/// Someone typing under the composer (the demo only types while live).
+fn presence_typing(rt: &mut Runtime<State>) {
+    wait(rt, "presence", |s| {
+        let rows = || s.view_state().sections.iter().flat_map(|s| &s.rows);
+        rows().any(|r| r.presence == Some(slack_core::Presence::Away)) && rows().any(|r| r.muted)
+    });
+    let channel = rt.state.view_state().selected.clone().expect("a channel");
+    rt.state.edit_view(|v| {
+        v.typing = vec![slack_core::TypingEntry {
+            channel,
+            thread_ts: None,
+            user: "UDEMO1".into(),
+            name: "Ada Lovelace".into(),
+        }];
+    });
+    rt.invalidate();
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
+}
+
 /// Reactions on the last two messages: yours, someone else's and a custom emoji.
 fn reactions(rt: &mut Runtime<State>) {
     let reaction = |name: &str, unicode: Option<&str>, count, mine| slack_core::ReactionRow {
@@ -392,6 +417,28 @@ fn thread_broadcast_checked(rt: &mut Runtime<State>) {
     thread_open(rt);
     type_text(rt, "Thanks, picking this up now.");
     rt.click("thread-broadcast");
+}
+
+/// The thread open with someone typing a reply under its composer.
+fn thread_typing(rt: &mut Runtime<State>) {
+    thread_open(rt);
+    let (channel, root) = {
+        let v = rt.state.view_state();
+        let t = v.thread.as_ref().expect("a thread");
+        (t.channel.clone(), t.root_ts.clone())
+    };
+    rt.state.edit_view(|v| {
+        v.typing = vec![slack_core::TypingEntry {
+            channel,
+            thread_ts: Some(root),
+            user: "UDEMO1".into(),
+            name: "Ada Lovelace".into(),
+        }];
+    });
+    rt.invalidate();
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
 }
 
 /// The thread pane dragged wider by hand.

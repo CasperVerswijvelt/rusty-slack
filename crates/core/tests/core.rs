@@ -131,7 +131,14 @@ fn mrkdwn_mentions_resolve_names() {
                 id: "C3".into(),
                 name: "C3".into()
             },
-            t(" @here @channel"),
+            t(" "),
+            Span::Broadcast {
+                name: "here".into()
+            },
+            t(" "),
+            Span::Broadcast {
+                name: "channel".into()
+            },
         ]
     );
 }
@@ -1014,8 +1021,19 @@ fn mention_of_other_user_is_not_self() {
         })
         .collect();
     assert_eq!(selfs, vec![("U1", true), ("U2", false)]);
-    // Broadcasts keep their plain text span.
-    assert_eq!(spans.last(), Some(&t(" @here")));
+}
+
+#[test]
+fn broadcast_mentions_styled_as_self() {
+    let spans = parse_mrkdwn("<!here> <!channel|channel> <!everyone>", &Me);
+    let names: Vec<_> = spans
+        .iter()
+        .filter_map(|s| match s {
+            Span::Broadcast { name } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(names, vec!["here", "channel", "everyone"]);
 }
 
 #[test]

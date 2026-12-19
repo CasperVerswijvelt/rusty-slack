@@ -8,12 +8,12 @@ use super::{
     emoji_picker::Target,
     icons,
     motion::Motion,
-    switcher::instant,
+    switcher::{appear_now, instant},
     theme::*,
 };
 use rune::{
     El, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, auto_grow, col, edit_access, el,
-    icon, rich, row, spacer, text_input,
+    icon, rich, row, spacer, text, text_input,
 };
 use slack_core::{composer_key, encode_outgoing};
 use std::time::Duration;
@@ -107,7 +107,10 @@ fn build(
                 && s.edit_last_own(pane, tx)
         })
         .on_edit(edit_access(move |s: &mut State| s.composer_mut(&id)))
-        .on_input_change(move |s: &mut State, _: &mut Tx| s.draft_edited(&draft_key))
+        .on_input_change(move |s: &mut State, _: &mut Tx| {
+            s.draft_edited(&draft_key);
+            s.typing_edited(pane, &draft_key);
+        })
         .on_submit(move |s: &mut State, tx: &mut Tx| s.submit(pane, tx));
     let input = col()
         .w_full()
@@ -129,17 +132,31 @@ fn build(
             also_send.map(|(label, target)| also_send_row(s.thread_broadcast, label, target, t)),
         )
         .child(bottom_row(t, can_send, pane));
+    // The typing line lives in the gap under the box: its row is always there.
+    let line = match pane {
+        Pane::Channel => v.selected.as_deref().and_then(|c| v.typing_line(c, None)),
+        Pane::Thread => s
+            .thread_shown()
+            .and_then(|t| v.typing_line(&t.channel, Some(&t.root_ts))),
+    };
     let outer = match pane {
         Pane::Channel => col()
             .w_full()
             .px(COMPOSER_MARGIN_X)
-            .pb(COMPOSER_MARGIN_B)
-            .child(boxed),
+            .child(boxed)
+            .child(typing_row(
+                pre,
+                line,
+                COMPOSER_MARGIN_B.max(TYPING_ROW_H),
+                t,
+            )),
         Pane::Thread => col()
             .w_full()
             .px(THREAD_COMPOSER_MARGIN_X)
-            .py(THREAD_COMPOSER_MARGIN_TOP)
-            .child(boxed),
+            .pt(THREAD_COMPOSER_MARGIN_TOP)
+            .child(boxed)
+            // The row is the whole space under the box.
+            .child(typing_row(pre, line, TYPING_ROW_H, t)),
     };
     // Another conversation brings its own composer, whole, with no swap.
     let which = match pane {
@@ -150,6 +167,27 @@ fn build(
             .unwrap_or_default(),
     };
     instant(format!("{pre}composer-{which}"), outer).w_full()
+}
+
+/// The fixed row under the box, `h` tall (the whole margin below it): "Ana is typing…" in the
+/// secondary colour, centred vertically, left aligned with the composer text. The line shows at
+/// once and fades out over `SHORT`.
+fn typing_row(pre: &str, line: Option<String>, h: f32, t: &Theme) -> El {
+    row()
+        .key(format!("{pre}typing-row"))
+        .w_full()
+        .h(h)
+        .px(COMPOSER_INSET)
+        .center_y()
+        .children(line.map(|l| {
+            appear_now(
+                text(l)
+                    .key(format!("{pre}typing-line"))
+                    .font(TextStyle::new(TYPING_FONT, 400.0))
+                    .color(t.text_secondary)
+                    .truncate(),
+            )
+        }))
 }
 
 /// The "Also send ..." checkbox row of a reply composer (slack-ui.md "Thread reply composer and
