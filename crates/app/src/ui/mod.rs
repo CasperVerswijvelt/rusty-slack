@@ -239,7 +239,7 @@ impl State {
     /// Takes a published view. A conversation that just opened gets its composer focused (D18).
     fn take_view(&mut self, view: Arc<ViewState>) {
         // The sign-in screen takes over: nothing of the old workspace stays open behind it.
-        if matches!(view.status, Status::SignedOut | Status::NoSession) {
+        if matches!(view.status, Status::SignedOut { .. } | Status::NoSession) {
             self.jump = None;
             self.prefs = None;
         }
@@ -802,7 +802,10 @@ impl State {
     /// had it, to give it back on close.
     fn begin_modal(&mut self) -> Option<Pane> {
         let signed_out = self.core.is_none()
-            || matches!(self.view.status, Status::SignedOut | Status::NoSession);
+            || matches!(
+                self.view.status,
+                Status::SignedOut { .. } | Status::NoSession
+            );
         if signed_out
             || self.jump.is_some()
             || self.confirm_delete.is_some()
@@ -1031,7 +1034,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         dark,
         &slack_core::palette(s.settings.theme, s.settings.custom_sidebar),
     );
-    if s.core.is_none() || matches!(s.view.status, Status::SignedOut | Status::NoSession) {
+    if s.core.is_none() || matches!(s.view.status, Status::SignedOut { .. } | Status::NoSession) {
         return signin::screen(s, &t);
     }
     main_window(s, &t, dark)

@@ -120,6 +120,12 @@ pub enum Command {
     /// The window gained or lost focus: a notification for the open conversation waits for
     /// the loss.
     WindowFocus(bool),
+    /// Signs out of this workspace locally; Slack is never called. Stops the live connection,
+    /// closes the cache, and for a core from [`Core::launch_team`] or [`Core::launch`] deletes
+    /// `cache-<team>.sqlite` (with `-wal` and `-shm`) and the saved session. The demo and
+    /// [`Core::start`] change memory only. Ends in `Status::SignedOut { by_user: true }`; the
+    /// core then handles no more commands.
+    SignOut,
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, then acknowledges the ticket.
     /// Only the core can make a ticket.
     #[doc(hidden)]
@@ -143,8 +149,10 @@ pub enum Status {
     Ready,
     /// Slack is unreachable; showing cached data.
     Offline,
-    /// The session is no longer valid.
-    SignedOut,
+    /// Signed out: by the user ([`Command::SignOut`]), or Slack ended the session.
+    SignedOut {
+        by_user: bool,
+    },
     /// No stored session: sign in. A failed Keychain read is an [`Status::Error`] instead.
     NoSession,
     /// A short plain message for the user: no URL, token or cookie.
@@ -154,7 +162,12 @@ pub enum Status {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ViewState {
     pub status: Status,
+    /// The team this core runs for: the one it was launched for, else the cached one. Empty
+    /// while unknown.
+    pub team_id: String,
     pub workspace_name: String,
+    /// The team icon, for the rail; `None` draws the initial.
+    pub workspace_icon: Option<MediaKey>,
     pub sections: Vec<SidebarSection>,
     pub selected: Option<String>,
     /// `#name` for channels, the peer names for DMs, empty when nothing is selected.
@@ -184,7 +197,24 @@ pub struct ViewState {
     pub recents: Vec<String>,
 }
 
+/// What a workspace's rail tile shows besides its icon.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RailBadge {
+    /// A conversation that is not muted has unread messages: the white dot.
+    pub unread: bool,
+    /// Mentions over every conversation, muted ones included: the red count, which wins.
+    pub mentions: u32,
+}
+
 impl ViewState {
+    pub fn rail_badge(&self) -> RailBadge {
+        let rows = self.sections.iter().flat_map(|s| &s.rows);
+        RailBadge {
+            unread: rows.clone().any(|r| r.unread && !r.muted),
+            mentions: rows.map(|r| r.mentions).sum(),
+        }
+    }
+
     /// What "Jump to..." searches: every conversation of the sidebar (channels, and the people
     /// and groups with a direct message), in sidebar order.
     pub fn jump_items(&self) -> Vec<JumpItem> {
@@ -268,6 +298,7 @@ impl Core {
             }
             Source::Session(s) => {
                 let (store, in_memory) = open_store(&data_dir, &s.team_id);
+                let team = s.team_id.clone();
                 let client = session_client(&store, s);
                 Self::start_thread(
                     store,
@@ -276,6 +307,7 @@ impl Core {
                     media_options(&data_dir, downloads),
                     on_change,
                     in_memory,
+                    Some(team),
                 )
             }
         }
@@ -351,13 +383,110 @@ impl Core {
                         (store, model)
                     }
                 };
+                let mut model = model;
+                let team = s.team_id.clone();
+                model.home_team = Some(team.clone());
                 let client = session_client(&store, s);
                 let ctx = Ctx::new(store, model, client, shared, tz);
                 ctx.in_memory.store(in_memory, Ordering::SeqCst);
+                *ctx.forget.lock().unwrap() = Some(forget_team(data_dir, team, sessions));
                 run(ctx, rx);
             })
             .expect("spawn sync thread");
         core
+    }
+
+    /// One workspace of [`Core::launch_all`]: returns at once with status `Loading` and
+    /// `team_id` set. On the sync thread it publishes the team's cache, then reads its saved
+    /// session (only this team's Keychain item, which may wait on a prompt) and syncs. No
+    /// session publishes [`Status::NoSession`]; a failed read publishes an error and reads
+    /// again on [`Command::Refresh`]. [`Command::SignOut`] works in both. Media and
+    /// downloads as in [`Core::start`].
+    pub fn launch_team(
+        data_dir: PathBuf,
+        team: String,
+        sessions: impl SessionStore + Send + 'static,
+        tz: Tz,
+        downloads: Option<PathBuf>,
+        on_change: impl Fn() + Send + Sync + 'static,
+    ) -> Core {
+        let media = media_options(&data_dir, downloads);
+        let first = ViewState {
+            team_id: team.clone(),
+            ..ViewState::default()
+        };
+        let (core, mut rx) = Self::new(first, media, on_change);
+        let shared = core.shared.clone();
+        std::thread::Builder::new()
+            .name("slack-core".into())
+            .spawn(move || {
+                let (store, in_memory) = open_store(&data_dir, &team);
+                let mut model = load_cache(&store);
+                model.home_team = Some(team.clone());
+                if !model.convs.is_empty() {
+                    shared.publish(model.view(tz));
+                }
+                // Errors carry no secrets. A failed read is not "no session": signing in again
+                // could replace a session that still exists.
+                let session = loop {
+                    let unreadable = match sessions.load(&team) {
+                        Ok(Some(s)) => break s,
+                        Ok(None) => false,
+                        Err(_) => true,
+                    };
+                    model.status = if unreadable {
+                        Status::Error(KEYCHAIN_UNREADABLE.into())
+                    } else {
+                        Status::NoSession
+                    };
+                    shared.publish(model.view(tz));
+                    match wait_without_session(&mut rx, &shared, unreadable) {
+                        Waited::Retry => {
+                            model.status = Status::Loading;
+                            shared.publish(model.view(tz));
+                        }
+                        Waited::SignOut => {
+                            drop(store);
+                            forget_team(data_dir, team, sessions)();
+                            model.status = Status::SignedOut { by_user: true };
+                            return shared.publish(model.view(tz));
+                        }
+                        Waited::Gone => return,
+                    }
+                };
+                let client = session_client(&store, session);
+                let ctx = Ctx::new(store, model, client, shared, tz);
+                ctx.in_memory.store(in_memory, Ordering::SeqCst);
+                *ctx.forget.lock().unwrap() = Some(forget_team(data_dir, team, sessions));
+                run(ctx, rx);
+            })
+            .expect("spawn sync thread");
+        core
+    }
+
+    /// One [`Core::launch_team`] per team in `sessions.json`, in its order. Reads only the
+    /// index here, never a secret. An unreadable index gives none.
+    pub fn launch_all(
+        data_dir: PathBuf,
+        sessions: impl SessionStore + Clone + Send + 'static,
+        tz: Tz,
+        downloads: Option<PathBuf>,
+        on_change: impl Fn() + Clone + Send + Sync + 'static,
+    ) -> Vec<Core> {
+        let teams = sessions.team_ids().unwrap_or_default();
+        teams
+            .into_iter()
+            .map(|team| {
+                Self::launch_team(
+                    data_dir.clone(),
+                    team,
+                    sessions.clone(),
+                    tz,
+                    downloads.clone(),
+                    on_change.clone(),
+                )
+            })
+            .collect()
     }
 
     /// Syncs `source` into `store`, media and downloads per `media`. The first [`Core::view`]
@@ -369,10 +498,11 @@ impl Core {
         media: MediaOptions,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
-        Self::start_thread(store, source, tz, media, on_change, false)
+        Self::start_thread(store, source, tz, media, on_change, false, None)
     }
 
-    /// [`Core::start_with`]; `in_memory`: the cache file could not be opened.
+    /// [`Core::start_with`]; `in_memory`: the cache file could not be opened. `team`: the team
+    /// it runs for, when known before the cache.
     fn start_thread<S: SlackSource + 'static>(
         store: Store,
         source: S,
@@ -380,8 +510,10 @@ impl Core {
         media: MediaOptions,
         on_change: impl Fn() + Send + Sync + 'static,
         in_memory: bool,
+        team: Option<String>,
     ) -> Core {
         let mut model = load_cache(&store);
+        model.home_team = team;
         let (core, rx) = Self::new(model.view(tz), media, on_change);
         let ctx = Ctx::new(store, model, source, core.shared.clone(), tz);
         ctx.in_memory.store(in_memory, Ordering::SeqCst);
@@ -518,6 +650,55 @@ impl Core {
     }
 }
 
+/// What a core without a session got while it waited.
+enum Waited {
+    /// "Try again": read the session again.
+    Retry,
+    SignOut,
+    /// The [`Core`] was dropped.
+    Gone,
+}
+
+/// Waits for a command a core without a session can act on: [`Command::SignOut`], and
+/// [`Command::Refresh`] when `retry`. Acknowledges draft flushes (none can be pending).
+fn wait_without_session(
+    rx: &mut UnboundedReceiver<Command>,
+    shared: &Shared,
+    retry: bool,
+) -> Waited {
+    loop {
+        match rx.blocking_recv() {
+            Some(Command::Refresh) if retry => return Waited::Retry,
+            Some(Command::SignOut) => return Waited::SignOut,
+            Some(Command::FlushDrafts(FlushTicket(t))) => shared.flushed(t),
+            Some(_) => {}
+            None => return Waited::Gone,
+        }
+    }
+}
+
+/// What [`Command::SignOut`] removes from disk once the cache is closed.
+type Forget = Box<dyn FnOnce() + Send>;
+
+/// Deletes `team`'s cache files, then its saved session (platform store item and
+/// `sessions.json` entry). File errors are ignored; a session that could not be deleted
+/// comes back at the next launch.
+fn forget_team(
+    data_dir: PathBuf,
+    team: String,
+    sessions: impl SessionStore + Send + 'static,
+) -> Forget {
+    Box::new(move || {
+        let path = cache_path(&data_dir, &team);
+        for suffix in ["", "-wal", "-shm"] {
+            let mut p = path.clone().into_os_string();
+            p.push(suffix);
+            let _ = std::fs::remove_file(p);
+        }
+        let _ = sessions.delete(&team);
+    })
+}
+
 /// A client for `s`, aimed at the team url `auth.test` last gave, else the stored one.
 fn session_client(store: &Store, s: StoredSession) -> SessionClient {
     let cached = store.workspace().ok().flatten();
@@ -545,15 +726,20 @@ fn media_options(data_dir: &Path, downloads: Option<PathBuf>) -> MediaOptions {
     }
 }
 
-/// The team's cache file, or an in-memory cache (`true`) when it cannot be opened.
-fn open_store(data_dir: &Path, team_id: &str) -> (Store, bool) {
+/// `<data_dir>/cache-<team>.sqlite`, the team id kept to letters and digits.
+fn cache_path(data_dir: &Path, team_id: &str) -> PathBuf {
     let team: String = team_id
         .chars()
         .filter(char::is_ascii_alphanumeric)
         .collect();
+    data_dir.join(format!("cache-{team}.sqlite"))
+}
+
+/// The team's cache file, or an in-memory cache (`true`) when it cannot be opened.
+fn open_store(data_dir: &Path, team_id: &str) -> (Store, bool) {
     // A missing directory makes `Store::open` fail, which falls back below.
     let _ = std::fs::create_dir_all(data_dir);
-    match Store::open(&data_dir.join(format!("cache-{team}.sqlite"))) {
+    match Store::open(&cache_path(data_dir, team_id)) {
         Ok(store) => (store, false),
         Err(_) => (Store::open_in_memory().expect("in-memory SQLite"), true),
     }
@@ -566,6 +752,7 @@ fn load_cache(store: &Store) -> Model {
         m.workspace_name = ws.team_name;
         m.self_id = Some(ws.self_user_id).filter(|id| !id.is_empty());
         m.team_id = Some(ws.team_id).filter(|id| !id.is_empty());
+        m.workspace_icon = ws.icon_url;
     }
     m.convs = store.conversations().unwrap_or_default();
     m.set_emoji(CustomEmoji::from_pairs(
@@ -635,6 +822,10 @@ pub(crate) struct Ctx<S> {
     pub stop: watch::Sender<bool>,
     /// The cache is in memory (its file could not be opened) and that was not shown yet.
     in_memory: AtomicBool,
+    /// Run by [`Command::SignOut`]: deletes the team's files and saved session.
+    forget: Mutex<Option<Forget>>,
+    /// [`Command::SignOut`] ran: every later publish keeps that status.
+    signed_out: AtomicBool,
 }
 
 impl<S> Ctx<S> {
@@ -665,12 +856,38 @@ impl<S> Ctx<S> {
             emoji_fetched: AtomicBool::new(false),
             stop: watch::Sender::new(false),
             in_memory: AtomicBool::new(false),
+            forget: Mutex::default(),
+            signed_out: AtomicBool::new(false),
         })
     }
 
     pub fn publish(&self) {
-        let v = self.model.lock().unwrap().view(self.tz);
+        let v = {
+            let mut m = self.model.lock().unwrap();
+            // A task still in flight at sign-out must not bring the workspace back.
+            if self.signed_out.load(Ordering::SeqCst) {
+                m.status = Status::SignedOut { by_user: true };
+            }
+            m.view(self.tz)
+        };
         self.shared.publish(v);
+    }
+
+    /// [`Command::SignOut`]: stops the live connection, closes the cache file before
+    /// [`Ctx::forget`] deletes it, then publishes the signed-out state.
+    fn sign_out(&self) {
+        self.signed_out.store(true, Ordering::SeqCst);
+        self.stop.send_replace(true);
+        *self.store.lock().unwrap() = Store::open_in_memory().expect("in-memory SQLite");
+        if let Some(forget) = self.forget.lock().unwrap().take() {
+            forget();
+        }
+        {
+            let mut m = self.model.lock().unwrap();
+            m.connecting_banner = false;
+            m.link_gen += 1;
+        }
+        self.publish();
     }
 
     pub fn media(&self) -> &MediaCache {
@@ -696,13 +913,15 @@ impl<S> Ctx<S> {
         {
             let mut m = self.model.lock().unwrap();
             m.status = match e {
-                SyncError::Api(slack_api::Error::InvalidAuth) => Status::SignedOut,
+                SyncError::Api(slack_api::Error::InvalidAuth) => {
+                    Status::SignedOut { by_user: false }
+                }
                 SyncError::Api(
                     slack_api::Error::Http(_) | slack_api::Error::RateLimited { .. },
                 ) if !m.convs.is_empty() => Status::Offline,
                 e => Status::Error(user_message(&e)),
             };
-            if m.status == Status::SignedOut {
+            if matches!(m.status, Status::SignedOut { .. }) {
                 self.stop.send_replace(true);
                 m.connecting_banner = false;
                 m.link_gen += 1;
@@ -883,6 +1102,7 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
             Command::WindowFocus(focused) => {
                 ctx.model.lock().unwrap().unfocused = !focused;
             }
+            Command::SignOut => return ctx.sign_out(),
             #[cfg(feature = "test-support")]
             Command::DemoTick => {
                 let open = ctx.model.lock().unwrap().selected.clone();
@@ -1240,6 +1460,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         return Err(SyncError::Unreadable);
     }
     keep_last_read(&mut convs, &ctx.model.lock().unwrap().convs);
+    let icon = boot.team.icon.clone().map(drop_token);
     let me = user_record(boot.self_user);
     {
         let store = ctx.store.lock().unwrap();
@@ -1252,6 +1473,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
             team_name: auth.team.clone(),
             team_url,
             self_user_id: auth.user_id.clone(),
+            icon_url: icon.clone(),
         })?;
         store.replace_conversations(&convs)?;
     }
@@ -1261,6 +1483,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         m.workspace_name = auth.team;
         m.self_id = Some(auth.user_id);
         m.team_id = Some(auth.team_id);
+        m.workspace_icon = icon;
         m.convs = convs;
     }
     ctx.add_users(vec![me])?;

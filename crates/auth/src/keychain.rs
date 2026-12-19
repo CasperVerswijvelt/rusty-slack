@@ -116,23 +116,17 @@ impl SessionStore for KeychainStore {
     fn load_all(&self) -> Result<Vec<StoredSession>> {
         let mut sessions = Vec::new();
         for e in self.read_index()? {
-            let json = match entry(&e.id)?.get_password() {
-                Ok(json) => json,
-                Err(keyring::Error::NoEntry) => continue,
-                Err(err) => return Err(keychain_error(err)),
-            };
-            let secret: Secret = serde_json::from_str(&json).map_err(|_| Error::BadSecret {
-                team_id: e.id.clone(),
-            })?;
-            sessions.push(StoredSession {
-                team_id: e.id,
-                team_name: e.name,
-                team_url: e.url,
-                token: SecretString::from(secret.token),
-                d_cookie: SecretString::from(secret.d_cookie),
-            });
+            sessions.extend(read_session(e)?);
         }
         Ok(sessions)
+    }
+
+    /// Reads only this team's Keychain item.
+    fn load(&self, team_id: &str) -> Result<Option<StoredSession>> {
+        match self.read_index()?.into_iter().find(|e| e.id == team_id) {
+            Some(e) => read_session(e),
+            None => Ok(None),
+        }
     }
 
     fn delete(&self, team_id: &str) -> Result<()> {
@@ -142,6 +136,25 @@ impl SessionStore for KeychainStore {
         }
         self.remove_from_index(team_id)
     }
+}
+
+/// The session of index entry `e`; `None` without a Keychain item.
+fn read_session(e: IndexEntry) -> Result<Option<StoredSession>> {
+    let json = match entry(&e.id)?.get_password() {
+        Ok(json) => json,
+        Err(keyring::Error::NoEntry) => return Ok(None),
+        Err(err) => return Err(keychain_error(err)),
+    };
+    let secret: Secret = serde_json::from_str(&json).map_err(|_| Error::BadSecret {
+        team_id: e.id.clone(),
+    })?;
+    Ok(Some(StoredSession {
+        team_id: e.id,
+        team_name: e.name,
+        team_url: e.url,
+        token: SecretString::from(secret.token),
+        d_cookie: SecretString::from(secret.d_cookie),
+    }))
 }
 
 /// The app's per-user data directory, shared with the cache.

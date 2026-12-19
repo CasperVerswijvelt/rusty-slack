@@ -139,6 +139,7 @@ fn conversations_roundtrip_with_counts() {
         team_name: "Team".into(),
         team_url: "https://t.slack.com/".into(),
         self_user_id: "U1".into(),
+        icon_url: Some("https://avatars.slack-edge.com/t_132.png".into()),
     };
     assert_eq!(s.workspace().unwrap(), None);
     s.put_workspace(&w).unwrap();
@@ -264,7 +265,7 @@ fn old_schema_cache_resets() {
     let v: i32 = c
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 6);
+    assert_eq!(v, 7);
     drop(c);
     let _ = std::fs::remove_file(&path);
 }

@@ -28,6 +28,8 @@ pub struct ChannelRow {
     pub has_draft: bool,
     /// A group DM's people, you included; 0 for any other row.
     pub member_count: u32,
+    /// Muted: its unreads leave the rail's dot off; its mentions still count.
+    pub muted: bool,
 }
 
 impl ChannelRow {
@@ -363,6 +365,7 @@ pub fn sidebar(convs: &[ConversationRecord], names: &impl NameLookup) -> Vec<Sid
         avatar: None,
         has_draft: false,
         member_count: 0,
+        muted: false,
     };
     let mut channels: Vec<_> = convs
         .iter()
@@ -578,6 +581,7 @@ mod tests {
             avatar: None,
             has_draft: false,
             member_count: 3,
+            muted: false,
         };
         assert_eq!(r.tile_label(), "3");
         r.kind = ChannelKind::Im;

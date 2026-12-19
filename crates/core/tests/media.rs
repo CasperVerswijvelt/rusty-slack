@@ -196,6 +196,7 @@ fn store() -> Store {
             team_name: "Acme".into(),
             team_url: "https://acme.slack.com/".into(),
             self_user_id: ME.into(),
+            icon_url: None,
         })
         .unwrap();
     store

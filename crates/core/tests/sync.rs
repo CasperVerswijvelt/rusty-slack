@@ -413,6 +413,7 @@ fn cached_store() -> Store {
             team_name: "Acme cached".into(),
             team_url: "https://acme.slack.com/".into(),
             self_user_id: "U0".into(),
+            icon_url: None,
         })
         .unwrap();
     store
@@ -508,7 +509,7 @@ fn start_publishes_cache_then_network() {
 fn invalid_auth_sets_signed_out() {
     let (core, rx) = start(cached_store(), fake(AuthResult::Revoked));
     let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
-    assert_eq!(v.status, Status::SignedOut);
+    assert_eq!(v.status, Status::SignedOut { by_user: false });
 }
 
 #[test]
@@ -1171,6 +1172,195 @@ fn launch_switches_to_the_team_whose_session_loads() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A session store whose clones share state. `secrets` holds the teams with a saved session.
+/// Records the thread of each `load`, and each `delete`.
+#[derive(Clone, Default)]
+struct FakeSessions {
+    teams: Arc<Mutex<Vec<String>>>,
+    secrets: Arc<Mutex<HashMap<String, slack_auth::StoredSession>>>,
+    loads: Arc<Mutex<Vec<(String, std::thread::ThreadId)>>>,
+    deleted: Arc<Mutex<Vec<String>>>,
+}
+
+impl FakeSessions {
+    /// Lists `teams`; those in `with_secret` have a session aimed at a closed local port, so
+    /// sync fails at once and never reaches the network.
+    fn new(teams: &[&str], with_secret: &[&str]) -> Self {
+        let f = FakeSessions::default();
+        *f.teams.lock().unwrap() = teams.iter().map(|t| t.to_string()).collect();
+        for t in with_secret {
+            f.secrets.lock().unwrap().insert(
+                t.to_string(),
+                slack_auth::StoredSession {
+                    team_id: t.to_string(),
+                    team_name: format!("Team {t}"),
+                    team_url: "http://127.0.0.1:1/".parse().unwrap(),
+                    token: secrecy::SecretString::from("t"),
+                    d_cookie: secrecy::SecretString::from("d"),
+                },
+            );
+        }
+        f
+    }
+}
+
+impl slack_auth::SessionStore for FakeSessions {
+    fn save(&self, _: &slack_auth::StoredSession) -> slack_auth::Result<()> {
+        Ok(())
+    }
+    fn team_ids(&self) -> slack_auth::Result<Vec<String>> {
+        Ok(self.teams.lock().unwrap().clone())
+    }
+    fn load_all(&self) -> slack_auth::Result<Vec<slack_auth::StoredSession>> {
+        panic!("a core reads only its own team's secret");
+    }
+    fn load(&self, team_id: &str) -> slack_auth::Result<Option<slack_auth::StoredSession>> {
+        let at = (team_id.to_string(), std::thread::current().id());
+        self.loads.lock().unwrap().push(at);
+        Ok(self.secrets.lock().unwrap().get(team_id).cloned())
+    }
+    fn delete(&self, team_id: &str) -> slack_auth::Result<()> {
+        self.deleted.lock().unwrap().push(team_id.into());
+        self.teams.lock().unwrap().retain(|t| t != team_id);
+        self.secrets.lock().unwrap().remove(team_id);
+        Ok(())
+    }
+}
+
+fn launch_all(dir: &std::path::Path, sessions: FakeSessions) -> (Vec<Core>, Receiver<()>) {
+    let (tx, rx) = channel();
+    let tx = Arc::new(Mutex::new(tx));
+    let cores = Core::launch_all(
+        dir.to_path_buf(),
+        sessions,
+        chrono_tz::UTC,
+        None,
+        move || {
+            let _ = tx.lock().unwrap().send(());
+        },
+    );
+    (cores, rx)
+}
+
+fn team_ids(cores: &[Core]) -> Vec<String> {
+    cores.iter().map(|c| c.view().team_id.clone()).collect()
+}
+
+#[test]
+fn launch_all_one_core_per_session_in_order() {
+    let dir = temp_dir("launch-all");
+    cache_with(&dir, "TA", "CA1", "alpha-room");
+    cache_with(&dir, "TB", "CB1", "beta-room");
+    let sessions = FakeSessions::new(&["TA", "TB"], &["TA", "TB"]);
+    let (cores, rx) = launch_all(&dir, sessions.clone());
+    assert_eq!(team_ids(&cores), ["TA", "TB"], "known before any read");
+    for (core, room) in cores.iter().zip(["alpha-room", "beta-room"]) {
+        let v = wait_for(core, &rx, |v| v.status != Status::Loading);
+        assert_eq!(v.status, Status::Offline, "synced with its own session");
+        assert_eq!(row_names(&v, 0), [room], "its own cache");
+    }
+    let mut loads = sessions.loads.lock().unwrap().clone();
+    assert!(
+        loads.iter().all(|(_, t)| *t != std::thread::current().id()),
+        "secrets are read on the core threads"
+    );
+    loads.sort_by(|a, b| a.0.cmp(&b.0));
+    let teams: Vec<_> = loads.iter().map(|l| l.0.as_str()).collect();
+    assert_eq!(teams, ["TA", "TB"], "each core read its own team once");
+    drop(cores);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn launch_all_team_without_secret_is_no_session() {
+    let dir = temp_dir("launch-all-nosecret");
+    let sessions = FakeSessions::new(&["TA", "TB"], &["TB"]);
+    let (cores, rx) = launch_all(&dir, sessions.clone());
+    let v = wait_for(&cores[0], &rx, |v| v.status != Status::Loading);
+    assert_eq!(
+        (v.status.clone(), v.team_id.as_str()),
+        (Status::NoSession, "TA")
+    );
+    let v = wait_for(&cores[1], &rx, |v| v.status != Status::Loading);
+    assert!(
+        matches!(v.status, Status::Error(_)),
+        "TB syncs: {:?}",
+        v.status
+    );
+    // A team without a secret can still be signed out of, which drops its index entry.
+    cores[0].send(Command::SignOut);
+    wait_for(&cores[0], &rx, |v| {
+        v.status == Status::SignedOut { by_user: true }
+    });
+    assert_eq!(*sessions.deleted.lock().unwrap(), ["TA"]);
+    drop(cores);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sign_out_deletes_session_and_cache_file() {
+    let dir = temp_dir("sign-out");
+    cache_with(&dir, "TA", "CA1", "alpha-room");
+    let cache = dir.join("cache-TA.sqlite");
+    let sidecars = [
+        dir.join("cache-TA.sqlite-wal"),
+        dir.join("cache-TA.sqlite-shm"),
+    ];
+    for s in &sidecars {
+        std::fs::write(s, b"").unwrap();
+    }
+    cache_with(&dir, "TB", "CB1", "beta-room");
+    let sessions = FakeSessions::new(&["TA", "TB"], &["TA", "TB"]);
+    let (cores, rx) = launch_all(&dir, sessions.clone());
+    wait_for(&cores[0], &rx, |v| v.status == Status::Offline);
+    cores[0].send(Command::SignOut);
+    let v = wait_for(&cores[0], &rx, |v| {
+        v.status == Status::SignedOut { by_user: true }
+    });
+    assert!(!v.connecting_banner);
+    assert!(!cache.exists(), "cache file deleted");
+    for s in &sidecars {
+        assert!(!s.exists(), "{} deleted", s.display());
+    }
+    assert_eq!(*sessions.deleted.lock().unwrap(), ["TA"]);
+    assert_eq!(
+        slack_auth::SessionStore::team_ids(&sessions).unwrap(),
+        ["TB"]
+    );
+    assert!(dir.join("cache-TB.sqlite").exists(), "other workspace kept");
+    // Later commands do nothing: the status stays.
+    cores[0].send(Command::Refresh);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(cores[0].view().status, Status::SignedOut { by_user: true });
+    drop(cores);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sign_out_in_demo_touches_nothing_on_disk() {
+    let dir = temp_dir("demo-sign-out");
+    let (tx, rx) = channel();
+    let tx = Mutex::new(tx);
+    let core = Core::start(
+        dir.clone(),
+        Source::Demo { live: false },
+        chrono_tz::UTC,
+        None,
+        move || {
+            let _ = tx.lock().unwrap().send(());
+        },
+    );
+    core.send(Command::SignOut);
+    let v = wait_for(&core, &rx, |v| {
+        v.status == Status::SignedOut { by_user: true }
+    });
+    assert!(!v.sections.is_empty(), "memory only: the demo data stays");
+    let files: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
+    assert!(files.is_empty(), "{files:?}");
+    drop(core);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[derive(Default)]
 struct Kinds {
     bold: bool,
@@ -1550,6 +1740,7 @@ fn self_id_loaded_from_cache_and_auth_test() {
             team_name: "Acme cached".into(),
             team_url: "https://acme.slack.com/".into(),
             self_user_id: "UC".into(),
+            icon_url: None,
         })
         .unwrap();
     store

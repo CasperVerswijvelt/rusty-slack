@@ -439,6 +439,53 @@ fn sidebar_orders_channels_alpha_and_dms_by_recency() {
 }
 
 #[test]
+fn rail_badge_counts_unread_and_mentions() {
+    let row = |id: &str, unread: bool, mentions: u32, muted: bool| ChannelRow {
+        id: id.into(),
+        name: id.into(),
+        kind: ChannelKind::Channel,
+        unread,
+        mentions,
+        avatar: None,
+        has_draft: false,
+        member_count: 0,
+        muted,
+    };
+    let view = |rows: Vec<ChannelRow>| ViewState {
+        sections: vec![
+            SidebarSection {
+                title: "Channels".into(),
+                rows: rows[..1].to_vec(),
+            },
+            SidebarSection {
+                title: "Direct messages".into(),
+                rows: rows[1..].to_vec(),
+            },
+        ],
+        ..ViewState::default()
+    };
+    let quiet = view(vec![row("C1", false, 0, false), row("D1", false, 0, false)]);
+    assert_eq!(quiet.rail_badge(), RailBadge::default());
+    let muted = view(vec![row("C1", true, 2, true), row("D1", false, 0, false)]);
+    assert_eq!(
+        muted.rail_badge(),
+        RailBadge {
+            unread: false,
+            mentions: 2
+        },
+        "a muted unread leaves the dot off, its mentions count"
+    );
+    let both = view(vec![row("C1", true, 2, true), row("D1", true, 3, false)]);
+    assert_eq!(
+        both.rail_badge(),
+        RailBadge {
+            unread: true,
+            mentions: 5
+        }
+    );
+}
+
+#[test]
 fn dm_row_uses_display_name() {
     let mut d = conv("D1", "U2", ConversationKind::Im, None);
     d.dm_peer = Some("U2".into());
@@ -456,6 +503,7 @@ fn dm_row_uses_display_name() {
             avatar: Some(MediaKey("https://avatars.slack-edge.com/bob_72.png".into())),
             has_draft: false,
             member_count: 0,
+            muted: false,
         }
     );
 }

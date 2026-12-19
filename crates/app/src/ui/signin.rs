@@ -91,11 +91,15 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
             t.text_secondary,
         )),
         Signin::Failed(e) => Some(("note-failed", e.clone(), t.danger)),
-        Signin::Idle | Signin::Running if s.view_state().status == Status::SignedOut => Some((
-            "note-ended",
-            "Your Slack session has ended. Sign in again.".to_string(),
-            t.text_secondary,
-        )),
+        Signin::Idle | Signin::Running
+            if s.view_state().status == (Status::SignedOut { by_user: false }) =>
+        {
+            Some((
+                "note-ended",
+                "Your Slack session has ended. Sign in again.".to_string(),
+                t.text_secondary,
+            ))
+        }
         Signin::Idle | Signin::Running => None,
     };
     // The note's slot fades it through and eases the column's size with it. The gap above the note

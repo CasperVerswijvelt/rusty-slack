@@ -351,6 +351,7 @@ fn store_with_workspace() -> Store {
             team_name: "Acme".into(),
             team_url: "https://acme.slack.com/".into(),
             self_user_id: ME.into(),
+            icon_url: None,
         })
         .unwrap();
     store
@@ -750,6 +751,7 @@ async fn with_file(tag: &str) -> (Run, std::path::PathBuf) {
             team_name: "Acme".into(),
             team_url: "https://acme.slack.com/".into(),
             self_user_id: ME.into(),
+            icon_url: None,
         })
         .unwrap();
     let (f, gw) = fake();
@@ -1123,7 +1125,9 @@ async fn auth_failure_signs_out() {
     let (f, gw) = fake();
     let r = start(f, gw).await;
     r.gateway(GatewayEvent::AuthFailed);
-    let v = r.until(|v| v.status == Status::SignedOut).await;
+    let v = r
+        .until(|v| v.status == Status::SignedOut { by_user: false })
+        .await;
     assert!(!v.connecting_banner);
     // The realtime stream is shut down.
     r.settle().await;
@@ -1141,6 +1145,7 @@ async fn events_are_written_to_store() {
             team_name: "Acme".into(),
             team_url: "https://acme.slack.com/".into(),
             self_user_id: ME.into(),
+            icon_url: None,
         })
         .unwrap();
     let (f, gw) = fake();
@@ -1640,6 +1645,18 @@ async fn notifications_queue_drains_once() {
     r.event(new_message("D1", msg("1700000402.000100", "U1", "away")));
     r.settle().await;
     assert_eq!(r.core.take_notifications().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn notification_carries_team_id() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    assert_eq!(r.core.view().team_id, "T1");
+    r.event(new_message("D1", msg(C, "U1", "ping")));
+    r.settle().await;
+    let got = r.core.take_notifications();
+    let teams: Vec<_> = got.iter().map(|n| n.team_id.as_str()).collect();
+    assert_eq!(teams, ["T1"]);
 }
 
 #[tokio::test(start_paused = true)]

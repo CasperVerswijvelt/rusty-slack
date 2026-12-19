@@ -1,7 +1,7 @@
 //! Schema and version. Bump `VERSION` on any change: the cache is disposable and is reset,
 //! all but [`DRAFTS_SQL`].
 
-pub const VERSION: i32 = 6;
+pub const VERSION: i32 = 7;
 
 /// The one table a version change keeps: drafts are user-authored (docs/decisions.md). Runs on
 /// every open. Any change to this table needs a real migration, never a drop.
@@ -20,7 +20,8 @@ CREATE TABLE workspace (
     team_id TEXT NOT NULL,
     team_name TEXT NOT NULL,
     team_url TEXT NOT NULL,
-    self_user_id TEXT NOT NULL
+    self_user_id TEXT NOT NULL,
+    icon_url TEXT
 );
 CREATE TABLE conversations (
     id TEXT PRIMARY KEY,
