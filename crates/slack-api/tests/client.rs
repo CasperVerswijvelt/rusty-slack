@@ -1339,3 +1339,259 @@ async fn users_info_parses_avatar() {
         Some("https://avatars.example.invalid/72.png")
     );
 }
+
+#[tokio::test]
+async fn history_range_sends_bounds_and_inclusive() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/conversations.history"))
+        .respond_with(ok_json("history.json"))
+        .expect(3)
+        .mount(&server)
+        .await;
+    let c = client(&server);
+
+    let page = c
+        .history_range(
+            "C1",
+            Some("1700000100.000100"),
+            Some("1700000400.000400"),
+            true,
+            51,
+        )
+        .await
+        .unwrap();
+    assert_eq!(page.messages.len(), 4);
+    assert!(page.has_more);
+    c.history_range("C1", Some("1700000100.000100"), None, false, 25)
+        .await
+        .unwrap();
+    c.history_range("C1", None, None, false, 25).await.unwrap();
+
+    let requests = server.received_requests().await.unwrap();
+    let forms: Vec<Vec<(String, String)>> = requests
+        .iter()
+        .map(|r| {
+            url::form_urlencoded::parse(&r.body)
+                .into_owned()
+                .filter(|(k, _)| k != "token")
+                .collect()
+        })
+        .collect();
+    let pairs = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+        list.iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    };
+    assert_eq!(
+        forms[0],
+        pairs(&[
+            ("channel", "C1"),
+            ("oldest", "1700000100.000100"),
+            ("latest", "1700000400.000400"),
+            ("inclusive", "true"),
+            ("limit", "51"),
+        ])
+    );
+    assert_eq!(
+        forms[1],
+        pairs(&[
+            ("channel", "C1"),
+            ("oldest", "1700000100.000100"),
+            ("inclusive", "false"),
+            ("limit", "25"),
+        ])
+    );
+    assert_eq!(
+        forms[2],
+        pairs(&[("channel", "C1"), ("inclusive", "false"), ("limit", "25")])
+    );
+}
+
+#[tokio::test]
+async fn search_messages_parses_matches_and_paging() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/search.messages"))
+        .respond_with(ok_json("search_messages.json"))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let page = client(&server)
+        .search_messages("lunch", 2, 20)
+        .await
+        .unwrap();
+    assert_eq!((page.total, page.page, page.pages), (41, 2, 3));
+    // Matches without a channel id or a ts are dropped.
+    assert_eq!(page.matches.len(), 4);
+
+    let first = &page.matches[0];
+    assert_eq!(first.ts, "1700000400.000400");
+    assert_eq!(first.channel_id, "C1");
+    assert_eq!(first.channel_name.as_deref(), Some("general"));
+    assert!(!first.is_im && !first.is_mpim);
+    assert_eq!(first.user.as_deref(), Some("U1"));
+    assert_eq!(first.username.as_deref(), Some("user1"));
+    // Highlight markers stay in the text.
+    assert_eq!(first.text, "\u{e000}Lunch\u{e001} at *noon*?");
+
+    let dm = &page.matches[2];
+    assert_eq!(dm.channel_id, "D1");
+    assert!(dm.is_im && !dm.is_mpim);
+
+    let bot = &page.matches[3];
+    assert_eq!(bot.channel_id, "G1");
+    assert!(bot.is_mpim && !bot.is_im);
+    assert_eq!(bot.user, None);
+    assert_eq!(bot.username.as_deref(), Some("deploybot"));
+    assert_eq!(bot.thread_ts, None);
+}
+
+#[tokio::test]
+async fn search_messages_paging_falls_back_and_tolerates_gaps() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/search.messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            r#"{"ok":true,"messages":{"pagination":{"total_count":3,"page":1,"page_count":1},
+            "matches":[{"channel":{"id":"C1"},"ts":"1.000100","text":null,"permalink":"not a url"}]}}"#,
+            "application/json",
+        ))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/api/search.messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(r#"{"ok":true}"#, "application/json"))
+        .mount(&server)
+        .await;
+    let c = client(&server);
+
+    let page = c.search_messages("x", 1, 20).await.unwrap();
+    assert_eq!((page.total, page.page, page.pages), (3, 1, 1));
+    assert_eq!(page.matches.len(), 1);
+    assert_eq!(page.matches[0].text, "");
+    assert_eq!(page.matches[0].thread_ts, None);
+    assert_eq!(page.matches[0].channel_name, None);
+
+    let empty = c.search_messages("x", 1, 20).await.unwrap();
+    assert_eq!((empty.total, empty.pages), (0, 0));
+    assert!(empty.matches.is_empty());
+}
+
+#[tokio::test]
+async fn search_messages_thread_ts_from_permalink() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/search.messages"))
+        .respond_with(ok_json("search_messages.json"))
+        .mount(&server)
+        .await;
+
+    let page = client(&server)
+        .search_messages("lunch", 2, 20)
+        .await
+        .unwrap();
+    assert_eq!(page.matches[0].thread_ts, None);
+    assert_eq!(
+        page.matches[1].thread_ts.as_deref(),
+        Some("1700000300.000300")
+    );
+}
+
+#[tokio::test]
+async fn search_messages_sends_query_and_highlight() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/search.messages"))
+        .respond_with(ok_json("search_messages.json"))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    client(&server)
+        .search_messages("in:#general \"next week\" from:@U1", 2, 20)
+        .await
+        .unwrap();
+    let requests = server.received_requests().await.unwrap();
+    let form: Vec<(String, String)> = url::form_urlencoded::parse(&requests[0].body)
+        .into_owned()
+        .collect();
+    let get = |key: &str| form.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
+    assert_eq!(get("query"), Some("in:#general \"next week\" from:@U1"));
+    assert_eq!(get("page"), Some("2"));
+    assert_eq!(get("count"), Some("20"));
+    assert_eq!(get("sort"), Some("score"));
+    assert_eq!(get("sort_dir"), Some("desc"));
+    assert_eq!(get("highlight"), Some("true"));
+    assert_eq!(get("token"), Some(TOKEN));
+    // The token stays out of the URL.
+    assert!(!requests[0].url.as_str().contains(TOKEN));
+}
+
+#[tokio::test]
+async fn user_boot_reads_muted_channels_both_forms() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/client.userBoot"))
+        .respond_with(ok_json("user_boot_prefs.json"))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    // Prefs under `self`, a broken notifications string, a non-string list.
+    Mock::given(path("/api/client.userBoot"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            r#"{"ok":true,"self":{"id":"U1","prefs":{"muted_channels":"C7"}},
+            "team":{"id":"T1","name":"Team One"},
+            "prefs":{"all_notifications_prefs":"{not json","muted_channels":42}}"#,
+            "application/json",
+        ))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    let c = client(&server);
+
+    let boot = c.user_boot().await.unwrap();
+    assert_eq!(boot.muted, ["C1", "C2", "C3", "C4"]);
+    let boot = c.user_boot().await.unwrap();
+    assert_eq!(boot.muted, ["C7"]);
+}
+
+#[tokio::test]
+async fn user_boot_reads_team_icon() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/client.userBoot"))
+        .respond_with(ok_json("user_boot_prefs.json"))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/api/client.userBoot"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            r#"{"ok":true,"self":{"id":"U1"},
+            "team":{"id":"T1","name":"Team One","icon":{"image_68":"https://a.example/68.png","image_132":""}}}"#,
+            "application/json",
+        ))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/api/client.userBoot"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            r#"{"ok":true,"self":{"id":"U1"},"team":{"id":"T1","name":"Team One","icon":[]}}"#,
+            "application/json",
+        ))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    // The recorded real shape: a default icon with only `image_34`.
+    Mock::given(path("/api/client.userBoot"))
+        .respond_with(ok_json("user_boot_real.json"))
+        .mount(&server)
+        .await;
+    let c = client(&server);
+
+    let icon = |boot: slack_api::UserBoot| boot.team.icon;
+    assert_eq!(
+        icon(c.user_boot().await.unwrap()).as_deref(),
+        Some("https://avatars.example.slack-edge.com/T1_132.png")
+    );
+    assert_eq!(
+        icon(c.user_boot().await.unwrap()).as_deref(),
+        Some("https://a.example/68.png")
+    );
+    assert_eq!(icon(c.user_boot().await.unwrap()), None);
+    assert_eq!(icon(c.user_boot().await.unwrap()), None);
+}

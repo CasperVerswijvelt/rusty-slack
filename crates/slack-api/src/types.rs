@@ -36,6 +36,9 @@ pub struct UserBoot {
     pub mpims: Vec<Conversation>,
     /// Ids of DMs and group DMs that are open in the sidebar.
     pub is_open: Vec<String>,
+    /// Muted conversation ids, sorted, from the `muted_channels` and
+    /// `all_notifications_prefs` prefs. Shapes unprobed: anything unreadable is skipped.
+    pub muted: Vec<String>,
 }
 
 impl UserBoot {
@@ -53,6 +56,9 @@ pub struct Team {
     pub domain: Option<String>,
     #[serde(default)]
     pub url: Option<String>,
+    /// Team icon URL: `icon.image_132`, else `icon.image_68`. `None` when neither is set.
+    #[serde(default, deserialize_with = "team_icon")]
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -235,6 +241,33 @@ pub struct Reaction {
     pub users: Vec<String>,
 }
 
+/// One page of `search.messages` results. Pages count from 1.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(from = "RawSearch")]
+pub struct SearchPage {
+    pub total: u32,
+    pub page: u32,
+    pub pages: u32,
+    pub matches: Vec<SearchMatch>,
+}
+
+/// One `search.messages` match. Matches without a channel id or ts are dropped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchMatch {
+    pub ts: String,
+    pub channel_id: String,
+    /// Channel name; a DM's is the peer's user id.
+    pub channel_name: Option<String>,
+    pub is_im: bool,
+    pub is_mpim: bool,
+    pub user: Option<String>,
+    pub username: Option<String>,
+    /// Raw mrkdwn with U+E000 and U+E001 around each highlighted term.
+    pub text: String,
+    /// The thread of a reply, from the permalink's `thread_ts` query parameter.
+    pub thread_ts: Option<String>,
+}
+
 /// A user from `users.info`, or the signed-in user from `client.userBoot`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(from = "RawUser")]
@@ -256,7 +289,9 @@ pub struct User {
 #[derive(Deserialize)]
 struct RawUserBoot {
     #[serde(rename = "self")]
-    self_user: User,
+    self_user: SelfWithPrefs,
+    #[serde(default)]
+    prefs: serde_json::Value,
     team: Team,
     #[serde(default, deserialize_with = "nullable")]
     channels: Vec<RawChannel>,
@@ -274,14 +309,136 @@ impl From<RawUserBoot> for UserBoot {
             .map(Conversation::from)
             .partition(|c| c.kind == ConversationKind::Mpim);
         Self {
-            self_user: raw.self_user,
+            self_user: raw.self_user.user,
             team: raw.team,
             channels,
             ims: raw.ims.into_iter().map(Conversation::from).collect(),
             mpims,
             is_open: raw.is_open,
+            muted: muted_from_prefs([&raw.prefs, &raw.self_user.prefs]),
         }
     }
+}
+
+/// The `self` object and its `prefs`, if any.
+struct SelfWithPrefs {
+    user: User,
+    prefs: serde_json::Value,
+}
+
+impl<'de> Deserialize<'de> for SelfWithPrefs {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let mut value = serde_json::Value::deserialize(d)?;
+        let prefs = value
+            .get_mut("prefs")
+            .map(serde_json::Value::take)
+            .unwrap_or_default();
+        let user = User::deserialize(value).map_err(serde::de::Error::custom)?;
+        Ok(Self { user, prefs })
+    }
+}
+
+/// Muted ids from `muted_channels` (comma list) and `all_notifications_prefs`
+/// (a JSON string, or an object, with `channels.<id>.muted == true`).
+fn muted_from_prefs(prefs: [&serde_json::Value; 2]) -> Vec<String> {
+    use serde_json::Value;
+    let mut muted = std::collections::BTreeSet::new();
+    for prefs in prefs {
+        if let Some(list) = prefs.get("muted_channels").and_then(Value::as_str) {
+            muted.extend(
+                list.split(',')
+                    .map(str::trim)
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_owned),
+            );
+        }
+        let notifications = match prefs.get("all_notifications_prefs") {
+            Some(Value::String(text)) => serde_json::from_str(text).unwrap_or(Value::Null),
+            Some(other) => other.clone(),
+            None => Value::Null,
+        };
+        if let Some(channels) = notifications.get("channels").and_then(Value::as_object) {
+            muted.extend(
+                channels
+                    .iter()
+                    .filter(|(_, c)| c.get("muted").and_then(Value::as_bool) == Some(true))
+                    .map(|(id, _)| id.clone()),
+            );
+        }
+    }
+    muted.into_iter().collect()
+}
+
+/// `icon.image_132`, else `icon.image_68`; empty strings and other shapes read as none.
+fn team_icon<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let icon = serde_json::Value::deserialize(d)?;
+    Ok(["image_132", "image_68"]
+        .iter()
+        .find_map(|key| icon.get(key)?.as_str().filter(|s| !s.is_empty()))
+        .map(str::to_owned))
+}
+
+#[derive(Deserialize)]
+struct RawSearch {
+    #[serde(default)]
+    messages: serde_json::Value,
+}
+
+impl From<RawSearch> for SearchPage {
+    fn from(raw: RawSearch) -> Self {
+        use serde_json::Value;
+        let m = &raw.messages;
+        let num = |v: &Value| v.as_u64().and_then(|n| u32::try_from(n).ok());
+        let (paging, pagination) = (&m["paging"], &m["pagination"]);
+        let total = num(&paging["total"])
+            .or_else(|| num(&pagination["total_count"]))
+            .or_else(|| num(&m["total"]))
+            .unwrap_or(0);
+        let page = num(&paging["page"])
+            .or_else(|| num(&pagination["page"]))
+            .unwrap_or(1);
+        let pages = num(&paging["pages"])
+            .or_else(|| num(&pagination["page_count"]))
+            .unwrap_or(0);
+        let matches = m["matches"]
+            .as_array()
+            .map(|a| a.iter().filter_map(search_match).collect())
+            .unwrap_or_default();
+        Self {
+            total,
+            page,
+            pages,
+            matches,
+        }
+    }
+}
+
+fn search_match(v: &serde_json::Value) -> Option<SearchMatch> {
+    let text_at = |v: &serde_json::Value, key: &str| {
+        v.get(key)
+            .and_then(serde_json::Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let flag = |key: &str| v["channel"][key].as_bool() == Some(true);
+    Some(SearchMatch {
+        ts: text_at(v, "ts")?,
+        channel_id: text_at(&v["channel"], "id")?,
+        channel_name: text_at(&v["channel"], "name"),
+        is_im: flag("is_im"),
+        is_mpim: flag("is_mpim"),
+        user: text_at(v, "user"),
+        username: text_at(v, "username"),
+        text: text_at(v, "text").unwrap_or_default(),
+        thread_ts: text_at(v, "permalink")
+            .and_then(|link| Url::parse(&link).ok())
+            .and_then(|url| {
+                url.query_pairs()
+                    .find(|(k, _)| k == "thread_ts")
+                    .map(|(_, v)| v.into_owned())
+            })
+            .filter(|ts| !ts.is_empty()),
+    })
 }
 
 #[derive(Deserialize)]

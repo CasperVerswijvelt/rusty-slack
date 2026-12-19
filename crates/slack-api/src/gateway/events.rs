@@ -51,8 +51,57 @@ pub enum Event {
     Left {
         channel: String,
     },
+    /// Presence of one or more users changed. The single `user` form is folded into `users`.
+    PresenceChange {
+        users: Vec<String>,
+        presence: Presence,
+    },
+    /// The signed-in user set their own presence.
+    ManualPresenceChange {
+        presence: Presence,
+    },
+    UserTyping {
+        channel: String,
+        user: String,
+        /// Set when typing in a thread (not documented, sent by the web client).
+        thread_ts: Option<String>,
+    },
+    /// A user preference changed, such as `muted_channels`.
+    PrefChange {
+        name: String,
+        value: Value,
+    },
+    /// A DM was opened. `user` is the peer when the event names one.
+    ImCreated {
+        channel: String,
+        user: Option<String>,
+    },
+    MpimJoined {
+        channel: String,
+    },
+    /// A DM was closed in the sidebar.
+    ImClose {
+        channel: String,
+    },
     /// Any other event type.
     Unknown,
+}
+
+/// A user's presence. Other values Slack may send are not modelled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Presence {
+    Active,
+    Away,
+}
+
+impl Presence {
+    fn parse(v: &Value) -> Option<Self> {
+        match v.get("presence")?.as_str()? {
+            "active" => Some(Self::Active),
+            "away" => Some(Self::Away),
+            _ => None,
+        }
+    }
 }
 
 /// `None` for a frame that is not a usable event: no type, or a known type
@@ -116,9 +165,66 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
             conversation: conversation_from_event(v.get("channel")?)?,
         },
         "channel_left" | "group_left" => Event::Left {
-            channel: str_at(v, "channel")
-                .or_else(|| v.get("channel").and_then(|c| str_at(c, "id")))?,
+            channel: channel_id(v)?,
+        },
+        "presence_change" => {
+            let mut users: Vec<String> = v
+                .get("users")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let Some(user) = str_at(v, "user")
+                && !users.contains(&user)
+            {
+                users.push(user);
+            }
+            if users.is_empty() {
+                return None;
+            }
+            Event::PresenceChange {
+                users,
+                presence: Presence::parse(v)?,
+            }
+        }
+        "manual_presence_change" => Event::ManualPresenceChange {
+            presence: Presence::parse(v)?,
+        },
+        "user_typing" => Event::UserTyping {
+            channel: str_at(v, "channel")?,
+            user: str_at(v, "user")?,
+            thread_ts: str_at(v, "thread_ts"),
+        },
+        "pref_change" => Event::PrefChange {
+            name: str_at(v, "name")?,
+            value: v.get("value").cloned().unwrap_or(Value::Null),
+        },
+        "im_created" => {
+            let channel = v.get("channel");
+            Event::ImCreated {
+                channel: channel_id(v)?,
+                user: str_at(v, "user").or_else(|| channel.and_then(|c| str_at(c, "user"))),
+            }
+        }
+        "mpim_joined" => Event::MpimJoined {
+            channel: channel_id(v)?,
+        },
+        "im_close" => Event::ImClose {
+            channel: channel_id(v)?,
         },
         _ => Event::Unknown,
     })
+}
+
+/// `channel` as a plain id or as an object with an `id`.
+fn channel_id(v: &Value) -> Option<String> {
+    let channel = v.get("channel")?;
+    channel
+        .as_str()
+        .or_else(|| channel.get("id").and_then(Value::as_str))
+        .map(str::to_owned)
 }

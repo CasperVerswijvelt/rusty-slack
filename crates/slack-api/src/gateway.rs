@@ -12,6 +12,7 @@ use std::collections::hash_map::RandomState;
 use std::fmt;
 use std::hash::{BuildHasher, Hasher};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -29,7 +30,7 @@ use url::Url;
 
 use crate::client::Session;
 
-pub use events::Event;
+pub use events::{Event, Presence};
 
 const ORIGIN_VALUE: &str = "https://app.slack.com";
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
@@ -87,10 +88,57 @@ pub enum GatewayEvent {
     Event(Event),
 }
 
+/// A frame the client sends over the gateway. Each is written with the
+/// connection's incrementing `id`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OutFrame {
+    /// Replaces the set of users whose `presence_change` events arrive.
+    PresenceSub { ids: Vec<String> },
+    /// Asks once for the presence of these users.
+    PresenceQuery { ids: Vec<String> },
+    /// The signed-in user is typing. `thread_ts` only when set.
+    Typing {
+        channel: String,
+        thread_ts: Option<String>,
+    },
+}
+
+impl OutFrame {
+    fn to_json(&self, id: u64) -> Value {
+        match self {
+            Self::PresenceSub { ids } => json!({"type": "presence_sub", "ids": ids, "id": id}),
+            Self::PresenceQuery { ids } => json!({"type": "presence_query", "ids": ids, "id": id}),
+            Self::Typing { channel, thread_ts } => {
+                let mut frame = json!({"type": "typing", "channel": channel, "id": id});
+                if let Some(ts) = thread_ts {
+                    frame["thread_ts"] = json!(ts);
+                }
+                frame
+            }
+        }
+    }
+}
+
+/// Queues frames for the gateway's current connection. Frames queued while
+/// disconnected are dropped when the next connection starts.
+#[derive(Debug, Clone)]
+pub struct GatewaySender {
+    tx: mpsc::UnboundedSender<OutFrame>,
+    alive: Arc<AtomicBool>,
+}
+
+impl GatewaySender {
+    /// False once the gateway is gone (dropped, shut down or stopped on an auth failure).
+    pub fn send(&self, frame: OutFrame) -> bool {
+        self.alive.load(Ordering::Acquire) && self.tx.send(frame).is_ok()
+    }
+}
+
 /// A running gateway. Dropping it stops the connection.
 pub struct Gateway {
     events: mpsc::UnboundedReceiver<GatewayEvent>,
     task: JoinHandle<()>,
+    sender: GatewaySender,
 }
 
 impl fmt::Debug for Gateway {
@@ -107,10 +155,17 @@ impl Gateway {
 
     /// Stops the connection and any pending reconnect. Dropping does the same.
     pub fn shutdown(self) {}
+
+    /// A handle that writes frames to the live connection.
+    pub fn sender(&self) -> GatewaySender {
+        self.sender.clone()
+    }
 }
 
 impl Drop for Gateway {
     fn drop(&mut self) {
+        // The task drops its receiver only once the abort is processed.
+        self.sender.alive.store(false, Ordering::Release);
         self.task.abort();
     }
 }
@@ -134,8 +189,17 @@ pub fn connect(session: Session, config: GatewayConfig, user_agent: &str) -> Gat
     );
     let target = Target::new(&session, &config, user_agent);
     let (tx, events) = mpsc::unbounded_channel();
-    let task = tokio::spawn(run(target, config, tx));
-    Gateway { events, task }
+    let (out_tx, out_rx) = mpsc::unbounded_channel();
+    let task = tokio::spawn(run(target, config, tx, out_rx));
+    let sender = GatewaySender {
+        tx: out_tx,
+        alive: Arc::new(AtomicBool::new(true)),
+    };
+    Gateway {
+        events,
+        task,
+        sender,
+    }
 }
 
 /// The rustls client config the gateway uses: the ring provider and the
@@ -253,7 +317,12 @@ enum End {
     },
 }
 
-async fn run(target: Target, config: GatewayConfig, tx: mpsc::UnboundedSender<GatewayEvent>) {
+async fn run(
+    target: Target,
+    config: GatewayConfig,
+    tx: mpsc::UnboundedSender<GatewayEvent>,
+    mut out: mpsc::UnboundedReceiver<OutFrame>,
+) {
     let mut backoff = Backoff::new(config.backoff_initial, config.backoff_max);
     // Only the first reconnect after a goodbye or close skips the wait, until
     // a connection is stable again.
@@ -262,7 +331,7 @@ async fn run(target: Target, config: GatewayConfig, tx: mpsc::UnboundedSender<Ga
         let retry_in = match target.connect().await {
             Ok(socket) => {
                 let started = Instant::now();
-                let end = live(socket, &config, &tx).await;
+                let end = live(socket, &config, &tx, &mut out).await;
                 if started.elapsed() >= config.backoff_reset_after {
                     backoff.reset();
                     immediate_used = false;
@@ -293,17 +362,21 @@ async fn run(target: Target, config: GatewayConfig, tx: mpsc::UnboundedSender<Ga
     }
 }
 
-/// Reads one connection until it ends: pings, `hello`, events.
+/// Reads one connection until it ends: pings, `hello`, events, queued frames.
 async fn live(
     socket: Socket,
     config: &GatewayConfig,
     tx: &mpsc::UnboundedSender<GatewayEvent>,
+    out: &mut mpsc::UnboundedReceiver<OutFrame>,
 ) -> End {
+    // Frames queued while disconnected are stale; the caller resends on `Connected`.
+    while out.try_recv().is_ok() {}
     let (mut sink, mut stream) = socket.split();
     let mut ticker =
         tokio::time::interval_at(Instant::now() + config.ping_every, config.ping_every);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut ping_id: u64 = 0;
+    // One id counter per connection, for pings and queued frames.
+    let mut next_id: u64 = 0;
     let mut unanswered = 0u32;
     let mut hello = false;
     loop {
@@ -313,10 +386,17 @@ async fn live(
                 if unanswered >= 2 {
                     return End::Reconnect { immediate: false };
                 }
-                ping_id += 1;
+                next_id += 1;
                 unanswered += 1;
-                let ping = json!({"type": "ping", "id": ping_id}).to_string();
+                let ping = json!({"type": "ping", "id": next_id}).to_string();
                 if sink.send(Frame::text(ping)).await.is_err() {
+                    return End::Reconnect { immediate: false };
+                }
+            }
+            Some(frame) = out.recv() => {
+                next_id += 1;
+                let text = frame.to_json(next_id).to_string();
+                if sink.send(Frame::text(text)).await.is_err() {
                     return End::Reconnect { immediate: false };
                 }
             }

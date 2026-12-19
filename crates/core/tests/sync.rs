@@ -347,12 +347,14 @@ fn fake(auth: AuthResult) -> Fake {
             name: "Acme".into(),
             domain: None,
             url: None,
+            icon: None,
         },
         channels: vec![
             api_conv("C1", "general", ApiKind::Channel, None),
             api_conv("C2", "news", ApiKind::Channel, None),
         ],
         is_open: ims.iter().map(|c| c.id.clone()).collect(),
+        muted: Vec::new(),
         ims,
         mpims: vec![],
     };

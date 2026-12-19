@@ -71,7 +71,7 @@ Each task: its own branch `p3/<task>` from the current `feat/phase-3`, commits t
 
 ## Tasks
 
-### [ ] T1 slack-api: gateway frames, new events, search, mute prefs
+### [x] T1 slack-api: gateway frames, new events, search, mute prefs
 Model: opus
 Files: `crates/slack-api/src/gateway.rs`, `gateway/events.rs`, `client.rs`, `types.rs`, `tests/gateway.rs`, `tests/client.rs`, new fixtures `search_messages.json`, `user_boot_prefs.json`.
 Interfaces:
@@ -214,5 +214,10 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - Look checks: demo snaps on the Mac only (headless); a fresh critique reviewer per visual round.
 
 ## Defaults (added)
+
+- T1: `search.messages` is a form POST like every other call (token in the body, never the URL), not a GET. Alt: GET with the token in the query. Cost: one line, but puts the token in URLs.
+- T1: mute prefs read from top-level `prefs` (where the recorded real userBoot has `all_notifications_prefs`) and from `self.prefs`, merged and sorted. Alt: `self.prefs` only. Cost: none.
+- T1: `Team.icon` is None when only `image_34` is set (the recorded default-icon shape); the app draws initials. Alt: fall back to `image_34`. Cost: one key.
+- T1: `presence_change` with no users is dropped. `pref_change` without a value gives `Value::Null`; without a name it is dropped.
 
 ## Rulings and notes

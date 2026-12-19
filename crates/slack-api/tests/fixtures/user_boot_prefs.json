@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "self": {
+    "id": "U1",
+    "name": "user1"
+  },
+  "team": {
+    "id": "T1",
+    "name": "Team One",
+    "icon": {
+      "image_34": "https://avatars.example.slack-edge.com/T1_34.png",
+      "image_68": "https://avatars.example.slack-edge.com/T1_68.png",
+      "image_132": "https://avatars.example.slack-edge.com/T1_132.png",
+      "image_default": false
+    }
+  },
+  "channels": [],
+  "ims": [],
+  "prefs": {
+    "muted_channels": " C1, C2,,C3 ",
+    "all_notifications_prefs": "{\"global\":{\"global_desktop\":\"mentions_dms\"},\"channels\":{\"C3\":{\"muted\":true},\"C4\":{\"muted\":true,\"desktop\":\"nothing\"},\"C5\":{\"muted\":false},\"C6\":{\"desktop\":\"all\"}}}",
+    "color_names_in_list": true
+  }
+}
