@@ -15,8 +15,8 @@ Status words:
 | Notifications (`rune-notify`) | verified | built on CI, tests use a recording notifier; unverified at runtime | built on CI, tests use a recording notifier; unverified at runtime |
 | Downloads quarantine | verified: `com.apple.quarantine` xattr | none: no-op (no Mark of the Web) | none: no-op (Linux has no equivalent) |
 | UI tests (headless `Runtime`, Rune's CPU painter) | verified | built on CI, all pass | built on CI, all pass |
-| GPU rendering (Rune) | verified | unverified: no window or GPU device opened on CI | unverified: no window or GPU device opened on CI |
-| Snaps (`scripts/run --demo --snap`) | verified locally; skipped on CI (`RUSTY_SLACK_SKIP_SNAP=1`) | unverified: skipped on CI, including the gate's Windows snap branch (`.exe`, `python` fallback) | unverified: skipped on CI |
+| GPU rendering (Rune) | verified | built on CI: the `--snap` render opened a device on `windows-latest` (probe run 50459572405) | built on CI: the `--snap` render opened a device on `ubuntu-latest` with Mesa lavapipe |
+| Snaps (`scripts/run --demo --snap`) | verified locally and on CI (`macos-latest`) | skipped on CI: renders, `.exe` and `python` branches work, but the geometry check misses (message row with header 54.50 against 53.12, runner fonts) | built on CI: passes on `ubuntu-latest` |
 
 Same session format everywhere: service `rusty-slack`, account = team id, secret = JSON `{token, d_cookie}`; team names and urls in `<data dir>/sessions.json`. Data dir: `~/Library/Application Support/rusty-slack` (macOS), `%APPDATA%\rusty-slack\data` (Windows), `~/.local/share/rusty-slack` (Linux).
 
@@ -24,7 +24,7 @@ Any other OS fails to build `slack-auth` on purpose: keyring would fall back to 
 
 ## CI
 
-One job per OS runs `scripts/gate full` (fmt, clippy, `cargo test --workspace`). Linux installs GTK 3, WebKitGTK 4.1, libsoup 3, libdbus, xkbcommon, Wayland and the Vulkan loader with Mesa first. The demo snap step is skipped everywhere (`RUSTY_SLACK_SKIP_SNAP=1`): a GitHub-hosted runner may not give Rune a GPU device.
+One job per OS runs `scripts/gate full` (fmt, clippy, `cargo test --workspace`). Linux installs GTK 3, WebKitGTK 4.1, libsoup 3, libdbus, xkbcommon, Wayland and the Vulkan loader with Mesa first. The demo snap step and its geometry check run on macOS and Linux and are skipped on Windows (`skip_snap` in the matrix of `ci.yml`). Hosted runners need no real GPU: Linux uses Mesa lavapipe, and all three OSes rendered in the probe (run 50459572405). Windows is skipped only because the geometry check misses with the runner's fonts.
 
 No test is skipped on Windows or Linux. The UI tests draw with Rune's CPU painter and need no GPU or display, so there is no GPU skip switch; add one only when a test needs a real device.
 

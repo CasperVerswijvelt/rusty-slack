@@ -149,7 +149,7 @@ Acceptance: tests pass; scroll bench as in T6b.
 
 ### T10 · Snap check in CI (#3) · App lane, last
 
-- [ ] T10 landed. Review: pending.
+- [x] T10 landed. Review: pending; probe run 50459572405: macOS pass, Linux pass, Windows renders but geometry check misses (message row with header).
 
 Probe on GitHub-hosted runners: push a throwaway branch `phase-4-ci` (phase-4 plus one commit setting `RUSTY_SLACK_SKIP_SNAP: "0"`) and start it with `gh workflow run ci.yml --ref phase-4-ci`; wait with `perl -e 'alarm 170; exec @ARGV' gh run watch <id>` and rerun until done (each call returns within about 3 minutes). The probe run is the acceptance evidence, since the merged `ci.yml` only runs once main is pushed. Then keep the snap on every OS where it passed (per-OS `RUSTY_SLACK_SKIP_SNAP` in the matrix), macOS at least if it passes there. Update `docs/platforms.md` (Snaps row, CI section). Delete the remote branch afterwards. If no runner can snap, keep the skip, record why in `docs/platforms.md` and leave #3 open with a comment.
 Acceptance: the merged `ci.yml` runs the snap where it passed; CI green on all three.

@@ -167,6 +167,8 @@ Taken while Casper was away, one heading per task of the backlog phase.
 
 ### Snap check in CI (#3)
 
+- Phase 4 · snap on macOS and Linux, skipped on Windows (per-OS `skip_snap`) · alt: skip on all three, or loosen the geometry check for Windows fonts · cost: Windows has no snap coverage; #3 stays open for the Windows font miss
+
 ## Live check (deferred phase-close check)
 
 Try these with your real account, on your Mac:

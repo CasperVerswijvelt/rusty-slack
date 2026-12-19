@@ -25,7 +25,7 @@ case "${1:-}" in
       snaps="$(mktemp -d)"
       trap 'rm -rf "$snaps"' EXIT
       target_dir="${CARGO_TARGET_DIR:-target}"
-      # The Windows branch (.exe here, the python fallback below) is unverified: CI skips snaps.
+      # The Windows branch (.exe here, the python fallback below) ran on CI; only its geometry check misses.
       exe=""
       case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=".exe" ;; esac
       for theme in light dark; do

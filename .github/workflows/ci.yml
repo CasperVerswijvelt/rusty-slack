@@ -17,7 +17,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
+        include:
+          - os: macos-latest
+            skip_snap: "0"
+          - os: ubuntu-latest
+            skip_snap: "0"
+          # Windows draws the snaps (Rune gets a GPU device) but the geometry check misses:
+          # "message row, with header" measures 54.50 against 53.12 with the runner's fonts.
+          - os: windows-latest
+            skip_snap: "1"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -41,7 +49,4 @@ jobs:
           cache-on-failure: true
       - name: Gate
         env:
-          # Unverified that a GitHub-hosted runner gives Rune a GPU device for `--snap`
-          # (Rune's own CI uses Blacksmith macOS runners). Drop this once a run proves it.
-          RUSTY_SLACK_SKIP_SNAP: "1"
-        run: scripts/gate full
+          RUSTY_SLACK_SKIP_SNAP: ${{ matrix.skip_snap }}
