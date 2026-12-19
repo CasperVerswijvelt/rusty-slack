@@ -11,12 +11,14 @@ use url::Url;
 mod channels;
 mod saved;
 mod sections;
+mod upload;
 mod value;
 mod views;
 
 pub use channels::{ChannelInfo, ChannelsPage, FileEntry, FilesPage};
 pub use saved::{SavedItem, SavedPage, SavedRef, SavedUpdate};
 pub use sections::{ChannelSection, SectionKind, SectionsPage};
+pub use upload::{CompletedUpload, UploadSlot};
 pub(crate) use value::{int_at, messages_at, str_at, strs_at, ts_at};
 pub use views::{
     ActivityEntry, ActivityItem, ActivityKind, ActivityPage, ThreadSummary, ThreadsView,

@@ -25,7 +25,7 @@ References: `docs/reference/slack-web-api.md` "## Phase 7: content features" (sh
 
 - [x] T0 API and UI reference (6216df9)
 - [x] P1 pure-move splits (no behaviour change)
-- [ ] T1 slack-api: upload transport and files methods. Model: opus
+- [x] T1 slack-api: upload transport and files methods. Model: opus
 - [ ] T2 slack-api: types and methods for unfurls, profiles, pins, bookmarks, share, schedule
 - [ ] T3a core: rich content in store and rows, image proxy, demo #links
 - [ ] T3b core: hide unfurl, unfurls arriving in message_changed

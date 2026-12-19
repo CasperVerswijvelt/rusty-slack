@@ -333,6 +333,17 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 
 Follow-up issues: #39
 
+## Phase 7 defaults
+
+Casper: "Even after phase 1, just keep going and take defaults for your decisions, we can then go over them when i get back."
+
+- Phase 7 · D1 Upload uses the documented `files.getUploadURLExternal`, POST, `files.completeUploadExternal` (one complete call per message, text as `initial_comment`) · alt: the web client's `files.getUploadURL`, `files.completeUpload`, `files.share` · cost: a second flow in slack-api and core; needed for rich_text with files or broadcast.
+- Phase 7 · D2 The upload POST sends raw bytes (`application/octet-stream`, explicit Content-Length) to the returned `upload_url` on `files.slack.com` only, no token, no cookie; progress counts bytes the connection took · alt: multipart, or the cookie · cost: one function.
+- Phase 7 · D3 A reply with files cannot also go to the channel: the "Also send to" box is ignored for a send with files (documented complete has no broadcast) · alt: the web flow (D1) · cost: see D1.
+- Phase 7 · D4 Upload limits: up to 10 files per message, 1 GB each (Slack's limit), read from disk in chunks; a pasted image becomes `Pasted image <date>.png` · alt: other names · cost: constants.
+- Phase 7 · T1 The upload POST runs on its own cookie-less HTTP client without total or read timeout (reqwest's read timeout is one timer per request, so 30 s would cap every upload); instead it fails with `Error::Stalled` after 60 s without the connection taking a chunk or, once sent, without an answer · alt: a total timeout scaled by size · cost: one constant.
+- Phase 7 · T1 An upload answered with any status but 200 fails as a new `Error::Status(code)`; the status line reads "The upload did not go through." · alt: reuse `Error::Http` (needs a reqwest error) · cost: none.
+
 ## Phase 5 live check
 
 Agents never touched your workspace, so every web-only API shape phase 5 uses is unprobed (`users.channelSections.*`, `users.prefs.set`, `saved.*`, `activity.*`, `messages.list`, `subscriptions.thread.*`). A wrong shape shows as the fallback sections (Channels and Direct messages only, Star, Move and New section disabled), or an empty view with an error line, or a toast on a write. Report what you see and the probe can be pointed at it. On your real account, with `scripts/run`, check each against your phone or the web client:

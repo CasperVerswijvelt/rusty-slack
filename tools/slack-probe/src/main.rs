@@ -88,6 +88,8 @@ async fn call(c: &Client, method: &str, params: &[(&str, &str)]) -> Option<Value
                 Error::Http(_) => "http error".to_string(),
                 Error::Decode(_) => "reply is not JSON".to_string(),
                 Error::Unsupported => "unsupported".to_string(),
+                Error::Status(status) => format!("http status {status}"),
+                Error::Stalled => "stalled".to_string(),
             };
             println!("error: {class}\n");
             None

@@ -2,14 +2,15 @@
 
 use crate::realtime::Realtime;
 use slack_api::{
-    ActivityEntry, ActivityPage, AuthTest, ChannelInfo, ChannelsPage, Counts, EmojiList, FilesPage,
-    HistoryPage, Media, MediaError, Message, Result, SavedItem, SavedPage, SavedUpdate, SearchPage,
-    SectionsPage, ThreadsView, User, UserBoot,
+    ActivityEntry, ActivityPage, AuthTest, ChannelInfo, ChannelsPage, CompletedUpload, Counts,
+    EmojiList, FilesPage, HistoryPage, Media, MediaError, Message, Result, SavedItem, SavedPage,
+    SavedUpdate, SearchPage, SectionsPage, ThreadsView, UploadSlot, User, UserBoot,
 };
 use slack_auth::StoredSession;
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::Path;
+use tokio::io::AsyncRead;
 use url::Url;
 
 /// The Slack calls sync needs. Implemented for [`slack_api::Client`];
@@ -259,6 +260,36 @@ pub trait SlackSource: Send + Sync {
     }
     /// `conversations.open`: the DM or group DM with `users`, opened if needed; its id.
     fn open_conversation(&self, _users: &[String]) -> impl Future<Output = Result<String>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `files.getUploadURLExternal`: where to POST a file of `length` bytes.
+    fn get_upload_url(
+        &self,
+        _filename: &str,
+        _length: u64,
+    ) -> impl Future<Output = Result<UploadSlot>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// POSTs `length` bytes from `reader` to the slot; `progress` gets the bytes sent so far,
+    /// increasing, ending at `length` on success.
+    fn upload_bytes<R: AsyncRead + Send + 'static>(
+        &self,
+        _slot: &UploadSlot,
+        _reader: R,
+        _length: u64,
+        _progress: impl Fn(u64) + Send + Sync + 'static,
+    ) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `files.completeUploadExternal`: the uploaded `(id, title)` pairs as one message in
+    /// `channel`, a reply when `thread_ts`, with `initial_comment` as its text.
+    fn complete_upload(
+        &self,
+        _files: &[(String, String)],
+        _channel: &str,
+        _thread_ts: Option<&str>,
+        _initial_comment: Option<&str>,
+    ) -> impl Future<Output = Result<CompletedUpload>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
     /// Sends later calls to `api_base` (`<team url>/api/`). Sync passes only

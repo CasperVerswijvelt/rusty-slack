@@ -214,6 +214,31 @@ impl SlackSource for SessionClient {
     async fn open_conversation(&self, users: &[String]) -> Result<String> {
         self.client().open_conversation(users).await
     }
+    async fn get_upload_url(&self, filename: &str, length: u64) -> Result<UploadSlot> {
+        self.client().get_upload_url(filename, length).await
+    }
+    async fn upload_bytes<R: tokio::io::AsyncRead + Send + 'static>(
+        &self,
+        slot: &UploadSlot,
+        reader: R,
+        length: u64,
+        progress: impl Fn(u64) + Send + Sync + 'static,
+    ) -> Result<()> {
+        self.client()
+            .upload_bytes(slot, reader, length, progress)
+            .await
+    }
+    async fn complete_upload(
+        &self,
+        files: &[(String, String)],
+        channel: &str,
+        thread_ts: Option<&str>,
+        initial_comment: Option<&str>,
+    ) -> Result<CompletedUpload> {
+        self.client()
+            .complete_upload(files, channel, thread_ts, initial_comment)
+            .await
+    }
     fn realtime(&self, team_id: &str) -> Option<Realtime> {
         let config = slack_api::GatewayConfig::new(team_id);
         let gateway =

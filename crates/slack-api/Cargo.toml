@@ -11,7 +11,8 @@ test-support = []
 
 [dependencies]
 tokio = { workspace = true, features = ["fs", "io-util"] }
-reqwest.workspace = true
+# `stream`: the upload POST body is streamed from a reader.
+reqwest = { workspace = true, features = ["stream"] }
 serde.workspace = true
 serde_json.workspace = true
 secrecy.workspace = true

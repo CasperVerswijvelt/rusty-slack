@@ -227,4 +227,29 @@ impl SlackSource for Client {
     fn open_conversation(&self, users: &[String]) -> impl Future<Output = Result<String>> + Send {
         Client::open_conversation(self, users)
     }
+    fn get_upload_url(
+        &self,
+        filename: &str,
+        length: u64,
+    ) -> impl Future<Output = Result<UploadSlot>> + Send {
+        Client::get_upload_url(self, filename, length)
+    }
+    fn upload_bytes<R: tokio::io::AsyncRead + Send + 'static>(
+        &self,
+        slot: &UploadSlot,
+        reader: R,
+        length: u64,
+        progress: impl Fn(u64) + Send + Sync + 'static,
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::upload_bytes(self, slot, reader, length, progress)
+    }
+    fn complete_upload(
+        &self,
+        files: &[(String, String)],
+        channel: &str,
+        thread_ts: Option<&str>,
+        initial_comment: Option<&str>,
+    ) -> impl Future<Output = Result<CompletedUpload>> + Send {
+        Client::complete_upload(self, files, channel, thread_ts, initial_comment)
+    }
 }

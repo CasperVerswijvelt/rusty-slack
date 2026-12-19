@@ -49,6 +49,9 @@ pub struct Client {
     /// redirects off (followed by hand within the allowlist).
     media_http: reqwest::Client,
     media_cookie: HeaderValue,
+    /// For upload POSTs: no cookie, redirects off, no total or read timeout (a large
+    /// upload takes long; the upload code watches for a stall instead).
+    upload_http: reqwest::Client,
     /// The API base is loopback: a local test server.
     loopback: bool,
     api_base: Url,
@@ -100,6 +103,7 @@ impl Client {
         Self {
             http,
             media_http: media_http(user_agent, loopback),
+            upload_http: upload_http(user_agent, loopback),
             media_cookie: cookie,
             loopback,
             api_base,
@@ -125,6 +129,11 @@ impl Client {
         assert!(self.loopback, "media override needs a loopback API base");
         self.media_http = http;
         self
+    }
+
+    /// The cookie-less client for upload POSTs, and whether loopback http is allowed.
+    pub(crate) fn upload_http(&self) -> (&reqwest::Client, bool) {
+        (&self.upload_http, self.loopback)
     }
 
     /// GET an image or file from a Slack media host or an avatar host, at most
@@ -464,6 +473,18 @@ fn media_http(user_agent: &str, loopback: bool) -> reqwest::Client {
         .https_only(!loopback)
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(Duration::from_secs(30))
+        .build()
+        .expect("HTTP client")
+}
+
+/// The upload HTTP client: as the media one, without the read timeout (reqwest starts it
+/// once per request, so it would cap the whole upload).
+fn upload_http(user_agent: &str, loopback: bool) -> reqwest::Client {
+    reqwest::Client::builder()
+        .user_agent(user_agent)
+        .redirect(reqwest::redirect::Policy::none())
+        .https_only(!loopback)
+        .connect_timeout(Duration::from_secs(10))
         .build()
         .expect("HTTP client")
 }
