@@ -228,6 +228,10 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T4a: `Status::SignedOut { by_user }`; after a user sign-out the core ignores further commands. Sign-out from `Core::start(Source::Session)` (today's post-sign-in path) changes memory only: T7 starts added workspaces with `launch_team`. A failed platform store delete still signs out; the session returns at the next launch. Alt: an error status. Cost: one branch.
 - T4b: the second demo ticks every 9 s (main 5 s), its users take avatars `demo:avatar-6..12` (two more avatar colours, so all 13 differ), and it shares the main demo's custom emoji. Alt: its own emoji set. Cost: a profile field.
 - T4b: both demo teams get a generated icon `demo:team-<id>` in cache and userBoot, so the main demo's `workspace_icon` is now set (the app draws none until T7). Alt: initials for the main demo. Cost: one line.
+- T5a: over 500 DM peers the presence subscription keeps the most recently active DMs; ids go sorted, you first. Alt: sidebar order. Cost: one sort.
+- T5a: core cannot tell a snap run, but snap runs are demo only, so `Command::Typing` there reaches only the demo's recording sender; T8 needs no guard. Typing frames go out only while connected; one that could not be sent starts no throttle.
+- T5a: a typing user not yet known shows as "Someone" until `users.info` answers. Alt: hide until named. Cost: one fallback.
+- T5a: demo presence: you active, every second other user away (outside the pinned data); each tick flips the next user. Typing comes 2 s ahead only of the live ticker's plain message in the open conversation, never on `DemoTick`. Alt: typing before every message. Cost: planning each event ahead.
 
 ## Rulings and notes
 

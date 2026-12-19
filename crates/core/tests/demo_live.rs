@@ -214,3 +214,42 @@ async fn demo_live_notifies_only_unfocused_and_rarely() {
     let n = core.take_notifications().len();
     assert!((1..=10).contains(&n), "{n} notifications in 5 minutes");
 }
+
+fn dm_presence(v: &ViewState) -> Vec<(String, Option<Presence>)> {
+    rows(v)
+        .filter(|r| r.kind == ChannelKind::Im)
+        .map(|r| (r.id.clone(), r.presence))
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn demo_live_emits_presence_and_typing() {
+    let core = ready(true).await;
+    let v0 = core.view();
+    let open = v0.selected.clone().unwrap();
+    // Everyone has a presence from the start, some are away.
+    assert_eq!(v0.self_presence, Some(Presence::Active));
+    let p0 = dm_presence(&v0);
+    assert!(p0.iter().all(|(_, p)| p.is_some()), "{p0:?}");
+    assert!(p0.iter().any(|(_, p)| *p == Some(Presence::Away)), "{p0:?}");
+    assert!(v0.typing.is_empty());
+
+    // The first tick (5 s) flips someone's presence.
+    tokio::time::sleep(Duration::from_millis(5_100)).await;
+    assert_ne!(dm_presence(&core.view()), p0);
+
+    // About 2 s before the message in the open conversation (10 s), its author types.
+    tokio::time::sleep(Duration::from_millis(3_000)).await;
+    let v = core.view();
+    let line = v
+        .typing_line(&open, None)
+        .expect("typing before the message");
+    let n = v.messages.len();
+    tokio::time::sleep(Duration::from_millis(2_000)).await;
+    let v = core.view();
+    assert_eq!(v.messages.len(), n + 1);
+    let author = &v.messages.last().unwrap().author;
+    assert_eq!(line, format!("{author} is typing"));
+    // The message ends the typing.
+    assert_eq!(v.typing_line(&open, None), None);
+}

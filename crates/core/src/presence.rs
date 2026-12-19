@@ -1,0 +1,75 @@
+//! Presence: who is active or away. Subscribed over the gateway for you and the people of
+//! open direct messages, never group DM members (phase 3 default 10).
+
+use crate::model::Model;
+use crate::sync::Ctx;
+use crate::view::ts_num;
+use slack_api::{OutFrame, Presence};
+use slack_store::ConversationKind;
+use std::cmp::Reverse;
+use std::collections::HashSet;
+
+/// Most users one `presence_sub` names.
+const SUB_CAP: usize = 500;
+
+/// Who to subscribe to: you first, then the DM peers sorted by id. Over the cap the most
+/// recently active DMs win. Empty while you are unknown.
+pub(crate) fn wanted(m: &Model) -> Vec<String> {
+    let Some(me) = m.self_id.as_deref() else {
+        return Vec::new();
+    };
+    let mut dms: Vec<_> = m
+        .convs
+        .iter()
+        .filter(|c| c.kind == ConversationKind::Im)
+        .filter_map(|c| Some((c.latest_ts.as_deref().map(ts_num), c.dm_peer.as_deref()?)))
+        .collect();
+    dms.sort_by_key(|d| Reverse(d.0));
+    let mut seen = HashSet::from([me]);
+    let mut peers: Vec<&str> = dms
+        .into_iter()
+        .map(|d| d.1)
+        .filter(|p| seen.insert(p))
+        .take(SUB_CAP - 1)
+        .collect();
+    peers.sort_unstable();
+    std::iter::once(me)
+        .chain(peers)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Sends `presence_sub` while connected when the list differs from the one this connection
+/// last got. A new connection clears [`Model::presence_sub`], so it always gets one.
+pub(crate) fn subscribe<S>(ctx: &Ctx<S>) {
+    let ids = {
+        let mut m = ctx.model.lock().unwrap();
+        if !m.connected {
+            return;
+        }
+        let ids = wanted(&m);
+        if ids.is_empty() || m.presence_sub.as_ref() == Some(&ids) {
+            return;
+        }
+        m.presence_sub = Some(ids.clone());
+        ids
+    };
+    ctx.send_frame(OutFrame::PresenceSub { ids });
+}
+
+/// `presence_change`: returns whether anything changed.
+pub(crate) fn set(m: &mut Model, users: &[String], p: Presence) -> bool {
+    let mut changed = false;
+    for u in users {
+        changed |= m.presence.insert(u.clone(), p) != Some(p);
+    }
+    changed
+}
+
+/// `manual_presence_change`: your own presence.
+pub(crate) fn set_self(m: &mut Model, p: Presence) -> bool {
+    match m.self_id.clone() {
+        Some(me) => set(m, &[me], p),
+        None => false,
+    }
+}

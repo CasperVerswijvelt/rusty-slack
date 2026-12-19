@@ -10,9 +10,11 @@ use crate::model::{Model, ReadState, Thread, insert_sorted};
 use crate::notify::Notification;
 use crate::realtime;
 use crate::source::{DemoWorkspace, SessionClient, SlackSource, Source, api_base};
+use crate::typing::TypingEntry;
 use crate::view::{ChannelKind, MessageRow, SidebarSection, ThreadView, ts_num};
+use crate::{presence, typing};
 use chrono_tz::Tz;
-use slack_api::{ConversationCounts, Counts, User, UserBoot};
+use slack_api::{ConversationCounts, Counts, GatewaySender, OutFrame, Presence, User, UserBoot};
 use slack_auth::{SessionStore, StoredSession};
 use slack_store::{
     ConversationKind, ConversationRecord, FileRecord, MessageRecord, ReactionRecord, Store,
@@ -120,6 +122,13 @@ pub enum Command {
     /// The window gained or lost focus: a notification for the open conversation waits for
     /// the loss.
     WindowFocus(bool),
+    /// The composer of `channel` (thread `thread_ts`) was edited: a `typing` frame, at most
+    /// one per 3 s per conversation or thread, only while connected. Snap runs are demo only,
+    /// so their frames go to the demo's recording sender, never to Slack.
+    Typing {
+        channel: String,
+        thread_ts: Option<String>,
+    },
     /// Signs out of this workspace locally; Slack is never called. Stops the live connection,
     /// closes the cache, and for a core from [`Core::launch_team`] or [`Core::launch`] deletes
     /// `cache-<team>.sqlite` (with `-wal` and `-shm`) and the saved session. The demo and
@@ -195,6 +204,14 @@ pub struct ViewState {
     pub drafts: Arc<HashMap<String, String>>,
     /// Conversations by when they were last opened, most recent first.
     pub recents: Vec<String>,
+    /// Your presence; `None` until Slack says.
+    pub self_presence: Option<Presence>,
+    /// Your avatar, for the rail.
+    pub self_avatar: Option<MediaKey>,
+    /// The open direct message's person is active or away (the header dot).
+    pub selected_presence: Option<Presence>,
+    /// Who is typing, in every conversation; [`ViewState::typing_line`] words it.
+    pub typing: Vec<TypingEntry>,
 }
 
 /// What a workspace's rail tile shows besides its icon.
@@ -233,6 +250,7 @@ impl ViewState {
                 avatar: r.avatar.clone(),
                 tile: r.tile_label(),
                 unread: r.unread,
+                presence: r.presence,
             })
             .collect()
     }
@@ -858,6 +876,8 @@ pub(crate) struct Ctx<S> {
     forget: Mutex<Option<Forget>>,
     /// [`Command::SignOut`] ran: every later publish keeps that status.
     signed_out: AtomicBool,
+    /// Writes frames to the live connection, while the realtime stream runs.
+    pub gateway: Mutex<Option<GatewaySender>>,
 }
 
 impl<S> Ctx<S> {
@@ -890,7 +910,17 @@ impl<S> Ctx<S> {
             in_memory: AtomicBool::new(false),
             forget: Mutex::default(),
             signed_out: AtomicBool::new(false),
+            gateway: Mutex::default(),
         })
+    }
+
+    /// Queues `frame` for the live connection; false without one.
+    pub fn send_frame(&self, frame: OutFrame) -> bool {
+        self.gateway
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|g| g.send(frame))
     }
 
     pub fn publish(&self) {
@@ -1136,6 +1166,8 @@ async fn serve<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rx: UnboundedRece
             Command::WindowFocus(focused) => {
                 ctx.model.lock().unwrap().unfocused = !focused;
             }
+            Command::Typing { channel, .. } if !ctx.has_conversation(&channel) => {}
+            Command::Typing { channel, thread_ts } => typing::typing_out(&ctx, channel, thread_ts),
             Command::SignOut => return ctx.sign_out().await,
             #[cfg(feature = "test-support")]
             Command::DemoTick => {
@@ -1520,6 +1552,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         m.workspace_icon = icon;
         m.convs = convs;
     }
+    presence::subscribe(ctx);
     ctx.add_users(vec![me])?;
     let missing = ctx.known_users(peers)?;
     // The sidebar shows now with the peers the cache knows; the rest fill in once fetched.

@@ -450,6 +450,7 @@ fn rail_badge_counts_unread_and_mentions() {
         has_draft: false,
         member_count: 0,
         muted,
+        presence: None,
     };
     let view = |rows: Vec<ChannelRow>| ViewState {
         sections: vec![
@@ -504,6 +505,7 @@ fn dm_row_uses_display_name() {
             has_draft: false,
             member_count: 0,
             muted: false,
+            presence: None,
         }
     );
 }

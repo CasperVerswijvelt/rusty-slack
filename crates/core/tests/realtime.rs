@@ -3,7 +3,7 @@
 
 use slack_api::{
     AuthTest, Conversation, ConversationCounts, ConversationKind as ApiKind, Counts, Event,
-    GatewayEvent, HistoryPage, Message, Team, User, UserBoot,
+    GatewayEvent, GatewaySender, HistoryPage, Message, OutFrame, Team, User, UserBoot,
 };
 use slack_core::*;
 use slack_store::{Store, WorkspaceRecord};
@@ -11,13 +11,13 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::{Notify, Semaphore};
 
 const ME: &str = "U0";
 
 struct Fake {
-    boot: UserBoot,
+    boot: Arc<Mutex<UserBoot>>,
     counts: Arc<Mutex<Counts>>,
     /// Latest pages by channel.
     history: Arc<Mutex<HashMap<String, HistoryPage>>>,
@@ -47,6 +47,8 @@ struct Fake {
     realtime: Mutex<Option<Realtime>>,
     /// Team ids `realtime` was asked for.
     realtime_teams: Arc<Mutex<Vec<String>>>,
+    /// Frames the core sent over the gateway.
+    out: Arc<Mutex<UnboundedReceiver<OutFrame>>>,
 }
 
 /// A gate a test can put up after start: calls wait for a permit while it is set.
@@ -84,7 +86,7 @@ impl SlackSource for Fake {
         })
     }
     async fn user_boot(&self) -> slack_api::Result<UserBoot> {
-        Ok(self.boot.clone())
+        Ok(self.boot.lock().unwrap().clone())
     }
     async fn counts(&self) -> slack_api::Result<Counts> {
         self.call("counts".into());
@@ -316,8 +318,9 @@ fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
     );
     history.insert("D1".to_string(), page(&[(B, "U1", "hi")], false));
     let (tx, rx) = unbounded_channel();
+    let (sender, out) = GatewaySender::recording();
     let f = Fake {
-        boot,
+        boot: Arc::new(Mutex::new(boot)),
         counts: Arc::new(Mutex::new(counts(&[
             read("C1"),
             read("C2"),
@@ -337,8 +340,9 @@ fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         history_gate: Arc::default(),
         replies_gate: Arc::default(),
         posted: AtomicUsize::new(0),
-        realtime: Mutex::new(Some(Realtime::from_channel(rx))),
+        realtime: Mutex::new(Some(Realtime::from_channel(rx).with_sender(sender))),
         realtime_teams: Arc::default(),
+        out: Arc::new(Mutex::new(out)),
     };
     (f, tx)
 }
@@ -1705,4 +1709,243 @@ async fn notify_redelivered_seen_message_no() {
     r.event(new_message("D1", msg("1700000401.000100", "U1", "open")));
     r.settle().await;
     assert!(r.core.take_notifications().is_empty());
+}
+
+/// Frames the core sent since the last call.
+fn frames(out: &Arc<Mutex<UnboundedReceiver<OutFrame>>>) -> Vec<OutFrame> {
+    let mut rx = out.lock().unwrap();
+    let mut sent = Vec::new();
+    while let Ok(f) = rx.try_recv() {
+        sent.push(f);
+    }
+    sent
+}
+
+fn sub(ids: &[&str]) -> OutFrame {
+    OutFrame::PresenceSub {
+        ids: ids.iter().map(|s| s.to_string()).collect(),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn presence_sub_sent_on_connect_with_dm_peers() {
+    let (f, gw) = fake();
+    let out = f.out.clone();
+    let r = start(f, gw).await;
+    // You and the DM peer; group DM members (U2) are not subscribed.
+    assert_eq!(frames(&out), [sub(&[ME, "U1"])]);
+    // Every new connection gets it again.
+    reconnect(&r).await;
+    r.settle().await;
+    assert_eq!(frames(&out), [sub(&[ME, "U1"])]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn presence_sub_resent_when_dm_opens() {
+    let (f, gw) = fake();
+    let out = f.out.clone();
+    let boot = f.boot.clone();
+    let r = start(f, gw).await;
+    frames(&out);
+    // A sync with the same DMs sends nothing.
+    r.send(Command::Refresh);
+    r.settle().await;
+    assert!(frames(&out).is_empty());
+    {
+        let mut b = boot.lock().unwrap();
+        b.ims.push(api_conv("D2", "", ApiKind::Im, Some("U3")));
+        b.is_open.push("D2".into());
+    }
+    r.send(Command::Refresh);
+    r.until(|v| has_row(v, "D2")).await;
+    r.settle().await;
+    assert_eq!(frames(&out), [sub(&[ME, "U1", "U3"])]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn presence_change_updates_dm_rows() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    assert_eq!(row(&r.core.view(), "D1").presence, None);
+    r.event(Event::PresenceChange {
+        users: vec!["U1".into(), "U2".into()],
+        presence: Presence::Active,
+    });
+    let v = r
+        .until(|v| row(v, "D1").presence == Some(Presence::Active))
+        .await;
+    // Only one-to-one DMs show a dot.
+    assert_eq!(row(&v, "G1").presence, None);
+    assert_eq!(row(&v, "C1").presence, None);
+    let jump = |v: &ViewState| v.jump_items().into_iter().find(|j| j.id == "D1").unwrap();
+    assert_eq!(jump(&v).presence, Some(Presence::Active));
+    assert_eq!(v.selected_presence, None);
+
+    r.open("D1", 1).await;
+    let v = r.core.view();
+    assert_eq!(v.selected_presence, Some(Presence::Active));
+    r.event(Event::PresenceChange {
+        users: vec!["U1".into()],
+        presence: Presence::Away,
+    });
+    let v = r
+        .until(|v| row(v, "D1").presence == Some(Presence::Away))
+        .await;
+    assert_eq!(v.selected_presence, Some(Presence::Away));
+    assert_eq!(jump(&v).presence, Some(Presence::Away));
+}
+
+#[tokio::test(start_paused = true)]
+async fn manual_presence_sets_self() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    assert_eq!(r.core.view().self_presence, None);
+    r.event(Event::ManualPresenceChange {
+        presence: Presence::Away,
+    });
+    r.until(|v| v.self_presence == Some(Presence::Away)).await;
+    r.event(Event::PresenceChange {
+        users: vec![ME.into()],
+        presence: Presence::Active,
+    });
+    r.until(|v| v.self_presence == Some(Presence::Active)).await;
+}
+
+fn typing_entry(channel: &str, thread_ts: Option<&str>, name: &str) -> TypingEntry {
+    TypingEntry {
+        channel: channel.into(),
+        thread_ts: thread_ts.map(Into::into),
+        user: format!("U-{name}"),
+        name: name.into(),
+    }
+}
+
+#[test]
+fn typing_line_formats_one_two_many() {
+    let mut v = ViewState::default();
+    assert_eq!(v.typing_line("C1", None), None);
+    v.typing.push(typing_entry("C1", None, "Ana"));
+    v.typing.push(typing_entry("C1", Some(A), "Zed"));
+    v.typing.push(typing_entry("C2", None, "Kim"));
+    assert_eq!(v.typing_line("C1", None).as_deref(), Some("Ana is typing"));
+    assert_eq!(
+        v.typing_line("C1", Some(A)).as_deref(),
+        Some("Zed is typing")
+    );
+    assert_eq!(v.typing_line("C1", Some(B)), None);
+    v.typing.push(typing_entry("C1", None, "Bo"));
+    assert_eq!(
+        v.typing_line("C1", None).as_deref(),
+        Some("Ana and Bo are typing")
+    );
+    v.typing.push(typing_entry("C1", None, "Cy"));
+    assert_eq!(
+        v.typing_line("C1", None).as_deref(),
+        Some("Several people are typing")
+    );
+}
+
+fn typing(channel: &str, user: &str, thread_ts: Option<&str>) -> Event {
+    Event::UserTyping {
+        channel: channel.into(),
+        user: user.into(),
+        thread_ts: thread_ts.map(Into::into),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn typing_expires_after_6s() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.event(typing("C1", "U1", None));
+    let v = r.until(|v| v.typing_line("C1", None).is_some()).await;
+    assert_eq!(
+        v.typing_line("C1", None).as_deref(),
+        Some("Peer U1 is typing")
+    );
+    // Another event 5 s in starts the 6 s again.
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    r.event(typing("C1", "U1", None));
+    tokio::time::sleep(Duration::from_millis(5_900)).await;
+    assert!(r.core.view().typing_line("C1", None).is_some());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(r.core.view().typing_line("C1", None), None);
+    assert!(r.core.view().typing.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn message_clears_typing() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.event(typing("C1", "U1", None));
+    r.event(typing("C1", "U2", None));
+    r.event(typing("C1", "U1", Some(A)));
+    r.until(|v| v.typing_line("C1", None).as_deref() == Some("Peer U1 and Peer U2 are typing"))
+        .await;
+    r.event(new_message("C1", msg(C, "U1", "three")));
+    let v = r
+        .until(|v| v.typing_line("C1", None).as_deref() == Some("Peer U2 is typing"))
+        .await;
+    // Their typing in a thread of that channel ends too.
+    assert_eq!(v.typing_line("C1", Some(A)), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn own_typing_never_shown() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.event(typing("C1", ME, None));
+    r.event(typing("C1", "U1", None));
+    let v = r.until(|v| !v.typing.is_empty()).await;
+    assert_eq!(v.typing.len(), 1);
+    assert_eq!(
+        v.typing_line("C1", None).as_deref(),
+        Some("Peer U1 is typing")
+    );
+}
+
+fn typing_out(channel: &str, thread_ts: Option<&str>) -> OutFrame {
+    OutFrame::Typing {
+        channel: channel.into(),
+        thread_ts: thread_ts.map(Into::into),
+    }
+}
+
+fn typing_cmd(channel: &str, thread_ts: Option<&str>) -> Command {
+    Command::Typing {
+        channel: channel.into(),
+        thread_ts: thread_ts.map(Into::into),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn typing_frames_throttled_per_conversation() {
+    let (f, gw) = fake();
+    let out = f.out.clone();
+    let r = start(f, gw).await;
+    frames(&out);
+    r.send(typing_cmd("C1", None));
+    r.send(typing_cmd("C1", None));
+    r.send(typing_cmd("C1", Some(A)));
+    r.send(typing_cmd("C2", None));
+    // Not a conversation of this sidebar.
+    r.send(typing_cmd("C9", None));
+    r.settle().await;
+    assert_eq!(
+        frames(&out),
+        [
+            typing_out("C1", None),
+            typing_out("C1", Some(A)),
+            typing_out("C2", None)
+        ]
+    );
+    tokio::time::sleep(Duration::from_millis(2_850)).await;
+    r.send(typing_cmd("C1", None));
+    r.settle().await;
+    assert!(frames(&out).is_empty());
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    r.send(typing_cmd("C1", None));
+    r.settle().await;
+    assert_eq!(frames(&out), [typing_out("C1", None)]);
 }

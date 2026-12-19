@@ -12,6 +12,7 @@ mod media;
 mod model;
 mod mrkdwn;
 mod notify;
+mod presence;
 mod realtime;
 mod rows;
 mod search;
@@ -19,6 +20,7 @@ mod settings;
 mod source;
 mod sync;
 mod theme;
+mod typing;
 mod tz;
 mod view;
 mod workspaces;
@@ -41,9 +43,11 @@ pub use search::{
     parse_at,
 };
 pub use settings::{Rgb, Settings, ThemeId, ZOOM_STEPS};
+pub use slack_api::Presence;
 pub use source::{DemoWorkspace, SlackSource, Source};
 pub use sync::{Command, Core, RailBadge, Status, ViewState};
 pub use theme::{CUSTOM_SWATCHES, PRESETS, Palette, effective_theme, palette};
+pub use typing::TypingEntry;
 pub use tz::{system_tz, tz_from};
 pub use view::{
     ChannelKind, ChannelRow, FileRow, ImagePreview, MessageRow, ReactionRow, RowContext, SendState,
