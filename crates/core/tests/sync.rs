@@ -3949,9 +3949,13 @@ fn highlight_seen_clears_only_that_pane() {
     assert_eq!(v.thread_highlight, None);
 }
 
-/// Waits until no publish comes for a moment: the spawned work ended.
-fn drain(rx: &Receiver<()>) {
-    while rx.recv_timeout(Duration::from_millis(100)).is_ok() {}
+/// Releases one gated thread fetch and waits for its end. A thread open settles, then
+/// publishes once: the first publish after the release is that final one.
+fn finish_fetch(gate: &Semaphore, rx: &Receiver<()>) {
+    while rx.try_recv().is_ok() {}
+    gate.add_permits(1);
+    rx.recv_timeout(Duration::from_secs(10))
+        .expect("the fetch ended with a publish");
 }
 
 #[test]
@@ -3979,8 +3983,7 @@ fn stale_thread_fetch_keeps_newer_jump_highlight() {
         std::thread::yield_now();
     }
     // C's fetch ends first.
-    gate.add_permits(1);
-    drain(&rx);
+    finish_fetch(&gate, &rx);
     assert_eq!(core.view().thread_highlight.as_deref(), Some(REPLY_TS));
     // A's fetch brings the reply.
     gate.add_permits(1);
@@ -4024,8 +4027,7 @@ fn second_jump_same_thread_keeps_highlight() {
         std::thread::yield_now();
     }
     // The first fetch ends without the second reply.
-    gate.add_permits(1);
-    drain(&rx);
+    finish_fetch(&gate, &rx);
     assert_eq!(core.view().thread_highlight.as_deref(), Some(REPLY_2));
     gate.add_permits(1);
     let v = wait_for(&core, &rx, |v| {

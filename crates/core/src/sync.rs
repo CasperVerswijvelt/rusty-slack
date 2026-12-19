@@ -1963,6 +1963,8 @@ pub(crate) async fn open_thread<S: SlackSource + 'static>(
         Ok(())
     })();
     if let Err(e) = cached {
+        // The highlight of this open must not stay stuck.
+        window::settle_thread(&mut ctx.model.lock().unwrap(), &channel, &ts, seq);
         return ctx.fail(e);
     }
     ctx.publish();
