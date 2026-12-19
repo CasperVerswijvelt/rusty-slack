@@ -31,8 +31,9 @@ pub(super) fn mark_unread<S: SlackSource + 'static>(
         match send_mark(&ctx, &channel).await {
             Ok(()) => store_convs(&ctx, &[channel]),
             Err(e) => {
-                ctx.model.lock().unwrap().restore_unread(&channel, undo);
-                ctx.write_failed(e, Some("Could not mark as unread."));
+                // A later cursor failed: not the unread one.
+                let unread = ctx.model.lock().unwrap().restore_unread(&channel, undo);
+                ctx.write_failed(e, unread.then_some("Could not mark as unread."));
             }
         }
     });
@@ -162,7 +163,8 @@ pub(super) fn undo_mark_all_read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
 
 /// `conversations.mark` with the read cursor `channel` has at each call, so the latest action
 /// wins: tried again after a rate limit's `Retry-After`, and sent again when the cursor moved
-/// during a call. `Ok` once Slack holds it.
+/// during a call. `Ok` when Slack took the last cursor sent, or there was none to send (no
+/// cursor, or the one Slack holds as far as we know).
 pub(super) async fn send_mark<S: SlackSource>(
     ctx: &Ctx<S>,
     channel: &str,
@@ -181,7 +183,10 @@ pub(super) async fn send_mark<S: SlackSource>(
                 tries += 1;
                 tokio::time::sleep(retry_after.min(MAX_RETRY_WAIT)).await;
             }
-            Err(e) => return Err(e),
+            Err(e) => {
+                ctx.model.lock().unwrap().forget_sent(channel, &ts);
+                return Err(e);
+            }
         }
     }
 }

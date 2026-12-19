@@ -179,3 +179,15 @@ Then a fresh review; land at A- or better; a remaining major stops the merge and
 ## Earlier open decision (resolved)
 
 Round 2 plus one local fix and a verifier left 4 majors (R1-R4), so per my-review they go to Casper; no grade of A- yet, so feat/phase-5 is not merged. Recommendation: one more fix wave (Opus) that replaces the snapshot sends with one per-channel queue that always sends the channel's current intended cursor at send time (latest intent wins, echoes matched by sent cursor), with tests for R1-R4; then a fresh correctness review and land. Alternative: waive R1-R4 (rate-limit races only), file one issue, and land now.
+
+## Wave D review (a703601): stopped, not merged
+
+Fresh review: R1-R4 fixed and pinned, but 2 new blockers, 0 majors, 3 minors. Per the ruling, a remaining major stops the merge.
+- X1 blocker: read_state.rs:144-146 with read_marks.rs:177-178. `acked` is only set by our own sends; another device's echo or reconnect counts move the cursor but leave `acked` stale, so next_mark skips a needed send. Repro: read C1 here, mark unread on the phone, open C1 here: nothing sent, Slack stays unread. Normal multi-device use, no rate limit needed.
+- X2 blocker: read_state.rs:131-133, model.rs:712. `sent` is never cleared, so a later echo from another device at a ts we once sent is dropped as our own; `sent` grows all session.
+- Minors: read_marks.rs:31-36 wrong "Could not mark as unread" toast when a later cursor fails; read_marks.rs:163-165 doc says Ok means Slack holds it; read_marks.rs:175-179 two concurrent send_mark for one channel with out-of-order replies.
+- Reviewer's suggested fix: update or clear `acked` when an echo or reconnect counts move the cursor; treat an echo as own only while it matches an unechoed sent cursor (remove on echo).
+Ruling: fix X1 and X2 (Opus), fresh correctness review, merge at A- or better. If that review finds another blocker in read state, rebuild it on the simpler model (Slack's read position from events and reconnects is the only truth; a local mark shows optimistically and the next server value replaces it; no echo bookkeeping), log that as a phase 5 default, review, then land.
+
+- [x] E: fix X1 and X2 with a test each.
+  Model: opus

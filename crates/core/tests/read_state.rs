@@ -853,3 +853,67 @@ async fn second_undo_keeps_rate_limited_remark() {
     let c1 = landed(&r, "C1");
     assert_eq!(c1.last().map(String::as_str), Some(T1), "{c1:?}");
 }
+
+/// Opens C1 again and marks it read here.
+async fn read_c1_again(r: &Run) {
+    r.open("C3").await;
+    r.open("C1").await;
+    r.send(Command::MarkRead {
+        channel: "C1".into(),
+    });
+    r.until(|v| !row(v, "C1").unread).await;
+    r.settle().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn read_after_other_device_unread_is_sent() {
+    let r = start().await;
+    r.open("C1").await;
+    r.send(Command::MarkRead {
+        channel: "C1".into(),
+    });
+    r.until(|v| !row(v, "C1").unread).await;
+    r.settle().await;
+    assert_eq!(landed(&r, "C1"), [T3]);
+    // Another device marks it unread.
+    echo(&r, "C1", &ts_before(T3), 1);
+    r.until(|v| row(v, "C1").unread).await;
+    read_c1_again(&r).await;
+    assert_eq!(landed(&r, "C1"), [T3, T3]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn read_after_reconnect_unread_is_sent() {
+    let r = start().await;
+    r.open("C1").await;
+    r.send(Command::MarkRead {
+        channel: "C1".into(),
+    });
+    r.until(|v| !row(v, "C1").unread).await;
+    r.settle().await;
+    // Offline meanwhile another device marked it unread: the reconnect's counts say T1.
+    r.gw.send(GatewayEvent::Connected).unwrap();
+    r.until(|v| row(v, "C1").unread).await;
+    r.settle().await;
+    read_c1_again(&r).await;
+    assert_eq!(landed(&r, "C1"), [T3, T3]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn other_device_read_at_earlier_sent_ts_applies() {
+    let r = start().await;
+    r.open("C1").await;
+    r.send(Command::MarkRead {
+        channel: "C1".into(),
+    });
+    r.until(|v| !row(v, "C1").unread).await;
+    r.settle().await;
+    // Our own echo of T3.
+    echo(&r, "C1", T3, 0);
+    r.settle().await;
+    // Another device marks it unread, then read at T3 again.
+    echo(&r, "C1", &ts_before(T3), 1);
+    r.until(|v| row(v, "C1").unread).await;
+    echo(&r, "C1", T3, 0);
+    r.until(|v| !row(v, "C1").unread).await;
+}

@@ -2,7 +2,7 @@
 
 use crate::model::{Model, ReadState};
 use crate::view::ts_num;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use tokio::time::Instant;
 
 /// The Slack ts one microsecond before `ts`: the cursor that leaves the message at `ts`
@@ -15,6 +15,9 @@ pub fn ts_before(ts: &str) -> String {
     }
 }
 
+/// Unechoed sent cursors kept per conversation.
+const SENT_KEEP: usize = 8;
+
 /// Read marks the user made that the model must remember. A conversation's read cursor is
 /// what the user wants Slack to hold: every mark sends it as it is at send time.
 #[derive(Default)]
@@ -22,9 +25,11 @@ pub(crate) struct ReadMarks {
     /// Conversations marked unread: seeing their newest message does not mark them read until
     /// they are opened again (or Esc).
     pub held: HashSet<String>,
-    /// Every cursor sent, by conversation: their echoes are our own.
-    pub sent: HashMap<String, HashSet<String>>,
-    /// The cursor Slack last took, by conversation.
+    /// Cursors sent and not echoed yet, by conversation, the last [`SENT_KEEP`]: their echoes
+    /// are our own.
+    pub sent: HashMap<String, VecDeque<String>>,
+    /// The cursor Slack holds as far as we know (our send it took, an echo from another
+    /// device, counts), by conversation.
     pub acked: HashMap<String, String>,
     /// The marks of mark all read still to send, and the last batch while it can be undone.
     pub all: Option<MarkAll>,
@@ -104,8 +109,9 @@ impl Model {
         })
     }
 
-    /// Undoes [`Model::mark_unread`] where nothing moved the cursor since.
-    pub fn restore_unread(&mut self, channel: &str, undo: UnreadUndo) {
+    /// Undoes [`Model::mark_unread`] where nothing moved the cursor since; `false` when
+    /// something did.
+    pub fn restore_unread(&mut self, channel: &str, undo: UnreadUndo) -> bool {
         if let Some(c) = self
             .convs
             .iter_mut()
@@ -113,6 +119,8 @@ impl Model {
         {
             (c.unread, c.mentions, c.last_read) = undo.before;
             self.reads.held.remove(channel);
+        } else {
+            return false;
         }
         if let Some(divider) = undo.divider
             && self.selected.as_deref() == Some(channel)
@@ -120,6 +128,7 @@ impl Model {
         {
             self.divider_cursor = divider;
         }
+        true
     }
 
     /// `channel` was marked unread and not opened again since: no auto read.
@@ -127,9 +136,22 @@ impl Model {
         self.reads.held.contains(channel)
     }
 
-    /// Our own echo of a mark at `ts`: the model already shows the cursor wanted now.
-    pub fn own_echo(&self, channel: &str, ts: &str) -> bool {
-        self.reads.sent.get(channel).is_some_and(|s| s.contains(ts))
+    /// Our own echo of a mark at `ts`, matched to its send once: the model already shows the
+    /// cursor wanted now.
+    pub fn own_echo(&mut self, channel: &str, ts: &str) -> bool {
+        self.forget_sent(channel, ts)
+    }
+
+    /// Drops one sent `ts` of `channel` (echoed, or Slack refused it); whether it was there.
+    pub(crate) fn forget_sent(&mut self, channel: &str, ts: &str) -> bool {
+        let Some(sent) = self.reads.sent.get_mut(channel) else {
+            return false;
+        };
+        let Some(i) = sent.iter().position(|s| s == ts) else {
+            return false;
+        };
+        sent.remove(i);
+        true
     }
 
     /// The cursor to send for `channel` now, noted as sent; `None` when there is none or
@@ -145,7 +167,10 @@ impl Model {
             return None;
         }
         let sent = self.reads.sent.entry(channel.to_string()).or_default();
-        sent.insert(ts.clone());
+        if sent.len() == SENT_KEEP {
+            sent.pop_front();
+        }
+        sent.push_back(ts.clone());
         Some(ts)
     }
 

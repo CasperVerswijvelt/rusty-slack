@@ -721,6 +721,7 @@ impl Model {
             return None;
         }
         c.last_read = Some(ts.to_string());
+        self.reads.acked.insert(channel.to_string(), ts.to_string());
         c.unread = match unread_count {
             Some(n) => n > 0,
             None => c
@@ -753,8 +754,9 @@ impl Model {
             if n.latest.is_some() {
                 c.latest_ts = n.latest.clone();
             }
-            if n.last_read.is_some() {
-                c.last_read = n.last_read.clone();
+            if let Some(ts) = &n.last_read {
+                c.last_read = Some(ts.clone());
+                self.reads.acked.insert(c.id.clone(), ts.clone());
             }
             if *c != before {
                 changed.push(c.clone());
