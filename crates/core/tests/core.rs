@@ -984,3 +984,22 @@ fn mrkdwn_unmatched_markers_linear() {
     let big = time(100_000);
     assert!(big <= small * 8, "{big:?} vs {small:?}");
 }
+
+#[test]
+fn mrkdwn_unmatched_backtick_and_angle_linear() {
+    fn time(unit: &str, chars: usize) -> std::time::Duration {
+        let text = unit.repeat(chars / unit.len());
+        let start = std::time::Instant::now();
+        let spans = parse_mrkdwn(&text, &Names);
+        let took = start.elapsed();
+        assert!(!spans.is_empty());
+        took
+    }
+    // `<` never closes; fences and ticks pair up or stay adjacent, all must stay linear.
+    for unit in ["``` a ", "< a ", "`` "] {
+        time(unit, 25_000);
+        let small = time(unit, 25_000).max(std::time::Duration::from_micros(50));
+        let big = time(unit, 100_000);
+        assert!(big <= small * 8, "{unit:?}: {big:?} vs {small:?}");
+    }
+}

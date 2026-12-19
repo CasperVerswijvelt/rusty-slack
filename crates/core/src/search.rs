@@ -30,7 +30,7 @@ pub struct DateRange {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Filter {
-    /// Channel name without `#`.
+    /// Channel name without `#`, or `@name` for a DM.
     In {
         name: String,
         negate: bool,
@@ -79,10 +79,16 @@ pub fn parse_at(q: &str, today: NaiveDate) -> SearchQuery {
             let value = value.trim_matches('"');
             let key = key.to_lowercase();
             let name = |sigil| value.strip_prefix(sigil).unwrap_or(value).to_string();
+            // `in:@name` is a DM target and keeps its sigil.
+            let in_name = if value.starts_with('@') {
+                value.to_string()
+            } else {
+                name('#')
+            };
             let filter = match key.as_str() {
                 _ if value.is_empty() => None,
                 "in" => Some(Filter::In {
-                    name: name('#'),
+                    name: in_name,
                     negate,
                 }),
                 "from" => Some(Filter::From {
@@ -110,7 +116,7 @@ pub fn parse_at(q: &str, today: NaiveDate) -> SearchQuery {
                 continue;
             }
             out.terms.push(Term::Word {
-                text: format!("{key}:{value}"),
+                text: body.into(),
                 negate,
             });
             continue;
@@ -216,7 +222,13 @@ pub fn api_query(q: &SearchQuery, resolve_user: &dyn Fn(&str) -> Option<String>)
     let mut parts: Vec<String> = Vec::new();
     for f in &q.filters {
         parts.push(match f {
-            Filter::In { name, negate } => format!("{}in:#{name}", neg(negate)),
+            Filter::In { name, negate } => match name.strip_prefix('@') {
+                Some(user) => match resolve_user(user) {
+                    Some(id) => format!("{}in:<@{id}>", neg(negate)),
+                    None => format!("{}in:{name}", neg(negate)),
+                },
+                None => format!("{}in:#{name}", neg(negate)),
+            },
             Filter::From { name, negate } => match resolve_user(name) {
                 Some(id) => format!("{}from:<@{id}>", neg(negate)),
                 None if name.contains(char::is_whitespace) => {
@@ -271,6 +283,8 @@ pub fn highlight(text: &str) -> (String, Vec<Range<usize>>) {
 pub struct LocalMsg<'a> {
     pub text: &'a str,
     pub channel_name: &'a str,
+    /// The other person when the message is in a DM.
+    pub dm_partner: Option<&'a str>,
     pub author_name: &'a str,
     pub author_id: &'a str,
     pub ts: &'a str,
@@ -297,7 +311,13 @@ pub fn matches_local(q: &SearchQuery, m: &LocalMsg, tz: Tz) -> bool {
     };
     terms
         && q.filters.iter().all(|f| match f {
-            Filter::In { name, negate } => m.channel_name.eq_ignore_ascii_case(name) != *negate,
+            Filter::In { name, negate } => {
+                let hit = match name.strip_prefix('@') {
+                    Some(user) => m.dm_partner.is_some_and(|p| p.eq_ignore_ascii_case(user)),
+                    None => m.channel_name.eq_ignore_ascii_case(name),
+                };
+                hit != *negate
+            }
             Filter::From { name, negate } => {
                 (m.author_name.eq_ignore_ascii_case(name) || m.author_id == name) != *negate
             }
@@ -443,6 +463,48 @@ mod tests {
     }
 
     #[test]
+    fn in_at_name_targets_a_dm() {
+        let resolve = |n: &str| (n == "ann").then(|| "U1".to_string());
+        let r = q("in:@ann -in:@zed in:#dev");
+        assert_eq!(
+            r.filters[0],
+            Filter::In {
+                name: "@ann".into(),
+                negate: false
+            }
+        );
+        assert_eq!(api_query(&r, &resolve), "in:<@U1> -in:@zed in:#dev");
+        let base = LocalMsg {
+            text: "x",
+            channel_name: "D1",
+            dm_partner: Some("Ann"),
+            author_name: "Ann",
+            author_id: "U1",
+            ts: "1709335800.000100",
+            in_thread: false,
+            has_reaction: false,
+            has_file: false,
+            has_link: false,
+            pinned: false,
+        };
+        let tz = chrono_tz::Europe::Brussels;
+        assert!(matches_local(&q("in:@ann"), &base, tz));
+        assert!(!matches_local(&q("in:@bob"), &base, tz));
+        assert!(matches_local(&q("-in:@bob"), &base, tz));
+        assert!(!matches_local(&q("in:#ann"), &base, tz));
+    }
+
+    #[test]
+    fn unknown_modifier_keeps_quoted_value() {
+        let r = q("label:\"a b\" -foo:\"x y\"");
+        assert_eq!(
+            r.terms,
+            vec![word("label:\"a b\"", false), word("foo:\"x y\"", true)]
+        );
+        assert_eq!(api_query(&r, &|_| None), "label:\"a b\" -foo:\"x y\"");
+    }
+
+    #[test]
     fn highlight_strips_markers_into_ranges() {
         let (t, r) = highlight("a \u{E000}foo\u{E001} b \u{E000}é\u{E001}\u{E000}x");
         assert_eq!(t, "a foo b éx");
@@ -459,6 +521,7 @@ mod tests {
         let base = LocalMsg {
             text: "Deploy the Thing",
             channel_name: "dev",
+            dm_partner: None,
             author_name: "Ann",
             author_id: "U1",
             ts,

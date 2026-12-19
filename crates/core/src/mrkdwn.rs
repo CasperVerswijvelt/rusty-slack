@@ -168,11 +168,6 @@ fn unescape(s: &str) -> String {
         .replace("&amp;", "&")
 }
 
-fn find(chars: &[char], from: usize, pat: &str) -> Option<usize> {
-    let p: Vec<char> = pat.chars().collect();
-    (from..chars.len().checked_sub(p.len())? + 1).find(|&i| chars[i..i + p.len()] == p[..])
-}
-
 fn is_word(c: char) -> bool {
     c.is_alphanumeric()
 }
@@ -186,13 +181,12 @@ fn parse(
     out: &mut Out,
 ) {
     let hi = range.end;
-    let chars_hi = &chars[..hi];
     let mut i = range.start;
     while i < hi {
         let c = chars[i];
         let rest = &chars[i..hi];
         if rest.starts_with(&['`', '`', '`']) {
-            if let Some(end) = find(chars_hi, i + 3, "```") {
+            if let Some(end) = closers.find(Pat::Fence, i + 3, hi) {
                 let body: String = chars[i + 3..end].iter().collect();
                 let body = body.strip_prefix('\n').unwrap_or(&body);
                 out.push(Span::CodeBlock(unescape(body)));
@@ -200,7 +194,7 @@ fn parse(
                 continue;
             }
         } else if c == '`'
-            && let Some(end) = find(chars_hi, i + 1, "`")
+            && let Some(end) = closers.find(Pat::Tick, i + 1, hi)
             && end > i + 1
         {
             let body: String = chars[i + 1..end].iter().collect();
@@ -214,7 +208,7 @@ fn parse(
             i = end + 1;
             continue;
         } else if c == '<'
-            && let Some(end) = find(chars_hi, i + 1, ">")
+            && let Some(end) = closers.find(Pat::Gt, i + 1, hi)
         {
             let inner: String = chars[i + 1..end].iter().collect();
             if let Some(span) = token(&inner, names) {
@@ -254,6 +248,15 @@ fn parse(
 /// line. Built once per text, so an unmatched marker costs O(1) instead of a scan.
 struct Closers {
     next: [Vec<usize>; 3],
+    /// First start index at or after each index of a backtick, a fence and `>`.
+    lit: [Vec<usize>; 3],
+}
+
+#[derive(Clone, Copy)]
+enum Pat {
+    Tick,
+    Fence,
+    Gt,
 }
 
 const NONE: usize = usize::MAX;
@@ -280,7 +283,33 @@ impl Closers {
                 next[k][j] = cur[k];
             }
         }
-        Self { next }
+        let mut lit = [(); 3].map(|_| vec![NONE; chars.len() + 1]);
+        for j in (0..chars.len()).rev() {
+            for v in &mut lit {
+                v[j] = v[j + 1];
+            }
+            if chars[j] == '`' {
+                lit[0][j] = j;
+                if chars[j..].starts_with(&['`', '`', '`']) {
+                    lit[1][j] = j;
+                }
+            }
+            if chars[j] == '>' {
+                lit[2][j] = j;
+            }
+        }
+        Self { next, lit }
+    }
+
+    /// Start of the first `pat` at or after `from` that ends before `hi`.
+    fn find(&self, pat: Pat, from: usize, hi: usize) -> Option<usize> {
+        let (k, len) = match pat {
+            Pat::Tick => (0, 1),
+            Pat::Fence => (1, 3),
+            Pat::Gt => (2, 1),
+        };
+        let j = *self.lit[k].get(from)?;
+        (j != NONE && j + len <= hi).then_some(j)
     }
 
     /// Index of the marker closing the one at `open`, on the same line and before `hi`.
