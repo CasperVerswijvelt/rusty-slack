@@ -66,6 +66,8 @@ pub struct WsUi {
     pub(super) search: search::SearchUi,
     /// The jump to a message: its flash and the newer page asked.
     pub(super) flash: jump::Flash,
+    /// What the shown view (Unreads, Threads) keeps: focus, folds and paging.
+    pub(super) view_ui: views::ViewUi,
 }
 
 impl WsUi {
@@ -96,6 +98,7 @@ impl WsUi {
             jump: None,
             search: search::SearchUi::new(),
             flash: jump::Flash::default(),
+            view_ui: views::ViewUi::default(),
         }
     }
 }

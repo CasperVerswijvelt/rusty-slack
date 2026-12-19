@@ -661,6 +661,18 @@ async fn unreads_group_mark_read_removes_group() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn unreads_mark_all_read_empties_view_and_undo_restores() {
+    let r = start().await;
+    r.show(ViewKind::Unreads).await;
+    r.until(loaded).await;
+    r.send(Command::MarkAllRead);
+    r.until(|v| v.view.is_some() && groups(v).is_empty()).await;
+    r.send(Command::UndoMarkAllRead);
+    let v = r.until(|v| groups(v).len() == 3).await;
+    assert!(groups(&v).iter().all(|g| !g.rows.is_empty()));
+}
+
+#[tokio::test(start_paused = true)]
 async fn unreads_messages_not_cached() {
     let path = std::env::temp_dir().join(format!("views-test-{}.sqlite", std::process::id()));
     let r = start_with(Shared::default(), store_at(Some(&path))).await;

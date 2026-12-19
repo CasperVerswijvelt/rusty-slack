@@ -76,6 +76,10 @@ const SCENES: &[(&str, Scene)] = &[
     ("sidebar-row-menu", sidebar_row_menu),
     ("sidebar-header-menu", sidebar_header_menu),
     ("create-section-modal", create_section_modal),
+    ("view-unreads", view_unreads),
+    ("view-unreads-empty", view_unreads_empty),
+    ("view-threads", view_threads),
+    ("view-loading", view_loading),
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
@@ -137,6 +141,10 @@ const WHOLE_WINDOW: &[&str] = &[
     "sidebar-row-menu",
     "sidebar-header-menu",
     "create-section-modal",
+    "view-unreads",
+    "view-unreads-empty",
+    "view-threads",
+    "view-loading",
 ];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {
@@ -895,6 +903,67 @@ fn create_section_modal(rt: &mut Runtime<State>) {
     rt.click("section-menu-new");
     rt.frame(1.0 / 60.0);
     type_text(rt, "Reading list");
+}
+
+/// Cmd+Shift+A or T, then the view's data.
+fn open_view(rt: &mut Runtime<State>, key: char, ready: impl Fn(&State) -> bool) {
+    rt.key(KeyEvent {
+        key: Key::Command(key),
+        mods: Mods {
+            shift: true,
+            ..Mods::CMD
+        },
+    });
+    rt.frame(1.0 / 60.0);
+    wait(rt, "the view", ready);
+}
+
+fn unreads_ready(s: &State) -> bool {
+    s.view_state().view.as_ref().is_some_and(|d| {
+        d.unreads().len() > 1
+            && d.unreads()
+                .iter()
+                .all(|g| g.state == slack_core::ViewStatus::Ready)
+    })
+}
+
+fn view_unreads(rt: &mut Runtime<State>) {
+    open_view(rt, 'a', unreads_ready);
+}
+
+/// Mark all as read: "You're all caught up", with the toast and its Undo.
+fn view_unreads_empty(rt: &mut Runtime<State>) {
+    open_view(rt, 'a', unreads_ready);
+    rt.click("unreads-mark-all");
+    wait(rt, "all read", |s| {
+        s.view_state()
+            .view
+            .as_ref()
+            .is_some_and(|d| d.unreads().is_empty())
+            && s.view_state().toast.is_some()
+    });
+}
+
+fn threads_ready(s: &State) -> bool {
+    s.view_state().view.as_ref().is_some_and(|d| {
+        d.threads().is_some_and(|t| !t.items.is_empty()) && d.state == slack_core::ViewStatus::Ready
+    })
+}
+
+fn view_threads(rt: &mut Runtime<State>) {
+    open_view(rt, 't', threads_ready);
+}
+
+/// Threads before its first page: the placeholder rows.
+fn view_loading(rt: &mut Runtime<State>) {
+    open_view(rt, 't', threads_ready);
+    rt.state.edit_view(|v| {
+        v.view = Some(std::sync::Arc::new(slack_core::ViewData {
+            kind: slack_core::ViewKind::Threads,
+            state: slack_core::ViewStatus::Loading,
+            body: slack_core::ViewBody::Threads(slack_core::ThreadList::default()),
+        }));
+    });
 }
 
 fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {

@@ -140,6 +140,13 @@ impl State {
         }
     }
 
+    /// A view opened: the field gives up its focus and text; core closes the results.
+    pub(super) fn search_closed_by_view(&mut self) {
+        self.search.field.focused = false;
+        self.search.field.clear();
+        self.search.asked = None;
+    }
+
     /// Esc with the results open and the field not focused closes them.
     pub(super) fn esc_closes_results(&mut self) -> bool {
         if self.view.search.is_none() || self.search.field.focused {

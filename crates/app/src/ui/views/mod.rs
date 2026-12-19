@@ -1,0 +1,273 @@
+//! Views shown in place of the message pane (Unreads, Threads): the header, the loading, empty
+//! and error states and the keys. What a view shows is `slack-core` view data
+//! (`ViewState.view`); this draws it and sends commands. Opening a view swaps instantly, as
+//! opening a conversation does; loading to content fades through (docs/motion.md).
+
+mod threads;
+mod unreads;
+
+use super::{State, clickable::clickable, messages, modal, switcher, theme::*, toast};
+use rune::{El, Key, KeyEvent, Mods, ScrollSpec, TextStyle, col, el, row, spacer, text};
+use slack_core::{Command, ViewData, ViewKind, ViewStatus};
+use std::collections::HashSet;
+
+/// What the UI keeps of the shown view, per workspace.
+#[derive(Default)]
+pub(super) struct ViewUi {
+    /// Unreads: the focused group's conversation, kept while it is there.
+    focus_id: Option<String>,
+    /// Where the focus goes when `focus_id` is gone (its group was marked read).
+    focus_idx: usize,
+    /// Unreads: conversations whose group is folded.
+    collapsed: HashSet<String>,
+    /// The list reported that its end shows.
+    at_end: bool,
+    /// The item count the next Threads page was last asked for: one request per page.
+    asked: Option<usize>,
+}
+
+impl State {
+    /// Opens view `kind` (`Home`: the conversation again). Closes the search.
+    pub(super) fn open_view(&mut self, kind: ViewKind) {
+        self.search_closed_by_view();
+        self.msg_focus = None;
+        self.view_ui = ViewUi::default();
+        self.command(Command::OpenView(kind));
+    }
+
+    /// A view is shown in place of the conversation.
+    pub(super) fn view_shown(&self) -> bool {
+        self.view.view.is_some()
+    }
+
+    /// Called as `next` replaces the view: a view that opens or closes starts its own lists.
+    pub(super) fn view_swapped(&mut self, next: &slack_core::ViewState) {
+        let kind = |v: &slack_core::ViewState| v.view.as_ref().map(|d| d.kind);
+        if kind(next) == kind(&self.view) {
+            return;
+        }
+        self.msg_focus = None;
+        self.view_ui.at_end = false;
+        self.view_ui.asked = None;
+        // The conversation's list mounts again when the view closes: it reports afresh.
+        self.at_bottom = None;
+        self.reported = None;
+    }
+
+    /// Keys of a shown view. Esc never marks the hidden conversation read. False: not ours.
+    pub(super) fn view_key(&mut self, ev: &KeyEvent) -> bool {
+        let Some(data) = self.view.view.clone() else {
+            return false;
+        };
+        if ev.mods != Mods::NONE || self.overlay_open() || self.search.field.focused {
+            return false;
+        }
+        match (&ev.key, data.kind) {
+            (Key::Escape, ViewKind::Unreads) => {
+                self.mark_focused_group(&data);
+                true
+            }
+            // Nothing to mark here, and the conversation behind is not open.
+            (Key::Escape, _) => true,
+            (Key::Up | Key::Down, ViewKind::Unreads) => {
+                self.move_group_focus(&data, ev.key == Key::Down)
+            }
+            (Key::Left | Key::Right, ViewKind::Unreads) => {
+                self.fold_focused_group(&data, ev.key == Key::Left)
+            }
+            _ => false,
+        }
+    }
+
+    /// Asks for the next Threads page when the end shows and one is waiting: once per page.
+    pub(super) fn threads_page_if_needed(&mut self) {
+        let Some(list) = self.view.view.as_ref().and_then(|d| d.threads()) else {
+            return;
+        };
+        let items = list.items.len();
+        if self.view_ui.at_end
+            && list.has_more
+            && !list.loading_more
+            && self.view_ui.asked != Some(items)
+        {
+            self.view_ui.asked = Some(items);
+            self.command(Command::LoadMoreThreads);
+        }
+    }
+
+    /// The kind of the view shown. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn shown_view(&self) -> Option<ViewKind> {
+        self.view.view.as_ref().map(|d| d.kind)
+    }
+}
+
+/// The pane of the shown view, in place of the message pane; `None` while the conversation shows
+/// (or a view whose pane is not drawn yet).
+pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
+    let data = s.view.view.as_ref()?;
+    let (slug, title, action, (id, body)) = match data.kind {
+        ViewKind::Unreads => (
+            "unreads",
+            "Unread messages",
+            unreads::header_action(data, t),
+            unreads::body(s, data, t),
+        ),
+        ViewKind::Threads => ("threads", "Threads", None, threads::body(s, data, t)),
+        _ => return None,
+    };
+    let header = row()
+        .key("view-header")
+        .w_full()
+        .h(CHANNEL_HEADER_H)
+        .center_y()
+        .px(CHANNEL_TITLE_INSET)
+        .gap(SEARCH_HEADER_GAP)
+        .child(
+            text(title)
+                .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))
+                .color(t.text_strong),
+        )
+        .child(spacer())
+        .children(action);
+    let content = col()
+        .w_full()
+        .h_full()
+        .fill(t.pane_bg)
+        .child(header)
+        .child(el().w_full().h(HAIRLINE).fill(t.divider))
+        .child(
+            switcher::fade_through(id, body)
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0),
+        )
+        .child(toast::slot(s, t, None));
+    // Opening a view swaps instantly, like opening a conversation.
+    Some(
+        switcher::instant(format!("view-{slug}"), content)
+            .w_full()
+            .h_full(),
+    )
+}
+
+/// One line of copy centred in the pane.
+fn message_line(key: &'static str, line: &str, t: &Theme) -> El {
+    col().key(key).w_full().grow(1.0).center().child(
+        text(line.to_string())
+            .font(TextStyle::new(BODY_FONT, 400.0))
+            .color(t.text_tertiary),
+    )
+}
+
+/// An error in one line and a Retry button that opens the view again.
+fn error_line(key: &'static str, msg: &str, kind: ViewKind, t: &Theme) -> El {
+    col()
+        .key(key)
+        .w_full()
+        .grow(1.0)
+        .center()
+        .gap(SEARCH_HEADER_GAP)
+        .child(
+            text(msg.to_string())
+                .font(TextStyle::new(BODY_FONT, 400.0))
+                .color(t.text_tertiary),
+        )
+        .child(retry_button("view-retry".into(), kind, t))
+}
+
+fn retry_button(key: String, kind: ViewKind, t: &Theme) -> El {
+    clickable(
+        row()
+            .key(key)
+            .role("button")
+            .px(SEARCH_RETRY_PAD_X)
+            .py(SEARCH_RETRY_PAD_Y)
+            .radius(SEARCH_RETRY_RADIUS)
+            .border(SEARCH_RETRY_BORDER, t.border_strong)
+            .child(
+                text("Try again")
+                    .font(TextStyle::new(SECONDARY_FONT, 600.0))
+                    .color(t.text_strong),
+            ),
+        t.hover_pane,
+        Some(move |s: &mut State| s.open_view(kind)),
+    )
+}
+
+/// The loading state: message-shaped placeholder rows.
+fn loading(t: &Theme) -> El {
+    messages::placeholders(t).key("view-loading")
+}
+
+/// One placeholder message row, for a group still loading.
+fn loading_row(t: &Theme) -> El {
+    let bar = |w: f32| el().w(w).h(z(9.0)).radius(z(4.0)).fill(t.divider);
+    row()
+        .w_full()
+        .h(MESSAGE_HEADER_H)
+        .pl(GUTTER)
+        .gap(AVATAR_GAP)
+        .child(
+            el().size(AVATAR, AVATAR)
+                .radius(AVATAR_RADIUS)
+                .fill(t.divider),
+        )
+        .child(col().gap(z(6.0)).child(bar(z(90.0))).child(bar(z(240.0))))
+}
+
+/// The scroll container of a view's list: reports its end for the next page.
+fn list_scroll(key: &'static str) -> El {
+    col()
+        .w_full()
+        .grow(1.0)
+        .key(key)
+        .scroll(ScrollSpec::default())
+        // Reports on a change only, and never rebuilds the view.
+        .on_at_bottom_if(|s: &mut State, at| {
+            s.view_ui.at_end = at;
+            s.threads_page_if_needed();
+            false
+        })
+}
+
+/// A status line under a list ("Loading more").
+fn footer_line(key: String, line: &str, t: &Theme) -> El {
+    row().key(key).w_full().h(VIEW_MORE_H).center().child(
+        text(line.to_string())
+            .font(TextStyle::new(SECONDARY_FONT, 400.0))
+            .color(t.text_tertiary),
+    )
+}
+
+/// The mention count pill of a group or item.
+fn count_pill(key: String, count: u32, fill: rune::Color, t: &Theme) -> El {
+    row()
+        .key(key)
+        .h(VIEW_BADGE_H)
+        .min_w(VIEW_BADGE_H)
+        .px(z(5.0))
+        .radius(VIEW_BADGE_H / 2.0)
+        .fill(fill)
+        .center()
+        .child(
+            text(slack_core::badge_text(count))
+                .font(TextStyle::new(z(10.0), 700.0))
+                .color(t.sidebar_selected_text),
+        )
+}
+
+/// A small outline button of a view.
+fn small_button(
+    key: String,
+    label: &str,
+    t: &Theme,
+    action: impl Fn(&mut State, &mut rune::Tx) + 'static,
+) -> El {
+    modal::button(&key, label, modal::Kind::Outline, modal::SMALL, t, action)
+}
+
+/// A row of `data`'s state, when the whole view is not ready.
+fn not_ready(data: &ViewData) -> Option<&ViewStatus> {
+    (data.state != ViewStatus::Ready).then_some(&data.state)
+}

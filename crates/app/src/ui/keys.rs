@@ -2,7 +2,7 @@
 
 use super::{Pane, State, emoji_picker, pane_info};
 use rune::{Key, KeyEvent, Mods, Tx};
-use slack_core::{RailKey, Settings};
+use slack_core::{RailKey, Settings, ViewKind};
 
 impl State {
     /// A key while a message has the focus. Keys that do not apply do nothing.
@@ -86,6 +86,22 @@ pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         };
         return !s.modal_open() && s.rail_key(key);
     }
+    // Ctrl+1 is Home, not a Cmd chord: it goes before the Cmd early return. It changes
+    // something only while a view covers the conversation.
+    let one = match &ev.key {
+        Key::Text(t) => t == "1",
+        Key::Command(c) => *c == '1',
+        _ => false,
+    };
+    if one && m.ctrl && !m.cmd && !m.alt && !m.shift {
+        if s.modal_open() {
+            return false;
+        }
+        if s.view_shown() {
+            s.open_view(ViewKind::Home);
+        }
+        return true;
+    }
     if !m.cmd || m.alt || m.ctrl {
         return false;
     }
@@ -105,6 +121,10 @@ pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return s.focus_search(false);
     } else if ev.is_command('k') && !m.shift {
         s.open_switcher(tx);
+    } else if ev.is_command('a') && m.shift {
+        return open_view_key(s, ViewKind::Unreads);
+    } else if ev.is_command('t') && m.shift {
+        return open_view_key(s, ViewKind::Threads);
     } else if ev.is_command(',') && !m.shift {
         s.open_prefs();
     } else if ev.is_command('=') || ev.is_command('+') {
@@ -119,11 +139,20 @@ pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+/// Cmd+Shift+A and Cmd+Shift+T: not under a modal.
+fn open_view_key(s: &mut State, kind: ViewKind) -> bool {
+    if s.modal_open() {
+        return false;
+    }
+    s.open_view(kind);
+    true
+}
+
 /// Cmd+Shift+D (Slack's "Hide sidebar") shows or hides the sidebar; Cmd+. (Slack's "Hide the
 /// right sidebar") closes the thread pane.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let m = ev.mods;
-    if s.message_key(ev, tx) {
+    if s.view_key(ev) || s.message_key(ev, tx) {
         return true;
     }
     if ev.key == Key::Escape && m == Mods::NONE {

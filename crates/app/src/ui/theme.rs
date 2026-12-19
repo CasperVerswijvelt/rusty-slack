@@ -355,6 +355,16 @@ pub const SEARCH_CLOSE_RADIUS: f32 = z(6.0);
 pub const SEARCH_CLOSE_ICON: f32 = z(16.0);
 /// Derived: the line under the last result, and the gap in its error and retry parts.
 pub const SEARCH_FOOTER_H: f32 = z(40.0);
+
+// Views (Unreads, Threads): group header, count badge and item chrome.
+pub const VIEW_GROUP_H: f32 = z(40.0);
+pub const VIEW_GROUP_GLYPH: f32 = z(14.0);
+pub const VIEW_BADGE_H: f32 = z(16.0);
+pub const VIEW_ITEM_TITLE_H: f32 = z(30.0);
+pub const VIEW_MORE_H: f32 = z(36.0);
+/// Estimated heights the virtual lists start from.
+pub const VIEW_ROW_EST: f32 = z(48.0);
+pub const VIEW_ITEM_EST: f32 = z(150.0);
 pub const SEARCH_RETRY_PAD_X: f32 = z(8.0);
 pub const SEARCH_RETRY_PAD_Y: f32 = z(2.0);
 pub const SEARCH_RETRY_RADIUS: f32 = z(4.0);

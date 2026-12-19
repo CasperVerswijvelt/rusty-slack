@@ -30,7 +30,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 fn main_window(s: &State, t: &Theme, dark: bool) -> El {
     let kit = Kit::neutral(dark);
-    let main = search::pane(s, t).unwrap_or_else(|| messages::pane(s, t, composer::view(s, t)));
+    let main = search::pane(s, t)
+        .or_else(|| views::pane(s, t))
+        .unwrap_or_else(|| messages::pane(s, t, composer::view(s, t)));
     let split = SplitView::new(main)
         .sidebar(
             &s.sidebar,
@@ -61,7 +63,7 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
         .fill(t.pane_bg)
         // Whatever has focus, Cmd+. closes the thread pane and the global keys work.
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
-            hide_right_sidebar(s, ev) || global_keys(s, ev, tx)
+            hide_right_sidebar(s, ev) || s.view_key(ev) || global_keys(s, ev, tx)
         })
         .child(
             row()
@@ -82,6 +84,7 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
                     s.active,
                     s.can_add_workspace(),
                     &s.self_tile(),
+                    s.view_shown(),
                     t,
                 ))
                 .child(split),

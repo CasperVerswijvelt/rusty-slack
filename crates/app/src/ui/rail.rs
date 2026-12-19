@@ -10,7 +10,7 @@ use super::{
 use rune::{
     Color, El, Icon, Image, ScrollSpec, SurfaceFit, TextStyle, col, el, icon, row, spacer, text,
 };
-use slack_core::{Presence, ViewState, count_label, initial, tile_badge};
+use slack_core::{Presence, ViewKind, ViewState, count_label, initial, tile_badge};
 
 /// What one workspace tile draws, built from that workspace's view.
 pub(super) struct TileData {
@@ -56,6 +56,7 @@ pub(super) fn view(
     active: usize,
     can_add: bool,
     me: &SelfTile,
+    view_open: bool,
     t: &Theme,
 ) -> El {
     // The tiles scroll when there are too many for the rail; Home and the items stay in place.
@@ -81,11 +82,18 @@ pub(super) fn view(
         .fill(t.frame)
         .items_start()
         .child(stack)
-        .child(item(t, "Home", &icons::HOME, true))
-        .child(item(t, "DMs", &icons::DMS, false))
-        .child(item(t, "Activity", &icons::ACTIVITY, false))
-        .child(item(t, "Files", &icons::FILES, false))
-        .child(item(t, "More", &icons::MORE, false))
+        // Home is the conversation: selected unless a view covers it, then it returns to it.
+        .child(item(
+            t,
+            "Home",
+            &icons::HOME,
+            !view_open,
+            Some(|s: &mut State| s.open_view(ViewKind::Home)),
+        ))
+        .child(item(t, "DMs", &icons::DMS, false, DISABLED))
+        .child(item(t, "Activity", &icons::ACTIVITY, false, DISABLED))
+        .child(item(t, "Files", &icons::FILES, false, DISABLED))
+        .child(item(t, "More", &icons::MORE, false, DISABLED))
         .child(spacer())
         .child(self_tile(me, t))
 }
@@ -224,9 +232,17 @@ fn add_tile(can_add: bool, t: &Theme) -> El {
     clickable(tile, t.hover_rail, action)
 }
 
-/// Home is the current view, so it has nothing to press. The others are not built yet: disabled.
-fn item(t: &Theme, label: &'static str, glyph: &'static Icon, selected: bool) -> El {
+/// The selected item is the current place, so it has nothing to press. Items without an action are
+/// not built yet: disabled.
+fn item(
+    t: &Theme,
+    label: &'static str,
+    glyph: &'static Icon,
+    selected: bool,
+    action: Option<fn(&mut State)>,
+) -> El {
     let mut tile = el()
+        .key(format!("rail-tile-{label}"))
         .w(RAIL_TILE_W)
         .h(RAIL_TILE_H)
         .radius(RAIL_TILE_RADIUS)
@@ -239,8 +255,8 @@ fn item(t: &Theme, label: &'static str, glyph: &'static Icon, selected: bool) ->
         .font(TextStyle::new(RAIL_LABEL_FONT, 400.0))
         .color(t.sidebar_selected_text);
     if !selected {
-        tile = clickable(tile, t.hover_rail, DISABLED);
-        name = clickable(name, Color::TRANSPARENT, DISABLED);
+        tile = clickable(tile, t.hover_rail, action);
+        name = clickable(name, Color::TRANSPARENT, action);
     }
     col()
         .key(format!("rail-{label}"))
@@ -277,7 +293,14 @@ mod tests {
         let mut rt = Runtime::new(
             tiles(9),
             |tiles: &Vec<TileData>, _| {
-                view(tiles, 0, true, &SelfTile::default(), &Theme::new(false))
+                view(
+                    tiles,
+                    0,
+                    true,
+                    &SelfTile::default(),
+                    false,
+                    &Theme::new(false),
+                )
             },
             (200.0, height),
             Env::new(true, 1.0),

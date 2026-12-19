@@ -47,6 +47,7 @@ pub(super) fn mark_all_read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
         if m.mark_all() == 0 {
             return;
         }
+        m.views.touch();
         let start = !m.reads.draining;
         m.reads.draining = true;
         start.then_some(m.reads.batch)
@@ -119,6 +120,7 @@ async fn drain_marks<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, batch: u64) {
                     if let Some(e) = entry {
                         m.restore_entry(&e);
                     }
+                    m.views.touch();
                 }
                 ctx.publish();
             }
@@ -149,6 +151,7 @@ pub(super) fn undo_mark_all_read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
         {
             m.toast.current = None;
         }
+        m.views.touch();
         undo
     };
     store_convs(ctx, &restored);

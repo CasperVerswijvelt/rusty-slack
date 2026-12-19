@@ -202,6 +202,16 @@ Taken while Casper was away, one heading per task of the backlog phase.
 - Phase 5 · OpenDm opens a shown DM or group DM with the same people without calling Slack; more than 8 people shows a toast · alt: always `conversations.open` · cost: none.
 - Phase 5 · A new group DM runs a sync first (the reply has only the id); one still missing after it is added from the picked people · alt: add it at once · cost: one sync per new group DM.
 
+### Unreads and Threads views, Home (T9)
+
+- Phase 5 · A mark all read empties the Unreads view at once (core drops groups whose conversation is no longer unread) and Undo brings them back with the messages already loaded · alt: leave the groups until the view opens again · cost: a read-state filter in `unread_rows`.
+- Phase 5 · View message rows draw text only: no reactions, files, day lines, toolbar or edit, because those act on the open conversation · alt: read-only reactions and file cards · cost: two more render paths.
+- Phase 5 · Unreads focus starts on the first group; Esc marks it and the focus moves to the next, so Esc repeats down the list; Left and Right fold and open (app-local, reset when the view opens) · alt: no initial focus · cost: one first key press.
+- Phase 5 · A whole Threads card is the press target (opens the conversation and thread pane); an Unreads message click jumps to it · alt: a Reply button per card · cost: one control.
+- Phase 5 · View loading uses message-shaped placeholder rows (as the channel list) and per-group placeholders in Unreads · alt: sidebar-style bars · cost: none.
+- Phase 5 · Ctrl+1 changes nothing while a conversation shows (Home is already there); views do not keep their scroll position across swaps · alt: restore scroll per view · cost: a per-view offset.
+- Phase 5 · While a view is shown the conversation's sidebar row does not look selected · alt: keep both selected · cost: none.
+
 ## Live check (deferred phase-close check)
 
 Try these with your real account, on your Mac:

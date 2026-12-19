@@ -285,11 +285,23 @@ pub(super) fn placeholders(t: &Theme) -> El {
 
 /// One message row of `pane`'s list.
 pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
+    row_in(s, m, t, Some(pane))
+}
+
+/// A message row of a view (Unreads, Threads): the text only. It belongs to no list of the open
+/// conversation, so it has no toolbar, edit, reactions, files or day line.
+pub(super) fn view_message(s: &State, m: &MessageRow, t: &Theme) -> El {
+    row_in(s, m, t, None)
+}
+
+fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
+    // The view row's pane only scopes keys it never uses.
+    let pane = list.unwrap_or(Pane::Channel);
     let mut c = col().w_full();
-    if let Some(day) = &m.day_separator {
+    if let (Some(day), Some(_)) = (&m.day_separator, list) {
         c = c.child(day_separator(day, t).key("day-separator"));
     }
-    if m.new_divider {
+    if m.new_divider && list.is_some() {
         c = c.child(new_divider(t).key("new-divider-row"));
     }
     let lead = if m.show_header {
@@ -324,19 +336,19 @@ pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
         );
     }
     // A reply also sent to the channel says where it came from (D22).
-    if m.broadcast && pane == Pane::Channel {
+    if m.broadcast && list == Some(Pane::Channel) {
         text_col = text_col.child(
             text("replied to a thread")
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_tertiary),
         );
     }
-    let tint = super::jump::tint(s, pane, &m.ts, t);
+    let tint = list.and_then(|p| super::jump::tint(s, p, &m.ts, t));
     // The text swaps for the edit field and back (D16).
     let editing = s
         .editing
         .as_ref()
-        .filter(|e| e.pane == pane && e.ts == m.ts);
+        .filter(|e| list.is_some() && e.pane == pane && e.ts == m.ts);
     let body = match editing {
         Some(e) => fade_through("edit", edit_box(e, m.show_header, t)),
         None => fade_through(
@@ -352,13 +364,15 @@ pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
         ),
     };
     text_col = text_col.child(body.w_full());
-    text_col = text_col.children(files::files(s, m, t, pane));
-    text_col = text_col.children(reactions::bar(s, m, t, pane));
+    if list.is_some() {
+        text_col = text_col.children(files::files(s, m, t, pane));
+        text_col = text_col.children(reactions::bar(s, m, t, pane));
+    }
     // In a thread the root's count is the separator row under it instead.
-    if m.reply_count > 0 && pane == Pane::Channel {
+    if m.reply_count > 0 && list == Some(Pane::Channel) {
         text_col = text_col.child(replies_link(m, t));
     }
-    if let (SendState::Failed, Some(id)) = (m.send_state, m.local_id) {
+    if let (SendState::Failed, Some(id), Some(_)) = (m.send_state, m.local_id, list) {
         text_col = text_col.child(failed_line(id, t));
     }
     let (top, bottom) = if m.show_header {
@@ -374,15 +388,19 @@ pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
         .fill(Color::TRANSPARENT);
     let backdrop = if editing.is_some() {
         backdrop.fill(t.row_editing)
-    } else if s.menu_is_for(pane, &m.ts)
-        || s.picker.as_ref().is_some_and(|p| p.is_for(pane, &m.ts))
-        || s.is_message_focused(pane, &m.ts)
+    } else if list.is_some()
+        && (s.menu_is_for(pane, &m.ts)
+            || s.picker.as_ref().is_some_and(|p| p.is_for(pane, &m.ts))
+            || s.is_message_focused(pane, &m.ts))
     {
         // The pointer is on the open menu, or the row has the keyboard focus: the row keeps
         // its hover fill itself.
         backdrop.fill(t.row_hover)
-    } else {
+    } else if list.is_some() {
         backdrop.group_fill(t.row_hover)
+    } else {
+        // A view row sits in a press target that draws the hover.
+        backdrop
     };
     let mut line = row()
         .w_full()
@@ -397,7 +415,7 @@ pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
         .children(tint)
         .child(lead)
         .child(text_col)
-        .children(message_actions::toolbar(s, m, t, pane));
+        .children(list.and_then(|_| message_actions::toolbar(s, m, t, pane)));
     // Sending: dimmed until the real message replaces it (D7).
     if m.send_state == SendState::Pending {
         line = line.opacity(PENDING_OPACITY);

@@ -552,9 +552,17 @@ impl Model {
             read_cursor: None,
             saved: Some(self.views.saved.open()),
         };
+        // A conversation read since (mark all read, another device) leaves; an undo brings it back.
+        let unread: std::collections::HashSet<String> = self
+            .convs
+            .iter()
+            .filter(|c| self.draws_unread(c))
+            .map(|c| c.id.clone())
+            .collect();
         self.views
             .unreads
             .iter_mut()
+            .filter(|g| unread.contains(&g.channel))
             .map(|g| UnreadGroup {
                 channel: g.channel.clone(),
                 title: g.title.clone(),

@@ -51,6 +51,7 @@ impl State {
         {
             self.near_top = false;
         }
+        self.view_swapped(&view);
         self.track_thread(&view);
         self.drop_stale(&view);
         self.flash_view_taken(&view);
@@ -58,6 +59,7 @@ impl State {
         self.report_read();
         self.load_older_if_needed();
         self.search_view_taken();
+        self.threads_page_if_needed();
     }
 
     /// An edit, menu, picker or confirm whose message left the rows (a delete by someone else)
@@ -214,7 +216,8 @@ impl State {
     /// Tells `Core` whether the open conversation shows its newest message: only when that
     /// changes, and never "viewing" while the window is not focused (D9).
     pub(super) fn report_read(&mut self) {
-        if self.taking_hidden {
+        // A view covers the conversation: it is not seen.
+        if self.taking_hidden || self.view_shown() {
             return;
         }
         let (Some(channel), Some(at)) = (self.view.selected.clone(), self.at_bottom) else {
@@ -254,7 +257,7 @@ impl State {
 
     /// Esc outside a field with text and with nothing open: marks the conversation read.
     pub(super) fn mark_read_on_esc(&mut self) -> bool {
-        let Some(channel) = self.view.selected.clone() else {
+        let Some(channel) = self.view.selected.clone().filter(|_| !self.view_shown()) else {
             return false;
         };
         let thread = self

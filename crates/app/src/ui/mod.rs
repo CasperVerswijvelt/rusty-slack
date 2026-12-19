@@ -28,6 +28,7 @@ mod switcher;
 pub mod theme;
 mod thread;
 mod toast;
+mod views;
 mod workspace_menu;
 mod workspaces;
 

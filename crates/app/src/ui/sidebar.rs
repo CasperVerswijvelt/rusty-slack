@@ -107,20 +107,24 @@ fn rows(s: &State, t: &Theme) -> El {
                 ),
         );
     }
-    list.children(top_group(s, t)).children(
-        v.sections
-            .iter()
-            .map(|sec| section(s, sec, v.selected.as_deref(), t)),
-    )
+    // A view covers the conversation: its row does not look selected.
+    let selected = v.selected.as_deref().filter(|_| v.view.is_none());
+    list.children(top_group(s, t))
+        .children(v.sections.iter().map(|sec| section(s, sec, selected, t)))
 }
 
-/// Unread messages, Threads and Later, then the divider. Disabled until their views are drawn (T9, T11).
+/// Unread messages, Threads and Later, then the divider. Later is disabled until its view (T11).
 fn top_group(s: &State, t: &Theme) -> Vec<El> {
-    let items = &s.view_state().top_items;
+    let v = s.view_state();
+    let items = &v.top_items;
     if items.is_empty() {
         return Vec::new();
     }
-    let mut out: Vec<El> = items.iter().map(|i| top_item(i, t)).collect();
+    let shown = v.view.as_ref().map(|d| d.kind);
+    let mut out: Vec<El> = items
+        .iter()
+        .map(|i| top_item(i, shown == Some(i.kind), t))
+        .collect();
     out.push(
         col()
             .key("sidebar-rule")
@@ -139,16 +143,23 @@ fn top_group(s: &State, t: &Theme) -> Vec<El> {
     out
 }
 
-fn top_item(item: &TopItem, t: &Theme) -> El {
+fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
     let (slug, glyph) = match item.kind {
         ViewKind::Unreads => ("unreads", &icons::UNREADS),
         ViewKind::Threads => ("threads", &icons::THREADS),
         ViewKind::Later => ("later", &icons::BOOKMARK),
         _ => ("view", &icons::HOME),
     };
-    // Disabled until their views are drawn: regular weight, the Threads and Later colour. The
-    // unread emphasis (`item.bold`) returns with the views.
-    let color = t.sidebar_text;
+    // Later has no view yet: regular weight and the plain colour, disabled. An enabled row is
+    // bold with unread, white on the selection fill while its view is open.
+    let kind = item.kind;
+    let enabled = matches!(kind, ViewKind::Unreads | ViewKind::Threads);
+    let bold = enabled && item.bold && !selected;
+    let color = match (selected, bold) {
+        (true, _) => t.sidebar_selected_text,
+        (false, true) => t.sidebar_text_unread,
+        (false, false) => t.sidebar_text,
+    };
     let mut line = row()
         .key(format!("top-{slug}"))
         .role("button")
@@ -167,7 +178,10 @@ fn top_item(item: &TopItem, t: &Theme) -> El {
         )
         .child(
             text(item.title.clone())
-                .font(TextStyle::new(SIDEBAR_FONT, 400.0))
+                .font(TextStyle::new(
+                    SIDEBAR_FONT,
+                    if bold { 700.0 } else { 400.0 },
+                ))
                 .color(color)
                 .truncate(),
         )
@@ -175,7 +189,14 @@ fn top_item(item: &TopItem, t: &Theme) -> El {
     if item.count > 0 {
         line = line.child(count_badge(item.count, t));
     }
-    clickable(line, t.hover_sidebar, DISABLED)
+    let hover = if selected {
+        line = line.fill(t.sidebar_selected_bg);
+        Color::TRANSPARENT
+    } else {
+        t.hover_sidebar
+    };
+    let action = enabled.then_some(move |s: &mut State| s.open_view(kind));
+    clickable(line, hover, action)
 }
 
 fn count_badge(count: u32, t: &Theme) -> El {
