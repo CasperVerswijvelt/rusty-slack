@@ -369,8 +369,6 @@ async fn live(
     tx: &mpsc::UnboundedSender<GatewayEvent>,
     out: &mut mpsc::UnboundedReceiver<OutFrame>,
 ) -> End {
-    // Frames queued while disconnected are stale; the caller resends on `Connected`.
-    while out.try_recv().is_ok() {}
     let (mut sink, mut stream) = socket.split();
     let mut ticker =
         tokio::time::interval_at(Instant::now() + config.ping_every, config.ping_every);
@@ -393,7 +391,8 @@ async fn live(
                     return End::Reconnect { immediate: false };
                 }
             }
-            Some(frame) = out.recv() => {
+            // Nothing goes out before hello.
+            Some(frame) = out.recv(), if hello => {
                 next_id += 1;
                 let text = frame.to_json(next_id).to_string();
                 if sink.send(Frame::text(text)).await.is_err() {
@@ -410,6 +409,8 @@ async fn live(
                 let Ok(value) = serde_json::from_str::<Value>(&text) else { continue };
                 let event = match value.get("type").and_then(Value::as_str) {
                     Some("hello") if !hello => {
+                        // Frames queued before hello are stale; the caller resends on `Connected`.
+                        while out.try_recv().is_ok() {}
                         hello = true;
                         GatewayEvent::Connected
                     }

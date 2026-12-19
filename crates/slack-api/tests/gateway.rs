@@ -904,6 +904,31 @@ async fn frames_queued_while_disconnected_are_dropped() {
 }
 
 #[tokio::test]
+async fn frames_before_hello_are_dropped() {
+    let mut server = Server::accept_all().await;
+    let mut gateway = server.gateway(server.config());
+    let sender = gateway.sender();
+    let mut conn = server.conn().await;
+    // Let the client reach its read loop, so the frame is queued on a live socket.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(sender.send(OutFrame::Typing {
+        channel: "C1".into(),
+        thread_ts: None
+    }));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    conn.hello().await;
+    assert_eq!(next(&mut gateway).await, Some(GatewayEvent::Connected));
+    assert!(sender.send(OutFrame::PresenceSub {
+        ids: vec!["U1".into()]
+    }));
+    // The first frame the server sees is the one sent after hello.
+    assert_eq!(
+        conn.recv().await,
+        Some(json!({"type": "presence_sub", "ids": ["U1"], "id": 1}))
+    );
+}
+
+#[tokio::test]
 async fn sender_after_shutdown_returns_false() {
     let (_server, gateway, _conn) = connected().await;
     let sender = gateway.sender();
