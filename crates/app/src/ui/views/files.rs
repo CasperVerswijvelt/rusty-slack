@@ -1,10 +1,10 @@
-//! The Files view (D17): the newest files visible to you, one row each: a type tile, the name,
-//! who shared it and where, and the size. A click downloads it; the row says how that goes.
+//! The Files view (D17): the newest files visible to you, one row each: a coloured type tile (no
+//! thumbnails), the name, who shared it and where, and the size. A click downloads it; the row says how that goes.
 
 use super::{State, error_line, loading, message_line, not_ready};
 use crate::ui::{clickable::clickable, icons, theme::*};
-use rune::{El, GrowthSpec, Spring, TextStyle, col, el, icon, row, spacer, text};
-use slack_core::{Command, DownloadState, FileItem, ViewData, ViewKind, ViewStatus};
+use rune::{Color, El, GrowthSpec, Spring, TextStyle, col, el, icon, row, spacer, text};
+use slack_core::{Command, DownloadState, FileClass, FileItem, ViewData, ViewKind, ViewStatus};
 use std::borrow::Cow;
 
 /// The view's content and its id: another id fades through.
@@ -76,12 +76,20 @@ fn file_row(s: &State, f: &FileItem, t: &Theme) -> El {
             can,
         ),
     };
+    // A coloured tile per type with a white glyph; other types keep the grey tile.
+    let (glyph, fill, ink) = match f.class {
+        FileClass::Image => (&icons::FILE_IMAGE, t.file_image, Color::WHITE),
+        FileClass::Pdf => (&icons::FILES, t.file_pdf, Color::WHITE),
+        FileClass::Archive => (&icons::FILE_ARCHIVE, t.file_archive, Color::WHITE),
+        FileClass::Code => (&icons::CODE, t.file_code, Color::WHITE),
+        FileClass::Other => (&icons::FILES, t.reaction_fill, t.text_tertiary),
+    };
     let tile = el()
         .size(FILE_TILE, FILE_TILE)
         .radius(FILE_TILE_RADIUS)
-        .fill(t.reaction_fill)
+        .fill(fill)
         .center()
-        .child(icon(&icons::FILES, FILE_GLYPH).color(t.text_tertiary));
+        .child(icon(glyph, FILE_GLYPH).color(ink));
     let lines = col()
         .w(0.0)
         .grow(1.0)

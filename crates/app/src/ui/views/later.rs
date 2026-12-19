@@ -1,10 +1,12 @@
 //! The Later list in the sidebar column (D7, D21): saved messages, reminders first. An item is
-//! the conversation's name, its due label (red once overdue) and a preview of the message. A click
+//! the conversation's name, its due label (red and bold once overdue), and the message: its author's
+//! avatar and name, then up to two lines of its words. A click
 //! opens the message; on hover the item offers Complete, Remind me and Remove from Later.
 
 use super::side;
 use super::{State, not_ready};
 use crate::ui::{
+    avatar,
     clickable::clickable,
     icons,
     menu::{Anchor, Menu},
@@ -14,7 +16,7 @@ use crate::ui::{
 };
 use rune::{El, GrowthSpec, Icon, Spring, TextStyle, col, el, icon, row, text};
 use rune_kit::Placement;
-use slack_core::{Command, SavedItem, ViewData, ViewKind};
+use slack_core::{Command, SavedItem, ViewData, ViewKind, initial};
 use std::borrow::Cow;
 use std::time::Duration;
 
@@ -88,29 +90,56 @@ fn empty(t: &Theme) -> El {
 
 fn item(s: &State, i: &SavedItem, t: &Theme) -> El {
     let id = item_id(i);
-    let mut lines = col().w_full().min_w(0.0).gap(z(2.0)).child(
+    let mut lines = col().w_full().min_w(0.0).gap(z(3.0)).child(
         text(i.title.clone())
             .font(TextStyle::new(SIDEBAR_FONT, 700.0))
             .color(t.sidebar_text_unread)
             .truncate(),
     );
+    // Only an overdue label stands out.
     if let Some(label) = &i.due_label {
-        let ink = if i.overdue { t.danger } else { t.sidebar_text };
+        let (ink, weight) = if i.overdue {
+            (t.danger, 700.0)
+        } else {
+            (t.sidebar_text, 400.0)
+        };
         lines = lines.child(
             text(label.clone())
                 .key(format!("later-due-{id}"))
-                .font(TextStyle::new(SECONDARY_FONT, 600.0))
+                .font(TextStyle::new(SECONDARY_FONT, weight))
                 .color(ink)
                 .truncate(),
         );
     }
-    lines = lines.child(
-        text(i.preview.clone())
-            .font(TextStyle::new(SECONDARY_FONT, 400.0))
-            .color(t.sidebar_text)
-            .opacity(0.85)
-            .truncate(),
-    );
+    if let Some(m) = &i.message {
+        let face = avatar::tile(
+            s,
+            m.avatar.as_ref(),
+            initial(&m.author),
+            LATER_AVATAR,
+            LATER_AVATAR / 4.0,
+            z(8.0),
+            (t.badge_text, t.badge_bg),
+        );
+        let words = col()
+            .w(0.0)
+            .grow(1.0)
+            .min_w(0.0)
+            .child(
+                text(m.author.clone())
+                    .font(TextStyle::new(SIDEBAR_FONT, 700.0))
+                    .color(t.sidebar_text_unread)
+                    .truncate(),
+            )
+            .child(
+                text(i.preview.clone())
+                    .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                    .color(t.sidebar_text)
+                    .wrap()
+                    .max_lines(LATER_PREVIEW_LINES),
+            );
+        lines = lines.child(row().w_full().gap(z(6.0)).child(face).child(words));
+    }
     let (channel, ts) = (i.channel.clone(), i.ts.clone());
     let content = clickable(
         row()

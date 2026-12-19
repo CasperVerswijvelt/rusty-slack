@@ -60,7 +60,7 @@ pub(super) struct Line {
     pub key: String,
     pub label: String,
     pub face: El,
-    /// Before the face: an Activity item's unread dot.
+    /// Pinned in the row's left inset, centred on the row: an Activity item's unread dot.
     pub lead: Option<El>,
     pub title: El,
     pub time: String,

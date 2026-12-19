@@ -216,6 +216,17 @@ line_icon!(
     "rs-clock",
     r#"<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>"#
 );
+// File type tiles of the Files view.
+line_icon!(
+    FILE_IMAGE,
+    "rs-file-image",
+    r#"<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4"/>"#
+);
+line_icon!(
+    FILE_ARCHIVE,
+    "rs-file-archive",
+    r#"<rect x="3.5" y="4.5" width="17" height="4.5" rx="1"/><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4"/>"#
+);
 /// The bookmark of a saved message: solid.
 pub static BOOKMARK_FILLED: Icon = Icon {
     name: "rs-bookmark-filled",

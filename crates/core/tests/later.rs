@@ -507,6 +507,7 @@ async fn save_marks_row_saved_and_toasts() {
     assert_eq!((item.channel.as_str(), item.ts.as_str()), ("C1", T1));
     assert_eq!(item.title, "#general");
     assert_eq!(item.message.as_ref().unwrap().author, "u1");
+    assert_eq!(item.preview, "first");
     assert!(item.message.as_ref().unwrap().saved);
     assert_eq!((item.due, item.due_label.as_deref()), (None, None));
     assert!(!item.overdue && !item.completed);

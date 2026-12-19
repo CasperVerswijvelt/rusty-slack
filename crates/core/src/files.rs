@@ -12,6 +12,37 @@ use slack_store::FileRecord;
 /// Files the view loads: the first page of `files.list`.
 pub(crate) const FILES_PAGE: u32 = 50;
 
+/// The look of a file's icon tile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileClass {
+    Image,
+    Pdf,
+    Archive,
+    /// Code, markup, data and plain text.
+    Code,
+    Other,
+}
+
+/// The class of a file from Slack's `filetype`, else the mimetype's family.
+pub(crate) fn file_class(filetype: Option<&str>, mimetype: Option<&str>) -> FileClass {
+    match filetype.unwrap_or("") {
+        "pdf" => return FileClass::Pdf,
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "svg" | "bmp" | "tiff" => {
+            return FileClass::Image;
+        }
+        "zip" | "gzip" | "tgz" | "tar" | "rar" | "7z" | "bz2" => return FileClass::Archive,
+        "csv" | "json" | "html" | "markdown" | "md" | "text" | "txt" | "xml" | "yaml" | "css"
+        | "javascript" | "python" | "rust" | "go" | "java" | "ruby" | "php" | "shell" | "sh"
+        | "sql" | "c" | "cpp" | "swift" | "typescript" => return FileClass::Code,
+        _ => {}
+    }
+    match mimetype.and_then(|m| m.split('/').next()) {
+        Some("image") => FileClass::Image,
+        Some("text") => FileClass::Code,
+        _ => FileClass::Other,
+    }
+}
+
 /// One file of the Files view, ready to draw.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FileItem {
@@ -20,6 +51,7 @@ pub struct FileItem {
     pub name: String,
     /// "PDF", "PNG", "Zip".
     pub kind_label: String,
+    pub class: FileClass,
     /// "1.2 MB"; empty when unknown.
     pub size_label: String,
     /// Who shared it; empty while unknown.
@@ -85,6 +117,7 @@ impl Model {
                     id: e.file.id.clone(),
                     name: row.name,
                     kind_label: row.kind_label,
+                    class: file_class(e.file.filetype.as_deref(), e.file.mimetype.as_deref()),
                     size_label: row.size_label,
                     sharer: e
                         .user
@@ -96,5 +129,23 @@ impl Model {
                 }
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files_are_classed_by_type_then_mimetype() {
+        assert_eq!(file_class(Some("pdf"), None), FileClass::Pdf);
+        assert_eq!(file_class(Some("png"), Some("image/png")), FileClass::Image);
+        assert_eq!(file_class(Some("tgz"), None), FileClass::Archive);
+        assert_eq!(file_class(Some("json"), None), FileClass::Code);
+        assert_eq!(file_class(None, Some("image/x-new")), FileClass::Image);
+        assert_eq!(
+            file_class(Some("docx"), Some("application/zip")),
+            FileClass::Other
+        );
     }
 }

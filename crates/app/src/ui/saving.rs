@@ -60,6 +60,8 @@ pub(super) fn remind_items(s: &State, channel: &str, ts: &str, clear: bool) -> V
         .enumerate()
         .map(|(i, (label, due))| Item::new(format!("remind-option-{i}"), label).on(send(Some(due))))
         .collect();
+    // A date and time picker is not built yet: disabled.
+    items.push(Item::new("remind-custom", "Custom..."));
     if clear {
         items.push(Item::separator());
         items.push(Item::new("remind-clear", "Remove reminder").on(send(None)));

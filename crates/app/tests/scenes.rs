@@ -93,6 +93,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("rail-more-menu", rail_more_menu),
     ("message-saved", message_saved),
     ("remind-menu", remind_menu),
+    ("remind-menu-more", remind_menu_more),
     ("browser", channels::browser),
     ("browser-search", channels::browser_search),
     ("create-channel", channels::create_channel),
@@ -174,6 +175,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "rail-more-menu",
     "message-saved",
     "remind-menu",
+    "remind-menu-more",
     "browser",
     "browser-search",
     "create-channel",
@@ -1078,11 +1080,9 @@ fn rail_more_menu(rt: &mut Runtime<State>) {
     rt.frame(1.0 / 60.0);
 }
 
-/// Files from the More menu, downloads allowed.
+/// Files from the rail, downloads allowed.
 fn view_files(rt: &mut Runtime<State>) {
-    rt.click("rail-tile-More");
-    rt.frame(1.0 / 60.0);
-    rt.click("more-files");
+    rt.click("rail-tile-Files");
     wait(rt, "files", |s| {
         s.view_state().view.as_ref().is_some_and(|d| {
             d.files().is_some_and(|f| f.len() > 1) && d.state == slack_core::ViewStatus::Ready
@@ -1122,6 +1122,13 @@ fn remind_menu(rt: &mut Runtime<State>) {
         });
         rt.frame(1.0 / 60.0);
     }
+}
+
+/// The message More menu with its Remind me submenu open beside it.
+fn remind_menu_more(rt: &mut Runtime<State>) {
+    more_menu(rt);
+    rt.frame(1.0 / 60.0);
+    hover_key(rt, "menu-remind");
 }
 
 fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {

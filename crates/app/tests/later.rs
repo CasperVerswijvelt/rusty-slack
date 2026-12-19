@@ -53,9 +53,7 @@ fn open_later() -> Runtime<State> {
 
 fn open_files() -> Runtime<State> {
     let mut rt = demo_runtime_keys();
-    rt.click("rail-tile-More");
-    settle(&mut rt);
-    rt.click("more-files");
+    rt.click("rail-tile-Files");
     wait(&mut rt, "files", files_loaded);
     rt.state.record_commands();
     rt
@@ -229,11 +227,12 @@ fn ctrl_0_opens_more_menu() {
     press(&mut rt, Key::Text("0".into()), CTRL);
     settle(&mut rt);
     assert!(has_key(&rt, "rail-more-menu"));
-    for k in ["more-unreads", "more-threads", "more-browse", "more-files"] {
+    for k in ["more-unreads", "more-threads", "more-browse"] {
         assert!(has_key(&rt, k), "{k}");
     }
+    // Files is a rail tab: the menu holds only what the rail does not show.
+    assert!(!has_key(&rt, "more-files"));
     assert!(!info(&rt, "more-browse").unwrap().disabled);
-    assert!(!info(&rt, "more-files").unwrap().disabled);
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);
     assert!(!has_key(&rt, "rail-more-menu"));
@@ -243,19 +242,17 @@ fn ctrl_0_opens_more_menu() {
 }
 
 #[test]
-fn more_menu_files_opens_files() {
+fn more_menu_threads_opens_threads() {
     let mut rt = demo_runtime_keys();
     rt.click("rail-tile-More");
     settle(&mut rt);
     assert!(has_key(&rt, "rail-more-menu"));
     rt.state.record_commands();
-    rt.click("more-files");
+    rt.click("more-threads");
     assert_eq!(
         rt.state.sent_commands(),
-        [Command::OpenView(ViewKind::Files)]
+        [Command::OpenView(ViewKind::Threads)]
     );
-    wait(&mut rt, "files", files_loaded);
-    assert!(has_key(&rt, "view-header"));
     assert!(!has_key(&rt, "rail-more-menu"));
 }
 

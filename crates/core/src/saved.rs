@@ -25,7 +25,8 @@ pub struct SavedItem {
     pub due_label: Option<String>,
     pub overdue: bool,
     pub completed: bool,
-    /// "Author: the message's words" in one line; empty while its body is not known.
+    /// The message's words in one line (its author is `message.author`); empty while its body is
+    /// not known.
     pub preview: String,
 }
 
@@ -231,9 +232,9 @@ impl Model {
                 let message = self
                     .saved_body(&e.channel, &e.ts)
                     .map(|m| Arc::new(build_row(m, None, &names, tz, ctx, false, None)));
-                let preview = message.as_ref().map_or_else(String::new, |m| {
-                    format!("{}: {}", m.author, plain_line(&m.spans))
-                });
+                let preview = message
+                    .as_ref()
+                    .map_or_else(String::new, |m| plain_line(&m.spans));
                 SavedItem {
                     channel: e.channel.clone(),
                     ts: e.ts.clone(),

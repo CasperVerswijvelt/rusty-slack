@@ -35,6 +35,10 @@ pub const RAIL_TILE_W: f32 = z(30.0);
 pub const RAIL_TILE_H: f32 = z(29.0);
 /// "Workspace rail", Workspace tile: radius about 8.
 pub const RAIL_TILE_RADIUS: f32 = z(8.0);
+/// Rail glyph box and how far the icon sits above its centred place: its bottom edge is 19 px above
+/// the label's cap top (critique, 100% zoom shot pixels; not scaled).
+pub const RAIL_ICON: f32 = 18.0;
+pub const RAIL_ICON_LIFT: f32 = 6.0;
 /// "Workspace rail", Item pitch: 54.4.
 pub const RAIL_ITEM_PITCH: f32 = z(54.4);
 /// "Workspace rail", Label: about 9 pt.
@@ -281,6 +285,9 @@ pub const MENU_MIN_W: f32 = z(150.0);
 pub const MENU_PAD: f32 = z(5.0);
 pub const MENU_RADIUS: f32 = z(6.0);
 pub const MENU_ITEM_H: f32 = z(24.0);
+/// A menu item's icon and the gap after it (100% zoom pixels, not scaled).
+pub const MENU_ICON: f32 = 18.0;
+pub const MENU_ICON_GAP: f32 = 10.0;
 pub const MENU_ITEM_PAD_X: f32 = z(10.0);
 pub const MENU_ITEM_RADIUS: f32 = z(4.0);
 pub const MENU_GAP: f32 = z(4.0);
@@ -381,7 +388,8 @@ pub const SIDE_ROW_TALL_H: f32 = z(66.0);
 pub const SIDE_ROW_PAD_X: f32 = z(7.0);
 pub const SIDE_AVATAR: f32 = z(32.0);
 pub const SIDE_AVATAR_RADIUS: f32 = z(7.0);
-pub const SIDE_DOT: f32 = z(7.0);
+/// Measured by the critique: 8 px at x 79 to 87, in the row's left inset (not scaled).
+pub const SIDE_DOT: f32 = 8.0;
 /// Activity's filter tabs, compact to fit the card: their row, padding and underline.
 pub const SIDE_TABS_H: f32 = z(30.0);
 pub const SIDE_TAB_PAD_X: f32 = z(4.5);
@@ -395,6 +403,9 @@ pub const FILE_ROW_H: f32 = z(56.0);
 pub const FILE_TILE: f32 = z(36.0);
 pub const FILE_TILE_RADIUS: f32 = z(6.0);
 pub const FILE_GLYPH: f32 = z(18.0);
+/// Later item: the author's avatar and the line the preview keeps.
+pub const LATER_AVATAR: f32 = 20.0;
+pub const LATER_PREVIEW_LINES: usize = 2;
 pub const SAVED_LABEL_H: f32 = z(16.0);
 pub const SAVED_LABEL_FONT: f32 = z(10.0);
 pub const SAVED_LABEL_GLYPH: f32 = z(10.0);
@@ -584,6 +595,14 @@ tokens! {
     row_hover: Tok { light: 0x1d1c1d0f, dark: 0xf8f8f80f },
     /// The 4 px halo around a focused edit field: `accent_blue` at 30%.
     accent_halo: Tok { light: 0x1264a34d, dark: 0x0a77a74d },
+    /// The pale band behind a saved message and its "Saved for later" line. Memory only, not
+    /// measured: light a pale yellow, dark Slack yellow at about 10% over the pane.
+    saved_row: Tok::solid(0xfef9ec, 0x302e25),
+    /// Files view tiles by type (white glyph on them). Derived from the Slack palette.
+    file_image: Tok::solid(0x2eb67d, 0x2a9d6e),
+    file_pdf: Tok::solid(0xe01e5a, 0xd3305d),
+    file_archive: Tok::solid(0xc98a10, 0xb07d12),
+    file_code: Tok::solid(0x1264a3, 0x0a77a7),
     /// Message row being edited: F yellow at 20%. The tint of a message jumped to from a search.
     row_editing: Tok { light: 0xf2c74433, dark: 0xf2c74433 },
     /// Hover toolbar and menus: light white, dark the composer's fill.

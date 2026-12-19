@@ -434,25 +434,34 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         backdrop
     };
     let saved_label = m.saved.then(|| saved_label(m, list, t));
-    let mut line = row()
+    let message_line = row()
         .w_full()
         .items_start()
         .px(GUTTER)
         .gap(AVATAR_GAP)
         .pt(top)
         .pb(bottom)
+        .child(lead)
+        .child(text_col);
+    // The "Saved for later" label is part of the block: the hover fill and the toolbar start at
+    // its top, and a pale band sits behind both.
+    let mut line = col()
+        .w_full()
         .hover_group()
         .hover_motion(fade, fade)
         .child(backdrop)
         .children(tint)
-        .child(lead)
-        .child(text_col)
+        .children(saved_label)
+        .child(message_line)
         .children(list.and_then(|_| message_actions::toolbar(s, m, t, pane)));
+    if m.saved {
+        line = line.fill(t.saved_row);
+    }
     // Sending: dimmed until the real message replaces it (D7).
     if m.send_state == SendState::Pending {
         line = line.opacity(PENDING_OPACITY);
     }
-    c.children(saved_label).child(line.key("line"))
+    c.child(line.key("line"))
 }
 
 /// Slack's small "Saved for later" line above a saved message: a bookmark and the words, level

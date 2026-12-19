@@ -142,14 +142,19 @@ pub(super) fn view(
 
 impl State {
     /// The More menu beside the rail's More item (Ctrl+0): the views that have no item of their
-    /// own.
+    /// own (every rail tab is shown, so nothing else is hidden).
     pub(super) fn open_more_menu(&mut self) {
         let open = |kind: ViewKind| move |s: &mut State, _: &mut Tx| s.open_view(kind);
         let items = vec![
-            Item::new("more-unreads", "Unread messages").on(open(ViewKind::Unreads)),
-            Item::new("more-threads", "Threads").on(open(ViewKind::Threads)),
-            Item::new("more-browse", "Browse channels").on(|s, tx| s.open_browser(tx)),
-            Item::new("more-files", "Files").on(open(ViewKind::Files)),
+            Item::new("more-unreads", "Unread messages")
+                .icon(&icons::UNREADS)
+                .on(open(ViewKind::Unreads)),
+            Item::new("more-threads", "Threads")
+                .icon(&icons::THREADS)
+                .on(open(ViewKind::Threads)),
+            Item::new("more-browse", "Browse channels")
+                .icon(&icons::CHANNELS)
+                .on(|s, tx| s.open_browser(tx)),
         ];
         let anchor = Anchor::Element {
             key: "rail-tile-More".into(),
@@ -323,7 +328,7 @@ fn item(
         .h(RAIL_TILE_H)
         .radius(RAIL_TILE_RADIUS)
         .center()
-        .child(icon(glyph, RAIL_LABEL_FONT * 1.7).color(t.sidebar_selected_text));
+        .child(icon(glyph, RAIL_ICON).color(t.sidebar_selected_text));
     if selected {
         tile = tile.fill(t.rail_selected_tile);
     }
@@ -347,7 +352,9 @@ fn item(
         .w_full()
         .h(RAIL_ITEM_PITCH)
         .center()
-        .gap(2.0)
+        .gap(2.0 + RAIL_ICON_LIFT)
+        // The icon sits higher; the bottom padding keeps the label where it was.
+        .pb(RAIL_ICON_LIFT)
         .child(tile)
         .child(name)
 }

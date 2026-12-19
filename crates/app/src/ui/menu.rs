@@ -12,7 +12,7 @@ use super::{
     switcher::appear_now,
     theme::*,
 };
-use rune::{Color, El, Key, KeyEvent, Mods, TextStyle, Tx, col, icon, row, spacer, text};
+use rune::{Color, El, Icon, Key, KeyEvent, Mods, TextStyle, Tx, col, icon, row, spacer, text};
 use rune_kit::{FloatingPlacement, Placement};
 use std::sync::Arc;
 
@@ -25,6 +25,7 @@ pub(super) struct Item {
     key: String,
     label: String,
     hint: Option<String>,
+    icon: Option<&'static Icon>,
     danger: bool,
     checked: bool,
     action: Option<Action>,
@@ -39,6 +40,7 @@ impl Item {
             key: key.into(),
             label: label.into(),
             hint: None,
+            icon: None,
             danger: false,
             checked: false,
             action: None,
@@ -58,6 +60,12 @@ impl Item {
     #[cfg(feature = "test-support")]
     pub(super) fn hint(mut self, hint: impl Into<String>) -> Item {
         self.hint = Some(hint.into());
+        self
+    }
+
+    /// An icon before the label.
+    pub(super) fn icon(mut self, icon: &'static Icon) -> Item {
+        self.icon = Some(icon);
         self
     }
 
@@ -384,10 +392,15 @@ fn item_el(item: &Item, at: (usize, Option<usize>), hot: bool, t: &Theme) -> El 
         .w_full()
         .h(MENU_ITEM_H)
         .px(MENU_ITEM_PAD_X)
-        .gap(z(16.0))
+        .gap(if item.icon.is_some() {
+            MENU_ICON_GAP
+        } else {
+            z(16.0)
+        })
         .radius(MENU_ITEM_RADIUS)
         .center_y()
         .no_focus_ring()
+        .children(item.icon.map(|g| icon(g, MENU_ICON).color(color)))
         .child(text(item.label.clone()).font(font).color(color));
     if let Some(hint) = &item.hint {
         line = line.child(spacer()).child(

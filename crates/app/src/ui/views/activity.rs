@@ -35,7 +35,7 @@ pub(super) fn tabs(shown: ActivityFilter, t: &Theme) -> El {
         } else {
             t.sidebar_text
         };
-        let tab = col()
+        let mut tab = col()
             .key(format!("activity-tab-{slug}"))
             .role("tab")
             .label(label)
@@ -57,19 +57,19 @@ pub(super) fn tabs(shown: ActivityFilter, t: &Theme) -> El {
             } else {
                 Color::TRANSPARENT
             }));
-        // The shown tab is the current place: nothing to press.
-        let hover = if selected {
-            Color::TRANSPARENT
-        } else {
-            t.hover_sidebar
-        };
-        clickable(
+        // The shown tab is the current place: nothing to press, and not dimmed like a disabled
+        // control (as the rail's selected item).
+        if selected {
+            return tab;
+        }
+        tab = clickable(
             tab,
-            hover,
-            (!selected).then_some(move |s: &mut State| {
+            t.hover_sidebar,
+            Some(move |s: &mut State| {
                 s.open_view(ViewKind::Activity(filter));
             }),
-        )
+        );
+        tab
     });
     col()
         .w_full()
@@ -152,7 +152,7 @@ fn empty_line(filter: ActivityFilter) -> &'static str {
 fn line(s: &State, item: &ActivityItem, focused: bool, t: &Theme) -> El {
     let (ink, soft) = side::inks(item.unread, false, t);
     let h = item.headline();
-    let title = text(h.name).font(side::title_font(true)).color(ink);
+    let title = text(h.name).font(side::title_font(item.unread)).color(ink);
     let words = |w: String| {
         text(w)
             .font(TextStyle::new(SECONDARY_FONT, 400.0))
@@ -179,7 +179,7 @@ fn line(s: &State, item: &ActivityItem, focused: bool, t: &Theme) -> El {
             key: item_key(&item.key),
             label: item.title.clone(),
             face: face(s, item, t),
-            lead: Some(unread_dot(item, t)),
+            lead: unread_dot(item, t),
             title,
             time: item.time_short.clone(),
             middle,
@@ -220,16 +220,21 @@ fn face(s: &State, item: &ActivityItem, t: &Theme) -> El {
     )
 }
 
-/// The dot of an unread item; an empty box keeps read items aligned.
-fn unread_dot(item: &ActivityItem, t: &Theme) -> El {
-    let dot = el().size(SIDE_DOT, SIDE_DOT);
-    if item.unread {
-        dot.key(format!("activity-unread-{}", item.key))
-            .radius(SIDE_DOT / 2.0)
-            .fill(t.accent_blue)
-    } else {
-        dot
-    }
+/// The dot of an unread item, in the row's left inset and centred on the row, so the avatar
+/// starts where it does in the DMs list.
+fn unread_dot(item: &ActivityItem, t: &Theme) -> Option<El> {
+    item.unread.then(|| {
+        col()
+            .pin(Some(SIDE_ROW_PAD_X - SIDE_DOT), Some(0.0), None, Some(0.0))
+            .w(SIDE_DOT)
+            .center()
+            .child(
+                el().key(format!("activity-unread-{}", item.key))
+                    .size(SIDE_DOT, SIDE_DOT)
+                    .radius(SIDE_DOT / 2.0)
+                    .fill(t.accent_blue),
+            )
+    })
 }
 
 impl State {
