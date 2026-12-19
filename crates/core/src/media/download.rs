@@ -82,8 +82,11 @@ pub(crate) fn start<S: SlackSource + 'static>(
             })
             .await
             .unwrap_or(false),
-            // The source removes its own part on error; the guard covers the rest.
-            Err(_) => false,
+            // The source removes its own part on error: nothing left for the guard to do.
+            Err(_) => {
+                guard.claim();
+                false
+            }
         };
         let state = if saved {
             DownloadState::Done
