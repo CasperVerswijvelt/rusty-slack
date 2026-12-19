@@ -5,7 +5,7 @@ use super::launch::Forget;
 use super::users::{drop_token, fetch_users, keep_last_read, merge, open_dms, peers, user_record};
 use super::writes::{delete, edit, mark, mark_after_delay, now_ts, post, toggle_reaction};
 use super::{Command, FlushTicket, MEMORY_CACHE, Shared, Status};
-use super::{read_marks, sections, views};
+use super::{activity, read_marks, sections, views};
 use crate::compose::encode_outgoing;
 use crate::custom_emoji::CustomEmoji;
 use crate::demo;
@@ -334,6 +334,10 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::MarkGroupRead { .. }
             | Command::LoadMoreThreads
             | Command::OpenThreadFromView { .. } => views::handle(&ctx, cmd),
+            Command::LoadMoreActivity
+            | Command::ActivityMarkRead { .. }
+            | Command::ActivityClear { .. }
+            | Command::OpenActivityItem { .. } => activity::handle(&ctx, cmd),
             // A sync already running runs once more, refetching then (#25).
             Command::Refresh => {
                 ctx.refetch_again.store(true, Ordering::SeqCst);
@@ -453,14 +457,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 channel,
                 ts,
                 thread_ts,
-            } => {
-                {
-                    let mut m = ctx.model.lock().unwrap();
-                    m.history.push(NavTarget::Conversation(channel.clone()));
-                    views::close(&mut m);
-                }
-                window::jump(&ctx, channel, ts, thread_ts)
-            }
+            } => views::jump_to(&ctx, channel, ts, thread_ts),
             Command::LoadNewer { channel } => window::load_newer(&ctx, channel),
             Command::CreateSection { name, with_channel } => {
                 sections::create(&ctx, name, with_channel)
@@ -603,6 +600,7 @@ pub(crate) async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut refetch
             return ctx.fail(e);
         }
         start_realtime(&ctx);
+        activity::after_sync(&ctx);
         ctx.publish();
         let selected = ctx.model.lock().unwrap().selected.clone();
         if refetch_selected && let Some(id) = selected {

@@ -15,7 +15,7 @@ use slack_store::{
     ConversationKind, ConversationRecord, FileRecord, MessageRecord, ReactionRecord, Store,
     ThumbRecord, UserRecord, WorkspaceRecord,
 };
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
@@ -576,6 +576,7 @@ pub(crate) struct DemoSource {
     newest_first: bool,
     sections: crate::demo_sections::DemoSections,
     views: crate::demo_views::DemoViews,
+    activity: crate::demo_activity::DemoActivity,
 }
 
 /// The simulated event sequence: seeded, so every run emits the same one.
@@ -638,6 +639,7 @@ impl DemoSource {
             newest_first: false,
             sections: crate::demo_sections::DemoSections::new(data.profile.team_id),
             views: Default::default(),
+            activity: Default::default(),
         }
     }
 
@@ -1212,6 +1214,33 @@ impl SlackSource for DemoSource {
     ) -> slack_api::Result<()> {
         self.views.mark(thread_ts, read);
         Ok(())
+    }
+    async fn activity_feed(
+        &self,
+        types: &[&str],
+        cursor: Option<&str>,
+        _: u32,
+    ) -> slack_api::Result<slack_api::ActivityPage> {
+        let u = self.p.users;
+        let people = crate::demo_activity::People {
+            me: self.p.self_id(),
+            reactors: [u[1 % u.len()].0, u[2 % u.len()].0],
+        };
+        self.read(|s| self.activity.feed(s, &people, types, cursor))
+    }
+    async fn activity_mark(
+        &self,
+        entries: &[slack_api::ActivityEntry],
+        read: bool,
+    ) -> slack_api::Result<()> {
+        self.activity.mark(entries, read);
+        Ok(())
+    }
+    async fn messages_list(
+        &self,
+        ids: &[(String, Vec<String>)],
+    ) -> slack_api::Result<HashMap<String, Vec<Message>>> {
+        self.read(|s| crate::demo_activity::messages(s, ids, api_message))
     }
 
     async fn search(&self, api_query: &str, page: u32) -> slack_api::Result<slack_api::SearchPage> {

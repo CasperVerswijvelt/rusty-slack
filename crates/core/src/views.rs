@@ -58,6 +58,7 @@ pub enum ViewBody {
     Unreads(Vec<UnreadGroup>),
     Threads(ThreadList),
     Dms(Vec<DmRow>),
+    Activity(crate::activity::ActivityList),
 }
 
 impl ViewData {
@@ -79,6 +80,13 @@ impl ViewData {
         match &self.body {
             ViewBody::Dms(d) => d,
             _ => &[],
+        }
+    }
+
+    pub fn activity(&self) -> Option<&crate::activity::ActivityList> {
+        match &self.body {
+            ViewBody::Activity(a) => Some(a),
+            _ => None,
         }
     }
 }
@@ -169,6 +177,7 @@ pub(crate) struct Views {
     pub previews_fetched: bool,
     /// Followed threads, from counts and the Threads view.
     pub thread_counts: ThreadCounts,
+    pub activity: crate::activity::Activity,
 }
 
 pub(crate) struct Group {
@@ -270,6 +279,39 @@ impl Views {
             self.thread_counts = counts;
             self.touch();
         }
+    }
+
+    /// Thread `thread_ts` of `channel` was marked read up to `last_read` (elsewhere too):
+    /// its Threads item and the Threads row follow. Returns whether the view changed.
+    pub fn thread_marked(
+        &mut self,
+        channel: &str,
+        thread_ts: &str,
+        last_read: Option<&str>,
+    ) -> bool {
+        let t = &mut self.threads;
+        let Some(e) = t
+            .items
+            .iter_mut()
+            .find(|e| e.channel == channel && e.root_ts == thread_ts)
+        else {
+            return false;
+        };
+        let read = last_read.is_none_or(|r| ts_num(r) >= ts_num(&e.latest));
+        // How many replies are unread again is not known: at least one.
+        let unread = if read { 0 } else { e.unread.max(1) };
+        if e.unread == unread {
+            return false;
+        }
+        e.unread = unread;
+        let any = t.items.iter().any(|i| i.unread > 0);
+        let counts = self.thread_counts;
+        self.set_thread_counts(ThreadCounts {
+            has_unreads: any,
+            ..counts
+        });
+        self.touch();
+        true
     }
 
     /// A top-level message `rec` arrived: it becomes its DM's preview when newer. `dm`: its
@@ -444,6 +486,10 @@ impl Model {
                 ViewBody::Threads(self.thread_rows(tz)),
             ),
             ViewKind::Dms => (ViewStatus::Ready, ViewBody::Dms(self.dm_rows())),
+            ViewKind::Activity(f) => (
+                self.activity_state(f),
+                ViewBody::Activity(self.activity_rows(f, tz)),
+            ),
             _ => (ViewStatus::Loading, ViewBody::None),
         };
         ViewData { kind, state, body }

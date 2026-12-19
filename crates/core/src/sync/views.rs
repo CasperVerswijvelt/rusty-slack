@@ -74,9 +74,25 @@ pub(super) fn show<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, kind: ViewKind) 
         ViewKind::Unreads => start_unreads(ctx),
         ViewKind::Threads => start_threads(ctx),
         ViewKind::Dms => start_previews(ctx),
+        ViewKind::Activity(filter) => super::activity::start(ctx, filter),
         _ => {}
     }
     ctx.publish();
+}
+
+/// [`Command::JumpToMessage`]: records `channel`, leaves any view and opens the message.
+pub(super) fn jump_to<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    ts: String,
+    thread_ts: Option<String>,
+) {
+    {
+        let mut m = ctx.model.lock().unwrap();
+        m.history.push(NavTarget::Conversation(channel.clone()));
+        close(&mut m);
+    }
+    crate::window::jump(ctx, channel, ts, thread_ts)
 }
 
 /// Runs `job` for each item, at most [`VIEW_FETCHES`] at once.
@@ -109,7 +125,7 @@ async fn need_authors<S: SlackSource + 'static>(
 }
 
 /// Publishes after a view fetch; a session that ended signs out.
-fn after<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, err: Option<SyncError>) {
+pub(super) fn after<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, err: Option<SyncError>) {
     match err {
         Some(e @ SyncError::Api(slack_api::Error::InvalidAuth)) => ctx.fail(e),
         _ => ctx.publish(),

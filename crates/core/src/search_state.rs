@@ -99,7 +99,7 @@ fn grouped(n: u32) -> String {
 }
 
 /// "Dec 14th at 16:28": the day with its ordinal, then the 24-hour time messages use.
-fn stamp<Tz: TimeZone>(t: &chrono::DateTime<Tz>) -> String
+pub(crate) fn stamp<Tz: TimeZone>(t: &chrono::DateTime<Tz>) -> String
 where
     Tz::Offset: std::fmt::Display,
 {

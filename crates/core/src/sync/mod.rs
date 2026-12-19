@@ -1,5 +1,6 @@
 //! Cache-first sync on its own runtime thread, and the published view.
 
+mod activity;
 mod history;
 mod launch;
 mod read_marks;
@@ -247,6 +248,23 @@ pub enum Command {
         channel: String,
         ts: String,
     },
+    /// Activity view: loads the shown filter's next page, while
+    /// [`crate::ActivityList::has_more`].
+    LoadMoreActivity,
+    /// Activity: marks item `key` read or unread at once, then on Slack; a failure puts it
+    /// back and shows a toast.
+    ActivityMarkRead {
+        key: String,
+        read: bool,
+    },
+    /// Activity: marks item `key` read and hides it until the app runs again (D8).
+    ActivityClear {
+        key: String,
+    },
+    /// Activity: marks item `key` read and opens its message, or for a thread its thread pane.
+    OpenActivityItem {
+        key: String,
+    },
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, then acknowledges the ticket.
     /// Only the core can make a ticket.
     #[doc(hidden)]
@@ -360,6 +378,8 @@ pub struct ViewState {
     pub view: Option<Arc<crate::views::ViewData>>,
     /// The sidebar's top group: Unreads, Threads, Later.
     pub top_items: Vec<crate::views::TopItem>,
+    /// Unread Activity items, for the rail's Activity badge: from the newest page of All.
+    pub activity_unread: u32,
 }
 
 /// What a workspace's rail tile shows besides its icon.

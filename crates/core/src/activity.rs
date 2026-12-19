@@ -1,0 +1,271 @@
+//! The Activity view (D8): mentions, thread replies and reactions from `activity.feed`, with
+//! bodies from `messages.list`. In memory only. Fetching lives in `sync/activity.rs`.
+
+use crate::media::MediaKey;
+use crate::model::{Model, Names};
+use crate::mrkdwn::NameLookup;
+use crate::view::{MessageRow, RowContext, build_row, title, ts_num};
+use crate::view_sidebar::channel_row;
+use crate::views::{ActivityFilter, ViewStatus};
+use chrono::TimeZone;
+use slack_store::MessageRecord;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+/// Items per `activity.feed` page.
+pub(crate) const ACTIVITY_PAGE: u32 = 30;
+
+/// What an Activity item is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ActivityKind {
+    /// You, a group of yours, the channel or a keyword was mentioned.
+    Mention,
+    /// New replies in a thread you follow.
+    Thread,
+    /// Someone reacted to your message.
+    Reaction,
+}
+
+/// One item of the Activity view, ready to draw.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActivityItem {
+    /// Slack's key: [`crate::Command::ActivityMarkRead`] and the others name the item by it.
+    pub key: String,
+    pub kind: ActivityKind,
+    pub unread: bool,
+    /// Who acted: the author, or for a reaction who reacted.
+    pub actor: Option<String>,
+    /// Their name; empty while unknown.
+    pub actor_name: String,
+    pub actor_avatar: Option<MediaKey>,
+    pub channel: String,
+    /// `#name`, the person, or the group's people.
+    pub title: String,
+    /// The message: for a thread its newest reply.
+    pub ts: String,
+    pub thread_ts: Option<String>,
+    /// When it happened, such as "Dec 14th at 16:28".
+    pub time_label: String,
+    /// `None` while Slack did not give the body.
+    pub message: Option<Arc<MessageRow>>,
+    /// The emoji name, for a reaction.
+    pub reaction: Option<String>,
+    /// Unread replies, for a thread.
+    pub unread_replies: u32,
+}
+
+/// The Activity view's list, newest first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActivityList {
+    pub filter: ActivityFilter,
+    pub items: Vec<ActivityItem>,
+    /// [`crate::Command::LoadMoreActivity`] has a page to load.
+    pub has_more: bool,
+    pub loading_more: bool,
+}
+
+impl ActivityFilter {
+    /// The wire item types the filter asks `activity.feed` for.
+    pub(crate) fn types(self) -> &'static [&'static str] {
+        const MENTIONS: &[&str] = &[
+            "at_user",
+            "at_user_group",
+            "at_channel",
+            "at_everyone",
+            "keyword",
+        ];
+        match self {
+            ActivityFilter::All => &[
+                "at_user",
+                "at_user_group",
+                "at_channel",
+                "at_everyone",
+                "keyword",
+                "thread_v2",
+                "message_reaction",
+            ],
+            ActivityFilter::Mentions => MENTIONS,
+            ActivityFilter::Threads => &["thread_v2"],
+            ActivityFilter::Reactions => &["message_reaction"],
+        }
+    }
+}
+
+/// The kind this view draws; `None` for item types it does not know.
+pub(crate) fn kind_of(k: &slack_api::ActivityKind) -> Option<ActivityKind> {
+    match k {
+        slack_api::ActivityKind::Mention => Some(ActivityKind::Mention),
+        slack_api::ActivityKind::Thread => Some(ActivityKind::Thread),
+        slack_api::ActivityKind::Reaction => Some(ActivityKind::Reaction),
+        slack_api::ActivityKind::Other(_) => None,
+    }
+}
+
+/// Activity state in the model: the last loaded items of each filter.
+#[derive(Default)]
+pub(crate) struct Activity {
+    pub feeds: HashMap<ActivityFilter, Feed>,
+    /// Keys cleared this run (D8): never shown again until restart.
+    pub hidden: HashSet<String>,
+    /// The badge's load after the first sync was started.
+    pub badge_started: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Feed {
+    pub state: ViewStatus,
+    pub entries: Vec<Entry>,
+    /// The next page's cursor; `None` when none is left.
+    pub cursor: Option<String>,
+    pub loading_more: bool,
+    /// Numbers first-page loads: a page for an older one is dropped.
+    pub seq: u64,
+}
+
+pub(crate) struct Entry {
+    pub item: slack_api::ActivityItem,
+    pub kind: ActivityKind,
+    pub msg: Option<MessageRecord>,
+}
+
+impl Feed {
+    /// Adds a page, one entry per key.
+    pub fn add(&mut self, page: Vec<Entry>) {
+        for e in page {
+            self.entries.retain(|o| o.item.key != e.item.key);
+            self.entries.push(e);
+        }
+    }
+}
+
+impl Activity {
+    /// Unread items of the All feed that are not cleared: the rail badge.
+    pub fn unread(&self) -> u32 {
+        self.feeds.get(&ActivityFilter::All).map_or(0, |f| {
+            f.entries
+                .iter()
+                .filter(|e| e.item.is_unread && !self.hidden.contains(&e.item.key))
+                .count() as u32
+        })
+    }
+
+    /// Item `key` from any feed.
+    pub fn entry(&self, key: &str) -> Option<&Entry> {
+        self.feeds
+            .values()
+            .flat_map(|f| &f.entries)
+            .find(|e| e.item.key == key)
+    }
+
+    /// Sets the unread state of `key` in every feed; returns the state before, `None` when
+    /// no feed has it.
+    pub fn set_unread(&mut self, key: &str, unread: bool) -> Option<bool> {
+        let mut before = None;
+        for e in self.feeds.values_mut().flat_map(|f| &mut f.entries) {
+            if e.item.key == key {
+                before.get_or_insert(e.item.is_unread);
+                e.item.is_unread = unread;
+            }
+        }
+        before
+    }
+}
+
+impl Model {
+    /// The Activity view's list for `filter`.
+    pub(crate) fn activity_rows(&self, filter: ActivityFilter, tz: chrono_tz::Tz) -> ActivityList {
+        let names = Names::new(
+            &self.users,
+            &self.convs,
+            &self.emoji,
+            self.self_id.as_deref(),
+        );
+        let ctx = RowContext {
+            self_id: self.self_id.as_deref(),
+            read_cursor: None,
+        };
+        let a = &self.views.activity;
+        let Some(feed) = a.feeds.get(&filter) else {
+            return ActivityList {
+                filter,
+                items: Vec::new(),
+                has_more: false,
+                loading_more: false,
+            };
+        };
+        let items = feed
+            .entries
+            .iter()
+            .filter(|e| !a.hidden.contains(&e.item.key))
+            .filter_map(|e| self.activity_item(e, &names, ctx, tz))
+            .collect();
+        ActivityList {
+            filter,
+            items,
+            has_more: feed.cursor.is_some(),
+            loading_more: feed.loading_more,
+        }
+    }
+
+    pub(crate) fn activity_state(&self, filter: ActivityFilter) -> ViewStatus {
+        let feed = self.views.activity.feeds.get(&filter);
+        feed.map_or(ViewStatus::Loading, |f| f.state.clone())
+    }
+
+    fn activity_item(
+        &self,
+        e: &Entry,
+        names: &Names,
+        ctx: RowContext,
+        tz: chrono_tz::Tz,
+    ) -> Option<ActivityItem> {
+        let i = &e.item;
+        let channel = i.channel.clone()?;
+        let ts =
+            i.ts.clone()
+                .or_else(|| e.msg.as_ref().map(|m| m.ts.clone()))?;
+        let actor = match e.kind {
+            ActivityKind::Reaction => i.reactor.clone(),
+            _ => i
+                .author
+                .clone()
+                .or_else(|| e.msg.as_ref().and_then(|m| m.user.clone())),
+        };
+        let title = match self.convs.iter().find(|c| c.id == channel) {
+            Some(c) => title(&channel_row(c, names)),
+            None => names
+                .channel(&channel)
+                .map_or_else(|| channel.clone(), |n| format!("#{n}")),
+        };
+        let when = ts_num(&i.feed_ts).0;
+        let local = tz
+            .timestamp_opt(when, 0)
+            .single()
+            .unwrap_or_else(|| tz.timestamp_opt(0, 0).unwrap());
+        Some(ActivityItem {
+            key: i.key.clone(),
+            kind: e.kind,
+            unread: i.is_unread,
+            actor_name: actor
+                .as_deref()
+                .map(|a| names.user(a).unwrap_or_default())
+                .unwrap_or_default(),
+            actor_avatar: actor.as_deref().and_then(|a| names.avatar(a)).map(MediaKey),
+            actor,
+            channel,
+            title,
+            thread_ts: i
+                .thread_ts
+                .clone()
+                .or_else(|| e.msg.as_ref().and_then(|m| m.thread_ts.clone())),
+            ts,
+            time_label: crate::search_state::stamp(&local),
+            message: e
+                .msg
+                .as_ref()
+                .map(|m| Arc::new(build_row(m, None, names, tz, ctx, false, None))),
+            reaction: i.reaction.clone(),
+            unread_replies: i.unread_replies,
+        })
+    }
+}

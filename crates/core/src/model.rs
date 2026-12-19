@@ -403,6 +403,7 @@ impl Model {
             can_forward: self.history.can_forward(),
             view,
             top_items,
+            activity_unread: self.views.activity.unread(),
         }
     }
 

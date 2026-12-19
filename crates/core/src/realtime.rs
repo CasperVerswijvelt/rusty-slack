@@ -311,12 +311,20 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
             Ok(m.hidden.insert(channel))
         }
         Event::UserChange(user) => on_user_change(ctx, user_record(user)),
-        // Section events go to `realtime_sections`; thread read state is phase 5 T5.
+        Event::ThreadMarked {
+            channel,
+            thread_ts,
+            last_read,
+        } => Ok(ctx.model.lock().unwrap().views.thread_marked(
+            &channel,
+            &thread_ts,
+            last_read.as_deref(),
+        )),
+        // Section events go to `realtime_sections`.
         Event::SectionUpserted { .. }
         | Event::SectionDeleted { .. }
         | Event::SectionChannelsUpserted { .. }
         | Event::SectionChannelsRemoved { .. }
-        | Event::ThreadMarked { .. }
         | Event::SavedAdded(_)
         | Event::SavedUpdated(_)
         | Event::SavedDeleted(_)

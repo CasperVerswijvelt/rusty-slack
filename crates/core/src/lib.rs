@@ -1,8 +1,10 @@
 //! Mrkdwn parsing, view rows, cache-first sync and demo data. No Rune.
 
+mod activity;
 mod compose;
 mod custom_emoji;
 mod demo;
+mod demo_activity;
 mod demo_media;
 mod demo_search;
 mod demo_second;
@@ -37,6 +39,7 @@ mod views;
 mod window;
 mod workspaces;
 
+pub use activity::{ActivityItem, ActivityKind, ActivityList};
 pub use compose::{
     EmojiGroup, edit_changed, edit_text, emoji_groups, encode_outgoing, search_emoji,
 };

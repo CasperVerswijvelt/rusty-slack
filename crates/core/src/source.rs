@@ -3,10 +3,11 @@
 use crate::realtime::Realtime;
 use crate::search_state::SEARCH_PAGE;
 use slack_api::{
-    AuthTest, Client, Counts, EmojiList, HistoryPage, Media, MediaError, Message, Result,
-    SearchPage, SectionsPage, ThreadsView, User, UserBoot,
+    ActivityEntry, ActivityPage, AuthTest, Client, Counts, EmojiList, HistoryPage, Media,
+    MediaError, Message, Result, SearchPage, SectionsPage, ThreadsView, User, UserBoot,
 };
 use slack_auth::StoredSession;
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::Path;
 use std::sync::RwLock;
@@ -168,6 +169,31 @@ pub trait SlackSource: Send + Sync {
         _ts: &str,
         _read: bool,
     ) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `activity.feed`: a page of the Activity feed, newest first; `types` are wire item
+    /// types such as `at_user` or `thread_v2`.
+    fn activity_feed(
+        &self,
+        _types: &[&str],
+        _cursor: Option<&str>,
+        _limit: u32,
+    ) -> impl Future<Output = Result<ActivityPage>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `activity.markRead`, or `activity.markUnread` when `read` is false.
+    fn activity_mark(
+        &self,
+        _entries: &[ActivityEntry],
+        _read: bool,
+    ) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `messages.list`: the messages at the given (channel, timestamps), by channel.
+    fn messages_list(
+        &self,
+        _ids: &[(String, Vec<String>)],
+    ) -> impl Future<Output = Result<HashMap<String, Vec<Message>>>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
     /// Sends later calls to `api_base` (`<team url>/api/`). Sync passes only
@@ -339,6 +365,27 @@ impl SlackSource for Client {
     ) -> impl Future<Output = Result<()>> + Send {
         Client::thread_mark(self, channel, thread_ts, ts, read)
     }
+    fn activity_feed(
+        &self,
+        types: &[&str],
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> impl Future<Output = Result<ActivityPage>> + Send {
+        Client::activity_feed(self, types, cursor, limit)
+    }
+    fn activity_mark(
+        &self,
+        entries: &[ActivityEntry],
+        read: bool,
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::activity_mark(self, entries, read)
+    }
+    fn messages_list(
+        &self,
+        ids: &[(String, Vec<String>)],
+    ) -> impl Future<Output = Result<HashMap<String, Vec<Message>>>> + Send {
+        Client::messages_list(self, ids)
+    }
 }
 
 /// A session client whose API base can move to the one `auth.test` reports.
@@ -498,6 +545,23 @@ impl SlackSource for SessionClient {
         self.client()
             .thread_mark(channel, thread_ts, ts, read)
             .await
+    }
+    async fn activity_feed(
+        &self,
+        types: &[&str],
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<ActivityPage> {
+        self.client().activity_feed(types, cursor, limit).await
+    }
+    async fn activity_mark(&self, entries: &[ActivityEntry], read: bool) -> Result<()> {
+        self.client().activity_mark(entries, read).await
+    }
+    async fn messages_list(
+        &self,
+        ids: &[(String, Vec<String>)],
+    ) -> Result<HashMap<String, Vec<Message>>> {
+        self.client().messages_list(ids).await
     }
     fn realtime(&self, team_id: &str) -> Option<Realtime> {
         let config = slack_api::GatewayConfig::new(team_id);

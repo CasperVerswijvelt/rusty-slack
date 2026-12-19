@@ -144,7 +144,7 @@ Tick here, in the task's last commit.
 - [x] T3b Core: section commands, rollback, toast, realtime, demo sections
 - [x] T4 Core: mark unread, mark all read and undo, nav, history, #25
 - [x] T5 Core: views infra, Unreads, Threads, DMs
-- [ ] T6a Core: Activity
+- [x] T6a Core: Activity
 - [ ] T6b Core: Later, Files
 - [ ] T7 Core: browse, join, leave, create, open DM, people search
 - [ ] T8a App: menu, form modal, toast

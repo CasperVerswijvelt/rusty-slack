@@ -169,6 +169,15 @@ Taken while Casper was away, one heading per task of the backlog phase.
 
 - Phase 4 · Snap on macOS and Linux, skipped on Windows (per-OS `skip_snap`) · alt: skip on all three, or loosen the geometry check for Windows fonts · cost: Windows has no snap coverage; #3 stays open for the Windows font miss.
 
+## Phase 5 defaults
+
+### Activity (T6a)
+
+- Phase 5 · The Activity badge counts unread items of the newest All page (30), loaded once after the first sync; `client.counts` has no activity count · alt: page until no unread is left · cost: a badge capped near 30 and stale until the view loads again.
+- Phase 5 · A failed `messages.list` shows the items without bodies instead of an error · alt: fail the view · cost: items with only actor and channel.
+- Phase 5 · A failed clear shows the item again, unread · alt: keep it hidden · cost: none.
+- Phase 5 · A live `thread_marked` with `last_read` before the newest reply sets the thread to at least 1 unread reply (the event carries no count) · alt: reload the Threads view · cost: the count may be low until the next load.
+
 ## Live check (deferred phase-close check)
 
 Try these with your real account, on your Mac:
