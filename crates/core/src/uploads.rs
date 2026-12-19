@@ -1,6 +1,7 @@
 //! Files waiting in a composer (D1 to D4): per composer key, uploaded at attach time, sent with
 //! the next Send as one message. The state and its view rows; the tasks are `sync/uploads.rs`.
 
+use crate::files::{FileClass, file_class};
 use crate::media::MediaKey;
 use crate::view::{kind_label, size_label};
 use slack_store::FileRecord;
@@ -36,6 +37,8 @@ pub struct PendingFileRow {
     pub size_label: String,
     /// "PDF", "PNG", "File".
     pub kind_label: String,
+    /// Which icon colour the file card takes.
+    pub class: FileClass,
     /// An image under the media cap: its bytes load through [`crate::Command::LoadMedia`],
     /// from the file or the pasted bytes, never the network.
     pub preview: Option<MediaKey>,
@@ -249,6 +252,7 @@ fn row(f: &PendingFile) -> PendingFileRow {
         name: f.name.clone(),
         size_label: size_label(f.size),
         kind_label: kind_label(ext.as_deref(), f.mime.as_deref()).into(),
+        class: file_class(ext.as_deref(), f.mime.as_deref()),
         preview: (previewable && f.size <= PREVIEW_MAX)
             .then(|| MediaKey(format!("{LOCAL}{}", f.local_id))),
         progress,
@@ -260,6 +264,17 @@ fn row(f: &PendingFile) -> PendingFileRow {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn class_by_extension_then_mime() {
+        let c = |n: &str, m: Option<&str>| file_class(extension(n).as_deref(), m);
+        assert_eq!(c("a.pdf", None), FileClass::Pdf);
+        assert_eq!(c("a.docx", None), FileClass::Document);
+        assert_eq!(c("a.xlsx", None), FileClass::Spreadsheet);
+        assert_eq!(c("a.zip", None), FileClass::Archive);
+        assert_eq!(c("a", Some("image/png")), FileClass::Image);
+        assert_eq!(c("a.bin", None), FileClass::Other);
+    }
 
     #[test]
     fn pasted_names_use_the_local_time_and_type() {

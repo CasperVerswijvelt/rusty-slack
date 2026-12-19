@@ -176,9 +176,9 @@ fn build(
         .fill(t.pane_bg_raised)
         .focus_within_ring(z(0.8), 0.0, t.accent_blue)
         .frame_motion(Motion::size(Motion::MEDIUM))
-        .child(pending_files::strip(s, t, pre, &key_of_strip))
         .child(strip(t, pre))
         .child(input)
+        .child(pending_files::strip(s, t, pre, &key_of_strip))
         .children(
             also_send
                 .map(|(label, target)| also_send_row(s.thread_broadcast, label, target, files, t)),

@@ -97,6 +97,7 @@ fn row(local_id: u64, name: &str) -> PendingFileRow {
         name: name.into(),
         size_label: "12 KB".into(),
         kind_label: "PDF".into(),
+        class: slack_core::FileClass::Pdf,
         preview: None,
         progress: None,
         failed: None,
@@ -213,6 +214,23 @@ fn strip_remove_button_sends_remove() {
         rt.state.sent_commands().last(),
         Some(&Command::RemovePending { key, local_id: 7 })
     );
+}
+
+#[test]
+fn failed_tile_keeps_name_visible() {
+    let mut rt = demo_runtime_keys();
+    open_channel(&mut rt);
+    let key = composer_key("CDEMOGEN", None);
+    let mut failed = row(7, "plan.pdf");
+    failed.failed = Some("Upload failed".into());
+    pend(&mut rt, &key, strip(vec![failed], false));
+    let name = info(&rt, "pending-7-name").expect("the name shows").rect;
+    let retry = info(&rt, "pending-retry-7").expect("Retry shows").rect;
+    let apart = name[0] + name[2] <= retry[0]
+        || retry[0] + retry[2] <= name[0]
+        || name[1] + name[3] <= retry[1]
+        || retry[1] + retry[3] <= name[1];
+    assert!(apart, "Retry {retry:?} covers the name {name:?}");
 }
 
 #[test]

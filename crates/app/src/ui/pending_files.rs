@@ -14,17 +14,27 @@ use super::{
     theme::*,
 };
 use rune::{
-    ClipboardContent, El, FileDialogOptions, SurfaceFit, TextStyle, Tx, col, el, icon, row, text,
+    ClipboardContent, Color, El, FileDialogOptions, SurfaceFit, TextStyle, Tx, col, el, icon, row,
+    text,
 };
 use rune_kit::Placement;
-use slack_core::{Command, PendingFileRow, PendingStrip, ViewState};
+use slack_core::{Command, FileClass, PendingFileRow, PendingStrip, ViewState};
 use std::path::PathBuf;
 use std::time::Duration;
 
 const TILE: f32 = 72.0;
 const TILE_GAP: f32 = 8.0;
-const TILE_RADIUS: f32 = 4.0;
+const TILE_RADIUS: f32 = 8.0;
 const STRIP_PAD: f32 = 12.0;
+/// A file card: up to this wide, a 40 px type icon on the left.
+const CARD_W: f32 = 240.0;
+const CARD_ICON: f32 = 40.0;
+const CARD_PAD: f32 = 12.0;
+const CARD_GAP: f32 = 10.0;
+/// A thumbnail's Retry button: left offset that centres it.
+const RETRY_LEFT: f32 = 14.0;
+/// Slack's dark round remove button.
+const REMOVE_FILL: u32 = 0x1d1c1dff;
 const REMOVE: f32 = 20.0;
 const REMOVE_GLYPH: f32 = 10.0;
 const BAR_H: f32 = 3.0;
@@ -177,11 +187,11 @@ pub(super) fn strip(s: &State, t: &Theme, pre: &str, id: &str) -> El {
 fn tiles(s: &State, t: &Theme, pre: &str, id: &str, p: &PendingStrip) -> El {
     let mut r = row()
         .w_full()
-        .padding(STRIP_PAD)
-        .pb(STRIP_PAD - BAR_H)
+        .px(STRIP_PAD)
+        .pb(STRIP_PAD - 4.0)
         .gap(TILE_GAP)
         .flex_wrap()
-        .items_start();
+        .items_center();
     for f in &p.files {
         r = r.child(tile(s, t, pre, id, f, p.sending));
     }
@@ -196,77 +206,154 @@ fn tiles(s: &State, t: &Theme, pre: &str, id: &str, p: &PendingStrip) -> El {
     r
 }
 
+/// One file: a square thumbnail for a picture, else a horizontal card. Both are `TILE` tall, with
+/// the progress bar along the bottom edge inside.
 fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: bool) -> El {
     let key = format!("{pre}pending-{}", f.local_id);
     let uploading = f.progress.is_some();
     let failed = f.failed.is_some();
-    let image = f.preview.as_ref().and_then(|k| s.image(k));
-    let mut face = el().size(TILE, TILE).radius(TILE_RADIUS);
-    face = match &image {
-        Some(img) => face
-            .pixels_fit(img.pixels(), SurfaceFit::Fill)
-            .opacity(if uploading { PENDING_OPACITY } else { 1.0 }),
-        None => face
-            .fill(t.reaction_fill)
-            .child(file_label(t, f).opacity(if failed { 0.35 } else { 1.0 })),
+    let picture = f.preview.is_some();
+    let mut face = if picture {
+        el().size(TILE, TILE)
+    } else {
+        row()
+            .w(CARD_W)
+            .h(TILE)
+            .items_center()
+            .gap(CARD_GAP)
+            .px(CARD_PAD)
     };
+    face = face
+        .radius(TILE_RADIUS)
+        .fill(t.pane_bg)
+        .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO));
+    if picture {
+        if let Some(img) = f.preview.as_ref().and_then(|k| s.image(k)) {
+            face = face.child(
+                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .radius(TILE_RADIUS)
+                    .pixels_fit(img.pixels(), SurfaceFit::Fill)
+                    .opacity(if uploading { PENDING_OPACITY } else { 1.0 }),
+            );
+        }
+    } else {
+        face = face.child(card_body(t, pre, id, &key, f));
+    }
+    if failed {
+        face = face.child(error_mark(t, picture));
+        if picture {
+            face = face.child(retry(t, pre, id, f).pin(Some(RETRY_LEFT), None, None, Some(4.0)));
+        }
+    }
     // Over the picture, so the edge shows on a dark one too.
-    let edge = if failed { t.danger } else { t.preview_edge };
-    let edge_w = if failed { 1.0 } else { HAIRLINE };
+    let (edge, edge_w) = if failed {
+        (t.danger, 1.0)
+    } else {
+        (t.composer_border, 1.0)
+    };
     face = face.child(
         el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .radius(TILE_RADIUS)
             .border(edge_w, edge),
     );
-    if failed {
-        face = face.child(retry(t, pre, id, f));
+    if uploading {
+        let w = if picture { TILE } else { CARD_W };
+        let fraction = f.progress.unwrap_or(0.0).clamp(0.0, 1.0);
+        face = face.child(
+            el().key(format!("{key}-bar"))
+                .pin(Some(0.0), None, None, Some(0.0))
+                .w(w * fraction)
+                .h(BAR_H)
+                .radius(BAR_H / 2.0)
+                .fill(t.accent_blue),
+        );
     }
     if !sending {
-        face = face.child(remove(t, pre, id, f));
+        face = face.child(remove(pre, id, f));
     }
-    let fraction = f.progress.unwrap_or(0.0).clamp(0.0, 1.0);
-    // The bar row is always there, so a finishing upload does not move the tiles.
-    let bar = el().w(TILE).h(BAR_H).mt(2.0).children(uploading.then(|| {
-        el().w(TILE * fraction)
-            .h(BAR_H)
-            .radius(BAR_H / 2.0)
-            .fill(t.accent_blue)
-            .key(format!("{key}-bar"))
-    }));
-    col()
-        .key(key)
+    face.key(key)
         .label(f.name.clone())
         .hover_group()
         .opacity(if sending { PENDING_OPACITY } else { 1.0 })
-        .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO))
-        .child(face)
-        .child(bar)
 }
 
-/// A file without a picture: its icon, name and kind.
-fn file_label(t: &Theme, f: &PendingFileRow) -> El {
-    col()
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .padding(6.0)
-        .gap(2.0)
+/// A file card's inside: the type icon on the left, the name over the kind (or Retry).
+fn card_body(t: &Theme, pre: &str, id: &str, key: &str, f: &PendingFileRow) -> El {
+    let (glyph, fill) = match f.class {
+        FileClass::Image => (&icons::FILE_IMAGE, t.file_image),
+        FileClass::Pdf => (&icons::FILES, t.file_pdf),
+        FileClass::Archive => (&icons::FILE_ARCHIVE, t.file_archive),
+        FileClass::Document | FileClass::Code => (&icons::FILES, t.file_code),
+        FileClass::Spreadsheet => (&icons::FILES, t.file_image),
+        FileClass::Other => (&icons::FILES, t.text_tertiary),
+    };
+    let badge = el()
+        .size(CARD_ICON, CARD_ICON)
+        .radius(8.0)
+        .fill(fill)
         .center()
-        .child(icon(&icons::FILES, 18.0).color(t.text_tertiary))
-        .child(
-            text(f.name.clone())
-                .font(TextStyle::new(11.0, 700.0))
-                .color(t.text_strong)
-                .truncate(),
-        )
-        .child(
+        .child(icon(glyph, 20.0).color(Color::WHITE));
+    let second = match &f.failed {
+        Some(_) => row()
+            .items_center()
+            .gap(6.0)
+            .child(
+                text("Failed")
+                    .font(TextStyle::new(12.0, 400.0))
+                    .color(t.danger),
+            )
+            .child(retry(t, pre, id, f)),
+        None => row().child(
             text(f.kind_label.clone())
-                .font(TextStyle::new(10.0, 400.0))
+                .font(TextStyle::new(12.0, 400.0))
                 .color(t.text_tertiary)
                 .truncate(),
+        ),
+    };
+    let mut lines = col().w(0.0).grow(1.0).min_w(0.0).gap(2.0).child(
+        text(f.name.clone())
+            .key(format!("{key}-name"))
+            .font(TextStyle::new(13.0, 700.0))
+            .color(t.text_strong)
+            .truncate(),
+    );
+    lines = lines.child(second);
+    row()
+        .w(0.0)
+        .grow(1.0)
+        .items_center()
+        .gap(CARD_GAP)
+        .child(badge)
+        .child(lines)
+}
+
+/// The small red mark of a failed upload, on the picture's corner or the card's icon.
+fn error_mark(t: &Theme, picture: bool) -> El {
+    let (x, y) = if picture {
+        (4.0, 4.0)
+    } else {
+        (
+            CARD_PAD + CARD_ICON - 9.0,
+            TILE / 2.0 + CARD_ICON / 2.0 - 9.0,
+        )
+    };
+    row()
+        .pin(Some(x), Some(y), None, None)
+        .size(14.0, 14.0)
+        .radius(7.0)
+        .center()
+        .fill(t.danger)
+        .border(1.0, t.pane_bg)
+        .child(
+            text("!")
+                .font(TextStyle::new(10.0, 900.0))
+                .color(Color::WHITE),
         )
 }
 
-/// The remove button at the tile's top right, shown while the pointer is over the tile.
-fn remove(t: &Theme, pre: &str, id: &str, f: &PendingFileRow) -> El {
+/// The remove button at the tile's top right, shown while the pointer is over the tile: Slack's
+/// dark round button with a white X.
+fn remove(pre: &str, id: &str, f: &PendingFileRow) -> El {
     let (key, local_id) = (id.to_string(), f.local_id);
     let fade_in = Motion::fade(Motion::SHORT, Duration::ZERO);
     clickable(
@@ -278,12 +365,11 @@ fn remove(t: &Theme, pre: &str, id: &str, f: &PendingFileRow) -> El {
             .size(REMOVE, REMOVE)
             .radius(REMOVE / 2.0)
             .center()
-            .fill(t.popup_bg)
-            .border(TOOLBAR_RING, t.popup_ring)
+            .fill(Color::srgba(REMOVE_FILL))
             .group_opacity(0.0, 1.0)
             .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade_in)
-            .child(icon(&icons::CLOSE, REMOVE_GLYPH).color(t.toolbar_glyph)),
-        t.hover_pane,
+            .child(icon(&icons::CLOSE, REMOVE_GLYPH).color(Color::WHITE)),
+        Color::srgba(0xffffff28),
         Some(move |s: &mut State| {
             s.command(Command::RemovePending {
                 key: key.clone(),
@@ -293,7 +379,7 @@ fn remove(t: &Theme, pre: &str, id: &str, f: &PendingFileRow) -> El {
     )
 }
 
-/// "Retry" on a failed tile.
+/// A small "Retry" button, placed by the caller where it covers nothing.
 fn retry(t: &Theme, pre: &str, id: &str, f: &PendingFileRow) -> El {
     let (key, local_id) = (id.to_string(), f.local_id);
     clickable(
@@ -302,7 +388,6 @@ fn retry(t: &Theme, pre: &str, id: &str, f: &PendingFileRow) -> El {
             .role("button")
             .label(format!("Retry {}", f.name))
             .help(f.failed.clone().unwrap_or_default())
-            .pin(Some(13.0), Some(26.0), None, None)
             .px(8.0)
             .h(20.0)
             .radius(10.0)
@@ -311,7 +396,7 @@ fn retry(t: &Theme, pre: &str, id: &str, f: &PendingFileRow) -> El {
             .child(
                 text("Retry")
                     .font(TextStyle::new(11.0, 700.0))
-                    .color(t.sidebar_selected_text),
+                    .color(Color::WHITE),
             ),
         t.hover_accent,
         Some(move |s: &mut State| {

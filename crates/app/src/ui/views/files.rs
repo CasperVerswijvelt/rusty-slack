@@ -82,6 +82,8 @@ fn file_row(s: &State, f: &FileItem, t: &Theme) -> El {
         FileClass::Pdf => (&icons::FILES, t.file_pdf, Color::WHITE),
         FileClass::Archive => (&icons::FILE_ARCHIVE, t.file_archive, Color::WHITE),
         FileClass::Code => (&icons::CODE, t.file_code, Color::WHITE),
+        FileClass::Document => (&icons::FILES, t.file_code, Color::WHITE),
+        FileClass::Spreadsheet => (&icons::FILES, t.file_image, Color::WHITE),
         FileClass::Other => (&icons::FILES, t.reaction_fill, t.text_tertiary),
     };
     let tile = el()

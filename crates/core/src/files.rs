@@ -18,6 +18,9 @@ pub enum FileClass {
     Image,
     Pdf,
     Archive,
+    /// Word processor, presentation and similar documents.
+    Document,
+    Spreadsheet,
     /// Code, markup, data and plain text.
     Code,
     Other,
@@ -30,6 +33,8 @@ pub(crate) fn file_class(filetype: Option<&str>, mimetype: Option<&str>) -> File
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "svg" | "bmp" | "tiff" => {
             return FileClass::Image;
         }
+        "doc" | "docx" | "ppt" | "pptx" | "pages" | "key" => return FileClass::Document,
+        "xls" | "xlsx" | "numbers" => return FileClass::Spreadsheet,
         "zip" | "gzip" | "tgz" | "tar" | "rar" | "7z" | "bz2" => return FileClass::Archive,
         "csv" | "json" | "html" | "markdown" | "md" | "text" | "txt" | "xml" | "yaml" | "css"
         | "javascript" | "python" | "rust" | "go" | "java" | "ruby" | "php" | "shell" | "sh"
@@ -145,6 +150,11 @@ mod tests {
         assert_eq!(file_class(None, Some("image/x-new")), FileClass::Image);
         assert_eq!(
             file_class(Some("docx"), Some("application/zip")),
+            FileClass::Document
+        );
+        assert_eq!(file_class(Some("xlsx"), None), FileClass::Spreadsheet);
+        assert_eq!(
+            file_class(Some("bin"), Some("application/zip")),
             FileClass::Other
         );
     }
