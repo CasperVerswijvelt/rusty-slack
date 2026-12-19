@@ -169,7 +169,7 @@ Taken while Casper was away, one heading per task of the backlog phase.
 Try these with your real account, on your Mac:
 
 1. Scroll a long channel and the sidebar with the trackpad: smooth at 120 Hz? (Low Power Mode caps the Mac at 60 Hz.)
-2. In a test channel or a DM with yourself: send, Shift+Enter for a new line, Up to edit the last message inline, delete with the confirm.
+2. In a test channel or a DM with yourself: send, Shift+Enter for a new line, Cmd+Up to edit the last message inline (Up now focuses messages), delete with the confirm.
 3. Open a thread from "N replies", reply, reply with "Also send to #channel" ticked, drag the pane edge, close with X and Cmd+.
 4. Add and remove reactions by clicking pills, add one through the picker, insert an emoji into the composer.
 5. Leave a channel with unreads, come back: the red "New" divider sits above the first unread; Esc marks read; the sidebar badge clears, also on your phone.

@@ -105,16 +105,8 @@ impl State {
         let Some(ts) = self.flash_row(pane).map(str::to_string) else {
             return;
         };
-        let (scope, key) = match pane {
-            Pane::Channel => (
-                super::messages::scope_key(self.view.selected.as_deref().unwrap_or_default()),
-                ts,
-            ),
-            Pane::Thread => (
-                super::thread::scope_key().to_string(),
-                super::thread::row_key(&ts),
-            ),
-        };
+        let channel = self.view.selected.as_deref().unwrap_or_default();
+        let (scope, key) = row_target(pane, channel, &ts);
         self.flash.panes[slot(pane)].centred = true;
         // A list that sticks to its end would take the row back down.
         tx.release_stick_bottom(key.clone());
@@ -224,4 +216,15 @@ fn await_row(tx: &mut Tx, pane: Pane) {
             await_row(tx, pane);
         }
     });
+}
+
+/// The scroll scope and row key of message `ts` in `pane` (the thread pane keys its rows apart).
+pub(super) fn row_target(pane: Pane, channel: &str, ts: &str) -> (String, String) {
+    match pane {
+        Pane::Channel => (super::messages::scope_key(channel), ts.to_string()),
+        Pane::Thread => (
+            super::thread::scope_key().to_string(),
+            super::thread::row_key(ts),
+        ),
+    }
 }

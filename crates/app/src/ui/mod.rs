@@ -1257,14 +1257,11 @@ impl State {
         let Some(p) = pane_info(&self.view, pane) else {
             return;
         };
-        let scope = match pane {
-            Pane::Channel => messages::scope_key(p.channel),
-            Pane::Thread => thread::scope_key().to_string(),
-        };
+        let (scope, key) = jump::row_target(pane, p.channel, ts);
         let id = p.id.clone();
         self.composer_mut(&id).focused = false;
         tx.blur();
-        tx.scroll_center_unless_visible_in_instant(scope, ts.to_string());
+        tx.scroll_center_unless_visible_in_instant(scope, key);
         self.msg_focus = Some((pane, id, ts.to_string()));
     }
 

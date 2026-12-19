@@ -380,3 +380,46 @@ fn thread_up_focuses_newest_reply() {
         .and_then(|e| e.key);
     assert_eq!(focused.as_deref(), Some("thread-composer-input"));
 }
+
+#[test]
+fn focus_dropped_when_the_thread_changes() {
+    let mut rt = runtime();
+    open_thread(&mut rt);
+    key(&mut rt, Key::Up, Mods::NONE);
+    assert!(rt.state.focused_message().is_some());
+    key(&mut rt, Key::Command('.'), Mods::CMD);
+    wait(&mut rt, "the thread to close", |s| {
+        s.view_state().thread.is_none()
+    });
+    settle(&mut rt);
+    open_thread(&mut rt);
+    assert_eq!(rt.state.focused_message(), None);
+}
+
+#[test]
+fn focused_reply_is_scrolled_into_view() {
+    let mut rt = runtime();
+    let root = open_thread(&mut rt);
+    // A thread much longer than the pane.
+    rt.state.edit_view(|v| {
+        let t = v.thread.as_mut().unwrap();
+        let tpl = t.rows.last().unwrap().clone();
+        for i in 0..40 {
+            let mut m = (*tpl).clone();
+            m.ts = format!("1700000{i:03}.000100");
+            t.rows.push(std::sync::Arc::new(m));
+        }
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    let n = rt.state.view_state().thread.as_ref().unwrap().rows.len();
+    for _ in 0..n {
+        key(&mut rt, Key::Up, Mods::NONE);
+    }
+    settle(&mut rt);
+    assert_eq!(rt.state.focused_message(), Some(root.as_str()));
+    assert!(
+        info(&rt, &format!("thread-{root}")).is_some(),
+        "the focused root is not mounted"
+    );
+}

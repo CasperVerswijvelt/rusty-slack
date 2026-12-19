@@ -265,6 +265,22 @@ fn focus_dropped_on_conversation_change() {
     assert_eq!(rt.state.view_state().selected.as_deref(), Some(other));
     assert_eq!(rt.state.focused_message(), None);
     assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+    // Back in the first conversation the old focus does not come back.
+    rt.click(&open);
+    for _ in 0..500 {
+        if rt.state.view_state().selected.as_deref() == Some(open.as_str()) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        rt.state.refresh();
+    }
+    rt.invalidate();
+    settle(&mut rt);
+    assert_eq!(
+        rt.state.view_state().selected.as_deref(),
+        Some(open.as_str())
+    );
+    assert_eq!(rt.state.focused_message(), None);
 }
 
 #[test]
