@@ -20,6 +20,7 @@ mod signin;
 mod switcher;
 pub mod theme;
 mod thread;
+mod workspace_menu;
 
 use crate::notify::{NoopNotifier, Notifier};
 use crate::startup::RunMode;
@@ -31,8 +32,8 @@ use rune_kit::root;
 use rune_kit::shell::{PaneState, SplitView};
 use slack_auth::{SessionStore, data_dir};
 use slack_core::{
-    Command, Core, MediaKey, MediaState, MessageRow, SendState, Settings, Source, Status,
-    ThreadView, ViewState, composer_key, edit_changed, encode_outgoing,
+    Command, Core, MediaKey, MediaState, MessageRow, RailKey, SendState, Settings, Source, Status,
+    ThreadView, ViewState, composer_key, edit_changed, encode_outgoing, rail_target,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -157,6 +158,12 @@ pub struct State {
     idle: WsUi,
     /// The decoder cache all workspaces share.
     image_cache: media::SharedCache,
+    /// The demo: no account behind it, so nothing is added, saved or signed out for real.
+    demo: bool,
+    /// The workspace menu of the active tile is open.
+    ws_menu: bool,
+    /// The team the sign-out confirm asks about.
+    confirm_sign_out: Option<String>,
     /// `None` in headless tests: nothing wakes the UI, the test refreshes by hand.
     app: Option<AppHandle<State>>,
     sidebar: PaneState,
@@ -234,6 +241,9 @@ impl State {
             active: 0,
             idle: WsUi::new(image_cache.clone()),
             image_cache,
+            demo: false,
+            ws_menu: false,
+            confirm_sign_out: None,
             app,
             // Dragging stops at the minimum: a sidebar dragged shut had no way back.
             sidebar: PaneState::new(theme::SIDEBAR_W)
@@ -267,6 +277,7 @@ impl State {
         downloads: Option<PathBuf>,
     ) -> State {
         let mut s = State::new(app, None, tz);
+        s.demo = true;
         let cores = Core::demo_workspaces(live, tz, downloads, s.wake());
         s.add_cores(cores, None);
         s
@@ -296,6 +307,7 @@ impl State {
     /// Starts `Core`, which wakes the UI after each publish. The workspace is appended, or
     /// replaces the one of the same team, and becomes the active one.
     fn start_core(&mut self, source: Source, tz: chrono_tz::Tz, demo_downloads: Option<PathBuf>) {
+        self.demo |= matches!(source, Source::Demo { .. });
         let dir = match (&source, data_dir()) {
             (Source::Demo { .. }, _) => PathBuf::new(),
             (_, Ok(d)) => d,
@@ -536,8 +548,163 @@ impl State {
             }
         }
         self.active = i;
+        self.ws_menu = false;
+        self.confirm_sign_out = None;
         self.sync_focus();
         self.report_read();
+        self.save_active_team();
+    }
+
+    /// Remembers the active workspace for the next start (a real account only).
+    fn save_active_team(&mut self) {
+        if let Some(team) = self.ws().map(|w| w.view.team_id.clone()) {
+            self.change_settings(|s| s.active_team = Some(team));
+        }
+    }
+
+    /// A press on tile `i`: another workspace becomes active, the active one opens its menu.
+    fn tile_pressed(&mut self, i: usize) {
+        if i == self.active {
+            self.ws_menu = true;
+        } else {
+            self.set_active(i);
+        }
+    }
+
+    /// A rail key (Cmd+1..9, Ctrl+Tab, Ctrl+Shift+Tab) switches workspace.
+    fn rail_key(&mut self, key: RailKey) -> bool {
+        match rail_target(self.active, self.workspaces.len(), key) {
+            Some(i) => {
+                self.set_active(i);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Takes workspace `i` off the rail. The active one passing on makes the next (the one now at
+    /// its index, else the last) active and gives it the focus and read report.
+    fn remove_workspace(&mut self, i: usize) {
+        self.workspaces.remove(i);
+        self.ws_menu = false;
+        self.confirm_sign_out = None;
+        if i < self.active {
+            self.active -= 1;
+        } else if i == self.active {
+            self.active = i.min(self.workspaces.len().saturating_sub(1));
+            self.sync_focus();
+            self.report_read();
+        }
+        self.save_active_team();
+    }
+
+    /// Workspaces the user signed out of (`SignedOut { by_user: true }`) leave the rail.
+    fn drop_signed_out(&mut self) {
+        while let Some(i) = self
+            .workspaces
+            .iter()
+            .position(|w| w.view.status == (Status::SignedOut { by_user: true }))
+        {
+            self.remove_workspace(i);
+        }
+    }
+
+    /// Slack ended the active workspace's session.
+    fn session_ended(&self) -> bool {
+        self.view.status == (Status::SignedOut { by_user: false })
+    }
+
+    /// The sign-in screen shows: no workspace, or the only one has no session.
+    fn shows_signin(&self) -> bool {
+        match self.workspaces.len() {
+            0 => true,
+            1 => matches!(
+                self.view.status,
+                Status::SignedOut { .. } | Status::NoSession
+            ),
+            _ => false,
+        }
+    }
+
+    /// Starts a workspace for a session saved in `sessions`, replacing one of the same team, and
+    /// makes it the active one. It starts through `Core::launch_team`, so signing out later
+    /// deletes its cache and session.
+    pub fn add_session(
+        &mut self,
+        team: &str,
+        data_dir: PathBuf,
+        sessions: impl SessionStore + Send + 'static,
+        tz: chrono_tz::Tz,
+    ) {
+        if let Some(i) = self.workspaces.iter().position(|w| w.view.team_id == team) {
+            self.remove_workspace(i);
+        }
+        let core = Core::launch_team(
+            data_dir,
+            team.to_string(),
+            sessions,
+            tz,
+            downloads_dir(),
+            self.wake(),
+        );
+        let i = self.add_core(core);
+        if i == self.active {
+            self.sync_focus();
+            self.report_read();
+            self.save_active_team();
+        } else {
+            self.set_active(i);
+        }
+    }
+
+    /// Asks to sign out of the active workspace: the menu gives way to the confirm.
+    fn ask_sign_out(&mut self, tx: &mut Tx) {
+        self.ws_menu = false;
+        self.confirm_sign_out = self.ws().map(|w| w.view.team_id.clone());
+        tx.focus(modal::SIGN_OUT_KEY, true);
+    }
+
+    /// The name of the workspace the sign-out confirm asks about.
+    fn sign_out_name(&self) -> Option<String> {
+        let team = self.confirm_sign_out.as_ref()?;
+        let w = self.workspaces.iter().find(|w| &w.view.team_id == team)?;
+        Some(w.view.workspace_name.clone())
+    }
+
+    fn cancel_sign_out(&mut self) {
+        self.confirm_sign_out = None;
+    }
+
+    /// Signs out for good: the core forgets the session, then reports `SignedOut { by_user }`,
+    /// which takes the tile off.
+    fn sign_out_confirmed(&mut self) {
+        // Only the active workspace is ever asked about (`set_active` closes the confirm).
+        if self.confirm_sign_out.take().is_some() {
+            self.command(Command::SignOut);
+        }
+    }
+
+    /// What every tile draws, in rail order.
+    fn tiles(&self) -> Vec<rail::TileData> {
+        (0..self.workspaces.len())
+            .map(|i| {
+                let v = &self.workspaces[i].view;
+                let icon = v.workspace_icon.as_ref().and_then(|k| self.image_in(i, k));
+                rail::TileData::new(v, icon)
+            })
+            .collect()
+    }
+
+    /// Whether the "+" works: not in the demo, under Claude Code or while the helper runs.
+    fn can_add_workspace(&self) -> bool {
+        let agent = std::env::var_os("CLAUDECODE").is_some();
+        !self.demo && !agent && self.signin != Signin::Running
+    }
+
+    /// Whether the sign-in helper is running. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn signing_in(&self) -> bool {
+        self.signin == Signin::Running
     }
 
     /// Where notifications go from now on.
@@ -669,6 +836,7 @@ impl State {
             w.media.refresh(&w.core);
         }
         self.drop_unsessioned();
+        self.drop_signed_out();
         self.post_notifications();
     }
 
@@ -695,15 +863,18 @@ impl State {
 
     /// The decoded image of `key`; asks core for it the first time.
     fn image(&self, key: &MediaKey) -> Option<Image> {
-        let generation = self.ws().map_or(0, |w| w.core.media_generation());
-        let ready = || match self.ws()?.core.media(key)? {
+        self.image_in(self.active, key)
+    }
+
+    /// As [`State::image`] for workspace `i`'s images, drawn or not (the rail's icons).
+    fn image_in(&self, i: usize, key: &MediaKey) -> Option<Image> {
+        let w = self.workspaces.get(i)?;
+        let ready = || match w.core.media(key)? {
             MediaState::Ready(bytes) => Some(bytes),
             _ => None,
         };
-        self.media.image(generation, key, ready, || {
-            if let Some(w) = self.ws() {
-                w.core.send(Command::LoadMedia(key.clone()));
-            }
+        w.media.image(w.core.media_generation(), key, ready, || {
+            w.core.send(Command::LoadMedia(key.clone()));
             if let Some(sent) = self.media_sent.borrow_mut().as_mut() {
                 sent.push(key.clone());
             }
@@ -949,6 +1120,17 @@ impl State {
             || self.confirm_delete.is_some()
             || self.jump.is_some()
             || self.prefs.is_some()
+            || self.ws_menu
+            || self.confirm_sign_out.is_some()
+    }
+
+    /// A modal that the rail keys must not switch workspace under.
+    fn modal_open(&self) -> bool {
+        self.jump.is_some()
+            || self.prefs.is_some()
+            || self.confirm_delete.is_some()
+            || self.confirm_sign_out.is_some()
+            || self.ws_menu
     }
 
     /// The ts of the message being edited in place.
@@ -1038,15 +1220,12 @@ impl State {
     /// Otherwise closes the menu and picker, drops the composer focus and returns the pane that
     /// had it, to give it back on close.
     fn begin_modal(&mut self) -> Option<Pane> {
-        let signed_out = self.workspaces.is_empty()
-            || matches!(
-                self.view.status,
-                Status::SignedOut { .. } | Status::NoSession
-            );
-        if signed_out
+        if self.shows_signin()
             || self.jump.is_some()
             || self.confirm_delete.is_some()
             || self.prefs.is_some()
+            || self.ws_menu
+            || self.confirm_sign_out.is_some()
         {
             return None;
         }
@@ -1163,6 +1342,14 @@ impl State {
         f(Arc::make_mut(&mut self.view));
     }
 
+    /// As [`State::edit_view`] for workspace `team`, drawn or not.
+    #[cfg(feature = "test-support")]
+    pub fn edit_view_in(&mut self, team: &str, f: impl FnOnce(&mut ViewState)) {
+        if let Some(w) = self.workspaces.iter_mut().find(|w| w.view.team_id == team) {
+            f(Arc::make_mut(&mut w.ui.view));
+        }
+    }
+
     /// Demo only: the next simulated event at once (scene snaps).
     #[cfg(feature = "test-support")]
     pub fn demo_tick(&mut self) {
@@ -1206,8 +1393,27 @@ fn hide_right_sidebar(s: &mut State, ev: &KeyEvent) -> bool {
 /// Keys that work whatever has focus: Cmd+K opens the switcher, Cmd+, the Preferences, Cmd = / + / - / 0 zoom.
 fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let m = ev.mods;
+    // Ctrl+Tab and Ctrl+Shift+Tab move between workspaces, unless a modal is open.
+    if ev.key == Key::Tab && m.ctrl && !m.alt {
+        let key = if m.shift {
+            RailKey::Prev
+        } else {
+            RailKey::Next
+        };
+        return !s.modal_open() && s.rail_key(key);
+    }
     if !m.cmd || m.alt || m.ctrl {
         return false;
+    }
+    let number = match ev.key {
+        Key::Command(c) if !m.shift => c
+            .to_digit(10)
+            .filter(|d| *d >= 1)
+            .and_then(|d| u8::try_from(d).ok()),
+        _ => None,
+    };
+    if let Some(n) = number {
+        return !s.modal_open() && s.rail_key(RailKey::Number(n));
     }
     if ev.is_command('k') && !m.shift {
         s.open_switcher(tx);
@@ -1297,16 +1503,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         dark,
         &slack_core::palette(s.settings.theme, s.settings.custom_sidebar),
     );
-    if s.workspaces.is_empty()
-        || matches!(s.view.status, Status::SignedOut { .. } | Status::NoSession)
-    {
+    if s.shows_signin() {
         return signin::screen(s, &t);
     }
     main_window(s, &t, dark)
 }
 
 fn main_window(s: &State, t: &Theme, dark: bool) -> El {
-    let v = &s.view;
     let kit = Kit::neutral(dark);
     let split = SplitView::new(messages::pane(s, t, composer::view(s, t)))
         .sidebar(
@@ -1353,7 +1556,7 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .child(rail::view(v, t))
+                .child(rail::view(&s.tiles(), s.active, s.can_add_workspace(), t))
                 .child(split),
         );
     root(
@@ -1362,6 +1565,8 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
             .into_iter()
             .chain(emoji_picker::popover(s, t))
             .chain(modal::delete_confirm(s, t))
+            .chain(modal::sign_out_confirm(s, t))
+            .chain(workspace_menu::popover(s, t))
             .chain(quick_switcher::modal(s, t))
             .chain(prefs::modal(s, t, dark)),
     )

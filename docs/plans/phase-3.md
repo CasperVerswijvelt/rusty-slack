@@ -229,6 +229,10 @@ Spacing and sizes not listed: follow `docs/reference/slack-ui.md`, else the clos
 - T4b: the second demo ticks every 9 s (main 5 s), its users take avatars `demo:avatar-6..12` (two more avatar colours, so all 13 differ), and it shares the main demo's custom emoji. Alt: its own emoji set. Cost: a profile field.
 - T4b: both demo teams get a generated icon `demo:team-<id>` in cache and userBoot, so the main demo's `workspace_icon` is now set (the app draws none until T7). Alt: initials for the main demo. Cost: one line.
 - T7a: each workspace owns its image handles (`Media`), sharing one decoder cache, instead of one map keyed by team id plus media key (no per-draw key allocation). The decoded-size budget is per workspace. `State` derefs to the active workspace's `WsUi`. Alt: one map with a team-keyed pair. Cost: budget split in `media.rs`.
+- T7b: red count badge uses `danger` (not the aubergine `badge_bg`), text capped at "99+" (`count_label`). Unread dot is 8 white plus a 2 ring outside it (12 across). Tile pitch 38 and the dot are derived; Home and the rail items follow the tile stack (they sit lower than before). Alt: aubergine badge. Cost: one token.
+- T7b: `rail::view` takes a fourth argument `can_add` (the "+" renders disabled in demo, snap, under `CLAUDECODE` and while the helper runs). Alt: the rail reads `State`. Cost: one parameter.
+- T7b: "Sign in again" runs the same helper as "+" (the helper picks the team; same team replaces). Every team the helper returns is added, the first one active. Alt: a per-team re-sign-in. Cost: helper arguments.
+- T7b: `ViewState.workspace_url` (host, from the cached `team_url`) feeds the menu; the demo teams get `<team id>.slack.com`. A switch (key, click, notification) closes the menu and the sign-out confirm; rail keys do nothing while a modal is open. After signing out of the active workspace the one now at its index (else the last) takes over.
 
 ## Rulings and notes
 

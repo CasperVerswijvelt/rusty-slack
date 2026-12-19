@@ -198,3 +198,19 @@ fn hidden_workspace_never_marks_read() {
         "a hidden workspace marks nothing read"
     );
 }
+
+#[test]
+fn add_session_appends_activates_and_replaces_the_same_team() {
+    let dir = temp_dir("add-session");
+    let sessions = FakeSessions {
+        teams: vec!["TA"],
+        with_secret: vec!["TA", "TB"],
+    };
+    let mut s = launch(&dir, sessions.clone());
+    s.add_session("TB", dir.clone(), sessions.clone(), chrono_tz::Tz::UTC);
+    assert_eq!(s.workspace_teams(), (vec!["TA".into(), "TB".into()], 1));
+    // The same team again replaces its workspace; it is not listed twice.
+    s.add_session("TA", dir.clone(), sessions, chrono_tz::Tz::UTC);
+    assert_eq!(s.workspace_teams(), (vec!["TB".into(), "TA".into()], 1));
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -23,9 +23,34 @@ pub fn rail_target(current: usize, count: usize, key: RailKey) -> Option<usize> 
     }
 }
 
+/// The address a workspace menu shows: the url without scheme and trailing slash.
+pub(crate) fn url_host(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    rest.trim_end_matches('/').to_string()
+}
+
+/// The text of a rail count badge: the number, `99+` from 100 up.
+pub fn count_label(n: u32) -> String {
+    if n > 99 { "99+".into() } else { n.to_string() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn url_host_drops_scheme_and_slash() {
+        assert_eq!(url_host("https://acme.slack.com/"), "acme.slack.com");
+        assert_eq!(url_host("https://acme.slack.com"), "acme.slack.com");
+        assert_eq!(url_host(""), "");
+    }
+
+    #[test]
+    fn count_label_caps_at_99() {
+        assert_eq!(count_label(7), "7");
+        assert_eq!(count_label(99), "99");
+        assert_eq!(count_label(100), "99+");
+    }
 
     #[test]
     fn rail_target_numbers_and_wrap() {

@@ -50,4 +50,4 @@ pub use view::{
     SidebarSection, ThreadView, badge_text, initial, message_rows, reply_label, sidebar,
     size_label,
 };
-pub use workspaces::{RailKey, rail_target};
+pub use workspaces::{RailKey, count_label, rail_target};

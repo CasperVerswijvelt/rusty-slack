@@ -17,6 +17,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("more-menu", more_menu),
     ("inline-edit", inline_edit),
     ("delete-confirm", delete_confirm),
+    ("workspace-menu", workspace_menu),
+    ("sign-out-confirm", sign_out_confirm),
     ("new-divider", new_divider),
     ("connecting-banner", connecting_banner),
     ("older-loaded", older_loaded),
@@ -56,6 +58,8 @@ const SCENES: &[(&str, Scene)] = &[
 const WHOLE_WINDOW: &[&str] = &[
     "more-menu",
     "delete-confirm",
+    "workspace-menu",
+    "sign-out-confirm",
     "live-event",
     "thread-open",
     "thread-broadcast-checked",
@@ -185,6 +189,17 @@ fn delete_confirm(rt: &mut Runtime<State>) {
     hover_row(rt, &ts);
     rt.click(&format!("more-{ts}"));
     rt.click("menu-delete");
+}
+
+/// The active workspace tile's menu.
+fn workspace_menu(rt: &mut Runtime<State>) {
+    rt.click("workspace-tile-TDEMO");
+}
+
+/// The sign-out confirm.
+fn sign_out_confirm(rt: &mut Runtime<State>) {
+    workspace_menu(rt);
+    rt.click("workspace-menu-signout");
 }
 
 /// Reactions on the last two messages: yours, someone else's and a custom emoji.

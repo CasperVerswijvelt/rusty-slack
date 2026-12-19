@@ -1,5 +1,6 @@
-//! The delete confirm modal (slack-ui.md "Delete confirm modal") and the buttons it shares with
-//! the inline edit field. A modal shows at once over a scrim and fades out over `Motion::SHORT`.
+//! The delete confirm modal (slack-ui.md "Delete confirm modal"), the sign-out confirm built the
+//! same way, and the buttons they share with the inline edit field. A modal shows at once over a
+//! scrim and fades out over `Motion::SHORT`.
 
 use super::{State, clickable::clickable, switcher::appear_now, theme::*};
 use rune::{Color, El, TextStyle, Tx, col, row, spacer, text};
@@ -86,10 +87,59 @@ pub(super) fn button(
 /// The delete confirm and its scrim, while one is asked.
 pub(super) fn delete_confirm(s: &State, t: &Theme) -> Option<El> {
     s.confirm_delete.as_ref()?;
-    let title = text(TITLE)
+    Some(dialog(
+        &Dialog {
+            prefix: "delete",
+            title: TITLE.to_string(),
+            body: BODY,
+            ok_key: DELETE_KEY,
+            ok_label: "Delete",
+            ok_kind: Kind::Danger,
+        },
+        t,
+        State::cancel_delete,
+        State::delete_confirmed,
+    ))
+}
+
+/// Key of the Sign Out button: focused on open, so Enter confirms.
+pub(super) const SIGN_OUT_KEY: &str = "sign-out-confirm-signout";
+
+/// The sign-out confirm and its scrim, while one is asked.
+pub(super) fn sign_out_confirm(s: &State, t: &Theme) -> Option<El> {
+    let name = s.sign_out_name()?;
+    Some(dialog(
+        &Dialog {
+            prefix: "sign-out",
+            title: format!("Sign out of {name}?"),
+            body: "You can sign in again at any time.",
+            ok_key: SIGN_OUT_KEY,
+            ok_label: "Sign Out",
+            ok_kind: Kind::Danger,
+        },
+        t,
+        State::cancel_sign_out,
+        State::sign_out_confirmed,
+    ))
+}
+
+/// What a two-button confirm says. Its elements are keyed `<prefix>-confirm`, `<prefix>-scrim` and
+/// `<prefix>-confirm-cancel`.
+struct Dialog {
+    prefix: &'static str,
+    title: String,
+    body: &'static str,
+    ok_key: &'static str,
+    ok_label: &'static str,
+    ok_kind: Kind,
+}
+
+/// A confirm over a scrim: Cancel and one action. Esc and a press outside cancel.
+fn dialog(d: &Dialog, t: &Theme, cancel: fn(&mut State), ok: fn(&mut State)) -> El {
+    let title = text(d.title.clone())
         .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
         .color(t.text_strong);
-    let body = text(BODY)
+    let body = text(d.body)
         .font(TextStyle::new(MODAL_BODY_FONT, 400.0).lh(MODAL_BODY_LINE_H))
         .color(t.text_strong);
     let footer = row()
@@ -97,25 +147,25 @@ pub(super) fn delete_confirm(s: &State, t: &Theme) -> Option<El> {
         .gap(MODAL_BUTTON_GAP)
         .child(spacer())
         .child(button(
-            "delete-confirm-cancel",
+            &format!("{}-confirm-cancel", d.prefix),
             "Cancel",
             Kind::Outline,
             MEDIUM,
             t,
-            |s: &mut State, _| s.cancel_delete(),
+            move |s: &mut State, _| cancel(s),
         ))
         .child(button(
-            DELETE_KEY,
-            "Delete",
-            Kind::Danger,
+            d.ok_key,
+            d.ok_label,
+            d.ok_kind,
             MEDIUM,
             t,
-            |s: &mut State, _| s.delete_confirmed(),
+            move |s: &mut State, _| ok(s),
         ));
     let surface = col()
-        .key("delete-confirm")
+        .key(format!("{}-confirm", d.prefix))
         .role("alertdialog")
-        .label(TITLE)
+        .label(d.title.clone())
         .w(MODAL_W)
         .radius(MODAL_RADIUS)
         .fill(t.pane_bg)
@@ -129,14 +179,14 @@ pub(super) fn delete_confirm(s: &State, t: &Theme) -> Option<El> {
         .child(col().h(z(11.2)))
         .child(footer)
         // Esc and a press outside cancel.
-        .modal(true, |s: &mut State| s.cancel_delete());
+        .modal(true, move |s: &mut State| cancel(s));
     let layer = col()
-        .key("delete-scrim")
+        .key(format!("{}-scrim", d.prefix))
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
         .center()
         .fill(t.scrim)
         .child(surface);
-    Some(appear_now(layer))
+    appear_now(layer)
 }
