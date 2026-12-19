@@ -232,9 +232,10 @@ impl Client {
         self.call("client.userBoot", &[]).await
     }
 
-    /// Web-only method `client.counts`.
+    /// Web-only method `client.counts`, with followed thread counts.
     pub async fn counts(&self) -> Result<Counts> {
-        self.call("client.counts", &[]).await
+        self.call("client.counts", &[("thread_counts_by_channel", "true")])
+            .await
     }
 
     pub async fn conversation_history(
@@ -386,14 +387,18 @@ impl Client {
     }
 
     /// A call whose reply carries nothing past `ok`.
-    async fn call_ok(&self, method: &str, params: &[(&str, &str)]) -> Result<()> {
+    pub(crate) async fn call_ok(&self, method: &str, params: &[(&str, &str)]) -> Result<()> {
         self.call::<serde::de::IgnoredAny>(method, params)
             .await
             .map(drop)
     }
 
     /// One call, retried once after a rate limit.
-    async fn call<T: DeserializeOwned>(&self, method: &str, params: &[(&str, &str)]) -> Result<T> {
+    pub(crate) async fn call<T: DeserializeOwned>(
+        &self,
+        method: &str,
+        params: &[(&str, &str)],
+    ) -> Result<T> {
         match self.call_once(method, params).await {
             Err(Error::RateLimited { retry_after }) => {
                 tokio::time::sleep(retry_after.min(self.max_retry_wait)).await;

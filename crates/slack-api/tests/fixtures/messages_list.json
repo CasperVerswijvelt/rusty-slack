@@ -1,0 +1,17 @@
+{
+  "ok": true,
+  "messages_data": {
+    "C0GENERAL": {
+      "messages": [
+        {"type": "message", "user": "U0BOB", "text": "Hey <@U0ALICE>", "ts": "1700000900.000900", "thread_ts": "1700000100.000100"},
+        {"type": "message", "user": "U0ALICE", "text": "Release plan", "ts": "1700000100.000100", "reply_count": 5}
+      ]
+    },
+    "C0ALPHA": {
+      "messages": [
+        {"type": "message", "user": "U0ALICE", "text": "Shipped", "ts": "1700000600.000600", "reactions": [{"name": "tada", "count": 1, "users": ["U0CAROL"]}]},
+        {"text": "no ts, dropped"}
+      ]
+    }
+  }
+}

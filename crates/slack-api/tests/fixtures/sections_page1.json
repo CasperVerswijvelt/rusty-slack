@@ -1,0 +1,40 @@
+{
+  "ok": true,
+  "channel_sections": [
+    {
+      "channel_section_id": "L0STARS",
+      "name": "",
+      "type": "stars",
+      "emoji": "",
+      "next_channel_section_id": "L0PROJECTS",
+      "last_updated": 1700000100,
+      "is_redacted": false,
+      "channel_ids_page": {"channel_ids": ["C0GENERAL", "D0BOB"], "count": 2, "cursor": null}
+    },
+    {
+      "channel_section_id": "L0PROJECTS",
+      "name": "Projects",
+      "type": "standard",
+      "emoji": "rocket",
+      "next_channel_section_id": "L0CHANNELS",
+      "last_updated": 1700000200,
+      "is_redacted": false,
+      "channel_ids_page": {"channel_ids": ["C0ALPHA", "C0BETA"], "count": 2, "cursor": null},
+      "some_new_field": {"nested": true}
+    },
+    {
+      "channel_section_id": "L0CHANNELS",
+      "name": "",
+      "type": "channels",
+      "emoji": "",
+      "next_channel_section_id": "L0DMS",
+      "last_updated": 1700000050,
+      "is_redacted": false,
+      "channel_ids_page": {"channel_ids": [], "count": 0, "cursor": null}
+    },
+    {"name": "no id, dropped"}
+  ],
+  "last_updated": 1700000200,
+  "count": 5,
+  "cursor": "c2"
+}

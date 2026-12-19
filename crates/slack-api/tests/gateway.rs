@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use slack_api::{
-    ConversationKind, Event, Gateway, GatewayConfig, GatewayEvent, OutFrame, Presence, Session,
-    User, connect,
+    ConversationKind, Event, Gateway, GatewayConfig, GatewayEvent, OutFrame, Presence, SectionKind,
+    Session, User, connect,
 };
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
@@ -1030,4 +1030,136 @@ async fn sender_after_shutdown_returns_false() {
         channel: "C1".into(),
         thread_ts: None
     }));
+}
+
+#[tokio::test]
+async fn section_upserted_parses() {
+    let (_server, mut gateway, mut conn) = connected().await;
+    // Hand-written from docs/reference/slack-web-api.md, with an unknown field.
+    conn.send(
+        json!({"type": "channel_section_upserted", "channel_section_id": "L0PROJECTS",
+        "name": "Work", "emoji": "rocket", "channel_section_type": "standard",
+        "next_channel_section_id": "L0CHANNELS", "last_update": 1700000300,
+        "is_redacted": false, "future_field": [1]}),
+    )
+    .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::SectionUpserted {
+            id: "L0PROJECTS".into(),
+            name: Some("Work".into()),
+            emoji: Some("rocket".into()),
+            kind: Some(SectionKind::Standard),
+            next_id: Some("L0CHANNELS".into()),
+            last_update: Some(1_700_000_300),
+        }
+    );
+    // Without an id the frame is dropped; missing fields read as unknown, an unknown type is kept.
+    conn.send(json!({"type": "channel_section_upserted", "name": "x"}))
+        .await;
+    conn.send(
+        json!({"type": "channel_section_upserted", "channel_section_id": "L0NEW",
+        "channel_section_type": "agents", "next_channel_section_id": null}),
+    )
+    .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::SectionUpserted {
+            id: "L0NEW".into(),
+            name: None,
+            emoji: None,
+            kind: Some(SectionKind::Other("agents".into())),
+            next_id: None,
+            last_update: None,
+        }
+    );
+}
+
+#[tokio::test]
+async fn section_channels_upserted_parses() {
+    let (_server, mut gateway, mut conn) = connected().await;
+    conn.send(json!({"type": "channel_sections_channels_upserted",
+        "channel_section_id": "L0STARS", "channel_ids": ["C1", "D2"], "last_update": 1}))
+        .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::SectionChannelsUpserted {
+            section: "L0STARS".into(),
+            channels: vec!["C1".into(), "D2".into()],
+        }
+    );
+    conn.send(json!({"type": "channel_sections_channels_removed",
+        "channel_section_id": "L0STARS", "channel_ids": ["C1"], "extra": true}))
+        .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::SectionChannelsRemoved {
+            section: "L0STARS".into(),
+            channels: vec!["C1".into()],
+        }
+    );
+    // Without a section id the frame is dropped; missing ids read as none.
+    conn.send(json!({"type": "channel_sections_channels_removed", "channel_ids": ["C1"]}))
+        .await;
+    conn.send(json!({"type": "channel_sections_channels_upserted", "channel_section_id": "L1"}))
+        .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::SectionChannelsUpserted {
+            section: "L1".into(),
+            channels: vec![],
+        }
+    );
+}
+
+#[tokio::test]
+async fn section_deleted_parses() {
+    let (_server, mut gateway, mut conn) = connected().await;
+    conn.send(json!({"type": "channel_section_deleted", "last_update": 5}))
+        .await;
+    conn.send(
+        json!({"type": "channel_section_deleted", "channel_section_id": "L0OLD",
+        "last_update": 1700000400}),
+    )
+    .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::SectionDeleted { id: "L0OLD".into() }
+    );
+}
+
+#[tokio::test]
+async fn thread_marked_parses() {
+    let (_server, mut gateway, mut conn) = connected().await;
+    conn.send(
+        json!({"type": "thread_marked", "subscription": {"type": "thread",
+        "channel": "C1", "thread_ts": "1.000100", "active": true,
+        "last_read": "3.000300", "date_create": 1700000000}}),
+    )
+    .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::ThreadMarked {
+            channel: "C1".into(),
+            thread_ts: "1.000100".into(),
+            last_read: Some("3.000300".into()),
+        }
+    );
+    // Without a subscription or its thread the frame is dropped.
+    conn.send(json!({"type": "thread_marked"})).await;
+    conn.send(json!({"type": "thread_marked", "subscription": {"channel": "C1"}}))
+        .await;
+    conn.send(
+        json!({"type": "thread_marked", "subscription": {"channel": "C2",
+        "thread_ts": "2.000200"}}),
+    )
+    .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::ThreadMarked {
+            channel: "C2".into(),
+            thread_ts: "2.000200".into(),
+            last_read: None,
+        }
+    );
 }

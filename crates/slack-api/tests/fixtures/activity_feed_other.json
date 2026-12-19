@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "items": [
+    {
+      "is_unread": true,
+      "feed_ts": "1700000950.000950",
+      "key": "list_record_assigned-F0LIST-1",
+      "item": {"type": "list_record_assigned", "record": {"id": "R1"}}
+    }
+  ],
+  "response_metadata": {"next_cursor": ""}
+}

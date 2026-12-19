@@ -298,6 +298,7 @@ fn counts(entries: &[(&str, bool, u32, &str, &str)]) -> Counts {
             .filter(|e| e.0.starts_with('D'))
             .map(c)
             .collect(),
+        threads: Default::default(),
     }
 }
 

@@ -1,0 +1,81 @@
+//! Sidebar sections (`users.channelSections.*`) and `users.prefs.set`.
+
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::client::Client;
+use crate::error::Result;
+use crate::types::SectionsPage;
+
+impl Client {
+    /// One page of `users.channelSections.list`. Pass the previous page's `next_cursor`.
+    pub async fn channel_sections(&self, cursor: Option<&str>) -> Result<SectionsPage> {
+        let mut params = Vec::new();
+        if let Some(cursor) = cursor {
+            params.push(("cursor", cursor));
+        }
+        self.call("users.channelSections.list", &params).await
+    }
+
+    /// `users.channelSections.create` without an emoji. Returns the new section's id.
+    pub async fn create_section(&self, name: &str) -> Result<String> {
+        #[derive(Deserialize)]
+        struct Created {
+            channel_section_id: String,
+        }
+        let created: Created = self
+            .call(
+                "users.channelSections.create",
+                &[("name", name), ("emoji", "")],
+            )
+            .await?;
+        Ok(created.channel_section_id)
+    }
+
+    /// `users.channelSections.set`. It clears omitted keys, so the emoji is sent empty.
+    pub async fn rename_section(&self, id: &str, name: &str) -> Result<()> {
+        let params = [("channel_section_id", id), ("name", name), ("emoji", "")];
+        self.call_ok("users.channelSections.set", &params).await
+    }
+
+    pub async fn delete_section(&self, id: &str) -> Result<()> {
+        self.call_ok(
+            "users.channelSections.delete",
+            &[("channel_section_id", id)],
+        )
+        .await
+    }
+
+    /// `users.channelSections.channels.bulkUpdate`: each pair is a section id and the
+    /// channel ids to insert into or remove from it. A move sends both sides in one call;
+    /// an empty side is left out.
+    pub async fn move_channels(
+        &self,
+        insert: &[(String, Vec<String>)],
+        remove: &[(String, Vec<String>)],
+    ) -> Result<()> {
+        let side = |pairs: &[(String, Vec<String>)]| {
+            let entries: Vec<_> = pairs
+                .iter()
+                .map(|(id, channels)| json!({"channel_section_id": id, "channel_ids": channels}))
+                .collect();
+            serde_json::Value::from(entries).to_string()
+        };
+        let (insert_json, remove_json) = (side(insert), side(remove));
+        let mut params = Vec::new();
+        if !insert.is_empty() {
+            params.push(("insert", insert_json.as_str()));
+        }
+        if !remove.is_empty() {
+            params.push(("remove", remove_json.as_str()));
+        }
+        self.call_ok("users.channelSections.channels.bulkUpdate", &params)
+            .await
+    }
+
+    /// `users.prefs.set`: one pref, such as `channel_sort`.
+    pub async fn prefs_set(&self, name: &str, value: &str) -> Result<()> {
+        self.call_ok("users.prefs.set", &[("name", name), ("value", value)])
+            .await
+    }
+}

@@ -8,6 +8,16 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde::{Deserialize, Deserializer};
 use url::Url;
 
+mod sections;
+mod value;
+mod views;
+
+pub use sections::{ChannelSection, SectionKind, SectionsPage};
+pub(crate) use value::{int_at, messages_at, str_at, strs_at, ts_at};
+pub use views::{
+    ActivityEntry, ActivityItem, ActivityKind, ActivityPage, ThreadSummary, ThreadsView,
+};
+
 /// `auth.test`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct AuthTest {
@@ -109,6 +119,18 @@ pub struct Counts {
     pub mpims: Vec<ConversationCounts>,
     #[serde(default, deserialize_with = "nullable")]
     pub ims: Vec<ConversationCounts>,
+    /// Followed threads, sent with `thread_counts_by_channel=true`.
+    #[serde(default, deserialize_with = "nullable")]
+    pub threads: ThreadCounts,
+}
+
+/// `client.counts` `threads`: unread state of followed threads.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+pub struct ThreadCounts {
+    #[serde(default, deserialize_with = "nullable")]
+    pub has_unreads: bool,
+    #[serde(default, deserialize_with = "nullable")]
+    pub mention_count: u32,
 }
 
 impl Counts {

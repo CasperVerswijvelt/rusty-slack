@@ -525,6 +525,7 @@ fn fake(auth: AuthResult) -> Fake {
         }],
         mpims: vec![],
         ims: vec![],
+        threads: Default::default(),
     };
     Fake {
         auth: Arc::new(Mutex::new(auth)),
@@ -1972,6 +1973,7 @@ fn counts_for(id: &str, last_read: Option<&str>) -> Counts {
         }],
         mpims: vec![],
         ims: vec![],
+        threads: Default::default(),
     }
 }
 
@@ -4693,6 +4695,7 @@ fn mark_read_stops_at_loaded_end_after_jump() {
         }],
         mpims: vec![],
         ims: vec![],
+        threads: Default::default(),
     };
     let writes = writes_of(&f);
     let (core, rx) = ready(f);

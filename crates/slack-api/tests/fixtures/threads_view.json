@@ -1,0 +1,54 @@
+{
+  "ok": true,
+  "total_unread_replies": 3,
+  "new_threads_count": 1,
+  "has_more": true,
+  "max_ts": "1700000900.000900",
+  "threads": [
+    {
+      "root_msg": {
+        "type": "message",
+        "user": "U0ALICE",
+        "text": "Release plan for Friday",
+        "ts": "1700000100.000100",
+        "thread_ts": "1700000100.000100",
+        "channel": "C0GENERAL",
+        "last_read": "1700000300.000300",
+        "subscribed": true,
+        "latest_reply": "1700000900.000900",
+        "reply_count": 5
+      },
+      "latest_replies": [
+        {"type": "message", "user": "U0BOB", "text": "Sounds good", "ts": "1700000800.000800", "thread_ts": "1700000100.000100"},
+        {"type": "message", "user": "U0CAROL", "text": "I will be there", "ts": "1700000900.000900", "thread_ts": "1700000100.000100"}
+      ],
+      "unread_replies": [
+        {"type": "message", "user": "U0BOB", "text": "Sounds good", "ts": "1700000800.000800", "thread_ts": "1700000100.000100"},
+        {"type": "message", "user": "U0CAROL", "text": "I will be there", "ts": "1700000900.000900", "thread_ts": "1700000100.000100"},
+        {"text": "no ts, dropped"}
+      ]
+    },
+    {
+      "root_msg": {
+        "type": "message",
+        "user": "U0BOB",
+        "text": "Lunch?",
+        "ts": "1700000200.000200",
+        "thread_ts": "1700000200.000200",
+        "channel": "D0BOB",
+        "last_read": "1700000700.000700",
+        "subscribed": true,
+        "latest_reply": "1700000700.000700",
+        "reply_count": 1
+      },
+      "latest_replies": [
+        {"type": "message", "user": "U0ALICE", "text": "Yes", "ts": "1700000700.000700", "thread_ts": "1700000200.000200"}
+      ],
+      "unread_replies": null
+    },
+    {
+      "root_msg": {"text": "no channel, dropped", "ts": "1700000050.000050"},
+      "latest_replies": []
+    }
+  ]
+}

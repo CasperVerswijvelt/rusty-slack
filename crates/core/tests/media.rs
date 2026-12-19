@@ -83,6 +83,7 @@ impl SlackSource for Fake {
             }],
             mpims: vec![],
             ims: vec![],
+            threads: Default::default(),
         })
     }
     async fn conversation_history(

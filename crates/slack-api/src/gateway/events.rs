@@ -4,7 +4,10 @@
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::types::{Conversation, Message, User, conversation_from_event};
+use crate::types::{
+    Conversation, Message, SectionKind, User, conversation_from_event, int_at, str_at as text_at,
+    strs_at, ts_at,
+};
 
 /// A realtime event the client acts on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +98,36 @@ pub enum Event {
     },
     /// A user's profile changed (`user_change`): the same user object as `users.info`.
     UserChange(User),
+    /// A sidebar section was made or changed (`channel_section_upserted`). A field the
+    /// event leaves out is `None`; `next_id` is also `None` on the tail.
+    SectionUpserted {
+        id: String,
+        name: Option<String>,
+        emoji: Option<String>,
+        kind: Option<SectionKind>,
+        next_id: Option<String>,
+        /// Unix seconds.
+        last_update: Option<i64>,
+    },
+    SectionDeleted {
+        id: String,
+    },
+    /// Channels were added to a section (`channel_sections_channels_upserted`).
+    SectionChannelsUpserted {
+        section: String,
+        channels: Vec<String>,
+    },
+    /// Channels were taken out of a section (`channel_sections_channels_removed`).
+    SectionChannelsRemoved {
+        section: String,
+        channels: Vec<String>,
+    },
+    /// A followed thread's read cursor moved (`thread_marked`).
+    ThreadMarked {
+        channel: String,
+        thread_ts: String,
+        last_read: Option<String>,
+    },
     /// Any other event type.
     Unknown,
 }
@@ -240,6 +273,34 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
             let user = v.get("user")?;
             user.get("name")?.as_str().filter(|n| !n.is_empty())?;
             Event::UserChange(User::deserialize(user).ok()?)
+        }
+        "channel_section_upserted" => Event::SectionUpserted {
+            id: text_at(v, "channel_section_id")?,
+            name: str_at(v, "name"),
+            emoji: str_at(v, "emoji"),
+            kind: text_at(v, "channel_section_type").map(|t| SectionKind::parse(&t)),
+            next_id: text_at(v, "next_channel_section_id"),
+            last_update: int_at(v, "last_update"),
+        },
+        "channel_section_deleted" => Event::SectionDeleted {
+            id: text_at(v, "channel_section_id")?,
+        },
+        kind @ ("channel_sections_channels_upserted" | "channel_sections_channels_removed") => {
+            let (section, channels) =
+                (text_at(v, "channel_section_id")?, strs_at(v, "channel_ids"));
+            if kind == "channel_sections_channels_upserted" {
+                Event::SectionChannelsUpserted { section, channels }
+            } else {
+                Event::SectionChannelsRemoved { section, channels }
+            }
+        }
+        "thread_marked" => {
+            let sub = v.get("subscription")?;
+            Event::ThreadMarked {
+                channel: text_at(sub, "channel")?,
+                thread_ts: text_at(sub, "thread_ts")?,
+                last_read: ts_at(sub, "last_read"),
+            }
         }
         _ => Event::Unknown,
     })

@@ -24,6 +24,9 @@ pub enum Error {
     /// The response body did not have the expected shape.
     #[error("could not decode Slack response: {0}")]
     Decode(#[from] serde_json::Error),
+    /// The source has no such method (a fake or the demo).
+    #[error("not supported by this source")]
+    Unsupported,
 }
 
 impl Error {

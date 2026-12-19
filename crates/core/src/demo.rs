@@ -1341,6 +1341,7 @@ impl SlackSource for DemoSource {
             channels: Vec::new(),
             mpims: Vec::new(),
             ims: Vec::new(),
+            threads: Default::default(),
         };
         for c in self.convs()? {
             let n = ConversationCounts {

@@ -297,7 +297,13 @@ pub(crate) fn handle_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event
             Ok(m.hidden.insert(channel))
         }
         Event::UserChange(user) => on_user_change(ctx, user_record(user)),
-        Event::Unknown => Ok(false),
+        // Sections and thread read state are handled from phase 5 T3b and T5.
+        Event::SectionUpserted { .. }
+        | Event::SectionDeleted { .. }
+        | Event::SectionChannelsUpserted { .. }
+        | Event::SectionChannelsRemoved { .. }
+        | Event::ThreadMarked { .. }
+        | Event::Unknown => Ok(false),
     };
     match r {
         Ok(changed) => changed,

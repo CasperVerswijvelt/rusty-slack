@@ -87,6 +87,7 @@ async fn call(c: &Client, method: &str, params: &[(&str, &str)]) -> Option<Value
                 Error::Slack { code } => format!("slack error {}", error_code(&code)),
                 Error::Http(_) => "http error".to_string(),
                 Error::Decode(_) => "reply is not JSON".to_string(),
+                Error::Unsupported => "unsupported".to_string(),
             };
             println!("error: {class}\n");
             None

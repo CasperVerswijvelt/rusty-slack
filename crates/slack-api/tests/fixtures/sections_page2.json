@@ -1,0 +1,27 @@
+{
+  "ok": true,
+  "channel_sections": [
+    {
+      "channel_section_id": "L0DMS",
+      "name": "",
+      "type": "direct_messages",
+      "emoji": "",
+      "next_channel_section_id": "L0AGENTS",
+      "last_updated": 1700000060,
+      "is_redacted": false,
+      "channel_ids_page": {"channel_ids": ["D0BOB", "G0TRIO"], "count": 2, "cursor": null}
+    },
+    {
+      "channel_section_id": "L0AGENTS",
+      "name": "Agents",
+      "type": "agents",
+      "emoji": null,
+      "next_channel_section_id": null,
+      "last_updated": "1700000070",
+      "is_redacted": false
+    }
+  ],
+  "last_updated": 1700000200,
+  "count": 5,
+  "cursor": ""
+}

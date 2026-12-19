@@ -1,0 +1,63 @@
+{
+  "ok": true,
+  "items": [
+    {
+      "is_unread": true,
+      "feed_ts": "1700000900.000900",
+      "key": "at_user-C0GENERAL-1700000900.000900",
+      "item": {
+        "type": "at_user",
+        "message": {
+          "ts": "1700000900.000900",
+          "channel": "C0GENERAL",
+          "author_user_id": "U0BOB",
+          "thread_ts": "1700000100.000100",
+          "is_broadcast": false
+        }
+      }
+    },
+    {
+      "is_unread": false,
+      "feed_ts": "1700000800.000800",
+      "key": "thread_v2-C0GENERAL-1700000100.000100",
+      "item": {
+        "type": "thread_v2",
+        "bundle_info": {
+          "payload": {
+            "thread_entry": {
+              "channel_id": "C0GENERAL",
+              "thread_ts": "1700000100.000100",
+              "latest_ts": "1700000800.000800",
+              "unread_msg_count": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "is_unread": true,
+      "feed_ts": 1700000700,
+      "key": "message_reaction-C0ALPHA-1700000600.000600-U0CAROL-tada",
+      "item": {
+        "type": "message_reaction",
+        "message": {
+          "ts": "1700000600.000600",
+          "channel": "C0ALPHA",
+          "author_user_id": "U0ALICE"
+        },
+        "reaction": {"user": "U0CAROL", "name": "tada"}
+      }
+    },
+    {
+      "is_unread": false,
+      "feed_ts": "1700000500.000500",
+      "key": "keyword-C0BETA-1700000500.000500",
+      "item": {
+        "type": "keyword",
+        "message": {"ts": "1700000500.000500", "channel": "C0BETA", "author_user_id": "U0BOB"}
+      }
+    },
+    {"feed_ts": "1700000400.000400", "item": {"type": "at_user"}}
+  ],
+  "response_metadata": {"next_cursor": "next-page"}
+}

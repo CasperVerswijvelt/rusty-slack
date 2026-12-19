@@ -57,6 +57,7 @@ fn user_message(e: &SyncError) -> String {
         }
         SyncError::Api(Api::Decode(_)) => "Slack sent a reply this app cannot read.".into(),
         SyncError::Api(Api::InvalidAuth) => "Your session has ended. Sign in again.".into(),
+        SyncError::Api(Api::Unsupported) => "This is not available here.".into(),
         SyncError::Store(_) => "The local cache could not be read or written.".into(),
         SyncError::Unreadable => "Slack sent a conversation list this app cannot read.".into(),
     }
