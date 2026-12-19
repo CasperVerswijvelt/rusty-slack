@@ -1,0 +1,284 @@
+//! The channel browser, join, leave and create channel (phase 5 T12a). Headless, on the main
+//! demo: it has five public channels to join, and `#general` that cannot be left.
+
+mod support;
+use rune::{Key, Mods, Runtime};
+use rusty_slack::ui::State;
+use slack_core::Command;
+use support::{
+    count, demo_runtime_keys, focused_key, has_key, info, press, settle, type_text, wait,
+};
+
+const BOOK_CLUB: &str = "CDEMOBOOK";
+const ANNOUNCEMENTS: &str = "CDEMOANN";
+const GENERAL: &str = "CDEMOGEN";
+const SHIFT_CMD: Mods = Mods {
+    shift: true,
+    ..Mods::CMD
+};
+
+fn ready() -> Runtime<State> {
+    let mut rt = demo_runtime_keys();
+    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    rt
+}
+
+fn open_browser(rt: &mut Runtime<State>) {
+    press(rt, Key::Command('l'), SHIFT_CMD);
+    wait(rt, "the browser rows", |s| {
+        s.view_state()
+            .browser
+            .as_ref()
+            .is_some_and(|b| !b.loading && !b.rows.is_empty())
+    });
+}
+
+fn centre(rt: &Runtime<State>, key: &str) -> (f32, f32) {
+    let r = info(rt, key)
+        .unwrap_or_else(|| panic!("{key} not shown"))
+        .rect;
+    (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
+}
+
+fn right_click(rt: &mut Runtime<State>, key: &str) {
+    let (x, y) = centre(rt, key);
+    rt.pointer_move(x, y);
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    rt.frame(1.0 / 60.0);
+    settle(rt);
+}
+
+#[test]
+fn cmd_shift_l_opens_browser() {
+    let mut rt = ready();
+    assert!(!has_key(&rt, "channel-browser"));
+    press(&mut rt, Key::Command('l'), SHIFT_CMD);
+    assert!(has_key(&rt, "channel-browser"));
+    assert_eq!(focused_key(&rt).as_deref(), Some("browser-input"));
+    assert_eq!(
+        rt.state.sent_commands(),
+        [Command::BrowseChannels { query: "".into() }]
+    );
+    wait(&mut rt, "rows", |s| {
+        s.view_state().browser.as_ref().is_some_and(|b| !b.loading)
+    });
+    assert!(has_key(&rt, &format!("browse-{BOOK_CLUB}")));
+    // A joined channel shows too, with its Leave.
+    assert!(has_key(&rt, &format!("browse-{GENERAL}")));
+}
+
+#[test]
+fn browser_query_sends_browse() {
+    let mut rt = ready();
+    open_browser(&mut rt);
+    type_text(&mut rt, "book");
+    assert_eq!(
+        rt.state.sent_commands().last(),
+        Some(&Command::BrowseChannels {
+            query: "book".into()
+        })
+    );
+    wait(&mut rt, "the match", |s| {
+        s.view_state()
+            .browser
+            .as_ref()
+            .is_some_and(|b| b.rows.len() == 1)
+    });
+    assert!(has_key(&rt, &format!("browse-{BOOK_CLUB}")));
+    assert!(!has_key(&rt, "browse-CDEMOMUS"));
+}
+
+#[test]
+fn browser_enter_joins() {
+    let mut rt = ready();
+    open_browser(&mut rt);
+    type_text(&mut rt, "book");
+    wait(&mut rt, "the match", |s| {
+        s.view_state()
+            .browser
+            .as_ref()
+            .is_some_and(|b| b.rows.len() == 1)
+    });
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(
+        count(
+            &rt,
+            |c| matches!(c, Command::Join { channel } if channel == BOOK_CLUB)
+        ),
+        1
+    );
+    wait(&mut rt, "the joined channel", |s| {
+        s.view_state().selected.as_deref() == Some(BOOK_CLUB) && s.view_state().browser.is_none()
+    });
+    assert!(
+        !has_key(&rt, "channel-browser"),
+        "joining closes the browser"
+    );
+}
+
+#[test]
+fn browser_join_button_and_arrows() {
+    let mut rt = ready();
+    open_browser(&mut rt);
+    // Down moves the selection off the first row; the Join button of a row joins that row.
+    press(&mut rt, Key::Down, Mods::NONE);
+    rt.click(&format!("browse-join-{BOOK_CLUB}"));
+    assert_eq!(
+        count(
+            &rt,
+            |c| matches!(c, Command::Join { channel } if channel == BOOK_CLUB)
+        ),
+        1
+    );
+}
+
+#[test]
+fn browser_esc_closes() {
+    let mut rt = ready();
+    open_browser(&mut rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "channel-browser"));
+    assert_eq!(count(&rt, |c| *c == Command::CloseBrowser), 1);
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+}
+
+#[test]
+fn more_menu_browse_opens_browser() {
+    let mut rt = ready();
+    rt.click("rail-tile-More");
+    rt.frame(1.0 / 60.0);
+    rt.click("more-browse");
+    rt.frame(1.0 / 60.0);
+    assert!(has_key(&rt, "channel-browser"));
+}
+
+#[test]
+fn leave_from_row_menu() {
+    let mut rt = ready();
+    right_click(&mut rt, ANNOUNCEMENTS);
+    rt.click("row-menu-leave");
+    assert_eq!(
+        rt.state.sent_commands(),
+        [Command::Leave {
+            channel: ANNOUNCEMENTS.into()
+        }]
+    );
+    wait(&mut rt, "the row gone", |s| {
+        !s.view_state()
+            .sections
+            .iter()
+            .flat_map(|x| &x.rows)
+            .any(|r| r.id == ANNOUNCEMENTS)
+    });
+    assert!(!has_key(&rt, ANNOUNCEMENTS));
+}
+
+#[test]
+fn leave_from_header_menu() {
+    let mut rt = ready();
+    rt.click(ANNOUNCEMENTS);
+    wait(&mut rt, "open", |s| {
+        s.view_state().selected.as_deref() == Some(ANNOUNCEMENTS)
+    });
+    rt.click("header-name");
+    rt.frame(1.0 / 60.0);
+    rt.click("header-menu-leave");
+    assert_eq!(
+        count(
+            &rt,
+            |c| matches!(c, Command::Leave { channel } if channel == ANNOUNCEMENTS)
+        ),
+        1
+    );
+}
+
+#[test]
+fn leave_general_disabled() {
+    let mut rt = ready();
+    right_click(&mut rt, GENERAL);
+    assert!(has_key(&rt, "row-menu-leave"), "shown, but disabled");
+    rt.click("row-menu-leave");
+    settle(&mut rt);
+    assert_eq!(count(&rt, |c| matches!(c, Command::Leave { .. })), 0);
+}
+
+#[test]
+fn create_channel_flow() {
+    let mut rt = ready();
+    open_browser(&mut rt);
+    rt.click("browser-create");
+    rt.frame(1.0 / 60.0);
+    assert!(has_key(&rt, "form-modal"), "the create form");
+    assert!(!has_key(&rt, "channel-browser"), "the browser made way");
+    assert_eq!(focused_key(&rt).as_deref(), Some("form-input"));
+    // Blank: Create does nothing.
+    rt.click("form-submit");
+    assert_eq!(
+        count(&rt, |c| matches!(c, Command::CreateChannel { .. })),
+        0
+    );
+    type_text(&mut rt, "Plan Budget");
+    assert_eq!(rt.state.form_field_text(), "plan-budget", "normalised live");
+    type_text(&mut rt, " ");
+    assert_eq!(
+        rt.state.form_field_text(),
+        "plan-budget-",
+        "a trailing hyphen stays"
+    );
+    rt.click("form-toggle");
+    rt.click("form-submit");
+    assert_eq!(
+        rt.state.sent_commands().last(),
+        Some(&Command::CreateChannel {
+            name: "plan-budget-".into(),
+            private: true
+        })
+    );
+    wait(&mut rt, "the new channel", |s| {
+        s.view_state().create_channel.is_none()
+            && s.view_state()
+                .sections
+                .iter()
+                .flat_map(|x| &x.rows)
+                .any(|r| r.name == "plan-budget" && Some(&r.id) == s.view_state().selected.as_ref())
+    });
+    assert!(!has_key(&rt, "form-modal"), "success closes the form");
+}
+
+#[test]
+fn create_channel_error_shows() {
+    let mut rt = ready();
+    rt.click("add-channels");
+    rt.frame(1.0 / 60.0);
+    rt.click("add-channels-create");
+    rt.frame(1.0 / 60.0);
+    type_text(&mut rt, "general");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "the refusal", |s| {
+        s.view_state()
+            .create_channel
+            .as_ref()
+            .is_some_and(|c| c.error.is_some() && !c.busy)
+    });
+    assert!(has_key(&rt, "form-error"));
+    assert!(has_key(&rt, "form-modal"), "the form stays open");
+    // Esc closes it and clears core's state.
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "form-modal"));
+    assert_eq!(count(&rt, |c| *c == Command::CloseCreateChannel), 1);
+}
+
+#[test]
+fn add_channels_row_menu() {
+    let mut rt = ready();
+    rt.click("add-channels");
+    rt.frame(1.0 / 60.0);
+    assert!(has_key(&rt, "add-channels-create"));
+    assert!(has_key(&rt, "add-channels-browse"));
+    rt.click("add-channels-browse");
+    rt.frame(1.0 / 60.0);
+    assert!(has_key(&rt, "channel-browser"));
+}

@@ -154,6 +154,6 @@ Tick here, in the task's last commit.
 - [x] T10 App: DMs, Activity views
 - [x] T10b App + core: DMs and Activity lists in the sidebar column (D21). Model: opus
 - [x] T11 App: Later, Files, More menu, save and remind
-- [ ] T12a App: channel browser, join, leave, create
+- [x] T12a App: channel browser, join, leave, create
 - [ ] T12b App: new message (Cmd+N)
 - [ ] T13 App: read-state keys, docs, live check

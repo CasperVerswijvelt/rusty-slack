@@ -16,7 +16,9 @@ use rune::{
     Color, El, GrowthSpec, Key, KeyEvent, Mods, ScrollPos, ScrollSpec, Spring, TextStyle, Tx,
     auto_grow, col, edit_access_opt, el, icon, row, spacer, text, text_input,
 };
-use slack_core::{Command, MessageRow, SendState, Status, ViewState, initial, reply_label};
+use slack_core::{
+    ChannelKind, Command, MessageRow, SendState, Status, ViewState, initial, reply_label,
+};
 use std::borrow::Cow;
 use std::time::Duration;
 
@@ -59,11 +61,7 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
                             avatar::dot(&format!("header-{id}"), p, d, t)
                         }),
                 )
-                .child(
-                    text(v.channel_title.clone())
-                        .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))
-                        .color(t.text_strong),
-                ),
+                .child(header_name(v, t)),
         )
         .child(el().w_full().h(HAIRLINE).fill(t.divider));
     let banner = match &v.status {
@@ -134,6 +132,39 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
     );
     let anchor = composer.is_some().then_some("composer");
     c.children(composer).child(super::toast::slot(s, t, anchor))
+}
+
+/// The conversation's name. A channel's is a button that opens its menu (Leave channel).
+fn header_name(v: &ViewState, t: &Theme) -> El {
+    let title = text(v.channel_title.clone())
+        .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))
+        .color(t.text_strong);
+    let channel = v
+        .selected
+        .as_deref()
+        .and_then(|id| v.sections.iter().flat_map(|s| &s.rows).find(|r| r.id == id))
+        .filter(|r| matches!(r.kind, ChannelKind::Channel | ChannelKind::PrivateChannel));
+    let Some(channel) = channel else {
+        return title;
+    };
+    let id = channel.id.clone();
+    let pad = z(5.0);
+    clickable(
+        row()
+            .key("header-name")
+            .role("button")
+            .label("Channel options")
+            .gap(z(4.0))
+            .px(pad)
+            .py(z(3.0))
+            .ml(-pad)
+            .radius(MODAL_BUTTON_RADIUS)
+            .center_y()
+            .child(title)
+            .child(icon(&icons::CHEVRON_DOWN, z(10.0)).color(t.text_strong)),
+        t.hover_pane,
+        Some(move |s: &mut State| s.open_channel_menu(&id)),
+    )
 }
 
 /// A banner's button: its label and what it does.

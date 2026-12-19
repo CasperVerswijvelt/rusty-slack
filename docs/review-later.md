@@ -202,6 +202,17 @@ Taken while Casper was away, one heading per task of the backlog phase.
 - Phase 5 · OpenDm opens a shown DM or group DM with the same people without calling Slack; more than 8 people shows a toast · alt: always `conversations.open` · cost: none.
 - Phase 5 · A new group DM runs a sync first (the reply has only the id); one still missing after it is added from the picked people · alt: add it at once · cost: one sync per new group DM.
 
+### Channel browser, leave, create (T12a)
+
+- Phase 5 · The browser modal is derived, not measured (640 wide, 380 tall list, 56 tall rows, plain points like the quick switcher); a row shows `# name`, a "Joined" check, "N members · topic", and a Join or Leave button on hover and on the keyboard selection; a row press joins (a joined channel opens) · alt: View without joining (out in D14) · cost: none.
+- Phase 5 · Leaving from the browser keeps it open (the row flips to Join); leaving from the sidebar menu or the header name menu has no confirm, also for a private channel (it needs an invite to return) · alt: a confirm modal for private channels · cost: one modal.
+- Phase 5 · `#general` is told apart by its name (`ChannelRow::can_leave`), not Slack's `is_general` flag, which the API types do not carry; its Leave channel shows disabled · alt: parse `is_general` through the store · cost: a schema bump.
+- Phase 5 · The channel name in the header opens a one-item menu (Leave channel) for channels only; DMs keep a plain title · alt: Slack's channel details dialog · cost: a large dialog.
+- Phase 5 · The create form shows the name as Slack takes it while typing (`live_channel_name`, core): "Plan " gives "plan-", so a name can be typed word by word; the final trailing hyphen is trimmed by core · alt: normalise on submit only · cost: none.
+- Phase 5 · The create form follows core's `create_channel` state; it closes when that state clears after a publish that showed it, or when the open conversation changed (the created channel opens; views are coalesced, so the busy state may never be seen) · alt: a created-channel event from core · cost: one command or field.
+- Phase 5 · The Create channel button of the browser closes the browser first (core `CloseBrowser`), then opens the form; Esc in the form sends `CloseCreateChannel` · alt: stack the form over the browser · cost: nested modal focus.
+- Phase 5 · "Add channels" is the last row of the Channels section, hidden while the section is collapsed, with Slack's "+" at x 85 and text at x 101.5 · alt: always visible · cost: none.
+
 ### Unreads and Threads views, Home (T9)
 
 - Phase 5 · A mark all read empties the Unreads view at once (core drops groups whose conversation is no longer unread) and Undo brings them back with the messages already loaded · alt: leave the groups until the view opens again · cost: a read-state filter in `unread_rows`.

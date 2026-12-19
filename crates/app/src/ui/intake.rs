@@ -24,6 +24,8 @@ impl State {
             self.jump = None;
             self.prefs = None;
             self.form = None;
+            self.creating = None;
+            self.browser = None;
         }
         if view.selected != self.view.selected {
             // An edit, menu or confirm belongs to the conversation it was opened in.
@@ -56,6 +58,8 @@ impl State {
         self.drop_stale(&view);
         self.flash_view_taken(&view);
         self.view = view;
+        self.track_browser();
+        self.track_create();
         self.report_read();
         self.load_older_if_needed();
         self.search_view_taken();

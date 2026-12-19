@@ -99,6 +99,18 @@ pub fn normalize_channel_name(name: &str) -> String {
     out.trim_end_matches('-').to_string()
 }
 
+/// `raw` as the create field shows it while typing: [`normalize_channel_name`], but a trailing
+/// separator stays as one `-`, so "plan " goes on as "plan-" and not "plan".
+pub fn live_channel_name(raw: &str) -> String {
+    let mut name = normalize_channel_name(&format!("{raw}x"));
+    if name.chars().count() < CHANNEL_NAME_MAX {
+        name.pop();
+        name
+    } else {
+        normalize_channel_name(raw)
+    }
+}
+
 /// Whether Slack would take `name` as it is.
 pub fn validate_channel_name(name: &str) -> Result<(), NameError> {
     if name.is_empty() {
@@ -253,6 +265,18 @@ mod tests {
         // Cut at 80, then no trailing `-`.
         assert_eq!(normalize_channel_name(&long), "x".repeat(79));
         assert_eq!(normalize_channel_name(&"ab".repeat(50)).chars().count(), 80);
+    }
+
+    #[test]
+    fn live_channel_name_keeps_a_trailing_separator() {
+        assert_eq!(live_channel_name("Plan "), "plan-");
+        assert_eq!(live_channel_name("Plan Budget"), "plan-budget");
+        assert_eq!(live_channel_name("plan-"), "plan-");
+        assert_eq!(live_channel_name("plan  "), "plan-");
+        assert_eq!(live_channel_name(" "), "");
+        assert_eq!(live_channel_name("--"), "");
+        assert_eq!(live_channel_name(""), "");
+        assert_eq!(live_channel_name(&"a".repeat(90)).chars().count(), 80);
     }
 
     #[test]

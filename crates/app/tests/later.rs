@@ -232,8 +232,7 @@ fn ctrl_0_opens_more_menu() {
     for k in ["more-unreads", "more-threads", "more-browse", "more-files"] {
         assert!(has_key(&rt, k), "{k}");
     }
-    // Browse channels waits for its view.
-    assert!(info(&rt, "more-browse").unwrap().disabled);
+    assert!(!info(&rt, "more-browse").unwrap().disabled);
     assert!(!info(&rt, "more-files").unwrap().disabled);
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);

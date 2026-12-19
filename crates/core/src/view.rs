@@ -52,6 +52,14 @@ impl ChannelRow {
             _ => initial(&self.name),
         }
     }
+
+    /// Leave channel is offered: a channel (not a DM) other than #general, which Slack refuses.
+    pub fn can_leave(&self) -> bool {
+        matches!(
+            self.kind,
+            ChannelKind::Channel | ChannelKind::PrivateChannel
+        ) && self.name != "general"
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -583,6 +591,32 @@ mod tests {
         assert_eq!(r.tile_label(), "3");
         r.kind = ChannelKind::Im;
         assert_eq!(r.tile_label(), "A");
+    }
+
+    #[test]
+    fn can_leave_channels_but_not_general_or_dms() {
+        let mut r = ChannelRow {
+            id: "C1".into(),
+            name: "random".into(),
+            kind: ChannelKind::Channel,
+            unread: false,
+            mentions: 0,
+            avatar: None,
+            has_draft: false,
+            member_count: 0,
+            muted: false,
+            presence: None,
+            collapsed_hidden: false,
+            starred: false,
+        };
+        assert!(r.can_leave());
+        r.kind = ChannelKind::PrivateChannel;
+        assert!(r.can_leave());
+        r.kind = ChannelKind::Im;
+        assert!(!r.can_leave());
+        r.kind = ChannelKind::Channel;
+        r.name = "general".into();
+        assert!(!r.can_leave());
     }
 
     #[test]

@@ -102,6 +102,7 @@ fn main_window(s: &State, t: &Theme, dark: bool) -> El {
             .chain(workspace_menu::popover(s, t))
             .chain(search::dropdown(s, t))
             .chain(quick_switcher::modal(s, t))
+            .chain(channel_browser::view(s, t))
             .chain(prefs::modal(s, t, dark)),
     )
     .on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))

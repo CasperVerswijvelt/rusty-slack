@@ -142,13 +142,13 @@ pub(super) fn view(
 
 impl State {
     /// The More menu beside the rail's More item (Ctrl+0): the views that have no item of their
-    /// own. Browse channels waits for its view.
+    /// own.
     pub(super) fn open_more_menu(&mut self) {
         let open = |kind: ViewKind| move |s: &mut State, _: &mut Tx| s.open_view(kind);
         let items = vec![
             Item::new("more-unreads", "Unread messages").on(open(ViewKind::Unreads)),
             Item::new("more-threads", "Threads").on(open(ViewKind::Threads)),
-            Item::new("more-browse", "Browse channels"),
+            Item::new("more-browse", "Browse channels").on(|s, tx| s.open_browser(tx)),
             Item::new("more-files", "Files").on(open(ViewKind::Files)),
         ];
         let anchor = Anchor::Element {

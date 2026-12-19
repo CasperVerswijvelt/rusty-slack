@@ -23,6 +23,7 @@ use std::sync::Arc;
 pub(super) const INPUT_KEY: &str = "form-input";
 
 /// What the form shows.
+#[derive(Default)]
 pub(super) struct Spec {
     pub title: String,
     pub label: String,
@@ -30,8 +31,12 @@ pub(super) struct Spec {
     pub primary: String,
     /// The label of the toggle row, when the form has one.
     pub toggle: Option<String>,
+    /// A line under the toggle.
+    pub toggle_note: Option<String>,
     /// The field's text on open.
     pub initial: String,
+    /// Rewrites the text as it is typed (a channel name shows as Slack will take it).
+    pub live: Option<fn(&str) -> String>,
 }
 
 /// What submit does: gets the trimmed text and the toggle.
@@ -77,13 +82,16 @@ impl State {
 
     /// Closes the form; the focus goes back to the composer it came from.
     pub(super) fn close_form(&mut self) {
+        // A create form closed by the person tells core to forget its last refusal.
+        if self.creating.take().is_some() {
+            self.command(slack_core::Command::CloseCreateChannel);
+        }
         if let Some(f) = self.form.take() {
             self.focus_composer(f.from);
         }
     }
 
     /// The line under the field (`None` clears it).
-    #[allow(dead_code)] // Callers arrive with T8b.
     pub(super) fn set_form_error(&mut self, error: Option<String>) {
         if let Some(f) = &mut self.form {
             f.error = error;
@@ -91,10 +99,22 @@ impl State {
     }
 
     /// While busy the primary button is disabled.
-    #[allow(dead_code)] // Callers arrive with T8b.
     pub(super) fn set_form_busy(&mut self, busy: bool) {
         if let Some(f) = &mut self.form {
             f.busy = busy;
+        }
+    }
+
+    /// The field was edited: a `live` rewrite replaces the text, the caret at its end.
+    fn form_input_changed(&mut self) {
+        let Some(f) = &mut self.form else {
+            return;
+        };
+        if let Some(next) = f.spec.live.map(|live| live(&f.field.text))
+            && next != f.field.text
+        {
+            f.field.replace_text(next);
+            f.field.set_caret(f.field.text.len());
         }
     }
 
@@ -151,6 +171,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.form.as_mut().map(|f| &mut f.field)
         }))
+        .on_input_change(|s: &mut State, _: &mut Tx| s.form_input_changed())
         .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
             if ev.key == Key::Escape && ev.mods == Mods::NONE {
                 s.close_form();
@@ -185,6 +206,15 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     }
     if let Some(label) = &f.spec.toggle {
         body = body.child(toggle_row(label, f.on, t));
+    }
+    if let Some(note) = &f.spec.toggle_note {
+        body = body.child(
+            text(note.clone())
+                .key("form-toggle-note")
+                .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                .color(t.text_secondary)
+                .pl(z(14.0) + CHECKBOX_GAP),
+        );
     }
     let primary = f
         .can_submit()
@@ -290,7 +320,7 @@ impl State {
             placeholder: "e.g. plan-budget".into(),
             primary: "Create".into(),
             toggle: toggle.then(|| "Make private".to_string()),
-            initial: String::new(),
+            ..Spec::default()
         };
         let submit: Submit = Arc::new(move |s, _, text, on| {
             let id = if on { format!("{text}+on") } else { text };

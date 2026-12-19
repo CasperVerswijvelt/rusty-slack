@@ -8,6 +8,8 @@ use rusty_slack::ui::{self, State};
 use slack_core::{DemoWorkspace, SendState, Source};
 use support::step;
 
+#[path = "scenes/channels.rs"]
+mod channels;
 mod support;
 
 type Scene = fn(&mut Runtime<State>);
@@ -91,6 +93,11 @@ const SCENES: &[(&str, Scene)] = &[
     ("rail-more-menu", rail_more_menu),
     ("message-saved", message_saved),
     ("remind-menu", remind_menu),
+    ("browser", channels::browser),
+    ("browser-search", channels::browser_search),
+    ("create-channel", channels::create_channel),
+    ("create-channel-error", channels::create_channel_error),
+    ("sidebar-add-channels-menu", channels::add_channels_menu),
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
@@ -167,6 +174,11 @@ const WHOLE_WINDOW: &[&str] = &[
     "rail-more-menu",
     "message-saved",
     "remind-menu",
+    "browser",
+    "browser-search",
+    "create-channel",
+    "create-channel-error",
+    "sidebar-add-channels-menu",
 ];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {

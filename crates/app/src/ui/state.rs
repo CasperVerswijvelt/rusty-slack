@@ -39,6 +39,10 @@ pub struct WsUi {
     pub(super) menu: Option<menu::Menu>,
     /// The open form modal: one text field, an optional toggle.
     pub(super) form: Option<form_modal::Form>,
+    /// Set while the open form is the create channel one.
+    pub(super) creating: Option<channel_browser::CreateWatch>,
+    /// The channel browser, while open.
+    pub(super) browser: Option<channel_browser::BrowserUi>,
     /// The message the delete confirm asks about: `(list, channel, ts)`.
     pub(super) confirm_delete: Option<(Pane, String, String)>,
     /// The section the delete-section confirm asks about.
@@ -82,6 +86,8 @@ impl WsUi {
             picker: None,
             menu: None,
             form: None,
+            creating: None,
+            browser: None,
             confirm_delete: None,
             confirm_section: None,
             // Closed until a thread opens. Dragging stops at the limits; the edge snaps to the

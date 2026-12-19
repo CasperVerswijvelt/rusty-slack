@@ -6,10 +6,31 @@ use super::{
     State, form_modal,
     menu::{Anchor, Item, Menu},
     modal,
+    theme::z,
 };
 use rune::Tx;
-use slack_core::{ChannelKind, Command, SectionKind, Sort};
+use rune_kit::Placement;
+use slack_core::{ChannelKind, ChannelRow, Command, SectionKind, Sort};
 use std::sync::Arc;
+
+/// "Leave channel" for a channel row (danger). `#general` shows it disabled: Slack refuses it.
+/// `None` for a DM, which is closed, not left.
+pub(super) fn leave_item(key: &str, row: &ChannelRow) -> Option<Item> {
+    if !matches!(row.kind, ChannelKind::Channel | ChannelKind::PrivateChannel) {
+        return None;
+    }
+    let item = Item::new(key, "Leave channel").danger();
+    Some(if row.can_leave() {
+        let channel = row.id.clone();
+        item.on(move |s, _| {
+            s.command(Command::Leave {
+                channel: channel.clone(),
+            })
+        })
+    } else {
+        item
+    })
+}
 
 impl State {
     /// A click on a section header: collapses it, or expands it when it is collapsed.
@@ -92,7 +113,30 @@ impl State {
         }
         items.push(star);
         items.push(mv);
+        if let Some(leave) = leave_item("row-menu-leave", row) {
+            items.push(Item::separator());
+            items.push(leave);
+        }
         self.open_menu(Menu::new("row-menu", Anchor::Point(at.0, at.1), items).target(id));
+    }
+
+    /// The channel name in the header: a menu with Leave channel.
+    pub(super) fn open_channel_menu(&mut self, id: &str) {
+        let view = self.view.clone();
+        let row = view
+            .sections
+            .iter()
+            .flat_map(|s| &s.rows)
+            .find(|r| r.id == id);
+        let Some(leave) = row.and_then(|r| leave_item("header-menu-leave", r)) else {
+            return;
+        };
+        let anchor = Anchor::Element {
+            key: "header-name".into(),
+            placement: Placement::BottomStart,
+            gap: z(4.0),
+        };
+        self.open_menu(Menu::new("header-menu", anchor, vec![leave]));
     }
 
     /// Right-click on a section header: Rename and Delete (custom sections), Create new
@@ -159,7 +203,7 @@ impl State {
             placeholder: "e.g. Projects".into(),
             primary: "Create".into(),
             toggle: None,
-            initial: String::new(),
+            ..form_modal::Spec::default()
         };
         let submit: form_modal::Submit = Arc::new(move |s, _, name, _| {
             s.command(Command::CreateSection {
@@ -180,6 +224,7 @@ impl State {
             primary: "Save".into(),
             toggle: None,
             initial: name.to_string(),
+            ..form_modal::Spec::default()
         };
         let id = id.to_string();
         let submit: form_modal::Submit = Arc::new(move |s, _, name, _| {

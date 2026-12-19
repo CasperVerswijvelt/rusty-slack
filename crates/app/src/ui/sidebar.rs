@@ -3,6 +3,7 @@
 
 use super::{
     State, avatar,
+    channel_browser::ADD_CHANNELS_KEY,
     clickable::{DISABLED, clickable},
     icons,
     motion::Motion,
@@ -254,8 +255,48 @@ fn section(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &Theme) -
                         .iter()
                         .filter(|r| !r.collapsed_hidden)
                         .map(|r| channel_row(s, r, selected == Some(r.id.as_str()), t)),
+                )
+                // Slack ends the Channels section with its "Add channels" row.
+                .children(
+                    (sec.kind == SectionKind::Channels && !sec.collapsed)
+                        .then(|| add_channels_row(s, t)),
                 ),
         )
+}
+
+/// "+ Add channels": opens the menu with Create a new channel and Browse channels.
+fn add_channels_row(s: &State, t: &Theme) -> El {
+    let mut line = row()
+        .key(ADD_CHANNELS_KEY)
+        .role("button")
+        .label("Add channels")
+        .w_full()
+        .h(SIDEBAR_ROW_H)
+        .center_y()
+        .pl(CHANNEL_TEXT_INSET - GLYPH_W)
+        .pr(z(8.0))
+        .radius(SIDEBAR_ROW_RADIUS)
+        .child(
+            row()
+                .w(GLYPH_W)
+                .center_y()
+                .pl(z(1.5))
+                .child(icon(&icons::PLUS, z(11.0)).color(t.sidebar_text)),
+        )
+        .child(
+            text("Add channels")
+                .font(TextStyle::new(SIDEBAR_FONT, 400.0))
+                .color(t.sidebar_text)
+                .truncate(),
+        );
+    if s.menu_target() == Some(ADD_CHANNELS_KEY) {
+        line = line.fill(t.hover_sidebar);
+    }
+    clickable(
+        line,
+        t.hover_sidebar,
+        Some(|s: &mut State| s.open_add_channels_menu()),
+    )
 }
 
 /// Chevron and title. Click collapses or expands, Option-click does it for every section,

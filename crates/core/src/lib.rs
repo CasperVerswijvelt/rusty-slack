@@ -48,7 +48,7 @@ mod workspaces;
 pub use activity::{ActivityItem, ActivityKind, ActivityList, Headline};
 pub use channels::{
     Browser, BrowserRow, CHANNEL_NAME_MAX, CreateChannelState, NameError, PEOPLE_LIMIT, PersonRow,
-    normalize_channel_name, validate_channel_name,
+    live_channel_name, normalize_channel_name, validate_channel_name,
 };
 pub use compose::{
     EmojiGroup, edit_changed, edit_text, emoji_groups, encode_outgoing, search_emoji,
