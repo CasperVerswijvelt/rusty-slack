@@ -3,6 +3,7 @@
 use rune::{App, AppSpec};
 use rusty_slack::{notify, startup, system_tz, ui};
 use slack_auth::KeychainStore;
+use slack_core::UpdateChecker;
 
 fn main() {
     let mode = match startup::run_mode(
@@ -41,6 +42,9 @@ fn main() {
             state.open_channel(&id);
         }
         state.set_notifier(notifier);
+        if !demo && std::env::var_os("RUSTY_SLACK_NO_UPDATE_CHECK").is_none() {
+            state.set_update_checker(UpdateChecker::github(env!("CARGO_PKG_VERSION")));
+        }
         state
     })
     .on_visibility(ui::on_visibility)

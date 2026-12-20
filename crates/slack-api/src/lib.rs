@@ -13,6 +13,7 @@ mod client;
 mod error;
 mod gateway;
 mod methods;
+mod releases;
 mod types;
 
 pub use client::{Client, Media, Session, is_html, is_media_host};
@@ -23,6 +24,7 @@ pub use gateway::{
     Event, Gateway, GatewayConfig, GatewayEvent, GatewaySender, OutFrame, Presence, connect,
 };
 pub use methods::EdgeFilter;
+pub use releases::{Release, Releases};
 pub use types::{
     ActivityEntry, ActivityItem, ActivityKind, ActivityPage, Attachment, AttachmentField, AuthTest,
     Block, BlockImage, BlockText, Bookmark, BroadcastRange, ChannelInfo, ChannelSection,

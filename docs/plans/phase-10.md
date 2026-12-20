@@ -44,7 +44,7 @@ Small fixes in code a task already touches are in scope. Unrelated or large find
 - Started only from `crates/app/src/main.rs` (`app.init`) with a real account, never from `State::launch`, so app tests stay offline. Off in demo and when `RUSTY_SLACK_NO_UPDATE_CHECK` is set. T3 adds the start call in `main.rs` and an `Option<UpdateChecker>` on `ui::State`, nothing else in app (T6 draws it).
 - Decisions log: one line for the daily anonymous GitHub check (D2).
 - Tests: `slack-api/tests/releases.rs` with wiremock: `latest_release_parses_tag_and_url`, `latest_release_404_is_none`, `latest_release_bad_json_is_error`. `core/tests/update.rs`: `newer_compares_numeric_semver` (0.1.10 > 0.1.9, v-prefix, equal is not newer, malformed is not newer), `checker_publishes_notice_for_newer_release`, `checker_rechecks_after_a_day` (paused tokio time), `checker_drops_non_github_url`, `dismiss_hides_that_version_only`.
-- [ ] done
+- [x] done
 
 ### T4 Core fixes #62, #63, #64. Model: opus. `crates/core` only. After T1
 - #62: `remember` (`crates/core/src/sync/scheduled.rs:252`) also stores top-level scheduled messages, with `""` as `thread_ts` (no schema change). `find` maps `""` to top level and a missing row to unknown. Edit, reschedule and send-now of an unknown one refuse with a toast ("Edit this scheduled message in Slack") and never post top level; edit refuses before `edit_reached(Saving)` (or sets `EditOutcome::Failed`) so the editor never sticks on Saving.

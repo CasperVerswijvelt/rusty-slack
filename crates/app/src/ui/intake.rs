@@ -196,6 +196,11 @@ impl State {
         self.notifier = notifier;
     }
 
+    /// Starts the daily release check. Only the real app calls this, never `launch`.
+    pub fn set_update_checker(&mut self, checker: UpdateChecker) {
+        self.updates = Some(checker);
+    }
+
     /// A notification was clicked: open its conversation, and its thread when it has one. The
     /// caller brings the window forward.
     pub fn notification_clicked(&mut self, channel: &str, thread_ts: Option<&str>) {

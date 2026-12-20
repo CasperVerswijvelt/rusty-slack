@@ -44,6 +44,7 @@ mod sync;
 mod theme;
 mod typing;
 mod tz;
+mod update;
 mod uploads;
 mod user_refresh;
 mod view;
@@ -122,6 +123,7 @@ pub use sync::{Command, Core, ForwardTarget, RailBadge, Status, Toast, ViewState
 pub use theme::{CUSTOM_SWATCHES, PRESETS, Palette, effective_theme, palette};
 pub use typing::TypingEntry;
 pub use tz::{system_tz, tz_from};
+pub use update::{Fetch, UpdateChecker, UpdateNotice, newer};
 pub use uploads::{
     ComposerRestore, MAX_FILE_BYTES, MAX_FILES, PendingFileRow, PendingStrip, merge_restore,
     merge_restore_doc,

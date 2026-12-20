@@ -67,7 +67,7 @@ use rune_kit::shell::{PaneState, SplitView};
 use slack_auth::{SessionStore, data_dir};
 use slack_core::{
     Command, Core, Doc, MediaKey, MediaState, MessageRow, RailPolicy, SendState, Settings, Source,
-    Status, ThreadView, ViewState, composer_key, rail_policy, signed_in_count,
+    Status, ThreadView, UpdateChecker, ViewState, composer_key, rail_policy, signed_in_count,
 };
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

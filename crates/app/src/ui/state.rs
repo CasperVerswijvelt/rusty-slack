@@ -239,6 +239,8 @@ pub struct State {
     pub(super) notifier: Arc<dyn Notifier>,
     /// The time zone Remind me times are made in.
     pub(super) tz: chrono_tz::Tz,
+    /// The daily release check: `None` in the demo, tests and with the check off.
+    pub(super) updates: Option<UpdateChecker>,
 }
 
 impl Deref for State {
@@ -327,6 +329,7 @@ impl State {
             strip_hidden: false,
             notifier: Arc::new(NoopNotifier),
             tz,
+            updates: None,
         };
         if let Some(source) = source {
             s.start_core(source, tz, downloads);
