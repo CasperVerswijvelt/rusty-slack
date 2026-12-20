@@ -224,3 +224,66 @@ fn pinned_rows_have_dividers() {
         assert!(line[2] >= r[2] - 0.5, "{line:?} {r:?}");
     }
 }
+
+/// Adds `n` bookmarks through the form, one at a time.
+fn add_bookmarks(rt: &mut Runtime<State>, n: usize) {
+    for i in 0..n {
+        let want = rt.state.view_state().bookmarks.len() + 1;
+        open_form(rt);
+        type_text(rt, &format!("https://example.com/extra-{i}"));
+        rt.click("form-input-2");
+        type_text(rt, &format!("Extra {i}"));
+        rt.click("form-submit");
+        wait(rt, "the bookmark", |s| {
+            s.view_state().bookmarks.len() == want
+        });
+        assert!(!has_key(rt, "form-modal"));
+    }
+}
+
+#[test]
+fn narrow_bar_hides_chips_behind_more() {
+    let mut rt = open_general();
+    // All fit: no More chip.
+    assert!(!has_key(&rt, "bookmark-more"));
+    add_bookmarks(&mut rt, 17);
+    let all = rt.state.view_state().bookmarks.clone();
+    assert_eq!(all.len(), 20);
+    assert!(has_key(&rt, "bookmark-more"), "the More chip shows");
+    let hidden: Vec<_> = all
+        .iter()
+        .filter(|b| !has_key(&rt, &format!("bookmark-{}", b.id)))
+        .collect();
+    assert!(!hidden.is_empty() && hidden.len() < 20);
+    // The hidden ones are the tail: chips and menu split the list in order.
+    assert_eq!(hidden[0].id, all[20 - hidden.len()].id);
+    let bar = info(&rt, "bookmarks-bar").unwrap().rect;
+    let add = info(&rt, "bookmark-add").unwrap().rect;
+    assert!(
+        add[0] + add[2] <= bar[0] + bar[2] + 0.5,
+        "the add chip is reachable"
+    );
+
+    rt.click("bookmark-more");
+    for b in all.iter() {
+        let listed = has_key(&rt, &format!("bookmark-more-{}", b.id));
+        assert_eq!(listed, hidden.iter().any(|h| h.id == b.id), "{}", b.title);
+    }
+    // Keys: Down highlights the first, Enter opens it.
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.take_url_requests(), [hidden[0].link.clone().unwrap()]);
+    assert!(!has_key(&rt, "bookmark-more-menu"));
+
+    // Clicking a listed item opens it as its chip would.
+    rt.click("bookmark-more");
+    let last = hidden[1];
+    rt.click(&format!("bookmark-more-{}", last.id));
+    assert_eq!(rt.take_url_requests(), [last.link.clone().unwrap()]);
+
+    // A wider pane shows them all again.
+    rt.set_viewport((5000.0, 800.0), 1.0);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "bookmark-more"));
+    assert!(has_key(&rt, &format!("bookmark-{}", last.id)));
+}

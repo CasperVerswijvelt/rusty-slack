@@ -122,6 +122,8 @@ pub struct WsUi {
     pub(super) add_people: Option<add_people::AddPeople>,
     /// The add-bookmark form waits for core's answer: the `bookmark_add.seq` it was sent after.
     pub(super) bookmark_wait: Option<u64>,
+    /// Measured chip widths of the bookmarks bar, for its "More" split.
+    pub(super) bookmark_bar: bookmarks::Measured,
 }
 
 impl WsUi {
@@ -179,6 +181,7 @@ impl WsUi {
             member_search: TextEdit::default(),
             add_people: None,
             bookmark_wait: None,
+            bookmark_bar: bookmarks::Measured::default(),
         }
     }
 }

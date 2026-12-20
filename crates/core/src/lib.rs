@@ -53,7 +53,7 @@ mod window;
 mod workspaces;
 
 pub use activity::{ActivityItem, ActivityKind, ActivityList, Headline};
-pub use bookmarks::{BookmarkAdd, BookmarkIcon, BookmarkRow};
+pub use bookmarks::{BookmarkAdd, BookmarkIcon, BookmarkRow, split_visible};
 pub use channels::{
     ADD_PEOPLE_LIMIT, AddPersonRow, Browser, BrowserRow, CHANNEL_NAME_MAX, CreateChannelState,
     NameError, PEOPLE_LIMIT, PersonRow, live_channel_name, normalize_channel_name,

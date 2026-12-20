@@ -257,6 +257,13 @@ impl State {
         self.menu = Some(menu);
     }
 
+    /// Closes the open menu when its surface key is `key`.
+    pub(super) fn close_menu_keyed(&mut self, key: &str) {
+        if self.menu.as_ref().is_some_and(|m| m.key == key) {
+            self.menu = None;
+        }
+    }
+
     /// The sidebar row or section the open menu is about.
     pub(super) fn menu_target(&self) -> Option<&str> {
         self.menu.as_ref()?.target.as_deref()

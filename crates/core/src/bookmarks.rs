@@ -201,3 +201,49 @@ impl Bookmarks {
         }
     }
 }
+
+/// How many chips of `widths` (each with its trailing gap) show in `avail`. All of them when they
+/// fit; else as many as fit beside the "More" chip of width `more_w`.
+pub fn split_visible(widths: &[f32], avail: f32, more_w: f32) -> usize {
+    if widths.iter().sum::<f32>() <= avail {
+        return widths.len();
+    }
+    let room = avail - more_w;
+    let mut used = 0.0;
+    widths
+        .iter()
+        .take_while(|w| {
+            used += **w;
+            used <= room
+        })
+        .count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split_visible;
+
+    #[test]
+    fn all_fit_shows_all() {
+        assert_eq!(split_visible(&[40.0, 50.0], 100.0, 30.0), 2);
+        assert_eq!(split_visible(&[], 0.0, 30.0), 0);
+    }
+
+    #[test]
+    fn exact_fit_shows_all_without_more() {
+        assert_eq!(split_visible(&[40.0, 60.0], 100.0, 30.0), 2);
+    }
+
+    #[test]
+    fn none_fit() {
+        assert_eq!(split_visible(&[80.0, 50.0], 100.0, 30.0), 0);
+        assert_eq!(split_visible(&[200.0], 100.0, 30.0), 0);
+    }
+
+    #[test]
+    fn one_too_many_reserves_more() {
+        // 40+40+40 > 100; with More (30) only 70 is left: two chips would be 80.
+        assert_eq!(split_visible(&[40.0, 40.0, 40.0], 100.0, 30.0), 1);
+        assert_eq!(split_visible(&[30.0, 30.0, 50.0], 100.0, 30.0), 2);
+    }
+}
