@@ -216,6 +216,37 @@ fn edit_field_loads_rich_message() {
 }
 
 #[test]
+fn edit_keeps_list_border() {
+    let list = |item: &str| DocBlock::List {
+        ordered: false,
+        indent: 0,
+        offset: 0,
+        border: true,
+        items: vec![vec![text(item, Style::default())]],
+    };
+    let doc = Doc {
+        blocks: vec![para(vec![text("lead", Style::default())]), list("one")],
+    };
+    let mut rt = launch(state_with_own(&doc), true);
+    press(&mut rt, Key::Up, Mods::CMD);
+    settle(&mut rt);
+    // Saved unchanged: nothing is sent.
+    rt.click("edit-save");
+    settle(&mut rt);
+    assert!(rt.state.sent_commands().is_empty());
+    // Changed: the list keeps its quote border.
+    press(&mut rt, Key::Up, Mods::CMD);
+    settle(&mut rt);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    rt.click("edit-save");
+    settle(&mut rt);
+    let Some(Command::EditDoc { doc: sent, .. }) = rt.state.sent_commands().first() else {
+        panic!("an EditDoc was sent: {:?}", rt.state.sent_commands());
+    };
+    assert_eq!(sent.blocks[1], list("on"));
+}
+
+#[test]
 fn apply_markdown_converts_field() {
     let mut rt = demo_runtime();
     type_text(&mut rt, "*hi* there");

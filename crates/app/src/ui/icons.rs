@@ -60,6 +60,17 @@ line_icon!(
     "rs-bell",
     r#"<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>"#
 );
+// The header bell per level: mentions get an "@" ring in the body, muted a slash.
+line_icon!(
+    BELL_AT,
+    "rs-bell-at",
+    r#"<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><circle cx="12" cy="10.5" r="2"/><path d="M14 9v2.2a1 1 0 0 0 2 0V10.5"/>"#
+);
+line_icon!(
+    BELL_OFF,
+    "rs-bell-off",
+    r#"<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="M3 3l18 18"/>"#
+);
 line_icon!(
     ZZZ,
     "rs-zzz",

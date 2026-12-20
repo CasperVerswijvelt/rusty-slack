@@ -78,7 +78,7 @@ Wave 1 in parallel: T1 (WC), T4 (W). Then W runs T3a, T3b, T2, T6, T7, T9a, T9b;
   - Fix the stale `docs/platforms.md` table row that says Windows snaps are skipped (CI runs them with `PLATFORM_TOLERANCE`).
   - Acceptance: `scripts/gate full` snap part passes on the light and dark snaps; a deliberately shifted toolbar (a temporary theme constant change, reverted) makes the check fail, reported in the summary. If the toolbar cannot be measured reliably, record why in `docs/platforms.md` CI section and keep the skip with that reason.
 
-- [ ] T6 (W) Small UI fixes. Model: sonnet.
+- [x] T6 (W) Small UI fixes. Model: sonnet.
   - #55 header bell glyph per level: All messages bell, Just mentions bell with an `@` or the closest icon the app's set has, Muted bell-slash. Default if Slack's glyphs are unknown: those three.
   - #56 ephemeral Dismiss link: gap above the composer from a theme constant (8 x zoom default).
   - #57 list border lost after editing a message with a list in the rich editor: reproduce with a test, start in `crates/app/tests/composer_rich.rs` (or core, if the cause is in the Doc conversion), fix.

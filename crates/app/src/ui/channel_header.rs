@@ -4,7 +4,7 @@ use super::{
     State, avatar, bookmarks, clickable::clickable, icons, notify_menu::HEADER_BELL, pins, theme::*,
 };
 use rune::{El, TextStyle, icon, row, spacer, text};
-use slack_core::{DetailsTab, ViewState};
+use slack_core::{BellChoice, DetailsTab, ViewState};
 
 /// The header row of the message pane.
 pub(super) fn header(s: &State, v: &ViewState, t: &Theme) -> El {
@@ -65,7 +65,11 @@ fn header_name(v: &ViewState, t: &Theme) -> El {
 
 /// The bell: opens the conversation's notification menu. Shown once its bell is known.
 fn bell_button(v: &ViewState, t: &Theme) -> Option<El> {
-    v.bell.as_ref()?;
+    let glyph = match v.bell.as_ref()?.choice() {
+        BellChoice::AllNewPosts => &icons::BELL,
+        BellChoice::JustMentions => &icons::BELL_AT,
+        BellChoice::MuteAndHide => &icons::BELL_OFF,
+    };
     Some(clickable(
         row()
             .key(HEADER_BELL)
@@ -74,7 +78,7 @@ fn bell_button(v: &ViewState, t: &Theme) -> Option<El> {
             .size(z(28.0), z(28.0))
             .radius(MODAL_BUTTON_RADIUS)
             .center()
-            .child(icon(&icons::BELL, z(16.0)).color(t.toolbar_glyph)),
+            .child(icon(glyph, z(16.0)).color(t.toolbar_glyph)),
         t.hover_pane,
         Some(|s: &mut State| s.open_header_bell()),
     ))

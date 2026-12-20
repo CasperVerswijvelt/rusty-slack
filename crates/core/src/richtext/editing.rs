@@ -51,9 +51,41 @@ pub fn pasted_url(text: &str) -> Option<String> {
 }
 
 impl Doc {
-    /// The edit field holds code blocks as plain lines: each code block whose text is unchanged
-    /// from `source` (in order) gets its quote border and language back.
+    /// The edit field holds code blocks and lists without their attributes: each code block whose
+    /// text is unchanged from `source` (in order) gets its quote border and language back, and
+    /// the n-th list of one style and indent gets the border and numbering offset of the n-th
+    /// such list of `source`, even when its items changed.
     pub fn with_code_attrs_of(mut self, source: &Doc) -> Doc {
+        let mut lists: Vec<_> = source
+            .blocks
+            .iter()
+            .filter_map(|b| match b {
+                DocBlock::List {
+                    ordered,
+                    indent,
+                    offset,
+                    border,
+                    ..
+                } => Some((*ordered, *indent, *offset, *border)),
+                _ => None,
+            })
+            .collect();
+        for b in &mut self.blocks {
+            if let DocBlock::List {
+                ordered,
+                indent,
+                offset,
+                border,
+                ..
+            } = b
+                && let Some(i) = lists
+                    .iter()
+                    .position(|(o, n, ..)| (o, n) == (&*ordered, &*indent))
+            {
+                let (_, _, off, br) = lists.remove(i);
+                (*offset, *border) = (off, br);
+            }
+        }
         let mut from = source.blocks.iter().filter_map(|b| match b {
             DocBlock::Code {
                 text,

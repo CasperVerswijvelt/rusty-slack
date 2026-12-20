@@ -128,6 +128,8 @@ pub const CHANNEL_TITLE_FONT: f32 = z(14.0);
 pub const CHANNEL_TITLE_INSET: f32 = z(14.5);
 /// "Message pane, Message list", Left gutter: 12.5.
 pub const GUTTER: f32 = z(12.5);
+/// Space under the last ephemeral row, so "Dismiss message" clears the composer.
+pub const EPHEMERAL_END_GAP: f32 = z(8.0);
 /// Space under the last message row, above the composer: 24.2 from the last row's bottom edge to
 /// the composer top in channel-dark.png, less the row's own 3.15 bottom padding.
 pub const LIST_BOTTOM_PAD: f32 = z(21.0);

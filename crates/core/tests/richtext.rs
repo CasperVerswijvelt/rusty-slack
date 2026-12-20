@@ -646,3 +646,20 @@ fn edit_keeps_quoted_code_block() {
         ]
     );
 }
+
+#[test]
+fn edit_keeps_list_border_and_offset() {
+    let list = |ordered, offset, border, item: &str| DocBlock::List {
+        ordered,
+        indent: 0,
+        offset,
+        border,
+        items: vec![vec![t(item)]],
+    };
+    let source = doc(vec![list(false, 0, true, "a"), list(true, 3, false, "b")]);
+    let edited = doc(vec![list(false, 0, false, "a2"), list(true, 0, false, "b")]);
+    assert_eq!(
+        edited.with_code_attrs_of(&source).blocks,
+        [list(false, 0, true, "a2"), list(true, 3, false, "b")]
+    );
+}

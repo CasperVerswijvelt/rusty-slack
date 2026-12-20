@@ -15,15 +15,21 @@ use slack_core::{Command, EphemeralRow, initial};
 
 /// The ephemeral rows of the channel list (`thread` is `None`) or of one thread, at the end of it.
 pub(super) fn rows(s: &State, t: &Theme, pane: Pane, thread: Option<&str>) -> El {
-    let own = s
+    let own: Vec<_> = s
         .view_state()
         .ephemerals
         .iter()
-        .filter(|r| r.thread.as_deref() == thread);
+        .filter(|r| r.thread.as_deref() == thread)
+        .collect();
     col()
         .key(format!("{}ephemerals", pane.prefix()))
         .w_full()
-        .children(own.map(|r| line(s, r, pane, t)))
+        .pb(if own.is_empty() {
+            0.0
+        } else {
+            EPHEMERAL_END_GAP
+        })
+        .children(own.into_iter().map(|r| line(s, r, pane, t)))
 }
 
 fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
