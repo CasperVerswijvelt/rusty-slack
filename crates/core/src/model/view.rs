@@ -54,6 +54,7 @@ impl Model {
                     .get(r.id.as_str())
                     .and_then(|p| self.presence.get(*p))
                     .copied();
+                self.mark_general(r);
                 r.a11y_label = r.read_label();
             }
         }
@@ -62,7 +63,11 @@ impl Model {
             .window
             .visiting
             .as_ref()
-            .map(|v| channel_row(v, &names));
+            .map(|v| channel_row(v, &names))
+            .map(|mut r| {
+                self.mark_general(&mut r);
+                r
+            });
         let row = |id: &str| -> Option<&ChannelRow> {
             sections
                 .iter()
@@ -309,6 +314,13 @@ impl Model {
     }
 
     /// The open profile popover, built for the present time.
+    /// Slack's `is_general` flag, once a userBoot carried it, decides #general over the name.
+    fn mark_general(&self, r: &mut ChannelRow) {
+        if self.general.is_some() {
+            r.general = crate::view::is_general(self.general.as_deref(), &r.id, &r.name);
+        }
+    }
+
     fn profile_view(&self, tz: chrono_tz::Tz) -> Option<crate::profile::ProfileView> {
         let id = self.profile.as_deref()?;
         let mut p =

@@ -60,6 +60,7 @@ fn conv(id: &str, name: &str, kind: ConvKind, user: Option<&str>) -> Conversatio
         is_archived: false,
         is_member: true,
         is_open: Some(true),
+        is_general: None,
         user: user.map(Into::into),
         members: vec![],
         latest: None,

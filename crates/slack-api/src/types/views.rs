@@ -30,7 +30,9 @@ pub struct ThreadSummary {
     pub subscribed: bool,
     /// Newest replies, oldest first.
     pub latest_replies: Vec<Message>,
-    pub unread_replies: Vec<Message>,
+    /// `None` when the key is absent (or null), as in real `getView` threads: derive the count
+    /// from `latest_replies` and `last_read`.
+    pub unread_replies: Option<Vec<Message>>,
 }
 
 impl From<Value> for ThreadsView {
@@ -57,7 +59,10 @@ fn thread_summary(v: &Value) -> Option<ThreadSummary> {
         last_read: ts_at(root, "last_read"),
         subscribed: bool_at(root, "subscribed"),
         latest_replies: messages_at(v, "latest_replies"),
-        unread_replies: messages_at(v, "unread_replies"),
+        unread_replies: v
+            .get("unread_replies")
+            .is_some_and(Value::is_array)
+            .then(|| messages_at(v, "unread_replies")),
     })
 }
 

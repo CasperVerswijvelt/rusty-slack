@@ -4,7 +4,7 @@
 use serde_json::Value;
 
 use super::Message;
-use super::value::{bool_at, count_at, str_at, strs_at};
+use super::value::{count_at, str_at, strs_at};
 
 /// One slash command.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,7 +17,7 @@ pub struct SlashCommand {
     pub app_name: Option<String>,
     pub aliases: Vec<String>,
     pub canonical_name: Option<String>,
-    /// `is_runnable_from_thread`.
+    /// `is_runnable_from_thread`; true when absent, as real `client.appCommands` items are.
     pub runnable_in_thread: bool,
 }
 
@@ -58,7 +58,10 @@ impl SlashCommand {
             app_name: str_at(v, "app_name").filter(|s| !s.is_empty()),
             aliases: strs_at(v, "aliases"),
             canonical_name: str_at(v, "canonical_name").filter(|s| !s.is_empty()),
-            runnable_in_thread: bool_at(v, "is_runnable_from_thread"),
+            runnable_in_thread: v
+                .get("is_runnable_from_thread")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
         })
     }
 

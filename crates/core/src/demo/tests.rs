@@ -54,31 +54,22 @@ async fn demo_has_a_muted_channel() {
     }
 }
 
-/// The messages after a ts come back as one run whichever end of a range Slack answers.
+/// The messages after a ts come back as one run.
 #[tokio::test]
-async fn after_is_contiguous_in_both_orders() {
+async fn after_is_contiguous() {
     let data = build();
-    for newest_first in [false, true] {
-        let src = DemoSource {
-            newest_first,
-            ..DemoSource::new(&data, false, chrono_tz::UTC)
-        };
-        let all = src
-            .read(|s| s.latest_messages(GENERAL, usize::MAX))
-            .unwrap();
-        assert!(all.len() > 120);
-        let (msgs, newer) = crate::window::after(&src, GENERAL, &all[10].ts, 25)
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(!msgs.is_empty() && newer, "{newest_first}");
-        let got: Vec<_> = msgs.iter().map(|m| m.ts.as_str()).collect();
-        let want: Vec<_> = all[11..11 + got.len()]
-            .iter()
-            .map(|m| m.ts.as_str())
-            .collect();
-        assert_eq!(got, want, "{newest_first}");
-    }
+    let src = DemoSource::new(&data, false, chrono_tz::UTC);
+    let all = src
+        .read(|s| s.latest_messages(GENERAL, usize::MAX))
+        .unwrap();
+    assert!(all.len() > 120);
+    let (msgs, newer) = crate::window::after(&src, GENERAL, &all[10].ts, 25)
+        .await
+        .unwrap();
+    assert!(newer);
+    let got: Vec<_> = msgs.iter().map(|m| m.ts.as_str()).collect();
+    let want: Vec<_> = all[11..36].iter().map(|m| m.ts.as_str()).collect();
+    assert_eq!(got, want);
 }
 
 /// `api_file` is the inverse of `sync::file_record` for every demo file.

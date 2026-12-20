@@ -557,10 +557,33 @@ async fn app_commands_parses_list() {
     assert_eq!(deploy.canonical_name.as_deref(), Some("/deploy"));
     assert!(!deploy.runnable_in_thread);
     assert_eq!(list[1].kind, CommandKind::Service);
+    assert!(list[1].runnable_in_thread, "no flag runs in threads");
     assert_eq!(list[2].kind, CommandKind::Core);
     assert!(list[2].runnable_in_thread);
     assert_eq!(list[2].app_name, None);
     assert!(requests(&server, "commands.list").await.is_empty());
+}
+
+/// Real `client.appCommands` items carry no `is_runnable_from_thread`: absent means it runs in
+/// threads. An explicit false still refuses (`app_commands_parses_list`).
+#[tokio::test]
+async fn app_command_without_thread_flag_runs_in_thread() {
+    let server = MockServer::start().await;
+    let body = r#"{"ok":true,"cache_ts":"1700000000.000000","app_actions":[],"commands":[
+        {"name":"/poll","name_normalized":"poll","canonical_name":"/poll","desc":"Make a poll",
+         "usage":"[question]","type":"app","app":"A0TEST01","app_name":"Test Polls",
+         "icons":{"image_32":"https://example.invalid/32.png"},"is_workspace_agnostic":true,
+         "teams":["T0TEST01"]},
+        {"name":"/vote","alias_of":"/poll","alias_of_normalized":"poll","type":"app",
+         "app":"A0TEST01","app_name":"Test Polls","teams":["T0TEST01"]},
+        {"name":"/legacy","desc":"Old hook","usage":"","type":"service",
+         "service_name":"Test Hook","teams":["T0TEST01"]}
+    ]}"#;
+    mount(&server, "client.appCommands", ok_body(body)).await;
+    let list = client(&server).app_commands().await.unwrap();
+    let names: Vec<&str> = list.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["/legacy", "/poll", "/vote"]);
+    assert!(list.iter().all(|c| c.runnable_in_thread));
 }
 
 #[tokio::test]

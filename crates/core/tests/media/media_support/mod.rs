@@ -63,6 +63,7 @@ impl SlackSource for Fake {
                 is_archived: false,
                 is_member: true,
                 is_open: Some(true),
+                is_general: None,
                 user: None,
                 members: vec![],
                 latest: None,

@@ -357,195 +357,55 @@ fn newer_pages_load_after_jump_until_latest() {
     assert_eq!(v.highlight, Some(("C1".into(), ts_at(10))));
 }
 
-/// The shown rows are one run of a [`history_of`] history.
-fn contiguous(v: &ViewState) -> bool {
-    shown(v).windows(2).all(|w| w[1] == w[0] + 1)
-}
-
+/// Slack answers `oldest` alone with the messages right after it: one call per side.
 #[test]
-fn jump_after_half_contiguous_when_newest_first() {
+fn jump_after_uses_one_history_call() {
     let mut f = fake(AuthResult::Ok);
-    f.full.insert("C1".into(), history_of(1000));
-    f.newest_first = true;
-    let (core, rx) = ready(f);
-
-    jump_to(&core, "C1", &ts_at(100), None);
-    let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
-    let rows = shown(&v);
-    assert!(contiguous(&v), "{rows:?}");
-    assert_eq!(rows[0], 76);
-    assert!(rows.contains(&101), "{rows:?}");
-    assert!(v.has_newer);
-}
-
-#[test]
-fn newer_page_contiguous_when_newest_first() {
-    let mut f = fake(AuthResult::Ok);
-    f.full.insert("C1".into(), history_of(300));
-    f.newest_first = true;
-    let (core, rx) = ready(f);
-
-    jump_to(&core, "C1", &ts_at(10), None);
-    let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
-    assert!(contiguous(&v) && v.has_newer);
-    let mut pages = 0;
-    while core.view().has_newer {
-        let len = core.view().messages.len();
-        core.send(Command::LoadNewer {
-            channel: "C1".into(),
-        });
-        let v = wait_for(&core, &rx, |v| v.messages.len() > len || !v.has_newer);
-        assert!(contiguous(&v), "{:?}", shown(&v));
-        pages += 1;
-        assert!(pages < 20);
-    }
-    assert_eq!(shown(&core.view()), (0..300).collect::<Vec<_>>());
-}
-
-/// Messages at these microsecond offsets from 1_700_000_000, oldest first.
-fn history_at(offsets: &[u64]) -> Vec<Message> {
-    offsets
-        .iter()
-        .map(|us| {
-            let us = 1_700_000_000_000_000 + us;
-            let ts = format!("{}.{:06}", us / 1_000_000, us % 1_000_000);
-            api_msg(&ts, "U1", "m")
-        })
-        .collect()
-}
-
-fn shown_ts(v: &ViewState) -> Vec<String> {
-    v.messages.iter().map(|r| r.ts.clone()).collect()
-}
-
-#[test]
-fn after_dense_newest_first_finds_rows() {
-    // 500 a day for a year and a month; the jump goes a year back.
-    let step = 86_400_000_000 / 500;
-    let all = history_at(&(0..500 * 395).map(|i| i * step).collect::<Vec<_>>());
-    let ts: Vec<String> = all.iter().map(|m| m.ts.clone()).collect();
-    let target = 500 * 30;
-    let mut f = fake(AuthResult::Ok);
-    f.full.insert("C1".into(), all);
-    f.newest_first = true;
+    f.full.insert("C1".into(), history_of(100));
     let calls = f.range_calls.clone();
     let (core, rx) = ready(f);
-
     let before = calls.lock().unwrap().len();
-    jump_to(&core, "C1", &ts[target], None);
+
+    jump_to(&core, "C1", &ts_at(50), None);
     let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
-    assert_eq!(shown_ts(&v), ts[target - 24..=target + 25].to_vec());
+    assert_eq!(shown(&v), (26..=75).collect::<Vec<_>>());
     assert!(v.has_newer);
-    // One call for the rows before the target, the rest for the rows after it.
-    let n = calls.lock().unwrap().len() - before;
-    assert!(n <= 1 + 12, "{n} calls");
+    let calls = calls.lock().unwrap();
+    assert_eq!(
+        calls[before..],
+        [
+            format!("C1 - {} true 25", ts_at(50)),
+            format!("C1 {} - false 25", ts_at(50))
+        ],
+        "{calls:?}"
+    );
 }
 
+/// A newer page is one call; whether more follow is Slack's `has_more`.
 #[test]
-fn after_gives_up_without_dead_end() {
-    // 51 a minute apart (the target is the 26th), then a burst whose gaps grow from 1us:
-    // too dense near its start for 12 calls to find the messages right after the sparse run.
-    let mut offsets: Vec<u64> = (0..51).map(|i| i * 60_000_000).collect();
-    let burst = offsets[50] + 60_000_000;
-    offsets.extend((0..20_000).map(|k| burst + (1000.0 * 1.001f64.powi(k)).round() as u64));
-    let all = history_at(&offsets);
-    let ts: Vec<String> = all.iter().map(|m| m.ts.clone()).collect();
-    let mut f = fake(AuthResult::Ok);
-    f.full.insert("C1".into(), all);
-    f.newest_first = true;
-    let calls = f.range_calls.clone();
-    let (core, rx) = ready(f);
+fn newer_page_more_from_has_more() {
+    for (n, more) in [(137, true), (136, false)] {
+        let mut f = fake(AuthResult::Ok);
+        f.full.insert("C1".into(), history_of(n));
+        let calls = f.range_calls.clone();
+        let (core, rx) = ready(f);
+        jump_to(&core, "C1", &ts_at(10), None);
+        let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
+        assert_eq!(shown(&v), (0..=35).collect::<Vec<_>>());
+        assert!(v.has_newer);
 
-    jump_to(&core, "C1", &ts[25], None);
-    let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
-    assert!(v.has_newer);
-    let latest = ts[ts.len() - 100..].to_vec();
-    let mut pages = 0;
-    while core.view().has_newer {
-        let rows = shown_ts(&core.view());
-        assert_eq!(
-            rows,
-            ts[1..=rows.len()].to_vec(),
-            "a run from the window start"
-        );
-        assert!(rows.len() > 25, "rows after the target");
         let before = calls.lock().unwrap().len();
         core.send(Command::LoadNewer {
             channel: "C1".into(),
         });
-        let v = wait_for(&core, &rx, |v| {
-            v.messages.len() > rows.len() || !v.has_newer
-        });
-        assert!(calls.lock().unwrap().len() - before <= 12);
-        pages += 1;
-        assert!(pages < 5);
-        if !v.has_newer {
-            // The search gave up: the conversation shows its latest messages.
-            let v = wait_for(&core, &rx, |v| shown_ts(v) == latest);
-            assert!(!v.has_newer);
-        }
+        let v = wait_for(&core, &rx, |v| v.messages.len() > 36);
+        assert_eq!(shown(&v), (0..=135).collect::<Vec<_>>());
+        assert_eq!(v.has_newer, more, "{n} messages");
+        assert_eq!(
+            calls.lock().unwrap()[before..],
+            [format!("C1 {} - false 100", ts_at(35))]
+        );
     }
-    // Asking again calls Slack no more.
-    let before = calls.lock().unwrap().len();
-    core.send(Command::LoadNewer {
-        channel: "C1".into(),
-    });
-    core.flush_drafts();
-    assert_eq!(calls.lock().unwrap().len(), before);
-    assert_eq!(shown_ts(&core.view()), latest);
-}
-
-#[test]
-fn jump_give_up_returns_to_latest() {
-    // 51 messages a minute apart, then a burst too dense right after the last of them for
-    // the after search: a jump to that last one gives up at once.
-    let mut offsets: Vec<u64> = (0..51).map(|i| i * 60_000_000).collect();
-    let burst = offsets[50] + 60_000_000;
-    offsets.extend((0..20_000).map(|k| burst + (1000.0 * 1.001f64.powi(k)).round() as u64));
-    let all = history_at(&offsets);
-    let ts: Vec<String> = all.iter().map(|m| m.ts.clone()).collect();
-    let latest = ts[ts.len() - 100..].to_vec();
-    let fake_with = |all: Vec<Message>| {
-        let mut f = fake(AuthResult::Ok);
-        f.full.insert("C1".into(), all);
-        f.newest_first = true;
-        f
-    };
-
-    // The jumped-to row is not among the latest: the highlight goes.
-    let (core, rx) = ready(fake_with(all.clone()));
-    jump_to(&core, "C1", &ts[50], None);
-    let v = wait_for(&core, &rx, |v| {
-        shown_ts(v) == latest && v.highlight.is_none() && !v.has_newer
-    });
-    assert_eq!(v.selected.as_deref(), Some("C1"));
-
-    // The latest page holds it: the highlight stays.
-    let f = fake_with(all.clone());
-    let mut page: Vec<Message> = all[all.len() - 99..].to_vec();
-    page.insert(0, all[50].clone());
-    f.history_queue.lock().unwrap().push_back((
-        Arc::new(Semaphore::new(1)),
-        HistoryPage {
-            messages: page.into_iter().rev().collect(),
-            has_more: true,
-            next_cursor: None,
-        },
-    ));
-    let done = f.history_done.clone();
-    let (core, rx) = ready(f);
-    jump_to(&core, "C1", &ts[50], None);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while done.load(Ordering::SeqCst) < 1 {
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let v = wait_for(&core, &rx, |v| shown_ts(v).first() == Some(&ts[50]));
-    core.flush_drafts();
-    let v2 = core.view();
-    assert_eq!(shown_ts(&v2), shown_ts(&v));
-    assert!(!v2.has_newer);
-    assert_eq!(v2.highlight, Some(("C1".into(), ts[50].clone())));
 }
 
 #[test]

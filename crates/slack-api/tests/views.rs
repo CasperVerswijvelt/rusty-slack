@@ -39,11 +39,12 @@ async fn threads_view_parses_root_and_replies() {
     let latest: Vec<_> = first.latest_replies.iter().map(|m| m.ts.as_str()).collect();
     assert_eq!(latest, ["1700000800.000800", "1700000900.000900"]);
     // The reply without a ts is dropped.
-    assert_eq!(first.unread_replies.len(), 2);
+    assert_eq!(first.unread_replies.as_ref().map(Vec::len), Some(2));
 
     let second = &view.threads[1];
     assert_eq!(second.channel, "D0BOB");
-    assert!(second.unread_replies.is_empty());
+    // `null` reads as absent, as a real thread without the key does.
+    assert_eq!(second.unread_replies, None);
     assert_eq!(second.latest_replies[0].user.as_deref(), Some("U0ALICE"));
 }
 

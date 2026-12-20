@@ -35,6 +35,8 @@ pub(crate) struct Model {
     pub workspace_url: String,
     pub status: Status,
     pub convs: Vec<ConversationRecord>,
+    /// The channel the last userBoot flags `is_general`; `None`: the name decides.
+    pub general: Option<String>,
     pub users: Users,
     /// Channel names as the rows last saw them, and a count bumped when they change.
     pub channel_names: (Vec<(String, String)>, u64),

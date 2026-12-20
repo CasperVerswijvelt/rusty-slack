@@ -45,6 +45,14 @@ pub struct ChannelRow {
     pub status: Option<EmojiRef>,
     /// What a screen reader says for the row (filled when the sidebar rows are built).
     pub a11y_label: String,
+    /// The workspace's #general ([`is_general`]).
+    pub general: bool,
+}
+
+/// Whether channel `id` named `name` is #general: the channel Slack's `is_general` flag marks
+/// (`flagged`), or by name when no channel carried the flag.
+pub(crate) fn is_general(flagged: Option<&str>, id: &str, name: &str) -> bool {
+    flagged.map_or(name == "general", |g| g == id)
 }
 
 impl ChannelRow {
@@ -71,7 +79,7 @@ impl ChannelRow {
         matches!(
             self.kind,
             ChannelKind::Channel | ChannelKind::PrivateChannel
-        ) && self.name != "general"
+        ) && !self.general
     }
 }
 
@@ -662,6 +670,7 @@ mod tests {
             starred: false,
             a11y_label: String::new(),
             status: None,
+            general: false,
         };
         assert_eq!(r.tile_label(), "3");
         r.kind = ChannelKind::Im;
@@ -685,6 +694,7 @@ mod tests {
             starred: false,
             a11y_label: String::new(),
             status: None,
+            general: false,
         };
         assert!(r.can_leave());
         r.kind = ChannelKind::PrivateChannel;
@@ -692,7 +702,7 @@ mod tests {
         r.kind = ChannelKind::Im;
         assert!(!r.can_leave());
         r.kind = ChannelKind::Channel;
-        r.name = "general".into();
+        r.general = true;
         assert!(!r.can_leave());
     }
 
@@ -714,6 +724,7 @@ mod tests {
             starred: false,
             a11y_label: String::new(),
             status: None,
+            general: false,
         };
         assert_eq!(r.default_section(), SectionKind::Channels);
         r.kind = ChannelKind::Mpim;

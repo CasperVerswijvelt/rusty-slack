@@ -159,6 +159,10 @@ async fn user_boot_parses_real_shape() {
     );
     assert!(boot.channels[1].is_private);
     assert!(boot.channels[2].is_archived);
+    // `is_general` marks the workspace's general channel, whatever its name.
+    let general: Vec<_> = boot.channels.iter().map(|c| c.is_general).collect();
+    assert_eq!(general, [Some(true), Some(false), Some(false)]);
+    assert_eq!(boot.ims[0].is_general, None);
 
     let open: Vec<_> = boot.ims.iter().map(|c| c.is_open).collect();
     assert_eq!(open, [Some(true), Some(false), Some(true)]);

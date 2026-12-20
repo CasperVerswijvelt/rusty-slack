@@ -15,6 +15,8 @@ pub struct ChannelInfo {
     pub is_private: bool,
     pub is_archived: bool,
     pub is_member: bool,
+    /// `is_general`; `None` when absent.
+    pub is_general: Option<bool>,
     pub num_members: Option<u32>,
     /// `None` when empty.
     pub topic: Option<String>,
@@ -32,6 +34,7 @@ impl ChannelInfo {
             is_private: bool_at(v, "is_private"),
             is_archived: bool_at(v, "is_archived"),
             is_member: bool_at(v, "is_member"),
+            is_general: v.get("is_general").and_then(Value::as_bool),
             num_members: int_at(v, "num_members").and_then(|n| u32::try_from(n).ok()),
             topic: nested("topic"),
             purpose: nested("purpose"),

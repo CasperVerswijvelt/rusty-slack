@@ -42,6 +42,32 @@ fn start_publishes_cache_then_network() {
     assert!((2..=4).contains(&max), "max in flight {max}");
 }
 
+/// Slack's `is_general` flag picks #general (which cannot be left), whatever its name; without
+/// the flag the name decides.
+#[test]
+fn general_channel_from_flag_not_name() {
+    let can_leave = |v: &ViewState, id: &str| {
+        v.sections
+            .iter()
+            .flat_map(|s| &s.rows)
+            .find(|r| r.id == id)
+            .unwrap()
+            .can_leave()
+    };
+    let mut f = fake(AuthResult::Ok);
+    f.boot.channels[0].is_general = Some(false);
+    f.boot.channels[1].is_general = Some(true);
+    let (core, _rx) = ready(f);
+    let v = core.view();
+    assert!(can_leave(&v, "C1"), "named general, not flagged");
+    assert!(!can_leave(&v, "C2"), "flagged general");
+
+    let (core, _rx) = ready(fake(AuthResult::Ok));
+    let v = core.view();
+    assert!(!can_leave(&v, "C1"), "no flag: the name decides");
+    assert!(can_leave(&v, "C2"));
+}
+
 /// The cached mute list shows before the first sync answers.
 #[test]
 fn cached_mute_shows_before_sync() {

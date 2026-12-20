@@ -23,6 +23,7 @@ fn channel(name: &str, kind: ChannelKind) -> ChannelRow {
         collapsed_hidden: false,
         starred: false,
         a11y_label: String::new(),
+        general: false,
         status: None,
     }
 }

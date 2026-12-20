@@ -43,7 +43,7 @@ pub(super) async fn open_channel<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id:
 
 /// Loads the cached latest messages of `id` and their known authors, then hands them to `open`
 /// under the model lock. Shared by an open and a jump that ends.
-pub(crate) fn open_latest<S>(
+fn open_latest<S>(
     ctx: &Ctx<S>,
     id: &str,
     open: impl FnOnce(&mut Model, Vec<MessageRecord>, bool),
@@ -290,16 +290,18 @@ async fn fetch_thread_inner<S: SlackSource + 'static>(
     ts: &str,
     fetch: u64,
 ) -> Result<(), SyncError> {
+    // Slack (confirmed live): with no bounds the first page is the parent and the newest
+    // replies, each cursor goes older, and every page repeats the parent. `oldest` with a
+    // cursor skips replies, so it is never sent.
     let mut msgs = Vec::new();
     let mut seen = HashSet::new();
     let mut replies = 0;
     let mut cursor: Option<String> = None;
-    let more = loop {
+    loop {
         let page = ctx
             .source
             .replies(channel, ts, THREAD_PAGE, cursor.as_deref())
             .await?;
-        // Every page starts with the parent.
         for m in page.messages {
             if seen.insert(m.ts.clone()) {
                 replies += usize::from(m.ts != ts);
@@ -308,24 +310,25 @@ async fn fetch_thread_inner<S: SlackSource + 'static>(
         }
         match page.next_cursor {
             Some(next) if page.has_more && replies < THREAD_CAP => cursor = Some(next),
-            _ => break page.has_more,
+            _ => break,
         }
-    };
+    }
     let mut recs = records(channel, msgs);
-    let mut kept = 0;
+    // Over the cap: the newest replies stay, the oldest go.
+    let mut over = replies.saturating_sub(THREAD_CAP);
     recs.retain(|m| {
-        let reply = m.ts != ts;
-        kept += usize::from(reply);
-        !reply || kept <= THREAD_CAP
+        let drop = over > 0 && m.ts != ts;
+        over -= usize::from(drop);
+        !drop
     });
-    // Stopped at the cap: replies after the newest kept one stay cached.
-    let upto = (more || kept > THREAD_CAP).then(|| recs.last().map_or(ts, |m| m.ts.as_str()));
     let arrived = ctx.model.lock().unwrap().arrivals(fetch, &recs);
     let all: Vec<_> = recs.iter().chain(&arrived).cloned().collect();
+    // Every cached reply goes: a capped thread keeps no older replies with a gap before the
+    // kept ones.
     ctx.store
         .lock()
         .unwrap()
-        .replace_thread(channel, ts, &all, upto)?;
+        .replace_thread(channel, ts, &all, None)?;
     let missing = ctx.known_users(authors(&recs))?;
     let fetched = fetch_users(&ctx.source, missing).await?;
     ctx.add_users(fetched)?;

@@ -47,7 +47,7 @@ pub use command::Command;
 pub(crate) use details::{on_archived, on_member, on_note_message, on_renamed};
 pub(crate) use full::{sync, sync_fresh, sync_or_limit};
 pub(crate) use history::{
-    fetch_history, fetch_history_or_limit, fetch_thread, open_latest, open_thread,
+    fetch_history_or_limit, fetch_thread, open_thread,
 };
 pub(crate) use later::on_event as on_saved_event;
 pub use launch::team_media_dir;

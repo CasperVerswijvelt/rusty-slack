@@ -228,6 +228,7 @@ mod tests {
             starred: false,
             a11y_label: String::new(),
             status: None,
+            general: false,
         };
         let view = ViewState {
             sections: vec![SidebarSection {

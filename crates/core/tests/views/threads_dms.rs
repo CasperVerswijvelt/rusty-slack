@@ -19,6 +19,22 @@ async fn threads_unread_first_then_newest() {
     assert!(list.has_more);
 }
 
+/// Real `getView` threads have no `unread_replies` key: the unread count is the latest replies
+/// newer than the root's `last_read`.
+#[tokio::test(start_paused = true)]
+async fn thread_view_unread_without_unread_replies_key() {
+    let s = Shared::default();
+    s.no_unread_key.store(true, Ordering::SeqCst);
+    let r = start_with(s, store_at(None)).await;
+    r.show(ViewKind::Threads).await;
+    let v = r.until(|v| threads(v).len() == 3).await;
+    // R3 and R2 read up to their root: all 3 latest replies are newer. R1 read up to T5.
+    assert_eq!(
+        threads(&v),
+        [(R3.into(), 3), (R2.into(), 3), (R1.into(), 0)]
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn threads_load_more_uses_last_latest_reply() {
     let r = start().await;

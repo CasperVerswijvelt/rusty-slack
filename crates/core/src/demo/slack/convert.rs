@@ -99,6 +99,7 @@ pub(in crate::demo) fn api_conv(c: ConversationRecord, self_id: &str) -> Convers
         is_archived: false,
         is_member: true,
         is_open: Some(true),
+        is_general: None,
         user: c.dm_peer,
         members,
         latest: c.latest_ts,
@@ -108,15 +109,13 @@ pub(in crate::demo) fn api_conv(c: ConversationRecord, self_id: &str) -> Convers
 
 /// The part of `all` (oldest first) a `conversations.history` range call returns, oldest
 /// first, and whether more lie beyond it: the `limit` closest to `latest` when it is set, else
-/// the `limit` closest to `oldest`. `newest_first`: always the `limit` closest to `latest` (or
-/// the newest).
+/// the `limit` closest to `oldest`, as Slack answers (confirmed live).
 pub(in crate::demo) fn range_page(
     all: Vec<MessageRecord>,
     oldest: Option<&str>,
     latest: Option<&str>,
     inclusive: bool,
     limit: usize,
-    newest_first: bool,
 ) -> (Vec<MessageRecord>, bool) {
     use crate::view::ts_num;
     let after = |m: &MessageRecord, b: &str| {
@@ -132,7 +131,7 @@ pub(in crate::demo) fn range_page(
         .filter(|m| oldest.is_none_or(|o| after(m, o)) && latest.is_none_or(|l| before(m, l)))
         .collect();
     let more = inside.len() > limit;
-    if newest_first || latest.is_some() || oldest.is_none() {
+    if latest.is_some() || oldest.is_none() {
         inside.drain(..inside.len().saturating_sub(limit));
     } else {
         inside.truncate(limit);

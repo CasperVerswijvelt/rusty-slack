@@ -239,6 +239,14 @@ async fn replies_parse_parent_and_replies() {
         .replies("C0GENERAL", "1700000300.000300", 200, Some("xyz"))
         .await
         .unwrap();
+    // Slack skips replies when `oldest` and a cursor page together: never sent.
+    for r in server.received_requests().await.unwrap() {
+        let body = String::from_utf8_lossy(&r.body);
+        assert!(
+            !body.contains("oldest=") && !body.contains("latest="),
+            "{body}"
+        );
+    }
     assert!(page.has_more);
     assert_eq!(page.next_cursor.as_deref(), Some("cmVwbHlfY3Vyc29y"));
     let ts: Vec<_> = page.messages.iter().map(|m| m.ts.as_str()).collect();

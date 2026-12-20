@@ -154,6 +154,11 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
             .cloned()
             .collect();
         m.convs = convs;
+        m.general = boot
+            .channels
+            .iter()
+            .find(|c| c.is_general == Some(true))
+            .map(|c| c.id.clone());
         m.views.set_thread_counts(counts.threads);
         // A close since this sync began is newer than boot's open list.
         if m.hidden_gen == hidden_gen {

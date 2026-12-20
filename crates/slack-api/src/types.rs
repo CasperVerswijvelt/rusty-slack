@@ -139,6 +139,9 @@ pub struct Conversation {
     pub is_member: bool,
     /// The conversation's own open flag, when Slack sends one (DMs do).
     pub is_open: Option<bool>,
+    /// `is_general`: the workspace's general channel, whatever its name. `None` when absent
+    /// (DMs).
+    pub is_general: Option<bool>,
     /// The other user of a DM.
     pub user: Option<String>,
     /// Members of a group DM, self included. Usually empty for channels.
@@ -216,7 +219,8 @@ pub struct HistoryPage {
 #[serde(from = "RawMessage")]
 pub struct Message {
     pub ts: String,
-    /// Author. `None` for bot messages, which carry `bot_id` and `username`.
+    /// Author. Bot messages in history carry their bot user here plus `bot_id`; a gateway
+    /// `bot_message` has none and carries `bot_id` and `username` instead.
     pub user: Option<String>,
     pub text: String,
     pub edited: bool,
@@ -541,6 +545,8 @@ struct RawChannel {
     is_member: Option<bool>,
     #[serde(default)]
     is_open: Option<bool>,
+    #[serde(default)]
+    is_general: Option<bool>,
     #[serde(default, deserialize_with = "nullable")]
     members: Vec<String>,
     #[serde(default, deserialize_with = "opt_ts")]
@@ -563,6 +569,7 @@ impl From<RawChannel> for Conversation {
             is_archived: raw.is_archived,
             is_member: raw.is_member.unwrap_or(true),
             is_open: raw.is_open,
+            is_general: raw.is_general,
             user: None,
             members: raw.members,
             latest: raw.latest,
@@ -607,6 +614,7 @@ impl From<RawIm> for Conversation {
             is_archived: raw.is_archived,
             is_member: true,
             is_open: raw.is_open,
+            is_general: None,
             user: raw.user,
             members: Vec::new(),
             latest: raw.latest,

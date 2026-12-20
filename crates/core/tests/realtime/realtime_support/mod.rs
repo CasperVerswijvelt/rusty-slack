@@ -246,6 +246,7 @@ pub fn api_conv(id: &str, name: &str, kind: ApiKind, peer: Option<&str>) -> Conv
         is_archived: false,
         is_member: true,
         is_open: Some(true),
+        is_general: None,
         user: peer.map(Into::into),
         members: vec![],
         latest: None,

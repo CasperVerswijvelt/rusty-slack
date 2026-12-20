@@ -2,7 +2,7 @@
 //! that posts them as one message. The state is `crate::uploads`.
 
 use super::serve::{Ctx, SyncError, send_outgoing, user_message};
-use super::{Command, THREAD_PAGE, records};
+use super::{Command, THREAD_CAP, THREAD_PAGE, records};
 use crate::compose::Outgoing;
 use crate::drafts::{self, composer_key};
 use crate::source::SlackSource;
@@ -623,26 +623,24 @@ async fn settle<S: SlackSource + 'static>(
     }
 }
 
-/// Fetches message `ts` (a reply of `root` from the thread's first page) and applies it;
-/// true while a file of it is still unfinished.
+/// Fetches message `ts` (a reply of `root`) and applies it; true while a file of it is still
+/// unfinished.
 async fn refetch<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: &str,
     ts: &str,
     root: Option<&str>,
 ) -> bool {
-    let page = match root.filter(|r| *r != ts) {
-        None => {
-            ctx.source
-                .history_range(channel, Some(ts), Some(ts), true, 1)
-                .await
-        }
-        Some(root) => ctx.source.replies(channel, root, THREAD_PAGE, None).await,
+    let found = match root.filter(|r| *r != ts) {
+        None => ctx
+            .source
+            .history_range(channel, Some(ts), Some(ts), true, 1)
+            .await
+            .ok()
+            .and_then(|p| p.messages.into_iter().find(|m| m.ts == ts)),
+        Some(root) => find_reply(ctx, channel, root, ts).await,
     };
-    let Some(msg) = page
-        .ok()
-        .and_then(|p| p.messages.into_iter().find(|m| m.ts == ts))
-    else {
+    let Some(msg) = found else {
         return false;
     };
     let stub = msg.files.as_ref().is_none_or(|files| {
@@ -656,6 +654,31 @@ async fn refetch<S: SlackSource + 'static>(
         Err(e) => ctx.fail(e),
     }
     stub
+}
+
+/// Reply `ts` of thread `root`. Slack's first page holds the newest replies and each cursor
+/// goes older, so a new upload is found at once; an older reply pages back, at most
+/// [`THREAD_CAP`] replies deep.
+async fn find_reply<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    channel: &str,
+    root: &str,
+    ts: &str,
+) -> Option<slack_api::Message> {
+    let mut cursor: Option<String> = None;
+    for _ in 0..THREAD_CAP.div_ceil(THREAD_PAGE as usize) {
+        let page = ctx
+            .source
+            .replies(channel, root, THREAD_PAGE, cursor.as_deref())
+            .await
+            .ok()?;
+        let older = page.next_cursor.filter(|_| page.has_more);
+        if let Some(m) = page.messages.into_iter().find(|m| m.ts == ts) {
+            return Some(m);
+        }
+        cursor = Some(older?);
+    }
+    None
 }
 
 /// `file_shared` or `file_change` of `file_id`: a loaded message showing it unfinished is

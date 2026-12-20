@@ -111,6 +111,7 @@ fn conv(id: &str, name: &str, kind: ConvKind, peer: Option<&str>) -> Conversatio
         is_archived: false,
         is_member: true,
         is_open: Some(true),
+        is_general: None,
         user: peer.map(Into::into),
         members: if kind == ConvKind::Mpim {
             vec![ME.into(), "U1".into(), "U2".into()]

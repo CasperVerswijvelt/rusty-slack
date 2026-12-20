@@ -51,6 +51,8 @@ struct Shared {
     read_threads: Mutex<HashSet<String>>,
     /// `conversations.mark` fails.
     fail_marks: AtomicBool,
+    /// `getView` threads lack the `unread_replies` key, as real ones do.
+    no_unread_key: AtomicBool,
 }
 
 struct Fake {
@@ -67,6 +69,7 @@ fn api_conv(id: &str, name: &str, kind: ApiKind, user: Option<&str>) -> Conversa
         is_archived: false,
         is_member: true,
         is_open: Some(true),
+        is_general: None,
         user: user.map(Into::into),
         members: if kind == ApiKind::Mpim {
             vec![ME.into(), "U1".into(), "U2".into()]
@@ -137,11 +140,11 @@ fn thread(root: &str, latest: &str, unread: bool) -> ThreadSummary {
         last_read: Some(if unread { root.into() } else { latest.into() }),
         subscribed: true,
         latest_replies: replies.clone(),
-        unread_replies: if unread {
+        unread_replies: Some(if unread {
             replies[1..].to_vec()
         } else {
             vec![]
-        },
+        }),
     }
 }
 
@@ -323,8 +326,13 @@ impl SlackSource for Fake {
             .unwrap()
             .push(current_ts.map(Into::into));
         let read = self.s.read_threads.lock().unwrap().clone();
+        let no_key = self.s.no_unread_key.load(Ordering::SeqCst);
         let t = |root: &str, latest: &str, unread: bool| {
-            thread(root, latest, unread && !read.contains(root))
+            let mut t = thread(root, latest, unread && !read.contains(root));
+            if no_key {
+                t.unread_replies = None;
+            }
+            t
         };
         // Slack's order: newest latest reply first.
         let (threads, has_more) = match current_ts {

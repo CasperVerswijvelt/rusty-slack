@@ -225,6 +225,7 @@ pub(super) fn info(id: &str, name: &str, private: bool, joined: bool) -> Channel
         is_private: private,
         is_archived: false,
         is_member: joined,
+        is_general: None,
         num_members: known.map(|c| c.3).or(own.map(|c| c.2)).or(Some(1)),
         topic: known.map(|c| c.2).or(own.map(|c| c.1)).map(Into::into),
         purpose: None,

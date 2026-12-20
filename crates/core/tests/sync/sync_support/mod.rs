@@ -64,7 +64,8 @@ pub struct Fake {
     pub max_in_flight: Arc<AtomicUsize>,
     /// `conversations.replies` pages by thread ts; cursor "p<n>" asks for page n.
     pub threads: HashMap<String, Vec<HistoryPage>>,
-    /// When set, every thread has more: each page holds `limit` new replies.
+    /// When set, every thread has more: as Slack pages a thread, the first page holds the
+    /// newest `limit` replies (up to [`ENDLESS_NEWEST`]) and each cursor `limit` older ones.
     pub endless_threads: bool,
     /// `replies` calls as "channel ts cursor".
     pub replies_calls: Arc<Mutex<Vec<String>>>,
@@ -104,9 +105,6 @@ pub struct Fake {
     pub full: HashMap<String, Vec<Message>>,
     /// `history_range` calls on `full` channels as "channel oldest latest inclusive limit".
     pub range_calls: Arc<Mutex<Vec<String>>>,
-    /// `history_range` on `full` channels answers the `limit` closest to `latest` (or the
-    /// newest) even when only `oldest` is set: the other order Slack may use.
-    pub newest_first: bool,
     /// `history_range` fails for these channels.
     pub range_errors: HashSet<String>,
     /// Each `conversation_history` call takes the next entry, if any: it waits for the
@@ -116,16 +114,18 @@ pub struct Fake {
     pub history_done: Arc<AtomicUsize>,
 }
 
+/// The reply number of the newest reply of an endless thread; reply `k` has ts `root + k` s.
+pub const ENDLESS_NEWEST: u64 = 100_000;
+
 /// What Slack's `conversations.history` gives for a range of `all` (oldest first): the
-/// `limit` closest to `latest` when set, else closest to `oldest`; newest first.
-/// `newest_first`: always the `limit` closest to `latest` (or the newest).
+/// `limit` closest to `latest` when set, else closest to `oldest`; newest first (confirmed
+/// live).
 pub fn range_of(
     all: &[Message],
     oldest: Option<&str>,
     latest: Option<&str>,
     inclusive: bool,
     limit: u32,
-    newest_first: bool,
 ) -> HistoryPage {
     let num = |ts: &str| ts.parse::<f64>().unwrap();
     let inside: Vec<&Message> = all
@@ -137,7 +137,7 @@ pub fn range_of(
         })
         .collect();
     let limit = limit as usize;
-    let page: Vec<&Message> = if newest_first || latest.is_some() || oldest.is_none() {
+    let page: Vec<&Message> = if latest.is_some() || oldest.is_none() {
         inside[inside.len().saturating_sub(limit)..].to_vec()
     } else {
         inside[..limit.min(inside.len())].to_vec()
@@ -261,14 +261,7 @@ impl SlackSource for Fake {
                 oldest.unwrap_or("-"),
                 latest.unwrap_or("-")
             ));
-            return Ok(range_of(
-                all,
-                oldest,
-                latest,
-                inclusive,
-                limit,
-                self.newest_first,
-            ));
+            return Ok(range_of(all, oldest, latest, inclusive, limit));
         }
         assert!(oldest.is_none() && !inclusive, "older pages only");
         let latest = latest.unwrap();
@@ -299,7 +292,7 @@ impl SlackSource for Fake {
             g.acquire().await.unwrap().forget();
         }
         if let Some(all) = self.full.get(channel) {
-            return Ok(range_of(all, None, None, false, limit, false));
+            return Ok(range_of(all, None, None, false, limit));
         }
         if let Some(code) = self.history_errors.get(channel) {
             return Err(slack_api::Error::Slack { code: code.clone() });
@@ -335,12 +328,10 @@ impl SlackSource for Fake {
         if self.endless_threads {
             let parent = api_msg(ts, "U1", "parent");
             let base: u64 = ts.split('.').next().unwrap().parse().unwrap();
-            let replies = (0..limit as u64).map(|i| {
-                let k = n as u64 * limit as u64 + i + 1;
-                Message {
-                    thread_ts: Some(ts.into()),
-                    ..api_msg(&format!("{}.000100", base + k), "U2", &format!("r{k}"))
-                }
+            let newest = ENDLESS_NEWEST - n as u64 * limit as u64;
+            let replies = (newest + 1 - limit as u64..=newest).map(|k| Message {
+                thread_ts: Some(ts.into()),
+                ..api_msg(&format!("{}.000100", base + k), "U2", &format!("r{k}"))
             });
             return Ok(HistoryPage {
                 messages: std::iter::once(parent).chain(replies).collect(),
@@ -471,6 +462,7 @@ pub fn api_conv(id: &str, name: &str, kind: ApiKind, peer: Option<&str>) -> Conv
         is_archived: false,
         is_member: true,
         is_open: None,
+        is_general: None,
         user: peer.map(Into::into),
         members: vec![],
         latest: None,
@@ -583,7 +575,6 @@ pub fn fake(auth: AuthResult) -> Fake {
         searches_done: Arc::default(),
         full: HashMap::new(),
         range_calls: Arc::default(),
-        newest_first: false,
         range_errors: HashSet::new(),
         history_queue: Arc::default(),
         history_done: Arc::default(),

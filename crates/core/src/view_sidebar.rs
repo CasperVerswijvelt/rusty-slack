@@ -2,7 +2,7 @@
 
 use crate::media::MediaKey;
 use crate::mrkdwn::NameLookup;
-use crate::view::{ChannelKind, ChannelRow, SidebarSection, conversation_name, ts_key};
+use crate::view::{ChannelKind, ChannelRow, SidebarSection, conversation_name, is_general, ts_key};
 use slack_store::{ConversationKind, ConversationRecord, SectionRecord};
 use std::collections::{HashMap, HashSet};
 
@@ -283,6 +283,7 @@ pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> Ch
         starred: false,
         status: None,
         a11y_label: String::new(),
+        general: c.kind == ConversationKind::Channel && is_general(None, &c.id, &c.name),
     };
     match c.kind {
         ConversationKind::Channel if c.is_private => {

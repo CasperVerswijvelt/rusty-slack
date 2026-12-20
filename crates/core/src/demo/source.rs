@@ -17,9 +17,6 @@ pub(crate) struct DemoSource {
     pub(super) pins: HashSet<(String, String)>,
     /// What search scans, built at the first search; every store write drops it.
     pub(super) search_index: Mutex<Option<Arc<super::search::Index>>>,
-    /// Range calls answer the `limit` messages closest to `latest` (or now) even when only
-    /// `oldest` is set: the other order Slack may use, for tests.
-    pub(super) newest_first: bool,
     pub(super) sections: super::sections::DemoSections,
     pub(super) views: super::views::DemoViews,
     pub(super) activity: super::activity::DemoActivity,
@@ -89,7 +86,6 @@ impl DemoSource {
             tz,
             pins: super::search::pinned(data),
             search_index: Mutex::default(),
-            newest_first: false,
             sections: super::sections::DemoSections::new(data.profile.team_id),
             views: Default::default(),
             activity: Default::default(),
@@ -168,14 +164,7 @@ impl DemoSource {
         limit: u32,
     ) -> slack_api::Result<HistoryPage> {
         let all = self.read(|s| s.latest_messages(channel, usize::MAX))?;
-        let page = range_page(
-            all,
-            oldest,
-            latest,
-            inclusive,
-            limit as usize,
-            self.newest_first,
-        );
+        let page = range_page(all, oldest, latest, inclusive, limit as usize);
         Ok(HistoryPage {
             messages: page.0.into_iter().rev().map(api_message).collect(),
             has_more: page.1,

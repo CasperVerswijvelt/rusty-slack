@@ -69,10 +69,13 @@ impl DemoViews {
                 root: api_message(root),
                 subscribed: true,
                 latest_replies: replies.into_iter().map(api_message).collect(),
-                unread_replies,
+                unread_replies: Some(unread_replies),
             });
         }
-        let total = threads.iter().map(|t| t.unread_replies.len() as u32).sum();
+        let total = threads
+            .iter()
+            .map(|t| t.unread_replies.as_ref().map_or(0, |r| r.len() as u32))
+            .sum();
         Ok(ThreadsView {
             max_ts: threads.first().and_then(|t| t.root.latest_reply.clone()),
             threads,

@@ -1,6 +1,6 @@
 # Slack web API shapes used in phase 5
 
-Collected 2026-12-19 from public sources only. No call was made against a real workspace. Undocumented methods are web-client only, so parsing is lenient: every field optional, unknown fields ignored. Transport for all: `POST https://<ws>.slack.com/api/<method>`, form body with `token`, plus the `d` cookie (the existing `Client::call`).
+Collected 2026-12-19 from public sources only. Checked against a real workspace on 2026-12-20: see "Confirmed live (2026-12-20)" at the end, which wins over the guessed sections. Undocumented methods are web-client only, so parsing is lenient: every field optional, unknown fields ignored. Transport for all: `POST https://<ws>.slack.com/api/<method>`, form body with `token`, plus the `d` cookie (the existing `Client::call`).
 
 Sources:
 - Documented: `https://docs.slack.dev/reference/methods/<method>` (conversations.list, conversations.mark, conversations.create, stars.*, todos.*).
@@ -15,7 +15,7 @@ Sources:
 - Params: `cursor` (optional, top-level `cursor` of the previous page). Loop until empty or repeated.
 - Response: `{ok, channel_sections[], last_updated, count, cursor}`.
 - Section: `channel_section_id` ("L..."), `name`, `type`, `emoji` (bare name or ""), `next_channel_section_id` (null on the tail), `last_updated` (unix s), `is_redacted`, `channel_ids_page{channel_ids[], count, cursor}`.
-- `type`: `standard` (custom), `channels`, `direct_messages`, `recent_apps`, `stars`, `slack_connect`, `salesforce_records`, `agents`, `user_group`. Unknown types are kept and treated like `standard`.
+- `type`: `standard` (custom), `channels`, `direct_messages`, `recent_apps`, `stars`, `slack_connect`, `salesforce_records`, `temporary_channels` (seen live), `agents`, `user_group`. Unknown types are kept and treated like `standard`.
 - Order: linked list through `next_channel_section_id`; the head is the section nobody points to.
 - `channel_ids_page.channel_ids` holds active ids only. No method pages it further (unknown).
 - Enterprise Grid member token: error `team_is_restricted`.
@@ -41,12 +41,13 @@ Gateway events:
 `users.prefs.get` (no args, or `prefs` csv), `users.prefs.set` (`name`, `value`).
 - `channel_sort`: `default` (alphabetical), `recent`, `priority`, `recent_dms`.
 - `sidebar_behavior`: `""`, `hide_inactive_channels`, `hide_read_channels`, `show_mentions_only`, `hide_read_channels_unless_starred`.
+- Unverified live: pref key names and values (the redaction hid them; only types were seen).
 
 ## Threads view (undocumented)
 
 `subscriptions.thread.getView`: `limit`, `fetch_threads_state=true`, `priority_mode=all`, `current_ts` (paging: the `latest_reply` of the last thread on the previous page; echoing `max_ts` repeats page 1).
 - Response: `{ok, total_unread_replies, new_threads_count, has_more, max_ts, threads[]}`.
-- Thread: `root_msg` (message with `channel`, `ts`, `thread_ts`, `last_read`, `subscribed`, `latest_reply`, `reply_count`), `latest_replies[]`, `unread_replies[]`.
+- Thread: `root_msg` (message with `channel`, `ts`, `thread_ts`, `last_read`, `subscribed`, `latest_reply`, `reply_count`), `latest_replies[]`. No `unread_replies` key live (all sampled threads were read): count the latest replies newer than `last_read`.
 
 `subscriptions.thread.mark`: `channel`, `thread_ts`, `ts`, `read` (1 or 0). Response `{ok}`.
 
@@ -60,7 +61,7 @@ Gateway: `thread_marked`, `thread_subscribed` with `subscription{channel, thread
   - Mentions (`at_*`, `keyword`): `item.message{ts, channel, author_user_id, thread_ts, is_broadcast}`.
   - `thread_v2`: `item.bundle_info.payload.thread_entry{channel_id, thread_ts, latest_ts, unread_msg_count}`.
   - `message_reaction`: `item.message{...}` plus `item.reaction{user, name}`.
-- Bodies are not in the feed: hydrate with `messages.list` (`message_ids` JSON `[{"channel":"C..","timestamps":["ts"]}]`, `org_wide_aware=true`; response `messages_data{<channel>:{messages[]}}`; at most about 8 channels per call, else `too_many_channels`).
+- Bodies are not in the feed (unverified live: the `messages.list` recording came back empty): hydrate with `messages.list` (`message_ids` JSON `[{"channel":"C..","timestamps":["ts"]}]`, `org_wide_aware=true`; response `messages_data{<channel>:{messages[]}}`; at most about 8 channels per call, else `too_many_channels`).
 
 `activity.markRead`, `activity.markUnread`: `entries` JSON `[{"type","key","feed_ts"}]`, all three required. Response `{ok}`.
 
@@ -85,7 +86,7 @@ Mark all read: no single web method confirmed. Clients loop `conversations.mark`
 
 ## Documented
 
-- `conversations.list`: `types` (csv `public_channel,private_channel,mpim,im`), `exclude_archived`, `limit` (max 999, 200 advised), `cursor`. Response `{channels[], response_metadata.next_cursor}`; channel has `id`, `name`, `is_private`, `is_archived`, `is_member`, `num_members`, `topic{value}`, `purpose{value}`, `created`.
+- `conversations.list`: `types` (csv `public_channel,private_channel,mpim,im`), `exclude_archived`, `limit` (max 999, 200 advised), `cursor`. Response `{channels[], response_metadata.next_cursor}`; channel has `id`, `name`, `is_private`, `is_general`, `is_archived`, `is_member`, `num_members`, `topic{value}`, `purpose{value}`, `created`.
 - `conversations.join`: `channel`. Response `{channel}`.
 - `conversations.leave`: `channel`. Response `{ok}`; `not_in_channel` is not an error to show; `cant_leave_general`.
 - `conversations.create`: `name` (lowercase letters, digits, `-`, `_`, max 80), `is_private`. Response `{channel}`. Errors `name_taken`, `invalid_name*`, `restricted_action`.
@@ -180,14 +181,14 @@ Gateway (event names in DM): `user_change {user{...profile...}}` fires on any pr
 
 - `pins.add {channel, timestamp}` (doc, Tier 2; web client also sends `reason:"pin-message"`, CL). Response `{ok}`. Errors `already_pinned` (treat as done), `bad_timestamp`, `channel_not_found`, `not_pinnable`, `permission_denied`, `too_many_pins` (100 per channel, CL), `file_not_found`.
 - `pins.remove {channel, timestamp}` -> `{ok}`; `no_pin` (treat as done).
-- `pins.list {channel}` (doc, Tier 2) -> `{ok, items[]}`, item `{type:"message", channel, created (unix s), created_by, message{ts, text, user, type, permalink, pinned_to[channel ids], ...}}`; also `type:"file"|"file_comment"` (skip file_comment). Newest first as returned (CL).
+- `pins.list {channel}` (doc, Tier 2; item fields unverified live, the sampled lists were empty) -> `{ok, items[]}`, item `{type:"message", channel, created (unix s), created_by, message{ts, text, user, type, permalink, pinned_to[channel ids], ...}}`; also `type:"file"|"file_comment"` (skip file_comment). Newest first as returned (CL).
 - Message field `pinned_to: ["C.."]` (doc). The web client also reads `pinned_info{pinned_by, pinned_ts}` (CL, bundle, shape inf).
 - Gateway `pin_added`/`pin_removed`: `{user, channel_id, item{type, channel, created, created_by, message{...}}, has_pins, event_ts}` (docs: has_pins on removed; SL: field is `channel_id`, not `channel`). Prepend on add, remove by `message.ts` on remove.
 
 ### Bookmarks
 
 - `bookmarks.list` (doc, Tier 3): documented `channel_id`, `include_folders`. Web client sends `channel` (not `channel_id`), `include_folders=true`, `include_legacy_workflows=true` (cap, SL slackdump, DM). Send both `channel` and `channel_id`: unconf whether either alone works.
-- Response `{ok, bookmarks[]}`: `{id ("Bk.."), channel_id, title, link, emoji (":name:" or null), icon_url, type ("link", "message", "file", "local_folder", "shortcut"), entity_id, parent_id (null or folder id), rank, date_created, date_updated, last_updated_by_user_id, last_updated_by_team_id, shortcut_id, app_id, app_action_id, image_url}`. Max 100 per channel. Order by `rank` (string).
+- Response `{ok, bookmarks[]}` (item fields unverified live, the sampled list was empty): `{id ("Bk.."), channel_id, title, link, emoji (":name:" or null), icon_url, type ("link", "message", "file", "local_folder", "shortcut"), entity_id, parent_id (null or folder id), rank, date_created, date_updated, last_updated_by_user_id, last_updated_by_team_id, shortcut_id, app_id, app_action_id, image_url}`. Max 100 per channel. Order by `rank` (string).
 - `bookmarks.add` (doc, Tier 2): `channel_id`, `title` (max 256), `type=link`, `link` (max 2048), `emoji`, `entity_id`, `parent_id`, `access_level`. Web client: `channel`. Response `{ok, bookmark}`. Errors `too_many_bookmarks`, `permission_denied`, `channel_not_found`, `file_already_added`, `restricted_action`, `too_many_tabs` (15 folders).
 - `bookmarks.edit` (doc, Tier 2): `channel_id`, `bookmark_id`, `title`, `link`, `emoji` (`""` clears). Web client args: `bookmark`, `channel`, `emoji`, `link`, `title`, `type` (cap-grade CL). Response `{ok, bookmark}`.
 - `bookmarks.remove` (doc, Tier 2): `channel_id`, `bookmark_id`. Web client: `{channel, bookmark, type}` (CL, DM). Response `{ok}`. Param naming conflict (documented `*_id` vs web client bare names): send both until a live call settles it.
@@ -212,11 +213,11 @@ Gateway (event names in DM): `user_change {user{...profile...}}` fires on any pr
 ### Scheduled messages
 
 - Documented: `chat.scheduleMessage {channel, post_at (unix s), text, blocks, attachments, thread_ts, reply_broadcast, unfurl_*, metadata}` (doc, Tier 3) -> `{ok, channel, scheduled_message_id ("Q.."), post_at, message}`. Limits: 120 days (`time_too_far`), past `time_in_past`, 30 per 5 minutes per channel (`restricted_too_many`), `message_limit_exceeded`. `chat.scheduledMessages.list {channel, cursor, latest, limit, oldest}` -> `{ok, scheduled_messages[{id, channel_id, post_at, date_created, text}], response_metadata.next_cursor}`; doc: returns only messages scheduled via `chat.scheduleMessage` with the same token. `chat.deleteScheduledMessage {channel, scheduled_message_id}` -> `{ok}`.
-- Whether a session token works for the documented trio: unconf (no source calls them with xoxc; docs list `chat:write`).
+- Session token: `chat.scheduleMessage` and `chat.scheduledMessages.list` answer `not_allowed_token_type` (live 2026-12-20). The documented trio does not work with xoxc.
 - What the web client does (bundle/inf): scheduling is a draft. `drafts.create` with `date_scheduled` (unix s), `is_from_composer=true`, `destinations=[{channel_id[, thread_ts, broadcast]}]`, `blocks` (rich_text), `client_msg_id`, `attachments`, `file_ids` (DM args; CL "schedule_send"; SLK `ScheduleDraft`, request shape inferred and uncaptured). Response `{ok, draft{id, date_created, date_scheduled, destinations, blocks, file_ids, is_sent, is_deleted, last_updated_ts}, files}`. Edit/reschedule `drafts.update {draft_id, client_last_updated_ts, date_scheduled, ...}`, delete `drafts.delete {draft_id, client_last_updated_ts}`, list `drafts.list {is_active:true, limit:25, next_ts}` (cap, SLK; scheduled ones have `date_scheduled != 0`; sent have `is_sent`). Errors: `draft_update_invalid`, `draft_delete_invalid`, `attached_draft_exists`, `draft_has_conflict`.
 - Gateway: `draft_create`, `draft_update`, `draft_delete`, `draft_send` (names in DM; fields unconf. SLK: no frames captured).
 - Limits in the custom time dialog: 5 minutes to 120 days ahead (CL bundle). The 2023 help says a thread reply cannot be scheduled; the 2026 help omits it; drafts destinations take `thread_ts` (SLK). Unconf.
-- Recommend: web path (drafts) because the Scheduled tab shows it and `chat.scheduledMessages.list` would not. If drafts fail in the first live probe, use the documented trio.
+- Recommend: web path (drafts), the only path left for a session token. Unverified live; decision pending with Casper.
 
 ### Reminders and Later
 
@@ -260,7 +261,7 @@ Collected 2026-12-20 from public sources only. No call was made against a real w
 - People `@`: edge API `POST https://edgeapi.slack.com/cache/<enterprise or team id>/users/search`, JSON body (`text/plain`) `{token, enterprise_token (same), query, count:25, fuzz:1, enable_workspace_ranking:true, include_profile_only_users:true, current_channel, default_workspace}`, response `{results[user]}`; `?_x_app_name=client` (cap, CL `slack/more.go` `SearchUsersWith`, composer args from CL AUTOCOMPLETE-RULES; the omniswitcher variant adds `search_email`, `top_users`, `filter`, captured from app.slack.com 2026-11-08). Local candidates first: the web client matches every member it holds in memory and calls the server only for a non-empty query, aborting the previous call per keystroke, waiting at most 2 s (bundle, CL). `users.list` is never needed. A documented `users.search` does not exist; `search.modules.people` is the people-tab search (CL CHANNELS-AUDIT), not in DM's api list for build 140937. unconf: edge token acceptance for a plain `xoxc` session outside Grid (CL sends `token` twice).
 - Recommend: local users already cached from messages and `users.info`, then edge `users/search` for the rest. If the edge call fails, local only.
 - Channel members for a channel (also relevant to details): `conversations.members` (doc: `channel`, `cursor`, `limit` default 100, response `members[]`, `response_metadata.next_cursor`; errors `fetch_members_failed`, `invalid_cursor`, `invalid_limit`, `channel_not_found`) answers `enterprise_is_restricted` for session tokens on Grid (CL note, cap-grade). The web client uses edge `users/list` `{channels:[C..], filter:"everyone"|"everyone AND NOT bots AND NOT apps", present_first:true, count, marker}` -> `{results[], next_marker}` (cap, CL `ChannelMembers`). Name clash with the banned `users.list`: it is a different, channel-scoped edge endpoint. Needs Casper's yes.
-- User groups `@`: `usergroups.list` (doc, Tier 2): `include_count`, `include_disabled`, `include_users`, `team_id` (org tokens only). Response `usergroups[{id "S..", team_id, name, handle, description, is_external, date_create, date_update, date_delete, auto_type ("admin"|"owner"|null), user_count, prefs{channels,groups}}]`. Web client sends `include_count=true`, `include_disabled=false`, loads all once and matches locally; the enterprise host answers an empty list (cap, CL). Mention token `<!subteam^S..>` in text, `usergroup{usergroup_id}` in blocks; the typed form is `@handle`. Own membership: `usergroups.membership` (web-only, no args, `user_is_restricted` for guests = none). Gateway `subteam_created`, `subteam_updated`, `subteam_deleted`, `subteam_members_changed`, `subteam_self_added`, `subteam_self_removed` (DM, fields unconf; refetch on any).
+- User groups `@`: `usergroups.list` (doc, Tier 2; item fields unverified live, the list was empty): `include_count`, `include_disabled`, `include_users`, `team_id` (org tokens only). Response `usergroups[{id "S..", team_id, name, handle, description, is_external, date_create, date_update, date_delete, auto_type ("admin"|"owner"|null), user_count, prefs{channels,groups}}]`. Web client sends `include_count=true`, `include_disabled=false`, loads all once and matches locally; the enterprise host answers an empty list (cap, CL). Mention token `<!subteam^S..>` in text, `usergroup{usergroup_id}` in blocks; the typed form is `@handle`. Own membership: `usergroups.membership` (web-only, no args, `user_is_restricted` for guests = none). Gateway `subteam_created`, `subteam_updated`, `subteam_deleted`, `subteam_members_changed`, `subteam_self_added`, `subteam_self_removed` (DM, fields unconf; refetch on any).
 - Channels `#`: local list of known channels first, then edge `channels/search` `{query, count:25, fuzz:1, filter:"xws"}` (cap, CL) or `search.modules.channels` (`query`, `count`, `cursor`, `module`, `channel_type`, `sort`; DM args). Recommend local only (it already holds the sidebar and `conversations.list` results); add `search.modules.channels` later if non-member channels must match.
 - Emoji `:`: custom set from `emoji.list` (doc; already used: `Client::emoji_list`, `crates/slack-api/src/client.rs`, `crates/core/src/custom_emoji.rs`), values are an image URL or `alias:<name>`. Standard set: the repo ships the `emojis` crate 0.7 (`crates/core/Cargo.toml`, with `crates/core/src/emoji_alias.rs` for Slack names it lacks). The crate has `skin_tone()`, `skin_tones()`, `with_skin_tone()`, `shortcodes()` (read from the vendored source, `emojis-0.7.2/src/lib.rs`), so no new data file is needed. Reference data if ever needed: `EM` `emoji.json`, 1,919 entries, fields `name, unified, short_name, short_names[], sort_order, category, subcategory, added_in, skin_variations{<tone hex "1F3FB".."1F3FF">:{unified,...}}, texts`; 330 entries have `skin_variations`; MIT.
 - Skin tones: user pref `preferred_skin_tone` (DM prefs.txt, CL EMOJI-PICKER writes it with `users.prefs.set`); value format unconf (read it once with `users.prefs.get prefs=preferred_skin_tone` before writing). Typed syntax `:wave::skin-tone-3:` where N is 2 (1F3FB) to 6 (1F3FF); `emoji_use` and `frecency` store names without the tone (CL). Only emoji with `skin_variations` take a tone. Frequent emoji: see Quick reactions.
@@ -270,7 +271,7 @@ Collected 2026-12-20 from public sources only. No call was made against a real w
 
 - Run: `chat.command` (web-only, DM lists it; bundle, CL `core/command.go`): `command` (the matched command's `name`, else the typed word lowercased), `disp` (as typed), `channel`, `client_token` (UUID; an app that answers with `views.open` makes Slack push `view_opened {client_token}`, and the modal opens only for a token this client queued), optional `thread_ts`, `team_id` (Grid, single-workspace command), `app_id`. Arguments go as `blocks` (rich_text of the text after the command word), not `text`; blank arguments send neither. Response `{ok, response (mrkdwn string shown to the viewer), keep_input?}`.
 - Errors (bundle, CL): `restricted_action` ("not allowed... Talk to your Workspace Owner"), `unknown_command`, `dlp_user_warning`, `restricted_in_threads`, `dispatch_failed` (app did not answer), anything else "failed with the error <code>". A body with `silence_error` shows nothing. A command unknown within the last 30 s in the same channel fails locally without a call.
-- Command list: `client.appCommands` (web-only, no args; bundle, CL; DM lists it, build 140937) -> `{commands[{name ("/x"), canonical_name?, aliases[], desc, usage, type ("core"|"app"|"service"; "client" is added locally), app, app_name, icons{image_32..image_512}, is_runnable_from_thread, teams[], is_workspace_agnostic}]}`, all workspaces' commands, apps included. Fallback `commands.list` (CL; DM no longer lists it): `{commands{<name>:{...same}}}` as a map, leaves out most apps' commands. Command matching: lowercase, deburred, canonical name or alias.
+- Command list: `client.appCommands` (web-only, no args; bundle, CL; DM lists it, build 140937) -> `{commands[{name ("/x"), canonical_name?, desc, usage, type ("core"|"app"|"service"; "client" is added locally), app, app_name, icons{image_32..image_512}, teams[], is_workspace_agnostic}]}`. Live: no `is_runnable_from_thread` (read as true) and no `aliases[]`; an alias is its own entry with `alias_of`, all workspaces' commands, apps included. Fallback `commands.list` (CL; DM no longer lists it): `{commands{<name>:{...same}}}` as a map, leaves out most apps' commands. Command matching: lowercase, deburred, canonical name or alias.
 - Replies: the `response` string is shown by the client as a local Slackbot ephemeral ("Only visible to you", type `temp_slash_cmd_feedback`, `threads_temp_slash_cmd_feedback` in a thread), removed when the next command runs (bundle, CL). Ephemerals an app sends later through `response_url` arrive on the gateway as a `message` event with `is_ephemeral:true` (CL `types.go`, `ts` is not persisted; not in history).
 - Local in the web client (bundle, CL `slash_local.go`: Slack's `getCommands` store list, type `client`): `/archive /collapse /color(/colour) /expand /invite /invite_people /leave(/close,/part) /msg(/dm) /open(/join) /remove(/kick) /rename /search(/s) /shortcuts(/keys) /topic /feedback /gif`. Everything else goes to `chat.command`, including `/me /shrug /tableflip /status /away /dnd /remind /mute /who` (inf: CL has no local handler for them, and DM's list shows `/me` as a message subtype `me_message`).
 - Mapping for a client that wants documented calls (doc unless noted):
@@ -321,3 +322,52 @@ Collected 2026-12-20 from public sources only. No call was made against a real w
 - `team.prefs.get`: workspace prefs (optional, for warn-before-@channel).
 - `usergroups.membership`: own groups (optional).
 - Possibly `dnd.teamInfo` and `search.modules.channels`, only if a feature needs them.
+
+## Confirmed live (2026-12-20)
+
+Recorded with slack-live against one real workspace (non-enterprise), session token, redacted to names and types. Reads in channels and the self DM, writes in the self DM only. Field names and types only.
+
+### Reads
+
+- `auth.test`: `user_id`, `team_id`, `team`, `url`, `user` (strings), `is_enterprise_install` (bool).
+- `client.userBoot`: team object (`id`, `name`, `domain`, `url`, `icon` of strings and one bool). Channel objects: `id`, `name`, `is_mpim`, `is_private`, `is_archived`, `is_open`, `is_general` (bool), `members[]`, `user`, `properties.is_dormant` (bool); no `is_member` on most, no `latest` or `last_read`. Group DMs sit in the channels array (`is_mpim` true). IMs carry `user` and `is_open`. Top-level key names were hidden by the redaction: unverified.
+- `client.counts`: three arrays of `{id, has_unreads, mention_count, latest, last_read, history_invalid, updated}` and a `threads{has_unreads, mention_count, ...}` object. No activity count. Top-level names matched by shape only.
+- `client.appCommands`: `commands[]` with `name`, `name_normalized`, `canonical_name`, `alias_of`, `alias_of_normalized`, `desc`, `usage`, `type`, `app`, `app_name`, `service_name` (strings), `icons` (object of strings), `is_workspace_agnostic` (bool), `teams[]` (strings); top level also `app_actions[]` and `cache_ts`. No `is_runnable_from_thread`, no `aliases[]`.
+- `conversations.history`: `messages[]` with `ts`, `type`, `text`, `user`, `team`, `bot_id`, `client_msg_id`, `subtype`, `thread_ts`, `latest_reply` (strings), `reply_count`, `reply_users_count` (numbers), `reply_users[]`, `edited{ts, user}`, `reactions[{name, count, users[]}]`, `blocks[]`, `metadata` (on bot messages), `subscribed`, `is_locked` (bools). Top level `has_more`, `is_limited` (bool, history capped by the plan), `pin_count`, `channel_actions_count` (numbers), `channel_actions_ts` (null), `response_metadata.next_cursor`. Bot messages carry `user` (the bot user) and `bot_id`, no `username`.
+- `conversations.replies`: the same message fields plus `parent_user_id` on replies; `has_more`, `response_metadata.next_cursor`.
+- `conversations.info`: `id`, `name`, `is_private`, `is_general`, `is_archived`, `is_member`, `is_im`, `is_mpim`, `creator`, `created`, `topic{value, creator, last_set}`, `purpose{value, creator, last_set}`, `num_members`. No `is_org_mandatory`.
+- `conversations.list`: `id`, `name`, `is_private`, `is_general`, `is_archived`, `is_member`, `num_members`, `topic.value`, `purpose.value`, `created`; `response_metadata.next_cursor` (string).
+- `conversations.members`: `members[]` (strings), `response_metadata.next_cursor`.
+- `emoji.list`: `emoji` (map of name to URL or `alias:` string), `cache_ts`.
+- `search.messages`: `matches[]{ts, text, user, username, permalink, channel{id, name, is_im, is_mpim, ...}}` (a DM's `channel.name` is the peer's id), `paging` (4 numbers), `pagination` (6 numbers), `total`.
+- `saved.list`: `saved_items[]{item_id, item_type, ts, date_created, date_due, date_completed, date_snoozed_until, date_updated, is_archived, state, todo_state}`, `counts` (keys hidden), `response_metadata.next_cursor`.
+- `dnd.info`: `dnd_enabled`, `next_dnd_start_ts`, `next_dnd_end_ts`, `snooze_enabled`; `snooze_endtime` absent when not snoozed.
+- `users.info`: `id`, `name`, `real_name`, `deleted`, `is_bot`, `is_admin`, `is_owner`, `tz`, `tz_offset` (number), `profile` (keys hidden; userBoot `self` shows `title`, `display_name`, `real_name`, `status_text`, `status_emoji`, `status_expiration` as a number).
+- `users.prefs.get`: `prefs` object of strings and bools. `muted_channels` and `all_notifications_prefs` are strings; keys and contents otherwise hidden.
+- `users.channelSections.list`: `channel_sections[]{channel_section_id, name, type, emoji, next_channel_section_id (null on the tail), last_updated, is_redacted, channel_ids_page{channel_ids[], count}}`, top-level `cursor` (string). Types seen: `temporary_channels`, `salesforce_records`, `slack_connect` and others hidden. Every sampled `channel_ids_page` was empty.
+- `subscriptions.thread.getView`: top level `has_more`, `max_ts`, `new_threads_count`, `total_unread_replies`, `threads_state{has_unreads, mention_count, channel_badges{thread_mentions, thread_unreads}, ...}`. Thread: `root_msg{channel, ts, thread_ts, latest_reply, reply_count, last_read, subscribed, ...}`, `latest_replies[]`. No `unread_replies`. Threads come newest `latest_reply` first; a page can hold fewer than `limit` with `has_more` true.
+- `activity.feed`: items with `is_unread`, `feed_ts`, `key`, `item.type` (`at_channel`, `message_reaction`, `thread_v2` seen), `item.message{channel, ts, author_user_id?}` (author on few), `item.reaction{name, user}`, `item.bundle_info.payload.thread_entry{channel_id, latest_ts, thread_ts, unread_msg_count}`, `is_bot`.
+- `files.list`: `files[]{id, name, title, mimetype, filetype, size, url_private, url_private_download, user, created, channels, groups, ims, mode}`, `paging` (4 numbers).
+- Unverified (empty or inconclusive): `usergroups.list` items (empty), `pins.list` items (empty), `bookmarks.list` items (empty), `messages.list` bodies (empty `messages_data`), `chat.scheduledMessages.list` (`not_allowed_token_type`).
+
+### History and replies order and paging
+
+- `conversations.history` returns its array newest first. With no bounds: the newest `limit`; the cursor pages older.
+- `latest=X` alone: the `limit` messages at or before X (`inclusive` decides X).
+- `oldest=X` alone: the `limit` messages right after X (`inclusive` decides X), still newest first in the array; the cursor then pages newer. `has_more` is true when more exist after the page.
+- `oldest` and `latest` together: the newest `limit` of the range, anchored at `latest`.
+- `conversations.replies` with no bounds: the parent, then the newest `limit` replies, ascending within the page. The cursor pages toward older replies. The parent repeats on every page, on top of `limit`.
+- `conversations.replies` with `oldest` and a cursor pages newer but skips replies (reproducible). Never page replies with `oldest`.
+- `oldest=latest=X` with `inclusive=true` and `limit=1` returns message X.
+
+### Writes (self DM, our client's params)
+
+- Accepted: `chat.postMessage` with rich_text `blocks` and no `text` (bold and link kept; Slack derives `text`), `chat.postMessage` with `text`, `thread_ts` and `reply_broadcast=true`, `chat.update` with `blocks` (reply has `edited`), `chat.delete`, `reactions.add` and `.remove`, `pins.add` and `.remove`, `saved.add`, `saved.update` (`mark=completed` and `uncompleted`; reply carries `item`), `saved.delete`, `conversations.mark`, `subscriptions.thread.mark` (`read` 1 and 0).
+- A thread reply carries `thread_ts` and `parent_user_id`. A `reply_broadcast` reply has subtype `thread_broadcast` and a `root` object (`reply_count`, `latest_reply`, `last_read`, `subscribed`, `reply_users`).
+- Refused for the session token: `chat.scheduleMessage` (blocks and text) and `chat.scheduledMessages.list`, both `not_allowed_token_type`. `chat.deleteScheduledMessage` not run.
+- Untested: `client_msg_id` (slack-live refuses the param), `files.getUploadURLExternal` and `files.completeUploadExternal` (slack-live offers only `files.upload`).
+
+### Gateway
+
+- Seen in 3 x 150 s: `hello{start, fast_reconnect, host_id, region}`, `reconnect_url{url}`, `pong{reply_to}`, `message` subtype `bot_message` (`bot_id`, `username`, no `user`; blocks of section, context, divider, image, rich_text).
+- Not seen: every other event type, including own-write echoes, `user_change`, read-state, presence (slack-live sends only pings, so no presence subscription) and section events.

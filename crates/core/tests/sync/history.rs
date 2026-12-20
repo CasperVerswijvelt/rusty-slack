@@ -341,14 +341,88 @@ fn open_thread_fetches_replies_and_publishes_thread_view() {
     assert_eq!(thread_texts(&v), ["parent", "one", "two"]);
 }
 
+/// Slack's pages of a 6-reply thread at limit 2: parent plus the newest 2 replies, then the
+/// cursor goes older; the parent repeats on every page.
+fn six_reply_fake() -> Fake {
+    let mut f = fake(AuthResult::Ok);
+    let r = |i: u32| (format!("17000001{i}0.000100"), format!("r{i}"));
+    let page = |a: u32, b: u32, more: Option<&str>| {
+        let (ra, rb) = (r(a), r(b));
+        thread_page(ROOT, &[(&ra.0, "U2", &ra.1), (&rb.0, "U2", &rb.1)], more)
+    };
+    f.threads.insert(
+        ROOT.into(),
+        vec![
+            page(5, 6, Some("p1")),
+            page(3, 4, Some("p2")),
+            page(1, 2, None),
+        ],
+    );
+    f
+}
+
+fn open_root(core: &Core) {
+    core.send(Command::OpenThread {
+        channel: "C1".into(),
+        ts: ROOT.into(),
+    });
+}
+
+#[test]
+fn replies_paging_newest_first_cursor_older() {
+    let f = six_reply_fake();
+    let calls = f.replies_calls.clone();
+    let (core, rx) = start(Store::open_in_memory().unwrap(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    open_root(&core);
+    let v = wait_for(&core, &rx, |v| {
+        v.thread.as_ref().is_some_and(|t| t.rows.len() == 7)
+    });
+    assert_eq!(
+        thread_texts(&v),
+        ["parent", "r1", "r2", "r3", "r4", "r5", "r6"]
+    );
+    assert_eq!(
+        *calls.lock().unwrap(),
+        [
+            format!("C1 {ROOT} -"),
+            format!("C1 {ROOT} p1"),
+            format!("C1 {ROOT} p2")
+        ]
+    );
+}
+
+#[test]
+fn replies_parent_repeated_per_page_kept_once() {
+    let store = Store::open_in_memory().unwrap();
+    let (core, rx) = start(store, six_reply_fake());
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    open_root(&core);
+    let v = wait_for(&core, &rx, |v| {
+        v.thread.as_ref().is_some_and(|t| t.rows.len() > 1)
+    });
+    let rows = &v.thread.as_ref().unwrap().rows;
+    assert_eq!(rows.iter().filter(|r| r.ts == ROOT).count(), 1);
+    assert_eq!(rows.len(), 7);
+    // The cache holds it once too: the next open shows the same rows before any fetch.
+    core.send(Command::CloseThread);
+    wait_for(&core, &rx, |v| v.thread.is_none());
+    open_root(&core);
+    let v = wait_for(&core, &rx, |v| v.thread.is_some());
+    assert_eq!(
+        thread_texts(&v),
+        ["parent", "r1", "r2", "r3", "r4", "r5", "r6"]
+    );
+}
+
 #[test]
 fn thread_pages_until_done_capped_at_1000() {
     let mut f = fake(AuthResult::Ok);
     f.threads.insert(
         ROOT.into(),
         vec![
-            thread_page(ROOT, &[("1700000120.000100", "U2", "one")], Some("p1")),
-            thread_page(ROOT, &[("1700000130.000100", "U2", "two")], None),
+            thread_page(ROOT, &[("1700000130.000100", "U2", "two")], Some("p1")),
+            thread_page(ROOT, &[("1700000120.000100", "U2", "one")], None),
         ],
     );
     let calls = f.replies_calls.clone();
@@ -380,8 +454,11 @@ fn thread_pages_until_done_capped_at_1000() {
         v.thread.as_ref().is_some_and(|t| t.rows.len() > 1)
     });
     let rows = &v.thread.as_ref().unwrap().rows;
-    assert_eq!(rows.len(), 1001, "the parent and the first 1000 replies");
-    assert_eq!(rows[1000].ts, "1700001100.000100");
+    assert_eq!(rows.len(), 1001, "the parent and the newest 1000 replies");
+    let base = 1_700_000_100;
+    let oldest_kept = base + ENDLESS_NEWEST - 999;
+    assert_eq!(rows[1].ts, format!("{oldest_kept}.000100"));
+    assert_eq!(rows[1000].ts, format!("{}.000100", base + ENDLESS_NEWEST));
     let n = calls.lock().unwrap().len();
     assert!((1..=10).contains(&n), "{n} pages");
     // Commands run in order: once C2 shows, no page is still being fetched for the thread.

@@ -264,6 +264,7 @@ mod tests {
             starred: false,
             a11y_label: String::new(),
             status: None,
+            general: false,
         }
     }
 

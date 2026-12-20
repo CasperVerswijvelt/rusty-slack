@@ -312,6 +312,20 @@ fn load_more<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     tokio::spawn(load_threads(ctx.clone(), next.0, next.1));
 }
 
+/// A followed thread's unread replies: `unread_replies` when Slack sends it, else the latest
+/// replies newer than the thread's read cursor (real `getView` threads lack the key), so at
+/// most the `latest_replies` count.
+fn thread_unread(t: &slack_api::ThreadSummary) -> u32 {
+    if let Some(unread) = &t.unread_replies {
+        return unread.len() as u32;
+    }
+    let Some(read) = t.last_read.as_deref().map(ts_num) else {
+        return 0;
+    };
+    let newer = t.latest_replies.iter().filter(|m| ts_num(&m.ts) > read);
+    newer.count() as u32
+}
+
 /// One page of followed threads: the first (`cursor` `None`) replaces the list.
 async fn load_threads<S: SlackSource + 'static>(
     ctx: Arc<Ctx<S>>,
@@ -332,12 +346,12 @@ async fn load_threads<S: SlackSource + 'static>(
             .threads
             .into_iter()
             .filter_map(|t| {
+                let unread = thread_unread(&t);
                 let root = records(&t.channel, vec![t.root]).pop()?;
                 let latest = root.latest_reply.clone();
                 let replies = records(&t.channel, t.latest_replies);
                 all.push(root.clone());
                 all.extend(replies.iter().cloned());
-                let unread = t.unread_replies.len() as u32;
                 Some(thread_entry(t.channel, root, replies, latest, unread))
             })
             .collect();
