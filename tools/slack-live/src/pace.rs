@@ -53,6 +53,14 @@ impl State {
     }
 }
 
+/// The current time rounded up to the millisecond, for the call stamp: rounded down it could
+/// lie up to 1 ms before the call and let the next one start that much early.
+fn now_ms_up() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_micros().div_ceil(1000) as u64)
+}
+
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -149,7 +157,7 @@ impl Pacer {
                     s.count = 0;
                 }
                 s.count += 1;
-                s.last_call_ms = now;
+                s.last_call_ms = now_ms_up();
                 Ok(())
             })?
         })

@@ -655,6 +655,28 @@ async fn calls_are_paced_across_processes() {
     );
 }
 
+/// The stored call time never lies before the call: a time rounded down to the millisecond
+/// lets the next process start up to 1 ms early, so two calls land under the gap.
+#[tokio::test]
+async fn the_stamped_call_time_is_not_before_the_call() {
+    let dir = pace_dir();
+    let pacer = Pacer::new(&dir).with_gap(Duration::ZERO);
+    let micros = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_micros() as u64
+    };
+    for _ in 0..50 {
+        let before = micros();
+        pacer.admit().await.unwrap();
+        let state: Value =
+            serde_json::from_slice(&std::fs::read(dir.join("pace.json")).unwrap()).unwrap();
+        let stamp = state["last_call_ms"].as_u64().unwrap() * 1000;
+        assert!(stamp >= before, "stamp {stamp} before the call at {before}");
+    }
+}
+
 #[tokio::test]
 async fn the_daily_budget_is_shared_and_enforced() {
     let s = server().await;
