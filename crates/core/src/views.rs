@@ -32,6 +32,8 @@ pub enum ViewKind {
     Files,
     Unreads,
     Threads,
+    /// Messages scheduled to send later (D23).
+    Scheduled,
 }
 
 impl ViewKind {
@@ -71,9 +73,17 @@ pub enum ViewBody {
     /// Open saved items (D7): with a due time first, soonest first, then the newest saved.
     Later(Vec<crate::saved::SavedItem>),
     Files(Vec<crate::files::FileItem>),
+    Scheduled(crate::scheduled::ScheduledView),
 }
 
 impl ViewData {
+    pub fn scheduled(&self) -> Option<&crate::scheduled::ScheduledView> {
+        match &self.body {
+            ViewBody::Scheduled(s) => Some(s),
+            _ => None,
+        }
+    }
+
     pub fn unreads(&self) -> &[UnreadGroup] {
         match &self.body {
             ViewBody::Unreads(g) => g,
@@ -500,7 +510,11 @@ impl Model {
             self_id: self.self_id.clone(),
             tz,
             dms,
-            minute: if kind.is_side_list() { now / 60 } else { 0 },
+            minute: if kind.is_side_list() || kind == ViewKind::Scheduled {
+                now / 60
+            } else {
+                0
+            },
             saved: self.views.saved.generation,
             unread: if kind == ViewKind::Unreads {
                 self.unread_group_ids()
@@ -572,6 +586,10 @@ impl Model {
                 self.views.files.state.clone(),
                 ViewBody::Files(self.file_rows(tz)),
             ),
+            ViewKind::Scheduled => {
+                let v = self.scheduled_view(now, tz);
+                (v.status.clone(), ViewBody::Scheduled(v))
+            }
             ViewKind::Home => (ViewStatus::Loading, ViewBody::None),
         };
         ViewData { kind, state, body }

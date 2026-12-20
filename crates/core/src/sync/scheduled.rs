@@ -1,0 +1,294 @@
+//! Scheduled messages (D21, D23): the list, scheduling, deleting, sending now and
+//! rescheduling. A message is never deleted before its replacement exists, and a composer is
+//! cleared only after Slack accepted the schedule.
+
+use super::serve::{Ctx, SyncError, user_message};
+use super::{Command, views};
+use crate::compose::{edit_text, encode_outgoing};
+use crate::drafts::{self, composer_key};
+use crate::saved::now_secs;
+use crate::schedule::{Purpose, validate_custom, when_label};
+use crate::source::SlackSource;
+use crate::views::{ViewKind, ViewStatus};
+use slack_api::ScheduledMessage;
+use std::sync::Arc;
+
+/// Most `chat.scheduledMessages.list` pages one load reads.
+const PAGES: usize = 20;
+
+pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
+    let ctx = ctx.clone();
+    match cmd {
+        Command::Schedule {
+            channel,
+            thread_ts,
+            text,
+            post_at,
+        } => {
+            tokio::spawn(schedule(ctx, channel, thread_ts, text, post_at));
+        }
+        Command::LoadScheduled => start(&ctx),
+        Command::DeleteScheduled { channel, id } => {
+            tokio::spawn(delete(ctx, channel, id));
+        }
+        Command::SendScheduledNow { channel, id } => {
+            tokio::spawn(send_now(ctx, channel, id));
+        }
+        Command::Reschedule {
+            channel,
+            id,
+            post_at,
+        } => {
+            tokio::spawn(reschedule(ctx, channel, id, post_at));
+        }
+        _ => {}
+    }
+}
+
+/// Once per run, after a sync: the counts. A failure changes nothing.
+pub(super) fn after_sync<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    if std::mem::replace(&mut ctx.model.lock().unwrap().scheduled.started, true) {
+        return;
+    }
+    begin(ctx, true);
+}
+
+/// The Scheduled view opened or [`Command::LoadScheduled`]: loads again; the list shown stays
+/// meanwhile.
+pub(super) fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    {
+        let mut m = ctx.model.lock().unwrap();
+        m.scheduled.started = true;
+        if matches!(m.scheduled.status, ViewStatus::Error(_)) {
+            m.scheduled.status = ViewStatus::Loading;
+            m.views.touch();
+        }
+    }
+    begin(ctx, false);
+}
+
+/// Starts a load. `quiet`: a failure changes nothing.
+fn begin<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, quiet: bool) {
+    let seq = {
+        let mut m = ctx.model.lock().unwrap();
+        m.scheduled.seq += 1;
+        m.scheduled.seq
+    };
+    tokio::spawn(load(ctx.clone(), seq, quiet));
+}
+
+/// Every page of the list. An answer older than a local change is dropped.
+async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, quiet: bool) {
+    let r = async {
+        let mut items = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..PAGES {
+            let (page, next) = ctx.source.chat_scheduled_list(cursor.as_deref()).await?;
+            items.extend(page);
+            cursor = next;
+            if cursor.is_none() {
+                break;
+            }
+        }
+        Ok::<_, SyncError>(items)
+    }
+    .await;
+    let err = {
+        let mut m = ctx.model.lock().unwrap();
+        if m.scheduled.seq != seq {
+            return;
+        }
+        let err = match r {
+            Ok(items) => {
+                m.scheduled.set(items);
+                m.scheduled.status = ViewStatus::Ready;
+                None
+            }
+            Err(e) => {
+                if !quiet {
+                    m.scheduled.status = ViewStatus::Error(user_message(&e));
+                }
+                Some(e)
+            }
+        };
+        m.views.touch();
+        err
+    };
+    views::after(&ctx, err);
+}
+
+/// Why Slack refused a schedule, in plain words.
+fn refusal(e: &slack_api::Error) -> &'static str {
+    match e {
+        slack_api::Error::Slack { code } => match code.as_str() {
+            "time_in_past" => "That time has passed.",
+            "time_too_far" => "Pick a time within 120 days.",
+            "restricted_too_many" => "Too many scheduled messages in this conversation.",
+            _ => "Could not schedule the message.",
+        },
+        _ => "Could not schedule the message.",
+    }
+}
+
+/// "Today at 9:00" read inside a sentence: "today at 9:00".
+fn sentence(label: String) -> String {
+    if label.starts_with("Today") || label.starts_with("Tomorrow") {
+        label.to_lowercase()
+    } else {
+        label
+    }
+}
+
+async fn schedule<S: SlackSource + 'static>(
+    ctx: Arc<Ctx<S>>,
+    channel: String,
+    thread_ts: Option<String>,
+    text: String,
+    post_at: i64,
+) {
+    let Some(encoded) = encode_outgoing(&text) else {
+        return;
+    };
+    if let Err(why) = validate_custom(post_at, now_secs(), Purpose::Schedule) {
+        return ctx.toast(why, None);
+    }
+    let key = composer_key(&channel, thread_ts.as_deref());
+    let draft = ctx.drafts.lock().unwrap().generation(&key);
+    let r = ctx
+        .source
+        .chat_schedule_message(&channel, post_at, &encoded, thread_ts.as_deref())
+        .await;
+    let item = match r {
+        Ok(item) => item,
+        Err(e) => {
+            let why = refusal(&e);
+            return ctx.write_failed(e, Some(why));
+        }
+    };
+    let when = when_label(now_secs(), item.post_at, ctx.tz());
+    {
+        let mut m = ctx.model.lock().unwrap();
+        m.scheduled.add(item, thread_ts);
+        m.scheduled.clear_composer(key.clone(), text);
+        m.views.touch();
+    }
+    // The composer's own edits since the send keep their draft.
+    let _ = drafts::sent(&ctx, &key, draft);
+    ctx.toast_action(
+        format!("Message scheduled for {}", sentence(when)),
+        "See all",
+        Some(Command::OpenView(ViewKind::Scheduled)),
+    );
+    begin(&ctx, true);
+}
+
+async fn delete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, id: String) {
+    match ctx.source.chat_delete_scheduled(&channel, &id).await {
+        Ok(()) => {
+            {
+                let mut m = ctx.model.lock().unwrap();
+                m.scheduled.remove(&id);
+                m.views.touch();
+            }
+            ctx.toast("Scheduled message deleted", None);
+            begin(&ctx, true);
+        }
+        Err(e) => ctx.write_failed(e, Some("Could not delete the scheduled message.")),
+    }
+}
+
+/// The scheduled message `id` and the thread it replies in.
+fn find<S>(ctx: &Ctx<S>, id: &str) -> Option<(ScheduledMessage, Option<String>)> {
+    let m = ctx.model.lock().unwrap();
+    let item = m.scheduled.find(id)?.clone();
+    let thread = m.scheduled.threads.get(id).cloned();
+    Some((item, thread))
+}
+
+async fn send_now<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, id: String) {
+    let Some((item, thread)) = find(&ctx, &id) else {
+        return;
+    };
+    // Deleted first: a failure here sends nothing and loses nothing.
+    if let Err(e) = ctx.source.chat_delete_scheduled(&channel, &id).await {
+        return ctx.write_failed(e, Some("Could not send the message now."));
+    }
+    {
+        let mut m = ctx.model.lock().unwrap();
+        m.scheduled.remove(&id);
+        m.views.touch();
+    }
+    let r = ctx
+        .source
+        .post_message(&channel, &item.text, thread.as_deref(), false)
+        .await;
+    match r {
+        Ok(_) => {
+            let open = ctx.model.lock().unwrap().selected.as_deref() == Some(channel.as_str());
+            if open {
+                super::history::fetch_history(&ctx, channel).await;
+            }
+            ctx.toast("Message sent", None);
+        }
+        Err(e) => {
+            let key = composer_key(&channel, thread.as_deref());
+            ctx.model
+                .lock()
+                .unwrap()
+                .uploads
+                .restore(&key, edit_text(&item.text));
+            ctx.write_failed(
+                e,
+                Some("Could not send the message. Its text is back in the composer."),
+            );
+        }
+    }
+    begin(&ctx, true);
+}
+
+async fn reschedule<S: SlackSource + 'static>(
+    ctx: Arc<Ctx<S>>,
+    channel: String,
+    id: String,
+    post_at: i64,
+) {
+    let Some((old, thread)) = find(&ctx, &id) else {
+        return;
+    };
+    if let Err(why) = validate_custom(post_at, now_secs(), Purpose::Schedule) {
+        return ctx.toast(why, None);
+    }
+    // The new one first: the old one goes only once it exists.
+    let r = ctx
+        .source
+        .chat_schedule_message(&channel, post_at, &old.text, thread.as_deref())
+        .await;
+    let new = match r {
+        Ok(new) => new,
+        Err(e) => {
+            let why = refusal(&e);
+            return ctx.write_failed(e, Some(why));
+        }
+    };
+    let when = when_label(now_secs(), new.post_at, ctx.tz());
+    {
+        let mut m = ctx.model.lock().unwrap();
+        m.scheduled.add(new, thread);
+        m.views.touch();
+    }
+    match ctx.source.chat_delete_scheduled(&channel, &id).await {
+        Ok(()) => {
+            {
+                let mut m = ctx.model.lock().unwrap();
+                m.scheduled.remove(&id);
+                m.views.touch();
+            }
+            ctx.toast(format!("Message rescheduled for {}", sentence(when)), None);
+        }
+        Err(e) => ctx.write_failed(
+            e,
+            Some("Rescheduled, but the earlier scheduled message is still there."),
+        ),
+    }
+    begin(&ctx, true);
+}

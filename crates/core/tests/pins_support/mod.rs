@@ -6,7 +6,8 @@
 
 use slack_api::{
     AuthTest, Bookmark, Conversation, ConversationCounts, ConversationKind as ConvKind, Counts,
-    Event, GatewayEvent, HistoryPage, Message, PinnedItem, Team, ThreadCounts, User, UserBoot,
+    Event, GatewayEvent, HistoryPage, Message, PinnedItem, ScheduledMessage, Team, ThreadCounts,
+    User, UserBoot,
 };
 use slack_core::*;
 use slack_store::{Store, WorkspaceRecord};
@@ -55,6 +56,14 @@ pub struct Shared {
     pub posts: Mutex<Vec<(String, String)>>,
     /// C1 has unread messages while set.
     pub unread: AtomicBool,
+    /// What `chat.scheduledMessages.list` holds, `sched_page` per page (0: one page).
+    pub scheduled: Mutex<Vec<ScheduledMessage>>,
+    pub sched_page: AtomicUsize,
+    /// Each scheduled call in order: `list`, `schedule <channel> <text>`, `delete <id>`.
+    pub sched_log: Mutex<Vec<String>>,
+    /// The error code `chat.scheduleMessage` answers with; `None` schedules.
+    pub sched_error: Mutex<Option<&'static str>>,
+    pub sched_delete_fail: AtomicBool,
 }
 
 pub fn msg(ts: &str, user: &str, pinned_to: &[&str]) -> Message {
@@ -324,6 +333,57 @@ impl SlackSource for Fake {
         let mut b = bookmark(&format!("Bk{}", 8 + n), title, "zz", None);
         b.link = Some(link.into());
         Ok(Some(b))
+    }
+    async fn chat_schedule_message(
+        &self,
+        channel: &str,
+        post_at: i64,
+        text: &str,
+        _: Option<&str>,
+    ) -> slack_api::Result<ScheduledMessage> {
+        let n = {
+            let mut log = self.s.sched_log.lock().unwrap();
+            log.push(format!("schedule {channel} {text}"));
+            log.len()
+        };
+        if let Some(code) = *self.s.sched_error.lock().unwrap() {
+            return Err(slack_api::Error::Slack { code: code.into() });
+        }
+        let item = ScheduledMessage {
+            id: format!("Qnew{n}"),
+            channel: channel.into(),
+            post_at,
+            text: text.into(),
+        };
+        self.s.scheduled.lock().unwrap().push(item.clone());
+        Ok(item)
+    }
+    async fn chat_scheduled_list(
+        &self,
+        cursor: Option<&str>,
+    ) -> slack_api::Result<(Vec<ScheduledMessage>, Option<String>)> {
+        self.s.sched_log.lock().unwrap().push("list".into());
+        let all = self.s.scheduled.lock().unwrap().clone();
+        let size = self.s.sched_page.load(Ordering::SeqCst);
+        let from: usize = cursor.and_then(|c| c.parse().ok()).unwrap_or(0);
+        if size == 0 {
+            return Ok((all, None));
+        }
+        let end = (from + size).min(all.len());
+        let next = (end < all.len()).then(|| end.to_string());
+        Ok((all[from..end].to_vec(), next))
+    }
+    async fn chat_delete_scheduled(&self, _: &str, id: &str) -> slack_api::Result<()> {
+        self.s
+            .sched_log
+            .lock()
+            .unwrap()
+            .push(format!("delete {id}"));
+        if self.s.sched_delete_fail.load(Ordering::SeqCst) {
+            return Err(refused());
+        }
+        self.s.scheduled.lock().unwrap().retain(|i| i.id != id);
+        Ok(())
     }
     fn realtime(&self, _: &str) -> Option<Realtime> {
         self.realtime.lock().unwrap().take()

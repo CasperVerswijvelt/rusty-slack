@@ -153,6 +153,8 @@ pub(crate) struct Model {
     pub forward_query: Option<String>,
     /// The quick reaction names the last sync read; empty until then (the defaults show).
     pub quick_reactions: Vec<String>,
+    /// Scheduled messages (D21) and the composer-cleared signal.
+    pub scheduled: crate::scheduled::Scheduled,
 }
 
 /// The [`Model::muted`] key of the list the cache gives before the first sync.

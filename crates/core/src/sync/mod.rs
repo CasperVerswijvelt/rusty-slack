@@ -13,6 +13,7 @@ mod launch;
 mod pins;
 mod profile;
 mod read_marks;
+mod scheduled;
 mod sections;
 mod serve;
 mod share;
@@ -226,6 +227,13 @@ pub struct ViewState {
     pub forward_targets: Vec<ForwardTarget>,
     /// The three quick reaction chips (D19), always three.
     pub quick_reactions: Vec<crate::EmojiRef>,
+    /// Scheduled messages in all conversations; loaded at launch and after each schedule write.
+    pub scheduled_count: usize,
+    /// Scheduled messages in the selected conversation.
+    pub scheduled_in_channel: usize,
+    /// The last [`Command::Schedule`] that succeeded: the app clears that composer once per
+    /// new `seq`.
+    pub composer_cleared: Option<crate::scheduled::ComposerCleared>,
 }
 
 /// What a workspace's rail tile shows besides its icon.

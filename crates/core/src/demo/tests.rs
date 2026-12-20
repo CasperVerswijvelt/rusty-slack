@@ -187,3 +187,23 @@ async fn demo_forward_posts_a_card() {
     let prefs = src.users_prefs_get(&["emoji_use"]).await.unwrap();
     assert!(prefs["emoji_use"].as_str().unwrap().contains("eyes"));
 }
+
+/// The demo starts with two scheduled messages (#general and a DM); writes stay in memory.
+#[tokio::test(start_paused = true)]
+async fn demo_scheduled_messages_in_memory() {
+    let data = build();
+    let src = DemoSource::new(&data, false, chrono_tz::UTC);
+    let (list, next) = src.chat_scheduled_list(None).await.unwrap();
+    assert_eq!(next, None);
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].channel, GENERAL);
+    assert!(list[1].channel.starts_with('D'));
+    let new = src
+        .chat_schedule_message(GENERAL, list[0].post_at + 60, "later", None)
+        .await
+        .unwrap();
+    assert_eq!(src.chat_scheduled_list(None).await.unwrap().0.len(), 3);
+    src.chat_delete_scheduled(GENERAL, &new.id).await.unwrap();
+    assert!(src.chat_delete_scheduled(GENERAL, &new.id).await.is_err());
+    assert_eq!(src.chat_scheduled_list(None).await.unwrap().0.len(), 2);
+}

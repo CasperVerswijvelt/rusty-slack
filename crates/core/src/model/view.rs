@@ -258,6 +258,9 @@ impl Model {
             bookmark_add: self.bookmark_add.clone(),
             forward_targets,
             quick_reactions,
+            scheduled_count: self.scheduled.items.len(),
+            scheduled_in_channel: self.selected.as_deref().map_or(0, |c| self.scheduled_in(c)),
+            composer_cleared: self.scheduled.cleared.clone(),
         }
     }
 

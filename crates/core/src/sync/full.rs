@@ -43,6 +43,7 @@ pub(crate) async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut refetch
         start_realtime(&ctx);
         activity::after_sync(&ctx);
         later::after_sync(&ctx);
+        super::scheduled::after_sync(&ctx);
         ctx.publish();
         let selected = ctx.model.lock().unwrap().selected.clone();
         if refetch_selected && let Some(id) = selected {

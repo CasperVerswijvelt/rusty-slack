@@ -27,6 +27,7 @@ pub(crate) struct DemoSource {
     pub(super) channels: super::channels::DemoChannels,
     pub(super) uploads: super::uploads::DemoUploads,
     pub(super) pin_state: super::pins::DemoPins,
+    pub(super) scheduled: super::scheduled::DemoScheduled,
 }
 
 /// The simulated event sequence: seeded, so every run emits the same one.
@@ -94,6 +95,7 @@ impl DemoSource {
             channels: Default::default(),
             uploads: Default::default(),
             pin_state: super::pins::DemoPins::new(data),
+            scheduled: super::scheduled::DemoScheduled::new(data),
         };
         src.pin_state.mark(&src);
         src

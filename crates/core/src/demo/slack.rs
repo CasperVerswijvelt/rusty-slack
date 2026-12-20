@@ -467,6 +467,25 @@ impl SlackSource for DemoSource {
         })
     }
 
+    async fn chat_schedule_message(
+        &self,
+        channel: &str,
+        post_at: i64,
+        text: &str,
+        _: Option<&str>,
+    ) -> slack_api::Result<slack_api::ScheduledMessage> {
+        Ok(self.scheduled.schedule(channel, post_at, text))
+    }
+    async fn chat_scheduled_list(
+        &self,
+        _: Option<&str>,
+    ) -> slack_api::Result<(Vec<slack_api::ScheduledMessage>, Option<String>)> {
+        Ok((self.scheduled.list(), None))
+    }
+    async fn chat_delete_scheduled(&self, channel: &str, id: &str) -> slack_api::Result<()> {
+        self.scheduled.delete(channel, id)
+    }
+
     async fn mark(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
         let Some(mut c) = self.convs()?.into_iter().find(|c| c.id == channel) else {
             return Err(slack_api::Error::Slack {

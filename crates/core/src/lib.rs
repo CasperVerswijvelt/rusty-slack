@@ -27,6 +27,8 @@ mod realtime_messages;
 mod realtime_sections;
 mod rows;
 mod saved;
+mod schedule;
+mod scheduled;
 mod search;
 mod search_state;
 mod search_ui;
@@ -74,6 +76,11 @@ pub use rows::content::{
     AttachmentKind, AttachmentRow, BlockRow, ContextItem, FieldRow, ForwardCard, IconLabel,
 };
 pub use saved::SavedItem;
+pub use schedule::{
+    Purpose, ScheduleOption, custom_default, parse_custom, quarter_hours, remind_custom_default,
+    schedule_options, validate_custom, when_label,
+};
+pub use scheduled::{ComposerCleared, ScheduledRow, ScheduledView};
 pub use search::{
     DateRange, Filter, LocalMsg, SearchQuery, Term, api_query, highlight, matches_local, parse,
     parse_at,

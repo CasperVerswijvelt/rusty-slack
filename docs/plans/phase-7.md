@@ -39,7 +39,7 @@ References: `docs/reference/slack-web-api.md` "## Phase 7: content features" (sh
 - [x] T10 app: P, pinned list, bookmarks bar, add a link
 - [x] T11 core: forward, copy link, quick reactions
 - [x] T12 app: forward modal (F), copy link, full hover toolbar
-- [ ] T13 core: scheduled messages, Remind me custom time
+- [x] T13 core: scheduled messages, Remind me custom time
 - [ ] T14a app: send-button menu and the date and time modal (schedule and Remind me Custom)
 - [ ] T14b app: Scheduled view, sidebar row, composer note
 
@@ -316,6 +316,12 @@ T8 critique round 2 (round 1 major and minors fixed in 84947db):
 
 T10 critique round 2 (bar divider, icons, avatars, formatting fixed in 43029e9):
 - [ ] c12 (major, fix before review) Pinned popover rows still have no divider between them (pins.rs:144 adds a 0.5 hairline that never draws; the title rule does). Use a 1 px rule like the bookmarks bar fix.
+
+T12 critique (toolbar matches; forward modal):
+- [ ] c13 (major) Forward destinations draw a letter tile for channels; use # for public, lock for private, avatar only for people (forward.rs:376-386; `ForwardTarget.kind` unused).
+- [ ] c14 Destination placeholder "Add a channel, person, or group"; note placeholder "Add a message, if you'd like."
+- [ ] c15 Preview card: time beside the name, footer "Posted in #channel | <date>", visible neutral bar (same as c3).
+- [ ] c16 (unverified) Slack may show the preview inside the note box; check against a real capture before changing; else keep and log.
 
 Seen during T10: `media.rs` `avatar_requests_media_once` failed once under full-suite load (2 requests, expected 1); passed alone. Check in review; fix or file.
 
