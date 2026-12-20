@@ -44,6 +44,14 @@ fn increased_contrast_meets_ratios() {
                 assert!(r >= 3.0, "{name} dark={dark}: {r:.2} < 3");
             }
         }
+        assert_ne!(
+            t.text_secondary, t.text_body,
+            "secondary equals body dark={dark}"
+        );
+        assert_ne!(
+            t.text_tertiary, t.text_secondary,
+            "tertiary equals secondary dark={dark}"
+        );
         let texts = [
             ("text_secondary", t.text_secondary),
             ("text_tertiary", t.text_tertiary),

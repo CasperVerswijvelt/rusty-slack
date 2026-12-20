@@ -712,12 +712,12 @@ tokens! {
 
 impl Theme {
     /// Increase Contrast (phase 10 D8): borders and dividers become opaque greys of at least 3:1
-    /// on every pane fill, secondary and tertiary text at least 4.5:1. Nothing else moves.
+    /// on every pane fill, secondary and tertiary text at least 4.5:1 and still distinct from body text. Nothing else moves.
     fn raise_contrast(&mut self, dark: bool) {
         let (border, text2, text3) = if dark {
-            (0x8a8d92, 0xd1d2d3, 0xc4c5c8)
+            (0x8a8d92, 0xc2c3c6, 0xb0b1b4)
         } else {
-            (0x6e6c71, 0x1d1c1d, 0x3a393b)
+            (0x6e6c71, 0x333236, 0x4a494c)
         };
         let s = |v: u32| Color::srgb(v);
         for b in [

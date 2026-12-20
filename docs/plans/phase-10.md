@@ -142,6 +142,7 @@ None blocking.
 - T5 review round 3 verify: A (1b6aed2). Tidy wave fixed the two notes (scheduled known race, reshare refusal after a lost reply).
 - T8a review round 1: A (d588aff), minor and label gaps fixed in T9.
 - T8b review round 1: A- (84d0213), minors fixed in T10.
+- T9 review round 1: A (0e54ace), 2 minors fixed.
 
 ## Measurements
 Machine: Apple M3, 24 GB RAM. Date 2026-12-20. Release build, `--features snap`, demo data (`RUSTY_SLACK_DEMO_LIVE=0`), headless, no window, no account. Peak RSS from `/usr/bin/time -l` (bytes in MB = /1e6).
@@ -151,3 +152,4 @@ Machine: Apple M3, 24 GB RAM. Date 2026-12-20. Release build, `--features snap`,
 - Harness `crates/app/tests/memory_bench.rs` (Runtime without GPU, no painting, ps RSS): after 20 opens 117.8, 117.7, 117.5 MB (19 images decoded, 0 failed), second round +1.8, +1.4, +1.5; five rounds +4.5 to +4.8 over the first (about 1 MB per round of 20 opens, from the nav history filling to its 50 cap for the first rounds, the rest not traced).
 - Leak review: core model holds the open conversation's messages only; image map is budget-evicted (handles stay 19 over rounds); `typing_sent` is pruned on each send; presence, user map, `history_gen`, `downloads`, `saved.bodies` are bounded by workspace size and saved items. No clear waste found, no eviction added.
 - Scroll bench (release): messages p95 0.89 ms, sidebar 0.01 ms, #design 0.34 ms against #firehose 0.89 ms.
+- Growth trace (harness, release, 20 opens per round, live heap counted with a counting allocator): RSS 118.2, 120.2, 121.5, 122.5, 123.4 ... 137.6 MB over rounds 1 to 20, about +0.95 MB per round with no plateau; heap +0.9 MB per round, so it is live Rust heap, not allocator retention. Not per open: 60 invalidated frames with no clicks grow the same (+0.8 MB heap per round), refresh without frames does not grow RSS. A 200-node view with no app code (`trivial_view_growth`) grows 2.3 MB per 60 frames, flat at 40.8 MB after about 1100 frames, so the retention is in Rune's runtime per committed frame (about 13 KB per frame with our view), not in a core or app map (nav history is capped at 50; the maps are bounded by workspace size). With our view it had not plateaued by 2400 frames (heap 42 to 72 MB). Nothing in this repo grows per open, so nothing was changed; the real renderer showed +2 MB per 20 more opens.

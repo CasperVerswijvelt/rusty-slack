@@ -219,7 +219,7 @@ impl Model {
             .map(|mut r| {
                 r.spans = crate::parse_mrkdwn(&r.text, &names);
                 r.time_label = crate::view::clock_label(&r.ts, tz);
-                r.a11y_label = crate::a11y::ephemeral_label(&r.spans);
+                r.a11y_label = crate::a11y::ephemeral_label(&r.from, &r.time_label, &r.spans);
                 r
             })
             .collect();
