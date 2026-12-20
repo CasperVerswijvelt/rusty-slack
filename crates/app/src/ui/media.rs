@@ -13,7 +13,6 @@
 use rune::{GpuBudget, Image, ImageCache};
 use slack_core::{Core, MediaKey, MediaState};
 use std::cell::{Cell, RefCell};
-use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -45,12 +44,6 @@ impl Loaded {
     }
 }
 
-/// A key asked for and not yet decoded.
-struct Ask {
-    /// Core's media generation when it was asked: until it changes core may not have seen it.
-    generation: u64,
-}
-
 /// The decoder cache every workspace's [`Media`] decodes in: one per app.
 pub(super) type SharedCache = Rc<RefCell<Option<ImageCache>>>;
 
@@ -59,7 +52,7 @@ pub(super) type SharedCache = Rc<RefCell<Option<ImageCache>>>;
 pub(super) struct Media {
     cache: SharedCache,
     images: RefCell<HashMap<MediaKey, Loaded>>,
-    pending: RefCell<HashMap<MediaKey, Ask>>,
+    pending: RefCell<HashSet<MediaKey>>,
     /// Keys that failed and have not loaded since, also while a retry runs.
     failed: RefCell<HashSet<MediaKey>>,
     generation: Cell<u64>,
@@ -104,11 +97,9 @@ impl Media {
     }
 
     /// The image for `key` once it is decoded. Otherwise loads it from `state` (core's state of
-    /// the key) when core holds the bytes, or asks for it, once (`send` runs then; `generation`
-    /// is core's media generation), and gives `None`. A key core says failed is not asked for.
+    /// the key) when core holds the bytes, or asks for it, once (`send` runs then), and gives `None`. A key core says failed is not asked for.
     pub(super) fn image(
         &self,
-        generation: u64,
         key: &MediaKey,
         state: impl FnOnce() -> Option<MediaState>,
         send: impl FnOnce(),
@@ -126,7 +117,7 @@ impl Media {
         if state == Some(MediaState::Failed) {
             return None;
         }
-        if let Entry::Vacant(v) = self.pending.borrow_mut().entry(key.clone()) {
+        if !self.pending.borrow().contains(key) {
             // Core still has the bytes (evicted here only): no round trip, so no wake is needed.
             if let Some(cache) = &*self.cache.borrow()
                 && let Some(MediaState::Ready(bytes)) = state
@@ -146,7 +137,7 @@ impl Media {
                 return None;
             }
             // A failed key stays failed while its retry runs: callers keep the fallback.
-            v.insert(Ask { generation });
+            self.pending.borrow_mut().insert(key.clone());
             send();
         }
         None
@@ -166,12 +157,11 @@ impl Media {
         self.generation.set(generation);
         let cache = self.cache.borrow();
         let mut pending = self.pending.borrow_mut();
-        pending.retain(|key, ask| {
-            // Core has not necessarily seen the ask yet while its generation has not moved.
-            let unseen = generation == ask.generation;
+        pending.retain(|key| {
             match core.media(key) {
-                // Forgotten by core: asked again by the next build.
-                None => unseen,
+                // Forgotten by core (it records an ask when it is sent): asked again by the
+                // next build.
+                None => false,
                 Some(MediaState::Loading) => true,
                 Some(MediaState::Failed) => {
                     self.failed.borrow_mut().insert(key.clone());

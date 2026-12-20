@@ -431,6 +431,13 @@ impl Core {
         if let Command::SaveDraft { key, text } = &cmd {
             self.shared.unsaved.edited(key, text);
         }
+        // The ask is recorded here, not when the sync thread reaches it, so the UI never sees
+        // "not asked" for a key it just asked for. Loading, ready or recently failed: nothing to do.
+        if let Command::LoadMedia(key) = &cmd
+            && !self.shared.media.begin(key)
+        {
+            return;
+        }
         // Fails only once the sync thread is gone; nothing is left to do then.
         let _ = self.tx.send(cmd);
     }

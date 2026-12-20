@@ -792,3 +792,27 @@ fn dropping_core_mid_download_removes_part_file() {
     wait(&|| names(&dir).is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The ask is recorded when it is sent, not when the core thread reaches it: the UI must never
+/// see "not asked" for a key it just asked for, whatever else finishes meanwhile.
+#[tokio::test]
+async fn ask_survives_unrelated_generation_move() {
+    let (a, b) = (
+        "https://files.slack.com/a.png",
+        "https://files.slack.com/b.png",
+    );
+    let f = Fake {
+        media: [png(a, b"one"), png(b, b"two")].into(),
+        ..Fake::default()
+    };
+    let calls = f.calls.clone();
+    let run = Run::start(f, MediaOptions::default()).await;
+    run.core.send(Command::LoadMedia(key(a)));
+    run.settled(&key(a)).await;
+    // The generation moved for `a`. On this single-threaded runtime the core task cannot run
+    // before the next await, so it has not seen the ask for `b` yet.
+    run.core.send(Command::LoadMedia(key(b)));
+    assert_eq!(run.core.media(&key(b)), Some(MediaState::Loading));
+    run.settled(&key(b)).await;
+    assert_eq!(calls.lock().unwrap().len(), 2);
+}

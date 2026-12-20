@@ -349,7 +349,6 @@ impl State {
     pub(super) fn image_in(&self, i: usize, key: &MediaKey) -> Option<Image> {
         let w = self.workspaces.get(i)?;
         w.media.image(
-            w.core.media_generation(),
             key,
             || w.core.media(key),
             || {

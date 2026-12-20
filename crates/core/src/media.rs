@@ -141,7 +141,7 @@ impl MediaCache {
 
     /// Marks `key` loading; false when it is loading, ready, or failed less than
     /// [`RETRY_AFTER`] ago.
-    fn begin(&self, key: &MediaKey) -> bool {
+    pub(crate) fn begin(&self, key: &MediaKey) -> bool {
         let mut s = self.slots.lock().unwrap();
         let idle = match s.map.get(key) {
             None => true,
@@ -214,12 +214,9 @@ impl MediaCache {
     }
 }
 
-/// Loads `key` unless it is loading, loaded or failed recently. Once done, bumps the media
-/// generation and wakes the UI; the view is not republished.
+/// Loads `key`, already marked loading by [`MediaCache::begin`] when it was sent. Once done,
+/// bumps the media generation and wakes the UI; the view is not republished.
 pub(crate) fn request<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: MediaKey) {
-    if !ctx.media().begin(&key) {
-        return;
-    }
     let ctx = ctx.clone();
     tokio::spawn(async move {
         let bytes = load(&ctx, &key).await;
