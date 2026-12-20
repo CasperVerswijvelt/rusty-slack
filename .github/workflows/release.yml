@@ -23,7 +23,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Linux packages
         if: runner.os == 'Linux'
         run: |
@@ -33,9 +33,6 @@ jobs:
             libxkbcommon-dev libwayland-dev libvulkan1 mesa-vulkan-drivers
       - name: Install pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          cache-on-failure: true
       - name: Import macOS signing certificate
         if: runner.os == 'macOS'
         env:
@@ -83,8 +80,11 @@ jobs:
           path: dist
           pattern: package-*
           merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum RustySlack-* > SHA256SUMS
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" --draft --generate-notes dist/RustySlack-*
+        run: gh release create "$GITHUB_REF_NAME" --draft --generate-notes dist/RustySlack-* dist/SHA256SUMS

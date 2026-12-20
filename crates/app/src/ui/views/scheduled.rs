@@ -19,7 +19,9 @@ use crate::ui::{
 };
 use rune::{El, TextEdit, TextStyle, Tx, col, row, text};
 use rune_kit::Placement;
-use slack_core::{Command, Doc, ScheduledRow, ViewData, ViewKind, ViewStatus, initial};
+use slack_core::{
+    Command, Doc, EditOutcome, EditStatus, ScheduledRow, ViewData, ViewKind, ViewStatus, initial,
+};
 use std::time::Duration;
 
 /// Key of the row action menu.
@@ -33,8 +35,7 @@ pub(in crate::ui) struct ScheduledEdit {
     original: Doc,
     /// As Slack sent it: code blocks get their border and language back.
     source: Doc,
-    /// Saving: the toast `seq` shown when Save was pressed. A newer toast while the row is still
-    /// there is the failure; the row leaving is the success.
+    /// Saving: the core's edit `seq` shown when Save was pressed; core tells how a newer one went.
     saving: Option<u64>,
 }
 
@@ -270,7 +271,7 @@ impl State {
 
     /// Enter or Save: sends the new text. Blank or saving does nothing; no change just closes.
     pub(in crate::ui) fn save_scheduled_edit(&mut self, _: &mut Tx) {
-        let shown = self.view.toast.as_ref().map_or(0, |t| t.seq);
+        let shown = self.scheduled_edit_status().map_or(0, |e| e.seq);
         let Some(e) = self.scheduled_edit.as_mut().filter(|e| e.saving.is_none()) else {
             return;
         };
@@ -291,23 +292,30 @@ impl State {
         self.scheduled_edit = None;
     }
 
-    /// A new view: the edit closes when its row is gone (saved, sent, deleted, or the view
-    /// closed); a newer toast while saving is the failure, and the text stays for another try.
+    /// A new view: the edit closes when its row is gone (sent, deleted, or the view closed) or
+    /// core replaced it; a failed save keeps the text for another try.
     pub(in crate::ui) fn track_scheduled_edit(&mut self) {
         let Some(e) = &self.scheduled_edit else {
             return;
         };
-        if !self.scheduled_rows().iter().any(|r| r.id == e.id) {
+        let answer = self
+            .scheduled_edit_status()
+            .filter(|s| s.id == e.id && e.saving.is_some_and(|base| s.seq > base))
+            .map(|s| s.outcome);
+        if !self.scheduled_rows().iter().any(|r| r.id == e.id)
+            || answer == Some(EditOutcome::Replaced)
+        {
             self.scheduled_edit = None;
-            return;
-        }
-        let toast = self.view.toast.as_ref().map(|t| t.seq);
-        if let Some(e) = &mut self.scheduled_edit
-            && e.saving
-                .is_some_and(|base| toast.is_some_and(|seq| seq > base))
+        } else if answer == Some(EditOutcome::Failed)
+            && let Some(e) = &mut self.scheduled_edit
         {
             e.saving = None;
         }
+    }
+
+    fn scheduled_edit_status(&self) -> Option<&EditStatus> {
+        let data = self.view.view.as_ref()?;
+        data.scheduled()?.edit.as_ref()
     }
 
     fn scheduled_rows(&self) -> &[ScheduledRow] {

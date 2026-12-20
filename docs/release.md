@@ -29,7 +29,7 @@ It never opens the app. macOS builds are ad-hoc signed unless the signing variab
 1. Bump the workspace `version` in `Cargo.toml` and commit on main.
 2. Tag `vX.Y.Z` and push the tag.
 3. `.github/workflows/release.yml` builds all three platforms and creates a draft GitHub release with generated notes.
-4. Check the draft and its files, then publish it.
+4. Check the draft and its files, then publish it. The draft also holds `SHA256SUMS`: check downloads with `shasum -a 256 -c SHA256SUMS` in their folder.
 
 The workflow can also be run by hand (`workflow_dispatch`) to build the artifacts without a release.
 
@@ -50,6 +50,8 @@ Needed once, for signed and notarized macOS builds. Without the secrets the work
    - `APPLE_ID`: the Apple ID email.
    - `APPLE_TEAM_ID`: the team id.
    - `APPLE_APP_PASSWORD`: the app-specific password.
+
+The hardened runtime is signed with no entitlements. If the signed build's sign-in window or rendering fails, add `packaging/macos/entitlements.plist` and pass it to the app's `codesign` with `--entitlements`.
 
 Local signed builds read `MACOS_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_PASSWORD` from the environment (the certificate must be in your login keychain).
 

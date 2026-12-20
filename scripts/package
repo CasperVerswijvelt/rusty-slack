@@ -33,14 +33,11 @@ case "$(uname -s)" in
     cp crates/app/assets/AppIcon.icns "$app/Contents/Resources/"
     sed "s/@VERSION@/$version/g" packaging/macos/Info.plist.in > "$app/Contents/Info.plist"
 
-    entitlements=packaging/macos/entitlements.plist
     dmg="$out/RustySlack-$version-macos-$arch.dmg"
     if [ -n "${MACOS_SIGNING_IDENTITY:-}" ]; then
       sign=(codesign --force --options runtime --timestamp -s "$MACOS_SIGNING_IDENTITY")
-      app_sign=("${sign[@]}")
-      [ -f "$entitlements" ] && app_sign+=(--entitlements "$entitlements")
       "${sign[@]}" "$app/Contents/MacOS/rusty-slack-signin"
-      "${app_sign[@]}" "$app"
+      "${sign[@]}" "$app"
     else
       codesign --force --deep -s - "$app"
     fi
