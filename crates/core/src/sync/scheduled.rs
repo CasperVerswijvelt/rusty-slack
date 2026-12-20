@@ -382,11 +382,9 @@ async fn replace<S: SlackSource + 'static>(
         Ok(new) => new,
         Err(e) => {
             if edit {
-                ctx.model
-                    .lock()
-                    .unwrap()
-                    .scheduled
-                    .edit_reached(id, EditOutcome::Failed);
+                let mut m = ctx.model.lock().unwrap();
+                m.scheduled.edit_reached(id, EditOutcome::Failed);
+                m.views.touch();
             }
             let why = match edit {
                 true => refusal_or(&e, "Could not edit the scheduled message."),

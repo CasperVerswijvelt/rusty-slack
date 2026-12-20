@@ -200,3 +200,27 @@ async fn edit_scheduled_delete_failure_keeps_both_and_errors() {
     r.settle().await;
     assert_eq!(ids(&r.core.view()), ["Qblocks1", "Qold"]);
 }
+
+#[tokio::test(start_paused = true)]
+async fn edit_failure_reaches_a_cached_view() {
+    let s = Shared::plain();
+    s.sched_hold.store(true, Ordering::SeqCst);
+    let r = with_old(s).await;
+    r.send(edit("Qold", "new text"));
+    r.settle().await;
+    // A view is built while the call is in flight.
+    r.send(Command::ShowToast {
+        text: "ping".into(),
+    });
+    r.until(|v| edit_status(v).is_some_and(|e| e.2 == EditOutcome::Saving))
+        .await;
+    *r.s.sched_error.lock().unwrap() = Some("internal_error");
+    r.s.sched_release.notify_one();
+    let v = r
+        .until(|v| v.toast.as_ref().is_some_and(|t| t.text.contains("edit")))
+        .await;
+    assert_eq!(
+        edit_status(&v),
+        Some(("Qold".into(), 1, EditOutcome::Failed))
+    );
+}

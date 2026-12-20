@@ -67,6 +67,9 @@ pub struct Shared {
     /// The error code `chat.scheduleMessage` answers with; `None` schedules.
     pub sched_error: Mutex<Option<&'static str>>,
     pub sched_delete_fail: AtomicBool,
+    /// While set, a schedule of blocks waits for `sched_release`.
+    pub sched_hold: AtomicBool,
+    pub sched_release: Notify,
     /// Each `chat.postMessage` of blocks (`post_ok` and `post_hold` apply as for text).
     pub block_posts: Mutex<Vec<BlockPost>>,
     /// While set, a post of blocks waits for `post_release`.
@@ -382,6 +385,9 @@ impl SlackSource for Fake {
             .lock()
             .unwrap()
             .push(format!("blocks {channel}"));
+        if self.s.sched_hold.load(Ordering::SeqCst) {
+            self.s.sched_release.notified().await;
+        }
         if let Some(code) = *self.s.sched_error.lock().unwrap() {
             return Err(slack_api::Error::Slack { code: code.into() });
         }
