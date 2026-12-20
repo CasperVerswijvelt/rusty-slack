@@ -90,13 +90,15 @@ Every slack-live process shares one state in `~/Library/Application Support/rust
   against a budget of 500 calls per UTC day (`"error": "daily_budget_spent"`),
 - a rate limit is recorded at once, and every process refuses calls until its `Retry-After` has
   passed (`"error": "rate_limited_until"`),
-- a `Retry-After` of at most 10 seconds is waited out and the call retried once; a longer one
-  fails at once (`"error": "ratelimited"`, with `retry_after_s`).
+- a `Retry-After` of at most 10 seconds is waited out and the call retried once (uploads too);
+  a longer one, or a longer limit another process recorded meanwhile, fails at once
+  (`"error": "ratelimited"`, with `retry_after_s`).
 
-Every run ends within an agent's three minutes: `run` takes at most 50 steps and starts none
-after 150 seconds (`{"ok": false, "error": "run_deadline", "step": i}`), a gateway recording
-lasts at most 150 seconds with its handshake (shorter if the calls before it took long), and
-the whole process stops at 170 seconds (`"error": "backstop_timeout"`).
+Every run ends within an agent's three minutes. 150 seconds after start, `run` starts no more
+steps (`{"ok": false, "error": "run_deadline", "step": i}`) and no retry wait may cross that
+time. A gateway recording lasts at most 150 seconds with its handshake, shortened so it ends 5
+seconds before the backstop. At 170 seconds a watchdog thread stops the process hard and prints
+`{"ok": false, "error": "backstop_timeout", "steps": [...]}` with every step that finished.
 
 ## Files are off limits
 

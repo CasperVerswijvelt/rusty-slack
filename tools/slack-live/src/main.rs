@@ -1,12 +1,12 @@
 //! slack-live: redacted reads and self-DM writes on the stored Slack session. Output is JSON on
 //! stdout. See docs/live-testing.md. Reading the session may show a Keychain prompt; a request
 //! the policy refuses, or one the shared rate limits refuse, never reads the Keychain. Every
-//! run ends within [`BACKSTOP`].
+//! run ends within the backstop: a watchdog thread stops the process at 170 s.
 
 use serde_json::{Value, json};
 use slack_api::{Client, Session};
 use slack_auth::{KeychainStore, SAFARI_USER_AGENT, SessionStore};
-use slack_live::cli::{Command, USAGE, plan};
+use slack_live::cli::{BACKSTOP, Command, USAGE, gateway_duration, plan};
 use slack_live::gateway::{self, Recording};
 use slack_live::pace::Pacer;
 use slack_live::policy::{READS, Refusal, SELF_METHODS};
@@ -14,20 +14,45 @@ use slack_live::redact::Redactor;
 use slack_live::runner::{Failure, Runner};
 use std::io::Read;
 use std::process::ExitCode;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use url::Url;
 
-/// Whatever happens, the process ends after this: an agent's command must end within about
-/// three minutes. `run` stops starting steps at 150 s and a gateway recording ends before this.
-const BACKSTOP: Duration = Duration::from_secs(170);
-/// Time kept free at the end of the backstop when a gateway recording is shortened to fit.
-const GATEWAY_MARGIN: Duration = Duration::from_secs(5);
+/// Set once the final output is printed; the watchdog prints nothing after that.
+static PRINTED: Mutex<bool> = Mutex::new(false);
+/// Finished `run` steps, for the watchdog to print on a hard stop.
+static FINISHED: OnceLock<Arc<Mutex<Vec<Value>>>> = OnceLock::new();
 
+/// Prints the one final output.
 fn print(v: &Value) {
+    let mut printed = PRINTED.lock().unwrap_or_else(|e| e.into_inner());
+    *printed = true;
     println!(
         "{}",
         serde_json::to_string_pretty(v).unwrap_or_else(|_| "{}".into())
     );
+}
+
+/// The hard stop: after [`BACKSTOP`] a plain thread prints the backstop error with any finished
+/// steps and exits, whatever the async code is doing.
+fn start_watchdog() {
+    std::thread::spawn(|| {
+        std::thread::sleep(BACKSTOP);
+        let printed = PRINTED.lock().unwrap_or_else(|e| e.into_inner());
+        if *printed {
+            return;
+        }
+        let steps = FINISHED
+            .get()
+            .map(|f| f.lock().unwrap_or_else(|e| e.into_inner()).clone())
+            .unwrap_or_default();
+        let out = json!({"ok": false, "error": "backstop_timeout", "steps": steps});
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&out).unwrap_or_else(|_| "{}".into())
+        );
+        std::process::exit(1);
+    });
 }
 
 fn refuse(reason: impl Into<String>) -> ExitCode {
@@ -53,13 +78,8 @@ fn read_stdin() -> Result<String, Refusal> {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    match tokio::time::timeout(BACKSTOP, run()).await {
-        Ok(code) => code,
-        Err(_) => {
-            print(&json!({"ok": false, "error": "backstop_timeout"}));
-            ExitCode::FAILURE
-        }
-    }
+    start_watchdog();
+    run().await
 }
 
 async fn run() -> ExitCode {
@@ -143,6 +163,7 @@ async fn run() -> ExitCode {
         .unwrap_or(stored.team_url.clone());
     runner.set_client(client(&base));
     let mut runner = runner.with_auth(auth);
+    let _ = FINISHED.set(runner.finished_steps());
 
     let (steps, single) = match plan.command {
         Command::Gateway { seconds, self_only } => {
@@ -160,9 +181,7 @@ async fn run() -> ExitCode {
             let rec = Recording {
                 base: Url::parse("wss://wss-primary.slack.com/").expect("gateway URL"),
                 team_id,
-                // Shortened if the calls before it took long, so it ends within the backstop.
-                duration: Duration::from_secs(seconds)
-                    .min(BACKSTOP.saturating_sub(started.elapsed() + GATEWAY_MARGIN)),
+                duration: gateway_duration(Duration::from_secs(seconds), started.elapsed()),
                 ping_every: Duration::from_secs(10),
                 only_channel,
                 user_agent: SAFARI_USER_AGENT.into(),

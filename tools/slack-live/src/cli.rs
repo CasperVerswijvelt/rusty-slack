@@ -4,9 +4,22 @@
 use crate::policy::{Ctx, Refusal, Step, prepare};
 use crate::runner::MAX_STEPS;
 use serde_json::{Value, json};
+use std::time::Duration;
 
 /// Longest gateway recording: an agent's command must end within about three minutes.
 pub const MAX_SECONDS: u64 = 150;
+/// Whatever happens, the process ends after this (a watchdog thread): an agent's command must
+/// end within about three minutes.
+pub const BACKSTOP: Duration = Duration::from_secs(170);
+/// Time kept free before the backstop when a gateway recording is shortened to fit.
+pub const GATEWAY_MARGIN: Duration = Duration::from_secs(5);
+
+/// How long a gateway recording may last when `elapsed` has passed since start: the requested
+/// time, shortened so it ends [`GATEWAY_MARGIN`] before the backstop.
+pub fn gateway_duration(requested: Duration, elapsed: Duration) -> Duration {
+    requested.min(BACKSTOP.saturating_sub(elapsed + GATEWAY_MARGIN))
+}
+
 /// Default array length in redacted output.
 pub const DEFAULT_ITEMS: usize = 20;
 
@@ -228,5 +241,14 @@ mod tests {
         assert!(
             matches!(p.command, Command::Steps { ref steps, single: false } if steps.len() == 2)
         );
+    }
+
+    #[test]
+    fn gateway_recordings_shrink_to_end_before_the_backstop() {
+        let s = Duration::from_secs;
+        assert_eq!(gateway_duration(s(150), s(2)), s(150));
+        assert_eq!(gateway_duration(s(150), s(20)), s(145));
+        assert_eq!(gateway_duration(s(60), s(100)), s(60));
+        assert_eq!(gateway_duration(s(150), s(169)), Duration::ZERO);
     }
 }

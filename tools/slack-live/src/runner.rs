@@ -8,13 +8,15 @@ use crate::redact::Redactor;
 use crate::shape::{error_code, shape};
 use serde_json::{Value, json};
 use slack_api::{Client, Error};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Most steps one `run` takes.
 pub const MAX_STEPS: usize = 50;
 /// Longest `Retry-After` the tool waits out before its one retry; a longer one fails.
 pub const RETRY_WAIT: Duration = Duration::from_secs(10);
-/// `run` starts no step after this, so a run ends within an agent's three minutes.
+/// `run` starts no step and no retry wait crosses this time after the runner was made, so a
+/// run ends within an agent's three minutes.
 pub const RUN_DEADLINE: Duration = Duration::from_secs(150);
 
 /// How a request failed. Neither variant carries a value from the session.
@@ -60,7 +62,11 @@ pub struct Runner {
     replies: Vec<Value>,
     /// Modes of the earlier steps, alongside `replies`.
     modes: Vec<Mode>,
-    run_deadline: Duration,
+    /// [`RUN_DEADLINE`] after the runner was made, unless set.
+    deadline: Instant,
+    /// Outputs of finished `run` steps, shared with the CLI's watchdog so a hard stop still
+    /// prints them.
+    finished: Arc<Mutex<Vec<Value>>>,
 }
 
 impl Runner {
@@ -74,7 +80,8 @@ impl Runner {
             self_dm: None,
             replies: Vec::new(),
             modes: Vec::new(),
-            run_deadline: RUN_DEADLINE,
+            deadline: Instant::now() + RUN_DEADLINE,
+            finished: Arc::default(),
         }
     }
 
@@ -99,21 +106,41 @@ impl Runner {
         method: &str,
         pairs: &[(String, String)],
     ) -> Result<Value, Failure> {
-        let params: Vec<(&str, &str)> = pairs
-            .iter()
-            .map(|(k, v)| (k.as_str(), v.as_str()))
-            .collect();
+        let method = method.to_owned();
+        let pairs = pairs.to_vec();
+        self.retrying(move |c| {
+            let (method, pairs) = (method.clone(), pairs.clone());
+            async move {
+                let params: Vec<(&str, &str)> = pairs
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.as_str()))
+                    .collect();
+                c.raw(&method, &params).await
+            }
+        })
+        .await
+    }
+
+    /// Runs one Slack request (`attempt` gets a clone of the client) with the shared pacing
+    /// and the single retry. The retry wait never crosses the deadline and never exceeds
+    /// [`RETRY_WAIT`] (also when another process recorded a longer limit).
+    async fn retrying<T, F, Fut>(&mut self, mut attempt: F) -> Result<T, Failure>
+    where
+        F: FnMut(Client) -> Fut,
+        Fut: std::future::Future<Output = slack_api::Result<T>>,
+    {
         let mut retried = false;
         loop {
             self.pacer.admit().await?;
-            match self.client.raw(method, &params).await {
+            match attempt(self.client.clone()).await {
                 Err(Error::RateLimited { retry_after })
                     if !retried && retry_after <= RETRY_WAIT =>
                 {
                     // The pacer refuses calls until the recorded time: wait past it.
                     let wait = self.pacer.limited(retry_after);
-                    if wait > RETRY_WAIT + Duration::from_secs(1) {
-                        // Another process recorded a longer limit.
+                    let too_long = wait > RETRY_WAIT + Duration::from_secs(1)
+                        || Instant::now() + wait >= self.deadline;
+                    if too_long {
                         return Err(api_failure(Error::RateLimited { retry_after: wait }));
                     }
                     tokio::time::sleep(wait).await;
@@ -129,9 +156,10 @@ impl Runner {
         self.client = client;
     }
 
-    /// Stops `run` before a step once this much time has passed.
+    /// Sets the deadline to `d` from now: `run` starts no step after it and no retry wait
+    /// crosses it.
     pub fn with_run_deadline(mut self, d: Duration) -> Self {
-        self.run_deadline = d;
+        self.deadline = Instant::now() + d;
         self
     }
 
@@ -219,31 +247,48 @@ impl Runner {
     }
 
     /// Runs at most [`MAX_STEPS`] steps in order and stops at the first failure, or before a
-    /// step once [`RUN_DEADLINE`] has passed (`"error": "run_deadline"`). Each output is
+    /// step once the deadline has passed (`"error": "run_deadline"`). Each output is
     /// `{"step": i, ...}`.
     pub async fn run(&mut self, steps: &[Step]) -> (Vec<Value>, bool) {
         if steps.len() > MAX_STEPS {
             let f = Failure::from(Refusal::new(format!("run takes at most {MAX_STEPS} steps")));
             return (vec![f.to_json()], false);
         }
-        let start = Instant::now();
-        let mut out = Vec::new();
         for (i, step) in steps.iter().enumerate() {
-            if start.elapsed() >= self.run_deadline {
-                out.push(json!({"ok": false, "error": "run_deadline", "step": i}));
-                return (out, false);
+            if Instant::now() >= self.deadline {
+                self.finish(json!({"ok": false, "error": "run_deadline", "step": i}));
+                return (self.finished(), false);
             }
             match self.step(step).await {
-                Ok(v) => out.push(json!({"step": i, "ok": true, "reply": v})),
+                Ok(v) => self.finish(json!({"step": i, "ok": true, "reply": v})),
                 Err(f) => {
                     let mut v = f.to_json();
                     v["step"] = json!(i);
-                    out.push(v);
-                    return (out, false);
+                    self.finish(v);
+                    return (self.finished(), false);
                 }
             }
         }
-        (out, true)
+        (self.finished(), true)
+    }
+
+    /// The outputs of finished `run` steps so far, kept where a hard stop can print them.
+    pub fn finished_steps(&self) -> Arc<Mutex<Vec<Value>>> {
+        self.finished.clone()
+    }
+
+    fn finish(&self, v: Value) {
+        self.finished
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(v);
+    }
+
+    fn finished(&self) -> Vec<Value> {
+        self.finished
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// For a request on an existing message (an edit, a reaction, a reply in its thread, a read
@@ -352,28 +397,36 @@ impl Runner {
         let channel = get("channel").unwrap_or_default().to_owned();
         let thread_ts = get("thread_ts").map(String::from);
         let len = content.len() as u64;
-        self.pacer.admit().await?;
+        let name = filename.clone();
         let slot = self
-            .client
-            .get_upload_url(&filename, len)
-            .await
-            .map_err(|e| self.failure(e))?;
+            .retrying(move |c| {
+                let name = name.clone();
+                async move { c.get_upload_url(&name, len).await }
+            })
+            .await?;
         let file_id = slot.file_id.clone();
-        self.pacer.admit().await?;
-        self.client
-            .upload_bytes(&slot, std::io::Cursor::new(content), len, |_| {})
-            .await
-            .map_err(|e| self.failure(e))?;
-        self.pacer.admit().await?;
-        self.client
-            .complete_upload(
-                &[(file_id.clone(), title)],
-                &channel,
-                thread_ts.as_deref(),
-                Some(&comment),
-            )
-            .await
-            .map_err(|e| self.failure(e))?;
+        self.retrying(|c| {
+            let (slot, content) = (slot.clone(), content.clone());
+            async move {
+                c.upload_bytes(&slot, std::io::Cursor::new(content), len, |_| {})
+                    .await
+            }
+        })
+        .await?;
+        let files = [(file_id.clone(), title)];
+        self.retrying(|c| {
+            let (files, channel, thread_ts, comment) = (
+                files.clone(),
+                channel.clone(),
+                thread_ts.clone(),
+                comment.clone(),
+            );
+            async move {
+                c.complete_upload(&files, &channel, thread_ts.as_deref(), Some(&comment))
+                    .await
+            }
+        })
+        .await?;
         Ok(json!({"ok": true, "file": {"id": file_id}}))
     }
 }

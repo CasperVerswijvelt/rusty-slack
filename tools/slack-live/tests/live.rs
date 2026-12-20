@@ -561,6 +561,49 @@ async fn retry_after_is_honoured_and_persisted_for_every_process() {
     assert_eq!(calls(&s2, "team.info").await.len(), 1);
 }
 
+/// A longer limit another process recorded meanwhile: no wait, no retry, one call.
+#[tokio::test]
+async fn a_longer_limit_from_another_process_ends_the_call() {
+    let s = server().await;
+    Mock::given(path("/api/team.info"))
+        .respond_with(
+            ResponseTemplate::new(429)
+                .insert_header("Retry-After", "1")
+                .set_delay(Duration::from_millis(300)),
+        )
+        .mount(&s)
+        .await;
+    let dir = pace_dir();
+    let mut r = runner_with(&s, Pacer::new(&dir).with_gap(Duration::ZERO));
+    let other = Pacer::new(&dir);
+    let record = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        other.limited(Duration::from_secs(30));
+    });
+    let start = Instant::now();
+    let error = api_error(r.step(&step(Mode::Read, "team.info", json!({}))).await);
+    record.await.unwrap();
+    assert_eq!(error, "ratelimited");
+    assert!(start.elapsed() < Duration::from_secs(1), "waited");
+    assert_eq!(calls(&s, "team.info").await.len(), 1);
+}
+
+/// A retry wait that would cross the run deadline is not started.
+#[tokio::test]
+async fn a_retry_never_waits_past_the_deadline() {
+    let s = server().await;
+    Mock::given(path("/api/team.info"))
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "1"))
+        .mount(&s)
+        .await;
+    let mut r = runner(&s).with_run_deadline(Duration::from_millis(500));
+    let start = Instant::now();
+    let error = api_error(r.step(&step(Mode::Read, "team.info", json!({}))).await);
+    assert_eq!(error, "ratelimited");
+    assert!(start.elapsed() < Duration::from_millis(400), "waited");
+    assert_eq!(calls(&s, "team.info").await.len(), 1);
+}
+
 /// `run` starts no step once its deadline has passed.
 #[tokio::test]
 async fn run_stops_at_its_deadline() {
@@ -580,6 +623,8 @@ async fn run_stops_at_its_deadline() {
         json!({"ok": false, "error": "run_deadline", "step": 1})
     );
     assert_eq!(calls(&s, "team.info").await.len(), 1);
+    // What the watchdog prints on a hard stop: every finished step.
+    assert_eq!(*r.finished_steps().lock().unwrap(), out);
 }
 
 /// Two processes (two pacers on one state directory) share the gap between calls.
@@ -660,6 +705,12 @@ async fn transport_failures_carry_no_url_or_secret() {
 #[tokio::test]
 async fn upload_posts_to_the_self_dm_with_a_prefixed_comment() {
     let s = server().await;
+    // The upload calls share the runner's retry: one rate limit is waited out.
+    Mock::given(path("/api/files.getUploadURLExternal"))
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "1"))
+        .up_to_n_times(1)
+        .mount(&s)
+        .await;
     Mock::given(path("/api/files.getUploadURLExternal"))
         .respond_with(ok(json!({"ok": true, "file_id": "F0FILE1234",
             "upload_url": format!("{}/upload/v1/abc", s.uri())})))
@@ -682,7 +733,9 @@ async fn upload_posts_to_the_self_dm_with_a_prefixed_comment() {
     ))
     .await
     .unwrap();
-    let slot = &calls(&s, "files.getUploadURLExternal").await[0];
+    let slots = calls(&s, "files.getUploadURLExternal").await;
+    assert_eq!(slots.len(), 2);
+    let slot = &slots[1];
     assert_eq!(
         field(slot, "filename").as_deref(),
         Some("rusty-slack-test-a.txt")
