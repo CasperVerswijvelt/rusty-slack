@@ -402,9 +402,10 @@ pub const SIDE_TAB_UNDERLINE: f32 = z(2.0);
 pub const LATER_ACTION: f32 = z(22.0);
 pub const LATER_ACTION_GLYPH: f32 = z(13.0);
 pub const FILE_ROW_H: f32 = z(56.0);
-/// A Scheduled row (slack-ui.md "Scheduled messages list"): at least 72 tall, padding 12 x 20.
+/// A Scheduled row (slack-ui.md "Scheduled messages list"): at least 72 tall, padding 12, and the
+/// pane's left edge (the view header's) on the sides.
 pub const SCHEDULED_ROW_MIN_H: f32 = z(72.0);
-pub const SCHEDULED_ROW_PAD_X: f32 = z(20.0);
+pub const SCHEDULED_ROW_PAD_X: f32 = CHANNEL_TITLE_INSET;
 pub const SCHEDULED_ROW_PAD_Y: f32 = z(12.0);
 /// The composer note's line: "N scheduled messages · See all".
 pub const COMPOSER_NOTE_H: f32 = z(24.0);
@@ -626,6 +627,8 @@ tokens! {
     popup_ring: Tok { light: 0x1d1c1d21, dark: 0x797c814d },
     /// Toolbar glyph: F `#616061`, dark derived.
     toolbar_glyph: Tok::solid(0x616061, 0xb9babd),
+    /// Secondary line of the schedule modal: `content-pry` at 70% (light #616061), dark derived.
+    content_pry_70: Tok::solid(0x616061, 0xb9babd),
     /// Behind a modal: `base-overlay`.
     scrim: Tok { light: 0x1d1c1db3, dark: 0x101214cc },
     /// Drop shadow of the quick switcher: black at 30%.

@@ -2,9 +2,10 @@
 //! signal that tells the app a composer was cleared. Fetching and writing live in
 //! `sync/scheduled.rs`.
 
+use crate::media::MediaKey;
 use crate::model::{Model, Names};
-use crate::mrkdwn::{Span, parse_mrkdwn};
-use crate::view::title;
+use crate::mrkdwn::{NameLookup, Span, parse_mrkdwn};
+use crate::view::{ChannelKind, title};
 use crate::view_sidebar::channel_row;
 use crate::views::ViewStatus;
 use slack_api::ScheduledMessage;
@@ -18,6 +19,11 @@ pub struct ScheduledRow {
     pub channel: String,
     /// `#name`, the person, or the group's people.
     pub channel_label: String,
+    /// "in #general" or "to Ann", after the author's name.
+    pub destination: String,
+    /// The author: you, as on a posted message.
+    pub author: String,
+    pub avatar: Option<MediaKey>,
     pub spans: Vec<Span>,
     /// "Tomorrow at 9:00", "Dec 24th at 9:00".
     pub when_label: String,
@@ -104,20 +110,39 @@ impl Model {
             &self.emoji,
             self.self_id.as_deref(),
         );
+        let me = self.self_id.as_deref();
+        let author = me.and_then(|m| names.user(m)).unwrap_or_default();
+        let avatar = me.and_then(|m| names.avatar(m)).map(MediaKey);
         let rows = self
             .scheduled
             .items
             .iter()
             .map(|i| {
-                let channel_label = match self.convs.iter().find(|c| c.id == i.channel) {
-                    Some(c) => title(&channel_row(c, &names)),
-                    None => crate::mrkdwn::NameLookup::channel(&names, &i.channel)
-                        .map_or_else(|| i.channel.clone(), |n| format!("#{n}")),
-                };
+                let (channel_label, in_channel) =
+                    match self.convs.iter().find(|c| c.id == i.channel) {
+                        Some(c) => {
+                            let row = channel_row(c, &names);
+                            let named = matches!(
+                                row.kind,
+                                ChannelKind::Channel | ChannelKind::PrivateChannel
+                            );
+                            (title(&row), named)
+                        }
+                        None => (
+                            crate::mrkdwn::NameLookup::channel(&names, &i.channel)
+                                .map_or_else(|| i.channel.clone(), |n| format!("#{n}")),
+                            true,
+                        ),
+                    };
+                let destination =
+                    format!("{} {channel_label}", if in_channel { "in" } else { "to" });
                 ScheduledRow {
                     id: i.id.clone(),
                     channel: i.channel.clone(),
                     channel_label,
+                    destination,
+                    author: author.clone(),
+                    avatar: avatar.clone(),
                     spans: parse_mrkdwn(&i.text, &names),
                     when_label: crate::schedule::when_label(now, i.post_at, tz),
                 }

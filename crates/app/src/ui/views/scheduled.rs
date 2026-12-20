@@ -4,6 +4,7 @@
 
 use super::{State, error_line, loading};
 use crate::ui::{
+    avatar,
     clickable::clickable,
     icons,
     inline::{NO_HITS, content},
@@ -12,7 +13,7 @@ use crate::ui::{
     theme::*,
 };
 use rune::{El, Icon, TextStyle, Tx, col, el, icon, row, text};
-use slack_core::{Command, ScheduledRow, ViewData, ViewKind, ViewStatus};
+use slack_core::{Command, ScheduledRow, ViewData, ViewKind, ViewStatus, initial};
 use std::time::Duration;
 
 /// The view's content and its id: another id fades through.
@@ -32,7 +33,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         .key("scheduled-rows")
         .w_full()
         .pb(LIST_BOTTOM_PAD)
-        .children(rows.iter().map(|r| item(s, r, t)));
+        .children(rows.iter().enumerate().map(|(n, r)| item(s, r, n > 0, t)));
     ("list", super::list_scroll("view-list").child(list))
 }
 
@@ -45,7 +46,7 @@ fn empty(t: &Theme) -> El {
     )
 }
 
-fn item(s: &State, r: &ScheduledRow, t: &Theme) -> El {
+fn item(s: &State, r: &ScheduledRow, rule: bool, t: &Theme) -> El {
     let id = &r.id;
     let words = content(
         s,
@@ -55,23 +56,43 @@ fn item(s: &State, r: &ScheduledRow, t: &Theme) -> El {
         false,
         t,
     );
-    let lines = col()
+    let header = row()
         .w_full()
         .min_w(0.0)
-        .gap(z(2.0))
+        .gap(z(5.0))
+        .child(
+            text(r.author.clone())
+                .font(TextStyle::new(BODY_FONT, 700.0))
+                .color(t.text_strong)
+                .truncate(),
+        )
+        .child(
+            text(r.destination.clone())
+                .font(TextStyle::new(BODY_FONT, 400.0))
+                .color(t.text_secondary)
+                .truncate(),
+        );
+    let lines = col()
+        .w(0.0)
+        .grow(1.0)
+        .min_w(0.0)
         .child(
             text(format!("Scheduled for {}", r.when_label))
                 .key(format!("scheduled-when-{id}"))
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_secondary),
         )
-        .child(
-            text(r.channel_label.clone())
-                .font(TextStyle::new(BODY_FONT, 700.0))
-                .color(t.text_strong)
-                .truncate(),
-        )
+        .child(header)
         .children(words);
+    let face = avatar::tile(
+        s,
+        r.avatar.as_ref(),
+        initial(&r.author),
+        AVATAR,
+        AVATAR_RADIUS,
+        BODY_FONT,
+        (t.badge_text, t.badge_bg),
+    );
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let (c, i) = (r.channel.clone(), r.id.clone());
     let actions = row()
@@ -125,15 +146,24 @@ fn item(s: &State, r: &ScheduledRow, t: &Theme) -> El {
         .w_full()
         .hover_group()
         .hover_motion(fade, fade)
+        // The rule sits over the row's top edge: a 1 px sibling between rows never drew.
+        .children(rule.then(|| {
+            el().key(format!("scheduled-divider-{id}"))
+                .h(1.0)
+                .fill(t.divider)
+                .pin(Some(0.0), Some(0.0), Some(0.0), None)
+        }))
         .child(
-            col()
+            row()
                 .w_full()
                 .min_h(SCHEDULED_ROW_MIN_H)
+                .items_start()
                 .px(SCHEDULED_ROW_PAD_X)
                 .py(SCHEDULED_ROW_PAD_Y)
+                .gap(AVATAR_GAP)
+                .child(face)
                 .child(lines),
         )
-        .child(el().w_full().h(HAIRLINE).fill(t.divider))
         .child(actions)
 }
 

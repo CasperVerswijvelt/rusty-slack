@@ -329,7 +329,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             text(format!("Time zone: {}", s.tz.name()))
                 .key("schedule-zone")
                 .font(TextStyle::new(NOTE_SIZE, 400.0))
-                .color(t.text_secondary),
+                .color(t.content_pry_70),
         );
     let heading = row().w_full().items_start().child(title_col).child(close);
     let (date_w, time_w) = field_widths();

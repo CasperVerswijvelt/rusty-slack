@@ -500,6 +500,10 @@ async fn scheduled_list_pages_and_counts_per_channel() {
     assert_eq!(ids, ["Q1", "Q2", "Q3", "Q4", "Q5"]);
     assert_eq!(view.rows[0].channel_label, "#general");
     assert_eq!(view.rows[2].channel_label, "Ann");
+    // Authored by you: your name, then where it goes.
+    assert_eq!(view.rows[0].destination, "in #general");
+    assert_eq!(view.rows[2].destination, "to Ann");
+    assert_eq!(view.rows[0].author, "u0");
     assert_eq!(view.rows[0].when_label.split(" at ").count(), 2);
     assert!(
         view.rows[1]

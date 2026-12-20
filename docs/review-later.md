@@ -536,3 +536,4 @@ Follow-up issues: #9, #10, #11, #12, #13, #14, #15, #16, #17, #18, #19
 - Phase 7 · Minor fixes The failed "!" mark is dropped on file cards only; a failed picture keeps it (its outline and Retry are all it has) · alt: drop it there too · cost: none.
 - Phase 7 · Minor fixes The profile popover opens to the right of the opener (RightStart, 8 px gap, flips left when there is no room), top aligned and shifted by the vertical clamp · alt: below the opener · cost: it may cover text beside the name.
 - Phase 7 · Minor fixes Forward target lock icon is 0.8 of the tile like the # glyph; the weights stay as they are · alt: bolder # · cost: none.
+- Phase 7 · T14b A scheduled row shows you as the author (your name bold, your avatar) with "in #channel" or "to person" after it, as Slack does for a message you wrote · alt: the destination's avatar or a channel tile · cost: core row carries author, avatar and destination.

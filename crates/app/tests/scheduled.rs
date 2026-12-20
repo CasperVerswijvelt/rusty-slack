@@ -71,6 +71,22 @@ fn scheduled_view_lists_soonest_first() {
 }
 
 #[test]
+fn scheduled_rows_have_dividers() {
+    let rt = open_view();
+    let ids = row_ids(&rt);
+    assert!(!has_key(&rt, &format!("scheduled-divider-{}", ids[0])));
+    let r = info(&rt, &format!("scheduled-row-{}", ids[1]))
+        .expect("the row")
+        .rect;
+    let line = info(&rt, &format!("scheduled-divider-{}", ids[1]))
+        .expect("a divider above the row")
+        .rect;
+    assert!((line[3] - 1.0).abs() < 0.01, "{line:?}");
+    assert!((line[1] - r[1]).abs() < 0.01, "{line:?} {r:?}");
+    assert!(line[2] >= r[2] - 0.5, "{line:?} {r:?}");
+}
+
+#[test]
 fn delete_asks_then_sends_delete() {
     let mut rt = open_view();
     let id = row_ids(&rt)[0].clone();

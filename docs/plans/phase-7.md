@@ -334,10 +334,10 @@ T14a critique:
 - c22 24-hour clock kept: the app follows its message clock (logged default); not a fix.
 
 Scheduling round 2 (c18 to c21 fixed in fcbd296):
-- [ ] c23 (major) Scheduled view rows are bare text; make them message rows: avatar (DM) or channel tile on the left, "Scheduled for <when>" 13 secondary above, then channel label and text (views/scheduled.rs:48-74).
-- [ ] c24 No divider between scheduled rows (scheduled.rs:136 hairline does not draw; use the 1 px overlay used for pinned rows).
-- [ ] c25 Custom modal "Time zone" line: content-pry at 70% (about #616061 light), not text_secondary (schedule_modal.rs:329-332).
-- [ ] c26 Scheduled rows start at x 369 while the header starts at 361: one left edge for the pane content.
+- [x] c23 (major) Scheduled view rows are bare text; make them message rows: avatar (DM) or channel tile on the left, "Scheduled for <when>" 13 secondary above, then channel label and text (views/scheduled.rs:48-74).
+- [x] c24 No divider between scheduled rows (scheduled.rs:136 hairline does not draw; use the 1 px overlay used for pinned rows).
+- [x] c25 Custom modal "Time zone" line: content-pry at 70% (about #616061 light), not text_secondary (schedule_modal.rs:329-332).
+- [x] c26 Scheduled rows start at x 369 while the header starts at 361: one left edge for the pane content.
 
 Seen during T10: `media.rs` `avatar_requests_media_once` failed once under full-suite load (2 requests, expected 1); passed alone. Check in review; fix or file.
 
