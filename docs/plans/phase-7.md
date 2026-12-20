@@ -34,7 +34,7 @@ References: `docs/reference/slack-web-api.md` "## Phase 7: content features" (sh
 - [x] T6 app: Cmd+O, drag and drop, paste, preview strip, progress
 - [x] T7a core: status math, set and clear status, status emoji, expiry
 - [x] T7b core: profile view data, user change merge, demo statuses
-- [ ] T8 app: profile popover, set status (Cmd+Shift+Y), status emoji next to names
+- [x] T8 app: profile popover, set status (Cmd+Shift+Y), status emoji next to names
 - [ ] T9 core: pins and bookmarks
 - [ ] T10 app: P, pinned list, bookmarks bar, add a link
 - [ ] T11 core: forward, copy link, quick reactions

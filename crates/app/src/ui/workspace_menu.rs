@@ -2,9 +2,72 @@
 //! address, "Sign in again" when Slack ended its session, and "Sign out of <name>". It appears at
 //! once and fades out over `Motion::SHORT`.
 
-use super::{State, clickable::clickable, rail::tile_key, switcher::appear_now, theme::*};
-use rune::{El, TextStyle, Tx, col, row, text};
+use super::{State, clickable::clickable, profile, rail::tile_key, switcher::appear_now, theme::*};
+use rune::{Color, El, TextStyle, Tx, col, row, text};
 use rune_kit::{FloatingPlacement, Placement};
+
+fn set_status(s: &mut State, tx: &mut Tx) {
+    s.ws_menu = false;
+    s.open_status_modal(tx);
+}
+
+fn clear_status(s: &mut State, _: &mut Tx) {
+    s.ws_menu = false;
+    s.command(slack_core::Command::ClearStatus);
+}
+
+/// "Set a status"; with one set, the status (opens the modal) and "Clear status".
+fn status_items(
+    s: &State,
+    item: &impl Fn(&str, String, Color, Option<fn(&mut State, &mut Tx)>) -> El,
+    t: &Theme,
+) -> Vec<El> {
+    let Some(st) = &s.view_state().self_status else {
+        return vec![item(
+            "workspace-menu-status",
+            "Set a status".into(),
+            t.text_strong,
+            Some(set_status),
+        )];
+    };
+    let mut label = st.text.clone();
+    if !st.until_label.is_empty() {
+        label = format!("{label} · {}", st.until_label);
+    }
+    let current = clickable(
+        row()
+            .key("workspace-menu-status")
+            .role("menuitem")
+            .w_full()
+            .h(MENU_ITEM_H)
+            .px(MENU_ITEM_PAD_X)
+            .gap(z(6.0))
+            .radius(MENU_ITEM_RADIUS)
+            .center_y()
+            .children(
+                st.emoji
+                    .as_ref()
+                    .map(|e| profile::status_chip(s, e, "workspace-menu-status-emoji".into(), t)),
+            )
+            .child(
+                text(label)
+                    .font(TextStyle::new(SIDEBAR_FONT, 400.0))
+                    .color(t.text_strong)
+                    .truncate(),
+            ),
+        t.hover_pane,
+        Some(set_status as fn(&mut State, &mut Tx)),
+    );
+    vec![
+        current,
+        item(
+            "workspace-menu-clear-status",
+            "Clear status".into(),
+            t.text_strong,
+            Some(clear_status),
+        ),
+    ]
+}
 
 fn sign_in_again(s: &mut State, _: &mut Tx) {
     s.ws_menu = false;
@@ -73,6 +136,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
             add,
         ));
     }
+    surface = surface.children(status_items(s, &item, t));
     surface = surface
         .child(item(
             "workspace-menu-signout",

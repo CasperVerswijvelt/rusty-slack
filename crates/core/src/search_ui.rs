@@ -315,6 +315,7 @@ mod tests {
             blocks: vec![],
             pinned_by: None,
             author_status: None,
+            author_id: None,
         };
         let mut v = view("C1");
         v.has_newer = true;

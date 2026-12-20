@@ -26,6 +26,8 @@ pub(super) enum Target {
     Message { pane: Pane, ts: String },
     /// The caret of `pane`'s composer.
     Composer(Pane),
+    /// The emoji of the status being set (the status modal).
+    Status,
 }
 
 /// The open picker.
@@ -89,7 +91,7 @@ impl Picker {
     pub fn message(&self) -> Option<(Pane, &str)> {
         match &self.target {
             Target::Message { pane, ts } => Some((*pane, ts)),
-            Target::Composer(_) => None,
+            Target::Composer(_) | Target::Status => None,
         }
     }
 
@@ -97,6 +99,7 @@ impl Picker {
     pub fn pane(&self) -> Pane {
         match self.target {
             Target::Message { pane, .. } | Target::Composer(pane) => pane,
+            Target::Status => Pane::Channel,
         }
     }
 }
@@ -122,24 +125,36 @@ impl State {
     /// Closes the picker; the focus goes back to the composer it belongs to.
     pub(super) fn close_picker(&mut self) {
         if let Some(p) = self.picker.take() {
-            self.focus_composer(p.pane());
+            self.focus_picker_origin(&p);
         }
     }
 
-    /// Picks emoji `name`: a reaction toggle on a message, or `:name:` in a composer.
-    fn pick_emoji(&mut self, name: &str) {
+    /// The focus goes back to what the picker was opened from.
+    fn focus_picker_origin(&mut self, p: &Picker) {
+        if p.target == Target::Status
+            && let Some(m) = self.status_modal.as_mut()
+        {
+            m.field.focused = true;
+            return;
+        }
+        self.focus_composer(p.pane());
+    }
+
+    /// Picks emoji `e`: a reaction toggle on a message, `:name:` in a composer, or the status's.
+    fn pick_emoji(&mut self, e: &EmojiRef) {
         let Some(p) = self.picker.take() else { return };
-        let pane = p.pane();
-        match p.target {
-            Target::Message { ts, .. } => self.toggle_reaction(&ts, name),
-            Target::Composer(_) => {
-                if let Some(id) = pane_info(&self.view, pane).map(|p| p.id) {
+        let name = e.name.as_str();
+        match &p.target {
+            Target::Message { ts, .. } => self.toggle_reaction(ts, name),
+            Target::Composer(pane) => {
+                if let Some(id) = pane_info(&self.view, *pane).map(|p| p.id) {
                     self.composer_mut(&id).insert(&format!(":{name}:"));
                     self.draft_edited(&id);
                 }
             }
+            Target::Status => self.set_status_emoji(e.clone()),
         }
-        self.focus_composer(pane);
+        self.focus_picker_origin(&p);
     }
 
     /// The pointer entered or left emoji `name`'s cell.
@@ -163,7 +178,7 @@ impl State {
         let first = q.filter(|q| !q.is_empty());
         let custom = self.view.custom_emoji.clone();
         if let Some(first) = first.and_then(|q| search_emoji(&q, 1, &custom).into_iter().next()) {
-            self.pick_emoji(&first.name);
+            self.pick_emoji(&first);
         }
     }
 }
@@ -197,7 +212,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
     let tabs = tab_row(p, searching, t);
     let t = *t;
     let cell = move |s: &State, e: &EmojiRef| {
-        let name = e.name.clone();
+        let picked = e.clone();
         let hovered = e.clone();
         clickable(
             row()
@@ -209,7 +224,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
                 .center()
                 .child(glyph(s, e, PICKER_EMOJI, "pick", &t)),
             t.hover_pane,
-            Some(move |s: &mut State| s.pick_emoji(&name)),
+            Some(move |s: &mut State| s.pick_emoji(&picked)),
         )
         .on_hover_change(move |s: &mut State, on: bool, _: &mut Tx| s.hover_emoji(&hovered, on))
     };
@@ -348,7 +363,7 @@ fn section_at(rows: &[GridRow], y: f32) -> usize {
 
 /// An emoji at `size`: the unicode character, or a custom emoji's image (a `hover_pane` box
 /// while it loads or after it failed, never its name). `scope` keeps keys unique.
-fn glyph(s: &State, e: &EmojiRef, size: f32, scope: &str, t: &Theme) -> El {
+pub(super) fn glyph(s: &State, e: &EmojiRef, size: f32, scope: &str, t: &Theme) -> El {
     if e.custom.is_none() {
         return reactions::emoji(e, size, t.text_body);
     }

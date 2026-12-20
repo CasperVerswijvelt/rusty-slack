@@ -93,9 +93,11 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32) -> El {
         );
     root(
         window,
-        menu::view(s, t)
+        status_modal::view(s, t)
             .into_iter()
+            .chain(menu::view(s, t))
             .chain(emoji_picker::popover(s, t))
+            .chain(profile::popover(s, t))
             .chain(modal::delete_confirm(s, t))
             .chain(modal::delete_section_confirm(s, t))
             .chain(modal::sign_out_confirm(s, t))

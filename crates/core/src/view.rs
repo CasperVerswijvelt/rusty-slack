@@ -127,6 +127,8 @@ pub struct MessageRow {
     pub pinned_by: Option<String>,
     /// The author's status emoji while the status has not ended (D10, D11).
     pub author_status: Option<EmojiRef>,
+    /// The author's user id (for their profile); `None` for a bot or a system message.
+    pub author_id: Option<String>,
 }
 
 impl MessageRow {
@@ -431,6 +433,7 @@ pub(crate) fn build_row(
         blocks,
         pinned_by: None,
         author_status: m.user.as_deref().and_then(|u| names.status(u)),
+        author_id: m.user.clone(),
     }
 }
 

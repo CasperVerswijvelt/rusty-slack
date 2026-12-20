@@ -214,6 +214,7 @@ impl State {
             || self.confirm_section.is_some()
             || self.confirm_sign_out.is_some()
             || self.form.is_some()
+            || self.status_modal.is_some()
             || self.browser.is_some()
             || self.ws_menu
     }

@@ -87,6 +87,10 @@ pub struct WsUi {
     pub(super) drop_hover: Option<Pane>,
     /// The `seq` of the last composer restore applied (`ViewState::composer_restore`).
     pub(super) restored: Option<u64>,
+    /// The set-status modal (Cmd+Shift+Y), while open.
+    pub(super) status_modal: Option<status_modal::StatusModal>,
+    /// The element the profile popover hangs from.
+    pub(super) profile_anchor: Option<String>,
 }
 
 impl WsUi {
@@ -127,6 +131,8 @@ impl WsUi {
             shown_more: HashSet::new(),
             drop_hover: None,
             restored: None,
+            status_modal: None,
+            profile_anchor: None,
         }
     }
 }

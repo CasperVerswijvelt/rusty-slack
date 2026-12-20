@@ -3,7 +3,7 @@
 
 use super::{
     State, avatar, channel_browser::ADD_CHANNELS_KEY, clickable::clickable, icons, motion::Motion,
-    theme::*,
+    profile, theme::*,
 };
 use rune::{
     Color, El, Mods, ScrollSpec, TextStyle, Transition, Tx, col, el, icon, row, spacer, text,
@@ -435,6 +435,11 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
                 .color(color)
                 .opacity(dim)
                 .truncate(),
+        )
+        .children(
+            r.status
+                .as_ref()
+                .map(|e| profile::status_chip(s, e, format!("status-{}", r.id), t).ml(z(3.2))),
         )
         .child(spacer());
     // A row whose context menu is open keeps its hover fill.

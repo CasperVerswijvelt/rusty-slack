@@ -12,6 +12,8 @@ use support::step;
 mod channels;
 #[path = "scenes/new_message.rs"]
 mod new_message;
+#[path = "scenes/profile.rs"]
+mod profile;
 mod support;
 
 type Scene = fn(&mut Runtime<State>);
@@ -105,6 +107,9 @@ const SCENES: &[(&str, Scene)] = &[
     ("sidebar-add-channels-menu", channels::add_channels_menu),
     ("new-message", new_message::new_message),
     ("new-message-chips", new_message::new_message_chips),
+    ("profile", profile::profile),
+    ("status-modal", profile::status),
+    ("names-status", profile::names),
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
@@ -189,6 +194,9 @@ const WHOLE_WINDOW: &[&str] = &[
     "sidebar-add-channels-menu",
     "new-message",
     "new-message-chips",
+    "profile",
+    "status-modal",
+    "names-status",
 ];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {

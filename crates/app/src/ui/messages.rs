@@ -1,14 +1,14 @@
 //! The message pane: channel header, status banners and the message list.
 
 use super::{
-    Pane, State, avatar,
+    Pane, State,
     clickable::clickable,
     files, icons,
     inline::{NO_HITS, content},
     message_actions,
     message_parts::{day_separator, edit_box, failed_line, new_divider},
     motion::Motion,
-    reactions,
+    profile, reactions,
     switcher::{fade_through, fade_through_slot, instant},
     theme::*,
 };
@@ -16,7 +16,7 @@ use rune::{
     Color, El, GrowthSpec, Mods, ScrollPos, ScrollSpec, Spring, TextStyle, Tx, col, el, icon, row,
     spacer, text,
 };
-use slack_core::{MessageRow, SendState, Status, ViewState, initial, reply_label};
+use slack_core::{MessageRow, SendState, Status, ViewState, reply_label};
 use std::borrow::Cow;
 use std::time::Duration;
 
@@ -280,15 +280,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         c = c.child(new_divider(t).key("new-divider-row"));
     }
     let lead = if m.show_header {
-        avatar::tile(
-            s,
-            m.avatar.as_ref(),
-            initial(&m.author),
-            AVATAR,
-            AVATAR_RADIUS,
-            BODY_FONT,
-            (t.badge_text, t.badge_bg),
-        )
+        profile::avatar_lead(s, m, pane, AVATAR, t)
     } else {
         el().w(AVATAR)
     };
@@ -298,11 +290,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
             row()
                 .gap(TIMESTAMP_GAP)
                 .center_y()
-                .child(
-                    text(m.author.clone())
-                        .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
-                        .color(t.text_strong),
-                )
+                .child(profile::author_name(s, m, pane, t))
                 .child(
                     text(m.time_label.clone())
                         .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
