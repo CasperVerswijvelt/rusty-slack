@@ -25,6 +25,7 @@ mod read_state;
 mod realtime;
 mod realtime_messages;
 mod realtime_sections;
+mod richtext;
 mod rows;
 mod saved;
 mod schedule;
@@ -72,6 +73,7 @@ pub use pins::{PinsStatus, PinsView};
 pub use profile::ProfileView;
 pub use read_state::ts_before;
 pub use realtime::Realtime;
+pub use richtext::{Broadcast, Doc, DocBlock, Inline, MarkdownConversion, Style, markdown_trigger};
 pub use rows::content::{
     AttachmentKind, AttachmentRow, BlockRow, ContextItem, FieldRow, ForwardCard, IconLabel,
 };

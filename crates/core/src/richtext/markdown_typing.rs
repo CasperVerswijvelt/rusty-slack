@@ -1,0 +1,44 @@
+//! Markdown typed in the field: `*b*`, `_i_`, `~s~` and `` `c` `` turn into the style when
+//! the closing marker is typed (docs/reference/slack-ui.md, "Formatting toolbar").
+
+use super::Style;
+use std::ops::Range;
+
+/// What to convert: `range` covers both markers, in chars of the text before the caret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkdownConversion {
+    pub range: Range<usize>,
+    pub style: Style,
+}
+
+/// The conversion the last typed character completes, if any: it is a closing marker, the
+/// nearest same marker earlier on the line opens it at the line start or after whitespace
+/// or punctuation, and the text between is not empty and neither starts nor ends with
+/// whitespace.
+pub fn markdown_trigger(before_caret: &str) -> Option<MarkdownConversion> {
+    let chars: Vec<char> = before_caret.chars().collect();
+    let close = chars.len().checked_sub(1)?;
+    let m = chars[close];
+    let mut style = Style::default();
+    match m {
+        '*' => style.bold = true,
+        '_' => style.italic = true,
+        '~' => style.strike = true,
+        '`' => style.code = true,
+        _ => return None,
+    }
+    let open = chars[..close].iter().rposition(|&c| c == m || c == '\n')?;
+    if chars[open] != m || close - open < 2 {
+        return None;
+    }
+    if chars[open + 1].is_whitespace() || chars[close - 1].is_whitespace() {
+        return None;
+    }
+    if open > 0 && chars[open - 1].is_alphanumeric() {
+        return None;
+    }
+    Some(MarkdownConversion {
+        range: open..close + 1,
+        style,
+    })
+}
