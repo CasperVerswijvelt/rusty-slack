@@ -54,7 +54,7 @@ Wave 1 in parallel: T1 (WC), T4 (W). Then W runs T3a, T3b, T2, T6, T7, T9a, T9b;
   - Acceptance as T1.
 
 - [x] T3a (W) Packaging, local: plist template, `scripts/run`, release profile, `packaging/linux/rusty-slack.desktop`, Linux PNG, `scripts/package`, local run. Model: sonnet.
-- [ ] T3b (W) Packaging, CI and docs: `release.yml`, `docs/release.md`, decisions line, auto-update issue (one `gh issue create`, rate limit checked first). Model: sonnet.
+- [x] T3b (W) Packaging, CI and docs: `release.yml`, `docs/release.md`, decisions line, auto-update issue (one `gh issue create`, rate limit checked first). Model: sonnet.
   Both T3 parts, details:
   - `packaging/macos/Info.plist.in`: the plist now in the `scripts/run` heredoc, with `@VERSION@` placeholders (filled from the workspace `Cargo.toml` version, in `scripts/run` and `scripts/package`), plus `LSMinimumSystemVersion` (11.0) and `NSHumanReadableCopyright`. `scripts/run` uses this template (one source of truth).
   - `packaging/macos/entitlements.plist`: hardened runtime entitlements for signing (only what wry's WKWebView needs; none if none needed, then no file).

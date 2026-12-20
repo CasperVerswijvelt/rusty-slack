@@ -1,0 +1,60 @@
+# Releases
+
+## Install
+
+macOS: download `RustySlack-<version>-macos-<arch>.dmg` from the GitHub release, open it and drag Rusty Slack to Applications.
+
+Unsigned builds (no Developer ID yet) are blocked by Gatekeeper on the first open:
+
+- macOS 14 and earlier: right-click the app, Open, Open.
+- macOS 15 and later: open it once, then System Settings, Privacy & Security, Open Anyway.
+- Or remove the quarantine flag: `xattr -dr com.apple.quarantine "/Applications/Rusty Slack.app"`.
+
+Windows: `RustySlack-<version>-windows-x86_64.zip` holds `rusty-slack.exe`, `rusty-slack-signin.exe`, the README and the license. Unzip it anywhere and run `rusty-slack.exe`. It is unsigned, so SmartScreen may warn. It needs the WebView2 runtime (preinstalled on current Windows).
+
+Linux: `RustySlack-<version>-linux-x86_64.tar.gz` holds both binaries, a `.desktop` file, a 512 px icon, the README and the license. It needs WebKitGTK 4.1 and a Secret Service keyring (GNOME Keyring or KWallet).
+
+## Build locally
+
+`scripts/package` builds the release binaries and packages them for the current OS into `target/package`:
+
+- macOS: `Rusty Slack.app` and `RustySlack-<version>-macos-<arch>.dmg`. On 2026-12-20 the app was 46 MB and the DMG 24,218,406 bytes (about 23 MB).
+- Linux: `RustySlack-<version>-linux-x86_64.tar.gz`.
+- Windows (Git Bash): `RustySlack-<version>-windows-x86_64.zip`.
+
+It never opens the app. macOS builds are ad-hoc signed unless the signing variables below are set.
+
+## Cut a release
+
+1. Bump the workspace `version` in `Cargo.toml` and commit on main.
+2. Tag `vX.Y.Z` and push the tag.
+3. `.github/workflows/release.yml` builds all three platforms and creates a draft GitHub release with generated notes.
+4. Check the draft and its files, then publish it.
+
+The workflow can also be run by hand (`workflow_dispatch`) to build the artifacts without a release.
+
+## Signing and notarization setup
+
+Needed once, for signed and notarized macOS builds. Without the secrets the workflow still succeeds and ships an ad-hoc signed DMG.
+
+1. Join the Apple Developer Program.
+2. Create a Developer ID Application certificate in Xcode (Settings, Accounts, Manage Certificates) or at developer.apple.com.
+3. Export it from Keychain Access with its private key as a `.p12`, with a password.
+4. `base64 -i cert.p12 | pbcopy` gives the secret value.
+5. Create an app-specific password at appleid.apple.com.
+6. Find the team id on the developer.apple.com membership page.
+7. Set the six repo secrets with `gh secret set <NAME>`:
+   - `MACOS_CERTIFICATE_P12`: the base64 text.
+   - `MACOS_CERTIFICATE_PASSWORD`: the `.p12` password.
+   - `MACOS_SIGNING_IDENTITY`: for example `Developer ID Application: Name (TEAMID)`.
+   - `APPLE_ID`: the Apple ID email.
+   - `APPLE_TEAM_ID`: the team id.
+   - `APPLE_APP_PASSWORD`: the app-specific password.
+
+Local signed builds read `MACOS_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_PASSWORD` from the environment (the certificate must be in your login keychain).
+
+## Not yet
+
+- Auto-update: [#59](https://github.com/CasperVerswijvelt/rusty-slack/issues/59).
+- Windows code signing.
+- Linux packages (deb, rpm, AppImage, Flatpak).
