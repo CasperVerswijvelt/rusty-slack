@@ -68,30 +68,61 @@ impl Format {
     }
 }
 
-/// One slot of the strip: its key name, glyph and what it does (`None`: not built yet).
-type Slot = (&'static str, &'static Icon, Option<Format>);
+/// One slot of the strip: its key name, glyph, what it does (`None`: not built yet) and its label
+/// with the shortcut.
+type Slot = (&'static str, &'static Icon, Option<Format>, &'static str);
 
 /// The strip in its groups 5|3|4, 12 icons (slack-ui.md "Composer (channel)"). Paragraph
 /// styles and the divider block are not built yet: they render disabled. The paragraph icon
 /// carries a small chevron.
 static STRIP: [&[Slot]; 3] = [
     &[
-        ("bold", &icons::BOLD, Some(Format::Bold)),
-        ("italic", &icons::ITALIC, Some(Format::Italic)),
-        ("underline", &icons::UNDERLINE, Some(Format::Underline)),
-        ("strike", &icons::STRIKE, Some(Format::Strike)),
-        ("paragraph", &icons::PARAGRAPH, None),
+        ("bold", &icons::BOLD, Some(Format::Bold), "Bold (⌘B)"),
+        (
+            "italic",
+            &icons::ITALIC,
+            Some(Format::Italic),
+            "Italic (⌘I)",
+        ),
+        (
+            "underline",
+            &icons::UNDERLINE,
+            Some(Format::Underline),
+            "Underline (⌘U)",
+        ),
+        (
+            "strike",
+            &icons::STRIKE,
+            Some(Format::Strike),
+            "Strikethrough (⌘⇧X)",
+        ),
+        ("paragraph", &icons::PARAGRAPH, None, "Paragraph styles"),
     ],
     &[
-        ("link", &icons::LINK, Some(Format::Link)),
-        ("ordered", &icons::LIST_ORDERED, Some(Format::Ordered)),
-        ("bullet", &icons::LIST_BULLET, Some(Format::Bullet)),
+        ("link", &icons::LINK, Some(Format::Link), "Link (⌘⇧U)"),
+        (
+            "ordered",
+            &icons::LIST_ORDERED,
+            Some(Format::Ordered),
+            "Numbered list (⌘⇧7)",
+        ),
+        (
+            "bullet",
+            &icons::LIST_BULLET,
+            Some(Format::Bullet),
+            "Bulleted list (⌘⇧8)",
+        ),
     ],
     &[
-        ("quote", &icons::QUOTE, Some(Format::Quote)),
-        ("code", &icons::CODE, Some(Format::Code)),
-        ("code-block", &icons::CODE_BLOCK, Some(Format::CodeBlock)),
-        ("divider", &icons::DIVIDER, None),
+        ("quote", &icons::QUOTE, Some(Format::Quote), "Quote (⌘⇧9)"),
+        ("code", &icons::CODE, Some(Format::Code), "Code (⌘⇧C)"),
+        (
+            "code-block",
+            &icons::CODE_BLOCK,
+            Some(Format::CodeBlock),
+            "Code block (⌘⌥⇧C)",
+        ),
+        ("divider", &icons::DIVIDER, None, "Divider"),
     ],
 ];
 
@@ -114,56 +145,63 @@ pub(super) fn strip(t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit)
         .items_start()
         .clip_soft(0.0);
     for (i, group) in STRIP.iter().enumerate() {
-        r = r.children(group.iter().enumerate().map(|(j, (name, glyph, format))| {
-            let key = format!("{pre}format-{name}");
-            let on = format.is_some_and(|f| f.active(edit));
-            let mut b = row()
-                .key(key.clone())
-                .role("button")
-                .label(*name)
-                .center_y()
-                // The active fill reaches past the glyph without changing the layout.
-                .child(
-                    el().key(format!("{key}-on"))
-                        .pin(Some(-3.0), Some(-3.0), Some(-3.0), Some(-3.0))
-                        .radius(TOOLBAR_BUTTON_RADIUS)
-                        .fill(t.strip_active)
-                        .opacity(if on { 1.0 } else { 0.0 })
-                        .opacity_motion(fade),
-                )
-                .child(icon(glyph, COMPOSER_STRIP_ICON).color(if on {
-                    t.text_strong
-                } else {
-                    t.text_secondary
-                }));
-            if *name == "paragraph" {
-                b = b.child(
-                    icon(&icons::CHEVRON_DOWN, COMPOSER_STRIP_CHEVRON).color(t.text_secondary),
-                );
-            }
-            let id = id.to_string();
-            let b = match format {
-                Some(f) => {
-                    let f = *f;
-                    clickable(
-                        b,
-                        t.hover_pane,
-                        Some(move |s: &mut State, tx: &mut Tx| {
-                            s.format_clicked(pane, &id, new, f, tx)
-                        }),
-                    )
-                }
-                None => clickable(b, t.hover_pane, DISABLED),
-            };
-            let lead = (i > 0 && j == 0).then(|| separator(t));
-            row()
-                .h(COMPOSER_STRIP_H)
-                .center_y()
-                .gap(COMPOSER_STRIP_GAP)
-                .pr(COMPOSER_STRIP_GAP)
-                .children(lead)
-                .child(b)
-        }));
+        r = r.children(
+            group
+                .iter()
+                .enumerate()
+                .map(|(j, (name, glyph, format, label))| {
+                    let key = format!("{pre}format-{name}");
+                    let on = format.is_some_and(|f| f.active(edit));
+                    let mut b = row()
+                        .key(key.clone())
+                        .role("button")
+                        .label(*label)
+                        .help(*label)
+                        .center_y()
+                        // The active fill reaches past the glyph without changing the layout.
+                        .child(
+                            el().key(format!("{key}-on"))
+                                .pin(Some(-3.0), Some(-3.0), Some(-3.0), Some(-3.0))
+                                .radius(TOOLBAR_BUTTON_RADIUS)
+                                .fill(t.strip_active)
+                                .opacity(if on { 1.0 } else { 0.0 })
+                                .opacity_motion(fade),
+                        )
+                        .child(icon(glyph, COMPOSER_STRIP_ICON).color(if on {
+                            t.text_strong
+                        } else {
+                            t.text_secondary
+                        }));
+                    if *name == "paragraph" {
+                        b = b.child(
+                            icon(&icons::CHEVRON_DOWN, COMPOSER_STRIP_CHEVRON)
+                                .color(t.text_secondary),
+                        );
+                    }
+                    let id = id.to_string();
+                    let b = match format {
+                        Some(f) => {
+                            let f = *f;
+                            clickable(
+                                b,
+                                t.hover_pane,
+                                Some(move |s: &mut State, tx: &mut Tx| {
+                                    s.format_clicked(pane, &id, new, f, tx)
+                                }),
+                            )
+                        }
+                        None => clickable(b, t.hover_pane, DISABLED),
+                    };
+                    let lead = (i > 0 && j == 0).then(|| separator(t));
+                    row()
+                        .h(COMPOSER_STRIP_H)
+                        .center_y()
+                        .gap(COMPOSER_STRIP_GAP)
+                        .pr(COMPOSER_STRIP_GAP)
+                        .children(lead)
+                        .child(b)
+                }),
+        );
     }
     r
 }

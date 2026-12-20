@@ -21,8 +21,9 @@ fn main_demo_unchanged() {
     // Phase 5 T7 added `is_bot` and `deleted` to users, phase 7 T3a `attachments`, `blocks` and
     // `pinned_to` to messages (all empty here), phase 7 T7a the profile and status fields to
     // users (all `None`), phase 8 T2b `rich_text` to messages (all empty): the data itself did
-    // not change.
-    assert_eq!(digest(&all), 16_202_783_413_349_768_814);
+    // not change. Phase 8 T11b rewrote one #firehose message so the keyword "release" shows
+    // highlighted (intended demo data).
+    assert_eq!(digest(&all), 14_566_097_108_186_179_976);
 }
 
 /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.

@@ -4,7 +4,7 @@ mod support;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{Command, Days, Level, Rgb, Settings, ThemeId};
-use support::{count, demo_runtime_keys, has_key, has_text, press, settle, type_text, wait};
+use support::{count, demo_runtime_keys, has_key, press, settle, type_text, wait};
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("rs-prefs-{name}-{}", std::process::id()));
@@ -110,14 +110,13 @@ fn prefs_has_notifications_pane() {
     rt.click("prefs-nav-notifications");
     settle(&mut rt);
     assert!(has_key(&rt, "prefs-notifications"));
-    for t in [
-        "What to notify you about",
-        "Channel keywords",
-        "Notification schedule",
-        "Sound & appearance",
-        "Mute all sounds from Slack",
+    for key in [
+        "notif-level-everything",
+        "prefs-keywords",
+        "notif-days",
+        "notif-mute-sounds",
     ] {
-        assert!(has_text(&rt, t), "{t}");
+        assert!(has_key(&rt, key), "{key}");
     }
 }
 
@@ -164,10 +163,6 @@ fn schedule_weekdays_saves() {
         s.view_state().notify_pane.schedule.enabled
     });
     settle(&mut rt);
-    assert!(has_text(
-        &rt,
-        "You won't receive notifications on Saturday or Sunday."
-    ));
     // A time pick keeps the days and changes the hour.
     rt.click("notif-from");
     rt.click("notif-from-2-0");

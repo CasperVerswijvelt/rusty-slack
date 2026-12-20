@@ -5,10 +5,9 @@ use super::{TEXT_FONT, TEXT_LINE};
 use crate::ui::{
     State,
     modal::{self, Kind},
-    switcher::appear_now,
     theme::*,
 };
-use rune::{El, TextStyle, Tx, col, row, spacer, text};
+use rune::{El, TextStyle, Tx, col, row, text};
 use slack_core::{Command, DetailsView};
 
 /// Key of the action button of either confirm: focused on open, so Enter confirms.
@@ -119,56 +118,17 @@ pub(crate) fn confirm(s: &State, t: &Theme) -> Option<El> {
             }));
         }
     }
-    let footer = row()
-        .w_full()
-        .gap(MODAL_BUTTON_GAP)
-        .child(spacer())
-        .child(modal::button(
-            "details-confirm-cancel",
-            "Cancel",
-            Kind::Outline,
-            modal::MEDIUM,
-            t,
-            |s: &mut State, _: &mut Tx| s.cancel_details_confirm(),
-        ))
-        .child(modal::button(
-            OK_KEY,
-            c.ok,
-            Kind::Danger,
-            modal::MEDIUM,
-            t,
-            |s: &mut State, _: &mut Tx| s.details_confirmed(),
-        ));
-    let surface = col()
-        .key("details-confirm")
-        .role("alertdialog")
-        .label(c.title.clone())
-        .w(MODAL_W)
-        .radius(MODAL_RADIUS)
-        .fill(t.pane_bg)
-        .border(z(0.8), t.popup_ring)
-        .shadow(18.0, 48.0, t.modal_shadow)
-        .px(MODAL_PAD_X)
-        .pt(MODAL_TITLE_TOP)
-        .pb(MODAL_FOOTER_PAD_Y)
-        .gap(z(8.0))
-        .child(
-            text(c.title)
-                .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
-                .color(t.text_strong),
-        )
-        .child(body)
-        .child(col().h(z(11.2)))
-        .child(footer)
-        .modal(true, |s: &mut State| s.cancel_details_confirm());
-    Some(appear_now(
-        col()
-            .key("details-confirm-scrim")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .center()
-            .fill(t.scrim)
-            .child(surface),
+    Some(modal::dialog(
+        modal::Dialog {
+            prefix: "details",
+            title: c.title,
+            body,
+            ok_key: OK_KEY,
+            ok_label: c.ok,
+            ok_kind: Kind::Danger,
+        },
+        t,
+        State::cancel_details_confirm,
+        State::details_confirmed,
     ))
 }

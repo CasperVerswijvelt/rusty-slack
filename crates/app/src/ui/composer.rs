@@ -190,6 +190,7 @@ fn build(
             can_send,
             can_schedule,
             files,
+            edit.text.is_empty(),
             (pane, &key_of_strip, new),
         ));
     // The typing line lives in the gap under the box: its row is always there.
@@ -379,11 +380,13 @@ fn disabled_button(key: String, content: El, t: &Theme) -> El {
     )
 }
 
-/// The `@` and `/` buttons: put the character at the caret and open its list.
+/// The `@` and `/` buttons: put the character at the caret and open its list. Disabled while
+/// `enabled` is false (the commands list only opens from an empty field).
 fn insert_button(
     name: &str,
     label: &'static str,
     c: char,
+    enabled: bool,
     (pane, id, new): (Pane, &str, bool),
     content: El,
     t: &Theme,
@@ -399,7 +402,8 @@ fn insert_button(
             .center()
             .child(content),
         t.hover_pane,
-        Some(move |s: &mut State, tx: &mut Tx| s.ac_insert_char(pane, &id, new, c, tx)),
+        enabled
+            .then_some(move |s: &mut State, tx: &mut Tx| s.ac_insert_char(pane, &id, new, c, tx)),
     )
 }
 
@@ -495,6 +499,7 @@ fn bottom_row(
     can_send: bool,
     can_schedule: bool,
     files: bool,
+    field_empty: bool,
     (pane, id, new): (Pane, &str, bool),
 ) -> El {
     let pre = pane.prefix();
@@ -552,6 +557,7 @@ fn bottom_row(
             "mention",
             "Mention someone",
             '@',
+            true,
             (pane, id, new),
             glyph(&icons::MENTION),
             t,
@@ -572,6 +578,7 @@ fn bottom_row(
             "slash",
             "Shortcuts",
             '/',
+            field_empty,
             (pane, id, new),
             glyph(&icons::SLASH),
             t,

@@ -618,3 +618,31 @@ fn preformatted_border_and_language_round_trip() {
         ]}])
     );
 }
+
+#[test]
+fn edit_keeps_quoted_code_block() {
+    let code = |text: &str, border, language: Option<&str>| DocBlock::Code {
+        text: text.into(),
+        border,
+        language: language.map(str::to_string),
+    };
+    let source = doc(vec![
+        p(vec![t("old")]),
+        code("a", true, Some("rust")),
+        code("b", false, None),
+    ]);
+    // The field gave plain code blocks back, with the paragraph edited and one block changed.
+    let edited = doc(vec![
+        p(vec![t("new")]),
+        code("a", false, None),
+        code("changed", false, None),
+    ]);
+    assert_eq!(
+        edited.with_code_attrs_of(&source).blocks,
+        [
+            p(vec![t("new")]),
+            code("a", true, Some("rust")),
+            code("changed", false, None),
+        ]
+    );
+}

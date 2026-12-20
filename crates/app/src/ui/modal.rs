@@ -108,10 +108,10 @@ pub(super) fn button_opt(
 pub(super) fn delete_confirm(s: &State, t: &Theme) -> Option<El> {
     s.confirm_delete.as_ref()?;
     Some(dialog(
-        &Dialog {
+        Dialog {
             prefix: "delete",
             title: TITLE.to_string(),
-            body: BODY,
+            body: body_text(BODY, t),
             ok_key: DELETE_KEY,
             ok_label: "Delete",
             ok_kind: Kind::Danger,
@@ -129,10 +129,13 @@ pub(super) const DELETE_SECTION_KEY: &str = "section-delete-confirm-delete";
 pub(super) fn delete_section_confirm(s: &State, t: &Theme) -> Option<El> {
     s.confirm_section.as_ref()?;
     Some(dialog(
-        &Dialog {
+        Dialog {
             prefix: "section-delete",
             title: "Delete this section?".to_string(),
-            body: "Channels and conversations in it will move back to Channels or Direct messages.",
+            body: body_text(
+                "Channels and conversations in it will move back to Channels or Direct messages.",
+                t,
+            ),
             ok_key: DELETE_SECTION_KEY,
             ok_label: "Delete",
             ok_kind: Kind::Danger,
@@ -150,10 +153,10 @@ pub(super) const DELETE_SCHEDULED_KEY: &str = "scheduled-delete-confirm-delete";
 pub(super) fn delete_scheduled_confirm(s: &State, t: &Theme) -> Option<El> {
     s.confirm_scheduled.as_ref()?;
     Some(dialog(
-        &Dialog {
+        Dialog {
             prefix: "scheduled-delete",
             title: "Delete scheduled message?".to_string(),
-            body: "It will not be sent. This cannot be undone.",
+            body: body_text("It will not be sent. This cannot be undone.", t),
             ok_key: DELETE_SCHEDULED_KEY,
             ok_label: "Delete",
             ok_kind: Kind::Danger,
@@ -171,10 +174,10 @@ pub(super) const SIGN_OUT_KEY: &str = "sign-out-confirm-signout";
 pub(super) fn sign_out_confirm(s: &State, t: &Theme) -> Option<El> {
     let name = s.sign_out_name()?;
     Some(dialog(
-        &Dialog {
+        Dialog {
             prefix: "sign-out",
             title: format!("Sign out of {name}?"),
-            body: "You can sign in again at any time.",
+            body: body_text("You can sign in again at any time.", t),
             ok_key: SIGN_OUT_KEY,
             ok_label: "Sign Out",
             ok_kind: Kind::Danger,
@@ -187,22 +190,26 @@ pub(super) fn sign_out_confirm(s: &State, t: &Theme) -> Option<El> {
 
 /// What a two-button confirm says. Its elements are keyed `<prefix>-confirm`, `<prefix>-scrim` and
 /// `<prefix>-confirm-cancel`.
-struct Dialog {
-    prefix: &'static str,
-    title: String,
-    body: &'static str,
-    ok_key: &'static str,
-    ok_label: &'static str,
-    ok_kind: Kind,
+pub(super) struct Dialog {
+    pub prefix: &'static str,
+    pub title: String,
+    pub body: El,
+    pub ok_key: &'static str,
+    pub ok_label: &'static str,
+    pub ok_kind: Kind,
+}
+
+/// The one-paragraph body of a confirm.
+fn body_text(line: &'static str, t: &Theme) -> El {
+    text(line)
+        .font(TextStyle::new(MODAL_BODY_FONT, 400.0).lh(MODAL_BODY_LINE_H))
+        .color(t.text_strong)
 }
 
 /// A confirm over a scrim: Cancel and one action. Esc and a press outside cancel.
-fn dialog(d: &Dialog, t: &Theme, cancel: fn(&mut State), ok: fn(&mut State)) -> El {
+pub(super) fn dialog(d: Dialog, t: &Theme, cancel: fn(&mut State), ok: fn(&mut State)) -> El {
     let title = text(d.title.clone())
         .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
-        .color(t.text_strong);
-    let body = text(d.body)
-        .font(TextStyle::new(MODAL_BODY_FONT, 400.0).lh(MODAL_BODY_LINE_H))
         .color(t.text_strong);
     let footer = row()
         .w_full()
@@ -237,13 +244,13 @@ fn dialog(d: &Dialog, t: &Theme, cancel: fn(&mut State), ok: fn(&mut State)) -> 
         .pb(MODAL_FOOTER_PAD_Y)
         .gap(z(8.0))
         .child(title)
-        .child(body)
+        .child(d.body)
         .child(col().h(z(11.2)))
         .child(footer)
         // Esc and a press outside cancel.
         .modal(true, move |s: &mut State| cancel(s));
     let layer = col()
-        .key(format!("{}-scrim", d.prefix))
+        .key(format!("{}-confirm-scrim", d.prefix))
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()

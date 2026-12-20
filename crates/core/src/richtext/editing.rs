@@ -51,6 +51,35 @@ pub fn pasted_url(text: &str) -> Option<String> {
 }
 
 impl Doc {
+    /// The edit field holds code blocks as plain lines: each code block whose text is unchanged
+    /// from `source` (in order) gets its quote border and language back.
+    pub fn with_code_attrs_of(mut self, source: &Doc) -> Doc {
+        let mut from = source.blocks.iter().filter_map(|b| match b {
+            DocBlock::Code {
+                text,
+                border,
+                language,
+            } => Some((text, *border, language)),
+            _ => None,
+        });
+        for b in &mut self.blocks {
+            let DocBlock::Code {
+                text,
+                border,
+                language,
+            } = b
+            else {
+                continue;
+            };
+            let mut rest = from.clone();
+            if let Some(i) = rest.position(|(t, ..)| t == text) {
+                let (_, b0, l0) = from.nth(i).expect("position found it");
+                (*border, *language) = (b0, l0.clone());
+            }
+        }
+        self
+    }
+
     /// Cmd+Shift+F on the field's document: plain text is read as mrkdwn, everything the
     /// writer already formatted stays. Neighbouring paragraphs of plain text are read as one
     /// text (lists, quotes and code fences span lines); a paragraph that also holds a mark,

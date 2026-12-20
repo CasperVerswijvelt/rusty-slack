@@ -234,7 +234,7 @@ impl State {
         self.focus_composer(pane);
     }
 
-    /// The `@` and `/` buttons: the character goes in at the caret (after a space unless the caret
+    /// The `@` and `/` buttons (`/` only on an empty field): the character goes in at the caret (after a space unless the caret
     /// follows whitespace, or the field start, so the trigger rules see it) and the list opens.
     pub(super) fn ac_insert_char(&mut self, pane: Pane, id: &str, new: bool, c: char, tx: &mut Tx) {
         let Some(edit) = self.field_mut(&field_of(id, new)) else {

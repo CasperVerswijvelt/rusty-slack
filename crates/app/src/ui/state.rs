@@ -259,6 +259,8 @@ pub(super) struct Editing {
     pub(super) ts: String,
     /// The message's document as the field holds it: saving it unchanged sends nothing.
     pub(super) original: Doc,
+    /// The message's document as Slack sent it: code blocks get their border and language back.
+    pub(super) source: Doc,
     pub(super) edit: TextEdit,
 }
 

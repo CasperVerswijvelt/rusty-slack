@@ -251,4 +251,22 @@ fn closing_modal_under_pane_view_keeps_focus() {
     settle(&mut rt);
     assert!(!has_key(&rt, "status-modal"));
     assert!(!rt.state.composer_focused());
+    // The details modal closed over the same view: still no focus on the hidden composer.
+    press(
+        &mut rt,
+        Key::Command('i'),
+        Mods {
+            shift: true,
+            ..Mods::CMD
+        },
+    );
+    wait(&mut rt, "the details", |s| s.view_state().details.is_some());
+    settle(&mut rt);
+    assert!(has_key(&rt, "details-modal"));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    wait(&mut rt, "the details closed", |s| {
+        s.view_state().details.is_none()
+    });
+    settle(&mut rt);
+    assert!(!rt.state.composer_focused());
 }

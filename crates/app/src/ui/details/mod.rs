@@ -63,7 +63,8 @@ impl State {
         }
         self.details_confirm = None;
         self.command(Command::CloseDetails);
-        self.focus_composer(Pane::Channel);
+        // Core's view still shows the details here: only the stacked modals count.
+        self.restore_focus_unless(Pane::Channel, self.stacked_modal_open());
     }
 
     /// Follows core's details: a confirm or a rename wait ends with the modal, a rename wait
@@ -202,6 +203,19 @@ fn header(s: &State, d: &DetailsView, t: &Theme) -> El {
                 .then(|| icon(&icons::LOCK, 20.0).color(t.text_strong)),
         )
         .child(title);
+    col()
+        .w_full()
+        .h(HEADER_H - TAB_H - 8.0)
+        .px(INSET)
+        .pt(TITLE_TOP)
+        .gap(BUTTONS_Y - TITLE_TOP - TITLE_LINE)
+        .child(name)
+        .child(pills(s, d, t))
+        .child(close_button(t).pin(None, Some(12.0), Some(20.0), None))
+}
+
+/// The Star and bell pills of a header; the bell opens the bell menu.
+fn pills(s: &State, d: &DetailsView, t: &Theme) -> El {
     let conversation = d.conversation.clone();
     let star = s
         .view
@@ -244,15 +258,7 @@ fn header(s: &State, d: &DetailsView, t: &Theme) -> El {
         None,
         t,
     );
-    col()
-        .w_full()
-        .h(HEADER_H - TAB_H - 8.0)
-        .px(INSET)
-        .pt(TITLE_TOP)
-        .gap(BUTTONS_Y - TITLE_TOP - TITLE_LINE)
-        .child(name)
-        .child(row().w_full().gap(8.0).children(star).child(bell))
-        .child(close_button(t).pin(None, Some(12.0), Some(20.0), None))
+    row().w_full().gap(8.0).children(star).child(bell)
 }
 
 /// A direct message's header: the person's picture and name.
@@ -275,11 +281,8 @@ fn dm_header(s: &State, d: &DetailsView, t: &Theme) -> El {
         away_ink: t.text_secondary,
     };
     let tile = avatar::with_presence("details", tile, DM_AVATAR, presence, dot, t);
-    row()
+    let top = row()
         .w_full()
-        .h(DM_HEADER_H - TAB_H - 8.0)
-        .px(INSET)
-        .pt(INSET)
         .gap(DM_NAME_GAP)
         .child(tile)
         .child(
@@ -290,7 +293,15 @@ fn dm_header(s: &State, d: &DetailsView, t: &Theme) -> El {
                 .mt(DM_AVATAR / 2.0 - TITLE_LINE / 2.0),
         )
         .child(spacer())
-        .child(close_button(t).mt(-INSET + 20.0))
+        .child(close_button(t).mt(-INSET + 20.0));
+    col()
+        .w_full()
+        .h(DM_HEADER_H - TAB_H - 8.0)
+        .px(INSET)
+        .pt(INSET)
+        .gap(12.0)
+        .child(top)
+        .child(pills(s, d, t))
 }
 
 /// A small outlined button (13 bold, 28 tall); with no action it renders disabled. With an

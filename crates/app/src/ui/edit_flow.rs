@@ -20,6 +20,7 @@ impl State {
             ts: ts.to_string(),
             // As the field holds it, so a save with no change compares equal.
             original: doc_from_edit(&edit),
+            source: doc,
             edit,
         });
         tx.scroll_into_view(format!("{}{ts}", pane.prefix()));
@@ -49,6 +50,7 @@ impl State {
         }
         let ts = e.ts.clone();
         if doc != e.original {
+            let doc = doc.with_code_attrs_of(&e.source);
             self.command(Command::EditDoc {
                 conversation: channel,
                 ts,
@@ -99,9 +101,14 @@ impl State {
     }
 
     /// A modal closed: the composer it came from gets the focus back, unless a pane view covers
-    /// the conversation (its composer is hidden).
+    /// the conversation (its composer is hidden) or another modal is still open below it.
     pub(super) fn restore_focus(&mut self, pane: Pane) {
-        if !self.view_shown() {
+        self.restore_focus_unless(pane, self.modal_open());
+    }
+
+    /// As [`State::restore_focus`] with the caller stating whether a modal is still open.
+    pub(super) fn restore_focus_unless(&mut self, pane: Pane, modal: bool) {
+        if !modal && !self.view_shown() {
             self.focus_composer(pane);
         }
     }
