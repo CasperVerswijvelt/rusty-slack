@@ -326,4 +326,72 @@ impl SlackSource for Client {
     ) -> impl Future<Output = Result<()>> + Send {
         Client::chat_delete_scheduled(self, channel, id)
     }
+    fn post_blocks(
+        &self,
+        channel: &str,
+        blocks: &[RichTextBlock],
+        client_msg_id: &str,
+        thread_ts: Option<&str>,
+        broadcast: bool,
+    ) -> impl Future<Output = Result<PostedMessage>> + Send {
+        Client::post_blocks(self, channel, blocks, client_msg_id, thread_ts, broadcast)
+    }
+    fn update_blocks(
+        &self,
+        channel: &str,
+        ts: &str,
+        blocks: &[RichTextBlock],
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::update_blocks(self, channel, ts, blocks)
+    }
+    fn schedule_blocks(
+        &self,
+        channel: &str,
+        post_at: i64,
+        blocks: &[RichTextBlock],
+        thread_ts: Option<&str>,
+    ) -> impl Future<Output = Result<ScheduledMessage>> + Send {
+        Client::schedule_blocks(self, channel, post_at, blocks, thread_ts)
+    }
+    fn me_message(&self, channel: &str, text: &str) -> impl Future<Output = Result<String>> + Send {
+        Client::me_message(self, channel, text)
+    }
+    fn chat_command(
+        &self,
+        channel: &str,
+        command: &str,
+        disp: &str,
+        args: Option<&[RichTextBlock]>,
+        thread_ts: Option<&str>,
+        client_token: &str,
+    ) -> impl Future<Output = Result<CommandReply>> + Send {
+        Client::chat_command(self, channel, command, disp, args, thread_ts, client_token)
+    }
+    fn app_commands(&self) -> impl Future<Output = Result<Vec<SlashCommand>>> + Send {
+        Client::app_commands(self)
+    }
+    fn usergroups_list(
+        &self,
+        include_users: bool,
+    ) -> impl Future<Output = Result<Vec<UserGroup>>> + Send {
+        Client::usergroups_list(self, include_users)
+    }
+    fn edge_users_search(
+        &self,
+        scope_id: &str,
+        query: &str,
+        count: u32,
+        channel: Option<&str>,
+    ) -> impl Future<Output = Result<Vec<User>>> + Send {
+        Client::edge_users_search(self, scope_id, query, count, channel)
+    }
+    fn edge_channel_users(
+        &self,
+        scope_id: &str,
+        channel: &str,
+        filter: EdgeFilter,
+        marker: Option<&str>,
+    ) -> impl Future<Output = Result<(Vec<User>, Option<String>)>> + Send {
+        Client::edge_channel_users(self, scope_id, channel, filter, marker)
+    }
 }

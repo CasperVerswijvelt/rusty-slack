@@ -1,0 +1,38 @@
+{
+  "ok": true,
+  "usergroups": [
+    {
+      "id": "S0DEVS",
+      "team_id": "T0EXAMPLE",
+      "name": "Developers",
+      "handle": "devs",
+      "description": "All developers",
+      "is_external": false,
+      "date_create": 1690000000,
+      "date_update": 1700000000,
+      "date_delete": 0,
+      "auto_type": null,
+      "user_count": 2,
+      "users": [
+        "U0ALICE",
+        "U0BOB"
+      ],
+      "prefs": {
+        "channels": [],
+        "groups": []
+      }
+    },
+    {
+      "id": "S0ADMINS",
+      "team_id": "T0EXAMPLE",
+      "name": "Admins",
+      "handle": "admins",
+      "description": null,
+      "auto_type": "admin",
+      "user_count": "1"
+    },
+    {
+      "handle": "no-id"
+    }
+  ]
+}

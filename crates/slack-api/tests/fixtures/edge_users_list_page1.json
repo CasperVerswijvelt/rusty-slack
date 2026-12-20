@@ -1,0 +1,32 @@
+{
+  "ok": true,
+  "results": [
+    {
+      "id": "U0ALICE",
+      "team_id": "T0EXAMPLE",
+      "name": "alice",
+      "real_name": "Alice Example",
+      "is_bot": false,
+      "deleted": false,
+      "profile": {
+        "real_name": "Alice Example",
+        "display_name": "alice",
+        "image_72": "https://avatars.slack-edge.com/U0ALICE_72.png"
+      }
+    },
+    {
+      "id": "U0BOB",
+      "team_id": "T0EXAMPLE",
+      "name": "bob",
+      "real_name": "Bob Example",
+      "is_bot": false,
+      "deleted": false,
+      "profile": {
+        "real_name": "Bob Example",
+        "display_name": "bob",
+        "image_72": "https://avatars.slack-edge.com/U0BOB_72.png"
+      }
+    }
+  ],
+  "next_marker": "mk-2"
+}

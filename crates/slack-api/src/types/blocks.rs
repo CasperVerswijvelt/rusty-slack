@@ -1,6 +1,6 @@
 //! Block Kit blocks of a message or attachment, read leniently from JSON: a block that
 //! cannot be read is [`Block::Other`], never an error. `rich_text` (what composers send)
-//! is dropped.
+//! is left out here: `rich_text.rs` reads it into `Message::rich_text`.
 
 use serde_json::Value;
 
@@ -52,8 +52,8 @@ pub enum Block {
     Other,
 }
 
-/// The blocks of `blocks`: `rich_text` entries are dropped, every other entry gives one
-/// block. Anything but an array gives none.
+/// The blocks of `blocks`: `rich_text` entries are left to `Message::rich_text`, every other
+/// entry gives one block. Anything but an array gives none.
 pub(crate) fn parse_blocks(blocks: &Value) -> Vec<Block> {
     blocks
         .as_array()

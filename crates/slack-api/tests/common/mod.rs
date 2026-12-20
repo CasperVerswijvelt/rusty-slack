@@ -7,8 +7,8 @@ use slack_api::{Client, Session};
 use url::Url;
 use wiremock::{MockServer, Request, ResponseTemplate};
 
-const TOKEN: &str = "xoxc-1111-2222-test-token";
-const COOKIE: &str = "xoxd-test-cookie-value";
+pub const TOKEN: &str = "xoxc-1111-2222-test-token";
+pub const COOKIE: &str = "xoxd-test-cookie-value";
 const UA: &str = "rusty-slack-test/1.0";
 
 pub fn fixture(name: &str) -> String {

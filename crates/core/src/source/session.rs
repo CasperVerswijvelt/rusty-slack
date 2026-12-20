@@ -319,6 +319,76 @@ impl SlackSource for SessionClient {
     async fn chat_delete_scheduled(&self, channel: &str, id: &str) -> Result<()> {
         self.client().chat_delete_scheduled(channel, id).await
     }
+    async fn post_blocks(
+        &self,
+        channel: &str,
+        blocks: &[RichTextBlock],
+        client_msg_id: &str,
+        thread_ts: Option<&str>,
+        broadcast: bool,
+    ) -> Result<PostedMessage> {
+        self.client()
+            .post_blocks(channel, blocks, client_msg_id, thread_ts, broadcast)
+            .await
+    }
+    async fn update_blocks(&self, channel: &str, ts: &str, blocks: &[RichTextBlock]) -> Result<()> {
+        self.client().update_blocks(channel, ts, blocks).await
+    }
+    async fn schedule_blocks(
+        &self,
+        channel: &str,
+        post_at: i64,
+        blocks: &[RichTextBlock],
+        thread_ts: Option<&str>,
+    ) -> Result<ScheduledMessage> {
+        self.client()
+            .schedule_blocks(channel, post_at, blocks, thread_ts)
+            .await
+    }
+    async fn me_message(&self, channel: &str, text: &str) -> Result<String> {
+        self.client().me_message(channel, text).await
+    }
+    async fn chat_command(
+        &self,
+        channel: &str,
+        command: &str,
+        disp: &str,
+        args: Option<&[RichTextBlock]>,
+        thread_ts: Option<&str>,
+        client_token: &str,
+    ) -> Result<CommandReply> {
+        self.client()
+            .chat_command(channel, command, disp, args, thread_ts, client_token)
+            .await
+    }
+    async fn app_commands(&self) -> Result<Vec<SlashCommand>> {
+        self.client().app_commands().await
+    }
+    async fn usergroups_list(&self, include_users: bool) -> Result<Vec<UserGroup>> {
+        self.client().usergroups_list(include_users).await
+    }
+    async fn edge_users_search(
+        &self,
+        scope_id: &str,
+        query: &str,
+        count: u32,
+        channel: Option<&str>,
+    ) -> Result<Vec<User>> {
+        self.client()
+            .edge_users_search(scope_id, query, count, channel)
+            .await
+    }
+    async fn edge_channel_users(
+        &self,
+        scope_id: &str,
+        channel: &str,
+        filter: EdgeFilter,
+        marker: Option<&str>,
+    ) -> Result<(Vec<User>, Option<String>)> {
+        self.client()
+            .edge_channel_users(scope_id, channel, filter, marker)
+            .await
+    }
     fn realtime(&self, team_id: &str) -> Option<Realtime> {
         let config = slack_api::GatewayConfig::new(team_id);
         let gateway =

@@ -1,0 +1,19 @@
+{
+  "ok": true,
+  "results": [
+    {
+      "id": "B0HELPER",
+      "team_id": "T0EXAMPLE",
+      "name": "helper",
+      "real_name": "Helper App",
+      "is_bot": true,
+      "deleted": false,
+      "profile": {
+        "real_name": "Helper App",
+        "display_name": "helper",
+        "image_72": "https://avatars.slack-edge.com/B0HELPER_72.png"
+      }
+    }
+  ],
+  "next_marker": ""
+}

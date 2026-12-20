@@ -1,0 +1,157 @@
+{
+  "ok": true,
+  "has_more": false,
+  "messages": [
+    {
+      "type": "message",
+      "user": "U0ALICE",
+      "text": "Hi <@U0BOB> bold",
+      "ts": "1700000100.000100",
+      "client_msg_id": "0f0e0d0c-0000-4000-8000-000000000001",
+      "blocks": [
+        {
+          "type": "rich_text",
+          "block_id": "rt1",
+          "elements": [
+            {
+              "type": "rich_text_section",
+              "elements": [
+                {
+                  "type": "text",
+                  "text": "Hi "
+                },
+                {
+                  "type": "user",
+                  "user_id": "U0BOB"
+                },
+                {
+                  "type": "text",
+                  "text": " bold",
+                  "style": {
+                    "bold": true,
+                    "highlight": true
+                  }
+                },
+                {
+                  "type": "usergroup",
+                  "usergroup_id": "S0DEVS"
+                },
+                {
+                  "type": "channel",
+                  "channel_id": "C0RANDOM"
+                },
+                {
+                  "type": "broadcast",
+                  "range": "here"
+                },
+                {
+                  "type": "emoji",
+                  "name": "wave",
+                  "unicode": "1f44b-1f3fc"
+                },
+                {
+                  "type": "emoji",
+                  "name": "partyparrot",
+                  "skin_tone": 3
+                },
+                {
+                  "type": "link",
+                  "url": "https://example.com/",
+                  "text": "Example",
+                  "truncated": true,
+                  "style": {
+                    "italic": true
+                  }
+                },
+                {
+                  "type": "date",
+                  "timestamp": 1700000000,
+                  "format": "{date_short}",
+                  "fallback": "Nov 14"
+                }
+              ]
+            },
+            {
+              "type": "rich_text_list",
+              "style": "ordered",
+              "indent": 1,
+              "offset": 2,
+              "border": 1,
+              "elements": [
+                {
+                  "type": "rich_text_section",
+                  "elements": [
+                    {
+                      "type": "text",
+                      "text": "item"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "rich_text_quote",
+              "elements": [
+                {
+                  "type": "text",
+                  "text": "quoted",
+                  "style": {
+                    "underline": true
+                  }
+                }
+              ]
+            },
+            {
+              "type": "rich_text_preformatted",
+              "border": 0,
+              "elements": [
+                {
+                  "type": "text",
+                  "text": "code()"
+                }
+              ]
+            },
+            {
+              "type": "rich_text_header",
+              "level": 1,
+              "elements": [
+                {
+                  "type": "text",
+                  "text": "future"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "divider",
+          "block_id": "d1"
+        }
+      ]
+    },
+    {
+      "type": "message",
+      "subtype": "bot_message",
+      "bot_id": "B0EXAMPLE",
+      "username": "helper",
+      "text": "Only visible to you",
+      "ts": "1700000200.000200",
+      "is_ephemeral": true
+    },
+    {
+      "type": "message",
+      "subtype": "me_message",
+      "user": "U0ALICE",
+      "text": "waves",
+      "ts": "1700000300.000300"
+    },
+    {
+      "type": "message",
+      "subtype": "channel_topic",
+      "user": "U0ALICE",
+      "text": "set the channel topic: Plans",
+      "ts": "1700000400.000400",
+      "topic": "Plans"
+    }
+  ]
+}

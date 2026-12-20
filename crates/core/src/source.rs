@@ -2,10 +2,11 @@
 
 use crate::realtime::Realtime;
 use slack_api::{
-    ActivityEntry, ActivityPage, AuthTest, Bookmark, ChannelInfo, ChannelsPage, CompletedUpload,
-    Counts, EmojiList, FilesPage, HistoryPage, Media, MediaError, Message, PinnedItem, Result,
-    SavedItem, SavedPage, SavedUpdate, ScheduledMessage, SearchPage, SectionsPage, ThreadsView,
-    UploadSlot, User, UserBoot,
+    ActivityEntry, ActivityPage, AuthTest, Bookmark, ChannelInfo, ChannelsPage, CommandReply,
+    CompletedUpload, Counts, EdgeFilter, EmojiList, FilesPage, HistoryPage, Media, MediaError,
+    Message, PinnedItem, PostedMessage, Result, RichTextBlock, SavedItem, SavedPage, SavedUpdate,
+    ScheduledMessage, SearchPage, SectionsPage, SlashCommand, ThreadsView, UploadSlot, User,
+    UserBoot, UserGroup,
 };
 use slack_auth::StoredSession;
 use std::collections::HashMap;
@@ -379,6 +380,88 @@ pub trait SlackSource: Send + Sync {
         _channel: &str,
         _id: &str,
     ) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `chat.postMessage` of `rich_text` blocks with `client_msg_id` and no text.
+    fn post_blocks(
+        &self,
+        _channel: &str,
+        _blocks: &[RichTextBlock],
+        _client_msg_id: &str,
+        _thread_ts: Option<&str>,
+        _broadcast: bool,
+    ) -> impl Future<Output = Result<PostedMessage>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `chat.update` with new blocks.
+    fn update_blocks(
+        &self,
+        _channel: &str,
+        _ts: &str,
+        _blocks: &[RichTextBlock],
+    ) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `chat.scheduleMessage` of blocks at `post_at` (unix seconds).
+    fn schedule_blocks(
+        &self,
+        _channel: &str,
+        _post_at: i64,
+        _blocks: &[RichTextBlock],
+        _thread_ts: Option<&str>,
+    ) -> impl Future<Output = Result<ScheduledMessage>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `chat.meMessage`; the new message's ts.
+    fn me_message(
+        &self,
+        _channel: &str,
+        _text: &str,
+    ) -> impl Future<Output = Result<String>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `chat.command` (web-only): arguments as blocks, none when blank.
+    fn chat_command(
+        &self,
+        _channel: &str,
+        _command: &str,
+        _disp: &str,
+        _args: Option<&[RichTextBlock]>,
+        _thread_ts: Option<&str>,
+        _client_token: &str,
+    ) -> impl Future<Output = Result<CommandReply>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// The slash command list (`client.appCommands`, else `commands.list`), by name.
+    fn app_commands(&self) -> impl Future<Output = Result<Vec<SlashCommand>>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `usergroups.list` of enabled groups, with members when `include_users`.
+    fn usergroups_list(
+        &self,
+        _include_users: bool,
+    ) -> impl Future<Output = Result<Vec<UserGroup>>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// Edge `users/search` (web-only) in `scope_id` ([`UserBoot::edge_scope_id`]).
+    fn edge_users_search(
+        &self,
+        _scope_id: &str,
+        _query: &str,
+        _count: u32,
+        _channel: Option<&str>,
+    ) -> impl Future<Output = Result<Vec<User>>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// Edge `users/list` (web-only, channel-scoped): a page of a channel's members or apps
+    /// after `marker`, and the next marker.
+    fn edge_channel_users(
+        &self,
+        _scope_id: &str,
+        _channel: &str,
+        _filter: EdgeFilter,
+        _marker: Option<&str>,
+    ) -> impl Future<Output = Result<(Vec<User>, Option<String>)>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
     /// Sends later calls to `api_base` (`<team url>/api/`). Sync passes only

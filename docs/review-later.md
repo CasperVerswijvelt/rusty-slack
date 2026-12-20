@@ -482,6 +482,18 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · r5 Editing a timed status keeps its end as the first, preselected clear-after ("Today at 15:15", 24 h like every core clock) · alt: default to Don't clear · cost: one more select row.
 - Phase 7 · r8 The pins title hairline (0.5 px, in flow) and the bookmarks bar rule (bottom edge) stay as they are: only the 1 px top-edge overlay is shared (`top_rule`) · alt: one helper with edge and height arguments · cost: three more parameters.
 
+## Phase 8 defaults
+
+Casper: "Even after phase 1, just keep going and take defaults for your decisions, we can then go over them when i get back."
+
+- For Casper: D4 uses the web-only edge `users/list` (channel-scoped) for channel members on `enterprise_is_restricted` and for the Integrations tab. It sits next to the decisions.md ban on `users.list`; it is a different endpoint, and members use the documented `conversations.members` first.
+- Phase 8 · D3 `@` people beyond the users known locally come from the web-only edge `users/search` on `edgeapi.slack.com` · alt: local only (cache, channel members, DMs) · cost: none to drop; a new host carries the token in a JSON body.
+- Phase 8 · T1a Edge `users/search` sends no `default_workspace` (the call takes only the scope id; the web client sends it when it has one) · alt: a team id parameter · cost: one parameter.
+- Phase 8 · T1a The edge scope id is `enterprise_id` from userBoot's top level, then `team`, then `self.enterprise_user` (shapes unprobed), else the team id · alt: probe one place · cost: none.
+- Phase 8 · T1a An edge base other than `https://edgeapi.slack.com` (or a loopback one for a loopback API base) and a scope id that is not alphanumeric fail as `Error::Unsupported` before any request · alt: a new error variant · cost: one variant and its match arms.
+- Phase 8 · T1a Received rich text drops Slack's read-only style flags (`highlight`, `client_highlight`, `unlink`) and any `style` on user, channel, group and broadcast elements; unknown elements are kept whole · alt: keep every unknown field · cost: a catch-all map per element.
+- Phase 8 · T1a `schedule_blocks` takes the text Slack derived from its reply and leaves it empty when the reply has none · alt: a plain text fallback built from the blocks · cost: a converter in slack-api.
+
 ## Phase 7 live check
 
 Agents never touched your workspace, so the web-only shapes phase 7 uses are unprobed (`files.getUploadURLExternal`, `chat.unfurl` hiding through `chat.deleteAttachment`, `users.profile.set`, `pins.*`, `bookmarks.*`, `chat.shareMessage`, `users.prefs.get`, `chat.scheduleMessage`, `chat.scheduledMessages.list`, `saved.add`). A wrong shape shows as an error line or toast on a write, or an empty view. Report what you see. Use `scripts/run` on your real account, and write only in a test channel or a DM with yourself:

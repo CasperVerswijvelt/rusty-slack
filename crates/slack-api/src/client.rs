@@ -31,7 +31,7 @@ impl Session {
 
 const DEFAULT_MAX_RETRY_WAIT: Duration = Duration::from_secs(60);
 /// Used when a rate limit response has no usable `Retry-After`.
-const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(1);
+pub(crate) const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(1);
 /// Media redirects followed before giving up.
 const MAX_MEDIA_REDIRECTS: usize = 3;
 /// Media hosts that get the `d` cookie: any subdomain of these.
@@ -41,6 +41,8 @@ const SLACK_MEDIA_SUFFIXES: [&str; 3] = [".slack.com", ".slack-edge.com", ".slac
 const AVATAR_HOSTS: [&str; 4] = ["secure.gravatar.com", "i0.wp.com", "i1.wp.com", "i2.wp.com"];
 /// Slack's image proxy for link previews, without the cookie (D5).
 const IMAGE_PROXY_HOST: &str = "slack-imgs.com";
+/// The edge API host (web-only `users/search`, `users/list`).
+pub(crate) const EDGE_HOST: &str = "edgeapi.slack.com";
 
 /// Whether media from `host` may be fetched at all (with or without the cookie): what core
 /// leaves alone, and sends everything else through the image proxy.
@@ -64,16 +66,19 @@ pub struct Client {
     /// upload takes long; the upload code watches for a stall instead).
     upload_http: reqwest::Client,
     /// The API base is loopback: a local test server.
-    loopback: bool,
+    pub(crate) loopback: bool,
     api_base: Url,
-    token: SecretString,
-    max_retry_wait: Duration,
+    /// `https://edgeapi.slack.com/`; a test server under `test-support`.
+    pub(crate) edge_base: Url,
+    pub(crate) token: SecretString,
+    pub(crate) max_retry_wait: Duration,
 }
 
 impl fmt::Debug for Client {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Client")
             .field("api_base", &self.api_base.as_str())
+            .field("edge_base", &self.edge_base.as_str())
             .field("max_retry_wait", &self.max_retry_wait)
             .finish_non_exhaustive()
     }
@@ -118,6 +123,7 @@ impl Client {
             media_cookie: cookie,
             loopback,
             api_base,
+            edge_base: Url::parse(&format!("https://{EDGE_HOST}/")).expect("edge URL"),
             token: session.token,
             max_retry_wait: DEFAULT_MAX_RETRY_WAIT,
         }
@@ -140,6 +146,20 @@ impl Client {
         assert!(self.loopback, "media override needs a loopback API base");
         self.media_http = http;
         self
+    }
+
+    /// Test seam: sends edge API calls to `base` instead of Slack's edge host. Calls refuse
+    /// any base but Slack's edge host or, for a loopback API base, a loopback one.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn with_edge_base(mut self, base: Url) -> Self {
+        self.edge_base = base;
+        self
+    }
+
+    /// The API client: carries the `d` cookie, follows no redirect.
+    pub(crate) fn http(&self) -> &reqwest::Client {
+        &self.http
     }
 
     /// The cookie-less client for upload POSTs, and whether loopback http is allowed.

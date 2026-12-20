@@ -62,6 +62,7 @@ impl DemoSource {
             )]
             .into(),
             channel_sort: None,
+            enterprise_id: None,
         };
         for c in self
             .convs()?

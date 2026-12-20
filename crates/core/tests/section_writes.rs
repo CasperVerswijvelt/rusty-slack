@@ -157,6 +157,7 @@ impl SlackSource for Fake {
             is_open: vec!["D1".into()],
             muted: Default::default(),
             channel_sort: self.channel_sort.clone(),
+            enterprise_id: None,
         })
     }
     async fn counts(&self) -> slack_api::Result<Counts> {

@@ -515,6 +515,7 @@ fn fake(auth: AuthResult) -> Fake {
         is_open: ims.iter().map(|c| c.id.clone()).collect(),
         muted: Default::default(),
         channel_sort: None,
+        enterprise_id: None,
         ims,
         mpims: vec![],
     };

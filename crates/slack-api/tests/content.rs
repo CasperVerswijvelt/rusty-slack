@@ -54,7 +54,8 @@ fn message_parses_unfurl_attachment_fields() {
     assert_eq!(a.fields[0].value.as_deref(), Some("Open"));
     assert!(a.fields[0].short);
     assert!(!a.fields[1].short);
-    // The composer's own rich_text block is dropped at parse.
+    // The composer's own rich_text block goes to `rich_text`, not `blocks`.
+    assert_eq!(m.rich_text.len(), 1);
     assert_eq!(m.blocks, Some(vec![]));
 }
 

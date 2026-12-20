@@ -1,0 +1,42 @@
+{
+  "ok": true,
+  "commands": [
+    {
+      "name": "/remind",
+      "desc": "Set a reminder",
+      "usage": "[@someone or #channel] [what] [when]",
+      "type": "core",
+      "aliases": [],
+      "is_runnable_from_thread": true
+    },
+    {
+      "name": "/deploy",
+      "canonical_name": "/deploy",
+      "desc": "Deploy a service",
+      "usage": "[service]",
+      "type": "app",
+      "app": "A0DEPLOY",
+      "app_name": "Deployer",
+      "aliases": [
+        "/ship"
+      ],
+      "is_runnable_from_thread": false,
+      "icons": {
+        "image_32": "https://example.com/32.png"
+      },
+      "teams": [
+        "T0EXAMPLE"
+      ]
+    },
+    {
+      "name": "",
+      "desc": "nameless",
+      "type": "app"
+    },
+    {
+      "name": "/legacy",
+      "desc": "Old one",
+      "type": "service"
+    }
+  ]
+}

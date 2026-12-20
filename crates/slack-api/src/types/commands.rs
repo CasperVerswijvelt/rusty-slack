@@ -1,0 +1,126 @@
+//! Composer data: slash commands (`client.appCommands`, `commands.list`, `chat.command`) and
+//! user groups (`usergroups.list`). Read leniently: an entry without a name or id is skipped.
+
+use serde_json::Value;
+
+use super::Message;
+use super::value::{bool_at, count_at, str_at, strs_at};
+
+/// One slash command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlashCommand {
+    /// With the slash, such as `/remind`.
+    pub name: String,
+    pub desc: String,
+    pub usage: String,
+    pub kind: CommandKind,
+    pub app_name: Option<String>,
+    pub aliases: Vec<String>,
+    pub canonical_name: Option<String>,
+    /// `is_runnable_from_thread`.
+    pub runnable_in_thread: bool,
+}
+
+/// A command's `type`. `Client` is for commands this app handles itself; Slack never sends it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommandKind {
+    Core,
+    App,
+    Service,
+    Client,
+    Other(String),
+}
+
+impl CommandKind {
+    fn from_wire(kind: Option<String>) -> Self {
+        match kind.as_deref() {
+            Some("core") => Self::Core,
+            Some("app") => Self::App,
+            Some("service") => Self::Service,
+            Some("client") => Self::Client,
+            _ => Self::Other(kind.unwrap_or_default()),
+        }
+    }
+}
+
+impl SlashCommand {
+    /// A command object; `fallback_name` (a `commands.list` key) when it has no name.
+    pub(crate) fn from_value(v: &Value, fallback_name: Option<&str>) -> Option<Self> {
+        let name = str_at(v, "name").or_else(|| fallback_name.map(str::to_owned))?;
+        if name.is_empty() {
+            return None;
+        }
+        Some(Self {
+            name,
+            desc: str_at(v, "desc").unwrap_or_default(),
+            usage: str_at(v, "usage").unwrap_or_default(),
+            kind: CommandKind::from_wire(str_at(v, "type")),
+            app_name: str_at(v, "app_name").filter(|s| !s.is_empty()),
+            aliases: strs_at(v, "aliases"),
+            canonical_name: str_at(v, "canonical_name").filter(|s| !s.is_empty()),
+            runnable_in_thread: bool_at(v, "is_runnable_from_thread"),
+        })
+    }
+
+    /// `client.appCommands` (`commands` array) or `commands.list` (`commands` map), by name.
+    pub(crate) fn list_from(body: &Value) -> Vec<Self> {
+        let mut list: Vec<Self> = match body.get("commands") {
+            Some(Value::Array(a)) => a.iter().filter_map(|v| Self::from_value(v, None)).collect(),
+            Some(Value::Object(m)) => m
+                .iter()
+                .filter_map(|(name, v)| Self::from_value(v, Some(name)))
+                .collect(),
+            _ => Vec::new(),
+        };
+        list.sort_by(|a, b| a.name.cmp(&b.name));
+        list
+    }
+}
+
+/// The answer of `chat.command`: the mrkdwn shown to the viewer, if any.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CommandReply {
+    pub response: Option<String>,
+}
+
+/// A user group (subteam). `users` is filled only when listed with `include_users`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserGroup {
+    /// `S...`.
+    pub id: String,
+    /// Without the `@`.
+    pub handle: String,
+    pub name: String,
+    pub description: String,
+    pub user_count: u32,
+    pub users: Vec<String>,
+}
+
+impl UserGroup {
+    pub(crate) fn list_from(body: &Value) -> Vec<Self> {
+        body.get("usergroups")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|v| {
+                Some(Self {
+                    id: str_at(v, "id").filter(|s| !s.is_empty())?,
+                    handle: str_at(v, "handle").unwrap_or_default(),
+                    name: str_at(v, "name").unwrap_or_default(),
+                    description: str_at(v, "description").unwrap_or_default(),
+                    user_count: count_at(v, "user_count"),
+                    users: strs_at(v, "users"),
+                })
+            })
+            .collect()
+    }
+}
+
+/// A message `chat.postMessage` posted: the conversation (a DM's id when posted to a user)
+/// and its ts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostedMessage {
+    pub channel: String,
+    pub ts: String,
+    pub message: Message,
+}

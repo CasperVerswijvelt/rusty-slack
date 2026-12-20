@@ -1,11 +1,13 @@
 //! Typed Slack web API client using a web session (xoxc token and `d` cookie):
 //! - reads: boot data, counts, history and threads, users, custom emoji,
-//! - writes: messages, reactions, read cursors, file uploads,
+//! - writes: messages (text or `rich_text` blocks), reactions, read cursors, file uploads,
+//!   slash commands,
 //! - web-only sidebar sections, prefs, threads view and activity feed,
+//! - the web-only edge API: people search and a channel's members,
 //! - media downloads from Slack and avatar hosts,
 //! - realtime events over the web client gateway.
 //!
-//! Never calls `users.list`.
+//! Never calls `users.list` (edge `users/list` is a different, channel-scoped endpoint).
 
 mod client;
 mod error;
@@ -20,12 +22,14 @@ pub use gateway::tls_config as gateway_tls_config;
 pub use gateway::{
     Event, Gateway, GatewayConfig, GatewayEvent, GatewaySender, OutFrame, Presence, connect,
 };
+pub use methods::EdgeFilter;
 pub use types::{
     ActivityEntry, ActivityItem, ActivityKind, ActivityPage, Attachment, AttachmentField, AuthTest,
-    Block, BlockImage, BlockText, Bookmark, ChannelInfo, ChannelSection, ChannelsPage,
-    CompletedUpload, ContextElement, Conversation, ConversationCounts, ConversationKind, Counts,
-    EmojiList, EmojiValue, File, FileEntry, FilesPage, HistoryPage, Message, PinnedItem, Reaction,
-    SavedItem, SavedPage, SavedRef, SavedUpdate, ScheduledMessage, SearchMatch, SearchPage,
-    SectionKind, SectionsPage, Team, ThreadCounts, ThreadSummary, ThreadsView, UploadSlot, User,
-    UserBoot, muted_in_pref,
+    Block, BlockImage, BlockText, Bookmark, BroadcastRange, ChannelInfo, ChannelSection,
+    ChannelsPage, CommandKind, CommandReply, CompletedUpload, ContextElement, Conversation,
+    ConversationCounts, ConversationKind, Counts, EmojiList, EmojiValue, File, FileEntry,
+    FilesPage, HistoryPage, ListStyle, Message, PinnedItem, PostedMessage, Reaction, RichTextBlock,
+    RichTextElement, RichTextInline, SavedItem, SavedPage, SavedRef, SavedUpdate, ScheduledMessage,
+    SearchMatch, SearchPage, SectionKind, SectionsPage, SlashCommand, Team, TextStyle,
+    ThreadCounts, ThreadSummary, ThreadsView, UploadSlot, User, UserBoot, UserGroup, muted_in_pref,
 };

@@ -1,0 +1,132 @@
+{
+  "ok": true,
+  "self": {
+    "id": "U0ALICE",
+    "team_id": "T0EXAMPLE",
+    "name": "alice",
+    "real_name": "Alice Example",
+    "is_bot": false,
+    "profile": {
+      "real_name": "Alice Example",
+      "display_name": "alice",
+      "avatar_hash": "abc123"
+    }
+  },
+  "team": {
+    "id": "T0EXAMPLE",
+    "name": "Example Team",
+    "domain": "example-team",
+    "url": "https://example-team.slack.com/",
+    "plan": "std",
+    "enterprise_id": "E0EXAMPLE",
+    "enterprise_name": "Example Org"
+  },
+  "ims": [
+    {
+      "id": "D0BOB",
+      "created": 1700000000,
+      "is_frozen": false,
+      "is_archived": false,
+      "is_im": true,
+      "is_org_shared": false,
+      "context_team_id": "T0EXAMPLE",
+      "updated": 1700000000000,
+      "is_shared": false,
+      "user": "U0BOB",
+      "last_read": "1700000100.000100",
+      "latest": "1700000200.000200",
+      "is_open": true
+    },
+    {
+      "id": "D0SLACKBOT",
+      "is_im": true,
+      "user": "USLACKBOT",
+      "is_open": false
+    }
+  ],
+  "is_open": [
+    "D0BOB",
+    "G0TRIO"
+  ],
+  "subteams": {
+    "self": []
+  },
+  "prefs": {
+    "color_names_in_list": true
+  },
+  "channels_priority": {
+    "C0GENERAL": 0.5
+  },
+  "channels": [
+    {
+      "id": "C0GENERAL",
+      "name": "general",
+      "is_channel": true,
+      "is_group": false,
+      "is_im": false,
+      "is_mpim": false,
+      "is_private": false,
+      "created": 1690000000,
+      "is_archived": false,
+      "is_general": true,
+      "name_normalized": "general",
+      "topic": {
+        "value": "Company wide",
+        "creator": "U0ALICE",
+        "last_set": 0
+      },
+      "purpose": {
+        "value": "",
+        "creator": "",
+        "last_set": 0
+      },
+      "is_member": true,
+      "last_read": "1700000300.000300",
+      "latest": "1700000400.000400",
+      "members": []
+    },
+    {
+      "id": "C0RANDOM",
+      "name": "random",
+      "is_channel": true,
+      "is_mpim": false,
+      "is_private": false,
+      "is_archived": false,
+      "is_member": false
+    },
+    {
+      "id": "G0SECRET",
+      "name": "secret-plans",
+      "is_channel": false,
+      "is_group": true,
+      "is_mpim": false,
+      "is_private": true,
+      "is_archived": false,
+      "is_member": true
+    },
+    {
+      "id": "G0TRIO",
+      "name": "mpdm-alice--bob--carol-1",
+      "is_channel": false,
+      "is_group": true,
+      "is_mpim": true,
+      "is_private": true,
+      "is_archived": false,
+      "is_member": true,
+      "members": [
+        "U0ALICE",
+        "U0BOB",
+        "U0CAROL"
+      ],
+      "latest": null
+    }
+  ],
+  "cache_version": "v1-example",
+  "some_future_field": {
+    "nested": [
+      1,
+      2,
+      3
+    ]
+  }
+}

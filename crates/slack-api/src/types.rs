@@ -11,8 +11,11 @@ use url::Url;
 mod attachments;
 mod blocks;
 mod channels;
+mod commands;
 mod pins;
+mod prefs;
 mod profile;
+mod rich_text;
 mod saved;
 mod sections;
 mod upload;
@@ -22,8 +25,13 @@ mod views;
 pub use attachments::{Attachment, AttachmentField};
 pub use blocks::{Block, BlockImage, BlockText, ContextElement};
 pub use channels::{ChannelInfo, ChannelsPage, FileEntry, FilesPage};
+pub use commands::{CommandKind, CommandReply, PostedMessage, SlashCommand, UserGroup};
 pub use pins::{Bookmark, PinnedItem, ScheduledMessage};
+pub use prefs::muted_in_pref;
 pub use profile::User;
+pub use rich_text::{
+    BroadcastRange, ListStyle, RichTextBlock, RichTextElement, RichTextInline, TextStyle,
+};
 pub use saved::{SavedItem, SavedPage, SavedRef, SavedUpdate};
 pub use sections::{ChannelSection, SectionKind, SectionsPage};
 pub use upload::{CompletedUpload, UploadSlot};
@@ -66,9 +74,16 @@ pub struct UserBoot {
     /// The `channel_sort` pref (`default`, `recent`, ...) from either prefs object; `None`
     /// when absent.
     pub channel_sort: Option<String>,
+    /// The Enterprise Grid org id (`E...`) on Grid, from the team, `self` or the top level.
+    pub enterprise_id: Option<String>,
 }
 
 impl UserBoot {
+    /// The id edge API paths are scoped by: the enterprise id on Grid, else the team id.
+    pub fn edge_scope_id(&self) -> &str {
+        self.enterprise_id.as_deref().unwrap_or(&self.team.id)
+    }
+
     /// Channels, DMs and group DMs together.
     pub fn all(&self) -> impl Iterator<Item = &Conversation> {
         self.channels.iter().chain(&self.ims).chain(&self.mpims)
@@ -218,6 +233,12 @@ pub struct Message {
     pub attachments: Option<Vec<Attachment>>,
     /// Block Kit blocks, `rich_text` left out. `None` like `attachments`.
     pub blocks: Option<Vec<Block>>,
+    /// The `rich_text` blocks of `blocks` (what composers send); empty when none.
+    pub rich_text: Vec<RichTextBlock>,
+    /// The sender's id for the message, echoed back by the gateway.
+    pub client_msg_id: Option<String>,
+    /// Shown only to the viewer (a gateway ephemeral, never in history).
+    pub is_ephemeral: bool,
     /// Ids of the channels the message is pinned to.
     pub pinned_to: Vec<String>,
 }
@@ -338,7 +359,9 @@ struct RawUserBoot {
     self_user: SelfWithPrefs,
     #[serde(default)]
     prefs: serde_json::Value,
-    team: Team,
+    team: TeamWithEnterprise,
+    #[serde(default)]
+    enterprise_id: Option<String>,
     #[serde(default, deserialize_with = "nullable")]
     channels: Vec<RawChannel>,
     #[serde(default, deserialize_with = "nullable")]
@@ -354,25 +377,35 @@ impl From<RawUserBoot> for UserBoot {
             .into_iter()
             .map(Conversation::from)
             .partition(|c| c.kind == ConversationKind::Mpim);
+        let enterprise_id = [
+            raw.enterprise_id,
+            raw.team.enterprise_id,
+            raw.self_user.enterprise_id,
+        ]
+        .into_iter()
+        .flatten()
+        .find(|id| !id.is_empty());
         Self {
             self_user: raw.self_user.user,
-            team: raw.team,
+            team: raw.team.team,
             channels,
             ims: raw.ims.into_iter().map(Conversation::from).collect(),
             mpims,
             is_open: raw.is_open,
-            muted: muted_from_prefs([&raw.prefs, &raw.self_user.prefs]),
+            muted: prefs::muted_from_prefs([&raw.prefs, &raw.self_user.prefs]),
             channel_sort: [&raw.prefs, &raw.self_user.prefs]
                 .into_iter()
                 .find_map(|p| p.get("channel_sort")?.as_str().map(str::to_owned)),
+            enterprise_id,
         }
     }
 }
 
-/// The `self` object and its `prefs`, if any.
+/// The `self` object, its `prefs` and its `enterprise_user.enterprise_id`, if any.
 struct SelfWithPrefs {
     user: User,
     prefs: serde_json::Value,
+    enterprise_id: Option<String>,
 }
 
 impl<'de> Deserialize<'de> for SelfWithPrefs {
@@ -382,64 +415,33 @@ impl<'de> Deserialize<'de> for SelfWithPrefs {
             .get_mut("prefs")
             .map(serde_json::Value::take)
             .unwrap_or_default();
+        let enterprise_id = value
+            .get("enterprise_user")
+            .and_then(|e| value::str_at(e, "enterprise_id"));
         let user = User::deserialize(value).map_err(serde::de::Error::custom)?;
-        Ok(Self { user, prefs })
+        Ok(Self {
+            user,
+            prefs,
+            enterprise_id,
+        })
     }
 }
 
-/// Muted ids by pref, from `muted_channels` and `all_notifications_prefs` in both prefs
-/// objects. A pref with no readable value is left out.
-fn muted_from_prefs(prefs: [&serde_json::Value; 2]) -> BTreeMap<String, Vec<String>> {
-    let mut muted: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for prefs in prefs {
-        for name in ["muted_channels", "all_notifications_prefs"] {
-            if let Some(ids) = prefs.get(name).and_then(|v| muted_in_pref(name, v)) {
-                muted.entry(name.to_owned()).or_default().extend(ids);
-            }
-        }
-    }
-    muted
-        .into_iter()
-        .map(|(name, ids)| (name, ids.into_iter().collect()))
-        .collect()
+/// The `team` object and its `enterprise_id`, if any.
+struct TeamWithEnterprise {
+    team: Team,
+    enterprise_id: Option<String>,
 }
 
-/// The muted conversation ids pref `name` lists, for `muted_channels` (a comma list) and
-/// `all_notifications_prefs` (a JSON string, or an object, with `channels.<id>.muted == true`).
-/// `None` for another pref or a value that cannot be read.
-pub fn muted_in_pref(name: &str, value: &serde_json::Value) -> Option<Vec<String>> {
-    use serde_json::Value;
-    match name {
-        "muted_channels" => Some(
-            value
-                .as_str()?
-                .split(',')
-                .map(str::trim)
-                .filter(|id| !id.is_empty())
-                .map(str::to_owned)
-                .collect(),
-        ),
-        "all_notifications_prefs" => {
-            let parsed;
-            let prefs = match value {
-                Value::String(text) => {
-                    parsed = serde_json::from_str::<Value>(text).ok()?;
-                    &parsed
-                }
-                other => other,
-            };
-            prefs.as_object()?;
-            let channels = prefs.get("channels").and_then(Value::as_object);
-            Some(
-                channels
-                    .into_iter()
-                    .flatten()
-                    .filter(|(_, c)| c.get("muted").and_then(Value::as_bool) == Some(true))
-                    .map(|(id, _)| id.clone())
-                    .collect(),
-            )
-        }
-        _ => None,
+impl<'de> Deserialize<'de> for TeamWithEnterprise {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(d)?;
+        let enterprise_id = value::str_at(&value, "enterprise_id");
+        let team = Team::deserialize(value).map_err(serde::de::Error::custom)?;
+        Ok(Self {
+            team,
+            enterprise_id,
+        })
     }
 }
 
@@ -665,6 +667,10 @@ struct RawMessage {
     blocks: Option<serde_json::Value>,
     #[serde(default)]
     pinned_to: Option<serde_json::Value>,
+    #[serde(default)]
+    client_msg_id: Option<String>,
+    #[serde(default, deserialize_with = "nullable")]
+    is_ephemeral: bool,
 }
 
 impl From<RawMessage> for Message {
@@ -700,7 +706,14 @@ impl From<RawMessage> for Message {
                 .as_ref()
                 .filter(|b| b.is_array())
                 .map(blocks::parse_blocks),
+            rich_text: raw
+                .blocks
+                .as_ref()
+                .map(rich_text::parse_rich_text)
+                .unwrap_or_default(),
             pinned_to: raw.pinned_to.as_ref().map(strs_of).unwrap_or_default(),
+            client_msg_id: raw.client_msg_id.filter(|id| !id.is_empty()),
+            is_ephemeral: raw.is_ephemeral,
         }
     }
 }

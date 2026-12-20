@@ -1,0 +1,15 @@
+{
+  "ok": true,
+  "commands": {
+    "/shrug": {
+      "desc": "Append shrug",
+      "usage": "[message]",
+      "type": "core"
+    },
+    "/away": {
+      "name": "/away",
+      "desc": "Toggle away",
+      "type": "core"
+    }
+  }
+}
