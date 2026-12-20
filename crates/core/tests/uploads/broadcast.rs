@@ -100,12 +100,9 @@ async fn share_retry_does_not_complete_twice() {
     shows_broadcast(&run).await;
 }
 
-#[tokio::test]
-async fn removing_completed_unshared_file_deletes_it() {
-    let f = Fake::default();
-    f.fail_share.store(1, Ordering::SeqCst);
-    let deleted = f.deleted.clone();
-    let (run, key) = uploaded_in_thread("share-give-up", f).await;
+/// Sends `a.txt` as a broadcast whose share fails, then removes it from the strip.
+async fn remove_after_failed_share(name: &str, f: Fake) {
+    let (run, key) = uploaded_in_thread(name, f).await;
     run.send_with(Some(ROOT), "never mind", true);
     run.until(|v| v.composer_restore.is_some()).await;
     let local_id = run.core.view().pending_files[&key].files[0].local_id;
@@ -114,6 +111,14 @@ async fn removing_completed_unshared_file_deletes_it() {
         local_id,
     });
     run.until(|v| !v.pending_files.contains_key(&key)).await;
+}
+
+#[tokio::test]
+async fn removing_completed_unshared_file_deletes_it() {
+    let f = Fake::default();
+    f.fail_share.store(1, Ordering::SeqCst);
+    let deleted = f.deleted.clone();
+    remove_after_failed_share("share-give-up", f).await;
     for _ in 0..100 {
         if !deleted.lock().unwrap().is_empty() {
             break;
@@ -121,6 +126,22 @@ async fn removing_completed_unshared_file_deletes_it() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(*deleted.lock().unwrap(), ["F1"], "the private orphan goes");
+}
+
+#[tokio::test]
+async fn removing_file_after_lost_share_reply_deletes_nothing() {
+    let f = Fake {
+        share_lost: true,
+        ..Fake::default()
+    };
+    f.fail_share.store(1, Ordering::SeqCst);
+    let deleted = f.deleted.clone();
+    remove_after_failed_share("share-lost", f).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(
+        deleted.lock().unwrap().is_empty(),
+        "the share may have posted it"
+    );
 }
 
 #[tokio::test]

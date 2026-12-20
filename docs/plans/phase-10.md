@@ -135,3 +135,4 @@ None blocking.
 - T5 review round 1: D (134aae0), blocker: app gates dropped broadcast with files; fixed with the minor (orphan files) and the demo follow-up.
 - T4 review round 1: D (80e6223), blocker: only counts() was covered in catch-up; fixed with both minors. Default: unknown-thread scheduled rows render Edit, Reschedule and Send now disabled (project rule), toast kept as backstop.
 - T6 review round 1: A (8f486b6), 2 minors go to T7.
+- T5 review round 2: B (784c477), blocker fixed; new major: removal after a lost share reply deleted a posted file; fixed by deleting only after a definite refusal.

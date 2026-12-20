@@ -129,6 +129,7 @@ fn attach<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String, files: Vec<N
                     task: None,
                     attempt: 0,
                     completed: None,
+                    share_refused: false,
                 });
             added.push(local_id);
         }
@@ -272,8 +273,8 @@ fn progress<S: SlackSource + 'static>(
 }
 
 /// Drops pending file `local_id` and cancels its upload, unless its message is being posted.
-/// A file completed without a channel but never shared is deleted (best effort), so it does
-/// not stay behind as a private file.
+/// A file completed without a channel whose share Slack refused is deleted (best effort), so
+/// it does not stay behind as a private file.
 fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, local_id: u64) {
     let orphan = {
         let mut m = ctx.model.lock().unwrap();
@@ -291,7 +292,7 @@ fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, local_id: u64)
             task.abort();
         }
         m.uploads.tidy(key);
-        f.completed.map(|done| done.id)
+        f.completed.filter(|_| f.share_refused).map(|done| done.id)
     };
     if let Some(id) = orphan {
         let ctx = ctx.clone();
@@ -531,6 +532,7 @@ async fn share<S: SlackSource + 'static>(
         for (r, f) in post.files.iter().zip(&files) {
             if let Some(p) = m.uploads.file_mut(&post.key, r.local_id) {
                 p.completed = Some(f.clone());
+                p.share_refused = false;
             }
         }
     }
@@ -544,8 +546,17 @@ async fn share<S: SlackSource + 'static>(
             comment: comment.unwrap_or_default(),
             client_msg_id: crate::compose::new_client_msg_id(),
         })
-        .await?;
-    Ok((files, Some(ts).filter(|t| !t.is_empty())))
+        .await;
+    // Only an `ok: false` answer proves nothing was posted; a lost reply may hide a post.
+    if let Err(Api::Slack { .. } | Api::InvalidAuth) = &ts {
+        let mut m = ctx.model.lock().unwrap();
+        for r in &post.files {
+            if let Some(p) = m.uploads.file_mut(&post.key, r.local_id) {
+                p.share_refused = true;
+            }
+        }
+    }
+    Ok((files, Some(ts?).filter(|t| !t.is_empty())))
 }
 
 /// Shows the message Slack posted (its echo may have come first), and fetches it again while
