@@ -38,6 +38,27 @@ pub struct ScheduledRow {
 pub struct ScheduledView {
     pub rows: Vec<ScheduledRow>,
     pub status: ViewStatus,
+    /// The last [`crate::Command::EditScheduled`], for the editor.
+    pub edit: Option<EditStatus>,
+}
+
+/// Where an edit of scheduled message `id` stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EditStatus {
+    /// The edited message's id (the old one).
+    pub id: String,
+    /// Counts edits started: an editor waits for one newer than it saw on Save.
+    pub seq: u64,
+    pub outcome: EditOutcome,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditOutcome {
+    Saving,
+    /// Not scheduled: the old message stays, the text can be saved again.
+    Failed,
+    /// The new version is scheduled, even when the old one could not be deleted.
+    Replaced,
 }
 
 /// A message from composer `key` was scheduled: the app clears that composer when it still
@@ -66,6 +87,7 @@ pub(crate) struct Scheduled {
     /// Ids scheduled here, with when (unix seconds): kept from the prune for
     /// [`THREAD_GRACE_SECS`] even when the list lacks them.
     pub recent: Vec<(String, i64)>,
+    pub edit: Option<EditStatus>,
 }
 
 impl Scheduled {
@@ -111,6 +133,16 @@ impl Scheduled {
     pub fn remove(&mut self, id: &str) {
         self.seq += 1;
         self.items.retain(|i| i.id != id);
+    }
+
+    /// The edit of `id` reached `outcome`; [`EditOutcome::Saving`] starts a new one.
+    pub fn edit_reached(&mut self, id: &str, outcome: EditOutcome) {
+        let seq = self.edit.as_ref().map_or(0, |e| e.seq);
+        self.edit = Some(EditStatus {
+            id: id.to_string(),
+            seq: seq + u64::from(outcome == EditOutcome::Saving),
+            outcome,
+        });
     }
 
     /// Tells the app composer `key` was cleared of what it scheduled.
@@ -187,6 +219,7 @@ impl Model {
         ScheduledView {
             rows,
             status: self.scheduled.status.clone(),
+            edit: self.scheduled.edit.clone(),
         }
     }
 

@@ -79,3 +79,78 @@ async fn unaccepted_at_trigger_stops_searching() {
     assert!(ac.is_open());
     assert_eq!(ac.rows()[0].key, "user:U9");
 }
+
+fn field(text: &str) -> Option<Trigger> {
+    trigger(&FieldText {
+        caret: text.chars().count(),
+        text: text.into(),
+        in_code: false,
+    })
+}
+
+/// Sends `req` and waits for its answer.
+async fn ask(r: &Run, req: &SearchRequest) -> AcSearchResult {
+    r.send(Command::AutocompleteSearch {
+        composer: req.composer.clone(),
+        seq: req.seq,
+        query: req.query.clone(),
+        channel: Some("C1".into()),
+    });
+    let v = r
+        .until(|v| {
+            v.autocomplete_search
+                .as_ref()
+                .is_some_and(|a| a.seq == req.seq)
+        })
+        .await;
+    v.autocomplete_search.as_deref().unwrap().clone()
+}
+
+#[tokio::test(start_paused = true)]
+async fn stale_answer_does_not_close_spaced_query() {
+    let s = Shared::plain();
+    *s.edge_users.lock().unwrap() = Some(vec![User {
+        id: "U9".into(),
+        name: "dee".into(),
+        real_name: Some("Dee Remote".into()),
+        ..Default::default()
+    }]);
+    let r = start(s).await;
+    r.open("C1").await;
+    let data = r.core.view().autocomplete.clone();
+    let mut ac = Autocomplete::new("C1");
+
+    ac.update(field("@dee"), &data);
+    let first = ac.search_request().unwrap();
+    // The `dee` search is out while ` r` is typed.
+    ac.update(field("@dee "), &data);
+    ac.update(field("@dee r"), &data);
+    assert_eq!(ac.search_request(), None);
+    let stale = ask(&r, &first).await;
+    ac.apply_search(&stale, &data);
+    assert!(ac.trigger().is_some());
+
+    let next = ac.search_request().expect("a search for the current query");
+    assert_eq!(next.query, "dee r");
+    let answer = ask(&r, &next).await;
+    ac.apply_search(&answer, &data);
+    assert!(ac.is_open());
+    assert_eq!(ac.rows()[0].key, "user:U9");
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_answer_does_not_close_spaced_query() {
+    let s = Shared::plain();
+    let r = start(s).await;
+    r.open("C1").await;
+    let data = r.core.view().autocomplete.clone();
+    let mut ac = Autocomplete::new("C1");
+
+    ac.update(field("@dee r"), &data);
+    let req = ac.search_request().unwrap();
+    // `edge_users` is None: the search fails.
+    let failed = ask(&r, &req).await;
+    assert!(failed.failed);
+    ac.apply_search(&failed, &data);
+    assert!(ac.trigger().is_some());
+}

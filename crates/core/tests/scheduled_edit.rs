@@ -33,6 +33,12 @@ fn rows(v: &ViewState) -> Vec<ScheduledRow> {
         .unwrap_or_default()
 }
 
+/// Where the last edit stands: (old id, attempt, outcome).
+fn edit_status(v: &ViewState) -> Option<(String, u64, EditOutcome)> {
+    let e = v.view.as_ref()?.scheduled()?.edit.clone()?;
+    Some((e.id, e.seq, e.outcome))
+}
+
 fn edit(id: &str, text: &str) -> Command {
     Command::EditScheduled {
         id: id.into(),
@@ -142,6 +148,10 @@ async fn edit_scheduled_failure_keeps_old_and_errors() {
     // Nothing deleted, the old one still listed as it was.
     assert_eq!(writes(&r), ["blocks C1"]);
     assert_eq!(rows(&v), before);
+    assert_eq!(
+        edit_status(&v),
+        Some(("Qold".into(), 1, EditOutcome::Failed))
+    );
     // Another refusal reads as an edit failure.
     *r.s.sched_error.lock().unwrap() = Some("internal_error");
     r.send(edit("Qold", "new text"));
@@ -174,6 +184,11 @@ async fn edit_scheduled_delete_failure_keeps_both_and_errors() {
         "Saved, but the earlier version is still scheduled. Delete it to avoid sending both."
     );
     assert_eq!(writes(&r), ["blocks C1", "delete Qold"]);
+    // The editor closes: the new version is scheduled.
+    assert_eq!(
+        edit_status(&v),
+        Some(("Qold".into(), 1, EditOutcome::Replaced))
+    );
     // A duplicate, never a loss: both listed, also after a reload.
     let ids = |v: &ViewState| {
         let mut ids: Vec<String> = rows(v).into_iter().map(|r| r.id).collect();

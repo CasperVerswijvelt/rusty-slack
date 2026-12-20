@@ -104,6 +104,11 @@ Wave 1 in parallel: T1 (WC), T4 (W). Then W runs T3a, T3b, T2, T6, T7, T9a, T9b;
 - [x] T10b (W) #58 split `crates/core/tests/realtime.rs` and `crates/app/tests/scenes.rs` the same way; add a rule test failing on a test file over 800 lines with an explicit allowlist of the other eight (`core.rs`, `views.rs`, `read_state.rs`, `section_writes.rs`, `activity.rs`, `uploads.rs`, `later.rs`, `content.rs`), file one issue for those, close #58. Model: sonnet.
 
 - [ ] Review (my-review over `main..phase-9`), fix waves.
+  - Round 1 at 1454abf (areas: correctness, security, architecture, UI; all findings sent straight to fix wave F1, no verify or judge):
+    - Major: `crates/core/src/autocomplete/mod.rs:502` a dropped stale search answer runs `stop_if_dead`, closing an `@` list whose current query was never searched.
+    - Major: `crates/core/src/sync/scheduled.rs:389` `edit` copies the create-then-delete tail of `reschedule`.
+    - Minors: scheduled Save re-enabled after a partial success (duplicate risk); `scripts/package` dead entitlements branch; `modal::layer` unification partial (add_people, forward); module doc line in sync/scheduled.rs; `actions/checkout@v4` unpinned in release.yml (and ci.yml).
+    - Follow-ups: thread unknown on edit or reschedule when the store row is gone (file issue); release job uses rust-cache with signing secrets (drop it); no checksums on release assets (add SHA256SUMS).
 - [ ] L Landing (last implementer): rebase on main, `scripts/gate full`, README update (packaging: install from the DMG, Gatekeeper note, Phases 0 to 9), delete this plan, label the live-only issues, fast-forward main, push main.
 - [ ] CI on main green on three OSes; R: `gh workflow run release.yml --ref main` once, artifacts build on three OSes (no tag, no release).
 - [ ] Close: remove worktrees `W`, `WC`, `WP` and their branches and target dirs, scratchpad shots.

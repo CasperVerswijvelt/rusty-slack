@@ -101,7 +101,7 @@ pub use schedule::{
     date_choices_now, date_field_label, date_label, parse_custom, quarter_hours,
     remind_custom_default, schedule_options, schedule_options_now, validate_custom, when_label,
 };
-pub use scheduled::{ComposerCleared, ScheduledRow, ScheduledView};
+pub use scheduled::{ComposerCleared, EditOutcome, EditStatus, ScheduledRow, ScheduledView};
 pub use search::{
     DateRange, Filter, LocalMsg, SearchQuery, Term, api_query, highlight, matches_local, parse,
     parse_at,

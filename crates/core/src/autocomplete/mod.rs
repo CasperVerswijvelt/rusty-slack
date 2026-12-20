@@ -332,8 +332,8 @@ impl Autocomplete {
     /// The field changed: `trigger` is [`trigger`]'s answer for it. `None` closes the list;
     /// a trigger opens or updates it, resetting the selection to the first row when the query
     /// changed. A miss closes `@` and `#` lists ([`Autocomplete::is_open`] is false) while
-    /// the search may still bring rows. An `@` query with whitespace and no rows left closes
-    /// for good, as on Esc: no more searches for it.
+    /// the search may still bring rows. An `@` query with whitespace whose own search found no
+    /// rows closes for good, as on Esc: no more searches for it.
     pub fn update(&mut self, trigger: Option<Trigger>, data: &AcData) {
         let Some(t) = trigger else {
             self.reset();
@@ -387,13 +387,15 @@ impl Autocomplete {
         self.stop_if_dead();
     }
 
-    /// An `@` query with whitespace that matches nothing, locally or in the last answer, with
-    /// no search out: the mention was not meant, so the list closes as on Esc and asks no more.
+    /// An `@` query with whitespace that matches nothing locally nor in its own search answer:
+    /// the mention was not meant, so the list closes as on Esc and asks no more. A stale or
+    /// failed answer is not its own, so the query stays live and is searched.
     fn stop_if_dead(&mut self) {
         let dead = self.trigger.as_ref().is_some_and(|t| {
-            t.kind == TriggerKind::People && t.query.contains(char::is_whitespace)
-        }) && self.rows.is_empty()
-            && self.in_flight.is_none();
+            t.kind == TriggerKind::People
+                && t.query.contains(char::is_whitespace)
+                && self.remote_query.as_deref() == Some(t.query.trim())
+        }) && self.rows.is_empty();
         if dead {
             self.close();
         }
@@ -491,7 +493,8 @@ impl Autocomplete {
 
     /// The answer to a [`SearchRequest`]: its people join the rows, without duplicates and
     /// with the selection kept. An answer nobody asked for, for another composer, or for a
-    /// query the field has left is dropped; a failed one changes nothing.
+    /// query the field has left is dropped; a failed one changes nothing. Either way
+    /// [`Autocomplete::search_request`] may then ask for the current query.
     pub fn apply_search(&mut self, result: &AcSearchResult, data: &AcData) {
         if result.composer != self.key || self.in_flight != Some(result.seq) {
             return;
@@ -499,7 +502,7 @@ impl Autocomplete {
         self.in_flight = None;
         let current = self.trigger.as_ref().map(|t| t.query.trim());
         if result.failed || current != Some(result.query.as_str()) {
-            return self.stop_if_dead();
+            return;
         }
         self.remote = result.people.clone();
         self.remote_query = Some(result.query.clone());
