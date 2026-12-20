@@ -111,7 +111,7 @@ pub(super) fn content<'a>(
                         r = r.italic();
                     }
                     if style.code {
-                        r = r.mono().color(th.danger).bg(th.divider, 2.0);
+                        r = r.mono().color(th.code_text).bg(th.code_fill, 3.0);
                     }
                     // Rune spans have no strike-through: dim the text instead.
                     if style.strike {

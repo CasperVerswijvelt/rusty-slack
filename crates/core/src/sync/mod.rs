@@ -156,6 +156,8 @@ pub struct ViewState {
     pub custom_emoji: Arc<CustomEmoji>,
     /// Composer drafts by [`composer_key`], as last edited. Shared until a draft changes.
     pub drafts: Arc<HashMap<String, String>>,
+    /// What mention pills in the composer say. The same `Arc` until a name changes.
+    pub pill_names: Arc<crate::PillNames>,
     /// Conversations by when they were last opened, most recent first.
     pub recents: Vec<String>,
     /// Your presence; `None` until Slack says.

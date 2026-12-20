@@ -102,7 +102,7 @@ strip_icon!(CODE, "rs-code", r#"<path d="m9 7-5 5 5 5M15 7l5 5-5 5"/>"#);
 strip_icon!(
     CODE_BLOCK,
     "rs-code-block",
-    r#"<rect x="4.5" y="5" width="15" height="14" rx="2"/><path d="m10.5 9.5-2.5 2.5 2.5 2.5M13.5 9.5l2.5 2.5-2.5 2.5"/>"#
+    r#"<path d="M9 7V4.5h6V7"/><rect x="4.5" y="7" width="15" height="12.5" rx="2"/><path d="m10.5 10.5-2 2.5 2 2.5M13.5 10.5l2 2.5-2 2.5"/>"#
 );
 strip_icon!(
     PARAGRAPH,
@@ -110,9 +110,9 @@ strip_icon!(
     r#"<path d="M13 4v16M17 4v16M17 4H9.5a4.5 4.5 0 0 0 0 9H13"/>"#
 );
 strip_icon!(
-    BLOCK,
-    "rs-block",
-    r#"<rect x="4.5" y="5" width="15" height="14" rx="2"/><path d="M8 10h8M8 14h5"/>"#
+    DIVIDER,
+    "rs-divider",
+    r#"<path d="M4 12h16M8 6h8M8 18h8"/>"#
 );
 line_icon!(PLUS, "rs-plus", r#"<path d="M12 5v14M5 12h14"/>"#);
 line_icon!(

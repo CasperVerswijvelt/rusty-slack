@@ -13,7 +13,7 @@ impl State {
         let Some(doc) = self.message_in(pane, ts).and_then(|m| m.edit_doc.clone()) else {
             return;
         };
-        let mut edit = edit_from_doc(&doc);
+        let mut edit = edit_from_doc(&doc, &self.view.pill_names);
         edit.focused = true;
         self.editing = Some(Editing {
             pane,

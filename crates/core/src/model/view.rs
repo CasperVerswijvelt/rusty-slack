@@ -6,6 +6,11 @@ impl Model {
     /// The view. Builds only the message rows that changed since the last call.
     pub fn view(&mut self, tz: chrono_tz::Tz) -> ViewState {
         self.track_channel_names();
+        let gen_now = (self.users.generation, self.channel_names.1);
+        if self.pill_names.0 != gen_now {
+            let built = crate::PillNames::build(&self.users, &self.convs);
+            self.pill_names = (gen_now, Arc::new(built));
+        }
         let view = self.view_data(tz);
         let side = self.side_data(tz);
         let top_items = self.top_items();
@@ -217,6 +222,7 @@ impl Model {
             can_download: false,
             custom_emoji: self.emoji.clone(),
             drafts: self.drafts.clone(),
+            pill_names: self.pill_names.1.clone(),
             recents: self.recents.clone(),
             self_presence: me.and_then(|me| self.presence.get(me)).copied(),
             self_avatar: me

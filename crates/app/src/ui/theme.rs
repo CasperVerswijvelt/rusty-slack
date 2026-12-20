@@ -214,6 +214,9 @@ pub const COMPOSER_MARGIN_B: f32 = z(19.5);
 pub const COMPOSER_RADIUS: f32 = z(6.0);
 /// Formatting strip height: 31.
 pub const COMPOSER_STRIP_H: f32 = z(31.0);
+/// Padding inside a composer code block: x, and y above and below (Rune has one value for both).
+pub const COMPOSER_CODE_PAD_X: f32 = z(8.0);
+pub const COMPOSER_CODE_PAD_Y: f32 = z(4.0);
 /// Formatting strip glyphs: 9.5 to 11.5 wide and 11.5 tall as drawn (11.5 x 1.25 = 14.4 px). The
 /// strip icons draw 14 of 24 units tall plus the stroke, so the box is 17 (21.25 px).
 pub const COMPOSER_STRIP_ICON: f32 = z(17.0);
@@ -598,7 +601,17 @@ tokens! {
     /// Composer box border: `otl-sec`.
     composer_border: Tok { light: 0x5e5d6073, dark: 0x797c8180 },
     /// Fill behind a formatting strip button whose mark or block is active (derived).
-    strip_active: Tok { light: 0x1264a31f, dark: 0x2ba5ce33 },
+    strip_active: Tok { light: 0x1d1c1d14, dark: 0xf8f8f81f },
+    /// Composer box below the strip band: white in light, the same as the band in dark.
+    composer_fill: Tok::solid(0xffffff, 0x212428),
+    /// Inline code text: F `.c-mrkdwn__code` colour.
+    code_text: Tok::solid(0xe01e5a, 0xe8912d),
+    /// Inline code fill: `#1d1c1d0a` light, a matching subtle fill dark.
+    code_fill: Tok { light: 0x1d1c1d0a, dark: 0xf8f8f80f },
+    /// Code block fill in the composer; dark is the "+" tile's grey so it shows on the box.
+    code_block_fill: Tok::solid(0xf8f8f8, 0x2e3034),
+    /// Quote bar in the composer: `content-sec` in dark.
+    quote_bar: Tok::solid(0xdddddd, 0xb9babd),
     /// Send button fill: F `--TextyTheme-send-bg`, the same in both appearances.
     send_bg: Tok::solid(0x007a5a, 0x007a5a),
     /// Send button glyph.

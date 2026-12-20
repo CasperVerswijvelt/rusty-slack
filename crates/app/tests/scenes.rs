@@ -277,6 +277,8 @@ fn composer_rich(rt: &mut Runtime<State>) {
                     text: Some("a link".into()),
                     style: plain(),
                 },
+                text(" cc ", plain()),
+                Inline::User("UDEMO1".into()),
             ]),
             DocBlock::List {
                 ordered: false,
@@ -292,6 +294,7 @@ fn composer_rich(rt: &mut Runtime<State>) {
                 text("quoted: ", plain()),
                 text("thanks all", on(|s| s.bold = true)),
             ]),
+            DocBlock::Code("cargo build --release".into()),
         ],
     };
     rt.state.set_composer_doc(&doc);

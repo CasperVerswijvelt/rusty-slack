@@ -287,3 +287,5 @@ None block the build: every choice is a default (Casper asked for defaults while
 ## Rulings and log
 
 - Plan review (clean reviewer): 31 points, all folded in: HTML paste is in scope (Rune has `from_html`); sync flag; mute reuse and legacy unmute; prefs source order; trigger offsets; retry, schedule and New message send blocks; received rich_text kept; Settings notifications row; group mentions; slash thread and error rules; tests added; T2, T3, T10 split; D12 and parts of D3 and D5 dropped as Slack behaviour.
+- T3a (d508264): bench p95 #firehose 1.01 ms, #design 0.37 ms. Known gaps carried: Cmd+Shift+F replaces the whole field (marks and pills lost); Enter in a list or quote adds a line (T3b list keys).
+- T3a critique: majors (dark inline code colour, strip active tint) and pill ids shown instead of names go to one fix wave with the minors (code fill, quote colour, light composer fill, code block, two strip glyphs).

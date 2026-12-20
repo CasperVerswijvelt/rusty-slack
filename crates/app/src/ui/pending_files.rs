@@ -195,10 +195,13 @@ impl State {
         }
         self.restored = Some(r.seq);
         // A composer not opened yet starts from its stored draft.
-        let e = self.composer_with(&r.key, &view.drafts);
+        let e = self.composer_with(&r.key, view);
         let focused = e.focused;
         let restored = r.doc.clone().unwrap_or_else(|| Doc::from_draft(&r.text));
-        *e = edit_from_doc(&merge_restore_doc(&doc_from_edit(e), &restored));
+        *e = edit_from_doc(
+            &merge_restore_doc(&doc_from_edit(e), &restored),
+            &view.pill_names,
+        );
         e.focused = focused;
         self.draft_edited(&r.key);
     }

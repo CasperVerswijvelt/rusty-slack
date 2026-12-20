@@ -156,7 +156,7 @@ fn build(
         .w_full()
         .radius(COMPOSER_RADIUS)
         .border(HAIRLINE, t.composer_border)
-        .fill(t.pane_bg_raised)
+        .fill(t.composer_fill)
         .focus_within_ring(z(0.8), 0.0, t.accent_blue)
         .frame_motion(Motion::size(Motion::MEDIUM))
         .child(strip_slot(s, t, pane, &key_of_strip, new, edit))

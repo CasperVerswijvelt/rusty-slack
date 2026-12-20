@@ -40,8 +40,8 @@ impl State {
     /// The composer of conversation `id`. A new one starts with the view's draft; one that
     /// exists is never touched, so live typing is not overwritten.
     pub(super) fn composer_mut(&mut self, id: &str) -> &mut TextEdit {
-        let drafts = self.view.drafts.clone();
-        self.composer_with(id, &drafts)
+        let view = self.view.clone();
+        self.composer_with(id, &view)
     }
 
     /// The composer as the text input reaches it. Once it holds the focus (a click gave it),
@@ -54,16 +54,13 @@ impl State {
     }
 
     /// As [`State::composer_mut`], with the drafts of a view not yet taken.
-    pub(super) fn composer_with(
-        &mut self,
-        id: &str,
-        drafts: &HashMap<String, String>,
-    ) -> &mut TextEdit {
+    pub(super) fn composer_with(&mut self, id: &str, view: &ViewState) -> &mut TextEdit {
         self.composers.entry(id.to_string()).or_insert_with(|| {
-            let draft = drafts
+            let draft = view
+                .drafts
                 .get(id)
                 .map_or_else(Doc::default, |d| Doc::from_draft(d));
-            edit_from_doc(&draft)
+            edit_from_doc(&draft, &view.pill_names)
         })
     }
 
@@ -242,7 +239,7 @@ impl State {
     #[cfg(feature = "test-support")]
     pub fn set_composer_doc(&mut self, doc: &Doc) {
         if let Some(id) = pane_info(&self.view, Pane::Channel).map(|p| p.id) {
-            let mut edit = edit_from_doc(doc);
+            let mut edit = edit_from_doc(doc, &self.view.pill_names);
             edit.focused = true;
             self.composers.insert(id, edit);
         }

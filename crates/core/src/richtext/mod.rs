@@ -11,8 +11,10 @@ mod blocks;
 mod markdown_typing;
 mod mrkdwn_in;
 mod mrkdwn_out;
+mod pill_names;
 
 pub use markdown_typing::{MarkdownConversion, markdown_trigger};
+pub use pill_names::PillNames;
 
 use serde_json::Value;
 

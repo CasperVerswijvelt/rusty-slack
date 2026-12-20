@@ -10,7 +10,7 @@
 
 use rune::{Block, MAX_LIST_LEVEL, Mark, MarkRange, TextEdit};
 use serde_json::Value;
-use slack_core::{Broadcast, Doc, DocBlock, EmojiRef, Inline, Style, emoji_ref};
+use slack_core::{Broadcast, Doc, DocBlock, EmojiRef, Inline, PillNames, Style, emoji_ref};
 use std::ops::Range;
 
 pub(super) const EMOJI: &str = "emoji:";
@@ -34,12 +34,17 @@ const BLOCKS: [Block; 4] = [
 
 /// An empty rich field.
 pub(super) fn empty_edit() -> TextEdit {
-    edit_from_doc(&Doc::default())
+    edit_from_doc(&Doc::default(), &PillNames::default())
 }
 
-/// The field for `doc`, the caret at its end.
-pub(super) fn edit_from_doc(doc: &Doc) -> TextEdit {
-    let mut b = Builder::default();
+/// The field for `doc`, the caret at its end; `names` words the mention pills.
+pub(super) fn edit_from_doc(doc: &Doc, names: &PillNames) -> TextEdit {
+    let mut b = Builder {
+        names,
+        text: String::new(),
+        marks: Vec::new(),
+        blocks: Vec::new(),
+    };
     for block in &doc.blocks {
         match block {
             DocBlock::Paragraph(inlines) => b.inlines(Block::Paragraph, inlines),
@@ -75,14 +80,14 @@ pub(super) fn edit_from_doc(doc: &Doc) -> TextEdit {
     TextEdit::from_parts(b.text, b.marks, b.blocks).allow_blocks(BLOCKS)
 }
 
-#[derive(Default)]
-struct Builder {
+struct Builder<'a> {
+    names: &'a PillNames,
     text: String,
     marks: Vec<MarkRange>,
     blocks: Vec<Block>,
 }
 
-impl Builder {
+impl Builder<'_> {
     /// Starts the next line.
     fn line(&mut self, block: Block) {
         if !self.blocks.is_empty() {
@@ -105,6 +110,12 @@ impl Builder {
         self.push(label, vec![Mark::Pill(id)]);
     }
 
+    /// A mention pill worded by core.
+    fn named(&mut self, id: String, inline: &Inline) {
+        let label = self.names.label(inline).unwrap_or_default();
+        self.pill(id, &label);
+    }
+
     fn inlines(&mut self, block: Block, inlines: &[Inline]) {
         self.line(block);
         for inline in inlines {
@@ -115,9 +126,9 @@ impl Builder {
                     marks.push(Mark::Link(url.clone()));
                     self.push(text.as_deref().unwrap_or(url), marks);
                 }
-                Inline::User(id) => self.pill(format!("{USER}{id}"), &format!("@{id}")),
-                Inline::Channel(id) => self.pill(format!("{CHANNEL}{id}"), &format!("#{id}")),
-                Inline::Group(id) => self.pill(format!("{GROUP}{id}"), &format!("@{id}")),
+                Inline::User(id) => self.named(format!("{USER}{id}"), inline),
+                Inline::Channel(id) => self.named(format!("{CHANNEL}{id}"), inline),
+                Inline::Group(id) => self.named(format!("{GROUP}{id}"), inline),
                 Inline::Broadcast(b) => {
                     let word = word(*b);
                     self.pill(format!("{BROADCAST}{word}"), &format!("@{word}"));
@@ -384,7 +395,10 @@ mod tests {
                 DocBlock::Other(json!({"type": "rich_text_unknown"})),
             ],
         };
-        assert_eq!(doc_from_edit(&edit_from_doc(&doc)), doc);
+        assert_eq!(
+            doc_from_edit(&edit_from_doc(&doc, &PillNames::default())),
+            doc
+        );
     }
 
     #[test]

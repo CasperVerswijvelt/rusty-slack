@@ -37,6 +37,8 @@ pub(crate) struct Model {
     pub users: Users,
     /// Channel names as the rows last saw them, and a count bumped when they change.
     pub channel_names: (Vec<(String, String)>, u64),
+    /// The pill names and the (users, channel names) generations they were built for.
+    pub pill_names: ((u64, u64), Arc<crate::PillNames>),
     pub selected: Option<String>,
     /// Messages of the selected conversation, oldest first.
     pub messages: Messages,

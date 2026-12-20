@@ -1,0 +1,82 @@
+//! The words a mention pill shows in the composer: `@Display Name`, `#channel-name`.
+
+use super::Inline;
+use crate::channels::person_name;
+use crate::model::Users;
+use slack_store::ConversationRecord;
+use std::collections::HashMap;
+
+/// Names of users and channels by id, as the view last knew them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PillNames {
+    users: HashMap<String, String>,
+    channels: HashMap<String, String>,
+}
+
+impl PillNames {
+    pub(crate) fn build(users: &Users, convs: &[ConversationRecord]) -> Self {
+        Self {
+            users: users
+                .values()
+                .map(|u| (u.id.clone(), person_name(u).to_string()))
+                .filter(|(_, n)| !n.is_empty())
+                .collect(),
+            channels: convs
+                .iter()
+                .filter(|c| !c.name.is_empty())
+                .map(|c| (c.id.clone(), c.name.clone()))
+                .collect(),
+        }
+    }
+
+    /// The pill text of a user, channel or user group mention: the name when known, else the
+    /// id. Groups have no names yet. Any other inline gives `None`.
+    pub fn label(&self, inline: &Inline) -> Option<String> {
+        Some(match inline {
+            Inline::User(id) => format!("@{}", self.users.get(id).unwrap_or(id)),
+            Inline::Channel(id) => format!("#{}", self.channels.get(id).unwrap_or(id)),
+            Inline::Group(id) => format!("@{id}"),
+            _ => return None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slack_store::{ConversationKind, UserRecord};
+
+    #[test]
+    fn pill_label_uses_display_name_and_channel_name() {
+        let mut users = Users::default();
+        let user = |id: &str, name: &str, real: &str, display: &str| UserRecord {
+            id: id.into(),
+            name: name.into(),
+            real_name: real.into(),
+            display_name: display.into(),
+            ..UserRecord::default()
+        };
+        users.insert("U1".into(), user("U1", "ann", "Ann Real", "Annie"));
+        users.insert("U2".into(), user("U2", "bob", "Bob Real", ""));
+        let conv = ConversationRecord {
+            id: "C1".into(),
+            name: "general".into(),
+            kind: ConversationKind::Channel,
+            is_private: false,
+            unread: false,
+            mentions: 0,
+            latest_ts: None,
+            dm_peer: None,
+            mpim_members: vec![],
+            last_read: None,
+        };
+        let names = PillNames::build(&users, &[conv]);
+        let label = |i: Inline| names.label(&i).unwrap();
+        assert_eq!(label(Inline::User("U1".into())), "@Annie");
+        assert_eq!(label(Inline::User("U2".into())), "@Bob Real");
+        assert_eq!(label(Inline::User("U9".into())), "@U9");
+        assert_eq!(label(Inline::Channel("C1".into())), "#general");
+        assert_eq!(label(Inline::Channel("C9".into())), "#C9");
+        assert_eq!(label(Inline::Group("S1".into())), "@S1");
+    }
+}

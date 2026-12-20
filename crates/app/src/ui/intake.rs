@@ -46,7 +46,7 @@ impl State {
                 c.focused = false;
             }
             if let Some(id) = &view.selected {
-                self.composer_with(id, &view.drafts).focused = true;
+                self.composer_with(id, &view).focused = true;
             }
         }
         // Older rows arrived above: the list keeps the same message in place, so it is no longer
@@ -124,15 +124,15 @@ impl State {
                     .focused = false;
             }
             if let Some((channel, root)) = id(next) {
-                self.composer_with(&channel, &next.drafts).focused = false;
-                self.composer_with(&composer_key(&channel, Some(&root)), &next.drafts)
+                self.composer_with(&channel, next).focused = false;
+                self.composer_with(&composer_key(&channel, Some(&root)), next)
                     .focused = true;
             } else if let Some(channel) = next
                 .selected
                 .as_ref()
                 .filter(|c| Some(*c) == self.view.selected.as_ref())
             {
-                self.composer_with(channel, &next.drafts).focused = true;
+                self.composer_with(channel, next).focused = true;
             }
         }
         self.thread_pane.set_open(next.thread.is_some());

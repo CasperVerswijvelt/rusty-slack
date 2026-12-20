@@ -599,3 +599,6 @@ Agents never touched your workspace, so everything live below is unverified agai
 
 Follow-up issues: #9, #10, #11, #12, #13, #14, #15, #16, #17, #18, #19
 
+- Phase 8 · T3a critique inline code in the composer has no border and a Rune default corner radius (reference: 1 border #1d1c1d21, radius 3); message rows keep radius 3 and no border · alt: draw it ourselves · cost: a Rune change (a code border and radius in `RichStyle`).
+- Phase 8 · T3a critique composer quote bar keeps Rune's fixed 3 px width (reference 4) · alt: none in the app · cost: a Rune change (a quote bar width in `RichStyle`).
+- Phase 8 · T3a critique composer code block has no 1 px side and top borders and no first-line radius 4, and one vertical padding (4) for top and bottom instead of 8 top and 0 bottom; dark fill is the "+" tile grey (#2e3034) because the box grey would hide it · alt: none in the app · cost: a Rune change (borders, per-side padding, radius in `CodeBlockStyle`).

@@ -87,7 +87,7 @@ static STRIP: [&[Slot]; 3] = [
         ("quote", &icons::QUOTE, Some(Format::Quote)),
         ("code", &icons::CODE, Some(Format::Code)),
         ("code-block", &icons::CODE_BLOCK, Some(Format::CodeBlock)),
-        ("block", &icons::BLOCK, None),
+        ("divider", &icons::DIVIDER, None),
     ],
 ];
 
@@ -104,6 +104,8 @@ pub(super) fn strip(t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit)
         .h(COMPOSER_STRIP_H)
         .pl(COMPOSER_STRIP_PAD_L)
         .pr(COMPOSER_INSET)
+        .fill(t.pane_bg_raised)
+        .corners([COMPOSER_RADIUS, COMPOSER_RADIUS, 0.0, 0.0])
         .flex_wrap()
         .items_start()
         .clip_soft(0.0);
@@ -125,7 +127,11 @@ pub(super) fn strip(t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit)
                         .opacity(if on { 1.0 } else { 0.0 })
                         .opacity_motion(fade),
                 )
-                .child(icon(glyph, COMPOSER_STRIP_ICON).color(t.text_secondary));
+                .child(icon(glyph, COMPOSER_STRIP_ICON).color(if on {
+                    t.text_strong
+                } else {
+                    t.text_secondary
+                }));
             if *name == "paragraph" {
                 b = b.child(
                     icon(&icons::CHEVRON_DOWN, COMPOSER_STRIP_CHEVRON).color(t.text_secondary),
@@ -213,6 +219,7 @@ impl State {
         let Some(sc) = shortcut(ev) else {
             return false;
         };
+        let names = self.view.pill_names.clone();
         let Some(edit) = self.field_mut(field) else {
             return false;
         };
@@ -220,7 +227,7 @@ impl State {
             Shortcut::Format(f) => f.apply(edit),
             Shortcut::Markdown => {
                 let focused = edit.focused;
-                *edit = edit_from_doc(&Doc::from_mrkdwn(&edit.text));
+                *edit = edit_from_doc(&Doc::from_mrkdwn(&edit.text), &names);
                 edit.focused = focused;
             }
         }
@@ -256,17 +263,17 @@ impl State {
 /// Colours of the rich field from the theme: code, links, quotes and pills.
 pub(super) fn rich_look(field: El, t: &Theme) -> El {
     let style = RichStyle {
-        code_fg: Some(t.danger),
-        code_bg: t.divider,
-        code_block_bg: t.divider,
+        code_fg: Some(t.code_text),
+        code_bg: t.code_fill,
+        code_block_bg: t.code_block_fill,
         link: t.link,
-        quote_bar: t.card_bar,
+        quote_bar: t.quote_bar,
         marker: None,
     };
     let (link, clear) = (t.link, rune::Color::TRANSPARENT);
     field
         .rich_style(style)
-        .code_block_style(CodeBlockStyle::new())
+        .code_block_style(CodeBlockStyle::new().padding(COMPOSER_CODE_PAD_X, COMPOSER_CODE_PAD_Y))
         .pill_style(move |id| {
             // An emoji pill is its glyph, bare. A mention is a tinted link.
             if id.starts_with(super::richtext_edit::EMOJI) {
