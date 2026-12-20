@@ -112,6 +112,39 @@ fn trivial_view_growth() {
     }
 }
 
+/// The per-frame growth is Rune's thread-local `ElPool` (recycled child and string buffers, capped
+/// at 40 + 16 + 6 MiB plus text specs) filling toward its caps, not a leak: `trim_pool` gives
+/// it back. Rune trims it at rest (`Runtime::trim_unused`); this headless loop never rests. Prints
+/// the heap per 60 frames, then after `trim_pool`.
+#[test]
+#[ignore]
+fn pool_is_the_growth() {
+    let state = State::new(
+        None,
+        Some(Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        }),
+        chrono_tz::Tz::UTC,
+    );
+    let mut rt = Runtime::new(state, ui::view, (1200.0, 2400.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    let base = heap_mb();
+    for round in 1..=20 {
+        for _ in 0..60 {
+            pump(&mut rt);
+        }
+        println!(
+            "round {round}: heap {:.2} MB ({:+.2} over start)",
+            heap_mb(),
+            heap_mb() - base
+        );
+    }
+    let before = heap_mb();
+    rune::el::pool::trim_pool();
+    println!("trim_pool: heap {before:.2} -> {:.2} MB", heap_mb());
+}
+
 #[test]
 #[ignore]
 fn memory_bench() {
