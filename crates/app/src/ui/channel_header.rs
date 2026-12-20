@@ -1,6 +1,8 @@
 //! The channel header: presence dot and the conversation's name.
 
-use super::{State, avatar, bookmarks, clickable::clickable, icons, pins, theme::*};
+use super::{
+    State, avatar, bookmarks, clickable::clickable, icons, notify_menu::HEADER_BELL, pins, theme::*,
+};
 use rune::{El, TextStyle, icon, row, spacer, text};
 use slack_core::{DetailsTab, ViewState};
 
@@ -29,6 +31,7 @@ pub(super) fn header(s: &State, v: &ViewState, t: &Theme) -> El {
         )
         .child(header_name(v, t))
         .child(spacer())
+        .children(bell_button(v, t))
         .children(pins::header_button(s, v, t))
         .children(bookmarks::header_add_button(v, t))
 }
@@ -58,4 +61,21 @@ fn header_name(v: &ViewState, t: &Theme) -> El {
         t.hover_pane,
         Some(|s: &mut State| s.open_details(DetailsTab::About)),
     )
+}
+
+/// The bell: opens the conversation's notification menu. Shown once its bell is known.
+fn bell_button(v: &ViewState, t: &Theme) -> Option<El> {
+    v.bell.as_ref()?;
+    Some(clickable(
+        row()
+            .key(HEADER_BELL)
+            .role("button")
+            .label("Notifications")
+            .size(z(28.0), z(28.0))
+            .radius(MODAL_BUTTON_RADIUS)
+            .center()
+            .child(icon(&icons::BELL, z(16.0)).color(t.toolbar_glyph)),
+        t.hover_pane,
+        Some(|s: &mut State| s.open_header_bell()),
+    ))
 }

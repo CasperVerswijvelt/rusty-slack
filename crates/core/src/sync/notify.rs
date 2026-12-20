@@ -75,6 +75,19 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             )
         }
         Command::TempMute { channel, until } => {
+            if until > 0 {
+                let now = crate::saved::now_secs();
+                let text = ctx
+                    .model
+                    .lock()
+                    .unwrap()
+                    .temp_mute_toast(&channel, now, until);
+                let undo = Command::TempMute {
+                    channel: channel.clone(),
+                    until: 0,
+                };
+                ctx.toast(text, Some(undo));
+            }
             let target = NotifyTarget::Channel(channel.clone());
             let wire = Wire::Notification(
                 "temp_mute_expiration_ts",

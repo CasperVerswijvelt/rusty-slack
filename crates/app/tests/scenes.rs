@@ -18,6 +18,8 @@ mod details;
 mod forward;
 #[path = "scenes/new_message.rs"]
 mod new_message;
+#[path = "scenes/notify.rs"]
+mod notify;
 #[path = "scenes/pins.rs"]
 mod pins;
 #[path = "scenes/profile.rs"]
@@ -148,6 +150,9 @@ const SCENES: &[(&str, Scene)] = &[
     ("details_members", details::members_tab),
     ("add_people", details::add_people),
     ("details_integrations", details::integrations_tab),
+    ("bell_menu", notify::bell_menu),
+    ("pause_menu", notify::pause_menu),
+    ("rail_paused", notify::rail_paused),
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
@@ -258,6 +263,9 @@ const WHOLE_WINDOW: &[&str] = &[
     "details_members",
     "add_people",
     "details_integrations",
+    "bell_menu",
+    "pause_menu",
+    "rail_paused",
 ];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {

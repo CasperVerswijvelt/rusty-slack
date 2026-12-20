@@ -2,9 +2,20 @@
 //! address, "Sign in again" when Slack ended its session, and "Sign out of <name>". It appears at
 //! once and fades out over `Motion::SHORT`.
 
-use super::{State, clickable::clickable, profile, rail::tile_key, switcher::appear_now, theme::*};
+use super::{
+    State,
+    clickable::clickable,
+    menu::{Anchor, Item, Menu},
+    profile,
+    rail::tile_key,
+    switcher::appear_now,
+    theme::*,
+};
 use rune::{Color, El, TextStyle, Tx, col, row, text};
 use rune_kit::{FloatingPlacement, Placement};
+
+/// The pause menu's width.
+const PAUSE_MENU_W: f32 = 220.0;
 
 fn set_status(s: &mut State, tx: &mut Tx) {
     s.ws_menu = false;
@@ -65,6 +76,76 @@ fn status_items(
             "Clear status".into(),
             t.text_strong,
             Some(clear_status),
+        ),
+    ]
+}
+
+fn resume(s: &mut State, _: &mut Tx) {
+    s.ws_menu = false;
+    s.command(slack_core::Command::EndSnooze);
+}
+
+fn pause(s: &mut State, _: &mut Tx) {
+    s.ws_menu = false;
+    s.open_pause_menu();
+}
+
+impl State {
+    /// The Pause notifications rows (D11), where the workspace menu was; Custom opens the date
+    /// and time modal.
+    fn open_pause_menu(&mut self) {
+        let v = self.view_state();
+        let mut items = vec![Item::header("Pause notifications")];
+        for (i, o) in v.dnd_menu.options.iter().enumerate() {
+            let item = Item::new(format!("pause-{i}"), o.label.clone());
+            items.push(match o.until {
+                Some(until) => item.on(move |s: &mut State, _: &mut Tx| {
+                    s.command(slack_core::Command::Snooze { until })
+                }),
+                None => item.on(|s: &mut State, _: &mut Tx| s.open_pause_modal()),
+            });
+        }
+        let anchor = Anchor::Element {
+            key: tile_key(&v.team_id),
+            placement: Placement::RightStart,
+            gap: MENU_GAP,
+        };
+        self.open_menu(Menu::new("pause-menu", anchor, items).width(PAUSE_MENU_W));
+    }
+}
+
+/// "Pause notifications"; while paused the paused-until line and "Resume notifications".
+fn pause_items(
+    s: &State,
+    item: &impl Fn(&str, String, Color, Option<fn(&mut State, &mut Tx)>) -> El,
+    t: &Theme,
+) -> Vec<El> {
+    let dnd = &s.view_state().dnd_menu;
+    let Some(until) = &dnd.paused_until_label else {
+        return vec![item(
+            "workspace-menu-pause",
+            "Pause notifications".into(),
+            t.text_strong,
+            Some(pause),
+        )];
+    };
+    vec![
+        row()
+            .key("workspace-menu-paused")
+            .w_full()
+            .h(MENU_ITEM_H)
+            .px(MENU_ITEM_PAD_X)
+            .center_y()
+            .child(
+                text(until.clone())
+                    .font(TextStyle::new(SIDEBAR_FONT - z(1.0), 400.0))
+                    .color(t.text_secondary),
+            ),
+        item(
+            "workspace-menu-resume",
+            "Resume notifications".into(),
+            t.text_strong,
+            Some(resume),
         ),
     ]
 }
@@ -137,6 +218,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         ));
     }
     surface = surface.children(status_items(s, &item, t));
+    surface = surface.children(pause_items(s, &item, t));
     surface = surface
         .child(item(
             "workspace-menu-signout",

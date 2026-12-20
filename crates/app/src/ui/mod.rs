@@ -30,6 +30,7 @@ mod messages;
 mod modal;
 pub mod motion;
 mod new_message;
+mod notify_menu;
 mod pending_files;
 mod pins;
 mod prefs;

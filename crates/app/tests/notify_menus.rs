@@ -1,0 +1,170 @@
+//! The channel bell menu, the Pause notifications menu and the zzz badge (phase 8 T11a).
+//! Headless, on the main demo.
+
+mod support;
+use rune::Runtime;
+use rusty_slack::ui::State;
+use slack_core::{Command, Level};
+use support::{count, demo_runtime_keys, has_key, has_text, wait};
+
+/// `#random`: the demo's mentions level, not muted.
+const RANDOM: &str = "CDEMORND";
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+}
+
+fn ready() -> Runtime<State> {
+    let mut rt = demo_runtime_keys();
+    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    rt.click(RANDOM);
+    wait(&mut rt, "the bell", |s| {
+        s.view_state().selected.as_deref() == Some(RANDOM) && s.view_state().bell.is_some()
+    });
+    rt
+}
+
+fn open_bell(rt: &mut Runtime<State>) {
+    rt.click("header-bell");
+    assert!(has_key(rt, "bell-menu"));
+}
+
+/// The workspace menu's Pause notifications, then its rows.
+fn open_pause(rt: &mut Runtime<State>) {
+    let tile = format!("workspace-tile-{}", rt.state.view_state().team_id);
+    rt.click(&tile);
+    rt.click("workspace-menu-pause");
+    assert!(has_key(rt, "pause-menu"));
+}
+
+fn pause_thirty(rt: &mut Runtime<State>) {
+    open_pause(rt);
+    rt.click("pause-0");
+    wait(rt, "the pause", |s| s.view_state().dnd_badge);
+}
+
+#[test]
+fn bell_menu_sets_level() {
+    let mut rt = ready();
+    open_bell(&mut rt);
+    assert!(has_text(&rt, "Notify you about…"));
+    rt.click("bell-all");
+    assert_eq!(
+        rt.state.sent_commands().last(),
+        Some(&Command::SetChannelLevel {
+            channel: RANDOM.into(),
+            level: Level::Everything
+        })
+    );
+    assert!(!has_key(&rt, "bell-menu"), "picking closes the menu");
+}
+
+#[test]
+fn mute_and_hide_mutes() {
+    let mut rt = ready();
+    open_bell(&mut rt);
+    rt.click("bell-mute");
+    assert_eq!(
+        rt.state.sent_commands().last(),
+        Some(&Command::SetMuted {
+            channel: RANDOM.into(),
+            muted: true
+        })
+    );
+}
+
+#[test]
+fn temporarily_mute_one_hour() {
+    let mut rt = ready();
+    open_bell(&mut rt);
+    rt.click("bell-more");
+    assert!(has_key(&rt, "bell-edit-prefs"));
+    rt.click("bell-temp-0");
+    let until = rt
+        .state
+        .sent_commands()
+        .iter()
+        .find_map(|c| match c {
+            Command::TempMute { until, .. } => Some(*until),
+            _ => None,
+        })
+        .expect("a temporary mute");
+    assert!((until - now() - 3600).abs() < 30, "an hour from now");
+    wait(&mut rt, "the toast", |s| s.view_state().toast.is_some());
+    assert!(has_key(&rt, "toast-undo"));
+    rt.click("toast-undo");
+    assert_eq!(
+        rt.state.sent_commands().last(),
+        Some(&Command::TempMute {
+            channel: RANDOM.into(),
+            until: 0
+        })
+    );
+}
+
+#[test]
+fn pause_thirty_minutes_snoozes() {
+    let mut rt = ready();
+    pause_thirty(&mut rt);
+    let until = rt
+        .state
+        .sent_commands()
+        .iter()
+        .find_map(|c| match c {
+            Command::Snooze { until } => Some(*until),
+            _ => None,
+        })
+        .expect("a snooze");
+    assert!((until - now() - 1800).abs() < 30, "30 minutes from now");
+}
+
+#[test]
+fn resume_ends_snooze() {
+    let mut rt = ready();
+    pause_thirty(&mut rt);
+    let tile = format!("workspace-tile-{}", rt.state.view_state().team_id);
+    rt.click(&tile);
+    assert!(
+        !has_key(&rt, "workspace-menu-pause"),
+        "paused: Resume shows"
+    );
+    rt.click("workspace-menu-resume");
+    assert_eq!(count(&rt, |c| *c == Command::EndSnooze), 1);
+    wait(&mut rt, "the resume", |s| !s.view_state().dnd_badge);
+}
+
+#[test]
+fn badge_shows_while_paused() {
+    let mut rt = ready();
+    assert!(!has_key(&rt, "rail-paused"));
+    pause_thirty(&mut rt);
+    assert!(has_key(&rt, "rail-paused"));
+    let tile = format!("workspace-tile-{}", rt.state.view_state().team_id);
+    rt.click(&tile);
+    rt.click("workspace-menu-resume");
+    wait(&mut rt, "the resume", |s| !s.view_state().dnd_badge);
+    assert!(!has_key(&rt, "rail-paused"));
+}
+
+#[test]
+fn custom_opens_date_modal() {
+    let mut rt = ready();
+    open_pause(&mut rt);
+    let custom = rt
+        .state
+        .view_state()
+        .dnd_menu
+        .options
+        .iter()
+        .position(|o| o.until.is_none())
+        .expect("a Custom row");
+    rt.click(&format!("pause-{custom}"));
+    assert!(has_key(&rt, "schedule-close"), "the date and time modal");
+    assert!(has_text(&rt, "Pause notifications"));
+    // Its default is in the future: Pause sends the snooze.
+    rt.click("schedule-save");
+    assert_eq!(count(&rt, |c| matches!(c, Command::Snooze { .. })), 1);
+}

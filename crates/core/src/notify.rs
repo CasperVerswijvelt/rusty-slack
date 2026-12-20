@@ -126,7 +126,7 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
     })
 }
 
-fn title(conv: &ConversationRecord, names: &Names) -> String {
+pub(crate) fn title(conv: &ConversationRecord, names: &Names) -> String {
     let name = conversation_name(conv, names);
     match conv.kind {
         ConversationKind::Channel => format!("#{name}"),

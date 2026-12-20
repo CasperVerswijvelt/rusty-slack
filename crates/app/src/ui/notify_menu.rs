@@ -1,0 +1,88 @@
+//! The channel bell menu (slack-ui.md "Notifications per channel"): "Notify you about…" with the
+//! three levels (core's `BellChoice`, the checked one from `ChannelBell::choice`), and "More
+//! options" with the temporary mutes and "Edit default preferences". The rows and the commands
+//! they send come from `slack_core`; there is no Advanced settings modal (D13).
+
+use super::{
+    State,
+    menu::{Anchor, Item, Menu},
+};
+use rune::Tx;
+use rune_kit::Placement;
+use slack_core::{BellChoice, ChannelBell, Command, ViewState};
+
+/// The bell menu is 300 wide.
+const WIDTH: f32 = 300.0;
+/// Key of the header's bell button.
+pub(super) const HEADER_BELL: &str = "header-bell";
+/// Key of the details modal's bell button.
+pub(super) const DETAILS_BELL: &str = "details-bell";
+
+fn choice_key(c: BellChoice) -> &'static str {
+    match c {
+        BellChoice::AllNewPosts => "bell-all",
+        BellChoice::JustMentions => "bell-mentions",
+        BellChoice::MuteAndHide => "bell-mute",
+    }
+}
+
+impl State {
+    /// Opens the bell menu of the open conversation under the header's bell.
+    pub(super) fn open_header_bell(&mut self) {
+        let v: &ViewState = &self.view;
+        let (Some(channel), Some(bell)) = (v.selected.clone(), v.bell.clone()) else {
+            return;
+        };
+        self.open_bell_menu(channel, bell, HEADER_BELL, Placement::BottomEnd);
+    }
+
+    /// Opens the bell menu of `channel` under the element keyed `anchor`.
+    pub(super) fn open_bell_menu(
+        &mut self,
+        channel: String,
+        bell: ChannelBell,
+        anchor: &str,
+        placement: Placement,
+    ) {
+        let mut items = vec![Item::header("Notify you about…")];
+        for c in BellChoice::ALL {
+            let (ch, b) = (channel.clone(), bell.clone());
+            items.push(
+                Item::new(choice_key(c), c.label())
+                    .checked(bell.choice() == c)
+                    .on(move |s: &mut State, _: &mut Tx| {
+                        for cmd in c.commands(&b, &ch) {
+                            s.command(cmd);
+                        }
+                    }),
+            );
+        }
+        items.push(Item::separator());
+        let mut more = vec![Item::header("Temporarily mute…")];
+        for (i, o) in bell.temp_options.iter().enumerate() {
+            let (channel, until) = (channel.clone(), o.until);
+            let item = Item::new(format!("bell-temp-{i}"), o.label.clone());
+            more.push(match until {
+                Some(until) => item.on(move |s: &mut State, _: &mut Tx| {
+                    s.command(Command::TempMute {
+                        channel: channel.clone(),
+                        until,
+                    })
+                }),
+                None => item,
+            });
+        }
+        more.push(Item::separator());
+        more.push(
+            Item::new("bell-edit-prefs", "Edit default preferences")
+                .on(|s: &mut State, _: &mut Tx| s.open_prefs()),
+        );
+        items.push(Item::new("bell-more", "More options").submenu(more));
+        let anchor = Anchor::Element {
+            key: anchor.to_string(),
+            placement,
+            gap: super::theme::MENU_GAP,
+        };
+        self.open_menu(Menu::new("bell-menu", anchor, items).width(WIDTH));
+    }
+}

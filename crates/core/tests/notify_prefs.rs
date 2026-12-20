@@ -501,6 +501,7 @@ fn bell_choice_from_level_and_mute() {
         level,
         muted,
         temp_muted_until_label: temp.map(String::from),
+        ..Default::default()
     };
     let c = |b: ChannelBell| b.choice();
     assert_eq!(
@@ -547,4 +548,35 @@ fn bell_choice_commands_unmute_when_picking_a_level() {
     assert_eq!(cmds.len(), 1);
     let cmds = BellChoice::MuteAndHide.commands(&ChannelBell::default(), "C1");
     assert!(matches!(&cmds[..], [Command::SetMuted { muted: true, .. }]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn temp_mute_toasts_with_undo_and_bell_offers_rows() {
+    let s = Shared::with_boot(&[global("mentions_dms")]);
+    let r = start(s).await;
+    let v = r.open("C2").await;
+    let labels: Vec<_> = v
+        .bell
+        .clone()
+        .unwrap()
+        .temp_options
+        .into_iter()
+        .map(|o| o.label)
+        .collect();
+    assert_eq!(labels, ["1 hour", "Until tomorrow"]);
+    let until = now() + 3600;
+    r.send(Command::TempMute {
+        channel: "C2".into(),
+        until,
+    });
+    let v = r.until(|v| v.toast.is_some()).await;
+    let toast = v.toast.clone().unwrap();
+    assert!(toast.text.ends_with(" muted for 1 hour."), "{}", toast.text);
+    assert_eq!(
+        toast.undo,
+        Some(Command::TempMute {
+            channel: "C2".into(),
+            until: 0
+        })
+    );
 }

@@ -678,3 +678,4 @@ Follow-up issues: #9, #10, #11, #12, #13, #14, #15, #16, #17, #18, #19
 - Phase 8 · T5 Selected row uses `accent_blue` (dark #0a77a7) and the `/` menu shows the same key help bar; the help bar sits on top, as its bottom rule says · alt: a dedicated token, no bar on `/` · cost: one token or one condition.
 - Phase 8 · T9a critique The DM About tab has no Topic row · alt: Slack's DM topic row with Edit · cost: one row and a setTopic on an IM
 - Phase 8 · Add people searches cached users only · alt: edge users/search as the @ popover · cost: one search request path in the picker
+- Phase 8 · D13 No Advanced settings modal behind the bell menu; More options holds the temporary mutes and Edit default preferences · alt: the modal of switches · cost: a modal.

@@ -44,13 +44,15 @@ enum Target {
     Remind { channel: String, ts: String },
     /// Move scheduled message `id` of `channel` to another time.
     Reschedule { channel: String, id: String },
+    /// Pause notifications until the time (Pause notifications > Custom).
+    Pause,
 }
 
 impl Target {
     fn purpose(&self) -> Purpose {
         match self {
             Target::Message { .. } | Target::Reschedule { .. } => Purpose::Schedule,
-            Target::Remind { .. } => Purpose::Remind,
+            Target::Remind { .. } | Target::Pause => Purpose::Remind,
         }
     }
 }
@@ -143,6 +145,11 @@ impl State {
     /// The Scheduled view's Reschedule: the modal for message `id` of `channel`.
     pub(super) fn open_reschedule_modal(&mut self, channel: String, id: String, _tx: &mut Tx) {
         self.open_schedule_modal(Target::Reschedule { channel, id });
+    }
+
+    /// Pause notifications > Custom: the modal for the end of the pause.
+    pub(super) fn open_pause_modal(&mut self) {
+        self.open_schedule_modal(Target::Pause);
     }
 
     fn open_schedule_modal(&mut self, target: Target) {
@@ -239,6 +246,7 @@ impl State {
                 ts: ts.clone(),
                 due: Some(post_at),
             },
+            Target::Pause => Command::Snooze { until: post_at },
             Target::Reschedule { channel, id } => Command::Reschedule {
                 channel: channel.clone(),
                 id: id.clone(),
@@ -301,6 +309,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         Target::Remind { .. } => ("Remind me", "Save"),
         Target::Reschedule { .. } => ("Reschedule message", "Reschedule"),
         Target::Message { .. } => ("Schedule message", "Schedule Message"),
+        Target::Pause => ("Pause notifications", "Pause"),
     };
     let close = clickable(
         row()

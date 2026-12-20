@@ -197,6 +197,7 @@ impl State {
         rail::SelfTile {
             avatar: self.view.self_avatar.as_ref().and_then(|k| self.image(k)),
             presence: self.view.self_presence,
+            paused: self.view.dnd_badge,
         }
     }
 

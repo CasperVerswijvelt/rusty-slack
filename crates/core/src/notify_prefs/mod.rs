@@ -198,6 +198,8 @@ pub struct ChannelBell {
     pub muted: bool,
     /// "Muted until 14:30", "Muted until Friday at 09:00"; `None` unless temporarily muted.
     pub temp_muted_until_label: Option<String>,
+    /// The "Temporarily mute" rows: 1 hour and Until tomorrow (the pause rows' times).
+    pub temp_options: Vec<PauseOption>,
 }
 
 impl ChannelBell {
@@ -225,6 +227,16 @@ pub struct NotifyPane {
     /// The notification schedule (the defaults, off, until Slack's was read). The editor's
     /// times come from [`half_hours`], its custom rows' names from [`SCHEDULE_DAYS`].
     pub schedule: DndSchedule,
+}
+
+/// "for 1 hour", "for 45 minutes" within two hours, else "until tomorrow".
+fn temp_mute_phrase(now: i64, until: i64) -> String {
+    let minutes = (until - now + 30) / 60;
+    match minutes {
+        60 => "for 1 hour".into(),
+        2..=120 => format!("for {minutes} minutes"),
+        _ => "until tomorrow".into(),
+    }
 }
 
 fn until_label(until: i64, now: i64, tz: chrono_tz::Tz) -> String {
@@ -262,7 +274,22 @@ impl Model {
             temp_muted_until_label: p
                 .temp_muted_until(channel, now)
                 .map(|t| until_label(t, now, tz)),
+            temp_options: pause_options(now, tz, self.dnd.schedule.as_ref())
+                .into_iter()
+                .filter(|o| o.label == "1 hour" || o.label == "Until tomorrow")
+                .collect(),
         }
+    }
+
+    /// The toast after muting `channel` until `until`: "#random muted for 1 hour.".
+    pub(crate) fn temp_mute_toast(&self, channel: &str, now: i64, until: i64) -> String {
+        let names = crate::model::Names::new(&self.users, &self.convs, &self.emoji, None);
+        let name = self
+            .convs
+            .iter()
+            .find(|c| c.id == channel)
+            .map_or_else(|| channel.to_string(), |c| crate::notify::title(c, &names));
+        format!("{name} muted {}.", temp_mute_phrase(now, until))
     }
 
     pub(crate) fn notify_pane(&self) -> NotifyPane {

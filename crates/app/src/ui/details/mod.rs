@@ -228,12 +228,19 @@ fn header(s: &State, d: &DetailsView, t: &Theme) -> El {
                 t,
             )
         });
-    // The bell opens its menu with T11a.
+    let (conversation, notify) = (d.conversation.clone(), d.notify.clone());
     let bell = pill(
-        "details-bell",
+        super::notify_menu::DETAILS_BELL,
         d.notify.choice().label(),
         Some(&icons::BELL),
-        None::<fn(&mut State)>,
+        Some(move |s: &mut State| {
+            s.open_bell_menu(
+                conversation.clone(),
+                notify.clone(),
+                super::notify_menu::DETAILS_BELL,
+                rune_kit::Placement::BottomStart,
+            )
+        }),
         None,
         t,
     );

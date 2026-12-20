@@ -46,6 +46,8 @@ impl TileData {
 pub(super) struct SelfTile {
     pub avatar: Option<Image>,
     pub presence: Option<Presence>,
+    /// Notifications are paused: the zzz badge replaces the presence dot.
+    pub paused: bool,
 }
 
 /// Key of workspace `team`'s tile: the menu anchors to it.
@@ -192,18 +194,40 @@ fn self_tile(me: &SelfTile, t: &Theme) -> El {
         ring_color: t.frame,
         away_ink: t.sidebar_selected_text,
     };
+    let tile = avatar::with_presence(
+        "self",
+        face,
+        RAIL_SELF_SIZE,
+        me.presence.filter(|_| !me.paused),
+        d,
+        t,
+    );
+    let tile = if me.paused {
+        el().size(RAIL_SELF_SIZE, RAIL_SELF_SIZE)
+            .child(tile)
+            .child(paused_badge(t))
+    } else {
+        tile
+    };
     row()
         .w_full()
         .pl(RAIL_TILE_X)
         .pb(RAIL_SELF_BOTTOM)
-        .child(avatar::with_presence(
-            "self",
-            face,
-            RAIL_SELF_SIZE,
-            me.presence,
-            d,
-            t,
-        ))
+        .child(tile)
+}
+
+/// The zzz badge at the avatar's bottom right, ringed in the rail colour.
+fn paused_badge(t: &Theme) -> El {
+    let out = -RAIL_PAUSED_BADGE / 4.0;
+    el().key("rail-paused")
+        .role("img")
+        .label("Notifications paused")
+        .pin(None, None, Some(out), Some(out))
+        .size(RAIL_PAUSED_BADGE, RAIL_PAUSED_BADGE)
+        .radius(RAIL_PAUSED_BADGE / 2.0)
+        .fill(t.frame)
+        .center()
+        .child(icon(&icons::ZZZ, RAIL_PAUSED_BADGE - 2.0).color(t.sidebar_selected_text))
 }
 
 /// One workspace: its icon (or initial), the ring when active, then the dot or count (not on the

@@ -43,7 +43,8 @@ pub(super) struct Prefs {
 impl State {
     /// Opens Preferences (Cmd+,).
     pub(super) fn open_prefs(&mut self) {
-        let Some(from) = self.begin_modal() else {
+        // The details' bell menu opens it on top of the details.
+        let Some(from) = self.begin_stacked_modal() else {
             return;
         };
         let hex = self

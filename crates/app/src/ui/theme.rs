@@ -513,6 +513,8 @@ pub const PRESENCE_AWAY_STROKE: f32 = z(1.5);
 /// The rail self avatar: 29 square, its dot 9.
 pub const RAIL_SELF_SIZE: f32 = z(29.0);
 pub const RAIL_SELF_DOT: f32 = z(9.0);
+/// The zzz badge (notifications paused) on the rail's avatar.
+pub const RAIL_PAUSED_BADGE: f32 = z(12.0);
 /// Space under the rail's self avatar.
 pub const RAIL_SELF_BOTTOM: f32 = z(14.0);
 /// The DM header's dot.
