@@ -590,7 +590,41 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 
 ## Phase 9 defaults
 
+Casper: "Even after phase 1, just keep going and take defaults for your decisions, we can then go over them when i get back."
+
+- For Casper: #54 (Also send to channel with files) needs the web-only `files.share`, a lasting choice, so it was left open. Recommendation: allow `files.share` for thread broadcasts with files.
+- Phase 9 · Own `scripts/package` (plist template, hdiutil) · alt: cargo-bundle or create-dmg · cost: a script to keep.
+- Phase 9 · DMG is for the build machine's arch (arm64 on macos-latest) · alt: universal via lipo · cost: double CI build time.
+- Phase 9 · Windows zip and Linux tar.gz, no MSI, AppImage or Flatpak, no Windows exe icon · alt: real installers · cost: packaging work per platform.
+- Phase 9 · release.yml makes a draft release on a `v*` tag; workflow_dispatch builds artifacts only · alt: publish directly · cost: one manual publish click.
+- Phase 9 · Bundle id `be.verswijvelt.rusty-slack` · alt: another id · cost: changing it later resets Keychain access and notification settings.
+- Phase 9 · Hardened runtime signed with no entitlements · alt: add entitlements as needed · cost: a feature may need one later.
+- Phase 9 · Release job has no build cache and publishes SHA256SUMS · alt: cache the build · cost: slower release builds.
+- Phase 9 · New UI (bookmarks More, scheduled editor) built to Slack's pattern without a mockup round; Casper judges it at the live check · alt: mockup first · cost: possible rework.
+- Phase 9 · #47 grace window 120 s kept in memory · alt: a store column · cost: a schema bump.
+- Phase 9 · #51 `snooze_gen` counter on Model · alt: none · cost: one field.
+- Phase 9 · #52 `@` trigger capped at 24 chars (deleting back revives it); a spaced query closes only when no local match and its own search answer is empty · alt: no cap · cost: a long query may close the popover.
+- Phase 9 · #42 bookmark events coalesce per channel, one fetch 500 ms after the first · alt: fetch per event · cost: up to 500 ms delay.
+- Phase 9 · #43 `http://` on slack.com, slack-edge.com, slack-files.com and subdomains upgraded to https before r7, host lowercased · alt: leave as is · cost: one rule.
+- Phase 9 · #49 core marks a media key Loading when the ask is sent · alt: mark on answer · cost: none.
+- Phase 9 · #55 bell glyphs: plain, bell with `@` ring, bell with slash · alt: Slack's exact glyphs · cost: art.
+- Phase 9 · #56 Dismiss gap 8 px, unmeasured · alt: measure against Slack · cost: one check.
+- Phase 9 · #57 list border and offset restored by matching lists in order within style and indent · alt: ids per list · cost: a model change.
+- Phase 9 · #40 More menu shows link or file marks (not favicons), closes when bookmarks change, 320 high and scrolls · alt: favicons · cost: fetching icons.
+- Phase 9 · #41 edit keeps post_at, creates the new message before deleting the old (a failed delete leaves both and says so), inline editor instead of a modal, first Up or Down highlights the current row, Esc cancels even when focus left the field · alt: delete first, modal · cost: a duplicate on a failed delete.
+- Phase 9 · check-snap measures continuation pitch over the last author's lines and the strip height from the icon centre line · alt: whole list · cost: none.
+- Phase 9 · Test length rule allowlists the eight core files plus slack-api client.rs, gateway.rs and store/tests/store.rs (issue #60) · alt: split the files · cost: long files stay.
 - Phase 9 · slack-api retries a rate-limited call once only when Slack's `Retry-After` is within the client's cap (60 s in the app); a longer one fails at once with `RateLimited`, which sync handles as any rate limit (offline with a cache, else a plain error) · alt: retry early after the cap, as before · cost: one guard in `call` and `edge_call`.
+
+## Phase 9 live check
+
+1. Install from the DMG (`scripts/package`, or the release workflow artifact) and open it the Gatekeeper way in docs/release.md.
+2. Sign in from the installed app. The helper inside the bundle opens.
+3. The Dock and Finder show the icon.
+4. Notifications post from the bundled app.
+5. Edit a scheduled message, then use Up, Down and Enter on the Scheduled list.
+6. A narrow channel with many bookmarks shows More.
+7. The header bell shows the level.
 
 ## Phase 8 live check
 

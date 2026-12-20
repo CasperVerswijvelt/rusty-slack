@@ -31,9 +31,9 @@ Demo data, no real account.
 - **Look:** dark and light, theme presets in Preferences (Cmd+,), zoom
 - **Files and links:** file upload with Cmd+O, drag and drop and paste, link previews you can hide
 - **People:** profiles and status with clear-after, status emoji next to names
-- **Pins and bookmarks:** pin and unpin, the pinned list, the channel bookmarks bar
+- **Pins and bookmarks:** pin and unpin, the pinned list, the channel bookmarks bar with a More menu
 - **Sharing:** forward, copy link, quick reactions
-- **Later:** scheduled messages with a Scheduled list, Remind me
+- **Later:** scheduled messages with a Scheduled list and edit, Remind me
 - **Composing:** a rich text composer with a formatting toolbar (bold, italic, underline, strike, code, links, lists, quotes, code blocks), autocomplete for @ people and groups, # channels and : emoji, slash commands (built-ins, and any workspace command through Slack)
 - **Conversation details:** About, Members, Integrations and Settings tabs, with edits for name, topic, description and members
 - **Notifications:** global and per-channel levels from a bell in the channel header, keywords highlighted, Pause notifications, a notification schedule, all synced with Slack's other clients
@@ -47,7 +47,7 @@ Demo data, no real account.
 | UI | Rust with [Rune](https://github.com/anomalyco/rune), GPU drawn in a native window | Web app in Electron |
 | Runtime | One native binary | Bundled Chromium plus Node.js |
 | Storage | SQLite cache, session in the Keychain | Browser storage |
-| App size on disk | 58 MB binary plus 1.7 MB sign-in helper | 312 MB (`Slack.app`) |
+| App size on disk | 46 MB app (both binaries, release bundle) | 312 MB (`Slack.app`) |
 | Memory | 148 MB peak, demo data, one frame | 674 MB across 7 processes, normal use |
 | Startup | Window and first frame from the local cache, no page to load | Loads the web app |
 
@@ -55,7 +55,11 @@ Measured on one Mac. Sizes come from `du -sh` and a release build. Slack's memor
 
 ## Status
 
-An early MVP, macOS first. Phases 0 to 8 are done. It signs in with Slack's web client session, which is unofficial, can break, and may trigger security alerts in your workspace. The token stays in the macOS Keychain. Not affiliated with Slack.
+An early MVP, macOS first. Phases 0 to 9 are done. It signs in with Slack's web client session, which is unofficial, can break, and may trigger security alerts in your workspace. The token stays in the macOS Keychain. Not affiliated with Slack.
+
+## Install
+
+Download the DMG from a release (none published yet), or build it with `scripts/package` (about 23 MB DMG, 46 MB app). Unsigned builds need the Gatekeeper step on the first open, see [docs/release.md](docs/release.md). Windows and Linux archives exist but are unverified.
 
 ## Build and run
 
