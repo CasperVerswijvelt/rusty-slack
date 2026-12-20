@@ -520,3 +520,95 @@ Numbers are px at 100% zoom, x horizontal, y vertical. At the 80% capture zoom m
 | Sidebar | margin-left 0 | Measured: F `.p-channel_sidebar__custom_status.c-custom_status` |
 | Dense sender | 1 border 13% foreground, radius 5, padding 1 x 2 | Measured: F `.c-message_kit__sender--dense .c-custom_status` |
 | Profile | 20 x 20 | Measured: F `.c-custom_status__emoji_in_member_profile` |
+
+## Phase 8 reference (derived)
+
+Numbers are px at 100% zoom, x horizontal, y vertical. At the 80% capture zoom multiply by 0.8. Status: Measured (source named: F = Slack client CSS bv1-13 `application` and `modern.vendor` (the `client-boot-styles` sheet was not reachable), CL = clack audits and code (`some-du6e/clack` `docs/{COMPOSER,CHANNELS,PREFS,MESSAGES}-AUDIT.md`, `AUTOCOMPLETE-RULES.md`, `internal/ui/popups`, `internal/ui/views/details.go`), H = slack.com help article) or Derived (computed from other rows or recalled, not seen in a source we could re-read).
+
+### Composer autocomplete popover (`@`, `#`, `:`, `/`)
+
+| Item | Value | Status |
+|---|---|---|
+| Position | above the composer box, one popover for all four kinds; Slack anchors it to the composer's left edge, not the caret. The app anchors it left aligned with the box, 4 above its top | Derived (CL draws it at the box; no anchor rule in F) |
+| Container | radius 6, fill `ctr-sec` (#f8f8f8 light), ring 0 0 0 1 #1d1c1d21 plus 0 4 12 #0000001a, overflow hidden, column flex | Measured: F `.c-texty_autocomplete` |
+| Width | 420 min, 540 max (`/` menu: 450 min, 575 max, radius 8) | Measured: F `.c-texty_autocomplete`, `.p-slash_commands_autocomplete_menu` |
+| Height | max 220 (`/`: 262 max, auto), body padding 8 0, scrolls; 220 less 16 padding leaves 6 rows of 32 and a half row | Measured: F `.c-texty_autocomplete__body`; the row count is Derived |
+| Row | 32 tall, padding 0 16 (list entity inside), line 1.4rem, cursor pointer | Measured: F `.c-texty_autocomplete__result`, `.c-base_list_entity` |
+| Selected row | text white, fill `base-inv-hgl-1` (#1264a3 light); emoji match highlight #0b4c8c on #f2c744 | Measured: F `--selected`, CL COMPOSER-AUDIT |
+| Help bar | 32 tall, 12 px `content-sec`, 1 bottom rule #1d1c1d21, padding 0 20: "↑ ↓ to navigate", "↵ to select", "esc to dismiss", items 16 apart. Offline: "No connection. Some results may not be available." | Measured: F `.c-texty_autocomplete__help`, CL |
+| Person | avatar 20 (as the member entity), bold display name, then real name in `content-sec` 13, presence dot, status emoji 16; context label "Not in channel" (13, `content-sec`) when the person is not a member | Derived: CL names the MediumMemberEntity and its label; the sizes are the sidebar's entity sizes |
+| User group, keyword | group: name and `@handle`. `@here`: "Notify everyone in this channel who is online"; `@channel`: "Notify everyone in this channel"; `@everyone` (only in #general): "Notify everyone in the workspace" | Derived (copy recalled from Slack, not in F; `@channel` also answers "group") |
+| Channel | `#` or lock glyph 16, name, context in 13 `content-sec` ("Not a member" style label for non-members, previous names matched) | Derived: CL BUcX channel entity; no topic shown |
+| Emoji | glyph 20, `:name:` (aliases show their own name) | Derived |
+| Command | row 60 tall, padding 0, icon tile 36 x 36 radius 4 fill #1d1c1d21 (selected #ffffff40), then `/name` bold with its usage hint, description below (13, `content-sec`, one line ellipsis), app name at the right; heading "Commands" style padding 16 16 8 | Measured: F `.c-texty_autocomplete--command`, `.p-slash_commands_autocomplete_menu__heading`; 60 tall is CL; the text arrangement is Derived |
+| Headers | none by default (sections only under an experiment) | Measured: CL |
+| Opens | `@` and `#` at once on the character (empty query lists everyone/everything cached); `:` after `:` plus 2 letters (a 1 letter token needs no list); `/` only at the start of the field. No debounce, local rows first | Measured: CL AUTOCOMPLETE-RULES; Derived for `@`/`#` empty-query row order |
+| Results | at most 25 rows; people and emoji and groups and keywords first, then non-member channels, then archived. Within a group, score then name | Measured: CL AUTOCOMPLETE-RULES |
+| Keys | Up and Down move and wrap, Tab and Enter insert the selected row (Enter does not send while the list is open), Esc closes, row 0 is selected on open, click inserts. Space: `@` and `#` stay open while a match is left, close when none; `:` closes on Space | Measured: CL (Tab, Enter, arrows, Esc); Space is Derived |
+| Insert | `@name ` and `#name ` become mention and channel tokens followed by a space; `:name: ` for emoji; a command inserts `/name ` | Derived |
+
+### Formatting toolbar and rich text in the field
+
+| Item | Value | Status |
+|---|---|---|
+| Toolbar groups | B I U S ¶ (5), Link, Ordered, Bulleted (3), Quote, Code, Code block, Divider; separators after the paragraph menu and after Bulleted. Shortcuts: Bold ⌘B, Italic ⌘I, Underline ⌘U, Strike ⌘⇧X, Code ⌘⇧C, Link ⌘⇧U, Ordered ⌘⇧7, Bulleted ⌘⇧8, Quote ⌘⇧9, Code block ⌘⌥⇧C | Measured: CL COMPOSER-AUDIT; sizes in "Composer (channel)" |
+| Active state | a button is active while the caret or selection has that format (fill `ctr-sec` darker, glyph `content-pry`); disabled in a heading for bold always | Derived (state rule Measured: CL `HeadingFormats`; colours Derived) |
+| "Aa" toggle | hides or shows the formatting strip; the field grows or shrinks by the strip's 31 | Measured: CL; the height delta is from the strip row above |
+| Bold, italic, underline, strike | applied as the weights of the message row; markdown typed (`*b*`, `_i_`, `~s~`, `` `c` ``) converts at the closing marker when the opening marker sits at a line start or after whitespace or punctuation | Measured: CL COMPOSER-AUDIT |
+| Inline code | message row's code: monospace 12 (85% of the 15 body), colour #e01e5a light and #e8912d dark, fill #1d1c1d0a, 1 border #1d1c1d21, radius 3, padding 2 3 1 | Measured for dark colour: F `.sk-client-theme--dark .c-mrkdwn__code`; the rest Derived (the base rule is in the unreachable boot sheet) |
+| Code block | field rule: fill #f8f8f8, 1 side and top borders #ddd, radius 4 on the first line, padding 0 8 (8 top on the first line), font 12 / 1.5, margin 4 above, 14 below, tab size 4 | Measured: F `.c-texty_input .ql-editor .ql-code-block` |
+| Quote | padding-left 16, margin 4 0, a 4 wide bar at left 0 (radius 8) in `content-sec` dark, #ddd light; a list in a quote keeps the bar (padding-left 11) | Measured: F `blockquote`, `ql-border-*`; bar width and light colour Derived |
+| Lists | padding-left 1.5em; marker box 24 wide, centred, `•` in the 15 Slack icon font for bullets, "1." counters for ordered; nested items add one indent step; Tab indents and Shift+Tab outdents, Enter on an empty item leaves the list | Measured: F `.c-texty_input .ql-editor ul>li:before`; indent step Derived |
+| Links | link colour #1264a3 (the message link colour), underlined in the field only when the editor has the underlined-links variant; otherwise as the message row | Measured: F `.c-texty_input_unstyled__container--with_underlined_links .ql-editor a`; colour Derived |
+| Link dialog (⌘⇧U) | modal width 520 (as the delete confirm), title "Add link" ("Edit link" on an existing link), fields "Text" and "Link", buttons Cancel and Save; with embeds in the selection the Text field is a half opacity preview and not editable | Measured: CL COMPOSER-AUDIT `ComposerLinkModal`; width Derived |
+
+### Conversation details modal (channel)
+
+| Item | Value | Status |
+|---|---|---|
+| Open | ⌘⇧I, the channel name in the header, or "Channel details" in the ⋮ menu; the menu's "Edit settings" opens it on Settings | Measured: CL CHANNELS-AUDIT |
+| Surface | 580 wide, max height 765 (window less 2 x 68), radius 8, side inset 28; stacked edit dialogs 520 | Measured: CL `details.go` cdWidth, cdMaxH, cdMargin |
+| Header | channel (not DM) 130 tall: title 22/30 weight 900 at y 20 with `#` or lock, close button 36 at the right, buttons at y 62 (star split 56, notifications button, Huddle or "Start a Call" menu, outline small 28 tall radius 4 border #5e5d60 at .45, 13 bold), tabs at y 98 | Measured: CL `details.go` |
+| Tabs | About, Members (count), Agents & apps (count) or Integrations, Automations, Tabs, Settings (no Settings in a 1:1 DM) | Measured: CL `cdTabLabels` |
+| Field rows | card with radius 12 and 1 border #1d1c1d21, card inset 28; row padding 16 20, label 15/22 bold, "Edit" 13/18 bold #1264a3 at the right, value 15/22 below; row about 77 tall | Measured: CL `cdField`, CHANNELS-AUDIT |
+| About rows in order | "Channel name" (# and name, Edit), "Topic" (placeholder "Add a topic"), "Description" ("Add a description"), "Managed by" (name, blue info glyph), "Created by" ("<name> on May 17, 2026", no Edit), "Files" (skip), "Leave channel" (red, 55 tall), "Channel ID: <id>" 13/18 muted with a copy glyph | Measured: CL (order from `details.go`; Files row not drawn there) |
+| Edit topic or description | stacked 520, title 22/30 weight 900, input max 250, hints "Let people know what **#name** is focused on right now (ex. a project milestone). Topics are always visible in the header." and "Let people know what this channel is for.", Cancel and Save 80 x 36, Enter saves | Measured: CL CHANNELS-AUDIT |
+| Rename this channel | field "Channel name", placeholder "e.g. marketing", hint "Names must be lowercase, without spaces or periods, and can’t be longer than 80 characters."; input lowercases, drops leading `#`, spaces become `-`; checked 500 ms later; button "Save Changes" disabled until changed. Errors: "{name} is already taken by a channel, username, or user group.", "Channel names can’t support special characters (i.e. !#$%&).", "Oops, something went wrong with renaming the channel. Please try again." | Measured: CL `rename_channel.go` |
+| Members tab | sticky search row padding 16 28, placeholder "Find people or agents" (older builds "Find members"), first row "Add people or agents" (36 tile, bold label, row 60), member rows 60 tall, avatar 36 gap 12, bold display name then real name, presence dot, "Channel Manager" pill (13/18, padding 4 8, radius 16, fill #1d1c1d0f); "…" 28 button on hover with "Remove from channel" (danger), "Make Channel Manager" | Measured: CL `details.go`, CHANNELS-AUDIT |
+| Integrations | section "Apps" with "Bring the tools you need into this channel to pull reports, start calls, file tickets and more." and the "Add an App" button; app rows padding 12, icon 36 radius 8, bold name plus APP badge (10/12.5 bold, radius 2), tagline below | Measured: CL `details.go` |
+| Settings | rows in order: Channel name (rename), permissions sections, Message history, then managing: "Change to a private channel", "Archive channel for everyone" in red. Huddles toggle exists only in Slack's own list and is skipped | Measured: CL CHANNELS-AUDIT; Huddles Derived |
+| Leave | public channel: leaves at once. Private: "Leave <name>" / "When you leave a private channel, you’ll no longer be able to see any of its messages. To rejoin this channel later, you’ll need to be invited." Cancel and "Leave Channel" | Measured: CL CHANNELS-AUDIT |
+| Archive | title "Archive this channel?"; "When you archive a channel, it’s archived for everyone. That means…"; bullets "No one will be able to send messages to the channel", "Any apps installed in the channel will be disabled", "If there are external people in this channel, they will be removed. They’ll still have access to the chat history."; "You’ll still be able to find the channel’s contents via search. And you can always unarchive the channel in the future, if you’d like."; button "Archive Channel" | Measured: CL `archive_channel.go`, H 213185307 for the path |
+| DM variant | header 188 tall with a 72 avatar at (28, 28) and the name at x 116; About has the other person's "local time" line ("<time> local time", "View full profile"), "Add people to this conversation" row, Topic, no Settings tab | Measured: CL `details.go`; email row not drawn there (skip) |
+
+### Notifications per channel (the bell)
+
+The bell opens a menu, not a modal. A modal exists only behind its More options.
+
+| Item | Value | Status |
+|---|---|---|
+| Menu | 300 wide, right aligned under the bell. "Notify you about…", then three radio rows with descriptions: "All new posts", "Just mentions" (description "@you" when @channel is off), "Mute and hide" ("Mute channel" on older builds; toggles muted). The checked row carries a "Customized" tag when its advanced settings differ | Measured: CL `notify_menu.go`, CHANNELS-AUDIT |
+| More options | "Temporarily mute…" with "Until tomorrow" (ends at the day's notification end, 09:00 when unset) and "1 hour"; "Edit default preferences" (opens Preferences > Notifications); "Advanced settings" | Measured: CL `notify_menu.go` |
+| Toast | "#x muted for 1 hour." or "#x muted until tomorrow." with Undo | Measured: CL |
+| Advanced settings modal | 600 wide, no footer, title "Advanced settings", subtitle "Notifications set to all new posts" / "just mentions" / "nothing" / "Notifications are muted"; switches "Desktop notifications" ("You’ll see a banner when new messages come in."), "Mobile notifications", "Badge every new message in your sidebar", "Follow every thread", "Get broadcast messages"; every switch writes at once. The mobile override radios are skipped | Measured: CL `channel_notify_modal.go` |
+
+### Do Not Disturb
+
+| Item | Value | Status |
+|---|---|---|
+| Entry | profile menu, hover "Notifications" (older "Pause notifications"), then a time frame or "Custom"; while paused the same item reads "Resume notifications" | Measured: H 214908388 |
+| Rows | 30 minutes, 1 hour, 2 hours, Until tomorrow, Until next week, Custom, then "Set a notification schedule" (opens Preferences, Working hours) | Derived (H gives the shape only: "a time frame ... or Custom") |
+| Badge | a snooze (zzz) glyph beside the name for everyone; on our avatar a small badge at the avatar's bottom right, 12 | Measured: H "snooze icon next to your name"; size Derived |
+| Schedule editor | Preferences > Working hours (Availability): "Allow notifications" select Every day, Weekdays, Custom; two selects of half hour options plus Midnight; Weekdays adds "You won't receive notifications on Saturday or Sunday."; Custom rows 36 tall, 16 apart, 120 day label, "None" option | Measured: CL PREFS-AUDIT, H |
+| Slash | `/dnd for 15 mins`, `/dnd until 5pm`, `/dnd off` | Measured: H 214908388 |
+
+### Preferences > Notifications pane
+
+Order in Slack: Messaging defaults and About notifications, How to notify you (Desktop, Mobile boxes), What to notify you about (Everything, Mentions and direct messages), Also notify you about (Thread replies, VIPs, New huddles, mobile overrides), What to show in Activity, Channel keywords, Reminders, When you're not active on desktop, Sound & appearance (H, CL PREFS-AUDIT). We build: How to notify you (Desktop notifications box), What to notify you about (select "Everything" / "Mentions and direct messages"), Channel keywords (field, comma separated, max 100, matches case insensitively and highlighted yellow), Notification schedule link, Sound & appearance ("Include a preview of the message in each notification", "Mute all sounds from Slack", message sound select, "Show a badge • on Slack's icon"). Skipped: mobile overrides, VIPs, huddle sounds, Activity feed, reminders, inactive-on-desktop timing, Windows flash and delivery options. Measured: H 201355156, CL. Sizes follow the Preferences modal above (Derived).
+
+### Slash command reply (ephemeral)
+
+| Item | Value | Status |
+|---|---|---|
+| Label | above the message: "Only visible to you" with an eye glyph, 13, `content-sec` (#1d1c1db3), margin-bottom -4 | Measured: F `.c-message_kit__labels__label`, CL MESSAGES-AUDIT |
+| Row | a normal message row from the app or Slackbot, with the label over it; no reactions, hover toolbar limited; an inline "Dismiss message" link at the end | Derived (dismiss from memory) |
