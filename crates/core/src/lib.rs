@@ -63,7 +63,7 @@ pub use compose::{
 };
 pub use custom_emoji::{CustomEmoji, CustomTarget};
 pub use details::{
-    AppRow, DetailsTab, DetailsView, Loadable, MemberRow, normalize_rename_name,
+    AppRow, DetailsTab, DetailsView, DmPeer, Loadable, MemberRow, normalize_rename_name,
     validate_rename_name,
 };
 pub use drafts::composer_key;

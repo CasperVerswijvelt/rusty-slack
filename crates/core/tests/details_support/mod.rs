@@ -69,6 +69,7 @@ pub fn user(id: &str) -> User {
         name: id.to_lowercase(),
         real_name: Some(real).filter(|s| !s.is_empty()).map(Into::into),
         display_name: Some(display).filter(|s| !s.is_empty()).map(Into::into),
+        tz: (id == "U1").then_some("Asia/Tokyo".into()),
         ..Default::default()
     }
 }

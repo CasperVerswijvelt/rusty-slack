@@ -2,7 +2,7 @@
 
 use super::{State, avatar, bookmarks, clickable::clickable, icons, pins, theme::*};
 use rune::{El, TextStyle, icon, row, spacer, text};
-use slack_core::{ChannelKind, ViewState};
+use slack_core::{DetailsTab, ViewState};
 
 /// The header row of the message pane.
 pub(super) fn header(s: &State, v: &ViewState, t: &Theme) -> El {
@@ -33,26 +33,20 @@ pub(super) fn header(s: &State, v: &ViewState, t: &Theme) -> El {
         .children(bookmarks::header_add_button(v, t))
 }
 
-/// The conversation's name. A channel's is a button that opens its menu (Leave channel).
+/// The conversation's name: a button that opens its details (Cmd+Shift+I does the same).
 fn header_name(v: &ViewState, t: &Theme) -> El {
     let title = text(v.channel_title.clone())
         .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))
         .color(t.text_strong);
-    let channel = v
-        .selected
-        .as_deref()
-        .and_then(|id| v.sections.iter().flat_map(|s| &s.rows).find(|r| r.id == id))
-        .filter(|r| matches!(r.kind, ChannelKind::Channel | ChannelKind::PrivateChannel));
-    let Some(channel) = channel else {
+    if v.selected.is_none() {
         return title;
-    };
-    let id = channel.id.clone();
+    }
     let pad = z(5.0);
     clickable(
         row()
             .key("header-name")
             .role("button")
-            .label("Channel options")
+            .label("Conversation details")
             .gap(z(4.0))
             .px(pad)
             .py(z(3.0))
@@ -62,6 +56,6 @@ fn header_name(v: &ViewState, t: &Theme) -> El {
             .child(title)
             .child(icon(&icons::CHEVRON_DOWN, z(10.0)).color(t.text_strong)),
         t.hover_pane,
-        Some(move |s: &mut State| s.open_channel_menu(&id)),
+        Some(|s: &mut State| s.open_details(DetailsTab::About)),
     )
 }

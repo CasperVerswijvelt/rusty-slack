@@ -219,6 +219,11 @@ impl State {
 
     /// A modal is open: the rail keys must not switch workspace under it, and no other starts.
     pub(super) fn modal_open(&self) -> bool {
+        self.view.details.is_some() || self.stacked_modal_open()
+    }
+
+    /// A modal other than the details is open: the details' own dialogs wait for it.
+    pub(super) fn stacked_modal_open(&self) -> bool {
         self.jump.is_some()
             || self.prefs.is_some()
             || self.confirm_delete.is_some()

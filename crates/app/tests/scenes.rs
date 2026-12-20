@@ -12,6 +12,8 @@ use support::step;
 mod autocomplete;
 #[path = "scenes/channels.rs"]
 mod channels;
+#[path = "scenes/details.rs"]
+mod details;
 #[path = "scenes/forward.rs"]
 mod forward;
 #[path = "scenes/new_message.rs"]
@@ -137,6 +139,11 @@ const SCENES: &[(&str, Scene)] = &[
     ("autocomplete_channels", autocomplete::channels),
     ("autocomplete_commands", autocomplete::commands),
     ("ephemeral", slash::ephemeral),
+    ("details_about", details::about),
+    ("details_settings", details::settings_tab),
+    ("details_dm", details::dm),
+    ("edit_topic", details::edit_topic),
+    ("archive_confirm", details::archive_confirm),
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
@@ -238,6 +245,11 @@ const WHOLE_WINDOW: &[&str] = &[
     "autocomplete_emoji",
     "autocomplete_channels",
     "autocomplete_commands",
+    "details_about",
+    "details_settings",
+    "details_dm",
+    "edit_topic",
+    "archive_confirm",
 ];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {

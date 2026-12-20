@@ -2,7 +2,7 @@
 
 use super::{Pane, State, emoji_picker, pane_info, saving};
 use rune::{Key, KeyEvent, Mods, Tx};
-use slack_core::{ActivityFilter, RailKey, Settings, ViewKind};
+use slack_core::{ActivityFilter, DetailsTab, RailKey, Settings, ViewKind};
 
 impl State {
     /// A key while a message has the focus. Keys that do not apply do nothing.
@@ -157,6 +157,8 @@ pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return false;
         }
         s.open_status_modal(tx);
+    } else if ev.is_command('i') && m.shift {
+        s.open_details(DetailsTab::About);
     } else if ev.is_command('l') && m.shift {
         if s.modal_open() {
             return false;

@@ -9,6 +9,7 @@ mod channel_browser;
 mod channel_header;
 mod clickable;
 mod composer;
+mod details;
 mod edit_flow;
 mod emoji_picker;
 mod ephemeral;

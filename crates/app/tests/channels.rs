@@ -219,9 +219,12 @@ fn leave_from_header_menu() {
     wait(&mut rt, "open", |s| {
         s.view_state().selected.as_deref() == Some(ANNOUNCEMENTS)
     });
+    // The header name opens the details, whose About tab has Leave channel.
     rt.click("header-name");
-    rt.frame(1.0 / 60.0);
-    rt.click("header-menu-leave");
+    wait(&mut rt, "the details", |s| {
+        s.view_state().details.as_ref().is_some_and(|d| d.can_leave)
+    });
+    rt.click("details-leave");
     assert_eq!(
         count(
             &rt,

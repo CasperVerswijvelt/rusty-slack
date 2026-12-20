@@ -68,7 +68,16 @@ impl State {
     /// Otherwise closes the menu and picker, drops the composer focus and returns the pane that
     /// had it, to give it back on close.
     pub(super) fn begin_modal(&mut self) -> Option<Pane> {
-        if self.shows_signin() || self.modal_open() {
+        self.begin_modal_unless(self.modal_open())
+    }
+
+    /// As [`State::begin_modal`], but the details modal may be open: the edit forms stack on it.
+    pub(super) fn begin_stacked_modal(&mut self) -> Option<Pane> {
+        self.begin_modal_unless(self.stacked_modal_open())
+    }
+
+    fn begin_modal_unless(&mut self, blocked: bool) -> Option<Pane> {
+        if self.shows_signin() || blocked {
             return None;
         }
         self.menu = None;

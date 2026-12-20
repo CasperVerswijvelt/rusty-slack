@@ -74,6 +74,7 @@ impl State {
         self.track_browser();
         self.track_bookmark_add();
         self.track_create();
+        self.track_details();
         self.report_read();
         self.load_older_if_needed();
         self.search_view_taken();

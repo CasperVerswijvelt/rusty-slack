@@ -63,6 +63,16 @@ pub struct AppRow {
 
 pub use crate::notify_prefs::ChannelBell;
 
+/// The other person of a direct message, for the modal's header and About.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DmPeer {
+    pub user: String,
+    pub avatar: Option<MediaKey>,
+    pub presence: Option<crate::Presence>,
+    /// "10:42 local time"; empty while the zone is unknown.
+    pub local_time_label: String,
+}
+
 /// The open details modal.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DetailsView {
@@ -91,6 +101,8 @@ pub struct DetailsView {
     pub can_leave: bool,
     pub can_edit_topic: bool,
     pub notify: ChannelBell,
+    /// A one-to-one DM's other person; `None` for a channel and a group DM.
+    pub peer: Option<DmPeer>,
     /// A line to show in the modal: the rename refusal, or a failed load.
     pub error: Option<String>,
 }
@@ -338,6 +350,22 @@ impl Model {
                 Some((name, date_label(at, tz)?))
             })
             .filter(|_| !is_dm);
+        let peer = conv
+            .dm_peer
+            .as_deref()
+            .filter(|_| conv.kind == ConversationKind::Im)
+            .map(|id| {
+                let now = crate::saved::now_secs();
+                let p = crate::profile::build(id, self.users.get(id), now, tz, |n| {
+                    self.emoji.resolve(n)
+                });
+                DmPeer {
+                    user: id.to_string(),
+                    avatar: p.avatar,
+                    presence: self.presence.get(id).copied(),
+                    local_time_label: p.local_time_label,
+                }
+            });
         Some(DetailsView {
             conversation: o.conversation.clone(),
             tab: o.tab,
@@ -358,6 +386,7 @@ impl Model {
             can_leave: rights.leave,
             can_edit_topic: rights.edit_topic,
             notify: self.bell(&o.conversation, crate::saved::now_secs(), tz),
+            peer,
             error: o.error.clone(),
         })
     }

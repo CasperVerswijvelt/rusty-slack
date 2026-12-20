@@ -112,6 +112,10 @@ pub struct WsUi {
     pub(super) forward: Option<forward::Forward>,
     /// The channel whose pinned list popover is open.
     pub(super) pins_open: Option<String>,
+    /// The details modal's leave or archive confirm, while one is asked.
+    pub(super) details_confirm: Option<details::Confirm>,
+    /// The rename form waits for core's answer: the title it was sent against.
+    pub(super) rename_wait: Option<String>,
     /// The add-bookmark form waits for core's answer: the `bookmark_add.seq` it was sent after.
     pub(super) bookmark_wait: Option<u64>,
 }
@@ -166,6 +170,8 @@ impl WsUi {
             profile_anchor_rect: None,
             forward: None,
             pins_open: None,
+            details_confirm: None,
+            rename_wait: None,
             bookmark_wait: None,
         }
     }

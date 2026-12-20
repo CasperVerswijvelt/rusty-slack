@@ -299,6 +299,12 @@ async fn archive_rules_general_dm_archived_nonmember_admin() {
     assert!(d.is_dm && !d.can_archive && !d.can_rename && !d.can_leave && !d.can_edit_topic);
     assert_eq!(r.s.info_calls.load(Ordering::SeqCst), 0);
     assert!(r.s.perm_calls.lock().unwrap().is_empty());
+    // Its person comes with the local time of their zone.
+    let peer = d.peer.as_ref().expect("a DM has a peer");
+    assert_eq!(peer.user, "U1");
+    assert!(peer.local_time_label.ends_with(" local time"));
+    let v = facts(Shared::plain(), "C3").await;
+    assert!(details(&v).peer.is_none());
     // Slack says no: no.
     let s = Shared::plain();
     *s.allowed.lock().unwrap() = Some(vec![]);

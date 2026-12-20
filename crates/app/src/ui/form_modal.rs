@@ -53,6 +53,12 @@ pub(super) struct Spec {
     /// An optional second field under the first: its label and placeholder. It may stay blank;
     /// submit reads it with [`State::form_second`].
     pub second: Option<(String, String)>,
+    /// A line of help under the field.
+    pub hint: Option<String>,
+    /// A blank field may be submitted (clearing a topic).
+    pub allow_empty: bool,
+    /// The primary button waits for the text to differ from `initial`.
+    pub require_change: bool,
 }
 
 /// What submit does: gets the trimmed text and the toggle.
@@ -73,14 +79,17 @@ pub(super) struct Form {
 
 impl Form {
     fn can_submit(&self) -> bool {
-        !self.busy && !self.field.text.trim().is_empty()
+        let text = self.field.text.trim();
+        !self.busy
+            && (self.spec.allow_empty || !text.is_empty())
+            && (!self.spec.require_change || text != self.spec.initial.trim())
     }
 }
 
 impl State {
     /// Opens a form with its field focused. Nothing opens over another modal.
     pub(super) fn open_form(&mut self, spec: Spec, submit: Submit, tx: &mut Tx) {
-        let Some(from) = self.begin_modal() else {
+        let Some(from) = self.begin_stacked_modal() else {
             return;
         };
         let mut field = TextEdit::new(spec.initial.clone());
@@ -226,6 +235,15 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let mut body = col().w_full().gap(z(6.0)).child(label).child(boxed);
     if let (Some((label, placeholder)), Some(e)) = (&f.spec.second, &f.field2) {
         body = body.child(second_field(label, placeholder, e, t));
+    }
+    if let Some(hint) = &f.spec.hint {
+        body = body.child(
+            text(hint.clone())
+                .key("form-hint")
+                .font(TextStyle::new(SECONDARY_FONT + z(1.0), 400.0))
+                .color(t.text_secondary)
+                .wrap(),
+        );
     }
     if let Some(err) = &f.error {
         body = body.child(

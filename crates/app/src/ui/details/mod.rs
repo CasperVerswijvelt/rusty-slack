@@ -1,0 +1,400 @@
+//! The conversation details modal (slack-ui.md "Conversation details modal (channel)"): Cmd+Shift+I
+//! or the header name opens it on About; Settings holds rename, the notification level, leave and
+//! archive. Core owns what is open (`ViewState.details`), what each control is allowed
+//! (`can_*`) and every refusal; this draws it and sends the commands. Members and Integrations
+//! come with T9b: their tabs show disabled until then. It shows at once and fades out over
+//! `Motion::SHORT`, like every modal; tab bodies swap through `switcher::fade_through`.
+
+mod about;
+mod confirm;
+mod settings;
+
+pub(super) use confirm::{Confirm, confirm};
+
+use super::{
+    Pane, State, avatar, clickable::clickable, icons, switcher, switcher::appear_now, theme::*,
+};
+use rune::{El, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
+use slack_core::{Command, DetailsTab, DetailsView, initial};
+
+/// Pixels at 100% (slack-ui.md "Conversation details modal"): measured in real points, so not
+/// scaled by `z`.
+const W: f32 = 580.0;
+const RADIUS: f32 = 8.0;
+const INSET: f32 = 28.0;
+const HEADER_H: f32 = 130.0;
+const DM_HEADER_H: f32 = 188.0;
+const MAX_H: f32 = 765.0;
+const WINDOW_GAP: f32 = 136.0;
+const TITLE_FONT: f32 = 22.0;
+const TITLE_LINE: f32 = 30.0;
+const CLOSE: f32 = 36.0;
+const BUTTON_H: f32 = 28.0;
+const TAB_FONT: f32 = 15.0;
+const TAB_H: f32 = 32.0;
+const DM_AVATAR: f32 = 72.0;
+const DM_AVATAR_RADIUS: f32 = 12.0;
+const DM_NAME_GAP: f32 = 16.0;
+pub(super) const TEXT_FONT: f32 = 15.0;
+pub(super) const TEXT_LINE: f32 = 22.0;
+pub(super) const SMALL_FONT: f32 = 13.0;
+pub(super) const SMALL_LINE: f32 = 18.0;
+pub(super) const CARD_RADIUS: f32 = 12.0;
+
+impl State {
+    /// Cmd+Shift+I and the header name: opens the open conversation's details on `tab`.
+    /// Nothing opens over another modal.
+    pub(super) fn open_details(&mut self, tab: DetailsTab) {
+        let Some(conversation) = self.view.selected.clone() else {
+            return;
+        };
+        if self.begin_modal().is_some() {
+            self.command(Command::OpenDetails { conversation, tab });
+        }
+    }
+
+    pub(super) fn close_details(&mut self) {
+        if self.view.details.is_none() {
+            return;
+        }
+        self.details_confirm = None;
+        self.command(Command::CloseDetails);
+        self.focus_composer(Pane::Channel);
+    }
+
+    /// Follows core's details: a confirm or a rename wait ends with the modal, a rename wait
+    /// ends with the new name (closing the form) or shows core's refusal under the field.
+    pub(super) fn track_details(&mut self) {
+        let Some(d) = self.view.details.clone() else {
+            self.details_confirm = None;
+            if self.rename_wait.take().is_some() {
+                self.close_form();
+            }
+            return;
+        };
+        if self.form.is_none() {
+            self.rename_wait = None;
+        }
+        let Some(title) = self.rename_wait.clone() else {
+            return;
+        };
+        if d.title != title {
+            self.rename_wait = None;
+            self.close_form();
+        } else if d.error.is_some() {
+            self.set_form_error(d.error);
+        }
+    }
+}
+
+/// The modal and its scrim, while core has details open.
+pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
+    let d = s.view.details.as_ref()?;
+    let header = if d.is_dm {
+        dm_header(s, d, t)
+    } else {
+        header(s, d, t)
+    };
+    let tabs = tabs(d, t);
+    let content = match d.tab {
+        DetailsTab::About => about::body(s, d, t),
+        DetailsTab::Settings => settings::body(s, d, t),
+        DetailsTab::Members | DetailsTab::Integrations => soon(t),
+    };
+    let content = match (&d.error, d.loaded) {
+        (Some(e), false) => col()
+            .w_full()
+            .gap(12.0)
+            .child(load_error(d, e, t))
+            .child(content),
+        _ => content,
+    };
+    let key = format!("details-body-{}", tab_key(d.tab));
+    let body = col()
+        .key("details-body")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
+        .child(
+            switcher::fade_through(key, content)
+                .w_full()
+                .px(INSET)
+                .pt(16.0)
+                .pb(INSET),
+        );
+    let surface = col()
+        .key("details-modal")
+        .role("dialog")
+        .label(d.title.clone())
+        .w(W)
+        .h((window_h - WINDOW_GAP).min(MAX_H))
+        .radius(RADIUS)
+        .fill(t.pane_bg)
+        .border(z(0.8), t.popup_ring)
+        .shadow(18.0, 48.0, t.modal_shadow)
+        .child(header)
+        .child(tabs)
+        .child(el().w_full().h(1.0).fill(t.divider))
+        .child(body)
+        // Esc and a press outside close it.
+        .modal(true, |s: &mut State| s.close_details());
+    let layer = col()
+        .key("details-scrim")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .center()
+        .fill(t.scrim)
+        .child(surface);
+    Some(appear_now(layer))
+}
+
+fn tab_key(tab: DetailsTab) -> &'static str {
+    match tab {
+        DetailsTab::About => "about",
+        DetailsTab::Members => "members",
+        DetailsTab::Integrations => "integrations",
+        DetailsTab::Settings => "settings",
+    }
+}
+
+fn close_button(t: &Theme) -> El {
+    clickable(
+        row()
+            .key("details-close")
+            .role("button")
+            .label("Close")
+            .size(CLOSE, CLOSE)
+            .radius(MODAL_BUTTON_RADIUS)
+            .center()
+            .child(icon(&icons::CLOSE, 14.0).color(t.toolbar_glyph)),
+        t.hover_pane,
+        Some(|s: &mut State| s.close_details()),
+    )
+}
+
+/// A channel's header: `#name` or a lock and the name, the close button, and the buttons row.
+fn header(s: &State, d: &DetailsView, t: &Theme) -> El {
+    let title = text(d.title.clone())
+        .key("details-title")
+        .font(TextStyle::new(TITLE_FONT, 900.0).lh(TITLE_LINE))
+        .color(t.text_strong);
+    let name = row()
+        .w_full()
+        .h(CLOSE)
+        .center_y()
+        .gap(6.0)
+        .children(
+            d.is_private
+                .then(|| icon(&icons::LOCK, 20.0).color(t.text_strong)),
+        )
+        .child(title)
+        .child(spacer())
+        .child(close_button(t));
+    let conversation = d.conversation.clone();
+    let star = s
+        .view
+        .sections
+        .iter()
+        .flat_map(|x| &x.rows)
+        .find(|r| r.id == d.conversation)
+        .map(|r| {
+            let starred = r.starred;
+            let action = s.view.sections_editable.then_some({
+                move |s: &mut State| {
+                    s.command(Command::SetStarred {
+                        channel: conversation.clone(),
+                        starred: !starred,
+                    })
+                }
+            });
+            pill(
+                "details-star",
+                if starred { "Starred" } else { "Star" },
+                Some(&icons::STAR),
+                action,
+                t,
+            )
+        });
+    // The bell opens its menu with T11a.
+    let bell = pill(
+        "details-bell",
+        d.notify.level.bell_label(),
+        Some(&icons::BELL),
+        None::<fn(&mut State)>,
+        t,
+    );
+    col()
+        .w_full()
+        .h(HEADER_H - TAB_H - 8.0)
+        .px(INSET)
+        .pt(20.0)
+        .gap(12.0)
+        .child(name)
+        .child(row().w_full().gap(8.0).children(star).child(bell))
+}
+
+/// A direct message's header: the person's picture and name.
+fn dm_header(s: &State, d: &DetailsView, t: &Theme) -> El {
+    let key = d.peer.as_ref().and_then(|p| p.avatar.clone());
+    let tile = avatar::tile(
+        s,
+        key.as_ref(),
+        initial(&d.title),
+        DM_AVATAR,
+        DM_AVATAR_RADIUS,
+        28.0,
+        (t.badge_text, t.badge_bg),
+    );
+    let presence = d.peer.as_ref().and_then(|p| p.presence);
+    let dot = avatar::Dot {
+        size: 14.0,
+        ring: 2.0,
+        ring_color: t.pane_bg,
+        away_ink: t.text_secondary,
+    };
+    let tile = avatar::with_presence("details", tile, DM_AVATAR, presence, dot, t);
+    row()
+        .w_full()
+        .h(DM_HEADER_H - TAB_H - 8.0)
+        .px(INSET)
+        .pt(INSET)
+        .gap(DM_NAME_GAP)
+        .child(tile)
+        .child(
+            text(d.title.clone())
+                .key("details-title")
+                .font(TextStyle::new(TITLE_FONT, 900.0).lh(TITLE_LINE))
+                .color(t.text_strong)
+                .mt(DM_AVATAR / 2.0 - TITLE_LINE / 2.0),
+        )
+        .child(spacer())
+        .child(close_button(t).mt(-INSET + 20.0))
+}
+
+/// A small outlined button (13 bold, 28 tall); with no action it renders disabled.
+fn pill<M>(
+    key: &str,
+    label: &str,
+    glyph: Option<&'static rune::Icon>,
+    action: Option<impl rune::IntoPressHandler<M>>,
+    t: &Theme,
+) -> El {
+    clickable(
+        row()
+            .key(key.to_string())
+            .role("button")
+            .label(label.to_string())
+            .h(BUTTON_H)
+            .px(10.0)
+            .gap(6.0)
+            .radius(4.0)
+            .border(z(0.8), t.composer_border)
+            .center_y()
+            .children(glyph.map(|g| icon(g, 14.0).color(t.text_strong)))
+            .child(
+                text(label.to_string())
+                    .font(TextStyle::new(SMALL_FONT, 700.0))
+                    .color(t.text_strong),
+            ),
+        t.hover_pane,
+        action,
+    )
+}
+
+/// The tab row. Members and Integrations are disabled until T9b; a DM has no Settings.
+fn tabs(d: &DetailsView, t: &Theme) -> El {
+    let mut all = vec![
+        (DetailsTab::About, "About".to_string()),
+        (
+            DetailsTab::Members,
+            if d.is_dm {
+                "Members".to_string()
+            } else {
+                format!("Members {}", d.member_count)
+            },
+        ),
+        (DetailsTab::Integrations, "Integrations".to_string()),
+    ];
+    if !d.is_dm {
+        all.push((DetailsTab::Settings, "Settings".to_string()));
+    }
+    row()
+        .w_full()
+        .h(TAB_H + 8.0)
+        .px(INSET)
+        .gap(24.0)
+        .children(all.into_iter().map(|(tab, label)| {
+            let active = tab == d.tab;
+            let live = matches!(tab, DetailsTab::About | DetailsTab::Settings);
+            let underline = el().w_full().h(3.0).radius(1.5).fill(if active {
+                t.accent_blue
+            } else {
+                rune::Color::TRANSPARENT
+            });
+            clickable(
+                col()
+                    .key(format!("details-tab-{}", tab_key(tab)))
+                    .role("tab")
+                    .label(label.clone())
+                    .h(TAB_H + 8.0)
+                    .justify_end()
+                    .child(
+                        text(label)
+                            .font(TextStyle::new(TAB_FONT, if active { 700.0 } else { 400.0 }))
+                            .color(if active {
+                                t.text_strong
+                            } else {
+                                t.text_secondary
+                            })
+                            .pb(8.0),
+                    )
+                    .child(underline),
+                rune::Color::TRANSPARENT,
+                live.then_some(move |s: &mut State| s.command(Command::SetDetailsTab(tab))),
+            )
+        }))
+}
+
+/// A tab whose body is not built yet.
+fn soon(t: &Theme) -> El {
+    text("Not available yet.")
+        .font(TextStyle::new(TEXT_FONT, 400.0).lh(TEXT_LINE))
+        .color(t.text_secondary)
+}
+
+/// A load that failed: core's line and a way to ask again.
+fn load_error(d: &DetailsView, error: &str, t: &Theme) -> El {
+    let (conversation, tab) = (d.conversation.clone(), d.tab);
+    row()
+        .key("details-error")
+        .w_full()
+        .gap(8.0)
+        .child(
+            text(error.to_string())
+                .font(TextStyle::new(SMALL_FONT, 400.0).lh(SMALL_LINE))
+                .color(t.danger)
+                .wrap(),
+        )
+        .child(clickable(
+            row()
+                .key("details-retry")
+                .role("button")
+                .child(link("Try again", t)),
+            rune::Color::TRANSPARENT,
+            Some(move |s: &mut State| {
+                s.command(Command::OpenDetails {
+                    conversation: conversation.clone(),
+                    tab,
+                })
+            }),
+        ))
+}
+
+/// A blue 13 bold word (Edit, Try again).
+pub(super) fn link(label: &str, t: &Theme) -> El {
+    text(label.to_string())
+        .font(TextStyle::new(SMALL_FONT, 700.0).lh(SMALL_LINE))
+        .color(t.accent_blue)
+}

@@ -578,6 +578,13 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 8 · T10b `/dnd` runs through the same snooze and resume as the menu (shown at once, put back on a refusal) and keeps its error as an ephemeral row; the menu commands toast instead · alt: toasts for both · cost: none.
 - Phase 8 · T10b The minute tick also publishes when Do Not Disturb starts or ends, so the zzz badge follows the schedule without an event · alt: wait for the next publish · cost: one check a minute.
 - Phase 8 · T10b Demo: the schedule is Weekdays, 22:00 to 08:00, saved with `dnd_enabled` off, so demo notifications (the `demo_live` test) and the first view snap (the zzz badge, T11a) do not depend on the day and hour; no snooze at start; snooze, resume and schedule writes are served in memory · alt: the schedule on (badge and silence on demo nights and weekends) · cost: one pref.
+- Phase 8 · T9a Members and Integrations tabs show disabled until T9b (their body would say nothing true yet) · alt: enabled tabs with a placeholder body · cost: two tab actions.
+- Phase 8 · T9a Settings has no Message history or permission sections, only Channel name, Notifications, Leave and Archive, and no Change to a private channel (out of scope) · alt: drawn disabled · cost: rows.
+- Phase 8 · T9a The details header buttons are Star (working) and the bell (disabled until T11a); no Huddle or Call button · alt: none · cost: none.
+- Phase 8 · T9a Notifications radios are All new posts, Just mentions and Mute and hide; Mute toggles, a level click on a muted channel unmutes first; `Level::Nothing` without mute checks no row · alt: a fourth row · cost: one row.
+- Phase 8 · T9a A DM's About shows only the person's local time (no View full profile, no Add people row, no topic) and core's `DetailsView.peer` carries its avatar, presence and local time · alt: build the rows when the picker exists (T9b) · cost: two rows.
+- Phase 8 · T9a Edit dialogs reuse `form_modal` (new `hint`, `allow_empty`, `require_change`) stacked on the details; Cmd+Shift+I and the header name replace the old header menu, whose Leave moved into About and Settings · alt: a separate dialog module · cost: a file.
+- Phase 8 · T9a The rename form closes when the title changes and shows core's refusal under the field; the details modal is 580 wide at a fixed height (window less 136, up to 765) with a scrolling body · alt: height from content · cost: a measure pass.
 
 ## Phase 7 live check
 
