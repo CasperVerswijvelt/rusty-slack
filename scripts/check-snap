@@ -26,6 +26,8 @@ DOC_VALUES = [
     ("avatar size", r"\| Avatar \| (\d+(?:\.\d+)?) x"),
     ("message row, with header", r"avatar top to next avatar top\) = [\d.+ ]+= (\d+(?:\.\d+)?)"),
     ("message row, continuation", r"row pitch (\d+(?:\.\d+)?) for a one-line message"),
+    ("format strip, height", r"\| Formatting strip \(top row\) \| (\d+(?:\.\d+)?) tall"),
+    ("format strip, icon pitch", r"\| Formatting strip \(top row\) \|[^|]*?pitch (\d+(?:\.\d+)?)"),
 ]
 # Read from the same doc, used only to place the scan columns.
 DOC_INPUTS = {
@@ -33,8 +35,13 @@ DOC_INPUTS = {
     "gap": r"\| Avatar to text gap \| (\d+(?:\.\d+)?)",
     # The composer under the list: the scan of message rows stops above it.
     "composer_h": r"\| Box \| x [\d.]+ to [\d.]+ \([\d.]+ wide\), y [\d.]+ to [\d.]+ \((\d+(?:\.\d+)?) tall\)",
+    "strip_h": r"\| Formatting strip \(top row\) \| (\d+(?:\.\d+)?) tall",
+    "composer_margin_x": r"\| Margins \| (\d+(?:\.\d+)?) from the pane's left edge",
     "composer_margin": r"(\d+(?:\.\d+)?) above the card bottom",
+    "composer_border": r"radius about [\d.]+, (\d+(?:\.\d+)?) border",
 }
+# The strip's icon groups, "Groups 5, 3, 4" in the same row of the doc.
+STRIP_GROUPS = r"\| Formatting strip \(top row\) \|[^|]*?Groups (\d+), (\d+), (\d+)"
 
 
 def read_png(path):
@@ -107,7 +114,7 @@ def near(a, b, tol=6):
     return all(abs(p - q) <= tol for p, q in zip(a, b))
 
 
-def measure(path, scale, zoom, inp):
+def measure(path, scale, zoom, inp, doc):
     s = Snap(path, scale)
     wpt, hpt = s.w / scale, s.h / scale
     step = 1 / scale
@@ -141,28 +148,72 @@ def measure(path, scale, zoom, inp):
     assert len(runs) >= 3, "found %d avatars" % len(runs)
     # Header row: the smallest avatar top to avatar top pitch is a one-line message.
     header = min(b[0] - a[0] for a, b in zip(runs, runs[1:]))
-    # Continuation row: the commonest line pitch between header-row pitch and wrapped lines.
+    # The composer box: its border is one colour along the top and the bottom edge (accent when
+    # focused, grey otherwise, either theme). From the window bottom up, the first row that is
+    # not the pane colour is the bottom edge; the same colour one box height higher is the top.
+    box_x = pane_x + 200
+    box_h = inp["composer_h"] * zoom
+    below = [(r[0], r[1]) for r in s.runs_down(box_x, lambda p, yy: not near(p, pane, 2))]
+    bottom_end = below[-1][0] + below[-1][1]
+    bottom_top = bottom_end - 0.5
+    border = s.px(box_x, bottom_top + 0.25)
+    edges = s.runs_down(box_x, lambda p, yy: near(p, border, 2))
+    tops_ = [r[0] for r in edges if 0.8 * box_h < bottom_top - r[0] < 1.6 * box_h]
+    assert tops_, "no composer top edge found"
+    box_top = tops_[-1]  # the nearest candidate: a link in the list can share the colour
+    border_w = next(h for t0, h in edges if t0 == box_top)
+    list_bottom = int(box_top * scale)
+    runs = [r for r in runs if r[0] + r[1] < box_top]
+    # Continuation row: lines of the last author's block, below its header (a message by someone
+    # else can carry a "Saved for later" line, a code pill or reactions that move line tops).
+    # The pitch is the span over the count, so one line whose first ink is a glyph higher or
+    # lower does not move it.
     text_x = avatar_left + (29 + inp["gap"]) * zoom + 1
+    # Ink is a clear difference from the row background, so a tinted pill (code, mention) does
+    # not start its line early.
     ink = lambda yy: any(
-        not near(s.px(text_x + dx, yy), s.px(gutter_x, yy), 2) for dx in range(0, 300, 2)
+        not near(s.px(text_x + dx, yy), s.px(gutter_x, yy), 70) for dx in range(0, 300, 2)
     )
+    last_avatar = runs[-1][0]
     tops, inside = [], False
-    # The reference composer is one line; the rich composer adds a formatting toolbar above it.
-    toolbar_h = 40
-    list_bottom = s.h - int((inp["composer_h"] + inp["composer_margin"] + 2 + toolbar_h) * zoom * scale)
-    for k in range(int(100 * scale), list_bottom):
+    for k in range(int((last_avatar - 3) * scale), list_bottom):
         on = ink(k / scale)
         if on and not inside:
             tops.append(k / scale)
         inside = on
-    pitches = {}
-    for a, b in zip(tops, tops[1:]):
-        if 25 < b - a < 45:
-            pitches[round((b - a) * 2) / 2] = pitches.get(round((b - a) * 2) / 2, 0) + 1
-    assert pitches, "no continuation rows found"
-    # Pitches land in neighbouring half-pixel buckets, so a bucket counts its neighbours too.
-    near_count = lambda k: sum(v for kk, v in pitches.items() if abs(kk - k) <= 0.5)
-    cont = max(pitches, key=lambda k: (near_count(k), pitches[k], -k))  # a tie goes to the plain row, not one with a pill or code
+    lines = tops[1:]  # the first is the author's name line
+    assert len(lines) >= 5, "found %d continuation lines" % len(lines)
+    cont = (lines[-1] - lines[0]) / (len(lines) - 1)
+    # Format strip: the icons sit on the strip's centre line, and the strip starts inside the
+    # border. The dark strip has the same fill as the input area, so it has no edge to measure.
+    strip_band = (box_top + border_w + 1, box_top + inp["strip_h"] * zoom - 1)
+    strip_bg = s.px(box_x, strip_band[0] + 1)
+    left = pane_x + inp["composer_margin_x"] * zoom + 4  # inside the box's rounded corner
+    clusters, cur = [], None  # ink columns, glyphs merged across gaps under 5
+    for k in range(int(left * scale), int((wpt - 100) * scale)):
+        x = k / scale
+        ys = [
+            yy / scale
+            for yy in range(int(strip_band[0] * scale), int(strip_band[1] * scale))
+            if not near(s.px(x, yy / scale), strip_bg, 45)
+        ]
+        if ys and cur and x - cur[1] < 5:
+            cur[1], cur[2], cur[3] = x, min(cur[2], min(ys)), max(cur[3], max(ys))
+        elif ys:
+            cur = [x, x, min(ys), max(ys)]
+            clusters.append(cur)
+    # A separator is thin, the chevron after the paragraph icon is low: neither is an icon.
+    icons = [c for c in clusters if c[1] - c[0] >= 8 and c[3] - c[2] >= 8]
+    sizes = [int(n) for n in re.search(STRIP_GROUPS, doc).groups()]
+    assert len(icons) == sum(sizes), "found %d format strip icons" % len(icons)
+    spans, i = [], 0
+    for n in sizes:
+        g = [(c[0] + c[1]) / 2 for c in icons[i : i + n]]
+        spans.append((g[-1] - g[0], n - 1))
+        i += n
+    strip_pitch = sum(a for a, _ in spans) / sum(b for _, b in spans)
+    centre = sum((c[2] + c[3]) / 2 for c in icons) / len(icons)
+    strip_h = 2 * (centre - box_top - border_w / 2)
     return {
         "rail width": rail_w,
         "sidebar width": sidebar_w,
@@ -170,6 +221,8 @@ def measure(path, scale, zoom, inp):
         "avatar size": max(h for _, h in runs),
         "message row, with header": header,
         "message row, continuation": cont,
+        "format strip, height": strip_h,
+        "format strip, icon pitch": strip_pitch,
     }
 
 
@@ -191,7 +244,7 @@ def main(paths):
     for path in paths:
         print(path)
         # `scripts/run --demo --snap` renders at scale 2.
-        got = measure(path, 2, zoom, inp)
+        got = measure(path, 2, zoom, inp, doc)
         for name, _ in DOC_VALUES:
             tol = PLATFORM_TOLERANCE.get(sys.platform, {}).get(name, TOLERANCE)
             ok = abs(got[name] - expected[name]) <= tol

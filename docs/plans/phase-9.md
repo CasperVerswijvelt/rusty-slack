@@ -39,7 +39,7 @@ Wave 1 in parallel: T1 (WC), T4 (W). Then W runs T3a, T3b, T2, T6, T7, T9a, T9b;
 
 ## Tasks
 
-- [ ] T0 CI run 50609964236 on 0a50a9b green on all three OSes (orchestrator checks; on failure a fix task goes first in W).
+- [x] T0 CI run 50609964236 on 0a50a9b green on all three OSes (orchestrator checks; on failure a fix task goes first in W).
 
 - [ ] T1 (WC) Core sync data fixes. Model: opus.
   - #47 `crates/core/src/sync/scheduled.rs`: the scheduled-thread prune (around lines 115-120 vs 164-167) runs under the same model lock as the read it depends on, so a schedule landing between them keeps its thread. Test `scheduled_thread_survives_prune_race` (core tests): a schedule recorded between the list read and the prune keeps its `thread_ts` and posts as a reply.
@@ -70,7 +70,7 @@ Wave 1 in parallel: T1 (WC), T4 (W). Then W runs T3a, T3b, T2, T6, T7, T9a, T9b;
 
 - [x] T4 (W) Flaky #49 `crates/app/tests/media.rs avatar_requests_media_once`. Model: sonnet. Find the cause (suspected: `crates/app/src/ui/media.rs` refresh drops a pending ask when the generation moved), fix it in code, not by retry or longer waits. Acceptance: a deterministic test that reproduces the drop (forces the generation move) fails before and passes after; the original test passes 50 runs in a row under load (`cargo test -p rusty-slack --test media -- --test-threads=1` loop is fine, through heavy-slot).
 
-- [ ] T2 (W) Snap check covers the toolbar. Model: sonnet. `scripts/check-snap`, `docs/reference/slack-ui.md`, `docs/platforms.md`.
+- [x] T2 (W) Snap check covers the toolbar. Model: sonnet. `scripts/check-snap`, `docs/reference/slack-ui.md`, `docs/platforms.md`.
   - Replace the hardcoded `toolbar_h = 40` skip: locate the composer box (its border or fill colour per theme), take `list_bottom` from the detected composer top, and measure the format strip: strip height (31 x zoom) and icon pitch (25 x zoom, between ink centres, skipping the separator and chevron gaps) within tolerance, both themes.
   - Write any value the check needs and the doc lacks into `docs/reference/slack-ui.md` with units and axis.
   - Tolerance: the existing 1.0 px and `PLATFORM_TOLERANCE`.
