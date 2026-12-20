@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use slack_api::{Release, Releases};
 use tokio::sync::Notify;
@@ -12,6 +12,24 @@ use url::Url;
 
 const RELEASE_URL_PREFIX: &str = "https://github.com/";
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+/// How often the checker looks at the wall clock. A sleeping Mac stops tokio's clock, so the
+/// due time is judged by `SystemTime`.
+const POLL: Duration = Duration::from_secs(10 * 60);
+const RETRY: Duration = Duration::from_secs(30 * 60);
+
+/// When the checker looks: a check is due `every` after the last good one, or `retry` after a
+/// failed one; the wall clock is read every `poll`.
+#[derive(Clone, Copy)]
+#[doc(hidden)]
+pub struct Timing {
+    pub every: Duration,
+    pub poll: Duration,
+    pub retry: Duration,
+}
+
+/// The wall clock, injectable.
+#[doc(hidden)]
+pub type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
 
 /// A newer release the user can look at.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +72,7 @@ pub fn newer(current: &str, tag: &str) -> bool {
 struct Shared {
     latest: Option<UpdateNotice>,
     dismissed: HashSet<String>,
+    on_change: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// Checks at launch and then daily on its own thread.
@@ -76,13 +95,54 @@ impl UpdateChecker {
         )
     }
 
-    /// Checks now and then every 24 h.
+    /// Checks now and then every 24 h of wall-clock time.
     pub fn start(current: &str, fetch: Fetch) -> Self {
-        Self::start_every(current, fetch, DAY)
+        let timing = Timing {
+            every: DAY,
+            poll: POLL,
+            retry: RETRY,
+        };
+        Self::start_timed(current, fetch, timing, Arc::new(SystemTime::now))
+    }
+
+    /// A notice that never changes and needs no network (the demo).
+    pub fn fixed(notice: UpdateNotice) -> Self {
+        let shared = Shared {
+            latest: Some(notice),
+            ..Shared::default()
+        };
+        Self {
+            shared: Arc::new(Mutex::new(shared)),
+            stop: Arc::new(Notify::new()),
+        }
     }
 
     #[doc(hidden)]
     pub fn start_every(current: &str, fetch: Fetch, every: Duration) -> Self {
+        let timing = Timing {
+            every,
+            poll: every,
+            retry: every,
+        };
+        Self::start_timed(current, fetch, timing, Arc::new(SystemTime::now))
+    }
+
+    /// Calls `f` whenever a check changed the notice (from the checker's thread), and once now
+    /// when there is one already.
+    pub fn on_change(&self, f: impl Fn() + Send + Sync + 'static) {
+        let f: Arc<dyn Fn() + Send + Sync> = Arc::new(f);
+        let has = {
+            let mut g = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            g.on_change = Some(f.clone());
+            g.latest.is_some()
+        };
+        if has {
+            f();
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn start_timed(current: &str, fetch: Fetch, timing: Timing, now: Clock) -> Self {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let stop = Arc::new(Notify::new());
         let (s, n, current) = (shared.clone(), stop.clone(), current.to_owned());
@@ -96,14 +156,30 @@ impl UpdateChecker {
                     return;
                 };
                 rt.block_on(async move {
+                    let mut due = now();
                     loop {
-                        // A failed fetch keeps the last notice.
-                        if let Ok(release) = fetch().await {
-                            let notice = release.and_then(|r| notice_for(&current, &r));
-                            s.lock().unwrap_or_else(|e| e.into_inner()).latest = notice;
+                        if now() >= due {
+                            // A failed fetch keeps the last notice and retries sooner.
+                            let wait = match fetch().await {
+                                Ok(release) => {
+                                    let notice = release.and_then(|r| notice_for(&current, &r));
+                                    let wake = {
+                                        let mut g = s.lock().unwrap_or_else(|e| e.into_inner());
+                                        let changed = g.latest != notice;
+                                        g.latest = notice;
+                                        g.on_change.clone().filter(|_| changed)
+                                    };
+                                    if let Some(f) = wake {
+                                        f();
+                                    }
+                                    timing.every
+                                }
+                                Err(_) => timing.retry,
+                            };
+                            due = now() + wait;
                         }
                         tokio::select! {
-                            () = tokio::time::sleep(every) => {}
+                            () = tokio::time::sleep(timing.poll) => {}
                             () = n.notified() => return,
                         }
                     }

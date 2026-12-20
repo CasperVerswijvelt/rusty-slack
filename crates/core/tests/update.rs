@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use slack_api::Release;
-use slack_core::{Fetch, UpdateChecker, newer};
+use slack_core::{Fetch, Timing, UpdateChecker, newer};
 
 fn release(tag: &str, url: &str) -> Release {
     Release {
@@ -116,4 +116,80 @@ fn dismiss_hides_that_version_only() {
     ));
     assert!(wait_for(|| c.notice().is_some()));
     assert_eq!(c.notice().unwrap().version, "0.3.0");
+}
+
+#[test]
+fn checker_checks_when_wall_clock_day_has_passed() {
+    use std::time::SystemTime;
+    let slot = Arc::new(Mutex::new(Some(release("v0.2.0", URL))));
+    let calls = Arc::new(AtomicUsize::new(0));
+    // The wall clock jumps (the Mac slept) while the checker's own timer barely moved.
+    let skew = Arc::new(AtomicUsize::new(0));
+    let clock = {
+        let skew = skew.clone();
+        Arc::new(move || {
+            SystemTime::now() + Duration::from_secs(skew.load(Ordering::SeqCst) as u64)
+        })
+    };
+    let _c = UpdateChecker::start_timed(
+        "0.1.0",
+        fetch(slot, calls.clone()),
+        Timing {
+            every: Duration::from_secs(24 * 3600),
+            poll: Duration::from_millis(10),
+            retry: Duration::from_secs(1800),
+        },
+        clock,
+    );
+    assert!(wait_for(|| calls.load(Ordering::SeqCst) == 1));
+    std::thread::sleep(Duration::from_millis(80));
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    skew.store(25 * 3600, Ordering::SeqCst);
+    assert!(wait_for(|| calls.load(Ordering::SeqCst) >= 2));
+}
+
+#[test]
+fn failed_check_retries_within_the_hour() {
+    use std::time::SystemTime;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let c2 = calls.clone();
+    let failing: Fetch = Box::new(move || {
+        c2.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async { Err(slack_api::Error::Unsupported) })
+    });
+    let _c = UpdateChecker::start_timed(
+        "0.1.0",
+        failing,
+        Timing {
+            every: Duration::from_secs(24 * 3600),
+            poll: Duration::from_millis(10),
+            retry: Duration::from_millis(40),
+        },
+        Arc::new(SystemTime::now),
+    );
+    assert!(wait_for(|| calls.load(Ordering::SeqCst) >= 3));
+}
+
+#[test]
+fn on_change_fires_when_the_notice_arrives() {
+    let slot = Arc::new(Mutex::new(Some(release("v0.2.0", URL))));
+    let c = UpdateChecker::start("0.1.0", fetch(slot, Arc::default()));
+    let woke = Arc::new(AtomicUsize::new(0));
+    let w = woke.clone();
+    c.on_change(move || {
+        w.fetch_add(1, Ordering::SeqCst);
+    });
+    assert!(wait_for(|| c.notice().is_some()));
+    assert!(wait_for(|| woke.load(Ordering::SeqCst) >= 1));
+}
+
+#[test]
+fn fixed_notice_is_shown_without_a_fetch() {
+    let c = UpdateChecker::fixed(slack_core::UpdateNotice {
+        version: "0.2.0".into(),
+        url: URL.into(),
+    });
+    assert_eq!(c.notice().unwrap().version, "0.2.0");
+    c.dismiss("0.2.0");
+    assert!(c.notice().is_none());
 }

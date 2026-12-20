@@ -198,6 +198,8 @@ impl State {
 
     /// Starts the daily release check. Only the real app calls this, never `launch`.
     pub fn set_update_checker(&mut self, checker: UpdateChecker) {
+        // A notice arriving later redraws through the same wake-up as new data.
+        checker.on_change(self.wake());
         self.updates = Some(checker);
     }
 

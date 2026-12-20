@@ -41,6 +41,16 @@ fn main() {
         if let Some(id) = std::env::var("RUSTY_SLACK_DEMO_OPEN").ok().filter(|_| demo) {
             state.open_channel(&id);
         }
+        // Demo only: `RUSTY_SLACK_DEMO_UPDATE=<version>` shows the update notice, no network.
+        if let Some(version) = std::env::var("RUSTY_SLACK_DEMO_UPDATE")
+            .ok()
+            .filter(|_| demo)
+        {
+            state.set_update_checker(UpdateChecker::fixed(slack_core::UpdateNotice {
+                version,
+                url: "https://github.com/CasperVerswijvelt/rusty-slack/releases".into(),
+            }));
+        }
         state.set_notifier(notifier);
         if !demo && std::env::var_os("RUSTY_SLACK_NO_UPDATE_CHECK").is_none() {
             state.set_update_checker(UpdateChecker::github(env!("CARGO_PKG_VERSION")));

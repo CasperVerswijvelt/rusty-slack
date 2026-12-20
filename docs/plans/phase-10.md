@@ -68,7 +68,7 @@ Small fixes in code a task already touches are in scope. Unrelated or large find
 - Slack-style notice: a banner in the existing banner slot (`crates/app/src/ui/messages.rs` banner helper, which today takes one `fn(&mut State)` button; extend it to a link action plus a dismiss), lowest priority after offline, error and connecting, existing colour token (decide yourself): "A new version of Rusty Slack is available (vX.Y.Z)" with a "View release" link that opens the release page through `tx.open_url`, and a dismiss X (labelled for VoiceOver). Data comes only from the core notice.
 - Demo snap check: `RUSTY_SLACK_DEMO_UPDATE=0.2.0` (read in `main.rs` next to `RUSTY_SLACK_DEMO_OPEN`, demo only, builds a fixed notice without network) with `scripts/run --demo --snap <scratchpad>/update.png` shows it, light and dark.
 - No app logic tests (layout); core owns the tests.
-- [ ] done
+- [x] done
 
 ### T7 Accessibility: sections, focus and tab order. Sonnet. `crates/app`. After T6
 - Landmark roles so Rune's built-in F6 and Shift+F6 cycle (F6 follows tree order; inside a modal it does nothing): search in the top bar (`search`), rail (`navigation`, labelled "Workspaces"), sidebar (`navigation`, labelled "Channels and direct messages"), message pane (`main`), composer (`form`, "Message composer"), right sidebar or thread (`complementary`). Order matches Slack desktop's F6: top bar, rail, sidebar, messages, composer, right pane; if the tree order differs, use `landmark_entry` or note the order reached.

@@ -87,7 +87,12 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
                 t,
             ),
         )),
-        _ => None,
+        // Lowest priority: the notice only shows when nothing else needs the slot (D3).
+        _ => s
+            .updates
+            .as_ref()
+            .and_then(|u| u.notice())
+            .map(|n| ("banner-update", update_banner(&n.version, n.url, t))),
     };
     c = c.child(
         fade_through_slot(banner.map(|(id, b)| (id.to_string(), b)))
@@ -154,6 +159,49 @@ fn banner(
         t.hover_pane,
         Some(action),
     ))
+}
+
+/// The update notice: the text, a "View release" link and a dismiss X, in a neutral blue bar.
+fn update_banner(version: &str, url: String, t: &Theme) -> El {
+    let ink = t.sidebar_selected_text;
+    let version = version.to_owned();
+    let msg = format!("A new version of Rusty Slack is available (v{version}).");
+    let link = clickable(
+        row()
+            .key("banner-update-link")
+            .role("link")
+            .px(z(4.0))
+            .radius(z(4.0))
+            .child(
+                text("View release")
+                    .font(TextStyle::new(SECONDARY_FONT, 600.0))
+                    .color(ink),
+            ),
+        t.hover_accent,
+        Some(move |_: &mut State, tx: &mut Tx| {
+            let _ = tx.open_url(&url);
+        }),
+    );
+    let dismiss = clickable(
+        row()
+            .key("banner-update-dismiss")
+            .role("button")
+            .label("Dismiss update notice")
+            .size(z(20.0), z(20.0))
+            .radius(z(4.0))
+            .center()
+            .child(icon(&icons::CLOSE, z(10.0)).color(ink)),
+        t.hover_accent,
+        Some(move |s: &mut State| {
+            if let Some(u) = &s.updates {
+                u.dismiss(&version);
+            }
+        }),
+    );
+    banner("banner-update", &msg, t.accent_blue, ink, None, t)
+        .child(link)
+        .child(spacer())
+        .child(dismiss)
 }
 
 fn body(s: &State, v: &ViewState, t: &Theme) -> El {
