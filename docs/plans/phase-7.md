@@ -38,7 +38,7 @@ References: `docs/reference/slack-web-api.md` "## Phase 7: content features" (sh
 - [x] T9 core: pins and bookmarks
 - [x] T10 app: P, pinned list, bookmarks bar, add a link
 - [x] T11 core: forward, copy link, quick reactions
-- [ ] T12 app: forward modal (F), copy link, full hover toolbar
+- [x] T12 app: forward modal (F), copy link, full hover toolbar
 - [ ] T13 core: scheduled messages, Remind me custom time
 - [ ] T14a app: send-button menu and the date and time modal (schedule and Remind me Custom)
 - [ ] T14b app: Scheduled view, sidebar row, composer note
@@ -313,6 +313,9 @@ T6 critique round 2 (round 1 blocker and majors fixed in c981442):
 T8 critique round 2 (round 1 major and minors fixed in 84947db):
 - [ ] c10 Popover status text is bold (profile.rs:159); Slack uses regular weight.
 - [ ] c11 A low opener: the shifted popover covers the clicked name; place it beside the opener (right of the avatar or name column) when there is room, so the name stays visible.
+
+T10 critique round 2 (bar divider, icons, avatars, formatting fixed in 43029e9):
+- [ ] c12 (major, fix before review) Pinned popover rows still have no divider between them (pins.rs:144 adds a 0.5 hairline that never draws; the title rule does). Use a 1 px rule like the bookmarks bar fix.
 
 Seen during T10: `media.rs` `avatar_requests_media_once` failed once under full-suite load (2 requests, expected 1); passed alone. Check in review; fix or file.
 

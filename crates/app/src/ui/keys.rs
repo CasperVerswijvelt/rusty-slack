@@ -54,6 +54,7 @@ impl State {
                 self.toggle_save(&channel, &ts, saved);
             }
             (_, "p") => self.toggle_pin(pane, &ts),
+            (_, "f") => self.open_forward(pane, &ts, tx),
             (_, "u") => {
                 if pane == Pane::Channel {
                     self.mark_unread(&channel, &ts);

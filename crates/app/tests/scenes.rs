@@ -10,6 +10,8 @@ use support::step;
 
 #[path = "scenes/channels.rs"]
 mod channels;
+#[path = "scenes/forward.rs"]
+mod forward;
 #[path = "scenes/new_message.rs"]
 mod new_message;
 #[path = "scenes/pins.rs"]
@@ -115,6 +117,9 @@ const SCENES: &[(&str, Scene)] = &[
     ("t10-channel", pins::channel),
     ("t10-pins", pins::list),
     ("t10-add", pins::add),
+    ("t12-toolbar", forward::toolbar),
+    ("t12-forward-dropdown", forward::dropdown),
+    ("t12-forward", forward::picked),
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
@@ -123,6 +128,8 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
+    "t12-forward-dropdown",
+    "t12-forward",
     "t10-channel",
     "t10-pins",
     "t10-add",

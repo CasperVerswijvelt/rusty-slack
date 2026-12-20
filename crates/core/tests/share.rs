@@ -226,3 +226,14 @@ async fn undo_toasts_keep_undo_label() {
     assert_eq!(t.label, "Undo");
     assert_eq!(t.undo, Some(Command::UndoMarkAllRead));
 }
+
+#[tokio::test(start_paused = true)]
+async fn show_toast_publishes_plain_toast() {
+    let r = start(Shared::plain()).await;
+    r.send(Command::ShowToast {
+        text: "Link copied".into(),
+    });
+    let v: Arc<ViewState> = r.until(|v| v.toast.is_some()).await;
+    let t = v.toast.as_ref().unwrap();
+    assert_eq!((t.text.as_str(), t.undo.clone()), ("Link copied", None));
+}

@@ -1,4 +1,5 @@
-//! The hover toolbar of a message row and its More menu (slack-ui.md "Message hover toolbar").
+//! The hover toolbar of a message row and its More menu (slack-ui.md "Message hover toolbar",
+//! order per D20: three quick reactions, Add reaction, Reply in thread, Forward, Save, More).
 //! The toolbar is built only for the row last hovered (`State::hover_msg`), the one hovered
 //! before it (`State::hover_prev`, so it fades out), the focused row and a
 //! row whose menu or picker is open, and shown by the row's hover group. It appears at once and
@@ -11,12 +12,13 @@ use super::{
     icons,
     menu::{Anchor, Item, Menu},
     motion::Motion,
+    reactions,
     saving::{remind_items, save_item},
     theme::*,
 };
 use rune::{Color, El, Icon, Tx, icon, row};
 use rune_kit::Placement;
-use slack_core::MessageRow;
+use slack_core::{Command, MessageRow};
 use std::time::Duration;
 
 /// Key of the More button of message `ts`.
@@ -25,7 +27,8 @@ fn more_key(pane: Pane, ts: &str) -> String {
 }
 
 /// The toolbar of row `m`, or `None` for a row that is not sent yet (or is being edited).
-/// Add reaction opens the picker, Save toggles Later, More has Remind me and, for yours, Edit and
+/// A quick reaction toggles that reaction, Add reaction opens the picker, Forward opens the
+/// forward modal, Save toggles Later, More has Remind me, Copy link and, for yours, Edit and
 /// Delete. A thread has no "Reply in thread".
 pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Option<El> {
     let editing = s
@@ -48,7 +51,7 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
         return None;
     }
     let pre = pane.prefix();
-    let button = |key: String, label: &'static str, glyph: &'static Icon, ink: Color| {
+    let base = |key: String, label: String| {
         row()
             .key(key)
             .role("button")
@@ -56,7 +59,9 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
             .size(TOOLBAR_BUTTON, TOOLBAR_BUTTON)
             .radius(TOOLBAR_BUTTON_RADIUS)
             .center()
-            .child(icon(glyph, TOOLBAR_GLYPH).color(ink))
+    };
+    let button = |key: String, label: &'static str, glyph: &'static Icon, ink: Color| {
+        base(key, label.to_string()).child(icon(glyph, TOOLBAR_GLYPH).color(ink))
     };
     // A continuation row has no header line to overlap, so the group sits higher.
     let top = if m.show_header {
@@ -76,26 +81,39 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
         .group_motion(
             Motion::fade(Motion::INSTANT, Duration::ZERO),
             Motion::fade(Motion::SHORT, Duration::ZERO),
-        )
-        .child(clickable(
-            button(
-                format!("{pre}react-{ts}"),
-                "Add reaction",
-                &icons::EMOJI_ADD,
-                t.toolbar_glyph,
-            ),
+        );
+    for (i, e) in s.view_state().quick_reactions.iter().enumerate() {
+        let mine = m.reactions.iter().any(|r| r.mine && r.emoji.name == e.name);
+        let face = reactions::custom(s, e, TOOLBAR_GLYPH, &format!("quick-{ts}"), i)
+            .unwrap_or_else(|| reactions::emoji(e, TOOLBAR_GLYPH, t.toolbar_glyph));
+        let key = format!("{pre}quick-{ts}-{}", e.name);
+        let b = base(key, format!("React with {}", e.name)).child(face);
+        let (ts, name) = (ts.clone(), e.name.clone());
+        group = group.child(clickable(
+            if mine { b.fill(t.reaction_own_fill) } else { b },
             t.hover_pane,
-            Some({
-                let ts = ts.clone();
-                move |s: &mut State, tx: &mut Tx| {
-                    let target = Target::Message {
-                        pane,
-                        ts: ts.clone(),
-                    };
-                    s.open_picker(target, format!("{}react-{ts}", pane.prefix()), tx)
-                }
-            }),
+            Some(move |s: &mut State| s.toggle_reaction(&ts, &name)),
         ));
+    }
+    group = group.child(clickable(
+        button(
+            format!("{pre}react-{ts}"),
+            "Add reaction",
+            &icons::EMOJI_ADD,
+            t.toolbar_glyph,
+        ),
+        t.hover_pane,
+        Some({
+            let ts = ts.clone();
+            move |s: &mut State, tx: &mut Tx| {
+                let target = Target::Message {
+                    pane,
+                    ts: ts.clone(),
+                };
+                s.open_picker(target, format!("{}react-{ts}", pane.prefix()), tx)
+            }
+        }),
+    ));
     if pane == Pane::Channel {
         group = group.child(clickable(
             button(
@@ -112,6 +130,19 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
             }),
         ));
     }
+    group = group.child(clickable(
+        button(
+            format!("{pre}forward-{ts}"),
+            "Forward message",
+            &icons::FORWARD,
+            t.toolbar_glyph,
+        ),
+        t.hover_pane,
+        Some({
+            let ts = ts.clone();
+            move |s: &mut State, tx: &mut Tx| s.open_forward(pane, &ts, tx)
+        }),
+    ));
     let saved = m.saved;
     let (label, glyph) = if saved {
         ("Remove from Later", &icons::BOOKMARK_FILLED)
@@ -167,6 +198,16 @@ fn more_menu(s: &State, pane: Pane, ts: &str) -> Menu {
         save_item(&channel, ts, s.is_saved(pane, ts)),
         {
             let ts = ts.to_string();
+            Item::new("menu-forward", "Forward message")
+                .on(move |s: &mut State, tx: &mut Tx| s.open_forward(pane, &ts, tx))
+        },
+        {
+            let ts = ts.to_string();
+            Item::new("menu-copy-link", "Copy link")
+                .on(move |s: &mut State, tx: &mut Tx| s.copy_link(pane, &ts, tx))
+        },
+        {
+            let ts = ts.to_string();
             Item::new("menu-pin", s.pin_item_label(pane, &ts))
                 .on(move |s: &mut State, _: &mut Tx| s.toggle_pin(pane, &ts))
         },
@@ -209,4 +250,24 @@ fn more_menu(s: &State, pane: Pane, ts: &str) -> Menu {
         items,
     )
     .owned_by(pane, ts)
+}
+
+impl State {
+    /// Copy link: the message's link (built by `slack_core::permalink`) on the clipboard, and a
+    /// toast. A reply's link carries its thread.
+    fn copy_link(&mut self, pane: Pane, ts: &str, tx: &mut Tx) {
+        let (Some(channel), Some(m)) = (self.pane_channel(pane), self.message_in(pane, ts)) else {
+            return;
+        };
+        let link = slack_core::permalink(
+            &self.view.workspace_url,
+            channel,
+            ts,
+            m.thread_ts.as_deref(),
+        );
+        tx.copy(link);
+        self.command(Command::ShowToast {
+            text: "Link copied".into(),
+        });
+    }
 }

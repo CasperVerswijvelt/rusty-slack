@@ -304,32 +304,78 @@ fn forward_footer(m: &MessageRow, a: &AttachmentRow, t: &Theme) -> El {
         .children(view)
 }
 
-fn forward_body(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme) -> Vec<El> {
-    let Some(f) = &a.forward else {
-        return Vec::new();
-    };
-    let who = row()
-        .key(format!("forward-author-{}-{}", m.ts, a.id))
+fn forward_who(s: &State, key: String, avatar: Option<&MediaKey>, author: &str, t: &Theme) -> El {
+    row()
+        .key(key)
         .gap(z(6.4))
         .center_y()
         .child(super::avatar::tile(
             s,
-            f.avatar.as_ref(),
-            slack_core::initial(&f.author),
+            avatar,
+            slack_core::initial(author),
             AVATAR_ICON,
             z(3.2),
             SECONDARY_FONT,
             (t.badge_text, t.badge_bg),
         ))
         .child(
-            text(f.author.clone())
+            text(author.to_string())
                 .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
                 .color(t.text_strong),
-        );
+        )
+}
+
+fn forward_body(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme) -> Vec<El> {
+    let Some(f) = &a.forward else {
+        return Vec::new();
+    };
+    let who = forward_who(
+        s,
+        format!("forward-author-{}-{}", m.ts, a.id),
+        f.avatar.as_ref(),
+        &f.author,
+        t,
+    );
     let mut out = vec![who];
     out.extend(spans(s, &f.spans, t));
     out.push(forward_footer(m, a, t));
     out
+}
+
+/// The forward modal's preview of the message: the forward card's look (bar, author, text and a
+/// "Posted in" line) without a posted message behind it.
+pub(super) fn forward_preview(s: &State, m: &MessageRow, place: &str, t: &Theme) -> El {
+    let body = col()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .gap(LINE_GAP)
+        .child(forward_who(
+            s,
+            "forward-preview-author".into(),
+            m.avatar.as_ref(),
+            &m.author,
+            t,
+        ))
+        .children(spans(s, &m.spans, t))
+        .child(
+            text(format!("Posted in {place}"))
+                .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                .color(t.text_tertiary)
+                .wrap(),
+        );
+    row()
+        .key("forward-preview")
+        .w_full()
+        .child(el().w(BAR_W).radius(BAR_RADIUS).fill(t.card_bar))
+        .child(
+            row()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .px(BODY_PAD_X)
+                .child(body),
+        )
 }
 
 fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pane) -> Vec<El> {

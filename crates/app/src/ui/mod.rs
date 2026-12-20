@@ -12,6 +12,7 @@ mod edit_flow;
 mod emoji_picker;
 mod files;
 mod form_modal;
+mod forward;
 mod icons;
 mod jump;
 mod keys;

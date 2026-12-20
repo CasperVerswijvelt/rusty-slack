@@ -1,12 +1,12 @@
 //! The toast: core's one-line notice (`ViewState.toast`) as a dark pill at the bottom centre of
-//! the message pane, with an Undo button when core offers one. Core clears it on a timer; the
+//! the message pane, with an action button (core's `label`: Undo, View) when core offers one. Core clears it on a timer; the
 //! pill is keyed by `seq`, so a new toast fades in as the old one fades out (over `Motion::SHORT`).
 
 use super::{State, clickable::clickable, switcher::fade_in_out, theme::*};
 use rune::{El, TextStyle, Tx, row, text};
 use rune_kit::{FloatingPlacement, Placement};
 
-/// Key of the Undo button.
+/// Key of the action button.
 pub(super) const UNDO_KEY: &str = "toast-undo";
 
 /// The strip the pill sits in: always there, empty while there is no toast, so the pill can
@@ -34,11 +34,15 @@ pub(super) fn slot(s: &State, t: &Theme, composer: Option<&str>) -> El {
             );
         if let Some(undo) = toast.undo.clone() {
             pill = pill.child(clickable(
-                row().key(UNDO_KEY).role("button").label("Undo").child(
-                    text("Undo")
-                        .font(TextStyle::new(TOAST_FONT, 700.0))
-                        .color(t.toast_action),
-                ),
+                row()
+                    .key(UNDO_KEY)
+                    .role("button")
+                    .label(toast.label.clone())
+                    .child(
+                        text(toast.label.clone())
+                            .font(TextStyle::new(TOAST_FONT, 700.0))
+                            .color(t.toast_action),
+                    ),
                 t.hover_pane,
                 Some(move |s: &mut State, _: &mut Tx| s.command(undo.clone())),
             ));

@@ -435,6 +435,10 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · T10 fix: the pins button stays in the header (D13); Slack puts it at the bar's start or as a Pins tab · alt: move it into the bar · cost: a bar that exists without bookmarks.
 - Phase 7 · T10 fix: the bar's 1 px divider is a pinned child inside the 44 px bar (a sibling under the size-animated slot did not draw); the popover rows draw the row's spans with `max_lines(1)` (first paragraph only), so `plain_text` is unused there · alt: keep plain text · cost: none.
 - Phase 7 · T10 fix: a chip without a link gets the file glyph and stays disabled; an image icon not yet decoded shows the link glyph.
+- Phase 7 · T12 Copy link toasts through a new core `Command::ShowToast { text }` (no toast existed for the app's own notices) · alt: an app-side toast with its own timer · cost: one command.
+- Phase 7 · T12 The forward dropdown lists the first five of core's matches, shows while no destination is picked (not tied to the field's focus: a press on a row would hide it first), and Enter picks the highlighted row; Enter in the note forwards; a picked destination is a chip with an X, the field returns on remove · alt: more rows, a scroll list · cost: a constant.
+- Phase 7 · T12 The forward preview is a bar, author and text with "Posted in <channel title>" (no time, no View message link): it reuses the forward card's author line and text, not its footer · alt: a posted-message footer · cost: a date label from core.
+- Phase 7 · T12 A quick reaction you already gave shows the own-reaction fill; More lists Forward message and Copy link after Save for later · alt: no fill, Slack's order (Mark unread first) · cost: none.
 
 ## Phase 5 live check
 

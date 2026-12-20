@@ -371,6 +371,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::OpenProfile { .. } | Command::CloseProfile => profile::handle(&ctx, cmd),
             Command::TogglePin { .. } | Command::LoadPins { .. } => pins::handle(&ctx, cmd),
             Command::AddBookmark { .. } => bookmarks::handle(&ctx, cmd),
+            Command::ShowToast { text } => ctx.toast(text, None),
             Command::ForwardMessage { .. } | Command::ForwardQuery { .. } => {
                 share::handle(&ctx, cmd)
             }

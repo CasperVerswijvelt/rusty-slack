@@ -334,6 +334,10 @@ pub enum Command {
         to: String,
         note: String,
     },
+    /// Shows `text` as a toast with no action (the app's local notices, such as "Link copied").
+    ShowToast {
+        text: String,
+    },
     /// The forward modal's destinations for `text`, in [`ViewState::forward_targets`]: the
     /// switcher's matcher and order. An empty text lists the recents.
     ForwardQuery {

@@ -163,6 +163,11 @@ line_icon!(CLOSE, "rs-close", r#"<path d="m6 6 12 12M18 6 6 18"/>"#);
 // Message hover toolbar and menu.
 line_icon!(REPLY, "rs-reply", r#"<path d="M4 5h16v11H11l-5 4v-4H4z"/>"#);
 line_icon!(
+    FORWARD,
+    "rs-forward",
+    r#"<path d="M14 5l7 6.5-7 6.5v-4c-5.5 0-8.5 1.2-11 5 .8-6.5 4.5-9.5 11-10z"/>"#
+);
+line_icon!(
     EMOJI_ADD,
     "rs-emoji-add",
     r#"<circle cx="11" cy="12" r="8"/><path d="M7.5 14a4 4 0 0 0 7 0M8.5 10v.5M13.5 10v.5M19 3v5M16.5 5.5h5"/>"#
