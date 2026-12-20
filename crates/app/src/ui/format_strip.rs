@@ -215,6 +215,8 @@ pub(super) enum Field {
     New,
     /// The inline edit of a message.
     Edit,
+    /// The inline edit of a scheduled message.
+    Scheduled,
 }
 
 /// What a formatting chord does.
@@ -259,6 +261,7 @@ impl Field {
             Field::Composer(id) => id.clone(),
             Field::New => "new-message".into(),
             Field::Edit => "edit".into(),
+            Field::Scheduled => "scheduled-edit".into(),
         }
     }
 }
@@ -269,6 +272,7 @@ impl State {
             Field::Composer(id) => Some(self.composer_mut(id)),
             Field::New => self.new_msg.as_mut().map(|n| &mut n.text),
             Field::Edit => self.editing.as_mut().map(|e| &mut e.edit),
+            Field::Scheduled => self.scheduled_edit.as_mut().map(|e| &mut e.edit),
         }
     }
 

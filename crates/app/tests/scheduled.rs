@@ -2,10 +2,12 @@
 //! workspace: two scheduled messages, one in #general and one in a DM.
 
 mod support;
-use rune::Runtime;
+use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{Command, ViewKind, ViewStatus};
-use support::{demo_runtime_keys, has_key, hover, info, settle, wait};
+use support::{
+    demo_runtime_keys, focused_key, has_key, hover, info, press, settle, type_text, wait,
+};
 
 const GENERAL: &str = "CDEMOGEN";
 
@@ -171,4 +173,171 @@ fn composer_note_see_all_opens_view() {
     );
     wait(&mut rt, "the scheduled view", loaded);
     assert_eq!(rt.state.shown_view(), Some(ViewKind::Scheduled));
+}
+
+/// Opens the editor of the first row from its hover toolbar.
+fn open_editor(rt: &mut Runtime<State>) -> String {
+    let id = row_ids(rt)[0].clone();
+    hover(rt, &format!("scheduled-row-{id}"));
+    rt.click(&format!("scheduled-edit-{id}"));
+    settle(rt);
+    assert_eq!(rt.state.scheduled_editing(), Some(id.as_str()));
+    assert_eq!(focused_key(rt).as_deref(), Some("scheduled-edit-input"));
+    id
+}
+
+#[test]
+fn scheduled_edit_saves_new_text() {
+    let mut rt = open_view();
+    let id = open_editor(&mut rt);
+    let before = rt.state.scheduled_edit_text().unwrap().to_string();
+    assert!(!before.is_empty(), "loaded with the row's text");
+    // Unchanged: Save sends nothing and closes.
+    rt.click("scheduled-edit-save");
+    settle(&mut rt);
+    assert!(rt.state.sent_commands().is_empty());
+    assert_eq!(rt.state.scheduled_editing(), None);
+
+    let id2 = open_editor(&mut rt);
+    assert_eq!(id2, id);
+    press(&mut rt, Key::End, Mods::NONE);
+    type_text(&mut rt, " typo fixed");
+    rt.click("scheduled-edit-save");
+    let sent = rt.state.sent_commands().to_vec();
+    let [Command::EditScheduled { id: sent_id, doc }] = sent.as_slice() else {
+        panic!("one EditScheduled, got {sent:?}");
+    };
+    assert_eq!(*sent_id, id);
+    assert!(doc.to_mrkdwn().ends_with(" typo fixed"), "{doc:?}");
+    // Saving: Save waits; the editor stays until core answers.
+    settle(&mut rt);
+    if rt.state.scheduled_editing().is_some() {
+        assert!(info(&rt, "scheduled-edit-save").expect("save").disabled);
+    }
+    // The demo source replaces the message: the old row goes and the editor with it.
+    wait(&mut rt, "the edited row", |s| {
+        s.view_state()
+            .view
+            .as_ref()
+            .and_then(|d| d.scheduled())
+            .is_some_and(|v| {
+                !v.rows.iter().any(|r| r.id == id)
+                    && v.rows
+                        .iter()
+                        .any(|r| r.edit_doc.to_mrkdwn().ends_with(" typo fixed"))
+            })
+    });
+    settle(&mut rt);
+    assert_eq!(rt.state.scheduled_editing(), None);
+    assert!(!has_key(&rt, "scheduled-edit-input"));
+}
+
+#[test]
+fn scheduled_edit_empty_disables_save() {
+    let mut rt = open_view();
+    open_editor(&mut rt);
+    assert!(!info(&rt, "scheduled-edit-save").expect("save").disabled);
+    press(&mut rt, Key::Command('a'), Mods::CMD);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.scheduled_edit_text(), Some(""));
+    assert!(info(&rt, "scheduled-edit-save").expect("save").disabled);
+    // Enter does not send either.
+    press(&mut rt, Key::Enter, Mods::NONE);
+    rt.click("scheduled-edit-save");
+    assert!(rt.state.sent_commands().is_empty());
+    assert!(rt.state.scheduled_editing().is_some());
+    // Esc cancels.
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.scheduled_editing(), None);
+    assert!(rt.state.sent_commands().is_empty());
+}
+
+/// Down focuses the first row, `open` opens its menu, then `downs` more Downs and Enter pick an
+/// item.
+fn pick(open: Key, downs: usize) -> (Runtime<State>, String) {
+    let mut rt = open_view();
+    let id = row_ids(&rt)[0].clone();
+    press(&mut rt, Key::Down, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.scheduled_focus(), Some(id.clone()));
+    press(&mut rt, open, Mods::NONE);
+    settle(&mut rt);
+    assert!(has_key(&rt, "scheduled-row-menu"), "the row menu opens");
+    for _ in 0..downs {
+        press(&mut rt, Key::Down, Mods::NONE);
+    }
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert!(!rt.state.menu_open());
+    (rt, id)
+}
+
+#[test]
+fn scheduled_rows_keyboard_actions() {
+    // Up and Down move the focus; Esc closes the menu.
+    let mut rt = open_view();
+    let ids = row_ids(&rt);
+    assert_eq!(rt.state.scheduled_focus(), None, "no focus before a key");
+    press(&mut rt, Key::Down, Mods::NONE);
+    assert_eq!(rt.state.scheduled_focus(), Some(ids[0].clone()));
+    press(&mut rt, Key::Down, Mods::NONE);
+    assert_eq!(rt.state.scheduled_focus(), Some(ids[1].clone()));
+    press(&mut rt, Key::Down, Mods::NONE);
+    assert_eq!(
+        rt.state.scheduled_focus(),
+        Some(ids[1].clone()),
+        "stops at the end"
+    );
+    press(&mut rt, Key::Up, Mods::NONE);
+    assert_eq!(rt.state.scheduled_focus(), Some(ids[0].clone()));
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert!(has_key(&rt, "scheduled-row-menu"));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(!rt.state.menu_open());
+    assert!(rt.state.sent_commands().is_empty());
+
+    // Send now: the first item.
+    let (rt, id) = pick(Key::Enter, 0);
+    let sent = rt.state.sent_commands().to_vec();
+    let [Command::SendScheduledNow { id: sent_id, .. }] = sent.as_slice() else {
+        panic!("one SendScheduledNow, got {sent:?}");
+    };
+    assert_eq!(*sent_id, id);
+
+    // Edit, opened with Space.
+    let (mut rt, id) = pick(Key::Text(" ".into()), 1);
+    assert_eq!(rt.state.scheduled_editing(), Some(id.as_str()));
+    press(&mut rt, Key::End, Mods::NONE);
+    type_text(&mut rt, "!");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    let sent = rt.state.sent_commands().to_vec();
+    let [Command::EditScheduled { id: sent_id, .. }] = sent.as_slice() else {
+        panic!("one EditScheduled, got {sent:?}");
+    };
+    assert_eq!(*sent_id, id);
+
+    // Reschedule.
+    let (mut rt, id) = pick(Key::Enter, 2);
+    assert!(has_key(&rt, "schedule-modal"));
+    rt.click("schedule-save");
+    let sent = rt.state.sent_commands().to_vec();
+    let [Command::Reschedule { id: sent_id, .. }] = sent.as_slice() else {
+        panic!("one Reschedule, got {sent:?}");
+    };
+    assert_eq!(*sent_id, id);
+
+    // Delete asks first; Enter confirms.
+    let (mut rt, id) = pick(Key::Enter, 3);
+    assert!(has_key(&rt, "scheduled-delete-confirm"));
+    assert!(rt.state.sent_commands().is_empty());
+    press(&mut rt, Key::Enter, Mods::NONE);
+    let sent = rt.state.sent_commands().to_vec();
+    let [Command::DeleteScheduled { id: sent_id, .. }] = sent.as_slice() else {
+        panic!("one DeleteScheduled, got {sent:?}");
+    };
+    assert_eq!(*sent_id, id);
 }

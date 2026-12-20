@@ -74,6 +74,7 @@ impl State {
         self.view = view;
         self.track_browser();
         self.track_bookmark_add();
+        self.track_scheduled_edit();
         self.track_bookmark_more();
         self.track_create();
         self.track_details();

@@ -1,20 +1,42 @@
 //! The Scheduled view (D23): every scheduled message, soonest first. A row says when it goes, where
-//! and what; on hover it offers Send now, Reschedule and Delete (which asks first). What the rows
-//! hold is `slack-core` view data.
+//! and what; on hover it offers Send now, Edit, Reschedule and Delete (which asks first). Up and
+//! Down focus a row, Enter or Space open the same actions as a menu. Edit replaces the row's text
+//! with the inline edit box. What the rows hold is `slack-core` view data.
 
 use super::{State, error_line, loading};
 use crate::ui::{
     avatar,
     clickable::hover_action,
+    format_strip::Field,
     icons,
     inline::{NO_HITS, content},
+    menu::{Anchor, Item, Menu},
+    message_parts::{EditSpec, edit_frame},
     modal,
     motion::Motion,
+    richtext_edit::{doc_from_edit, edit_from_doc},
     theme::*,
 };
-use rune::{El, TextStyle, Tx, col, row, text};
-use slack_core::{Command, ScheduledRow, ViewData, ViewKind, ViewStatus, initial};
+use rune::{El, TextEdit, TextStyle, Tx, col, row, text};
+use rune_kit::Placement;
+use slack_core::{Command, Doc, ScheduledRow, ViewData, ViewKind, ViewStatus, initial};
 use std::time::Duration;
+
+/// Key of the row action menu.
+const MENU_KEY: &str = "scheduled-row-menu";
+
+/// The scheduled message being edited in place.
+pub(in crate::ui) struct ScheduledEdit {
+    id: String,
+    pub(in crate::ui) edit: TextEdit,
+    /// The document as the field held it on open: saving it unchanged sends nothing.
+    original: Doc,
+    /// As Slack sent it: code blocks get their border and language back.
+    source: Doc,
+    /// Saving: the toast `seq` shown when Save was pressed. A newer toast while the row is still
+    /// there is the failure; the row leaving is the success.
+    saving: Option<u64>,
+}
 
 /// The "Scheduled for" line's height: the avatar starts below it.
 const WHEN_LINE_H: f32 = z(14.0);
@@ -36,7 +58,10 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         .key("scheduled-rows")
         .w_full()
         .pb(LIST_BOTTOM_PAD)
-        .children(rows.iter().enumerate().map(|(n, r)| item(s, r, n > 0, t)));
+        .children(rows.iter().enumerate().map(|(n, r)| {
+            let focused = s.view_ui.keyed && s.focused_scheduled(rows) == Some(n);
+            item(s, r, n > 0, focused, t)
+        }));
     ("list", super::list_scroll("view-list").child(list))
 }
 
@@ -49,16 +74,20 @@ fn empty(t: &Theme) -> El {
     )
 }
 
-fn item(s: &State, r: &ScheduledRow, rule: bool, t: &Theme) -> El {
+fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El {
     let id = &r.id;
-    let words = content(
-        s,
-        r.spans.iter().map(|sp| (sp, NO_HITS)),
-        false,
-        false,
-        false,
-        t,
-    );
+    let editing = s.scheduled_edit.as_ref().filter(|e| e.id == *id);
+    let words = match editing {
+        Some(e) => vec![edit_box(e, t)],
+        None => content(
+            s,
+            r.spans.iter().map(|sp| (sp, NO_HITS)),
+            false,
+            false,
+            false,
+            t,
+        ),
+    };
     let header = row()
         .w_full()
         .min_w(0.0)
@@ -130,6 +159,16 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, t: &Theme) -> El {
             },
         ))
         .child(hover_action(
+            format!("scheduled-edit-{id}"),
+            "Edit",
+            &icons::PENCIL,
+            t,
+            {
+                let i = i.clone();
+                move |s: &mut State, tx: &mut Tx| s.start_scheduled_edit(&i, tx)
+            },
+        ))
+        .child(hover_action(
             format!("scheduled-reschedule-{id}"),
             "Reschedule",
             &icons::CLOCK,
@@ -146,6 +185,20 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, t: &Theme) -> El {
             t,
             move |s: &mut State, tx: &mut Tx| s.ask_delete_scheduled(c.clone(), i.clone(), tx),
         ));
+    let line = row()
+        .w_full()
+        .min_h(SCHEDULED_ROW_MIN_H)
+        .items_start()
+        .px(SCHEDULED_ROW_PAD_X)
+        .py(SCHEDULED_ROW_PAD_Y)
+        .gap(AVATAR_GAP)
+        .child(face)
+        .child(lines);
+    let line = match (editing.is_some(), focused) {
+        (true, _) => line.fill(t.row_editing),
+        (false, true) => line.fill(t.row_hover),
+        _ => line,
+    };
     col()
         .key(format!("scheduled-row-{id}"))
         .w_full()
@@ -153,21 +206,201 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, t: &Theme) -> El {
         .hover_motion(fade, fade)
         // The rule sits over the row's top edge: a 1 px sibling between rows never drew.
         .children(rule.then(|| top_rule(format!("scheduled-divider-{id}"), t)))
-        .child(
-            row()
-                .w_full()
-                .min_h(SCHEDULED_ROW_MIN_H)
-                .items_start()
-                .px(SCHEDULED_ROW_PAD_X)
-                .py(SCHEDULED_ROW_PAD_Y)
-                .gap(AVATAR_GAP)
-                .child(face)
-                .child(lines),
-        )
-        .child(actions)
+        .child(line)
+        // While its text is edited the row offers only the edit's own buttons.
+        .children(editing.is_none().then_some(actions))
+}
+
+/// The edit box in place of the row's text. Save waits while the doc is blank or saving.
+fn edit_box(e: &ScheduledEdit, t: &Theme) -> El {
+    let spec = EditSpec {
+        prefix: "scheduled-edit",
+        label: "Edit scheduled message",
+        field: Field::Scheduled,
+        access: |s| s.scheduled_edit.as_mut().map(|e| &mut e.edit),
+        cancel: State::cancel_scheduled_edit,
+        save: State::save_scheduled_edit,
+        can_save: e.saving.is_none() && !doc_from_edit(&e.edit).is_empty(),
+    };
+    edit_frame(&e.edit, spec, t).mt(z(4.0))
+}
+
+impl ScheduledEdit {
+    pub(in crate::ui) fn id(&self) -> &str {
+        &self.id
+    }
+}
+
+/// Test seams.
+#[cfg(feature = "test-support")]
+impl State {
+    /// The Scheduled view's row with the key focus, once a key showed it.
+    pub fn scheduled_focus(&self) -> Option<String> {
+        let rows = self.scheduled_rows();
+        self.focused_scheduled(rows)
+            .filter(|_| self.view_ui.keyed)
+            .map(|at| rows[at].id.clone())
+    }
 }
 
 impl State {
+    /// Edits scheduled message `id` in place, its field focused.
+    pub(in crate::ui) fn start_scheduled_edit(&mut self, id: &str, tx: &mut Tx) {
+        self.menu = None;
+        let Some(doc) = self
+            .scheduled_rows()
+            .iter()
+            .find(|r| r.id == id)
+            .map(|r| r.edit_doc.clone())
+        else {
+            return;
+        };
+        let mut edit = edit_from_doc(&doc, &self.view.pill_names);
+        edit.focused = true;
+        self.scheduled_edit = Some(ScheduledEdit {
+            id: id.to_string(),
+            // As the field holds it, so a save with no change compares equal.
+            original: doc_from_edit(&edit),
+            source: doc,
+            edit,
+            saving: None,
+        });
+        tx.scroll_into_view(format!("scheduled-row-{id}"));
+    }
+
+    /// Enter or Save: sends the new text. Blank or saving does nothing; no change just closes.
+    pub(in crate::ui) fn save_scheduled_edit(&mut self, _: &mut Tx) {
+        let shown = self.view.toast.as_ref().map_or(0, |t| t.seq);
+        let Some(e) = self.scheduled_edit.as_mut().filter(|e| e.saving.is_none()) else {
+            return;
+        };
+        let doc = doc_from_edit(&e.edit);
+        if doc.is_empty() {
+            return;
+        }
+        if doc == e.original {
+            self.scheduled_edit = None;
+            return;
+        }
+        e.saving = Some(shown);
+        let (id, doc) = (e.id.clone(), doc.with_code_attrs_of(&e.source));
+        self.command(Command::EditScheduled { id, doc });
+    }
+
+    pub(in crate::ui) fn cancel_scheduled_edit(&mut self) {
+        self.scheduled_edit = None;
+    }
+
+    /// A new view: the edit closes when its row is gone (saved, sent, deleted, or the view
+    /// closed); a newer toast while saving is the failure, and the text stays for another try.
+    pub(in crate::ui) fn track_scheduled_edit(&mut self) {
+        let Some(e) = &self.scheduled_edit else {
+            return;
+        };
+        if !self.scheduled_rows().iter().any(|r| r.id == e.id) {
+            self.scheduled_edit = None;
+            return;
+        }
+        let toast = self.view.toast.as_ref().map(|t| t.seq);
+        if let Some(e) = &mut self.scheduled_edit
+            && e.saving
+                .is_some_and(|base| toast.is_some_and(|seq| seq > base))
+        {
+            e.saving = None;
+        }
+    }
+
+    fn scheduled_rows(&self) -> &[ScheduledRow] {
+        self.view
+            .view
+            .as_ref()
+            .and_then(|d| d.scheduled())
+            .map_or(&[], |v| v.rows.as_slice())
+    }
+
+    /// The focused row: its id while it is there, else the one now at its index.
+    fn focused_scheduled(&self, rows: &[ScheduledRow]) -> Option<usize> {
+        let at = self
+            .view_ui
+            .focus_id
+            .as_ref()
+            .and_then(|id| rows.iter().position(|r| r.id == *id))
+            .unwrap_or(self.view_ui.focus_idx);
+        (!rows.is_empty()).then(|| at.min(rows.len() - 1))
+    }
+
+    /// Up or Down: the first key shows the focus where it is, the next ones move it. False with
+    /// no row.
+    pub(super) fn move_scheduled_focus(&mut self, down: bool, tx: &mut Tx) -> bool {
+        let rows = self.scheduled_rows();
+        let Some(at) = self.focused_scheduled(rows) else {
+            return false;
+        };
+        let to = match (self.view_ui.keyed, down) {
+            (false, _) => at,
+            (true, true) => (at + 1).min(rows.len() - 1),
+            (true, false) => at.saturating_sub(1),
+        };
+        let id = rows[to].id.clone();
+        tx.scroll_into_view(format!("scheduled-row-{id}"));
+        self.view_ui.focus_id = Some(id);
+        self.view_ui.focus_idx = to;
+        true
+    }
+
+    /// Enter or Space on the focused row: its actions as a menu, the first one highlighted.
+    /// False until a row shows the focus.
+    pub(super) fn open_scheduled_menu(&mut self) -> bool {
+        let rows = self.scheduled_rows();
+        let Some(r) = self
+            .focused_scheduled(rows)
+            .filter(|_| self.view_ui.keyed)
+            .map(|at| &rows[at])
+        else {
+            return false;
+        };
+        let (c, id) = (r.channel.clone(), r.id.clone());
+        let items = vec![
+            Item::new("scheduled-menu-send", "Send now")
+                .icon(&icons::SEND)
+                .on({
+                    let (c, id) = (c.clone(), id.clone());
+                    move |s, _| {
+                        s.command(Command::SendScheduledNow {
+                            channel: c.clone(),
+                            id: id.clone(),
+                        })
+                    }
+                }),
+            Item::new("scheduled-menu-edit", "Edit")
+                .icon(&icons::PENCIL)
+                .on({
+                    let id = id.clone();
+                    move |s, tx| s.start_scheduled_edit(&id, tx)
+                }),
+            Item::new("scheduled-menu-reschedule", "Reschedule")
+                .icon(&icons::CLOCK)
+                .on({
+                    let (c, id) = (c.clone(), id.clone());
+                    move |s, tx| s.open_reschedule_modal(c.clone(), id.clone(), tx)
+                }),
+            Item::new("scheduled-menu-delete", "Delete")
+                .icon(&icons::TRASH)
+                .danger()
+                .on({
+                    let id = id.clone();
+                    move |s, tx| s.ask_delete_scheduled(c.clone(), id.clone(), tx)
+                }),
+        ];
+        let anchor = Anchor::Element {
+            key: format!("scheduled-actions-{id}"),
+            placement: Placement::BottomEnd,
+            gap: MENU_GAP,
+        };
+        self.open_menu(Menu::new(MENU_KEY, anchor, items).target(&id).keyed());
+        true
+    }
+
     /// Opens the delete confirm, with Delete focused so Enter confirms.
     pub(in crate::ui) fn ask_delete_scheduled(&mut self, channel: String, id: String, tx: &mut Tx) {
         self.menu = None;

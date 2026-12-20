@@ -240,6 +240,18 @@ impl State {
             || self.ws_menu
     }
 
+    /// The id of the scheduled message being edited in place.
+    #[cfg(feature = "test-support")]
+    pub fn scheduled_editing(&self) -> Option<&str> {
+        self.scheduled_edit.as_ref().map(|e| e.id())
+    }
+
+    /// The text in the scheduled message's edit field.
+    #[cfg(feature = "test-support")]
+    pub fn scheduled_edit_text(&self) -> Option<&str> {
+        self.scheduled_edit.as_ref().map(|e| e.edit.text.as_str())
+    }
+
     /// The ts of the message being edited in place.
     #[cfg(feature = "test-support")]
     pub fn editing(&self) -> Option<&str> {

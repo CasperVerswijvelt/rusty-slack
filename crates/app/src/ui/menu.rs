@@ -167,6 +167,12 @@ impl Menu {
         self
     }
 
+    /// Opened by a key: the first enabled item starts highlighted, so Enter runs it.
+    pub(super) fn keyed(mut self) -> Menu {
+        self.step(true);
+        self
+    }
+
     pub(super) fn target(mut self, id: &str) -> Menu {
         self.target = Some(id.to_string());
         self

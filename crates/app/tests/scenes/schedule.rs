@@ -1,7 +1,7 @@
 //! The phase 7 T14a scenes: the send button's schedule menu and the custom time modal.
 
 use super::{open_channel, type_text, wait};
-use rune::Runtime;
+use rune::{Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{ViewKind, ViewStatus};
 
@@ -33,6 +33,32 @@ pub fn view(rt: &mut Runtime<State>) {
         })
     });
     for _ in 0..40 {
+        rt.frame(0.05);
+    }
+}
+
+/// The Scheduled view with the first row's text in the edit box, a word added.
+pub fn edit(rt: &mut Runtime<State>) {
+    view(rt);
+    let id = rt
+        .state
+        .view_state()
+        .view
+        .as_ref()
+        .unwrap()
+        .scheduled()
+        .unwrap()
+        .rows[0]
+        .id
+        .clone();
+    rt.click(&format!("scheduled-edit-{id}"));
+    rt.frame(1.0 / 60.0);
+    rt.key(KeyEvent {
+        key: Key::End,
+        mods: Mods::NONE,
+    });
+    type_text(rt, " Thanks!");
+    for _ in 0..20 {
         rt.frame(0.05);
     }
 }

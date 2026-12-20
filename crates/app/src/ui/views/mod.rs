@@ -13,6 +13,7 @@ mod side;
 mod threads;
 mod unreads;
 
+pub(super) use scheduled::ScheduledEdit;
 pub(super) use side::column as side_column;
 
 use super::{
@@ -95,6 +96,14 @@ impl State {
         if ev.mods != Mods::NONE || self.overlay_open() || self.search.field.focused {
             return false;
         }
+        // The keys are the edit field's; Esc cancels wherever the focus went.
+        if self.scheduled_edit.is_some() {
+            if ev.key == Key::Escape {
+                self.cancel_scheduled_edit();
+                return true;
+            }
+            return false;
+        }
         let Some(data) = self.view.view.clone() else {
             let activity = matches!(self.side_kind(), Some(ViewKind::Activity(_)));
             if !activity || self.composer_busy() || self.focused().is_some() {
@@ -106,7 +115,7 @@ impl State {
             }
             return used;
         };
-        let used = self.view_key_inner(ev, &data);
+        let used = self.view_key_inner(ev, &data, tx);
         if used {
             self.view_ui.keyed = true;
         }
@@ -123,9 +132,15 @@ impl State {
         self.editing.is_some() || composer.is_some_and(|c| c.focused || !c.text.is_empty())
     }
 
-    fn view_key_inner(&mut self, ev: &KeyEvent, data: &slack_core::ViewData) -> bool {
+    fn view_key_inner(&mut self, ev: &KeyEvent, data: &slack_core::ViewData, tx: &mut Tx) -> bool {
         let data = data.clone();
+        let space = matches!(&ev.key, Key::Text(t) if t == " ");
         match (&ev.key, data.kind) {
+            (Key::Up | Key::Down, ViewKind::Scheduled) => {
+                self.move_scheduled_focus(ev.key == Key::Down, tx)
+            }
+            (Key::Enter, ViewKind::Scheduled) => self.open_scheduled_menu(),
+            (_, ViewKind::Scheduled) if space => self.open_scheduled_menu(),
             (Key::Escape, ViewKind::Unreads) => {
                 self.mark_focused_group(&data);
                 true
