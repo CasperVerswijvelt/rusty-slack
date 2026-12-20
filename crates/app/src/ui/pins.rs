@@ -94,6 +94,7 @@ pub(super) fn header_button(s: &State, v: &ViewState, t: &Theme) -> Option<El> {
     let body = row()
         .key(BUTTON_KEY)
         .role("button")
+        .has_popup(rune::HasPopup::Dialog)
         .label(format!("{count} pinned"))
         .h(BUTTON_H)
         .px(8.0)

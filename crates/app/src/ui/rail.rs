@@ -106,6 +106,7 @@ pub(super) fn view(
             pane.is_none() && side.is_none(),
             Some(|s: &mut State| s.open_view(ViewKind::Home)),
             0,
+            false,
         ))
         .child(item(
             t,
@@ -114,6 +115,7 @@ pub(super) fn view(
             pane.is_none() && side == Some(ViewKind::Dms),
             Some(|s: &mut State| s.open_view(ViewKind::Dms)),
             0,
+            false,
         ))
         .child(item(
             t,
@@ -122,6 +124,7 @@ pub(super) fn view(
             pane.is_none() && matches!(side, Some(ViewKind::Activity(_))),
             Some(|s: &mut State| s.open_view(ViewKind::Activity(ActivityFilter::All))),
             activity_unread,
+            false,
         ))
         .child(item(
             t,
@@ -130,6 +133,7 @@ pub(super) fn view(
             pane.is_none() && side == Some(ViewKind::Later),
             Some(|s: &mut State| s.open_view(ViewKind::Later)),
             0,
+            false,
         ))
         .child(item(
             t,
@@ -138,6 +142,7 @@ pub(super) fn view(
             pane == Some(ViewKind::Files),
             Some(|s: &mut State| s.open_view(ViewKind::Files)),
             0,
+            false,
         ))
         // Selected while its menu is open.
         .child(item(
@@ -147,6 +152,7 @@ pub(super) fn view(
             more_open,
             Some(|s: &mut State| s.open_more_menu()),
             0,
+            true,
         ))
         .child(spacer())
         .child(self_tile(me, t))
@@ -349,6 +355,7 @@ fn add_tile(can_add: bool, t: &Theme) -> El {
 
 /// The selected item is the current place, so it has nothing to press. Items without an action are
 /// not built yet: disabled. `badge` is a red count at the icon's top right; 0 draws none.
+/// `opens_menu` marks the tile whose press opens a menu.
 fn item(
     t: &Theme,
     label: &'static str,
@@ -356,6 +363,7 @@ fn item(
     selected: bool,
     action: Option<fn(&mut State)>,
     badge: u32,
+    opens_menu: bool,
 ) -> El {
     let mut tile = el()
         .key(format!("rail-tile-{label}"))
@@ -366,7 +374,7 @@ fn item(
         .radius(RAIL_TILE_RADIUS)
         .center()
         .child(icon(glyph, RAIL_ICON).color(t.sidebar_selected_text));
-    if label == "More" {
+    if opens_menu {
         tile = tile.has_popup(rune::HasPopup::Menu);
     }
     if selected {

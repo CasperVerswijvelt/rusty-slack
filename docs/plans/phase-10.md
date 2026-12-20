@@ -105,7 +105,7 @@ Small fixes in code a task already touches are in scope. Unrelated or large find
 - Bench: if the 20-channel RSS is stable within 10% over 3 runs, add an `#[ignore]` bench next to `scroll_bench.rs` that prints it (same style). No gate assertion.
 - Scroll bench (`cargo test --release -p rusty-slack --test scroll_bench -- --ignored --nocapture`) stays within its recorded targets.
 - Report the numbers; the README update is in plan close.
-- [ ] done
+- [x] done
 
 ## Plan close
 - README: features (accessibility, update notice), tech stack memory and startup rows with the T10 numbers labelled honestly, status "Phases 0 to 10 are done".
@@ -141,3 +141,13 @@ None blocking.
 - T4 review round 2: A (5c544b2).
 - T5 review round 3 verify: A (1b6aed2). Tidy wave fixed the two notes (scheduled known race, reshare refusal after a lost reply).
 - T8a review round 1: A (d588aff), minor and label gaps fixed in T9.
+- T8b review round 1: A- (84d0213), minors fixed in T10.
+
+## Measurements
+Machine: Apple M3, 24 GB RAM. Date 2026-12-20. Release build, `--features snap`, demo data (`RUSTY_SLACK_DEMO_LIVE=0`), headless, no window, no account. Peak RSS from `/usr/bin/time -l` (bytes in MB = /1e6).
+- Start, one frame: `rusty-slack --demo --snap out.png`: 177.5, 177.6, 177.3 MB; median 177.5, spread 0.3. With `--settle` (README method): 180.3, 179.6, 179.7; median 179.7.
+- 20 channels, real renderer: `rusty-slack --demo --script open20.json --start 13 --frames 1 --out dir --settle`. The script clicks sidebar row keys 0.6 s apart: the 12 sidebar conversations the demo draws with a key (CDEMOGEN, CDEMOFIRE, DDEMO1, CDEMOENG, CDEMODSN, CDEMORND, CDEMOANN, CDEMOHLP, CDEMOREL, DDEMO2, GDEMO1, CDEMOLNK), then 8 repeats. Runs: 181.0, 181.0, 181.6 MB; median 181.0, spread 0.6 (0.3%). With 40 opens: 183.0, 183.3, 183.0; median 183.0 (+2 MB for 20 more opens).
+- Time to first frame: `rusty-slack --demo --first-pixels` `headless_ms`: 112.6, 111.5, 107.7 ms; median 111.5, spread 4.9. Of it `state_ms` about 70 (demo build and core start), GPU init 8, first frame cpu 21 to 22, readback 8 to 12. From a cache: not measured. A headless run takes demo data only and the cache needs an account's data dir, which is never read.
+- Harness `crates/app/tests/memory_bench.rs` (Runtime without GPU, no painting, ps RSS): after 20 opens 117.8, 117.7, 117.5 MB (19 images decoded, 0 failed), second round +1.8, +1.4, +1.5; five rounds +4.5 to +4.8 over the first (about 1 MB per round of 20 opens, from the nav history filling to its 50 cap for the first rounds, the rest not traced).
+- Leak review: core model holds the open conversation's messages only; image map is budget-evicted (handles stay 19 over rounds); `typing_sent` is pruned on each send; presence, user map, `history_gen`, `downloads`, `saved.bodies` are bounded by workspace size and saved items. No clear waste found, no eviction added.
+- Scroll bench (release): messages p95 0.89 ms, sidebar 0.01 ms, #design 0.34 ms against #firehose 0.89 ms.

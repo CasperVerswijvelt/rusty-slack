@@ -123,8 +123,9 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
             "note-cancelled",
             "Sign-in cancelled.".to_string(),
             t.text_secondary,
+            "status",
         )),
-        Signin::Failed(e) => Some(("note-failed", e.clone(), t.danger)),
+        Signin::Failed(e) => Some(("note-failed", e.clone(), t.danger, "alert")),
         Signin::Idle | Signin::Running
             if s.view_state().status == (Status::SignedOut { by_user: false }) =>
         {
@@ -132,18 +133,14 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
                 "note-ended",
                 "Your Slack session has ended. Sign in again.".to_string(),
                 t.text_secondary,
+                "status",
             ))
         }
         Signin::Idle | Signin::Running => None,
     };
     // The note's slot fades it through and eases the column's size with it. The gap above the note
     // is the note's own padding, so an empty slot adds no space.
-    let note = fade_through_slot(note.map(|(id, msg, color)| {
-        let role = if id == "note-failed" {
-            "alert"
-        } else {
-            "status"
-        };
+    let note = fade_through_slot(note.map(|(id, msg, color, role)| {
         (
             id.to_string(),
             text(msg).role(role).pt(z(12.0)).color(color),

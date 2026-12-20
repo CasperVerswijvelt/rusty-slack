@@ -164,7 +164,8 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
             }
         }),
     ));
-    let more = button(more_key(pane, &ts), "More", &icons::MORE, t.toolbar_glyph);
+    let more = button(more_key(pane, &ts), "More", &icons::MORE, t.toolbar_glyph)
+        .has_popup(rune::HasPopup::Menu);
     // Pressed while its menu is open.
     let more = if open { more.fill(t.hover_pane) } else { more };
     group = group.child(clickable(

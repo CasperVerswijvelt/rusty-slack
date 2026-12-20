@@ -453,6 +453,7 @@ fn select_field(
         row()
             .key(key)
             .role("button")
+            .has_popup(rune::HasPopup::Menu)
             .label(label)
             .w(w)
             .h(FIELD_H)

@@ -247,7 +247,8 @@ fn pills(s: &State, d: &DetailsView, t: &Theme) -> El {
         }),
         None,
         t,
-    );
+    )
+    .has_popup(rune::HasPopup::Menu);
     row().w_full().gap(8.0).children(star).child(bell)
 }
 

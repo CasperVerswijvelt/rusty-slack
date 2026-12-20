@@ -207,6 +207,7 @@ fn select(
         row()
             .key(key.to_string())
             .role("button")
+            .has_popup(rune::HasPopup::Menu)
             .label(label.to_string())
             .w(w)
             .h(FIELD_H)
