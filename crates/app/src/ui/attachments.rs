@@ -304,7 +304,15 @@ fn forward_footer(m: &MessageRow, a: &AttachmentRow, t: &Theme) -> El {
         .children(view)
 }
 
-fn forward_who(s: &State, key: String, avatar: Option<&MediaKey>, author: &str, t: &Theme) -> El {
+/// The author line of a forward card: avatar and name, then the time when there is one.
+fn forward_who(
+    s: &State,
+    key: String,
+    avatar: Option<&MediaKey>,
+    author: &str,
+    time: &str,
+    t: &Theme,
+) -> El {
     row()
         .key(key)
         .gap(z(6.4))
@@ -323,6 +331,11 @@ fn forward_who(s: &State, key: String, avatar: Option<&MediaKey>, author: &str, 
                 .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
                 .color(t.text_strong),
         )
+        .children((!time.is_empty()).then(|| {
+            text(time.to_string())
+                .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                .color(t.text_tertiary)
+        }))
 }
 
 fn forward_body(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme) -> Vec<El> {
@@ -334,6 +347,7 @@ fn forward_body(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme) -> Vec<
         format!("forward-author-{}-{}", m.ts, a.id),
         f.avatar.as_ref(),
         &f.author,
+        "",
         t,
     );
     let mut out = vec![who];
@@ -355,11 +369,12 @@ pub(super) fn forward_preview(s: &State, m: &MessageRow, place: &str, t: &Theme)
             "forward-preview-author".into(),
             m.avatar.as_ref(),
             &m.author,
+            &m.time_label,
             t,
         ))
         .children(spans(s, &m.spans, t))
         .child(
-            text(format!("Posted in {place}"))
+            text(format!("Posted in {place} | {}", m.date_label))
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_tertiary)
                 .wrap(),

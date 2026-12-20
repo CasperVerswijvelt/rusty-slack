@@ -12,7 +12,7 @@ use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, auto_grow, col, edit_access_opt, el, icon,
     row, spacer, text, text_input,
 };
-use slack_core::{Command, ForwardTarget, MessageRow};
+use slack_core::{Command, ForwardTarget, JumpKind, MessageRow};
 
 /// Key of the destination field: focused on open.
 pub(super) const DEST_KEY: &str = "forward-to";
@@ -221,7 +221,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let note = text_input(&f.note, TextStyle::new(TEXT_SIZE, 400.0))
         .key(NOTE_KEY)
         .color(t.text_body)
-        .placeholder("Add a message, if you like", t.text_tertiary)
+        .placeholder("Add a message, if you'd like.", t.text_tertiary)
         .no_focus_ring()
         .label("Message")
         .on_edit_opt(edit_access_opt(|s: &mut State| {
@@ -311,7 +311,7 @@ fn dest_input(f: &Forward, t: &Theme) -> El {
         .key(DEST_KEY)
         .grow(1.0)
         .color(t.text_body)
-        .placeholder("Search for a channel or person", t.text_tertiary)
+        .placeholder("Add a channel, person, or group", t.text_tertiary)
         .no_focus_ring()
         .label("Forward to")
         .on_edit_opt(edit_access_opt(|s: &mut State| {
@@ -372,17 +372,37 @@ fn chip(s: &State, c: &ForwardTarget, t: &Theme) -> El {
         )
 }
 
-/// A destination's picture, or its tile text on a tint.
+/// A destination's mark, as the quick switcher draws it: `#` for a public channel, a lock for a
+/// private one, the picture (or tile text) for a person or a group.
 fn tile(s: &State, c: &ForwardTarget, size: f32, t: &Theme) -> El {
-    avatar::tile(
-        s,
-        c.avatar.as_ref(),
-        c.tile.clone(),
-        size,
-        4.0,
-        SECONDARY_FONT,
-        (t.badge_text, t.badge_bg),
-    )
+    let mark = |key: &str, inner: El| {
+        row()
+            .key(format!("{key}-{}", c.id))
+            .size(size, size)
+            .center()
+            .child(inner)
+    };
+    match c.kind {
+        JumpKind::Channel => mark(
+            "forward-hash",
+            text("#")
+                .font(TextStyle::new(size * 0.8, 400.0))
+                .color(t.text_secondary),
+        ),
+        JumpKind::PrivateChannel => mark(
+            "forward-lock",
+            icon(&icons::LOCK, size * 0.7).color(t.text_secondary),
+        ),
+        JumpKind::Dm | JumpKind::GroupDm => avatar::tile(
+            s,
+            c.avatar.as_ref(),
+            c.tile.clone(),
+            size,
+            4.0,
+            SECONDARY_FONT,
+            (t.badge_text, t.badge_bg),
+        ),
+    }
 }
 
 /// The matches under the destination box, while nothing is picked.

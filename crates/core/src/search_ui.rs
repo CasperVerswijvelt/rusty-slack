@@ -294,6 +294,7 @@ mod tests {
             ts: ts.into(),
             author: String::new(),
             time_label: String::new(),
+            date_label: String::new(),
             day_separator: None,
             show_header: true,
             spans: vec![],

@@ -171,3 +171,40 @@ fn toast_shows_its_label() {
     assert!(has_text(&rt, "View"));
     assert!(!has_text(&rt, "Undo"));
 }
+
+/// The dropdown and the chip draw `#`, a lock or an avatar by the destination's kind.
+#[test]
+fn forward_targets_show_channel_glyphs() {
+    use slack_core::JumpKind;
+    let mut rt = open_general();
+    open_forward(&mut rt);
+    let targets: Vec<_> = rt
+        .state
+        .view_state()
+        .forward_targets
+        .iter()
+        .take(5)
+        .cloned()
+        .collect();
+    let mut kinds = std::collections::HashSet::new();
+    for t in &targets {
+        let (hash, lock) = (
+            has_key(&rt, &format!("forward-hash-{}", t.id)),
+            has_key(&rt, &format!("forward-lock-{}", t.id)),
+        );
+        assert_eq!(hash, t.kind == JumpKind::Channel, "{t:?}");
+        assert_eq!(lock, t.kind == JumpKind::PrivateChannel, "{t:?}");
+        kinds.insert(std::mem::discriminant(&t.kind));
+    }
+    assert!(kinds.len() > 1, "demo recents mix kinds: {targets:?}");
+    // The chip keeps the mark.
+    let pick = targets[0].clone();
+    rt.click(&format!("forward-target-{}", pick.id));
+    settle(&mut rt);
+    let chip_mark = has_key(&rt, &format!("forward-hash-{}", pick.id))
+        || has_key(&rt, &format!("forward-lock-{}", pick.id));
+    assert_eq!(
+        chip_mark,
+        matches!(pick.kind, JumpKind::Channel | JumpKind::PrivateChannel)
+    );
+}

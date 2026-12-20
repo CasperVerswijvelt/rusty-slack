@@ -19,6 +19,7 @@ const PAD_Y: f32 = 12.0;
 const ROW_HEADER_H: f32 = 28.0;
 const ROW_AVATAR: f32 = 20.0;
 const ROW_TEXT_H: f32 = 20.0;
+const ROW_DIVIDER: f32 = 1.0;
 const RADIUS: f32 = 8.0;
 const TITLE_FONT: f32 = 15.0;
 const TEXT_FONT: f32 = 14.0;
@@ -137,14 +138,13 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
     let pins = s.view.pins.as_ref().filter(|p| p.channel == channel);
     let rows: &[_] = pins.map_or(&[], |p| &p.rows);
     let status = pins.map_or(PinsStatus::Loading, |p| p.status);
-    let (content, units, rules) = if !rows.is_empty() {
-        let list = col()
-            .w_full()
-            .children(rows.iter().enumerate().flat_map(|(i, m)| {
-                let rule = (i > 0).then(|| el().w_full().h(HAIRLINE).fill(t.divider));
-                rule.into_iter().chain([pin_row(s, channel, m, t)])
-            }));
-        (list, rows.len(), rows.len() - 1)
+    let (content, units) = if !rows.is_empty() {
+        let list = col().w_full().children(
+            rows.iter()
+                .enumerate()
+                .map(|(i, m)| pin_row(s, channel, m, i > 0, t)),
+        );
+        (list, rows.len())
     } else {
         let (key, label) = match status {
             PinsStatus::Loading => ("pins-loading", "Loading pinned messages"),
@@ -156,7 +156,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
                 .font(TextStyle::new(TEXT_FONT, 400.0))
                 .color(t.text_secondary),
         );
-        (col().w_full().child(note), 1, 0)
+        (col().w_full().child(note), 1)
     };
     let list = col()
         .key("pins-list")
@@ -175,7 +175,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         .role("dialog")
         .label("Pinned")
         .w(WIDTH)
-        .h((TITLE_H + HAIRLINE * (1 + rules) as f32 + units as f32 * ROW_H).min(MAX_H))
+        .h((TITLE_H + HAIRLINE + units as f32 * ROW_H).min(MAX_H))
         .radius(RADIUS)
         .fill(t.popup_bg)
         .border(TOOLBAR_RING, t.popup_ring)
@@ -192,7 +192,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
 }
 
 /// One pinned message: sender and time, then its text on one line. A press jumps to it.
-fn pin_row(s: &State, channel: &str, m: &MessageRow, t: &Theme) -> El {
+fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> El {
     let (channel, ts) = (channel.to_string(), m.ts.clone());
     clickable(
         col()
@@ -203,6 +203,13 @@ fn pin_row(s: &State, channel: &str, m: &MessageRow, t: &Theme) -> El {
             .h(ROW_H)
             .px(PAD_X)
             .py(PAD_Y)
+            // The rule sits over the row's top edge: a 1 px sibling between rows never drew.
+            .children(rule.then(|| {
+                el().key(format!("pin-divider-{}", m.ts))
+                    .h(ROW_DIVIDER)
+                    .fill(t.divider)
+                    .pin(Some(0.0), Some(0.0), Some(0.0), None)
+            }))
             .child(
                 row()
                     .w_full()

@@ -513,3 +513,6 @@ Agents never touched your workspace, so everything live below is unverified agai
 
 Follow-up issues: #9, #10, #11, #12, #13, #14, #15, #16, #17, #18, #19
 
+- Phase 7 · Fix wave `card_bar` is #dddddd light, #4a4d52 dark (was the sourced #eaeaea / #212428, near invisible in dark); it also serves link preview cards · alt: the sourced tokens · cost: two token values, no longer the exact Slack token.
+- Phase 7 · Fix wave The forward modal's preview stays a separate block below the note (the claim that Slack nests it inside the note box is unverified) · alt: nest it · cost: none.
+- Phase 7 · Fix wave Pinned rows draw their 1 px rule as an overlay at the row's top edge (a sibling rule between rows never drew); core adds `MessageRow::date_label` ("Nov 14, 2023") for the forward preview's footer · alt: format in the app · cost: one string per row.

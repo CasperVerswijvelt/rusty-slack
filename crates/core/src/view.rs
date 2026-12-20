@@ -91,6 +91,8 @@ pub struct MessageRow {
     pub ts: String,
     pub author: String,
     pub time_label: String,
+    /// "Nov 14, 2023": the forward modal's "Posted in #channel | date" line.
+    pub date_label: String,
     pub day_separator: Option<String>,
     pub show_header: bool,
     pub spans: Vec<Span>,
@@ -403,6 +405,7 @@ pub(crate) fn build_row(
         ts: m.ts.clone(),
         author,
         time_label: local.format("%H:%M").to_string(),
+        date_label: local.format("%b %-d, %Y").to_string(),
         day_separator: new_day.then(|| local.format("%A, %B %-d, %Y").to_string()),
         show_header: new_day || !same_author,
         spans,

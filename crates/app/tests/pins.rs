@@ -198,3 +198,29 @@ fn bookmarks_bar_has_divider() {
     );
     assert!(line[2] >= bar[2] - 0.5, "{line:?} {bar:?}");
 }
+
+#[test]
+fn pinned_rows_have_dividers() {
+    let mut rt = open_general();
+    rt.click("header-pins");
+    wait(&mut rt, "the pinned list", |s| {
+        s.view_state()
+            .pins
+            .as_ref()
+            .is_some_and(|p| p.status == slack_core::PinsStatus::Ready)
+    });
+    let rows = rt.state.view_state().pins.as_ref().unwrap().rows.clone();
+    assert!(rows.len() > 1, "demo #general has several pins");
+    assert!(!has_key(&rt, &format!("pin-divider-{}", rows[0].ts)));
+    for m in &rows[1..] {
+        let r = info(&rt, &format!("pin-row-{}", m.ts))
+            .expect("the row")
+            .rect;
+        let line = info(&rt, &format!("pin-divider-{}", m.ts))
+            .expect("a divider above the row")
+            .rect;
+        assert!((line[3] - 1.0).abs() < 0.01, "{line:?}");
+        assert!((line[1] - r[1]).abs() < 0.01, "{line:?} {r:?}");
+        assert!(line[2] >= r[2] - 0.5, "{line:?} {r:?}");
+    }
+}

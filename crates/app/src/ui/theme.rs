@@ -609,7 +609,7 @@ tokens! {
     /// Message row being edited: F yellow at 20%. The tint of a message jumped to from a search.
     row_editing: Tok { light: 0xf2c74433, dark: 0xf2c74433 },
     /// Left bar of an attachment card without a colour: `base-ter`.
-    card_bar: Tok::solid(0xeaeaea, 0x212428),
+    card_bar: Tok::solid(0xdddddd, 0x4a4d52),
     /// Hover toolbar and menus: light white, dark the composer's fill.
     popup_bg: Tok::solid(0xffffff, 0x212428),
     /// Ring around the toolbar and menus: light F `#1d1c1d21`, dark the divider.

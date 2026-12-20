@@ -164,6 +164,11 @@ fn bot_attachment_keeps_colour_and_fields() {
 }
 
 #[test]
+fn message_row_has_date_label() {
+    assert_eq!(row(&msg("hi"), None).date_label, "Nov 14, 2023");
+}
+
+#[test]
 fn forward_card_uses_message_blocks() {
     let card = |blocks: Vec<BlockRecord>| AttachmentRecord {
         id: Some(1),

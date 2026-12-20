@@ -300,7 +300,7 @@ T14b: the sidebar "Scheduled" row shows only when the count is above 0 (D23 upda
 T4 critique (no blockers or majors):
 - [ ] c1 Card footers (unfurl footer, forward "Posted in") use `text_tertiary`; should be `content-sec` (#454447 light, #b9babd dark), attachments.rs:213, :301.
 - [ ] c2 Legacy attachment field titles are 13 px secondary; should be body size, bold, primary, like the Block Kit fields.
-- [ ] c3 Neutral card bar nearly invisible in dark (#212428 on #1a1d21): use a visible neutral (dark `otl-ter`-like, about #35373b), keep light #eaeaea. Log the default.
+- [x] c3 Neutral card bar nearly invisible in dark (#212428 on #1a1d21): use a visible neutral (dark `otl-ter`-like, about #35373b), keep light #eaeaea. Log the default.
 - [ ] c4 Forward and attachment footer dates: Slack style "Nov 30th" (ordinal, no year in the current year, year otherwise) and "Posted in #channel | Nov 30th | View message" with the separator before View message. Date label is core.
 - [ ] c5 Demo: an uploaded image posts as a file card, not an image preview; the demo should keep the bytes as a `demo:` media key so the posted image previews (core demo only).
 
@@ -315,13 +315,13 @@ T8 critique round 2 (round 1 major and minors fixed in 84947db):
 - [ ] c11 A low opener: the shifted popover covers the clicked name; place it beside the opener (right of the avatar or name column) when there is room, so the name stays visible.
 
 T10 critique round 2 (bar divider, icons, avatars, formatting fixed in 43029e9):
-- [ ] c12 (major, fix before review) Pinned popover rows still have no divider between them (pins.rs:144 adds a 0.5 hairline that never draws; the title rule does). Use a 1 px rule like the bookmarks bar fix.
+- [x] c12 (major, fix before review) Pinned popover rows still have no divider between them (pins.rs:144 adds a 0.5 hairline that never draws; the title rule does). Use a 1 px rule like the bookmarks bar fix.
 
 T12 critique (toolbar matches; forward modal):
-- [ ] c13 (major) Forward destinations draw a letter tile for channels; use # for public, lock for private, avatar only for people (forward.rs:376-386; `ForwardTarget.kind` unused).
-- [ ] c14 Destination placeholder "Add a channel, person, or group"; note placeholder "Add a message, if you'd like."
-- [ ] c15 Preview card: time beside the name, footer "Posted in #channel | <date>", visible neutral bar (same as c3).
-- [ ] c16 (unverified) Slack may show the preview inside the note box; check against a real capture before changing; else keep and log.
+- [x] c13 (major) Forward destinations draw a letter tile for channels; use # for public, lock for private, avatar only for people (forward.rs:376-386; `ForwardTarget.kind` unused).
+- [x] c14 Destination placeholder "Add a channel, person, or group"; note placeholder "Add a message, if you'd like."
+- [x] c15 Preview card: time beside the name, footer "Posted in #channel | <date>", visible neutral bar (same as c3).
+- [x] c16 (unverified) Slack may show the preview inside the note box; check against a real capture before changing; else keep and log.
 
 Seen during T10: `media.rs` `avatar_requests_media_once` failed once under full-suite load (2 requests, expected 1); passed alone. Check in review; fix or file.
 
