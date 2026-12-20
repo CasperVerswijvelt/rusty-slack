@@ -345,6 +345,71 @@ impl SlackSource for SessionClient {
             .schedule_blocks(channel, post_at, blocks, thread_ts)
             .await
     }
+    async fn conversation_info(&self, channel: &str) -> Result<ConversationInfo> {
+        self.client().conversation_info(channel).await
+    }
+    async fn conversation_members(
+        &self,
+        channel: &str,
+        cursor: Option<&str>,
+    ) -> Result<(Vec<String>, Option<String>)> {
+        self.client().conversation_members(channel, cursor).await
+    }
+    async fn conversation_invite(&self, channel: &str, users: &[String]) -> Result<()> {
+        self.client().conversation_invite(channel, users).await
+    }
+    async fn conversation_kick(&self, channel: &str, user: &str) -> Result<()> {
+        self.client().conversation_kick(channel, user).await
+    }
+    async fn conversation_rename(&self, channel: &str, name: &str) -> Result<String> {
+        self.client().conversation_rename(channel, name).await
+    }
+    async fn set_topic(&self, channel: &str, topic: &str) -> Result<()> {
+        self.client().set_topic(channel, topic).await
+    }
+    async fn set_purpose(&self, channel: &str, purpose: &str) -> Result<()> {
+        self.client().set_purpose(channel, purpose).await
+    }
+    async fn archive(&self, channel: &str) -> Result<()> {
+        self.client().archive(channel).await
+    }
+    async fn permissions_info(
+        &self,
+        user: &str,
+        channel: Option<&str>,
+        names: &[&str],
+    ) -> Result<Vec<String>> {
+        self.client().permissions_info(user, channel, names).await
+    }
+    async fn set_presence(&self, away: bool) -> Result<()> {
+        self.client().set_presence(away).await
+    }
+    async fn dnd_info(&self) -> Result<DndInfo> {
+        self.client().dnd_info().await
+    }
+    async fn dnd_set_snooze(&self, minutes: u32) -> Result<DndInfo> {
+        self.client().dnd_set_snooze(minutes).await
+    }
+    async fn dnd_end_snooze(&self) -> Result<()> {
+        self.client().dnd_end_snooze().await
+    }
+    async fn prefs_set_many(
+        &self,
+        prefs: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<()> {
+        self.client().prefs_set_many(prefs).await
+    }
+    async fn prefs_set_notification(
+        &self,
+        name: &str,
+        value: &str,
+        target: &NotifyTarget,
+        sync: bool,
+    ) -> Result<()> {
+        self.client()
+            .prefs_set_notification(name, value, target, sync)
+            .await
+    }
     async fn me_message(&self, channel: &str, text: &str) -> Result<String> {
         self.client().me_message(channel, text).await
     }

@@ -332,6 +332,13 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         | Event::SectionDeleted { .. }
         | Event::SectionChannelsUpserted { .. }
         | Event::SectionChannelsRemoved { .. }
+        // Details, DND and user group events are read by the tasks that use them.
+        | Event::DndUpdated(_)
+        | Event::ChannelRenamed { .. }
+        | Event::ChannelArchived { .. }
+        | Event::MemberJoined { .. }
+        | Event::MemberLeft { .. }
+        | Event::SubteamChanged
         | Event::Unknown => Ok(false),
         Event::PinAdded {
             channel,

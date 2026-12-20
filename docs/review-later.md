@@ -493,6 +493,7 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 8 · T1a An edge base other than `https://edgeapi.slack.com` (or a loopback one for a loopback API base) and a scope id that is not alphanumeric fail as `Error::Unsupported` before any request · alt: a new error variant · cost: one variant and its match arms.
 - Phase 8 · T1a Received rich text drops Slack's read-only style flags (`highlight`, `client_highlight`, `unlink`) and any `style` on user, channel, group and broadcast elements; unknown elements are kept whole · alt: keep every unknown field · cost: a catch-all map per element.
 - Phase 8 · T1a `schedule_blocks` takes the text Slack derived from its reply and leaves it empty when the reply has none · alt: a plain text fallback built from the blocks · cost: a converter in slack-api.
+- Phase 8 · T1b `conversations.members` is sent without `limit` (Slack's default page of 100) and `conversations.setTopic` without the web client's `reason`; a `dnd_updated` without `dnd_status` is dropped, `dnd_updated_user` (others) stays unknown · alt: `limit=200`, the web client's extra params · cost: one parameter each.
 
 ## Phase 7 live check
 

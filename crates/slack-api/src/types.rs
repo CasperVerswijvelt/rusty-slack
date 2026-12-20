@@ -12,6 +12,8 @@ mod attachments;
 mod blocks;
 mod channels;
 mod commands;
+mod details;
+mod dnd;
 mod pins;
 mod prefs;
 mod profile;
@@ -26,6 +28,8 @@ pub use attachments::{Attachment, AttachmentField};
 pub use blocks::{Block, BlockImage, BlockText, ContextElement};
 pub use channels::{ChannelInfo, ChannelsPage, FileEntry, FilesPage};
 pub use commands::{CommandKind, CommandReply, PostedMessage, SlashCommand, UserGroup};
+pub use details::{ConversationInfo, ConversationNote};
+pub use dnd::{DndInfo, NotifyTarget};
 pub use pins::{Bookmark, PinnedItem, ScheduledMessage};
 pub use prefs::muted_in_pref;
 pub use profile::User;
@@ -35,7 +39,7 @@ pub use rich_text::{
 pub use saved::{SavedItem, SavedPage, SavedRef, SavedUpdate};
 pub use sections::{ChannelSection, SectionKind, SectionsPage};
 pub use upload::{CompletedUpload, UploadSlot};
-pub(crate) use value::{int_at, messages_at, str_at, strs_at, ts_at};
+pub(crate) use value::{int_at, messages_at, next_cursor, str_at, strs_at, ts_at};
 pub use views::{
     ActivityEntry, ActivityItem, ActivityKind, ActivityPage, ThreadSummary, ThreadsView,
 };

@@ -27,7 +27,7 @@ References: `docs/reference/slack-web-api.md` "## Phase 8: composer, details, no
 - [x] T0b UI reference (7e483f6)
 - [x] P1 pure-move splits (#46 views.rs, demo/slack.rs) and this plan
 - [x] T1a slack-api: blocks send and parse, commands, user groups, edge transport. Model: opus
-- [ ] T1b slack-api: conversation management, permissions, presence, DND, notification prefs, gateway events
+- [x] T1b slack-api: conversation management, permissions, presence, DND, notification prefs, gateway events
 - [ ] T2a core: rich text document and its four converters (pure). Model: opus
 - [ ] T2b core: send, edit, retry, schedule with blocks; store field; drafts; demo. Model: opus
 - [ ] T3a app: rich composer (TextEdit mapping, strip, shortcuts, send, inline edit, thread and New message)

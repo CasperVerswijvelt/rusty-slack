@@ -551,7 +551,7 @@ async fn unknown_event_is_ignored() {
     conn.hello().await;
     assert_eq!(next(&mut gateway).await, Some(GatewayEvent::Connected));
 
-    conn.send(json!({"type": "dnd_updated", "user": "U1"}))
+    conn.send(json!({"type": "dnd_updated_user", "user": "U1"}))
         .await;
     // Malformed frames are skipped: not JSON, binary, no type, a message without its channel
     // or ts. A reaction on a file is another unknown event.
@@ -1344,4 +1344,123 @@ async fn file_shared_and_file_change_parsed() {
             file_id: "F2".into()
         }
     );
+}
+
+#[tokio::test]
+async fn gateway_parses_dnd_rename_archive_member_events() {
+    let (_server, mut gateway, mut conn) = connected().await;
+    conn.send(json!({"type": "dnd_updated", "user": "U1", "dnd_status": {
+        "dnd_enabled": true, "next_dnd_start_ts": 100, "next_dnd_end_ts": 200,
+        "snooze_enabled": true, "snooze_endtime": 150}}))
+        .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::DndUpdated(slack_api::DndInfo {
+            dnd_enabled: true,
+            next_start: Some(100),
+            next_end: Some(200),
+            snooze_enabled: true,
+            snooze_end: Some(150),
+            snooze_indefinite: false,
+        })
+    );
+    for kind in ["channel_rename", "group_rename"] {
+        conn.send(json!({"type": kind, "channel": {"id": "C1", "name": "new", "created": 1}}))
+            .await;
+        assert_eq!(
+            next_event(&mut gateway).await,
+            Event::ChannelRenamed {
+                channel: "C1".into(),
+                name: "new".into()
+            }
+        );
+    }
+    for (kind, archived) in [
+        ("channel_archive", true),
+        ("group_archive", true),
+        ("channel_unarchive", false),
+        ("group_unarchive", false),
+    ] {
+        conn.send(json!({"type": kind, "channel": "C1", "user": "U2"}))
+            .await;
+        assert_eq!(
+            next_event(&mut gateway).await,
+            Event::ChannelArchived {
+                channel: "C1".into(),
+                archived
+            }
+        );
+    }
+    conn.send(
+        json!({"type": "member_joined_channel", "user": "U3", "channel": "C1",
+        "channel_type": "C", "inviter": "U2"}),
+    )
+    .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::MemberJoined {
+            channel: "C1".into(),
+            user: "U3".into()
+        }
+    );
+    conn.send(json!({"type": "member_left_channel", "user": "U3", "channel": "C1"}))
+        .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::MemberLeft {
+            channel: "C1".into(),
+            user: "U3".into()
+        }
+    );
+}
+
+#[tokio::test]
+async fn gateway_parses_subteam_events() {
+    let (_server, mut gateway, mut conn) = connected().await;
+    for kind in [
+        "subteam_created",
+        "subteam_updated",
+        "subteam_deleted",
+        "subteam_members_changed",
+        "subteam_self_added",
+        "subteam_self_removed",
+    ] {
+        conn.send(json!({"type": kind, "subteam": {"id": "S1"}}))
+            .await;
+        assert_eq!(next_event(&mut gateway).await, Event::SubteamChanged);
+    }
+}
+
+#[tokio::test]
+async fn gateway_keeps_topic_subtype() {
+    let (_server, mut gateway, mut conn) = connected().await;
+    for (subtype, text) in [
+        ("channel_topic", "set the channel topic: Ship it"),
+        ("channel_purpose", "set the channel purpose: Why"),
+        ("channel_name", "renamed the channel from \"a\" to \"b\""),
+    ] {
+        conn.send(
+            json!({"type": "message", "subtype": subtype, "channel": "C1",
+            "user": "U2", "text": text, "topic": "Ship it", "ts": "1700000000.000100"}),
+        )
+        .await;
+        match next_event(&mut gateway).await {
+            Event::Message { channel, message } => {
+                assert_eq!(channel, "C1");
+                assert_eq!(message.subtype.as_deref(), Some(subtype));
+                assert_eq!(message.text, text);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    // An ephemeral keeps its flag.
+    conn.send(
+        json!({"type": "message", "channel": "C1", "user": "USLACKBOT",
+        "text": "Only you", "is_ephemeral": true, "ts": "1700000001.000100"}),
+    )
+    .await;
+    match next_event(&mut gateway).await {
+        Event::Message { message, .. } => assert!(message.is_ephemeral),
+        other => panic!("{other:?}"),
+    }
 }

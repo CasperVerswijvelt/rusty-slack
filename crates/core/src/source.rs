@@ -3,10 +3,10 @@
 use crate::realtime::Realtime;
 use slack_api::{
     ActivityEntry, ActivityPage, AuthTest, Bookmark, ChannelInfo, ChannelsPage, CommandReply,
-    CompletedUpload, Counts, EdgeFilter, EmojiList, FilesPage, HistoryPage, Media, MediaError,
-    Message, PinnedItem, PostedMessage, Result, RichTextBlock, SavedItem, SavedPage, SavedUpdate,
-    ScheduledMessage, SearchPage, SectionsPage, SlashCommand, ThreadsView, UploadSlot, User,
-    UserBoot, UserGroup,
+    CompletedUpload, ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, FilesPage,
+    HistoryPage, Media, MediaError, Message, NotifyTarget, PinnedItem, PostedMessage, Result,
+    RichTextBlock, SavedItem, SavedPage, SavedUpdate, ScheduledMessage, SearchPage, SectionsPage,
+    SlashCommand, ThreadsView, UploadSlot, User, UserBoot, UserGroup,
 };
 use slack_auth::StoredSession;
 use std::collections::HashMap;
@@ -410,6 +410,103 @@ pub trait SlackSource: Send + Sync {
         _blocks: &[RichTextBlock],
         _thread_ts: Option<&str>,
     ) -> impl Future<Output = Result<ScheduledMessage>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `conversations.info` with the member count.
+    fn conversation_info(
+        &self,
+        _channel: &str,
+    ) -> impl Future<Output = Result<ConversationInfo>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// One page of `conversations.members` and the next cursor.
+    fn conversation_members(
+        &self,
+        _channel: &str,
+        _cursor: Option<&str>,
+    ) -> impl Future<Output = Result<(Vec<String>, Option<String>)>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `conversations.invite`.
+    fn conversation_invite(
+        &self,
+        _channel: &str,
+        _users: &[String],
+    ) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `conversations.kick`.
+    fn conversation_kick(
+        &self,
+        _channel: &str,
+        _user: &str,
+    ) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `conversations.rename`; the name Slack stored.
+    fn conversation_rename(
+        &self,
+        _channel: &str,
+        _name: &str,
+    ) -> impl Future<Output = Result<String>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `conversations.setTopic`.
+    fn set_topic(&self, _channel: &str, _topic: &str) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `conversations.setPurpose`.
+    fn set_purpose(
+        &self,
+        _channel: &str,
+        _purpose: &str,
+    ) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `conversations.archive`.
+    fn archive(&self, _channel: &str) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `permissions.info` (web-only): the allowed names among `names`.
+    fn permissions_info(
+        &self,
+        _user: &str,
+        _channel: Option<&str>,
+        _names: &[&str],
+    ) -> impl Future<Output = Result<Vec<String>>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `users.setPresence`: away, or auto.
+    fn set_presence(&self, _away: bool) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `dnd.info` of the caller.
+    fn dnd_info(&self) -> impl Future<Output = Result<DndInfo>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `dnd.setSnooze` for a number of minutes.
+    fn dnd_set_snooze(&self, _minutes: u32) -> impl Future<Output = Result<DndInfo>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `dnd.endSnooze`.
+    fn dnd_end_snooze(&self) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `users.prefs.set` with several prefs.
+    fn prefs_set_many(
+        &self,
+        _prefs: &serde_json::Map<String, serde_json::Value>,
+    ) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `users.prefs.setNotifications` (web-only).
+    fn prefs_set_notification(
+        &self,
+        _name: &str,
+        _value: &str,
+        _target: &NotifyTarget,
+        _sync: bool,
+    ) -> impl Future<Output = Result<()>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
     /// `chat.meMessage`; the new message's ts.

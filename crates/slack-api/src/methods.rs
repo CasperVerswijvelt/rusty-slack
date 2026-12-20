@@ -3,8 +3,10 @@
 mod channels;
 mod compose;
 mod content;
+mod conversations;
 mod edge;
 mod files;
+mod notify;
 mod sections;
 mod views;
 

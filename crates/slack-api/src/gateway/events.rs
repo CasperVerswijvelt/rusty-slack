@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::types::{
-    Conversation, Message, SavedRef, SectionKind, User, conversation_from_event, int_at,
+    Conversation, DndInfo, Message, SavedRef, SectionKind, User, conversation_from_event, int_at,
     str_at as text_at, strs_at, ts_at,
 };
 
@@ -168,6 +168,32 @@ pub enum Event {
     FileChange {
         file_id: String,
     },
+    /// `dnd_updated`: the signed-in user's own Do Not Disturb state.
+    DndUpdated(DndInfo),
+    /// `channel_rename` or `group_rename`.
+    ChannelRenamed {
+        channel: String,
+        name: String,
+    },
+    /// `channel_archive` or `group_archive` (`archived`), `channel_unarchive` or
+    /// `group_unarchive`.
+    ChannelArchived {
+        channel: String,
+        archived: bool,
+    },
+    /// `member_joined_channel`.
+    MemberJoined {
+        channel: String,
+        user: String,
+    },
+    /// `member_left_channel`.
+    MemberLeft {
+        channel: String,
+        user: String,
+    },
+    /// Any `subteam_*` event (created, updated, deleted, members changed, self added or
+    /// removed): the user groups are refetched, the fields are not read.
+    SubteamChanged,
     /// Any other event type.
     Unknown,
 }
@@ -393,6 +419,29 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
                 last_read: ts_at(sub, "last_read"),
             }
         }
+        "dnd_updated" => Event::DndUpdated(DndInfo::from_status(v.get("dnd_status")?)),
+        "channel_rename" | "group_rename" => {
+            let channel = v.get("channel")?;
+            Event::ChannelRenamed {
+                channel: text_at(channel, "id")?,
+                name: text_at(channel, "name")?,
+            }
+        }
+        kind @ ("channel_archive" | "group_archive" | "channel_unarchive" | "group_unarchive") => {
+            Event::ChannelArchived {
+                channel: channel_id(v)?,
+                archived: kind.ends_with("_archive"),
+            }
+        }
+        kind @ ("member_joined_channel" | "member_left_channel") => {
+            let (channel, user) = (channel_id(v)?, str_at(v, "user")?);
+            if kind == "member_joined_channel" {
+                Event::MemberJoined { channel, user }
+            } else {
+                Event::MemberLeft { channel, user }
+            }
+        }
+        kind if kind.starts_with("subteam_") => Event::SubteamChanged,
         "saved_added" => Event::SavedAdded(SavedRef::from_event(v)),
         "saved_updated" => Event::SavedUpdated(SavedRef::from_event(v)),
         "saved_deleted" => Event::SavedDeleted(SavedRef::from_event(v)),

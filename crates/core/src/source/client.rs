@@ -353,6 +353,84 @@ impl SlackSource for Client {
     ) -> impl Future<Output = Result<ScheduledMessage>> + Send {
         Client::schedule_blocks(self, channel, post_at, blocks, thread_ts)
     }
+    fn conversation_info(
+        &self,
+        channel: &str,
+    ) -> impl Future<Output = Result<ConversationInfo>> + Send {
+        Client::conversation_info(self, channel)
+    }
+    fn conversation_members(
+        &self,
+        channel: &str,
+        cursor: Option<&str>,
+    ) -> impl Future<Output = Result<(Vec<String>, Option<String>)>> + Send {
+        Client::conversation_members(self, channel, cursor)
+    }
+    fn conversation_invite(
+        &self,
+        channel: &str,
+        users: &[String],
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::conversation_invite(self, channel, users)
+    }
+    fn conversation_kick(
+        &self,
+        channel: &str,
+        user: &str,
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::conversation_kick(self, channel, user)
+    }
+    fn conversation_rename(
+        &self,
+        channel: &str,
+        name: &str,
+    ) -> impl Future<Output = Result<String>> + Send {
+        Client::conversation_rename(self, channel, name)
+    }
+    fn set_topic(&self, channel: &str, topic: &str) -> impl Future<Output = Result<()>> + Send {
+        Client::set_topic(self, channel, topic)
+    }
+    fn set_purpose(&self, channel: &str, purpose: &str) -> impl Future<Output = Result<()>> + Send {
+        Client::set_purpose(self, channel, purpose)
+    }
+    fn archive(&self, channel: &str) -> impl Future<Output = Result<()>> + Send {
+        Client::archive(self, channel)
+    }
+    fn permissions_info(
+        &self,
+        user: &str,
+        channel: Option<&str>,
+        names: &[&str],
+    ) -> impl Future<Output = Result<Vec<String>>> + Send {
+        Client::permissions_info(self, user, channel, names)
+    }
+    fn set_presence(&self, away: bool) -> impl Future<Output = Result<()>> + Send {
+        Client::set_presence(self, away)
+    }
+    fn dnd_info(&self) -> impl Future<Output = Result<DndInfo>> + Send {
+        Client::dnd_info(self)
+    }
+    fn dnd_set_snooze(&self, minutes: u32) -> impl Future<Output = Result<DndInfo>> + Send {
+        Client::dnd_set_snooze(self, minutes)
+    }
+    fn dnd_end_snooze(&self) -> impl Future<Output = Result<()>> + Send {
+        Client::dnd_end_snooze(self)
+    }
+    fn prefs_set_many(
+        &self,
+        prefs: &serde_json::Map<String, serde_json::Value>,
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::prefs_set_many(self, prefs)
+    }
+    fn prefs_set_notification(
+        &self,
+        name: &str,
+        value: &str,
+        target: &NotifyTarget,
+        sync: bool,
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::prefs_set_notification(self, name, value, target, sync)
+    }
     fn me_message(&self, channel: &str, text: &str) -> impl Future<Output = Result<String>> + Send {
         Client::me_message(self, channel, text)
     }
