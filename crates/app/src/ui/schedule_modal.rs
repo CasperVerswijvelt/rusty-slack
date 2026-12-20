@@ -3,10 +3,7 @@
 //! parsing and limits are `slack_core::schedule`; this draws them and sends the command. The
 //! modal shows at once and fades out over `Motion::SHORT`, like every modal.
 
-use super::{
-    Pane, State, clickable::clickable, icons, menu, modal, pane_info, switcher::appear_now,
-    theme::*,
-};
+use super::{Pane, State, clickable::clickable, icons, menu, modal, pane_info, theme::*};
 use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row, spacer,
     text, text_input,
@@ -426,33 +423,20 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             t,
             save,
         ));
-    let surface = col()
-        .key("schedule-modal")
-        .role("dialog")
-        .label(title)
-        .w(MODAL_WIDTH)
-        .radius(MODAL_RADIUS)
-        .fill(t.pane_bg)
-        .border(z(0.8), t.popup_ring)
-        .shadow(18.0, 48.0, t.modal_shadow)
-        .px(MODAL_PAD_X)
-        .pt(MODAL_TITLE_TOP)
-        .pb(MODAL_FOOTER_PAD_Y)
-        .gap(z(16.0))
-        .child(heading)
-        .child(body)
-        .child(footer)
-        // Esc and a press outside cancel.
-        .modal(true, |s: &mut State| s.close_schedule_modal());
-    let layer = col()
-        .key("schedule-scrim")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .center()
-        .fill(t.scrim)
-        .child(surface);
-    Some(appear_now(layer))
+    Some(modal::scrim(
+        modal::Frame {
+            key: "schedule-modal".into(),
+            scrim_key: "schedule-scrim".into(),
+            role: "dialog",
+            label: title.into(),
+            w: MODAL_WIDTH,
+            gap: z(16.0),
+            shadow: true,
+        },
+        t,
+        [heading, body, footer],
+        |s| s.close_schedule_modal(),
+    ))
 }
 
 /// A select-style field: the value and a chevron, opening a menu on a click.

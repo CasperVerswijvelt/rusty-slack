@@ -10,7 +10,6 @@ use super::{
     format_strip::Field,
     icons,
     modal::{self, Kind},
-    switcher::appear_now,
     theme::*,
 };
 use rune::{
@@ -199,34 +198,20 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             t,
             save,
         ));
-    let surface = col()
-        .key("link-dialog")
-        .role("dialog")
-        .label(title)
-        .w(LINK_DIALOG_W)
-        .radius(MODAL_RADIUS)
-        .fill(t.pane_bg)
-        .border(z(0.8), t.popup_ring)
-        .shadow(18.0, 48.0, t.modal_shadow)
-        .px(MODAL_PAD_X)
-        .pt(MODAL_TITLE_TOP)
-        .pb(MODAL_FOOTER_PAD_Y)
-        .gap(z(12.0))
-        .child(head)
-        .child(text_field)
-        .child(url_field)
-        .child(footer)
-        // Esc and a press outside cancel.
-        .modal(true, |s: &mut State| s.close_link_dialog());
-    let layer = col()
-        .key("link-scrim")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .center()
-        .fill(t.scrim)
-        .child(surface);
-    Some(appear_now(layer))
+    Some(modal::scrim(
+        modal::Frame {
+            key: "link-dialog".into(),
+            scrim_key: "link-scrim".into(),
+            role: "dialog",
+            label: title.into(),
+            w: LINK_DIALOG_W,
+            gap: z(12.0),
+            shadow: true,
+        },
+        t,
+        [head, text_field, url_field, footer],
+        |s| s.close_link_dialog(),
+    ))
 }
 
 /// A labelled field. A locked one shows at half opacity and takes no typing.

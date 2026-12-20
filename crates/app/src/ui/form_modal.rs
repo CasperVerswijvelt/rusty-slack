@@ -10,7 +10,6 @@ use super::{
     clickable::clickable,
     icons,
     modal::{self, Kind},
-    switcher::appear_now,
     theme::*,
 };
 use rune::{
@@ -298,33 +297,20 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             t,
             primary,
         ));
-    let surface = col()
-        .key("form-modal")
-        .role("dialog")
-        .label(f.spec.title.clone())
-        .w(MODAL_W)
-        .radius(MODAL_RADIUS)
-        .fill(t.pane_bg)
-        .border(z(0.8), t.popup_ring)
-        .shadow(18.0, 48.0, t.modal_shadow)
-        .px(MODAL_PAD_X)
-        .pt(MODAL_TITLE_TOP)
-        .pb(MODAL_FOOTER_PAD_Y)
-        .gap(z(12.0))
-        .child(title)
-        .child(body)
-        .child(footer)
-        // Esc and a press outside cancel.
-        .modal(true, |s: &mut State| s.close_form());
-    let layer = col()
-        .key("form-scrim")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .center()
-        .fill(t.scrim)
-        .child(surface);
-    Some(appear_now(layer))
+    Some(modal::scrim(
+        modal::Frame {
+            key: "form-modal".into(),
+            scrim_key: "form-scrim".into(),
+            role: "dialog",
+            label: f.spec.title.clone(),
+            w: MODAL_W,
+            gap: z(12.0),
+            shadow: true,
+        },
+        t,
+        [title, body, footer],
+        |s| s.close_form(),
+    ))
 }
 
 /// The box around a field: its border turns red with an error.

@@ -3,10 +3,7 @@
 //! Clear status, Cancel and Save. Enter saves. It shows at once and fades out over
 //! `Motion::SHORT`, like every modal. What each status means is `slack_core::status`.
 
-use super::{
-    Pane, State, clickable::clickable, emoji_picker, icons, menu, modal, switcher::appear_now,
-    theme::*,
-};
+use super::{Pane, State, clickable::clickable, emoji_picker, icons, menu, modal, theme::*};
 use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row, spacer,
     text, text_input,
@@ -364,33 +361,20 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             t,
             save,
         ));
-    let surface = col()
-        .key("status-modal")
-        .role("dialog")
-        .label("Set a status")
-        .w(MODAL_WIDTH)
-        .radius(MODAL_RADIUS)
-        .fill(t.pane_bg)
-        .border(z(0.8), t.popup_ring)
-        .shadow(18.0, 48.0, t.modal_shadow)
-        .px(MODAL_PAD_X)
-        .pt(MODAL_TITLE_TOP)
-        .pb(MODAL_FOOTER_PAD_Y)
-        .gap(z(12.0))
-        .child(title)
-        .child(body)
-        .child(footer)
-        // Esc and a press outside cancel.
-        .modal(true, |s: &mut State| s.close_status_modal());
-    let layer = col()
-        .key("status-scrim")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .center()
-        .fill(t.scrim)
-        .child(surface);
-    Some(appear_now(layer))
+    Some(modal::scrim(
+        modal::Frame {
+            key: "status-modal".into(),
+            scrim_key: "status-scrim".into(),
+            role: "dialog",
+            label: "Set a status".into(),
+            w: MODAL_WIDTH,
+            gap: z(12.0),
+            shadow: true,
+        },
+        t,
+        [title, body, footer],
+        |s| s.close_status_modal(),
+    ))
 }
 
 /// Test seams.

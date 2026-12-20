@@ -93,7 +93,7 @@ Wave 1 in parallel: T1 (WC), T4 (W). Then W runs T3a, T3b, T2, T6, T7, T9a, T9b;
   - App `crates/app/src/ui/views/scheduled.rs`: an Edit action opens the composer-style editor; Up/Down move a focused row, Enter opens a row action menu (Send now, Edit, Reschedule, Delete), all reachable without hover. Test: keyboard reaches each action in a scene test.
   - UI task check: user goal "fix a typo in a scheduled message or act on it without a mouse"; states: empty list, edit saving, edit failed (error toast), long text.
 
-- [ ] T9a (W) #50 Shared modal scrim, part 1. Model: sonnet. Add `modal::scrim` (scrim, surface, Esc, focus) to `crates/app/src/ui/modal.rs` and move `confirm`, `form_modal`, `link_dialog`, `schedule_modal`, `status_modal` to it. `confirm` already lives in `modal.rs` (line 209): only `scrim` is new. Behaviour unchanged: existing scene tests pass. Check the file list against every scrim copy (grep), covering any extra file in T9b.
+- [x] T9a (W) #50 Shared modal scrim, part 1. Model: sonnet. Add `modal::scrim` (scrim, surface, Esc, focus) to `crates/app/src/ui/modal.rs` and move `confirm`, `form_modal`, `link_dialog`, `schedule_modal`, `status_modal` to it. `confirm` already lives in `modal.rs` (line 209): only `scrim` is new. Behaviour unchanged: existing scene tests pass. Check the file list against every scrim copy (grep), covering any extra file in T9b.
 - [ ] T9b (W) #50 part 2: `forward`, `channel_browser`, `add_people`, `details/mod`, `prefs`. Close #50.
 
 - [ ] M1 (W) Merge `p9-core` into `phase-9` (no fast-forward needed; resolve conflicts, fast gate). Model: sonnet.

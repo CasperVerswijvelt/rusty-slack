@@ -231,31 +231,67 @@ pub(super) fn dialog(d: Dialog, t: &Theme, cancel: fn(&mut State), ok: fn(&mut S
             t,
             move |s: &mut State, _| ok(s),
         ));
-    let surface = col()
-        .key(format!("{}-confirm", d.prefix))
-        .role("alertdialog")
-        .label(d.title.clone())
-        .w(MODAL_W)
+    scrim(
+        Frame {
+            key: format!("{}-confirm", d.prefix),
+            scrim_key: format!("{}-confirm-scrim", d.prefix),
+            role: "alertdialog",
+            label: d.title.clone(),
+            w: MODAL_W,
+            gap: z(8.0),
+            shadow: false,
+        },
+        t,
+        [title, d.body, col().h(z(11.2)), footer],
+        cancel,
+    )
+}
+
+/// What a modal surface is called and how it is laid out.
+pub(super) struct Frame {
+    pub key: String,
+    pub scrim_key: String,
+    pub role: &'static str,
+    pub label: String,
+    pub w: f32,
+    pub gap: f32,
+    /// Dialogs cast a shadow; the confirms do not.
+    pub shadow: bool,
+}
+
+/// A modal surface over a scrim, shown at once. Esc and a press outside call `close`.
+pub(super) fn scrim(
+    f: Frame,
+    t: &Theme,
+    children: impl IntoIterator<Item = El>,
+    close: impl Fn(&mut State) + 'static,
+) -> El {
+    let mut surface = col()
+        .key(f.key)
+        .role(f.role)
+        .label(f.label)
+        .w(f.w)
         .radius(MODAL_RADIUS)
         .fill(t.pane_bg)
-        .border(z(0.8), t.popup_ring)
+        .border(z(0.8), t.popup_ring);
+    if f.shadow {
+        surface = surface.shadow(18.0, 48.0, t.modal_shadow);
+    }
+    let surface = surface
         .px(MODAL_PAD_X)
         .pt(MODAL_TITLE_TOP)
         .pb(MODAL_FOOTER_PAD_Y)
-        .gap(z(8.0))
-        .child(title)
-        .child(d.body)
-        .child(col().h(z(11.2)))
-        .child(footer)
-        // Esc and a press outside cancel.
-        .modal(true, move |s: &mut State| cancel(s));
-    let layer = col()
-        .key(format!("{}-confirm-scrim", d.prefix))
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .center()
-        .fill(t.scrim)
-        .child(surface);
-    appear_now(layer)
+        .gap(f.gap)
+        .children(children)
+        .modal(true, close);
+    appear_now(
+        col()
+            .key(f.scrim_key)
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .center()
+            .fill(t.scrim)
+            .child(surface),
+    )
 }
