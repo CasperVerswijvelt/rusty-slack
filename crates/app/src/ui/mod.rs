@@ -1,6 +1,7 @@
 //! The window: workspace rail, sidebar and message pane. Draws `slack-core` view data.
 
 mod attachments;
+mod autocomplete;
 mod avatar;
 mod blocks;
 mod bookmarks;

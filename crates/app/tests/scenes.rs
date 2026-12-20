@@ -8,6 +8,8 @@ use rusty_slack::ui::{self, State};
 use slack_core::{DemoWorkspace, Doc, DocBlock, Inline, SendState, Source, Style};
 use support::step;
 
+#[path = "scenes/autocomplete.rs"]
+mod autocomplete;
 #[path = "scenes/channels.rs"]
 mod channels;
 #[path = "scenes/forward.rs"]
@@ -128,6 +130,10 @@ const SCENES: &[(&str, Scene)] = &[
     ("t14-custom", schedule::custom),
     ("t14-view", schedule::view),
     ("t14-note", schedule::note),
+    ("autocomplete_people", autocomplete::people),
+    ("autocomplete_emoji", autocomplete::emoji),
+    ("autocomplete_channels", autocomplete::channels),
+    ("autocomplete_commands", autocomplete::commands),
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
@@ -225,6 +231,10 @@ const WHOLE_WINDOW: &[&str] = &[
     "profile",
     "status-modal",
     "names-status",
+    "autocomplete_people",
+    "autocomplete_emoji",
+    "autocomplete_channels",
+    "autocomplete_commands",
 ];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {

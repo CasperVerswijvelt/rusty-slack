@@ -38,6 +38,8 @@ pub struct WsUi {
     pub(super) hover_msg: Option<(Pane, String)>,
     /// The row hovered before `hover_msg`: its toolbar stays built to fade out.
     pub(super) hover_prev: Option<(Pane, String)>,
+    /// The autocomplete lists, one per composer that had a trigger.
+    pub(super) ac: HashMap<String, autocomplete::AcUi>,
     /// The emoji picker, while one is open.
     pub(super) picker: Option<emoji_picker::Picker>,
     /// The open popover menu (a message's More menu, later the row menus).
@@ -121,6 +123,7 @@ impl WsUi {
             msg_focus: None,
             hover_msg: None,
             hover_prev: None,
+            ac: HashMap::new(),
             picker: None,
             menu: None,
             form: None,

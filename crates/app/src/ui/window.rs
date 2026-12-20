@@ -99,6 +99,7 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32) -> El {
             .chain(forward::view(s, t))
             .chain(menu::view(s, t))
             .chain(emoji_picker::popover(s, t))
+            .chain(autocomplete::popover(s, t))
             .chain(profile::popover(s, t))
             .chain(pins::popover(s, t))
             .chain(modal::delete_confirm(s, t))

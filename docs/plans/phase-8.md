@@ -33,7 +33,7 @@ References: `docs/reference/slack-web-api.md` "## Phase 8: composer, details, no
 - [x] T3a app: rich composer (TextEdit mapping, strip, shortcuts, send, inline edit, thread and New message)
 - [x] T3b app: link dialog, HTML and URL paste, typed markdown conversion, list keys
 - [x] T4 core: autocomplete (triggers, sources, ranking, skin tone, user groups, people search)
-- [ ] T5 app: autocomplete popover for `@`, `#`, `:`, `/`
+- [x] T5 app: autocomplete popover for `@`, `#`, `:`, `/`
 - [ ] T6 core: slash commands (list, built-ins, `chat.command`, ephemeral replies)
 - [ ] T7 app: ephemeral reply rows and slash feedback
 - [ ] T8 core: conversation details (info, members, integrations, permissions, edits, leave, archive, live updates)

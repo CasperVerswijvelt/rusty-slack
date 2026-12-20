@@ -96,6 +96,8 @@ fn build(
     let key_of_strip = id.clone();
     let draft_key = id.clone();
     let paste_key = id.clone();
+    let ac_key = id.clone();
+    let ac_change = id.clone();
     let field = text_input(edit, TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
         .key(format!("{pre}composer-input"))
         .color(t.text_body)
@@ -108,8 +110,14 @@ fn build(
             .on_input_paste(|s: &mut State, c: &ClipboardContent, _: &mut Tx| {
                 s.paste_rich(&Field::New, c)
             })
-            .on_input_change(|s: &mut State, _: &mut Tx| s.typed_markdown(&Field::New))
+            .on_input_change(|s: &mut State, tx: &mut Tx| {
+                s.typed_markdown(&Field::New);
+                s.ac_changed(NEW_KEY, Pane::Channel, true, tx);
+            })
             .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+                if s.ac_key(NEW_KEY, ev, tx) {
+                    return true;
+                }
                 if ev.key == Key::Escape && ev.mods == Mods::NONE {
                     s.close_new_message();
                     return true;
@@ -129,6 +137,9 @@ fn build(
             // Up in an empty composer focuses the newest message and Cmd+Up edits yours. Esc keeps
             // the focus; in an empty composer it marks the conversation read.
             .on_key_preview(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+                if s.ac_key(&ac_key, ev, tx) {
+                    return true;
+                }
                 if ev.key == Key::Escape && ev.mods == Mods::NONE {
                     s.mark_read_on_esc();
                     return true;
@@ -144,10 +155,11 @@ fn build(
                 }
             })
             .on_edit(edit_access(move |s: &mut State| s.composer_edit(&id)))
-            .on_input_change(move |s: &mut State, _: &mut Tx| {
+            .on_input_change(move |s: &mut State, tx: &mut Tx| {
                 s.typed_markdown(&Field::Composer(draft_key.clone()));
                 s.draft_edited(&draft_key);
                 s.typing_edited(pane, &draft_key);
+                s.ac_changed(&ac_change, pane, false, tx);
             })
             .on_submit(move |s: &mut State, tx: &mut Tx| s.submit(pane, tx))
     };
@@ -178,8 +190,7 @@ fn build(
             can_send,
             can_schedule,
             files,
-            pane,
-            new,
+            (pane, &key_of_strip, new),
         ));
     // The typing line lives in the gap under the box: its row is always there.
     let line = match pane {
@@ -368,6 +379,30 @@ fn disabled_button(key: String, content: El, t: &Theme) -> El {
     )
 }
 
+/// The `@` and `/` buttons: put the character at the caret and open its list.
+fn insert_button(
+    name: &str,
+    label: &'static str,
+    c: char,
+    (pane, id, new): (Pane, &str, bool),
+    content: El,
+    t: &Theme,
+) -> El {
+    let id = id.to_string();
+    clickable(
+        row()
+            .key(format!("{}composer-{name}", pane.prefix()))
+            .role("button")
+            .label(label)
+            .size(COMPOSER_BUTTON, COMPOSER_BUTTON)
+            .radius(COMPOSER_BUTTON_RADIUS)
+            .center()
+            .child(content),
+        t.hover_pane,
+        Some(move |s: &mut State, tx: &mut Tx| s.ac_insert_char(pane, &id, new, c, tx)),
+    )
+}
+
 /// The "+" button: the one tile with a fill (slack-ui.md "Thread reply composer", bottom row).
 fn plus_button(pane: Pane, new: bool, content: El, t: &Theme) -> El {
     let pre = pane.prefix();
@@ -460,8 +495,7 @@ fn bottom_row(
     can_send: bool,
     can_schedule: bool,
     files: bool,
-    pane: Pane,
-    new: bool,
+    (pane, id, new): (Pane, &str, bool),
 ) -> El {
     let pre = pane.prefix();
     let glyph = |i: &'static Icon| icon(i, COMPOSER_GLYPH * 1.4).color(t.text_secondary);
@@ -514,8 +548,11 @@ fn bottom_row(
         .child(plus_button(pane, new, glyph(&icons::PLUS), t))
         .child(aa_button(pane, strip_shown, t))
         .child(emoji_button(pane, new, glyph(&icons::EMOJI), t))
-        .child(disabled_button(
-            format!("{pre}composer-mention"),
+        .child(insert_button(
+            "mention",
+            "Mention someone",
+            '@',
+            (pane, id, new),
             glyph(&icons::MENTION),
             t,
         ))
@@ -531,8 +568,11 @@ fn bottom_row(
             t,
         ))
         .child(separator(t))
-        .child(disabled_button(
-            format!("{pre}composer-slash"),
+        .child(insert_button(
+            "slash",
+            "Shortcuts",
+            '/',
+            (pane, id, new),
             glyph(&icons::SLASH),
             t,
         ))

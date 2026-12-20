@@ -621,3 +621,7 @@ Follow-up issues: #9, #10, #11, #12, #13, #14, #15, #16, #17, #18, #19
 - Phase 8 · T3a critique composer code block has no 1 px side and top borders and no first-line radius 4, and one vertical padding (4) for top and bottom instead of 8 top and 0 bottom; dark fill is the "+" tile grey (#2e3034) because the box grey would hide it · alt: none in the app · cost: a Rune change (borders, per-side padding, radius in `CodeBlockStyle`).
 
 - Phase 8 · T3b critique Code block text in the composer uses the inline code colour (Rune's `RichStyle.code_fg` colours both) · alt: body colour as Slack · cost: a Rune change to split the two
+- Phase 8 · T5 The popover is a fixed 480 wide (`/`: 512), inside Slack's min and max, not sized to its content · alt: content width between the min and max · cost: Rune has no max width on a box found yet, so a measured text width in app.
+- Phase 8 · T5 The `@` and `/` buttons put a space before the character when the caret follows text, so the trigger rules see it; `/` opens a list only at the field start (core's rule) · alt: disable `/` unless the field is empty · cost: one condition.
+- Phase 8 · T5 The list follows text edits only: moving the caret with the arrow keys or a click does not reopen or close it · alt: update on caret moves too · cost: a Rune hook for caret changes.
+- Phase 8 · T5 Selected row uses `accent_blue` (dark #0a77a7) and the `/` menu shows the same key help bar; the help bar sits on top, as its bottom rule says · alt: a dedicated token, no bar on `/` · cost: one token or one condition.

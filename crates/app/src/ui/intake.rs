@@ -33,6 +33,7 @@ impl State {
             self.editing = None;
             self.menu = None;
             self.picker = None;
+            self.ac.clear();
             self.confirm_delete = None;
             self.pins_open = None;
             self.close_profile_from(false);
@@ -58,6 +59,7 @@ impl State {
         }
         self.apply_restore(&view);
         self.apply_cleared(&view);
+        self.ac_view_taken(&view);
         self.view_swapped(&view);
         self.track_thread(&view);
         self.drop_stale(&view);
