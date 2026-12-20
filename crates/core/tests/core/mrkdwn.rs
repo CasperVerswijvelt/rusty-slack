@@ -1,0 +1,132 @@
+use super::*;
+
+#[test]
+fn mrkdwn_bold_italic_strike() {
+    assert_eq!(
+        p("a *b* _c_ ~d~ *_e_*"),
+        vec![
+            t("a "),
+            styled("b", true, false, false, false),
+            t(" "),
+            styled("c", false, true, false, false),
+            t(" "),
+            styled("d", false, false, true, false),
+            t(" "),
+            styled("e", true, true, false, false),
+        ]
+    );
+    assert_eq!(
+        p("snake_case_name 2 * 3 * 4"),
+        vec![t("snake_case_name 2 * 3 * 4")]
+    );
+    assert_eq!(p("*open"), vec![t("*open")]);
+}
+
+#[test]
+fn mrkdwn_code_spans_and_blocks_are_not_formatted_inside() {
+    assert_eq!(
+        p("x `*a* _b_` y"),
+        vec![
+            t("x "),
+            styled("*a* _b_", false, false, false, true),
+            t(" y")
+        ]
+    );
+    assert_eq!(
+        p("```\n*a* <@U1>\n```after"),
+        vec![Span::CodeBlock("*a* <@U1>\n".into()), t("after")]
+    );
+}
+
+#[test]
+fn mrkdwn_links_with_and_without_label() {
+    assert_eq!(
+        p("see <https://a.b/c?d=1&amp;e=2> and <https://x.y|the site>."),
+        vec![
+            t("see "),
+            Span::Link {
+                url: "https://a.b/c?d=1&e=2".into(),
+                text: "https://a.b/c?d=1&e=2".into()
+            },
+            t(" and "),
+            Span::Link {
+                url: "https://x.y".into(),
+                text: "the site".into()
+            },
+            t("."),
+        ]
+    );
+}
+
+#[test]
+fn mrkdwn_mentions_resolve_names() {
+    assert_eq!(
+        p("<@U1> <@U9> <#C1|old> <#C2|label> <#C3> <!here> <!channel>"),
+        vec![
+            Span::UserMention {
+                id: "U1".into(),
+                name: "ann".into(),
+                is_self: false
+            },
+            t(" "),
+            Span::UserMention {
+                id: "U9".into(),
+                name: "U9".into(),
+                is_self: false
+            },
+            t(" "),
+            Span::ChannelMention {
+                id: "C1".into(),
+                name: "general".into()
+            },
+            t(" "),
+            Span::ChannelMention {
+                id: "C2".into(),
+                name: "label".into()
+            },
+            t(" "),
+            Span::ChannelMention {
+                id: "C3".into(),
+                name: "C3".into()
+            },
+            t(" "),
+            Span::Broadcast {
+                name: "here".into()
+            },
+            t(" "),
+            Span::Broadcast {
+                name: "channel".into()
+            },
+        ]
+    );
+}
+
+#[test]
+fn mrkdwn_unescapes_entities() {
+    assert_eq!(p("a &lt;b&gt; &amp; &amp;lt;"), vec![t("a <b> & &lt;")]);
+}
+
+#[test]
+fn mrkdwn_emoji_shortcodes_aliases_and_unknown() {
+    let e = |n: &str, u: &str| {
+        Span::Emoji(EmojiRef {
+            name: n.into(),
+            unicode: Some(u.into()),
+            custom: None,
+        })
+    };
+    assert_eq!(
+        p(":smile: :+1: :thumbsup: :-1:"),
+        vec![
+            e("smile", "😄"),
+            t(" "),
+            e("+1", "👍"),
+            t(" "),
+            e("thumbsup", "👍"),
+            t(" "),
+            e("-1", "👎")
+        ]
+    );
+    assert_eq!(p(":+1::skin-tone-3:"), vec![e("+1::skin-tone-3", "👍🏼")]);
+    assert_eq!(p(":nope_zzz: 12:30:45"), vec![t(":nope_zzz: 12:30:45")]);
+}

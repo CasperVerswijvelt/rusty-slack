@@ -97,12 +97,8 @@ const MAX_TEST_LINES: usize = 800;
 const LONG_TEST_FILES: &[&str] = &[
     "core/tests/activity.rs",
     "core/tests/content.rs",
-    "core/tests/core.rs",
     "core/tests/later.rs",
-    "core/tests/read_state.rs",
-    "core/tests/section_writes.rs",
     "core/tests/uploads.rs",
-    "core/tests/views.rs",
 ];
 
 fn test_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {

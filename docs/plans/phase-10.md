@@ -27,7 +27,7 @@ Small fixes in code a task already touches are in scope. Unrelated or large find
 - Layout: one binary per suite, as `ui_boundary.rs:91-92` and `crates/core/tests/sync/` require: `tests/<suite>/main.rs` plus topic modules. Move tests verbatim, no behaviour change.
 - Acceptance per part: same test count per crate before and after (`cargo test -p <crate> -- --list 2>/dev/null | grep -c ': test$'`), all pass, `ui_boundary` passes.
 - T1a: `crates/slack-api/tests/{client,gateway}.rs`, `crates/store/tests/store.rs`. [x] done
-- T1b: `crates/core/tests/{read_state,core,views,section_writes}.rs`. [ ] done
+- T1b: `crates/core/tests/{read_state,core,views,section_writes}.rs`. [x] done
 - T1c: `crates/core/tests/{activity,uploads,content,later}.rs`; empty allowlist; closes #60. [ ] done
 
 ### T2 slack-live pacing (#65, #66). Model: opus. `tools/slack-live` only
@@ -128,3 +128,4 @@ None blocking.
 
 ## Rulings
 - Plan review (clean reviewer) answered: T1 split in three, one binary per suite; T3 core checker with its own runtime, started from main.rs only; T4 uses `""` for top level; T5 covers SessionClient and the channel-less complete; T8 split in two.
+- T3 review round 1: A (fed4645). Minors to fix in T6: update.rs:106 the 24 h wait uses a monotonic sleep that stops while the Mac sleeps (use wall-clock due time); update.rs:101 a failed check waits a full interval (retry within the hour).
