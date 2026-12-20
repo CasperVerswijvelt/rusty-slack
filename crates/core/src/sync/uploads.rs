@@ -131,6 +131,7 @@ fn attach<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String, files: Vec<N
                     completed: None,
                     share_refused: false,
                     maybe_shared: false,
+                    share_msg_id: None,
                 });
             added.push(local_id);
         }
@@ -530,15 +531,31 @@ async fn share<S: SlackSource + 'static>(
             })
         })
         .collect();
-    {
+    let client_msg_id = {
         let mut m = ctx.model.lock().unwrap();
+        // One id per set of files: a retry of the same files reuses it.
+        let ids: Vec<Option<String>> = post
+            .files
+            .iter()
+            .map(|r| {
+                m.uploads
+                    .file_mut(&post.key, r.local_id)
+                    .and_then(|p| p.share_msg_id.clone())
+            })
+            .collect();
+        let id = match ids.first() {
+            Some(Some(id)) if ids.iter().all(|i| i.as_ref() == Some(id)) => id.clone(),
+            _ => crate::compose::new_client_msg_id(),
+        };
         for (r, f) in post.files.iter().zip(&files) {
             if let Some(p) = m.uploads.file_mut(&post.key, r.local_id) {
                 p.completed = Some(f.clone());
                 p.share_refused = false;
+                p.share_msg_id = Some(id.clone());
             }
         }
-    }
+        id
+    };
     let ts = ctx
         .source
         .share_files(FilesShare {
@@ -547,7 +564,7 @@ async fn share<S: SlackSource + 'static>(
             thread_ts: post.thread_ts.clone(),
             broadcast: post.broadcast,
             comment: comment.unwrap_or_default(),
-            client_msg_id: crate::compose::new_client_msg_id(),
+            client_msg_id,
         })
         .await;
     // Only an `ok: false` answer proves nothing was posted; a lost reply may hide a post.

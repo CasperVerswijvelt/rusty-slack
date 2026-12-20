@@ -241,6 +241,8 @@ pub struct State {
     pub(super) tz: chrono_tz::Tz,
     /// The daily release check: `None` in the demo, tests and with the check off.
     pub(super) updates: Option<UpdateChecker>,
+    /// Demo only: draws as if Increase Contrast were on (snaps).
+    pub(super) force_contrast: bool,
 }
 
 impl Deref for State {
@@ -330,6 +332,7 @@ impl State {
             notifier: Arc::new(NoopNotifier),
             tz,
             updates: None,
+            force_contrast: false,
         };
         if let Some(source) = source {
             s.start_core(source, tz, downloads);

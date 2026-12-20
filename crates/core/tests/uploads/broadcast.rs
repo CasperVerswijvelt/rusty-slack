@@ -100,6 +100,27 @@ async fn share_retry_does_not_complete_twice() {
     shows_broadcast(&run).await;
 }
 
+#[tokio::test]
+async fn share_retry_reuses_client_msg_id() {
+    // The first share's reply is lost: Slack may have posted it, so the retry must carry the
+    // same id for Slack to drop a duplicate.
+    let f = Fake {
+        share_lost: AtomicUsize::new(1),
+        ..Fake::default()
+    };
+    f.fail_share.store(1, Ordering::SeqCst);
+    let shared = f.shared.clone();
+    let (run, key) = uploaded_in_thread("share-retry-id", f).await;
+    run.send_with(Some(ROOT), "once", true);
+    run.until(|v| v.composer_restore.is_some()).await;
+    run.send_with(Some(ROOT), "once", true);
+    run.until(|v| !v.pending_files.contains_key(&key)).await;
+    let shares = shared.lock().unwrap().clone();
+    assert_eq!(shares.len(), 2);
+    assert_eq!(shares[0].client_msg_id.len(), 36, "a uuid");
+    assert_eq!(shares[0].client_msg_id, shares[1].client_msg_id);
+}
+
 /// Sends `a.txt` as a broadcast whose share fails `sends` times, then removes it from the
 /// strip.
 async fn remove_after_failed_share(name: &str, f: Fake, sends: u64) {

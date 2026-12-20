@@ -196,6 +196,16 @@ impl State {
         self.notifier = notifier;
     }
 
+    /// Draws as if Increase Contrast were on (demo snaps, `RUSTY_SLACK_FORCE_CONTRAST=1`).
+    pub fn force_increased_contrast(&mut self) {
+        self.force_contrast = true;
+    }
+
+    /// At least one workspace has a saved session (the sign-in screen alone has none).
+    pub fn has_workspace(&self) -> bool {
+        !self.workspaces.is_empty()
+    }
+
     /// Starts the daily release check. Only the real app calls this, never `launch`.
     pub fn set_update_checker(&mut self, checker: UpdateChecker) {
         // A notice arriving later redraws through the same wake-up as new data.

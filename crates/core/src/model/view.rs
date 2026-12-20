@@ -193,10 +193,10 @@ impl Model {
                 already_member: *already_member,
             })
             .collect();
-        let composer_placeholder = if channel_title.is_empty() {
-            String::new()
+        let (composer_placeholder, pane_label) = if channel_title.is_empty() {
+            (String::new(), "Messages".to_string())
         } else {
-            format!("Message {channel_title}")
+            (format!("Message {channel_title}"), channel_title.clone())
         };
         let forward_targets = self.forward_query.as_deref().map_or_else(Vec::new, |q| {
             crate::sync::forward_targets(q, &sections, &self.recents)
@@ -238,6 +238,7 @@ impl Model {
             has_older: self.has_older(),
             last_own_ts,
             composer_placeholder,
+            pane_label,
             thread,
             connecting_banner: self.connecting_banner,
             downloads: self.downloads.clone(),

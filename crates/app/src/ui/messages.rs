@@ -16,7 +16,7 @@ use rune::{
     Color, El, GrowthSpec, Mods, ScrollPos, ScrollSpec, Spring, TextStyle, Tx, col, el, icon, row,
     spacer, text,
 };
-use slack_core::{MessageRow, SendState, Status, ViewState, reply_label};
+use slack_core::{MessageRow, SendState, Status, UpdateNotice, ViewState, reply_label};
 use std::borrow::Cow;
 use std::time::Duration;
 
@@ -96,7 +96,7 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
             .updates
             .as_ref()
             .and_then(|u| u.notice())
-            .map(|n| ("banner-update", update_banner(&n.version, n.url, t))),
+            .map(|n| ("banner-update", update_banner(n, t))),
     };
     c = c.child(
         fade_through_slot(banner.map(|(id, b)| (id.to_string(), b)))
@@ -171,10 +171,10 @@ fn banner(
 }
 
 /// The update notice: the text, a "View release" link and a dismiss X, in a neutral blue bar.
-fn update_banner(version: &str, url: String, t: &Theme) -> El {
+fn update_banner(n: UpdateNotice, t: &Theme) -> El {
     let ink = t.sidebar_selected_text;
-    let version = version.to_owned();
-    let msg = format!("A new version of Rusty Slack is available (v{version}).");
+    let msg = n.text();
+    let (version, url) = (n.version, n.url);
     let link = clickable(
         row()
             .key("banner-update-link")

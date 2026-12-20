@@ -83,7 +83,7 @@ mod state;
 mod window;
 use state::{Editing, Workspace, downloads_dir};
 pub use state::{State, WsUi, demo_downloads};
-pub use window::{force_increased_contrast, on_visibility, view};
+pub use window::{on_visibility, view};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Signin {

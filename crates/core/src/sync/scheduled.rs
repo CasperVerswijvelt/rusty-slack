@@ -8,7 +8,7 @@ use crate::compose::{Outgoing, new_client_msg_id};
 use crate::drafts::{self, composer_key};
 use crate::saved::now_secs;
 use crate::schedule::{Purpose, sentence, validate_custom, when_label};
-use crate::scheduled::EditOutcome;
+use crate::scheduled::{EditOutcome, THREAD_UNKNOWN};
 use crate::source::SlackSource;
 use crate::views::{ViewKind, ViewStatus};
 use slack_api::ScheduledMessage;
@@ -280,9 +280,6 @@ fn forget<S>(ctx: &Ctx<S>, id: &str) {
 
 /// The stored thread of a top-level message.
 const TOP_LEVEL: &str = "";
-
-/// Why a change of a message whose thread is unknown is refused.
-const THREAD_UNKNOWN: &str = "Edit this scheduled message in Slack";
 
 /// The scheduled message `id` and where it goes: `Some(None)` top level, `Some(Some(ts))` a
 /// reply in thread `ts`, `None` unknown (scheduled elsewhere, or the cache was dropped).

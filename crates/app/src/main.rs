@@ -43,7 +43,7 @@ fn main() {
         }
         // Demo only (snaps): `RUSTY_SLACK_FORCE_CONTRAST=1` draws with Increase Contrast on.
         if demo && std::env::var_os("RUSTY_SLACK_FORCE_CONTRAST").is_some_and(|v| v == "1") {
-            ui::force_increased_contrast();
+            state.force_increased_contrast();
         }
         // Demo only: `RUSTY_SLACK_DEMO_UPDATE=<version>` shows the update notice, no network.
         if let Some(version) = std::env::var("RUSTY_SLACK_DEMO_UPDATE")
@@ -56,7 +56,11 @@ fn main() {
             }));
         }
         state.set_notifier(notifier);
-        if !demo && std::env::var_os("RUSTY_SLACK_NO_UPDATE_CHECK").is_none() {
+        // Only with an account: never on the sign-in screen, in the demo or when turned off.
+        if !demo
+            && state.has_workspace()
+            && std::env::var_os("RUSTY_SLACK_NO_UPDATE_CHECK").is_none()
+        {
             state.set_update_checker(UpdateChecker::github(env!("CARGO_PKG_VERSION")));
         }
         state

@@ -20,7 +20,6 @@ const RETRY: Duration = Duration::from_secs(30 * 60);
 /// When the checker looks: a check is due `every` after the last good one, or `retry` after a
 /// failed one; the wall clock is read every `poll`.
 #[derive(Clone, Copy)]
-#[doc(hidden)]
 pub struct Timing {
     pub every: Duration,
     pub poll: Duration,
@@ -28,7 +27,6 @@ pub struct Timing {
 }
 
 /// The wall clock, injectable.
-#[doc(hidden)]
 pub type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
 
 /// A newer release the user can look at.
@@ -37,6 +35,16 @@ pub struct UpdateNotice {
     /// Without the leading `v`.
     pub version: String,
     pub url: String,
+}
+
+impl UpdateNotice {
+    /// The banner sentence.
+    pub fn text(&self) -> String {
+        format!(
+            "A new version of Rusty Slack is available (v{}).",
+            self.version
+        )
+    }
 }
 
 /// One release lookup. Errors are not looked at beyond "failed".
@@ -86,7 +94,7 @@ impl UpdateChecker {
     pub fn github(current: &str) -> Self {
         let base = Url::parse("https://api.github.com").expect("GitHub URL");
         let releases = Releases::new(base);
-        Self::start(
+        Self::daily(
             current,
             Box::new(move || {
                 let r = releases.clone();
@@ -96,13 +104,25 @@ impl UpdateChecker {
     }
 
     /// Checks now and then every 24 h of wall-clock time.
-    pub fn start(current: &str, fetch: Fetch) -> Self {
+    fn daily(current: &str, fetch: Fetch) -> Self {
         let timing = Timing {
             every: DAY,
             poll: POLL,
             retry: RETRY,
         };
-        Self::start_timed(current, fetch, timing, Arc::new(SystemTime::now))
+        Self::spawn(current, fetch, timing, Arc::new(SystemTime::now))
+    }
+
+    /// [`Self::github`] with an injected fetch (tests).
+    #[cfg(feature = "test-support")]
+    pub fn start(current: &str, fetch: Fetch) -> Self {
+        Self::daily(current, fetch)
+    }
+
+    /// [`Self::start`] with injected timing and clock (tests).
+    #[cfg(feature = "test-support")]
+    pub fn start_timed(current: &str, fetch: Fetch, timing: Timing, now: Clock) -> Self {
+        Self::spawn(current, fetch, timing, now)
     }
 
     /// A notice that never changes and needs no network (the demo).
@@ -131,8 +151,7 @@ impl UpdateChecker {
         }
     }
 
-    #[doc(hidden)]
-    pub fn start_timed(current: &str, fetch: Fetch, timing: Timing, now: Clock) -> Self {
+    fn spawn(current: &str, fetch: Fetch, timing: Timing, now: Clock) -> Self {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let stop = Arc::new(Notify::new());
         let (s, n, current) = (shared.clone(), stop.clone(), current.to_owned());

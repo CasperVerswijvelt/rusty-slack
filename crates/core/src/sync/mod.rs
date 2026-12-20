@@ -154,6 +154,8 @@ pub struct ViewState {
     pub last_own_ts: Option<String>,
     /// "Message #name" or "Message <name>"; empty when nothing is selected.
     pub composer_placeholder: String,
+    /// What VoiceOver calls the message pane: the title, or "Messages" when nothing is open.
+    pub pane_label: String,
     /// The open thread pane.
     pub thread: Option<ThreadView>,
     /// Show "Connecting to Slack": the live connection has been down for 3 s (D21).

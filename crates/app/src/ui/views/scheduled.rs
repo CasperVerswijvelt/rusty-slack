@@ -20,7 +20,8 @@ use crate::ui::{
 use rune::{El, TextEdit, TextStyle, Tx, col, row, text};
 use rune_kit::Placement;
 use slack_core::{
-    Command, Doc, EditOutcome, EditStatus, ScheduledRow, ViewData, ViewKind, ViewStatus, initial,
+    Command, Doc, EditOutcome, EditStatus, ScheduledRow, THREAD_UNKNOWN, ViewData, ViewKind,
+    ViewStatus, initial,
 };
 use std::time::Duration;
 
@@ -229,11 +230,8 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El
 
 /// A disabled action of a row whose destination is unknown says where to do it instead.
 fn in_slack(e: El, on: bool) -> El {
-    if on { e } else { e.help(IN_SLACK) }
+    if on { e } else { e.help(THREAD_UNKNOWN) }
 }
-
-/// The help of an action that works only in Slack.
-const IN_SLACK: &str = "Edit this scheduled message in Slack";
 
 /// Gives `item` its action only when `on`; else it stays disabled.
 fn on_if(item: Item, on: bool, f: impl Fn(&mut State, &mut Tx) + 'static) -> Item {

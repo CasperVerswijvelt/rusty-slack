@@ -88,8 +88,12 @@ Every slack-live process shares one state in `~/Library/Application Support/rust
 
 - at most about three calls a second over all processes, each attempt (retries included) counted
   against a budget of 500 calls per UTC day (`"error": "daily_budget_spent"`),
+- a process holds the pace lock from its admission through the send and the response, so the
+  next process sends at least one gap later. Waiting for the lock is bounded by the run's
+  deadline (`"error": "run_deadline"`),
 - a rate limit is recorded at once, and every process refuses calls until its `Retry-After` has
-  passed (`"error": "rate_limited_until"`),
+  passed (`"error": "rate_limited_until"`). A recorded limit lies at most 60 seconds ahead,
+  whatever `Retry-After` said,
 - a `Retry-After` of at most 10 seconds is waited out and the call retried once (uploads too);
   a longer one, or a longer limit another process recorded meanwhile, fails at once
   (`"error": "ratelimited"`, with `retry_after_s`).

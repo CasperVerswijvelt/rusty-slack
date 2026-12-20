@@ -104,7 +104,9 @@ pub use schedule::{
     date_choices_now, date_field_label, date_label, parse_custom, quarter_hours,
     remind_custom_default, schedule_options, schedule_options_now, validate_custom, when_label,
 };
-pub use scheduled::{ComposerCleared, EditOutcome, EditStatus, ScheduledRow, ScheduledView};
+pub use scheduled::{
+    ComposerCleared, EditOutcome, EditStatus, ScheduledRow, ScheduledView, THREAD_UNKNOWN,
+};
 pub use search::{
     DateRange, Filter, LocalMsg, SearchQuery, Term, api_query, highlight, matches_local, parse,
     parse_at,
@@ -125,9 +127,9 @@ pub use sync::{Command, Core, ForwardTarget, RailBadge, Status, Toast, ViewState
 pub use theme::{CUSTOM_SWATCHES, PRESETS, Palette, effective_theme, palette};
 pub use typing::TypingEntry;
 pub use tz::{system_tz, tz_from};
-#[doc(hidden)]
-pub use update::{Clock, Timing};
-pub use update::{Fetch, UpdateChecker, UpdateNotice, newer};
+#[cfg(feature = "test-support")]
+pub use update::{Clock, Fetch, Timing};
+pub use update::{UpdateChecker, UpdateNotice, newer};
 pub use uploads::{
     ComposerRestore, MAX_FILE_BYTES, MAX_FILES, PendingFileRow, PendingStrip, merge_restore,
     merge_restore_doc,

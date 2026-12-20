@@ -1,7 +1,6 @@
 //! The window: `view`, the main layout and the status fades.
 
 use super::*;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Whether a status change fades. One that lands within `Motion::MEDIUM` of the window's start
 /// (its logical clock, which is 0 until the first frame) comes in with the window instead.
@@ -14,17 +13,10 @@ pub fn on_visibility(_: &mut State, visible: bool, tx: &mut Tx) {
     tx.set_animated_images_paused(!visible);
 }
 
-static FORCE_CONTRAST: AtomicBool = AtomicBool::new(false);
-
-/// Demo only: draws as if Increase Contrast were on (`RUSTY_SLACK_FORCE_CONTRAST=1`, for snaps).
-pub fn force_increased_contrast() {
-    FORCE_CONTRAST.store(true, Ordering::Relaxed);
-}
-
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Follows the macOS appearance; Rune re-runs the view when it changes.
     let dark = cx.system_dark();
-    let contrast = cx.system_increased_contrast() || FORCE_CONTRAST.load(Ordering::Relaxed);
+    let contrast = cx.system_increased_contrast() || s.force_contrast;
     cx.zoom(f32::from(s.settings.zoom_percent) / 100.0);
     motion::Motion::sync(cx);
     let t = Theme::themed(
@@ -51,12 +43,7 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32) -> El {
     } else if let Some((p, title)) = views::pane(s, t) {
         (p, title.to_string())
     } else {
-        let title = s.view_state().channel_title.clone();
-        let label = if title.is_empty() {
-            "Messages".to_string()
-        } else {
-            title
-        };
+        let label = s.view_state().pane_label.clone();
         (messages::pane(s, t, composer::view(s, t)), label)
     };
     // F6 cycles the landmarks in tree order: search, rail, sidebar, messages, composer, thread.

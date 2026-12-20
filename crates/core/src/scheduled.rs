@@ -14,6 +14,10 @@ use std::collections::HashSet;
 /// How long a locally scheduled id keeps its stored thread while Slack's list lags behind it.
 pub(crate) const THREAD_GRACE_SECS: i64 = 120;
 
+/// Why a change of a scheduled message whose thread is unknown is refused: the toast, and the
+/// help of its disabled actions.
+pub const THREAD_UNKNOWN: &str = "Edit this scheduled message in Slack";
+
 /// One scheduled message of the Scheduled view.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScheduledRow {

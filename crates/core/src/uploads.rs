@@ -136,6 +136,9 @@ pub(crate) struct PendingFile {
     /// A `files.share` answer was lost, so a message may hold the file. Never reset: a later
     /// refusal (such as already shared) proves nothing about that attempt.
     pub maybe_shared: bool,
+    /// The `client_msg_id` of the last `files.share` with this file, reused by a retry so
+    /// Slack drops a duplicate of a post whose reply was lost.
+    pub share_msg_id: Option<String>,
 }
 
 /// A Send waiting for its files.

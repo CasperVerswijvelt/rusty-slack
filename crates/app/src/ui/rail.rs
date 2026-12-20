@@ -99,61 +99,63 @@ pub(super) fn view(
         .child(stack)
         // The current place is selected: Home is the channel sidebar, DMs, Activity and Later their
         // lists, Files its view (D21). None is while a pane view covers the conversation; a press returns from it.
-        .child(item(
-            t,
-            "Home",
-            &icons::HOME,
-            pane.is_none() && side.is_none(),
-            Some(|s: &mut State| s.open_view(ViewKind::Home)),
-            0,
-            false,
-        ))
-        .child(item(
-            t,
-            "DMs",
-            &icons::DMS,
-            pane.is_none() && side == Some(ViewKind::Dms),
-            Some(|s: &mut State| s.open_view(ViewKind::Dms)),
-            0,
-            false,
-        ))
-        .child(item(
-            t,
-            "Activity",
-            &icons::ACTIVITY,
-            pane.is_none() && matches!(side, Some(ViewKind::Activity(_))),
-            Some(|s: &mut State| s.open_view(ViewKind::Activity(ActivityFilter::All))),
-            activity_unread,
-            false,
-        ))
-        .child(item(
-            t,
-            "Later",
-            &icons::BOOKMARK,
-            pane.is_none() && side == Some(ViewKind::Later),
-            Some(|s: &mut State| s.open_view(ViewKind::Later)),
-            0,
-            false,
-        ))
-        .child(item(
-            t,
-            "Files",
-            &icons::FILES,
-            pane == Some(ViewKind::Files),
-            Some(|s: &mut State| s.open_view(ViewKind::Files)),
-            0,
-            false,
-        ))
+        .child(
+            RailItem::new(
+                "Home",
+                &icons::HOME,
+                pane.is_none() && side.is_none(),
+                Some(|s: &mut State| s.open_view(ViewKind::Home)),
+            )
+            .view(t),
+        )
+        .child(
+            RailItem::new(
+                "DMs",
+                &icons::DMS,
+                pane.is_none() && side == Some(ViewKind::Dms),
+                Some(|s: &mut State| s.open_view(ViewKind::Dms)),
+            )
+            .view(t),
+        )
+        .child(
+            RailItem::new(
+                "Activity",
+                &icons::ACTIVITY,
+                pane.is_none() && matches!(side, Some(ViewKind::Activity(_))),
+                Some(|s: &mut State| s.open_view(ViewKind::Activity(ActivityFilter::All))),
+            )
+            .badge(activity_unread)
+            .view(t),
+        )
+        .child(
+            RailItem::new(
+                "Later",
+                &icons::BOOKMARK,
+                pane.is_none() && side == Some(ViewKind::Later),
+                Some(|s: &mut State| s.open_view(ViewKind::Later)),
+            )
+            .view(t),
+        )
+        .child(
+            RailItem::new(
+                "Files",
+                &icons::FILES,
+                pane == Some(ViewKind::Files),
+                Some(|s: &mut State| s.open_view(ViewKind::Files)),
+            )
+            .view(t),
+        )
         // Selected while its menu is open.
-        .child(item(
-            t,
-            "More",
-            &icons::MORE,
-            more_open,
-            Some(|s: &mut State| s.open_more_menu()),
-            0,
-            true,
-        ))
+        .child(
+            RailItem::new(
+                "More",
+                &icons::MORE,
+                more_open,
+                Some(|s: &mut State| s.open_more_menu()),
+            )
+            .opens_menu()
+            .view(t),
+        )
         .child(spacer())
         .child(self_tile(me, t))
 }
@@ -353,60 +355,98 @@ fn add_tile(can_add: bool, t: &Theme) -> El {
     clickable(tile, t.hover_rail, action)
 }
 
-/// The selected item is the current place, so it has nothing to press. Items without an action are
-/// not built yet: disabled. `badge` is a red count at the icon's top right; 0 draws none.
-/// `opens_menu` marks the tile whose press opens a menu.
-fn item(
-    t: &Theme,
+/// A rail item. The selected item is the current place, so it has nothing to press. Items
+/// without an action are not built yet: disabled.
+struct RailItem {
     label: &'static str,
     glyph: &'static Icon,
     selected: bool,
     action: Option<fn(&mut State)>,
+    /// A red count at the icon's top right; 0 draws none.
     badge: u32,
+    /// A press opens a menu.
     opens_menu: bool,
-) -> El {
-    let mut tile = el()
-        .key(format!("rail-tile-{label}"))
-        .role("button")
-        .label(label)
-        .w(RAIL_TILE_W)
-        .h(RAIL_TILE_H)
-        .radius(RAIL_TILE_RADIUS)
-        .center()
-        .child(icon(glyph, RAIL_ICON).color(t.sidebar_selected_text));
-    if opens_menu {
-        tile = tile.has_popup(rune::HasPopup::Menu);
+}
+
+impl RailItem {
+    fn new(
+        label: &'static str,
+        glyph: &'static Icon,
+        selected: bool,
+        action: Option<fn(&mut State)>,
+    ) -> Self {
+        Self {
+            label,
+            glyph,
+            selected,
+            action,
+            badge: 0,
+            opens_menu: false,
+        }
     }
-    if selected {
-        tile = tile.fill(t.rail_selected_tile);
+
+    fn badge(mut self, count: u32) -> Self {
+        self.badge = count;
+        self
     }
-    if badge > 0 {
-        tile = tile.child(count_badge(
-            format!("rail-{}-badge", label.to_lowercase()),
+
+    fn opens_menu(mut self) -> Self {
+        self.opens_menu = true;
+        self
+    }
+
+    fn view(self, t: &Theme) -> El {
+        let Self {
+            label,
+            glyph,
+            selected,
+            action,
             badge,
-            RAIL_ITEM_BADGE_TOP,
-            t,
-        ));
+            opens_menu,
+        } = self;
+        let mut tile = el()
+            .key(format!("rail-tile-{label}"))
+            .role("button")
+            .label(label)
+            .w(RAIL_TILE_W)
+            .h(RAIL_TILE_H)
+            .radius(RAIL_TILE_RADIUS)
+            .center()
+            .child(icon(glyph, RAIL_ICON).color(t.sidebar_selected_text));
+        if opens_menu {
+            tile = tile.has_popup(rune::HasPopup::Menu);
+        }
+        if selected {
+            tile = tile.fill(t.rail_selected_tile);
+        }
+        if badge > 0 {
+            tile = tile.child(count_badge(
+                format!("rail-{}-badge", label.to_lowercase()),
+                badge,
+                RAIL_ITEM_BADGE_TOP,
+                t,
+            ));
+        }
+        let mut name = text(label)
+            .role("button")
+            .label(label)
+            .font(TextStyle::new(RAIL_LABEL_FONT, 400.0))
+            .color(t.sidebar_selected_text);
+        if !selected {
+            tile = clickable(tile, t.hover_rail, action);
+            name = clickable(name, Color::TRANSPARENT, action);
+        }
+        col()
+            .key(format!("rail-{label}"))
+            .w_full()
+            .h(RAIL_ITEM_PITCH)
+            .center()
+            .gap(2.0 + RAIL_ICON_LIFT)
+            // The icon sits higher; the bottom padding keeps the label where it was.
+            .pb(RAIL_ICON_LIFT)
+            .child(tile)
+            .child(name)
     }
-    let mut name = text(label)
-        .role("button")
-        .label(label)
-        .font(TextStyle::new(RAIL_LABEL_FONT, 400.0))
-        .color(t.sidebar_selected_text);
-    if !selected {
-        tile = clickable(tile, t.hover_rail, action);
-        name = clickable(name, Color::TRANSPARENT, action);
-    }
-    col()
-        .key(format!("rail-{label}"))
-        .w_full()
-        .h(RAIL_ITEM_PITCH)
-        .center()
-        .gap(2.0 + RAIL_ICON_LIFT)
-        // The icon sits higher; the bottom padding keeps the label where it was.
-        .pb(RAIL_ICON_LIFT)
-        .child(tile)
-        .child(name)
 }
 
 #[cfg(test)]
