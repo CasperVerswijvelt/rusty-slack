@@ -6,6 +6,10 @@ use super::serve::{Ctx, SyncError};
 use crate::bookmarks::{BookmarkAdd, check_link};
 use crate::source::SlackSource;
 use std::sync::Arc;
+use std::time::Duration;
+
+/// How long bookmark events gather before one refetch of the channel's list.
+const EVENT_WAIT: Duration = Duration::from_millis(500);
 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
     if let Command::AddBookmark {
@@ -25,11 +29,18 @@ pub(super) fn on_open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str
     }
 }
 
-/// A `bookmark_*` event: a channel whose list is known loads it again.
+/// A `bookmark_*` event: a channel whose list is known loads it again, once per burst,
+/// [`EVENT_WAIT`] after the burst's first event.
 pub(crate) fn on_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
-    if ctx.model.lock().unwrap().bookmarks.known(&channel) {
-        tokio::spawn(load(ctx.clone(), channel, false));
+    if !ctx.model.lock().unwrap().bookmarks.want_refetch(&channel) {
+        return;
     }
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(EVENT_WAIT).await;
+        ctx.model.lock().unwrap().bookmarks.refetch_due(&channel);
+        load(ctx, channel, false).await;
+    });
 }
 
 async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, on_open: bool) {

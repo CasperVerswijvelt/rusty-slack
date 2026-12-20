@@ -26,6 +26,8 @@ pub const MAX_ROWS: usize = 25;
 pub const PILL: char = '\u{FFFC}';
 /// How far back from the caret a trigger is looked for.
 const SCAN: usize = 40;
+/// The longest `@` query: past it the trigger is gone, so no more people searches.
+const AT_MAX: usize = 24;
 
 /// The composer field as the trigger rules see it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,9 +62,9 @@ pub struct Trigger {
 }
 
 /// What `field` is asking to complete: `@` and `#` at once after whitespace or at the start of
-/// the field (the query may hold spaces, [`Autocomplete`] closes on a miss); `:` after two
-/// characters, not inside a word; `/` only as the field's first char and while it is one word.
-/// Nothing inside code.
+/// the field (the query may hold spaces, [`Autocomplete`] closes on a miss), an `@` query at
+/// most [`AT_MAX`] chars; `:` after two characters, not inside a word; `/` only as the field's
+/// first char and while it is one word. Nothing inside code.
 pub fn trigger(field: &FieldText) -> Option<Trigger> {
     if field.in_code {
         return None;
@@ -88,6 +90,7 @@ pub fn trigger(field: &FieldText) -> Option<Trigger> {
         let query = &before[i + 1..];
         let after_space = i == 0 || before[i - 1].is_whitespace();
         let kind = match c {
+            '@' if after_space && query.len() > AT_MAX => return None,
             '@' if after_space => TriggerKind::People,
             '#' if after_space => TriggerKind::Channel,
             ':' if (i == 0 || !before[i - 1].is_alphanumeric())
@@ -329,7 +332,8 @@ impl Autocomplete {
     /// The field changed: `trigger` is [`trigger`]'s answer for it. `None` closes the list;
     /// a trigger opens or updates it, resetting the selection to the first row when the query
     /// changed. A miss closes `@` and `#` lists ([`Autocomplete::is_open`] is false) while
-    /// the search may still bring rows.
+    /// the search may still bring rows. An `@` query with whitespace and no rows left closes
+    /// for good, as on Esc: no more searches for it.
     pub fn update(&mut self, trigger: Option<Trigger>, data: &AcData) {
         let Some(t) = trigger else {
             self.reset();
@@ -379,6 +383,19 @@ impl Autocomplete {
             .is_some_and(|k| self.rows.iter().any(|r| &r.key == k))
         {
             self.selected = self.rows.first().map(|r| r.key.clone());
+        }
+        self.stop_if_dead();
+    }
+
+    /// An `@` query with whitespace that matches nothing, locally or in the last answer, with
+    /// no search out: the mention was not meant, so the list closes as on Esc and asks no more.
+    fn stop_if_dead(&mut self) {
+        let dead = self.trigger.as_ref().is_some_and(|t| {
+            t.kind == TriggerKind::People && t.query.contains(char::is_whitespace)
+        }) && self.rows.is_empty()
+            && self.in_flight.is_none();
+        if dead {
+            self.close();
         }
     }
 
@@ -482,7 +499,7 @@ impl Autocomplete {
         self.in_flight = None;
         let current = self.trigger.as_ref().map(|t| t.query.trim());
         if result.failed || current != Some(result.query.as_str()) {
-            return;
+            return self.stop_if_dead();
         }
         self.remote = result.people.clone();
         self.remote_query = Some(result.query.clone());

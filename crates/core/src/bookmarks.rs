@@ -89,6 +89,8 @@ struct Entry {
 pub(crate) struct Bookmarks {
     map: HashMap<String, Entry>,
     requested: HashSet<String>,
+    /// Channels with an event refetch waiting to run.
+    refetch: HashSet<String>,
     next_local: u64,
 }
 
@@ -105,6 +107,17 @@ impl Bookmarks {
     /// A list was asked for or is loaded: an event refetches it.
     pub fn known(&self, channel: &str) -> bool {
         self.requested.contains(channel) || self.map.contains_key(channel)
+    }
+
+    /// An event for `channel`: true when its list is known and no refetch is waiting yet, so
+    /// the caller schedules one. Later events join it until [`Bookmarks::refetch_due`].
+    pub fn want_refetch(&mut self, channel: &str) -> bool {
+        self.known(channel) && self.refetch.insert(channel.to_string())
+    }
+
+    /// The waiting refetch runs now: the next event schedules a new one.
+    pub fn refetch_due(&mut self, channel: &str) {
+        self.refetch.remove(channel);
     }
 
     /// Replaces the list with Slack's; bookmarks still waiting for Slack's answer stay at the end.

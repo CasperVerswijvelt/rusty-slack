@@ -368,6 +368,36 @@ fn allowlisted_image_is_not_proxied() {
 }
 
 #[test]
+fn http_slack_image_url_upgrades_to_https() {
+    let mut a = unfurl();
+    a.image_url = Some("http://files.slack.com/files-pri/T1-F1/pic.png".into());
+    a.thumb_url = Some("http://A.Slack-Edge.com/t.png".into());
+    a.author_name = Some("A".into());
+    a.author_icon = Some("http://example.com/a.png".into());
+    a.footer = Some("F".into());
+    a.footer_icon = Some("http://evilslack.com/f.png".into());
+    let mut m = msg("x");
+    m.attachments = vec![a];
+    let a = &row(&m, None).attachments[0];
+    // Slack's file host goes direct, over https.
+    assert_eq!(key(a), "https://files.slack.com/files-pri/T1-F1/pic.png");
+    // Other Slack hosts: https, through the proxy.
+    assert_eq!(
+        a.thumb.as_ref().unwrap().0,
+        "https://slack-imgs.com/?c=1&o1=ro&url=https%3A%2F%2Fa.slack-edge.com%2Ft.png"
+    );
+    // Any other http host is proxied as it was given.
+    assert_eq!(
+        a.author.as_ref().unwrap().icon.as_ref().unwrap().0,
+        "https://slack-imgs.com/?c=1&o1=ro&url=http%3A%2F%2Fexample.com%2Fa.png"
+    );
+    assert_eq!(
+        a.footer_icon.as_ref().unwrap().0,
+        "https://slack-imgs.com/?c=1&o1=ro&url=http%3A%2F%2Fevilslack.com%2Ff.png"
+    );
+}
+
+#[test]
 fn can_hide_is_set_only_on_your_own_unfurl() {
     let mut m = msg("x");
     m.attachments = vec![unfurl()];

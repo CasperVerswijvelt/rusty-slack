@@ -120,15 +120,24 @@ pub enum BlockRow {
 /// The media key of an image URL an author supplied (attachments, blocks, bookmarks). Only
 /// `files.slack.com` (file content) and the image proxy are fetched direct, the first with the
 /// `d` cookie; every other host goes through the proxy. Only http(s) URLs (and generated
-/// `demo:` keys) count: a `local:` key would read a pending upload's preview.
+/// `demo:` keys) count: a `local:` key would read a pending upload's preview. An `http` URL on
+/// a Slack host is taken as `https` first.
 pub(crate) fn media_key(url: &str) -> Option<MediaKey> {
     if url.starts_with("demo:") {
         return Some(MediaKey(url.to_string()));
     }
-    let host = url::Url::parse(url)
+    let mut parsed = url::Url::parse(url)
         .ok()
-        .filter(|u| matches!(u.scheme(), "http" | "https"))
-        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))?;
+        .filter(|u| matches!(u.scheme(), "http" | "https"))?;
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    let upgraded;
+    let url = if parsed.scheme() == "http" && slack_host(&host) {
+        parsed.set_scheme("https").ok()?;
+        upgraded = parsed.to_string();
+        upgraded.as_str()
+    } else {
+        url
+    };
     if matches!(host.as_str(), "files.slack.com" | "slack-imgs.com") {
         return Some(MediaKey(url.to_string()));
     }
@@ -141,6 +150,13 @@ pub(crate) fn media_key(url: &str) -> Option<MediaKey> {
         }
     }
     Some(MediaKey(out))
+}
+
+/// `slack.com`, `slack-edge.com`, `slack-files.com` or a subdomain of one.
+fn slack_host(host: &str) -> bool {
+    ["slack.com", "slack-edge.com", "slack-files.com"]
+        .iter()
+        .any(|d| host == *d || host.strip_suffix(d).is_some_and(|s| s.ends_with('.')))
 }
 
 /// The image fit inside the preview square, never upscaled; a fixed box without a size.

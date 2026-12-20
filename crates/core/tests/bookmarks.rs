@@ -176,3 +176,28 @@ async fn add_bookmark_is_optimistic_and_reverts() {
         "Could not add the bookmark."
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn bookmark_event_burst_fetches_once() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    r.settle().await;
+    let calls = || r.s.bookmark_calls.load(Ordering::SeqCst);
+    assert_eq!(calls(), 1);
+    // Five events within 100 ms: one trailing fetch, 500 ms after the first.
+    for _ in 0..5 {
+        r.event(Event::BookmarkAdded {
+            channel: "C1".into(),
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(calls(), 1);
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert_eq!(calls(), 2);
+    // An event after that fetch makes another.
+    r.event(Event::BookmarkRemoved {
+        channel: "C1".into(),
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    assert_eq!(calls(), 3);
+}
