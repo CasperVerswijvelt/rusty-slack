@@ -1,0 +1,11 @@
+//! Views: pane views shown in place of a conversation (Unreads, Threads, Files) and side lists
+//! shown in place of the channel sidebar (DMs, Activity, Later; D21). Their data ready to draw,
+//! the state behind it, and the sidebar's top group. Fetching lives in `sync/views.rs`.
+
+mod build;
+mod data;
+mod state;
+
+pub(crate) use build::dm_time_label;
+pub use data::*;
+pub(crate) use state::{Group, UNREAD_GROUPS, UNREAD_MESSAGES, Views, thread_entry};

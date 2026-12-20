@@ -1,0 +1,393 @@
+//! [`DemoSource`] as a [`SlackSource`]. Method bodies live in the area modules; the trait impl
+//! forwards to them. Conversions to API types are in `convert`.
+
+use super::decorate::emoji_pairs;
+use super::*;
+
+mod content;
+mod convert;
+mod messages;
+mod session;
+
+pub(super) use convert::{api_conv, api_user, range_page};
+pub(crate) use convert::{api_file, api_message};
+
+/// Writes apply to the demo store only (D23): nothing leaves the process.
+impl SlackSource for DemoSource {
+    fn realtime(&self, _team_id: &str) -> Option<Realtime> {
+        self.realtime_stream()
+    }
+
+    fn demo_live(&self) -> bool {
+        self.live
+    }
+
+    fn demo_tick(&self, open: Option<&str>) {
+        self.tick(open);
+    }
+
+    fn demo_typing(&self, open: Option<&str>) {
+        self.typing_ahead(open);
+    }
+
+    fn demo_tick_every(&self) -> Duration {
+        self.p.tick
+    }
+
+    async fn channel_sections(
+        &self,
+        _: Option<&str>,
+    ) -> slack_api::Result<slack_api::SectionsPage> {
+        Ok(self.sections.page())
+    }
+    async fn create_section(&self, name: &str) -> slack_api::Result<String> {
+        Ok(self.sections.create(name))
+    }
+    async fn rename_section(&self, id: &str, name: &str, _: &str) -> slack_api::Result<()> {
+        self.sections.rename(id, name);
+        Ok(())
+    }
+    async fn delete_section(&self, id: &str) -> slack_api::Result<()> {
+        self.sections.delete(id);
+        Ok(())
+    }
+    async fn move_channels(
+        &self,
+        insert: &[(String, Vec<String>)],
+        remove: &[(String, Vec<String>)],
+    ) -> slack_api::Result<()> {
+        self.sections.move_channels(insert, remove);
+        Ok(())
+    }
+    async fn prefs_set(&self, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn threads_view(
+        &self,
+        current_ts: Option<&str>,
+        _: u32,
+    ) -> slack_api::Result<slack_api::ThreadsView> {
+        self.read(|s| self.views.threads(s, current_ts))
+    }
+    async fn thread_mark(
+        &self,
+        _: &str,
+        thread_ts: &str,
+        _: &str,
+        read: bool,
+    ) -> slack_api::Result<()> {
+        self.views.mark(thread_ts, read);
+        Ok(())
+    }
+    async fn activity_feed(
+        &self,
+        types: &[&str],
+        cursor: Option<&str>,
+        _: u32,
+    ) -> slack_api::Result<slack_api::ActivityPage> {
+        let u = self.p.users;
+        let people = super::activity::People {
+            me: self.p.self_id(),
+            reactors: [u[1 % u.len()].0, u[2 % u.len()].0],
+        };
+        self.read(|s| self.activity.feed(s, &people, types, cursor))
+    }
+    async fn activity_mark(
+        &self,
+        entries: &[slack_api::ActivityEntry],
+        read: bool,
+    ) -> slack_api::Result<()> {
+        self.activity.mark(entries, read);
+        Ok(())
+    }
+    async fn messages_list(
+        &self,
+        ids: &[(String, Vec<String>)],
+    ) -> slack_api::Result<HashMap<String, Vec<Message>>> {
+        self.read(|s| super::activity::messages(s, ids, api_message))
+    }
+    async fn saved_list(&self, _: Option<&str>) -> slack_api::Result<slack_api::SavedPage> {
+        self.read(|s| self.saved.list(s, self.p.self_id(), self.tz))
+    }
+    async fn saved_add(
+        &self,
+        channel: &str,
+        ts: &str,
+        due: Option<i64>,
+    ) -> slack_api::Result<slack_api::SavedItem> {
+        let me = self.p.self_id();
+        self.read(|s| self.saved.add(s, me, self.tz, channel, ts, due))
+    }
+    async fn saved_update(
+        &self,
+        channel: &str,
+        ts: &str,
+        update: slack_api::SavedUpdate,
+    ) -> slack_api::Result<()> {
+        let me = self.p.self_id();
+        self.read(|s| self.saved.update(s, me, self.tz, channel, ts, Some(update)))
+    }
+    async fn saved_delete(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
+        let me = self.p.self_id();
+        self.read(|s| self.saved.update(s, me, self.tz, channel, ts, None))
+    }
+    async fn conversations_list(
+        &self,
+        _: Option<&str>,
+        _: u32,
+    ) -> slack_api::Result<slack_api::ChannelsPage> {
+        let channels = self.channels.list(&self.store.lock().unwrap())?;
+        Ok(slack_api::ChannelsPage {
+            channels,
+            next_cursor: None,
+        })
+    }
+    async fn join(&self, channel: &str) -> slack_api::Result<slack_api::ChannelInfo> {
+        self.channels.join(&self.store.lock().unwrap(), channel)
+    }
+    async fn leave(&self, channel: &str) -> slack_api::Result<()> {
+        self.channels.leave(&self.store.lock().unwrap(), channel)
+    }
+    async fn create_channel(
+        &self,
+        name: &str,
+        private: bool,
+    ) -> slack_api::Result<slack_api::ChannelInfo> {
+        self.channels
+            .create(&self.store.lock().unwrap(), name, private)
+    }
+    async fn open_conversation(&self, users: &[String]) -> slack_api::Result<String> {
+        self.channels.open(&self.store.lock().unwrap(), users)
+    }
+    /// Kept in the demo's own user record, so a refetch of you shows it too.
+    async fn users_profile_set_status(
+        &self,
+        text: &str,
+        emoji: &str,
+        expiration: i64,
+    ) -> slack_api::Result<()> {
+        self.set_status(text, emoji, expiration)
+    }
+    async fn pins_add(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
+        self.change(channel, ts, |m| crate::pins::set_pinned(m, channel, true))?;
+        self.pin_state.add(channel, ts, self.p.self_id());
+        Ok(())
+    }
+    async fn pins_remove(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
+        self.change(channel, ts, |m| crate::pins::set_pinned(m, channel, false))?;
+        self.pin_state.remove(channel, ts);
+        Ok(())
+    }
+    async fn pins_list(&self, channel: &str) -> slack_api::Result<Vec<slack_api::PinnedItem>> {
+        self.pin_state.list(self, channel)
+    }
+    async fn bookmarks_list(&self, channel: &str) -> slack_api::Result<Vec<slack_api::Bookmark>> {
+        Ok(self.pin_state.bookmarks(channel))
+    }
+    async fn bookmarks_add(
+        &self,
+        channel: &str,
+        title: &str,
+        link: &str,
+        emoji: Option<&str>,
+    ) -> slack_api::Result<Option<slack_api::Bookmark>> {
+        Ok(Some(
+            self.pin_state.add_bookmark(channel, title, link, emoji),
+        ))
+    }
+    async fn users_prefs_get(
+        &self,
+        _: &[&str],
+    ) -> slack_api::Result<serde_json::Map<String, serde_json::Value>> {
+        Ok(self.prefs())
+    }
+    async fn chat_share_message(
+        &self,
+        channel: &str,
+        ts: &str,
+        share_channel: &str,
+        text: &str,
+    ) -> slack_api::Result<String> {
+        self.forward(channel, ts, share_channel, text)
+    }
+    async fn files_list(&self, _: u32, _: u32) -> slack_api::Result<slack_api::FilesPage> {
+        self.read(|s| super::saved::files(s, api_file))
+    }
+
+    async fn search(&self, api_query: &str, page: u32) -> slack_api::Result<slack_api::SearchPage> {
+        self.search_demo(api_query, page)
+    }
+
+    async fn emoji_list(&self) -> slack_api::Result<slack_api::EmojiList> {
+        Ok(slack_api::EmojiList {
+            emoji: emoji_pairs()
+                .into_iter()
+                .map(|(n, v)| (n, v.into()))
+                .collect(),
+        })
+    }
+
+    async fn get_media(
+        &self,
+        url: &str,
+        _max_bytes: usize,
+    ) -> Result<slack_api::Media, slack_api::MediaError> {
+        self.media_bytes(url)
+    }
+
+    async fn post_message(
+        &self,
+        channel: &str,
+        text: &str,
+        thread_ts: Option<&str>,
+        reply_broadcast: bool,
+    ) -> slack_api::Result<Message> {
+        self.post(channel, text, thread_ts, reply_broadcast)
+    }
+
+    async fn update_message(&self, channel: &str, ts: &str, text: &str) -> slack_api::Result<()> {
+        self.change(channel, ts, |m| {
+            m.text = text.into();
+            m.edited = true;
+        })
+    }
+
+    async fn delete_message(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
+        self.write(|s| s.delete_message(channel, ts))
+    }
+
+    async fn get_upload_url(
+        &self,
+        filename: &str,
+        length: u64,
+    ) -> slack_api::Result<slack_api::UploadSlot> {
+        Ok(self.upload_slot(filename, length))
+    }
+
+    async fn upload_bytes<R: tokio::io::AsyncRead + Send + 'static>(
+        &self,
+        slot: &slack_api::UploadSlot,
+        reader: R,
+        length: u64,
+        progress: impl Fn(u64) + Send + Sync + 'static,
+    ) -> slack_api::Result<()> {
+        self.upload_paced(slot, reader, length, progress).await
+    }
+
+    async fn complete_upload(
+        &self,
+        files: &[(String, String)],
+        channel: &str,
+        thread_ts: Option<&str>,
+        initial_comment: Option<&str>,
+    ) -> slack_api::Result<slack_api::CompletedUpload> {
+        self.upload_complete(files, channel, thread_ts, initial_comment)
+    }
+
+    async fn chat_delete_attachment(
+        &self,
+        channel: &str,
+        ts: &str,
+        attachment_id: i64,
+    ) -> slack_api::Result<()> {
+        self.change(channel, ts, |m| {
+            crate::sync::remove_attachment(&mut m.attachments, attachment_id);
+        })
+    }
+
+    async fn chat_schedule_message(
+        &self,
+        channel: &str,
+        post_at: i64,
+        text: &str,
+        _: Option<&str>,
+    ) -> slack_api::Result<slack_api::ScheduledMessage> {
+        Ok(self.scheduled.schedule(channel, post_at, text))
+    }
+    async fn chat_scheduled_list(
+        &self,
+        _: Option<&str>,
+    ) -> slack_api::Result<(Vec<slack_api::ScheduledMessage>, Option<String>)> {
+        Ok((self.scheduled.list(), None))
+    }
+    async fn chat_delete_scheduled(&self, channel: &str, id: &str) -> slack_api::Result<()> {
+        self.scheduled.delete(channel, id)
+    }
+
+    async fn mark(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
+        self.mark_read(channel, ts)
+    }
+
+    async fn add_reaction(&self, channel: &str, ts: &str, name: &str) -> slack_api::Result<()> {
+        self.react_add(channel, ts, name)
+    }
+
+    async fn remove_reaction(&self, channel: &str, ts: &str, name: &str) -> slack_api::Result<()> {
+        self.react_remove(channel, ts, name)
+    }
+
+    async fn auth_test(&self) -> slack_api::Result<AuthTest> {
+        Ok(AuthTest {
+            user_id: self.p.self_id().into(),
+            team_id: self.p.team_id.into(),
+            team: self.p.name.into(),
+            // Not a Slack host: sync keeps no API base for it.
+            url: "https://demo.invalid/".parse().expect("demo url"),
+            user: Some("you".into()),
+        })
+    }
+
+    async fn user_boot(&self) -> slack_api::Result<slack_api::UserBoot> {
+        self.boot()
+    }
+
+    async fn counts(&self) -> slack_api::Result<Counts> {
+        self.conv_counts()
+    }
+
+    async fn conversation_history(
+        &self,
+        channel: &str,
+        limit: u32,
+        cursor: Option<&str>,
+    ) -> slack_api::Result<HistoryPage> {
+        // The cursor is the oldest ts of the page before.
+        self.page(channel, cursor, limit)
+    }
+
+    async fn user_info(&self, user: &str) -> slack_api::Result<slack_api::User> {
+        let found = self.read(|s| s.users(&[user.to_string()]))?;
+        found
+            .into_iter()
+            .next()
+            .map(api_user)
+            .ok_or_else(|| slack_api::Error::Slack {
+                code: "user_not_found".into(),
+            })
+    }
+
+    async fn history_range(
+        &self,
+        channel: &str,
+        oldest: Option<&str>,
+        latest: Option<&str>,
+        inclusive: bool,
+        limit: u32,
+    ) -> slack_api::Result<HistoryPage> {
+        match (oldest, latest, inclusive) {
+            // Older pages, the common case: no full scan.
+            (None, Some(latest), false) => self.page(channel, Some(latest), limit),
+            _ => self.range(channel, oldest, latest, inclusive, limit),
+        }
+    }
+
+    async fn replies(
+        &self,
+        channel: &str,
+        ts: &str,
+        limit: u32,
+        cursor: Option<&str>,
+    ) -> slack_api::Result<HistoryPage> {
+        self.reply_page(channel, ts, limit, cursor)
+    }
+}

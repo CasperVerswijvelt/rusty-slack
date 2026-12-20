@@ -1,0 +1,192 @@
+//! The data of a view, ready to draw.
+
+use crate::media::MediaKey;
+use crate::view::{ChannelKind, MessageRow};
+use slack_api::Presence;
+use std::sync::Arc;
+
+/// Which messages the Activity view lists (D8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ActivityFilter {
+    All,
+    Mentions,
+    Threads,
+    Reactions,
+}
+
+/// A place to show. `Home` is the channel sidebar and the selected conversation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ViewKind {
+    Home,
+    Dms,
+    Activity(ActivityFilter),
+    Later,
+    Files,
+    Unreads,
+    Threads,
+    /// Messages scheduled to send later (D23).
+    Scheduled,
+}
+
+impl ViewKind {
+    /// A list shown in place of the channel sidebar, beside the conversation (D21). The others
+    /// but `Home` cover the message pane.
+    pub fn is_side_list(self) -> bool {
+        matches!(self, Self::Dms | Self::Activity(_) | Self::Later)
+    }
+}
+
+/// Whether a view (or an Unreads group) has its data.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ViewStatus {
+    #[default]
+    Loading,
+    Ready,
+    /// Plain words for the user.
+    Error(String),
+}
+
+/// The shown view, ready to draw. Rebuilt only when what it shows changed (P4).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ViewData {
+    pub kind: ViewKind,
+    pub state: ViewStatus,
+    pub body: ViewBody,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ViewBody {
+    /// A view with nothing to show yet.
+    None,
+    Unreads(Vec<UnreadGroup>),
+    Threads(ThreadList),
+    Dms(Vec<DmRow>),
+    Activity(crate::activity::ActivityList),
+    /// Open saved items (D7): with a due time first, soonest first, then the newest saved.
+    Later(Vec<crate::saved::SavedItem>),
+    Files(Vec<crate::files::FileItem>),
+    Scheduled(crate::scheduled::ScheduledView),
+}
+
+impl ViewData {
+    pub fn scheduled(&self) -> Option<&crate::scheduled::ScheduledView> {
+        match &self.body {
+            ViewBody::Scheduled(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    pub fn unreads(&self) -> &[UnreadGroup] {
+        match &self.body {
+            ViewBody::Unreads(g) => g,
+            _ => &[],
+        }
+    }
+
+    pub fn threads(&self) -> Option<&ThreadList> {
+        match &self.body {
+            ViewBody::Threads(t) => Some(t),
+            _ => None,
+        }
+    }
+
+    pub fn dms(&self) -> &[DmRow] {
+        match &self.body {
+            ViewBody::Dms(d) => d,
+            _ => &[],
+        }
+    }
+
+    pub fn activity(&self) -> Option<&crate::activity::ActivityList> {
+        match &self.body {
+            ViewBody::Activity(a) => Some(a),
+            _ => None,
+        }
+    }
+
+    pub fn later(&self) -> Option<&[crate::saved::SavedItem]> {
+        match &self.body {
+            ViewBody::Later(l) => Some(l),
+            _ => None,
+        }
+    }
+
+    pub fn files(&self) -> Option<&[crate::files::FileItem]> {
+        match &self.body {
+            ViewBody::Files(f) => Some(f),
+            _ => None,
+        }
+    }
+}
+
+/// One conversation of the Unreads view (D10): its messages after the read cursor.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnreadGroup {
+    pub channel: String,
+    /// `#name`, the person, or the group's people.
+    pub title: String,
+    pub kind: ChannelKind,
+    /// The person's profile image, for a DM.
+    pub avatar: Option<MediaKey>,
+    pub mentions: u32,
+    pub state: ViewStatus,
+    pub rows: Vec<Arc<MessageRow>>,
+}
+
+/// The Threads view (D9): followed threads, unread first, then newest reply first.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ThreadList {
+    pub items: Vec<ThreadItem>,
+    /// [`crate::Command::LoadMoreThreads`] has a page to load.
+    pub has_more: bool,
+    pub loading_more: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThreadItem {
+    pub channel: String,
+    pub thread_ts: String,
+    /// The conversation's title (`#name` or the people).
+    pub title: String,
+    pub kind: ChannelKind,
+    /// The person's profile image, for a DM.
+    pub avatar: Option<MediaKey>,
+    pub root: Arc<MessageRow>,
+    /// Up to the 2 newest replies, oldest first.
+    pub replies: Vec<Arc<MessageRow>>,
+    /// Unread replies; 0 when read.
+    pub unread: u32,
+}
+
+/// One direct message or group DM of the DMs view, newest first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DmRow {
+    pub id: String,
+    pub name: String,
+    pub kind: ChannelKind,
+    pub avatar: Option<MediaKey>,
+    /// A group DM's people, you included; 0 for a DM.
+    pub member_count: u32,
+    pub presence: Option<Presence>,
+    /// Drawn bold; never for a muted conversation.
+    pub unread: bool,
+    pub mentions: u32,
+    /// The last message as one plain line ("You: " before your own); empty while unknown.
+    pub preview: String,
+    pub latest_ts: Option<String>,
+    /// When the last message came: the time today, "Yesterday", the weekday within a week, else
+    /// "Dec 14"; empty while unknown.
+    pub time_label: String,
+}
+
+/// A row of the sidebar's top group (Unreads, Threads, Later).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TopItem {
+    pub kind: ViewKind,
+    pub title: String,
+    pub bold: bool,
+    /// A mention count badge; 0 draws none.
+    pub count: u32,
+    /// A count drawn as plain text (Scheduled); 0 draws none.
+    pub plain: usize,
+}
