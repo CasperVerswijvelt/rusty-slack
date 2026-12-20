@@ -4279,14 +4279,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "slack-probe"
+name = "slack-live"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
+ "hex",
+ "secrecy",
  "serde_json",
+ "sha2",
  "slack-api",
  "slack-auth",
  "tokio",
+ "tokio-tungstenite",
  "url",
+ "wiremock",
 ]
 
 [[package]]

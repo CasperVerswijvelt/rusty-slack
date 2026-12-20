@@ -1,5 +1,5 @@
-//! The shape of a JSON reply: key paths, value types, array lengths and true/false counts.
-//! Never a string or number value, so a shape can be shared without leaking names or secrets.
+//! The shape of a JSON reply (`--shape`): key paths, value types, array lengths and true/false
+//! counts. Never a string or number value, so a shape can be shared without leaking names.
 
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -74,9 +74,14 @@ fn walk(v: &Value, path: String, stats: &mut BTreeMap<String, Stat>) {
     }
 }
 
+/// Field names Slack objects carry; an object holding two is a record, not a map.
+const FIELDS: [&str; 12] = [
+    "id", "type", "subtype", "text", "ts", "user", "channel", "name", "title", "url", "ok", "error",
+];
+
 /// Whether `m` reads as a map (data as keys) rather than a fixed field set. Errs towards a map:
 /// a hidden field name costs a little insight, a printed key may be a name or a handle.
-fn is_map(m: &serde_json::Map<String, Value>) -> bool {
+pub(crate) fn is_map(m: &serde_json::Map<String, Value>) -> bool {
     // A field name is short, lower case, starts with a letter or `_`, holds no digit and is
     // not a hex hash.
     let odd_key = |k: &str| {
@@ -87,6 +92,11 @@ fn is_map(m: &serde_json::Map<String, Value>) -> bool {
     };
     if m.keys().any(|k| odd_key(k)) {
         return true;
+    }
+    // A message, event or profile with only string values still names its fields. Two hits,
+    // so one emoji or channel called `ok` or `name` does not turn a map into a record.
+    if m.keys().filter(|k| FIELDS.contains(&k.as_str())).count() >= 2 {
+        return false;
     }
     // Values of one shape: objects with the same fields from 2 keys on, other kinds from 4.
     let mut values = m.values();

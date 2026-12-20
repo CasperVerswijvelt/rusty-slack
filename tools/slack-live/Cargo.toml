@@ -1,0 +1,24 @@
+[package]
+name = "slack-live"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Live-test tool for agents on Casper's real session: redacted reads, writes only in his
+# self-DM. Installed once at a fixed path by `scripts/install-live-tool` so the Keychain
+# "Always Allow" sticks. See docs/live-testing.md.
+[dependencies]
+slack-api.workspace = true
+slack-auth.workspace = true
+serde_json.workspace = true
+secrecy.workspace = true
+tokio = { workspace = true, features = ["net", "io-std", "io-util"] }
+url.workspace = true
+sha2.workspace = true
+hex.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+
+[dev-dependencies]
+wiremock.workspace = true
