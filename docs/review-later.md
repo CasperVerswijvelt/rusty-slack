@@ -434,7 +434,7 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · T11 Demo `users.prefs.get` answers `emoji_use` of `white_check_mark`, `eyes`, `raised_hands`; a demo forward adds a card message (T3a shape) of the source's text to the destination. · alt: an empty demo pref · cost: the demo shows the defaults only.
 - Phase 7 · T10 fix: the pins button stays in the header (D13); Slack puts it at the bar's start or as a Pins tab · alt: move it into the bar · cost: a bar that exists without bookmarks.
 - Phase 7 · T10 fix: the bar's 1 px divider is a pinned child inside the 44 px bar (a sibling under the size-animated slot did not draw); the popover rows draw the row's spans with `max_lines(1)` (first paragraph only), so `plain_text` is unused there · alt: keep plain text · cost: none. (`plain_text` is now removed.)
-- Phase 7 · T10 fix: a chip without a link gets the file glyph and stays disabled; an image icon not yet decoded shows the link glyph.
+- Phase 7 · T10 fix: a chip without a link gets the file glyph and stays disabled; an image icon not yet decoded shows the link glyph. · alt: a blank chip until decoded · cost: none.
 - Phase 7 · T12 Copy link toasts through a new core `Command::ShowToast { text }` (no toast existed for the app's own notices) · alt: an app-side toast with its own timer · cost: one command.
 - Phase 7 · T12 The forward dropdown lists the first five of core's matches, shows while no destination is picked (not tied to the field's focus: a press on a row would hide it first), and Enter picks the highlighted row; Enter in the note forwards; a picked destination is a chip with an X, the field returns on remove · alt: more rows, a scroll list · cost: a constant.
 - Phase 7 · T12 The forward preview is a bar, author and text with "Posted in <channel title>" (no time, no View message link): it reuses the forward card's author line and text, not its footer · alt: a posted-message footer · cost: a date label from core.
@@ -463,9 +463,9 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · c18 The send chevron half is 16 wide beside the 22.4 send half in one green block (divider white at 35%, 60% of the height); the halves round their own corners, so a hover overlay rounds the inner corners too · alt: per-corner radius · cost: none.
 - Phase 7 · c19 The date select shows `date_label` of the typed text; "Other date..." swaps in the text input for the rest of the modal (no way back) and Enter saves only from the input · alt: a calendar popover · cost: a popover.
 - Phase 7 · c19 The date menu lists today and the next 13 days (14 rows) plus "Other date..."; the chevron stands in for a calendar icon · alt: a new icon · cost: one icon.
-- Phase 7 · c20 Schedule menu rows are one left-aligned label ("Monday at 9:00"); `ScheduleOption::parts` is removed.
+- Phase 7 · c20 Schedule menu rows are one left-aligned label ("Monday at 9:00"); `ScheduleOption::parts` is removed. · alt: keep the day left and time right split · cost: a `parts` method and a two-column row.
 - Phase 7 · c21 The header close X reuses the thread pane's close button size; the primary button of a new schedule reads "Schedule Message". · alt: a smaller X · cost: none.
-- Phase 7 · c18/T14b The sidebar Scheduled row is now core's `top_items` entry (shown with a count above 0, count in the new `TopItem.plain`), so Option+Up/Down walks onto it; this supersedes the T14b line saying core's `top_items` is unchanged.
+- Phase 7 · c18/T14b The sidebar Scheduled row is now core's `top_items` entry (shown with a count above 0, count in the new `TopItem.plain`), so Option+Up/Down walks onto it; this supersedes the T14b line saying core's `top_items` is unchanged. · alt: keep the row app-drawn · cost: keyboard navigation skips it.
 - Phase 7 · Fix wave `card_bar` is #dddddd light, #4a4d52 dark (was the sourced #eaeaea / #212428, near invisible in dark); it also serves link preview cards · alt: the sourced tokens · cost: two token values, no longer the exact Slack token.
 - Phase 7 · Fix wave The forward modal's preview stays a separate block below the note (the claim that Slack nests it inside the note box is unverified) · alt: nest it · cost: none.
 - Phase 7 · Fix wave Pinned rows draw their 1 px rule as an overlay at the row's top edge (a sibling rule between rows never drew); core adds `MessageRow::date_label` ("Nov 14, 2023") for the forward preview's footer · alt: format in the app · cost: one string per row.
@@ -481,6 +481,26 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · r4 A restore lands after what the composer holds, split by a blank line, never over it (`merge_restore`); a toast is not added · alt: restore only into an empty composer and drop the rest, or a toast asking · cost: the person may delete the pasted text.
 - Phase 7 · r5 Editing a timed status keeps its end as the first, preselected clear-after ("Today at 15:15", 24 h like every core clock) · alt: default to Don't clear · cost: one more select row.
 - Phase 7 · r8 The pins title hairline (0.5 px, in flow) and the bookmarks bar rule (bottom edge) stay as they are: only the 1 px top-edge overlay is shared (`top_rule`) · alt: one helper with edge and height arguments · cost: three more parameters.
+
+## Phase 7 live check
+
+Agents never touched your workspace, so the web-only shapes phase 7 uses are unprobed (`files.getUploadURLExternal`, `chat.unfurl` hiding through `chat.deleteAttachment`, `users.profile.set`, `pins.*`, `bookmarks.*`, `chat.shareMessage`, `users.prefs.get`, `chat.scheduleMessage`, `chat.scheduledMessages.list`, `saved.add`). A wrong shape shows as an error line or toast on a write, or an empty view. Report what you see. Use `scripts/run` on your real account, and write only in a test channel or a DM with yourself:
+
+1. Upload: Cmd+O and pick a file. A file card appears in the composer with a remove X. Send. The message shows the file and it shows in Slack's other clients. Repeat with a PNG: it shows as a picture.
+2. Drag a file onto the window, then paste an image from the clipboard (Cmd+V). Each adds a card or preview to the composer. Send both together.
+3. Do 1 and 2 inside a thread. The files post as replies and the composer in the thread pane holds them.
+4. Link unfurls: post a message with a public link. A preview card appears under it (title, text, image). Hover your message: a hide (X) control on the card removes the preview, also on the phone.
+5. Click a name or avatar: the profile popover shows photo, name, title, local time and status. It opens to the right of the name.
+6. Cmd+Shift+Y: set a status with an emoji, text and a clear-after (for example 30 minutes). Your status shows in the sidebar and next to your name in messages, and on the phone. Edit it, then clear it.
+7. Status emoji appear next to other people's names in messages and the sidebar, where they have one.
+8. Pin: focus a message and press P. A "pinned" mark shows, the header pins button counts it. Open the pinned list: the message is there. Press P again (or Unpin in the list): it goes.
+9. Bookmarks bar: open a channel with bookmarks and see the chips under the header. Click one: the link opens in the browser. Add a link from the bar's add button (URL, optional name): a new chip shows, also in the web client.
+10. Forward: focus a message and press F. Pick a destination (a DM with yourself) and add a note. Send. A toast offers "Open". The forwarded message shows as a card in the destination.
+11. Copy link: More, Copy link. A toast confirms, and pasting gives a working Slack permalink (a reply's link opens the thread).
+12. Quick reactions: hover a message. The three or more reactions you use most show first, then More. Click one: it adds. Click again: it removes.
+13. Schedule: type text, click the chevron beside Send. Pick a menu row (for example Tomorrow at 9:00), or Custom time. The composer clears, the "1 scheduled message" note shows above it and the sidebar gets a Scheduled row with the count.
+14. Scheduled list: open Scheduled. The row shows your name, the destination and the time. Reschedule (clock) moves it to a new time. Send now (send glyph) posts it and the row goes. Delete (trash) asks first, then removes it. Check the phone agrees.
+15. Remind me: focus a message and press M, pick a time. It shows in Later with a "Due in ..." label and you get the reminder in Slack at that time.
 
 ## Phase 5 live check
 

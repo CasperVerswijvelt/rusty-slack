@@ -29,17 +29,13 @@ Demo data, no real account.
 - **Awareness:** presence dots, typing indicators, system notifications
 - **Workspaces:** sign in with your browser session, several workspaces at once
 - **Look:** dark and light, theme presets in Preferences (Cmd+,), zoom
+- **Files and links:** file upload with Cmd+O, drag and drop and paste, link previews you can hide
+- **People:** profiles and status with clear-after, status emoji next to names
+- **Pins and bookmarks:** pin and unpin, the pinned list, the channel bookmarks bar
+- **Sharing:** forward, copy link, quick reactions
+- **Later:** scheduled messages with a Scheduled list, Remind me
 - **Speed:** a local cache for an instant start
 - **Platforms:** macOS. Windows and Linux builds exist but are only built in CI, not yet run by hand.
-
-## Coming
-
-- File upload and paste
-- Link previews
-- Profiles and status
-- Pins and bookmarks
-- Forwarding
-- Scheduled messages and reminders
 
 ## Tech stack
 
@@ -56,7 +52,7 @@ Measured on one Mac. Sizes come from `du -sh` and a release build. Slack's memor
 
 ## Status
 
-An early MVP, macOS first. Phases 0 to 6 are done. It signs in with Slack's web client session, which is unofficial, can break, and may trigger security alerts in your workspace. The token stays in the macOS Keychain. Not affiliated with Slack.
+An early MVP, macOS first. Phases 0 to 7 are done. It signs in with Slack's web client session, which is unofficial, can break, and may trigger security alerts in your workspace. The token stays in the macOS Keychain. Not affiliated with Slack.
 
 ## Build and run
 
