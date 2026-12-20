@@ -4,7 +4,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use slack_api::{Client, Session};
 use slack_live::gateway::{Recording, record};
-use slack_live::pace::Pacer;
+use slack_live::pace::{MAX_LIMIT, Pacer};
 use slack_live::policy::{Mode, PREFIX, Step};
 use slack_live::redact::Redactor;
 use slack_live::runner::{Failure, Runner, api_failure};
@@ -54,6 +54,11 @@ fn plant(dir: &std::path::Path, key: &str, value: u64) {
         .unwrap_or_else(|| json!({}));
     state[key] = json!(value);
     std::fs::write(&file, state.to_string()).unwrap();
+}
+
+/// A lock-wait deadline no test reaches.
+fn later() -> Instant {
+    Instant::now() + Duration::from_secs(60)
 }
 
 fn wall_ms() -> u64 {
@@ -684,7 +689,7 @@ async fn future_stamp_is_clamped_to_one_gap() {
     let gap = Duration::from_millis(200);
     let pacer = Pacer::new(&dir).with_gap(gap);
     let start = Instant::now();
-    drop(pacer.admit().await.unwrap());
+    drop(pacer.admit(later()).await.unwrap());
     let waited = start.elapsed();
     assert!(waited < gap * 2, "waited {waited:?}");
 }
@@ -698,10 +703,10 @@ async fn lock_is_held_until_send() {
     let a = Pacer::new(&dir).with_gap(gap);
     let b = Pacer::new(&dir).with_gap(gap);
     let start = Instant::now();
-    let guard = a.admit().await.unwrap();
+    let guard = a.admit(later()).await.unwrap();
     let a_sent = start.elapsed();
     let second = tokio::spawn(async move {
-        let guard = b.admit().await.unwrap();
+        let guard = b.admit(later()).await.unwrap();
         (start.elapsed(), guard)
     });
     // A slow send: longer than the gap.
@@ -715,6 +720,102 @@ async fn lock_is_held_until_send() {
         "admitted at {b_sent:?}, before {a_done:?}"
     );
     assert!(b_sent - a_sent >= gap, "sends {a_sent:?} and {b_sent:?}");
+}
+
+/// The runner keeps the pace lock while its request is in flight: another process admits
+/// only after the reply has arrived.
+#[tokio::test]
+async fn runner_holds_the_lock_until_the_reply() {
+    let s = server().await;
+    let delay = Duration::from_millis(400);
+    Mock::given(path("/api/team.info"))
+        .respond_with(ok(json!({"ok": true})).set_delay(delay))
+        .mount(&s)
+        .await;
+    let dir = pace_dir();
+    let mut a = runner_with(&s, Pacer::new(&dir).with_gap(Duration::ZERO));
+    let b = Pacer::new(&dir).with_gap(Duration::ZERO);
+    let start = Instant::now();
+    let first = tokio::spawn(async move {
+        a.step(&step(Mode::Read, "team.info", json!({})))
+            .await
+            .unwrap();
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let _guard = b.admit(later()).await.unwrap();
+    let b_admitted = start.elapsed();
+    first.await.unwrap();
+    assert_eq!(calls(&s, "team.info").await.len(), 1);
+    assert!(
+        b_admitted >= delay,
+        "admitted at {b_admitted:?}, before the reply"
+    );
+}
+
+/// Waiting for another process's lock ends at the run deadline with `run_deadline`, not at
+/// the watchdog's hard stop.
+#[tokio::test]
+async fn the_lock_wait_ends_at_the_run_deadline() {
+    let s = server().await;
+    Mock::given(path("/api/team.info"))
+        .respond_with(ok(json!({"ok": true})))
+        .mount(&s)
+        .await;
+    let dir = pace_dir();
+    let held = Pacer::new(&dir)
+        .with_gap(Duration::ZERO)
+        .admit(later())
+        .await
+        .unwrap();
+    let mut r = runner_with(&s, Pacer::new(&dir).with_gap(Duration::ZERO))
+        .with_run_deadline(Duration::from_millis(300));
+    let start = Instant::now();
+    let (out, ok) = r.run(&[step(Mode::Read, "team.info", json!({}))]).await;
+    let waited = start.elapsed();
+    drop(held);
+    assert!(!ok);
+    assert_eq!(
+        out,
+        vec![json!({"ok": false, "error": "run_deadline", "step": 0})]
+    );
+    assert!(waited < Duration::from_secs(1), "waited {waited:?}");
+    assert!(calls(&s, "team.info").await.is_empty());
+}
+
+/// A limit stored far ahead (the wall clock stepped back after a `Retry-After`) refuses calls
+/// for at most `MAX_LIMIT`.
+#[tokio::test]
+async fn a_limit_far_ahead_is_capped() {
+    let dir = pace_dir();
+    plant(&dir, "limited_until_ms", wall_ms() + 3_600_000);
+    let pacer = Pacer::new(&dir);
+    match pacer.check() {
+        Err(Failure::Api { error, retry_after }) => {
+            assert_eq!(error, "rate_limited_until");
+            assert_eq!(retry_after, Some(MAX_LIMIT.as_secs()));
+        }
+        other => panic!("expected a limit, got {other:?}"),
+    }
+    let wait = pacer.limited(Duration::from_secs(5));
+    assert!(wait <= MAX_LIMIT + Duration::from_millis(5), "{wait:?}");
+}
+
+/// A forward clock step makes the shared stamp look old; the process's own last call still
+/// holds the gap.
+#[tokio::test]
+async fn own_gap_holds_after_a_forward_clock_step() {
+    let dir = pace_dir();
+    let gap = Duration::from_millis(200);
+    let pacer = Pacer::new(&dir).with_gap(gap);
+    drop(pacer.admit(later()).await.unwrap());
+    let first = Instant::now();
+    plant(&dir, "last_call_ms", wall_ms() - 3_600_000);
+    drop(pacer.clone().admit(later()).await.unwrap());
+    let apart = first.elapsed();
+    assert!(
+        apart >= gap - Duration::from_millis(2),
+        "calls {apart:?} apart"
+    );
 }
 
 /// The stored call time never lies before the call: a time rounded down to the millisecond
@@ -731,7 +832,7 @@ async fn the_stamped_call_time_is_not_before_the_call() {
     };
     for _ in 0..50 {
         let before = micros();
-        drop(pacer.admit().await.unwrap());
+        drop(pacer.admit(later()).await.unwrap());
         let state: Value =
             serde_json::from_slice(&std::fs::read(dir.join("pace.json")).unwrap()).unwrap();
         let stamp = state["last_call_ms"].as_u64().unwrap() * 1000;
@@ -832,6 +933,57 @@ async fn upload_posts_to_the_self_dm_with_a_prefixed_comment() {
     );
 }
 
+/// The gateway keeps the pace lock through its handshake and releases it once connected, not
+/// at the end of the recording.
+#[tokio::test]
+async fn gateway_holds_the_lock_through_the_handshake() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handshake_delay = Duration::from_millis(300);
+    let server = tokio::spawn(async move {
+        let (tcp, _) = listener.accept().await.unwrap();
+        tokio::time::sleep(handshake_delay).await;
+        let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+        while let Some(Ok(_)) = ws.next().await {}
+    });
+    let dir = pace_dir();
+    let a = Pacer::new(&dir).with_gap(Duration::ZERO);
+    let b = Pacer::new(&dir).with_gap(Duration::ZERO);
+    let rec = Recording {
+        base: Url::parse(&format!("ws://{addr}/")).unwrap(),
+        team_id: "T0TEAM1234".into(),
+        duration: Duration::from_millis(1500),
+        ping_every: Duration::from_secs(10),
+        only_channel: None,
+        user_agent: "test/1.0".into(),
+    };
+    let start = Instant::now();
+    let admitted = a.admit(later()).await.unwrap();
+    let recording = tokio::spawn(async move {
+        let out = record(
+            &Session::new(TOKEN, COOKIE),
+            &rec,
+            &Redactor::new(b"s"),
+            Some(admitted),
+        )
+        .await;
+        (out, start.elapsed())
+    });
+    let _guard = b.admit(later()).await.unwrap();
+    let b_admitted = start.elapsed();
+    let (out, ended) = recording.await.unwrap();
+    server.await.unwrap();
+    assert_eq!(out["ok"], true);
+    assert!(
+        b_admitted >= handshake_delay,
+        "admitted at {b_admitted:?}, during the handshake"
+    );
+    assert!(
+        b_admitted < ended,
+        "admitted at {b_admitted:?}, after the recording"
+    );
+}
+
 /// The gateway recorder sends only pings, keeps self-DM events with `--self-only` and redacts.
 #[tokio::test]
 async fn gateway_sends_only_pings_and_redacts_events() {
@@ -864,7 +1016,13 @@ async fn gateway_sends_only_pings_and_redacts_events() {
         only_channel: Some(DM.into()),
         user_agent: "test/1.0".into(),
     };
-    let out = record(&Session::new(TOKEN, COOKIE), &rec, &Redactor::new(b"s")).await;
+    let out = record(
+        &Session::new(TOKEN, COOKIE),
+        &rec,
+        &Redactor::new(b"s"),
+        None,
+    )
+    .await;
     let sent = server.await.unwrap();
     assert!(!sent.is_empty());
     assert!(sent.iter().all(|f| f["type"] == "ping"), "{sent:?}");

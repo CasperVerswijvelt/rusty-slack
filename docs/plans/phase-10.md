@@ -129,3 +129,4 @@ None blocking.
 ## Rulings
 - Plan review (clean reviewer) answered: T1 split in three, one binary per suite; T3 core checker with its own runtime, started from main.rs only; T4 uses `""` for top level; T5 covers SessionClient and the channel-less complete; T8 split in two.
 - T3 review round 1: A (fed4645). Minors to fix in T6: update.rs:106 the 24 h wait uses a monotonic sleep that stops while the Mac sleeps (use wall-clock due time); update.rs:101 a failed check waits a full interval (retry within the hour).
+- T2 review round 1: A- (0bb7749), 4 minors fixed in the fix wave.

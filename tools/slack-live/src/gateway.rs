@@ -1,6 +1,7 @@
 //! Records realtime event shapes from the web client gateway for a fixed time. Sends nothing
 //! but `{"type":"ping"}` frames (and the websocket's own pong replies). No reconnect.
 
+use crate::pace::Admitted;
 use crate::redact::Redactor;
 use crate::shape::error_code;
 use futures_util::{SinkExt, StreamExt};
@@ -33,7 +34,13 @@ pub struct Recording {
 }
 
 /// Connects and records until `duration` after the call (the handshake included), and returns the redacted summary.
-pub async fn record(session: &Session, rec: &Recording, redactor: &Redactor) -> Value {
+/// `admitted` (the pace lock) is held until the handshake returns, then released.
+pub async fn record(
+    session: &Session,
+    rec: &Recording,
+    redactor: &Redactor,
+    admitted: Option<Admitted>,
+) -> Value {
     // The handshake counts against the recording time, so a run never outlasts `duration`.
     let deadline = Instant::now() + rec.duration;
     let loopback = matches!(rec.base.host_str(), Some("127.0.0.1" | "localhost"));
@@ -59,7 +66,9 @@ pub async fn record(session: &Session, rec: &Recording, redactor: &Redactor) -> 
     let handshake =
         tokio_tungstenite::connect_async_tls_with_config(request, None, true, Some(connector));
     let handshake_until = (Instant::now() + HANDSHAKE_TIMEOUT).min(deadline);
-    let mut ws = match tokio::time::timeout_at(handshake_until, handshake).await {
+    let connected = tokio::time::timeout_at(handshake_until, handshake).await;
+    drop(admitted);
+    let mut ws = match connected {
         Ok(Ok((ws, _))) => ws,
         // The error may hold the URL: reduce it to a code.
         Ok(Err(WsError::Http(r)))

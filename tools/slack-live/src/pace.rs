@@ -1,24 +1,39 @@
 //! Rate limits shared by every slack-live process of one install, kept in
 //! `<data dir>/slack-live/`: a lock file serialises calls, `pace.json` holds the last call time,
 //! a "rate limited until" time from Slack's `Retry-After`, and the day's call count.
+//!
+//! The stamps are wall-clock times, the only clock processes share. A backward clock step is
+//! bounded: a future call stamp counts as now and a limit lies at most [`MAX_LIMIT`] ahead.
+//! A forward step makes the shared stamp look old; only the process's own last call (kept on
+//! the monotonic clock) still holds the gap then.
 
 use crate::runner::Failure;
 use serde_json::{Value, json};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Default gap between two calls from any process: about three a second at most.
 pub const DEFAULT_GAP: Duration = Duration::from_millis(350);
 /// Default calls per UTC day, over every process.
 pub const DEFAULT_BUDGET: u64 = 500;
+/// Longest rate limit kept: Slack's limits are per minute windows, so a `Retry-After` past a
+/// minute is not expected. A limit stored further ahead (the wall clock stepped back) counts
+/// as this from now.
+pub const MAX_LIMIT: Duration = Duration::from_secs(60);
 const DAY_MS: u64 = 86_400_000;
+/// How often a waiting `admit` retries the lock.
+const LOCK_POLL: Duration = Duration::from_millis(5);
 
+/// Clones share the process's own last call time.
 #[derive(Debug, Clone)]
 pub struct Pacer {
     dir: PathBuf,
     gap: Duration,
     budget: u64,
+    /// When this process last admitted a call, on the monotonic clock.
+    last_local: Arc<Mutex<Option<Instant>>>,
 }
 
 /// An admitted call. Holds the pace lock until dropped, so no other process admits a call
@@ -89,6 +104,7 @@ impl Pacer {
             dir: dir.into(),
             gap: DEFAULT_GAP,
             budget: DEFAULT_BUDGET,
+            last_local: Arc::default(),
         }
     }
 
@@ -106,17 +122,37 @@ impl Pacer {
         self.dir.join("pace.json")
     }
 
-    /// Opens and locks the lock file; the lock lasts until the file is closed.
-    fn lock(&self) -> Result<File, Failure> {
+    fn lock_file(&self) -> Result<File, Failure> {
         fs::create_dir_all(&self.dir).map_err(|_| local("pace_state_unwritable"))?;
-        let lock: File = OpenOptions::new()
+        OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
             .open(self.dir.join("pace.lock"))
-            .map_err(|_| local("pace_lock_unavailable"))?;
+            .map_err(|_| local("pace_lock_unavailable"))
+    }
+
+    /// Opens and locks the lock file; the lock lasts until the file is closed.
+    fn lock(&self) -> Result<File, Failure> {
+        let lock = self.lock_file()?;
         lock.lock().map_err(|_| local("pace_lock_unavailable"))?;
         Ok(lock)
+    }
+
+    /// As [`Pacer::lock`], but gives up at `deadline` (another process may hold the lock
+    /// through a whole request) with the run's `run_deadline` failure.
+    fn lock_by(&self, deadline: Instant) -> Result<File, Failure> {
+        let lock = self.lock_file()?;
+        loop {
+            match lock.try_lock() {
+                Ok(()) => return Ok(lock),
+                Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                    std::thread::sleep(LOCK_POLL);
+                }
+                Err(TryLockError::WouldBlock) => return Err(local("run_deadline")),
+                Err(TryLockError::Error(_)) => return Err(local("pace_lock_unavailable")),
+            }
+        }
     }
 
     /// Runs `f` on the state under `lock`, then writes the state back.
@@ -144,10 +180,11 @@ impl Pacer {
     }
 
     fn blocked(&self, s: &State, now: u64) -> Option<Failure> {
-        if now < s.limited_until_ms {
+        let until = s.limited_until_ms.min(now + MAX_LIMIT.as_millis() as u64);
+        if now < until {
             return Some(Failure::Api {
                 error: "rate_limited_until".into(),
-                retry_after: Some((s.limited_until_ms - now).div_ceil(1000)),
+                retry_after: Some((until - now).div_ceil(1000)),
             });
         }
         if s.day == now / DAY_MS && s.count >= self.budget {
@@ -158,12 +195,13 @@ impl Pacer {
 
     /// Admits one call: waits (holding the lock, so other processes queue) until `gap` has
     /// passed since the last call of any process, and counts it against the day's budget.
+    /// Waiting for the lock ends at `deadline` with `run_deadline`.
     /// The returned guard keeps the lock: hold it through the send, and drop it before
     /// [`Pacer::limited`], which takes the same lock.
-    pub async fn admit(&self) -> Result<Admitted, Failure> {
+    pub async fn admit(&self, deadline: Instant) -> Result<Admitted, Failure> {
         let this = self.clone();
         tokio::task::spawn_blocking(move || {
-            let lock = this.lock()?;
+            let lock = this.lock_by(deadline)?;
             this.update(|s| {
                 if let Some(f) = this.blocked(s, now_ms()) {
                     return Err(f);
@@ -173,9 +211,15 @@ impl Pacer {
                 let last = s.last_call_ms.min(now_ms_up());
                 let next = last + this.gap.as_millis() as u64;
                 let now = now_ms();
-                if next > now {
-                    std::thread::sleep(Duration::from_millis(next - now));
-                }
+                let shared = Duration::from_millis(next.saturating_sub(now));
+                // A forward step makes the shared stamp look old: this process's own last
+                // call still holds the gap.
+                let mut last_local = this.last_local.lock().unwrap_or_else(|e| e.into_inner());
+                let own = last_local.map_or(Duration::ZERO, |t| {
+                    (t + this.gap).saturating_duration_since(Instant::now())
+                });
+                std::thread::sleep(shared.max(own));
+                *last_local = Some(Instant::now());
                 let now = now_ms();
                 if s.day != now / DAY_MS {
                     s.day = now / DAY_MS;
@@ -193,12 +237,15 @@ impl Pacer {
 
     /// Records Slack's `Retry-After` (at least a second): every process refuses calls until it
     /// has passed. Returns how long from now that is.
+    /// The limit kept is at most [`MAX_LIMIT`] from now.
     pub fn limited(&self, retry_after: Duration) -> Duration {
-        let wait = retry_after.max(Duration::from_secs(1));
-        let until = now_ms() + wait.as_millis() as u64;
+        let wait = retry_after.clamp(Duration::from_secs(1), MAX_LIMIT);
+        let now = now_ms();
+        let until = now + wait.as_millis() as u64;
+        let cap = now + MAX_LIMIT.as_millis() as u64;
         let until = self
             .locked(|s| {
-                s.limited_until_ms = s.limited_until_ms.max(until);
+                s.limited_until_ms = s.limited_until_ms.min(cap).max(until);
                 s.limited_until_ms
             })
             .unwrap_or(until);

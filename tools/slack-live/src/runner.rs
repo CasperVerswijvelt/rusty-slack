@@ -131,7 +131,8 @@ impl Runner {
     {
         let mut retried = false;
         loop {
-            let admitted = self.pacer.admit().await?;
+            // Waiting for another process's call ends at the deadline (`run_deadline`).
+            let admitted = self.pacer.admit(self.deadline).await?;
             let result = attempt(self.client.clone()).await;
             // `limited` below takes the pace lock again: release it first.
             drop(admitted);

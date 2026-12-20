@@ -11,7 +11,7 @@ use slack_live::gateway::{self, Recording};
 use slack_live::pace::Pacer;
 use slack_live::policy::{READS, Refusal, SELF_METHODS};
 use slack_live::redact::Redactor;
-use slack_live::runner::{Failure, Runner};
+use slack_live::runner::{Failure, RUN_DEADLINE, Runner};
 use std::io::Read;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -175,9 +175,11 @@ async fn run() -> ExitCode {
             } else {
                 None
             };
-            if let Err(f) = pacer.admit().await {
-                return fail(&f);
-            }
+            // The guard holds the pace lock until the handshake returns.
+            let admitted = match pacer.admit(started + RUN_DEADLINE).await {
+                Ok(a) => a,
+                Err(f) => return fail(&f),
+            };
             let rec = Recording {
                 base: Url::parse("wss://wss-primary.slack.com/").expect("gateway URL"),
                 team_id,
@@ -186,7 +188,7 @@ async fn run() -> ExitCode {
                 only_channel,
                 user_agent: SAFARI_USER_AGENT.into(),
             };
-            let out = gateway::record(&session, &rec, &redactor).await;
+            let out = gateway::record(&session, &rec, &redactor, Some(admitted)).await;
             let ok = out["ok"] == true;
             print(&out);
             return if ok {
