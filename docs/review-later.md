@@ -545,6 +545,10 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 8 · T6 `/mute` goes through `sync/mute.rs::set_muted` (optimistic in `Model.muted`'s `all_notifications_prefs` list, `users.prefs.setNotifications name=muted`, sync false, toast on refusal) for T10a to reuse · alt: T10a's own writer · cost: one function.
 - Phase 8 · T6 `ViewState::ephemerals` holds the open conversation's rows (threaded ones carry their `thread`, the app picks); `open_status_seq` tells the app to open the Set status modal once per new value · alt: a command channel to the app · cost: a callback.
 - Phase 8 · T6 Demo: commands `/giphy` and `/poll` (apps Giphy and Polly) with a fixed reply naming the demo, and `/me` posts the text as a plain message.
+- Phase 8 · T7 Ephemeral text is parsed to spans in core when the view is built (`EphemeralRow.spans`), so the app draws it through the message content path with names resolved · alt: parse in the app with a no-name lookup · cost: none to keep; a field on the row.
+- Phase 8 · T7 Dismiss removes the row from the app's view at once and then sends `DismissEphemeral` · alt: wait for the core's next view · cost: a few lines in the app; the next publish agrees.
+- Phase 8 · T7 An ephemeral row in a channel with no messages is not drawn (the empty state shows) · alt: draw the list with zero rows · cost: one condition and a layout check.
+- Phase 8 · T7 `/status` opens the Set status modal from the view's `open_status_seq`, and the modal field takes the focus when it mounts · alt: a command result channel · cost: a core API change.
 
 ## Phase 7 live check
 

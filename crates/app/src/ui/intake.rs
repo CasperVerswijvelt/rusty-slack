@@ -58,6 +58,12 @@ impl State {
             self.near_top = false;
         }
         self.apply_restore(&view);
+        if view.open_status_seq != self.status_seq {
+            self.status_seq = view.open_status_seq;
+            if !self.taking_hidden {
+                self.show_status_modal();
+            }
+        }
         self.apply_cleared(&view);
         self.ac_view_taken(&view);
         self.view_swapped(&view);

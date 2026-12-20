@@ -200,6 +200,17 @@ impl Model {
             .into_iter()
             .map(|n| crate::mrkdwn::emoji_ref_with(n, |c| self.emoji.resolve(c)))
             .collect();
+        let ephemerals = self
+            .selected
+            .as_deref()
+            .map(|c| self.slash.rows_in(c))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|mut r| {
+                r.spans = crate::parse_mrkdwn(&r.text, &names);
+                r
+            })
+            .collect();
         ViewState {
             status: self.status.clone(),
             team_id: self.team_key(),
@@ -269,11 +280,7 @@ impl Model {
             scheduled_count: self.scheduled.items.len(),
             scheduled_in_channel: self.selected.as_deref().map_or(0, |c| self.scheduled_in(c)),
             composer_cleared: self.scheduled.cleared.clone(),
-            ephemerals: self
-                .selected
-                .as_deref()
-                .map(|c| self.slash.rows_in(c))
-                .unwrap_or_default(),
+            ephemerals,
             open_status_seq: self.slash.open_status_seq,
         }
     }

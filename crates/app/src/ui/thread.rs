@@ -84,7 +84,7 @@ fn body(s: &State, thread: &ThreadView, t: &Theme) -> El {
         // The swap re-keys its content with this id: the list keeps its own key.
         (
             list_key(&thread.root_ts),
-            list(&thread.root_ts, thread.rows.len(), t),
+            list(s, &thread.root_ts, thread.rows.len(), t),
         )
     };
     fade_through(id, content).w_full().grow(1.0).min_h(0.0)
@@ -99,7 +99,7 @@ pub(super) fn row_key(ts: &str) -> String {
     format!("thread-{ts}")
 }
 
-fn list(root: &str, count: usize, t: &Theme) -> El {
+fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
     let t = *t;
     let growth = GrowthSpec {
         spring: Spring::NONE,
@@ -142,6 +142,7 @@ fn list(root: &str, count: usize, t: &Theme) -> El {
                     },
                 ),
         )
+        .child(super::ephemeral::rows(s, &t, Pane::Thread, Some(root)))
 }
 
 /// "N replies" and a rule, under the root.

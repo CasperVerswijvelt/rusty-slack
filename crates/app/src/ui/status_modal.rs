@@ -58,8 +58,15 @@ impl State {
     /// Cmd+Shift+Y, the workspace menu and the profile's "Set a status": opens the modal with the
     /// current status in it. Nothing opens over another modal.
     pub(super) fn open_status_modal(&mut self, tx: &mut Tx) {
+        if self.show_status_modal() {
+            tx.focus(INPUT_KEY, true);
+        }
+    }
+
+    /// Opens the modal; whether it did. The field takes the focus when it mounts.
+    pub(super) fn show_status_modal(&mut self) -> bool {
         let Some(from) = self.begin_modal() else {
-            return;
+            return false;
         };
         let current = self.view.self_status.clone();
         let text = current.as_ref().map(|c| c.text.clone()).unwrap_or_default();
@@ -75,7 +82,7 @@ impl State {
             keep,
             from,
         });
-        tx.focus(INPUT_KEY, true);
+        true
     }
 
     /// Closes the modal; the focus goes back to the composer it came from.
@@ -223,6 +230,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     );
     let field = text_input(&m.field, TextStyle::new(TEXT_SIZE, 400.0))
         .key(INPUT_KEY)
+        .on_mount(|_: &mut State, tx: &mut Tx| tx.focus(INPUT_KEY, true))
         .grow(1.0)
         .color(t.text_body)
         .placeholder("What's your status?", t.text_tertiary)

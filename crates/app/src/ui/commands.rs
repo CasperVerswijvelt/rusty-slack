@@ -150,6 +150,16 @@ impl State {
         let focused = edit.focused;
         *edit = empty_edit();
         edit.focused = focused;
+        // A `/` command runs; its reply comes back as an ephemeral row.
+        if gate.is_none() && slack_core::is_slash_command(&doc) {
+            self.command(Command::RunSlash {
+                conversation: channel,
+                thread: thread_ts,
+                doc,
+            });
+            tx.scroll_to_bottom_instant(&key);
+            return;
+        }
         // A reply with files stays in the thread (D3).
         let broadcast =
             pane == Pane::Thread && std::mem::take(&mut self.thread_broadcast) && gate.is_none();

@@ -35,7 +35,7 @@ References: `docs/reference/slack-web-api.md` "## Phase 8: composer, details, no
 - [x] T4 core: autocomplete (triggers, sources, ranking, skin tone, user groups, people search)
 - [x] T5 app: autocomplete popover for `@`, `#`, `:`, `/`
 - [x] T6 core: slash commands (list, built-ins, `chat.command`, ephemeral replies)
-- [ ] T7 app: ephemeral reply rows and slash feedback
+- [x] T7 app: ephemeral reply rows and slash feedback
 - [ ] T8 core: conversation details (info, members, integrations, permissions, edits, leave, archive, live updates)
 - [ ] T10a core: notification prefs, levels, keywords, group mentions, sound, notify decision, writes. Model: opus
 - [ ] T10b core: DND state, schedule math, pause options, DND commands and view data. Model: opus

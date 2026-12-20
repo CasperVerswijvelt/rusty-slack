@@ -242,6 +242,11 @@ line_icon!(
     "rs-file-archive",
     r#"<rect x="3.5" y="4.5" width="17" height="4.5" rx="1"/><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4"/>"#
 );
+line_icon!(
+    EYE,
+    "rs-eye",
+    r#"<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>"#
+);
 /// The bookmark of a saved message: solid.
 pub static BOOKMARK_FILLED: Icon = Icon {
     name: "rs-bookmark-filled",

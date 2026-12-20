@@ -99,7 +99,7 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
         // without a fade. State changes inside one channel (loading to messages) fade through.
         instant(
             scope_key(v.selected.as_deref().unwrap_or("none")),
-            body(v, t),
+            body(s, v, t),
         )
         .w_full()
         .grow(1.0)
@@ -156,12 +156,12 @@ fn banner(
     ))
 }
 
-fn body(v: &ViewState, t: &Theme) -> El {
-    let (id, content) = body_content(v, t);
+fn body(s: &State, v: &ViewState, t: &Theme) -> El {
+    let (id, content) = body_content(s, v, t);
     fade_through(id, content).w_full().grow(1.0).min_h(0.0)
 }
 
-fn body_content(v: &ViewState, t: &Theme) -> (&'static str, El) {
+fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
     if v.messages.is_empty() && v.status == Status::Loading {
         return ("loading", placeholders(t));
     }
@@ -228,7 +228,8 @@ fn body_content(v: &ViewState, t: &Theme) -> (&'static str, El) {
                     |s: &State, i| Cow::Borrowed(s.view_state().messages[i].ts.as_str()),
                     move |s: &State, i| message(s, &s.view_state().messages[i], &t, Pane::Channel),
                 ),
-        );
+        )
+        .child(super::ephemeral::rows(s, &t, Pane::Channel, None));
     // The swap re-keys its content with this id: the list keeps its own key.
     (LIST_KEY, list)
 }

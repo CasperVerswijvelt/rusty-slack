@@ -22,6 +22,8 @@ mod pins;
 mod profile;
 #[path = "scenes/schedule.rs"]
 mod schedule;
+#[path = "scenes/slash.rs"]
+mod slash;
 mod support;
 
 type Scene = fn(&mut Runtime<State>);
@@ -134,6 +136,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("autocomplete_emoji", autocomplete::emoji),
     ("autocomplete_channels", autocomplete::channels),
     ("autocomplete_commands", autocomplete::commands),
+    ("ephemeral", slash::ephemeral),
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.

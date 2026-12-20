@@ -11,6 +11,7 @@ mod clickable;
 mod composer;
 mod edit_flow;
 mod emoji_picker;
+mod ephemeral;
 mod files;
 mod form_modal;
 mod format_strip;

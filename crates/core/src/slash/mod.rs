@@ -171,7 +171,7 @@ fn find<'a>(commands: &'a [SlashCommand], name: &str) -> Option<&'a SlashCommand
 }
 
 /// A line only you see: a command's reply or error, or an ephemeral message Slack sent.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct EphemeralRow {
     /// For [`crate::Command::DismissEphemeral`].
     pub id: u64,
@@ -180,6 +180,8 @@ pub struct EphemeralRow {
     pub thread: Option<String>,
     /// mrkdwn.
     pub text: String,
+    /// `text` parsed for drawing (filled when the view is built).
+    pub spans: Vec<crate::Span>,
     /// Who says it: "Slackbot", or the app or person.
     pub from: String,
     /// A command's own reply or error: the next command in the conversation removes it. An
@@ -216,6 +218,7 @@ impl State {
             conversation: conversation.into(),
             thread,
             text,
+            spans: Vec::new(),
             from,
             feedback,
         });
