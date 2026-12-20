@@ -299,6 +299,10 @@ pub trait SlackSource: Send + Sync {
     fn share_files(&self, _args: FilesShare) -> impl Future<Output = Result<String>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
+    /// `files.delete`: a file completed without a channel that will never be shared.
+    fn delete_file(&self, _file_id: &str) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
     /// `users.profile.set`: the status text, emoji (`:name:`) and expiration (unix seconds,
     /// 0 never); empty text and emoji clear it.
     fn users_profile_set_status(

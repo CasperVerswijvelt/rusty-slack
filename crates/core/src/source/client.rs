@@ -255,6 +255,9 @@ impl SlackSource for Client {
     fn share_files(&self, args: FilesShare) -> impl Future<Output = Result<String>> + Send {
         Client::files_share(self, args)
     }
+    fn delete_file(&self, file_id: &str) -> impl Future<Output = Result<()>> + Send {
+        Client::files_delete(self, file_id)
+    }
     fn users_profile_set_status(
         &self,
         text: &str,

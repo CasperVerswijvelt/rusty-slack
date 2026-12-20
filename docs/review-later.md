@@ -337,9 +337,9 @@ Follow-up issues: #39
 
 Casper: "Even after phase 1, just keep going and take defaults for your decisions, we can then go over them when i get back."
 
-- Phase 7 · D1 Upload uses the documented `files.getUploadURLExternal`, POST, `files.completeUploadExternal` (one complete call per message, text as `initial_comment`) · alt: the web client's `files.getUploadURL`, `files.completeUpload`, `files.share` · cost: a second flow in slack-api and core; needed for rich_text with files or broadcast.
+- Phase 7 · D1 Upload uses the documented `files.getUploadURLExternal`, POST, `files.completeUploadExternal` (one complete call per message, text as `initial_comment`) · alt: the web client's `files.getUploadURL`, `files.completeUpload`, `files.share` · cost: a second flow in slack-api and core; needed for rich_text with files or broadcast. Broadcast with files uses files.share since 2026-12-20 (#54).
 - Phase 7 · D2 The upload POST sends raw bytes (`application/octet-stream`, explicit Content-Length) to the returned `upload_url` on `files.slack.com` only, no token, no cookie; progress counts bytes the connection took · alt: multipart, or the cookie · cost: one function.
-- Phase 7 · D3 A reply with files cannot also go to the channel: the "Also send to" box is ignored for a send with files (documented complete has no broadcast) · alt: the web flow (D1) · cost: see D1.
+- Phase 7 · D3 A reply with files cannot also go to the channel: the "Also send to" box is ignored for a send with files (documented complete has no broadcast) · alt: the web flow (D1) · cost: see D1. Superseded 2026-12-20 by files.share (#54).
 - Phase 7 · D4 Upload limits: up to 10 files per message, 1 GB each (Slack's limit), read from disk in chunks; a pasted image becomes `Pasted image <date>.png` · alt: other names · cost: constants.
 - Phase 7 · T1 The upload POST runs on its own cookie-less HTTP client without total or read timeout (reqwest's read timeout is one timer per request, so 30 s would cap every upload); instead it fails with `Error::Stalled` after 60 s without the connection taking a chunk or, once sent, without an answer · alt: a total timeout scaled by size · cost: one constant.
 - Phase 7 · T1 An upload answered with any status but 200 fails as a new `Error::Status(code)`; the status line reads "The upload did not go through." · alt: reuse `Error::Http` (needs a reqwest error) · cost: none.
@@ -592,7 +592,7 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 
 Casper: "Even after phase 1, just keep going and take defaults for your decisions, we can then go over them when i get back."
 
-- For Casper: #54 (Also send to channel with files) needs the web-only `files.share`, a lasting choice, so it was left open. Recommendation: allow `files.share` for thread broadcasts with files.
+- For Casper: #54 (Also send to channel with files) needs the web-only `files.share`, a lasting choice, so it was left open. Recommendation: allow `files.share` for thread broadcasts with files. Done 2026-12-20 (phase 10 T5).
 - Phase 9 · Own `scripts/package` (plist template, hdiutil) · alt: cargo-bundle or create-dmg · cost: a script to keep.
 - Phase 9 · DMG is for the build machine's arch (arm64 on macos-latest) · alt: universal via lipo · cost: double CI build time.
 - Phase 9 · Windows zip and Linux tar.gz, no MSI, AppImage or Flatpak, no Windows exe icon · alt: real installers · cost: packaging work per platform.

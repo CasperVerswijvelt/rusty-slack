@@ -272,6 +272,30 @@ fn send_enabled_with_only_files() {
 }
 
 #[test]
+fn thread_reply_with_files_keeps_broadcast() {
+    let mut rt = demo_runtime_keys();
+    let root = open_thread(&mut rt);
+    let key = composer_key("CDEMOGEN", Some(&root));
+    pend(&mut rt, &key, strip(vec![row(1, "a.pdf")], true));
+    rt.click("thread-broadcast");
+    rt.click("thread-composer-send");
+    let send = rt
+        .state
+        .sent_commands()
+        .iter()
+        .rev()
+        .find(|c| matches!(c, Command::SendDoc { .. }))
+        .cloned();
+    assert!(
+        matches!(
+            send,
+            Some(Command::SendDoc { thread: Some(ref t), broadcast: true, .. }) if *t == root
+        ),
+        "{send:?}"
+    );
+}
+
+#[test]
 fn composer_restore_keeps_what_is_there() {
     let mut rt = demo_runtime_keys();
     open_channel(&mut rt);

@@ -160,9 +160,8 @@ impl State {
             tx.scroll_to_bottom_instant(&key);
             return;
         }
-        // A reply with files stays in the thread (D3).
-        let broadcast =
-            pane == Pane::Thread && std::mem::take(&mut self.thread_broadcast) && gate.is_none();
+        // A reply with files may go to the channel too: core shares them (#54).
+        let broadcast = pane == Pane::Thread && std::mem::take(&mut self.thread_broadcast);
         self.command(Command::SendDoc {
             conversation: channel,
             thread: thread_ts,

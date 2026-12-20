@@ -129,4 +129,6 @@ None blocking.
 ## Rulings
 - Plan review (clean reviewer) answered: T1 split in three, one binary per suite; T3 core checker with its own runtime, started from main.rs only; T4 uses `""` for top level; T5 covers SessionClient and the channel-less complete; T8 split in two.
 - T3 review round 1: A (fed4645). Minors to fix in T6: update.rs:106 the 24 h wait uses a monotonic sleep that stops while the Mac sleeps (use wall-clock due time); update.rs:101 a failed check waits a full interval (retry within the hour).
-- T2 review round 1: A- (0bb7749), 4 minors fixed in the fix wave.
+- T2 review round 1: A- (0bb7749), 4 minors; fix wave e8c9faa; cross-process forward clock step left: processes share no monotonic clock.
+- T1 review round 1: A, no findings (055d429, c3d0572, 4953834).
+- T5 review round 1: D (134aae0), blocker: app gates dropped broadcast with files; fixed with the minor (orphan files) and the demo follow-up.

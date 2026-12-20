@@ -272,8 +272,10 @@ fn progress<S: SlackSource + 'static>(
 }
 
 /// Drops pending file `local_id` and cancels its upload, unless its message is being posted.
+/// A file completed without a channel but never shared is deleted (best effort), so it does
+/// not stay behind as a private file.
 fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, local_id: u64) {
-    {
+    let orphan = {
         let mut m = ctx.model.lock().unwrap();
         let Some(c) = m.uploads.composers.get_mut(key) else {
             return;
@@ -284,10 +286,18 @@ fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, local_id: u64)
         let Some(at) = c.files.iter().position(|f| f.local_id == local_id) else {
             return;
         };
-        if let Some(task) = c.files.remove(at).task {
+        let f = c.files.remove(at);
+        if let Some(task) = f.task {
             task.abort();
         }
         m.uploads.tidy(key);
+        f.completed.map(|done| done.id)
+    };
+    if let Some(id) = orphan {
+        let ctx = ctx.clone();
+        tokio::spawn(async move {
+            let _ = ctx.source.delete_file(&id).await;
+        });
     }
     ctx.publish();
     advance(ctx, key);

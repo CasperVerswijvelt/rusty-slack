@@ -181,8 +181,7 @@ fn build(
         .child(input)
         .child(pending_files::strip(s, t, pre, &key_of_strip))
         .children(
-            also_send
-                .map(|(label, target)| also_send_row(s.thread_broadcast, label, target, files, t)),
+            also_send.map(|(label, target)| also_send_row(s.thread_broadcast, label, target, t)),
         )
         .child(bottom_row(
             t,
@@ -307,7 +306,7 @@ fn typing_row(pre: &str, line: Option<String>, h: f32, t: &Theme) -> El {
 
 /// The "Also send ..." checkbox row of a reply composer (slack-ui.md "Thread reply composer and
 /// checkbox row"). The label comes from `slack-core`; the channel name after it is bold.
-fn also_send_row(checked: bool, label: &str, target: Option<&str>, files: bool, t: &Theme) -> El {
+fn also_send_row(checked: bool, label: &str, target: Option<&str>, t: &Theme) -> El {
     let full = format!("{label}{}", target.unwrap_or_default());
     let bold = target.map(|_| Span::new(label.len(), full.len()).bold());
     // The checked look fades in over the empty box.
@@ -345,9 +344,8 @@ fn also_send_row(checked: bool, label: &str, target: Option<&str>, files: bool, 
                     .color(t.text_secondary),
             ),
         t.hover_pane,
-        // The focus goes back to the reply field, so Enter still sends. A reply with files stays
-        // in the thread (D3): the box is disabled.
-        (!files).then_some(|s: &mut State| {
+        // The focus goes back to the reply field, so Enter still sends. Files go along (#54).
+        Some(|s: &mut State| {
             s.thread_broadcast = !s.thread_broadcast;
             s.focus_composer(Pane::Thread);
         }),

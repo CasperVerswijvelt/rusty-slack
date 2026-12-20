@@ -242,6 +242,9 @@ impl SlackSource for SessionClient {
     async fn share_files(&self, args: FilesShare) -> Result<String> {
         self.client().files_share(args).await
     }
+    async fn delete_file(&self, file_id: &str) -> Result<()> {
+        self.client().files_delete(file_id).await
+    }
     async fn users_profile_set_status(
         &self,
         text: &str,

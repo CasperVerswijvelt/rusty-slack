@@ -125,6 +125,12 @@ impl Client {
             .or_else(|| crate::types::str_at(&body, "ts"))
             .unwrap_or_default())
     }
+
+    /// `files.delete`: removes a file, such as one completed without a channel and never shared.
+    pub async fn files_delete(&self, file: &str) -> Result<()> {
+        let _: serde_json::Value = self.call("files.delete", &[("file", file)]).await?;
+        Ok(())
+    }
 }
 
 /// https on `files.slack.com` at the default port, no user info. Loopback http or https

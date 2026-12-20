@@ -423,3 +423,12 @@ async fn files_share_sends_ids_channel_thread_and_broadcast() {
     assert_eq!(field(&sent[0], "broadcast").as_deref(), Some("false"));
     assert_eq!(field(&sent[0], "thread_ts"), None);
 }
+
+#[tokio::test]
+async fn files_delete_sends_the_id() {
+    let server = MockServer::start().await;
+    mount(&server, "files.delete", ok_body(r#"{"ok":true}"#)).await;
+    client(&server).files_delete("F0A").await.unwrap();
+    let sent = requests(&server, "files.delete").await;
+    assert_eq!(field(&sent[0], "file").as_deref(), Some("F0A"));
+}

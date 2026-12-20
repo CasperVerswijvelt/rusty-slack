@@ -99,3 +99,41 @@ async fn share_retry_does_not_complete_twice() {
     assert_eq!(shares[1].comment, "again");
     shows_broadcast(&run).await;
 }
+
+#[tokio::test]
+async fn removing_completed_unshared_file_deletes_it() {
+    let f = Fake::default();
+    f.fail_share.store(1, Ordering::SeqCst);
+    let deleted = f.deleted.clone();
+    let (run, key) = uploaded_in_thread("share-give-up", f).await;
+    run.send_with(Some(ROOT), "never mind", true);
+    run.until(|v| v.composer_restore.is_some()).await;
+    let local_id = run.core.view().pending_files[&key].files[0].local_id;
+    run.core.send(Command::RemovePending {
+        key: key.clone(),
+        local_id,
+    });
+    run.until(|v| !v.pending_files.contains_key(&key)).await;
+    for _ in 0..100 {
+        if !deleted.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(*deleted.lock().unwrap(), ["F1"], "the private orphan goes");
+}
+
+#[tokio::test]
+async fn removing_uncompleted_file_deletes_nothing() {
+    let f = Fake::default();
+    let deleted = f.deleted.clone();
+    let (run, key) = uploaded_in_thread("remove-plain", f).await;
+    let local_id = run.core.view().pending_files[&key].files[0].local_id;
+    run.core.send(Command::RemovePending {
+        key: key.clone(),
+        local_id,
+    });
+    run.until(|v| !v.pending_files.contains_key(&key)).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(deleted.lock().unwrap().is_empty());
+}

@@ -138,7 +138,18 @@ impl DemoSource {
         let comment = Some(args.comment.as_str()).filter(|c| !c.is_empty());
         let thread_ts = args.thread_ts.as_deref();
         let broadcast = args.broadcast && thread_ts.is_some();
-        self.post_files(&records, &args.channel, thread_ts, comment, broadcast)
+        let ts = self.post_files(&records, &args.channel, thread_ts, comment, broadcast)?;
+        self.uploads
+            .2
+            .lock()
+            .unwrap()
+            .retain(|r| !args.files.contains(&r.id));
+        Ok(ts)
+    }
+
+    /// Drops a file kept by a channel-less complete.
+    pub(super) fn upload_delete(&self, file_id: &str) {
+        self.uploads.2.lock().unwrap().retain(|r| r.id != file_id);
     }
 
     fn file_records(&self, files: &[(String, String)]) -> slack_api::Result<Vec<FileRecord>> {

@@ -55,6 +55,8 @@ struct Fake {
     shared: Arc<Mutex<Vec<FilesShare>>>,
     /// How many `share_files` calls fail before one works.
     fail_share: AtomicUsize,
+    /// `delete_file` calls.
+    deleted: Arc<Mutex<Vec<String>>>,
     /// When set, `complete_upload` waits for a permit.
     complete_gate: Option<Arc<Semaphore>>,
     /// The posted message's files come back as stubs (size 0, no mimetype).
@@ -330,6 +332,10 @@ impl SlackSource for Fake {
             });
         }
         Ok(SHARED.into())
+    }
+    async fn delete_file(&self, file_id: &str) -> slack_api::Result<()> {
+        self.deleted.lock().unwrap().push(file_id.into());
+        Ok(())
     }
     fn realtime(&self, _: &str) -> Option<Realtime> {
         Some(Realtime::from_channel(
