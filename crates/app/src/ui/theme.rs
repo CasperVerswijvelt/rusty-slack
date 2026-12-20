@@ -598,6 +598,9 @@ tokens! {
     /// The pale band behind a saved message and its "Saved for later" line. Memory only, not
     /// measured: light a pale yellow, dark Slack yellow at about 10% over the pane.
     saved_row: Tok::solid(0xfef9ec, 0x302e25),
+    /// The pale yellow band behind a pinned message (Slack's pinned tint; dark a matching muted
+    /// yellow over the pane). Memory only, not measured.
+    pinned_row: Tok::solid(0xfef9ed, 0x302d21),
     /// Files view tiles by type (white glyph on them). Derived from the Slack palette.
     file_image: Tok::solid(0x2eb67d, 0x2a9d6e),
     file_pdf: Tok::solid(0xe01e5a, 0xd3305d),

@@ -3,6 +3,7 @@
 mod attachments;
 mod avatar;
 mod blocks;
+mod bookmarks;
 mod channel_browser;
 mod channel_header;
 mod clickable;
@@ -23,6 +24,7 @@ mod modal;
 pub mod motion;
 mod new_message;
 mod pending_files;
+mod pins;
 mod prefs;
 mod profile;
 mod quick_switcher;

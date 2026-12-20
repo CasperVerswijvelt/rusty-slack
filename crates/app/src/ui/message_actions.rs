@@ -165,6 +165,11 @@ fn more_menu(s: &State, pane: Pane, ts: &str) -> Menu {
         Item::new("menu-remind", "Remind me about this")
             .submenu(remind_items(s, &channel, ts, reminder)),
         save_item(&channel, ts, s.is_saved(pane, ts)),
+        {
+            let ts = ts.to_string();
+            Item::new("menu-pin", s.pin_item_label(pane, &ts))
+                .on(move |s: &mut State, _: &mut Tx| s.toggle_pin(pane, &ts))
+        },
     ];
     if pane == Pane::Channel {
         let (channel, ts) = (channel.clone(), ts.to_string());

@@ -1,17 +1,18 @@
 //! The channel header: presence dot and the conversation's name.
 
-use super::{State, avatar, clickable::clickable, icons, theme::*};
-use rune::{El, TextStyle, icon, row, text};
+use super::{State, avatar, bookmarks, clickable::clickable, icons, pins, theme::*};
+use rune::{El, TextStyle, icon, row, spacer, text};
 use slack_core::{ChannelKind, ViewState};
 
 /// The header row of the message pane.
-pub(super) fn header(v: &ViewState, t: &Theme) -> El {
+pub(super) fn header(s: &State, v: &ViewState, t: &Theme) -> El {
     row()
         .key("channel-header")
         .w_full()
         .h(CHANNEL_HEADER_H)
         .center_y()
         .pl(CHANNEL_TITLE_INSET)
+        .pr(CHANNEL_TITLE_INSET)
         .gap(z(6.0))
         .children(
             v.selected_presence
@@ -27,6 +28,9 @@ pub(super) fn header(v: &ViewState, t: &Theme) -> El {
                 }),
         )
         .child(header_name(v, t))
+        .child(spacer())
+        .children(pins::header_button(s, v, t))
+        .children(bookmarks::header_add_button(v, t))
 }
 
 /// The conversation's name. A channel's is a button that opens its menu (Leave channel).

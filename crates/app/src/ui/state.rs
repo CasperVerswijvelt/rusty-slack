@@ -93,6 +93,10 @@ pub struct WsUi {
     pub(super) profile_anchor: Option<String>,
     /// Where that element sits, in window points, once laid out.
     pub(super) profile_anchor_rect: Option<[f32; 4]>,
+    /// The channel whose pinned list popover is open.
+    pub(super) pins_open: Option<String>,
+    /// The add-bookmark form waits for core's answer: the `bookmark_add.seq` it was sent after.
+    pub(super) bookmark_wait: Option<u64>,
 }
 
 impl WsUi {
@@ -136,6 +140,8 @@ impl WsUi {
             status_modal: None,
             profile_anchor: None,
             profile_anchor_rect: None,
+            pins_open: None,
+            bookmark_wait: None,
         }
     }
 }

@@ -53,6 +53,7 @@ impl State {
                 let saved = self.is_saved(pane, &ts);
                 self.toggle_save(&channel, &ts, saved);
             }
+            (_, "p") => self.toggle_pin(pane, &ts),
             (_, "u") => {
                 if pane == Pane::Channel {
                     self.mark_unread(&channel, &ts);

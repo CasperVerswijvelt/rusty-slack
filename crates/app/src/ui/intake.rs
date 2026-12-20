@@ -34,6 +34,7 @@ impl State {
             self.menu = None;
             self.picker = None;
             self.confirm_delete = None;
+            self.pins_open = None;
             // The list is a new one: it reports again.
             self.at_bottom = None;
             self.reported = None;
@@ -61,6 +62,7 @@ impl State {
         self.flash_view_taken(&view);
         self.view = view;
         self.track_browser();
+        self.track_bookmark_add();
         self.track_create();
         self.report_read();
         self.load_older_if_needed();

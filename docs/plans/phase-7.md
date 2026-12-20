@@ -36,7 +36,7 @@ References: `docs/reference/slack-web-api.md` "## Phase 7: content features" (sh
 - [x] T7b core: profile view data, user change merge, demo statuses
 - [x] T8 app: profile popover, set status (Cmd+Shift+Y), status emoji next to names
 - [x] T9 core: pins and bookmarks
-- [ ] T10 app: P, pinned list, bookmarks bar, add a link
+- [x] T10 app: P, pinned list, bookmarks bar, add a link
 - [ ] T11 core: forward, copy link, quick reactions
 - [ ] T12 app: forward modal (F), copy link, full hover toolbar
 - [ ] T13 core: scheduled messages, Remind me custom time

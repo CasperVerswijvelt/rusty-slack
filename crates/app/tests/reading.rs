@@ -9,9 +9,16 @@ use support::{demo_runtime, info, press, settle, wait};
 fn open(rt: &mut Runtime<State>, id: &str) {
     rt.click(id);
     let id = id.to_string();
+    let general = id == "CDEMOGEN";
     wait(rt, "the channel", move |s| {
         s.view_state().selected.as_deref() == Some(id.as_str())
     });
+    // #general's bookmarks bar pushes the list down by its height when it arrives.
+    if general {
+        wait(rt, "the bookmarks", |s| {
+            !s.view_state().bookmarks.is_empty()
+        });
+    }
 }
 
 /// How many sent commands and sent read reports match `f`.

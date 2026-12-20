@@ -12,6 +12,8 @@ use support::step;
 mod channels;
 #[path = "scenes/new_message.rs"]
 mod new_message;
+#[path = "scenes/pins.rs"]
+mod pins;
 #[path = "scenes/profile.rs"]
 mod profile;
 mod support;
@@ -110,6 +112,9 @@ const SCENES: &[(&str, Scene)] = &[
     ("profile", profile::profile),
     ("status-modal", profile::status),
     ("names-status", profile::names),
+    ("t10-channel", pins::channel),
+    ("t10-pins", pins::list),
+    ("t10-add", pins::add),
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
@@ -118,6 +123,9 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
+    "t10-channel",
+    "t10-pins",
+    "t10-add",
     "more-menu",
     "delete-confirm",
     "workspace-menu",

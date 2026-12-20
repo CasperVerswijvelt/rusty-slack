@@ -28,6 +28,9 @@ const TOGGLE_GAP: f32 = 20.0;
 /// Key of the text field: focused on open.
 pub(super) const INPUT_KEY: &str = "form-input";
 
+/// Key of the optional second field.
+pub(super) const SECOND_KEY: &str = "form-input-2";
+
 /// What the form shows.
 #[derive(Default)]
 pub(super) struct Spec {
@@ -47,6 +50,9 @@ pub(super) struct Spec {
     pub hash: bool,
     /// A characters-left counter at the field's right end, counting down from this many.
     pub max_chars: Option<usize>,
+    /// An optional second field under the first: its label and placeholder. It may stay blank;
+    /// submit reads it with [`State::form_second`].
+    pub second: Option<(String, String)>,
 }
 
 /// What submit does: gets the trimmed text and the toggle.
@@ -56,6 +62,7 @@ pub(super) type Submit = Arc<dyn Fn(&mut State, &mut Tx, String, bool)>;
 pub(super) struct Form {
     spec: Spec,
     field: TextEdit,
+    field2: Option<TextEdit>,
     on: bool,
     error: Option<String>,
     busy: bool,
@@ -79,6 +86,7 @@ impl State {
         let mut field = TextEdit::new(spec.initial.clone());
         field.set_caret(field.text.len());
         self.form = Some(Form {
+            field2: spec.second.as_ref().map(|_| TextEdit::new(String::new())),
             spec,
             field,
             on: false,
@@ -99,6 +107,14 @@ impl State {
         if let Some(f) = self.form.take() {
             self.focus_composer(f.from);
         }
+    }
+
+    /// The trimmed text of the second field, empty when there is none.
+    pub(super) fn form_second(&self) -> String {
+        self.form
+            .as_ref()
+            .and_then(|f| f.field2.as_ref())
+            .map_or_else(String::new, |e| e.text.trim().to_string())
     }
 
     /// The line under the field (`None` clears it).
@@ -194,22 +210,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .spec
         .max_chars
         .map(|max| max as i64 - f.field.text.chars().count() as i64);
-    let boxed = row()
-        .w_full()
-        .h(z(34.0))
-        .px(FIELD_INSET)
-        .gap(z(4.0))
-        .radius(MODAL_BUTTON_RADIUS)
-        .border(
-            if f.error.is_some() { 1.0 } else { z(0.8) },
-            if f.error.is_some() {
-                t.danger
-            } else {
-                t.composer_border
-            },
-        )
-        .center_y()
-        .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+    let boxed = field_frame(f.error.is_some(), t)
         .children(f.spec.hash.then(|| {
             text("#")
                 .font(TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
@@ -223,6 +224,9 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 .color(if n < 0 { t.danger } else { t.text_tertiary })
         }));
     let mut body = col().w_full().gap(z(6.0)).child(label).child(boxed);
+    if let (Some((label, placeholder)), Some(e)) = (&f.spec.second, &f.field2) {
+        body = body.child(second_field(label, placeholder, e, t));
+    }
     if let Some(err) = &f.error {
         body = body.child(
             text(err.clone())
@@ -294,6 +298,54 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .fill(t.scrim)
         .child(surface);
     Some(appear_now(layer))
+}
+
+/// The box around a field: its border turns red with an error.
+fn field_frame(error: bool, t: &Theme) -> El {
+    row()
+        .w_full()
+        .h(z(34.0))
+        .px(FIELD_INSET)
+        .gap(z(4.0))
+        .radius(MODAL_BUTTON_RADIUS)
+        .border(
+            if error { 1.0 } else { z(0.8) },
+            if error { t.danger } else { t.composer_border },
+        )
+        .center_y()
+        .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+}
+
+/// The second field with its label. Enter submits, Esc cancels, as in the first.
+fn second_field(label: &str, placeholder: &str, edit: &TextEdit, t: &Theme) -> El {
+    let input = text_input(edit, TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
+        .key(SECOND_KEY)
+        .grow(1.0)
+        .color(t.text_body)
+        .placeholder(placeholder.to_string(), t.text_tertiary)
+        .no_focus_ring()
+        .label(label.to_string())
+        .on_edit_opt(edit_access_opt(|s: &mut State| {
+            s.form.as_mut().and_then(|f| f.field2.as_mut())
+        }))
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+            if ev.key == Key::Escape && ev.mods == Mods::NONE {
+                s.close_form();
+                return true;
+            }
+            false
+        })
+        .on_submit(|s: &mut State, tx: &mut Tx| s.submit_form(tx));
+    col()
+        .w_full()
+        .gap(z(6.0))
+        .pt(z(6.0))
+        .child(
+            text(label.to_string())
+                .font(TextStyle::new(MODAL_BODY_FONT, 700.0))
+                .color(t.text_strong),
+        )
+        .child(field_frame(false, t).child(input))
 }
 
 /// A checkbox and its label; a press flips it.

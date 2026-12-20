@@ -132,6 +132,11 @@ pub struct MessageRow {
 }
 
 impl MessageRow {
+    /// The message's words in one line (mentions with their sign, emoji as characters).
+    pub fn plain_text(&self) -> String {
+        crate::saved::plain_line(&self.spans)
+    }
+
     /// The ts of the thread this message opens: its parent's for a reply (also a broadcast),
     /// its own otherwise.
     pub fn thread_root(&self) -> &str {

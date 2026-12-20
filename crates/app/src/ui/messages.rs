@@ -38,8 +38,9 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
         .w_full()
         .h_full()
         .fill(t.pane_bg)
-        .child(super::channel_header::header(v, t))
-        .child(el().w_full().h(HAIRLINE).fill(t.divider));
+        .child(super::channel_header::header(s, v, t))
+        .child(el().w_full().h(HAIRLINE).fill(t.divider))
+        .child(super::bookmarks::bar(s, t));
     let banner = match &v.status {
         _ if s.signin_failed => Some((
             "banner-signin",
@@ -367,6 +368,10 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         backdrop
     };
     let saved_label = m.saved.then(|| saved_label(m, list, t));
+    let pinned_label = m
+        .pinned_by
+        .as_ref()
+        .map(|by| super::pins::pinned_label(m, by, list, t));
     let message_line = row()
         .w_full()
         .items_start()
@@ -384,10 +389,13 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .hover_motion(fade, fade)
         .child(backdrop)
         .children(tint)
+        .children(pinned_label)
         .children(saved_label)
         .child(message_line)
         .children(list.and_then(|_| message_actions::toolbar(s, m, t, pane)));
-    if m.saved {
+    if m.pinned_by.is_some() {
+        line = line.fill(t.pinned_row);
+    } else if m.saved {
         line = line.fill(t.saved_row);
     }
     // Option-click marks the message unread; a link, reaction or button inside takes its own press.

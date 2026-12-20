@@ -416,6 +416,16 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · T9 The link check message is "Enter a link that starts with http:// or https://"; a link without a scheme is refused, not guessed · alt: add https:// · cost: one branch.
 - Phase 7 · T9 Folder children are hidden without any log line (core has no logging) and folders show as chips without a link · alt: a folder menu (out of scope) · cost: a menu per chip.
 - Phase 7 · T9 Demo: the first `Profile::pins` channel (#general) gets the has:pin pin (by the first other user) and one by you, 5 messages further back, and the 3 bookmarks (emoji, icon, a file without link); the other `Profile::pins` channel keeps its one pin; `has:pin` search still finds only the profile's pins · alt: search from live state · cost: a search index change.
+- Phase 7 · T10 Pinned tint is light #fef9ed, dark #302d21 (a muted yellow like the saved band; Slack's own value is not measured) and replaces the saved band on a row that is both · alt: reuse `saved_row` · cost: one token.
+- Phase 7 · T10 The "Pinned by" line is a red pin (the Saved line's red) and the words in secondary text, 10 px like "Saved for later"; it shows wherever a row has `pinned_by` (channel, thread, views) · alt: channel list only · cost: one condition.
+- Phase 7 · T10 The pin button (pin and count) shows while the count is above 0, or while the popover is open; so "No pinned messages yet" shows only after the last pin goes while the list is open · alt: always show the button · cost: a button in every header.
+- Phase 7 · T10 The popover's open state is app state (core never hides the list): a press on the button, Esc, an outside press, a jump or a channel change closes it; every open loads the list again. Rows have a fixed 72 px height (12 pad, 28 header, one text line) so the card height is exact up to 480 · alt: measured heights · cost: rows with long names clip.
+- Phase 7 · T10 A failed list shows "Could not load the pinned messages" with no retry button; closing and opening again retries · alt: a Try again button · cost: one control.
+- Phase 7 · T10 The bar and popover sizes are the slack-ui.md values at 100% as written (44, 28, 400, 480, no 0.8 zoom scale), like the profile popover; the bar has no overflow "More" menu, a long row of chips is clipped · alt: a More menu · cost: a menu and measuring.
+- Phase 7 · T10 The bar has a hairline under it and a chip without an icon or link shows no mark; a link without an icon gets a link glyph · alt: none · cost: none.
+- Phase 7 · T10 The add form is the generic form modal with an optional second field (`Spec.second`, read by submit through `State::form_second`); Name is labelled "Name" with the placeholder "Optional" · alt: a dedicated two-field form · cost: duplicated chrome.
+- Phase 7 · T10 `MessageRow::plain_text` (core, wraps the existing `plain_line`) gives the popover's one-line text · alt: draw spans with ellipsis · cost: a truncating span renderer.
+- Phase 7 · T10 `bookmark_chip_opens_link` asserts through Rune's headless `Runtime::take_url_requests` (the link recorded instead of opened); no test hook of ours.
 
 ## Phase 5 live check
 

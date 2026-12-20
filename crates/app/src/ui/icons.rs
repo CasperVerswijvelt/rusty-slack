@@ -212,6 +212,11 @@ line_icon!(
     r#"<path d="M6 3h12v18l-6-4.5L6 21z"/>"#
 );
 line_icon!(
+    PIN,
+    "rs-pin",
+    r#"<path d="M9 4h6l-1 6 3 3v1.5H7V13l3-3zM12 14.5V21"/>"#
+);
+line_icon!(
     CLOCK,
     "rs-clock",
     r#"<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>"#
