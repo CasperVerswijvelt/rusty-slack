@@ -1,33 +1,22 @@
-//! Runs one request (or a list of steps) against a session: checks the policy, resolves
-//! placeholders and references, paces calls and redacts the reply.
+//! Runs one request (or a list of steps) against a session: resolves the user and the self-DM,
+//! checks the request with [`policy::prepare`], makes sure a write only touches the tool's own
+//! test messages, paces calls across processes and redacts the reply.
 
-use crate::policy::{
-    self, CHANNEL_KEYS, Mode, PREFIX, Refusal, SELF_REF_KEYS, USER_KEYS, check_method, guard_self,
-};
+use crate::pace::Pacer;
+use crate::policy::{self, Ctx, Mode, PREFIX, Refusal, Step, own_message_key};
 use crate::redact::Redactor;
 use crate::shape::{error_code, shape};
 use serde_json::{Value, json};
 use slack_api::{Client, Error};
-use std::time::Duration;
-use tokio::time::Instant;
 
-/// Default gap between two API calls: about three calls a second at most.
-pub const DEFAULT_GAP: Duration = Duration::from_millis(350);
-/// Largest file `files.upload` posts.
-const MAX_UPLOAD: usize = 1024 * 1024;
-/// Methods that post text: they always get a `text` (so always the prefix).
-const POSTS_TEXT: [&str; 4] = [
-    "chat.postMessage",
-    "chat.update",
-    "chat.scheduleMessage",
-    "chat.meMessage",
-];
+/// Most steps one `run` takes.
+pub const MAX_STEPS: usize = 50;
 
 /// How a request failed. Neither variant carries a value from the session.
 #[derive(Debug)]
 pub enum Failure {
     Refused(Refusal),
-    /// Slack or the transport failed; `error` is a plain code.
+    /// Slack, the transport or a local limit failed; `error` is a plain code.
     Api {
         error: String,
         retry_after: Option<u64>,
@@ -55,38 +44,11 @@ impl Failure {
     }
 }
 
-/// One step of `run`: `{"call": "<method>", "params": {...}}` or `{"self": ...}`.
-pub struct Step {
-    pub mode: Mode,
-    pub method: String,
-    pub params: Value,
-}
-
-impl Step {
-    pub fn parse(v: &Value) -> Result<Self, Refusal> {
-        let (mode, method) = match (v.get("call"), v.get("self")) {
-            (Some(Value::String(m)), None) => (Mode::Read, m),
-            (None, Some(Value::String(m))) => (Mode::SelfDm, m),
-            _ => {
-                return Err(Refusal::new(
-                    "a step needs exactly one of \"call\" or \"self\"",
-                ));
-            }
-        };
-        Ok(Self {
-            mode,
-            method: method.clone(),
-            params: v.get("params").cloned().unwrap_or_else(|| json!({})),
-        })
-    }
-}
-
 pub struct Runner {
     client: Client,
     redactor: Redactor,
+    pacer: Pacer,
     shape: bool,
-    gap: Duration,
-    last_call: Option<Instant>,
     auth: Option<Value>,
     self_dm: Option<String>,
     /// Raw replies of earlier steps, for `$N/pointer` references. Memory only.
@@ -94,13 +56,12 @@ pub struct Runner {
 }
 
 impl Runner {
-    pub fn new(client: Client, redactor: Redactor) -> Self {
+    pub fn new(client: Client, redactor: Redactor, pacer: Pacer) -> Self {
         Self {
             client,
             redactor,
+            pacer,
             shape: false,
-            gap: DEFAULT_GAP,
-            last_call: None,
             auth: None,
             self_dm: None,
             replies: Vec::new(),
@@ -113,31 +74,35 @@ impl Runner {
         self
     }
 
-    pub fn with_gap(mut self, gap: Duration) -> Self {
-        self.gap = gap;
-        self
-    }
-
     /// An `auth.test` reply already fetched (by the caller choosing the API base).
     pub fn with_auth(mut self, auth: Value) -> Self {
         self.auth = Some(auth);
-        self.last_call = Some(Instant::now());
         self
     }
 
-    /// Every API call goes through here: paced, and retried once after `Retry-After` (by the
-    /// client, capped at a minute).
+    /// Every API call goes through here: admitted by the shared pacer, retried once after
+    /// `Retry-After` by the client, and a final rate limit is recorded for every process.
     pub async fn api(
         &mut self,
         method: &str,
         pairs: &[(String, String)],
     ) -> Result<Value, Failure> {
-        self.pace().await;
+        self.pacer.admit().await?;
         let params: Vec<(&str, &str)> = pairs
             .iter()
             .map(|(k, v)| (k.as_str(), v.as_str()))
             .collect();
-        self.client.raw(method, &params).await.map_err(api_failure)
+        self.client
+            .raw(method, &params)
+            .await
+            .map_err(|e| self.failure(e))
+    }
+
+    fn failure(&self, e: Error) -> Failure {
+        if let Error::RateLimited { retry_after } = &e {
+            self.pacer.limited(*retry_after);
+        }
+        api_failure(e)
     }
 
     /// The signed-in user's id, from `auth.test`.
@@ -180,36 +145,32 @@ impl Runner {
 
     /// Runs one request and returns its redacted reply.
     pub async fn step(&mut self, step: &Step) -> Result<Value, Failure> {
-        check_method(step.mode, &step.method)?;
-        let mut params = step.params.clone();
-        let Value::Object(map) = &mut params else {
-            return Err(Refusal::new("params must be a JSON object").into());
+        // Refuse what the policy refuses before any call, the lookups below included.
+        policy::prepare(step, &Ctx::placeholder(self.replies.len()))?;
+        let dm = if step.needs_self_dm() {
+            self.self_dm().await?
+        } else {
+            String::new()
         };
-        if step.mode == Mode::SelfDm && POSTS_TEXT.contains(&step.method.as_str()) {
-            map.entry("text").or_insert_with(|| json!(""));
-        }
-        for (k, v) in map.iter_mut() {
-            if let Some(resolved) = self.reference(step.mode, k, v)? {
-                *v = resolved;
-            }
-            if CHANNEL_KEYS.contains(&k.as_str()) && v == "self" {
-                *v = json!(self.self_dm().await?);
-            }
-            if USER_KEYS.contains(&k.as_str()) && v == "me" {
-                *v = json!(self.me().await?);
-            }
-        }
-        let mut pairs = policy::to_pairs(&params)?;
+        let me = if step.needs_me() {
+            self.me().await?
+        } else {
+            String::new()
+        };
+        let ctx = Ctx {
+            self_dm: &dm,
+            me: &me,
+            replies: Some(&self.replies),
+            index: self.replies.len(),
+        };
+        let pairs = policy::prepare(step, &ctx)?;
         let raw = match step.mode {
             Mode::Read => self.api(&step.method, &pairs).await?,
             Mode::SelfDm => {
-                let dm = self.self_dm().await?;
+                self.check_own_target(&step.method, &pairs, &dm).await?;
                 if step.method == "files.upload" {
-                    pairs.push(("channel".into(), dm.clone()));
-                    guard_self(&mut pairs, &dm)?;
                     self.upload(&pairs).await?
                 } else {
-                    guard_self(&mut pairs, &dm)?;
                     self.api(&step.method, &pairs).await?
                 }
             }
@@ -219,16 +180,16 @@ impl Runner {
         Ok(out)
     }
 
-    /// Runs steps in order and stops at the first failure. Each output is
-    /// `{"step": i, ...}`.
-    pub async fn run(&mut self, steps: &[Value]) -> (Vec<Value>, bool) {
+    /// Runs at most [`MAX_STEPS`] steps in order and stops at the first failure. Each output
+    /// is `{"step": i, ...}`.
+    pub async fn run(&mut self, steps: &[Step]) -> (Vec<Value>, bool) {
+        if steps.len() > MAX_STEPS {
+            let f = Failure::from(Refusal::new(format!("run takes at most {MAX_STEPS} steps")));
+            return (vec![f.to_json()], false);
+        }
         let mut out = Vec::new();
-        for (i, s) in steps.iter().enumerate() {
-            let result = match Step::parse(s) {
-                Ok(step) => self.step(&step).await,
-                Err(r) => Err(r.into()),
-            };
-            match result {
+        for (i, step) in steps.iter().enumerate() {
+            match self.step(step).await {
                 Ok(v) => out.push(json!({"step": i, "ok": true, "reply": v})),
                 Err(f) => {
                     let mut v = f.to_json();
@@ -241,6 +202,75 @@ impl Runner {
         (out, true)
     }
 
+    /// For a write on an existing message (or scheduled message): fetches it from the self-DM
+    /// and refuses unless its text starts with the test prefix.
+    async fn check_own_target(
+        &mut self,
+        method: &str,
+        pairs: &[(String, String)],
+        dm: &str,
+    ) -> Result<(), Failure> {
+        let get = |k: &str| {
+            pairs
+                .iter()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| v.clone())
+        };
+        if method == "chat.deleteScheduledMessage" {
+            let id = get("scheduled_message_id")
+                .ok_or_else(|| Refusal::new("scheduled_message_id is required"))?;
+            let list = self
+                .api(
+                    "chat.scheduledMessages.list",
+                    &[("channel".into(), dm.into())],
+                )
+                .await?;
+            let own = list["scheduled_messages"].as_array().is_some_and(|a| {
+                a.iter()
+                    .any(|m| m["id"] == id.as_str() && is_test_text(&m["text"]))
+            });
+            return own.then_some(()).ok_or_else(|| {
+                Refusal::new("that scheduled message is not a test message of this tool").into()
+            });
+        }
+        let Some(key) = own_message_key(method) else {
+            return Ok(());
+        };
+        let ts = get(key).ok_or_else(|| Refusal::new(format!("{key} is required")))?;
+        let found = |reply: &Value| {
+            reply["messages"]
+                .as_array()
+                .and_then(|a| a.iter().find(|m| m["ts"] == ts.as_str()).cloned())
+        };
+        let window = |ts: &str| {
+            vec![
+                ("channel".to_owned(), dm.to_owned()),
+                ("latest".to_owned(), ts.to_owned()),
+                ("oldest".to_owned(), ts.to_owned()),
+                ("inclusive".to_owned(), "true".to_owned()),
+                ("limit".to_owned(), "1".to_owned()),
+            ]
+        };
+        let history = self.api("conversations.history", &window(&ts)).await?;
+        let mut message = found(&history);
+        if message.is_none() {
+            // A thread reply is not in the history: ask its thread.
+            let mut p = window(&ts);
+            p.push(("ts".into(), ts.clone()));
+            p.retain(|(k, _)| k != "limit");
+            let replies = self.api("conversations.replies", &p).await?;
+            message = found(&replies);
+        }
+        match message {
+            Some(m) if is_test_text(&m["text"]) => Ok(()),
+            Some(_) => Err(Refusal::new(
+                "that message is not a test message of this tool: only prefixed messages may be changed",
+            )
+            .into()),
+            None => Err(Refusal::new("no message with that ts in the self-DM").into()),
+        }
+    }
+
     fn output(&self, mode: Mode, raw: &Value) -> Value {
         if self.shape {
             return json!(shape(raw).lines().collect::<Vec<_>>());
@@ -251,46 +281,7 @@ impl Runner {
             .redact(raw)
     }
 
-    /// A `"$N/json/pointer"` value, taken from the raw reply of step N. In `self` mode only
-    /// id and timestamp parameters may be filled this way, and only with plain tokens.
-    fn reference(&self, mode: Mode, key: &str, v: &Value) -> Result<Option<Value>, Refusal> {
-        let Some(rest) = v.as_str().and_then(|s| s.strip_prefix('$')) else {
-            return Ok(None);
-        };
-        let split = rest.find('/').unwrap_or(rest.len());
-        let Ok(n) = rest[..split].parse::<usize>() else {
-            return Ok(None);
-        };
-        if mode == Mode::SelfDm && !SELF_REF_KEYS.contains(&key) {
-            return Err(Refusal::new(format!(
-                "{key} cannot take a reference in self mode"
-            )));
-        }
-        let reply = self
-            .replies
-            .get(n)
-            .ok_or_else(|| Refusal::new(format!("no reply from step {n}")))?;
-        let found = reply
-            .pointer(&rest[split..])
-            .ok_or_else(|| Refusal::new(format!("{key}: pointer matches nothing in step {n}")))?;
-        let value = match found {
-            Value::String(s) => s.clone(),
-            other => other.to_string(),
-        };
-        if mode == Mode::SelfDm
-            && !(value.len() <= 64
-                && value
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '=')))
-        {
-            return Err(Refusal::new(format!(
-                "{key}: a self-mode reference must be an id or a timestamp"
-            )));
-        }
-        Ok(Some(json!(value)))
-    }
-
-    /// `files.upload`: `filename`, `content` (text), `title`, `initial_comment`, `thread_ts`.
+    /// `files.upload`, with pairs already checked and prefixed by the policy.
     async fn upload(&mut self, pairs: &[(String, String)]) -> Result<Value, Failure> {
         let get = |k: &str| {
             pairs
@@ -302,27 +293,27 @@ impl Runner {
             .unwrap_or("rusty-slack live test file\n")
             .as_bytes()
             .to_vec();
-        if content.len() > MAX_UPLOAD {
-            return Err(Refusal::new("content is larger than 1 MB").into());
-        }
-        let filename = get("filename").unwrap_or("rusty-slack-test.txt").to_owned();
+        let filename = get("filename")
+            .map(String::from)
+            .unwrap_or_else(|| format!("{}file.txt", policy::FILE_PREFIX));
         let title = policy::prefixed(get("title").unwrap_or(&filename));
         let comment = policy::prefixed(get("initial_comment").unwrap_or(PREFIX));
         let channel = get("channel").unwrap_or_default().to_owned();
         let thread_ts = get("thread_ts").map(String::from);
         let len = content.len() as u64;
-        self.pace().await;
+        self.pacer.admit().await?;
         let slot = self
             .client
             .get_upload_url(&filename, len)
             .await
-            .map_err(api_failure)?;
+            .map_err(|e| self.failure(e))?;
         let file_id = slot.file_id.clone();
+        self.pacer.admit().await?;
         self.client
             .upload_bytes(&slot, std::io::Cursor::new(content), len, |_| {})
             .await
-            .map_err(api_failure)?;
-        self.pace().await;
+            .map_err(|e| self.failure(e))?;
+        self.pacer.admit().await?;
         self.client
             .complete_upload(
                 &[(file_id.clone(), title)],
@@ -331,17 +322,13 @@ impl Runner {
                 Some(&comment),
             )
             .await
-            .map_err(api_failure)?;
+            .map_err(|e| self.failure(e))?;
         Ok(json!({"ok": true, "file": {"id": file_id}}))
     }
+}
 
-    /// Waits until `gap` has passed since the previous call.
-    async fn pace(&mut self) {
-        if let Some(last) = self.last_call {
-            tokio::time::sleep_until(last + self.gap).await;
-        }
-        self.last_call = Some(Instant::now());
-    }
+fn is_test_text(v: &Value) -> bool {
+    v.as_str().is_some_and(|t| t.starts_with(PREFIX))
 }
 
 /// A client error reduced to a plain code. Transport errors carry no URL or body.

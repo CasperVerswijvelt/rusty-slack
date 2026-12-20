@@ -63,7 +63,11 @@ fn walk(v: &Value, path: String, stats: &mut BTreeMap<String, Stat>) {
             }
         }
         Value::Object(m) => {
-            let map = is_map(m);
+            let parent = path
+                .rsplit('.')
+                .next()
+                .filter(|k| !k.is_empty() && !k.ends_with("[]"));
+            let map = is_map(parent, m);
             for (k, item) in m {
                 let sep = if path.is_empty() { "" } else { "." };
                 let k = if map { "<key>" } else { k.as_str() };
@@ -74,6 +78,10 @@ fn walk(v: &Value, path: String, stats: &mut BTreeMap<String, Stat>) {
     }
 }
 
+/// Keys whose object value is always a map (emoji names, pref names, channel ids as keys), so
+/// even a small one never shows its keys.
+const MAP_CONTAINERS: [&str; 4] = ["emoji", "prefs", "channels_priority", "emoji_aliases"];
+
 /// Field names Slack objects carry; an object holding two is a record, not a map.
 const FIELDS: [&str; 12] = [
     "id", "type", "subtype", "text", "ts", "user", "channel", "name", "title", "url", "ok", "error",
@@ -81,7 +89,10 @@ const FIELDS: [&str; 12] = [
 
 /// Whether `m` reads as a map (data as keys) rather than a fixed field set. Errs towards a map:
 /// a hidden field name costs a little insight, a printed key may be a name or a handle.
-pub(crate) fn is_map(m: &serde_json::Map<String, Value>) -> bool {
+pub(crate) fn is_map(parent: Option<&str>, m: &serde_json::Map<String, Value>) -> bool {
+    if parent.is_some_and(|k| MAP_CONTAINERS.contains(&k)) {
+        return true;
+    }
     // A field name is short, lower case, starts with a letter or `_`, holds no digit and is
     // not a hex hash.
     let odd_key = |k: &str| {

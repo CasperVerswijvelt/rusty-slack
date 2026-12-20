@@ -12,14 +12,22 @@ Casper's terms: "Read + self-DM".
 - `call <method> [params]`: read methods on the allowlist only (`slack-live methods` prints it).
   Anything else is refused before any request. Never `users.list`.
 - `self <method> [params]`: writes (post, update, delete, schedule, reactions, pins, mark, saved,
-  `files.upload`) and a few reads, only in the self-DM. The tool finds the self-DM at runtime
-  (`auth.test`, then `conversations.open` with the user's own id). Every channel parameter
-  (`channel`, `channel_id`, `item_id`) must be the self-DM, one must be given, and no parameter
-  may mention another conversation id. Posted `text` and `initial_comment` start with
-  `[rusty-slack test]`; `blocks` without it get a prefix line first.
+  `files.upload`) and a few reads, only in the self-DM. Each method takes only the parameters on
+  its own list (`slack-live methods` prints them); `file`, `file_comment`, `attachments`,
+  `link_names` and `parse` are on none. The tool finds the self-DM at runtime (`auth.test`, then
+  `conversations.open` with the user's own id). Every channel parameter (`channel`, `channel_id`,
+  `item_id`) must be the self-DM, one must be given, and no parameter may mention another
+  conversation, file or workspace id. Posted `text`, `initial_comment` and `title` start with
+  `[rusty-slack test]`, `blocks` always get a prefix line first, file names start with
+  `rusty-slack-test-`.
+- Casper keeps notes in his self-DM, so a write on an existing message (`chat.update`,
+  `chat.delete`, `chat.deleteAttachment`, `pins.add`/`remove`, `reactions.add`/`remove`,
+  `saved.add`/`update`/`delete`, `chat.deleteScheduledMessage`) first fetches that message and is
+  refused unless its text starts with `[rusty-slack test]`.
 - `gateway --seconds N [--self-only]`: connects to the realtime gateway, sends only pings, and
   records event counts by type and up to 200 redacted events. `--self-only` keeps self-DM events.
-- `run [steps]`: several steps in one process, so later steps can use values from earlier replies
+  `N` is at most 170, so a recording ends within an agent's three minutes.
+- `run [steps]`: up to 50 steps in one process, so later steps can use values from earlier replies
   without the caller seeing them.
 
 ## Output
@@ -66,10 +74,17 @@ signed-in user. `"$N/json/pointer"` takes a value from step N's raw reply (memor
 `self` step only id and timestamp parameters (`ts`, `thread_ts`, `timestamp`, `latest`, ...) may
 use a reference, so no read content can be copied into the self-DM and read back.
 
-`--team N` picks the workspace by its position in `sessions.json` (default 0). Calls are paced to
-about three a second, and a rate limit waits for `Retry-After` and retries once.
+`--team N` picks the workspace by its position in `sessions.json` (default 0).
 
-A gateway recording must end within an agent's three minutes: keep `--seconds` at 170 or less.
+## Rate limits
+
+Every slack-live process shares one state in `~/Library/Application Support/rusty-slack/slack-live/`
+(`pace.lock`, `pace.json`), so parallel agents queue behind each other:
+
+- at most about three calls a second over all processes,
+- a rate limit waits for `Retry-After` and retries once; if Slack still refuses, every process
+  refuses calls until that time has passed (`"error": "rate_limited_until"`),
+- at most 500 calls per UTC day (`"error": "daily_budget_spent"`).
 
 ## The Keychain prompt and rebuilds
 
@@ -82,4 +97,6 @@ binary changes nothing.
 Rebuild only when the tool itself must change (a new allowlisted method, a redaction fix). New
 tests need no rebuild: they are new `call`, `self` or `run` invocations.
 
-Refused requests, `help` and `methods` never read the Keychain.
+The whole request (method and parameter allowlists, channel guard, blocks, references) is checked
+with placeholder ids before the session is read, and so are the shared rate limits. Refused
+requests, `help` and `methods` never read the Keychain and never call Slack.

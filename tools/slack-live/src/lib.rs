@@ -2,7 +2,9 @@
 //! shape (see `redact`), writes are confined to the user's self-DM (see `policy`). The token
 //! and cookie never leave memory: no value of them is printed, logged or written.
 
+pub mod cli;
 pub mod gateway;
+pub mod pace;
 pub mod policy;
 pub mod redact;
 pub mod runner;

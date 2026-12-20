@@ -1,0 +1,228 @@
+//! Command line parsing and the full check of a request, run before the session is read: a
+//! request [`plan`] refuses never reads the Keychain and never calls Slack.
+
+use crate::policy::{Ctx, Refusal, Step, prepare};
+use crate::runner::MAX_STEPS;
+use serde_json::{Value, json};
+
+/// Longest gateway recording: an agent's command must end within about three minutes.
+pub const MAX_SECONDS: u64 = 170;
+/// Default array length in redacted output.
+pub const DEFAULT_ITEMS: usize = 20;
+
+pub const USAGE: &str = "usage: slack-live [--team N] [--shape] [--items N] <command>
+  call <method> [params|-]        read method from the allowlist, redacted reply
+  self <method> [params|-]        write or read in your self-DM (\"channel\": \"self\")
+  run [steps|-]                   up to 50 steps [{\"call\"|\"self\": method, \"params\": {...}}]
+  gateway --seconds N [--self-only]  record realtime event shapes (N up to 170), sends only pings
+  methods                         print the allowlists (no Keychain)
+params and steps are JSON, from the argument or stdin (\"-\"). \"self\" and \"me\" stand for
+the self-DM and your user id; \"$N/json/pointer\" takes a value from step N's raw reply.";
+
+#[derive(Debug)]
+pub enum Command {
+    Help,
+    Methods,
+    /// One `call` or `self` step (`single`), or the steps of `run`.
+    Steps {
+        steps: Vec<Step>,
+        single: bool,
+    },
+    Gateway {
+        seconds: u64,
+        self_only: bool,
+    },
+}
+
+#[derive(Debug)]
+pub struct Plan {
+    pub team: usize,
+    pub shape: bool,
+    pub items: usize,
+    pub command: Command,
+}
+
+/// Parses `args` (without the program name) and checks every step with placeholder ids.
+/// `stdin` is read only for a `-` input (or `run` without an argument).
+pub fn plan(
+    args: &[String],
+    stdin: impl FnOnce() -> Result<String, Refusal>,
+) -> Result<Plan, Refusal> {
+    let mut team = 0;
+    let mut shape = false;
+    let mut items = DEFAULT_ITEMS;
+    let mut seconds = None;
+    let mut self_only = false;
+    let mut rest = Vec::new();
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        let mut number = |name: &str| {
+            it.next()
+                .and_then(|v| v.parse::<u64>().ok())
+                .ok_or_else(|| Refusal::new(format!("{name} needs a number")))
+        };
+        match arg.as_str() {
+            "--team" => team = number("--team")? as usize,
+            "--items" => items = number("--items")? as usize,
+            "--seconds" => seconds = Some(number("--seconds")?),
+            "--shape" => shape = true,
+            "--self-only" => self_only = true,
+            "-h" | "--help" => rest.push("help".to_owned()),
+            _ => rest.push(arg.clone()),
+        }
+    }
+    let cmd = rest.first().map(String::as_str).unwrap_or("help");
+    let command = match cmd {
+        "help" => Command::Help,
+        "methods" => Command::Methods,
+        "call" | "self" => {
+            let method = rest
+                .get(1)
+                .ok_or_else(|| Refusal::new(format!("{cmd} needs a method")))?;
+            let params = json_input(rest.get(2), false, stdin)?;
+            let step = Step::parse(&json!({(cmd): method, "params": params}))?;
+            Command::Steps {
+                steps: vec![step],
+                single: true,
+            }
+        }
+        "run" => {
+            let Value::Array(raw) = json_input(rest.get(1), true, stdin)? else {
+                return Err(Refusal::new("steps must be a JSON array"));
+            };
+            if raw.len() > MAX_STEPS {
+                return Err(Refusal::new(format!("run takes at most {MAX_STEPS} steps")));
+            }
+            let steps = raw.iter().map(Step::parse).collect::<Result<_, _>>()?;
+            Command::Steps {
+                steps,
+                single: false,
+            }
+        }
+        "gateway" => match seconds {
+            Some(s) if (1..=MAX_SECONDS).contains(&s) => Command::Gateway {
+                seconds: s,
+                self_only,
+            },
+            _ => {
+                return Err(Refusal::new(format!(
+                    "gateway needs --seconds 1 to {MAX_SECONDS}"
+                )));
+            }
+        },
+        other => {
+            return Err(Refusal::new(format!(
+                "unknown command {other}; see slack-live help"
+            )));
+        }
+    };
+    if let Command::Steps { steps, .. } = &command {
+        for (i, step) in steps.iter().enumerate() {
+            prepare(step, &Ctx::placeholder(i))
+                .map_err(|r| Refusal::new(format!("step {i}: {}", r.0)))?;
+        }
+    }
+    Ok(Plan {
+        team,
+        shape,
+        items,
+        command,
+    })
+}
+
+/// JSON from `arg`, or from stdin when it is `-` (or missing and `stdin_default`).
+fn json_input(
+    arg: Option<&String>,
+    stdin_default: bool,
+    stdin: impl FnOnce() -> Result<String, Refusal>,
+) -> Result<Value, Refusal> {
+    let raw = match arg.map(String::as_str) {
+        Some("-") => stdin()?,
+        Some(s) => s.to_owned(),
+        None if stdin_default => stdin()?,
+        None => return Ok(json!({})),
+    };
+    serde_json::from_str(&raw).map_err(|e| Refusal::new(format!("input is not JSON: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn no_stdin() -> Result<String, Refusal> {
+        panic!("stdin read")
+    }
+
+    /// Everything the policy refuses is refused here, before the session is read.
+    #[test]
+    fn plan_refuses_before_the_session_is_read() {
+        let refused = [
+            args(&["call", "chat.postMessage"]),
+            args(&["call", "users.list"]),
+            args(&["call", "conversations.history", "[1]"]),
+            args(&[
+                "self",
+                "chat.postMessage",
+                r#"{"channel": "C0OTHER123", "text": "x"}"#,
+            ]),
+            args(&["self", "chat.postMessage", r#"{"text": "no channel"}"#]),
+            args(&[
+                "self",
+                "reactions.remove",
+                r#"{"channel": "self", "name": "eyes", "file": "F0ABC1234"}"#,
+            ]),
+            args(&[
+                "self",
+                "chat.postMessage",
+                r#"{"channel": "self", "blocks": "x"}"#,
+            ]),
+            args(&[
+                "self",
+                "chat.postMessage",
+                r#"{"channel": "self", "text": "<#C0OTHER123>"}"#,
+            ]),
+            args(&["gateway"]),
+            args(&["gateway", "--seconds", "171"]),
+            args(&["self"]),
+            args(&["bogus"]),
+        ];
+        for a in refused {
+            assert!(plan(&a, no_stdin).is_err(), "{a:?}");
+        }
+        // A self step may not copy text from an earlier step, nor refer forward.
+        let steps = r#"[{"call": "conversations.history", "params": {"channel": "C0X1234567"}},
+            {"self": "chat.postMessage", "params": {"channel": "self", "text": "$0/messages/0/text"}}]"#;
+        assert!(plan(&args(&["run", steps]), no_stdin).is_err());
+        let steps = r#"[{"self": "chat.delete", "params": {"channel": "self", "ts": "$0/ts"}}]"#;
+        assert!(plan(&args(&["run", steps]), no_stdin).is_err());
+        let many = json!(vec![json!({"call": "auth.test"}); MAX_STEPS + 1]).to_string();
+        assert!(plan(&args(&["run", &many]), no_stdin).is_err());
+    }
+
+    #[test]
+    fn plan_accepts_valid_requests() {
+        for a in [
+            args(&["call", "auth.test"]),
+            args(&["--shape", "call", "client.userBoot"]),
+            args(&[
+                "self",
+                "chat.postMessage",
+                r#"{"channel": "self", "text": "hi"}"#,
+            ]),
+            args(&["gateway", "--seconds", "170", "--self-only"]),
+            args(&["methods"]),
+        ] {
+            assert!(plan(&a, no_stdin).is_ok(), "{a:?}");
+        }
+        let steps = r#"[{"self": "chat.postMessage", "params": {"channel": "self", "text": "a"}},
+            {"self": "chat.delete", "params": {"channel": "self", "ts": "$0/ts"}}]"#;
+        let p = plan(&args(&["run", "-"]), || Ok(steps.to_owned())).unwrap();
+        assert!(
+            matches!(p.command, Command::Steps { ref steps, single: false } if steps.len() == 2)
+        );
+    }
+}

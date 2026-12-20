@@ -4,9 +4,12 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use slack_api::{Client, Session};
 use slack_live::gateway::{Recording, record};
-use slack_live::policy::{Mode, PREFIX};
+use slack_live::pace::Pacer;
+use slack_live::policy::{Mode, PREFIX, Step};
 use slack_live::redact::Redactor;
-use slack_live::runner::{Failure, Runner, Step};
+use slack_live::runner::{Failure, Runner, api_failure};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message as Frame;
@@ -18,12 +21,28 @@ const TOKEN: &str = "xoxc-1111-2222-live-secret";
 const COOKIE: &str = "xoxd-live-secret-cookie";
 const ME: &str = "U0ME123456";
 const DM: &str = "D0SELF1234";
+/// A test message of the tool and one of Casper's own notes in the self-DM.
+const TEST_TS: &str = "1700000001.000100";
+const NOTE_TS: &str = "1700000002.000200";
 
 fn ok(v: Value) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_json(v)
 }
 
-/// A server that knows the user (`auth.test`) and their self-DM (`conversations.open`).
+/// A fresh pace state directory per test.
+fn pace_dir() -> PathBuf {
+    static SEQ: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "slack-live-test-{}-{}",
+        std::process::id(),
+        SEQ.fetch_add(1, Ordering::SeqCst)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+/// A server that knows the user (`auth.test`), their self-DM (`conversations.open`) and two
+/// self-DM messages: a prefixed test message and a note.
 async fn server() -> MockServer {
     let s = MockServer::start().await;
     Mock::given(path("/api/auth.test"))
@@ -39,11 +58,44 @@ async fn server() -> MockServer {
     s
 }
 
-fn runner(s: &MockServer) -> Runner {
+/// Serves `conversations.history` for the two self-DM messages, by the `latest` sent.
+async fn mount_dm_messages(s: &MockServer) {
+    struct ByLatest;
+    impl wiremock::Respond for ByLatest {
+        fn respond(&self, r: &Request) -> ResponseTemplate {
+            let latest = field(r, "latest").unwrap_or_default();
+            let messages = match latest.as_str() {
+                TEST_TS => {
+                    json!([{"type": "message", "ts": TEST_TS, "text": "[rusty-slack test] mine"}])
+                }
+                NOTE_TS => json!([{"type": "message", "ts": NOTE_TS, "text": "my private note"}]),
+                _ => json!([]),
+            };
+            ok(json!({"ok": true, "messages": messages}))
+        }
+    }
+    Mock::given(path("/api/conversations.history"))
+        .respond_with(ByLatest)
+        .mount(s)
+        .await;
+    Mock::given(path("/api/conversations.replies"))
+        .respond_with(ok(json!({"ok": true, "messages": []})))
+        .mount(s)
+        .await;
+}
+
+fn client(s: &MockServer) -> Client {
     let base = Url::parse(&format!("{}/api/", s.uri())).unwrap();
-    let client = Client::new(Session::new(TOKEN, COOKIE), base, "test/1.0")
-        .with_max_retry_wait(Duration::from_secs(2));
-    Runner::new(client, Redactor::new(b"test-salt")).with_gap(Duration::ZERO)
+    Client::new(Session::new(TOKEN, COOKIE), base, "test/1.0")
+        .with_max_retry_wait(Duration::from_secs(2))
+}
+
+fn runner_with(s: &MockServer, pacer: Pacer) -> Runner {
+    Runner::new(client(s), Redactor::new(b"test-salt"), pacer)
+}
+
+fn runner(s: &MockServer) -> Runner {
+    runner_with(s, Pacer::new(pace_dir()).with_gap(Duration::ZERO))
 }
 
 fn step(mode: Mode, method: &str, params: Value) -> Step {
@@ -79,6 +131,13 @@ fn refused(r: Result<Value, Failure>) -> String {
     match r {
         Err(Failure::Refused(r)) => r.0,
         other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+fn api_error(r: Result<Value, Failure>) -> String {
+    match r {
+        Err(Failure::Api { error, .. }) => error,
+        other => panic!("expected an API failure, got {other:?}"),
     }
 }
 
@@ -179,7 +238,7 @@ async fn self_resolves_the_dm_from_the_users_own_id_and_prefixes_text() {
 }
 
 #[tokio::test]
-async fn self_refuses_any_other_conversation() {
+async fn self_refuses_any_other_conversation_or_file() {
     let s = server().await;
     let mut r = runner(&s);
     let cases = [
@@ -190,7 +249,11 @@ async fn self_refuses_any_other_conversation() {
         ("chat.postMessage", json!({"text": "no channel"})),
         (
             "reactions.add",
-            json!({"channel": "self", "name": "x", "timestamp": "1.1", "item_id": "G0OTHER123"}),
+            json!({"channel": "self", "name": "eyes", "file": "F0ABC1234"}),
+        ),
+        (
+            "reactions.remove",
+            json!({"channel": "self", "name": "eyes", "file": "F0ABC1234"}),
         ),
         (
             "chat.postMessage",
@@ -206,15 +269,66 @@ async fn self_refuses_any_other_conversation() {
     for (m, p) in cases {
         refused(r.step(&step(Mode::SelfDm, m, p)).await);
     }
+    // Refused before any lookup: not even the self-DM was resolved.
+    assert!(s.received_requests().await.unwrap().is_empty());
+}
+
+/// Casper's own notes in the self-DM are never edited, deleted, unpinned or unreacted.
+#[tokio::test]
+async fn self_writes_touch_only_prefixed_test_messages() {
+    let s = server().await;
+    mount_dm_messages(&s).await;
     for m in [
-        "chat.postMessage",
-        "reactions.add",
-        "files.getUploadURLExternal",
-        "chat.shareMessage",
-        "users.profile.set",
+        "chat.update",
+        "chat.delete",
+        "reactions.remove",
+        "pins.remove",
     ] {
-        assert!(calls(&s, m).await.is_empty(), "{m} was sent");
+        Mock::given(path(format!("/api/{m}")))
+            .respond_with(ok(json!({"ok": true})))
+            .mount(&s)
+            .await;
     }
+    let mut r = runner(&s);
+    let cases = [
+        (
+            "chat.update",
+            json!({"channel": "self", "ts": "$ts", "text": "edit"}),
+        ),
+        ("chat.delete", json!({"channel": "self", "ts": "$ts"})),
+        (
+            "reactions.remove",
+            json!({"channel": "self", "name": "eyes", "timestamp": "$ts"}),
+        ),
+        (
+            "pins.remove",
+            json!({"channel": "self", "timestamp": "$ts"}),
+        ),
+    ];
+    for (m, p) in &cases {
+        let with = |ts: &str| {
+            let mut p = p.clone();
+            for v in p.as_object_mut().unwrap().values_mut() {
+                if v == "$ts" {
+                    *v = json!(ts);
+                }
+            }
+            p
+        };
+        let reason = refused(r.step(&step(Mode::SelfDm, m, with(NOTE_TS))).await);
+        assert!(reason.contains("not a test message"), "{m}: {reason}");
+        let reason = refused(
+            r.step(&step(Mode::SelfDm, m, with("1600000000.000000")))
+                .await,
+        );
+        assert!(reason.contains("no message"), "{m}: {reason}");
+        assert!(calls(&s, m).await.is_empty(), "{m} sent for a note");
+        r.step(&step(Mode::SelfDm, m, with(TEST_TS))).await.unwrap();
+        assert_eq!(calls(&s, m).await.len(), 1, "{m}");
+    }
+    let lookup = &calls(&s, "conversations.history").await[0];
+    assert_eq!(field(lookup, "channel").as_deref(), Some(DM));
+    assert_eq!(field(lookup, "inclusive").as_deref(), Some("true"));
 }
 
 #[tokio::test]
@@ -222,7 +336,8 @@ async fn self_reads_show_only_prefixed_text() {
     let s = server().await;
     Mock::given(path("/api/conversations.history"))
         .respond_with(ok(json!({"ok": true, "messages": [
-            {"type": "message", "text": "my private note", "ts": "1700000002.000100"},
+            {"type": "message", "text": "my private note", "ts": "1700000002.000100",
+             "attachments": [{"text": "quoted secret"}]},
             {"type": "message", "text": "[rusty-slack test] probe", "ts": "1700000001.000100"}
         ]})))
         .mount(&s)
@@ -237,6 +352,7 @@ async fn self_reads_show_only_prefixed_text() {
         .await
         .unwrap();
     assert_eq!(out["messages"][0]["text"], "str(15)");
+    assert_eq!(out["messages"][0]["attachments"][0]["text"], "str(13)");
     assert_eq!(out["messages"][1]["text"], "[rusty-slack test] probe");
 }
 
@@ -255,13 +371,15 @@ async fn run_fills_references_from_raw_replies_but_never_self_text() {
         .mount(&s)
         .await;
     let mut r = runner(&s);
-    let (out, ok) = r
-        .run(&[
-            json!({"call": "client.userBoot"}),
-            json!({"call": "conversations.history", "params": {"channel": "$0/channels/0/id"}}),
-            json!({"self": "chat.postMessage", "params": {"channel": "self", "text": "$1/messages/0/text"}}),
-        ])
-        .await;
+    let steps: Vec<Step> = [
+        json!({"call": "client.userBoot"}),
+        json!({"call": "conversations.history", "params": {"channel": "$0/channels/0/id"}}),
+        json!({"self": "chat.postMessage", "params": {"channel": "self", "text": "$1/messages/0/text"}}),
+    ]
+    .iter()
+    .map(|v| Step::parse(v).unwrap())
+    .collect();
+    let (out, ok) = r.run(&steps).await;
     assert!(!ok);
     let sent = &calls(&s, "conversations.history").await[0];
     assert_eq!(field(sent, "channel").as_deref(), Some("C0FIRST123"));
@@ -270,10 +388,14 @@ async fn run_fills_references_from_raw_replies_but_never_self_text() {
     assert!(out[2]["refused"].as_str().unwrap().contains("text"));
     assert!(calls(&s, "chat.postMessage").await.is_empty());
     assert!(!json!(out).to_string().contains("C0FIRST123"));
+
+    let many = vec![step(Mode::Read, "auth.test", json!({})); 51];
+    let (out, ok) = r.run(&many).await;
+    assert!(!ok && out[0]["refused"].is_string());
 }
 
 #[tokio::test]
-async fn rate_limits_honour_retry_after_and_calls_are_paced() {
+async fn retry_after_is_honoured_and_persisted_for_every_process() {
     let s = server().await;
     Mock::given(path("/api/team.info"))
         .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "1"))
@@ -284,7 +406,8 @@ async fn rate_limits_honour_retry_after_and_calls_are_paced() {
         .respond_with(ok(json!({"ok": true})))
         .mount(&s)
         .await;
-    let mut r = runner(&s).with_gap(Duration::from_millis(200));
+    let dir = pace_dir();
+    let mut r = runner_with(&s, Pacer::new(&dir).with_gap(Duration::ZERO));
     let start = Instant::now();
     let out = r
         .step(&step(Mode::Read, "team.info", json!({})))
@@ -295,14 +418,111 @@ async fn rate_limits_honour_retry_after_and_calls_are_paced() {
         start.elapsed() >= Duration::from_secs(1),
         "Retry-After ignored"
     );
+
+    // Still limited after the client's retry: recorded, and a second process refuses.
+    let s2 = server().await;
+    Mock::given(path("/api/team.info"))
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "30"))
+        .mount(&s2)
+        .await;
+    let fast = Client::new(
+        Session::new(TOKEN, COOKIE),
+        Url::parse(&format!("{}/api/", s2.uri())).unwrap(),
+        "test/1.0",
+    )
+    .with_max_retry_wait(Duration::from_millis(10));
+    let mut limited = Runner::new(
+        fast,
+        Redactor::new(b"s"),
+        Pacer::new(&dir).with_gap(Duration::ZERO),
+    );
+    let error = api_error(
+        limited
+            .step(&step(Mode::Read, "team.info", json!({})))
+            .await,
+    );
+    assert_eq!(error, "ratelimited");
+    let other = Pacer::new(&dir);
+    assert!(other.check().is_err());
+    let mut next = runner_with(&s2, Pacer::new(&dir));
+    let error = api_error(next.step(&step(Mode::Read, "team.info", json!({}))).await);
+    assert_eq!(error, "rate_limited_until");
+    assert_eq!(calls(&s2, "team.info").await.len(), 2);
+}
+
+/// Two processes (two pacers on one state directory) share the gap between calls.
+#[tokio::test]
+async fn calls_are_paced_across_processes() {
+    let s = server().await;
+    Mock::given(path("/api/team.info"))
+        .respond_with(ok(json!({"ok": true})))
+        .mount(&s)
+        .await;
+    let dir = pace_dir();
+    let gap = Duration::from_millis(150);
+    let mut a = runner_with(&s, Pacer::new(&dir).with_gap(gap));
+    let mut b = runner_with(&s, Pacer::new(&dir).with_gap(gap));
     let start = Instant::now();
-    r.step(&step(Mode::Read, "team.info", json!({})))
-        .await
-        .unwrap();
-    r.step(&step(Mode::Read, "team.info", json!({})))
-        .await
-        .unwrap();
-    assert!(start.elapsed() >= Duration::from_millis(200), "not paced");
+    for _ in 0..2 {
+        a.step(&step(Mode::Read, "team.info", json!({})))
+            .await
+            .unwrap();
+        b.step(&step(Mode::Read, "team.info", json!({})))
+            .await
+            .unwrap();
+    }
+    assert!(
+        start.elapsed() >= gap * 3,
+        "not paced: {:?}",
+        start.elapsed()
+    );
+}
+
+#[tokio::test]
+async fn the_daily_budget_is_shared_and_enforced() {
+    let s = server().await;
+    Mock::given(path("/api/team.info"))
+        .respond_with(ok(json!({"ok": true})))
+        .mount(&s)
+        .await;
+    let dir = pace_dir();
+    let pacer = || Pacer::new(&dir).with_gap(Duration::ZERO).with_budget(3);
+    let mut a = runner_with(&s, pacer());
+    let mut b = runner_with(&s, pacer());
+    for use_a in [true, false, true] {
+        let r = if use_a { &mut a } else { &mut b };
+        r.step(&step(Mode::Read, "team.info", json!({})))
+            .await
+            .unwrap();
+    }
+    assert_eq!(pacer().count_today(), 3);
+    let error = api_error(b.step(&step(Mode::Read, "team.info", json!({}))).await);
+    assert_eq!(error, "daily_budget_spent");
+    assert!(pacer().check().is_err());
+    assert_eq!(calls(&s, "team.info").await.len(), 3);
+}
+
+#[tokio::test]
+async fn transport_failures_carry_no_url_or_secret() {
+    // A closed local port: the request fails in transport.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    drop(listener);
+    let base = Url::parse(&format!("http://{addr}/api/?secret=QUERYSECRET")).unwrap();
+    let c = Client::new(Session::new(TOKEN, COOKIE), base, "test/1.0");
+    let e = c.raw("team.info", &[]).await.unwrap_err();
+    let out = api_failure(e).to_json().to_string();
+    assert!(out.contains("http_error"), "{out}");
+    for leak in [
+        "127.0.0.1",
+        &addr.port().to_string(),
+        "QUERYSECRET",
+        "team.info",
+        TOKEN,
+        COOKIE,
+    ] {
+        assert!(!out.contains(leak), "{leak} in {out}");
+    }
 }
 
 #[tokio::test]
@@ -326,10 +546,15 @@ async fn upload_posts_to_the_self_dm_with_a_prefixed_comment() {
     r.step(&step(
         Mode::SelfDm,
         "files.upload",
-        json!({"content": "hi", "initial_comment": "a file"}),
+        json!({"content": "hi", "initial_comment": "a file", "filename": "a.txt"}),
     ))
     .await
     .unwrap();
+    let slot = &calls(&s, "files.getUploadURLExternal").await[0];
+    assert_eq!(
+        field(slot, "filename").as_deref(),
+        Some("rusty-slack-test-a.txt")
+    );
     let done = &calls(&s, "files.completeUploadExternal").await[0];
     assert_eq!(field(done, "channel_id").as_deref(), Some(DM));
     assert_eq!(

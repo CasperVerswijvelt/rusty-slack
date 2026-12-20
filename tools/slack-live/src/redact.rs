@@ -91,7 +91,7 @@ impl Redactor {
                 Value::Array(out)
             }
             Value::Object(m) => {
-                let map = is_map(m);
+                let map = is_map(key, m);
                 let mut out = Map::new();
                 for (k, x) in m {
                     if map {
@@ -267,6 +267,35 @@ mod tests {
         assert_eq!(out["emoji"].as_object().unwrap().len(), 4);
         assert_eq!(out["members"].as_array().unwrap().len(), 3);
         assert_eq!(out["members"][2], "more(2)");
+    }
+
+    #[test]
+    fn self_dm_mode_hides_unprefixed_nested_text() {
+        let v = json!({"messages": [{"text": "[rusty-slack test] ok", "ts": "1700000001.000100",
+            "attachments": [{"text": "a quoted note", "fallback": "[rusty-slack test] x",
+                "fields": [{"title": "t", "value": "secret value"}]}]}]});
+        let out = Redactor::new(b"s").self_dm(true).redact(&v);
+        let a = &out["messages"][0]["attachments"][0];
+        assert_eq!(a["text"], "str(13)");
+        assert_eq!(a["fallback"], "str(20)");
+        assert_eq!(a["fields"][0]["value"], "str(12)");
+        assert_eq!(out["messages"][0]["text"], "[rusty-slack test] ok");
+    }
+
+    /// A small emoji or prefs map has too few keys for the shape rule; its keys still hide.
+    #[test]
+    fn known_map_containers_always_hide_keys() {
+        let v = json!({"emoji": {"shipit": "https://e/1"},
+            "prefs": {"secret_pref_name": true, "other": 1}});
+        let text = Redactor::new(b"s").redact(&v).to_string();
+        for leak in ["shipit", "secret_pref_name", "other"] {
+            assert!(!text.contains(leak), "{leak} in {text}");
+        }
+        let shape = crate::shape::shape(&v);
+        assert!(
+            !shape.contains("shipit") && !shape.contains("secret_pref"),
+            "{shape}"
+        );
     }
 
     #[test]
