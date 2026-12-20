@@ -581,3 +581,47 @@ async fn scheduled_reply_keeps_thread_after_reload() {
     );
     let _ = std::fs::remove_file(&path);
 }
+
+/// Schedules a reply in `thread`, then a load answers with a list that lacks it (Slack's list
+/// lags a fresh schedule), `lag_secs` after the schedule. Then the list catches up and the
+/// reply is rescheduled: returns the thread the new schedule was sent with.
+async fn thread_after_lagging_list(lag_secs: i64) -> Option<String> {
+    let thread = "1700000000.000100";
+    let r = start(Shared::plain()).await;
+    r.send(schedule("C1", Some(thread), "in thread", tomorrow_nine()));
+    r.until(|v| v.scheduled_count == 1).await;
+    r.settle().await;
+    let listed = std::mem::take(&mut *r.s.scheduled.lock().unwrap());
+    slack_core::status::advance_test_clock(lag_secs);
+    r.send(Command::LoadScheduled);
+    r.until(|v| v.scheduled_count == 0).await;
+    r.settle().await;
+    *r.s.scheduled.lock().unwrap() = listed.clone();
+    r.send(Command::LoadScheduled);
+    r.until(|v| v.scheduled_count == 1).await;
+    r.send(Command::Reschedule {
+        channel: "C1".into(),
+        id: listed[0].id.clone(),
+        post_at: tomorrow_nine() + 3600,
+    });
+    r.until(|v| {
+        v.toast
+            .as_ref()
+            .is_some_and(|t| t.text.starts_with("Message rescheduled"))
+    })
+    .await;
+    r.s.sched_threads.lock().unwrap().last().cloned().flatten()
+}
+
+#[tokio::test(start_paused = true)]
+async fn scheduled_thread_survives_lagging_list() {
+    assert_eq!(
+        thread_after_lagging_list(5).await.as_deref(),
+        Some("1700000000.000100")
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn scheduled_thread_pruned_after_grace() {
+    assert_eq!(thread_after_lagging_list(121).await, None);
+}

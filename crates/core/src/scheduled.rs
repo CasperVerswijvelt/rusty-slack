@@ -10,6 +10,9 @@ use crate::view_sidebar::channel_row;
 use crate::views::ViewStatus;
 use slack_api::ScheduledMessage;
 
+/// How long a locally scheduled id keeps its stored thread while Slack's list lags behind it.
+pub(crate) const THREAD_GRACE_SECS: i64 = 120;
+
 /// One scheduled message of the Scheduled view.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScheduledRow {
@@ -58,6 +61,9 @@ pub(crate) struct Scheduled {
     /// Numbers loads and local changes: a load that started before a change is dropped.
     pub seq: u64,
     pub cleared: Option<ComposerCleared>,
+    /// Ids scheduled here, with when (unix seconds): kept from the prune for
+    /// [`THREAD_GRACE_SECS`] even when the list lacks them.
+    pub recent: Vec<(String, i64)>,
 }
 
 impl Scheduled {
@@ -82,6 +88,22 @@ impl Scheduled {
         self.items.retain(|i| i.id != item.id);
         self.items.push(item);
         self.sort();
+    }
+
+    /// Notes that `id` was scheduled here at `now`.
+    pub fn scheduled_here(&mut self, id: &str, now: i64) {
+        self.recent.retain(|(i, _)| i != id);
+        self.recent.push((id.to_string(), now));
+    }
+
+    /// The ids whose stored thread stays at `now`: those listed and those scheduled here within
+    /// [`THREAD_GRACE_SECS`]. Forgets older local ones.
+    pub fn thread_keep(&mut self, now: i64) -> Vec<String> {
+        self.recent.retain(|(_, at)| now - at <= THREAD_GRACE_SECS);
+        let listed = self.items.iter().map(|i| i.id.clone());
+        listed
+            .chain(self.recent.iter().map(|(i, _)| i.clone()))
+            .collect()
     }
 
     pub fn remove(&mut self, id: &str) {

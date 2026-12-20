@@ -181,6 +181,8 @@ pub(crate) struct Model {
     pub notify: crate::notify_prefs::NotifyPrefs,
     /// Counts notification pref reads and changes: a sync that started before one keeps them.
     pub notify_gen: u64,
+    /// Counts pause and resume commands: an answer to an older one is dropped.
+    pub snooze_gen: u64,
     /// Do Not Disturb: the snooze and the schedule (T10b).
     pub dnd: crate::notify_prefs::DndState,
     /// The DND badge as last published, so the minute tick publishes when it turns.

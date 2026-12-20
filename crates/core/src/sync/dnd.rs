@@ -63,19 +63,20 @@ pub(super) async fn refresh<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
 }
 
 /// Pauses until `until` (unix seconds): shown at once, then `dnd.setSnooze` for the minutes
-/// rounded up; its answer sets the end, a refusal puts the old state back. The caller shows
-/// the error.
+/// rounded up; its answer sets the end, a refusal puts the old state back. An answer that a
+/// later pause or resume overtook changes nothing. The caller shows the error.
 pub(super) fn snooze<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     until: i64,
 ) -> impl Future<Output = slack_api::Result<()>> + use<S> {
     let now = crate::saved::now_secs();
-    let before = {
+    let (before, generation) = {
         let mut m = ctx.model.lock().unwrap();
+        m.snooze_gen += 1;
         let before = m.dnd.clone();
         m.dnd.snooze_until = Some(until);
         m.dnd.snooze_indefinite = false;
-        before
+        (before, m.snooze_gen)
     };
     ctx.publish();
     let ctx = ctx.clone();
@@ -84,6 +85,7 @@ pub(super) fn snooze<S: SlackSource + 'static>(
         {
             let mut m = ctx.model.lock().unwrap();
             match &r {
+                _ if m.snooze_gen != generation => {}
                 // An answer without the snooze keeps what is shown.
                 Ok(info) if info.snooze_enabled => m.dnd.take_snooze(info),
                 Ok(_) => {}
@@ -96,23 +98,29 @@ pub(super) fn snooze<S: SlackSource + 'static>(
 }
 
 /// Resumes notifications: the snooze ends at once, `dnd.endSnooze` follows; a refusal puts
-/// it back. The caller shows the error.
+/// it back unless a later pause or resume overtook it. The caller shows the error.
 pub(super) fn end_snooze<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
 ) -> impl Future<Output = slack_api::Result<()>> + use<S> {
-    let before = {
+    let (before, generation) = {
         let mut m = ctx.model.lock().unwrap();
+        m.snooze_gen += 1;
         let before = m.dnd.clone();
         m.dnd.snooze_until = None;
         m.dnd.snooze_indefinite = false;
-        before
+        (before, m.snooze_gen)
     };
     ctx.publish();
     let ctx = ctx.clone();
     async move {
         let r = ctx.source.dnd_end_snooze().await;
         if r.is_err() {
-            restore_snooze(&mut ctx.model.lock().unwrap().dnd, &before);
+            {
+                let mut m = ctx.model.lock().unwrap();
+                if m.snooze_gen == generation {
+                    restore_snooze(&mut m.dnd, &before);
+                }
+            }
             ctx.publish();
         }
         r

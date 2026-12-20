@@ -132,7 +132,8 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, quiet: bool)
             }
         };
         m.views.touch();
-        let live: Vec<String> = m.scheduled.items.iter().map(|i| i.id.clone()).collect();
+        // The list can lag a fresh schedule: its thread stays for a grace window.
+        let live = m.scheduled.thread_keep(now_secs());
         (err, live)
     };
     if err.is_none() {
@@ -207,6 +208,7 @@ async fn schedule<S: SlackSource + 'static>(
     remember(&ctx, &channel, &item.id, thread_ts.as_deref());
     {
         let mut m = ctx.model.lock().unwrap();
+        m.scheduled.scheduled_here(&item.id, now_secs());
         m.scheduled.add(item);
         m.scheduled.clear_composer(key.clone(), &out);
         m.views.touch();
@@ -355,6 +357,7 @@ async fn reschedule<S: SlackSource + 'static>(
     remember(&ctx, &channel, &new.id, thread.as_deref());
     {
         let mut m = ctx.model.lock().unwrap();
+        m.scheduled.scheduled_here(&new.id, now_secs());
         m.scheduled.add(new);
         m.views.touch();
     }

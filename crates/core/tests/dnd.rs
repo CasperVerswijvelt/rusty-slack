@@ -458,6 +458,29 @@ async fn snooze_rounds_minutes_up() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn late_set_snooze_after_resume_stays_resumed() {
+    let r = start(Shared::default()).await;
+    // The pause's `dnd.setSnooze` hangs; Resume goes through meanwhile.
+    r.s.hold.store(true, std::sync::atomic::Ordering::SeqCst);
+    r.send(Command::Snooze {
+        pause: PauseFor::At(now() + 3600),
+    });
+    r.until(|v| v.dnd_badge).await;
+    r.settle().await;
+    r.s.hold.store(false, std::sync::atomic::Ordering::SeqCst);
+    r.send(Command::EndSnooze);
+    r.until(|v| !v.dnd_badge).await;
+    r.settle().await;
+    // The pause's answer arrives last: notifications stay resumed.
+    r.s.release.notify_one();
+    r.settle().await;
+    assert_eq!(r.s.writes(), ["snooze 60", "end snooze"]);
+    let v = r.core.view();
+    assert!(!v.dnd_badge);
+    assert_eq!(v.dnd_menu.paused_until_label, None);
+}
+
+#[tokio::test(start_paused = true)]
 async fn dnd_updated_sets_snooze() {
     let s = Shared::default();
     *s.dnd.lock().unwrap() = Some(DndInfo::default());
