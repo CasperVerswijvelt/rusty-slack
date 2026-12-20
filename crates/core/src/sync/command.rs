@@ -271,6 +271,28 @@ pub enum Command {
         user_id: String,
     },
     CloseProfile,
+    /// Pins message `ts` of `channel`, or unpins it when it is pinned there: the row and the
+    /// list change at once, then Slack; a refusal puts it back with a toast. A toast says
+    /// "Pinned to #channel" or "Unpinned from #channel" ("this conversation" in a DM). Only a
+    /// loaded message of the open conversation can be toggled.
+    TogglePin {
+        channel: String,
+        ts: String,
+    },
+    /// The pinned list popover opened: loads `channel`'s pins again, and from now on
+    /// [`ViewState::pins`] shows them while that channel is open.
+    LoadPins {
+        channel: String,
+    },
+    /// Adds a link bookmark to `channel`, at once, then on Slack; a refusal removes it with a
+    /// toast. Only http and https links are accepted, a blank `title` is the link's host.
+    /// [`ViewState::bookmark_add`] answers each call: an error for the form, else the form
+    /// closes.
+    AddBookmark {
+        channel: String,
+        link: String,
+        title: Option<String>,
+    },
     /// Files view: downloads file `id` of the loaded list, as [`Command::Download`].
     DownloadViewFile {
         id: String,

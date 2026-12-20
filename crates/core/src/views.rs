@@ -602,6 +602,7 @@ impl Model {
             tz,
             saved: self.views.saved.generation,
             status: self.users.expired,
+            pins: self.pins.generation,
         }
     }
 

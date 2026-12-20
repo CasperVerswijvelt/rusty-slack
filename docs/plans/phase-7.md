@@ -35,7 +35,7 @@ References: `docs/reference/slack-web-api.md` "## Phase 7: content features" (sh
 - [x] T7a core: status math, set and clear status, status emoji, expiry
 - [x] T7b core: profile view data, user change merge, demo statuses
 - [x] T8 app: profile popover, set status (Cmd+Shift+Y), status emoji next to names
-- [ ] T9 core: pins and bookmarks
+- [x] T9 core: pins and bookmarks
 - [ ] T10 app: P, pinned list, bookmarks bar, add a link
 - [ ] T11 core: forward, copy link, quick reactions
 - [ ] T12 app: forward modal (F), copy link, full hover toolbar
@@ -309,6 +309,10 @@ T6 critique round 2 (round 1 blocker and majors fixed in c981442):
 - [ ] c7 Failed "!" mark is red on the pink PDF badge: drop it (outline, "Failed" and Retry suffice) or give it a white ring.
 - [ ] c8 Picture tile radius 8, reference says 4 (pending_files.rs:27).
 - [ ] c9 Strip bottom padding 8, reference says 12 (pending_files.rs:191).
+
+T8 critique round 2 (round 1 major and minors fixed in 84947db):
+- [ ] c10 Popover status text is bold (profile.rs:159); Slack uses regular weight.
+- [ ] c11 A low opener: the shifted popover covers the clicked name; place it beside the opener (right of the avatar or name column) when there is room, so the name stays visible.
 
 ## Open questions
 

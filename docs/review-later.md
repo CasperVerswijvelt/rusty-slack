@@ -407,6 +407,15 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · T8 fix A disabled primary button is grey: new token `primary_disabled_bg` (light #dddddd near `base-ter`, dark #35373b derived) with `text_secondary` text, in the shared `modal::button_opt` · alt: faded green · cost: one token.
 - Phase 7 · T8 fix The set-status modal shows a "For <workspace name>" heading (13 bold, secondary) above the presets; the profile status is emoji and bold text, with the until label on its own secondary line.
 - Phase 7 · T8 fix Not doing: the huddle and more buttons beside Message in the profile popover (out of scope).
+- Phase 7 · T9 Pins and bookmarks load once per channel per run with the channel's open and fail quietly (the next open asks again); `pins.list` and `bookmarks.list` also run for DMs · alt: channels only · cost: one condition.
+- Phase 7 · T9 `ViewState.pins` is `Some` for the open channel once `LoadPins` asked for it and stays so; the app owns whether the popover shows · alt: a `ClosePins` command · cost: a command.
+- Phase 7 · T9 `pin_count` is `None` until a pin list loaded; a pin event on a channel with no loaded list updates the row and the pinner but not the count · alt: count events alone · cost: wrong counts.
+- Phase 7 · T9 A pin event without a message ts (a file pin) is ignored; the list keeps only message pins; a pin made here whose message is not loaded cannot be toggled (the command does nothing) · alt: fetch the message first · cost: one call.
+- Phase 7 · T9 "Pinned by" comes through `NameLookup::pinner`; the Later and Activity rows do not know pinners and show "Pinned" for a message pinned in its channel · alt: pass pins there too · cost: one argument per site.
+- Phase 7 · T9 `AddBookmark` answers every call in `ViewState.bookmark_add { seq, error }`: a new `seq` with no error means the form closes, with an error it shows it; a refusal from Slack later is a toast only · alt: wait for Slack before closing · cost: a busy state.
+- Phase 7 · T9 The link check message is "Enter a link that starts with http:// or https://"; a link without a scheme is refused, not guessed · alt: add https:// · cost: one branch.
+- Phase 7 · T9 Folder children are hidden without any log line (core has no logging) and folders show as chips without a link · alt: a folder menu (out of scope) · cost: a menu per chip.
+- Phase 7 · T9 Demo: the first `Profile::pins` channel (#general) gets the has:pin pin (by the first other user) and one by you, 5 messages further back, and the 3 bookmarks (emoji, icon, a file without link); the other `Profile::pins` channel keeps its one pin; `has:pin` search still finds only the profile's pins · alt: search from live state · cost: a search index change.
 
 ## Phase 5 live check
 

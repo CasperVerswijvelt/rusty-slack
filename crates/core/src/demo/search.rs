@@ -10,21 +10,25 @@ use slack_api::{SearchMatch, SearchPage};
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, Store};
 use std::collections::HashSet;
 
+/// The ts of the top-level message `back` messages from the newest of `channel` (1 is the
+/// newest).
+pub(crate) fn nth_back(data: &Data, channel: &str, back: usize) -> Option<String> {
+    let mut top: Vec<&MessageRecord> = data
+        .messages
+        .iter()
+        .filter(|m| m.channel == channel && m.thread_ts.as_ref().is_none_or(|t| *t == m.ts))
+        .collect();
+    top.sort_by_key(|m| ts_num(&m.ts));
+    let m = top.len().checked_sub(back).map(|i| top[i])?;
+    Some(m.ts.clone())
+}
+
 /// Pinned messages as (conversation, ts), from [`Profile::pins`].
 pub(crate) fn pinned(data: &Data) -> HashSet<(String, String)> {
     data.profile
         .pins
         .iter()
-        .filter_map(|&(channel, back)| {
-            let mut top: Vec<&MessageRecord> = data
-                .messages
-                .iter()
-                .filter(|m| m.channel == channel && m.thread_ts.as_ref().is_none_or(|t| *t == m.ts))
-                .collect();
-            top.sort_by_key(|m| ts_num(&m.ts));
-            let m = top.len().checked_sub(back).map(|i| top[i])?;
-            Some((channel.to_string(), m.ts.clone()))
-        })
+        .filter_map(|&(channel, back)| Some((channel.to_string(), nth_back(data, channel, back)?)))
         .collect()
 }
 

@@ -303,6 +303,33 @@ impl SlackSource for DemoSource {
             }])
             .map_err(fail)
     }
+    async fn pins_add(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
+        self.change(channel, ts, |m| crate::pins::set_pinned(m, channel, true))?;
+        self.pin_state.add(channel, ts, self.p.self_id());
+        Ok(())
+    }
+    async fn pins_remove(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
+        self.change(channel, ts, |m| crate::pins::set_pinned(m, channel, false))?;
+        self.pin_state.remove(channel, ts);
+        Ok(())
+    }
+    async fn pins_list(&self, channel: &str) -> slack_api::Result<Vec<slack_api::PinnedItem>> {
+        self.pin_state.list(self, channel)
+    }
+    async fn bookmarks_list(&self, channel: &str) -> slack_api::Result<Vec<slack_api::Bookmark>> {
+        Ok(self.pin_state.bookmarks(channel))
+    }
+    async fn bookmarks_add(
+        &self,
+        channel: &str,
+        title: &str,
+        link: &str,
+        emoji: Option<&str>,
+    ) -> slack_api::Result<Option<slack_api::Bookmark>> {
+        Ok(Some(
+            self.pin_state.add_bookmark(channel, title, link, emoji),
+        ))
+    }
     async fn files_list(&self, _: u32, _: u32) -> slack_api::Result<slack_api::FilesPage> {
         self.read(|s| super::saved::files(s, api_file))
     }

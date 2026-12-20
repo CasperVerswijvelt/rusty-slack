@@ -431,7 +431,7 @@ pub(crate) fn build_row(
         reminder: saved_entry == Some(true),
         attachments,
         blocks,
-        pinned_by: None,
+        pinned_by: crate::pins::label(m, names),
         author_status: m.user.as_deref().and_then(|u| names.status(u)),
         author_id: m.user.clone(),
     }

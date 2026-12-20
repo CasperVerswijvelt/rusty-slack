@@ -121,6 +121,10 @@ pub trait NameLookup {
     fn custom_emoji(&self, _name: &str) -> Option<CustomTarget> {
         None
     }
+    /// The user id of who pinned message `ts` of `channel`, when known.
+    fn pinner(&self, _channel: &str, _ts: &str) -> Option<String> {
+        None
+    }
 }
 
 pub fn parse_mrkdwn(text: &str, names: &impl NameLookup) -> Vec<Span> {

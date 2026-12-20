@@ -1,0 +1,158 @@
+//! The demo's pins and bookmarks (D13, D14): the first pinned channel of the profile (#general)
+//! starts with 2 pins, one by you, and 3 bookmarks; every other [`Profile::pins`] channel keeps
+//! the one pin `has:pin` finds. Changes live in memory.
+
+use super::search::nth_back;
+use super::{Data, DemoSource};
+use crate::view::ts_num;
+use slack_api::{Bookmark, PinnedItem};
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+/// How many messages further back the second #general pin is.
+const EXTRA_PIN_BACK: usize = 5;
+
+/// (channel, ts, who pinned it, unix seconds).
+type Pin = (String, String, String, i64);
+
+pub(crate) struct DemoPins {
+    pins: Mutex<Vec<Pin>>,
+    bookmarks: Mutex<HashMap<String, Vec<Bookmark>>>,
+    next: Mutex<usize>,
+}
+
+fn bookmark(id: &str, title: &str, rank: &str, link: Option<&str>, kind: &str) -> Bookmark {
+    Bookmark {
+        id: id.into(),
+        title: title.into(),
+        link: link.map(Into::into),
+        emoji: None,
+        icon_url: None,
+        kind: kind.into(),
+        rank: rank.into(),
+        parent_id: None,
+    }
+}
+
+impl DemoPins {
+    pub fn new(data: &Data) -> Self {
+        let p = data.profile;
+        let (other, me) = (p.users[1].0, p.self_id());
+        let created = |ts: &str| ts_num(ts).0 + 600;
+        let mut pins: Vec<Pin> = Vec::new();
+        for &(channel, back) in p.pins {
+            if let Some(ts) = nth_back(data, channel, back) {
+                pins.push((channel.into(), ts.clone(), other.into(), created(&ts)));
+            }
+        }
+        let mut bookmarks = HashMap::new();
+        if let Some(&(general, back)) = p.pins.first() {
+            if let Some(ts) = nth_back(data, general, back + EXTRA_PIN_BACK) {
+                pins.push((general.into(), ts.clone(), me.into(), created(&ts)));
+            }
+            let mut handbook = bookmark(
+                "BkDemo1",
+                "Team handbook",
+                "0001",
+                Some("https://example.com/handbook"),
+                "link",
+            );
+            handbook.emoji = Some(":books:".into());
+            let mut roadmap = bookmark(
+                "BkDemo2",
+                "Roadmap",
+                "0002",
+                Some("https://example.com/roadmap"),
+                "link",
+            );
+            roadmap.icon_url = Some("demo:avatar-4".into());
+            let plan = bookmark("BkDemo3", "Q3 plan.pdf", "0003", None, "file");
+            bookmarks.insert(general.to_string(), vec![handbook, roadmap, plan]);
+        }
+        DemoPins {
+            pins: Mutex::new(pins),
+            bookmarks: Mutex::new(bookmarks),
+            next: Mutex::new(4),
+        }
+    }
+
+    /// Flags the starting pins on their messages in the demo store.
+    pub fn mark(&self, src: &DemoSource) {
+        for (channel, ts, ..) in self.pins.lock().unwrap().iter() {
+            let _ = src.change(channel, ts, |m| crate::pins::set_pinned(m, channel, true));
+        }
+    }
+
+    pub fn add(&self, channel: &str, ts: &str, by: &str) {
+        let mut pins = self.pins.lock().unwrap();
+        pins.retain(|p| p.0 != channel || p.1 != ts);
+        let now = chrono::Utc::now().timestamp();
+        pins.push((channel.into(), ts.into(), by.into(), now));
+    }
+
+    pub fn remove(&self, channel: &str, ts: &str) {
+        self.pins
+            .lock()
+            .unwrap()
+            .retain(|p| p.0 != channel || p.1 != ts);
+    }
+
+    /// The channel's pinned messages, newest pinned first.
+    pub fn list(&self, src: &DemoSource, channel: &str) -> slack_api::Result<Vec<PinnedItem>> {
+        let mut mine: Vec<Pin> = self
+            .pins
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|p| p.0 == channel)
+            .cloned()
+            .collect();
+        mine.sort_by_key(|p| std::cmp::Reverse(p.3));
+        let mut out = Vec::new();
+        for (_, ts, by, created) in mine {
+            let found = src.read(|s| s.thread_messages(channel, &ts))?;
+            if let Some(m) = found.into_iter().find(|m| m.ts == ts) {
+                out.push(PinnedItem {
+                    created: Some(created),
+                    created_by: Some(by),
+                    message: super::api_message(m),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn bookmarks(&self, channel: &str) -> Vec<Bookmark> {
+        let all = self.bookmarks.lock().unwrap();
+        all.get(channel).cloned().unwrap_or_default()
+    }
+
+    pub fn add_bookmark(
+        &self,
+        channel: &str,
+        title: &str,
+        link: &str,
+        emoji: Option<&str>,
+    ) -> Bookmark {
+        let n = {
+            let mut next = self.next.lock().unwrap();
+            *next += 1;
+            *next - 1
+        };
+        let mut b = bookmark(
+            &format!("BkDemo{n}"),
+            title,
+            &format!("{n:04}"),
+            Some(link),
+            "link",
+        );
+        b.emoji = emoji.map(Into::into);
+        self.bookmarks
+            .lock()
+            .unwrap()
+            .entry(channel.into())
+            .or_default()
+            .push(b.clone());
+        b
+    }
+}

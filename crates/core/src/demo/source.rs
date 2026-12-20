@@ -26,6 +26,7 @@ pub(crate) struct DemoSource {
     pub(super) saved: super::saved::DemoSaved,
     pub(super) channels: super::channels::DemoChannels,
     pub(super) uploads: super::uploads::DemoUploads,
+    pub(super) pin_state: super::pins::DemoPins,
 }
 
 /// The simulated event sequence: seeded, so every run emits the same one.
@@ -67,7 +68,7 @@ impl DemoSource {
     pub fn new(data: &Data, live: bool, tz: Tz) -> Self {
         let store = Store::open_in_memory().expect("in-memory SQLite");
         fill(&store, data).expect("demo data");
-        DemoSource {
+        let src = DemoSource {
             p: data.profile,
             store: Mutex::new(store),
             last_ts: Mutex::new((0, 0)),
@@ -92,7 +93,10 @@ impl DemoSource {
             saved: Default::default(),
             channels: Default::default(),
             uploads: Default::default(),
-        }
+            pin_state: super::pins::DemoPins::new(data),
+        };
+        src.pin_state.mark(&src);
+        src
     }
 
     /// [`DemoSource::read`] for a call that changes the store.

@@ -32,6 +32,8 @@ pub(super) async fn open_channel<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id:
         Ok(()) => ctx.publish(),
         Err(e) => return ctx.fail(e),
     }
+    super::pins::on_open(&ctx, &id);
+    super::bookmarks::on_open(&ctx, &id);
     if fetch_history(&ctx, id).await {
         sync(ctx, false).await;
     }

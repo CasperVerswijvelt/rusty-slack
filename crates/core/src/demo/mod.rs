@@ -6,6 +6,7 @@ mod channels;
 mod decorate;
 mod links;
 mod media;
+mod pins;
 mod saved;
 mod search;
 mod second;

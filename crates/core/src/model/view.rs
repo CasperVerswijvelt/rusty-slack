@@ -14,7 +14,8 @@ impl Model {
             &self.convs,
             &self.emoji,
             self.self_id.as_deref(),
-        );
+        )
+        .with_pins(&self.pins);
         let key = || RowKey {
             names: (self.users.generation, self.channel_names.1),
             emoji: self.emoji_gen,
@@ -22,6 +23,7 @@ impl Model {
             tz,
             saved: self.views.saved.generation,
             status: self.users.expired,
+            pins: self.pins.generation,
         };
         // A hidden conversation stays while open, until another opens.
         let selected = self.selected.as_deref();
@@ -100,6 +102,42 @@ impl Model {
                 last_own_ts: last_own(&t.messages, ctx.self_id),
             }
         });
+        let pins = self
+            .selected
+            .as_deref()
+            .filter(|c| self.pins.shown(c))
+            .map(|c| {
+                let ctx = RowContext {
+                    read_cursor: None,
+                    ..ctx
+                };
+                self.pin_rows.start(&key());
+                let rows = self
+                    .pins
+                    .items(c)
+                    .iter()
+                    .filter_map(|item| {
+                        // The loaded copy is the newest.
+                        let loaded = self.messages.iter().find(|m| m.ts == item.ts);
+                        let rec = loaded.or(item.rec.as_ref())?;
+                        let id = (c.to_string(), item.ts.clone());
+                        Some(self.pin_rows.row(id, rec, &names, tz, ctx))
+                    })
+                    .collect();
+                self.pin_rows.finish();
+                PinsView {
+                    channel: c.to_string(),
+                    rows,
+                    status: self.pins.status(c),
+                }
+            });
+        let pin_count = self.selected.as_deref().and_then(|c| self.pins.count(c));
+        let bookmarks = match self.selected.as_deref() {
+            Some(c) => self
+                .bookmarks
+                .rows(c, self.emoji_gen, |n| self.emoji.resolve(n)),
+            None => Arc::default(),
+        };
         let typing = self
             .typing
             .iter()
@@ -202,6 +240,10 @@ impl Model {
                 })
             }),
             profile: self.profile_view(tz),
+            pins,
+            pin_count,
+            bookmarks,
+            bookmark_add: self.bookmark_add.clone(),
         }
     }
 

@@ -307,9 +307,9 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
             m.hidden_gen += 1;
             Ok(m.hidden.insert(channel))
         }
-        Event::UserChange(user) | Event::UserStatusChanged(user) | Event::UserProfileChanged(user) => {
-            on_user_change(ctx, user)
-        }
+        Event::UserChange(user)
+        | Event::UserStatusChanged(user)
+        | Event::UserProfileChanged(user) => on_user_change(ctx, user),
         Event::ThreadMarked {
             channel,
             thread_ts,
@@ -332,13 +332,23 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         | Event::SectionDeleted { .. }
         | Event::SectionChannelsUpserted { .. }
         | Event::SectionChannelsRemoved { .. }
-        // Pins and bookmarks are read by later content tasks.
-        | Event::PinAdded { .. }
-        | Event::PinRemoved { .. }
-        | Event::BookmarkAdded { .. }
-        | Event::BookmarkUpdated { .. }
-        | Event::BookmarkRemoved { .. }
         | Event::Unknown => Ok(false),
+        Event::PinAdded {
+            channel,
+            ts,
+            created_by,
+        } => crate::sync::on_pin_added(ctx, channel, ts, created_by),
+        Event::PinRemoved {
+            channel,
+            ts,
+            has_pins,
+        } => crate::sync::on_pin_removed(ctx, channel, ts, has_pins),
+        Event::BookmarkAdded { channel }
+        | Event::BookmarkUpdated { channel }
+        | Event::BookmarkRemoved { channel } => {
+            crate::sync::on_bookmark_event(ctx, channel);
+            Ok(false)
+        }
         Event::FileShared { file_id, .. } | Event::FileChange { file_id } => {
             crate::sync::file_event(ctx, &file_id);
             Ok(false)

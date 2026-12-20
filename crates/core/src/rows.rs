@@ -37,6 +37,8 @@ pub(crate) struct RowKey {
     pub saved: u64,
     /// Changes whenever a status ends (D10); a changed status is a user change.
     pub status: u64,
+    /// Changes whenever a pin does ("Pinned by").
+    pub pins: u64,
 }
 
 impl Deref for Messages {

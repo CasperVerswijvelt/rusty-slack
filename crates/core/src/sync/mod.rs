@@ -1,6 +1,7 @@
 //! Cache-first sync on its own runtime thread, and the published view.
 
 mod activity;
+mod bookmarks;
 mod channels;
 mod command;
 mod content_records;
@@ -9,6 +10,7 @@ mod full;
 mod history;
 mod later;
 mod launch;
+mod pins;
 mod profile;
 mod read_marks;
 mod sections;
@@ -30,12 +32,14 @@ use crate::search_state::SearchView;
 use crate::typing::TypingEntry;
 use crate::view::{ChannelKind, MessageRow, SidebarSection, ThreadView};
 pub(crate) use activity::refresh_badge as refresh_activity_badge;
+pub(crate) use bookmarks::on_event as on_bookmark_event;
 pub use channels::MPIM_MAX;
 pub use command::Command;
 pub(crate) use full::{sync, sync_fresh};
 pub(crate) use history::{fetch_history, fetch_thread, open_latest, open_thread};
 pub(crate) use later::on_event as on_saved_event;
 pub use launch::team_media_dir;
+pub(crate) use pins::{on_added as on_pin_added, on_removed as on_pin_removed};
 pub(crate) use sections::{
     SORT_PREF, insert_section, place, record as section_record, remove_section,
 };
@@ -205,6 +209,15 @@ pub struct ViewState {
     /// The open profile popover. Built at each publish, so its local time follows the clock
     /// (a publish each minute while it is open).
     pub profile: Option<crate::profile::ProfileView>,
+    /// The pinned list of the open channel once [`Command::LoadPins`] asked for it; the app
+    /// shows it in its popover.
+    pub pins: Option<crate::pins::PinsView>,
+    /// The open channel's pin count (header button); `None` until its pins loaded.
+    pub pin_count: Option<u32>,
+    /// The open channel's bookmarks, top-level only, in rank order (D14).
+    pub bookmarks: Arc<Vec<crate::bookmarks::BookmarkRow>>,
+    /// The result of the last [`Command::AddBookmark`]; `None` before one.
+    pub bookmark_add: Option<crate::bookmarks::BookmarkAdd>,
 }
 
 /// What a workspace's rail tile shows besides its icon.

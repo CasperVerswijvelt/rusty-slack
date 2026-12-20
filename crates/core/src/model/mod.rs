@@ -5,11 +5,13 @@ mod messages;
 mod unread;
 mod view;
 
+use crate::bookmarks::{BookmarkAdd, Bookmarks};
 use crate::custom_emoji::{CustomEmoji, CustomTarget};
 use crate::drafts::composer_key;
 use crate::media::{DownloadState, MediaKey};
 use crate::mrkdwn::{EmojiRef, NameLookup};
-use crate::rows::{Messages, RowKey};
+use crate::pins::{Pins, PinsView};
+use crate::rows::{EntryRows, Messages, RowKey};
 use crate::search_state::SearchState;
 use crate::sync::{Status, ViewState};
 use crate::typing::{Typing, TypingEntry};
@@ -141,6 +143,12 @@ pub(crate) struct Model {
     pub uploads: crate::uploads::Uploads,
     /// The user whose profile popover is open.
     pub profile: Option<String>,
+    /// Pins per channel, and the rows of the pinned list.
+    pub pins: Pins,
+    pub pin_rows: EntryRows<(String, String)>,
+    /// Bookmarks per channel, and the last add's result for the form.
+    pub bookmarks: Bookmarks,
+    pub bookmark_add: Option<BookmarkAdd>,
 }
 
 /// The [`Model::muted`] key of the list the cache gives before the first sync.
@@ -379,6 +387,7 @@ pub(crate) struct Names<'a> {
     channels: HashMap<&'a str, &'a str>,
     emoji: &'a CustomEmoji,
     me: Option<&'a str>,
+    pins: Option<&'a Pins>,
 }
 
 impl<'a> Names<'a> {
@@ -398,7 +407,14 @@ impl<'a> Names<'a> {
             channels,
             emoji,
             me,
+            pins: None,
         }
+    }
+
+    /// Rows then say who pinned a message.
+    pub fn with_pins(mut self, pins: &'a Pins) -> Self {
+        self.pins = Some(pins);
+        self
     }
 }
 
@@ -425,6 +441,9 @@ impl NameLookup for Names<'_> {
     }
     fn custom_emoji(&self, name: &str) -> Option<CustomTarget> {
         self.emoji.resolve(name)
+    }
+    fn pinner(&self, channel: &str, ts: &str) -> Option<String> {
+        self.pins?.pinner(channel, ts).map(str::to_string)
     }
 }
 

@@ -1,6 +1,7 @@
 //! Mrkdwn parsing, view rows, cache-first sync and demo data. No Rune.
 
 mod activity;
+mod bookmarks;
 mod channels;
 mod compose;
 mod custom_emoji;
@@ -15,6 +16,7 @@ mod model;
 mod mrkdwn;
 mod nav;
 mod notify;
+mod pins;
 mod presence;
 mod profile;
 mod read_state;
@@ -42,6 +44,7 @@ mod window;
 mod workspaces;
 
 pub use activity::{ActivityItem, ActivityKind, ActivityList, Headline};
+pub use bookmarks::{BookmarkAdd, BookmarkIcon, BookmarkRow};
 pub use channels::{
     Browser, BrowserRow, CHANNEL_NAME_MAX, CreateChannelState, NameError, PEOPLE_LIMIT, PersonRow,
     live_channel_name, normalize_channel_name, validate_channel_name,
@@ -60,6 +63,7 @@ pub use media::{
 pub use mrkdwn::{EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn};
 pub use nav::{HISTORY_CAP, History, NavDir, NavTarget, first_unread_ts, next_row, next_unread};
 pub use notify::Notification;
+pub use pins::{PinsStatus, PinsView};
 pub use profile::ProfileView;
 pub use read_state::ts_before;
 pub use realtime::Realtime;
