@@ -28,7 +28,7 @@ Small fixes in code a task already touches are in scope. Unrelated or large find
 - Acceptance per part: same test count per crate before and after (`cargo test -p <crate> -- --list 2>/dev/null | grep -c ': test$'`), all pass, `ui_boundary` passes.
 - T1a: `crates/slack-api/tests/{client,gateway}.rs`, `crates/store/tests/store.rs`. [x] done
 - T1b: `crates/core/tests/{read_state,core,views,section_writes}.rs`. [x] done
-- T1c: `crates/core/tests/{activity,uploads,content,later}.rs`; empty allowlist; closes #60. [ ] done
+- T1c: `crates/core/tests/{activity,uploads,content,later}.rs`; empty allowlist; closes #60. [x] done
 
 ### T2 slack-live pacing (#65, #66). Model: opus. `tools/slack-live` only
 - #65: a stored stamp in the future is clamped to `now`, so a backward wall-clock step never stalls a call for longer than one gap.

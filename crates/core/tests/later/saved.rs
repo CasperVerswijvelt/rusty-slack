@@ -1,0 +1,289 @@
+use super::*;
+
+#[tokio::test(start_paused = true)]
+async fn saved_set_loaded_flag_follows_the_load() {
+    let s = Shared::default();
+    s.hold_list.store(true, Ordering::SeqCst);
+    *s.saved.lock().unwrap() = vec![saved(T1, now(), None, None)];
+    let r = start_with(s, MediaOptions::default()).await;
+    assert!(!r.core.view().saved_loaded);
+    r.s.release_list.notify_one();
+    r.until(|v| v.saved_loaded).await;
+
+    let s = Shared::default();
+    s.fail_list.store(true, Ordering::SeqCst);
+    let r = start_with(s, MediaOptions::default()).await;
+    r.until(|v| v.saved_loaded).await;
+}
+
+/// A list answer that crossed a local write is stale and asks again: not the end of the load.
+#[tokio::test(start_paused = true)]
+async fn stale_saved_answer_does_not_set_loaded() {
+    let s = Shared::default();
+    s.hold_list.store(true, Ordering::SeqCst);
+    let r = start_with(s, MediaOptions::default()).await;
+    r.open_general().await;
+    r.send(Command::SaveMessage {
+        channel: "C1".into(),
+        ts: T1.into(),
+    });
+    r.until(|v| row_saved(v, T1) == Some(true)).await;
+    r.s.release_list.notify_one();
+    r.settle().await;
+    assert!(!r.core.view().saved_loaded);
+    r.s.release_list.notify_one();
+    r.until(|v| v.saved_loaded).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn save_marks_row_saved_and_toasts() {
+    let r = start(vec![]).await;
+    let v = r.open_general().await;
+    assert_eq!(row_saved(&v, T1), Some(false));
+    r.send(Command::SaveMessage {
+        channel: "C1".into(),
+        ts: T1.into(),
+    });
+    let v = r
+        .until(|v| row_saved(v, T1) == Some(true) && v.toast.is_some())
+        .await;
+    assert_eq!(v.toast.as_ref().unwrap().text, "Saved for later");
+    r.settle().await;
+    assert_eq!(r.writes(), [Write::Add("C1".into(), T1.into(), None)]);
+    let v = r.later(1).await;
+    let item = &later(&v).unwrap()[0];
+    assert_eq!((item.channel.as_str(), item.ts.as_str()), ("C1", T1));
+    assert_eq!(item.title, "#general");
+    assert_eq!(item.message.as_ref().unwrap().author, "u1");
+    assert_eq!(item.preview, "first");
+    assert!(item.message.as_ref().unwrap().saved);
+    assert_eq!((item.due, item.due_label.as_deref()), (None, None));
+    assert!(!item.overdue && !item.completed);
+}
+
+#[tokio::test(start_paused = true)]
+async fn save_failure_rolls_back() {
+    let r = start(vec![]).await;
+    r.s.fail_writes.store(true, Ordering::SeqCst);
+    r.open_general().await;
+    r.send(Command::SaveMessage {
+        channel: "C1".into(),
+        ts: T1.into(),
+    });
+    let v = r
+        .until(|v| {
+            v.toast
+                .as_ref()
+                .is_some_and(|t| t.text == "Could not save the message.")
+        })
+        .await;
+    assert_eq!(row_saved(&v, T1), Some(false));
+    let v = r.later(0).await;
+    assert!(later(&v).unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn unsave_clears_row() {
+    let r = start(vec![saved(T3, 100, None, None), saved(T1, 50, None, None)]).await;
+    r.open_general().await;
+    // The saved set loads after the first sync, every page.
+    r.until(|v| row_saved(v, T3) == Some(true) && row_saved(v, T1) == Some(true))
+        .await;
+    r.send(Command::UnsaveMessage {
+        channel: "C1".into(),
+        ts: T3.into(),
+    });
+    r.until(|v| row_saved(v, T3) == Some(false)).await;
+    r.settle().await;
+    assert_eq!(r.writes(), [Write::Delete("C1".into(), T3.into())]);
+    // A failed unsave puts it back.
+    r.s.fail_writes.store(true, Ordering::SeqCst);
+    r.send(Command::UnsaveMessage {
+        channel: "C1".into(),
+        ts: T1.into(),
+    });
+    let v = r.until(|v| v.toast.is_some()).await;
+    assert_eq!(row_saved(&v, T1), Some(true));
+    r.send(Command::OpenView(ViewKind::Later));
+    r.until(|v| later_ts(v) == [T1]).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn later_order_due_first_then_newest() {
+    let t = now();
+    let r = start(vec![
+        saved(T1, 10, None, None),
+        saved(T2, 20, None, None),
+        saved(T3, 5, Some(t + 7200), None),
+        saved(R1, 1, Some(t + 3600), None),
+        // Completed: not in the open list.
+        saved("1700000020.000000", 30, None, Some(t - 60)),
+    ])
+    .await;
+    let v = r.later(4).await;
+    assert_eq!(later_ts(&v), [R1, T3, T2, T1]);
+    // R1 is not loaded anywhere: its body came from messages.list.
+    let lists = r.s.lists.lock().unwrap().clone();
+    assert!(
+        lists
+            .iter()
+            .flatten()
+            .any(|(c, ts)| c == "C1" && ts.iter().any(|t| t == R1)),
+        "{lists:?}"
+    );
+    assert_eq!(later(&v).unwrap()[0].message.as_ref().unwrap().author, "u2");
+}
+
+#[tokio::test(start_paused = true)]
+async fn set_due_updates_label() {
+    let r = start(vec![saved(T1, 10, None, None)]).await;
+    r.later(1).await;
+    let t = now();
+    let due = t + 3 * 3600 + 600;
+    r.send(Command::SetDue {
+        channel: "C1".into(),
+        ts: T1.into(),
+        due: Some(due),
+    });
+    let v = r
+        .until(|v| later(v).is_some_and(|l| l[0].due == Some(due)))
+        .await;
+    let item = &later(&v).unwrap()[0];
+    assert_eq!(
+        item.due_label.as_deref(),
+        Some(due_label(t, due, chrono_tz::UTC).as_str())
+    );
+    assert!(!item.overdue);
+    let past = t - 2 * 3600 - 30;
+    r.send(Command::SetDue {
+        channel: "C1".into(),
+        ts: T1.into(),
+        due: Some(past),
+    });
+    let v = r
+        .until(|v| later(v).is_some_and(|l| l[0].due == Some(past)))
+        .await;
+    let item = &later(&v).unwrap()[0];
+    assert_eq!(item.due_label.as_deref(), Some("Overdue by 2 hours"));
+    assert!(item.overdue);
+    // Cleared.
+    r.send(Command::SetDue {
+        channel: "C1".into(),
+        ts: T1.into(),
+        due: None,
+    });
+    r.until(|v| later(v).is_some_and(|l| l[0].due.is_none() && l[0].due_label.is_none()))
+        .await;
+    r.settle().await;
+    let updates: Vec<_> = r
+        .writes()
+        .into_iter()
+        .map(|w| match w {
+            Write::Update(_, _, SavedUpdate::Due(d)) => d,
+            w => panic!("{w:?}"),
+        })
+        .collect();
+    assert_eq!(updates, [Some(due), Some(past), None]);
+    // A failure puts the old time back.
+    r.s.fail_writes.store(true, Ordering::SeqCst);
+    r.send(Command::SetDue {
+        channel: "C1".into(),
+        ts: T1.into(),
+        due: Some(due),
+    });
+    let v = r.until(|v| v.toast.is_some()).await;
+    assert_eq!(later(&v).unwrap()[0].due, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn complete_removes_and_undo_restores() {
+    let r = start(vec![saved(T1, 10, None, None), saved(T2, 20, None, None)]).await;
+    r.later(2).await;
+    r.send(Command::CompleteSaved {
+        channel: "C1".into(),
+        ts: T1.into(),
+    });
+    let v = r.until(|v| later_ts(v) == [T2] && v.toast.is_some()).await;
+    let undo = v.toast.as_ref().unwrap().undo.clone().unwrap();
+    assert_eq!(
+        undo,
+        Command::UncompleteSaved {
+            channel: "C1".into(),
+            ts: T1.into()
+        }
+    );
+    r.settle().await;
+    r.send(undo);
+    r.until(|v| later_ts(v) == [T2, T1]).await;
+    r.settle().await;
+    assert_eq!(
+        r.writes(),
+        [
+            Write::Update("C1".into(), T1.into(), SavedUpdate::Complete),
+            Write::Update("C1".into(), T1.into(), SavedUpdate::Uncomplete),
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn saved_event_from_other_device_updates_row() {
+    let r = start(vec![]).await;
+    r.open_general().await;
+    let item = |done: Option<i64>| SavedRef {
+        channel: Some("C1".into()),
+        ts: Some(T1.into()),
+        date_due: None,
+        date_completed: done,
+    };
+    r.event(Event::SavedAdded(item(None)));
+    r.until(|v| row_saved(v, T1) == Some(true)).await;
+    // Slack has it now: opening Later lists it.
+    r.s.saved.lock().unwrap().push(saved(T1, now(), None, None));
+    // Our own echo changes nothing.
+    r.event(Event::SavedAdded(item(None)));
+    r.settle().await;
+    assert_eq!(row_saved(&r.core.view(), T1), Some(true));
+    r.later(1).await;
+    r.event(Event::SavedUpdated(item(Some(now()))));
+    r.until(|v| later_ts(v).is_empty()).await;
+    r.event(Event::SavedUpdated(item(None)));
+    r.until(|v| later_ts(v) == [T1]).await;
+    r.event(Event::SavedDeleted(item(None)));
+    r.until(|v| later_ts(v).is_empty()).await;
+    r.send(Command::OpenView(ViewKind::Home));
+    r.until(|v| row_saved(v, T1) == Some(false)).await;
+    assert!(r.writes().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn later_body_survives_switching_conversation() {
+    let r = start(vec![saved(T2, 10, None, None)]).await;
+    r.open_general().await;
+    r.later(1).await;
+    // The body came from the open conversation; another one opens.
+    r.send(Command::OpenChannel("D1".into()));
+    r.until(|v| v.selected.as_deref() == Some("D1")).await;
+    // A user change builds the list again.
+    let mut u1 = user("U1");
+    u1.real_name = Some("Ann".into());
+    r.event(Event::UserChange(u1));
+    r.settle().await;
+    let v = r.core.view();
+    let item = &later(&v).unwrap()[0];
+    assert_eq!(item.preview, "second");
+}
+
+#[tokio::test(start_paused = true)]
+async fn open_saved_item_jumps() {
+    let r = start(vec![saved(T2, 10, None, None)]).await;
+    r.later(1).await;
+    r.send(Command::OpenSavedItem {
+        channel: "C1".into(),
+        ts: T2.into(),
+    });
+    let v = r.until(|v| v.selected.as_deref() == Some("C1")).await;
+    assert_eq!(v.highlight, Some(("C1".into(), T2.into())));
+    // The list stays beside the conversation (D21).
+    assert!(later(&v).is_some());
+    assert_eq!(row_saved(&v, T2), Some(true));
+}

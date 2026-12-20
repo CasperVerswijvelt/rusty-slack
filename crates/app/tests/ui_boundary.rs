@@ -94,12 +94,7 @@ const MAX_TEST_LINES: usize = 800;
 
 /// Test files still over the limit, relative to `crates/`. The list only shrinks: a file that
 /// drops to the limit or below must come off it.
-const LONG_TEST_FILES: &[&str] = &[
-    "core/tests/activity.rs",
-    "core/tests/content.rs",
-    "core/tests/later.rs",
-    "core/tests/uploads.rs",
-];
+const LONG_TEST_FILES: &[&str] = &[];
 
 fn test_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {

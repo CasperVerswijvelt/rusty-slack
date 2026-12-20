@@ -1,0 +1,434 @@
+//! Pending files and the upload pipeline (phase 7 T5) against a fake source. No network: file
+//! inputs live in a temp dir, the fake answers every upload call.
+
+use slack_api::{
+    AuthTest, CompletedUpload, Conversation, ConversationCounts, ConversationKind as ApiKind,
+    Counts, Event, File, GatewayEvent, HistoryPage, Media, MediaError, Message, Team, UploadSlot,
+    User, UserBoot,
+};
+use slack_core::*;
+use slack_store::{Store, WorkspaceRecord};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::AsyncReadExt;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::{Notify, Semaphore};
+
+const ME: &str = "U0";
+const TS: &str = "1700000100.000100";
+const ROOT: &str = "1700000050.000100";
+const POSTED: &str = "1700000200.000100";
+
+/// Bytes each upload read: (file id, bytes).
+type Uploaded = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
+type Completed = (
+    Vec<(String, String)>,
+    String,
+    Option<String>,
+    Option<String>,
+);
+
+#[derive(Default)]
+struct Fake {
+    /// `get_upload_url` calls: (filename, length).
+    slots: Arc<Mutex<Vec<(String, u64)>>>,
+    /// Bytes each upload read, by file id.
+    uploaded: Uploaded,
+    /// When set, `upload_bytes` waits for a permit after reporting half the bytes.
+    gate: Option<Arc<Semaphore>>,
+    /// File names whose next upload fails; `fail_always` fail every time.
+    fail_once: Mutex<HashSet<String>>,
+    fail_always: HashSet<String>,
+    /// File ids by slot, to name the file in `upload_bytes`.
+    names: Mutex<Vec<(String, String)>>,
+    /// An upload future was dropped before it ended.
+    dropped: Arc<AtomicBool>,
+    /// `complete_upload` calls.
+    completed: Arc<Mutex<Vec<Completed>>>,
+    fail_complete: bool,
+    /// When set, `complete_upload` waits for a permit.
+    complete_gate: Option<Arc<Semaphore>>,
+    /// The posted message's files come back as stubs (size 0, no mimetype).
+    stub_files: bool,
+    /// `history_range` calls (refetches).
+    refetches: Arc<AtomicUsize>,
+    /// `get_media` calls.
+    media_calls: Arc<AtomicUsize>,
+    realtime: Mutex<Option<UnboundedReceiver<GatewayEvent>>>,
+}
+
+/// Sets the flag when dropped unarmed: the upload future ended early.
+struct DropFlag(Arc<AtomicBool>, bool);
+impl Drop for DropFlag {
+    fn drop(&mut self) {
+        if self.1 {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+fn api_file(id: &str, name: &str, stub: bool) -> File {
+    File {
+        id: id.into(),
+        name: Some(name.into()),
+        title: Some(name.into()),
+        mimetype: (!stub).then(|| "text/plain".into()),
+        filetype: (!stub).then(|| "text".into()),
+        size: Some(if stub { 0 } else { 3 }),
+        ..File::default()
+    }
+}
+
+impl SlackSource for Fake {
+    async fn auth_test(&self) -> slack_api::Result<AuthTest> {
+        Ok(AuthTest {
+            user_id: ME.into(),
+            team_id: "T1".into(),
+            team: "Acme".into(),
+            url: "https://acme.slack.com/".parse().unwrap(),
+            user: None,
+        })
+    }
+    async fn user_boot(&self) -> slack_api::Result<UserBoot> {
+        Ok(UserBoot {
+            self_user: user(ME),
+            team: Team {
+                id: "T1".into(),
+                name: "Acme".into(),
+                domain: None,
+                url: None,
+                icon: None,
+            },
+            channels: vec![Conversation {
+                id: "C1".into(),
+                name: "general".into(),
+                kind: ApiKind::Channel,
+                is_private: false,
+                is_archived: false,
+                is_member: true,
+                is_open: Some(true),
+                user: None,
+                members: vec![],
+                latest: None,
+                last_read: None,
+            }],
+            ims: vec![],
+            mpims: vec![],
+            is_open: vec![],
+            muted: Default::default(),
+            channel_sort: None,
+            enterprise_id: None,
+            notify_prefs: Default::default(),
+        })
+    }
+    async fn counts(&self) -> slack_api::Result<Counts> {
+        Ok(Counts {
+            channels: vec![ConversationCounts {
+                id: "C1".into(),
+                has_unreads: false,
+                mention_count: 0,
+                latest: Some(TS.into()),
+                last_read: Some(TS.into()),
+            }],
+            mpims: vec![],
+            ims: vec![],
+            threads: Default::default(),
+        })
+    }
+    async fn conversation_history(
+        &self,
+        _: &str,
+        _: u32,
+        _: Option<&str>,
+    ) -> slack_api::Result<HistoryPage> {
+        Ok(HistoryPage {
+            messages: vec![Message {
+                ts: TS.into(),
+                user: Some(ME.into()),
+                text: "first".into(),
+                ..Default::default()
+            }],
+            has_more: false,
+            next_cursor: None,
+        })
+    }
+    async fn user_info(&self, id: &str) -> slack_api::Result<User> {
+        Ok(user(id))
+    }
+    async fn history_range(
+        &self,
+        _: &str,
+        oldest: Option<&str>,
+        _: Option<&str>,
+        _: bool,
+        _: u32,
+    ) -> slack_api::Result<HistoryPage> {
+        let messages = if oldest == Some(POSTED) {
+            self.refetches.fetch_add(1, Ordering::SeqCst);
+            vec![Message {
+                ts: POSTED.into(),
+                user: Some(ME.into()),
+                text: "stub".into(),
+                files: Some(vec![api_file("F1", "a.txt", false)]),
+                ..Default::default()
+            }]
+        } else {
+            vec![]
+        };
+        Ok(HistoryPage {
+            messages,
+            has_more: false,
+            next_cursor: None,
+        })
+    }
+    async fn replies(
+        &self,
+        _: &str,
+        _: &str,
+        _: u32,
+        _: Option<&str>,
+    ) -> slack_api::Result<HistoryPage> {
+        Ok(HistoryPage {
+            messages: vec![],
+            has_more: false,
+            next_cursor: None,
+        })
+    }
+    async fn post_message(
+        &self,
+        _: &str,
+        text: &str,
+        _: Option<&str>,
+        _: bool,
+    ) -> slack_api::Result<Message> {
+        Ok(Message {
+            ts: "1700000300.000100".into(),
+            user: Some(ME.into()),
+            text: text.into(),
+            ..Default::default()
+        })
+    }
+    async fn update_message(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn delete_message(&self, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn search(&self, _: &str, _: u32) -> slack_api::Result<slack_api::SearchPage> {
+        Err(slack_api::Error::Unsupported)
+    }
+    async fn mark(&self, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn add_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn remove_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn get_media(&self, _: &str, _: usize) -> Result<Media, MediaError> {
+        self.media_calls.fetch_add(1, Ordering::SeqCst);
+        Err(MediaError::Status(404))
+    }
+    async fn get_upload_url(&self, filename: &str, length: u64) -> slack_api::Result<UploadSlot> {
+        let mut slots = self.slots.lock().unwrap();
+        slots.push((filename.into(), length));
+        let file_id = format!("F{}", slots.len());
+        self.names
+            .lock()
+            .unwrap()
+            .push((file_id.clone(), filename.into()));
+        Ok(UploadSlot {
+            upload_url: "https://files.slack.com/upload/v1/SIGNED-SECRET".into(),
+            file_id,
+        })
+    }
+    fn upload_bytes<R: tokio::io::AsyncRead + Send + 'static>(
+        &self,
+        slot: &UploadSlot,
+        reader: R,
+        length: u64,
+        progress: impl Fn(u64) + Send + Sync + 'static,
+    ) -> impl std::future::Future<Output = slack_api::Result<()>> + Send {
+        let id = slot.file_id.clone();
+        let name = self
+            .names
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, n)| n.clone())
+            .unwrap_or_default();
+        let fail = self.fail_always.contains(&name) || self.fail_once.lock().unwrap().remove(&name);
+        let gate = self.gate.clone();
+        let uploaded = self.uploaded.clone();
+        let dropped = self.dropped.clone();
+        async move {
+            let mut flag = DropFlag(dropped, true);
+            let mut bytes = Vec::new();
+            Box::pin(reader).read_to_end(&mut bytes).await.unwrap();
+            progress(length / 2);
+            if let Some(g) = gate {
+                g.acquire().await.unwrap().forget();
+            }
+            flag.1 = false;
+            if fail {
+                return Err(slack_api::Error::Status(500));
+            }
+            progress(length);
+            uploaded.lock().unwrap().push((id, bytes));
+            Ok(())
+        }
+    }
+    async fn complete_upload(
+        &self,
+        files: &[(String, String)],
+        channel: &str,
+        thread_ts: Option<&str>,
+        initial_comment: Option<&str>,
+    ) -> slack_api::Result<CompletedUpload> {
+        self.completed.lock().unwrap().push((
+            files.to_vec(),
+            channel.into(),
+            thread_ts.map(Into::into),
+            initial_comment.map(Into::into),
+        ));
+        if let Some(g) = &self.complete_gate {
+            g.acquire().await.unwrap().forget();
+        }
+        if self.fail_complete {
+            return Err(slack_api::Error::Slack {
+                code: "file_not_found".into(),
+            });
+        }
+        Ok(CompletedUpload {
+            files: files
+                .iter()
+                .map(|(id, title)| api_file(id, title, self.stub_files))
+                .collect(),
+            message_ts: Some(POSTED.into()),
+        })
+    }
+    fn realtime(&self, _: &str) -> Option<Realtime> {
+        Some(Realtime::from_channel(
+            self.realtime.lock().unwrap().take()?,
+        ))
+    }
+}
+
+fn user(id: &str) -> User {
+    User {
+        id: id.into(),
+        name: id.to_lowercase(),
+        ..Default::default()
+    }
+}
+
+fn store() -> Store {
+    let store = Store::open_in_memory().unwrap();
+    store
+        .put_workspace(&WorkspaceRecord {
+            team_id: "T1".into(),
+            team_name: "Acme".into(),
+            team_url: "https://acme.slack.com/".into(),
+            self_user_id: ME.into(),
+            icon_url: None,
+        })
+        .unwrap();
+    store
+}
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir =
+        std::env::temp_dir().join(format!("slack-core-uploads-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn write(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
+    let p = dir.join(name);
+    std::fs::write(&p, bytes).unwrap();
+    p
+}
+
+struct Run {
+    core: Core,
+    n: Arc<Notify>,
+}
+
+impl Run {
+    async fn start(f: Fake) -> Run {
+        Run::start_with(f, MediaOptions::default()).await
+    }
+
+    async fn start_with(f: Fake, media: MediaOptions) -> Run {
+        let n = Arc::new(Notify::new());
+        let notify = n.clone();
+        let core = Core::start_in_runtime(store(), f, chrono_tz::UTC, media, move || {
+            notify.notify_one()
+        });
+        let run = Run { core, n };
+        run.until(|v| v.status == Status::Ready).await;
+        run.core.send(Command::OpenChannel("C1".into()));
+        run.until(|v| !v.messages.is_empty()).await;
+        run
+    }
+
+    async fn until(&self, pred: impl Fn(&ViewState) -> bool) {
+        let wait = async {
+            loop {
+                if pred(&self.core.view()) {
+                    return;
+                }
+                self.n.notified().await;
+            }
+        };
+        if tokio::time::timeout(Duration::from_secs(10), wait)
+            .await
+            .is_err()
+        {
+            panic!("timed out; last view: {:?}", self.core.view());
+        }
+    }
+
+    fn strip(&self, key: &str) -> Option<PendingStrip> {
+        self.core.view().pending_files.get(key).cloned()
+    }
+
+    fn attach(&self, key: &str, paths: Vec<PathBuf>) {
+        self.core.send(Command::AttachFiles {
+            key: key.into(),
+            paths,
+        });
+    }
+
+    fn send(&self, thread_ts: Option<&str>, text: &str) {
+        self.core.send(Command::Send {
+            channel: "C1".into(),
+            thread_ts: thread_ts.map(Into::into),
+            text: text.into(),
+            broadcast: true,
+        });
+    }
+
+    /// Lets queued commands run.
+    async fn settle(&self) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+fn uploaded_all(s: &Option<PendingStrip>, n: usize) -> bool {
+    s.as_ref().is_some_and(|s| {
+        s.files.len() == n
+            && s.files
+                .iter()
+                .all(|f| f.progress.is_none() && f.failed.is_none())
+    })
+}
+
+mod files;
+mod pipeline;
