@@ -92,6 +92,30 @@ pub fn schedule_options(now: DateTime<Tz>) -> Vec<ScheduleOption> {
     out
 }
 
+/// A date in the modal's field: "Today", "Tomorrow", else "Monday, December 21".
+pub fn date_label(date: NaiveDate, now: DateTime<Tz>) -> String {
+    match (date - now.date_naive()).num_days() {
+        0 => "Today".into(),
+        1 => "Tomorrow".into(),
+        _ => date.format("%A, %B %-d").to_string(),
+    }
+}
+
+/// The date menu's days: today and the 13 after it, as (text `parse_custom` reads, label).
+pub fn date_choices(now: DateTime<Tz>) -> Vec<(String, String)> {
+    (0..14)
+        .map(|n| now.date_naive() + Duration::days(n))
+        .map(|d| (d.format("%Y-%m-%d").to_string(), date_label(d, now)))
+        .collect()
+}
+
+/// What the date field shows for the text in it: the readable date when the text parses, else
+/// `None`.
+pub fn date_field_label(text: &str, tz: Tz) -> Option<String> {
+    let now = now_in(tz);
+    parse_date(text, now.date_naive()).map(|d| date_label(d, now))
+}
+
 /// The quarter-hour times of a day, in order: (hour, minute, "9:15").
 pub fn quarter_hours() -> Vec<(u32, u32, String)> {
     (0..96)
@@ -154,6 +178,11 @@ fn now_in(tz: Tz) -> DateTime<Tz> {
     local(crate::saved::now_secs(), tz)
 }
 
+/// [`date_choices`] at the current time in `tz`.
+pub fn date_choices_now(tz: Tz) -> Vec<(String, String)> {
+    date_choices(now_in(tz))
+}
+
 /// [`schedule_options`] at the current time in `tz`.
 pub fn schedule_options_now(tz: Tz) -> Vec<ScheduleOption> {
     schedule_options(now_in(tz))
@@ -179,13 +208,6 @@ pub fn check_custom_now(
     let post_at = parse_custom(date_text, time, now)?;
     validate_custom(post_at, now.timestamp(), purpose)?;
     Ok(post_at)
-}
-
-impl ScheduleOption {
-    /// The label as (day, time): "Tomorrow at 9:00" is ("Tomorrow", "9:00").
-    pub fn parts(&self) -> (&str, &str) {
-        self.label.split_once(" at ").unwrap_or((&self.label, ""))
-    }
 }
 
 /// When a scheduled message goes, at `now`: "Today at 13:00", "Tomorrow at 9:00", "Monday at

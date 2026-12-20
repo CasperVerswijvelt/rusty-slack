@@ -460,6 +460,12 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · T14b Delete asks "Delete scheduled message?" ("It will not be sent. This cannot be undone.") through the shared confirm; Send now and Reschedule act at once · alt: confirm Send now too · cost: a dialog.
 - Phase 7 · T14b The Scheduled hover actions are Send now (send glyph), Reschedule (clock) and Delete (new trash glyph), 28 wide as Later's; there is no Edit, as core has no command for it · alt: Edit · cost: a command.
 - Phase 7 · T14b The composer note is "1 scheduled message" or "N scheduled messages" plus "See all" in the link colour, 24 tall above the composer box in channels only (not the thread pane or New message); its slot eases over `Motion::MEDIUM` · alt: thread pane too · cost: one call.
+- Phase 7 · c18 The send chevron half is 16 wide beside the 22.4 send half in one green block (divider white at 35%, 60% of the height); the halves round their own corners, so a hover overlay rounds the inner corners too · alt: per-corner radius · cost: none.
+- Phase 7 · c19 The date select shows `date_label` of the typed text; "Other date..." swaps in the text input for the rest of the modal (no way back) and Enter saves only from the input · alt: a calendar popover · cost: a popover.
+- Phase 7 · c19 The date menu lists today and the next 13 days (14 rows) plus "Other date..."; the chevron stands in for a calendar icon · alt: a new icon · cost: one icon.
+- Phase 7 · c20 Schedule menu rows are one left-aligned label ("Monday at 9:00"); `ScheduleOption::parts` is removed.
+- Phase 7 · c21 The header close X reuses the thread pane's close button size; the primary button of a new schedule reads "Schedule Message".
+- Phase 7 · c18/T14b The sidebar Scheduled row is now core's `top_items` entry (shown with a count above 0, count in the new `TopItem.plain`), so Option+Up/Down walks onto it; this supersedes the T14b line saying core's `top_items` is unchanged.
 
 ## Phase 5 live check
 

@@ -13,12 +13,13 @@ use rune::{
 };
 use rune_kit::Placement;
 use slack_core::{
-    Command, Purpose, check_custom_now, custom_default_now, encode_outgoing, quarter_hours,
-    schedule_options_now,
+    Command, Purpose, check_custom_now, custom_default_now, date_choices_now, date_field_label,
+    encode_outgoing, quarter_hours, schedule_options_now,
 };
 
 const DATE_KEY: &str = "schedule-date";
 const TIME_KEY: &str = "schedule-time";
+const DATE_SELECT_KEY: &str = "schedule-date-select";
 
 /// Pixels at 100% (slack-ui.md "Send-button menu and custom schedule modal").
 const MENU_WIDTH: f32 = 260.0;
@@ -58,6 +59,8 @@ impl Target {
 pub(super) struct ScheduleModal {
     target: Target,
     date: TextEdit,
+    /// "Other date...": the date field is the typed text input, not the select.
+    typing: bool,
     time: (u32, u32),
     /// The pane whose composer had the focus: it gets it back on close.
     from: Pane,
@@ -96,18 +99,14 @@ impl State {
         };
         let mut items = vec![menu::Item::header("Schedule message")];
         for (i, o) in schedule_options_now(self.tz).into_iter().enumerate() {
-            let (day, time) = o.parts();
-            items.push(
-                menu::Item::new(format!("schedule-option-{i}"), day)
-                    .hint(time)
-                    .on(send(o.post_at)),
-            );
+            items
+                .push(menu::Item::new(format!("schedule-option-{i}"), o.label).on(send(o.post_at)));
         }
         items.push(menu::Item::separator());
         items.push(menu::Item::new("schedule-custom", "Custom time").on(
-            move |s: &mut State, tx: &mut Tx| {
+            move |s: &mut State, _: &mut Tx| {
                 if let Some(t) = s.schedule_target(pane) {
-                    s.open_schedule_modal(t, tx);
+                    s.open_schedule_modal(t);
                 }
             },
         ));
@@ -138,16 +137,16 @@ impl State {
     }
 
     /// Remind me's "Custom...": the modal for message `ts` of `channel`.
-    pub(super) fn open_remind_modal(&mut self, channel: String, ts: String, tx: &mut Tx) {
-        self.open_schedule_modal(Target::Remind { channel, ts }, tx);
+    pub(super) fn open_remind_modal(&mut self, channel: String, ts: String, _tx: &mut Tx) {
+        self.open_schedule_modal(Target::Remind { channel, ts });
     }
 
     /// The Scheduled view's Reschedule: the modal for message `id` of `channel`.
-    pub(super) fn open_reschedule_modal(&mut self, channel: String, id: String, tx: &mut Tx) {
-        self.open_schedule_modal(Target::Reschedule { channel, id }, tx);
+    pub(super) fn open_reschedule_modal(&mut self, channel: String, id: String, _tx: &mut Tx) {
+        self.open_schedule_modal(Target::Reschedule { channel, id });
     }
 
-    fn open_schedule_modal(&mut self, target: Target, tx: &mut Tx) {
+    fn open_schedule_modal(&mut self, target: Target) {
         let Some(from) = self.begin_modal() else {
             return;
         };
@@ -157,10 +156,52 @@ impl State {
         self.schedule_modal = Some(ScheduleModal {
             target,
             date,
+            typing: false,
             time,
             from,
         });
-        tx.focus(DATE_KEY, true);
+    }
+
+    /// The days menu under the date field: the next 14 days and "Other date...".
+    fn open_date_menu(&mut self) {
+        let Some(current) = self.schedule_modal.as_ref().map(|m| m.date.text.clone()) else {
+            return;
+        };
+        let mut items: Vec<menu::Item> = date_choices_now(self.tz)
+            .into_iter()
+            .enumerate()
+            .map(|(i, (text, label))| {
+                menu::Item::new(format!("schedule-date-menu-{i}"), label)
+                    .checked(text == current)
+                    .on(move |s: &mut State, _: &mut Tx| {
+                        if let Some(m) = &mut s.schedule_modal {
+                            m.date = TextEdit::new(text.clone());
+                        }
+                    })
+            })
+            .collect();
+        items.push(menu::Item::separator());
+        items.push(menu::Item::new("schedule-date-other", "Other date...").on(
+            |s: &mut State, tx: &mut Tx| {
+                if let Some(m) = &mut s.schedule_modal {
+                    m.typing = true;
+                    m.date.set_caret(m.date.text.len());
+                }
+                tx.focus(DATE_KEY, true);
+            },
+        ));
+        self.open_menu(
+            menu::Menu::new(
+                "schedule-date-menu",
+                menu::Anchor::Element {
+                    key: DATE_SELECT_KEY.into(),
+                    placement: Placement::BottomStart,
+                    gap: 4.0,
+                },
+                items,
+            )
+            .width(field_widths().0),
+        );
     }
 
     /// Closes the modal; the focus goes back to the composer it came from.
@@ -260,10 +301,24 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let (title, primary) = match m.target {
         Target::Remind { .. } => ("Remind me", "Save"),
         Target::Reschedule { .. } => ("Reschedule message", "Reschedule"),
-        Target::Message { .. } => ("Schedule message", "Schedule"),
+        Target::Message { .. } => ("Schedule message", "Schedule Message"),
     };
-    let heading = col()
-        .w_full()
+    let close = clickable(
+        row()
+            .key("schedule-close")
+            .role("button")
+            .label("Close")
+            .size(THREAD_CLOSE_BUTTON, THREAD_CLOSE_BUTTON)
+            .radius(TOOLBAR_BUTTON_RADIUS)
+            .center()
+            .child(icon(&icons::CLOSE, THREAD_CLOSE_GLYPH).color(t.toolbar_glyph)),
+        t.hover_pane,
+        Some(|s: &mut State| s.close_schedule_modal()),
+    )
+    // The date field keeps the focus a modal gives its first control.
+    .focusable(false);
+    let title_col = col()
+        .grow(1.0)
         .gap(2.0)
         .child(
             text(title)
@@ -276,6 +331,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 .font(TextStyle::new(NOTE_SIZE, 400.0))
                 .color(t.text_secondary),
         );
+    let heading = row().w_full().items_start().child(title_col).child(close);
     let (date_w, time_w) = field_widths();
     let date = text_input(&m.date, TextStyle::new(TEXT_SIZE, 400.0))
         .key(DATE_KEY)
@@ -295,41 +351,35 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             false
         })
         .on_submit(|s: &mut State, _: &mut Tx| s.save_schedule());
-    let date_field = row()
-        .w(date_w)
-        .h(FIELD_H)
-        .px(12.0)
-        .radius(FIELD_RADIUS)
-        .border(z(0.8), t.composer_border)
-        .center_y()
-        .focus_within_ring(z(0.8), 0.0, t.accent_blue)
-        .child(date);
-    let time_label = quarter_hours()
-        .into_iter()
-        .find(|(h, mi, _)| (*h, *mi) == m.time)
-        .map(|(_, _, l)| l)
-        .unwrap_or_default();
-    let time_field = clickable(
+    let date_field = if m.typing {
         row()
-            .key(TIME_KEY)
-            .role("button")
-            .label("Time")
-            .w(time_w)
+            .w(date_w)
             .h(FIELD_H)
             .px(12.0)
             .radius(FIELD_RADIUS)
             .border(z(0.8), t.composer_border)
             .center_y()
-            .child(
-                text(time_label)
-                    .font(TextStyle::new(TEXT_SIZE, 400.0))
-                    .color(t.text_strong),
-            )
-            .child(spacer())
-            .child(icon(&icons::CHEVRON_DOWN, z(12.0)).color(t.text_tertiary)),
-        t.hover_pane,
-        Some(|s: &mut State| s.open_time_menu()),
-    );
+            .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+            .child(date)
+    } else {
+        let label = date_field_label(&m.date.text, s.tz).unwrap_or_else(|| m.date.text.clone());
+        select_field(
+            DATE_SELECT_KEY,
+            "Date",
+            label,
+            date_w,
+            t,
+            |s: &mut State| s.open_date_menu(),
+        )
+    };
+    let time_label = quarter_hours()
+        .into_iter()
+        .find(|(h, mi, _)| (*h, *mi) == m.time)
+        .map(|(_, _, l)| l)
+        .unwrap_or_default();
+    let time_field = select_field(TIME_KEY, "Time", time_label, time_w, t, |s: &mut State| {
+        s.open_time_menu()
+    });
     let mut body = col().w_full().gap(8.0).child(
         row()
             .w_full()
@@ -396,4 +446,36 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .fill(t.scrim)
         .child(surface);
     Some(appear_now(layer))
+}
+
+/// A select-style field: the value and a chevron, opening a menu on a click.
+fn select_field(
+    key: &'static str,
+    label: &'static str,
+    value: String,
+    w: f32,
+    t: &Theme,
+    open: fn(&mut State),
+) -> El {
+    clickable(
+        row()
+            .key(key)
+            .role("button")
+            .label(label)
+            .w(w)
+            .h(FIELD_H)
+            .px(12.0)
+            .radius(FIELD_RADIUS)
+            .border(z(0.8), t.composer_border)
+            .center_y()
+            .child(
+                text(value)
+                    .font(TextStyle::new(TEXT_SIZE, 400.0))
+                    .color(t.text_strong),
+            )
+            .child(spacer())
+            .child(icon(&icons::CHEVRON_DOWN, z(12.0)).color(t.text_tertiary)),
+        t.hover_pane,
+        Some(open),
+    )
 }

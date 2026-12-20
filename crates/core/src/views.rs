@@ -195,6 +195,8 @@ pub struct TopItem {
     pub bold: bool,
     /// A mention count badge; 0 draws none.
     pub count: u32,
+    /// A count drawn as plain text (Scheduled); 0 draws none.
+    pub plain: usize,
 }
 
 /// Most Unreads groups (D10).
@@ -419,26 +421,41 @@ impl Model {
     pub(crate) fn top_items(&self) -> Vec<TopItem> {
         let unread = self.convs.iter().any(|c| self.draws_unread(c));
         let t = self.views.thread_counts;
-        vec![
+        let mut items = vec![
             TopItem {
                 kind: ViewKind::Unreads,
                 title: "Unread messages".into(),
                 bold: unread,
                 count: 0,
+                plain: 0,
             },
             TopItem {
                 kind: ViewKind::Threads,
                 title: "Threads".into(),
                 bold: t.has_unreads,
                 count: t.mention_count,
+                plain: 0,
             },
             TopItem {
                 kind: ViewKind::Later,
                 title: "Later".into(),
                 bold: false,
                 count: 0,
+                plain: 0,
             },
-        ]
+        ];
+        // Scheduled messages: a row only while something is scheduled (D23), with its count.
+        let scheduled = self.scheduled.items.len();
+        if scheduled > 0 {
+            items.push(TopItem {
+                kind: ViewKind::Scheduled,
+                title: "Scheduled".into(),
+                bold: false,
+                count: 0,
+                plain: scheduled,
+            });
+        }
+        items
     }
 
     /// The conversations for the Unreads view: mentions first, then sidebar order; at most

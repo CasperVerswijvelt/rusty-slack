@@ -136,11 +136,28 @@ fn check_custom_now_parses_and_limits() {
     // Remind starts an hour out, inside its limits.
     let (date, time) = custom_default_now(Purpose::Remind, tz);
     assert!(check_custom_now(&date, time, Purpose::Remind, tz).is_ok());
-    let opt = ScheduleOption {
-        label: "Tomorrow at 9:00".into(),
-        post_at: 0,
-    };
-    assert_eq!(opt.parts(), ("Tomorrow", "9:00"));
+}
+
+#[test]
+fn date_labels_and_choices() {
+    // Monday 2026-12-21.
+    let now = at(2026, 12, 21, 10, 0);
+    let day = |d: u32| NaiveDate::from_ymd_opt(2026, 12, d).unwrap();
+    assert_eq!(date_label(day(21), now), "Today");
+    assert_eq!(date_label(day(22), now), "Tomorrow");
+    assert_eq!(date_label(day(28), now), "Monday, December 28");
+    assert_eq!(date_label(day(24), now), "Thursday, December 24");
+    let choices = date_choices(now);
+    assert_eq!(choices.len(), 14);
+    assert_eq!(choices[0], ("2026-12-21".to_string(), "Today".to_string()));
+    assert_eq!(choices[13].0, "2027-01-03");
+    assert_eq!(choices[13].1, "Sunday, January 3");
+    // Every choice reads back through the typed field's parser.
+    assert!(
+        choices
+            .iter()
+            .all(|(t, _)| parse_custom(t, (9, 0), now).is_ok())
+    );
 }
 
 #[test]
@@ -498,4 +515,28 @@ async fn scheduled_list_pages_and_counts_per_channel() {
     let v = r.until(|v| v.scheduled_count == 4).await;
     assert_eq!(writes(&r), ["delete Q4"]);
     assert_eq!(v.view.as_ref().unwrap().scheduled().unwrap().rows.len(), 4);
+}
+
+#[tokio::test(start_paused = true)]
+async fn scheduled_top_item_only_with_count() {
+    let r = start(Shared::plain()).await;
+    let v = r.core.view();
+    assert!(v.top_items.iter().all(|t| t.kind != ViewKind::Scheduled));
+    assert!(
+        !v.sidebar_order()
+            .contains(&NavTarget::View(ViewKind::Scheduled))
+    );
+    drop(r);
+    let s = Shared::plain();
+    *s.scheduled.lock().unwrap() = vec![scheduled("Qa", "C1", 7200, "hi")];
+    let r = start(s).await;
+    let v = r.until(|v| v.scheduled_count == 1).await;
+    let item = v.top_items.last().unwrap();
+    assert_eq!(
+        (item.kind, item.plain, item.bold),
+        (ViewKind::Scheduled, 1, false)
+    );
+    // A normal top row: keyboard navigation walks onto it, after Later.
+    let order = v.sidebar_order();
+    assert_eq!(order[3], NavTarget::View(ViewKind::Scheduled));
 }

@@ -43,6 +43,12 @@ fn open_custom(rt: &mut Runtime<State>) {
 
 /// Replaces the date field's text.
 fn type_date(rt: &mut Runtime<State>, date: &str) {
+    if !has_key(rt, "schedule-date") {
+        rt.click("schedule-date-select");
+        settle(rt);
+        rt.click("schedule-date-other");
+        settle(rt);
+    }
     rt.click("schedule-date");
     press(rt, Key::Command('a'), Mods::CMD);
     type_text(rt, date);
@@ -63,6 +69,44 @@ fn send_chevron_opens_schedule_menu() {
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);
     assert!(!has_key(&rt, "schedule-menu"));
+}
+
+#[test]
+fn send_chevron_inside_send_tile() {
+    let rt = with_text("see you then");
+    let tile = info(&rt, "composer-send-tile").expect("tile").rect;
+    let chevron = info(&rt, "composer-send-options").expect("chevron").rect;
+    let send = info(&rt, "composer-send").expect("send").rect;
+    for r in [chevron, send] {
+        assert!(
+            r[0] >= tile[0] - 0.5
+                && r[1] >= tile[1] - 0.5
+                && r[0] + r[2] <= tile[0] + tile[2] + 0.5
+                && r[1] + r[3] <= tile[1] + tile[3] + 0.5,
+            "{r:?} not inside {tile:?}"
+        );
+    }
+}
+
+#[test]
+fn date_field_selects_a_day_or_types() {
+    let mut rt = with_text("see you then");
+    open_custom(&mut rt);
+    // A select, not a text box, until "Other date...".
+    assert!(!has_key(&rt, "schedule-date"));
+    rt.click("schedule-date-select");
+    settle(&mut rt);
+    assert!(has_key(&rt, "schedule-date-menu-13"));
+    assert!(!has_key(&rt, "schedule-date-menu-14"));
+    rt.click("schedule-date-menu-0");
+    settle(&mut rt);
+    // Today at 9:00 may have passed: the field still takes the pick.
+    assert!(!has_key(&rt, "schedule-date"));
+    rt.click("schedule-date-select");
+    settle(&mut rt);
+    rt.click("schedule-date-other");
+    settle(&mut rt);
+    assert!(has_key(&rt, "schedule-date"));
 }
 
 #[test]

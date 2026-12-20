@@ -45,7 +45,10 @@ fn scheduled_row_shows_only_with_count() {
     let mut rt = demo_runtime_keys();
     wait(&mut rt, "the scheduled count", counted);
     assert!(has_key(&rt, "top-scheduled"));
-    rt.state.edit_view(|v| v.scheduled_count = 0);
+    rt.state.edit_view(|v| {
+        v.scheduled_count = 0;
+        v.top_items.retain(|t| t.kind != ViewKind::Scheduled);
+    });
     rt.invalidate();
     settle(&mut rt);
     assert!(!has_key(&rt, "top-scheduled"));

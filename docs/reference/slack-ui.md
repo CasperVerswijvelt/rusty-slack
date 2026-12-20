@@ -299,7 +299,7 @@ Slack's Preferences window was not measured. Sizes are derived, in plain points 
 | Size | 22.4 x 22.4, radius 3.2, glyph 11 wide at 80% | 28 x 28, radius 4 | Sourced: F `.c-wysiwyg_container .c-wysiwyg_container__button`. Glyph measured (thread-dark, 11 wide) |
 | Enabled | fill #007a5a, glyph white; hover #148567 | | Sourced: F `.c-wysiwyg_container__button--send` (`--TextyTheme-send-bg, #007a5a`, `--TextyTheme-send-bg-hover, #148567`, fg `constants-white`). Same in both modes (no dark override in F) |
 | Disabled | no fill, no tile, glyph only: light #1d1c1db3 at 30% opacity, dark #797c81 measured (thread-dark) | | Sourced for light: F (`background: unset; color: #1d1c1db3; opacity: .3; pointer-events: none`). Dark measured. For a text-style send button F gives fill `base-ter`, text `content-sec` |
-| Send-options chevron | 6 wide at 80%, same colour as the glyph | | Measured (thread-dark). Not built in phase 1 (the app draws it disabled) |
+| Send-options chevron | 6 wide at 80%, inside the same green block as the send glyph (split button: thin lighter divider, white chevron; disabled: same colour as the glyph) | | Measured (thread-dark). Built in phase 7 as its own click target |
 
 ### Connection banner
 
@@ -498,7 +498,7 @@ Numbers are px at 100% zoom, x horizontal, y vertical. At the 80% capture zoom m
 | Item | 100% | Status |
 |---|---|---|
 | Menu | width 260, header "Schedule message", rows, separator, "Custom time" | Measured: CL `schedule_menu.go` |
-| Row | 36 tall, 15 px, time right aligned `content-sec` | Derived |
+| Row | 36 tall, 15 px, one left-aligned label ("Monday at 9:00") | Derived |
 | Dialog | width 520; header 18 / 24 weight 900 over "Time zone: ..." 13 / 18 at 70% | Measured: CL `schedule_picker.go` |
 | Date and time row | date 60%, 12 gap, time 40%, quarter hour steps | Measured: CL `schedule_picker.go` |
 | Radio text | 15 bold, subtext 13 / 1.38 at 70%, 8 below each | Measured: F `.p-schedule_message__radio_button*` |

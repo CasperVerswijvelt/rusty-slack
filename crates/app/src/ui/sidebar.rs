@@ -130,19 +130,8 @@ fn top_group(s: &State, t: &Theme) -> Vec<El> {
     let shown = v.view.as_ref().map(|d| d.kind);
     let mut out: Vec<El> = items
         .iter()
-        .map(|i| top_item(i, shown == Some(i.kind), 0, t))
+        .map(|i| top_item(i, shown == Some(i.kind), t))
         .collect();
-    // Scheduled messages: a row only while something is scheduled (D23), with its count.
-    if v.scheduled_count > 0 {
-        let item = TopItem {
-            kind: ViewKind::Scheduled,
-            title: "Scheduled".into(),
-            bold: false,
-            count: 0,
-        };
-        let shown = shown == Some(ViewKind::Scheduled);
-        out.push(top_item(&item, shown, v.scheduled_count, t));
-    }
     out.push(
         col()
             .key("sidebar-rule")
@@ -161,8 +150,8 @@ fn top_group(s: &State, t: &Theme) -> Vec<El> {
     out
 }
 
-/// `plain` is a count drawn as plain text (0: none); the item's own count is the red badge.
-fn top_item(item: &TopItem, selected: bool, plain: usize, t: &Theme) -> El {
+/// The item's `count` is the red badge, its `plain` count plain text.
+fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
     let (slug, glyph) = match item.kind {
         ViewKind::Unreads => ("unreads", &icons::UNREADS),
         ViewKind::Threads => ("threads", &icons::THREADS),
@@ -207,9 +196,9 @@ fn top_item(item: &TopItem, selected: bool, plain: usize, t: &Theme) -> El {
     if item.count > 0 {
         line = line.child(count_badge(item.count, t));
     }
-    if plain > 0 {
+    if item.plain > 0 {
         line = line.child(
-            text(plain.to_string())
+            text(item.plain.to_string())
                 .key("top-scheduled-count")
                 .font(TextStyle::new(SIDEBAR_FONT, 400.0))
                 .color(color),

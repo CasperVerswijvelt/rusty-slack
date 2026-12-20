@@ -229,6 +229,8 @@ pub const COMPOSER_BOTTOM_H: f32 = z(32.0);
 /// Bottom row button: 22.4 square (28 at 100%).
 pub const COMPOSER_BUTTON: f32 = z(22.4);
 /// Bottom row button radius: 3.2 (4 at 100%).
+/// The send block's chevron half.
+pub const COMPOSER_CHEVRON_W: f32 = z(16.0);
 pub const COMPOSER_BUTTON_RADIUS: f32 = z(3.2);
 /// The "+" tile: 21.5 x 22.5, radius about 6 (thread composer, measured).
 pub const COMPOSER_PLUS_W: f32 = z(21.5);
@@ -592,6 +594,8 @@ tokens! {
     send_text: Tok::solid(0xffffff, 0xffffff),
     /// Hover overlay on the send button: #148567 over #007a5a is white at about 8%.
     hover_send: Tok { light: 0xffffff14, dark: 0xffffff14 },
+    /// The thin divider between the send glyph and the chevron: white at 35% on the green.
+    send_divider: Tok { light: 0xffffff59, dark: 0xffffff59 },
     /// Send glyph while disabled: light F `#1d1c1db3` at 30% (the wrapper dims by 0.67, so the
     /// alpha here is 0.3 / 0.67 of it); dark measured #797c81.
     send_disabled: Tok { light: 0x1d1c1d80, dark: 0x797c81ff },

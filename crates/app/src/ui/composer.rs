@@ -445,22 +445,42 @@ fn emoji_button(pane: Pane, new: bool, content: El, t: &Theme) -> El {
     )
 }
 
+/// The send glyph and the chevron in one block: green with text to send, bare without.
+fn send_block(send: El, options: El, can_send: bool, pre: &str, t: &Theme) -> El {
+    let block = row()
+        .key(format!("{pre}composer-send-tile"))
+        .center_y()
+        .radius(COMPOSER_BUTTON_RADIUS);
+    if !can_send {
+        return block.child(send).child(options);
+    }
+    block
+        .fill(t.send_bg)
+        .child(send)
+        .child(el().w(1.0).h(COMPOSER_BUTTON * 0.6).fill(t.send_divider))
+        .child(options)
+}
+
 fn bottom_row(t: &Theme, can_send: bool, can_schedule: bool, pane: Pane, new: bool) -> El {
     let pre = pane.prefix();
     let glyph = |i: &'static Icon| icon(i, COMPOSER_GLYPH * 1.4).color(t.text_secondary);
-    // The send button: filled and live with text to send, a bare dim glyph without.
-    let tile = row()
-        .key(format!("{pre}composer-send"))
-        .role("button")
-        .size(COMPOSER_BUTTON, COMPOSER_BUTTON)
-        .radius(COMPOSER_BUTTON_RADIUS)
-        .center();
-    let tile = if can_send {
-        tile.fill(t.send_bg)
-            .child(icon(&icons::SEND, COMPOSER_GLYPH).color(t.send_text))
-    } else {
-        tile.child(icon(&icons::SEND, COMPOSER_GLYPH).color(t.send_disabled))
+    // Slack's split send button: one green block holding the send glyph and the chevron, a thin
+    // lighter divider between. Both are bare glyphs without text to send.
+    let half = |key: String, w: f32| {
+        row()
+            .key(key)
+            .role("button")
+            .size(w, COMPOSER_BUTTON)
+            .radius(COMPOSER_BUTTON_RADIUS)
+            .center()
     };
+    let glyph_color = if can_send {
+        t.send_text
+    } else {
+        t.send_disabled
+    };
+    let tile = half(format!("{pre}composer-send"), COMPOSER_BUTTON)
+        .child(icon(&icons::SEND, COMPOSER_GLYPH).color(glyph_color));
     let send = clickable(
         tile,
         t.hover_send,
@@ -471,6 +491,13 @@ fn bottom_row(t: &Theme, can_send: bool, can_schedule: bool, pane: Pane, new: bo
                 s.submit(pane, tx)
             }
         }),
+    );
+    let options = clickable(
+        half(format!("{pre}composer-send-options"), COMPOSER_CHEVRON_W)
+            .label("Schedule message")
+            .child(icon(&icons::CHEVRON_DOWN, z(8.0)).color(glyph_color)),
+        t.hover_send,
+        can_schedule.then_some(move |s: &mut State| s.open_schedule_menu(pane)),
     );
     row()
         .w_full()
@@ -510,17 +537,5 @@ fn bottom_row(t: &Theme, can_send: bool, can_schedule: bool, pane: Pane, new: bo
             t,
         ))
         .child(spacer())
-        .child(send)
-        .child(clickable(
-            row()
-                .key(format!("{pre}composer-send-options"))
-                .role("button")
-                .label("Schedule message")
-                .size(COMPOSER_BUTTON, COMPOSER_BUTTON)
-                .radius(COMPOSER_BUTTON_RADIUS)
-                .center()
-                .child(icon(&icons::CHEVRON_DOWN, z(8.0)).color(t.send_disabled)),
-            t.hover_pane,
-            can_schedule.then_some(move |s: &mut State| s.open_schedule_menu(pane)),
-        ))
+        .child(send_block(send, options, can_send, pre, t))
 }
