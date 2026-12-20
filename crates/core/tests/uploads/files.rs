@@ -186,3 +186,66 @@ async fn demo_upload_posts_message_with_files() {
     })
     .await;
 }
+
+/// Refetching a stub reply pages the thread older until the reply turns up; not found, it
+/// stops where `has_more` is false.
+#[tokio::test]
+async fn find_reply_pages_older_until_found() {
+    for found in [true, false] {
+        let dir = temp_dir(&format!("find-reply-{found}"));
+        let a = write(&dir, "a.txt", b"aaa");
+        let (tx, rx): (UnboundedSender<GatewayEvent>, _) = unbounded_channel();
+        let f = Fake {
+            stub_files: true,
+            thread: Some(found),
+            realtime: Mutex::new(Some(rx)),
+            ..Fake::default()
+        };
+        let cursors = f.reply_cursors.clone();
+        let run = Run::start(f).await;
+        run.core.send(Command::OpenThread {
+            channel: "C1".into(),
+            ts: ROOT.into(),
+        });
+        run.until(|v| v.thread.as_ref().is_some_and(|t| t.rows.len() >= 2))
+            .await;
+        let key = composer_key("C1", Some(ROOT));
+        run.attach(&key, vec![a]);
+        run.until(|v| uploaded_all(&v.pending_files.get(&key).cloned(), 1))
+            .await;
+        run.send(Some(ROOT), "");
+        let posted = |v: &ViewState, label: &str| {
+            v.thread.as_ref().is_some_and(|t| {
+                t.rows.iter().any(|m| {
+                    m.ts == POSTED && m.files.first().is_some_and(|f| f.kind_label == label)
+                })
+            })
+        };
+        run.until(|v| {
+            v.thread
+                .as_ref()
+                .is_some_and(|t| t.rows.iter().any(|m| m.ts == POSTED))
+        })
+        .await;
+        assert!(!posted(&run.core.view(), "Plain Text"), "stub first");
+        cursors.lock().unwrap().clear();
+        tx.send(GatewayEvent::Event(Event::FileChange {
+            file_id: "F1".into(),
+        }))
+        .unwrap();
+        if found {
+            run.until(|v| posted(v, "Plain Text")).await;
+        } else {
+            for _ in 0..100 {
+                if cursors.lock().unwrap().len() >= 2 {
+                    break;
+                }
+                run.settle().await;
+            }
+            run.settle().await;
+        }
+        let got = cursors.lock().unwrap().clone();
+        assert_eq!(got, [None, Some("older".to_string())], "found: {found}");
+        assert_eq!(posted(&run.core.view(), "Plain Text"), found);
+    }
+}

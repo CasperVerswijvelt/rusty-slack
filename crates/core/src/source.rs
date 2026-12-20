@@ -40,7 +40,8 @@ pub trait SlackSource: Send + Sync {
         inclusive: bool,
         limit: u32,
     ) -> impl Future<Output = Result<HistoryPage>> + Send;
-    /// A page of a thread: the parent first, then replies oldest first.
+    /// A page of a thread: the parent first, then replies oldest first within the page. The
+    /// first page holds the newest `limit` replies; the cursor pages older, the parent repeated.
     fn replies(
         &self,
         channel: &str,

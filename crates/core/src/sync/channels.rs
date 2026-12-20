@@ -199,7 +199,7 @@ fn insert_channel<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, info: &ChannelInf
         is_archived: false,
         is_member: true,
         is_open: None,
-        is_general: info.is_general,
+        is_general: None,
         user: None,
         members: Vec::new(),
         latest: None,

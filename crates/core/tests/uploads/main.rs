@@ -69,6 +69,11 @@ struct Fake {
     /// `get_media` calls.
     media_calls: Arc<AtomicUsize>,
     realtime: Mutex<Option<UnboundedReceiver<GatewayEvent>>>,
+    /// Thread `ROOT` pages as Slack does (newest first, cursor older, parent on every page);
+    /// `Some(true)`: the posted reply is on page 2 once completed.
+    thread: Option<bool>,
+    /// The cursor of each `replies` call.
+    reply_cursors: Arc<Mutex<Vec<Option<String>>>>,
 }
 
 /// Sets the flag when dropped unarmed: the upload future ended early.
@@ -201,12 +206,47 @@ impl SlackSource for Fake {
         _: &str,
         _: &str,
         _: u32,
-        _: Option<&str>,
+        cursor: Option<&str>,
     ) -> slack_api::Result<HistoryPage> {
+        self.reply_cursors
+            .lock()
+            .unwrap()
+            .push(cursor.map(Into::into));
+        let Some(found) = self.thread else {
+            return Ok(HistoryPage {
+                messages: vec![],
+                has_more: false,
+                next_cursor: None,
+            });
+        };
+        let msg = |ts: &str, text: &str| Message {
+            ts: ts.into(),
+            user: Some(ME.into()),
+            text: text.into(),
+            thread_ts: Some(ROOT.into()),
+            ..Default::default()
+        };
+        let mut messages = vec![msg(ROOT, "root")];
+        let page = match cursor {
+            None => {
+                messages.push(msg("1700000400.000100", "newer"));
+                (true, Some("older".into()))
+            }
+            Some("older") => {
+                if found && !self.completed.lock().unwrap().is_empty() {
+                    let mut posted = msg(POSTED, "");
+                    posted.files = Some(vec![api_file("F1", "a.txt", false)]);
+                    messages.push(posted);
+                }
+                // A cursor with `has_more` false still ends the paging.
+                (false, Some("older2".into()))
+            }
+            Some(_) => (false, None),
+        };
         Ok(HistoryPage {
-            messages: vec![],
-            has_more: false,
-            next_cursor: None,
+            messages,
+            has_more: page.0,
+            next_cursor: page.1,
         })
     }
     async fn post_message(

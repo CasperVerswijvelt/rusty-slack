@@ -166,10 +166,8 @@ async fn conversations_list_pages_with_cursor() {
     assert_eq!(general.topic.as_deref(), Some("Welcome"));
     assert_eq!(general.purpose.as_deref(), Some("Everything"));
     assert_eq!(general.created, Some(1600000000));
-    assert_eq!(general.is_general, Some(true));
     let alpha = &page.channels[1];
     assert!(!alpha.is_member);
-    assert_eq!(alpha.is_general, None);
     assert_eq!(alpha.topic, None);
 
     server.reset().await;

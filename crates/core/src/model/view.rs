@@ -313,7 +313,6 @@ impl Model {
         }
     }
 
-    /// The open profile popover, built for the present time.
     /// Slack's `is_general` flag, once a userBoot carried it, decides #general over the name.
     fn mark_general(&self, r: &mut ChannelRow) {
         if self.general.is_some() {
@@ -321,6 +320,7 @@ impl Model {
         }
     }
 
+    /// The open profile popover, built for the present time.
     fn profile_view(&self, tz: chrono_tz::Tz) -> Option<crate::profile::ProfileView> {
         let id = self.profile.as_deref()?;
         let mut p =

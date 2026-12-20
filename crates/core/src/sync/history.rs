@@ -328,7 +328,7 @@ async fn fetch_thread_inner<S: SlackSource + 'static>(
     ctx.store
         .lock()
         .unwrap()
-        .replace_thread(channel, ts, &all, None)?;
+        .replace_thread(channel, ts, &all)?;
     let missing = ctx.known_users(authors(&recs))?;
     let fetched = fetch_users(&ctx.source, missing).await?;
     ctx.add_users(fetched)?;

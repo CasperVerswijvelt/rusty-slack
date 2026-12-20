@@ -5,7 +5,7 @@ Defaults taken while Casper was away ("Even after phase 1, just keep going and t
 ## Live validation (2026-12-20)
 
 - For Casper: `chat.scheduleMessage` and `chat.scheduledMessages.list` answer `not_allowed_token_type` for the session token, so scheduling cannot work as built. The web client likely schedules through web-only `drafts.*`; verifying that needs those methods on the slack-live allowlist. Decision pending with Casper.
-- Thread load keeps the newest 1000 replies of a longer thread (Slack's first replies page is the newest, the cursor goes older) and drops every cached reply before storing them, so no older cached reply sits behind a gap · alt: keep older cached replies · cost: a lower bound on `Store::replace_thread`, whose `upto` core no longer uses.
+- Thread load keeps the newest 1000 replies of a longer thread (Slack's first replies page is the newest, the cursor goes older) and drops every cached reply before storing them, so no older cached reply sits behind a gap · alt: keep older cached replies · cost: a lower bound on `Store::replace_thread` again.
 - Replies are never paged with `oldest` and a cursor: live, Slack then skips replies · alt: none · cost: none.
 
 ## Phase 1 defaults

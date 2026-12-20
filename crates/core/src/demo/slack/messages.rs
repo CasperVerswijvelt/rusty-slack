@@ -83,13 +83,16 @@ impl DemoSource {
             });
         };
         let parent = all.remove(at);
-        // The cursor is the index of the first reply of the page.
-        let from: usize = cursor
+        // As Slack: the first page holds the newest replies, the cursor pages older. The
+        // cursor counts the replies already paged, from the newest.
+        let skip: usize = cursor
             .and_then(|c| c.parse().ok())
             .unwrap_or(0)
             .min(all.len());
-        let to = (from + limit.max(1) as usize).min(all.len());
-        let has_more = to < all.len();
+        let to = all.len() - skip;
+        let from = to.saturating_sub(limit.max(1) as usize);
+        let has_more = from > 0;
+        let next = skip + (to - from);
         let page = all.drain(from..to);
         Ok(HistoryPage {
             messages: std::iter::once(parent)
@@ -97,7 +100,7 @@ impl DemoSource {
                 .map(api_message)
                 .collect(),
             has_more,
-            next_cursor: has_more.then(|| to.to_string()),
+            next_cursor: has_more.then(|| next.to_string()),
         })
     }
 

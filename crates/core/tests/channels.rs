@@ -80,7 +80,6 @@ fn info(id: &str, name: &str, topic: Option<&str>, members: Option<u32>) -> Chan
         is_private: false,
         is_archived: false,
         is_member: false,
-        is_general: None,
         num_members: members,
         topic: topic.map(Into::into),
         purpose: None,
@@ -253,7 +252,6 @@ impl SlackSource for Fake {
             .push(conv(channel, &name, ConvKind::Channel, None));
         Ok(ChannelInfo {
             is_member: true,
-            is_general: None,
             ..info(channel, &name, None, Some(3))
         })
     }
@@ -278,7 +276,6 @@ impl SlackSource for Fake {
         Ok(ChannelInfo {
             is_private: private,
             is_member: true,
-            is_general: None,
             ..info("CNEW", name, None, Some(1))
         })
     }
