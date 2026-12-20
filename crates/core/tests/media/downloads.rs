@@ -1,8 +1,6 @@
 //! Downloads to disk against a fake source. No network.
 
-mod media_support;
-
-use media_support::*;
+use crate::media_support::*;
 use slack_store::{FileRecord, MessageRecord};
 
 fn file(id: &str, name: &str, url: &str) -> File {

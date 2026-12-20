@@ -1,8 +1,6 @@
 //! The media loader against a fake source. No network.
 
-mod media_support;
-
-use media_support::*;
+use crate::media_support::*;
 
 #[tokio::test]
 async fn cache_hit_skips_source() {

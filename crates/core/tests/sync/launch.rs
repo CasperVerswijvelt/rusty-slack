@@ -1,7 +1,6 @@
 //! Launch, Keychain sessions, multiple teams and sign-out.
 
-mod sync_support;
-
+use crate::sync_support::*;
 use slack_core::*;
 use slack_store::{ConversationKind, ConversationRecord, Store};
 use std::collections::HashMap;
@@ -9,7 +8,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use sync_support::*;
 use tokio::sync::Semaphore;
 
 #[test]

@@ -1,12 +1,10 @@
 //! Writes and mark read.
 
-mod sync_support;
-
+use crate::sync_support::*;
 use slack_core::*;
 use slack_store::Store;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use sync_support::*;
 use tokio::sync::Semaphore;
 
 // Writes and mark read (T3b).

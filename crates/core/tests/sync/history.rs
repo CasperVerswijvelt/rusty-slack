@@ -1,12 +1,10 @@
 //! History paging, unread divider and threads.
 
-mod sync_support;
-
+use crate::sync_support::*;
 use slack_api::ConversationKind as ApiKind;
 use slack_core::*;
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, Store, WorkspaceRecord};
 use std::sync::Arc;
-use sync_support::*;
 use tokio::sync::Semaphore;
 
 /// C1 with four messages, of which the latest page holds the newest two.

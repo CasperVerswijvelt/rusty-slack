@@ -1,8 +1,6 @@
 //! Presence, typing frames, muting, preferences and DM open and close.
 
-mod realtime_support;
-
-use realtime_support::*;
+use crate::realtime_support::*;
 
 /// Frames the core sent since the last call.
 fn frames(out: &Arc<Mutex<UnboundedReceiver<OutFrame>>>) -> Vec<OutFrame> {

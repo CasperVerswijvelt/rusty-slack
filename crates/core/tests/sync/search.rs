@@ -1,13 +1,11 @@
 //! Search.
 
-mod sync_support;
-
+use crate::sync_support::*;
 use slack_api::User;
 use slack_core::*;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
-use sync_support::*;
 use tokio::sync::Semaphore;
 
 // Search.

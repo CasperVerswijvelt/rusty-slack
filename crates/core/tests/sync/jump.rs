@@ -1,14 +1,12 @@
 //! Jump to a message: windows, highlight and newer pages.
 
-mod sync_support;
-
+use crate::sync_support::*;
 use slack_api::{ConversationCounts, Counts, HistoryPage, Message};
 use slack_core::*;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
-use sync_support::*;
 use tokio::sync::Semaphore;
 
 /// The ts of message `i` of a [`history_of`] history.

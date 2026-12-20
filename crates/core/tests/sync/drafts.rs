@@ -1,13 +1,11 @@
 //! Drafts and recents.
 
-mod sync_support;
-
+use crate::sync_support::*;
 use slack_core::*;
 use slack_store::Store;
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use sync_support::*;
 use tokio::sync::Semaphore;
 
 // Drafts and recents (T5a).

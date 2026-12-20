@@ -1,12 +1,10 @@
 //! Demo workspaces and the demo loop.
 
-mod sync_support;
-
+use crate::sync_support::*;
 use slack_core::*;
 use std::collections::HashSet;
 use std::sync::Mutex;
 use std::sync::mpsc::channel;
-use sync_support::*;
 
 #[derive(Default)]
 struct Kinds {

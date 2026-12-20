@@ -1,8 +1,6 @@
 //! Threads, reconnects, store writes, user changes, refetch races and pending-send echoes.
 
-mod realtime_support;
-
-use realtime_support::*;
+use crate::realtime_support::*;
 
 fn thread_page(root: (&str, &str), replies: &[(&str, &str)]) -> HistoryPage {
     let mut parent = msg(root.0, "U1", root.1);

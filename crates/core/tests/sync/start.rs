@@ -1,13 +1,11 @@
 //! Sync start, cache and error paths against a fake source.
 
-mod sync_support;
-
+use crate::sync_support::*;
 use slack_api::HistoryPage;
 use slack_core::*;
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, Store, UserRecord};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use sync_support::*;
 use tokio::sync::Semaphore;
 
 #[test]

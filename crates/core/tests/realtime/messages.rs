@@ -1,8 +1,6 @@
 //! Live messages, echoes of own sends, edits, reactions, read marks and notifications.
 
-mod realtime_support;
-
-use realtime_support::*;
+use crate::realtime_support::*;
 
 #[tokio::test(start_paused = true)]
 async fn new_message_in_open_channel_appends_row() {
