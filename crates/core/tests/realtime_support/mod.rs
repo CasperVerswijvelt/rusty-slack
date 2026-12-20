@@ -1,0 +1,520 @@
+//! Shared fake Slack source and helpers for the realtime tests. Paused tokio time, no
+//! network.
+
+#![allow(dead_code)]
+
+pub use slack_api::{
+    AuthTest, Conversation, ConversationCounts, ConversationKind as ApiKind, Counts, Event,
+    GatewayEvent, GatewaySender, HistoryPage, Message, OutFrame, Team, User, UserBoot,
+};
+pub use slack_core::*;
+pub use slack_store::{Store, WorkspaceRecord};
+pub use std::collections::{HashMap, HashSet};
+pub use std::sync::atomic::{AtomicUsize, Ordering};
+pub use std::sync::{Arc, Mutex};
+pub use std::time::Duration;
+pub use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+pub use tokio::sync::{Notify, Semaphore};
+
+pub const ME: &str = "U0";
+
+pub struct Fake {
+    pub boot: Arc<Mutex<UserBoot>>,
+    pub counts: Arc<Mutex<Counts>>,
+    /// Latest pages by channel.
+    pub history: Arc<Mutex<HashMap<String, HistoryPage>>>,
+    /// `history_range` answers by (channel, latest).
+    pub older: HashMap<(String, String), HistoryPage>,
+    /// One `replies` page per thread ts.
+    pub threads: Arc<Mutex<HashMap<String, HistoryPage>>>,
+    /// Calls by method name, for refetch checks.
+    pub calls: Arc<Mutex<Vec<String>>>,
+    /// When set, `post_message` waits for a permit before it answers.
+    pub post_gate: Option<Arc<Semaphore>>,
+    /// `post_message` fails.
+    pub post_fails: bool,
+    /// `post_message` fails for these texts.
+    pub post_fail_texts: Arc<Mutex<HashSet<String>>>,
+    /// Per call, counted from 0 as calls come in: call `n` waits for a permit of gate `n`.
+    pub post_call_gates: Vec<Arc<Semaphore>>,
+    /// `post_message` fails for these calls (counted from 0 as calls come in).
+    pub post_fail_calls: HashSet<usize>,
+    pub post_calls: AtomicUsize,
+    /// When set, `conversation_history` waits for a permit after it is recorded.
+    pub history_gate: Gate,
+    /// When set, `replies` waits for a permit after it is recorded.
+    pub replies_gate: Gate,
+    /// When set, `user_boot` waits for a permit after it read its answer.
+    pub boot_gate: Gate,
+    /// When set, `user_info` waits for a permit.
+    pub user_gate: Gate,
+    pub posted: AtomicUsize,
+    /// Handed out once, at the first `realtime` call.
+    pub realtime: Mutex<Option<Realtime>>,
+    /// Team ids `realtime` was asked for.
+    pub realtime_teams: Arc<Mutex<Vec<String>>>,
+    /// Frames the core sent over the gateway.
+    pub out: Arc<Mutex<UnboundedReceiver<OutFrame>>>,
+}
+
+/// A gate a test can put up after start: calls wait for a permit while it is set.
+pub type Gate = Arc<Mutex<Option<Arc<Semaphore>>>>;
+
+pub async fn pass(gate: &Gate) {
+    let g = gate.lock().unwrap().clone();
+    if let Some(g) = g {
+        g.acquire().await.unwrap().forget();
+    }
+}
+
+impl Fake {
+    pub fn call(&self, c: String) {
+        self.calls.lock().unwrap().push(c);
+    }
+}
+
+pub fn empty_page() -> HistoryPage {
+    HistoryPage {
+        messages: vec![],
+        has_more: false,
+        next_cursor: None,
+    }
+}
+
+impl SlackSource for Fake {
+    async fn auth_test(&self) -> slack_api::Result<AuthTest> {
+        Ok(AuthTest {
+            user_id: ME.into(),
+            team_id: "T1".into(),
+            team: "Acme".into(),
+            url: "https://acme.slack.com/".parse().unwrap(),
+            user: Some("me".into()),
+        })
+    }
+    async fn user_boot(&self) -> slack_api::Result<UserBoot> {
+        let boot = self.boot.lock().unwrap().clone();
+        pass(&self.boot_gate).await;
+        Ok(boot)
+    }
+    async fn counts(&self) -> slack_api::Result<Counts> {
+        self.call("counts".into());
+        Ok(self.counts.lock().unwrap().clone())
+    }
+    async fn conversation_history(
+        &self,
+        channel: &str,
+        _limit: u32,
+        _cursor: Option<&str>,
+    ) -> slack_api::Result<HistoryPage> {
+        self.call(format!("history {channel}"));
+        pass(&self.history_gate).await;
+        let h = self.history.lock().unwrap();
+        Ok(h.get(channel).cloned().unwrap_or_else(empty_page))
+    }
+    async fn user_info(&self, user: &str) -> slack_api::Result<User> {
+        pass(&self.user_gate).await;
+        Ok(user_of(user, &format!("Peer {user}")))
+    }
+    async fn history_range(
+        &self,
+        channel: &str,
+        _oldest: Option<&str>,
+        latest: Option<&str>,
+        _inclusive: bool,
+        _limit: u32,
+    ) -> slack_api::Result<HistoryPage> {
+        let key = (channel.to_string(), latest.unwrap_or_default().to_string());
+        Ok(self.older.get(&key).cloned().unwrap_or_else(empty_page))
+    }
+    async fn replies(
+        &self,
+        channel: &str,
+        ts: &str,
+        _limit: u32,
+        _cursor: Option<&str>,
+    ) -> slack_api::Result<HistoryPage> {
+        self.call(format!("replies {channel} {ts}"));
+        pass(&self.replies_gate).await;
+        let t = self.threads.lock().unwrap();
+        Ok(t.get(ts).cloned().unwrap_or_else(empty_page))
+    }
+    async fn post_message(
+        &self,
+        channel: &str,
+        text: &str,
+        thread_ts: Option<&str>,
+        _reply_broadcast: bool,
+    ) -> slack_api::Result<Message> {
+        self.call(format!("post {channel} {text}"));
+        let call = self.post_calls.fetch_add(1, Ordering::SeqCst);
+        if let Some(g) = &self.post_gate {
+            g.acquire().await.unwrap().forget();
+        }
+        if let Some(g) = self.post_call_gates.get(call) {
+            g.acquire().await.unwrap().forget();
+        }
+        if self.post_fails
+            || self.post_fail_calls.contains(&call)
+            || self.post_fail_texts.lock().unwrap().contains(text)
+        {
+            return Err(slack_api::Error::Slack {
+                code: "cant_do_that".into(),
+            });
+        }
+        let n = self.posted.fetch_add(1, Ordering::SeqCst);
+        Ok(Message {
+            thread_ts: thread_ts.map(Into::into),
+            ..msg(&posted_ts(n), ME, text)
+        })
+    }
+    async fn update_message(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn delete_message(&self, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn search(&self, _: &str, _: u32) -> slack_api::Result<slack_api::SearchPage> {
+        Err(slack_api::Error::Slack {
+            code: "not_used".into(),
+        })
+    }
+    async fn mark(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
+        self.call(format!("mark {channel} {ts}"));
+        Ok(())
+    }
+    async fn add_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn remove_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    fn realtime(&self, team_id: &str) -> Option<Realtime> {
+        self.realtime_teams
+            .lock()
+            .unwrap()
+            .push(team_id.to_string());
+        self.realtime.lock().unwrap().take()
+    }
+}
+
+/// The ts the fake gives the `n`th posted message (from 0).
+pub fn posted_ts(n: usize) -> String {
+    format!("{}.000100", 1_800_000_000 + n)
+}
+
+pub fn user_of(id: &str, display: &str) -> User {
+    User {
+        id: id.into(),
+        name: id.to_lowercase(),
+        real_name: None,
+        display_name: Some(display.into()),
+        is_bot: false,
+        deleted: false,
+        avatar_url: None,
+        ..Default::default()
+    }
+}
+
+pub fn api_conv(id: &str, name: &str, kind: ApiKind, peer: Option<&str>) -> Conversation {
+    Conversation {
+        id: id.into(),
+        name: name.into(),
+        kind,
+        is_private: kind != ApiKind::Channel,
+        is_archived: false,
+        is_member: true,
+        is_open: Some(true),
+        user: peer.map(Into::into),
+        members: vec![],
+        latest: None,
+        last_read: None,
+    }
+}
+
+pub fn msg(ts: &str, user: &str, text: &str) -> Message {
+    Message {
+        ts: ts.into(),
+        user: Some(user.into()),
+        text: text.into(),
+        edited: false,
+        reply_count: 0,
+        thread_ts: None,
+        latest_reply: None,
+        subtype: None,
+        bot_id: None,
+        username: None,
+        reactions: Vec::new(),
+        files: None,
+        ..Default::default()
+    }
+}
+
+pub fn reply(ts: &str, root: &str, user: &str, text: &str) -> Message {
+    Message {
+        thread_ts: Some(root.into()),
+        ..msg(ts, user, text)
+    }
+}
+
+/// Newest first, as Slack returns them.
+pub fn page(msgs: &[(&str, &str, &str)], has_more: bool) -> HistoryPage {
+    HistoryPage {
+        messages: msgs
+            .iter()
+            .rev()
+            .map(|(ts, u, text)| msg(ts, u, text))
+            .collect(),
+        has_more,
+        next_cursor: has_more.then(|| "next".into()),
+    }
+}
+
+pub const A: &str = "1700000100.000100";
+
+pub const B: &str = "1700000200.000100";
+
+pub const C: &str = "1700000300.000100";
+
+pub const D: &str = "1700000400.000100";
+
+pub const E: &str = "1700000500.000100";
+
+pub fn counts(entries: &[(&str, bool, u32, &str, &str)]) -> Counts {
+    let c =
+        |&(id, has_unreads, mention_count, latest, last_read): &(&str, bool, u32, &str, &str)| {
+            ConversationCounts {
+                id: id.into(),
+                has_unreads,
+                mention_count,
+                latest: Some(latest.into()),
+                last_read: Some(last_read.into()),
+            }
+        };
+    Counts {
+        channels: entries
+            .iter()
+            .filter(|e| e.0.starts_with('C'))
+            .map(c)
+            .collect(),
+        mpims: entries
+            .iter()
+            .filter(|e| e.0.starts_with('G'))
+            .map(c)
+            .collect(),
+        ims: entries
+            .iter()
+            .filter(|e| e.0.starts_with('D'))
+            .map(c)
+            .collect(),
+        threads: Default::default(),
+    }
+}
+
+/// Channels C1 `general` and C2 `news`, DM D1 with U1, group DM G1 with U1 and U2; all read
+/// at B. C1 holds A and B.
+pub fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
+    let mut g1 = api_conv("G1", "mpdm-u1--u2-1", ApiKind::Mpim, None);
+    g1.members = vec![ME.into(), "U1".into(), "U2".into()];
+    let boot = UserBoot {
+        self_user: user_of(ME, "me"),
+        team: Team {
+            id: "T1".into(),
+            name: "Acme".into(),
+            domain: None,
+            url: None,
+            icon: None,
+        },
+        channels: vec![
+            api_conv("C1", "general", ApiKind::Channel, None),
+            api_conv("C2", "news", ApiKind::Channel, None),
+        ],
+        is_open: vec!["D1".into(), "G1".into()],
+        muted: Default::default(),
+        channel_sort: None,
+        enterprise_id: None,
+        notify_prefs: Default::default(),
+        ims: vec![api_conv("D1", "", ApiKind::Im, Some("U1"))],
+        mpims: vec![g1],
+    };
+    let read = |id| (id, false, 0, B, B);
+    let mut history = HashMap::new();
+    history.insert(
+        "C1".to_string(),
+        page(&[(A, "U1", "one"), (B, "U2", "two")], false),
+    );
+    history.insert("D1".to_string(), page(&[(B, "U1", "hi")], false));
+    let (tx, rx) = unbounded_channel();
+    let (sender, out) = GatewaySender::recording();
+    let f = Fake {
+        boot: Arc::new(Mutex::new(boot)),
+        counts: Arc::new(Mutex::new(counts(&[
+            read("C1"),
+            read("C2"),
+            read("D1"),
+            read("G1"),
+        ]))),
+        history: Arc::new(Mutex::new(history)),
+        older: HashMap::new(),
+        threads: Arc::default(),
+        calls: Arc::default(),
+        post_gate: None,
+        post_fails: false,
+        post_fail_texts: Arc::default(),
+        post_call_gates: Vec::new(),
+        post_fail_calls: HashSet::new(),
+        post_calls: AtomicUsize::new(0),
+        history_gate: Arc::default(),
+        replies_gate: Arc::default(),
+        boot_gate: Arc::default(),
+        user_gate: Arc::default(),
+        posted: AtomicUsize::new(0),
+        realtime: Mutex::new(Some(Realtime::from_channel(rx).with_sender(sender))),
+        realtime_teams: Arc::default(),
+        out: Arc::new(Mutex::new(out)),
+    };
+    (f, tx)
+}
+
+pub fn store_with_workspace() -> Store {
+    let store = Store::open_in_memory().unwrap();
+    store
+        .put_workspace(&WorkspaceRecord {
+            team_id: "T1".into(),
+            team_name: "Acme".into(),
+            team_url: "https://acme.slack.com/".into(),
+            self_user_id: ME.into(),
+            icon_url: None,
+        })
+        .unwrap();
+    store
+}
+
+pub struct Run {
+    pub core: Core,
+    pub n: Arc<Notify>,
+    pub gw: UnboundedSender<GatewayEvent>,
+}
+
+impl Run {
+    pub fn send(&self, cmd: Command) {
+        self.core.send(cmd);
+    }
+
+    pub fn event(&self, e: Event) {
+        self.gw.send(GatewayEvent::Event(e)).unwrap();
+    }
+
+    pub fn gateway(&self, e: GatewayEvent) {
+        self.gw.send(e).unwrap();
+    }
+
+    pub async fn until(&self, pred: impl Fn(&ViewState) -> bool) -> Arc<ViewState> {
+        let wait = async {
+            loop {
+                let v = self.core.view();
+                if pred(&v) {
+                    return v;
+                }
+                self.n.notified().await;
+            }
+        };
+        match tokio::time::timeout(Duration::from_secs(60), wait).await {
+            Ok(v) => v,
+            Err(_) => panic!("no matching publish; last view: {:?}", self.core.view()),
+        }
+    }
+
+    /// Lets every queued command and event run to the end.
+    pub async fn settle(&self) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    pub async fn open(&self, id: &str, rows: usize) -> Arc<ViewState> {
+        self.send(Command::OpenChannel(id.into()));
+        self.until(|v| v.selected.as_deref() == Some(id) && v.messages.len() == rows)
+            .await
+    }
+}
+
+/// Starts on `store` and waits for the first sync and the gateway's `Connected`.
+pub async fn start_on(store: Store, f: Fake, gw: UnboundedSender<GatewayEvent>) -> Run {
+    let n = Arc::new(Notify::new());
+    let notify = n.clone();
+    let core = Core::start_in_runtime(
+        store,
+        f,
+        chrono_tz::Europe::Brussels,
+        MediaOptions::default(),
+        move || notify.notify_one(),
+    );
+    let run = Run { core, n, gw };
+    run.until(|v| v.status == Status::Ready).await;
+    run.gateway(GatewayEvent::Connected);
+    run.settle().await;
+    run
+}
+
+pub async fn start(f: Fake, gw: UnboundedSender<GatewayEvent>) -> Run {
+    start_on(store_with_workspace(), f, gw).await
+}
+
+pub fn row<'a>(v: &'a ViewState, id: &str) -> &'a ChannelRow {
+    v.sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .find(|r| r.id == id)
+        .unwrap_or_else(|| panic!("no row {id}"))
+}
+
+pub fn has_row(v: &ViewState, id: &str) -> bool {
+    v.sections.iter().flat_map(|s| &s.rows).any(|r| r.id == id)
+}
+
+pub fn texts(rows: &[Arc<MessageRow>]) -> Vec<String> {
+    rows.iter()
+        .map(|r| {
+            r.spans
+                .iter()
+                .map(|s| match s {
+                    Span::Text { text, .. } => text.clone(),
+                    other => format!("{other:?}"),
+                })
+                .collect()
+        })
+        .collect()
+}
+
+pub fn new_message(channel: &str, m: Message) -> Event {
+    Event::Message {
+        channel: channel.into(),
+        message: m,
+    }
+}
+
+pub fn send_text(channel: &str, text: &str) -> Command {
+    Command::Send {
+        channel: channel.into(),
+        thread_ts: None,
+        text: text.into(),
+        broadcast: false,
+    }
+}
+
+/// Holds every call behind `gate` from now on.
+pub fn hold(gate: &Gate) {
+    *gate.lock().unwrap() = Some(Arc::new(Semaphore::new(0)));
+}
+
+/// Lets held calls go and stops holding.
+pub fn release(gate: &Gate) {
+    if let Some(s) = gate.lock().unwrap().take() {
+        s.add_permits(100);
+    }
+}
+
+pub async fn reconnect(r: &Run) {
+    r.gateway(GatewayEvent::Disconnected {
+        retry_in: Duration::from_secs(1),
+    });
+    r.gateway(GatewayEvent::Connected);
+}

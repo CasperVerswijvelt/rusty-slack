@@ -1,0 +1,621 @@
+//! Scenes of the window around the pane: threads, uploads, design, switcher, themes, sidebar and views.
+
+use super::*;
+
+/// Takes `Core`'s publishes until `done` holds, then draws them.
+pub fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !done(&rt.state) {
+        assert!(std::time::Instant::now() < deadline, "timed out: {what}");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        rt.state.refresh();
+    }
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+}
+
+pub fn open_channel(rt: &mut Runtime<State>, id: &'static str) {
+    rt.click(id);
+    wait(rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some(id)
+    });
+    for _ in 0..40 {
+        rt.frame(0.05);
+    }
+}
+
+/// A channel whose last unread messages sit under the red "New" line.
+pub fn new_divider(rt: &mut Runtime<State>) {
+    open_channel(rt, "CDEMOENG");
+}
+
+pub fn connecting_banner(rt: &mut Runtime<State>) {
+    rt.state.edit_view(|v| v.connecting_banner = true);
+}
+
+/// Scrolled to the top of #general until the next page was prepended.
+pub fn older_loaded(rt: &mut Runtime<State>) {
+    open_channel(rt, "CDEMOGEN");
+    let n = rt.state.view_state().messages.len();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while rt.state.view_state().messages.len() == n {
+        assert!(std::time::Instant::now() < deadline, "no older page");
+        rt.wheel(600.0, 300.0, 400.0);
+        rt.frame(1.0 / 60.0);
+        rt.state.refresh();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    rt.invalidate();
+    for _ in 0..10 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+/// #general with its thread open beside it, opened from the "N replies" label.
+pub fn thread_open(rt: &mut Runtime<State>) {
+    open_channel(rt, "CDEMOGEN");
+    let root = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .find(|m| m.reply_count > 0)
+        .expect("a thread root")
+        .ts
+        .clone();
+    rt.click(&format!("replies-{root}"));
+    wait(rt, "the thread", |s| s.view_state().thread.is_some());
+    for _ in 0..40 {
+        rt.frame(0.05);
+    }
+}
+
+/// A reply typed, "Also send" checked.
+pub fn thread_broadcast_checked(rt: &mut Runtime<State>) {
+    thread_open(rt);
+    type_text(rt, "Thanks, picking this up now.");
+    rt.click("thread-broadcast");
+}
+
+/// The thread open with someone typing a reply under its composer.
+pub fn thread_typing(rt: &mut Runtime<State>) {
+    thread_open(rt);
+    let (channel, root) = {
+        let v = rt.state.view_state();
+        let t = v.thread.as_ref().expect("a thread");
+        (t.channel.clone(), t.root_ts.clone())
+    };
+    rt.state.edit_view(|v| {
+        v.typing = vec![slack_core::TypingEntry {
+            channel,
+            thread_ts: Some(root),
+            user: "UDEMO1".into(),
+            name: "Ada Lovelace".into(),
+        }];
+    });
+    rt.invalidate();
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
+}
+
+/// The thread pane dragged wider by hand.
+pub fn thread_resized(rt: &mut Runtime<State>) {
+    thread_open(rt);
+    let (x, y) = center(rt, "inspector-grip");
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_move(x - 140.0, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(x - 140.0, y);
+}
+
+/// An image and a PDF dropped on #general (the demo core takes them at once); the PDF's strip row
+/// is then shown mid-upload, which the headless core never is.
+pub fn upload_strip(rt: &mut Runtime<State>) {
+    open_channel(rt, "CDEMOGEN");
+    rt.state
+        .set_image_cache(ImageCache::new(std::sync::Arc::new(|| {})));
+    let dir = std::path::PathBuf::from(std::env::var_os("RUSTY_SLACK_SCENES").unwrap());
+    let pdf = dir.join("Q3 planning.pdf");
+    std::fs::write(&pdf, vec![0u8; 12 * 1024]).unwrap();
+    let image =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/images/thread-light.png");
+    let at = center(rt, "channel-header");
+    rt.drop_files(vec![image, pdf], Some(at));
+    rt.frame(1.0 / 60.0);
+    wait(rt, "the pending files", |s| {
+        s.view_state()
+            .pending_files
+            .values()
+            .any(|p| p.files.len() == 2)
+    });
+    settle_images(rt);
+    rt.state.edit_view(|v| {
+        for p in std::sync::Arc::make_mut(&mut v.pending_files).values_mut() {
+            p.files[1].progress = Some(0.6);
+        }
+    });
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+}
+
+/// The same with the PDF failed: outlined, with Retry.
+pub fn upload_strip_failed(rt: &mut Runtime<State>) {
+    upload_strip(rt);
+    rt.state.edit_view(|v| {
+        for p in std::sync::Arc::make_mut(&mut v.pending_files).values_mut() {
+            p.files[1].progress = None;
+            p.files[1].failed = Some("Upload failed".into());
+            p.can_send_files = false;
+        }
+    });
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+}
+
+/// #design with its avatars and previews decoded (a headless run has no waker: its own cache).
+pub fn design_images(rt: &mut Runtime<State>) {
+    open_channel(rt, "CDEMODSN");
+    rt.state
+        .set_image_cache(ImageCache::new(std::sync::Arc::new(|| {})));
+    settle_images(rt);
+}
+
+/// Frames, then waits for what they asked for, until a frame asks for nothing new.
+pub fn settle_images(rt: &mut Runtime<State>) {
+    for _ in 0..3 {
+        for _ in 0..40 {
+            rt.frame(0.05);
+        }
+        wait(rt, "images", |s| s.images_settled());
+    }
+}
+
+/// #design scrolled to a message with a file card.
+pub fn design_file_card(rt: &mut Runtime<State>) {
+    design_images(rt);
+    let ts = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .rev()
+        .find(|m| m.files.iter().any(|f| f.preview.is_none()))
+        .expect("a file card")
+        .ts
+        .clone();
+    rt.update(|_, tx| tx.scroll_into_view(ts));
+    settle_images(rt);
+}
+
+/// #design scrolled to a message with a custom emoji in its text.
+pub fn design_emoji(rt: &mut Runtime<State>) {
+    design_images(rt);
+    let ts = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .rev()
+        .find(|m| {
+            m.spans
+                .iter()
+                .any(|s| matches!(s, slack_core::Span::Emoji(e) if e.custom.is_some()))
+        })
+        .expect("a message with a custom emoji")
+        .ts
+        .clone();
+    rt.update(|_, tx| tx.scroll_into_view(ts));
+    settle_images(rt);
+}
+
+/// #design scrolled to a message with a custom emoji reaction.
+pub fn design_emoji_reaction(rt: &mut Runtime<State>) {
+    design_images(rt);
+    let ts = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .rev()
+        .find(|m| m.reactions.iter().any(|r| r.emoji.custom.is_some()))
+        .expect("a custom emoji reaction")
+        .ts
+        .clone();
+    rt.update(|_, tx| tx.scroll_into_view(ts));
+    settle_images(rt);
+}
+
+/// The same card with a downloads folder and the file already downloaded: the dimmed button.
+pub fn design_file_card_disabled(rt: &mut Runtime<State>) {
+    design_file_card(rt);
+    let ids: Vec<String> = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .flat_map(|m| m.files.iter())
+        .filter(|f| f.preview.is_none())
+        .map(|f| f.id.clone())
+        .collect();
+    rt.state.edit_view(|v| {
+        v.can_download = true;
+        for id in ids {
+            v.downloads.insert(id, slack_core::DownloadState::Done);
+        }
+    });
+}
+
+pub fn cmd(rt: &mut Runtime<State>, c: char) {
+    rt.key(KeyEvent {
+        key: Key::Command(c),
+        mods: Mods::CMD,
+    });
+    rt.frame(1.0 / 60.0);
+}
+
+/// Cmd+K with "e" typed: matches highlighted, the first row selected.
+pub fn switcher_query(rt: &mut Runtime<State>) {
+    cmd(rt, 'k');
+    type_text(rt, "en");
+}
+
+/// Cmd+K, nothing typed: the recents (or the sidebar order).
+pub fn switcher_recents(rt: &mut Runtime<State>) {
+    open_channel(rt, "CDEMOENG");
+    cmd(rt, 'k');
+}
+
+/// 125 % zoom, eight recents: the modal must fit the window.
+pub fn switcher_zoom_recents(rt: &mut Runtime<State>) {
+    cmd(rt, '=');
+    cmd(rt, '=');
+    switcher_recents(rt);
+}
+
+/// Picks a preset in Preferences and closes it.
+pub fn theme(rt: &mut Runtime<State>, id: &str) {
+    cmd(rt, ',');
+    rt.click(&format!("theme-{id}"));
+    rt.frame(1.0 / 60.0);
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::NONE,
+    });
+    rt.frame(1.0 / 60.0);
+}
+
+/// A custom colour typed into the field, Preferences left open.
+pub fn prefs_custom(rt: &mut Runtime<State>) {
+    cmd(rt, ',');
+    rt.click("prefs-hex");
+    type_text(rt, "#2eb67d");
+}
+
+/// A custom colour typed into the field, Preferences closed.
+pub fn custom_theme(rt: &mut Runtime<State>, hex: &str) {
+    cmd(rt, ',');
+    rt.click("prefs-hex");
+    type_text(rt, hex);
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::NONE,
+    });
+    rt.frame(1.0 / 60.0);
+}
+
+/// Cmd = twice: 125 %.
+pub fn zoom_125(rt: &mut Runtime<State>) {
+    cmd(rt, '=');
+    cmd(rt, '=');
+}
+
+/// A few simulated events: a new message in the open channel, others turn unread.
+pub fn live_event(rt: &mut Runtime<State>) {
+    let n = rt.state.view_state().messages.len();
+    for _ in 0..6 {
+        rt.state.demo_tick();
+    }
+    wait(rt, "live events", |s| s.view_state().messages.len() > n);
+}
+
+/// The demo menu at a point, its submenu open (opened by keys: Down, Down, Right).
+pub fn menu_submenu(rt: &mut Runtime<State>) {
+    // The host wires the app's key handler; the scene runtime does not by default.
+    rt.on_key = Some(ui::on_key);
+    rt.state.open_demo_menu((520.0, 260.0));
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    for key in [Key::Down, Key::Down, Key::Right] {
+        rt.key(KeyEvent {
+            key,
+            mods: Mods::NONE,
+        });
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+/// The form modal with text typed, its toggle on and an error under the field.
+pub fn form_modal_error(rt: &mut Runtime<State>) {
+    rt.update(|s, tx| s.open_demo_form(true, tx));
+    rt.frame(1.0 / 60.0);
+    type_text(rt, "general");
+    rt.state
+        .demo_form_error("A channel with that name already exists.");
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.click("form-toggle");
+}
+
+/// The link dialog over a selection, its address typed.
+pub fn link_dialog(rt: &mut Runtime<State>) {
+    type_text(rt, "See the release notes for details");
+    cmd(rt, 'a');
+    rt.key(KeyEvent {
+        key: Key::Command('u'),
+        mods: Mods {
+            shift: true,
+            ..Mods::CMD
+        },
+    });
+    rt.frame(1.0 / 60.0);
+    type_text(rt, "https://example.com/release-notes");
+}
+
+/// A toast with an Undo.
+pub fn toast_undo(rt: &mut Runtime<State>) {
+    rt.state.edit_view(|v| {
+        v.toast = Some(slack_core::Toast {
+            text: "Moved #general to Later".into(),
+            undo: Some(slack_core::Command::Refresh),
+            label: "Undo".into(),
+            seq: 1,
+        })
+    });
+}
+
+/// The demo sidebar once Slack's sections are in: Starred, Projects, Channels, Direct messages.
+pub fn sections_ready(rt: &mut Runtime<State>) {
+    wait(rt, "the sections", |s| s.view_state().sections_editable);
+}
+
+pub fn sidebar_sections(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+}
+
+/// Projects collapsed: its read row hides, the unread ones stay.
+pub fn sidebar_collapsed(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    rt.click("section-header-LDEMOPROJ");
+    wait(rt, "the collapse", |s| {
+        s.view_state().sections.iter().any(|x| x.collapsed)
+    });
+}
+
+pub fn right_click(rt: &mut Runtime<State>, key: &str) {
+    let (x, y) = center(rt, key);
+    rt.pointer_move(x, y);
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    rt.frame(1.0 / 60.0);
+}
+
+pub fn hover_key(rt: &mut Runtime<State>, key: &str) {
+    let (x, y) = center(rt, key);
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+}
+
+/// The row menu of a read channel, its Move to submenu open.
+pub fn sidebar_row_menu(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    right_click(rt, "CDEMOANN");
+    hover_key(rt, "row-menu-move");
+}
+
+/// The header menu of Channels, its Sort submenu open.
+pub fn sidebar_header_menu(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    right_click(rt, "section-header-LDEMOCHAN");
+    hover_key(rt, "section-menu-sort");
+}
+
+pub fn create_section_modal(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    right_click(rt, "section-header-LDEMOCHAN");
+    rt.click("section-menu-new");
+    rt.frame(1.0 / 60.0);
+    type_text(rt, "Reading list");
+}
+
+/// Cmd+Shift+A or T, then the view's data.
+pub fn open_view(rt: &mut Runtime<State>, key: char, ready: impl Fn(&State) -> bool) {
+    rt.key(KeyEvent {
+        key: Key::Command(key),
+        mods: Mods {
+            shift: true,
+            ..Mods::CMD
+        },
+    });
+    rt.frame(1.0 / 60.0);
+    wait(rt, "the view", ready);
+}
+
+pub fn unreads_ready(s: &State) -> bool {
+    s.view_state().view.as_ref().is_some_and(|d| {
+        d.unreads().len() > 1
+            && d.unreads()
+                .iter()
+                .all(|g| g.state == slack_core::ViewStatus::Ready)
+    })
+}
+
+pub fn view_unreads(rt: &mut Runtime<State>) {
+    open_view(rt, 'a', unreads_ready);
+}
+
+/// Mark all as read: "You're all caught up", with the toast and its Undo.
+pub fn view_unreads_empty(rt: &mut Runtime<State>) {
+    open_view(rt, 'a', unreads_ready);
+    rt.click("unreads-mark-all");
+    wait(rt, "all read", |s| {
+        s.view_state()
+            .view
+            .as_ref()
+            .is_some_and(|d| d.unreads().is_empty())
+            && s.view_state().toast.is_some()
+    });
+}
+
+pub fn threads_ready(s: &State) -> bool {
+    s.view_state().view.as_ref().is_some_and(|d| {
+        d.threads().is_some_and(|t| !t.items.is_empty()) && d.state == slack_core::ViewStatus::Ready
+    })
+}
+
+pub fn view_threads(rt: &mut Runtime<State>) {
+    open_view(rt, 't', threads_ready);
+}
+
+/// Threads before its first page: the placeholder rows.
+pub fn view_loading(rt: &mut Runtime<State>) {
+    open_view(rt, 't', threads_ready);
+    rt.state.edit_view(|v| {
+        v.view = Some(std::sync::Arc::new(slack_core::ViewData {
+            kind: slack_core::ViewKind::Threads,
+            state: slack_core::ViewStatus::Loading,
+            body: slack_core::ViewBody::Threads(slack_core::ThreadList::default()),
+        }));
+    });
+}
+
+/// The DMs list in the sidebar column, the conversation beside it (D21).
+pub fn view_dms(rt: &mut Runtime<State>) {
+    open_view(rt, 'k', |s| {
+        s.view_state()
+            .side
+            .as_ref()
+            .is_some_and(|d| !d.dms().is_empty())
+    });
+}
+
+/// The DMs list with a DM picked: its row selected, the DM in the pane.
+pub fn view_dms_picked(rt: &mut Runtime<State>) {
+    view_dms(rt);
+    let id = rt.state.view_state().side.as_ref().unwrap().dms()[2]
+        .id
+        .clone();
+    rt.click(&format!("dm-row-{id}"));
+    wait(rt, "the DM", move |s| {
+        s.view_state().selected.as_deref() == Some(id.as_str())
+    });
+}
+
+/// The DMs list beside a conversation with its thread pane open.
+pub fn side_dms_with_thread(rt: &mut Runtime<State>) {
+    thread_open(rt);
+    view_dms(rt);
+}
+
+pub fn activity_ready(s: &State) -> bool {
+    s.view_state().side.as_ref().is_some_and(|d| {
+        d.activity().is_some_and(|a| !a.items.is_empty())
+            && d.state == slack_core::ViewStatus::Ready
+    })
+}
+
+pub fn view_activity(rt: &mut Runtime<State>) {
+    open_view(rt, 'm', activity_ready);
+}
+
+pub fn view_activity_mentions(rt: &mut Runtime<State>) {
+    open_view(rt, 'm', activity_ready);
+    rt.click("activity-tab-mentions");
+    wait(rt, "mentions", |s| {
+        activity_ready(s)
+            && s.view_state().side.as_ref().map(|d| d.kind)
+                == Some(slack_core::ViewKind::Activity(
+                    slack_core::ActivityFilter::Mentions,
+                ))
+    });
+}
+
+/// The rail's Activity count, on the conversation.
+pub fn rail_activity_badge(rt: &mut Runtime<State>) {
+    wait(rt, "the count", |s| s.view_state().activity_unread > 0);
+}
+
+/// The Later list in the sidebar column, the conversation beside it (D7, D21).
+pub fn side_later(rt: &mut Runtime<State>) {
+    rt.click("rail-tile-Later");
+    wait(rt, "later", |s| {
+        s.view_state().side.as_ref().is_some_and(|d| {
+            d.later().is_some_and(|l| l.len() > 1) && d.state == slack_core::ViewStatus::Ready
+        })
+    });
+}
+
+/// More menu: Ctrl+0 or a press on the rail item.
+pub fn rail_more_menu(rt: &mut Runtime<State>) {
+    rt.key(KeyEvent {
+        key: Key::Text("0".into()),
+        mods: Mods {
+            ctrl: true,
+            ..Mods::NONE
+        },
+    });
+    rt.frame(1.0 / 60.0);
+}
+
+/// Files from the rail, downloads allowed.
+pub fn view_files(rt: &mut Runtime<State>) {
+    rt.click("rail-tile-Files");
+    wait(rt, "files", |s| {
+        s.view_state().view.as_ref().is_some_and(|d| {
+            d.files().is_some_and(|f| f.len() > 1) && d.state == slack_core::ViewStatus::Ready
+        })
+    });
+    rt.state.edit_view(|v| v.can_download = true);
+    rt.invalidate();
+}
+
+/// Two saved messages: Slack's "Saved for later" line, the bookmark filled on the hovered one.
+pub fn message_saved(rt: &mut Runtime<State>) {
+    let mut ts = String::new();
+    rt.state.edit_view(|v| {
+        let n = v.messages.len();
+        for m in &mut v.messages[n - 3..n - 1] {
+            std::sync::Arc::make_mut(m).saved = true;
+        }
+        ts = v.messages[n - 2].ts.clone();
+    });
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+    hover_row(rt, &ts);
+}
+
+/// The M key's menu on the focused message.
+pub fn remind_menu(rt: &mut Runtime<State>) {
+    rt.on_key = Some(ui::on_key);
+    for k in ["Up", "m"] {
+        rt.key(KeyEvent {
+            key: if k == "Up" {
+                Key::Up
+            } else {
+                Key::Text(k.into())
+            },
+            mods: Mods::NONE,
+        });
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+/// The message More menu with its Remind me submenu open beside it.
+pub fn remind_menu_more(rt: &mut Runtime<State>) {
+    more_menu(rt);
+    rt.frame(1.0 / 60.0);
+    hover_key(rt, "menu-remind");
+}

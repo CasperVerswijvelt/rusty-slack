@@ -87,3 +87,75 @@ fn only_app_depends_on_rune() {
     }
     assert!(app_seen, "rusty-slack not found in the workspace");
 }
+
+/// Test files over this many lines are split by topic, with shared code in a `<name>_support/`
+/// module.
+const MAX_TEST_LINES: usize = 800;
+
+/// Test files still over the limit, relative to `crates/`. The list only shrinks: a file that
+/// drops to the limit or below must come off it.
+const LONG_TEST_FILES: &[&str] = &[
+    "core/tests/activity.rs",
+    "core/tests/content.rs",
+    "core/tests/core.rs",
+    "core/tests/later.rs",
+    "core/tests/read_state.rs",
+    "core/tests/section_writes.rs",
+    "core/tests/uploads.rs",
+    "core/tests/views.rs",
+    "slack-api/tests/client.rs",
+    "slack-api/tests/gateway.rs",
+    "store/tests/store.rs",
+];
+
+fn test_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            test_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn test_files_stay_under_the_line_limit() {
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut files = Vec::new();
+    for krate in std::fs::read_dir(&crates).unwrap() {
+        let tests = krate.unwrap().path().join("tests");
+        if tests.is_dir() {
+            test_files(&tests, &mut files);
+        }
+    }
+    let mut problems = Vec::new();
+    let mut seen_long = Vec::new();
+    for file in files {
+        let rel = file
+            .strip_prefix(&crates)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let lines = std::fs::read_to_string(&file).unwrap().lines().count();
+        let allowed = LONG_TEST_FILES.contains(&rel.as_str());
+        if lines > MAX_TEST_LINES && !allowed {
+            problems.push(format!(
+                "{rel} has {lines} lines (limit {MAX_TEST_LINES}): split it by topic"
+            ));
+        } else if lines <= MAX_TEST_LINES && allowed {
+            problems.push(format!(
+                "{rel} has {lines} lines: remove it from LONG_TEST_FILES"
+            ));
+        }
+        if allowed {
+            seen_long.push(rel);
+        }
+    }
+    for listed in LONG_TEST_FILES {
+        if !seen_long.iter().any(|s| s == listed) {
+            problems.push(format!("{listed} is in LONG_TEST_FILES but does not exist"));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}

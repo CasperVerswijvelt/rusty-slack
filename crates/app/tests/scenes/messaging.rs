@@ -1,0 +1,444 @@
+//! Scenes of the message pane: composer, hover and menus, search, jumps, reactions and emoji.
+
+use super::*;
+
+pub fn type_text(rt: &mut Runtime<State>, s: &str) {
+    rt.key(KeyEvent {
+        key: Key::Text(s.into()),
+        mods: Mods::NONE,
+    });
+    rt.frame(1.0 / 60.0);
+}
+
+pub fn newline(rt: &mut Runtime<State>) {
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::SHIFT,
+    });
+    rt.frame(1.0 / 60.0);
+}
+
+pub fn composer_text(rt: &mut Runtime<State>) {
+    type_text(rt, "Thanks, I will take a look this afternoon.");
+    newline(rt);
+    type_text(rt, "Can you share the build log too?");
+    newline(rt);
+    type_text(rt, "It helps to see the full output.");
+}
+
+/// The rich composer: bold, italic, code and a link, a list and a quote, the caret in bold text
+/// of the quote so the Bold and Quote strip buttons are active.
+pub fn composer_rich(rt: &mut Runtime<State>) {
+    let text = |t: &str, style: Style| Inline::Text {
+        text: t.into(),
+        style,
+    };
+    let on = |f: fn(&mut Style)| {
+        let mut s = Style::default();
+        f(&mut s);
+        s
+    };
+    let plain = Style::default;
+    let doc = Doc {
+        blocks: vec![
+            DocBlock::Paragraph(vec![
+                text("Release notes: ", plain()),
+                text("bold", on(|s| s.bold = true)),
+                text(", ", plain()),
+                text("italic", on(|s| s.italic = true)),
+                text(", ", plain()),
+                text("code", on(|s| s.code = true)),
+                text(" and ", plain()),
+                Inline::Link {
+                    url: "https://example.com/notes".into(),
+                    text: Some("a link".into()),
+                    style: plain(),
+                },
+                text(" cc ", plain()),
+                Inline::User("UDEMO1".into()),
+            ]),
+            DocBlock::List {
+                ordered: false,
+                indent: 0,
+                offset: 0,
+                border: false,
+                items: vec![
+                    vec![text("first change", plain())],
+                    vec![text("second change", plain())],
+                ],
+            },
+            DocBlock::Quote(vec![
+                text("quoted: ", plain()),
+                text("thanks all", on(|s| s.bold = true)),
+            ]),
+            DocBlock::code("cargo build --release"),
+        ],
+    };
+    rt.state.set_composer_doc(&doc);
+}
+
+pub fn failed_send(rt: &mut Runtime<State>) {
+    rt.state.edit_view(|v| {
+        let m = std::sync::Arc::make_mut(v.messages.last_mut().expect("a message"));
+        m.is_own = true;
+        m.send_state = SendState::Failed;
+        m.local_id = Some(7);
+    });
+    // A pending row above it, dimmed.
+    rt.state.edit_view(|v| {
+        let n = v.messages.len();
+        let m = std::sync::Arc::make_mut(&mut v.messages[n - 2]);
+        m.is_own = true;
+        m.send_state = SendState::Pending;
+        m.local_id = Some(6);
+    });
+}
+
+/// Makes the last message yours; returns its ts.
+pub fn own_last(rt: &mut Runtime<State>) -> String {
+    let mut ts = String::new();
+    rt.state.edit_view(|v| {
+        let m = std::sync::Arc::make_mut(v.messages.last_mut().expect("a message"));
+        m.is_own = true;
+        m.edit_text =
+            Some("Shipping the fix this afternoon, I will post the build when it is green.".into());
+        ts = m.ts.clone();
+        v.last_own_ts = Some(ts.clone());
+    });
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+    ts
+}
+
+pub fn center(rt: &Runtime<State>, key: &str) -> (f32, f32) {
+    let r = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("{key} not shown"))
+        .rect;
+    (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
+}
+
+pub fn hover_row(rt: &mut Runtime<State>, ts: &str) {
+    let (x, y) = center(rt, ts);
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+}
+
+pub fn hover_toolbar(rt: &mut Runtime<State>) {
+    let ts = own_last(rt);
+    hover_row(rt, &ts);
+}
+
+pub fn more_menu(rt: &mut Runtime<State>) {
+    let ts = own_last(rt);
+    hover_row(rt, &ts);
+    rt.click(&format!("more-{ts}"));
+}
+
+pub fn inline_edit(rt: &mut Runtime<State>) {
+    own_last(rt);
+    rt.key(KeyEvent {
+        key: Key::Up,
+        mods: Mods::CMD,
+    });
+    rt.frame(1.0 / 60.0);
+}
+
+pub fn delete_confirm(rt: &mut Runtime<State>) {
+    let ts = own_last(rt);
+    hover_row(rt, &ts);
+    rt.click(&format!("more-{ts}"));
+    rt.click("menu-delete");
+}
+
+/// The active workspace tile's menu.
+pub fn workspace_menu(rt: &mut Runtime<State>) {
+    rt.click("workspace-tile-TDEMO");
+}
+
+/// The sign-out confirm, open over the whole window.
+pub fn sign_out_confirm(rt: &mut Runtime<State>) {
+    workspace_menu(rt);
+    for _ in 0..30 {
+        rt.frame(0.05);
+    }
+    rt.click("workspace-menu-signout");
+    for _ in 0..30 {
+        rt.frame(0.05);
+    }
+}
+
+/// Two initial tiles (the active ring on one) and the other workspace with an unread channel and
+/// no mention: the ringed white dot.
+pub fn rail_unread(rt: &mut Runtime<State>) {
+    rt.update(|s, _| s.add_second_demo());
+    wait(rt, "the second workspace", |s| {
+        s.view_in("TDEMO2").is_some_and(|v| !v.sections.is_empty())
+    });
+    rt.update(|s, _| {
+        for team in ["TDEMO", "TDEMO2"] {
+            s.edit_view_in(team, |v| {
+                v.workspace_icon = None;
+                if v.team_id == "TDEMO2" {
+                    for row in v.sections.iter_mut().flat_map(|s| &mut s.rows) {
+                        row.mentions = 0;
+                        row.unread = true;
+                    }
+                }
+            });
+        }
+    });
+}
+
+/// Someone typing under the composer (the demo only types while live).
+pub fn presence_typing(rt: &mut Runtime<State>) {
+    wait(rt, "presence", |s| {
+        let rows = || s.view_state().sections.iter().flat_map(|s| &s.rows);
+        rows().any(|r| r.presence == Some(slack_core::Presence::Away)) && rows().any(|r| r.muted)
+    });
+    let channel = rt.state.view_state().selected.clone().expect("a channel");
+    rt.state.edit_view(|v| {
+        v.typing = vec![slack_core::TypingEntry {
+            channel,
+            thread_ts: None,
+            user: "UDEMO1".into(),
+            name: "Ada Lovelace".into(),
+        }];
+    });
+    rt.invalidate();
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
+}
+
+/// Cmd+G, a word half typed: the dropdown lists the modifiers it starts and the people and
+/// channels it matches.
+pub fn search_hints(rt: &mut Runtime<State>) {
+    cmd(rt, 'g');
+    type_text(rt, "fr");
+}
+
+/// Cmd+G, `gr` typed: the dropdown lists the demo people it matches, with their avatars.
+pub fn search_hints_people(rt: &mut Runtime<State>) {
+    cmd(rt, 'g');
+    type_text(rt, "gr");
+}
+
+/// Cmd+G, nothing typed: the dropdown lists the modifiers.
+pub fn search_hints_empty(rt: &mut Runtime<State>) {
+    cmd(rt, 'g');
+}
+
+/// Cmd+G, `query` typed and run, the first page shown.
+pub fn search_for(rt: &mut Runtime<State>, query: &str) {
+    cmd(rt, 'g');
+    type_text(rt, query);
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::NONE,
+    });
+    rt.frame(1.0 / 60.0);
+    wait(rt, "search results", |s| {
+        s.view_state()
+            .search
+            .as_ref()
+            .is_some_and(|v| v.status == slack_core::SearchStatus::Done)
+    });
+}
+
+/// A result row under the pointer.
+pub fn search_result_hover(rt: &mut Runtime<State>) {
+    search_for(rt, "deploy");
+    let key = result_keys(rt).remove(1);
+    hover_row(rt, &key);
+}
+
+/// The keys (`<channel>-<ts>`) of the results, newest first.
+pub fn result_keys(rt: &Runtime<State>) -> Vec<String> {
+    rt.state
+        .view_state()
+        .search
+        .as_ref()
+        .map(|v| {
+            v.rows
+                .iter()
+                .map(|r| format!("{}-{}", r.channel_id, r.ts))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Scrolls the results until the row `key` shows whole, then clicks it.
+pub fn click_result(rt: &mut Runtime<State>, key: &str) {
+    for _ in 0..200 {
+        let whole = rt
+            .elements()
+            .into_iter()
+            .any(|e| e.key.as_deref() == Some(key) && (e.visible[3] - e.rect[3]).abs() < 0.5);
+        if whole {
+            break;
+        }
+        rt.wheel(600.0, 400.0, -200.0);
+        rt.frame(1.0 / 60.0);
+    }
+    rt.click(key);
+    rt.frame(1.0 / 60.0);
+}
+
+/// Seconds after the jump the held scenes are shot: the tint is whole (the hold starts when the
+/// entrance is over).
+const HELD_AT: f64 = 0.6;
+
+/// A search result of an old message clicked: its channel opens on a window around it, the row in
+/// the middle with its tint (still holding).
+pub fn jump_channel(rt: &mut Runtime<State>) {
+    search_for(rt, "the");
+    let key = result_keys(rt).pop().unwrap();
+    click_result(rt, &key);
+    wait(rt, "the window", |s| {
+        let v = s.view_state();
+        v.search.is_none() && v.highlight.is_some() && v.messages.len() > 10
+    });
+    for _ in 0..(HELD_AT * 60.0) as usize {
+        step(rt, 1.0 / 60.0);
+    }
+    // The measured error of the centring, for the report of a scene run (`--nocapture`).
+    let find = |f: &dyn Fn(&rune::ElementInfo) -> bool| rt.elements().into_iter().find(|e| f(e));
+    let list = find(&|e| e.key.as_deref() == Some("message-list"));
+    let tint = find(&|e| e.key.as_deref() == Some("flash"));
+    if let (Some(list), Some(tint)) = (list, tint) {
+        let mid = |r: [f32; 4]| r[1] + r[3] / 2.0;
+        eprintln!(
+            "jump-channel: tint centre {:.1} px, list centre {:.1} px",
+            mid(tint.rect),
+            mid(list.visible)
+        );
+    }
+}
+
+/// A result with a mention clicked: the chip on the tinted row keeps a fill that shows.
+pub fn jump_mention(rt: &mut Runtime<State>) {
+    search_for(rt, "nice one");
+    let key = result_keys(rt).remove(0);
+    click_result(rt, &key);
+    wait(rt, "the window", |s| {
+        let v = s.view_state();
+        v.search.is_none() && v.highlight.is_some() && v.messages.len() > 10
+    });
+    for _ in 0..(HELD_AT * 60.0) as usize {
+        step(rt, 1.0 / 60.0);
+    }
+}
+
+/// A reply found by search clicked: the thread opens beside the channel, the reply tinted.
+pub fn jump_thread(rt: &mut Runtime<State>) {
+    search_for(rt, "is:thread");
+    let key = result_keys(rt).remove(0);
+    click_result(rt, &key);
+    wait(rt, "the thread", |s| {
+        let v = s.view_state();
+        v.thread.as_ref().is_some_and(|t| !t.rows.is_empty()) && v.thread_highlight.is_some()
+    });
+    for _ in 0..(HELD_AT * 60.0) as usize {
+        step(rt, 1.0 / 60.0);
+    }
+}
+
+/// A search that failed (the demo cannot fail one).
+pub fn search_error(rt: &mut Runtime<State>) {
+    search_for(rt, "zzzqqqxxx");
+    rt.state.edit_view(|v| {
+        let s = v.search.as_mut().expect("a search");
+        s.status = slack_core::SearchStatus::Error("Couldn't search. Try again.".into());
+        s.page = 0;
+    });
+}
+
+/// Reactions on the last two messages: yours, someone else's and a custom emoji.
+pub fn reactions(rt: &mut Runtime<State>) {
+    let reaction = |name: &str, unicode: Option<&str>, count, mine| slack_core::ReactionRow {
+        emoji: slack_core::EmojiRef {
+            name: name.into(),
+            unicode: unicode.map(Into::into),
+            custom: None,
+        },
+        count,
+        mine,
+    };
+    rt.state.edit_view(|v| {
+        let n = v.messages.len();
+        std::sync::Arc::make_mut(&mut v.messages[n - 1]).reactions = vec![
+            reaction("+1", Some("\u{1f44d}"), 3, true),
+            reaction("tada", Some("\u{1f389}"), 12, false),
+            reaction("party_parrot", None, 1, false),
+        ];
+        std::sync::Arc::make_mut(&mut v.messages[n - 2]).reactions =
+            vec![reaction("eyes", Some("\u{1f440}"), 1, false)];
+    });
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+}
+
+/// The picker from the hover toolbar, with "smi" typed.
+pub fn emoji_picker(rt: &mut Runtime<State>) {
+    let ts = own_last(rt);
+    hover_row(rt, &ts);
+    rt.click(&format!("react-{ts}"));
+    type_text(rt, "smi");
+}
+
+/// The picker from the composer's emoji button, nothing typed: the custom images decoded, one
+/// of them hovered for the footer.
+pub fn emoji_picker_composer(rt: &mut Runtime<State>) {
+    rt.click("composer-emoji");
+    rt.state
+        .set_image_cache(ImageCache::new(std::sync::Arc::new(|| {})));
+    settle_images(rt);
+    let r = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("emoji-demo-ship"))
+        .expect("a custom emoji cell")
+        .rect;
+    rt.pointer_move(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    settle_images(rt);
+}
+
+/// The composer's picker on its fifth tab, the first emoji of that section hovered.
+pub fn emoji_picker_scrolled(rt: &mut Runtime<State>) {
+    rt.click("composer-emoji");
+    rt.click("emoji-tab-4");
+    for _ in 0..10 {
+        rt.frame(0.05);
+    }
+    let els = rt.elements();
+    let grid_y = els
+        .iter()
+        .find(|e| e.key.as_deref() == Some("emoji-grid"))
+        .unwrap()
+        .rect[1];
+    let cell = els
+        .iter()
+        .filter(|e| {
+            e.key.as_deref().is_some_and(|k| {
+                k.starts_with("emoji-")
+                    && !["row", "section", "tab", "grid", "foot", "pick"]
+                        .iter()
+                        .any(|x| k[6..].starts_with(x))
+            }) && e.rect[1] > grid_y
+        })
+        .min_by(|a, b| {
+            (a.rect[1], a.rect[0])
+                .partial_cmp(&(b.rect[1], b.rect[0]))
+                .unwrap()
+        })
+        .expect("a cell in the section");
+    rt.pointer_move(
+        cell.rect[0] + cell.rect[2] / 2.0,
+        cell.rect[1] + cell.rect[3] / 2.0,
+    );
+    rt.frame(1.0 / 60.0);
+}

@@ -101,7 +101,7 @@ Wave 1 in parallel: T1 (WC), T4 (W). Then W runs T3a, T3b, T2, T6, T7, T9a, T9b;
 - [ ] M1 (W) Merge `p9-core` into `phase-9` (no fast-forward needed; resolve conflicts, fast gate). Model: sonnet.
 
 - [x] T10a (W, after M1) #58 split `crates/core/tests/sync.rs` (4877 lines) into topic files under 800 lines, shared helpers in a `common` module. No test changed or lost (count before and after). Model: sonnet.
-- [ ] T10b (W) #58 split `crates/core/tests/realtime.rs` and `crates/app/tests/scenes.rs` the same way; add a rule test failing on a test file over 800 lines with an explicit allowlist of the other eight (`core.rs`, `views.rs`, `read_state.rs`, `section_writes.rs`, `activity.rs`, `uploads.rs`, `later.rs`, `content.rs`), file one issue for those, close #58. Model: sonnet.
+- [x] T10b (W) #58 split `crates/core/tests/realtime.rs` and `crates/app/tests/scenes.rs` the same way; add a rule test failing on a test file over 800 lines with an explicit allowlist of the other eight (`core.rs`, `views.rs`, `read_state.rs`, `section_writes.rs`, `activity.rs`, `uploads.rs`, `later.rs`, `content.rs`), file one issue for those, close #58. Model: sonnet.
 
 - [ ] Review (my-review over `main..phase-9`), fix waves.
 - [ ] L Landing (last implementer): rebase on main, `scripts/gate full`, README update (packaging: install from the DMG, Gatekeeper note, Phases 0 to 9), delete this plan, label the live-only issues, fast-forward main, push main.
