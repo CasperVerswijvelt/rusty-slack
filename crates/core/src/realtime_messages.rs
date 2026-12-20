@@ -120,7 +120,8 @@ fn on_ephemeral<S>(ctx: &Ctx<S>, channel: &str, message: slack_api::Message) -> 
         .or(who)
         .unwrap_or_else(|| crate::slash::SLACKBOT.into());
     let thread = message.thread_ts.filter(|t| *t != message.ts);
-    m.slash.add_row(channel, thread, message.text, from, false);
+    m.slash
+        .add_row(channel, thread, message.text, from, Some(message.ts), false);
     true
 }
 

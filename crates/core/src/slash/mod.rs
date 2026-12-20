@@ -184,6 +184,10 @@ pub struct EphemeralRow {
     pub spans: Vec<crate::Span>,
     /// Who says it: "Slackbot", or the app or person.
     pub from: String,
+    /// Slack ts of the reply (its own, or the time we made the row).
+    pub ts: String,
+    /// `ts` as the clock of message rows (filled when the view is built).
+    pub time_label: String,
     /// A command's own reply or error: the next command in the conversation removes it. An
     /// app's ephemeral stays until dismissed.
     pub feedback: bool,
@@ -210,6 +214,7 @@ impl State {
         thread: Option<String>,
         text: String,
         from: String,
+        ts: Option<String>,
         feedback: bool,
     ) {
         self.next_id += 1;
@@ -220,6 +225,8 @@ impl State {
             text,
             spans: Vec::new(),
             from,
+            ts: ts.unwrap_or_else(|| format!("{}.000000", crate::saved::now_secs())),
+            time_label: String::new(),
             feedback,
         });
         let extra = self.rows.len().saturating_sub(MAX_ROWS);

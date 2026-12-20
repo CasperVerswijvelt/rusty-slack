@@ -290,6 +290,6 @@ None block the build: every choice is a default (Casper asked for defaults while
 - T3a (d508264): bench p95 #firehose 1.01 ms, #design 0.37 ms. Known gaps carried: Cmd+Shift+F replaces the whole field (marks and pills lost); Enter in a list or quote adds a line (T3b list keys).
 - T3a critique: majors (dark inline code colour, strip active tint) and pill ids shown instead of names go to one fix wave with the minors (code fill, quote colour, light composer fill, code block, two strip glyphs).
 - T3b critique: major (link dialog 650 wide, z() applied twice) and minors fixed in d0e1203; code block text colour logged as a Rune limit.
-- T5 critique (52c4603), minors for the review fix wave: m1 lock and @ icons not in the 20 glyph box, names 4 px left (autocomplete.rs:490, :496); m2 selected row fill covers the container ring (autocomplete.rs:352, :437-454); m3 emoji :name: may render bold, retake the emoji scene to confirm (autocomplete.rs:395).
+- T5 critique (52c4603), minors for the review fix wave: m1 lock and @ icons not in the 20 glyph box, names 4 px left (autocomplete.rs:490, :496) (fixed in the T7 critique wave); m2 selected row fill covers the container ring (autocomplete.rs:352, :437-454) (fixed in the T7 critique wave); m3 emoji :name: may render bold, retake the emoji scene to confirm (autocomplete.rs:395).
 - Disk: cargo clean of the workspace crates freed 27 GB before T4; do it again whenever free space is under 28 GB.
 

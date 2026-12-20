@@ -252,6 +252,7 @@ fn feedback<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: &Place, text: Strin
         at.thread.clone(),
         text,
         SLACKBOT.into(),
+        None,
         true,
     );
     ctx.publish();

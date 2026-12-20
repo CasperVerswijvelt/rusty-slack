@@ -359,6 +359,11 @@ pub(crate) fn divider_index(msgs: &[MessageRecord], ctx: RowContext) -> Option<u
         .map(|i| from + i)
 }
 
+/// The clock label of a ts, as on message rows.
+pub(crate) fn clock_label(ts: &str, tz: chrono_tz::Tz) -> String {
+    local_time(ts, tz).format("%H:%M").to_string()
+}
+
 /// The local time of a ts.
 fn local_time(ts: &str, tz: chrono_tz::Tz) -> DateTime<chrono_tz::Tz> {
     tz.timestamp_opt(ts_secs(ts), 0)
@@ -402,7 +407,7 @@ pub(crate) fn build_row(
     MessageRow {
         ts: m.ts.clone(),
         author,
-        time_label: local.format("%H:%M").to_string(),
+        time_label: clock_label(&m.ts, tz),
         date_label: crate::search_state::day_label(&local, Some(chrono::Utc::now().year())),
         day_separator: new_day.then(|| local.format("%A, %B %-d, %Y").to_string()),
         show_header: new_day || !same_author,

@@ -350,6 +350,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         .radius(radius)
         .fill(t.pane_bg_raised)
         .border(1.0, t.popup_ring)
+        .padding(1.0)
         .shadow(4.0, 12.0, t.modal_shadow)
         .clip_soft(0.0)
         .child(help_bar(s, t))
@@ -487,13 +488,17 @@ fn lead_icon(s: &State, t: &Theme, r: &AcRow, selected: bool, ink: rune::Color) 
             };
             avatar::with_presence(&format!("ac-{}", r.key), picture, AVATAR, *presence, dot, t)
         }
-        AcIcon::Channel { private: true } => icon(&icons::LOCK, CHANNEL_GLYPH).color(ink),
+        AcIcon::Channel { private: true } => {
+            glyph_box(icon(&icons::LOCK, CHANNEL_GLYPH).color(ink))
+        }
         AcIcon::Channel { private: false } => glyph_box(
             text("#")
                 .font(TextStyle::new(PRIMARY_FONT, 700.0))
                 .color(ink),
         ),
-        AcIcon::Group | AcIcon::Broadcast => icon(&icons::MENTION, CHANNEL_GLYPH).color(ink),
+        AcIcon::Group | AcIcon::Broadcast => {
+            glyph_box(icon(&icons::MENTION, CHANNEL_GLYPH).color(ink))
+        }
         AcIcon::Emoji { unicode, image } => match (unicode, image) {
             (Some(u), _) => glyph_box(
                 text(u.clone())

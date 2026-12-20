@@ -208,6 +208,7 @@ impl Model {
             .into_iter()
             .map(|mut r| {
                 r.spans = crate::parse_mrkdwn(&r.text, &names);
+                r.time_label = crate::view::clock_label(&r.ts, tz);
                 r
             })
             .collect();

@@ -395,6 +395,24 @@ async fn remote_sends_client_token() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn ephemeral_row_has_time_label() {
+    let s = with_apps();
+    *s.command_response.lock().unwrap() = Some("Poll created".into());
+    let r = start(s).await;
+    r.open("C1").await;
+    run(&r, typed("/poll lunch?"));
+    let v = r.until(|v| !v.ephemerals.is_empty()).await;
+    let row = &v.ephemerals[0];
+    let b = row.time_label.as_bytes();
+    assert!(row.ts.contains('.'), "{}", row.ts);
+    assert!(
+        b.len() == 5 && b[2] == b':' && b.iter().filter(|c| c.is_ascii_digit()).count() == 4,
+        "{}",
+        row.time_label
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn remote_reply_shows_ephemeral() {
     let s = with_apps();
     *s.command_response.lock().unwrap() = Some("Poll created".into());

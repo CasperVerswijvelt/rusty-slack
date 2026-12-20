@@ -175,7 +175,8 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
             ),
         );
     }
-    if v.messages.is_empty() && v.status == Status::Ready {
+    let own_reply = v.ephemerals.iter().any(|r| r.thread.is_none());
+    if v.messages.is_empty() && v.status == Status::Ready && !own_reply {
         return (
             "no-messages",
             col().w_full().grow(1.0).center().child(

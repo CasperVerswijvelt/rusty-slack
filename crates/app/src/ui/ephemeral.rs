@@ -36,10 +36,10 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
         .pt(z(6.0))
         .gap(z(4.0))
         .center_y()
-        .child(icon(&icons::EYE, z(13.0)).color(t.text_secondary))
+        .child(icon(&icons::EYE, z(10.4)).color(t.text_secondary))
         .child(
             text("Only visible to you")
-                .font(TextStyle::new(z(13.0), 400.0))
+                .font(TextStyle::new(z(10.4), 400.0))
                 .color(t.text_secondary),
         );
     let avatar = tile(
@@ -69,9 +69,19 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
         .grow(1.0)
         .shrink()
         .child(
-            text(r.from.clone())
-                .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
-                .color(t.text_strong),
+            row()
+                .gap(TIMESTAMP_GAP)
+                .center_y()
+                .child(
+                    text(r.from.clone())
+                        .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
+                        .color(t.text_strong),
+                )
+                .child(
+                    text(r.time_label.clone())
+                        .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
+                        .color(t.text_tertiary),
+                ),
         )
         .children(content(
             s,
