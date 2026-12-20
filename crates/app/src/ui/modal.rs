@@ -282,16 +282,29 @@ pub(super) fn scrim(
         .pt(MODAL_TITLE_TOP)
         .pb(MODAL_FOOTER_PAD_Y)
         .gap(f.gap)
-        .children(children)
-        .modal(true, close);
-    appear_now(
-        col()
-            .key(f.scrim_key)
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .center()
-            .fill(t.scrim)
-            .child(surface),
-    )
+        .children(children);
+    layer(&f.scrim_key, None, t, surface, close)
+}
+
+/// A modal `surface` over a scrim, shown at once, centred or `top` from the top edge. Esc and a
+/// press outside call `close`. For a surface the shared frame does not fit (no padding, fixed
+/// height).
+pub(super) fn layer(
+    key: &str,
+    top: Option<f32>,
+    t: &Theme,
+    surface: El,
+    close: impl Fn(&mut State) + 'static,
+) -> El {
+    let l = col()
+        .key(key.to_string())
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .fill(t.scrim);
+    let l = match top {
+        Some(top) => l.items_center().pt(top),
+        None => l.center(),
+    };
+    appear_now(l.child(surface.modal(true, close)))
 }

@@ -12,9 +12,7 @@ mod settings;
 
 pub(super) use confirm::{Confirm, confirm};
 
-use super::{
-    Pane, State, avatar, clickable::clickable, icons, switcher, switcher::appear_now, theme::*,
-};
+use super::{Pane, State, avatar, clickable::clickable, icons, modal, switcher, theme::*};
 use rune::{El, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
 use slack_core::{Command, DetailsTab, DetailsView, initial};
 
@@ -149,18 +147,10 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         .child(tabs)
         .child(el().w_full().h(1.0).fill(t.divider))
         .child(members::sticky(s, d, t))
-        .child(body)
-        // Esc and a press outside close it.
-        .modal(true, |s: &mut State| s.close_details());
-    let layer = col()
-        .key("details-scrim")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .center()
-        .fill(t.scrim)
-        .child(surface);
-    Some(appear_now(layer))
+        .child(body);
+    Some(modal::layer("details-scrim", None, t, surface, |s| {
+        s.close_details()
+    }))
 }
 
 fn tab_key(tab: DetailsTab) -> &'static str {

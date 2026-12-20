@@ -14,7 +14,6 @@ use super::{
     menu::{Anchor, Item, Menu},
     modal::{self, Kind},
     motion::Motion,
-    switcher::appear_now,
     theme::*,
 };
 use rune::{
@@ -369,18 +368,13 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
                     ),
             );
     }
-    // Esc and a press outside close it.
-    let surface = surface.modal(true, |s: &mut State| s.close_browser());
-    let layer = col()
-        .key("channel-browser-scrim")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .items_center()
-        .pt(TOP)
-        .fill(t.scrim)
-        .child(surface);
-    Some(appear_now(layer))
+    Some(modal::layer(
+        "channel-browser-scrim",
+        Some(TOP),
+        t,
+        surface,
+        |s| s.close_browser(),
+    ))
 }
 
 fn channel_row(i: usize, r: &BrowserRow, selected: bool, t: &Theme) -> El {

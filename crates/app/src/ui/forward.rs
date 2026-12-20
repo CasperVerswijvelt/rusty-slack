@@ -264,35 +264,20 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             t,
             send,
         ));
-    let surface = col()
-        .key("forward-modal")
-        .role("dialog")
-        .label("Forward this message")
-        .w(MODAL_WIDTH)
-        .radius(MODAL_RADIUS)
-        .fill(t.pane_bg)
-        .border(z(0.8), t.popup_ring)
-        .shadow(18.0, 48.0, t.modal_shadow)
-        .px(MODAL_PAD_X)
-        .pt(MODAL_TITLE_TOP)
-        .pb(MODAL_FOOTER_PAD_Y)
-        .gap(z(12.0))
-        .child(title)
-        .child(field)
-        .child(note)
-        .child(preview)
-        .child(footer)
-        // Esc and a press outside cancel.
-        .modal(true, |s: &mut State| s.close_forward());
-    let layer = col()
-        .key("forward-scrim")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .center()
-        .fill(t.scrim)
-        .child(surface);
-    Some(appear_now(layer))
+    Some(modal::scrim(
+        modal::Frame {
+            key: "forward-modal".into(),
+            scrim_key: "forward-scrim".into(),
+            role: "dialog",
+            label: "Forward this message".into(),
+            w: MODAL_WIDTH,
+            gap: z(12.0),
+            shadow: true,
+        },
+        t,
+        [title, field, note, preview, footer],
+        |s| s.close_forward(),
+    ))
 }
 
 /// Esc closes the modal from either field.

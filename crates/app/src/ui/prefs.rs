@@ -4,13 +4,7 @@
 //! Sizes are derived (`slack-ui.md`, "Preferences modal"). It shows at once and fades out over
 //! `Motion::SHORT`, like every modal.
 
-use super::{
-    Pane, State,
-    clickable::clickable,
-    icons,
-    switcher::{appear_now, fade_through},
-    theme::*,
-};
+use super::{Pane, State, clickable::clickable, icons, modal, switcher::fade_through, theme::*};
 use rune::{
     Color, El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row,
     spacer, text, text_input,
@@ -210,18 +204,10 @@ pub(super) fn modal(s: &State, t: &Theme, dark: bool) -> Option<El> {
         .shadow(18.0, 48.0, t.modal_shadow)
         .child(header)
         .child(el().w_full().h(1.0).fill(t.divider))
-        .child(row().w_full().grow(1.0).min_h(0.0).child(nav).child(body))
-        // Esc and a press outside close it.
-        .modal(true, |s: &mut State| s.close_prefs());
-    let layer = col()
-        .key("prefs-scrim")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .center()
-        .fill(t.scrim)
-        .child(surface);
-    Some(appear_now(layer))
+        .child(row().w_full().grow(1.0).min_h(0.0).child(nav).child(body));
+    Some(modal::layer("prefs-scrim", None, t, surface, |s| {
+        s.close_prefs()
+    }))
 }
 
 /// One row of the left nav; the open section is filled.
