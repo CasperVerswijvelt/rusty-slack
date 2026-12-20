@@ -206,6 +206,13 @@ fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
         .pl(GUTTER)
         .child(icon(chevron, VIEW_GROUP_GLYPH).color(t.text_secondary))
         .child(conversation_name(s, g.kind, &g.title, g.avatar.as_ref(), t));
+    if g.more {
+        left = left.child(
+            text("Showing the first 20 unread")
+                .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                .color(t.text_secondary),
+        );
+    }
     if g.mentions > 0 {
         left = left.child(count_pill(
             format!("unread-count-{}", g.channel),

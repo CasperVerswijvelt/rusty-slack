@@ -375,6 +375,7 @@ async fn schedule_success_signals_composer_clear() {
 }
 
 #[tokio::test(start_paused = true)]
+#[ignore = "scheduling is off (#70)"]
 async fn reschedule_schedules_before_deleting() {
     let s = Shared::plain();
     *s.scheduled.lock().unwrap() = vec![scheduled("Qold", "C1", 7200, "later")];
@@ -421,6 +422,7 @@ async fn reschedule_schedules_before_deleting() {
 }
 
 #[tokio::test(start_paused = true)]
+#[ignore = "scheduling is off (#70)"]
 async fn send_now_posts_before_deleting() {
     let s = Shared::plain();
     *s.scheduled.lock().unwrap() = vec![scheduled("Qa", "C1", 7200, "fish &amp; chips <@U1>")];
@@ -469,6 +471,7 @@ async fn send_now_posts_before_deleting() {
 }
 
 #[tokio::test(start_paused = true)]
+#[ignore = "scheduling is off (#70)"]
 async fn scheduled_list_pages_and_counts_per_channel() {
     let s = Shared::plain();
     *s.scheduled.lock().unwrap() = vec![
@@ -531,6 +534,7 @@ async fn scheduled_list_pages_and_counts_per_channel() {
 }
 
 #[tokio::test(start_paused = true)]
+#[ignore = "scheduling is off (#70)"]
 async fn scheduled_top_item_only_with_count() {
     let r = start(Shared::plain()).await;
     let v = r.core.view();
@@ -555,6 +559,7 @@ async fn scheduled_top_item_only_with_count() {
 }
 
 #[tokio::test(start_paused = true)]
+#[ignore = "scheduling is off (#70)"]
 async fn scheduled_reply_keeps_thread_after_reload() {
     let path = std::env::temp_dir().join(format!("slack-core-sched-{}.sqlite", std::process::id()));
     let _ = std::fs::remove_file(&path);
@@ -647,6 +652,7 @@ async fn scheduled_thread_pruned_after_grace() {
 }
 
 #[tokio::test(start_paused = true)]
+#[ignore = "scheduling is off (#70)"]
 async fn scheduled_reschedule_without_thread_info_refuses() {
     let s = Shared::plain();
     *s.scheduled.lock().unwrap() = vec![scheduled("Qold", "C1", 7200, "later")];

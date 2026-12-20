@@ -73,7 +73,7 @@ impl Model {
         ];
         // Scheduled messages: a row only while something is scheduled (D23), with its count.
         let scheduled = self.scheduled.items.len();
-        if scheduled > 0 {
+        if scheduled > 0 && crate::sync::SCHEDULING_AVAILABLE {
             items.push(TopItem {
                 kind: ViewKind::Scheduled,
                 title: "Scheduled".into(),
@@ -115,6 +115,7 @@ impl Model {
                     mentions: c.mentions,
                     state: ViewStatus::Loading,
                     msgs: Messages::default(),
+                    more: false,
                 }
             })
             .collect()
@@ -299,6 +300,7 @@ impl Model {
                     .and_then(|c| channel_row(c, &names).avatar),
                 mentions: g.mentions,
                 state: g.state.clone(),
+                more: g.more,
                 rows: g.msgs.rows(&[], &names, key.clone(), ctx),
             })
             .collect()

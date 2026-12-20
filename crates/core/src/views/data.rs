@@ -130,6 +130,8 @@ pub struct UnreadGroup {
     pub avatar: Option<MediaKey>,
     pub mentions: u32,
     pub state: ViewStatus,
+    /// More unread messages than the rows shown (#71).
+    pub more: bool,
     pub rows: Vec<Arc<MessageRow>>,
 }
 

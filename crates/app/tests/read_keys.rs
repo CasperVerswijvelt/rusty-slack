@@ -169,10 +169,6 @@ fn option_down_next_row() {
 fn option_up_from_first_conversation_opens_top_item() {
     let mut rt = demo_runtime_keys();
     wait(&mut rt, "sections", |s| s.view_state().sections_editable);
-    // The Scheduled top row arrives with the demo's scheduled messages.
-    wait(&mut rt, "the scheduled row", |s| {
-        s.view_state().scheduled_count > 0
-    });
     let order = rt.state.view_state().sidebar_order();
     let first = order
         .iter()

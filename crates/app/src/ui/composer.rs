@@ -256,7 +256,7 @@ fn strip_slot(s: &State, t: &Theme, pane: Pane, id: &str, new: bool, edit: &Text
 /// "N scheduled messages · See all" above the box (D23): its slot grows from nothing and back over
 /// `Motion::MEDIUM`. "See all" opens the Scheduled view.
 fn scheduled_note(count: usize, t: &Theme) -> El {
-    let note = (count > 0).then(|| {
+    let note = (count > 0 && slack_core::SCHEDULING_AVAILABLE).then(|| {
         let plural = if count == 1 { "message" } else { "messages" };
         row()
             .key("scheduled-note")
@@ -546,14 +546,17 @@ fn bottom_row(
         half(format!("{pre}composer-send-options"), COMPOSER_CHEVRON_W)
             .label("Schedule message")
             .has_popup(HasPopup::Menu)
-            .help(if files {
+            .help(if !slack_core::SCHEDULING_AVAILABLE {
+                "Scheduling isn't available yet"
+            } else if files {
                 "Scheduling isn't available for messages with files"
             } else {
                 "Schedule message"
             })
             .child(icon(&icons::CHEVRON_DOWN, z(8.0)).color(glyph_color)),
         t.hover_send,
-        can_schedule.then_some(move |s: &mut State| s.open_schedule_menu(pane)),
+        (can_schedule && slack_core::SCHEDULING_AVAILABLE)
+            .then_some(move |s: &mut State| s.open_schedule_menu(pane)),
     );
     row()
         .w_full()

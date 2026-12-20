@@ -69,8 +69,16 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
     }
 }
 
+/// Slack refuses `chat.scheduleMessage` and `chat.scheduledMessages.list` for a session token
+/// (`not_allowed_token_type`, #70). Off: no load runs on its own and the UI shows scheduling
+/// disabled. The code stays for a `drafts.*` route.
+pub const SCHEDULING_AVAILABLE: bool = false;
+
 /// Once per run, after a sync: the counts. A failure changes nothing.
 pub(super) fn after_sync<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    if !SCHEDULING_AVAILABLE {
+        return;
+    }
     if std::mem::replace(&mut ctx.model.lock().unwrap().scheduled.started, true) {
         return;
     }

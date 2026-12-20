@@ -13,6 +13,7 @@ async fn unreads_groups_mentions_first() {
     assert_eq!(g.mentions, 2);
     // Messages after the read cursor; their unknown author is fetched.
     assert_eq!(g.rows.len(), 2);
+    assert!(!g.more);
     assert_eq!(g.rows[0].author, "u9");
     let ranges = r.s.ranges.lock().unwrap().clone();
     assert!(ranges.contains(&("C2".into(), Some(T1.into()), 20)));
@@ -30,6 +31,8 @@ async fn unreads_caps_groups_and_messages() {
     let v = r.until(loaded).await;
     assert_eq!(groups(&v).len(), 25);
     assert!(groups(&v).iter().all(|g| g.rows.len() == 20));
+    // More than 20 unread: the view says so (#71).
+    assert!(groups(&v).iter().all(|g| g.more));
     assert_eq!(r.s.ranges.lock().unwrap().len(), 25);
     let max = r.s.max_in_flight.load(Ordering::SeqCst);
     assert!(max > 1 && max <= 4, "{max} fetches at once");

@@ -46,6 +46,8 @@ pub(crate) struct Group {
     pub mentions: u32,
     pub state: ViewStatus,
     pub msgs: Messages,
+    /// More unread messages than the ones shown.
+    pub more: bool,
 }
 
 #[derive(Default)]

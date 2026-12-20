@@ -50,6 +50,7 @@ pub(crate) use history::{fetch_history_or_limit, fetch_thread, open_thread};
 pub(crate) use later::on_event as on_saved_event;
 pub use launch::team_media_dir;
 pub(crate) use pins::{on_added as on_pin_added, on_removed as on_pin_removed};
+pub use scheduled::SCHEDULING_AVAILABLE;
 pub(crate) use sections::{
     SORT_PREF, insert_section, place, record as section_record, remove_section,
 };

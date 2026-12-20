@@ -121,6 +121,7 @@ pub use slash::{
 pub use source::{DemoWorkspace, SlackSource, Source};
 pub use status::{ClearAfter, SelfStatus};
 pub use sync::MPIM_MAX;
+pub use sync::SCHEDULING_AVAILABLE;
 #[cfg(feature = "test-support")]
 pub use sync::team_media_dir;
 pub use sync::{Command, Core, ForwardTarget, RailBadge, Status, Toast, ViewState};

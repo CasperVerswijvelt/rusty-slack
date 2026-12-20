@@ -43,6 +43,7 @@ fn row_ids(rt: &Runtime<State>) -> Vec<String> {
 }
 
 #[test]
+#[ignore = "scheduling is off (#70)"]
 fn scheduled_row_shows_only_with_count() {
     let mut rt = demo_runtime_keys();
     wait(&mut rt, "the scheduled count", counted);
@@ -57,6 +58,7 @@ fn scheduled_row_shows_only_with_count() {
 }
 
 #[test]
+#[ignore = "scheduling is off (#70)"]
 fn scheduled_view_lists_soonest_first() {
     let rt = open_view();
     let ids = row_ids(&rt);
@@ -73,6 +75,7 @@ fn scheduled_view_lists_soonest_first() {
 }
 
 #[test]
+#[ignore = "scheduling is off (#70)"]
 fn scheduled_rows_have_dividers() {
     let rt = open_view();
     let ids = row_ids(&rt);
@@ -89,6 +92,7 @@ fn scheduled_rows_have_dividers() {
 }
 
 #[test]
+#[ignore = "scheduling is off (#70)"]
 fn delete_asks_then_sends_delete() {
     let mut rt = open_view();
     let id = row_ids(&rt)[0].clone();
@@ -108,6 +112,7 @@ fn delete_asks_then_sends_delete() {
 }
 
 #[test]
+#[ignore = "scheduling is off (#70)"]
 fn send_now_sends_command() {
     let mut rt = open_view();
     let id = row_ids(&rt)[0].clone();
@@ -121,6 +126,7 @@ fn send_now_sends_command() {
 }
 
 #[test]
+#[ignore = "scheduling is off (#70)"]
 fn reschedule_opens_modal_and_sends() {
     let mut rt = open_view();
     let id = row_ids(&rt)[0].clone();
@@ -155,6 +161,7 @@ fn reschedule_opens_modal_and_sends() {
 }
 
 #[test]
+#[ignore = "scheduling is off (#70)"]
 fn composer_note_see_all_opens_view() {
     let mut rt = demo_runtime_keys();
     wait(&mut rt, "the scheduled count", counted);
@@ -187,6 +194,7 @@ fn open_editor(rt: &mut Runtime<State>) -> String {
 }
 
 #[test]
+#[ignore = "scheduling is off (#70)"]
 fn scheduled_edit_saves_new_text() {
     let mut rt = open_view();
     let id = open_editor(&mut rt);
@@ -233,6 +241,7 @@ fn scheduled_edit_saves_new_text() {
 }
 
 #[test]
+#[ignore = "scheduling is off (#70)"]
 fn scheduled_edit_empty_disables_save() {
     let mut rt = open_view();
     open_editor(&mut rt);
@@ -275,6 +284,7 @@ fn pick(open: Key, downs: usize) -> (Runtime<State>, String) {
 }
 
 #[test]
+#[ignore = "scheduling is off (#70)"]
 fn scheduled_rows_keyboard_actions() {
     // Up and Down move the focus; Esc closes the menu.
     let mut rt = open_view();

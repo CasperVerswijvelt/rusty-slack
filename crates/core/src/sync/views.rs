@@ -210,16 +210,18 @@ async fn unread_group<S: SlackSource + 'static>(
                 UNREAD_MESSAGES as u32,
             )
             .await?;
+        let mut more = page.has_more;
         let mut recs = records(&channel, page.messages);
         // The first after the cursor, or the newest without one.
         if recs.len() > UNREAD_MESSAGES {
+            more = true;
             match oldest {
                 Some(_) => recs.truncate(UNREAD_MESSAGES),
                 None => drop(recs.drain(..recs.len() - UNREAD_MESSAGES)),
             }
         }
         need_authors(&ctx, &recs).await?;
-        Ok::<_, SyncError>(recs)
+        Ok::<_, SyncError>((recs, more))
     }
     .await;
     let err = {
@@ -231,8 +233,9 @@ async fn unread_group<S: SlackSource + 'static>(
             return;
         };
         let err = match r {
-            Ok(recs) => {
+            Ok((recs, more)) => {
                 g.msgs.set(recs);
+                g.more = more;
                 g.state = ViewStatus::Ready;
                 None
             }

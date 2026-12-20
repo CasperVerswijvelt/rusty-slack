@@ -56,6 +56,7 @@ fn type_date(rt: &mut Runtime<State>, date: &str) {
 }
 
 #[test]
+#[ignore = "scheduling is off (#70)"]
 fn send_chevron_opens_schedule_menu() {
     let mut rt = with_text("see you then");
     rt.click("composer-send-options");
@@ -89,6 +90,7 @@ fn send_chevron_inside_send_tile() {
 }
 
 #[test]
+#[ignore = "scheduling is off (#70)"]
 fn date_field_selects_a_day_or_types() {
     let mut rt = with_text("see you then");
     open_custom(&mut rt);
@@ -120,6 +122,7 @@ fn send_chevron_disabled_without_text() {
 }
 
 #[test]
+#[ignore = "scheduling is off (#70)"]
 fn schedule_row_sends_schedule() {
     let mut rt = with_text("see you then");
     rt.click("composer-send-options");
@@ -145,6 +148,7 @@ fn schedule_row_sends_schedule() {
 }
 
 #[test]
+#[ignore = "scheduling is off (#70)"]
 fn custom_time_modal_disables_out_of_range() {
     let mut rt = with_text("later");
     open_custom(&mut rt);
@@ -168,6 +172,7 @@ fn custom_time_modal_disables_out_of_range() {
 }
 
 #[test]
+#[ignore = "scheduling is off (#70)"]
 fn custom_time_modal_schedules() {
     let mut rt = with_text("see you then");
     open_custom(&mut rt);
