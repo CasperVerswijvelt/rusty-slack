@@ -3,11 +3,15 @@
 
 use super::serve::Ctx;
 use super::{Command, jump_items_of};
+use crate::autocomplete::parse_skin_tone;
 use crate::compose::encode_outgoing;
 use crate::jump::{JUMP_LIMIT, JumpKind, jump_results};
 use crate::media::MediaKey;
 use crate::permalink::permalink;
 use crate::quick_reactions::{PREFS, from_prefs};
+
+/// The pref the emoji lists apply.
+const SKIN_TONE_PREF: &str = "preferred_skin_tone";
 use crate::source::SlackSource;
 use crate::view::SidebarSection;
 use std::sync::Arc;
@@ -110,16 +114,25 @@ async fn forward<S: SlackSource + 'static>(
     }
 }
 
-/// Reads the quick reaction prefs; a failure gives the defaults. Once per sync.
+/// Reads the quick reaction prefs, and the preferred skin tone with them; a failure gives
+/// the reaction defaults and keeps the tone. Once per sync.
 pub(super) async fn refresh_quick_reactions<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
-    let names = match ctx.source.users_prefs_get(&PREFS).await {
-        Ok(prefs) => from_prefs(&prefs),
-        Err(_) => from_prefs(&Default::default()),
+    let wanted = [PREFS[0], PREFS[1], SKIN_TONE_PREF];
+    let (names, tone) = match ctx.source.users_prefs_get(&wanted).await {
+        Ok(prefs) => (
+            from_prefs(&prefs),
+            Some(prefs.get(SKIN_TONE_PREF).and_then(parse_skin_tone)),
+        ),
+        Err(_) => (from_prefs(&Default::default()), None),
     };
     let changed = {
         let mut m = ctx.model.lock().unwrap();
-        let changed = m.quick_reactions != names;
+        let mut changed = m.quick_reactions != names;
         m.quick_reactions = names;
+        if let Some(tone) = tone {
+            changed |= m.skin_tone != tone;
+            m.skin_tone = tone;
+        }
         changed
     };
     if changed {

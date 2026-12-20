@@ -1,5 +1,6 @@
 //! In-memory state behind the view, and name lookup from it.
 
+mod ac;
 mod fetch;
 mod messages;
 mod unread;
@@ -38,7 +39,7 @@ pub(crate) struct Model {
     /// Channel names as the rows last saw them, and a count bumped when they change.
     pub channel_names: (Vec<(String, String)>, u64),
     /// The pill names and the (users, channel names) generations they were built for.
-    pub pill_names: ((u64, u64), Arc<crate::PillNames>),
+    pub pill_names: ((u64, u64, u64), Arc<crate::PillNames>),
     pub selected: Option<String>,
     /// Messages of the selected conversation, oldest first.
     pub messages: Messages,
@@ -157,6 +158,19 @@ pub(crate) struct Model {
     pub quick_reactions: Vec<String>,
     /// Scheduled messages (D21) and the composer-cleared signal.
     pub scheduled: crate::scheduled::Scheduled,
+    /// The team's user groups (`usergroups.list` with members) and a count bumped when they
+    /// change; empty until loaded.
+    pub groups: Vec<slack_api::UserGroup>,
+    pub groups_gen: u64,
+    /// The `preferred_skin_tone` pref as a tone from 2 to 6.
+    pub skin_tone: Option<u8>,
+    /// The id edge API paths are scoped by, from `client.userBoot`; `None` until the first sync.
+    pub edge_scope: Option<String>,
+    /// Bumped by every `presence_change` that changed something.
+    pub presence_gen: u64,
+    /// The last composer people search answer.
+    pub ac_search: Option<Arc<crate::autocomplete::AcSearchResult>>,
+    pub ac_cache: ac::AcCache,
 }
 
 /// The [`Model::muted`] key of the list the cache gives before the first sync.

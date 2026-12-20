@@ -6,8 +6,8 @@ use super::launch::Forget;
 use super::writes::{delete, edit, mark, mark_after_delay, now_ts, post, toggle_reaction};
 use super::{Command, FlushTicket, Shared, Status};
 use super::{
-    activity, bookmarks, channels, files, later, pins, profile, read_marks, scheduled, sections,
-    share, status, unfurl, uploads, views,
+    ac, activity, bookmarks, channels, files, later, pins, profile, read_marks, scheduled,
+    sections, share, status, unfurl, uploads, views,
 };
 use crate::compose::{Outgoing, new_client_msg_id};
 use crate::demo;
@@ -377,6 +377,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::DeleteScheduled { .. }
             | Command::SendScheduledNow { .. }
             | Command::Reschedule { .. } => scheduled::handle(&ctx, cmd),
+            Command::AutocompleteSearch { .. } => ac::handle(&ctx, cmd),
             Command::ShowToast { text } => ctx.toast(text, None),
             Command::ForwardMessage { .. } | Command::ForwardQuery { .. } => {
                 share::handle(&ctx, cmd)

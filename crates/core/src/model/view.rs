@@ -6,9 +6,9 @@ impl Model {
     /// The view. Builds only the message rows that changed since the last call.
     pub fn view(&mut self, tz: chrono_tz::Tz) -> ViewState {
         self.track_channel_names();
-        let gen_now = (self.users.generation, self.channel_names.1);
+        let gen_now = (self.users.generation, self.channel_names.1, self.groups_gen);
         if self.pill_names.0 != gen_now {
-            let built = crate::PillNames::build(&self.users, &self.convs);
+            let built = crate::PillNames::build(&self.users, &self.convs).with_groups(&self.groups);
             self.pill_names = (gen_now, Arc::new(built));
         }
         let view = self.view_data(tz);
@@ -264,6 +264,8 @@ impl Model {
             bookmark_add: self.bookmark_add.clone(),
             forward_targets,
             quick_reactions,
+            autocomplete: self.ac_data(),
+            autocomplete_search: self.ac_search.clone(),
             scheduled_count: self.scheduled.items.len(),
             scheduled_in_channel: self.selected.as_deref().map_or(0, |c| self.scheduled_in(c)),
             composer_cleared: self.scheduled.cleared.clone(),

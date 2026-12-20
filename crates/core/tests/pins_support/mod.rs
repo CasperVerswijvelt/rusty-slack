@@ -81,6 +81,12 @@ pub struct Shared {
     /// refuses them.
     pub completed: Mutex<Vec<(String, Option<String>)>>,
     pub complete_fail: AtomicBool,
+    /// What `usergroups.list` answers.
+    pub groups: Mutex<Vec<slack_api::UserGroup>>,
+    /// What edge `users/search` answers; `None` is unsupported. `edge_calls` has (scope,
+    /// query, channel) of each call.
+    pub edge_users: Mutex<Option<Vec<User>>>,
+    pub edge_calls: Mutex<Vec<(String, String, Option<String>)>>,
 }
 
 /// (channel, blocks, thread) of one `chat.scheduleMessage` of blocks.
@@ -536,6 +542,28 @@ impl SlackSource for Fake {
         }
         self.s.scheduled.lock().unwrap().retain(|i| i.id != id);
         Ok(())
+    }
+    async fn usergroups_list(&self, _: bool) -> slack_api::Result<Vec<slack_api::UserGroup>> {
+        Ok(self.s.groups.lock().unwrap().clone())
+    }
+    async fn edge_users_search(
+        &self,
+        scope: &str,
+        query: &str,
+        _: u32,
+        channel: Option<&str>,
+    ) -> slack_api::Result<Vec<User>> {
+        self.s.edge_calls.lock().unwrap().push((
+            scope.into(),
+            query.into(),
+            channel.map(Into::into),
+        ));
+        self.s
+            .edge_users
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or(slack_api::Error::Unsupported)
     }
     fn realtime(&self, _: &str) -> Option<Realtime> {
         self.realtime.lock().unwrap().take()

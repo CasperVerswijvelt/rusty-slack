@@ -1,5 +1,6 @@
 //! Cache-first sync on its own runtime thread, and the published view.
 
+mod ac;
 mod activity;
 mod bookmarks;
 mod channels;
@@ -33,6 +34,7 @@ use crate::notify::Notification;
 use crate::search_state::SearchView;
 use crate::typing::TypingEntry;
 use crate::view::{ChannelKind, MessageRow, SidebarSection, ThreadView};
+pub(crate) use ac::refresh_groups;
 pub(crate) use activity::refresh_badge as refresh_activity_badge;
 pub(crate) use bookmarks::on_event as on_bookmark_event;
 pub use channels::MPIM_MAX;
@@ -229,6 +231,11 @@ pub struct ViewState {
     pub forward_targets: Vec<ForwardTarget>,
     /// The three quick reaction chips (D19), always three.
     pub quick_reactions: Vec<crate::EmojiRef>,
+    /// What the composer lists draw from, for the open conversation. The same `Arc` until it
+    /// changes.
+    pub autocomplete: Arc<crate::autocomplete::AcData>,
+    /// The answer to the last [`Command::AutocompleteSearch`].
+    pub autocomplete_search: Option<Arc<crate::autocomplete::AcSearchResult>>,
     /// Scheduled messages in all conversations; loaded at launch and after each schedule write.
     pub scheduled_count: usize,
     /// Scheduled messages in the selected conversation.

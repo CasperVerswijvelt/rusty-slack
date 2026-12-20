@@ -1,6 +1,7 @@
 //! Generated demo workspaces behind [`DemoSource`] (D27). Deterministic: same data on every run.
 //! The main one is here; the second lives in `demo_second`.
 
+mod ac;
 mod activity;
 mod channels;
 mod decorate;

@@ -243,3 +243,36 @@ async fn demo_uploaded_image_posts_as_preview() {
     assert_eq!(f.thumbs[0].url, key);
     assert_eq!(src.get_media(&key, usize::MAX).await.unwrap().bytes, bytes);
 }
+
+/// Phase 8 T4: two user groups (you in one), a skin tone pref, and an edge search that knows
+/// people the workspace's own users do not include.
+#[tokio::test(start_paused = true)]
+async fn demo_serves_groups_skin_tone_and_edge_search() {
+    let data = build();
+    let src = DemoSource::new(&data, false, chrono_tz::UTC);
+    let groups = src.usergroups_list(true).await.unwrap();
+    assert_eq!(groups.len(), 2);
+    assert!(groups[0].users.contains(&SELF.to_string()));
+    assert!(!groups[1].users.contains(&SELF.to_string()));
+    assert!(
+        src.usergroups_list(false).await.unwrap()[0]
+            .users
+            .is_empty()
+    );
+    let prefs = src.users_prefs_get(&["preferred_skin_tone"]).await.unwrap();
+    assert_eq!(prefs["preferred_skin_tone"], "3");
+    let found = src
+        .edge_users_search("T1", "ritchie", 25, None)
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    assert!(!data.users.iter().any(|u| u.id == found[0].id));
+    // A known person comes back too.
+    assert!(
+        src.edge_users_search("T1", "ada", 25, None)
+            .await
+            .unwrap()
+            .iter()
+            .any(|u| u.id == "UDEMO1")
+    );
+}

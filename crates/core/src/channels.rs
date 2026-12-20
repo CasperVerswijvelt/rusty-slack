@@ -237,6 +237,11 @@ pub(crate) struct Channels {
 }
 
 impl Channels {
+    /// Bumped by every change of the list.
+    pub fn generation(&self) -> u64 {
+        self.list_gen
+    }
+
     pub fn list(&self) -> Option<&[ChannelInfo]> {
         self.list.as_deref()
     }

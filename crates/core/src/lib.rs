@@ -1,6 +1,7 @@
 //! Mrkdwn parsing, view rows, cache-first sync and demo data. No Rune.
 
 mod activity;
+pub mod autocomplete;
 mod bookmarks;
 mod channels;
 mod compose;

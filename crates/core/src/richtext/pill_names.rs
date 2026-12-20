@@ -11,6 +11,8 @@ use std::collections::HashMap;
 pub struct PillNames {
     users: HashMap<String, String>,
     channels: HashMap<String, String>,
+    /// Group handles by id.
+    groups: HashMap<String, String>,
 }
 
 impl PillNames {
@@ -26,16 +28,27 @@ impl PillNames {
                 .filter(|c| !c.name.is_empty())
                 .map(|c| (c.id.clone(), c.name.clone()))
                 .collect(),
+            groups: HashMap::new(),
         }
     }
 
+    /// Adds the user groups' handles.
+    pub(crate) fn with_groups(mut self, groups: &[slack_api::UserGroup]) -> Self {
+        self.groups = groups
+            .iter()
+            .filter(|g| !g.handle.is_empty())
+            .map(|g| (g.id.clone(), g.handle.clone()))
+            .collect();
+        self
+    }
+
     /// The pill text of a user, channel or user group mention: the name when known, else the
-    /// id. Groups have no names yet. Any other inline gives `None`.
+    /// id. A group shows its `@handle`. Any other inline gives `None`.
     pub fn label(&self, inline: &Inline) -> Option<String> {
         Some(match inline {
             Inline::User(id) => format!("@{}", self.users.get(id).unwrap_or(id)),
             Inline::Channel(id) => format!("#{}", self.channels.get(id).unwrap_or(id)),
-            Inline::Group(id) => format!("@{id}"),
+            Inline::Group(id) => format!("@{}", self.groups.get(id).unwrap_or(id)),
             _ => return None,
         })
     }

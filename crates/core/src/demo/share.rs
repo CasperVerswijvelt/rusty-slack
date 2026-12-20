@@ -17,6 +17,7 @@ impl DemoSource {
         let used = serde_json::Value::Object(used).to_string();
         let mut prefs = serde_json::Map::new();
         prefs.insert("emoji_use".into(), used.into());
+        prefs.insert("preferred_skin_tone".into(), "3".into());
         prefs
     }
 

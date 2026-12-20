@@ -444,6 +444,16 @@ pub enum Command {
         key: String,
         local_id: u64,
     },
+    /// A composer's people search (`@` query, sent when [`crate::autocomplete::Autocomplete`]
+    /// asks): edge `users/search` in `channel`. The answer, whose `composer` and `seq` are
+    /// these, is [`ViewState::autocomplete_search`]; the people found are known to the core
+    /// from then on. A failure answers `failed`.
+    AutocompleteSearch {
+        composer: String,
+        seq: u64,
+        query: String,
+        channel: Option<String>,
+    },
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, then acknowledges the ticket.
     /// Only the core can make a ticket.
     #[doc(hidden)]

@@ -201,6 +201,23 @@ impl SlackSource for DemoSource {
     ) -> slack_api::Result<serde_json::Map<String, serde_json::Value>> {
         Ok(self.prefs())
     }
+    async fn usergroups_list(
+        &self,
+        include_users: bool,
+    ) -> slack_api::Result<Vec<slack_api::UserGroup>> {
+        Ok(self.groups(include_users))
+    }
+    async fn edge_users_search(
+        &self,
+        _: &str,
+        query: &str,
+        count: u32,
+        _: Option<&str>,
+    ) -> slack_api::Result<Vec<slack_api::User>> {
+        let mut found = self.edge_search(query);
+        found.truncate(count as usize);
+        Ok(found)
+    }
     async fn chat_share_message(
         &self,
         channel: &str,

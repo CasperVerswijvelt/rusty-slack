@@ -65,6 +65,7 @@ pub(crate) fn set(m: &mut Model, users: &[String], p: Presence) -> bool {
     for u in users {
         changed |= m.presence.insert(u.clone(), p) != Some(p);
     }
+    m.presence_gen += u64::from(changed);
     changed
 }
 

@@ -338,8 +338,12 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         | Event::ChannelArchived { .. }
         | Event::MemberJoined { .. }
         | Event::MemberLeft { .. }
-        | Event::SubteamChanged
         | Event::Unknown => Ok(false),
+        // The user groups are read again; that publishes when they differ.
+        Event::SubteamChanged => {
+            tokio::spawn(crate::sync::refresh_groups(ctx.clone()));
+            Ok(false)
+        }
         Event::PinAdded {
             channel,
             ts,
