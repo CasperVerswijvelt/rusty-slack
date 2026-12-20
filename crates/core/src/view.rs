@@ -43,6 +43,8 @@ pub struct ChannelRow {
     pub starred: bool,
     /// A direct message's person has a status with an emoji that has not ended (D10, D11).
     pub status: Option<EmojiRef>,
+    /// What a screen reader says for the row (filled when the sidebar rows are built).
+    pub a11y_label: String,
 }
 
 impl ChannelRow {
@@ -421,8 +423,20 @@ pub(crate) fn build_row(
         })
         .collect();
     let time_label = clock_label(&m.ts, tz);
-    let a11y_label =
-        crate::a11y::message_label(&author, &time_label, &spans, &reactions, m.reply_count);
+    let flags = crate::a11y::MessageFlags {
+        edited: m.edited,
+        files: m.files.len(),
+        saved: saved_entry.is_some(),
+        failed: pending.is_some_and(|l| l.1 == SendState::Failed),
+    };
+    let a11y_label = crate::a11y::message_label(
+        &author,
+        &time_label,
+        &spans,
+        &reactions,
+        m.reply_count,
+        &flags,
+    );
     MessageRow {
         a11y_label,
         ts: m.ts.clone(),
@@ -646,6 +660,7 @@ mod tests {
             presence: None,
             collapsed_hidden: false,
             starred: false,
+            a11y_label: String::new(),
             status: None,
         };
         assert_eq!(r.tile_label(), "3");
@@ -668,6 +683,7 @@ mod tests {
             presence: None,
             collapsed_hidden: false,
             starred: false,
+            a11y_label: String::new(),
             status: None,
         };
         assert!(r.can_leave());
@@ -696,6 +712,7 @@ mod tests {
             presence: None,
             collapsed_hidden: false,
             starred: false,
+            a11y_label: String::new(),
             status: None,
         };
         assert_eq!(r.default_section(), SectionKind::Channels);

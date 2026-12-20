@@ -41,6 +41,10 @@ fn main() {
         if let Some(id) = std::env::var("RUSTY_SLACK_DEMO_OPEN").ok().filter(|_| demo) {
             state.open_channel(&id);
         }
+        // Demo only (snaps): `RUSTY_SLACK_FORCE_CONTRAST=1` draws with Increase Contrast on.
+        if demo && std::env::var_os("RUSTY_SLACK_FORCE_CONTRAST").is_some_and(|v| v == "1") {
+            ui::force_increased_contrast();
+        }
         // Demo only: `RUSTY_SLACK_DEMO_UPDATE=<version>` shows the update notice, no network.
         if let Some(version) = std::env::var("RUSTY_SLACK_DEMO_UPDATE")
             .ok()

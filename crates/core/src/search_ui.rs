@@ -262,6 +262,7 @@ mod tests {
             presence: None,
             collapsed_hidden: false,
             starred: false,
+            a11y_label: String::new(),
             status: None,
         }
     }

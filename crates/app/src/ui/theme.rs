@@ -711,12 +711,44 @@ tokens! {
 }
 
 impl Theme {
+    /// Increase Contrast (phase 10 D8): borders and dividers become opaque greys of at least 3:1
+    /// on every pane fill, secondary and tertiary text at least 4.5:1. Nothing else moves.
+    fn raise_contrast(&mut self, dark: bool) {
+        let (border, text2, text3) = if dark {
+            (0x8a8d92, 0xd1d2d3, 0xc4c5c8)
+        } else {
+            (0x6e6c71, 0x1d1c1d, 0x3a393b)
+        };
+        let s = |v: u32| Color::srgb(v);
+        for b in [
+            &mut self.divider,
+            &mut self.composer_border,
+            &mut self.border_strong,
+            &mut self.popup_ring,
+            &mut self.checkbox_border,
+            &mut self.reaction_hover_ring,
+        ] {
+            *b = s(border);
+        }
+        for t in [
+            &mut self.text_secondary,
+            &mut self.toolbar_glyph,
+            &mut self.content_pry_70,
+        ] {
+            *t = s(text2);
+        }
+        self.text_tertiary = s(text3);
+    }
+
     /// The colours of one appearance with a theme preset on top. Light mode takes the frame, the
     /// sidebar and the rail from `p`. Dark mode keeps its dark sidebar: only the frame and the
     /// selected row change.
-    pub fn themed(dark: bool, p: &Palette) -> Theme {
+    pub fn themed(dark: bool, contrast: bool, p: &Palette) -> Theme {
         let c = |v: u32| Color::srgba(v);
         let mut t = Theme::new(dark);
+        if contrast {
+            t.raise_contrast(dark);
+        }
         t.sidebar_selected_bg = c(p.selected_bg);
         if dark {
             t.frame = c(p.frame_dark);
@@ -744,7 +776,7 @@ mod tests {
     fn aubergine_matches_current_tokens() {
         let p = palette(ThemeId::Aubergine, None);
         for dark in [false, true] {
-            let (a, b) = (Theme::themed(dark, &p), Theme::new(dark));
+            let (a, b) = (Theme::themed(dark, false, &p), Theme::new(dark));
             assert_eq!(a.frame, b.frame);
             assert_eq!(a.sidebar_bg, b.sidebar_bg);
             assert_eq!(a.sidebar_text, b.sidebar_text);

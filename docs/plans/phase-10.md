@@ -92,7 +92,7 @@ Small fixes in code a task already touches are in scope. Unrelated or large find
 ### T9 Increase Contrast. Sonnet. `crates/app`. After T8
 - Read `cx.system_increased_contrast()` next to `cx.system_dark()` in `crates/app/src/ui/window.rs` and pass it to the theme. A contrast pass in `crates/app/src/ui/theme.rs` raises, in light and dark: borders and dividers, secondary and tertiary text, to at least 4.5:1 text contrast and 3:1 for borders against their background (translucent tokens composited over their background first). Add a `Cx::focus_ring` call in `window.rs` for a wider ring when contrast is on. Disabled opacity (WCAG exempt) and custom sidebar palettes stay as they are.
 - A rule test in `crates/app/tests/` computes the WCAG ratios of those tokens from the theme with contrast on (`increased_contrast_meets_ratios`, light and dark). Snap check with the flag forced through an env (`RUSTY_SLACK_FORCE_CONTRAST=1`, demo only).
-- [ ] done
+- [x] done
 
 ### T10 Memory and startup budget. Sonnet. `crates/app`, `crates/core`. After T9
 - Measure on a release build, headless demo:
@@ -123,6 +123,7 @@ Small fixes in code a task already touches are in scope. Unrelated or large find
 - D7 #26 not built: it needs a live probe first; labelled `needs-live-slack`.
 - D8 Increase Contrast raises borders, secondary text and focus rings only (WCAG 4.5:1 text, 3:1 borders).
 - D9 Scheduled messages whose thread is unknown show Edit, Reschedule and Send now disabled, with the refusal toast as a backstop.
+- D10 Sidebar and thread are Rune SplitView `region` landmarks (Rune fixes the pane role), not navigation and complementary; F6 order is unchanged.
 
 ## Open questions
 None blocking.
@@ -139,3 +140,4 @@ None blocking.
 - T5 review round 2: B (784c477), blocker fixed; new major: removal after a lost share reply deleted a posted file; fixed by deleting only after a definite refusal.
 - T4 review round 2: A (5c544b2).
 - T5 review round 3 verify: A (1b6aed2). Tidy wave fixed the two notes (scheduled known race, reshare refusal after a lost reply).
+- T8a review round 1: A (d588aff), minor and label gaps fixed in T9.

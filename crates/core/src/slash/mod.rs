@@ -188,6 +188,8 @@ pub struct EphemeralRow {
     pub ts: String,
     /// `ts` as the clock of message rows (filled when the view is built).
     pub time_label: String,
+    /// What a screen reader says (filled when the view is built).
+    pub a11y_label: String,
     /// A command's own reply or error: the next command in the conversation removes it. An
     /// app's ephemeral stays until dismissed.
     pub feedback: bool,
@@ -227,6 +229,7 @@ impl State {
             from,
             ts: ts.unwrap_or_else(|| format!("{}.000000", crate::saved::now_secs())),
             time_label: String::new(),
+            a11y_label: String::new(),
             feedback,
         });
         let extra = self.rows.len().saturating_sub(MAX_ROWS);

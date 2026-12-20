@@ -101,6 +101,7 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
     col()
         .key(format!("{pre}ephemeral-{id}"))
         .w_full()
+        .label(r.a11y_label.clone())
         .child(label)
         .child(
             row()

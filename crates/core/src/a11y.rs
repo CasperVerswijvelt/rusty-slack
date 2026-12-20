@@ -28,10 +28,14 @@ pub fn rail_tile_label(name: &str, unread: bool, mentions: u32, signed_out: bool
 }
 
 impl ChannelRow {
-    /// "Ana, active, unread, 2 mentions, muted": the name, then presence (direct messages),
-    /// unread, mentions and muted when they apply.
-    pub fn a11y_label(&self) -> String {
+    /// "Ana, active, unread, 2 mentions, muted, draft": the name, then private (channels),
+    /// presence (direct messages), unread, mentions, muted and draft when they apply. Built
+    /// once into `a11y_label` when the sidebar rows are filled.
+    pub fn read_label(&self) -> String {
         let mut s = self.name.clone();
+        if self.kind == ChannelKind::PrivateChannel {
+            s.push_str(", private");
+        }
         if self.kind == ChannelKind::Im {
             match self.presence {
                 Some(Presence::Active) => s.push_str(", active"),
@@ -49,23 +53,48 @@ impl ChannelRow {
         if self.muted {
             s.push_str(", muted");
         }
+        if self.has_draft {
+            s.push_str(", draft");
+        }
         s
     }
 }
 
-/// "Ana, 10:42, Shipping today. 2 reactions. 3 replies". The text is cut at 300 characters.
+/// What a message row says beyond its text.
+pub(crate) struct MessageFlags {
+    pub edited: bool,
+    pub files: usize,
+    pub saved: bool,
+    pub failed: bool,
+}
+
+/// "Only visible to you: Shipping today": an ephemeral row.
+pub(crate) fn ephemeral_label(spans: &[Span]) -> String {
+    format!("Only visible to you: {}", spans_text(spans))
+}
+
+/// "Ana, 10:42, Shipping today. edited. 2 files. 2 reactions. 3 replies. saved for later.
+/// failed to send". The text is cut at 300 characters.
 pub(crate) fn message_label(
     author: &str,
     time: &str,
     spans: &[Span],
     reactions: &[ReactionRow],
     replies: u32,
+    flags: &MessageFlags,
 ) -> String {
     let mut s = format!("{author}, {time}");
     let text = spans_text(spans);
     if !text.is_empty() {
         s.push_str(", ");
         s.push_str(text.trim_end_matches('.'));
+    }
+    if flags.edited {
+        s.push_str(". edited");
+    }
+    if flags.files > 0 {
+        s.push_str(". ");
+        s.push_str(&plural(flags.files as u32, "file", "files"));
     }
     let total: u32 = reactions.iter().map(|r| r.count).sum();
     if total > 0 {
@@ -75,6 +104,12 @@ pub(crate) fn message_label(
     if replies > 0 {
         s.push_str(". ");
         s.push_str(&reply_label(replies));
+    }
+    if flags.saved {
+        s.push_str(". saved for later");
+    }
+    if flags.failed {
+        s.push_str(". failed to send");
     }
     s
 }
@@ -119,4 +154,35 @@ fn spans_text(spans: &[Span]) -> String {
         out = out.chars().take(TEXT_LIMIT).collect::<String>() + "…";
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn message_label_reads_saved_and_failed_send() {
+        let flags = MessageFlags {
+            edited: false,
+            files: 1,
+            saved: true,
+            failed: true,
+        };
+        assert_eq!(
+            message_label("ann", "10:42", &[], &[], 0, &flags),
+            "ann, 10:42. 1 file. saved for later. failed to send"
+        );
+    }
+
+    #[test]
+    fn ephemeral_label_says_only_you_see_it() {
+        let spans = [Span::Text {
+            text: "Unknown command".into(),
+            style: Default::default(),
+        }];
+        assert_eq!(
+            ephemeral_label(&spans),
+            "Only visible to you: Unknown command"
+        );
+    }
 }

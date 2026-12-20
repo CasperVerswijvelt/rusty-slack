@@ -1,5 +1,12 @@
 use super::*;
-use slack_store::ReactionRecord;
+use slack_store::{FileRecord, ReactionRecord};
+
+fn file_record(id: &str) -> FileRecord {
+    FileRecord {
+        id: id.into(),
+        ..Default::default()
+    }
+}
 
 fn channel(name: &str, kind: ChannelKind) -> ChannelRow {
     ChannelRow {
@@ -15,6 +22,7 @@ fn channel(name: &str, kind: ChannelKind) -> ChannelRow {
         presence: None,
         collapsed_hidden: false,
         starred: false,
+        a11y_label: String::new(),
         status: None,
     }
 }
@@ -22,25 +30,30 @@ fn channel(name: &str, kind: ChannelKind) -> ChannelRow {
 #[test]
 fn sidebar_row_a11y_label_reads_unread_and_mentions() {
     let mut r = channel("general", ChannelKind::Channel);
-    assert_eq!(r.a11y_label(), "general");
+    assert_eq!(r.read_label(), "general");
     r.unread = true;
-    assert_eq!(r.a11y_label(), "general, unread");
+    assert_eq!(r.read_label(), "general, unread");
     r.mentions = 1;
-    assert_eq!(r.a11y_label(), "general, unread, 1 mention");
+    assert_eq!(r.read_label(), "general, unread, 1 mention");
     r.mentions = 3;
     r.muted = true;
-    assert_eq!(r.a11y_label(), "general, unread, 3 mentions, muted");
+    assert_eq!(r.read_label(), "general, unread, 3 mentions, muted");
 
     let mut dm = channel("Ana", ChannelKind::Im);
     dm.presence = Some(Presence::Active);
-    assert_eq!(dm.a11y_label(), "Ana, active");
+    assert_eq!(dm.read_label(), "Ana, active");
     dm.presence = Some(Presence::Away);
     dm.unread = true;
-    assert_eq!(dm.a11y_label(), "Ana, away, unread");
+    assert_eq!(dm.read_label(), "Ana, away, unread");
     // Presence is only for a person.
     let mut group = channel("Ana, Bob", ChannelKind::Mpim);
     group.presence = Some(Presence::Active);
-    assert_eq!(group.a11y_label(), "Ana, Bob");
+    assert_eq!(group.read_label(), "Ana, Bob");
+
+    let mut private = channel("plans", ChannelKind::PrivateChannel);
+    assert_eq!(private.read_label(), "plans, private");
+    private.has_draft = true;
+    assert_eq!(private.read_label(), "plans, private, draft");
 }
 
 #[test]
@@ -103,6 +116,21 @@ fn message_row_a11y_label_reads_author_time_and_replies() {
             .a11y_label
             .ends_with("Shipping today. 1 reaction. 1 reply")
     );
+
+    // Edited, files, saved for later.
+    m.reply_count = 0;
+    m.reactions.clear();
+    m.edited = true;
+    m.files = vec![file_record("F1"), file_record("F2")];
+    assert!(
+        row_of(&m)
+            .a11y_label
+            .ends_with("Shipping today. edited. 2 files"),
+        "{}",
+        row_of(&m).a11y_label
+    );
+    m.edited = false;
+    m.files.clear();
 
     // Long text is cut.
     m.text = "word ".repeat(200);

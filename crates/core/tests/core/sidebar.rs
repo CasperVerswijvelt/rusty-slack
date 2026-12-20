@@ -49,6 +49,7 @@ fn rail_badge_counts_unread_and_mentions() {
         presence: None,
         collapsed_hidden: false,
         starred: false,
+        a11y_label: String::new(),
         status: None,
     };
     let view = |rows: Vec<ChannelRow>| ViewState {
@@ -124,6 +125,7 @@ fn dm_row_uses_display_name() {
             presence: None,
             collapsed_hidden: false,
             starred: false,
+            a11y_label: String::new(),
             status: None,
         }
     );

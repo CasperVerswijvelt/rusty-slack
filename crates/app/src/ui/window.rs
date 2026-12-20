@@ -1,6 +1,7 @@
 //! The window: `view`, the main layout and the status fades.
 
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Whether a status change fades. One that lands within `Motion::MEDIUM` of the window's start
 /// (its logical clock, which is 0 until the first frame) comes in with the window instead.
@@ -13,15 +14,28 @@ pub fn on_visibility(_: &mut State, visible: bool, tx: &mut Tx) {
     tx.set_animated_images_paused(!visible);
 }
 
+static FORCE_CONTRAST: AtomicBool = AtomicBool::new(false);
+
+/// Demo only: draws as if Increase Contrast were on (`RUSTY_SLACK_FORCE_CONTRAST=1`, for snaps).
+pub fn force_increased_contrast() {
+    FORCE_CONTRAST.store(true, Ordering::Relaxed);
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Follows the macOS appearance; Rune re-runs the view when it changes.
     let dark = cx.system_dark();
+    let contrast = cx.system_increased_contrast() || FORCE_CONTRAST.load(Ordering::Relaxed);
     cx.zoom(f32::from(s.settings.zoom_percent) / 100.0);
     motion::Motion::sync(cx);
     let t = Theme::themed(
         dark,
+        contrast,
         &slack_core::palette(s.settings.theme, s.settings.custom_sidebar),
     );
+    if contrast {
+        // A wider ring, a step away from the control, in the link colour.
+        cx.focus_ring(3.0, 2.0, t.link);
+    }
     if s.shows_signin() {
         return signin::screen(s, &t);
     }

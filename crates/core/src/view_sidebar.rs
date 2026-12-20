@@ -282,6 +282,7 @@ pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> Ch
         collapsed_hidden: false,
         starred: false,
         status: None,
+        a11y_label: String::new(),
     };
     match c.kind {
         ConversationKind::Channel if c.is_private => {

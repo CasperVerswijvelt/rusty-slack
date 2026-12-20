@@ -437,7 +437,7 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
     let mut line = row()
         .key(r.id.clone())
         .role("button")
-        .label(r.a11y_label())
+        .label(r.a11y_label.clone())
         .a11y_selected(selected)
         .w_full()
         .h(SIDEBAR_ROW_H)
