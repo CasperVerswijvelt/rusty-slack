@@ -69,6 +69,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     tokio::spawn(super::share::refresh_quick_reactions(ctx.clone()));
     tokio::spawn(super::ac::refresh_groups(ctx.clone()));
     tokio::spawn(super::slash::refresh_commands(ctx.clone()));
+    tokio::spawn(super::dnd::refresh(ctx.clone()));
     let (mute_gen, hidden_gen, sort_gen, since, notify_gen) = {
         let m = ctx.model.lock().unwrap();
         let gens = (m.mute_gen, m.hidden_gen, m.sort_gen, m.reads.generation);
@@ -145,6 +146,9 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         // A prefs read or pref_change since this sync began is newer than boot's (D9).
         if m.notify_gen == notify_gen {
             m.notify = crate::notify_prefs::NotifyPrefs::from_prefs(&boot.notify_prefs);
+            if let Some(s) = crate::notify_prefs::DndSchedule::from_prefs(&boot.notify_prefs) {
+                m.dnd.schedule = Some(s);
+            }
         }
         // A mute pref_change since this sync began is newer than boot's lists.
         let muted = (m.mute_gen == mute_gen).then(|| {

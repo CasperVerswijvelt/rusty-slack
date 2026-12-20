@@ -227,10 +227,21 @@ impl SlackSource for DemoSource {
     async fn set_presence(&self, _: bool) -> slack_api::Result<()> {
         Ok(())
     }
-    async fn dnd_set_snooze(&self, _: u32) -> slack_api::Result<slack_api::DndInfo> {
-        Ok(slack_api::DndInfo::default())
+    async fn dnd_info(&self) -> slack_api::Result<slack_api::DndInfo> {
+        Ok(self.notify.dnd_info())
+    }
+    async fn dnd_set_snooze(&self, minutes: u32) -> slack_api::Result<slack_api::DndInfo> {
+        Ok(self.notify.set_snooze(minutes))
     }
     async fn dnd_end_snooze(&self) -> slack_api::Result<()> {
+        self.notify.end_snooze();
+        Ok(())
+    }
+    async fn prefs_set_many(
+        &self,
+        prefs: &serde_json::Map<String, serde_json::Value>,
+    ) -> slack_api::Result<()> {
+        self.notify.set_many(prefs);
         Ok(())
     }
     async fn prefs_set_notification(

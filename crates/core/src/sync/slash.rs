@@ -2,7 +2,7 @@
 //! `chat.command`; their replies and errors as ephemeral rows (D6, D7).
 
 use super::serve::{Ctx, send_outgoing};
-use super::{Command, channels, mute, status};
+use super::{Command, channels, dnd, mute, status};
 use crate::compose::{Outgoing, new_client_msg_id};
 use crate::slash::{PlanCtx, PresenceChange, SLACKBOT, SlashAction, command_error, parse, plan};
 use crate::source::SlackSource;
@@ -117,16 +117,13 @@ fn execute<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, action: Slash
         ),
         SlashAction::Presence(change) => presence(ctx, at, change),
         SlashAction::DndSnooze(minutes) => {
-            tokio::spawn(async move {
-                let r = c.source.dnd_set_snooze(minutes).await;
-                done(&c, &at, r.map(drop));
-            });
+            let until = crate::saved::now_secs() + i64::from(minutes) * 60;
+            let call = dnd::snooze(ctx, until);
+            tokio::spawn(async move { done(&c, &at, call.await) });
         }
         SlashAction::DndOff => {
-            tokio::spawn(async move {
-                let r = c.source.dnd_end_snooze().await;
-                done(&c, &at, r);
-            });
+            let call = dnd::end_snooze(ctx);
+            tokio::spawn(async move { done(&c, &at, call.await) });
         }
         SlashAction::Mute { channel, muted } => mute::set_muted(ctx, &channel, muted),
         SlashAction::Leave(channel) => channels::handle(ctx, Command::Leave { channel }),

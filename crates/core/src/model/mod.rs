@@ -181,6 +181,10 @@ pub(crate) struct Model {
     pub notify: crate::notify_prefs::NotifyPrefs,
     /// Counts notification pref reads and changes: a sync that started before one keeps them.
     pub notify_gen: u64,
+    /// Do Not Disturb: the snooze and the schedule (T10b).
+    pub dnd: crate::notify_prefs::DndState,
+    /// The DND badge as last published, so the minute tick publishes when it turns.
+    pub dnd_badge_shown: bool,
 }
 
 /// The [`Model::muted`] key of the list the cache gives before the first sync.

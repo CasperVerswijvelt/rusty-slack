@@ -1,0 +1,545 @@
+//! Do Not Disturb (phase 8 T10b, D11): the schedule prefs and their math in the user's zone,
+//! snoozes, the pause menu, `dnd.info` at sync, `dnd_updated`, the commands and `/dnd`. Pure
+//! functions with fixed times, and the shared fake source with paused tokio time. No network.
+
+mod notify_support;
+
+use chrono::TimeZone;
+use chrono_tz::Tz;
+use notify_support::*;
+use serde_json::{Value, json};
+use slack_api::{DndInfo, Event};
+use slack_core::*;
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+}
+
+/// Local wall clock `y-mo-d h:mi` in `tz` as unix seconds.
+fn at(tz: Tz, y: i32, mo: u32, d: u32, h: u32, mi: u32) -> i64 {
+    tz.with_ymd_and_hms(y, mo, d, h, mi, 0)
+        .single()
+        .unwrap()
+        .timestamp()
+}
+
+const BRU: Tz = chrono_tz::Europe::Brussels;
+
+/// Every day, Do Not Disturb from 22:00 to 08:00.
+fn nightly() -> DndSchedule {
+    DndSchedule {
+        enabled: true,
+        days: Days::Every,
+        start: (22, 0),
+        end: (8, 0),
+        ..Default::default()
+    }
+}
+
+fn schedule_of(pairs: &[(&str, Value)]) -> DndSchedule {
+    let mut s = DndSchedule::default();
+    for (name, value) in pairs {
+        assert!(s.apply(name, value), "{name}");
+    }
+    s
+}
+
+#[test]
+fn schedule_hour_parses_unpadded() {
+    let s = schedule_of(&[
+        ("dnd_enabled", json!(true)),
+        ("dnd_start_hour", json!("22:00")),
+        ("dnd_end_hour", json!("8:00")),
+    ]);
+    assert!(s.enabled);
+    assert_eq!((s.start, s.end), ((22, 0), (8, 0)));
+    let mut s = s;
+    assert!(s.apply("dnd_end_hour", &json!("08:30")));
+    assert_eq!(s.end, (8, 30));
+    assert!(s.apply("dnd_start_hour", &json!("24:00")));
+    assert_eq!(s.start, (24, 0));
+    assert!(s.apply("dnd_enabled", &json!("false")));
+    assert!(!s.enabled);
+    // Unreadable values change nothing; other prefs are not schedule prefs.
+    let before = s.clone();
+    for (name, v) in [
+        ("dnd_start_hour", json!("25:00")),
+        ("dnd_start_hour", json!("9:75")),
+        ("dnd_end_hour", json!("soon")),
+        ("dnd_days", json!("fortnightly")),
+        ("dnd_enabled_funday", json!("all_day")),
+        ("mute_sounds", json!(true)),
+    ] {
+        assert!(!s.apply(name, &v), "{name} {v}");
+    }
+    assert_eq!(s, before);
+}
+
+#[test]
+fn schedule_weekdays_and_custom_days() {
+    let tz = BRU;
+    let weekdays = DndSchedule {
+        days: Days::Weekdays,
+        ..nightly()
+    };
+    // 2026-05-16 is a Saturday.
+    assert!(weekdays.active(at(tz, 2026, 5, 16, 12, 0), tz));
+    assert!(weekdays.active(at(tz, 2026, 5, 17, 12, 0), tz));
+    assert!(!weekdays.active(at(tz, 2026, 5, 18, 12, 0), tz));
+    assert!(weekdays.active(at(tz, 2026, 5, 18, 7, 59), tz));
+    assert!(!weekdays.active(at(tz, 2026, 5, 18, 8, 0), tz));
+    assert!(weekdays.active(at(tz, 2026, 5, 22, 22, 0), tz));
+    // Custom: Monday 17:00 to 09:00, Tuesday held all day, Wednesday never held; the rest
+    // keep their defaults.
+    let custom = schedule_of(&[
+        ("dnd_enabled", json!(true)),
+        ("dnd_days", json!("custom")),
+        ("dnd_enabled_monday", json!("partial")),
+        ("dnd_before_monday", json!("9:00")),
+        ("dnd_after_monday", json!("17:00")),
+        ("dnd_enabled_tuesday", json!("all_day")),
+        ("dnd_enabled_wednesday", json!("disabled")),
+    ]);
+    assert_eq!(custom.days, Days::Custom);
+    assert_eq!(
+        custom.week[0],
+        DaySchedule {
+            mode: DayMode::Partial,
+            start: (17, 0),
+            end: (9, 0),
+        }
+    );
+    let mon = |h, m| at(tz, 2026, 5, 18, h, m);
+    assert!(custom.active(mon(8, 59), tz));
+    assert!(!custom.active(mon(9, 0), tz));
+    assert!(!custom.active(mon(16, 59), tz));
+    assert!(custom.active(mon(17, 0), tz));
+    assert!(custom.active(at(tz, 2026, 5, 19, 12, 0), tz));
+    assert!(!custom.active(at(tz, 2026, 5, 20, 3, 0), tz));
+    assert!(!custom.active(at(tz, 2026, 5, 20, 23, 0), tz));
+    // The per day prefs before `dnd_days` (Slack's alphabetical order) are kept.
+    let late = schedule_of(&[
+        ("dnd_enabled_tuesday", json!("all_day")),
+        ("dnd_days", json!("custom")),
+        ("dnd_enabled", json!(true)),
+    ]);
+    assert_eq!(late.week[1].mode, DayMode::AllDay);
+    assert!(late.active(at(tz, 2026, 5, 19, 12, 0), tz));
+    // Every day and weekdays read their names.
+    assert_eq!(
+        schedule_of(&[("dnd_days", json!("everyday"))]).days,
+        Days::Every
+    );
+    assert_eq!(
+        schedule_of(&[("dnd_days", json!("weekdays"))]).days,
+        Days::Weekdays
+    );
+    // A schedule that is off never holds.
+    let off = DndSchedule {
+        enabled: false,
+        ..weekdays
+    };
+    assert!(!off.active(at(tz, 2026, 5, 16, 12, 0), tz));
+}
+
+#[test]
+fn schedule_window_crosses_midnight() {
+    let tz = chrono_tz::UTC;
+    let s = nightly();
+    let day = |h, m| at(tz, 2026, 5, 20, h, m);
+    assert!(s.active(day(23, 0), tz));
+    assert!(s.active(day(0, 0), tz));
+    assert!(s.active(day(7, 59), tz));
+    assert!(!s.active(day(8, 0), tz));
+    assert!(!s.active(day(21, 59), tz));
+    assert!(s.active(day(22, 0), tz));
+    // A window inside one day.
+    let nap = DndSchedule {
+        start: (13, 0),
+        end: (14, 30),
+        ..nightly()
+    };
+    assert!(nap.active(day(13, 0), tz));
+    assert!(nap.active(day(14, 29), tz));
+    assert!(!nap.active(day(14, 30), tz));
+    assert!(!nap.active(day(23, 0), tz));
+    // Midnight as either end.
+    let to_midnight = DndSchedule {
+        start: (18, 0),
+        end: (0, 0),
+        ..nightly()
+    };
+    assert!(to_midnight.active(day(23, 59), tz));
+    assert!(!to_midnight.active(day(0, 1), tz));
+    let end_of_day = DndSchedule {
+        start: (18, 0),
+        end: (24, 0),
+        ..nightly()
+    };
+    assert!(end_of_day.active(day(23, 59), tz));
+    assert!(!end_of_day.active(day(0, 1), tz));
+    // The same start and end hold nothing.
+    let none = DndSchedule {
+        start: (9, 0),
+        end: (9, 0),
+        ..nightly()
+    };
+    assert!(!none.active(day(9, 0), tz));
+}
+
+#[test]
+fn dnd_active_in_schedule_and_snooze() {
+    let tz = chrono_tz::UTC;
+    let noon = at(tz, 2026, 5, 20, 12, 0);
+    let night = at(tz, 2026, 5, 20, 23, 0);
+    let mut d = DndState {
+        schedule: Some(nightly()),
+        ..Default::default()
+    };
+    assert!(!d.active(noon, tz));
+    assert!(d.active(night, tz));
+    assert_eq!(d.paused_label(noon, tz), None);
+    // A snooze holds until its end.
+    d.snooze_until = Some(noon + 1800);
+    assert!(d.active(noon, tz));
+    assert!(!d.active(noon + 1800, tz));
+    assert_eq!(
+        d.paused_label(noon, tz).as_deref(),
+        Some("Notifications paused until 12:30")
+    );
+    assert_eq!(d.paused_label(noon + 1800, tz), None);
+    d.snooze_until = Some(at(tz, 2026, 5, 21, 9, 0));
+    assert_eq!(
+        d.paused_label(noon, tz).as_deref(),
+        Some("Notifications paused until tomorrow at 9:00")
+    );
+    d.snooze_until = Some(at(tz, 2026, 5, 25, 9, 0));
+    assert_eq!(
+        d.paused_label(noon, tz).as_deref(),
+        Some("Notifications paused until Monday at 9:00")
+    );
+    d.snooze_until = Some(at(tz, 2026, 6, 24, 9, 0));
+    assert_eq!(
+        d.paused_label(noon, tz).as_deref(),
+        Some("Notifications paused until Jun 24 at 9:00")
+    );
+    // Before the schedule prefs were read, `dnd.info`'s next window decides.
+    let mut d = DndState::default();
+    d.take_info(&DndInfo {
+        dnd_enabled: true,
+        next_start: Some(noon - 60),
+        next_end: Some(noon + 60),
+        ..Default::default()
+    });
+    assert!(d.active(noon, tz));
+    assert!(!d.active(noon + 60, tz));
+    d.schedule = Some(nightly());
+    assert!(!d.active(noon, tz));
+}
+
+#[test]
+fn dnd_active_across_dst() {
+    let tz = BRU;
+    let s = nightly();
+    // 2026-03-29: clocks go from 02:00 to 03:00 (UTC+1 to UTC+2).
+    let utc = |h, m| at(chrono_tz::UTC, 2026, 3, 29, h, m);
+    assert!(s.active(utc(5, 59), tz), "07:59 local");
+    assert!(
+        !s.active(utc(6, 0), tz),
+        "08:00 local, 07:00 at the winter offset"
+    );
+    assert!(s.active(utc(20, 0), tz), "22:00 local");
+    assert!(!s.active(utc(19, 59), tz));
+    // 2026-10-25: clocks go from 03:00 back to 02:00.
+    let utc = |h, m| at(chrono_tz::UTC, 2026, 10, 25, h, m);
+    assert!(s.active(utc(6, 59), tz), "07:59 local");
+    assert!(!s.active(utc(7, 0), tz), "08:00 local");
+    assert!(s.active(utc(21, 0), tz), "22:00 local");
+    assert!(!s.active(utc(20, 59), tz));
+}
+
+#[test]
+fn snooze_indefinite() {
+    let tz = chrono_tz::UTC;
+    let t = at(tz, 2026, 5, 20, 12, 0);
+    let mut d = DndState::default();
+    d.take_info(&DndInfo {
+        snooze_enabled: true,
+        ..Default::default()
+    });
+    assert!(d.snooze_indefinite);
+    assert_eq!(d.snooze_until, None);
+    assert!(d.active(t, tz));
+    assert!(d.active(t + 400 * 86_400, tz));
+    assert_eq!(
+        d.paused_label(t, tz).as_deref(),
+        Some("Notifications paused")
+    );
+    assert_eq!(d.menu(t, tz).paused_until_label, d.paused_label(t, tz));
+    // A status without a snooze ends it.
+    d.take_info(&DndInfo::default());
+    assert!(!d.snooze_indefinite);
+    assert!(!d.active(t, tz));
+    assert_eq!(d.menu(t, tz).paused_until_label, None);
+}
+
+#[test]
+fn pause_options_until_tomorrow_and_next_week() {
+    let tz = BRU;
+    // Wednesday 2026-05-20 14:10.
+    let now = at(tz, 2026, 5, 20, 14, 10);
+    let opts = pause_options(now, tz, Some(&nightly()));
+    let labels: Vec<&str> = opts.iter().map(|o| o.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "30 minutes",
+            "1 hour",
+            "2 hours",
+            "Until tomorrow",
+            "Until next week",
+            "Custom"
+        ]
+    );
+    let until: Vec<Option<i64>> = opts.iter().map(|o| o.until).collect();
+    assert_eq!(
+        until,
+        [
+            Some(now + 1800),
+            Some(now + 3600),
+            Some(now + 7200),
+            Some(at(tz, 2026, 5, 21, 8, 0)),
+            Some(at(tz, 2026, 5, 25, 8, 0)),
+            None
+        ]
+    );
+    // No schedule, or one that is off: 09:00.
+    let off = DndSchedule {
+        enabled: false,
+        ..nightly()
+    };
+    for schedule in [None, Some(&off)] {
+        let opts = pause_options(now, tz, schedule);
+        assert_eq!(opts[3].until, Some(at(tz, 2026, 5, 21, 9, 0)));
+        assert_eq!(opts[4].until, Some(at(tz, 2026, 5, 25, 9, 0)));
+    }
+    // On a Monday, next week is the Monday after; a custom day uses its own end.
+    let mut custom = DndSchedule {
+        days: Days::Custom,
+        ..nightly()
+    };
+    custom.week[0].end = (7, 30);
+    custom.week[1].end = (10, 0);
+    let monday = at(tz, 2026, 5, 18, 23, 0);
+    let opts = pause_options(monday, tz, Some(&custom));
+    assert_eq!(opts[3].until, Some(at(tz, 2026, 5, 19, 10, 0)));
+    assert_eq!(opts[4].until, Some(at(tz, 2026, 5, 25, 7, 30)));
+    // Across the spring clock change the times stay on the wall clock.
+    let sat = at(tz, 2026, 3, 28, 20, 0);
+    let opts = pause_options(sat, tz, Some(&nightly()));
+    assert_eq!(opts[3].until, Some(at(tz, 2026, 3, 29, 8, 0)));
+    assert_eq!(opts[3].until.unwrap() - sat, 11 * 3600);
+}
+
+#[test]
+fn schedule_to_prefs_round_trips() {
+    let mut s = DndSchedule {
+        days: Days::Custom,
+        start: (21, 30),
+        end: (7, 0),
+        ..nightly()
+    };
+    s.week[2] = DaySchedule {
+        mode: DayMode::AllDay,
+        start: (18, 0),
+        end: (9, 30),
+    };
+    s.week[6].mode = DayMode::Disabled;
+    let prefs = s.to_prefs();
+    assert_eq!(prefs["dnd_enabled"], json!(true));
+    assert_eq!(prefs["dnd_start_hour"], json!("21:30"));
+    assert_eq!(prefs["dnd_end_hour"], json!("7:00"));
+    assert_eq!(prefs["dnd_days"], json!("custom"));
+    assert_eq!(prefs["dnd_enabled_wednesday"], json!("all_day"));
+    assert_eq!(prefs["dnd_after_wednesday"], json!("18:00"));
+    assert_eq!(prefs["dnd_before_wednesday"], json!("9:30"));
+    assert_eq!(prefs["dnd_enabled_sunday"], json!("disabled"));
+    assert_eq!(DndSchedule::from_prefs(&prefs), Some(s.clone()));
+    for days in [Days::Every, Days::Weekdays] {
+        let s = DndSchedule { days, ..s.clone() };
+        assert_eq!(DndSchedule::from_prefs(&s.to_prefs()), Some(s));
+    }
+    let off = DndSchedule {
+        enabled: false,
+        ..nightly()
+    };
+    assert_eq!(DndSchedule::from_prefs(&off.to_prefs()), Some(off));
+    // Prefs without a schedule pref are no schedule.
+    assert_eq!(
+        DndSchedule::from_prefs(&prefs_of(&[("mute_sounds", json!(true))])),
+        None
+    );
+    // The editor's times: half hours, midnight first.
+    let times = half_hours();
+    assert_eq!(times.len(), 48);
+    assert_eq!(times[0], (0, 0, "Midnight".to_string()));
+    assert_eq!(times[17], (8, 30, "8:30".to_string()));
+    assert_eq!(times[47], (23, 30, "23:30".to_string()));
+}
+
+fn prefs_of(pairs: &[(&str, Value)]) -> serde_json::Map<String, Value> {
+    prefs(pairs)
+}
+
+#[test]
+fn snooze_minutes_round_up() {
+    assert_eq!(snooze_minutes(1000, 1060), 1);
+    assert_eq!(snooze_minutes(1000, 1061), 2);
+    assert_eq!(snooze_minutes(1000, 1001), 1);
+    assert_eq!(snooze_minutes(1000, 900), 1);
+    assert_eq!(snooze_minutes(0, 1800), 30);
+}
+
+#[tokio::test(start_paused = true)]
+async fn snooze_rounds_minutes_up() {
+    let r = start(Shared::default()).await;
+    assert!(!r.core.view().dnd_badge);
+    r.send(Command::Snooze { until: now() + 90 });
+    let v = r.until(|v| v.dnd_badge).await;
+    assert!(
+        v.dnd_menu
+            .paused_until_label
+            .as_deref()
+            .is_some_and(|l| l.starts_with("Notifications paused until ")),
+        "{:?}",
+        v.dnd_menu
+    );
+    r.settle().await;
+    assert_eq!(r.s.writes(), ["snooze 2"]);
+    r.send(Command::EndSnooze);
+    let v = r.until(|v| !v.dnd_badge).await;
+    assert_eq!(v.dnd_menu.paused_until_label, None);
+    assert_eq!(v.dnd_menu.options.len(), 6);
+    r.settle().await;
+    assert_eq!(r.s.writes(), ["snooze 2", "end snooze"]);
+    // A refusal puts the pause back off with a toast.
+    *r.s.write_error.lock().unwrap() = Some("snooze_failed");
+    r.send(Command::Snooze {
+        until: now() + 3600,
+    });
+    r.settle().await;
+    let v = r.core.view();
+    assert!(!v.dnd_badge);
+    assert_eq!(
+        v.toast.as_ref().map(|t| t.text.as_str()),
+        Some("Couldn't pause notifications. Try again.")
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn dnd_updated_sets_snooze() {
+    let s = Shared::default();
+    *s.dnd.lock().unwrap() = Some(DndInfo::default());
+    let r = start(s).await;
+    // `dnd.info` once per sync.
+    assert_eq!(r.s.dnd_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    r.event(Event::DndUpdated(DndInfo {
+        snooze_enabled: true,
+        snooze_end: Some(now() + 3600),
+        ..Default::default()
+    }));
+    let v = r.until(|v| v.dnd_badge).await;
+    assert!(v.dnd_menu.paused_until_label.is_some());
+    r.event(Event::DndUpdated(DndInfo::default()));
+    let v = r.until(|v| !v.dnd_badge).await;
+    assert_eq!(v.dnd_menu.paused_until_label, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn notify_none_while_dnd() {
+    let s = Shared::default();
+    *s.dnd.lock().unwrap() = Some(DndInfo {
+        snooze_enabled: true,
+        snooze_end: Some(now() + 3600),
+        ..Default::default()
+    });
+    let r = start(s).await;
+    r.until(|v| v.dnd_badge).await;
+    r.say("D1", "U1", "held");
+    assert!(r.notified().await.is_empty());
+    r.send(Command::EndSnooze);
+    r.until(|v| !v.dnd_badge).await;
+    r.say("D1", "U1", "heard");
+    assert_eq!(r.notified().await, ["Ann: heard"]);
+    // The schedule holds them too: a window around now, every day, in your zone (UTC here).
+    let t = chrono::Utc::now();
+    use chrono::Timelike;
+    let h = t.hour();
+    let hour = |h: u32| json!(format!("{}:00", h % 24));
+    r.pref("dnd_days", json!("everyday"));
+    r.pref("dnd_start_hour", hour(h));
+    r.pref("dnd_end_hour", hour(h + 2));
+    r.pref("dnd_enabled", json!(true));
+    r.until(|v| v.dnd_badge && v.notify_pane.schedule.enabled)
+        .await;
+    r.say("D1", "U1", "scheduled");
+    assert!(r.notified().await.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn set_schedule_writes_prefs_and_rereads() {
+    let r = start(Shared::default()).await;
+    let calls = r.s.prefs_calls.lock().unwrap().len();
+    let s = DndSchedule {
+        days: Days::Weekdays,
+        ..nightly()
+    };
+    r.send(Command::SetSchedule(s.clone()));
+    let v = r.until(|v| v.notify_pane.schedule == s).await;
+    assert_eq!(v.notify_pane.schedule.days, Days::Weekdays);
+    r.settle().await;
+    let writes = r.s.writes();
+    assert_eq!(writes.len(), 1);
+    let sent: serde_json::Map<String, Value> =
+        serde_json::from_str(writes[0].strip_prefix("prefs ").unwrap()).unwrap();
+    assert_eq!(sent, s.to_prefs());
+    assert_eq!(r.s.prefs_calls.lock().unwrap().len(), calls + 1);
+    // A refusal puts the old schedule back.
+    *r.s.write_error.lock().unwrap() = Some("invalid_prefs");
+    r.send(Command::SetSchedule(DndSchedule {
+        enabled: false,
+        ..s.clone()
+    }));
+    r.settle().await;
+    assert_eq!(r.core.view().notify_pane.schedule, s);
+}
+
+#[tokio::test(start_paused = true)]
+async fn slash_dnd_goes_through_snooze() {
+    let r = start(Shared::default()).await;
+    r.open("C1").await;
+    let typed = |s: &str| Doc {
+        blocks: vec![DocBlock::Paragraph(vec![Inline::Text {
+            text: s.into(),
+            style: Style::default(),
+        }])],
+    };
+    r.send(Command::RunSlash {
+        conversation: "C1".into(),
+        thread: None,
+        doc: typed("/dnd 30 minutes"),
+    });
+    r.until(|v| v.dnd_badge).await;
+    r.settle().await;
+    r.send(Command::RunSlash {
+        conversation: "C1".into(),
+        thread: None,
+        doc: typed("/dnd off"),
+    });
+    r.until(|v| !v.dnd_badge).await;
+    r.settle().await;
+    assert_eq!(r.s.writes(), ["snooze 30", "end snooze"]);
+}

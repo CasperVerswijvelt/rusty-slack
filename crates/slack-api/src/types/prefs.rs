@@ -21,12 +21,37 @@ pub(super) fn muted_from_prefs(prefs: [&serde_json::Value; 2]) -> BTreeMap<Strin
 }
 
 /// The prefs notifications are decided by: levels, keywords and mute per channel, the sound,
-/// and the legacy lists.
-pub const NOTIFY_PREFS: [&str; 4] = [
+/// the legacy lists, and the Do Not Disturb schedule (with its custom days).
+pub const NOTIFY_PREFS: [&str; 29] = [
     "all_notifications_prefs",
     "highlight_words",
     "mute_sounds",
     "muted_channels",
+    "dnd_enabled",
+    "dnd_start_hour",
+    "dnd_end_hour",
+    "dnd_days",
+    "dnd_enabled_monday",
+    "dnd_before_monday",
+    "dnd_after_monday",
+    "dnd_enabled_tuesday",
+    "dnd_before_tuesday",
+    "dnd_after_tuesday",
+    "dnd_enabled_wednesday",
+    "dnd_before_wednesday",
+    "dnd_after_wednesday",
+    "dnd_enabled_thursday",
+    "dnd_before_thursday",
+    "dnd_after_thursday",
+    "dnd_enabled_friday",
+    "dnd_before_friday",
+    "dnd_after_friday",
+    "dnd_enabled_saturday",
+    "dnd_before_saturday",
+    "dnd_after_saturday",
+    "dnd_enabled_sunday",
+    "dnd_before_sunday",
+    "dnd_after_sunday",
 ];
 
 /// The [`NOTIFY_PREFS`] present in the prefs objects; a later object wins.

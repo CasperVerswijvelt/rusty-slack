@@ -405,6 +405,17 @@ pub enum Command {
     },
     /// "Mute all sounds from Slack" (D12).
     SetMuteSounds(bool),
+    /// Pauses notifications until `until` (unix seconds; a Pause row's or Custom's time):
+    /// shown at once, `dnd.setSnooze` for the minutes rounded up; a refusal puts it back with a
+    /// toast.
+    Snooze {
+        until: i64,
+    },
+    /// "Resume notifications": ends the snooze as [`Command::Snooze`] starts one.
+    EndSnooze,
+    /// Saves the notification schedule (Preferences > Notifications) with `users.prefs.set`:
+    /// shown at once, put back with a toast on a refusal, read again after a success.
+    SetSchedule(crate::DndSchedule),
     /// Creates channel `name` (normalised as [`crate::normalize_channel_name`]) and opens it.
     /// [`ViewState::create_channel`] holds a refusal or invalid name for the modal.
     CreateChannel {

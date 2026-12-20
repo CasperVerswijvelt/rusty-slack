@@ -13,6 +13,9 @@ impl Model {
         }
         let view = self.view_data(tz);
         let side = self.side_data(tz);
+        let (now, self_tz) = (crate::saved::now_secs(), self.self_tz(tz));
+        let dnd_badge = self.dnd.active(now, self_tz);
+        self.dnd_badge_shown = dnd_badge;
         let top_items = self.top_items();
         let names = Names::new(
             &self.users,
@@ -291,6 +294,8 @@ impl Model {
                 .as_deref()
                 .map(|c| self.bell(c, crate::saved::now_secs(), tz)),
             notify_pane: self.notify_pane(),
+            dnd_menu: self.dnd.menu(now, self_tz),
+            dnd_badge,
         }
     }
 

@@ -7,6 +7,7 @@ mod channels;
 mod command;
 mod content_records;
 mod details;
+mod dnd;
 mod files;
 mod full;
 mod history;
@@ -262,6 +263,11 @@ pub struct ViewState {
     pub bell: Option<crate::ChannelBell>,
     /// Preferences > Notifications.
     pub notify_pane: crate::NotifyPane,
+    /// The profile menu's Pause notifications rows, and Resume while snoozed.
+    pub dnd_menu: crate::DndMenu,
+    /// Do Not Disturb holds notifications now (a snooze or the schedule): the zzz badge on
+    /// your avatar.
+    pub dnd_badge: bool,
 }
 
 /// What a workspace's rail tile shows besides its icon.

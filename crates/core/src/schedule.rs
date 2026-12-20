@@ -34,18 +34,18 @@ pub struct ScheduleOption {
 
 /// `date` at `h:m` in `tz` as unix seconds; the earlier of an ambiguous time, `None` for a
 /// time inside a clock change's gap or out of range.
-fn at(date: NaiveDate, h: u32, m: u32, tz: Tz) -> Option<i64> {
+pub(crate) fn at(date: NaiveDate, h: u32, m: u32, tz: Tz) -> Option<i64> {
     let t = date.and_hms_opt(h, m, 0)?;
     tz.from_local_datetime(&t).earliest().map(|d| d.timestamp())
 }
 
-fn local(t: i64, tz: Tz) -> DateTime<Tz> {
+pub(crate) fn local(t: i64, tz: Tz) -> DateTime<Tz> {
     tz.timestamp_opt(t, 0)
         .single()
         .unwrap_or_else(|| tz.timestamp_opt(0, 0).unwrap())
 }
 
-fn clock(h: u32, m: u32) -> String {
+pub(crate) fn clock(h: u32, m: u32) -> String {
     format!("{h}:{m:02}")
 }
 

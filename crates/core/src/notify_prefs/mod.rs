@@ -2,8 +2,14 @@
 //! temporary mutes, keywords and the sound, read leniently from `all_notifications_prefs`,
 //! `highlight_words` and `mute_sounds` (D9). Mute itself stays in [`crate::model::Model::muted`].
 
+mod dnd;
 mod keywords;
 mod levels;
+mod schedule;
+
+pub(crate) use dnd::dnd_active;
+pub use dnd::{DndMenu, DndState, PauseOption, pause_options, snooze_minutes};
+pub use schedule::{DayMode, DaySchedule, Days, DndSchedule, SCHEDULE_DAYS, half_hours};
 
 pub(crate) use keywords::span_hits;
 pub use keywords::{keyword_ranges, parse_keywords};
@@ -194,7 +200,7 @@ pub struct ChannelBell {
     pub temp_muted_until_label: Option<String>,
 }
 
-/// Preferences > Notifications (the schedule part comes with DND).
+/// Preferences > Notifications.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NotifyPane {
     pub global: Level,
@@ -202,11 +208,9 @@ pub struct NotifyPane {
     pub keywords_text: String,
     /// "Mute all sounds from Slack".
     pub mute_sounds: bool,
-}
-
-/// Whether Do Not Disturb holds notifications now. T10b fills this in.
-pub(crate) fn dnd_active(_m: &Model, _now: i64) -> bool {
-    false
+    /// The notification schedule (the defaults, off, until Slack's was read). The editor's
+    /// times come from [`half_hours`], its custom rows' names from [`SCHEDULE_DAYS`].
+    pub schedule: DndSchedule,
 }
 
 fn until_label(until: i64, now: i64, tz: chrono_tz::Tz) -> String {
@@ -252,18 +256,28 @@ impl Model {
             global: self.notify.global,
             keywords_text: self.notify.keywords.join(", "),
             mute_sounds: self.notify.mute_sounds,
+            schedule: self.dnd.schedule.clone().unwrap_or_default(),
         }
     }
 
     /// Takes the notification prefs of a `users.prefs.get` answer, a `pref_change` or boot:
-    /// levels, keywords and sound, and the mute lists. Returns (prefs changed, mute lists
-    /// changed). Bumps the generations of what changed, so an older boot does not overwrite it.
+    /// levels, keywords and sound, the schedule, and the mute lists. Returns (prefs changed,
+    /// mute lists changed). Bumps the generations of what changed, so an older boot does not
+    /// overwrite it.
     pub(crate) fn take_notify_prefs(&mut self, prefs: &Map<String, Value>) -> (bool, bool) {
         let mut notify = self.notify.clone();
+        let mut schedule = self.dnd.schedule.clone();
         let mut read = false;
         let mut muted = false;
         for (name, value) in prefs {
             read |= notify.apply(name, value);
+            if name.starts_with("dnd_") {
+                let mut s = schedule.clone().unwrap_or_default();
+                if s.apply(name, value) {
+                    schedule = Some(s);
+                    read = true;
+                }
+            }
             if let Some(ids) = slack_api::muted_in_pref(name, value) {
                 self.muted.insert(name.clone(), ids.into_iter().collect());
                 muted = true;
@@ -275,8 +289,9 @@ impl Model {
         if muted {
             self.mute_gen += 1;
         }
-        let changed = notify != self.notify;
+        let changed = notify != self.notify || schedule != self.dnd.schedule;
         self.notify = notify;
+        self.dnd.schedule = schedule;
         (changed, muted)
     }
 }

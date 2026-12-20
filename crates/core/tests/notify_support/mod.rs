@@ -7,8 +7,8 @@
 
 use serde_json::{Map, Value};
 use slack_api::{
-    AuthTest, Conversation, ConversationCounts, ConversationKind as ConvKind, Counts, Event,
-    GatewayEvent, HistoryPage, Message, NotifyTarget, Team, ThreadCounts, User, UserBoot,
+    AuthTest, Conversation, ConversationCounts, ConversationKind as ConvKind, Counts, DndInfo,
+    Event, GatewayEvent, HistoryPage, Message, NotifyTarget, Team, ThreadCounts, User, UserBoot,
     UserGroup,
 };
 use slack_core::*;
@@ -33,8 +33,8 @@ pub struct Shared {
     pub groups: Mutex<Vec<UserGroup>>,
     /// The `include_users` of each `usergroups.list`.
     pub group_calls: Mutex<Vec<bool>>,
-    /// The writes in order: `notify <name> <channel|global> <value> sync=<bool>` and
-    /// `pref <name> <value>`.
+    /// The writes in order: `notify <name> <channel|global> <value> sync=<bool>`,
+    /// `pref <name> <value>`, `prefs <json>`, `snooze <minutes>` and `end snooze`.
     pub writes: Mutex<Vec<String>>,
     /// The error code every write answers with.
     pub write_error: Mutex<Option<&'static str>>,
@@ -42,6 +42,9 @@ pub struct Shared {
     pub hold: AtomicBool,
     pub release: Notify,
     pub boots: AtomicUsize,
+    /// What `dnd.info` answers; `None` fails it.
+    pub dnd: Mutex<Option<DndInfo>>,
+    pub dnd_calls: AtomicUsize,
 }
 
 pub fn prefs(pairs: &[(&str, Value)]) -> Map<String, Value> {
@@ -280,6 +283,35 @@ impl SlackSource for Fake {
         };
         self.write(format!("notify {name} {to} {value} sync={sync}"))
             .await
+    }
+    async fn prefs_set_many(&self, prefs: &Map<String, Value>) -> slack_api::Result<()> {
+        let json = serde_json::to_string(prefs).unwrap();
+        self.write(format!("prefs {json}")).await
+    }
+    async fn dnd_info(&self) -> slack_api::Result<DndInfo> {
+        self.s.dnd_calls.fetch_add(1, Ordering::SeqCst);
+        self.s
+            .dnd
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or(slack_api::Error::Unsupported)
+    }
+    async fn dnd_set_snooze(&self, minutes: u32) -> slack_api::Result<DndInfo> {
+        self.write(format!("snooze {minutes}")).await?;
+        let end = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
+            + i64::from(minutes) * 60;
+        Ok(DndInfo {
+            snooze_enabled: true,
+            snooze_end: Some(end),
+            ..Default::default()
+        })
+    }
+    async fn dnd_end_snooze(&self) -> slack_api::Result<()> {
+        self.write("end snooze".into()).await
     }
     async fn usergroups_list(&self, include_users: bool) -> slack_api::Result<Vec<UserGroup>> {
         self.s.group_calls.lock().unwrap().push(include_users);

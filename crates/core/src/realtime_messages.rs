@@ -39,7 +39,7 @@ pub(super) fn on_message<S: SlackSource + 'static>(
         if !m.convs.iter().any(|c| c.id == channel) {
             // A conversation the sidebar lacks (a new DM): it still notifies, and sync lists
             // it when Slack does.
-            let note = notification(&mut m, &rec, ctx.source.demo_live());
+            let note = notification(&mut m, &rec, ctx.source.demo_live(), ctx.tz());
             let now = tokio::time::Instant::now();
             m.unknown_synced
                 .retain(|_, at| now.duration_since(*at) < UNKNOWN_SYNC_EVERY);
@@ -62,7 +62,7 @@ pub(super) fn on_message<S: SlackSource + 'static>(
         m.arrived(&rec);
         m.preview_arrived(&rec);
         typing::message_from(&mut m, channel, rec.user.as_deref());
-        let note = notification(&mut m, &rec, ctx.source.demo_live());
+        let note = notification(&mut m, &rec, ctx.source.demo_live(), ctx.tz());
         let root = rec.thread_ts.clone().filter(|t| *t != rec.ts);
         let in_channel = root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast");
         let at_latest = m.at_latest(channel);
@@ -138,8 +138,14 @@ const DEMO_NOTIFY_EVERY: Duration = Duration::from_secs(30);
 const NOTIFIED_KEPT: usize = 256;
 
 /// The notification for a new message, if it earns one. The demo's live events only notify
-/// while the window is unfocused, once per [`DEMO_NOTIFY_EVERY`].
-fn notification(m: &mut Model, rec: &MessageRecord, demo: bool) -> Option<Notification> {
+/// while the window is unfocused, once per [`DEMO_NOTIFY_EVERY`]. `tz` is the zone Do Not
+/// Disturb reads in when the user has none.
+fn notification(
+    m: &mut Model,
+    rec: &MessageRecord,
+    demo: bool,
+    tz: chrono_tz::Tz,
+) -> Option<Notification> {
     // Every message seen is remembered, so a redelivery never notifies, whatever the first
     // arrival decided.
     if m.notified
@@ -175,7 +181,7 @@ fn notification(m: &mut Model, rec: &MessageRecord, demo: bool) -> Option<Notifi
         prefs: &m.notify,
         groups: &m.groups,
         now,
-        dnd: crate::notify_prefs::dnd_active(m, now),
+        dnd: crate::notify_prefs::dnd_active(m, now, tz),
     };
     let note = should_notify(rec, &ctx)?;
     if demo {

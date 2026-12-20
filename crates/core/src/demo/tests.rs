@@ -316,3 +316,29 @@ async fn demo_notify_prefs_serve_and_write() {
     assert!(p.mute_sounds);
     assert!(src.user_boot().await.unwrap().muted_ids().is_empty());
 }
+
+/// Phase 8 T10b: a weekday schedule from 22:00 to 08:00 (off), no snooze at start; snoozes,
+/// ends and schedule writes are served locally and shown by the next read.
+#[tokio::test(start_paused = true)]
+async fn demo_dnd_serves_schedule_and_snooze() {
+    use crate::notify_prefs::{Days, DndSchedule};
+    let src = DemoSource::new(&build(), false, chrono_tz::UTC);
+    let boot = src.user_boot().await.unwrap();
+    let s = DndSchedule::from_prefs(&boot.notify_prefs).unwrap();
+    assert!(!s.enabled);
+    assert_eq!((s.days, s.start, s.end), (Days::Weekdays, (22, 0), (8, 0)));
+    let info = src.dnd_info().await.unwrap();
+    assert!(!info.snooze_enabled);
+    let info = src.dnd_set_snooze(30).await.unwrap();
+    assert!(info.snooze_enabled && info.snooze_end.is_some());
+    assert!(src.dnd_info().await.unwrap().snooze_enabled);
+    src.dnd_end_snooze().await.unwrap();
+    assert!(!src.dnd_info().await.unwrap().snooze_enabled);
+    let every = DndSchedule {
+        days: Days::Every,
+        ..s
+    };
+    src.prefs_set_many(&every.to_prefs()).await.unwrap();
+    let read = src.users_prefs_get(&slack_api::NOTIFY_PREFS).await.unwrap();
+    assert_eq!(DndSchedule::from_prefs(&read), Some(every));
+}
