@@ -265,6 +265,7 @@ impl Model {
             saved: self.views.saved.generation,
             status: self.users.expired,
             pins: self.pins.generation,
+            keywords: self.notify.keywords.clone(),
         }
     }
 

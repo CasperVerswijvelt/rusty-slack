@@ -1,0 +1,307 @@
+//! Notification prefs (phase 8 T10a): the global and group DM levels, per channel levels and
+//! temporary mutes, keywords and the sound, read leniently from `all_notifications_prefs`,
+//! `highlight_words` and `mute_sounds` (D9). Mute itself stays in [`crate::model::Model::muted`].
+
+mod keywords;
+mod levels;
+
+pub(crate) use keywords::span_hits;
+pub use keywords::{keyword_ranges, parse_keywords};
+pub use levels::Level;
+
+use crate::model::Model;
+use levels::level_of;
+use serde_json::{Map, Value};
+use slack_store::ConversationKind;
+use std::collections::HashMap;
+
+/// One conversation's prefs from `all_notifications_prefs.channels`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChannelPrefs {
+    /// `None`: the global level (or the group DM level) applies.
+    pub desktop: Option<Level>,
+    pub mobile: Option<Level>,
+    /// "Temporarily mute" ends then (unix seconds).
+    pub temp_mute_until: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotifyPrefs {
+    /// `global.global_desktop`; mentions and DMs when unset.
+    pub global: Level,
+    /// `global.global_mpdm_desktop`: group DMs; every message when unset.
+    pub mpdm: Level,
+    /// `global.global_keywords`, else `highlight_words`.
+    pub keywords: Vec<String>,
+    pub mute_sounds: bool,
+    pub channels: HashMap<String, ChannelPrefs>,
+    /// `None` while `all_notifications_prefs` has no `global_keywords`.
+    global_keywords: Option<Vec<String>>,
+    highlight_words: Vec<String>,
+}
+
+impl Default for NotifyPrefs {
+    fn default() -> Self {
+        NotifyPrefs {
+            global: Level::Mentions,
+            mpdm: Level::Everything,
+            keywords: Vec::new(),
+            mute_sounds: false,
+            channels: HashMap::new(),
+            global_keywords: None,
+            highlight_words: Vec::new(),
+        }
+    }
+}
+
+/// A pref value as JSON: a string holding JSON is parsed.
+fn json(v: &Value) -> Option<Value> {
+    match v {
+        Value::String(s) => serde_json::from_str(s).ok(),
+        other => Some(other.clone()),
+    }
+}
+
+/// `true`, `"true"`, `1` or `"1"` (and their false forms); anything else is `None`.
+fn flag(v: Option<&Value>) -> Option<bool> {
+    match v? {
+        Value::Bool(b) => Some(*b),
+        Value::Number(n) => n.as_f64().map(|n| n != 0.0),
+        Value::String(s) => match s.trim() {
+            "true" | "1" => Some(true),
+            "false" | "0" | "" => Some(false),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// A unix time as a number or a numeric string; zero and below are `None`.
+fn time(v: Option<&Value>) -> Option<i64> {
+    let t = match v? {
+        Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
+        Value::String(s) => s.trim().parse::<f64>().ok().map(|f| f as i64),
+        _ => None,
+    }?;
+    (t > 0).then_some(t)
+}
+
+impl NotifyPrefs {
+    /// Prefs from a `users.prefs.get` answer (or boot's): the ones it lacks keep their defaults.
+    pub fn from_prefs(prefs: &Map<String, Value>) -> Self {
+        let mut p = NotifyPrefs::default();
+        for (name, value) in prefs {
+            p.apply(name, value);
+        }
+        p
+    }
+
+    /// Takes pref `name` (`all_notifications_prefs` whole, `highlight_words`, `mute_sounds`).
+    /// Returns whether it is one of those and was readable; an unreadable value changes nothing.
+    pub fn apply(&mut self, name: &str, value: &Value) -> bool {
+        match name {
+            "all_notifications_prefs" => {
+                let Some(Value::Object(all)) = json(value) else {
+                    return false;
+                };
+                let global = all.get("global");
+                let g = |key: &str| global.and_then(|g| g.get(key));
+                self.global = level_of(g("global_desktop")).unwrap_or(Level::Mentions);
+                self.mpdm = level_of(g("global_mpdm_desktop")).unwrap_or(Level::Everything);
+                self.global_keywords = g("global_keywords")
+                    .and_then(Value::as_str)
+                    .map(parse_keywords);
+                self.channels = all
+                    .get("channels")
+                    .and_then(Value::as_object)
+                    .into_iter()
+                    .flatten()
+                    .map(|(id, c)| {
+                        let prefs = ChannelPrefs {
+                            desktop: level_of(c.get("desktop")),
+                            mobile: level_of(c.get("mobile")),
+                            temp_mute_until: time(c.get("temp_mute_expiration_ts")),
+                        };
+                        (id.clone(), prefs)
+                    })
+                    .collect();
+            }
+            "highlight_words" => {
+                let Some(words) = value.as_str() else {
+                    return false;
+                };
+                self.highlight_words = parse_keywords(words);
+            }
+            "mute_sounds" => {
+                let Some(mute) = flag(Some(value)) else {
+                    return false;
+                };
+                self.mute_sounds = mute;
+            }
+            _ => return false,
+        }
+        self.keywords = self
+            .global_keywords
+            .clone()
+            .unwrap_or_else(|| self.highlight_words.clone());
+        true
+    }
+
+    /// Sets the keywords as a write of `global_keywords` does.
+    pub(crate) fn set_keywords(&mut self, keywords: Vec<String>) {
+        self.global_keywords = Some(keywords.clone());
+        self.keywords = keywords;
+    }
+
+    /// The level of a conversation: its own, else the group DM level for a group DM, else the
+    /// global level.
+    pub fn level(&self, channel: &str, kind: ConversationKind) -> Level {
+        self.channels
+            .get(channel)
+            .and_then(|c| c.desktop)
+            .unwrap_or(match kind {
+                ConversationKind::Mpim => self.mpdm,
+                _ => self.global,
+            })
+    }
+
+    /// The end of `channel`'s temporary mute while it lasts at `now`.
+    pub fn temp_muted_until(&self, channel: &str, now: i64) -> Option<i64> {
+        self.channels
+            .get(channel)
+            .and_then(|c| c.temp_mute_until)
+            .filter(|t| *t > now)
+    }
+
+    pub fn temp_muted(&self, channel: &str, now: i64) -> bool {
+        self.temp_muted_until(channel, now).is_some()
+    }
+
+    /// The system sound plays with a notification (D12).
+    pub fn sound(&self) -> bool {
+        !self.mute_sounds
+    }
+}
+
+/// The channel bell: the conversation's level, mute and temporary mute.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChannelBell {
+    /// The level in force: the conversation's own, else the global (or group DM) one.
+    pub level: Level,
+    /// "Mute and hide".
+    pub muted: bool,
+    /// "Muted until 14:30", "Muted until Friday at 09:00"; `None` unless temporarily muted.
+    pub temp_muted_until_label: Option<String>,
+}
+
+/// Preferences > Notifications (the schedule part comes with DND).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NotifyPane {
+    pub global: Level,
+    /// The keywords as the field shows them: "release, ship it".
+    pub keywords_text: String,
+    /// "Mute all sounds from Slack".
+    pub mute_sounds: bool,
+}
+
+/// Whether Do Not Disturb holds notifications now. T10b fills this in.
+pub(crate) fn dnd_active(_m: &Model, _now: i64) -> bool {
+    false
+}
+
+fn until_label(until: i64, now: i64, tz: chrono_tz::Tz) -> String {
+    use chrono::TimeZone;
+    let at = |t: i64| {
+        chrono::Utc
+            .timestamp_opt(t, 0)
+            .single()
+            .unwrap_or_default()
+            .with_timezone(&tz)
+    };
+    let (end, today) = (at(until), at(now).date_naive());
+    let clock = end.format("%H:%M");
+    let days = (end.date_naive() - today).num_days();
+    match days {
+        0 => format!("Muted until {clock}"),
+        1 => format!("Muted until tomorrow at {clock}"),
+        2..7 => format!("Muted until {} at {clock}", end.format("%A")),
+        _ => format!("Muted until {} at {clock}", end.format("%b %-d")),
+    }
+}
+
+impl Model {
+    /// The bell of `channel` at `now`.
+    pub(crate) fn bell(&self, channel: &str, now: i64, tz: chrono_tz::Tz) -> ChannelBell {
+        let kind = self
+            .convs
+            .iter()
+            .find(|c| c.id == channel)
+            .map_or(ConversationKind::Channel, |c| c.kind);
+        let p = &self.notify;
+        ChannelBell {
+            level: p.level(channel, kind),
+            muted: self.is_muted(channel),
+            temp_muted_until_label: p
+                .temp_muted_until(channel, now)
+                .map(|t| until_label(t, now, tz)),
+        }
+    }
+
+    pub(crate) fn notify_pane(&self) -> NotifyPane {
+        NotifyPane {
+            global: self.notify.global,
+            keywords_text: self.notify.keywords.join(", "),
+            mute_sounds: self.notify.mute_sounds,
+        }
+    }
+
+    /// Takes the notification prefs of a `users.prefs.get` answer, a `pref_change` or boot:
+    /// levels, keywords and sound, and the mute lists. Returns (prefs changed, mute lists
+    /// changed). Bumps the generations of what changed, so an older boot does not overwrite it.
+    pub(crate) fn take_notify_prefs(&mut self, prefs: &Map<String, Value>) -> (bool, bool) {
+        let mut notify = self.notify.clone();
+        let mut read = false;
+        let mut muted = false;
+        for (name, value) in prefs {
+            read |= notify.apply(name, value);
+            if let Some(ids) = slack_api::muted_in_pref(name, value) {
+                self.muted.insert(name.clone(), ids.into_iter().collect());
+                muted = true;
+            }
+        }
+        if read {
+            self.notify_gen += 1;
+        }
+        if muted {
+            self.mute_gen += 1;
+        }
+        let changed = notify != self.notify;
+        self.notify = notify;
+        (changed, muted)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn until_labels() {
+        let tz = chrono_tz::UTC;
+        // 2026-05-17 10:00 UTC, a Sunday.
+        let now = 1_779_012_000;
+        assert_eq!(until_label(now + 3600, now, tz), "Muted until 11:00");
+        assert_eq!(
+            until_label(now + 23 * 3600, now, tz),
+            "Muted until tomorrow at 09:00"
+        );
+        assert_eq!(
+            until_label(now + 3 * 86_400, now, tz),
+            "Muted until Wednesday at 10:00"
+        );
+        assert_eq!(
+            until_label(now + 30 * 86_400, now, tz),
+            "Muted until Jun 16 at 10:00"
+        );
+    }
+}

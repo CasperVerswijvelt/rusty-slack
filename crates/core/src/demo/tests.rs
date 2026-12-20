@@ -276,3 +276,43 @@ async fn demo_serves_groups_skin_tone_and_edge_search() {
             .any(|u| u.id == "UDEMO1")
     );
 }
+
+/// Phase 8 T10a: the notification prefs at boot and on read, and writes shown by the next read.
+#[tokio::test(start_paused = true)]
+async fn demo_notify_prefs_serve_and_write() {
+    use crate::notify_prefs::{Level, NotifyPrefs};
+    let src = DemoSource::new(&build(), false, chrono_tz::UTC);
+    let boot = src.user_boot().await.unwrap();
+    let p = NotifyPrefs::from_prefs(&boot.notify_prefs);
+    assert_eq!(
+        (p.global, p.keywords.clone()),
+        (Level::Mentions, vec!["release".into()])
+    );
+    assert_eq!(p.channels[GENERAL].desktop, Some(Level::Everything));
+    assert!(!p.mute_sounds);
+    assert_eq!(boot.muted_ids(), ["CDEMORND"]);
+    let global = slack_api::NotifyTarget::Global;
+    let general = slack_api::NotifyTarget::Channel(GENERAL.into());
+    src.prefs_set_notification("global_desktop", "everything", &global, false)
+        .await
+        .unwrap();
+    src.prefs_set_notification("desktop", "nothing", &general, true)
+        .await
+        .unwrap();
+    src.prefs_set_notification(
+        "muted",
+        "false",
+        &slack_api::NotifyTarget::Channel("CDEMORND".into()),
+        false,
+    )
+    .await
+    .unwrap();
+    src.prefs_set("muted_channels", "").await.unwrap();
+    src.prefs_set("mute_sounds", "true").await.unwrap();
+    let read = src.users_prefs_get(&slack_api::NOTIFY_PREFS).await.unwrap();
+    let p = NotifyPrefs::from_prefs(&read);
+    assert_eq!(p.global, Level::Everything);
+    assert_eq!(p.channels[GENERAL].desktop, Some(Level::Nothing));
+    assert!(p.mute_sounds);
+    assert!(src.user_boot().await.unwrap().muted_ids().is_empty());
+}

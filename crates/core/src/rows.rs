@@ -39,6 +39,8 @@ pub(crate) struct RowKey {
     pub status: u64,
     /// Changes whenever a pin does ("Pinned by").
     pub pins: u64,
+    /// Your keywords, highlighted in rows.
+    pub keywords: Vec<String>,
 }
 
 impl Deref for Messages {
@@ -111,6 +113,8 @@ impl Messages {
         ctx: RowContext,
     ) -> Vec<Arc<MessageRow>> {
         let tz = key.tz;
+        let keywords = key.keywords.clone();
+        let keywords = &keywords[..];
         if self.built_for.as_ref() != Some(&key) {
             self.rows.iter_mut().for_each(|r| *r = None);
             self.built_for = Some(key);
@@ -138,14 +142,9 @@ impl Messages {
                 None => {
                     let prev = i.checked_sub(1).map(|p| &self.recs[p]);
                     let new_divider = divider == Some(i);
-                    let r = Arc::new(build_row(
-                        &self.recs[i],
-                        prev,
-                        names,
-                        tz,
-                        ctx,
-                        new_divider,
-                        None,
+                    let r = Arc::new(marked(
+                        build_row(&self.recs[i], prev, names, tz, ctx, new_divider, None),
+                        keywords,
                     ));
                     self.rows[i] = Some(r.clone());
                     r
@@ -156,19 +155,20 @@ impl Messages {
         // Few, and they follow the newest message: built every time.
         let mut prev = self.recs.last();
         for &(m, id, state) in local {
-            out.push(Arc::new(build_row(
-                m,
-                prev,
-                names,
-                tz,
-                ctx,
-                false,
-                Some((id, state)),
+            out.push(Arc::new(marked(
+                build_row(m, prev, names, tz, ctx, false, Some((id, state))),
+                keywords,
             )));
             prev = Some(m);
         }
         out
     }
+}
+
+/// `row` with its keyword matches.
+fn marked(mut row: MessageRow, keywords: &[String]) -> MessageRow {
+    row.keyword_hits = crate::notify_prefs::span_hits(&row.spans, keywords);
+    row
 }
 
 /// Rows of single messages shown out of context (Later, Activity), kept between publishes.
@@ -218,10 +218,11 @@ impl<K: Hash + Eq> EntryRows<K> {
         };
         let (rec, row) = match kept {
             Some((rec, row)) if rec == *m => (rec, row),
-            _ => (
-                m.clone(),
-                Arc::new(build_row(m, None, names, tz, ctx, false, None)),
-            ),
+            _ => {
+                let keywords = self.built_for.as_ref().map_or(&[][..], |k| &k.keywords);
+                let row = build_row(m, None, names, tz, ctx, false, None);
+                (m.clone(), Arc::new(marked(row, keywords)))
+            }
         };
         self.next.insert(id, (rec, row.clone()));
         row

@@ -177,6 +177,10 @@ pub(crate) struct Model {
     pub ac_cache: ac::AcCache,
     /// The slash command list, and the ephemeral rows (T6).
     pub slash: crate::slash::State,
+    /// Notification levels, keywords and sound (T10a).
+    pub notify: crate::notify_prefs::NotifyPrefs,
+    /// Counts notification pref reads and changes: a sync that started before one keeps them.
+    pub notify_gen: u64,
 }
 
 /// The [`Model::muted`] key of the list the cache gives before the first sync.

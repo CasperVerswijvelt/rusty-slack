@@ -31,7 +31,7 @@ pub use commands::{CommandKind, CommandReply, PostedMessage, SlashCommand, UserG
 pub use details::{ConversationInfo, ConversationNote};
 pub use dnd::{DndInfo, NotifyTarget};
 pub use pins::{Bookmark, PinnedItem, ScheduledMessage};
-pub use prefs::muted_in_pref;
+pub use prefs::{NOTIFY_PREFS, muted_in_pref};
 pub use profile::User;
 pub use rich_text::{
     BroadcastRange, ListStyle, RichTextBlock, RichTextElement, RichTextInline, TextStyle,
@@ -80,6 +80,9 @@ pub struct UserBoot {
     pub channel_sort: Option<String>,
     /// The Enterprise Grid org id (`E...`) on Grid, from the team, `self` or the top level.
     pub enterprise_id: Option<String>,
+    /// The notification prefs ([`NOTIFY_PREFS`]) as Slack sent them, `self`'s winning over the
+    /// top level's.
+    pub notify_prefs: serde_json::Map<String, serde_json::Value>,
 }
 
 impl UserBoot {
@@ -401,6 +404,7 @@ impl From<RawUserBoot> for UserBoot {
                 .into_iter()
                 .find_map(|p| p.get("channel_sort")?.as_str().map(str::to_owned)),
             enterprise_id,
+            notify_prefs: prefs::notify_prefs([&raw.prefs, &raw.self_user.prefs]),
         }
     }
 }

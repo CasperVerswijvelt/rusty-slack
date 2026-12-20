@@ -29,6 +29,7 @@ impl Model {
             saved: self.views.saved.generation,
             status: self.users.expired,
             pins: self.pins.generation,
+            keywords: self.notify.keywords.clone(),
         };
         // A hidden conversation stays while open, until another opens.
         let selected = self.selected.as_deref();
@@ -285,6 +286,11 @@ impl Model {
             open_status_seq: self.slash.open_status_seq,
             channel_topic: self.channel_topic(),
             details: self.details_view(tz),
+            bell: self
+                .selected
+                .as_deref()
+                .map(|c| self.bell(c, crate::saved::now_secs(), tz)),
+            notify_pane: self.notify_pane(),
         }
     }
 

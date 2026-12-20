@@ -37,7 +37,7 @@ References: `docs/reference/slack-web-api.md` "## Phase 8: composer, details, no
 - [x] T6 core: slash commands (list, built-ins, `chat.command`, ephemeral replies)
 - [x] T7 app: ephemeral reply rows and slash feedback
 - [x] T8 core: conversation details (info, members, integrations, permissions, edits, leave, archive, live updates)
-- [ ] T10a core: notification prefs, levels, keywords, group mentions, sound, notify decision, writes. Model: opus
+- [x] T10a core: notification prefs, levels, keywords, group mentions, sound, notify decision, writes. Model: opus
 - [ ] T10b core: DND state, schedule math, pause options, DND commands and view data. Model: opus
 - [ ] T9a app: details modal, About, Settings (with notifications and mute), edit dialogs, rename, leave and archive
 - [ ] T9b app: Members (add, remove) and Integrations tabs

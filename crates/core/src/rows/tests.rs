@@ -667,6 +667,7 @@ fn row_key_changes_when_attachments_change() {
         saved: 0,
         status: 0,
         pins: 0,
+        keywords: vec![],
     };
     let names = Names2;
     let mut plain = rec(1_700_000_000, "U1", "x");

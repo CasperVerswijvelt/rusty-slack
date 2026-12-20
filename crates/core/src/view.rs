@@ -134,6 +134,9 @@ pub struct MessageRow {
     pub author_status: Option<EmojiRef>,
     /// The author's user id (for their profile); `None` for a bot or a system message.
     pub author_id: Option<String>,
+    /// Your keywords in the text, highlighted: (index into `spans`, byte range of that text
+    /// span), in order. Only plain text spans carry them.
+    pub keyword_hits: Vec<(usize, std::ops::Range<usize>)>,
 }
 
 impl MessageRow {
@@ -446,6 +449,7 @@ pub(crate) fn build_row(
         pinned_by: crate::pins::label(m, names),
         author_status: m.user.as_deref().and_then(|u| names.status(u)),
         author_id: m.user.clone(),
+        keyword_hits: Vec::new(),
     }
 }
 

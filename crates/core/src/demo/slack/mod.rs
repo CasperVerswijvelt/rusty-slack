@@ -59,7 +59,8 @@ impl SlackSource for DemoSource {
         self.sections.move_channels(insert, remove);
         Ok(())
     }
-    async fn prefs_set(&self, _: &str, _: &str) -> slack_api::Result<()> {
+    async fn prefs_set(&self, name: &str, value: &str) -> slack_api::Result<()> {
+        self.notify.set_pref(name, value);
         Ok(())
     }
     async fn threads_view(
@@ -199,7 +200,9 @@ impl SlackSource for DemoSource {
         &self,
         _: &[&str],
     ) -> slack_api::Result<serde_json::Map<String, serde_json::Value>> {
-        Ok(self.prefs())
+        let mut prefs = self.prefs();
+        prefs.extend(self.notify.prefs());
+        Ok(prefs)
     }
     async fn usergroups_list(
         &self,
@@ -232,11 +235,12 @@ impl SlackSource for DemoSource {
     }
     async fn prefs_set_notification(
         &self,
-        _: &str,
-        _: &str,
-        _: &slack_api::NotifyTarget,
+        name: &str,
+        value: &str,
+        target: &slack_api::NotifyTarget,
         _: bool,
     ) -> slack_api::Result<()> {
+        self.notify.set_notification(name, value, target);
         Ok(())
     }
     async fn conversation_invite(&self, channel: &str, users: &[String]) -> slack_api::Result<()> {

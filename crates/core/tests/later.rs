@@ -227,6 +227,7 @@ impl SlackSource for Fake {
             muted: Default::default(),
             channel_sort: None,
             enterprise_id: None,
+            notify_prefs: Default::default(),
         })
     }
     async fn counts(&self) -> slack_api::Result<Counts> {

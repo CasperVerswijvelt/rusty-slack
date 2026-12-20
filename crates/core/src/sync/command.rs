@@ -379,6 +379,32 @@ pub enum Command {
     Archive {
         conversation: String,
     },
+    /// Sets a conversation's notification level (the bell): shown at once, written as its
+    /// `desktop` pref with mobile following unless set otherwise; a refusal puts it back with
+    /// a toast, a success reads the prefs again (D9).
+    SetChannelLevel {
+        channel: String,
+        level: crate::Level,
+    },
+    /// "Mute and hide": as [`Command::SetChannelLevel`] for the `muted` pref; an unmute also
+    /// takes the conversation out of the legacy `muted_channels` list.
+    SetMuted {
+        channel: String,
+        muted: bool,
+    },
+    /// "Temporarily mute" until `until` (unix seconds); 0 ends it.
+    TempMute {
+        channel: String,
+        until: i64,
+    },
+    /// The global level (Preferences > Notifications).
+    SetGlobalLevel(crate::Level),
+    /// The keywords as typed in their field: comma separated.
+    SetKeywords {
+        text: String,
+    },
+    /// "Mute all sounds from Slack" (D12).
+    SetMuteSounds(bool),
     /// Creates channel `name` (normalised as [`crate::normalize_channel_name`]) and opens it.
     /// [`ViewState::create_channel`] holds a refusal or invalid name for the modal.
     CreateChannel {

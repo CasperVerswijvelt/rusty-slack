@@ -439,22 +439,18 @@ fn merge_user(known: slack_store::UserRecord, event: slack_api::User) -> slack_s
 }
 
 /// `channel_sort` sets the sort. A mute pref's list replaces that pref's muted set, the
-/// other pref's stays (#14).
+/// other pref's stays (#14). A notification pref replaces what it holds (D9).
 fn on_pref<S>(ctx: &Ctx<S>, name: &str, value: &serde_json::Value) -> Result<bool, SyncError> {
     if let Some(r) = crate::realtime_sections::on_sort_pref(ctx, name, value) {
         return r;
     }
-    let Some(ids) = slack_api::muted_in_pref(name, value) else {
-        return Ok(false);
-    };
-    let all = {
-        let mut m = ctx.model.lock().unwrap();
-        m.mute_gen += 1;
-        m.muted.insert(name.to_owned(), ids.into_iter().collect());
-        m.muted_ids()
-    };
-    ctx.store.lock().unwrap().replace_muted(&all)?;
-    Ok(true)
+    let one = serde_json::Map::from_iter([(name.to_owned(), value.clone())]);
+    let (changed, muted) = ctx.model.lock().unwrap().take_notify_prefs(&one);
+    if muted {
+        let all = ctx.model.lock().unwrap().muted_ids();
+        ctx.store.lock().unwrap().replace_muted(&all)?;
+    }
+    Ok(changed || muted)
 }
 
 fn store_convs<S>(

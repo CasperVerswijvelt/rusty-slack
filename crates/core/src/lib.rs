@@ -18,6 +18,7 @@ mod model;
 mod mrkdwn;
 mod nav;
 mod notify;
+mod notify_prefs;
 mod permalink;
 mod pins;
 mod presence;
@@ -62,7 +63,7 @@ pub use compose::{
 };
 pub use custom_emoji::{CustomEmoji, CustomTarget};
 pub use details::{
-    AppRow, ChannelBell, DetailsTab, DetailsView, Loadable, MemberRow, normalize_rename_name,
+    AppRow, DetailsTab, DetailsView, Loadable, MemberRow, normalize_rename_name,
     validate_rename_name,
 };
 pub use drafts::composer_key;
@@ -75,6 +76,9 @@ pub use media::{
 pub use mrkdwn::{EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn};
 pub use nav::{HISTORY_CAP, History, NavDir, NavTarget, first_unread_ts, next_row, next_unread};
 pub use notify::Notification;
+pub use notify_prefs::{
+    ChannelBell, ChannelPrefs, Level, NotifyPane, NotifyPrefs, keyword_ranges, parse_keywords,
+};
 pub use permalink::permalink;
 pub use pins::{PinsStatus, PinsView};
 pub use profile::ProfileView;

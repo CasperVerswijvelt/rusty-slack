@@ -326,6 +326,7 @@ fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         muted: Default::default(),
         channel_sort: None,
         enterprise_id: None,
+        notify_prefs: Default::default(),
         ims: vec![api_conv("D1", "", ApiKind::Im, Some("U1"))],
         mpims: vec![g1],
     };

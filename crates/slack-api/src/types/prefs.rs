@@ -1,4 +1,5 @@
-//! Prefs read from `client.userBoot` and `pref_change`: muted conversations.
+//! Prefs read from `client.userBoot` and `pref_change`: muted conversations and the
+//! notification prefs.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,6 +18,30 @@ pub(super) fn muted_from_prefs(prefs: [&serde_json::Value; 2]) -> BTreeMap<Strin
         .into_iter()
         .map(|(name, ids)| (name, ids.into_iter().collect()))
         .collect()
+}
+
+/// The prefs notifications are decided by: levels, keywords and mute per channel, the sound,
+/// and the legacy lists.
+pub const NOTIFY_PREFS: [&str; 4] = [
+    "all_notifications_prefs",
+    "highlight_words",
+    "mute_sounds",
+    "muted_channels",
+];
+
+/// The [`NOTIFY_PREFS`] present in the prefs objects; a later object wins.
+pub(super) fn notify_prefs(
+    prefs: [&serde_json::Value; 2],
+) -> serde_json::Map<String, serde_json::Value> {
+    let mut out = serde_json::Map::new();
+    for prefs in prefs {
+        for name in NOTIFY_PREFS {
+            if let Some(v) = prefs.get(name).filter(|v| !v.is_null()) {
+                out.insert(name.to_owned(), v.clone());
+            }
+        }
+    }
+    out
 }
 
 /// The muted conversation ids pref `name` lists, for `muted_channels` (a comma list) and

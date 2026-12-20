@@ -29,8 +29,8 @@ pub use types::{
     ChannelsPage, CommandKind, CommandReply, CompletedUpload, ContextElement, Conversation,
     ConversationCounts, ConversationInfo, ConversationKind, ConversationNote, Counts, DndInfo,
     EmojiList, EmojiValue, File, FileEntry, FilesPage, HistoryPage, ListStyle, Message,
-    NotifyTarget, PinnedItem, PostedMessage, Reaction, RichTextBlock, RichTextElement,
-    RichTextInline, SavedItem, SavedPage, SavedRef, SavedUpdate, ScheduledMessage, SearchMatch,
-    SearchPage, SectionKind, SectionsPage, SlashCommand, Team, TextStyle, ThreadCounts,
-    ThreadSummary, ThreadsView, UploadSlot, User, UserBoot, UserGroup, muted_in_pref,
+    NOTIFY_PREFS, NotifyTarget, PinnedItem, PostedMessage, Reaction, RichTextBlock,
+    RichTextElement, RichTextInline, SavedItem, SavedPage, SavedRef, SavedUpdate, ScheduledMessage,
+    SearchMatch, SearchPage, SectionKind, SectionsPage, SlashCommand, Team, TextStyle,
+    ThreadCounts, ThreadSummary, ThreadsView, UploadSlot, User, UserBoot, UserGroup, muted_in_pref,
 };

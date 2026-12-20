@@ -2,6 +2,7 @@
 
 use crate::model::{Names, mentions};
 use crate::mrkdwn::{NameLookup, Span, parse_mrkdwn};
+use crate::notify_prefs::{Level, NotifyPrefs, keyword_ranges};
 use crate::view::conversation_name;
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord};
 
@@ -23,6 +24,8 @@ pub struct Notification {
     /// The workspace name, set only when several workspaces are signed in
     /// ([`Notification::named_for`]).
     pub subtitle: Option<String>,
+    /// Play the system sound: off with "Mute all sounds from Slack" (D12).
+    pub sound: bool,
 }
 
 impl Notification {
@@ -54,20 +57,56 @@ pub(crate) struct NotifyCtx<'a> {
     /// The conversation is muted (#14).
     pub muted: bool,
     pub names: &'a Names<'a>,
+    pub prefs: &'a NotifyPrefs,
+    /// The team's user groups with their members.
+    pub groups: &'a [slack_api::UserGroup],
+    /// Unix seconds, for temporary mutes.
+    pub now: i64,
+    /// Do Not Disturb holds notifications.
+    pub dnd: bool,
 }
 
-/// A notification for `msg` of `ctx.conv`: every DM and group DM message, and in channels
-/// `@you`, `@channel`, `@here` and `@everyone`. Never your own, never the open conversation
-/// while the window has focus, never a muted conversation (mentions and DMs included).
+/// Whether `text` names you, a group you are in, `@channel`, `@here` or `@everyone`.
+fn mentions_you(text: &str, ctx: &NotifyCtx) -> bool {
+    mentions(text, ctx.me)
+        || text.split('<').skip(1).any(|t| {
+            let token = t.split(['>', '|']).next().unwrap_or("");
+            token.strip_prefix("!subteam^").is_some_and(|id| {
+                ctx.groups
+                    .iter()
+                    .any(|g| g.id == id && g.users.iter().any(|u| u == ctx.me))
+            })
+        })
+}
+
+/// A notification for `msg` of `ctx.conv` by its level (the conversation's, else the group DM
+/// or global one): Everything notifies every message (in a channel, thread replies only as
+/// Mentions does); Mentions notifies direct messages and messages naming you, your groups or a
+/// broadcast, or holding a keyword (whole word, any case); Nothing never notifies, direct
+/// messages included (D10). Never your own, never the open conversation while the window has
+/// focus, never a muted or temporarily muted conversation, never during Do Not Disturb.
 pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Notification> {
-    if ctx.muted || msg.user.as_deref() == Some(ctx.me) {
+    if ctx.muted || ctx.dnd || msg.user.as_deref() == Some(ctx.me) {
+        return None;
+    }
+    if ctx.prefs.temp_muted(&msg.channel, ctx.now) {
         return None;
     }
     if ctx.focused && ctx.open == Some(msg.channel.as_str()) {
         return None;
     }
-    let direct = ctx.conv.kind != ConversationKind::Channel;
-    if !direct && !mentions(&msg.text, ctx.me) {
+    let kind = ctx.conv.kind;
+    let text = plain(&msg.text, ctx.names);
+    let reply = msg.thread_ts.as_ref().is_some_and(|t| *t != msg.ts)
+        && msg.subtype.as_deref() != Some("thread_broadcast");
+    let named =
+        || mentions_you(&msg.text, ctx) || !keyword_ranges(&text, &ctx.prefs.keywords).is_empty();
+    let wanted = match ctx.prefs.level(&msg.channel, kind) {
+        Level::Nothing => false,
+        Level::Everything => kind != ConversationKind::Channel || !reply || named(),
+        Level::Mentions => kind == ConversationKind::Im || named(),
+    };
+    if !wanted {
         return None;
     }
     let author = msg
@@ -78,11 +117,12 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
         .unwrap_or_else(|| "Someone".into());
     Some(Notification {
         title: title(ctx.conv, ctx.names),
-        body: truncate(&format!("{author}: {}", plain(&msg.text, ctx.names))),
+        body: truncate(&format!("{author}: {text}")),
         channel: msg.channel.clone(),
         thread_ts: msg.thread_ts.clone().filter(|t| *t != msg.ts),
         team_id: ctx.team_id.to_string(),
         subtitle: None,
+        sound: ctx.prefs.sound(),
     })
 }
 
@@ -191,6 +231,7 @@ mod tests {
         let emoji = CustomEmoji::default();
         let convs = [conv.clone()];
         let names = Names::new(&users, &convs, &emoji, None);
+        let prefs = NotifyPrefs::default();
         should_notify(
             msg,
             &NotifyCtx {
@@ -201,6 +242,10 @@ mod tests {
                 conv,
                 muted: false,
                 names: &names,
+                prefs: &prefs,
+                groups: &[],
+                now: 0,
+                dnd: false,
             },
         )
     }
@@ -210,6 +255,7 @@ mod tests {
         let dm = conv("D1", "", ConversationKind::Im);
         let n = run(&dm, &msg("D1", "U1", "hi"), true, None).unwrap();
         assert_eq!((n.title.as_str(), n.body.as_str()), ("Ann", "Ann: hi"));
+        assert!(n.sound, "sounds are on by default");
         assert_eq!((n.channel.as_str(), n.thread_ts), ("D1", None));
         assert!(run(&dm, &msg("D1", "U0", "mine"), true, None).is_none());
         let mut group = conv("G1", "x", ConversationKind::Mpim);

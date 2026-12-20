@@ -1,5 +1,6 @@
 //! Muting a conversation: shown at once, written with `users.prefs.setNotifications`, put back
-//! with a toast when Slack refuses it. The notification model (T10a) calls [`set_muted`] too.
+//! with a toast when Slack refuses it, the prefs read again after. The notification model
+//! (T10a) calls [`set_muted`] too.
 
 use super::serve::Ctx;
 use crate::source::SlackSource;
@@ -9,12 +10,21 @@ use std::sync::Arc;
 
 /// The pref list a mute made here goes into.
 const LIST: &str = "all_notifications_prefs";
+/// The legacy comma list, still merged (#14).
+const LEGACY: &str = "muted_channels";
 
-/// Mutes or unmutes `channel`: the sidebar and notifications follow at once.
+/// Mutes or unmutes `channel`: the sidebar and notifications follow at once. An unmute of a
+/// channel the legacy `muted_channels` lists also writes that list without it
+/// (`users.prefs.set`), so the merge cannot keep it muted.
 pub(crate) fn set_muted<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str, muted: bool) {
-    let before: Vec<String> = {
+    let (before, legacy) = {
         let mut m = ctx.model.lock().unwrap();
         let before = lists_with(&m.muted, channel);
+        let legacy = (!muted && before.iter().any(|l| l == LEGACY)).then(|| {
+            let rest: BTreeSet<&String> =
+                m.muted[LEGACY].iter().filter(|id| *id != channel).collect();
+            rest.into_iter().cloned().collect::<Vec<_>>().join(",")
+        });
         put(
             &mut m,
             channel,
@@ -23,7 +33,7 @@ pub(crate) fn set_muted<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &s
                 .filter(|_| muted)
                 .collect::<Vec<_>>(),
         );
-        before
+        (before, legacy)
     };
     persist(ctx);
     ctx.publish();
@@ -32,12 +42,15 @@ pub(crate) fn set_muted<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &s
     tokio::spawn(async move {
         let value = if muted { "true" } else { "false" };
         let target = NotifyTarget::Channel(channel.clone());
-        let Err(e) = ctx
+        let mut r = ctx
             .source
             .prefs_set_notification("muted", value, &target, false)
-            .await
-        else {
-            return;
+            .await;
+        if let (Ok(()), Some(list)) = (&r, &legacy) {
+            r = ctx.source.prefs_set(LEGACY, list).await;
+        }
+        let Err(e) = r else {
+            return super::notify::reread(ctx).await;
         };
         put(&mut ctx.model.lock().unwrap(), &channel, &before);
         persist(&ctx);

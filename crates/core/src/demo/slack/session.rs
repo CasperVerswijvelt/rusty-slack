@@ -56,13 +56,10 @@ impl DemoSource {
             ims: Vec::new(),
             mpims: Vec::new(),
             is_open: Vec::new(),
-            muted: [(
-                "muted_channels".to_string(),
-                self.p.muted.iter().map(|id| id.to_string()).collect(),
-            )]
-            .into(),
+            muted: self.notify.muted(),
             channel_sort: None,
             enterprise_id: None,
+            notify_prefs: self.notify.prefs(),
         };
         for c in self
             .convs()?

@@ -516,6 +516,7 @@ fn fake(auth: AuthResult) -> Fake {
         muted: Default::default(),
         channel_sort: None,
         enterprise_id: None,
+        notify_prefs: Default::default(),
         ims,
         mpims: vec![],
     };

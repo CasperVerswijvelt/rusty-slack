@@ -114,17 +114,20 @@ async fn forward<S: SlackSource + 'static>(
     }
 }
 
-/// Reads the quick reaction prefs, and the preferred skin tone with them; a failure gives
-/// the reaction defaults and keeps the tone. Once per sync.
+/// Reads the quick reaction prefs, and the preferred skin tone and the notification prefs
+/// (D9) with them; a failure gives the reaction defaults and keeps the rest. Once per sync.
 pub(super) async fn refresh_quick_reactions<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
-    let wanted = [PREFS[0], PREFS[1], SKIN_TONE_PREF];
-    let (names, tone) = match ctx.source.users_prefs_get(&wanted).await {
+    let mut wanted = vec![PREFS[0], PREFS[1], SKIN_TONE_PREF];
+    wanted.extend(slack_api::NOTIFY_PREFS);
+    let read = ctx.source.users_prefs_get(&wanted).await;
+    let (names, tone) = match &read {
         Ok(prefs) => (
-            from_prefs(&prefs),
+            from_prefs(prefs),
             Some(prefs.get(SKIN_TONE_PREF).and_then(parse_skin_tone)),
         ),
         Err(_) => (from_prefs(&Default::default()), None),
     };
+    let notified = read.is_ok_and(|prefs| super::notify::take(&ctx, &prefs));
     let changed = {
         let mut m = ctx.model.lock().unwrap();
         let mut changed = m.quick_reactions != names;
@@ -135,7 +138,7 @@ pub(super) async fn refresh_quick_reactions<S: SlackSource + 'static>(ctx: Arc<C
         }
         changed
     };
-    if changed {
+    if changed || notified {
         ctx.publish();
     }
 }

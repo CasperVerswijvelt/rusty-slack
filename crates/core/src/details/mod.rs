@@ -61,10 +61,7 @@ pub struct AppRow {
     pub tagline: String,
 }
 
-/// The channel's notification level and mute state for the bell. A placeholder until T10a
-/// fills it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ChannelBell {}
+pub use crate::notify_prefs::ChannelBell;
 
 /// The open details modal.
 #[derive(Debug, Clone, PartialEq)]
@@ -360,7 +357,7 @@ impl Model {
             can_archive: rights.archive,
             can_leave: rights.leave,
             can_edit_topic: rights.edit_topic,
-            notify: ChannelBell::default(),
+            notify: self.bell(&o.conversation, crate::saved::now_secs(), tz),
             error: o.error.clone(),
         })
     }

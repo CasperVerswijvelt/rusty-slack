@@ -163,6 +163,7 @@ fn notification(m: &mut Model, rec: &MessageRecord, demo: bool) -> Option<Notifi
         }
     };
     let team_id = m.team_key();
+    let now = crate::saved::now_secs();
     let ctx = NotifyCtx {
         me,
         team_id: &team_id,
@@ -171,6 +172,10 @@ fn notification(m: &mut Model, rec: &MessageRecord, demo: bool) -> Option<Notifi
         conv,
         muted: m.is_muted(&rec.channel),
         names: &names,
+        prefs: &m.notify,
+        groups: &m.groups,
+        now,
+        dnd: crate::notify_prefs::dnd_active(m, now),
     };
     let note = should_notify(rec, &ctx)?;
     if demo {

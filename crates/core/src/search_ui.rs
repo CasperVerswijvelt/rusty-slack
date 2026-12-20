@@ -318,6 +318,7 @@ mod tests {
             pinned_by: None,
             author_status: None,
             author_id: None,
+            keyword_hits: vec![],
         };
         let mut v = view("C1");
         v.has_newer = true;

@@ -13,6 +13,7 @@ mod history;
 mod later;
 mod launch;
 mod mute;
+mod notify;
 mod pins;
 mod profile;
 mod read_marks;
@@ -257,6 +258,10 @@ pub struct ViewState {
     pub channel_topic: String,
     /// The open conversation details modal; `None` when closed.
     pub details: Option<crate::DetailsView>,
+    /// The open conversation's bell; `None` when none is open.
+    pub bell: Option<crate::ChannelBell>,
+    /// Preferences > Notifications.
+    pub notify_pane: crate::NotifyPane,
 }
 
 /// What a workspace's rail tile shows besides its icon.

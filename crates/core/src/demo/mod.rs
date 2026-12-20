@@ -8,6 +8,7 @@ mod decorate;
 mod details;
 mod links;
 mod media;
+mod notify;
 mod pins;
 mod saved;
 mod scheduled;
