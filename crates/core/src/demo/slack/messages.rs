@@ -3,12 +3,14 @@
 use super::*;
 
 impl DemoSource {
+    /// A post with its `rich_text` blocks (cache JSON), empty for a text post.
     pub(super) fn post(
         &self,
         channel: &str,
         text: &str,
         thread_ts: Option<&str>,
         reply_broadcast: bool,
+        rich_text: Vec<serde_json::Value>,
     ) -> slack_api::Result<Message> {
         let rec = MessageRecord {
             channel: channel.into(),
@@ -26,6 +28,7 @@ impl DemoSource {
             attachments: Vec::new(),
             blocks: Vec::new(),
             pinned_to: Vec::new(),
+            rich_text,
         };
         self.write(|s| s.put_messages(channel, std::slice::from_ref(&rec)))?;
         if let Some(root) = thread_ts {

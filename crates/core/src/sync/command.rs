@@ -2,6 +2,7 @@
 
 use super::FlushTicket;
 use crate::media::MediaKey;
+use crate::richtext::Doc;
 use crate::window;
 use std::path::PathBuf;
 
@@ -29,11 +30,30 @@ pub enum Command {
         text: String,
         broadcast: bool,
     },
+    /// As [`Command::Send`] for a document (phase 8 D1): posted as `rich_text` blocks with a
+    /// new `client_msg_id` and no text; the pending row shows its mrkdwn, its echo is matched
+    /// by that id first, and [`Command::RetrySend`] sends the same blocks with the same id.
+    /// With pending files it goes as their `initial_comment` (the mrkdwn); a failure hands the
+    /// document back through [`ViewState::composer_restore`]. An empty document is ignored.
+    SendDoc {
+        conversation: String,
+        thread: Option<String>,
+        doc: Doc,
+        broadcast: bool,
+    },
     /// Replaces the text of message `ts` with `text` as typed.
     Edit {
         channel: String,
         ts: String,
         text: String,
+    },
+    /// Replaces message `ts` with `doc` as `rich_text` blocks (`chat.update`), its mrkdwn
+    /// shown at once; a refusal puts the old version back. An edit starts from
+    /// [`crate::MessageRow::edit_doc`].
+    EditDoc {
+        conversation: String,
+        ts: String,
+        doc: Doc,
     },
     Delete {
         channel: String,
@@ -354,6 +374,14 @@ pub enum Command {
         text: String,
         post_at: i64,
     },
+    /// As [`Command::Schedule`] for a document: scheduled as `rich_text` blocks. The
+    /// [`ViewState::composer_cleared`] signal carries the document.
+    ScheduleDoc {
+        conversation: String,
+        thread: Option<String>,
+        doc: Doc,
+        post_at: i64,
+    },
     /// Loads the scheduled messages (every page). Also sent by opening [`ViewKind::Scheduled`].
     LoadScheduled,
     /// Deletes scheduled message `id` of `channel`.
@@ -383,6 +411,11 @@ pub enum Command {
     OpenDmAndSend {
         users: Vec<String>,
         text: String,
+    },
+    /// As [`Command::OpenDmAndSend`] with a document, sent as [`Command::SendDoc`].
+    OpenDmAndSendDoc {
+        users: Vec<String>,
+        doc: Doc,
     },
     /// Adds files to composer `key` ([`composer_key`]) and starts their uploads (D1, D2). Over
     /// 10 files in the composer, a file over 1 GB, an empty or unreadable one: nothing is

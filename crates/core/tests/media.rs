@@ -634,6 +634,7 @@ async fn download_finds_stored_message() {
             attachments: vec![],
             blocks: vec![],
             pinned_to: vec![],
+            rich_text: Vec::new(),
             files: vec![FileRecord {
                 id: "F1".into(),
                 name: Some("notes.txt".into()),

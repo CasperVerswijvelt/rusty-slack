@@ -164,6 +164,7 @@ impl DemoSource {
             attachments: Vec::new(),
             blocks: Vec::new(),
             pinned_to: Vec::new(),
+            rich_text: Vec::new(),
         };
         self.write(|s| s.put_messages(channel, std::slice::from_ref(&rec)))?;
         if let Some(root) = thread_ts {

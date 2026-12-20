@@ -19,6 +19,7 @@ pub(super) fn on_message<S: SlackSource + 'static>(
     channel: &str,
     message: slack_api::Message,
 ) -> Result<bool, SyncError> {
+    let client_msg_id = message.client_msg_id.clone();
     let Some(rec) = records(channel, vec![message]).pop() else {
         return Ok(false);
     };
@@ -47,7 +48,7 @@ pub(super) fn on_message<S: SlackSource + 'static>(
         }
         let own = m.self_id.is_some() && rec.user == m.self_id;
         if own {
-            m.echoed(&rec);
+            m.echoed(&rec, client_msg_id.as_deref());
         }
         m.arrived(&rec);
         m.preview_arrived(&rec);
@@ -253,6 +254,10 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
         }
         if has_blocks {
             r.blocks = new.blocks.clone();
+            r.rich_text = new.rich_text.clone();
+        } else if !text_same {
+            // New text without blocks: the old blocks no longer say it.
+            r.rich_text.clear();
         }
         updated = Some(r.clone());
     });

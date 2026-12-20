@@ -5,9 +5,9 @@
 #![allow(dead_code)]
 
 use slack_api::{
-    AuthTest, Bookmark, Conversation, ConversationCounts, ConversationKind as ConvKind, Counts,
-    Event, GatewayEvent, HistoryPage, Message, PinnedItem, ScheduledMessage, Team, ThreadCounts,
-    User, UserBoot,
+    AuthTest, Bookmark, CompletedUpload, Conversation, ConversationCounts,
+    ConversationKind as ConvKind, Counts, Event, GatewayEvent, HistoryPage, Message, PinnedItem,
+    PostedMessage, RichTextBlock, ScheduledMessage, Team, ThreadCounts, UploadSlot, User, UserBoot,
 };
 use slack_core::*;
 use slack_store::{Store, WorkspaceRecord};
@@ -66,6 +66,34 @@ pub struct Shared {
     /// The error code `chat.scheduleMessage` answers with; `None` schedules.
     pub sched_error: Mutex<Option<&'static str>>,
     pub sched_delete_fail: AtomicBool,
+    /// Each `chat.postMessage` of blocks (`post_ok` and `post_hold` apply as for text).
+    pub block_posts: Mutex<Vec<BlockPost>>,
+    /// While set, a post of blocks waits for `post_release`.
+    pub post_hold: AtomicBool,
+    pub post_release: Notify,
+    /// (channel, ts, blocks) of each `chat.update` of blocks; `update_fail` refuses them.
+    pub block_updates: Mutex<Vec<(String, String, Vec<RichTextBlock>)>>,
+    pub update_fail: AtomicBool,
+    /// (channel, blocks, thread) of each `chat.scheduleMessage` of blocks, answered without
+    /// text as Slack may.
+    pub sched_blocks: Mutex<Vec<SchedBlocks>>,
+    /// (channel, initial_comment) of each `files.completeUploadExternal`; `complete_fail`
+    /// refuses them.
+    pub completed: Mutex<Vec<(String, Option<String>)>>,
+    pub complete_fail: AtomicBool,
+}
+
+/// (channel, blocks, thread) of one `chat.scheduleMessage` of blocks.
+pub type SchedBlocks = (String, Vec<RichTextBlock>, Option<String>);
+
+/// One `chat.postMessage` of blocks.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BlockPost {
+    pub channel: String,
+    pub blocks: Vec<RichTextBlock>,
+    pub client_msg_id: String,
+    pub thread_ts: Option<String>,
+    pub broadcast: bool,
 }
 
 pub fn msg(ts: &str, user: &str, pinned_to: &[&str]) -> Message {
@@ -250,6 +278,122 @@ impl SlackSource for Fake {
             return Err(refused());
         }
         Ok(msg("1700000900.000000", ME, &[]))
+    }
+    async fn post_blocks(
+        &self,
+        channel: &str,
+        blocks: &[RichTextBlock],
+        client_msg_id: &str,
+        thread_ts: Option<&str>,
+        broadcast: bool,
+    ) -> slack_api::Result<PostedMessage> {
+        let n = {
+            let mut posts = self.s.block_posts.lock().unwrap();
+            posts.push(BlockPost {
+                channel: channel.into(),
+                blocks: blocks.to_vec(),
+                client_msg_id: client_msg_id.into(),
+                thread_ts: thread_ts.map(Into::into),
+                broadcast,
+            });
+            posts.len()
+        };
+        if self.s.post_hold.load(Ordering::SeqCst) {
+            self.s.post_release.notified().await;
+        }
+        if !self.s.post_ok.load(Ordering::SeqCst) {
+            return Err(refused());
+        }
+        let ts = format!("17000009{n:02}.000000");
+        let message = Message {
+            ts: ts.clone(),
+            user: Some(ME.into()),
+            text: "derived by Slack".into(),
+            rich_text: blocks.to_vec(),
+            client_msg_id: Some(client_msg_id.into()),
+            ..Default::default()
+        };
+        Ok(PostedMessage {
+            channel: channel.into(),
+            ts,
+            message,
+        })
+    }
+    async fn update_blocks(
+        &self,
+        channel: &str,
+        ts: &str,
+        blocks: &[RichTextBlock],
+    ) -> slack_api::Result<()> {
+        self.s
+            .block_updates
+            .lock()
+            .unwrap()
+            .push((channel.into(), ts.into(), blocks.to_vec()));
+        if self.s.update_fail.load(Ordering::SeqCst) {
+            return Err(refused());
+        }
+        Ok(())
+    }
+    async fn schedule_blocks(
+        &self,
+        channel: &str,
+        post_at: i64,
+        blocks: &[RichTextBlock],
+        thread_ts: Option<&str>,
+    ) -> slack_api::Result<ScheduledMessage> {
+        let n = {
+            let mut s = self.s.sched_blocks.lock().unwrap();
+            s.push((channel.into(), blocks.to_vec(), thread_ts.map(Into::into)));
+            s.len()
+        };
+        let item = ScheduledMessage {
+            id: format!("Qblocks{n}"),
+            channel: channel.into(),
+            post_at,
+            text: String::new(),
+        };
+        self.s.scheduled.lock().unwrap().push(item.clone());
+        Ok(item)
+    }
+    async fn get_upload_url(&self, _: &str, _: u64) -> slack_api::Result<UploadSlot> {
+        Ok(UploadSlot {
+            upload_url: "https://files.example.test/upload".into(),
+            file_id: "F1".into(),
+        })
+    }
+    async fn upload_bytes<R: tokio::io::AsyncRead + Send + 'static>(
+        &self,
+        _: &UploadSlot,
+        reader: R,
+        length: u64,
+        progress: impl Fn(u64) + Send + Sync + 'static,
+    ) -> slack_api::Result<()> {
+        use tokio::io::AsyncReadExt;
+        let mut bytes = Vec::new();
+        Box::pin(reader).read_to_end(&mut bytes).await.unwrap();
+        progress(length);
+        Ok(())
+    }
+    async fn complete_upload(
+        &self,
+        _: &[(String, String)],
+        channel: &str,
+        _: Option<&str>,
+        initial_comment: Option<&str>,
+    ) -> slack_api::Result<CompletedUpload> {
+        self.s
+            .completed
+            .lock()
+            .unwrap()
+            .push((channel.into(), initial_comment.map(Into::into)));
+        if self.s.complete_fail.load(Ordering::SeqCst) {
+            return Err(refused());
+        }
+        Ok(CompletedUpload {
+            files: vec![],
+            message_ts: Some("1700000950.000000".into()),
+        })
     }
     async fn users_prefs_get(
         &self,

@@ -239,6 +239,7 @@ fn composer_clears_on_signal() {
     let signal = |text: &str, seq| ComposerCleared {
         key: key.clone(),
         text: text.into(),
+        doc: None,
         seq,
     };
     let publish = |rt: &mut Runtime<State>, c: ComposerCleared| {

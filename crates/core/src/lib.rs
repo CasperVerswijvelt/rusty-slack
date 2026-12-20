@@ -55,7 +55,7 @@ pub use channels::{
     live_channel_name, normalize_channel_name, validate_channel_name,
 };
 pub use compose::{
-    EmojiGroup, edit_changed, edit_text, emoji_groups, encode_outgoing, search_emoji,
+    EmojiGroup, edit_changed, edit_doc, edit_text, emoji_groups, encode_outgoing, search_emoji,
 };
 pub use custom_emoji::{CustomEmoji, CustomTarget};
 pub use drafts::composer_key;
@@ -103,6 +103,7 @@ pub use typing::TypingEntry;
 pub use tz::{system_tz, tz_from};
 pub use uploads::{
     ComposerRestore, MAX_FILE_BYTES, MAX_FILES, PendingFileRow, PendingStrip, merge_restore,
+    merge_restore_doc,
 };
 pub use view::{
     ChannelKind, ChannelRow, FileRow, ImagePreview, MessageRow, ReactionRow, RowContext, SendState,

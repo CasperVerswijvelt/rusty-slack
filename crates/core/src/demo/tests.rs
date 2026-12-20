@@ -20,8 +20,9 @@ fn main_demo_unchanged() {
     let all = format!("{:?}{:?}{:?}", d.convs, d.users, d.messages);
     // Phase 5 T7 added `is_bot` and `deleted` to users, phase 7 T3a `attachments`, `blocks` and
     // `pinned_to` to messages (all empty here), phase 7 T7a the profile and status fields to
-    // users (all `None`): the data itself did not change.
-    assert_eq!(digest(&all), 4_321_031_525_712_492_840);
+    // users (all `None`), phase 8 T2b `rich_text` to messages (all empty): the data itself did
+    // not change.
+    assert_eq!(digest(&all), 16_202_783_413_349_768_814);
 }
 
 /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.

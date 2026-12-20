@@ -166,6 +166,7 @@ pub(crate) fn decorate(
                 attachments: Vec::new(),
                 blocks: Vec::new(),
                 pinned_to: Vec::new(),
+                rich_text: Vec::new(),
             });
         }
         m.latest_reply = replies.last().map(|r| r.ts.clone());

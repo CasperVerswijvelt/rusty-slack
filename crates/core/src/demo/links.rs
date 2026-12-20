@@ -51,6 +51,7 @@ fn message(i: usize, user: &str, body: &str, end: i64) -> MessageRecord {
         attachments: Vec::new(),
         blocks: Vec::new(),
         pinned_to: Vec::new(),
+        rich_text: Vec::new(),
     }
 }
 

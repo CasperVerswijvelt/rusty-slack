@@ -355,6 +355,7 @@ impl DemoSource {
             attachments: Vec::new(),
             blocks: Vec::new(),
             pinned_to: Vec::new(),
+            rich_text: Vec::new(),
         };
         self.write(|s| s.put_messages(&conv.id, std::slice::from_ref(&rec)))
             .ok()?;

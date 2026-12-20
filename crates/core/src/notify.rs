@@ -174,6 +174,7 @@ mod tests {
             attachments: Vec::new(),
             blocks: Vec::new(),
             pinned_to: Vec::new(),
+            rich_text: Vec::new(),
         }
     }
 

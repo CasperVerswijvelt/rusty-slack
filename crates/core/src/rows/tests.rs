@@ -82,6 +82,7 @@ fn rec(secs: i64, user: &str, text: &str) -> MessageRecord {
         attachments: Vec::new(),
         blocks: Vec::new(),
         pinned_to: Vec::new(),
+        rich_text: Vec::new(),
     }
 }
 
@@ -163,6 +164,7 @@ fn step(rng: &mut Rng, m: &mut Model, removed: &mut Vec<MessageRecord>) {
                 false,
                 format!("{at}.000100"),
                 0,
+                None,
             );
         }
         8 => {
@@ -183,7 +185,7 @@ fn step(rng: &mut Rng, m: &mut Model, removed: &mut Vec<MessageRecord>) {
                 return;
             };
             let r = rec(newest(m) + 1, ME, &text);
-            m.echoed(&r);
+            m.echoed(&r, None);
             insert_sorted(&mut m.messages, r);
         }
         11 => {

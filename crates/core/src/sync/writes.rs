@@ -3,7 +3,7 @@
 use super::VIEWED_DELAY;
 use super::serve::Ctx;
 use super::users::records;
-use crate::compose::encode_outgoing;
+use crate::compose::{Outgoing, rich_values};
 use crate::drafts::{self, composer_key};
 use crate::source::SlackSource;
 use slack_store::ReactionRecord;
@@ -15,11 +15,12 @@ pub(super) fn now_ts() -> String {
     format!("{}.{:06}", now.timestamp(), now.timestamp_subsec_micros())
 }
 
-/// Posts local message `id`. Sent, it becomes the posted message in the model and the store,
-/// and its composer's draft goes unless edited since its Send ([`Drafts::generation`]);
-/// failed, it stays as a failed row (signed out on invalid auth).
+/// Posts local message `id`: its text, or a document's blocks with its `client_msg_id`
+/// (D1). Sent, it becomes the posted message in the model and the store, and its composer's
+/// draft goes unless edited since its Send ([`Drafts::generation`]); failed, it stays as a
+/// failed row (signed out on invalid auth).
 pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
-    let Some((channel, thread_ts, text, broadcast, draft)) = ({
+    let Some((channel, thread_ts, text, broadcast, draft, rich)) = ({
         let mut m = ctx.model.lock().unwrap();
         m.local_mut(id).map(|l| {
             (
@@ -28,15 +29,35 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
                 l.rec.text.clone(),
                 l.broadcast,
                 l.draft,
+                l.rich
+                    .as_ref()
+                    .map(|r| (r.blocks.clone(), r.client_msg_id.clone())),
             )
         })
     }) else {
         return;
     };
-    let r = ctx
-        .source
-        .post_message(&channel, &text, thread_ts.as_deref(), broadcast)
-        .await;
+    let r = match &rich {
+        Some((blocks, client_msg_id)) => ctx
+            .source
+            .post_blocks(
+                &channel,
+                blocks,
+                client_msg_id,
+                thread_ts.as_deref(),
+                broadcast,
+            )
+            .await
+            .map(|p| slack_api::Message {
+                ts: p.ts,
+                ..p.message
+            }),
+        None => {
+            ctx.source
+                .post_message(&channel, &text, thread_ts.as_deref(), broadcast)
+                .await
+        }
+    };
     let msg = match r {
         Ok(msg) => msg,
         Err(e) => {
@@ -70,6 +91,9 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
     if rec.user.is_none() {
         rec.user = ctx.model.lock().unwrap().self_id.clone();
     }
+    if let Some((blocks, _)) = rich.filter(|_| rec.rich_text.is_empty()) {
+        rec.rich_text = rich_values(&blocks);
+    }
     let parent = ctx.model.lock().unwrap().posted(id, rec.clone());
     let stored = ctx.store.lock().unwrap().put_messages(
         &channel,
@@ -84,28 +108,36 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
 }
 
 /// Shows the new text at once; stores it once Slack confirms, puts the old text back if not.
+/// A document goes as `rich_text` blocks (D1), its mrkdwn shown meanwhile.
 pub(super) fn edit<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
     ts: String,
-    text: String,
+    out: Outgoing,
 ) {
-    let Some(text) = encode_outgoing(&text) else {
+    let Some(text) = out.wire_text() else {
         return;
     };
+    let emoji = ctx.model.lock().unwrap().emoji.clone();
+    let blocks = out.doc().map(|d| d.to_blocks(&emoji));
+    let rich = blocks.as_deref().map(rich_values).unwrap_or_default();
     let mut before = None;
     ctx.model.lock().unwrap().update(&channel, &ts, |m| {
-        before = Some((m.text.clone(), m.edited));
+        before = Some((m.text.clone(), m.edited, m.rich_text.clone()));
         m.text = text.clone();
         m.edited = true;
+        m.rich_text = rich.clone();
     });
-    let Some((old_text, old_edited)) = before else {
+    let Some((old_text, old_edited, old_rich)) = before else {
         return;
     };
     ctx.publish();
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        let r = ctx.source.update_message(&channel, &ts, &text).await;
+        let r = match &blocks {
+            Some(blocks) => ctx.source.update_blocks(&channel, &ts, blocks).await,
+            None => ctx.source.update_message(&channel, &ts, &text).await,
+        };
         let mut m = ctx.model.lock().unwrap();
         match r {
             Ok(()) => {
@@ -115,9 +147,10 @@ pub(super) fn edit<S: SlackSource + 'static>(
             }
             Err(e) => {
                 m.update(&channel, &ts, |r| {
-                    if r.text == text {
+                    if r.text == text && r.rich_text == rich {
                         r.text = old_text.clone();
                         r.edited = old_edited;
+                        r.rich_text = old_rich.clone();
                     }
                 });
                 drop(m);

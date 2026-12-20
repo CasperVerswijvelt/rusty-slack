@@ -242,14 +242,60 @@ impl SlackSource for DemoSource {
         thread_ts: Option<&str>,
         reply_broadcast: bool,
     ) -> slack_api::Result<Message> {
-        self.post(channel, text, thread_ts, reply_broadcast)
+        self.post(channel, text, thread_ts, reply_broadcast, Vec::new())
     }
 
     async fn update_message(&self, channel: &str, ts: &str, text: &str) -> slack_api::Result<()> {
         self.change(channel, ts, |m| {
             m.text = text.into();
             m.edited = true;
+            m.rich_text.clear();
         })
+    }
+
+    /// Slack derives the text from the blocks: here their mrkdwn.
+    async fn post_blocks(
+        &self,
+        channel: &str,
+        blocks: &[slack_api::RichTextBlock],
+        client_msg_id: &str,
+        thread_ts: Option<&str>,
+        broadcast: bool,
+    ) -> slack_api::Result<slack_api::PostedMessage> {
+        let text = crate::Doc::from_blocks(blocks).to_mrkdwn();
+        let rich = crate::compose::rich_values(blocks);
+        let mut message = self.post(channel, &text, thread_ts, broadcast, rich)?;
+        message.client_msg_id = Some(client_msg_id.into());
+        Ok(slack_api::PostedMessage {
+            channel: channel.into(),
+            ts: message.ts.clone(),
+            message,
+        })
+    }
+
+    async fn update_blocks(
+        &self,
+        channel: &str,
+        ts: &str,
+        blocks: &[slack_api::RichTextBlock],
+    ) -> slack_api::Result<()> {
+        let text = crate::Doc::from_blocks(blocks).to_mrkdwn();
+        self.change(channel, ts, |m| {
+            m.text = text;
+            m.edited = true;
+            m.rich_text = crate::compose::rich_values(blocks);
+        })
+    }
+
+    async fn schedule_blocks(
+        &self,
+        channel: &str,
+        post_at: i64,
+        blocks: &[slack_api::RichTextBlock],
+        _: Option<&str>,
+    ) -> slack_api::Result<slack_api::ScheduledMessage> {
+        let text = crate::Doc::from_blocks(blocks).to_mrkdwn();
+        Ok(self.scheduled.schedule(channel, post_at, &text))
     }
 
     async fn delete_message(&self, channel: &str, ts: &str) -> slack_api::Result<()> {

@@ -4,7 +4,7 @@
 
 use super::serve::{Ctx, SyncError, user_message};
 use super::{Command, views};
-use crate::compose::{edit_text, encode_outgoing};
+use crate::compose::{Outgoing, edit_text};
 use crate::drafts::{self, composer_key};
 use crate::saved::now_secs;
 use crate::schedule::{Purpose, sentence, validate_custom, when_label};
@@ -25,7 +25,27 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             text,
             post_at,
         } => {
-            tokio::spawn(schedule(ctx, channel, thread_ts, text, post_at));
+            tokio::spawn(schedule(
+                ctx,
+                channel,
+                thread_ts,
+                Outgoing::Text(text),
+                post_at,
+            ));
+        }
+        Command::ScheduleDoc {
+            conversation,
+            thread,
+            doc,
+            post_at,
+        } => {
+            tokio::spawn(schedule(
+                ctx,
+                conversation,
+                thread,
+                Outgoing::Doc(doc),
+                post_at,
+            ));
         }
         Command::LoadScheduled => start(&ctx),
         Command::DeleteScheduled { channel, id } => {
@@ -138,10 +158,10 @@ async fn schedule<S: SlackSource + 'static>(
     ctx: Arc<Ctx<S>>,
     channel: String,
     thread_ts: Option<String>,
-    text: String,
+    out: Outgoing,
     post_at: i64,
 ) {
-    let Some(encoded) = encode_outgoing(&text) else {
+    let Some(encoded) = out.wire_text() else {
         return;
     };
     if let Err(why) = validate_custom(post_at, now_secs(), Purpose::Schedule) {
@@ -149,11 +169,27 @@ async fn schedule<S: SlackSource + 'static>(
     }
     let key = composer_key(&channel, thread_ts.as_deref());
     let draft = ctx.drafts.lock().unwrap().generation(&key);
-    let r = ctx
-        .source
-        .chat_schedule_message(&channel, post_at, &encoded, thread_ts.as_deref())
-        .await;
+    let r = match out.doc() {
+        Some(doc) => {
+            let emoji = ctx.model.lock().unwrap().emoji.clone();
+            let blocks = doc.to_blocks(&emoji);
+            let thread = thread_ts.as_deref();
+            ctx.source
+                .schedule_blocks(&channel, post_at, &blocks, thread)
+                .await
+        }
+        None => {
+            ctx.source
+                .chat_schedule_message(&channel, post_at, &encoded, thread_ts.as_deref())
+                .await
+        }
+    };
     let item = match r {
+        // Slack may answer blocks without its text: the list shows the mrkdwn until reloaded.
+        Ok(item) if item.text.is_empty() => ScheduledMessage {
+            text: encoded,
+            ..item
+        },
         Ok(item) => item,
         Err(e) => {
             let why = refusal(&e);
@@ -165,7 +201,7 @@ async fn schedule<S: SlackSource + 'static>(
     {
         let mut m = ctx.model.lock().unwrap();
         m.scheduled.add(item);
-        m.scheduled.clear_composer(key.clone(), text);
+        m.scheduled.clear_composer(key.clone(), &out);
         m.views.touch();
     }
     // The composer's own edits since the send keep their draft.
@@ -256,7 +292,7 @@ async fn send_now<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, i
                 .lock()
                 .unwrap()
                 .uploads
-                .restore(&key, edit_text(&item.text));
+                .restore(&key, Outgoing::Text(edit_text(&item.text)));
             ctx.write_failed(
                 e,
                 Some("Could not send the message. Its text is back in the composer."),

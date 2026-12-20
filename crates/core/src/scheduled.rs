@@ -36,13 +36,15 @@ pub struct ScheduledView {
 }
 
 /// A message from composer `key` was scheduled: the app clears that composer when it still
-/// holds `text`, once per new `seq`.
+/// holds `text` (or `doc`), once per new `seq`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ComposerCleared {
     /// The composer ([`crate::composer_key`]).
     pub key: String,
-    /// As typed.
+    /// As typed; for a document its draft text ([`crate::Doc::to_draft`]).
     pub text: String,
+    /// The document of a [`crate::Command::ScheduleDoc`]; `None` for typed text.
+    pub doc: Option<crate::Doc>,
     pub seq: u64,
 }
 
@@ -81,10 +83,15 @@ impl Scheduled {
         self.items.retain(|i| i.id != id);
     }
 
-    /// Tells the app composer `key` was cleared of `text`.
-    pub fn clear_composer(&mut self, key: String, text: String) {
+    /// Tells the app composer `key` was cleared of what it scheduled.
+    pub fn clear_composer(&mut self, key: String, out: &crate::compose::Outgoing) {
         let seq = self.cleared.as_ref().map_or(1, |c| c.seq + 1);
-        self.cleared = Some(ComposerCleared { key, text, seq });
+        self.cleared = Some(ComposerCleared {
+            key,
+            text: out.typed(),
+            doc: out.doc().cloned(),
+            seq,
+        });
     }
 
     fn sort(&mut self) {

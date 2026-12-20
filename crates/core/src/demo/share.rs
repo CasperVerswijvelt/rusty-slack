@@ -76,6 +76,7 @@ impl DemoSource {
             attachments: vec![card],
             blocks: Vec::new(),
             pinned_to: Vec::new(),
+            rich_text: Vec::new(),
         };
         self.write(|s| s.put_messages(to, std::slice::from_ref(&rec)))?;
         Ok(rec.ts)

@@ -274,6 +274,7 @@ fn composer_restore_keeps_what_is_there() {
     let restore = |seq| ComposerRestore {
         key: key.clone(),
         text: "the report".into(),
+        doc: None,
         seq,
     };
     // The channel's stored draft stays; the restored text follows a blank line.

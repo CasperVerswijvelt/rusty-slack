@@ -196,9 +196,18 @@ pub(crate) struct Local {
     /// The ts of the gateway echo that arrived before Slack answered (D33): the real row is
     /// shown, so this one is hidden.
     pub echo: Option<String>,
-    /// Whether `echo` matched by text. A fallback match may be another client's message, so
-    /// a failed send then stays as a failed row instead of being dropped.
+    /// Whether `echo` matched by `client_msg_id` or text. A fallback match may be another
+    /// client's message, so a failed send then stays as a failed row instead of being dropped.
     pub echo_by_text: bool,
+    /// A document send: what each post, also a retry, sends. `None` for a text send.
+    pub rich: Option<RichSend>,
+}
+
+/// A document send (phase 8 D1): its blocks (the whole document, also in `rec.rich_text`) are
+/// made once, so a retry sends the same blocks with the same `client_msg_id`.
+pub(crate) struct RichSend {
+    pub blocks: Vec<slack_api::RichTextBlock>,
+    pub client_msg_id: String,
 }
 
 /// A conversation's read state, to put back when a mark fails.

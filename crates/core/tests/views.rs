@@ -861,6 +861,7 @@ async fn dms_view_newest_first_with_preview() {
                 attachments: Vec::new(),
                 blocks: Vec::new(),
                 pinned_to: Vec::new(),
+                rich_text: Vec::new(),
             }],
         )
         .unwrap();

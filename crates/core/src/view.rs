@@ -1,6 +1,6 @@
 //! Rows ready to draw.
 
-use crate::compose::edit_text;
+use crate::compose::{edit_doc, edit_text};
 use crate::media::MediaKey;
 use crate::mrkdwn::{EmojiRef, NameLookup, Span, emoji_ref_with};
 use crate::rows::content::{AttachmentRow, BlockRow, attachment_rows, block_rows, body_spans};
@@ -106,6 +106,9 @@ pub struct MessageRow {
     pub is_own: bool,
     /// Your own message only: what the edit field starts with ([`crate::edit_text`] of the raw text).
     pub edit_text: Option<String>,
+    /// Your own message only: what the rich edit starts with ([`crate::edit_doc`]: its
+    /// `rich_text` blocks, else its text).
+    pub edit_doc: Option<crate::Doc>,
     /// A thread reply also sent to the channel.
     pub broadcast: bool,
     /// The ts of the thread's root when the message starts a thread or is in one (for a
@@ -424,7 +427,8 @@ pub(crate) fn build_row(
             .map(MediaKey),
         files: m.files.iter().map(file_row).collect(),
         is_own: is_own(m, ctx),
-        edit_text: is_own(m, ctx).then(|| edit_text(&m.text)),
+        edit_text: own.then(|| edit_text(&m.text)),
+        edit_doc: own.then(|| edit_doc(&m.rich_text, &m.text)),
         broadcast: m.subtype.as_deref() == Some("thread_broadcast"),
         thread_ts: m.thread_ts.clone(),
         new_divider,

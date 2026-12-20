@@ -305,6 +305,7 @@ mod tests {
             files: vec![],
             is_own: false,
             edit_text: None,
+            edit_doc: None,
             broadcast: false,
             thread_ts: None,
             new_divider: false,

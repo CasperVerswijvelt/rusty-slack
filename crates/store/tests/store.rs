@@ -17,6 +17,7 @@ fn msg(ts: &str, text: &str) -> MessageRecord {
         attachments: vec![],
         blocks: vec![],
         pinned_to: vec![],
+        rich_text: Vec::new(),
     }
 }
 
@@ -302,7 +303,7 @@ fn old_schema_cache_resets() {
     let v: i32 = c
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 14);
+    assert_eq!(v, 15);
     drop(c);
     let _ = std::fs::remove_file(&path);
 }

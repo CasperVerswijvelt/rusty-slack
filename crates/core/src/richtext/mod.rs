@@ -17,12 +17,12 @@ pub use markdown_typing::{MarkdownConversion, markdown_trigger};
 use serde_json::Value;
 
 /// A rich text document.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Doc {
     pub blocks: Vec<DocBlock>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DocBlock {
     Paragraph(Vec<Inline>),
     /// `indent` 0 is the base level. `offset` is where ordered numbering starts (0 counts
@@ -41,7 +41,7 @@ pub enum DocBlock {
     Other(Value),
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Inline {
     Text {
         text: String,

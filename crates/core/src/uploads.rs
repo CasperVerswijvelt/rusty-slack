@@ -1,8 +1,10 @@
 //! Files waiting in a composer (D1 to D4): per composer key, uploaded at attach time, sent with
 //! the next Send as one message. The state and its view rows; the tasks are `sync/uploads.rs`.
 
+use crate::compose::Outgoing;
 use crate::files::{FileClass, file_class};
 use crate::media::MediaKey;
+use crate::richtext::{Doc, DocBlock};
 use crate::view::{kind_label, size_label};
 use slack_store::FileRecord;
 use std::collections::HashMap;
@@ -64,8 +66,10 @@ pub struct PendingStrip {
 pub struct ComposerRestore {
     /// The composer ([`crate::composer_key`]).
     pub key: String,
-    /// As typed.
+    /// As typed; for a document its draft text ([`Doc::to_draft`]).
     pub text: String,
+    /// The document of a [`crate::Command::SendDoc`]; `None` for typed text.
+    pub doc: Option<Doc>,
     /// A new value is a new restore, also with the same text.
     pub seq: u64,
 }
@@ -80,6 +84,21 @@ pub fn merge_restore(current: &str, restored: &str) -> String {
         current.to_string()
     } else {
         format!("{current}\n\n{restored}")
+    }
+}
+
+/// [`merge_restore`] for documents: the restored document into an empty composer (or one
+/// that already holds exactly it), else what is there, a blank line, then the restored one.
+pub fn merge_restore_doc(current: &Doc, restored: &Doc) -> Doc {
+    if current.is_empty() || current == restored {
+        restored.clone()
+    } else if restored.is_empty() {
+        current.clone()
+    } else {
+        let mut blocks = current.blocks.clone();
+        blocks.push(DocBlock::Paragraph(Vec::new()));
+        blocks.extend(restored.blocks.iter().cloned());
+        Doc { blocks }
     }
 }
 
@@ -114,8 +133,8 @@ pub(crate) struct PendingFile {
 pub(crate) struct SendJob {
     pub channel: String,
     pub thread_ts: Option<String>,
-    /// As typed.
-    pub text: String,
+    /// Text as typed, or a document.
+    pub out: Outgoing,
     /// The composer's draft generation at Send.
     pub draft: u64,
     /// The complete call runs: the files are fixed.
@@ -169,12 +188,13 @@ impl Uploads {
             .find(|f| f.local_id == local_id)
     }
 
-    /// Hands `text` back to composer `key`.
-    pub fn restore(&mut self, key: &str, text: String) {
+    /// Hands what was sent back to composer `key`.
+    pub fn restore(&mut self, key: &str, out: Outgoing) {
         let seq = self.restore.as_ref().map_or(1, |r| r.seq + 1);
         self.restore = Some(ComposerRestore {
             key: key.to_string(),
-            text,
+            text: out.typed(),
+            doc: out.doc().cloned(),
             seq,
         });
     }

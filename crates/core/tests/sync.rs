@@ -744,6 +744,7 @@ fn open_channel_shows_cache_then_fetched() {
         attachments: Vec::new(),
         blocks: Vec::new(),
         pinned_to: Vec::new(),
+        rich_text: Vec::new(),
     };
     store
         .put_messages(
@@ -903,6 +904,7 @@ fn cached_msg(channel: &str, ts: &str, text: &str) -> MessageRecord {
         attachments: Vec::new(),
         blocks: Vec::new(),
         pinned_to: Vec::new(),
+        rich_text: Vec::new(),
     }
 }
 

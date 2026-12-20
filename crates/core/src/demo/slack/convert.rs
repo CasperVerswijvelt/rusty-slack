@@ -27,7 +27,7 @@ pub(crate) fn api_message(m: MessageRecord) -> Message {
         attachments: Some(super::links::api_attachments(m.attachments)),
         blocks: Some(super::links::api_blocks(m.blocks)),
         pinned_to: m.pinned_to,
-        rich_text: Vec::new(),
+        rich_text: crate::compose::rich_blocks(&m.rich_text),
         client_msg_id: None,
         is_ephemeral: false,
     }

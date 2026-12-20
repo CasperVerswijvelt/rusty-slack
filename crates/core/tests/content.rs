@@ -33,6 +33,7 @@ fn msg(text: &str) -> MessageRecord {
         attachments: vec![],
         blocks: vec![],
         pinned_to: vec![],
+        rich_text: Vec::new(),
     }
 }
 

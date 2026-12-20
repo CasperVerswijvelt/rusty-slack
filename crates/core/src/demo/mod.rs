@@ -228,6 +228,7 @@ pub(crate) fn messages(
             attachments: Vec::new(),
             blocks: Vec::new(),
             pinned_to: Vec::new(),
+            rich_text: Vec::new(),
         });
         t -= match rng.below(100) {
             0..80 => 10 + rng.below(50),

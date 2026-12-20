@@ -1,7 +1,7 @@
 //! Schema and version. Bump `VERSION` on any change: the cache is disposable and is reset,
 //! all but [`DRAFTS_SQL`].
 
-pub const VERSION: i32 = 14;
+pub const VERSION: i32 = 15;
 
 /// The one table a version change keeps: drafts are user-authored (docs/decisions.md). Runs on
 /// every open. Any change to this table needs a real migration, never a drop.
@@ -68,6 +68,7 @@ CREATE TABLE messages (
     attachments TEXT NOT NULL,
     blocks TEXT NOT NULL,
     pinned_to TEXT NOT NULL,
+    rich_text TEXT NOT NULL,
     PRIMARY KEY (channel, ts)
 );
 CREATE TABLE custom_emoji (

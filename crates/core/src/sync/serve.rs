@@ -9,11 +9,11 @@ use super::{
     activity, bookmarks, channels, files, later, pins, profile, read_marks, scheduled, sections,
     share, status, unfurl, uploads, views,
 };
-use crate::compose::encode_outgoing;
+use crate::compose::{Outgoing, new_client_msg_id};
 use crate::demo;
 use crate::drafts::{self, Drafts, Unsaved, composer_key};
 use crate::media::{self, MediaCache};
-use crate::model::Model;
+use crate::model::{Model, RichSend};
 use crate::nav::NavTarget;
 use crate::notify::Notification;
 use crate::realtime;
@@ -372,6 +372,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::TogglePin { .. } | Command::LoadPins { .. } => pins::handle(&ctx, cmd),
             Command::AddBookmark { .. } => bookmarks::handle(&ctx, cmd),
             Command::Schedule { .. }
+            | Command::ScheduleDoc { .. }
             | Command::LoadScheduled
             | Command::DeleteScheduled { .. }
             | Command::SendScheduledNow { .. }
@@ -393,7 +394,8 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::CloseCreateChannel
             | Command::PeopleSearch { .. }
             | Command::OpenDm { .. }
-            | Command::OpenDmAndSend { .. } => channels::handle(&ctx, cmd),
+            | Command::OpenDmAndSend { .. }
+            | Command::OpenDmAndSendDoc { .. } => channels::handle(&ctx, cmd),
             // A sync already running runs once more, refetching then (#25).
             Command::Refresh => {
                 ctx.refetch_again.store(true, Ordering::SeqCst);
@@ -424,11 +426,14 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 thread_ts,
                 text,
                 broadcast,
-            } => {
-                if !uploads::send(&ctx, &channel, thread_ts.clone(), &text) {
-                    send_text(&ctx, channel, thread_ts, &text, broadcast)
-                }
-            }
+            } => send_composer(&ctx, channel, thread_ts, Outgoing::Text(text), broadcast),
+            Command::SendDoc { conversation, .. } if !ctx.has_conversation(&conversation) => {}
+            Command::SendDoc {
+                conversation,
+                thread,
+                doc,
+                broadcast,
+            } => send_composer(&ctx, conversation, thread, Outgoing::Doc(doc), broadcast),
             Command::RetrySend { local_id } => {
                 let retry = ctx
                     .model
@@ -453,7 +458,12 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                     ctx.publish();
                 }
             }
-            Command::Edit { channel, ts, text } => edit(&ctx, channel, ts, text),
+            Command::Edit { channel, ts, text } => edit(&ctx, channel, ts, Outgoing::Text(text)),
+            Command::EditDoc {
+                conversation,
+                ts,
+                doc,
+            } => edit(&ctx, conversation, ts, Outgoing::Doc(doc)),
             Command::Delete { channel, ts } => delete(&ctx, channel, ts),
             Command::HideUnfurl {
                 channel,
@@ -565,28 +575,51 @@ pub(super) async fn serve<S: SlackSource + 'static>(
     }
 }
 
-/// [`Command::Send`] of a conversation this sidebar has: the local message shows at once and
-/// posts in the background. Blank text is ignored.
-pub(super) fn send_text<S: SlackSource + 'static>(
+/// [`Command::Send`] or [`Command::SendDoc`] of a conversation this sidebar has: with the
+/// composer's pending files, or alone.
+fn send_composer<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
     thread_ts: Option<String>,
-    text: &str,
+    out: Outgoing,
     broadcast: bool,
 ) {
-    let Some(text) = encode_outgoing(text) else {
+    if !uploads::send(ctx, &channel, thread_ts.clone(), &out) {
+        send_outgoing(ctx, channel, thread_ts, out, broadcast)
+    }
+}
+
+/// A send without files: the local message shows at once and posts in the background. A
+/// document gets its blocks and a new `client_msg_id` here, kept for a retry. Blank is
+/// ignored.
+pub(super) fn send_outgoing<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    thread_ts: Option<String>,
+    out: Outgoing,
+    broadcast: bool,
+) {
+    let Some(text) = out.wire_text() else {
         return;
     };
+    let rich = out.doc().map(|doc| RichSend {
+        blocks: doc.to_blocks(&ctx.model.lock().unwrap().emoji),
+        client_msg_id: new_client_msg_id(),
+    });
     let draft = ctx
         .drafts
         .lock()
         .unwrap()
         .generation(&composer_key(&channel, thread_ts.as_deref()));
-    let id =
-        ctx.model
-            .lock()
-            .unwrap()
-            .add_local(channel, thread_ts, text, broadcast, now_ts(), draft);
+    let id = ctx.model.lock().unwrap().add_local(
+        channel,
+        thread_ts,
+        text,
+        broadcast,
+        now_ts(),
+        draft,
+        rich,
+    );
     ctx.publish();
     tokio::spawn(post(ctx.clone(), id));
 }

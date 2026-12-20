@@ -42,6 +42,7 @@ pub(crate) fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<Messa
             attachments: attachment_records(m.attachments),
             blocks: block_records(m.blocks),
             pinned_to: m.pinned_to,
+            rich_text: crate::compose::rich_values(&m.rich_text),
         })
         .collect();
     recs.sort_by_key(|m| ts_num(&m.ts));

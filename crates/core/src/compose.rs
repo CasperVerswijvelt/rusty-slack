@@ -1,8 +1,103 @@
-//! Outgoing text (D26) and the emoji picker search (D19).
+//! Outgoing text (D26) and documents (phase 8 D1), and the emoji picker search (D19).
 
 use crate::custom_emoji::CustomEmoji;
 use crate::mrkdwn::EmojiRef;
+use crate::richtext::Doc;
+use serde_json::Value;
+use slack_api::RichTextBlock;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
+
+/// What a composer sends: text as typed (the text commands) or a document (phase 8 D1).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Outgoing {
+    Text(String),
+    Doc(Doc),
+}
+
+impl Outgoing {
+    /// The text Slack shows for it: the escaped text, or the document's mrkdwn. `None` when
+    /// blank.
+    pub fn wire_text(&self) -> Option<String> {
+        match self {
+            Self::Text(t) => encode_outgoing(t),
+            Self::Doc(d) => (!d.is_empty()).then(|| d.to_mrkdwn()),
+        }
+    }
+
+    /// As a composer holds it: the typed text, or the document's draft text (D2).
+    pub fn typed(&self) -> String {
+        match self {
+            Self::Text(t) => t.clone(),
+            Self::Doc(d) => d.to_draft(),
+        }
+    }
+
+    pub fn doc(&self) -> Option<&Doc> {
+        match self {
+            Self::Text(_) => None,
+            Self::Doc(d) => Some(d),
+        }
+    }
+}
+
+/// A new `client_msg_id`: a random UUID v4 in its usual text form. Random enough to tell
+/// this client's sends apart; not a secret.
+pub(crate) fn new_client_msg_id() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let n = COUNT.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let mut bytes = [0u8; 16];
+    for (half, chunk) in bytes.chunks_mut(8).enumerate() {
+        // Each `RandomState` has its own random keys.
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u128(nanos);
+        h.write_u64(n);
+        h.write_usize(half);
+        chunk.copy_from_slice(&h.finish().to_be_bytes());
+    }
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hex = hex::encode(bytes);
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    )
+}
+
+/// `rich_text` blocks as the JSON the cache keeps.
+pub(crate) fn rich_values(blocks: &[RichTextBlock]) -> Vec<Value> {
+    blocks
+        .iter()
+        .filter_map(|b| serde_json::to_value(b).ok())
+        .collect()
+}
+
+/// The cache's JSON back as blocks; one that cannot be read is left out.
+pub(crate) fn rich_blocks(values: &[Value]) -> Vec<RichTextBlock> {
+    values
+        .iter()
+        .filter_map(|v| serde_json::from_value(v.clone()).ok())
+        .collect()
+}
+
+/// What an edit of a message starts with: its `rich_text` blocks (cache JSON) when it has
+/// any, else its mrkdwn `text`.
+pub fn edit_doc(rich_text: &[Value], text: &str) -> Doc {
+    let blocks = rich_blocks(rich_text);
+    if blocks.is_empty() {
+        Doc::from_mrkdwn(text)
+    } else {
+        Doc::from_blocks(&blocks)
+    }
+}
 
 /// The text to send for what the user typed: trimmed, with `&`, `<` and `>` escaped outside
 /// Slack tokens (`<@U..>`, `<#C..>`, `<!here>`, `<https://..|label>`), which are kept as they

@@ -3,7 +3,8 @@
 use super::*;
 
 impl Model {
-    /// Adds a pending message; returns its local id.
+    /// Adds a pending message; returns its local id. `rich` for a document send.
+    #[allow(clippy::too_many_arguments)]
     pub fn add_local(
         &mut self,
         channel: String,
@@ -12,6 +13,7 @@ impl Model {
         broadcast: bool,
         ts: String,
         draft: u64,
+        rich: Option<RichSend>,
     ) -> u64 {
         self.next_local += 1;
         let id = self.next_local;
@@ -33,12 +35,17 @@ impl Model {
                 attachments: Vec::new(),
                 blocks: Vec::new(),
                 pinned_to: Vec::new(),
+                rich_text: rich
+                    .as_ref()
+                    .map(|r| crate::compose::rich_values(&r.blocks))
+                    .unwrap_or_default(),
             },
             broadcast,
             failed: false,
             draft,
             echo: None,
             echo_by_text: false,
+            rich,
         });
         id
     }
@@ -103,12 +110,13 @@ impl Model {
     }
 
     /// Hides the pending message the own message `rec` echoes (D33): in its conversation and
-    /// thread, the oldest unsent one with the same text (links compared by what they show,
-    /// as Slack auto-links), else the oldest unsent one without an echo. A text match also
-    /// takes a row hidden by a fallback echo; that earlier message then shows as sent. Else a
-    /// failed row with the same text is dropped: Slack took it, the answer was lost. The
-    /// echo of a message already posted changes nothing.
-    pub fn echoed(&mut self, rec: &MessageRecord) {
+    /// thread, the one sent with the echo's `client_msg_id`; else the oldest unsent one with
+    /// the same text (links compared by what they show, as Slack auto-links), else the oldest
+    /// unsent one without an echo. An id or text match also takes a row hidden by a fallback
+    /// echo; that earlier message then shows as sent. Else a failed row with the same id or
+    /// text is dropped: Slack took it, the answer was lost. A row sent with another id than
+    /// the echo's is never taken. The echo of a message already posted changes nothing.
+    pub fn echoed(&mut self, rec: &MessageRecord, client_msg_id: Option<&str>) {
         if self
             .recent_posts
             .iter()
@@ -118,6 +126,25 @@ impl Model {
         }
         let thread = rec.thread_ts.as_deref().filter(|t| *t != rec.ts);
         let here = |l: &Local| l.rec.channel == rec.channel && l.rec.thread_ts.as_deref() == thread;
+        fn id_of(l: &Local) -> Option<&str> {
+            l.rich.as_ref().map(|r| r.client_msg_id.as_str())
+        }
+        if let Some(id) = client_msg_id
+            && let Some(i) = self
+                .local
+                .iter()
+                .position(|l| here(l) && id_of(l) == Some(id))
+        {
+            if self.local[i].failed {
+                self.local.remove(i);
+            } else {
+                self.local[i].echo = Some(rec.ts.clone());
+                self.local[i].echo_by_text = true;
+            }
+            return;
+        }
+        // Both carry an id and they differ: another send.
+        let here = |l: &Local| here(l) && !(client_msg_id.is_some() && id_of(l).is_some());
         let unsent = |l: &Local| !l.failed && here(l);
         let shown = unlinked(&rec.text);
         let by_text = self

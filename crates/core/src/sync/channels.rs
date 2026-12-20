@@ -3,11 +3,12 @@
 //! events that follow change nothing more.
 
 use super::full::sync_fresh;
-use super::serve::{open_recorded, send_text, user_message};
+use super::serve::{open_recorded, send_outgoing, user_message};
 use super::{Command, Ctx, SyncError, conv_record, fetch_users};
 use crate::channels::{
     CreateChannelState, NameError, match_people, normalize_channel_name, validate_channel_name,
 };
+use crate::compose::Outgoing;
 use crate::nav::{NavDir, NavTarget, next_row};
 use crate::source::SlackSource;
 use slack_api::{ChannelInfo, Conversation, ConversationKind as Kind};
@@ -40,7 +41,8 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
         }
         Command::PeopleSearch { query } => people(ctx, &query),
         Command::OpenDm { users } => open_dm(ctx, users, None),
-        Command::OpenDmAndSend { users, text } => open_dm(ctx, users, Some(text)),
+        Command::OpenDmAndSend { users, text } => open_dm(ctx, users, Some(Outgoing::Text(text))),
+        Command::OpenDmAndSendDoc { users, doc } => open_dm(ctx, users, Some(Outgoing::Doc(doc))),
         _ => {}
     }
 }
@@ -369,7 +371,7 @@ fn people<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, query: &str) {
 /// Opens the DM with one person, or the group DM with 2 to [`MPIM_MAX`]: a DM the sidebar
 /// shows opens at once; others go through `conversations.open` and are added when new. With
 /// `text`, it is sent to the opened conversation.
-fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>, text: Option<String>) {
+fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>, out: Option<Outgoing>) {
     let mut seen = BTreeSet::new();
     let users: Vec<String> = users
         .into_iter()
@@ -415,8 +417,8 @@ fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>, text
     };
     if let Some(id) = shown {
         open_recorded(ctx, id.clone());
-        if let Some(text) = text {
-            send_text(ctx, id, None, &text, false);
+        if let Some(out) = out {
+            send_outgoing(ctx, id, None, out, false);
         }
         return;
     }
@@ -443,8 +445,8 @@ fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>, text
             insert_dm(&ctx, &id, &users);
         }
         open_recorded(&ctx, id.clone());
-        if let Some(text) = text {
-            send_text(&ctx, id, None, &text, false);
+        if let Some(out) = out {
+            send_outgoing(&ctx, id, None, out, false);
         }
         if added {
             load_users(&ctx, users).await;

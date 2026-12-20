@@ -84,6 +84,9 @@ pub struct MessageRecord {
     pub blocks: Vec<crate::BlockRecord>,
     /// Channels the message is pinned to.
     pub pinned_to: Vec<String>,
+    /// The message's `rich_text` blocks as Slack's JSON (what composers send), for loading
+    /// an edit; drawing uses `text`. Empty when none.
+    pub rich_text: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

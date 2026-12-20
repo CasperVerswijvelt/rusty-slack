@@ -1,9 +1,9 @@
 //! Pending files (D1 to D4): attach and upload at once, remove (cancels), retry, and the Send
 //! that posts them as one message. The state is `crate::uploads`.
 
-use super::serve::{Ctx, SyncError, send_text, user_message};
+use super::serve::{Ctx, SyncError, send_outgoing, user_message};
 use super::{Command, THREAD_PAGE, records};
-use crate::compose::encode_outgoing;
+use crate::compose::Outgoing;
 use crate::drafts::{self, composer_key};
 use crate::source::SlackSource;
 use crate::uploads::{
@@ -298,7 +298,7 @@ pub(super) fn send<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: &str,
     thread_ts: Option<String>,
-    text: &str,
+    out: &Outgoing,
 ) -> bool {
     let key = composer_key(channel, thread_ts.as_deref());
     // Lock order: drafts before the model.
@@ -315,12 +315,12 @@ pub(super) fn send<S: SlackSource + 'static>(
         };
         if c.send.is_some() {
             // One send at a time: this text goes back.
-            m.uploads.restore(&key, text.to_string());
+            m.uploads.restore(&key, out.clone());
         } else {
             c.send = Some(SendJob {
                 channel: channel.to_string(),
                 thread_ts,
-                text: text.to_string(),
+                out: out.clone(),
                 draft,
                 completing: false,
             });
@@ -344,7 +344,7 @@ fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
     if let Some(failed) = c.failed() {
         let name = failed.name.clone();
         let job = c.send.take().expect("checked above");
-        m.uploads.restore(key, job.text);
+        m.uploads.restore(key, job.out);
         drop(m);
         return ctx.toast(format!("Couldn't upload {name}"), None);
     }
@@ -352,7 +352,7 @@ fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
         let job = c.send.take().expect("checked above");
         m.uploads.tidy(key);
         drop(m);
-        return send_text(ctx, job.channel, job.thread_ts, &job.text, false);
+        return send_outgoing(ctx, job.channel, job.thread_ts, job.out, false);
     }
     let files: Option<Vec<(u64, String, String)>> = c
         .files
@@ -373,7 +373,7 @@ fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
         key: key.to_string(),
         channel: job.channel.clone(),
         thread_ts: job.thread_ts.clone(),
-        text: job.text.clone(),
+        out: job.out.clone(),
         draft: job.draft,
         files,
     };
@@ -386,7 +386,7 @@ struct Post {
     key: String,
     channel: String,
     thread_ts: Option<String>,
-    text: String,
+    out: Outgoing,
     draft: u64,
     /// (local id, file id, name), in strip order.
     files: Vec<(u64, String, String)>,
@@ -396,7 +396,8 @@ struct Post {
 /// leave the strip, the draft goes, the message shows. Failed: the files stay, the text goes
 /// back to the composer.
 async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post) {
-    let comment = encode_outgoing(&post.text);
+    // A document goes as its mrkdwn: the upload call takes text only.
+    let comment = post.out.wire_text();
     let ids: Vec<(String, String)> = post
         .files
         .iter()
@@ -424,7 +425,7 @@ async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post) {
         if sent {
             m.uploads.tidy(&post.key);
         } else {
-            m.uploads.restore(&post.key, post.text.clone());
+            m.uploads.restore(&post.key, post.out.clone());
         }
     }
     let done = match r {
