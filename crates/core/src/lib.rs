@@ -7,6 +7,7 @@ mod channels;
 mod compose;
 mod custom_emoji;
 mod demo;
+mod details;
 mod drafts;
 mod due;
 mod emoji_alias;
@@ -60,6 +61,10 @@ pub use compose::{
     EmojiGroup, edit_changed, edit_doc, edit_text, emoji_groups, encode_outgoing, search_emoji,
 };
 pub use custom_emoji::{CustomEmoji, CustomTarget};
+pub use details::{
+    AppRow, ChannelBell, DetailsTab, DetailsView, Loadable, MemberRow, normalize_rename_name,
+    validate_rename_name,
+};
 pub use drafts::composer_key;
 pub use due::{due_label, remind_options, remind_options_now};
 pub use files::{FileClass, FileItem};

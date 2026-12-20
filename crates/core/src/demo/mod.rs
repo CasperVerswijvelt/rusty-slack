@@ -5,6 +5,7 @@ mod ac;
 mod activity;
 mod channels;
 mod decorate;
+mod details;
 mod links;
 mod media;
 mod pins;

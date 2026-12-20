@@ -239,11 +239,71 @@ impl SlackSource for DemoSource {
     ) -> slack_api::Result<()> {
         Ok(())
     }
-    async fn conversation_invite(&self, _: &str, _: &[String]) -> slack_api::Result<()> {
-        Ok(())
+    async fn conversation_invite(&self, channel: &str, users: &[String]) -> slack_api::Result<()> {
+        self.invite_demo(channel, users)
     }
-    async fn set_topic(&self, _: &str, _: &str) -> slack_api::Result<()> {
-        Ok(())
+    async fn conversation_kick(&self, channel: &str, user: &str) -> slack_api::Result<()> {
+        self.kick_demo(channel, user)
+    }
+    async fn conversation_rename(&self, channel: &str, name: &str) -> slack_api::Result<String> {
+        self.rename_demo(channel, name)
+    }
+    async fn set_topic(&self, channel: &str, topic: &str) -> slack_api::Result<()> {
+        self.set_note_demo(channel, topic, false)
+    }
+    async fn set_purpose(&self, channel: &str, purpose: &str) -> slack_api::Result<()> {
+        self.set_note_demo(channel, purpose, true)
+    }
+    async fn archive(&self, channel: &str) -> slack_api::Result<()> {
+        self.archive_demo(channel)
+    }
+    async fn conversation_info(
+        &self,
+        channel: &str,
+    ) -> slack_api::Result<slack_api::ConversationInfo> {
+        self.info_demo(channel)
+    }
+    async fn conversation_members(
+        &self,
+        channel: &str,
+        _: Option<&str>,
+    ) -> slack_api::Result<(Vec<String>, Option<String>)> {
+        Ok((self.member_ids(channel), None))
+    }
+    /// You may do everything the demo offers.
+    async fn permissions_info(
+        &self,
+        _: &str,
+        _: Option<&str>,
+        names: &[&str],
+    ) -> slack_api::Result<Vec<String>> {
+        Ok(names.iter().map(|n| n.to_string()).collect())
+    }
+    async fn edge_channel_users(
+        &self,
+        _: &str,
+        channel: &str,
+        filter: slack_api::EdgeFilter,
+        _: Option<&str>,
+    ) -> slack_api::Result<(Vec<slack_api::User>, Option<String>)> {
+        let users = match filter {
+            slack_api::EdgeFilter::Apps => self.apps_demo(),
+            slack_api::EdgeFilter::Everyone => self
+                .member_ids(channel)
+                .iter()
+                .filter_map(|id| self.p.users.iter().find(|u| u.0 == id.as_str()))
+                .map(|(i, h, r, d)| {
+                    api_user(UserRecord {
+                        id: (*i).into(),
+                        name: (*h).into(),
+                        real_name: (*r).into(),
+                        display_name: (*d).into(),
+                        ..UserRecord::default()
+                    })
+                })
+                .collect(),
+        };
+        Ok((users, None))
     }
     async fn app_commands(&self) -> slack_api::Result<Vec<slack_api::SlashCommand>> {
         Ok(super::slash::commands())

@@ -16,6 +16,9 @@ pub struct User {
     pub display_name: Option<String>,
     pub is_bot: bool,
     pub deleted: bool,
+    /// Workspace admin or owner (`users.info`, `client.userBoot` self). Not stored in the cache.
+    pub is_admin: bool,
+    pub is_owner: bool,
     /// Profile image, 72 px (falls back to 48 px).
     pub avatar_url: Option<String>,
     /// Job title.
@@ -44,6 +47,10 @@ struct RawUser {
     is_bot: bool,
     #[serde(default)]
     deleted: bool,
+    #[serde(default)]
+    is_admin: bool,
+    #[serde(default)]
+    is_owner: bool,
     #[serde(default)]
     tz: Option<String>,
     #[serde(default, deserialize_with = "lenient_i")]
@@ -96,6 +103,8 @@ impl From<RawUser> for User {
             display_name: non_empty(profile.display_name),
             is_bot: raw.is_bot,
             deleted: raw.deleted,
+            is_admin: raw.is_admin,
+            is_owner: raw.is_owner,
             avatar_url: avatar,
             title: non_empty(profile.title),
             tz: non_empty(raw.tz),

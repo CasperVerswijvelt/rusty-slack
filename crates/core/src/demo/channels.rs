@@ -216,7 +216,7 @@ pub(crate) fn added(id: &str) -> bool {
     JOINED.iter().any(|c| c.0 == id) || DMS.iter().any(|c| c.0 == id) || id == super::links::LINKS
 }
 
-fn info(id: &str, name: &str, private: bool, joined: bool) -> ChannelInfo {
+pub(super) fn info(id: &str, name: &str, private: bool, joined: bool) -> ChannelInfo {
     let known = JOINED.iter().chain(&OTHERS).find(|c| c.0 == id);
     let own = TOPICS.iter().find(|c| c.0 == id);
     ChannelInfo {
@@ -238,7 +238,7 @@ fn store_err(_: slack_store::Error) -> slack_api::Error {
     }
 }
 
-fn slack(code: &str) -> slack_api::Error {
+pub(super) fn slack(code: &str) -> slack_api::Error {
     slack_api::Error::Slack { code: code.into() }
 }
 

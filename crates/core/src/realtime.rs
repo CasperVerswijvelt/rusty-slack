@@ -332,13 +332,19 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         | Event::SectionDeleted { .. }
         | Event::SectionChannelsUpserted { .. }
         | Event::SectionChannelsRemoved { .. }
-        // Details, DND and user group events are read by the tasks that use them.
+        // DND events are read by the task that uses them.
         | Event::DndUpdated(_)
-        | Event::ChannelRenamed { .. }
-        | Event::ChannelArchived { .. }
-        | Event::MemberJoined { .. }
-        | Event::MemberLeft { .. }
         | Event::Unknown => Ok(false),
+        Event::ChannelRenamed { channel, name } => crate::sync::on_renamed(ctx, &channel, &name),
+        Event::ChannelArchived { channel, archived } => {
+            Ok(crate::sync::on_archived(ctx, &channel, archived))
+        }
+        Event::MemberJoined { channel, user } => {
+            Ok(crate::sync::on_member(ctx, &channel, user, true))
+        }
+        Event::MemberLeft { channel, user } => {
+            Ok(crate::sync::on_member(ctx, &channel, user, false))
+        }
         // The user groups are read again; that publishes when they differ.
         Event::SubteamChanged => {
             tokio::spawn(crate::sync::refresh_groups(ctx.clone()));

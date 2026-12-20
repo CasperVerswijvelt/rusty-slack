@@ -6,6 +6,7 @@ mod bookmarks;
 mod channels;
 mod command;
 mod content_records;
+mod details;
 mod files;
 mod full;
 mod history;
@@ -41,6 +42,7 @@ pub(crate) use activity::refresh_badge as refresh_activity_badge;
 pub(crate) use bookmarks::on_event as on_bookmark_event;
 pub use channels::MPIM_MAX;
 pub use command::Command;
+pub(crate) use details::{on_archived, on_member, on_note_message, on_renamed};
 pub(crate) use full::{sync, sync_fresh};
 pub(crate) use history::{fetch_history, fetch_thread, open_latest, open_thread};
 pub(crate) use later::on_event as on_saved_event;
@@ -251,6 +253,10 @@ pub struct ViewState {
     pub ephemerals: Vec<crate::slash::EphemeralRow>,
     /// Counts `/status` without text: the app opens the Set status modal once per new value.
     pub open_status_seq: u64,
+    /// The open conversation's topic for the header; empty until its facts were read.
+    pub channel_topic: String,
+    /// The open conversation details modal; `None` when closed.
+    pub details: Option<crate::DetailsView>,
 }
 
 /// What a workspace's rail tile shows besides its icon.

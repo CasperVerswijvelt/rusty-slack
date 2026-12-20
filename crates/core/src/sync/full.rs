@@ -122,6 +122,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         m.workspace_name = auth.team;
         m.workspace_url = team_url;
         m.self_id = Some(auth.user_id);
+        m.self_admin = boot.self_user.is_admin || boot.self_user.is_owner;
         m.team_id = Some(auth.team_id);
         m.edge_scope = Some(boot.edge_scope_id().to_string());
         m.workspace_icon = icon;

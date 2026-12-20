@@ -68,6 +68,8 @@ pub(in crate::demo) fn api_user(u: UserRecord) -> slack_api::User {
         display_name: some(u.display_name),
         is_bot: u.is_bot,
         deleted: u.deleted,
+        is_admin: false,
+        is_owner: false,
         avatar_url: u.avatar_url,
         title: u.title,
         tz: u.tz,

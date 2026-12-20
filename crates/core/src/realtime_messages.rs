@@ -22,6 +22,12 @@ pub(super) fn on_message<S: SlackSource + 'static>(
     if message.is_ephemeral {
         return Ok(on_ephemeral(ctx, channel, message));
     }
+    if matches!(
+        message.subtype.as_deref(),
+        Some("channel_topic" | "channel_purpose")
+    ) {
+        crate::sync::on_note_message(ctx, channel);
+    }
     let client_msg_id = message.client_msg_id.clone();
     let Some(rec) = records(channel, vec![message]).pop() else {
         return Ok(false);

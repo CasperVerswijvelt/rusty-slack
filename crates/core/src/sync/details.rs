@@ -1,0 +1,646 @@
+//! Conversation details (T8): the facts and permissions read once per open, the people and
+//! apps with their tabs, the edits (topic, description, rename, invite, remove, archive) and
+//! the live events that change them. The state and rules are in `crate::details`.
+
+use super::Command;
+use super::serve::{Ctx, SyncError};
+use super::users::{fetch_users, user_record};
+use crate::details::{
+    DetailsTab, Loadable, PERMISSIONS, Slack, app_row, normalize_rename_name, rename_error,
+    validate_rename_name,
+};
+use crate::source::SlackSource;
+use slack_api::EdgeFilter;
+use slack_store::ConversationKind;
+use std::sync::Arc;
+
+/// Most pages of people or apps read for one list.
+const PAGES: usize = 50;
+
+const LOAD_FAILED: &str = "Couldn't load the details. Try again.";
+const MEMBERS_FAILED: &str = "Couldn't load the members. Try again.";
+const APPS_FAILED: &str = "Couldn't load the apps. Try again.";
+
+pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
+    match cmd {
+        Command::OpenDetails { conversation, tab } => open(ctx, conversation, tab),
+        Command::CloseDetails => {
+            ctx.model.lock().unwrap().details.open = None;
+            ctx.publish();
+        }
+        Command::SetDetailsTab(tab) => {
+            if let Some(o) = ctx.model.lock().unwrap().details.open.as_mut() {
+                o.tab = tab;
+            }
+            start_tab(ctx);
+            ctx.publish();
+        }
+        Command::SetMemberQuery { query } => {
+            if let Some(o) = ctx.model.lock().unwrap().details.open.as_mut() {
+                o.query = query;
+            }
+            ctx.publish();
+        }
+        Command::SetTopic {
+            conversation,
+            topic,
+        } => set_note(ctx, conversation, topic, false),
+        Command::SetPurpose {
+            conversation,
+            purpose,
+        } => set_note(ctx, conversation, purpose, true),
+        Command::Rename { conversation, name } => rename(ctx, conversation, name),
+        Command::Invite {
+            conversation,
+            users,
+        } => invite(ctx, conversation, users),
+        Command::Remove { conversation, user } => remove(ctx, conversation, user),
+        Command::Archive { conversation } => archive(ctx, conversation),
+        _ => {}
+    }
+}
+
+fn is_dm<S>(ctx: &Ctx<S>, conversation: &str) -> Option<bool> {
+    let m = ctx.model.lock().unwrap();
+    let kind = m.details_conv(conversation)?.kind;
+    Some(kind != ConversationKind::Channel)
+}
+
+fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String, tab: DetailsTab) {
+    let Some(dm) = is_dm(ctx, &conversation) else {
+        return;
+    };
+    let seq = ctx
+        .model
+        .lock()
+        .unwrap()
+        .details
+        .begin(&conversation, tab, dm);
+    start_tab(ctx);
+    ctx.publish();
+    if !dm {
+        tokio::spawn(load(ctx.clone(), conversation, seq));
+    }
+}
+
+/// Starts what the shown tab needs and has not asked for.
+fn start_tab<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let todo = ctx.model.lock().unwrap().details.open.as_mut().map(|o| {
+        let (members, apps) = o.wants();
+        (o.conversation.clone(), o.seq, members, apps)
+    });
+    let Some((conversation, seq, members, apps)) = todo else {
+        return;
+    };
+    if members {
+        tokio::spawn(load_members(ctx.clone(), conversation.clone(), seq));
+    }
+    if apps {
+        tokio::spawn(load_apps(ctx.clone(), conversation, seq));
+    }
+}
+
+/// A channel opened: its facts load once, for the header topic.
+pub(super) fn on_open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
+    let wanted = {
+        let m = ctx.model.lock().unwrap();
+        m.convs
+            .iter()
+            .any(|c| c.id == channel && c.kind == ConversationKind::Channel)
+            && !m.details.facts.contains_key(channel)
+    };
+    if wanted {
+        spawn_info(ctx, channel.to_string());
+    }
+}
+
+fn spawn_info<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        if let Err(e @ SyncError::Api(slack_api::Error::InvalidAuth)) =
+            fetch_info(&ctx, &channel).await
+        {
+            ctx.fail(e);
+        }
+    });
+}
+
+/// `conversations.info` into the facts, and the creator's name; publishes.
+async fn fetch_info<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: &str,
+) -> Result<(), SyncError> {
+    let info = ctx.source.conversation_info(channel).await?;
+    {
+        let mut m = ctx.model.lock().unwrap();
+        let f = m.details.facts.entry(channel.into()).or_default();
+        f.topic = info.topic.value;
+        f.purpose = info.purpose.value;
+        f.creator = info.creator.clone();
+        f.created = info.created;
+        f.private = info.is_private;
+        f.general = info.is_general;
+        f.archived = info.is_archived;
+        f.org_mandatory = info.is_org_mandatory;
+        f.member = info.is_member;
+        match &f.members {
+            Some(list) => f.count = list.len() as u32,
+            None => f.count = info.num_members.unwrap_or(f.count),
+        }
+    }
+    ctx.publish();
+    if let Some(creator) = info.creator {
+        let missing = ctx.known_users([creator].into())?;
+        let fetched = fetch_users(&ctx.source, missing).await?;
+        ctx.add_users(fetched)?;
+        ctx.publish();
+    }
+    Ok(())
+}
+
+/// The facts and Slack's permissions, once per open.
+async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, conversation: String, seq: u64) {
+    let me = ctx
+        .model
+        .lock()
+        .unwrap()
+        .self_id
+        .clone()
+        .unwrap_or_default();
+    let (info, perms) = tokio::join!(
+        fetch_info(&ctx, &conversation),
+        ctx.source
+            .permissions_info(&me, Some(&conversation), &PERMISSIONS)
+    );
+    let slack = match perms {
+        Ok(allowed) => Some(Slack::from_allowed(&allowed)),
+        Err(e @ slack_api::Error::InvalidAuth) => return ctx.fail(e.into()),
+        Err(_) => None,
+    };
+    if let Err(e @ SyncError::Api(slack_api::Error::InvalidAuth)) = info {
+        return ctx.fail(e);
+    }
+    {
+        let mut m = ctx.model.lock().unwrap();
+        if let Some(o) = m.details.open_for(&conversation, seq) {
+            o.perms_done = true;
+            o.slack = slack;
+            o.info_done = info.is_ok();
+            o.error = info.is_err().then(|| LOAD_FAILED.to_string());
+        }
+    }
+    ctx.publish();
+}
+
+enum Found {
+    Ids(Vec<String>),
+    Users(Vec<slack_api::User>),
+}
+
+/// Every page of an edge `users/list` for `channel`.
+async fn edge_all<S: SlackSource>(
+    ctx: &Ctx<S>,
+    channel: &str,
+    filter: EdgeFilter,
+) -> slack_api::Result<Vec<slack_api::User>> {
+    let scope = ctx.model.lock().unwrap().edge_scope.clone();
+    let scope = scope.ok_or(slack_api::Error::Unsupported)?;
+    let mut out = Vec::new();
+    let mut marker: Option<String> = None;
+    for _ in 0..PAGES {
+        let (page, next) = ctx
+            .source
+            .edge_channel_users(&scope, channel, filter, marker.as_deref())
+            .await?;
+        out.extend(page);
+        marker = next.filter(|m| !m.is_empty());
+        if marker.is_none() {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+/// The people ids by `conversations.members`; when Slack refuses it for this session
+/// (`enterprise_is_restricted`) the edge list gives the people whole (D4).
+async fn fetch_members<S: SlackSource>(ctx: &Ctx<S>, channel: &str) -> slack_api::Result<Found> {
+    let mut ids = Vec::new();
+    let mut cursor: Option<String> = None;
+    for _ in 0..PAGES {
+        match ctx
+            .source
+            .conversation_members(channel, cursor.as_deref())
+            .await
+        {
+            Ok((page, next)) => {
+                ids.extend(page);
+                cursor = next.filter(|c| !c.is_empty());
+                if cursor.is_none() {
+                    break;
+                }
+            }
+            Err(slack_api::Error::Slack { code })
+                if code == "enterprise_is_restricted" && ids.is_empty() =>
+            {
+                return edge_all(ctx, channel, EdgeFilter::Everyone)
+                    .await
+                    .map(Found::Users);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(Found::Ids(ids))
+}
+
+/// The people of a DM or group DM, from what the sidebar knows.
+fn local_members<S>(ctx: &Ctx<S>, conversation: &str) -> Option<Vec<String>> {
+    let m = ctx.model.lock().unwrap();
+    let c = m.details_conv(conversation)?;
+    let mut ids: Vec<String> = m.self_id.iter().cloned().collect();
+    match c.kind {
+        ConversationKind::Channel => return None,
+        ConversationKind::Im => ids.extend(c.dm_peer.clone()),
+        ConversationKind::Mpim => ids.extend(c.mpim_members.iter().cloned()),
+    }
+    ids.dedup();
+    Some(ids)
+}
+
+async fn load_members<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, conversation: String, seq: u64) {
+    let found = match local_members(&ctx, &conversation) {
+        Some(ids) => Ok(Found::Ids(ids)),
+        None => fetch_members(&ctx, &conversation).await,
+    };
+    let r = match found {
+        Err(slack_api::Error::InvalidAuth) => {
+            return ctx.fail(slack_api::Error::InvalidAuth.into());
+        }
+        Err(_) => {
+            let mut m = ctx.model.lock().unwrap();
+            if let Some(o) = m.details.open_for(&conversation, seq) {
+                o.members = Loadable::Failed(MEMBERS_FAILED.into());
+            }
+            drop(m);
+            return ctx.publish();
+        }
+        Ok(found) => show_members(&ctx, &conversation, found).await,
+    };
+    match r {
+        Ok(()) => ctx.publish(),
+        Err(e) => ctx.fail(e),
+    }
+}
+
+/// The list shows with the people known so far; the rest are fetched and fill in.
+async fn show_members<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    conversation: &str,
+    found: Found,
+) -> Result<(), SyncError> {
+    let ids = match found {
+        Found::Ids(ids) => ids,
+        Found::Users(users) => {
+            let records: Vec<_> = users.into_iter().map(user_record).collect();
+            let ids = records.iter().map(|u| u.id.clone()).collect();
+            ctx.add_users(records)?;
+            ids
+        }
+    };
+    let missing = ctx.known_users(ids.iter().cloned().collect())?;
+    ctx.model
+        .lock()
+        .unwrap()
+        .details
+        .set_members(conversation, ids);
+    ctx.publish();
+    if !missing.is_empty() {
+        let fetched = fetch_users(&ctx.source, missing).await?;
+        ctx.add_users(fetched)?;
+    }
+    Ok(())
+}
+
+async fn load_apps<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, conversation: String, seq: u64) {
+    let apps = match edge_all(&ctx, &conversation, EdgeFilter::Apps).await {
+        Ok(users) => Loadable::Ready(
+            users
+                .into_iter()
+                .map(|u| app_row(&user_record(u)))
+                .collect(),
+        ),
+        Err(slack_api::Error::InvalidAuth) => {
+            return ctx.fail(slack_api::Error::InvalidAuth.into());
+        }
+        Err(_) => Loadable::Failed(APPS_FAILED.into()),
+    };
+    if let Some(o) = ctx
+        .model
+        .lock()
+        .unwrap()
+        .details
+        .open_for(&conversation, seq)
+    {
+        o.apps = apps;
+    }
+    ctx.publish();
+}
+
+/// A refusal's words: in the modal when it shows `conversation`, else a toast.
+fn show_error<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: &str, text: String) {
+    let shown = {
+        let mut m = ctx.model.lock().unwrap();
+        match m.details.open_on(conversation) {
+            Some(o) => {
+                o.error = Some(text.clone());
+                true
+            }
+            None => false,
+        }
+    };
+    if shown {
+        ctx.publish();
+    } else {
+        ctx.toast(text, None);
+    }
+}
+
+/// [`Command::SetTopic`] and [`Command::SetPurpose`]: shown at once, put back with a toast
+/// when Slack refuses.
+fn set_note<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    conversation: String,
+    text: String,
+    purpose: bool,
+) {
+    if !ctx.has_conversation(&conversation) {
+        return;
+    }
+    let prev = {
+        let mut m = ctx.model.lock().unwrap();
+        let f = m.details.facts.entry(conversation.clone()).or_default();
+        let slot = if purpose {
+            &mut f.purpose
+        } else {
+            &mut f.topic
+        };
+        std::mem::replace(slot, text.clone())
+    };
+    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let r = if purpose {
+            ctx.source.set_purpose(&conversation, &text).await
+        } else {
+            ctx.source.set_topic(&conversation, &text).await
+        };
+        let Err(e) = r else { return };
+        {
+            let mut m = ctx.model.lock().unwrap();
+            if let Some(f) = m.details.facts.get_mut(&conversation) {
+                let slot = if purpose {
+                    &mut f.purpose
+                } else {
+                    &mut f.topic
+                };
+                // A change since is left alone.
+                if *slot == text {
+                    *slot = prev;
+                }
+            }
+        }
+        let words = match &e {
+            slack_api::Error::Slack { code } if code == "too_long" => {
+                "That is too long. Topics and descriptions can have up to 250 characters.".into()
+            }
+            _ if purpose => "Couldn't save the description. Try again.".to_string(),
+            _ => "Couldn't save the topic. Try again.".to_string(),
+        };
+        ctx.write_failed(e, Some(&words));
+    });
+}
+
+/// Puts `name` on the sidebar row of `conversation`; whether it changed.
+fn apply_rename<S>(ctx: &Ctx<S>, conversation: &str, name: &str) -> Result<bool, SyncError> {
+    let convs = {
+        let mut m = ctx.model.lock().unwrap();
+        let Some(c) = m.convs.iter_mut().find(|c| c.id == conversation) else {
+            return Ok(false);
+        };
+        if c.name == name {
+            return Ok(false);
+        }
+        c.name = name.into();
+        m.convs.clone()
+    };
+    ctx.store.lock().unwrap().replace_conversations(&convs)?;
+    Ok(true)
+}
+
+/// [`Command::Rename`]: checked here (D8), then written; the row changes once Slack accepts.
+fn rename<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String, raw: String) {
+    let name = normalize_rename_name(&raw);
+    let current = {
+        let m = ctx.model.lock().unwrap();
+        m.convs
+            .iter()
+            .find(|c| c.id == conversation)
+            .map(|c| c.name.clone())
+    };
+    let Some(current) = current else { return };
+    if name == current {
+        return;
+    }
+    if let Err(words) = validate_rename_name(&name) {
+        return show_error(ctx, &conversation, words.into());
+    }
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        match ctx.source.conversation_rename(&conversation, &name).await {
+            Ok(stored) => {
+                if let Some(o) = ctx.model.lock().unwrap().details.open_on(&conversation) {
+                    o.error = None;
+                }
+                match apply_rename(&ctx, &conversation, &stored) {
+                    Ok(_) => ctx.publish(),
+                    Err(e) => ctx.fail(e),
+                }
+            }
+            Err(e @ slack_api::Error::InvalidAuth) => ctx.fail(e.into()),
+            Err(slack_api::Error::Slack { code }) => {
+                show_error(&ctx, &conversation, rename_error(&code, &name))
+            }
+            Err(_) => show_error(&ctx, &conversation, rename_error("", &name)),
+        }
+    });
+}
+
+/// The people named are fetched when unknown, then the view publishes.
+async fn name_people<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, ids: Vec<String>) {
+    let r = async {
+        let missing = ctx.known_users(ids.into_iter().collect())?;
+        let fetched = fetch_users(&ctx.source, missing).await?;
+        ctx.add_users(fetched)
+    }
+    .await;
+    match r {
+        Ok(()) => ctx.publish(),
+        Err(e) => ctx.fail(e),
+    }
+}
+
+/// [`Command::Invite`]: the people join the list once Slack accepts.
+fn invite<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String, users: Vec<String>) {
+    if users.is_empty() || !ctx.has_conversation(&conversation) {
+        return;
+    }
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        match ctx.source.conversation_invite(&conversation, &users).await {
+            Ok(()) => {
+                ctx.model
+                    .lock()
+                    .unwrap()
+                    .details
+                    .add_members(&conversation, &users);
+                ctx.publish();
+                name_people(&ctx, users).await;
+            }
+            Err(e) => {
+                let words = match &e {
+                    slack_api::Error::Slack { code } if code == "already_in_channel" => {
+                        "They are already in this channel."
+                    }
+                    slack_api::Error::Slack { code } if code == "restricted_action" => {
+                        "You don't have permission to add people to this channel."
+                    }
+                    _ => "Couldn't add people. Try again.",
+                };
+                ctx.write_failed(e, Some(words));
+            }
+        }
+    });
+}
+
+/// [`Command::Remove`]: gone from the list at once, back with a toast when Slack refuses.
+fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String, user: String) {
+    let removed = {
+        let mut m = ctx.model.lock().unwrap();
+        if m.self_id.as_deref() == Some(user.as_str()) || m.details_conv(&conversation).is_none() {
+            return;
+        }
+        m.details.remove_member(&conversation, &user)
+    };
+    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let Err(e) = ctx.source.conversation_kick(&conversation, &user).await else {
+            return;
+        };
+        if removed {
+            ctx.model
+                .lock()
+                .unwrap()
+                .details
+                .add_members(&conversation, std::slice::from_ref(&user));
+        }
+        let words = match &e {
+            slack_api::Error::Slack { code }
+                if code == "restricted_action" || code == "not_authorized" =>
+            {
+                "You don't have permission to remove people from this channel."
+            }
+            slack_api::Error::Slack { code } if code == "cant_kick_from_general" => {
+                "You can't remove people from #general."
+            }
+            _ => "Couldn't remove them. Try again.",
+        };
+        ctx.write_failed(e, Some(words));
+    });
+}
+
+/// [`Command::Archive`]: archived once Slack accepts.
+fn archive<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String) {
+    if !ctx.has_conversation(&conversation) {
+        return;
+    }
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        match ctx.source.archive(&conversation).await {
+            Ok(()) => {
+                let mut m = ctx.model.lock().unwrap();
+                m.details.facts.entry(conversation).or_default().archived = true;
+                drop(m);
+                ctx.publish();
+            }
+            Err(e) => {
+                let words = match &e {
+                    slack_api::Error::Slack { code } => match code.as_str() {
+                        "cant_archive_required" => {
+                            "This channel is required by your organization and can't be archived."
+                        }
+                        "cant_archive_general" => "You can't archive #general.",
+                        "restricted_action" | "not_authorized" => {
+                            "You don't have permission to archive this channel."
+                        }
+                        _ => "Couldn't archive the channel. Try again.",
+                    },
+                    _ => "Couldn't archive the channel. Try again.",
+                };
+                ctx.write_failed(e, Some(words));
+            }
+        }
+    });
+}
+
+/// A live `channel_rename`: the row and the open details take the name.
+pub(crate) fn on_renamed<S>(ctx: &Ctx<S>, channel: &str, name: &str) -> Result<bool, SyncError> {
+    apply_rename(ctx, channel, name)
+}
+
+/// A live archive or unarchive.
+pub(crate) fn on_archived<S>(ctx: &Ctx<S>, channel: &str, archived: bool) -> bool {
+    let mut m = ctx.model.lock().unwrap();
+    match m.details.facts.get_mut(channel) {
+        Some(f) if f.archived != archived => {
+            f.archived = archived;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// A live `member_joined_channel` or `member_left_channel`.
+pub(crate) fn on_member<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: &str,
+    user: String,
+    joined: bool,
+) -> bool {
+    let (changed, unknown) = {
+        let mut m = ctx.model.lock().unwrap();
+        let changed = m.details.member_event(channel, &user, joined);
+        (changed, joined && !m.users.contains_key(&user))
+    };
+    if changed && unknown {
+        tokio::spawn(crate::realtime_messages::fetch_authors(
+            ctx.clone(),
+            vec![user],
+        ));
+    }
+    changed
+}
+
+/// A `channel_topic` or `channel_purpose` system message: the facts of a conversation read
+/// before are read again, so the header and the open details show the new text.
+pub(crate) fn on_note_message<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
+    let known = ctx
+        .model
+        .lock()
+        .unwrap()
+        .details
+        .facts
+        .contains_key(channel);
+    if known {
+        spawn_info(ctx, channel.to_string());
+    }
+}

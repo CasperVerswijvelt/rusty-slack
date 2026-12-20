@@ -332,6 +332,53 @@ pub enum Command {
     Leave {
         channel: String,
     },
+    /// Opens the details of `conversation` on `tab` ([`ViewState::details`]): its facts and
+    /// Slack's permissions load once per open, the people and apps with their tabs. Closes
+    /// any other open details.
+    OpenDetails {
+        conversation: String,
+        tab: crate::DetailsTab,
+    },
+    CloseDetails,
+    /// Shows another tab of the open details; Members and Integrations load on their first
+    /// show, and again after a failure.
+    SetDetailsTab(crate::DetailsTab),
+    /// Filters the open details' people by name, real name or handle (any case, trimmed).
+    SetMemberQuery {
+        query: String,
+    },
+    /// Sets the topic: shown at once (header and details), put back with a toast when Slack
+    /// refuses.
+    SetTopic {
+        conversation: String,
+        topic: String,
+    },
+    /// As [`Command::SetTopic`] for the description.
+    SetPurpose {
+        conversation: String,
+        purpose: String,
+    },
+    /// Renames the channel: `name` is normalised ([`crate::normalize_rename_name`]) and checked
+    /// here; a refusal is [`crate::DetailsView::error`]. The row changes once Slack accepts.
+    Rename {
+        conversation: String,
+        name: String,
+    },
+    /// Adds `users` to the channel; they join the list once Slack accepts, a refusal is a toast.
+    Invite {
+        conversation: String,
+        users: Vec<String>,
+    },
+    /// Removes `user` from the channel: gone from the list at once, back with a toast when
+    /// Slack refuses. Never yourself (use [`Command::Leave`]).
+    Remove {
+        conversation: String,
+        user: String,
+    },
+    /// Archives the channel once Slack accepts; a refusal is a toast.
+    Archive {
+        conversation: String,
+    },
     /// Creates channel `name` (normalised as [`crate::normalize_channel_name`]) and opens it.
     /// [`ViewState::create_channel`] holds a refusal or invalid name for the modal.
     CreateChannel {

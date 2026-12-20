@@ -19,6 +19,8 @@ struct AcKey {
     messages: (usize, usize),
     skin_tone: Option<u8>,
     frequent: Vec<String>,
+    /// People lists of channels read by the details.
+    members: u64,
 }
 
 /// The people part, rebuilt only for another user set or member set.
@@ -27,6 +29,7 @@ struct PeopleKey {
     users: u64,
     selected: Option<String>,
     messages: (usize, usize),
+    members: u64,
 }
 
 #[derive(Default)]
@@ -61,6 +64,7 @@ impl Model {
             messages,
             skin_tone: self.skin_tone,
             frequent: frequent.clone(),
+            members: self.details.members_gen,
         };
         if self.ac_cache.key.as_ref() == Some(&key) {
             return self.ac_cache.data.clone();
@@ -70,6 +74,7 @@ impl Model {
             users: key.users,
             selected: key.selected.clone(),
             messages,
+            members: self.details.members_gen,
         };
         let people = match &self.ac_cache.people {
             Some((k, p)) if *k == people_key => p.clone(),
@@ -140,6 +145,10 @@ impl Model {
                         .chain(thread)
                         .filter_map(|m| m.user.clone()),
                 );
+                // The people the details loaded count too, though nobody posted.
+                if let Some(list) = self.details.facts.get(id).and_then(|f| f.members.as_ref()) {
+                    set.extend(list.iter().cloned());
+                }
             }
         }
         Some(set)

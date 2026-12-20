@@ -119,6 +119,7 @@ impl Model {
     pub fn left(&mut self, channel: &str) -> bool {
         let before = self.convs.len();
         self.convs.retain(|c| c.id != channel);
+        self.details.close_for(channel);
         if self.selected.as_deref() == Some(channel) {
             self.selected = None;
             self.messages.clear();

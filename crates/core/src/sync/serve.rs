@@ -6,7 +6,7 @@ use super::launch::Forget;
 use super::writes::{delete, edit, mark, mark_after_delay, now_ts, post, toggle_reaction};
 use super::{Command, FlushTicket, Shared, Status};
 use super::{
-    ac, activity, bookmarks, channels, files, later, pins, profile, read_marks, scheduled,
+    ac, activity, bookmarks, channels, details, files, later, pins, profile, read_marks, scheduled,
     sections, share, slash, status, unfurl, uploads, views,
 };
 use crate::compose::{Outgoing, new_client_msg_id};
@@ -372,6 +372,16 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::OpenProfile { .. } | Command::CloseProfile => profile::handle(&ctx, cmd),
             Command::TogglePin { .. } | Command::LoadPins { .. } => pins::handle(&ctx, cmd),
             Command::AddBookmark { .. } => bookmarks::handle(&ctx, cmd),
+            Command::OpenDetails { .. }
+            | Command::CloseDetails
+            | Command::SetDetailsTab(_)
+            | Command::SetMemberQuery { .. }
+            | Command::SetTopic { .. }
+            | Command::SetPurpose { .. }
+            | Command::Rename { .. }
+            | Command::Invite { .. }
+            | Command::Remove { .. }
+            | Command::Archive { .. } => details::handle(&ctx, cmd),
             Command::Schedule { .. }
             | Command::ScheduleDoc { .. }
             | Command::LoadScheduled

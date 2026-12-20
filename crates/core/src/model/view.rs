@@ -283,6 +283,8 @@ impl Model {
             composer_cleared: self.scheduled.cleared.clone(),
             ephemerals,
             open_status_seq: self.slash.open_status_seq,
+            channel_topic: self.channel_topic(),
+            details: self.details_view(tz),
         }
     }
 

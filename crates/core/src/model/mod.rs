@@ -146,6 +146,10 @@ pub(crate) struct Model {
     pub uploads: crate::uploads::Uploads,
     /// The user whose profile popover is open.
     pub profile: Option<String>,
+    /// Conversation facts and the open details modal (T8).
+    pub details: crate::details::Details,
+    /// You are a workspace admin or owner.
+    pub self_admin: bool,
     /// Pins per channel, and the rows of the pinned list.
     pub pins: Pins,
     pub pin_rows: EntryRows<(String, String)>,

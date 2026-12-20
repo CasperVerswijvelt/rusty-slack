@@ -1,0 +1,367 @@
+//! Conversation details (phase 8 T8): what the details modal shows and the state behind it.
+//! Facts about a conversation (topic, description, creator, archived, people) are kept in
+//! memory per conversation once read, so the header topic and the composer lists use them
+//! too. Slack calls and commands are in `sync/details.rs`.
+
+mod members;
+mod perms;
+mod rename;
+
+use crate::channels::person_name;
+use crate::media::MediaKey;
+use crate::model::{Model, Names};
+use crate::view::title;
+use crate::view_sidebar::channel_row;
+use slack_store::{ConversationKind, ConversationRecord};
+use std::collections::HashMap;
+
+pub(crate) use members::{app_row, person_rows};
+pub(crate) use perms::{PERMISSIONS, Slack, rights};
+pub(crate) use rename::rename_error;
+pub use rename::{normalize_rename_name, validate_rename_name};
+
+/// Something that loads: its rows, or the line to show when the load failed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Loadable<T> {
+    #[default]
+    Loading,
+    Ready(T),
+    Failed(String),
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DetailsTab {
+    #[default]
+    About,
+    Members,
+    Integrations,
+    Settings,
+}
+
+/// A person in the Members tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemberRow {
+    pub user: String,
+    /// Display name, else real name, else handle; the id until the person is known.
+    pub name: String,
+    /// Empty when unknown or the same as `name`.
+    pub real_name: String,
+    pub avatar: Option<MediaKey>,
+    pub presence: Option<crate::Presence>,
+    pub is_self: bool,
+    /// "Remove from channel" is offered (D5).
+    pub can_remove: bool,
+}
+
+/// An app in the Integrations tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppRow {
+    pub name: String,
+    pub icon: Option<MediaKey>,
+    pub tagline: String,
+}
+
+/// The channel's notification level and mute state for the bell. A placeholder until T10a
+/// fills it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChannelBell {}
+
+/// The open details modal.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DetailsView {
+    pub conversation: String,
+    pub tab: DetailsTab,
+    /// `#name`, the person for a DM, the people for a group DM.
+    pub title: String,
+    pub is_private: bool,
+    /// A direct message or a group DM: no rename, archive, leave or topic.
+    pub is_dm: bool,
+    pub is_archived: bool,
+    /// The facts and permissions are read; until then the `can_*` flags are false.
+    pub loaded: bool,
+    pub topic: String,
+    pub description: String,
+    /// Who made the channel and when ("May 17, 2026"); `None` until both are known.
+    pub created_by: Option<(String, String)>,
+    /// The people matching [`DetailsView::member_query`]: you first, then by name.
+    pub members: Loadable<Vec<MemberRow>>,
+    pub member_query: String,
+    /// The channel's people, whatever the query.
+    pub member_count: u32,
+    pub integrations: Loadable<Vec<AppRow>>,
+    pub can_rename: bool,
+    pub can_archive: bool,
+    pub can_leave: bool,
+    pub can_edit_topic: bool,
+    pub notify: ChannelBell,
+    /// A line to show in the modal: the rename refusal, or a failed load.
+    pub error: Option<String>,
+}
+
+/// What the client knows about a conversation from `conversations.info`, its people and the
+/// live events since.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Facts {
+    pub topic: String,
+    pub purpose: String,
+    pub creator: Option<String>,
+    /// Unix seconds.
+    pub created: Option<i64>,
+    pub private: bool,
+    pub general: bool,
+    pub archived: bool,
+    pub org_mandatory: bool,
+    /// You are in it.
+    pub member: bool,
+    pub count: u32,
+    /// The people ids once loaded.
+    pub members: Option<Vec<String>>,
+}
+
+/// The modal's own state.
+pub(crate) struct Open {
+    pub conversation: String,
+    pub tab: DetailsTab,
+    /// Tells this open from an earlier one: a late answer is dropped.
+    pub seq: u64,
+    pub info_done: bool,
+    pub perms_done: bool,
+    /// Slack's answer for rename and archive; `None` when it could not be read.
+    pub slack: Option<Slack>,
+    pub members: Loadable<()>,
+    pub members_asked: bool,
+    pub apps: Loadable<Vec<AppRow>>,
+    pub apps_asked: bool,
+    pub query: String,
+    pub error: Option<String>,
+}
+
+#[derive(Default)]
+pub(crate) struct Details {
+    pub facts: HashMap<String, Facts>,
+    pub open: Option<Open>,
+    /// Bumped when a people list changes (the composer lists draw from it).
+    pub members_gen: u64,
+    seq: u64,
+}
+
+impl Details {
+    /// Opens the modal on `tab`; the number tells this open from the next.
+    pub fn begin(&mut self, conversation: &str, tab: DetailsTab, dm: bool) -> u64 {
+        self.seq += 1;
+        self.open = Some(Open {
+            conversation: conversation.into(),
+            tab,
+            seq: self.seq,
+            info_done: dm,
+            perms_done: dm,
+            slack: None,
+            members: Loadable::Loading,
+            members_asked: false,
+            apps: Loadable::Loading,
+            apps_asked: false,
+            query: String::new(),
+            error: None,
+        });
+        self.seq
+    }
+
+    pub fn open_for(&mut self, conversation: &str, seq: u64) -> Option<&mut Open> {
+        self.open
+            .as_mut()
+            .filter(|o| o.conversation == conversation && o.seq == seq)
+    }
+
+    pub fn open_on(&mut self, conversation: &str) -> Option<&mut Open> {
+        self.open
+            .as_mut()
+            .filter(|o| o.conversation == conversation)
+    }
+
+    /// The people ids are known: the list is ready and the count is its length.
+    pub fn set_members(&mut self, conversation: &str, ids: Vec<String>) {
+        let f = self.facts.entry(conversation.into()).or_default();
+        f.count = ids.len() as u32;
+        f.members = Some(ids);
+        self.members_gen += 1;
+        if let Some(o) = self.open_on(conversation) {
+            o.members = Loadable::Ready(());
+        }
+    }
+
+    /// Adds `ids` to a known list (and the count). A list not loaded stays as it is.
+    pub fn add_members(&mut self, conversation: &str, ids: &[String]) -> bool {
+        let Some(f) = self.facts.get_mut(conversation) else {
+            return false;
+        };
+        let Some(list) = f.members.as_mut() else {
+            return false;
+        };
+        let before = list.len();
+        for id in ids {
+            if !list.contains(id) {
+                list.push(id.clone());
+            }
+        }
+        f.count = list.len() as u32;
+        let changed = list.len() != before;
+        self.members_gen += u64::from(changed);
+        changed
+    }
+
+    /// Removes `id` from a known list (and the count); false when it was not in it.
+    pub fn remove_member(&mut self, conversation: &str, id: &str) -> bool {
+        let Some(f) = self.facts.get_mut(conversation) else {
+            return false;
+        };
+        let Some(list) = f.members.as_mut() else {
+            return false;
+        };
+        let Some(at) = list.iter().position(|u| u == id) else {
+            return false;
+        };
+        list.remove(at);
+        f.count = list.len() as u32;
+        self.members_gen += 1;
+        true
+    }
+
+    /// A live join or leave. Without the list loaded only the count follows. Whether the view
+    /// changed.
+    pub fn member_event(&mut self, conversation: &str, id: &str, joined: bool) -> bool {
+        let Some(f) = self.facts.get_mut(conversation) else {
+            return false;
+        };
+        if f.members.is_none() {
+            f.count = if joined {
+                f.count + 1
+            } else {
+                f.count.saturating_sub(1)
+            };
+            return true;
+        }
+        if joined {
+            self.add_members(conversation, &[id.to_string()])
+        } else {
+            self.remove_member(conversation, id)
+        }
+    }
+
+    /// The modal closes when `conversation` goes (left, or removed).
+    pub fn close_for(&mut self, conversation: &str) {
+        if self
+            .open
+            .as_ref()
+            .is_some_and(|o| o.conversation == conversation)
+        {
+            self.open = None;
+        }
+    }
+}
+
+impl Open {
+    /// Marks what the tab needs as asked: (members, apps). A failed load asks again.
+    pub fn wants(&mut self) -> (bool, bool) {
+        let members = self.tab == DetailsTab::Members
+            && (!self.members_asked || matches!(self.members, Loadable::Failed(_)));
+        let apps = self.tab == DetailsTab::Integrations
+            && (!self.apps_asked || matches!(self.apps, Loadable::Failed(_)));
+        if members {
+            self.members_asked = true;
+            self.members = Loadable::Loading;
+        }
+        if apps {
+            self.apps_asked = true;
+            self.apps = Loadable::Loading;
+        }
+        (members, apps)
+    }
+}
+
+/// "May 17, 2026".
+fn date_label(secs: i64, tz: chrono_tz::Tz) -> Option<String> {
+    let at = chrono::DateTime::from_timestamp(secs, 0)?.with_timezone(&tz);
+    Some(at.format("%B %-d, %Y").to_string())
+}
+
+impl Model {
+    /// The conversation's record: the sidebar's, else the one visited without it.
+    pub(crate) fn details_conv(&self, id: &str) -> Option<&ConversationRecord> {
+        self.convs.iter().find(|c| c.id == id).or(self
+            .window
+            .visiting
+            .as_ref()
+            .filter(|v| v.id == id))
+    }
+
+    /// The open conversation's topic for the header; empty until known.
+    pub(crate) fn channel_topic(&self) -> String {
+        self.selected
+            .as_deref()
+            .and_then(|c| self.details.facts.get(c))
+            .map(|f| f.topic.clone())
+            .unwrap_or_default()
+    }
+
+    /// The open details modal, built for the present state.
+    pub(crate) fn details_view(&self, tz: chrono_tz::Tz) -> Option<DetailsView> {
+        let o = self.details.open.as_ref()?;
+        let conv = self.details_conv(&o.conversation)?;
+        let facts = self.details.facts.get(&o.conversation);
+        let names = Names::new(
+            &self.users,
+            &self.convs,
+            &self.emoji,
+            self.self_id.as_deref(),
+        );
+        let row = channel_row(conv, &names);
+        let is_dm = conv.kind != ConversationKind::Channel;
+        let is_private = conv.is_private || facts.is_some_and(|f| f.private);
+        let loaded = o.info_done && o.perms_done;
+        let me = self.self_id.as_deref().unwrap_or_default();
+        let rights = match facts {
+            Some(f) if loaded && !is_dm => rights(f, me, self.self_admin, o.slack),
+            _ => Default::default(),
+        };
+        let facts_default = Facts::default();
+        let f = facts.unwrap_or(&facts_default);
+        let members = match &o.members {
+            Loadable::Loading => Loadable::Loading,
+            Loadable::Failed(e) => Loadable::Failed(e.clone()),
+            Loadable::Ready(()) => {
+                Loadable::Ready(person_rows(self, f, is_dm, is_private, &o.query))
+            }
+        };
+        let created_by = f
+            .creator
+            .as_deref()
+            .zip(f.created)
+            .and_then(|(who, at)| {
+                let name = self.users.get(who).map(|u| person_name(u).to_string())?;
+                Some((name, date_label(at, tz)?))
+            })
+            .filter(|_| !is_dm);
+        Some(DetailsView {
+            conversation: o.conversation.clone(),
+            tab: o.tab,
+            title: title(&row),
+            is_private,
+            is_dm,
+            is_archived: f.archived,
+            loaded,
+            topic: f.topic.clone(),
+            description: f.purpose.clone(),
+            created_by,
+            members,
+            member_query: o.query.clone(),
+            member_count: f.count,
+            integrations: o.apps.clone(),
+            can_rename: rights.rename,
+            can_archive: rights.archive,
+            can_leave: rights.leave,
+            can_edit_topic: rights.edit_topic,
+            notify: ChannelBell::default(),
+            error: o.error.clone(),
+        })
+    }
+}
