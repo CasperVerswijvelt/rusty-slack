@@ -11,6 +11,7 @@ mod full;
 mod history;
 mod later;
 mod launch;
+mod mute;
 mod pins;
 mod profile;
 mod read_marks;
@@ -18,6 +19,7 @@ mod scheduled;
 mod sections;
 mod serve;
 mod share;
+mod slash;
 mod status;
 mod toast;
 mod unfurl;
@@ -243,6 +245,12 @@ pub struct ViewState {
     /// The last [`Command::Schedule`] that succeeded: the app clears that composer once per
     /// new `seq`.
     pub composer_cleared: Option<crate::scheduled::ComposerCleared>,
+    /// Lines only you see in the open conversation, oldest first: command replies and
+    /// errors, and ephemeral messages from apps. Those with a `thread` belong to that
+    /// thread's pane, the rest to the list. [`Command::DismissEphemeral`] removes one.
+    pub ephemerals: Vec<crate::slash::EphemeralRow>,
+    /// Counts `/status` without text: the app opens the Set status modal once per new value.
+    pub open_status_seq: u64,
 }
 
 /// What a workspace's rail tile shows besides its icon.

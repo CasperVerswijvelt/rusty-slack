@@ -269,6 +269,12 @@ impl Model {
             scheduled_count: self.scheduled.items.len(),
             scheduled_in_channel: self.selected.as_deref().map_or(0, |c| self.scheduled_in(c)),
             composer_cleared: self.scheduled.cleared.clone(),
+            ephemerals: self
+                .selected
+                .as_deref()
+                .map(|c| self.slash.rows_in(c))
+                .unwrap_or_default(),
+            open_status_seq: self.slash.open_status_seq,
         }
     }
 

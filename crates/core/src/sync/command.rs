@@ -454,6 +454,18 @@ pub enum Command {
         query: String,
         channel: Option<String>,
     },
+    /// Runs the slash command `doc` starts with (see [`crate::is_slash_command`]) in a
+    /// conversation or its thread: built-ins locally, the rest through Slack. The reply or
+    /// error shows as [`ViewState::ephemerals`]; the conversation's earlier command feedback
+    /// goes. A document that is no command is ignored. `/status` without text bumps
+    /// [`ViewState::open_status_seq`].
+    RunSlash {
+        conversation: String,
+        thread: Option<String>,
+        doc: Doc,
+    },
+    /// Removes ephemeral row `id` ([`crate::EphemeralRow::id`]).
+    DismissEphemeral(u64),
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, then acknowledges the ticket.
     /// Only the core can make a ticket.
     #[doc(hidden)]

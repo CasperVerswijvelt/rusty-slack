@@ -7,7 +7,8 @@
 use slack_api::{
     AuthTest, Bookmark, CompletedUpload, Conversation, ConversationCounts,
     ConversationKind as ConvKind, Counts, Event, GatewayEvent, HistoryPage, Message, PinnedItem,
-    PostedMessage, RichTextBlock, ScheduledMessage, Team, ThreadCounts, UploadSlot, User, UserBoot,
+    PostedMessage, RichTextBlock, ScheduledMessage, SlashCommand, Team, ThreadCounts, UploadSlot,
+    User, UserBoot,
 };
 use slack_core::*;
 use slack_store::{Store, WorkspaceRecord};
@@ -87,6 +88,28 @@ pub struct Shared {
     /// query, channel) of each call.
     pub edge_users: Mutex<Option<Vec<User>>>,
     pub edge_calls: Mutex<Vec<(String, String, Option<String>)>>,
+    /// What `client.appCommands` answers; `None` is unsupported.
+    pub commands: Mutex<Option<Vec<SlashCommand>>>,
+    /// Each `chat.command`, and what it answers: an error code, else the response text.
+    pub command_calls: Mutex<Vec<CommandCall>>,
+    pub command_error: Mutex<Option<&'static str>>,
+    pub command_response: Mutex<Option<String>>,
+    /// The built-ins' calls in order, as words: `me C1 hi`, `presence away`, `dnd 30`,
+    /// `dnd off`, `mute C1 true`, `invite C1 U3,U4`, `topic C1 text`.
+    pub calls: Mutex<Vec<String>>,
+    /// (text, emoji, expiration) of each status write.
+    pub status_calls: Mutex<Vec<(String, String, i64)>>,
+}
+
+/// One `chat.command`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CommandCall {
+    pub channel: String,
+    pub command: String,
+    pub disp: String,
+    pub args: Option<Vec<RichTextBlock>>,
+    pub thread_ts: Option<String>,
+    pub client_token: String,
 }
 
 /// (channel, blocks, thread) of one `chat.scheduleMessage` of blocks.
@@ -565,12 +588,98 @@ impl SlackSource for Fake {
             .clone()
             .ok_or(slack_api::Error::Unsupported)
     }
+    async fn me_message(&self, channel: &str, text: &str) -> slack_api::Result<String> {
+        self.log(format!("me {channel} {text}"));
+        Ok("1700000990.000000".into())
+    }
+    async fn set_presence(&self, away: bool) -> slack_api::Result<()> {
+        self.log(format!("presence {}", if away { "away" } else { "auto" }));
+        Ok(())
+    }
+    async fn dnd_set_snooze(&self, minutes: u32) -> slack_api::Result<slack_api::DndInfo> {
+        self.log(format!("dnd {minutes}"));
+        Ok(Default::default())
+    }
+    async fn dnd_end_snooze(&self) -> slack_api::Result<()> {
+        self.log("dnd off".into());
+        Ok(())
+    }
+    async fn prefs_set_notification(
+        &self,
+        name: &str,
+        value: &str,
+        target: &slack_api::NotifyTarget,
+        sync: bool,
+    ) -> slack_api::Result<()> {
+        let slack_api::NotifyTarget::Channel(id) = target else {
+            panic!("a global write");
+        };
+        self.log(format!("pref {name} {id} {value} sync={sync}"));
+        Ok(())
+    }
+    async fn conversation_invite(&self, channel: &str, users: &[String]) -> slack_api::Result<()> {
+        self.log(format!("invite {channel} {}", users.join(",")));
+        Ok(())
+    }
+    async fn set_topic(&self, channel: &str, topic: &str) -> slack_api::Result<()> {
+        self.log(format!("topic {channel} {topic}"));
+        Ok(())
+    }
+    async fn users_profile_set_status(
+        &self,
+        text: &str,
+        emoji: &str,
+        expiration: i64,
+    ) -> slack_api::Result<()> {
+        self.s
+            .status_calls
+            .lock()
+            .unwrap()
+            .push((text.into(), emoji.into(), expiration));
+        Ok(())
+    }
+    async fn chat_command(
+        &self,
+        channel: &str,
+        command: &str,
+        disp: &str,
+        args: Option<&[RichTextBlock]>,
+        thread_ts: Option<&str>,
+        client_token: &str,
+    ) -> slack_api::Result<slack_api::CommandReply> {
+        self.s.command_calls.lock().unwrap().push(CommandCall {
+            channel: channel.into(),
+            command: command.into(),
+            disp: disp.into(),
+            args: args.map(<[_]>::to_vec),
+            thread_ts: thread_ts.map(Into::into),
+            client_token: client_token.into(),
+        });
+        if let Some(code) = *self.s.command_error.lock().unwrap() {
+            return Err(slack_api::Error::Slack { code: code.into() });
+        }
+        Ok(slack_api::CommandReply {
+            response: self.s.command_response.lock().unwrap().clone(),
+        })
+    }
+    async fn app_commands(&self) -> slack_api::Result<Vec<SlashCommand>> {
+        self.s
+            .commands
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or(slack_api::Error::Unsupported)
+    }
     fn realtime(&self, _: &str) -> Option<Realtime> {
         self.realtime.lock().unwrap().take()
     }
 }
 
 impl Fake {
+    fn log(&self, call: String) {
+        self.s.calls.lock().unwrap().push(call);
+    }
+
     async fn pin_write(&self, pinned: bool, ts: &str) -> slack_api::Result<()> {
         self.s.pin_writes.lock().unwrap().push((pinned, ts.into()));
         if self.s.pin_hold.load(Ordering::SeqCst) {

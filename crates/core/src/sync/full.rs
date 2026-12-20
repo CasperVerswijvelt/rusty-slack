@@ -68,6 +68,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     tokio::spawn(refresh_emoji(ctx.clone()));
     tokio::spawn(super::share::refresh_quick_reactions(ctx.clone()));
     tokio::spawn(super::ac::refresh_groups(ctx.clone()));
+    tokio::spawn(super::slash::refresh_commands(ctx.clone()));
     let (mute_gen, hidden_gen, sort_gen, since) = {
         let m = ctx.model.lock().unwrap();
         (m.mute_gen, m.hidden_gen, m.sort_gen, m.reads.generation)

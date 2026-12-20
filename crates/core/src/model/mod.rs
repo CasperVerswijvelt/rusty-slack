@@ -171,6 +171,8 @@ pub(crate) struct Model {
     /// The last composer people search answer.
     pub ac_search: Option<Arc<crate::autocomplete::AcSearchResult>>,
     pub ac_cache: ac::AcCache,
+    /// The slash command list, and the ephemeral rows (T6).
+    pub slash: crate::slash::State,
 }
 
 /// The [`Model::muted`] key of the list the cache gives before the first sync.

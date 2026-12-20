@@ -1,7 +1,8 @@
 //! `Model` methods: the composer lists' data (phase 8 T4).
 
 use super::*;
-use crate::autocomplete::{AcChannel, AcData, AcGroup, AcPerson, NoCommands, all_commands};
+use crate::autocomplete::{AcChannel, AcData, AcGroup, AcPerson, all_commands};
+use crate::slash::LoadedCommands;
 
 /// What the last [`AcData`] was built for; another key builds it again.
 #[derive(Default, PartialEq)]
@@ -10,6 +11,7 @@ struct AcKey {
     names: u64,
     emoji: u64,
     groups: u64,
+    commands: u64,
     presence: u64,
     browse: u64,
     selected: Option<String>,
@@ -52,6 +54,7 @@ impl Model {
             names: self.channel_names.1,
             emoji: self.emoji_gen,
             groups: self.groups_gen,
+            commands: self.slash.commands_gen,
             presence: self.presence_gen,
             browse: self.channels.generation(),
             selected: self.selected.clone(),
@@ -100,7 +103,7 @@ impl Model {
                 })
                 .collect(),
             channels: self.ac_channels(),
-            commands: all_commands(&NoCommands),
+            commands: all_commands(&LoadedCommands(&self.slash.commands)),
             presence: Arc::new(self.presence.clone()),
             custom_emoji: self.emoji.clone(),
             frequent_emoji: frequent,

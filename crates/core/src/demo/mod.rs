@@ -15,6 +15,7 @@ mod second;
 mod sections;
 mod share;
 mod slack;
+mod slash;
 mod source;
 #[cfg(test)]
 mod tests;

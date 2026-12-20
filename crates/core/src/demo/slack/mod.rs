@@ -218,6 +218,47 @@ impl SlackSource for DemoSource {
         found.truncate(count as usize);
         Ok(found)
     }
+    async fn me_message(&self, channel: &str, text: &str) -> slack_api::Result<String> {
+        Ok(self.post(channel, text, None, false, Vec::new())?.ts)
+    }
+    async fn set_presence(&self, _: bool) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn dnd_set_snooze(&self, _: u32) -> slack_api::Result<slack_api::DndInfo> {
+        Ok(slack_api::DndInfo::default())
+    }
+    async fn dnd_end_snooze(&self) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn prefs_set_notification(
+        &self,
+        _: &str,
+        _: &str,
+        _: &slack_api::NotifyTarget,
+        _: bool,
+    ) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn conversation_invite(&self, _: &str, _: &[String]) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn set_topic(&self, _: &str, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn app_commands(&self) -> slack_api::Result<Vec<slack_api::SlashCommand>> {
+        Ok(super::slash::commands())
+    }
+    async fn chat_command(
+        &self,
+        _: &str,
+        command: &str,
+        _: &str,
+        _: Option<&[slack_api::RichTextBlock]>,
+        _: Option<&str>,
+        _: &str,
+    ) -> slack_api::Result<slack_api::CommandReply> {
+        Ok(super::slash::reply(command))
+    }
     async fn chat_share_message(
         &self,
         channel: &str,

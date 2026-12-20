@@ -19,6 +19,9 @@ pub(super) fn on_message<S: SlackSource + 'static>(
     channel: &str,
     message: slack_api::Message,
 ) -> Result<bool, SyncError> {
+    if message.is_ephemeral {
+        return Ok(on_ephemeral(ctx, channel, message));
+    }
     let client_msg_id = message.client_msg_id.clone();
     let Some(rec) = records(channel, vec![message]).pop() else {
         return Ok(false);
@@ -101,6 +104,24 @@ pub(super) fn on_message<S: SlackSource + 'static>(
         tokio::spawn(fetch_authors(ctx.clone(), unknown));
     }
     Ok(true)
+}
+
+/// A message only you see (an app's reply): an ephemeral row, never a stored message, an unread
+/// or a notification (D7).
+fn on_ephemeral<S>(ctx: &Ctx<S>, channel: &str, message: slack_api::Message) -> bool {
+    let mut m = ctx.model.lock().unwrap();
+    let who = message
+        .user
+        .as_deref()
+        .and_then(|u| Names::new(&m.users, &m.convs, &m.emoji, m.self_id.as_deref()).user(u));
+    let from = message
+        .username
+        .filter(|n| !n.is_empty())
+        .or(who)
+        .unwrap_or_else(|| crate::slash::SLACKBOT.into());
+    let thread = message.thread_ts.filter(|t| *t != message.ts);
+    m.slash.add_row(channel, thread, message.text, from, false);
+    true
 }
 
 /// Demo live events notify at most this often.
