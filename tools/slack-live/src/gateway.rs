@@ -32,8 +32,10 @@ pub struct Recording {
     pub user_agent: String,
 }
 
-/// Connects, records for `duration`, and returns the redacted summary.
+/// Connects and records until `duration` after the call (the handshake included), and returns the redacted summary.
 pub async fn record(session: &Session, rec: &Recording, redactor: &Redactor) -> Value {
+    // The handshake counts against the recording time, so a run never outlasts `duration`.
+    let deadline = Instant::now() + rec.duration;
     let loopback = matches!(rec.base.host_str(), Some("127.0.0.1" | "localhost"));
     if !(rec.base.scheme() == "wss" || (rec.base.scheme() == "ws" && loopback)) {
         return json!({"ok": false, "error": "gateway_base_not_wss"});
@@ -56,7 +58,8 @@ pub async fn record(session: &Session, rec: &Recording, redactor: &Redactor) -> 
     let connector = Connector::Rustls(slack_api::gateway_tls_config());
     let handshake =
         tokio_tungstenite::connect_async_tls_with_config(request, None, true, Some(connector));
-    let mut ws = match tokio::time::timeout(HANDSHAKE_TIMEOUT, handshake).await {
+    let handshake_until = (Instant::now() + HANDSHAKE_TIMEOUT).min(deadline);
+    let mut ws = match tokio::time::timeout_at(handshake_until, handshake).await {
         Ok(Ok((ws, _))) => ws,
         // The error may hold the URL: reduce it to a code.
         Ok(Err(WsError::Http(r)))
@@ -69,7 +72,6 @@ pub async fn record(session: &Session, rec: &Recording, redactor: &Redactor) -> 
     };
 
     let redactor = redactor.clone().self_dm(rec.only_channel.is_some());
-    let deadline = Instant::now() + rec.duration;
     let mut ping = tokio::time::interval_at(Instant::now() + rec.ping_every, rec.ping_every);
     let mut ping_id = 0u64;
     let mut counts: BTreeMap<String, u64> = BTreeMap::new();

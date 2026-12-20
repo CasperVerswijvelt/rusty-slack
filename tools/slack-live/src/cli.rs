@@ -6,7 +6,7 @@ use crate::runner::MAX_STEPS;
 use serde_json::{Value, json};
 
 /// Longest gateway recording: an agent's command must end within about three minutes.
-pub const MAX_SECONDS: u64 = 170;
+pub const MAX_SECONDS: u64 = 150;
 /// Default array length in redacted output.
 pub const DEFAULT_ITEMS: usize = 20;
 
@@ -14,7 +14,7 @@ pub const USAGE: &str = "usage: slack-live [--team N] [--shape] [--items N] <com
   call <method> [params|-]        read method from the allowlist, redacted reply
   self <method> [params|-]        write or read in your self-DM (\"channel\": \"self\")
   run [steps|-]                   up to 50 steps [{\"call\"|\"self\": method, \"params\": {...}}]
-  gateway --seconds N [--self-only]  record realtime event shapes (N up to 170), sends only pings
+  gateway --seconds N [--self-only]  record realtime event shapes (N up to 150), sends only pings
   methods                         print the allowlists (no Keychain)
 params and steps are JSON, from the argument or stdin (\"-\"). \"self\" and \"me\" stand for
 the self-DM and your user id; \"$N/json/pointer\" takes a value from step N's raw reply.";
@@ -117,8 +117,9 @@ pub fn plan(
         }
     };
     if let Command::Steps { steps, .. } = &command {
+        let modes: Vec<_> = steps.iter().map(|s| s.mode).collect();
         for (i, step) in steps.iter().enumerate() {
-            prepare(step, &Ctx::placeholder(i))
+            prepare(step, &Ctx::placeholder(&modes[..i]))
                 .map_err(|r| Refusal::new(format!("step {i}: {}", r.0)))?;
         }
     }
@@ -186,7 +187,7 @@ mod tests {
                 r#"{"channel": "self", "text": "<#C0OTHER123>"}"#,
             ]),
             args(&["gateway"]),
-            args(&["gateway", "--seconds", "171"]),
+            args(&["gateway", "--seconds", "151"]),
             args(&["self"]),
             args(&["bogus"]),
         ];
@@ -196,6 +197,9 @@ mod tests {
         // A self step may not copy text from an earlier step, nor refer forward.
         let steps = r#"[{"call": "conversations.history", "params": {"channel": "C0X1234567"}},
             {"self": "chat.postMessage", "params": {"channel": "self", "text": "$0/messages/0/text"}}]"#;
+        assert!(plan(&args(&["run", steps]), no_stdin).is_err());
+        let steps = r#"[{"call": "conversations.history", "params": {"channel": "C0X1234567"}},
+            {"self": "chat.delete", "params": {"channel": "self", "ts": "$0/messages/0/ts"}}]"#;
         assert!(plan(&args(&["run", steps]), no_stdin).is_err());
         let steps = r#"[{"self": "chat.delete", "params": {"channel": "self", "ts": "$0/ts"}}]"#;
         assert!(plan(&args(&["run", steps]), no_stdin).is_err());
@@ -213,7 +217,7 @@ mod tests {
                 "chat.postMessage",
                 r#"{"channel": "self", "text": "hi"}"#,
             ]),
-            args(&["gateway", "--seconds", "170", "--self-only"]),
+            args(&["gateway", "--seconds", "150", "--self-only"]),
             args(&["methods"]),
         ] {
             assert!(plan(&a, no_stdin).is_ok(), "{a:?}");

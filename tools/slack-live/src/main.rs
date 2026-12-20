@@ -16,6 +16,9 @@ use std::process::ExitCode;
 use std::time::Duration;
 use url::Url;
 
+/// Longest wait for Slack's `Retry-After` before the one retry.
+const RETRY_WAIT: Duration = Duration::from_secs(10);
+
 fn print(v: &Value) {
     println!(
         "{}",
@@ -102,7 +105,9 @@ async fn main() -> ExitCode {
     let client = |base: &Url| {
         let mut api = base.clone();
         api.set_path("/api/");
-        Client::new(session.clone(), api, SAFARI_USER_AGENT)
+        // A short Retry-After wait keeps every run within an agent's three minutes; a longer
+        // limit fails and is recorded for every process instead.
+        Client::new(session.clone(), api, SAFARI_USER_AGENT).with_max_retry_wait(RETRY_WAIT)
     };
 
     // Later calls go to the team url `auth.test` gives, if it is Slack's (never printed).

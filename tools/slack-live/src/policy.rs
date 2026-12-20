@@ -144,20 +144,26 @@ pub const SELF_METHODS: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// Writes that act on one existing message, and the parameter naming it. The tool fetches that
-/// message first and refuses unless its text starts with [`PREFIX`]: Casper keeps notes in his
-/// self-DM, and the tool must never change, unpin, unreact or delete one of them.
-pub const OWN_MESSAGE_ONLY: [(&str, &str); 10] = [
-    ("chat.update", "ts"),
-    ("chat.delete", "ts"),
-    ("chat.deleteAttachment", "ts"),
-    ("pins.add", "timestamp"),
-    ("pins.remove", "timestamp"),
-    ("reactions.add", "timestamp"),
-    ("reactions.remove", "timestamp"),
-    ("saved.add", "ts"),
-    ("saved.update", "ts"),
-    ("saved.delete", "ts"),
+/// Requests that act on one existing self-DM message, the parameter naming it, and whether
+/// that parameter is required. The tool fetches that message first and refuses unless its text
+/// starts with [`PREFIX`]: Casper keeps notes in his self-DM, and the tool must never change,
+/// pin, react to, save, delete, reply to or mark one of them.
+pub const OWN_MESSAGE_ONLY: [(&str, &str, bool); 15] = [
+    ("chat.update", "ts", true),
+    ("chat.delete", "ts", true),
+    ("chat.deleteAttachment", "ts", true),
+    ("pins.add", "timestamp", true),
+    ("pins.remove", "timestamp", true),
+    ("reactions.add", "timestamp", true),
+    ("reactions.remove", "timestamp", true),
+    ("saved.add", "ts", true),
+    ("saved.update", "ts", true),
+    ("saved.delete", "ts", true),
+    ("conversations.mark", "ts", true),
+    ("subscriptions.thread.mark", "thread_ts", true),
+    ("chat.postMessage", "thread_ts", false),
+    ("chat.scheduleMessage", "thread_ts", false),
+    ("files.upload", "thread_ts", false),
 ];
 
 /// Parameters that name a conversation. In `self` mode each must be the self-DM.
@@ -298,18 +304,19 @@ pub struct Ctx<'a> {
     /// Raw replies of the earlier steps; `None` when checking before the session is read
     /// (a reference then stands for a valid timestamp).
     pub replies: Option<&'a [Value]>,
-    /// This step's index: references may point only to earlier steps.
-    pub index: usize,
+    /// The modes of the earlier steps (so its length is this step's index). References point
+    /// only to earlier steps, and a `self` step only to earlier `self` steps.
+    pub earlier: &'a [Mode],
 }
 
-impl Ctx<'static> {
+impl<'a> Ctx<'a> {
     /// The context used before the session is read.
-    pub fn placeholder(index: usize) -> Self {
+    pub fn placeholder(earlier: &'a [Mode]) -> Self {
         Self {
             self_dm: PLACEHOLDER_DM,
             me: PLACEHOLDER_ME,
             replies: None,
-            index,
+            earlier,
         }
     }
 }
@@ -371,10 +378,16 @@ fn reference(mode: Mode, key: &str, v: &Value, ctx: &Ctx) -> Result<Option<Strin
             "{key} cannot take a reference in self mode"
         )));
     }
-    if n >= ctx.index {
+    let Some(&from) = ctx.earlier.get(n) else {
         return Err(Refusal::new(format!(
             "{key}: step {} can only refer to an earlier step",
-            ctx.index
+            ctx.earlier.len()
+        )));
+    };
+    // A read reply never feeds a write: the self-DM only takes ids it produced itself.
+    if mode == Mode::SelfDm && from != Mode::SelfDm {
+        return Err(Refusal::new(format!(
+            "{key}: a self step can only refer to an earlier self step"
         )));
     }
     let Some(replies) = ctx.replies else {
@@ -483,12 +496,13 @@ pub fn guard_self(
     Ok(())
 }
 
-/// The parameter naming the message a write acts on, for [`OWN_MESSAGE_ONLY`] methods.
-pub fn own_message_key(method: &str) -> Option<&'static str> {
+/// The parameter naming the message `method` acts on, and whether it is required
+/// ([`OWN_MESSAGE_ONLY`]).
+pub fn own_message_key(method: &str) -> Option<(&'static str, bool)> {
     OWN_MESSAGE_ONLY
         .iter()
-        .find(|(m, _)| *m == method)
-        .map(|(_, k)| *k)
+        .find(|(m, _, _)| *m == method)
+        .map(|(_, k, required)| (*k, *required))
 }
 
 /// `text` with the prefix in front, unless it already starts with it.
@@ -533,12 +547,14 @@ mod tests {
 
     const DM: &str = "D0SELFDM01";
 
-    fn ctx(index: usize) -> Ctx<'static> {
+    const SELFS: [Mode; 2] = [Mode::SelfDm, Mode::SelfDm];
+
+    fn ctx(earlier: &'static [Mode]) -> Ctx<'static> {
         Ctx {
             self_dm: DM,
             me: "U0ME123456",
             replies: None,
-            index,
+            earlier,
         }
     }
 
@@ -548,7 +564,7 @@ mod tests {
             method: method.into(),
             params,
         };
-        prepare(&step, &ctx(0))
+        prepare(&step, &ctx(&[]))
     }
 
     fn get<'a>(p: &'a [(String, String)], k: &str) -> &'a str {
@@ -728,13 +744,20 @@ mod tests {
         for (replies, ok) in [(&long[..], false), (&spaced[..], false), (&fine[..], true)] {
             let c = Ctx {
                 replies: Some(replies),
-                index: 1,
-                ..ctx(1)
+                ..ctx(&SELFS[..1])
             };
             assert_eq!(prepare(&step, &c).is_ok(), ok, "{replies:?}");
         }
         // A reference to this or a later step is refused, even before any reply exists.
-        assert!(prepare(&step, &ctx(0)).is_err());
-        assert!(prepare(&step, &Ctx::placeholder(1)).is_ok());
+        assert!(prepare(&step, &ctx(&[])).is_err());
+        assert!(prepare(&step, &Ctx::placeholder(&SELFS[..1])).is_ok());
+        // A self step never takes a value from a read reply.
+        assert!(prepare(&step, &Ctx::placeholder(&[Mode::Read])).is_err());
+        let read = Step {
+            mode: Mode::Read,
+            method: "conversations.replies".into(),
+            params: json!({"channel": "self", "ts": "$0/x"}),
+        };
+        assert!(prepare(&read, &Ctx::placeholder(&[Mode::SelfDm])).is_ok());
     }
 }

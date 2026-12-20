@@ -53,6 +53,8 @@ pub struct Runner {
     self_dm: Option<String>,
     /// Raw replies of earlier steps, for `$N/pointer` references. Memory only.
     replies: Vec<Value>,
+    /// Modes of the earlier steps, alongside `replies`.
+    modes: Vec<Mode>,
 }
 
 impl Runner {
@@ -65,6 +67,7 @@ impl Runner {
             auth: None,
             self_dm: None,
             replies: Vec::new(),
+            modes: Vec::new(),
         }
     }
 
@@ -146,7 +149,7 @@ impl Runner {
     /// Runs one request and returns its redacted reply.
     pub async fn step(&mut self, step: &Step) -> Result<Value, Failure> {
         // Refuse what the policy refuses before any call, the lookups below included.
-        policy::prepare(step, &Ctx::placeholder(self.replies.len()))?;
+        policy::prepare(step, &Ctx::placeholder(&self.modes))?;
         let dm = if step.needs_self_dm() {
             self.self_dm().await?
         } else {
@@ -161,7 +164,7 @@ impl Runner {
             self_dm: &dm,
             me: &me,
             replies: Some(&self.replies),
-            index: self.replies.len(),
+            earlier: &self.modes,
         };
         let pairs = policy::prepare(step, &ctx)?;
         let raw = match step.mode {
@@ -177,6 +180,7 @@ impl Runner {
         };
         let out = self.output(step.mode, &raw);
         self.replies.push(raw);
+        self.modes.push(step.mode);
         Ok(out)
     }
 
@@ -202,8 +206,9 @@ impl Runner {
         (out, true)
     }
 
-    /// For a write on an existing message (or scheduled message): fetches it from the self-DM
-    /// and refuses unless its text starts with the test prefix.
+    /// For a request on an existing message (an edit, a reaction, a reply in its thread, a read
+    /// mark) or a scheduled message: fetches it from the self-DM and refuses unless its text
+    /// starts with the test prefix.
     async fn check_own_target(
         &mut self,
         method: &str,
@@ -233,10 +238,16 @@ impl Runner {
                 Refusal::new("that scheduled message is not a test message of this tool").into()
             });
         }
-        let Some(key) = own_message_key(method) else {
+        let Some((key, required)) = own_message_key(method) else {
             return Ok(());
         };
-        let ts = get(key).ok_or_else(|| Refusal::new(format!("{key} is required")))?;
+        let Some(ts) = get(key) else {
+            return if required {
+                Err(Refusal::new(format!("{key} is required")).into())
+            } else {
+                Ok(())
+            };
+        };
         let found = |reply: &Value| {
             reply["messages"]
                 .as_array()

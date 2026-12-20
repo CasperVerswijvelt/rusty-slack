@@ -20,13 +20,15 @@ Casper's terms: "Read + self-DM".
   conversation, file or workspace id. Posted `text`, `initial_comment` and `title` start with
   `[rusty-slack test]`, `blocks` always get a prefix line first, file names start with
   `rusty-slack-test-`.
-- Casper keeps notes in his self-DM, so a write on an existing message (`chat.update`,
-  `chat.delete`, `chat.deleteAttachment`, `pins.add`/`remove`, `reactions.add`/`remove`,
-  `saved.add`/`update`/`delete`, `chat.deleteScheduledMessage`) first fetches that message and is
-  refused unless its text starts with `[rusty-slack test]`.
+- Casper keeps notes in his self-DM, so any request on an existing message first fetches that
+  message (from the history, or its thread for a reply) and is refused unless its text starts
+  with `[rusty-slack test]`: edits, deletes, attachments, pins, reactions, saved items,
+  `conversations.mark` (`ts`), `subscriptions.thread.mark` (`thread_ts`), and a reply
+  (`thread_ts` on `chat.postMessage`, `chat.scheduleMessage`, `files.upload`).
+  `chat.deleteScheduledMessage` deletes only a scheduled message with the prefix.
 - `gateway --seconds N [--self-only]`: connects to the realtime gateway, sends only pings, and
   records event counts by type and up to 200 redacted events. `--self-only` keeps self-DM events.
-  `N` is at most 170, so a recording ends within an agent's three minutes.
+  `N` is at most 150 and the handshake counts against it.
 - `run [steps]`: up to 50 steps in one process, so later steps can use values from earlier replies
   without the caller seeing them.
 
@@ -62,7 +64,9 @@ live="$HOME/Library/Application Support/rusty-slack/bin/slack-live"
 "$live" --shape call client.userBoot
 "$live" call conversations.history '{"channel": "self", "limit": 5}'
 "$live" self chat.postMessage '{"channel": "self", "text": "hello"}'
-"$live" self reactions.add '{"channel": "self", "name": "eyes", "timestamp": "1700000000.000100"}'
+echo '[{"self": "chat.postMessage", "params": {"channel": "self", "text": "react here"}},
+       {"self": "reactions.add", "params": {"channel": "self", "name": "eyes", "timestamp": "$0/ts"}}]' \
+  | "$live" run -
 "$live" gateway --seconds 60 --self-only
 echo '[{"call": "client.userBoot"},
        {"call": "conversations.history", "params": {"channel": "$0/channels/0/id", "limit": 1}}]' \
@@ -70,9 +74,10 @@ echo '[{"call": "client.userBoot"},
 ```
 
 Placeholders: `"self"` in a channel parameter is the self-DM, `"me"` in `user` or `users` is the
-signed-in user. `"$N/json/pointer"` takes a value from step N's raw reply (memory only). In a
-`self` step only id and timestamp parameters (`ts`, `thread_ts`, `timestamp`, `latest`, ...) may
-use a reference, so no read content can be copied into the self-DM and read back.
+signed-in user. `"$N/json/pointer"` takes a value from step N's raw reply (memory only). A
+`self` step may use a reference only in an id or timestamp parameter (`ts`, `thread_ts`,
+`timestamp`, `latest`, ...) and only to an earlier `self` step, so no read content or read id
+reaches the self-DM.
 
 `--team N` picks the workspace by its position in `sessions.json` (default 0).
 
@@ -85,6 +90,17 @@ Every slack-live process shares one state in `~/Library/Application Support/rust
 - a rate limit waits for `Retry-After` and retries once; if Slack still refuses, every process
   refuses calls until that time has passed (`"error": "rate_limited_until"`),
 - at most 500 calls per UTC day (`"error": "daily_budget_spent"`).
+
+Every run ends within an agent's three minutes: a `Retry-After` wait is capped at 10 seconds (a
+longer one fails and is recorded as above), a gateway recording lasts at most 150 seconds with
+its handshake, and `run` takes at most 50 steps (each paced, so plan long runs as several).
+
+## Files are off limits
+
+Agents never read or copy files in the app's data directory
+(`~/Library/Application Support/rusty-slack`: the SQLite caches, `sessions.json`, the media cache,
+`slack-live/`) apart from running the installed `bin/slack-live`. Reading them skips redaction.
+Tests use temp directories, never the real cache.
 
 ## The Keychain prompt and rebuilds
 

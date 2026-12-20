@@ -24,6 +24,9 @@ const DM: &str = "D0SELF1234";
 /// A test message of the tool and one of Casper's own notes in the self-DM.
 const TEST_TS: &str = "1700000001.000100";
 const NOTE_TS: &str = "1700000002.000200";
+/// Thread replies: only `conversations.replies` returns them.
+const TEST_REPLY_TS: &str = "1700000003.000300";
+const NOTE_REPLY_TS: &str = "1700000004.000400";
 
 fn ok(v: Value) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_json(v)
@@ -78,8 +81,29 @@ async fn mount_dm_messages(s: &MockServer) {
         .respond_with(ByLatest)
         .mount(s)
         .await;
+    struct ByTs;
+    impl wiremock::Respond for ByTs {
+        fn respond(&self, r: &Request) -> ResponseTemplate {
+            let parent =
+                json!({"type": "message", "ts": TEST_TS, "text": "[rusty-slack test] mine"});
+            let messages = match field(r, "ts").unwrap_or_default().as_str() {
+                TEST_REPLY_TS => json!([parent,
+                    {"type": "message", "ts": TEST_REPLY_TS, "text": "[rusty-slack test] reply"}]),
+                NOTE_REPLY_TS => json!([parent,
+                    {"type": "message", "ts": NOTE_REPLY_TS, "text": "a note in a thread"}]),
+                _ => json!([]),
+            };
+            ok(json!({"ok": true, "messages": messages}))
+        }
+    }
     Mock::given(path("/api/conversations.replies"))
-        .respond_with(ok(json!({"ok": true, "messages": []})))
+        .respond_with(ByTs)
+        .mount(s)
+        .await;
+    Mock::given(path("/api/chat.scheduledMessages.list"))
+        .respond_with(ok(json!({"ok": true, "scheduled_messages": [
+            {"id": "Q0TEST1234", "text": "[rusty-slack test] later"},
+            {"id": "Q0NOTE1234", "text": "remind me to call"}]})))
         .mount(s)
         .await;
 }
@@ -273,23 +297,12 @@ async fn self_refuses_any_other_conversation_or_file() {
     assert!(s.received_requests().await.unwrap().is_empty());
 }
 
-/// Casper's own notes in the self-DM are never edited, deleted, unpinned or unreacted.
+/// Casper's own notes in the self-DM, top-level or in a thread, are never edited, deleted,
+/// unpinned, unreacted, replied to or marked read.
 #[tokio::test]
 async fn self_writes_touch_only_prefixed_test_messages() {
     let s = server().await;
     mount_dm_messages(&s).await;
-    for m in [
-        "chat.update",
-        "chat.delete",
-        "reactions.remove",
-        "pins.remove",
-    ] {
-        Mock::given(path(format!("/api/{m}")))
-            .respond_with(ok(json!({"ok": true})))
-            .mount(&s)
-            .await;
-    }
-    let mut r = runner(&s);
     let cases = [
         (
             "chat.update",
@@ -304,7 +317,30 @@ async fn self_writes_touch_only_prefixed_test_messages() {
             "pins.remove",
             json!({"channel": "self", "timestamp": "$ts"}),
         ),
+        (
+            "conversations.mark",
+            json!({"channel": "self", "ts": "$ts"}),
+        ),
+        (
+            "subscriptions.thread.mark",
+            json!({"channel": "self", "thread_ts": "$ts", "ts": "$ts", "read": 1}),
+        ),
+        (
+            "chat.postMessage",
+            json!({"channel": "self", "text": "reply", "thread_ts": "$ts"}),
+        ),
+        (
+            "chat.scheduleMessage",
+            json!({"channel": "self", "text": "later", "post_at": 1900000000, "thread_ts": "$ts"}),
+        ),
     ];
+    for (m, _) in &cases {
+        Mock::given(path(format!("/api/{m}")))
+            .respond_with(ok(json!({"ok": true})))
+            .mount(&s)
+            .await;
+    }
+    let mut r = runner(&s);
     for (m, p) in &cases {
         let with = |ts: &str| {
             let mut p = p.clone();
@@ -315,20 +351,79 @@ async fn self_writes_touch_only_prefixed_test_messages() {
             }
             p
         };
-        let reason = refused(r.step(&step(Mode::SelfDm, m, with(NOTE_TS))).await);
-        assert!(reason.contains("not a test message"), "{m}: {reason}");
+        for note in [NOTE_TS, NOTE_REPLY_TS] {
+            let reason = refused(r.step(&step(Mode::SelfDm, m, with(note))).await);
+            assert!(
+                reason.contains("not a test message"),
+                "{m} {note}: {reason}"
+            );
+        }
         let reason = refused(
             r.step(&step(Mode::SelfDm, m, with("1600000000.000000")))
                 .await,
         );
         assert!(reason.contains("no message"), "{m}: {reason}");
         assert!(calls(&s, m).await.is_empty(), "{m} sent for a note");
-        r.step(&step(Mode::SelfDm, m, with(TEST_TS))).await.unwrap();
-        assert_eq!(calls(&s, m).await.len(), 1, "{m}");
+        for own in [TEST_TS, TEST_REPLY_TS] {
+            r.step(&step(Mode::SelfDm, m, with(own))).await.unwrap();
+        }
+        assert_eq!(calls(&s, m).await.len(), 2, "{m}");
     }
     let lookup = &calls(&s, "conversations.history").await[0];
     assert_eq!(field(lookup, "channel").as_deref(), Some(DM));
     assert_eq!(field(lookup, "inclusive").as_deref(), Some("true"));
+
+    // Required targets: a read mark without a ts is refused.
+    refused(
+        r.step(&step(
+            Mode::SelfDm,
+            "conversations.mark",
+            json!({"channel": "self"}),
+        ))
+        .await,
+    );
+    // An upload into a note's thread is refused before any upload call.
+    let reason = refused(
+        r.step(&step(
+            Mode::SelfDm,
+            "files.upload",
+            json!({"content": "x", "thread_ts": NOTE_TS}),
+        ))
+        .await,
+    );
+    assert!(reason.contains("not a test message"), "{reason}");
+    assert!(calls(&s, "files.getUploadURLExternal").await.is_empty());
+}
+
+/// Only scheduled messages the tool made can be deleted.
+#[tokio::test]
+async fn self_deletes_only_prefixed_scheduled_messages() {
+    let s = server().await;
+    mount_dm_messages(&s).await;
+    Mock::given(path("/api/chat.deleteScheduledMessage"))
+        .respond_with(ok(json!({"ok": true})))
+        .mount(&s)
+        .await;
+    let mut r = runner(&s);
+    let delete = |id: &str| {
+        step(
+            Mode::SelfDm,
+            "chat.deleteScheduledMessage",
+            json!({"channel": "self", "scheduled_message_id": id}),
+        )
+    };
+    let reason = refused(r.step(&delete("Q0NOTE1234")).await);
+    assert!(reason.contains("not a test message"), "{reason}");
+    refused(r.step(&delete("Q0GONE1234")).await);
+    assert!(calls(&s, "chat.deleteScheduledMessage").await.is_empty());
+    r.step(&delete("Q0TEST1234")).await.unwrap();
+    let sent = &calls(&s, "chat.deleteScheduledMessage").await[0];
+    assert_eq!(
+        field(sent, "scheduled_message_id").as_deref(),
+        Some("Q0TEST1234")
+    );
+    let list = &calls(&s, "chat.scheduledMessages.list").await[0];
+    assert_eq!(field(list, "channel").as_deref(), Some(DM));
 }
 
 #[tokio::test]
@@ -388,6 +483,26 @@ async fn run_fills_references_from_raw_replies_but_never_self_text() {
     assert!(out[2]["refused"].as_str().unwrap().contains("text"));
     assert!(calls(&s, "chat.postMessage").await.is_empty());
     assert!(!json!(out).to_string().contains("C0FIRST123"));
+
+    // A self step never takes even a timestamp from a read reply.
+    let mut r = runner(&s);
+    let steps: Vec<Step> = [
+        json!({"call": "conversations.history", "params": {"channel": "C0FIRST123"}}),
+        json!({"self": "chat.delete", "params": {"channel": "self", "ts": "$0/messages/0/ts"}}),
+    ]
+    .iter()
+    .map(|v| Step::parse(v).unwrap())
+    .collect();
+    let (out, ok) = r.run(&steps).await;
+    assert!(!ok);
+    assert!(
+        out[1]["refused"]
+            .as_str()
+            .unwrap()
+            .contains("earlier self step"),
+        "{out:?}"
+    );
+    assert!(calls(&s, "chat.delete").await.is_empty());
 
     let many = vec![step(Mode::Read, "auth.test", json!({})); 51];
     let (out, ok) = r.run(&many).await;
