@@ -113,6 +113,14 @@ impl Scheduled {
         self.sort();
     }
 
+    /// After a load: `stored` holds the listed ids the cache knows. An id remembered here that
+    /// the list lacks stays (the list lags a schedule made while it loaded).
+    pub fn loaded_known(&mut self, stored: HashSet<String>) {
+        let listed: HashSet<&str> = self.items.iter().map(|i| i.id.as_str()).collect();
+        self.known.retain(|id| !listed.contains(id.as_str()));
+        self.known.extend(stored);
+    }
+
     pub fn add(&mut self, item: ScheduledMessage) {
         self.seq += 1;
         self.items.retain(|i| i.id != item.id);
@@ -237,5 +245,33 @@ impl Model {
             .iter()
             .filter(|i| i.channel == channel)
             .count()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(id: &str) -> ScheduledMessage {
+        ScheduledMessage {
+            id: id.into(),
+            channel: "C1".into(),
+            post_at: 0,
+            text: String::new(),
+            blocks: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn scheduling_during_a_list_load_keeps_the_row_editable() {
+        let mut s = Scheduled::default();
+        // The load read the list and the cache; then `Qnew` was scheduled and remembered.
+        s.known.extend(["Qnew".to_string(), "Qgone".to_string()]);
+        s.set(vec![item("Qold"), item("Qgone")]);
+        s.loaded_known(HashSet::from(["Qold".to_string()]));
+        s.add(item("Qnew"));
+        let editable: HashSet<&str> = s.known.iter().map(String::as_str).collect();
+        // Listed ids follow the cache: `Qgone` lost its stored thread.
+        assert_eq!(editable, HashSet::from(["Qnew", "Qold"]));
     }
 }

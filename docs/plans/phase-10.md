@@ -136,3 +136,5 @@ None blocking.
 - T4 review round 1: D (80e6223), blocker: only counts() was covered in catch-up; fixed with both minors. Default: unknown-thread scheduled rows render Edit, Reschedule and Send now disabled (project rule), toast kept as backstop.
 - T6 review round 1: A (8f486b6), 2 minors go to T7.
 - T5 review round 2: B (784c477), blocker fixed; new major: removal after a lost share reply deleted a posted file; fixed by deleting only after a definite refusal.
+- T4 review round 2: A (5c544b2).
+- T5 review round 3 verify: A (1b6aed2). Tidy wave fixed the two notes (scheduled known race, reshare refusal after a lost reply).

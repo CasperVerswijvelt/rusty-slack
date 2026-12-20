@@ -92,7 +92,7 @@ fn only_app_depends_on_rune() {
 /// (`tests/<suite>/main.rs` with topic modules): each extra binary costs CI disk.
 const MAX_TEST_LINES: usize = 800;
 
-/// Test files still over the limit, relative to `crates/`. The list only shrinks: a file that
+/// Test files still over the limit, relative to the workspace root. The list only shrinks: a file that
 /// drops to the limit or below must come off it.
 const LONG_TEST_FILES: &[&str] = &[];
 
@@ -109,19 +109,21 @@ fn test_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
 
 #[test]
 fn test_files_stay_under_the_line_limit() {
-    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
-    for krate in std::fs::read_dir(&crates).unwrap() {
-        let tests = krate.unwrap().path().join("tests");
-        if tests.is_dir() {
-            test_files(&tests, &mut files);
+    for group in ["crates", "tools"] {
+        for krate in std::fs::read_dir(root.join(group)).unwrap() {
+            let tests = krate.unwrap().path().join("tests");
+            if tests.is_dir() {
+                test_files(&tests, &mut files);
+            }
         }
     }
     let mut problems = Vec::new();
     let mut seen_long = Vec::new();
     for file in files {
         let rel = file
-            .strip_prefix(&crates)
+            .strip_prefix(&root)
             .unwrap()
             .to_string_lossy()
             .replace('\\', "/");

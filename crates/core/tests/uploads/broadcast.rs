@@ -100,11 +100,17 @@ async fn share_retry_does_not_complete_twice() {
     shows_broadcast(&run).await;
 }
 
-/// Sends `a.txt` as a broadcast whose share fails, then removes it from the strip.
-async fn remove_after_failed_share(name: &str, f: Fake) {
+/// Sends `a.txt` as a broadcast whose share fails `sends` times, then removes it from the
+/// strip.
+async fn remove_after_failed_share(name: &str, f: Fake, sends: u64) {
     let (run, key) = uploaded_in_thread(name, f).await;
-    run.send_with(Some(ROOT), "never mind", true);
-    run.until(|v| v.composer_restore.is_some()).await;
+    let mut seen = 0;
+    for _ in 0..sends {
+        run.send_with(Some(ROOT), "never mind", true);
+        run.until(|v| v.composer_restore.as_ref().is_some_and(|r| r.seq > seen))
+            .await;
+        seen = run.core.view().composer_restore.as_ref().unwrap().seq;
+    }
     let local_id = run.core.view().pending_files[&key].files[0].local_id;
     run.core.send(Command::RemovePending {
         key: key.clone(),
@@ -118,7 +124,7 @@ async fn removing_completed_unshared_file_deletes_it() {
     let f = Fake::default();
     f.fail_share.store(1, Ordering::SeqCst);
     let deleted = f.deleted.clone();
-    remove_after_failed_share("share-give-up", f).await;
+    remove_after_failed_share("share-give-up", f, 1).await;
     for _ in 0..100 {
         if !deleted.lock().unwrap().is_empty() {
             break;
@@ -131,16 +137,34 @@ async fn removing_completed_unshared_file_deletes_it() {
 #[tokio::test]
 async fn removing_file_after_lost_share_reply_deletes_nothing() {
     let f = Fake {
-        share_lost: true,
+        share_lost: AtomicUsize::new(1),
         ..Fake::default()
     };
     f.fail_share.store(1, Ordering::SeqCst);
     let deleted = f.deleted.clone();
-    remove_after_failed_share("share-lost", f).await;
+    remove_after_failed_share("share-lost", f, 1).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(
         deleted.lock().unwrap().is_empty(),
         "the share may have posted it"
+    );
+}
+
+#[tokio::test]
+async fn removal_after_ambiguous_then_refused_share_deletes_nothing() {
+    // The reply to the first share is lost; Slack refuses the retry (already shared).
+    let f = Fake {
+        share_lost: AtomicUsize::new(1),
+        ..Fake::default()
+    };
+    f.fail_share.store(2, Ordering::SeqCst);
+    let (deleted, shared) = (f.deleted.clone(), f.shared.clone());
+    remove_after_failed_share("share-lost-refused", f, 2).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(shared.lock().unwrap().len(), 2);
+    assert!(
+        deleted.lock().unwrap().is_empty(),
+        "the first share may have posted it"
     );
 }
 

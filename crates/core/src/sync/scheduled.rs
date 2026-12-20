@@ -131,7 +131,7 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, quiet: bool)
         let err = match r {
             Ok((items, known)) => {
                 m.scheduled.set(items);
-                m.scheduled.known = known;
+                m.scheduled.loaded_known(known);
                 m.scheduled.status = ViewStatus::Ready;
                 None
             }

@@ -55,8 +55,9 @@ struct Fake {
     shared: Arc<Mutex<Vec<FilesShare>>>,
     /// How many `share_files` calls fail before one works.
     fail_share: AtomicUsize,
-    /// A failing `share_files` has no Slack answer (a timeout), not a refusal.
-    share_lost: bool,
+    /// How many failing `share_files` calls, first, have no Slack answer (a timeout) rather
+    /// than a refusal.
+    share_lost: AtomicUsize,
     /// `delete_file` calls.
     deleted: Arc<Mutex<Vec<String>>>,
     /// When set, `complete_upload` waits for a permit.
@@ -328,7 +329,12 @@ impl SlackSource for Fake {
             .fail_share
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
             .is_ok();
-        if fail && self.share_lost {
+        let lost = || {
+            self.share_lost
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                .is_ok()
+        };
+        if fail && lost() {
             return Err(slack_api::Error::Stalled);
         }
         if fail {

@@ -130,6 +130,7 @@ fn attach<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String, files: Vec<N
                     attempt: 0,
                     completed: None,
                     share_refused: false,
+                    maybe_shared: false,
                 });
             added.push(local_id);
         }
@@ -292,7 +293,9 @@ fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, local_id: u64)
             task.abort();
         }
         m.uploads.tidy(key);
-        f.completed.filter(|_| f.share_refused).map(|done| done.id)
+        f.completed
+            .filter(|_| f.share_refused && !f.maybe_shared)
+            .map(|done| done.id)
     };
     if let Some(id) = orphan {
         let ctx = ctx.clone();
@@ -548,11 +551,13 @@ async fn share<S: SlackSource + 'static>(
         })
         .await;
     // Only an `ok: false` answer proves nothing was posted; a lost reply may hide a post.
-    if let Err(Api::Slack { .. } | Api::InvalidAuth) = &ts {
+    if let Err(e) = &ts {
+        let refused = matches!(e, Api::Slack { .. } | Api::InvalidAuth);
         let mut m = ctx.model.lock().unwrap();
         for r in &post.files {
             if let Some(p) = m.uploads.file_mut(&post.key, r.local_id) {
-                p.share_refused = true;
+                p.share_refused = refused;
+                p.maybe_shared |= !refused;
             }
         }
     }

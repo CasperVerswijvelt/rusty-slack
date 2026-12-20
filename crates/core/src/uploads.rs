@@ -131,9 +131,11 @@ pub(crate) struct PendingFile {
     pub attempt: u64,
     /// Completed without a channel, as Slack returned it: a retry only shares it.
     pub completed: Option<slack_api::File>,
-    /// Slack answered the last `files.share` with a refusal: no message holds the file. A
-    /// lost answer leaves it false, as the share may have posted it.
+    /// Slack answered the last `files.share` with a refusal.
     pub share_refused: bool,
+    /// A `files.share` answer was lost, so a message may hold the file. Never reset: a later
+    /// refusal (such as already shared) proves nothing about that attempt.
+    pub maybe_shared: bool,
 }
 
 /// A Send waiting for its files.
