@@ -380,11 +380,8 @@ impl SlackSource for Fake {
             s.push((channel.into(), blocks.to_vec(), thread_ts.map(Into::into)));
             s.len()
         };
-        self.s
-            .sched_log
-            .lock()
-            .unwrap()
-            .push(format!("blocks {channel}"));
+        let entry = format!("blocks {channel}");
+        self.s.sched_log.lock().unwrap().push(entry);
         if self.s.sched_hold.load(Ordering::SeqCst) {
             self.s.sched_release.notified().await;
         }
@@ -577,11 +574,8 @@ impl SlackSource for Fake {
         Ok((all[from..end].to_vec(), next))
     }
     async fn chat_delete_scheduled(&self, _: &str, id: &str) -> slack_api::Result<()> {
-        self.s
-            .sched_log
-            .lock()
-            .unwrap()
-            .push(format!("delete {id}"));
+        let mut log = self.s.sched_log.lock().unwrap();
+        log.push(format!("delete {id}"));
         if self.s.sched_delete_fail.load(Ordering::SeqCst) {
             return Err(refused());
         }
