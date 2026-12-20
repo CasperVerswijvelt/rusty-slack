@@ -98,9 +98,11 @@ fn date_field_selects_a_day_or_types() {
     settle(&mut rt);
     assert!(has_key(&rt, "schedule-date-menu-13"));
     assert!(!has_key(&rt, "schedule-date-menu-14"));
-    rt.click("schedule-date-menu-0");
+    // Tomorrow, not today: today at the chosen time may have passed, which adds an
+    // error row and pushes the menu below the test window.
+    rt.click("schedule-date-menu-1");
     settle(&mut rt);
-    // Today at 9:00 may have passed: the field still takes the pick.
+    // The field still takes the pick.
     assert!(!has_key(&rt, "schedule-date"));
     rt.click("schedule-date-select");
     settle(&mut rt);
