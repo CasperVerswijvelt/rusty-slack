@@ -6,7 +6,7 @@ use crate::media::MediaKey;
 use crate::mrkdwn::{NameLookup, Span, TextStyle, parse_mrkdwn};
 use crate::settings::Rgb;
 use crate::view::{ImagePreview, PREVIEW_MAX};
-use chrono::TimeZone;
+use chrono::{Datelike, TimeZone};
 use slack_store::{
     AttachmentRecord, BlockImageRecord, BlockRecord, BlockTextRecord, ContextElementRecord,
     MessageRecord,
@@ -244,7 +244,28 @@ fn color(c: &str) -> Option<Rgb> {
 fn date_label(ts: &str, tz: chrono_tz::Tz) -> Option<String> {
     let secs: i64 = ts.split('.').next()?.parse().ok()?;
     let t = tz.timestamp_opt(secs, 0).single()?;
-    Some(t.format("%b %-d, %Y").to_string())
+    Some(footer_date(t, chrono::Utc::now().year()))
+}
+
+/// Slack's footer date: "Nov 30th", with the year only when it is not the current one.
+pub(crate) fn footer_date<Z: TimeZone>(t: chrono::DateTime<Z>, current_year: i32) -> String
+where
+    Z::Offset: std::fmt::Display,
+{
+    let day = t.day();
+    let suffix = match (day % 10, day / 10) {
+        (_, 1) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    let base = format!("{} {day}{suffix}", t.format("%b"));
+    if t.year() == current_year {
+        base
+    } else {
+        format!("{base}, {}", t.year())
+    }
 }
 
 /// The text of a forwarded message: its section and header blocks when there are any, else

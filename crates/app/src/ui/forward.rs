@@ -391,7 +391,7 @@ fn tile(s: &State, c: &ForwardTarget, size: f32, t: &Theme) -> El {
         ),
         JumpKind::PrivateChannel => mark(
             "forward-lock",
-            icon(&icons::LOCK, size * 0.7).color(t.text_secondary),
+            icon(&icons::LOCK, size * 0.8).color(t.text_secondary),
         ),
         JumpKind::Dm | JumpKind::GroupDm => avatar::tile(
             s,

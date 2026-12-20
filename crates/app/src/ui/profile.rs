@@ -156,7 +156,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
             )
             .child(
                 text(status.clone())
-                    .font(TextStyle::new(TEXT_FONT, 700.0))
+                    .font(TextStyle::new(TEXT_FONT, 400.0))
                     .color(t.text_strong),
             );
         body = body.child(
@@ -215,16 +215,14 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         .child(button(p, t))
         // Esc and a press outside close it.
         .modal(true, |s: &mut State| s.command(Command::CloseProfile));
-    // Below the opener. Rune clamps a card only along the side's cross axis and would flip or
-    // shrink it, cutting its padding, border and shadow. So it hangs off the left edge of a point
-    // under the opener: the vertical clamp keeps it whole inside the window, shifting up over the
-    // opener where there is no room (as Slack's does).
-    let under = [opener[0] + WIDTH, opener[1] + opener[3] + 4.0, 0.0, 0.0];
-    let placed = FloatingPlacement::new(Placement::LeftStart)
-        .gap(0.0)
-        .flip(false)
+    // Beside the opener, top aligned, so the clicked name stays visible: to its right, or to its
+    // left where there is no room. The vertical clamp shifts the card to keep it whole inside the
+    // window. No fit: shrinking would cut its padding, border and shadow.
+    let placed = FloatingPlacement::new(Placement::RightStart)
+        .gap(8.0)
+        .flip(true)
         .fit(false)
-        .apply_rect(surface, under);
+        .apply_rect(surface, opener);
     Some(appear_now(placed))
 }
 

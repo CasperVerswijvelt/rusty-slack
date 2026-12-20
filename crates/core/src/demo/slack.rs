@@ -378,6 +378,12 @@ impl SlackSource for DemoSource {
         url: &str,
         _max_bytes: usize,
     ) -> Result<slack_api::Media, slack_api::MediaError> {
+        if let Some(bytes) = self.uploads.bytes(url) {
+            return Ok(slack_api::Media {
+                bytes,
+                content_type: Some("image/png".into()),
+            });
+        }
         let (bytes, content_type) =
             super::media::generate(url).ok_or(slack_api::MediaError::Status(404))?;
         Ok(slack_api::Media {

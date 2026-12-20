@@ -171,14 +171,15 @@ fn status_emoji_shows_after_author_name() {
     assert!((emoji[3] - 16.0).abs() < 1.5, "size");
 }
 
-#[test]
-fn profile_popover_stays_inside_window() {
-    // A short window, so the opener sits low and the card cannot hang below it.
-    const H: f32 = 640.0;
+const LOW_H: f32 = 640.0;
+
+/// A short window, so the opener sits low and the card cannot hang below it: Barbara's lowest
+/// drawn header is clicked. Returns the runtime and that header's timestamp.
+fn open_low_profile() -> (Runtime<State>, String) {
     let mut rt = Runtime::new(
         support::demo_state(),
         rusty_slack::ui::view,
-        (1200.0, H),
+        (1200.0, LOW_H),
         rune::Env::new(true, 1.0),
     );
     rt.frame(0.0);
@@ -188,7 +189,6 @@ fn profile_popover_stays_inside_window() {
         s.view_state().selected.as_deref() == Some(ANNOUNCEMENTS)
     });
     settle(&mut rt);
-    // Barbara's lowest drawn header: the opener sits low in the short window.
     let ts = rt
         .state
         .view_state()
@@ -196,7 +196,7 @@ fn profile_popover_stays_inside_window() {
         .iter()
         .filter(|m| m.show_header && m.author_id.as_deref() == Some(BARBARA))
         .filter(|m| {
-            info(&rt, &format!("author-{}", m.ts)).is_some_and(|i| i.rect[1] + i.rect[3] < H)
+            info(&rt, &format!("author-{}", m.ts)).is_some_and(|i| i.rect[1] + i.rect[3] < LOW_H)
         })
         .max_by(|a, b| {
             let y = |m: &slack_core::MessageRow| {
@@ -209,6 +209,12 @@ fn profile_popover_stays_inside_window() {
         .clone();
     rt.click(&format!("author-{ts}"));
     wait(&mut rt, "the profile", |s| s.view_state().profile.is_some());
+    (rt, ts)
+}
+
+#[test]
+fn profile_popover_stays_inside_window() {
+    let (rt, _) = open_low_profile();
     let [x, y, w, h] = info(&rt, "profile-popover").expect("the card").rect;
     assert!(x >= 8.0 && y >= 8.0, "inside at top left: {x} {y}");
     assert!(x + w <= 1200.0 - 8.0, "right edge {}", x + w);
@@ -218,5 +224,17 @@ fn profile_popover_stays_inside_window() {
         b[1] + b[3] + 12.0 <= y + h + 0.5,
         "padding cut: card {y}+{h}, button {b:?}"
     );
-    assert!(y + h <= H - 8.0, "bottom edge {}, height {h}", y + h);
+    assert!(y + h <= LOW_H - 8.0, "bottom edge {}, height {h}", y + h);
+}
+
+#[test]
+fn profile_popover_keeps_opener_visible() {
+    let (rt, ts) = open_low_profile();
+    let [px, py, pw, ph] = info(&rt, "profile-popover").expect("the card").rect;
+    let [ox, oy, ow, oh] = info(&rt, &format!("author-{ts}")).expect("the opener").rect;
+    let apart = px >= ox + ow || px + pw <= ox || py >= oy + oh || py + ph <= oy;
+    assert!(
+        apart,
+        "card {px},{py},{pw},{ph} covers the opener {ox},{oy},{ow},{oh}"
+    );
 }

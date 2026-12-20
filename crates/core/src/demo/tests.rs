@@ -207,3 +207,38 @@ async fn demo_scheduled_messages_in_memory() {
     assert!(src.chat_delete_scheduled(GENERAL, &new.id).await.is_err());
     assert_eq!(src.chat_scheduled_list(None).await.unwrap().0.len(), 2);
 }
+
+/// An uploaded PNG posts as an image preview whose bytes the demo serves back.
+#[tokio::test(start_paused = true)]
+async fn demo_uploaded_image_posts_as_preview() {
+    let data = build();
+    let src = DemoSource::new(&data, false, chrono_tz::UTC);
+    let (bytes, _) = media::generate("demo:image-wide").unwrap();
+    let len = bytes.len() as u64;
+    let slot = src.get_upload_url("wide.png", len).await.unwrap();
+    src.upload_bytes(&slot, std::io::Cursor::new(bytes.clone()), len, |_| {})
+        .await
+        .unwrap();
+    let done = src
+        .complete_upload(
+            &[(slot.file_id.clone(), "wide".into())],
+            GENERAL,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    let m = src
+        .read(|s| s.thread_messages(GENERAL, done.message_ts.as_deref().unwrap()))
+        .unwrap();
+    let f = &m
+        .iter()
+        .find(|m| Some(&m.ts) == done.message_ts.as_ref())
+        .unwrap()
+        .files[0];
+    let key = f.url_private.clone().expect("a media key");
+    assert!(key.starts_with("demo:"));
+    assert_eq!((f.original_w, f.original_h), (Some(720), Some(405)));
+    assert_eq!(f.thumbs[0].url, key);
+    assert_eq!(src.get_media(&key, usize::MAX).await.unwrap().bytes, bytes);
+}

@@ -140,8 +140,8 @@ fn field(s: &State, f: &FieldRow, t: &Theme) -> El {
         .min_w(0.0)
         .child(
             text(f.title.clone())
-                .font(TextStyle::new(SECONDARY_FONT, 700.0))
-                .color(t.text_secondary),
+                .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
+                .color(t.text_strong),
         )
         .children(spans(s, &f.spans, t))
 }
@@ -210,7 +210,7 @@ fn footer(s: &State, a: &AttachmentRow, t: &Theme) -> Option<El> {
             .child(
                 text(label)
                     .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                    .color(t.text_tertiary)
+                    .color(t.text_secondary)
                     .wrap(),
             ),
     )
@@ -247,7 +247,7 @@ fn hide_button(m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pane) -> El {
     )
 }
 
-/// "Posted in #general | Dec 3, 2026" and View message.
+/// "Posted in #general | Dec 3rd | View message".
 fn forward_footer(m: &MessageRow, a: &AttachmentRow, t: &Theme) -> El {
     let Some(f) = &a.forward else {
         return el();
@@ -292,13 +292,14 @@ fn forward_footer(m: &MessageRow, a: &AttachmentRow, t: &Theme) -> El {
         )),
         _ => None,
     };
+    let sep = if view.is_some() { " |" } else { "" };
     row()
-        .gap(z(6.4))
+        .gap(z(4.0))
         .center_y()
         .child(
-            text(format!("{lead} {place}").trim_end().to_string())
+            text(format!("{lead} {place}{sep}").trim_end().to_string())
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.text_tertiary)
+                .color(t.text_secondary)
                 .wrap(),
         )
         .children(view)
@@ -376,7 +377,7 @@ pub(super) fn forward_preview(s: &State, m: &MessageRow, place: &str, t: &Theme)
         .child(
             text(format!("Posted in {place} | {}", m.date_label))
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.text_tertiary)
+                .color(t.text_secondary)
                 .wrap(),
         );
     row()

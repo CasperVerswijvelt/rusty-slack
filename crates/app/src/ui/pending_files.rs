@@ -25,6 +25,8 @@ use std::time::Duration;
 const TILE: f32 = 72.0;
 const TILE_GAP: f32 = 8.0;
 const TILE_RADIUS: f32 = 8.0;
+/// A picture tile's corner radius (the file card keeps [`TILE_RADIUS`]).
+const PICTURE_RADIUS: f32 = 4.0;
 const STRIP_PAD: f32 = 12.0;
 /// A file card: up to this wide, a 40 px type icon on the left.
 const CARD_W: f32 = 240.0;
@@ -205,7 +207,7 @@ fn tiles(s: &State, t: &Theme, pre: &str, id: &str, p: &PendingStrip) -> El {
     let mut r = row()
         .w_full()
         .px(STRIP_PAD)
-        .pb(STRIP_PAD - 4.0)
+        .pb(STRIP_PAD)
         .gap(TILE_GAP)
         .flex_wrap()
         .items_center();
@@ -240,15 +242,17 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
             .gap(CARD_GAP)
             .px(CARD_PAD)
     };
+    let radius = if picture { PICTURE_RADIUS } else { TILE_RADIUS };
     face = face
-        .radius(TILE_RADIUS)
+        .radius(radius)
+        .clip_rounded(radius)
         .fill(t.pane_bg)
         .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO));
     if picture {
         if let Some(img) = f.preview.as_ref().and_then(|k| s.image(k)) {
             face = face.child(
                 el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .radius(TILE_RADIUS)
+                    .radius(radius)
                     .pixels_fit(img.pixels(), SurfaceFit::Fill)
                     .opacity(if uploading { PENDING_OPACITY } else { 1.0 }),
             );
@@ -256,11 +260,9 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
     } else {
         face = face.child(card_body(t, pre, id, &key, f));
     }
-    if failed {
-        face = face.child(error_mark(t, picture));
-        if picture {
-            face = face.child(retry(t, pre, id, f).pin(Some(RETRY_LEFT), None, None, Some(4.0)));
-        }
+    if failed && picture {
+        face = face.child(error_mark(t));
+        face = face.child(retry(t, pre, id, f).pin(Some(RETRY_LEFT), None, None, Some(4.0)));
     }
     // Over the picture, so the edge shows on a dark one too.
     let (edge, edge_w) = if failed {
@@ -270,7 +272,7 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
     };
     face = face.child(
         el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .radius(TILE_RADIUS)
+            .radius(radius)
             .border(edge_w, edge),
     );
     if uploading {
@@ -344,18 +346,11 @@ fn card_body(t: &Theme, pre: &str, id: &str, key: &str, f: &PendingFileRow) -> E
         .child(lines)
 }
 
-/// The small red mark of a failed upload, on the picture's corner or the card's icon.
-fn error_mark(t: &Theme, picture: bool) -> El {
-    let (x, y) = if picture {
-        (4.0, 4.0)
-    } else {
-        (
-            CARD_PAD + CARD_ICON - 9.0,
-            TILE / 2.0 + CARD_ICON / 2.0 - 9.0,
-        )
-    };
+/// The small red mark of a failed picture upload, on its corner. A file card has no mark: its
+/// outline, "Failed" and Retry say it.
+fn error_mark(t: &Theme) -> El {
     row()
-        .pin(Some(x), Some(y), None, None)
+        .pin(Some(4.0), Some(4.0), None, None)
         .size(14.0, 14.0)
         .radius(7.0)
         .center()

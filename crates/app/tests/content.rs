@@ -50,7 +50,7 @@ fn forward(channel_id: Option<&str>) -> AttachmentRow {
         author: "Ken Thompson".into(),
         avatar: None,
         channel_label: "#engineering".into(),
-        time_label: "Nov 30, 2026".into(),
+        time_label: "Nov 30th".into(),
         spans: vec![Span::Text {
             text: "The cache is disposable".into(),
             style: TextStyle::default(),
@@ -121,7 +121,7 @@ fn hide_button_only_on_own_unfurl() {
 fn forward_card_view_message_jumps() {
     let (mut rt, ts) = runtime(vec![vec![forward(Some("C1"))], vec![forward(None)]]);
     assert!(has_text(&rt, "Ken Thompson"));
-    assert!(has_text(&rt, "Posted in #engineering | Nov 30, 2026"));
+    assert!(has_text(&rt, "Posted in #engineering | Nov 30th |"));
     // Without a known channel the link opens the browser: no command.
     rt.click(&format!("view-message-{}-3", ts[1]));
     assert!(rt.state.sent_commands().is_empty());

@@ -3,8 +3,10 @@
 use crate::compose::edit_text;
 use crate::media::MediaKey;
 use crate::mrkdwn::{EmojiRef, NameLookup, Span, emoji_ref_with};
-use crate::rows::content::{AttachmentRow, BlockRow, attachment_rows, block_rows, body_spans};
-use chrono::{DateTime, TimeZone};
+use crate::rows::content::{
+    AttachmentRow, BlockRow, attachment_rows, block_rows, body_spans, footer_date,
+};
+use chrono::{DateTime, Datelike, TimeZone};
 use slack_api::Presence;
 use slack_store::{ConversationKind, ConversationRecord, FileRecord, MessageRecord};
 use std::borrow::Borrow;
@@ -91,7 +93,7 @@ pub struct MessageRow {
     pub ts: String,
     pub author: String,
     pub time_label: String,
-    /// "Nov 14, 2023": the forward modal's "Posted in #channel | date" line.
+    /// "Nov 14th, 2023": the forward modal's "Posted in #channel | date" line.
     pub date_label: String,
     pub day_separator: Option<String>,
     pub show_header: bool,
@@ -405,7 +407,7 @@ pub(crate) fn build_row(
         ts: m.ts.clone(),
         author,
         time_label: local.format("%H:%M").to_string(),
-        date_label: local.format("%b %-d, %Y").to_string(),
+        date_label: footer_date(local, chrono::Utc::now().year()),
         day_separator: new_day.then(|| local.format("%A, %B %-d, %Y").to_string()),
         show_header: new_day || !same_author,
         spans,

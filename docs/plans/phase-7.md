@@ -298,21 +298,21 @@ T14b: the sidebar "Scheduled" row shows only when the count is above 0 (D23 upda
 ## Critique findings (fixed in one wave before the review, unless a major: then fixed before the next task)
 
 T4 critique (no blockers or majors):
-- [ ] c1 Card footers (unfurl footer, forward "Posted in") use `text_tertiary`; should be `content-sec` (#454447 light, #b9babd dark), attachments.rs:213, :301.
-- [ ] c2 Legacy attachment field titles are 13 px secondary; should be body size, bold, primary, like the Block Kit fields.
+- [x] c1 Card footers (unfurl footer, forward "Posted in") use `text_tertiary`; should be `content-sec` (#454447 light, #b9babd dark), attachments.rs:213, :301.
+- [x] c2 Legacy attachment field titles are 13 px secondary; should be body size, bold, primary, like the Block Kit fields.
 - [x] c3 Neutral card bar nearly invisible in dark (#212428 on #1a1d21): use a visible neutral (dark `otl-ter`-like, about #35373b), keep light #eaeaea. Log the default.
-- [ ] c4 Forward and attachment footer dates: Slack style "Nov 30th" (ordinal, no year in the current year, year otherwise) and "Posted in #channel | Nov 30th | View message" with the separator before View message. Date label is core.
-- [ ] c5 Demo: an uploaded image posts as a file card, not an image preview; the demo should keep the bytes as a `demo:` media key so the posted image previews (core demo only).
+- [x] c4 Forward and attachment footer dates: Slack style "Nov 30th" (ordinal, no year in the current year, year otherwise) and "Posted in #channel | Nov 30th | View message" with the separator before View message. Date label is core.
+- [x] c5 Demo: an uploaded image posts as a file card, not an image preview; the demo should keep the bytes as a `demo:` media key so the posted image previews (core demo only).
 
 T6 critique round 2 (round 1 blocker and majors fixed in c981442):
-- [ ] c6 Progress bar overhangs the card's 8 px bottom-left corner: clip it to the tile radius (pending_files.rs:262-268).
-- [ ] c7 Failed "!" mark is red on the pink PDF badge: drop it (outline, "Failed" and Retry suffice) or give it a white ring.
-- [ ] c8 Picture tile radius 8, reference says 4 (pending_files.rs:27).
-- [ ] c9 Strip bottom padding 8, reference says 12 (pending_files.rs:191).
+- [x] c6 Progress bar overhangs the card's 8 px bottom-left corner: clip it to the tile radius (pending_files.rs:262-268).
+- [x] c7 Failed "!" mark is red on the pink PDF badge: drop it (outline, "Failed" and Retry suffice) or give it a white ring.
+- [x] c8 Picture tile radius 8, reference says 4 (pending_files.rs:27).
+- [x] c9 Strip bottom padding 8, reference says 12 (pending_files.rs:191).
 
 T8 critique round 2 (round 1 major and minors fixed in 84947db):
-- [ ] c10 Popover status text is bold (profile.rs:159); Slack uses regular weight.
-- [ ] c11 A low opener: the shifted popover covers the clicked name; place it beside the opener (right of the avatar or name column) when there is room, so the name stays visible.
+- [x] c10 Popover status text is bold (profile.rs:159); Slack uses regular weight.
+- [x] c11 A low opener: the shifted popover covers the clicked name; place it beside the opener (right of the avatar or name column) when there is room, so the name stays visible.
 
 T10 critique round 2 (bar divider, icons, avatars, formatting fixed in 43029e9):
 - [x] c12 (major, fix before review) Pinned popover rows still have no divider between them (pins.rs:144 adds a 0.5 hairline that never draws; the title rule does). Use a 1 px rule like the bookmarks bar fix.
@@ -324,7 +324,7 @@ T12 critique (toolbar matches; forward modal):
 - [x] c16 (unverified) Slack may show the preview inside the note box; check against a real capture before changing; else keep and log.
 
 Pins and forward follow-up round (c12, c13 majors fixed in 0e09ae6):
-- [ ] c17 Forward target lock icon (0.7) reads smaller and fainter than the # text (0.8): same visual size and weight (forward.rs:386-395). Date format in footers is c4.
+- [x] c17 Forward target lock icon (0.7) reads smaller and fainter than the # text (0.8): same visual size and weight (forward.rs:386-395). Date format in footers is c4.
 
 T14a critique:
 - [x] c18 (major) Send chevron is a grey glyph outside the green send tile; make Slack's split button: one green block, thin lighter divider, white chevron (slack-ui.md:302).
@@ -332,6 +332,12 @@ T14a critique:
 - [x] c20 Menu rows: one left-aligned label "Monday at 9:00" (Slack), not day left and time right (the doc row is derived).
 - [x] c21 Confirm button "Schedule Message"; header close X on the custom time modal.
 - c22 24-hour clock kept: the app follows its message clock (logged default); not a fix.
+
+Scheduling round 2 (c18 to c21 fixed in fcbd296):
+- [ ] c23 (major) Scheduled view rows are bare text; make them message rows: avatar (DM) or channel tile on the left, "Scheduled for <when>" 13 secondary above, then channel label and text (views/scheduled.rs:48-74).
+- [ ] c24 No divider between scheduled rows (scheduled.rs:136 hairline does not draw; use the 1 px overlay used for pinned rows).
+- [ ] c25 Custom modal "Time zone" line: content-pry at 70% (about #616061 light), not text_secondary (schedule_modal.rs:329-332).
+- [ ] c26 Scheduled rows start at x 369 while the header starts at 361: one left edge for the pane content.
 
 Seen during T10: `media.rs` `avatar_requests_media_once` failed once under full-suite load (2 requests, expected 1); passed alone. Check in review; fix or file.
 

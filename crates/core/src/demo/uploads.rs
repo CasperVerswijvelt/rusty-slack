@@ -13,7 +13,32 @@ const STEPS: u32 = 15;
 
 /// Slotted files by id: (name, length).
 #[derive(Default)]
-pub(super) struct DemoUploads(Mutex<Vec<(String, String, u64)>>);
+pub(super) struct DemoUploads(
+    Mutex<Vec<(String, String, u64)>>,
+    /// The bytes of each uploaded file by `demo:upload-<file id>` key, for its preview.
+    Mutex<HashMap<String, Vec<u8>>>,
+);
+
+/// Width and height from a PNG header; `None` for any other bytes.
+fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let info = png::Decoder::new(std::io::Cursor::new(bytes))
+        .read_info()
+        .ok()?;
+    let i = info.info();
+    Some((i.width, i.height))
+}
+
+/// The media key a demo upload's bytes are kept under.
+pub(super) fn upload_key(file_id: &str) -> String {
+    format!("demo:upload-{file_id}")
+}
+
+impl DemoUploads {
+    /// The bytes kept for an uploaded file's media key.
+    pub(super) fn bytes(&self, key: &str) -> Option<Vec<u8>> {
+        self.1.lock().unwrap().get(key).cloned()
+    }
+}
 
 fn demo_error() -> slack_api::Error {
     slack_api::Error::Slack {
@@ -47,12 +72,18 @@ impl DemoSource {
             .unwrap()
             .iter()
             .any(|f| f.0 == slot.file_id);
-        let read = tokio::io::copy(&mut Box::pin(reader), &mut tokio::io::sink())
+        let mut bytes = Vec::new();
+        tokio::io::AsyncReadExt::read_to_end(&mut Box::pin(reader), &mut bytes)
             .await
             .map_err(|_| demo_error())?;
-        if !known || read != length {
+        if !known || bytes.len() as u64 != length {
             return Err(demo_error());
         }
+        self.uploads
+            .1
+            .lock()
+            .unwrap()
+            .insert(upload_key(&slot.file_id), bytes);
         if self.live {
             for step in 1..=STEPS {
                 tokio::time::sleep(LIVE_UPLOAD / STEPS).await;
@@ -78,6 +109,26 @@ impl DemoSource {
             .map(|(id, title)| {
                 let (_, name, size) = slotted.iter().find(|f| f.0 == *id).ok_or_else(demo_error)?;
                 let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
+                let key = upload_key(id);
+                let dims = self
+                    .uploads
+                    .1
+                    .lock()
+                    .unwrap()
+                    .get(&key)
+                    .and_then(|b| png_size(b));
+                let (url, thumbs) = match dims {
+                    Some((w, h)) => (
+                        Some(key.clone()),
+                        vec![ThumbRecord {
+                            size: w.max(h),
+                            url: key,
+                            w: Some(w),
+                            h: Some(h),
+                        }],
+                    ),
+                    None => (None, Vec::new()),
+                };
                 Ok(FileRecord {
                     id: id.clone(),
                     name: Some(name.clone()),
@@ -89,7 +140,11 @@ impl DemoSource {
                     ),
                     filetype: ext,
                     size: Some(*size),
-                    ..FileRecord::default()
+                    url_private: url.clone(),
+                    url_private_download: url,
+                    thumbs,
+                    original_w: dims.map(|d| d.0),
+                    original_h: dims.map(|d| d.1),
                 })
             })
             .collect::<slack_api::Result<_>>()?;

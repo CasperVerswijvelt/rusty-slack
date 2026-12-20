@@ -165,7 +165,7 @@ fn bot_attachment_keeps_colour_and_fields() {
 
 #[test]
 fn message_row_has_date_label() {
-    assert_eq!(row(&msg("hi"), None).date_label, "Nov 14, 2023");
+    assert_eq!(row(&msg("hi"), None).date_label, "Nov 14th, 2023");
 }
 
 #[test]
@@ -197,7 +197,7 @@ fn forward_card_uses_message_blocks() {
     let f = a.forward.as_ref().unwrap();
     assert_eq!(f.author, "Grace Hopper");
     assert_eq!(f.channel_label, "#engineering");
-    assert_eq!(f.time_label, "Nov 14, 2023");
+    assert_eq!(f.time_label, "Nov 14th, 2023");
     assert_eq!(f.channel_id.as_deref(), Some("C2"));
     assert!(f.link.as_deref().unwrap().contains("/archives/C2/"));
     assert!(f.spans.iter().any(|s| matches!(
