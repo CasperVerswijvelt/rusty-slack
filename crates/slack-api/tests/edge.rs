@@ -277,3 +277,22 @@ fn assert_clean(what: &str, text: &str) {
     assert!(!text.contains(TOKEN), "{what} leaks the token: {text}");
     assert!(!text.contains(COOKIE), "{what} leaks the cookie: {text}");
 }
+
+/// As the web API: a `Retry-After` beyond the cap fails with one request, no early retry.
+#[tokio::test]
+async fn edge_rate_limit_beyond_the_cap_is_not_retried() {
+    let server = MockServer::start().await;
+    Mock::given(path("/cache/T0LIMIT/users/search"))
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "30"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let err = edge_client(&server)
+        .edge_users_search("T0LIMIT", "bo", 25, None)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, Error::RateLimited { retry_after } if retry_after == std::time::Duration::from_secs(30)),
+        "{err:?}"
+    );
+}

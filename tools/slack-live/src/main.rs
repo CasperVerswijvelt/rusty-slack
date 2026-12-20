@@ -1,6 +1,7 @@
 //! slack-live: redacted reads and self-DM writes on the stored Slack session. Output is JSON on
 //! stdout. See docs/live-testing.md. Reading the session may show a Keychain prompt; a request
-//! the policy refuses, or one the shared rate limits refuse, never reads the Keychain.
+//! the policy refuses, or one the shared rate limits refuse, never reads the Keychain. Every
+//! run ends within [`BACKSTOP`].
 
 use serde_json::{Value, json};
 use slack_api::{Client, Session};
@@ -10,14 +11,17 @@ use slack_live::gateway::{self, Recording};
 use slack_live::pace::Pacer;
 use slack_live::policy::{READS, Refusal, SELF_METHODS};
 use slack_live::redact::Redactor;
-use slack_live::runner::{Failure, Runner, api_failure};
+use slack_live::runner::{Failure, Runner};
 use std::io::Read;
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use url::Url;
 
-/// Longest wait for Slack's `Retry-After` before the one retry.
-const RETRY_WAIT: Duration = Duration::from_secs(10);
+/// Whatever happens, the process ends after this: an agent's command must end within about
+/// three minutes. `run` stops starting steps at 150 s and a gateway recording ends before this.
+const BACKSTOP: Duration = Duration::from_secs(170);
+/// Time kept free at the end of the backstop when a gateway recording is shortened to fit.
+const GATEWAY_MARGIN: Duration = Duration::from_secs(5);
 
 fn print(v: &Value) {
     println!(
@@ -49,6 +53,17 @@ fn read_stdin() -> Result<String, Refusal> {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
+    match tokio::time::timeout(BACKSTOP, run()).await {
+        Ok(code) => code,
+        Err(_) => {
+            print(&json!({"ok": false, "error": "backstop_timeout"}));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run() -> ExitCode {
+    let started = Instant::now();
     let args: Vec<String> = std::env::args().skip(1).collect();
     // The whole request is checked first: a refused one never reads the Keychain.
     let plan = match plan(&args, read_stdin) {
@@ -105,23 +120,17 @@ async fn main() -> ExitCode {
     let client = |base: &Url| {
         let mut api = base.clone();
         api.set_path("/api/");
-        // A short Retry-After wait keeps every run within an agent's three minutes; a longer
-        // limit fails and is recorded for every process instead.
-        Client::new(session.clone(), api, SAFARI_USER_AGENT).with_max_retry_wait(RETRY_WAIT)
+        // The client never retries: the runner does the one retry, paced and counted.
+        Client::new(session.clone(), api, SAFARI_USER_AGENT).with_max_retry_wait(Duration::ZERO)
     };
+    let redactor = Redactor::new(&salt).max_items(plan.items);
+    let mut runner = Runner::new(client(&stored.team_url), redactor.clone(), pacer.clone())
+        .with_shape(plan.shape);
 
     // Later calls go to the team url `auth.test` gives, if it is Slack's (never printed).
-    if let Err(f) = pacer.admit().await {
-        return fail(&f);
-    }
-    let auth = match client(&stored.team_url).raw("auth.test", &[]).await {
+    let auth = match runner.api("auth.test", &[]).await {
         Ok(a) => a,
-        Err(e) => {
-            if let slack_api::Error::RateLimited { retry_after } = &e {
-                pacer.limited(*retry_after);
-            }
-            return fail(&api_failure(e));
-        }
+        Err(f) => return fail(&f),
     };
     let base = auth["url"]
         .as_str()
@@ -132,10 +141,8 @@ async fn main() -> ExitCode {
                     .is_some_and(|h| h == "slack.com" || h.ends_with(".slack.com"))
         })
         .unwrap_or(stored.team_url.clone());
-    let redactor = Redactor::new(&salt).max_items(plan.items);
-    let mut runner = Runner::new(client(&base), redactor.clone(), pacer.clone())
-        .with_shape(plan.shape)
-        .with_auth(auth);
+    runner.set_client(client(&base));
+    let mut runner = runner.with_auth(auth);
 
     let (steps, single) = match plan.command {
         Command::Gateway { seconds, self_only } => {
@@ -153,7 +160,9 @@ async fn main() -> ExitCode {
             let rec = Recording {
                 base: Url::parse("wss://wss-primary.slack.com/").expect("gateway URL"),
                 team_id,
-                duration: Duration::from_secs(seconds),
+                // Shortened if the calls before it took long, so it ends within the backstop.
+                duration: Duration::from_secs(seconds)
+                    .min(BACKSTOP.saturating_sub(started.elapsed() + GATEWAY_MARGIN)),
                 ping_every: Duration::from_secs(10),
                 only_channel,
                 user_agent: SAFARI_USER_AGENT.into(),

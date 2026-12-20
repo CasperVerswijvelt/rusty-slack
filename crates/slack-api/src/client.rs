@@ -129,7 +129,8 @@ impl Client {
         }
     }
 
-    /// Caps the wait before the single rate limit retry.
+    /// Caps the wait before the single rate limit retry: a longer `Retry-After` fails with
+    /// [`Error::RateLimited`] without a retry. Zero turns the retry off.
     pub fn with_max_retry_wait(mut self, max: Duration) -> Self {
         self.max_retry_wait = max;
         self
@@ -434,15 +435,18 @@ impl Client {
             .map(drop)
     }
 
-    /// One call, retried once after a rate limit.
+    /// One call, retried once after a rate limit whose `Retry-After` is within the cap; a
+    /// longer one fails at once, so the retry never comes before Slack's wait is over.
     pub(crate) async fn call<T: DeserializeOwned>(
         &self,
         method: &str,
         params: &[(&str, &str)],
     ) -> Result<T> {
         match self.call_once(method, params).await {
-            Err(Error::RateLimited { retry_after }) => {
-                tokio::time::sleep(retry_after.min(self.max_retry_wait)).await;
+            Err(Error::RateLimited { retry_after })
+                if !self.max_retry_wait.is_zero() && retry_after <= self.max_retry_wait =>
+            {
+                tokio::time::sleep(retry_after).await;
                 self.call_once(method, params).await
             }
             other => other,

@@ -110,8 +110,8 @@ async fn mount_dm_messages(s: &MockServer) {
 
 fn client(s: &MockServer) -> Client {
     let base = Url::parse(&format!("{}/api/", s.uri())).unwrap();
-    Client::new(Session::new(TOKEN, COOKIE), base, "test/1.0")
-        .with_max_retry_wait(Duration::from_secs(2))
+    // As the CLI: the client never retries, the runner does.
+    Client::new(Session::new(TOKEN, COOKIE), base, "test/1.0").with_max_retry_wait(Duration::ZERO)
 }
 
 fn runner_with(s: &MockServer, pacer: Pacer) -> Runner {
@@ -522,7 +522,8 @@ async fn retry_after_is_honoured_and_persisted_for_every_process() {
         .mount(&s)
         .await;
     let dir = pace_dir();
-    let mut r = runner_with(&s, Pacer::new(&dir).with_gap(Duration::ZERO));
+    let pacer = || Pacer::new(&dir).with_gap(Duration::ZERO);
+    let mut r = runner_with(&s, pacer());
     let start = Instant::now();
     let out = r
         .step(&step(Mode::Read, "team.info", json!({})))
@@ -533,36 +534,52 @@ async fn retry_after_is_honoured_and_persisted_for_every_process() {
         start.elapsed() >= Duration::from_secs(1),
         "Retry-After ignored"
     );
+    // The runner's retry went through the pacer: both attempts count against the budget.
+    assert_eq!(calls(&s, "team.info").await.len(), 2);
+    assert_eq!(pacer().count_today(), 2);
 
-    // Still limited after the client's retry: recorded, and a second process refuses.
+    // A Retry-After beyond 10 s: no retry, recorded, and a second process refuses.
     let s2 = server().await;
     Mock::given(path("/api/team.info"))
         .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "30"))
         .mount(&s2)
         .await;
-    let fast = Client::new(
-        Session::new(TOKEN, COOKIE),
-        Url::parse(&format!("{}/api/", s2.uri())).unwrap(),
-        "test/1.0",
-    )
-    .with_max_retry_wait(Duration::from_millis(10));
-    let mut limited = Runner::new(
-        fast,
-        Redactor::new(b"s"),
-        Pacer::new(&dir).with_gap(Duration::ZERO),
-    );
+    let mut limited = runner_with(&s2, pacer());
+    let start = Instant::now();
     let error = api_error(
         limited
             .step(&step(Mode::Read, "team.info", json!({})))
             .await,
     );
     assert_eq!(error, "ratelimited");
-    let other = Pacer::new(&dir);
-    assert!(other.check().is_err());
-    let mut next = runner_with(&s2, Pacer::new(&dir));
+    assert!(start.elapsed() < Duration::from_secs(5));
+    assert_eq!(calls(&s2, "team.info").await.len(), 1);
+    assert!(Pacer::new(&dir).check().is_err());
+    let mut next = runner_with(&s2, pacer());
     let error = api_error(next.step(&step(Mode::Read, "team.info", json!({}))).await);
     assert_eq!(error, "rate_limited_until");
-    assert_eq!(calls(&s2, "team.info").await.len(), 2);
+    assert_eq!(calls(&s2, "team.info").await.len(), 1);
+}
+
+/// `run` starts no step once its deadline has passed.
+#[tokio::test]
+async fn run_stops_at_its_deadline() {
+    let s = server().await;
+    Mock::given(path("/api/team.info"))
+        .respond_with(ok(json!({"ok": true})).set_delay(Duration::from_millis(200)))
+        .mount(&s)
+        .await;
+    let mut r = runner(&s).with_run_deadline(Duration::from_millis(100));
+    let steps = vec![step(Mode::Read, "team.info", json!({})); 3];
+    let (out, ok) = r.run(&steps).await;
+    assert!(!ok);
+    assert_eq!(out.len(), 2);
+    assert_eq!(out[0]["ok"], true);
+    assert_eq!(
+        out[1],
+        json!({"ok": false, "error": "run_deadline", "step": 1})
+    );
+    assert_eq!(calls(&s, "team.info").await.len(), 1);
 }
 
 /// Two processes (two pacers on one state directory) share the gap between calls.

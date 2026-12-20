@@ -20,6 +20,8 @@ enum AuthResult {
     Ok,
     Revoked,
     Unreachable,
+    /// Rate limited with a `Retry-After` beyond the client's cap (no retry).
+    Limited,
 }
 
 /// Gated `conversation_history` answers, taken in call order.
@@ -203,6 +205,9 @@ impl SlackSource for Fake {
             }),
             AuthResult::Revoked => Err(slack_api::Error::InvalidAuth),
             AuthResult::Unreachable => Err(http_error().await),
+            AuthResult::Limited => Err(slack_api::Error::RateLimited {
+                retry_after: Duration::from_secs(120),
+            }),
         }
     }
     async fn user_boot(&self) -> slack_api::Result<UserBoot> {
@@ -723,6 +728,23 @@ fn network_error_with_cache_sets_offline() {
     assert!(
         matches!(&v.status, Status::Error(m) if m == "Cannot reach Slack."),
         "{v:?}"
+    );
+}
+
+/// A rate limit the client did not retry (its wait was beyond the cap) is handled like any
+/// other: the cache shows offline, or a plain error when nothing is cached. No crash.
+#[test]
+fn rate_limit_without_retry_sets_offline_or_a_plain_error() {
+    let (core, rx) = start(cached_store(), fake(AuthResult::Limited));
+    let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
+    assert_eq!(v.status, Status::Offline);
+    assert_eq!(row_names(&v, 0), ["general"]);
+
+    let (core, rx) = start(Store::open_in_memory().unwrap(), fake(AuthResult::Limited));
+    let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
+    assert_eq!(
+        v.status,
+        Status::Error("Slack is rate limiting requests. Try again in a minute.".into())
     );
 }
 

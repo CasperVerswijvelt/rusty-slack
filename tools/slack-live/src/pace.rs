@@ -157,10 +157,18 @@ impl Pacer {
         .map_err(|_| local("pace_failed"))?
     }
 
-    /// Records Slack's `Retry-After`: every process refuses calls until it has passed.
-    pub fn limited(&self, retry_after: Duration) {
-        let until = now_ms() + retry_after.as_millis().max(1000) as u64;
-        let _ = self.locked(|s| s.limited_until_ms = s.limited_until_ms.max(until));
+    /// Records Slack's `Retry-After` (at least a second): every process refuses calls until it
+    /// has passed. Returns how long from now that is.
+    pub fn limited(&self, retry_after: Duration) -> Duration {
+        let wait = retry_after.max(Duration::from_secs(1));
+        let until = now_ms() + wait.as_millis() as u64;
+        let until = self
+            .locked(|s| {
+                s.limited_until_ms = s.limited_until_ms.max(until);
+                s.limited_until_ms
+            })
+            .unwrap_or(until);
+        Duration::from_millis(until.saturating_sub(now_ms()) + 1)
     }
 
     /// Calls counted today.

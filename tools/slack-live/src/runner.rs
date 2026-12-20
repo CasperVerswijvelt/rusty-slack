@@ -8,9 +8,14 @@ use crate::redact::Redactor;
 use crate::shape::{error_code, shape};
 use serde_json::{Value, json};
 use slack_api::{Client, Error};
+use std::time::{Duration, Instant};
 
 /// Most steps one `run` takes.
 pub const MAX_STEPS: usize = 50;
+/// Longest `Retry-After` the tool waits out before its one retry; a longer one fails.
+pub const RETRY_WAIT: Duration = Duration::from_secs(10);
+/// `run` starts no step after this, so a run ends within an agent's three minutes.
+pub const RUN_DEADLINE: Duration = Duration::from_secs(150);
 
 /// How a request failed. Neither variant carries a value from the session.
 #[derive(Debug)]
@@ -55,6 +60,7 @@ pub struct Runner {
     replies: Vec<Value>,
     /// Modes of the earlier steps, alongside `replies`.
     modes: Vec<Mode>,
+    run_deadline: Duration,
 }
 
 impl Runner {
@@ -68,6 +74,7 @@ impl Runner {
             self_dm: None,
             replies: Vec::new(),
             modes: Vec::new(),
+            run_deadline: RUN_DEADLINE,
         }
     }
 
@@ -83,22 +90,49 @@ impl Runner {
         self
     }
 
-    /// Every API call goes through here: admitted by the shared pacer, retried once after
-    /// `Retry-After` by the client, and a final rate limit is recorded for every process.
+    /// Every API call goes through here. Each attempt is admitted (paced and counted) by the
+    /// shared pacer. A rate limit is recorded for every process at once; when its
+    /// `Retry-After` is at most [`RETRY_WAIT`], the call waits it out and retries once.
+    /// The client itself never retries (its cap is zero).
     pub async fn api(
         &mut self,
         method: &str,
         pairs: &[(String, String)],
     ) -> Result<Value, Failure> {
-        self.pacer.admit().await?;
         let params: Vec<(&str, &str)> = pairs
             .iter()
             .map(|(k, v)| (k.as_str(), v.as_str()))
             .collect();
-        self.client
-            .raw(method, &params)
-            .await
-            .map_err(|e| self.failure(e))
+        let mut retried = false;
+        loop {
+            self.pacer.admit().await?;
+            match self.client.raw(method, &params).await {
+                Err(Error::RateLimited { retry_after })
+                    if !retried && retry_after <= RETRY_WAIT =>
+                {
+                    // The pacer refuses calls until the recorded time: wait past it.
+                    let wait = self.pacer.limited(retry_after);
+                    if wait > RETRY_WAIT + Duration::from_secs(1) {
+                        // Another process recorded a longer limit.
+                        return Err(api_failure(Error::RateLimited { retry_after: wait }));
+                    }
+                    tokio::time::sleep(wait).await;
+                    retried = true;
+                }
+                r => return r.map_err(|e| self.failure(e)),
+            }
+        }
+    }
+
+    /// Sets the client (the CLI swaps in the team URL `auth.test` gave).
+    pub fn set_client(&mut self, client: Client) {
+        self.client = client;
+    }
+
+    /// Stops `run` before a step once this much time has passed.
+    pub fn with_run_deadline(mut self, d: Duration) -> Self {
+        self.run_deadline = d;
+        self
     }
 
     fn failure(&self, e: Error) -> Failure {
@@ -184,15 +218,21 @@ impl Runner {
         Ok(out)
     }
 
-    /// Runs at most [`MAX_STEPS`] steps in order and stops at the first failure. Each output
-    /// is `{"step": i, ...}`.
+    /// Runs at most [`MAX_STEPS`] steps in order and stops at the first failure, or before a
+    /// step once [`RUN_DEADLINE`] has passed (`"error": "run_deadline"`). Each output is
+    /// `{"step": i, ...}`.
     pub async fn run(&mut self, steps: &[Step]) -> (Vec<Value>, bool) {
         if steps.len() > MAX_STEPS {
             let f = Failure::from(Refusal::new(format!("run takes at most {MAX_STEPS} steps")));
             return (vec![f.to_json()], false);
         }
+        let start = Instant::now();
         let mut out = Vec::new();
         for (i, step) in steps.iter().enumerate() {
+            if start.elapsed() >= self.run_deadline {
+                out.push(json!({"ok": false, "error": "run_deadline", "step": i}));
+                return (out, false);
+            }
             match self.step(step).await {
                 Ok(v) => out.push(json!({"step": i, "ok": true, "reply": v})),
                 Err(f) => {

@@ -95,8 +95,11 @@ impl Client {
         body.insert("enterprise_token".into(), token.into());
         let bytes = serde_json::to_vec(&body)?;
         match self.edge_once(&url, &bytes).await {
-            Err(Error::RateLimited { retry_after }) => {
-                tokio::time::sleep(retry_after.min(self.max_retry_wait)).await;
+            // As `call`: retry only when Slack's wait is within the cap.
+            Err(Error::RateLimited { retry_after })
+                if !self.max_retry_wait.is_zero() && retry_after <= self.max_retry_wait =>
+            {
+                tokio::time::sleep(retry_after).await;
                 self.edge_once(&url, &bytes).await
             }
             other => other,

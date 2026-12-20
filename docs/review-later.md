@@ -588,6 +588,10 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 8 · Bell menu level rows have no description line (Slack shows one under Just mentions) · alt: a two-line menu row in menu.rs · cost: a menu row variant
 - Phase 8 · Bell menu marks the level with a check, not a radio · alt: a radio glyph in menu.rs · cost: a menu row variant
 
+## Phase 9 defaults
+
+- Phase 9 · slack-api retries a rate-limited call once only when Slack's `Retry-After` is within the client's cap (60 s in the app); a longer one fails at once with `RateLimited`, which sync handles as any rate limit (offline with a cache, else a plain error) · alt: retry early after the cap, as before · cost: one guard in `call` and `edge_call`.
+
 ## Phase 8 live check
 
 Agents never touched your workspace, so the web-only shapes phase 8 uses are unprobed (`chat.command`, `client.appCommands`, edge `users/search` and `users/list`, `users.prefs.setNotifications`, `permissions.info`). A wrong shape shows as an error line or an empty list. Report what you see. Use `scripts/run` on your real account, and write only in a test channel or a DM with yourself:

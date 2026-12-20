@@ -86,14 +86,17 @@ reaches the self-DM.
 Every slack-live process shares one state in `~/Library/Application Support/rusty-slack/slack-live/`
 (`pace.lock`, `pace.json`), so parallel agents queue behind each other:
 
-- at most about three calls a second over all processes,
-- a rate limit waits for `Retry-After` and retries once; if Slack still refuses, every process
-  refuses calls until that time has passed (`"error": "rate_limited_until"`),
-- at most 500 calls per UTC day (`"error": "daily_budget_spent"`).
+- at most about three calls a second over all processes, each attempt (retries included) counted
+  against a budget of 500 calls per UTC day (`"error": "daily_budget_spent"`),
+- a rate limit is recorded at once, and every process refuses calls until its `Retry-After` has
+  passed (`"error": "rate_limited_until"`),
+- a `Retry-After` of at most 10 seconds is waited out and the call retried once; a longer one
+  fails at once (`"error": "ratelimited"`, with `retry_after_s`).
 
-Every run ends within an agent's three minutes: a `Retry-After` wait is capped at 10 seconds (a
-longer one fails and is recorded as above), a gateway recording lasts at most 150 seconds with
-its handshake, and `run` takes at most 50 steps (each paced, so plan long runs as several).
+Every run ends within an agent's three minutes: `run` takes at most 50 steps and starts none
+after 150 seconds (`{"ok": false, "error": "run_deadline", "step": i}`), a gateway recording
+lasts at most 150 seconds with its handshake (shorter if the calls before it took long), and
+the whole process stops at 170 seconds (`"error": "backstop_timeout"`).
 
 ## Files are off limits
 

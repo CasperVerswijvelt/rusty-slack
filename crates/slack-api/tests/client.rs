@@ -102,12 +102,33 @@ async fn rate_limited_retries_once_after_retry_after() {
         .await;
 
     let started = Instant::now();
-    let auth = client(&server).auth_test().await.unwrap();
-    let elapsed = started.elapsed();
+    let auth = client(&server)
+        .with_max_retry_wait(Duration::from_secs(2))
+        .auth_test()
+        .await
+        .unwrap();
     assert_eq!(auth.user_id, "U0ALICE");
-    // Waited, but capped at the 100 ms max instead of the 1 s Retry-After.
-    assert!(elapsed >= Duration::from_millis(100), "{elapsed:?}");
-    assert!(elapsed < Duration::from_millis(900), "{elapsed:?}");
+    // The full Retry-After, within the cap.
+    let elapsed = started.elapsed();
+    assert!(elapsed >= Duration::from_secs(1), "{elapsed:?}");
+}
+
+/// A `Retry-After` beyond the cap fails at once: never a retry before Slack's wait is over.
+#[tokio::test]
+async fn rate_limited_beyond_the_cap_fails_without_a_retry() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/auth.test"))
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "1"))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let started = Instant::now();
+    match client(&server).auth_test().await {
+        Err(Error::RateLimited { retry_after }) => assert_eq!(retry_after, Duration::from_secs(1)),
+        other => panic!("expected RateLimited, got {other:?}"),
+    }
+    assert!(started.elapsed() < Duration::from_millis(900));
 }
 
 #[tokio::test]
