@@ -62,17 +62,24 @@ fn checker_publishes_notice_for_newer_release() {
     assert_eq!((n.version.as_str(), n.url.as_str()), ("0.2.0", URL));
 }
 
+/// A checker whose every interval is 40 ms.
+fn every_40ms(current: &str, fetch: Fetch) -> UpdateChecker {
+    let every = Duration::from_millis(40);
+    let timing = Timing {
+        every,
+        poll: every,
+        retry: every,
+    };
+    UpdateChecker::start_timed(current, fetch, timing, Arc::new(std::time::SystemTime::now))
+}
+
 #[test]
 fn checker_rechecks_after_a_day() {
     let slot = Arc::new(Mutex::new(None));
     let calls = Arc::new(AtomicUsize::new(0));
     // The interval stands in for the day: the checker's runtime is its own, so the test's
     // clock cannot be paused for it.
-    let c = UpdateChecker::start_every(
-        "0.1.0",
-        fetch(slot.clone(), calls.clone()),
-        Duration::from_millis(40),
-    );
+    let c = every_40ms("0.1.0", fetch(slot.clone(), calls.clone()));
     assert!(wait_for(|| calls.load(Ordering::SeqCst) >= 1));
     assert!(c.notice().is_none());
     *slot.lock().unwrap() = Some(release("v0.2.0", URL));
@@ -97,11 +104,7 @@ fn checker_drops_non_github_url() {
 fn dismiss_hides_that_version_only() {
     let slot = Arc::new(Mutex::new(Some(release("v0.2.0", URL))));
     let calls = Arc::new(AtomicUsize::new(0));
-    let c = UpdateChecker::start_every(
-        "0.1.0",
-        fetch(slot.clone(), calls.clone()),
-        Duration::from_millis(40),
-    );
+    let c = every_40ms("0.1.0", fetch(slot.clone(), calls.clone()));
     assert!(wait_for(|| c.notice().is_some()));
     c.dismiss("0.2.0");
     assert!(c.notice().is_none());

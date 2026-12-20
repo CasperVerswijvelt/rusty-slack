@@ -169,8 +169,15 @@ fn build(
         .py(COMPOSER_INPUT_PAD_Y)
         .child(auto_grow(field, 1, COMPOSER_MAX_LINES).frame_motion(Motion::size(Motion::MEDIUM)));
 
+    // The thread's reply box sits inside its own landmark, so only this one is a form.
     let boxed = col()
         .key(format!("{pre}composer"))
+        .role(if pane == Pane::Channel {
+            "form"
+        } else {
+            "group"
+        })
+        .label("Message composer")
         .w_full()
         .radius(COMPOSER_RADIUS)
         .border(HAIRLINE, t.composer_border)

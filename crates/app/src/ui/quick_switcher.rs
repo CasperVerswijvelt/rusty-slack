@@ -145,6 +145,8 @@ pub(super) fn modal(s: &State, t: &Theme) -> Option<El> {
         .px(PAD + 4.0)
         .gap(PAD)
         .center_y()
+        // Inside the header: the modal's own edge clips anything outside it.
+        .focus_visible_within_ring(z(1.5), -z(1.5), t.accent_blue)
         .child(icon(&icons::SEARCH, GLYPH - 4.0).color(t.text_tertiary))
         .child(field);
     let list = if rows.is_empty() {

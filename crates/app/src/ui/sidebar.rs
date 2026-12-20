@@ -210,7 +210,13 @@ fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
     } else {
         t.hover_sidebar
     };
-    clickable(line, hover, Some(move |s: &mut State| s.open_view(kind)))
+    let item = clickable(line, hover, Some(move |s: &mut State| s.open_view(kind)));
+    // F6 enters the sidebar on the selected row.
+    if selected {
+        item.landmark_entry()
+    } else {
+        item
+    }
 }
 
 fn count_badge(count: u32, t: &Theme) -> El {
@@ -473,6 +479,10 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
             Motion::fade(Motion::SHORT, std::time::Duration::ZERO),
             Motion::fade(Motion::SHORT, std::time::Duration::ZERO),
         );
+    // F6 enters the sidebar on the selected row.
+    if selected {
+        line = line.landmark_entry();
+    }
     if r.mentions == 0 && r.has_draft {
         // Slack's pencil at the right of the row; a badge takes its place.
         line = line.child(

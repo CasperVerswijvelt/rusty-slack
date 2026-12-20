@@ -30,10 +30,23 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32) -> El {
     let kit = Kit::neutral(dark);
-    let main = new_message::pane(s, t)
-        .or_else(|| search::pane(s, t))
-        .or_else(|| views::pane(s, t))
-        .unwrap_or_else(|| messages::pane(s, t, composer::view(s, t)));
+    let (main, main_label) = if let Some(p) = new_message::pane(s, t) {
+        (p, "New message".to_string())
+    } else if let Some(p) = search::pane(s, t) {
+        (p, "Search results".to_string())
+    } else if let Some(p) = views::pane(s, t) {
+        (p, "Messages".to_string())
+    } else {
+        let title = s.view_state().channel_title.clone();
+        let label = if title.is_empty() {
+            "Messages".to_string()
+        } else {
+            title
+        };
+        (messages::pane(s, t, composer::view(s, t)), label)
+    };
+    // F6 cycles the landmarks in tree order: search, rail, sidebar, messages, composer, thread.
+    let main = main.role("main").label(main_label);
     let split = SplitView::new(main)
         .sidebar(
             &s.sidebar,
@@ -48,6 +61,9 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32) -> El {
         .on_inspector_width_change(|s: &mut State, w| s.thread_width_changed(w))
         .grip_step(theme::THREAD_KEY_STEP, theme::THREAD_KEY_STEP * 4.0)
         .grip_tab_stop(true)
+        // Rune's side panes are `region` landmarks of their own (and own the grip). Naming them
+        // makes them the F6 stops for the sidebar and the thread.
+        .region_labels("Channels and direct messages", "Thread")
         .main_min_width(theme::MAIN_MIN_W)
         .pane_motion(motion::Motion::pane())
         .reduced_motion(motion::Motion::reduced())

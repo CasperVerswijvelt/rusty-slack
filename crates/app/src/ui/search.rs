@@ -236,6 +236,9 @@ pub(super) fn title_field(s: &State, t: &Theme) -> El {
         .on_submit(|s: &mut State, _: &mut Tx| s.run_search());
     row()
         .key(BOX_KEY)
+        .role("search")
+        .label("Search")
+        .focus_visible_within_ring(z(2.0), 0.0, t.accent_blue)
         .w(TITLE_SEARCH_W)
         .h(TITLE_SEARCH_H)
         .radius(TITLE_SEARCH_H / 2.0)

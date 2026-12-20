@@ -347,6 +347,7 @@ fn custom(s: &State, p: &Prefs, t: &Theme) -> El {
         .fill(t.pane_bg)
         .border(if p.error { 2.0 } else { 1.0 }, edge)
         .center_y()
+        .focus_visible_within_ring(z(0.8), 0.0, t.accent_blue)
         .child(field);
     let swatches = row()
         .gap(SWATCH_GAP)

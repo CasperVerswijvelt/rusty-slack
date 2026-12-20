@@ -82,6 +82,8 @@ pub(super) fn view(
     stack = stack.child(add_tile(can_add, t));
     col()
         .key("rail")
+        .role("navigation")
+        .label("Workspaces")
         .w(RAIL_W)
         .h_full()
         .fill(t.frame)

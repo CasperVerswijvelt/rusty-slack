@@ -199,7 +199,7 @@ impl State {
     /// Starts the daily release check. Only the real app calls this, never `launch`.
     pub fn set_update_checker(&mut self, checker: UpdateChecker) {
         // A notice arriving later redraws through the same wake-up as new data.
-        checker.on_change(self.wake());
+        checker.on_change(self.wake_animated());
         self.updates = Some(checker);
     }
 
@@ -309,6 +309,22 @@ impl State {
                     // (loading to ready, offline, error) is a swap: let it fade through,
                     // unless it lands while the window is still appearing.
                     if std::mem::discriminant(&s.view.status) != before && status_fades(tx) {
+                        tx.animated();
+                    }
+                });
+            }
+        }
+    }
+
+    /// [`State::wake`] for a change that is a swap by itself (the update notice appearing): it
+    /// fades through, unless it lands while the window is still appearing.
+    fn wake_animated(&self) -> impl Fn() + Clone + Send + Sync + 'static {
+        let app = self.app.clone();
+        move || {
+            if let Some(app) = &app {
+                app.update(|s, tx| {
+                    s.refresh();
+                    if status_fades(tx) {
                         tx.animated();
                     }
                 });

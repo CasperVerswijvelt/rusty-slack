@@ -117,16 +117,6 @@ impl UpdateChecker {
         }
     }
 
-    #[doc(hidden)]
-    pub fn start_every(current: &str, fetch: Fetch, every: Duration) -> Self {
-        let timing = Timing {
-            every,
-            poll: every,
-            retry: every,
-        };
-        Self::start_timed(current, fetch, timing, Arc::new(SystemTime::now))
-    }
-
     /// Calls `f` whenever a check changed the notice (from the checker's thread), and once now
     /// when there is one already.
     pub fn on_change(&self, f: impl Fn() + Send + Sync + 'static) {

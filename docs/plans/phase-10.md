@@ -75,7 +75,7 @@ Small fixes in code a task already touches are in scope. Unrelated or large find
 - Visible focus rings on every focusable control (Rune `focus_ring` / `focus_visible_within_ring`), no `no_focus_ring` on a control a keyboard user can reach unless an outer ring shows instead.
 - Tab order follows the visual order inside each section; dialogs trap focus (`.modal`, which also returns focus on close); menus and popovers use `return_focus`.
 - Rule test `crates/app/tests/a11y.rs`, headless on demo data via `rt.elements()` (`ElementInfo` role, accessible_name, focusable, focus_visible): `f6_cycles_landmarks_in_order` (F6 reaches each landmark in order and wraps; Shift+F6 goes back), `every_focusable_node_has_a_name` (no unnamed focusable node; starts with an allowlist of currently unnamed node ids that T8 empties), `dialog_traps_and_returns_focus` (open Cmd+K, Tab stays inside, Esc returns focus to where it was).
-- [ ] done
+- [x] done
 
 ### T8a Accessibility: rows. Sonnet. `crates/core`, `crates/app`. After T7
 - VoiceOver names and roles for rail tiles (workspace name, unread state), sidebar rows (channel name plus "unread", "N mentions", "muted", presence for DMs), section headers (`button`, `expanded`), message rows (author, time, text, reactions, "N replies").

@@ -186,6 +186,7 @@ fn keywords_section(p: &Prefs, t: &Theme) -> El {
                 .fill(t.pane_bg)
                 .border(1.0, t.border_strong)
                 .center_y()
+                .focus_visible_within_ring(z(0.8), 0.0, t.accent_blue)
                 .child(field),
         )
 }
