@@ -27,6 +27,8 @@ pub struct ScheduledRow {
     pub author: String,
     pub avatar: Option<MediaKey>,
     pub spans: Vec<Span>,
+    /// What an edit ([`crate::Command::EditScheduled`]) starts with: its blocks, else its text.
+    pub edit_doc: crate::Doc,
     /// Reads after "Scheduled for": "tomorrow at 9:00", "Monday at 9:00", "Dec 24th at 9:00".
     pub when_label: String,
 }
@@ -171,6 +173,11 @@ impl Model {
                     author: author.clone(),
                     avatar: avatar.clone(),
                     spans: parse_mrkdwn(&i.text, &names),
+                    edit_doc: if i.blocks.is_empty() {
+                        crate::Doc::from_mrkdwn(&i.text)
+                    } else {
+                        crate::Doc::from_blocks(&i.blocks)
+                    },
                     when_label: crate::schedule::sentence(crate::schedule::when_label(
                         now, i.post_at, tz,
                     )),

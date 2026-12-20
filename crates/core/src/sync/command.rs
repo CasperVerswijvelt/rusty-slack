@@ -497,6 +497,14 @@ pub enum Command {
         id: String,
         post_at: i64,
     },
+    /// Replaces scheduled message `id` with `doc` at the same time, in the same conversation
+    /// and thread: the new one is scheduled first, the old one deleted after, so a failure never
+    /// loses the message (a failed delete leaves both). An edit starts from
+    /// [`crate::ScheduledRow::edit_doc`]. A blank `doc` does nothing.
+    EditScheduled {
+        id: String,
+        doc: Doc,
+    },
     /// Opens the DM with one user, or the group DM with 2 to 8 (D13), new ones included.
     OpenDm {
         users: Vec<String>,

@@ -396,7 +396,8 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::LoadScheduled
             | Command::DeleteScheduled { .. }
             | Command::SendScheduledNow { .. }
-            | Command::Reschedule { .. } => scheduled::handle(&ctx, cmd),
+            | Command::Reschedule { .. }
+            | Command::EditScheduled { .. } => scheduled::handle(&ctx, cmd),
             Command::AutocompleteSearch { .. } => ac::handle(&ctx, cmd),
             Command::ShowToast { text } => ctx.toast(text, None),
             Command::ForwardMessage { .. }

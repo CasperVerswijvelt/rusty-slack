@@ -1,5 +1,5 @@
 //! Scheduled messages (D21, D23): the list, scheduling, deleting, sending now and
-//! rescheduling. A message is never deleted before its replacement exists, and a composer is
+//! rescheduling and editing (#41). A message is never deleted before its replacement exists, and a composer is
 //! cleared only after Slack accepted the schedule.
 
 use super::serve::{Ctx, SyncError, user_message};
@@ -60,6 +60,9 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             post_at,
         } => {
             tokio::spawn(reschedule(ctx, channel, id, post_at));
+        }
+        Command::EditScheduled { id, doc } => {
+            tokio::spawn(edit(ctx, id, doc));
         }
         _ => {}
     }
@@ -144,14 +147,19 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, quiet: bool)
 
 /// Why Slack refused a schedule, in plain words.
 fn refusal(e: &slack_api::Error) -> &'static str {
+    refusal_or(e, "Could not schedule the message.")
+}
+
+/// As [`refusal`], with `other` for a reason that has no words of its own.
+fn refusal_or(e: &slack_api::Error, other: &'static str) -> &'static str {
     match e {
         slack_api::Error::Slack { code } => match code.as_str() {
             "time_in_past" => "That time has passed.",
             "time_too_far" => "Pick a time within 120 days.",
             "restricted_too_many" => "Too many scheduled messages in this conversation.",
-            _ => "Could not schedule the message.",
+            _ => other,
         },
-        _ => "Could not schedule the message.",
+        _ => other,
     }
 }
 
@@ -374,6 +382,64 @@ async fn reschedule<S: SlackSource + 'static>(
         Err(e) => ctx.write_failed(
             e,
             Some("Rescheduled, but the earlier scheduled message is still there."),
+        ),
+    }
+    begin(&ctx, true);
+}
+
+async fn edit<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String, doc: crate::Doc) {
+    let Some((old, thread)) = find(&ctx, &id) else {
+        return;
+    };
+    if doc.is_empty() {
+        return;
+    }
+    let channel = old.channel.clone();
+    let blocks = {
+        let emoji = ctx.model.lock().unwrap().emoji.clone();
+        doc.to_blocks(&emoji)
+    };
+    // The new one first, at the same time: the old one goes only once it exists.
+    let r = ctx
+        .source
+        .schedule_blocks(&channel, old.post_at, &blocks, thread.as_deref())
+        .await;
+    let new = match r {
+        // Slack may answer blocks without its text: the list shows the mrkdwn until reloaded.
+        Ok(mut new) => {
+            if new.text.is_empty() {
+                new.text = doc.to_mrkdwn();
+            }
+            if new.blocks.is_empty() {
+                new.blocks = blocks;
+            }
+            new
+        }
+        Err(e) => {
+            let why = refusal_or(&e, "Could not edit the scheduled message.");
+            return ctx.write_failed(e, Some(why));
+        }
+    };
+    remember(&ctx, &channel, &new.id, thread.as_deref());
+    {
+        let mut m = ctx.model.lock().unwrap();
+        m.scheduled.scheduled_here(&new.id, now_secs());
+        m.scheduled.add(new);
+        m.views.touch();
+    }
+    match ctx.source.chat_delete_scheduled(&channel, &id).await {
+        Ok(()) => {
+            {
+                let mut m = ctx.model.lock().unwrap();
+                m.scheduled.remove(&id);
+                m.views.touch();
+            }
+            forget(&ctx, &id);
+            ctx.toast("Scheduled message updated", None);
+        }
+        Err(e) => ctx.write_failed(
+            e,
+            Some("Saved, but the earlier version is still scheduled. Delete it to avoid sending both."),
         ),
     }
     begin(&ctx, true);

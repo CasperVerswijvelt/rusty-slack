@@ -377,6 +377,14 @@ impl SlackSource for Fake {
             s.push((channel.into(), blocks.to_vec(), thread_ts.map(Into::into)));
             s.len()
         };
+        self.s
+            .sched_log
+            .lock()
+            .unwrap()
+            .push(format!("blocks {channel}"));
+        if let Some(code) = *self.s.sched_error.lock().unwrap() {
+            return Err(slack_api::Error::Slack { code: code.into() });
+        }
         let item = ScheduledMessage {
             id: format!("Qblocks{n}"),
             channel: channel.into(),
@@ -384,7 +392,12 @@ impl SlackSource for Fake {
             text: String::new(),
             blocks: Vec::new(),
         };
-        self.s.scheduled.lock().unwrap().push(item.clone());
+        // The list has the text the answer lacks.
+        let listed = ScheduledMessage {
+            text: Doc::from_blocks(blocks).to_mrkdwn(),
+            ..item.clone()
+        };
+        self.s.scheduled.lock().unwrap().push(listed);
         Ok(item)
     }
     async fn get_upload_url(&self, _: &str, _: u64) -> slack_api::Result<UploadSlot> {

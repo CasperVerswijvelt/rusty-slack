@@ -50,7 +50,15 @@ impl DemoScheduled {
         }
     }
 
-    pub fn schedule(&self, channel: &str, post_at: i64, text: &str) -> ScheduledMessage {
+    /// Schedules `text`, with the `rich_text` blocks it was written as (none for typed text), so
+    /// an edit starts from them.
+    pub fn schedule(
+        &self,
+        channel: &str,
+        post_at: i64,
+        text: &str,
+        blocks: Vec<slack_api::RichTextBlock>,
+    ) -> ScheduledMessage {
         let mut next = self.next.lock().unwrap();
         *next += 1;
         let item = ScheduledMessage {
@@ -58,7 +66,7 @@ impl DemoScheduled {
             channel: channel.into(),
             post_at,
             text: text.into(),
-            blocks: Vec::new(),
+            blocks,
         };
         self.items.lock().unwrap().push(item.clone());
         item

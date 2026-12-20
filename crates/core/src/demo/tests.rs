@@ -208,6 +208,15 @@ async fn demo_scheduled_messages_in_memory() {
     src.chat_delete_scheduled(GENERAL, &new.id).await.unwrap();
     assert!(src.chat_delete_scheduled(GENERAL, &new.id).await.is_err());
     assert_eq!(src.chat_scheduled_list(None).await.unwrap().0.len(), 2);
+    // A document keeps its blocks, so an edit (#41) starts from them.
+    let doc = crate::Doc::from_mrkdwn("edited *text*");
+    let blocks = doc.to_blocks(&Default::default());
+    let new = src
+        .schedule_blocks(GENERAL, list[0].post_at, &blocks, None)
+        .await
+        .unwrap();
+    assert_eq!(new.blocks, blocks);
+    assert_eq!(new.text, "edited *text*");
 }
 
 /// An uploaded PNG posts as an image preview whose bytes the demo serves back.

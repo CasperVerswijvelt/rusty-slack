@@ -428,7 +428,9 @@ impl SlackSource for DemoSource {
         _: Option<&str>,
     ) -> slack_api::Result<slack_api::ScheduledMessage> {
         let text = crate::Doc::from_blocks(blocks).to_mrkdwn();
-        Ok(self.scheduled.schedule(channel, post_at, &text))
+        Ok(self
+            .scheduled
+            .schedule(channel, post_at, &text, blocks.to_vec()))
     }
 
     async fn delete_message(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
@@ -481,7 +483,7 @@ impl SlackSource for DemoSource {
         text: &str,
         _: Option<&str>,
     ) -> slack_api::Result<slack_api::ScheduledMessage> {
-        Ok(self.scheduled.schedule(channel, post_at, text))
+        Ok(self.scheduled.schedule(channel, post_at, text, Vec::new()))
     }
     async fn chat_scheduled_list(
         &self,
