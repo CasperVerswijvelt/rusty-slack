@@ -74,9 +74,14 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                 Wire::Notification("desktop", level.as_str().into(), target, sync),
             )
         }
-        Command::TempMute { channel, until } => {
+        Command::TempMute { channel, mute } => {
+            let now = crate::saved::now_secs();
+            let until = {
+                let m = ctx.model.lock().unwrap();
+                mute.resolve(now, m.self_tz(ctx.tz()), m.dnd.schedule.as_ref())
+            };
+            let Some(until) = until else { return };
             if until > 0 {
-                let now = crate::saved::now_secs();
                 let text = ctx
                     .model
                     .lock()
@@ -84,7 +89,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                     .temp_mute_toast(&channel, now, until);
                 let undo = Command::TempMute {
                     channel: channel.clone(),
-                    until: 0,
+                    mute: crate::TempMuteFor::At(0),
                 };
                 ctx.toast(text, Some(undo));
             }

@@ -585,6 +585,8 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 8 · T9a A DM's About shows only the person's local time (no View full profile, no Add people row, no topic) and core's `DetailsView.peer` carries its avatar, presence and local time · alt: build the rows when the picker exists (T9b) · cost: two rows.
 - Phase 8 · T9a Edit dialogs reuse `form_modal` (new `hint`, `allow_empty`, `require_change`) stacked on the details; Cmd+Shift+I and the header name replace the old header menu, whose Leave moved into About and Settings · alt: a separate dialog module · cost: a file.
 - Phase 8 · T9a The rename form closes when the title changes and shows core's refusal under the field; the details modal is 580 wide at a fixed height (window less 136, up to 765) with a scrolling body · alt: height from content · cost: a measure pass.
+- Phase 8 · Bell menu level rows have no description line (Slack shows one under Just mentions) · alt: a two-line menu row in menu.rs · cost: a menu row variant
+- Phase 8 · Bell menu marks the level with a check, not a radio · alt: a radio glyph in menu.rs · cost: a menu row variant
 
 ## Phase 7 live check
 

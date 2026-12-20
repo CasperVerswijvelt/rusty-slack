@@ -392,10 +392,10 @@ pub enum Command {
         channel: String,
         muted: bool,
     },
-    /// "Temporarily mute" until `until` (unix seconds); 0 ends it.
+    /// "Temporarily mute"; the end is worked out when this is handled. `At(0)` ends it.
     TempMute {
         channel: String,
-        until: i64,
+        mute: crate::TempMuteFor,
     },
     /// The global level (Preferences > Notifications).
     SetGlobalLevel(crate::Level),
@@ -405,11 +405,11 @@ pub enum Command {
     },
     /// "Mute all sounds from Slack" (D12).
     SetMuteSounds(bool),
-    /// Pauses notifications until `until` (unix seconds; a Pause row's or Custom's time):
-    /// shown at once, `dnd.setSnooze` for the minutes rounded up; a refusal puts it back with a
-    /// toast.
+    /// Pauses notifications (a Pause row, or Custom's time): the end is worked out when this is
+    /// handled, shown at once, `dnd.setSnooze` for the minutes rounded up; a refusal puts it
+    /// back with a toast.
     Snooze {
-        until: i64,
+        pause: crate::PauseFor,
     },
     /// "Resume notifications": ends the snooze as [`Command::Snooze`] starts one.
     EndSnooze,

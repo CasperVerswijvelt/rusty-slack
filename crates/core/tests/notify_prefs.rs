@@ -317,7 +317,7 @@ async fn temp_mute_expires() {
     // Temporarily muting writes the end.
     r.send(Command::TempMute {
         channel: "C2".into(),
-        until,
+        mute: TempMuteFor::At(until),
     });
     r.settle().await;
     assert_eq!(
@@ -567,7 +567,7 @@ async fn temp_mute_toasts_with_undo_and_bell_offers_rows() {
     let until = now() + 3600;
     r.send(Command::TempMute {
         channel: "C2".into(),
-        until,
+        mute: TempMuteFor::At(until),
     });
     let v = r.until(|v| v.toast.is_some()).await;
     let toast = v.toast.clone().unwrap();
@@ -576,7 +576,31 @@ async fn temp_mute_toasts_with_undo_and_bell_offers_rows() {
         toast.undo,
         Some(Command::TempMute {
             channel: "C2".into(),
-            until: 0
+            mute: TempMuteFor::At(0)
         })
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn temp_mute_resolves_end_at_command_time() {
+    let s = Shared::with_boot(&[global("mentions_dms")]);
+    let r = start(s).await;
+    let v = r.open("C2").await;
+    let hour = v.bell.clone().unwrap().temp_options[0].kind;
+    assert_eq!(hour, TempMuteFor::OneHour);
+    // The view stays as published while the clock moves on.
+    slack_core::status::advance_test_clock(40 * 60);
+    let sent = now() + 40 * 60;
+    r.send(Command::TempMute {
+        channel: "C2".into(),
+        mute: hour,
+    });
+    r.settle().await;
+    let w = r.s.writes();
+    let until: i64 = w[0]
+        .split_whitespace()
+        .nth(3)
+        .and_then(|t| t.parse().ok())
+        .unwrap_or_else(|| panic!("{w:?}"));
+    assert!((until - sent - 3600).abs() < 30, "{until} vs {sent}");
 }

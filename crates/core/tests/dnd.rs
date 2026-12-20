@@ -304,7 +304,10 @@ fn pause_options_until_tomorrow_and_next_week() {
             "Custom"
         ]
     );
-    let until: Vec<Option<i64>> = opts.iter().map(|o| o.until).collect();
+    let until: Vec<Option<i64>> = opts
+        .iter()
+        .map(|o| end(o, now, tz, Some(&nightly())))
+        .collect();
     assert_eq!(
         until,
         [
@@ -323,8 +326,9 @@ fn pause_options_until_tomorrow_and_next_week() {
     };
     for schedule in [None, Some(&off)] {
         let opts = pause_options(now, tz, schedule);
-        assert_eq!(opts[3].until, Some(at(tz, 2026, 5, 21, 9, 0)));
-        assert_eq!(opts[4].until, Some(at(tz, 2026, 5, 25, 9, 0)));
+        let end = |i: usize| end(&opts[i], now, tz, schedule);
+        assert_eq!(end(3), Some(at(tz, 2026, 5, 21, 9, 0)));
+        assert_eq!(end(4), Some(at(tz, 2026, 5, 25, 9, 0)));
     }
     // On a Monday, next week is the Monday after; a custom day uses its own end.
     let mut custom = DndSchedule {
@@ -335,13 +339,20 @@ fn pause_options_until_tomorrow_and_next_week() {
     custom.week[1].end = (10, 0);
     let monday = at(tz, 2026, 5, 18, 23, 0);
     let opts = pause_options(monday, tz, Some(&custom));
-    assert_eq!(opts[3].until, Some(at(tz, 2026, 5, 19, 10, 0)));
-    assert_eq!(opts[4].until, Some(at(tz, 2026, 5, 25, 7, 30)));
+    assert_eq!(
+        end(&opts[3], monday, tz, Some(&custom)),
+        Some(at(tz, 2026, 5, 19, 10, 0))
+    );
+    assert_eq!(
+        end(&opts[4], monday, tz, Some(&custom)),
+        Some(at(tz, 2026, 5, 25, 7, 30))
+    );
     // Across the spring clock change the times stay on the wall clock.
     let sat = at(tz, 2026, 3, 28, 20, 0);
     let opts = pause_options(sat, tz, Some(&nightly()));
-    assert_eq!(opts[3].until, Some(at(tz, 2026, 3, 29, 8, 0)));
-    assert_eq!(opts[3].until.unwrap() - sat, 11 * 3600);
+    let e = end(&opts[3], sat, tz, Some(&nightly()));
+    assert_eq!(e, Some(at(tz, 2026, 3, 29, 8, 0)));
+    assert_eq!(e.unwrap() - sat, 11 * 3600);
 }
 
 #[test]
@@ -394,6 +405,11 @@ fn prefs_of(pairs: &[(&str, Value)]) -> serde_json::Map<String, Value> {
     prefs(pairs)
 }
 
+/// A pause row's end at `now`, as core works it out when the row is sent.
+fn end(o: &PauseOption, now: i64, tz: Tz, schedule: Option<&DndSchedule>) -> Option<i64> {
+    o.kind.and_then(|k| k.resolve(now, tz, schedule))
+}
+
 #[test]
 fn snooze_minutes_round_up() {
     assert_eq!(snooze_minutes(1000, 1060), 1);
@@ -407,7 +423,9 @@ fn snooze_minutes_round_up() {
 async fn snooze_rounds_minutes_up() {
     let r = start(Shared::default()).await;
     assert!(!r.core.view().dnd_badge);
-    r.send(Command::Snooze { until: now() + 90 });
+    r.send(Command::Snooze {
+        pause: PauseFor::At(now() + 90),
+    });
     let v = r.until(|v| v.dnd_badge).await;
     assert!(
         v.dnd_menu
@@ -428,7 +446,7 @@ async fn snooze_rounds_minutes_up() {
     // A refusal puts the pause back off with a toast.
     *r.s.write_error.lock().unwrap() = Some("snooze_failed");
     r.send(Command::Snooze {
-        until: now() + 3600,
+        pause: PauseFor::At(now() + 3600),
     });
     r.settle().await;
     let v = r.core.view();
@@ -542,4 +560,17 @@ async fn slash_dnd_goes_through_snooze() {
     r.until(|v| !v.dnd_badge).await;
     r.settle().await;
     assert_eq!(r.s.writes(), ["snooze 30", "end snooze"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn pause_resolves_end_at_command_time() {
+    let r = start(Shared::default()).await;
+    let v = r.core.view();
+    let thirty = v.dnd_menu.options[0].kind.expect("30 minutes row");
+    assert_eq!(thirty, PauseFor::Minutes(30));
+    // The view stays as published while the clock moves on.
+    slack_core::status::advance_test_clock(40 * 60);
+    r.send(Command::Snooze { pause: thirty });
+    r.settle().await;
+    assert_eq!(r.s.writes(), ["snooze 30"]);
 }

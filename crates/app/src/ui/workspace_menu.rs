@@ -98,9 +98,9 @@ impl State {
         let mut items = vec![Item::header("Pause notifications")];
         for (i, o) in v.dnd_menu.options.iter().enumerate() {
             let item = Item::new(format!("pause-{i}"), o.label.clone());
-            items.push(match o.until {
-                Some(until) => item.on(move |s: &mut State, _: &mut Tx| {
-                    s.command(slack_core::Command::Snooze { until })
+            items.push(match o.kind {
+                Some(pause) => item.on(move |s: &mut State, _: &mut Tx| {
+                    s.command(slack_core::Command::Snooze { pause })
                 }),
                 None => item.on(|s: &mut State, _: &mut Tx| s.open_pause_modal()),
             });

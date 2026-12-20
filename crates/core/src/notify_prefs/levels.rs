@@ -106,7 +106,7 @@ impl BellChoice {
         if bell.temp_muted_until_label.is_some() {
             out.push(Command::TempMute {
                 channel: channel.clone(),
-                until: 0,
+                mute: crate::TempMuteFor::At(0),
             });
         }
         out.push(Command::SetChannelLevel { channel, level });

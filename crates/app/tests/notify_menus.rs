@@ -4,18 +4,11 @@
 mod support;
 use rune::Runtime;
 use rusty_slack::ui::State;
-use slack_core::{Command, Level};
+use slack_core::{Command, Level, PauseFor, TempMuteFor};
 use support::{count, demo_runtime_keys, has_key, has_text, wait};
 
 /// `#random`: the demo's mentions level, not muted.
 const RANDOM: &str = "CDEMORND";
-
-fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64
-}
 
 fn ready() -> Runtime<State> {
     let mut rt = demo_runtime_keys();
@@ -83,16 +76,13 @@ fn temporarily_mute_one_hour() {
     rt.click("bell-more");
     assert!(has_key(&rt, "bell-edit-prefs"));
     rt.click("bell-temp-0");
-    let until = rt
-        .state
-        .sent_commands()
-        .iter()
-        .find_map(|c| match c {
-            Command::TempMute { until, .. } => Some(*until),
-            _ => None,
+    assert_eq!(
+        rt.state.sent_commands().last(),
+        Some(&Command::TempMute {
+            channel: RANDOM.into(),
+            mute: TempMuteFor::OneHour
         })
-        .expect("a temporary mute");
-    assert!((until - now() - 3600).abs() < 30, "an hour from now");
+    );
     wait(&mut rt, "the toast", |s| s.view_state().toast.is_some());
     assert!(has_key(&rt, "toast-undo"));
     rt.click("toast-undo");
@@ -100,7 +90,7 @@ fn temporarily_mute_one_hour() {
         rt.state.sent_commands().last(),
         Some(&Command::TempMute {
             channel: RANDOM.into(),
-            until: 0
+            mute: TempMuteFor::At(0)
         })
     );
 }
@@ -109,16 +99,12 @@ fn temporarily_mute_one_hour() {
 fn pause_thirty_minutes_snoozes() {
     let mut rt = ready();
     pause_thirty(&mut rt);
-    let until = rt
-        .state
-        .sent_commands()
-        .iter()
-        .find_map(|c| match c {
-            Command::Snooze { until } => Some(*until),
-            _ => None,
+    assert_eq!(
+        rt.state.sent_commands().last(),
+        Some(&Command::Snooze {
+            pause: PauseFor::Minutes(30)
         })
-        .expect("a snooze");
-    assert!((until - now() - 1800).abs() < 30, "30 minutes from now");
+    );
 }
 
 #[test]
@@ -159,7 +145,7 @@ fn custom_opens_date_modal() {
         .dnd_menu
         .options
         .iter()
-        .position(|o| o.until.is_none())
+        .position(|o| o.kind.is_none())
         .expect("a Custom row");
     rt.click(&format!("pause-{custom}"));
     assert!(has_key(&rt, "schedule-close"), "the date and time modal");

@@ -56,21 +56,24 @@ impl State {
                         }
                     }),
             );
+            if c == BellChoice::MuteAndHide
+                && let Some(label) = &bell.temp_muted_until_label
+            {
+                items.push(Item::new("bell-temp-until", label.clone()));
+            }
         }
         items.push(Item::separator());
         let mut more = vec![Item::header("Temporarily mute…")];
         for (i, o) in bell.temp_options.iter().enumerate() {
-            let (channel, until) = (channel.clone(), o.until);
-            let item = Item::new(format!("bell-temp-{i}"), o.label.clone());
-            more.push(match until {
-                Some(until) => item.on(move |s: &mut State, _: &mut Tx| {
+            let (channel, mute) = (channel.clone(), o.kind);
+            more.push(Item::new(format!("bell-temp-{i}"), o.label.clone()).on(
+                move |s: &mut State, _: &mut Tx| {
                     s.command(Command::TempMute {
                         channel: channel.clone(),
-                        until,
+                        mute,
                     })
-                }),
-                None => item,
-            });
+                },
+            ));
         }
         more.push(Item::separator());
         more.push(

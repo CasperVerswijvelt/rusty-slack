@@ -246,7 +246,9 @@ impl State {
                 ts: ts.clone(),
                 due: Some(post_at),
             },
-            Target::Pause => Command::Snooze { until: post_at },
+            Target::Pause => Command::Snooze {
+                pause: slack_core::PauseFor::At(post_at),
+            },
             Target::Reschedule { channel, id } => Command::Reschedule {
                 channel: channel.clone(),
                 id: id.clone(),

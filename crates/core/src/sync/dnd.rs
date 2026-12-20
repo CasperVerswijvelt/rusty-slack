@@ -14,7 +14,16 @@ const SCHEDULE_REFUSED: &str = "Couldn't change your notification schedule. Try 
 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
     match cmd {
-        Command::Snooze { until } => {
+        Command::Snooze { pause } => {
+            let until = {
+                let m = ctx.model.lock().unwrap();
+                pause.resolve(
+                    crate::saved::now_secs(),
+                    m.self_tz(ctx.tz()),
+                    m.dnd.schedule.as_ref(),
+                )
+            };
+            let Some(until) = until else { return };
             let call = snooze(ctx, until);
             let ctx = ctx.clone();
             tokio::spawn(async move {

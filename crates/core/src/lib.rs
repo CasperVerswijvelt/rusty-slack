@@ -79,8 +79,8 @@ pub use nav::{HISTORY_CAP, History, NavDir, NavTarget, first_unread_ts, next_row
 pub use notify::Notification;
 pub use notify_prefs::{
     BellChoice, ChannelBell, ChannelPrefs, DayMode, DaySchedule, Days, DndMenu, DndSchedule,
-    DndState, Level, NotifyPane, NotifyPrefs, PauseOption, SCHEDULE_DAYS, half_hours,
-    keyword_ranges, parse_keywords, pause_options, snooze_minutes,
+    DndState, Level, NotifyPane, NotifyPrefs, PauseFor, PauseOption, SCHEDULE_DAYS, TempMuteFor,
+    TempMuteOption, half_hours, keyword_ranges, parse_keywords, pause_options, snooze_minutes,
 };
 pub use permalink::permalink;
 pub use pins::{PinsStatus, PinsView};

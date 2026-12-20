@@ -24,13 +24,68 @@ pub struct DndState {
     pub next_window: Option<(i64, i64)>,
 }
 
+/// How long a pause lasts. The end is worked out when the command is handled, so a row of a
+/// view published long ago still pauses from the moment it is clicked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PauseFor {
+    Minutes(u32),
+    UntilTomorrow,
+    UntilNextWeek,
+    /// A time chosen in the date and time modal (unix seconds).
+    At(i64),
+}
+
+/// How long a temporary mute lasts, as [`PauseFor`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TempMuteFor {
+    OneHour,
+    UntilTomorrow,
+    /// An end in unix seconds; 0 ends the mute.
+    At(i64),
+}
+
+impl TempMuteFor {
+    /// The end at `now` (unix seconds).
+    pub fn resolve(self, now: i64, tz: Tz, schedule: Option<&DndSchedule>) -> Option<i64> {
+        match self {
+            Self::OneHour => PauseFor::Minutes(60),
+            Self::UntilTomorrow => PauseFor::UntilTomorrow,
+            Self::At(t) => PauseFor::At(t),
+        }
+        .resolve(now, tz, schedule)
+    }
+}
+
+impl PauseFor {
+    /// The end at `now` (unix seconds); `None` when the day has no time to end on.
+    pub fn resolve(self, now: i64, tz: Tz, schedule: Option<&DndSchedule>) -> Option<i64> {
+        let today = crate::schedule::local(now, tz).date_naive();
+        let resume = |day: Weekday| schedule.and_then(|s| s.resume_on(day)).unwrap_or(MORNING);
+        let on = |date: chrono::NaiveDate| at(date, resume(date.weekday()), tz);
+        match self {
+            Self::Minutes(m) => Some(now + i64::from(m) * 60),
+            Self::UntilTomorrow => on(today + Duration::days(1)),
+            Self::UntilNextWeek => {
+                on(today + Duration::days(7 - i64::from(today.weekday().num_days_from_monday())))
+            }
+            Self::At(t) => Some(t),
+        }
+    }
+}
+
 /// A row of the Pause notifications menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PauseOption {
     pub label: String,
-    /// When the pause ends (unix seconds); `None` for Custom, which opens the date and time
-    /// modal.
-    pub until: Option<i64>,
+    /// What the row pauses for; `None` for Custom, which opens the date and time modal.
+    pub kind: Option<PauseFor>,
+}
+
+/// A row of the bell's "Temporarily mute" list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TempMuteOption {
+    pub label: String,
+    pub kind: TempMuteFor,
 }
 
 /// The profile menu's Notifications entry.
@@ -118,28 +173,24 @@ fn at(date: chrono::NaiveDate, (h, m): (u32, u32), tz: Tz) -> Option<i64> {
 /// (when the schedule lets notifications back that day, else 9:00), Until next week (Monday
 /// at that time; a week on from a Monday), Custom.
 pub fn pause_options(now: i64, tz: Tz, schedule: Option<&DndSchedule>) -> Vec<PauseOption> {
-    let today = crate::schedule::local(now, tz).date_naive();
-    let resume = |day: Weekday| schedule.and_then(|s| s.resume_on(day)).unwrap_or(MORNING);
-    let tomorrow = today + Duration::days(1);
-    let monday = today + Duration::days(7 - i64::from(today.weekday().num_days_from_monday()));
-    let mut out: Vec<PauseOption> = [(30, "30 minutes"), (60, "1 hour"), (120, "2 hours")]
+    let rows = [
+        ("30 minutes", PauseFor::Minutes(30)),
+        ("1 hour", PauseFor::Minutes(60)),
+        ("2 hours", PauseFor::Minutes(120)),
+        ("Until tomorrow", PauseFor::UntilTomorrow),
+        ("Until next week", PauseFor::UntilNextWeek),
+    ];
+    let mut out: Vec<PauseOption> = rows
         .into_iter()
-        .map(|(min, label)| PauseOption {
+        .filter(|(_, k)| k.resolve(now, tz, schedule).is_some())
+        .map(|(label, k)| PauseOption {
             label: label.into(),
-            until: Some(now + min * 60),
+            kind: Some(k),
         })
         .collect();
-    for (label, date) in [("Until tomorrow", tomorrow), ("Until next week", monday)] {
-        if let Some(until) = at(date, resume(date.weekday()), tz) {
-            out.push(PauseOption {
-                label: label.into(),
-                until: Some(until),
-            });
-        }
-    }
     out.push(PauseOption {
         label: "Custom".into(),
-        until: None,
+        kind: None,
     });
     out
 }

@@ -8,7 +8,10 @@ mod levels;
 mod schedule;
 
 pub(crate) use dnd::dnd_active;
-pub use dnd::{DndMenu, DndState, PauseOption, pause_options, snooze_minutes};
+pub use dnd::{
+    DndMenu, DndState, PauseFor, PauseOption, TempMuteFor, TempMuteOption, pause_options,
+    snooze_minutes,
+};
 pub use schedule::{DayMode, DaySchedule, Days, DndSchedule, SCHEDULE_DAYS, half_hours};
 
 pub(crate) use keywords::span_hits;
@@ -198,8 +201,8 @@ pub struct ChannelBell {
     pub muted: bool,
     /// "Muted until 14:30", "Muted until Friday at 09:00"; `None` unless temporarily muted.
     pub temp_muted_until_label: Option<String>,
-    /// The "Temporarily mute" rows: 1 hour and Until tomorrow (the pause rows' times).
-    pub temp_options: Vec<PauseOption>,
+    /// The "Temporarily mute" rows: 1 hour and Until tomorrow.
+    pub temp_options: Vec<TempMuteOption>,
 }
 
 impl ChannelBell {
@@ -274,10 +277,17 @@ impl Model {
             temp_muted_until_label: p
                 .temp_muted_until(channel, now)
                 .map(|t| until_label(t, now, tz)),
-            temp_options: pause_options(now, tz, self.dnd.schedule.as_ref())
-                .into_iter()
-                .filter(|o| o.label == "1 hour" || o.label == "Until tomorrow")
-                .collect(),
+            temp_options: [
+                ("1 hour", TempMuteFor::OneHour),
+                ("Until tomorrow", TempMuteFor::UntilTomorrow),
+            ]
+            .into_iter()
+            .filter(|(_, k)| k.resolve(now, tz, self.dnd.schedule.as_ref()).is_some())
+            .map(|(label, kind)| TempMuteOption {
+                label: label.into(),
+                kind,
+            })
+            .collect(),
         }
     }
 
