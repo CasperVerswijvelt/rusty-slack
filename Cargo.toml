@@ -54,3 +54,9 @@ slack-auth = { path = "crates/auth" }
 # Our own crates stay at opt-level 0 for debuggability and fast rebuilds.
 [profile.dev.package."*"]
 opt-level = 3
+
+# Release builds (`scripts/package`).
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

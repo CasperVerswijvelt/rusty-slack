@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Rusty Slack
+Comment=Unofficial native Slack client
+Exec=rusty-slack
+Icon=rusty-slack
+Terminal=false
+Categories=Network;InstantMessaging;

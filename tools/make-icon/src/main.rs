@@ -1,4 +1,4 @@
-//! Usage: make-icon <icon.svg> <out.iconset | out.png>. Renders the macOS icon sizes (16 to 512, 1x and 2x).
+//! Usage: make-icon <icon.svg> <out.iconset | out.png>. Renders the macOS icon sizes (16 to 512, 1x and 2x), or one 512 px PNG.
 //!
 //! The source squircle fills 92% of the canvas. Apple's grid wants about 80% (824 of 1024) and a
 //! soft drop shadow, so the art is wrapped in a scaled group with a shadow filter. Nothing else changes.
@@ -40,9 +40,9 @@ fn main() {
     };
     let svg = wrap_for_macos(&fs::read_to_string(svg_path).expect("read svg"));
     let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).expect("parse svg");
-    // An `.png` output is one 256 px render, for a quick look.
+    // An `.png` output is one 512 px render (the Linux icon).
     if out.ends_with(".png") {
-        fs::write(out, render(&tree, 256)).expect("write");
+        fs::write(out, render(&tree, 512)).expect("write");
         return;
     }
     fs::create_dir_all(out).expect("mkdir");

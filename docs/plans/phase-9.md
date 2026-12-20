@@ -15,7 +15,7 @@ Defaults go to `docs/review-later.md` under `## Phase 9 defaults`.
 
 ## Status
 
-- CI run 50609964236 on 0a50a9b: macOS green, Linux FAILED (log line ~2025, exit 1), Windows still running at 10:06Z. REST API secondary-limited until about 10:20Z; logs read then. Fix goes first in W (T0).
+- CI run 50609964236 on 0a50a9b: macOS green; Linux and Windows FAILED in check-snap: dark snap "message row, continuation" measured 34.00 against 30.38 (light passes at 30.50). Tests all passed. T2 fixes the cause (first in W after T3a).
 - T1 result: #51 fixed (uncommitted in WC, test `late_set_snooze_after_resume_stays_resumed` in `crates/core/tests/dnd.rs`). #47: no race as described (no await between read and prune, current-thread runtime); real risk is Slack's list lagging after a schedule and pruning the new thread: T1b adds a grace window. #54: `files.completeUploadExternal` has no broadcast; only the web-only `files.share` does: a lasting choice, so #54 waits for Casper (left open).
 
 ## Issue triage
@@ -53,7 +53,7 @@ Wave 1 in parallel: T1 (WC), T4 (W). Then W runs T3a, T3b, T2, T6, T7, T9a, T9b;
   - #43 the r7 rule in `crates/core/src/rows/content.rs:121-132`: an `http://` image URL on a Slack host (`*.slack.com`, `*.slack-edge.com`, `*.slack-files.com`) has its scheme upgraded to `https://`, then r7 applies unchanged (so `files.slack.com` goes direct, other Slack hosts through the proxy). Update the r7 line in `docs/review-later.md` Phase 7. Test `http_slack_image_url_upgrades_to_https`.
   - Acceptance as T1.
 
-- [ ] T3a (W) Packaging, local: plist template, `scripts/run`, release profile, `packaging/linux/rusty-slack.desktop`, Linux PNG, `scripts/package`, local run. Model: sonnet.
+- [x] T3a (W) Packaging, local: plist template, `scripts/run`, release profile, `packaging/linux/rusty-slack.desktop`, Linux PNG, `scripts/package`, local run. Model: sonnet.
 - [ ] T3b (W) Packaging, CI and docs: `release.yml`, `docs/release.md`, decisions line, auto-update issue (one `gh issue create`, rate limit checked first). Model: sonnet.
   Both T3 parts, details:
   - `packaging/macos/Info.plist.in`: the plist now in the `scripts/run` heredoc, with `@VERSION@` placeholders (filled from the workspace `Cargo.toml` version, in `scripts/run` and `scripts/package`), plus `LSMinimumSystemVersion` (11.0) and `NSHumanReadableCopyright`. `scripts/run` uses this template (one source of truth).
