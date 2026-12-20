@@ -158,7 +158,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 row()
                     .key("link-close")
                     .role("button")
-                    .label("Cancel")
+                    .label("Close")
                     .size(THREAD_CLOSE_BUTTON, THREAD_CLOSE_BUTTON)
                     .radius(TOOLBAR_BUTTON_RADIUS)
                     .center()
@@ -180,6 +180,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .then_some(|s: &mut State, _: &mut Tx| s.save_link());
     let footer = row()
         .w_full()
+        .pt(MODAL_FOOTER_PAD_Y)
         .gap(MODAL_BUTTON_GAP)
         .child(spacer())
         .child(modal::button(

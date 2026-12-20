@@ -102,7 +102,7 @@ strip_icon!(CODE, "rs-code", r#"<path d="m9 7-5 5 5 5M15 7l5 5-5 5"/>"#);
 strip_icon!(
     CODE_BLOCK,
     "rs-code-block",
-    r#"<path d="M9 7V4.5h6V7"/><rect x="4.5" y="7" width="15" height="12.5" rx="2"/><path d="m10.5 10.5-2 2.5 2 2.5M13.5 10.5l2 2.5-2 2.5"/>"#
+    r#"<path d="M9 7V4.5h6V7"/><rect x="4.5" y="7" width="15" height="12.5" rx="2"/><path d="m9.5 10.5-2 2.5 2 2.5M12.8 10l-1.6 6M14.5 10.5l2 2.5-2 2.5"/>"#
 );
 strip_icon!(
     PARAGRAPH,

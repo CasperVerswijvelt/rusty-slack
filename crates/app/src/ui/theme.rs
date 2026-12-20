@@ -310,7 +310,7 @@ pub const WORKSPACE_MENU_MIN_W: f32 = z(220.0);
 // Delete confirm ("Delete confirm modal").
 pub const MODAL_W: f32 = z(416.0);
 /// The link dialog ("Link dialog"): as wide as the stacked edit dialogs (derived).
-pub const LINK_DIALOG_W: f32 = z(520.0);
+pub const LINK_DIALOG_W: f32 = 520.0;
 pub const MODAL_RADIUS: f32 = z(6.4);
 pub const MODAL_PAD_X: f32 = z(22.4);
 pub const MODAL_TITLE_TOP: f32 = z(16.0);
