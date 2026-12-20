@@ -217,7 +217,9 @@ fn undecodable_image_keeps_the_placeholder() {
     // Asks for it too. Its bytes may already be in core, so it can decode before the next line
     // (it did on the Windows CI runner).
     rt.state.image_size(&good);
+    // A draw asks again for a key core forgot, and nothing draws the corrupt one: ask each round.
     wait(&mut rt, "decode", |s| {
+        s.image_size(&bad);
         s.images_settled() && s.image_counts().1 == 1
     });
     assert_eq!(rt.state.image_counts().1, 1, "the corrupt key failed");
@@ -228,11 +230,12 @@ fn undecodable_image_keeps_the_placeholder() {
         let n = rt.state.media_requests();
         n.iter().filter(|k| **k == bad).count()
     };
-    assert_eq!(asks(&rt), 1);
+    let asked = asks(&rt);
+    assert!(asked >= 1);
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     assert!(rt.state.image_size(&bad).is_none());
-    assert_eq!(asks(&rt), 1);
+    assert_eq!(asks(&rt), asked);
 }
 
 /// One more draw and wake that touches no avatar: handles drawn before it age by an epoch.

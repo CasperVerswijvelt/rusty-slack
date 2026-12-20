@@ -1121,9 +1121,10 @@ fn mrkdwn_unmatched_backtick_and_angle_linear() {
     }
     // `<` never closes; fences and ticks pair up or stay adjacent, all must stay linear.
     for unit in ["``` a ", "< a ", "`` "] {
-        time(unit, 25_000);
-        let small = time(unit, 25_000).max(std::time::Duration::from_micros(50));
-        let big = time(unit, 100_000);
+        // Best of five: a loaded runner only ever slows a run down, never speeds it up.
+        let best = |chars| (0..5).map(|_| time(unit, chars)).min().unwrap();
+        let small = best(25_000).max(std::time::Duration::from_micros(50));
+        let big = best(100_000);
         assert!(big <= small * 8, "{unit:?}: {big:?} vs {small:?}");
     }
 }
