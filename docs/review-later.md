@@ -588,6 +588,19 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 8 · Bell menu level rows have no description line (Slack shows one under Just mentions) · alt: a two-line menu row in menu.rs · cost: a menu row variant
 - Phase 8 · Bell menu marks the level with a check, not a radio · alt: a radio glyph in menu.rs · cost: a menu row variant
 
+## Phase 8 live check
+
+Agents never touched your workspace, so the web-only shapes phase 8 uses are unprobed (`chat.command`, `client.appCommands`, edge `users/search` and `users/list`, `users.prefs.setNotifications`, `permissions.info`). A wrong shape shows as an error line or an empty list. Report what you see. Use `scripts/run` on your real account, and write only in a test channel or a DM with yourself:
+
+1. Rich text: type bold, italic, underline, strike, inline code, a link, a bulleted and a numbered list, a quote and a code block (toolbar and Cmd+B, I, U). Send. Open the same message in Slack's own client: it looks the same. Edit it in Rusty Slack and check again.
+2. Popovers: type @ and a few letters, # and a few letters, : and a few letters. Each opens a list. Arrow keys move, Enter or Tab accepts, Esc closes. @ finds people outside your recent DMs (edge search) and user groups. The accepted mention or channel shows as a pill and posts as a real mention.
+3. Slash commands: /me, /shrug, /status, /dnd 30 minutes and /dnd off work. /remind me to test in 2 minutes files a reminder and Slack's reply shows in the channel (it is local only and gone after a restart). A workspace command from your own workspace runs and shows its reply.
+4. Details: click the channel name. About shows topic, description, managers and created date, and the edits (name, topic, description) save and show in Slack's other clients. Members lists people, with add and remove where you may. Integrations lists the apps. Settings opens notifications and leave.
+5. Bell levels: in the header bell pick All messages, Just mentions and Muted for the test channel. Slack on your phone shows the same level for that channel, and changing it on the phone shows here.
+6. Pause notifications: pause for 30 minutes from the bell menu. The zzz badge shows, and Slack on the phone shows Notifications paused. Resume clears both. Set a notification schedule in Preferences, Notifications: the phone shows it too.
+7. Keyword highlight: add a keyword in Preferences, Notifications. A message containing it is highlighted in the list.
+8. While paused, a message from someone else (or you from the phone in another channel) raises no system notification here. After Resume it does.
+
 ## Phase 7 live check
 
 Agents never touched your workspace, so the web-only shapes phase 7 uses are unprobed (`files.getUploadURLExternal`, `chat.unfurl` hiding through `chat.deleteAttachment`, `users.profile.set`, `pins.*`, `bookmarks.*`, `chat.shareMessage`, `users.prefs.get`, `chat.scheduleMessage`, `chat.scheduledMessages.list`, `saved.add`). A wrong shape shows as an error line or toast on a write, or an empty view. Report what you see. Use `scripts/run` on your real account, and write only in a test channel or a DM with yourself:

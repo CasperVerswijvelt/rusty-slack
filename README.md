@@ -34,6 +34,9 @@ Demo data, no real account.
 - **Pins and bookmarks:** pin and unpin, the pinned list, the channel bookmarks bar
 - **Sharing:** forward, copy link, quick reactions
 - **Later:** scheduled messages with a Scheduled list, Remind me
+- **Composing:** a rich text composer with a formatting toolbar (bold, italic, underline, strike, code, links, lists, quotes, code blocks), autocomplete for @ people and groups, # channels and : emoji, slash commands (built-ins, and any workspace command through Slack)
+- **Conversation details:** About, Members, Integrations and Settings tabs, with edits for name, topic, description and members
+- **Notifications:** global and per-channel levels from a bell in the channel header, keywords highlighted, Pause notifications, a notification schedule, all synced with Slack's other clients
 - **Speed:** a local cache for an instant start
 - **Platforms:** macOS. Windows and Linux builds exist but are only built in CI, not yet run by hand.
 
@@ -52,7 +55,7 @@ Measured on one Mac. Sizes come from `du -sh` and a release build. Slack's memor
 
 ## Status
 
-An early MVP, macOS first. Phases 0 to 7 are done. It signs in with Slack's web client session, which is unofficial, can break, and may trigger security alerts in your workspace. The token stays in the macOS Keychain. Not affiliated with Slack.
+An early MVP, macOS first. Phases 0 to 8 are done. It signs in with Slack's web client session, which is unofficial, can break, and may trigger security alerts in your workspace. The token stays in the macOS Keychain. Not affiliated with Slack.
 
 ## Build and run
 
