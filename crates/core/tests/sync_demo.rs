@@ -1,0 +1,325 @@
+//! Demo workspaces and the demo loop.
+
+mod sync_support;
+
+use slack_core::*;
+use std::collections::HashSet;
+use std::sync::Mutex;
+use std::sync::mpsc::channel;
+use sync_support::*;
+
+#[derive(Default)]
+struct Kinds {
+    bold: bool,
+    italic: bool,
+    strike: bool,
+    code: bool,
+    code_block: bool,
+    link_label: bool,
+    link_bare: bool,
+    user_known: bool,
+    user_unknown: bool,
+    channel: bool,
+    emoji: bool,
+    emoji_alias: bool,
+    emoji_unknown: bool,
+    entity: bool,
+}
+
+#[test]
+fn second_demo_workspace_has_own_team_and_data() {
+    let (main, _) = demo_core(DemoWorkspace::Main);
+    let (second, _) = demo_core(DemoWorkspace::Second);
+    let (m, v) = (main.view(), second.view());
+    assert_eq!(v.status, Status::Ready);
+    assert_eq!(v.team_id, "TDEMO2");
+    assert_eq!(v.workspace_name, "Northwind Labs");
+    assert_ne!(v.team_id, m.team_id);
+    assert_ne!(v.workspace_name, m.workspace_name);
+    assert!(row_ids(&v).is_disjoint(&row_ids(&m)));
+    assert_eq!(v.channel_title, "#general");
+    // Your own messages carry the second workspace's self user, not the main one's.
+    let names: HashSet<&str> = v.messages.iter().map(|r| r.author.as_str()).collect();
+    assert!(names.contains("Sam Rivera"), "{names:?}");
+    assert!(!names.contains("You"), "{names:?}");
+    assert!(v.last_own_ts.is_some());
+    assert_eq!(
+        v.rail_badge(),
+        RailBadge {
+            unread: true,
+            mentions: 1
+        }
+    );
+    assert_eq!(v.workspace_icon, Some(MediaKey("demo:team-TDEMO2".into())));
+    assert_eq!(m.workspace_icon, Some(MediaKey("demo:team-TDEMO".into())));
+}
+
+#[test]
+fn demo_workspaces_returns_main_then_second() {
+    let cores = Core::demo_workspaces(false, chrono_tz::UTC, None, || {});
+    let teams: Vec<String> = cores.iter().map(|c| c.view().team_id.clone()).collect();
+    assert_eq!(teams, ["TDEMO", "TDEMO2"]);
+    assert_eq!(cores[0].view().channel_title, "#firehose");
+}
+
+#[test]
+fn demo_start_is_complete_and_selects_firehose() {
+    let (tx, rx) = channel();
+    let tx = Mutex::new(tx);
+    let core = Core::start(
+        std::env::temp_dir(),
+        Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        },
+        chrono_tz::Europe::Brussels,
+        None,
+        move || {
+            let _ = tx.lock().unwrap().send(());
+        },
+    );
+    let v = core.view();
+    assert_eq!(v.status, Status::Ready);
+    assert_eq!(v.channel_title, "#firehose");
+    assert_eq!(v.messages.len(), 10_000);
+    // The demo's sections are in the first view, not swapped in by the first sync.
+    let layout: Vec<_> = v.sections.iter().map(|s| s.rows.len()).collect();
+    // Channels: announcements, help-desk, releases and, from phase 7, #links. DMs: two more with
+    // people who have a profile (T7b), last by recency.
+    assert_eq!(layout, [3, 3, 4, 4], "Starred, Projects, Channels, DMs");
+    let rows: Vec<_> = v.sections.iter().flat_map(|s| &s.rows).collect();
+    let firehose = rows.iter().find(|r| r.name == "firehose").unwrap();
+    assert_eq!(v.selected.as_deref(), Some(firehose.id.as_str()));
+    let drafted: Vec<_> = rows.iter().filter(|r| r.has_draft).collect();
+    assert_eq!(drafted.len(), 1, "one demo channel starts with a draft");
+    assert_eq!(drafted[0].name, "general");
+
+    let mut k = Kinds::default();
+    for row in &v.messages {
+        for s in &row.spans {
+            match s {
+                Span::Text { text, style } => {
+                    k.bold |= style.bold;
+                    k.italic |= style.italic;
+                    k.strike |= style.strike;
+                    k.code |= style.code;
+                    k.emoji_unknown |= text.contains(":not_a_real_emoji:");
+                    k.entity |= text.contains('&') || text.contains('<');
+                }
+                Span::CodeBlock(_) => k.code_block = true,
+                Span::Link { url, text } => {
+                    k.link_label |= url != text;
+                    k.link_bare |= url == text;
+                }
+                Span::UserMention { id, name, .. } => {
+                    k.user_known |= id != name;
+                    k.user_unknown |= id == name;
+                }
+                Span::ChannelMention { id, name } => k.channel |= id != name,
+                Span::Broadcast { .. } => {}
+                Span::Emoji(e) => {
+                    k.emoji |= e.unicode.is_some();
+                    k.emoji_alias |= e.name == "thumbsup" && e.unicode.is_some();
+                }
+            }
+        }
+    }
+    let k = [
+        k.bold,
+        k.italic,
+        k.strike,
+        k.code,
+        k.code_block,
+        k.link_label,
+        k.link_bare,
+        k.user_known,
+        k.user_unknown,
+        k.channel,
+        k.emoji,
+        k.emoji_alias,
+        k.emoji_unknown,
+        k.entity,
+    ];
+    assert_eq!(k, [true; 14]);
+    let days = v
+        .messages
+        .iter()
+        .filter(|r| r.day_separator.is_some())
+        .count();
+    assert!(days >= 3, "{days} days");
+    assert!(v.messages.iter().any(|r| !r.show_header));
+    let authors: std::collections::HashSet<_> = v.messages.iter().map(|r| &r.author).collect();
+    assert!(authors.len() >= 4);
+
+    let general = rows
+        .iter()
+        .find(|r| r.name == "general")
+        .unwrap()
+        .id
+        .clone();
+    core.send(Command::OpenChannel(general.clone()));
+    let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some(&general));
+    assert_eq!(v.channel_title, "#general");
+    assert!(!v.messages.is_empty() && v.messages.len() < 10_000);
+}
+
+#[test]
+fn demo_runs_through_the_normal_loop() {
+    let (core, rx) = start_demo();
+    let general = demo_id(&core.view(), "general");
+    core.send(Command::OpenChannel(general.clone()));
+    let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some(&general));
+    let first = v.messages.len();
+    assert!(v.has_older, "older pages in #general");
+    // Older pages come from the demo source until the start of the history.
+    let mut pages = 0;
+    let mut v = v;
+    while v.has_older {
+        let n = v.messages.len();
+        core.send(Command::LoadOlder);
+        v = wait_for(&core, &rx, |v| v.messages.len() > n || !v.has_older);
+        pages += 1;
+        assert!(pages < 10, "paging never ends");
+    }
+    assert!(pages >= 2, "{pages} older pages");
+    assert!(v.messages.len() > first);
+    // A refresh syncs against the demo source and stays ready.
+    core.send(Command::Refresh);
+    core.send(Command::OpenChannel(general.clone()));
+    let v = wait_for(&core, &rx, |v| v.status == Status::Ready);
+    assert_eq!(v.workspace_name, "Demo workspace");
+}
+
+#[test]
+fn demo_design_channel_has_images() {
+    let (core, rx) = start_demo();
+    let v = core.view();
+    // Every DM row shows its person's avatar. Any section: the sync may have loaded Slack's.
+    let dms: Vec<_> = v
+        .sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .filter(|r| r.kind == ChannelKind::Im)
+        .collect();
+    assert!(!dms.is_empty());
+    for r in dms {
+        let key = r.avatar.as_ref().expect("dm avatar");
+        assert!(key.0.starts_with("demo:avatar-"), "{key:?}");
+    }
+    let design = demo_id(&v, "design");
+    core.send(Command::OpenChannel(design.clone()));
+    let v = wait_for(&core, &rx, |v| {
+        v.selected.as_deref() == Some(&design) && !v.messages.is_empty()
+    });
+    assert!(v.messages.iter().all(|r| {
+        r.avatar
+            .as_ref()
+            .is_some_and(|k| k.0.starts_with("demo:avatar-"))
+    }));
+    let images: Vec<_> = v
+        .messages
+        .iter()
+        .flat_map(|r| &r.files)
+        .filter_map(|f| f.preview.as_ref())
+        .collect();
+    let cards = v
+        .messages
+        .iter()
+        .flat_map(|r| &r.files)
+        .filter(|f| f.preview.is_none())
+        .count();
+    let n = v.messages.len();
+    assert!(images.len() >= n / 3 - 1, "{} images in {n}", images.len());
+    assert!(cards >= n / 10 - 1, "{cards} cards in {n}");
+    let mut kinds: Vec<&str> = images.iter().map(|p| p.key.0.as_str()).collect();
+    kinds.sort();
+    kinds.dedup();
+    assert_eq!(
+        kinds,
+        [
+            "demo:image-landscape",
+            "demo:image-portrait",
+            "demo:image-square",
+            "demo:image-wide"
+        ]
+    );
+    for p in images {
+        assert!(p.display_w <= 288 && p.display_h <= 288 && p.display_w.max(p.display_h) == 288);
+    }
+}
+
+#[test]
+fn demo_thread_has_replies() {
+    let (core, rx) = start_demo();
+    let general = demo_id(&core.view(), "general");
+    core.send(Command::OpenChannel(general.clone()));
+    let v = wait_for(&core, &rx, |v| {
+        v.selected.as_deref() == Some(&general) && !v.messages.is_empty()
+    });
+    assert!(
+        v.messages.iter().any(|r| r.broadcast),
+        "a broadcast reply in #general"
+    );
+    let parents: Vec<_> = v
+        .messages
+        .iter()
+        .filter(|r| r.reply_count > 0)
+        .map(|r| (r.ts.clone(), r.reply_count))
+        .collect();
+    assert!(!parents.is_empty());
+    let mut own = false;
+    let mut broadcast = false;
+    for (ts, count) in parents {
+        core.send(Command::OpenThread {
+            channel: general.clone(),
+            ts: ts.clone(),
+        });
+        let v = wait_for(&core, &rx, |v| {
+            v.thread.as_ref().is_some_and(|t| t.root_ts == ts)
+        });
+        let t = v.thread.as_ref().unwrap();
+        assert_eq!(t.rows.len(), count as usize + 1, "parent and its replies");
+        assert_eq!(t.broadcast_target.as_deref(), Some("#general"));
+        own |= t.rows.iter().skip(1).any(|r| r.is_own);
+        broadcast |= t.rows.iter().any(|r| r.broadcast);
+    }
+    assert!(own, "some replies are yours");
+    assert!(broadcast, "one reply was also sent to the channel");
+}
+
+#[test]
+fn demo_shows_divider_and_reactions() {
+    let (core, rx) = start_demo();
+    let v = core.view();
+    assert!(
+        v.messages.iter().any(|r| r.new_divider),
+        "#firehose is unread"
+    );
+    let tail = &v.messages[v.messages.len() - 40..];
+    assert!(
+        tail.iter().all(|r| r.reactions.is_empty()),
+        "first screen as before"
+    );
+    let random = demo_id(&v, "random");
+    core.send(Command::OpenChannel(random.clone()));
+    let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some(&random));
+    assert!(
+        v.messages.iter().any(|r| r.new_divider),
+        "#random is unread"
+    );
+
+    let general = demo_id(&v, "general");
+    core.send(Command::OpenChannel(general.clone()));
+    let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some(&general));
+    let reactions: Vec<_> = v.messages.iter().flat_map(|r| &r.reactions).collect();
+    assert!(
+        reactions
+            .iter()
+            .any(|r| r.emoji.name == "+1" && r.mine && r.emoji.unicode.is_some())
+    );
+    assert!(reactions.iter().any(|r| !r.mine));
+    assert!(
+        reactions.iter().any(|r| r.emoji.unicode.is_none()),
+        "a custom emoji, drawn as text"
+    );
+}

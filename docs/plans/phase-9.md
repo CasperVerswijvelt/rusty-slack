@@ -16,6 +16,8 @@ Defaults go to `docs/review-later.md` under `## Phase 9 defaults`.
 ## Status
 
 - CI run 50609964236 on 0a50a9b: macOS green; Linux and Windows FAILED in check-snap: dark snap "message row, continuation" measured 34.00 against 30.38 (light passes at 30.50). Tests all passed. T2 fixes the cause (first in W after T3a).
+- CI run 50616408505 on phase-9 e72234f (after T2): green on macOS, Linux and Windows. Snaps kept as artifacts `snaps-<os>` (3 days).
+- #54 waits for Casper (web-only `files.share`). #59 filed for auto-update.
 - T1 result: #51 fixed (uncommitted in WC, test `late_set_snooze_after_resume_stays_resumed` in `crates/core/tests/dnd.rs`). #47: no race as described (no await between read and prune, current-thread runtime); real risk is Slack's list lagging after a schedule and pruning the new thread: T1b adds a grace window. #54: `files.completeUploadExternal` has no broadcast; only the web-only `files.share` does: a lasting choice, so #54 waits for Casper (left open).
 
 ## Issue triage
@@ -98,7 +100,7 @@ Wave 1 in parallel: T1 (WC), T4 (W). Then W runs T3a, T3b, T2, T6, T7, T9a, T9b;
 
 - [ ] M1 (W) Merge `p9-core` into `phase-9` (no fast-forward needed; resolve conflicts, fast gate). Model: sonnet.
 
-- [ ] T10a (W, after M1) #58 split `crates/core/tests/sync.rs` (4877 lines) into topic files under 800 lines, shared helpers in a `common` module. No test changed or lost (count before and after). Model: sonnet.
+- [x] T10a (W, after M1) #58 split `crates/core/tests/sync.rs` (4877 lines) into topic files under 800 lines, shared helpers in a `common` module. No test changed or lost (count before and after). Model: sonnet.
 - [ ] T10b (W) #58 split `crates/core/tests/realtime.rs` and `crates/app/tests/scenes.rs` the same way; add a rule test failing on a test file over 800 lines with an explicit allowlist of the other eight (`core.rs`, `views.rs`, `read_state.rs`, `section_writes.rs`, `activity.rs`, `uploads.rs`, `later.rs`, `content.rs`), file one issue for those, close #58. Model: sonnet.
 
 - [ ] Review (my-review over `main..phase-9`), fix waves.
