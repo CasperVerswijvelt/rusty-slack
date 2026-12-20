@@ -342,7 +342,7 @@ impl Store {
         Ok(())
     }
 
-    /// The thread scheduled message `id` replies in.
+    /// The thread scheduled message `id` replies in, `""` for top level; `None` when unknown.
     pub fn scheduled_thread(&self, id: &str) -> Result<Option<String>> {
         Ok(self
             .conn

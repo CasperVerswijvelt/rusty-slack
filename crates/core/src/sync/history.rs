@@ -11,6 +11,7 @@ use slack_store::{MessageRecord, Store};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 pub(super) async fn open_channel<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String) {
     let cached = (|| -> Result<(), SyncError> {
@@ -65,6 +66,22 @@ pub(crate) fn open_latest<S>(
 /// Returns true when the fetch worked but the last full sync did not: the caller should sync
 /// again.
 pub(crate) async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: String) -> bool {
+    fetch_history_run(ctx, id, false).await.unwrap_or(false)
+}
+
+/// [`fetch_history`] for catch-up: a rate limit is not reported but returns its `Retry-After`.
+pub(crate) async fn fetch_history_or_limit<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    id: String,
+) -> Result<bool, Duration> {
+    fetch_history_run(ctx, id, true).await
+}
+
+async fn fetch_history_run<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    id: String,
+    quiet_limit: bool,
+) -> Result<bool, Duration> {
     let (fetch, req, jumped) = {
         let mut m = ctx.model.lock().unwrap();
         let jumped = m.jumped(&id);
@@ -132,12 +149,15 @@ pub(crate) async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: St
     match r {
         Ok(resync) => {
             ctx.publish();
-            resync
+            Ok(resync)
         }
-        Err(e) => {
-            ctx.fail(e);
-            false
-        }
+        Err(e) => match e.retry_after().filter(|_| quiet_limit) {
+            Some(wait) => Err(wait),
+            None => {
+                ctx.fail(e);
+                Ok(false)
+            }
+        },
     }
 }
 

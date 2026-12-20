@@ -9,6 +9,7 @@ use crate::view::{ChannelKind, title};
 use crate::view_sidebar::channel_row;
 use crate::views::ViewStatus;
 use slack_api::ScheduledMessage;
+use std::collections::HashSet;
 
 /// How long a locally scheduled id keeps its stored thread while Slack's list lags behind it.
 pub(crate) const THREAD_GRACE_SECS: i64 = 120;
@@ -31,6 +32,9 @@ pub struct ScheduledRow {
     pub edit_doc: crate::Doc,
     /// Reads after "Scheduled for": "tomorrow at 9:00", "Monday at 9:00", "Dec 24th at 9:00".
     pub when_label: String,
+    /// Where it goes is known: edit, reschedule and send now work. False for one scheduled
+    /// elsewhere or whose cache row was dropped (D9).
+    pub editable: bool,
 }
 
 /// The Scheduled view: every scheduled message, soonest first.
@@ -88,6 +92,8 @@ pub(crate) struct Scheduled {
     /// [`THREAD_GRACE_SECS`] even when the list lacks them.
     pub recent: Vec<(String, i64)>,
     pub edit: Option<EditStatus>,
+    /// Ids whose destination (thread or top level) the cache holds.
+    pub known: HashSet<String>,
 }
 
 impl Scheduled {
@@ -213,6 +219,7 @@ impl Model {
                     when_label: crate::schedule::sentence(crate::schedule::when_label(
                         now, i.post_at, tz,
                     )),
+                    editable: self.scheduled.known.contains(&i.id),
                 }
             })
             .collect();

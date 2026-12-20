@@ -23,6 +23,10 @@ pub struct Fake {
     pub counts: Arc<Mutex<Counts>>,
     /// The next `counts` calls are rate limited for these waits, one each.
     pub counts_limits: Arc<Mutex<Vec<Duration>>>,
+    /// The same for `user_boot`, `conversation_history` and `replies`.
+    pub boot_limits: Arc<Mutex<Vec<Duration>>>,
+    pub history_limits: Arc<Mutex<Vec<Duration>>>,
+    pub replies_limits: Arc<Mutex<Vec<Duration>>>,
     /// Latest pages by channel.
     pub history: Arc<Mutex<HashMap<String, HistoryPage>>>,
     /// `history_range` answers by (channel, latest).
@@ -75,6 +79,17 @@ impl Fake {
     }
 }
 
+/// The next queued rate limit, if any.
+fn limited(limits: &Mutex<Vec<Duration>>) -> slack_api::Result<()> {
+    let mut limits = limits.lock().unwrap();
+    if limits.is_empty() {
+        return Ok(());
+    }
+    Err(slack_api::Error::RateLimited {
+        retry_after: limits.remove(0),
+    })
+}
+
 pub fn empty_page() -> HistoryPage {
     HistoryPage {
         messages: vec![],
@@ -94,17 +109,15 @@ impl SlackSource for Fake {
         })
     }
     async fn user_boot(&self) -> slack_api::Result<UserBoot> {
+        self.call("boot".into());
+        limited(&self.boot_limits)?;
         let boot = self.boot.lock().unwrap().clone();
         pass(&self.boot_gate).await;
         Ok(boot)
     }
     async fn counts(&self) -> slack_api::Result<Counts> {
         self.call("counts".into());
-        let mut limits = self.counts_limits.lock().unwrap();
-        if !limits.is_empty() {
-            let retry_after = limits.remove(0);
-            return Err(slack_api::Error::RateLimited { retry_after });
-        }
+        limited(&self.counts_limits)?;
         Ok(self.counts.lock().unwrap().clone())
     }
     async fn conversation_history(
@@ -114,6 +127,7 @@ impl SlackSource for Fake {
         _cursor: Option<&str>,
     ) -> slack_api::Result<HistoryPage> {
         self.call(format!("history {channel}"));
+        limited(&self.history_limits)?;
         pass(&self.history_gate).await;
         let h = self.history.lock().unwrap();
         Ok(h.get(channel).cloned().unwrap_or_else(empty_page))
@@ -141,6 +155,7 @@ impl SlackSource for Fake {
         _cursor: Option<&str>,
     ) -> slack_api::Result<HistoryPage> {
         self.call(format!("replies {channel} {ts}"));
+        limited(&self.replies_limits)?;
         pass(&self.replies_gate).await;
         let t = self.threads.lock().unwrap();
         Ok(t.get(ts).cloned().unwrap_or_else(empty_page))
@@ -361,6 +376,9 @@ pub fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
             read("G1"),
         ]))),
         counts_limits: Arc::default(),
+        boot_limits: Arc::default(),
+        history_limits: Arc::default(),
+        replies_limits: Arc::default(),
         history: Arc::new(Mutex::new(history)),
         older: HashMap::new(),
         threads: Arc::default(),
@@ -525,4 +543,19 @@ pub async fn reconnect(r: &Run) {
         retry_in: Duration::from_secs(1),
     });
     r.gateway(GatewayEvent::Connected);
+}
+
+/// One `replies` page: the parent `root` and `replies` (ts, text) from U2.
+pub fn thread_page(root: (&str, &str), replies: &[(&str, &str)]) -> HistoryPage {
+    let mut parent = msg(root.0, "U1", root.1);
+    parent.thread_ts = Some(root.0.into());
+    parent.reply_count = replies.len() as u32;
+    parent.latest_reply = replies.last().map(|r| r.0.into());
+    HistoryPage {
+        messages: std::iter::once(parent)
+            .chain(replies.iter().map(|(ts, t)| reply(ts, root.0, "U2", t)))
+            .collect(),
+        has_more: false,
+        next_cursor: None,
+    }
 }

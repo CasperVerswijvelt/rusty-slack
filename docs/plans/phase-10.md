@@ -122,6 +122,7 @@ Small fixes in code a task already touches are in scope. Unrelated or large find
 - D6 #64: rate-limited catch-up stays connected and retries once after Retry-After.
 - D7 #26 not built: it needs a live probe first; labelled `needs-live-slack`.
 - D8 Increase Contrast raises borders, secondary text and focus rings only (WCAG 4.5:1 text, 3:1 borders).
+- D9 Scheduled messages whose thread is unknown show Edit, Reschedule and Send now disabled, with the refusal toast as a backstop.
 
 ## Open questions
 None blocking.
@@ -132,3 +133,5 @@ None blocking.
 - T2 review round 1: A- (0bb7749), 4 minors; fix wave e8c9faa; cross-process forward clock step left: processes share no monotonic clock.
 - T1 review round 1: A, no findings (055d429, c3d0572, 4953834).
 - T5 review round 1: D (134aae0), blocker: app gates dropped broadcast with files; fixed with the minor (orphan files) and the demo follow-up.
+- T4 review round 1: D (80e6223), blocker: only counts() was covered in catch-up; fixed with both minors. Default: unknown-thread scheduled rows render Edit, Reschedule and Send now disabled (project rule), toast kept as backstop.
+- T6 review round 1: A (8f486b6), 2 minors go to T7.

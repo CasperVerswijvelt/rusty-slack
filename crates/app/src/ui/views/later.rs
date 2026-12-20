@@ -175,7 +175,7 @@ fn item(s: &State, i: &SavedItem, t: &Theme) -> El {
             "Complete",
             &icons::CHECK,
             t,
-            {
+            Some({
                 let (c, ts) = (i.channel.clone(), i.ts.clone());
                 move |s: &mut State| {
                     s.command(Command::CompleteSaved {
@@ -183,14 +183,14 @@ fn item(s: &State, i: &SavedItem, t: &Theme) -> El {
                         ts: ts.clone(),
                     })
                 }
-            },
+            }),
         ))
         .child(hover_action(
             format!("later-remind-{id}"),
             "Remind me",
             &icons::CLOCK,
             t,
-            {
+            Some({
                 let (c, ts, due) = (i.channel.clone(), i.ts.clone(), i.due.is_some());
                 let id = id.clone();
                 move |s: &mut State| {
@@ -202,14 +202,14 @@ fn item(s: &State, i: &SavedItem, t: &Theme) -> El {
                     };
                     s.open_menu(Menu::new("later-remind-menu", anchor, items).target(&id));
                 }
-            },
+            }),
         ))
         .child(hover_action(
             format!("later-remove-{id}"),
             "Remove from Later",
             &icons::CLOSE,
             t,
-            {
+            Some({
                 let (c, ts) = (i.channel.clone(), i.ts.clone());
                 move |s: &mut State| {
                     s.command(Command::UnsaveMessage {
@@ -217,7 +217,7 @@ fn item(s: &State, i: &SavedItem, t: &Theme) -> El {
                         ts: ts.clone(),
                     })
                 }
-            },
+            }),
         ));
     // Kept while its Remind me menu is open.
     if s.menu_target() == Some(id.as_str()) {

@@ -114,7 +114,13 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, quiet: bool)
                 break;
             }
         }
-        Ok::<_, SyncError>(items)
+        let store = ctx.store.lock().unwrap();
+        let known = items
+            .iter()
+            .filter(|i| matches!(store.scheduled_thread(&i.id), Ok(Some(_))))
+            .map(|i| i.id.clone())
+            .collect();
+        Ok::<_, SyncError>((items, known))
     }
     .await;
     let (err, live) = {
@@ -123,8 +129,9 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, quiet: bool)
             return;
         }
         let err = match r {
-            Ok(items) => {
+            Ok((items, known)) => {
                 m.scheduled.set(items);
+                m.scheduled.known = known;
                 m.scheduled.status = ViewStatus::Ready;
                 None
             }
@@ -251,15 +258,24 @@ async fn delete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, id:
 /// Stores where message `id` goes (the list does not return it), so it survives a restart:
 /// its thread, or `""` for top level.
 fn remember<S>(ctx: &Ctx<S>, channel: &str, id: &str, thread: Option<&str>) {
-    let _ =
+    let stored =
         ctx.store
             .lock()
             .unwrap()
             .put_scheduled_thread(id, channel, thread.unwrap_or(TOP_LEVEL));
+    if stored.is_ok() {
+        ctx.model
+            .lock()
+            .unwrap()
+            .scheduled
+            .known
+            .insert(id.to_string());
+    }
 }
 
 fn forget<S>(ctx: &Ctx<S>, id: &str) {
     let _ = ctx.store.lock().unwrap().delete_scheduled_thread(id);
+    ctx.model.lock().unwrap().scheduled.known.remove(id);
 }
 
 /// The stored thread of a top-level message.

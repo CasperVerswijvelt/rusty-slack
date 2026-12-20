@@ -4,8 +4,8 @@
 use crate::realtime_messages::{on_changed, on_message};
 use crate::source::SlackSource;
 use crate::sync::{
-    Ctx, SyncError, conv_record, fetch_history, fetch_thread, refresh_activity_badge, sync,
-    sync_fresh, toggle,
+    Ctx, SyncError, conv_record, fetch_history_or_limit, fetch_thread, refresh_activity_badge,
+    sync_fresh, sync_or_limit, toggle,
 };
 use crate::{presence, typing};
 use slack_api::{Event, Gateway, GatewayEvent, GatewaySender};
@@ -159,29 +159,31 @@ fn went_offline<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
 }
 
 /// After every (re)connect: counts, the open conversation's latest page (merged, D29) and the
-/// open thread, so no gap from the time offline stays (D5). A rate limit keeps the connected
-/// status: tried again once after its `Retry-After`, unless link `link` was replaced by then
-/// (D6).
+/// open thread, so no gap from the time offline stays (D5). A rate limit on any of them keeps
+/// the connected status: the whole catch-up runs again once after its `Retry-After`, unless
+/// link `link` was replaced by then; a second one gives up quietly (D6).
 async fn catch_up<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, link: u64) {
-    let mut retried = false;
-    let (since, counts) = loop {
-        let since = ctx.model.lock().unwrap().reads.generation;
-        match ctx.source.counts().await {
-            Ok(c) => break (since, c),
-            Err(slack_api::Error::RateLimited { retry_after }) if !retried => {
-                retried = true;
-                tokio::time::sleep(retry_after).await;
-                if ctx.model.lock().unwrap().link_gen != link || *ctx.stop.borrow() {
-                    return;
-                }
-            }
-            Err(slack_api::Error::RateLimited { .. }) => return,
-            Err(e) => return ctx.fail(e.into()),
-        }
+    let Some(wait) = catch_up_once(&ctx).await else {
+        return;
+    };
+    tokio::time::sleep(wait).await;
+    if ctx.model.lock().unwrap().link_gen != link || *ctx.stop.borrow() {
+        return;
+    }
+    catch_up_once(&ctx).await;
+}
+
+/// One catch-up pass. A rate limit ends it unreported and returns its `Retry-After`; other
+/// errors are reported as anywhere else.
+async fn catch_up_once<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Option<Duration> {
+    let since = ctx.model.lock().unwrap().reads.generation;
+    let counts = match ctx.source.counts().await {
+        Ok(c) => c,
+        Err(e) => return limit_or_fail(ctx, e.into()),
     };
     let changed = ctx.model.lock().unwrap().apply_counts(&counts, since);
     if let Err(e) = ctx.store.lock().unwrap().put_conversations(&changed) {
-        return ctx.fail(e.into());
+        return limit_or_fail(ctx, e.into());
     }
     ctx.publish();
     let (selected, thread) = {
@@ -192,17 +194,33 @@ async fn catch_up<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, link: u64) {
             .map(|t| (t.channel.clone(), t.root_ts.clone()));
         (m.selected.clone(), thread)
     };
-    if let Some(id) = selected
-        && fetch_history(&ctx, id).await
-    {
-        sync(ctx.clone(), false).await;
-    }
-    if let Some((channel, root)) = thread {
-        match fetch_thread(&ctx, &channel, &root).await {
-            Ok(()) => ctx.publish(),
-            Err(e) => ctx.fail(e),
+    if let Some(id) = selected {
+        match fetch_history_or_limit(ctx, id).await {
+            Ok(true) => {
+                if let Some(wait) = sync_or_limit(ctx.clone()).await {
+                    return Some(wait);
+                }
+            }
+            Ok(false) => {}
+            Err(wait) => return Some(wait),
         }
     }
+    if let Some((channel, root)) = thread {
+        match fetch_thread(ctx, &channel, &root).await {
+            Ok(()) => ctx.publish(),
+            Err(e) => return limit_or_fail(ctx, e),
+        }
+    }
+    None
+}
+
+/// A rate limit's `Retry-After`; any other error is reported.
+fn limit_or_fail<S: SlackSource + 'static>(ctx: &Ctx<S>, e: SyncError) -> Option<Duration> {
+    let wait = e.retry_after();
+    if wait.is_none() {
+        ctx.fail(e);
+    }
+    wait
 }
 
 /// Applies one Slack event to model and store; returns whether the view changed. The one

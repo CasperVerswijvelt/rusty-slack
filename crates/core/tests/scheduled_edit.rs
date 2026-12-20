@@ -91,6 +91,14 @@ async fn scheduled_edit_without_thread_info_refuses() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn unknown_thread_scheduled_row_is_not_editable() {
+    let r = with_qold(Shared::plain(), false).await;
+    assert!(!rows(&r.core.view())[0].editable);
+    let r = with_old(Shared::plain()).await;
+    assert!(rows(&r.core.view())[0].editable);
+}
+
+#[tokio::test(start_paused = true)]
 async fn scheduled_edit_known_top_level_still_works() {
     let r = with_old(Shared::plain()).await;
     r.send(edit("Qold", "new text"));
@@ -127,6 +135,7 @@ async fn edit_scheduled_replaces_message() {
     });
     let v = r.until(|v| rows(v).len() == 1).await;
     let old = rows(&v)[0].clone();
+    assert!(old.editable, "scheduled here: its thread is known");
     // The editor starts from what is scheduled.
     assert_eq!(old.edit_doc, Doc::from_mrkdwn("first"));
     r.settle().await;

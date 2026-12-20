@@ -11,6 +11,7 @@ use crate::source::{SlackSource, api_base};
 use slack_store::WorkspaceRecord;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 /// A sync for an event that needs Slack's newer lists (a new or reopened DM): one already
 /// running started too early, so another follows it.
@@ -20,10 +21,24 @@ pub(crate) async fn sync_fresh<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     sync(ctx, false).await;
 }
 
-pub(crate) async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut refetch_selected: bool) {
+pub(crate) async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, refetch_selected: bool) {
+    sync_run(ctx, refetch_selected, false).await;
+}
+
+/// [`sync`] for catch-up: a rate limit that ends it is not reported but returns its
+/// `Retry-After`.
+pub(crate) async fn sync_or_limit<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) -> Option<Duration> {
+    sync_run(ctx, false, true).await
+}
+
+async fn sync_run<S: SlackSource + 'static>(
+    ctx: Arc<Ctx<S>>,
+    mut refetch_selected: bool,
+    quiet_limit: bool,
+) -> Option<Duration> {
     loop {
         if ctx.syncing.swap(true, Ordering::SeqCst) {
-            return;
+            return None;
         }
         // This sync answers every ask made before it started.
         ctx.sync_again.store(false, Ordering::SeqCst);
@@ -32,11 +47,14 @@ pub(crate) async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut refetch
         ctx.sync_ok.store(r.is_ok(), Ordering::SeqCst);
         ctx.syncing.store(false, Ordering::SeqCst);
         if let Err(e) = r {
-            ctx.fail(e);
+            let limit = e.retry_after().filter(|_| quiet_limit);
+            if limit.is_none() {
+                ctx.fail(e);
+            }
             // An ask made during the failed run still runs, with its refetch (#30); a
             // failure alone never retries, and a signed out session stops.
             if *ctx.stop.borrow() || !ctx.sync_again.load(Ordering::SeqCst) {
-                return;
+                return limit;
             }
             continue;
         }
@@ -50,7 +68,7 @@ pub(crate) async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut refetch
             fetch_history(&ctx, id).await;
         }
         if !ctx.sync_again.load(Ordering::SeqCst) {
-            return;
+            return None;
         }
         refetch_selected = false;
     }

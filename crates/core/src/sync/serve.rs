@@ -44,6 +44,16 @@ pub(crate) enum SyncError {
     Unreadable,
 }
 
+impl SyncError {
+    /// A rate limit's `Retry-After`.
+    pub(crate) fn retry_after(&self) -> Option<std::time::Duration> {
+        match self {
+            SyncError::Api(slack_api::Error::RateLimited { retry_after }) => Some(*retry_after),
+            _ => None,
+        }
+    }
+}
+
 /// The status line text for an error: plain words, no URL or raw error.
 pub(super) fn user_message(e: &SyncError) -> String {
     use slack_api::Error as Api;

@@ -2,6 +2,7 @@
 
 mod realtime_support;
 
+mod catch_up;
 mod connection;
 mod messages;
 mod presence;

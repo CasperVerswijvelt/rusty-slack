@@ -130,6 +130,8 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El
     .mt(WHEN_LINE_H);
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let (c, i) = (r.channel.clone(), r.id.clone());
+    // Where it goes is unknown: only Delete works (D9).
+    let on = r.editable;
     let actions = row()
         .key(format!("scheduled-actions-{id}"))
         .pin(
@@ -144,47 +146,60 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El
         .border(TOOLBAR_RING, t.popup_ring)
         .group_opacity(0.0, 1.0)
         .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade)
-        .child(hover_action(
-            format!("scheduled-send-{id}"),
-            "Send now",
-            &icons::SEND,
-            t,
-            {
-                let (c, i) = (c.clone(), i.clone());
-                move |s: &mut State, _: &mut Tx| {
-                    s.command(Command::SendScheduledNow {
-                        channel: c.clone(),
-                        id: i.clone(),
-                    })
-                }
-            },
+        .child(in_slack(
+            hover_action(
+                format!("scheduled-send-{id}"),
+                "Send now",
+                &icons::SEND,
+                t,
+                on.then(|| {
+                    let (c, i) = (c.clone(), i.clone());
+                    move |s: &mut State, _: &mut Tx| {
+                        s.command(Command::SendScheduledNow {
+                            channel: c.clone(),
+                            id: i.clone(),
+                        })
+                    }
+                }),
+            ),
+            on,
         ))
-        .child(hover_action(
-            format!("scheduled-edit-{id}"),
-            "Edit",
-            &icons::PENCIL,
-            t,
-            {
-                let i = i.clone();
-                move |s: &mut State, tx: &mut Tx| s.start_scheduled_edit(&i, tx)
-            },
+        .child(in_slack(
+            hover_action(
+                format!("scheduled-edit-{id}"),
+                "Edit",
+                &icons::PENCIL,
+                t,
+                on.then(|| {
+                    let i = i.clone();
+                    move |s: &mut State, tx: &mut Tx| s.start_scheduled_edit(&i, tx)
+                }),
+            ),
+            on,
         ))
-        .child(hover_action(
-            format!("scheduled-reschedule-{id}"),
-            "Reschedule",
-            &icons::CLOCK,
-            t,
-            {
-                let (c, i) = (c.clone(), i.clone());
-                move |s: &mut State, tx: &mut Tx| s.open_reschedule_modal(c.clone(), i.clone(), tx)
-            },
+        .child(in_slack(
+            hover_action(
+                format!("scheduled-reschedule-{id}"),
+                "Reschedule",
+                &icons::CLOCK,
+                t,
+                on.then(|| {
+                    let (c, i) = (c.clone(), i.clone());
+                    move |s: &mut State, tx: &mut Tx| {
+                        s.open_reschedule_modal(c.clone(), i.clone(), tx)
+                    }
+                }),
+            ),
+            on,
         ))
         .child(hover_action(
             format!("scheduled-delete-{id}"),
             "Delete",
             &icons::TRASH,
             t,
-            move |s: &mut State, tx: &mut Tx| s.ask_delete_scheduled(c.clone(), i.clone(), tx),
+            Some(move |s: &mut State, tx: &mut Tx| {
+                s.ask_delete_scheduled(c.clone(), i.clone(), tx)
+            }),
         ));
     let line = row()
         .w_full()
@@ -210,6 +225,19 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El
         .child(line)
         // While its text is edited the row offers only the edit's own buttons.
         .children(editing.is_none().then_some(actions))
+}
+
+/// A disabled action of a row whose destination is unknown says where to do it instead.
+fn in_slack(e: El, on: bool) -> El {
+    if on { e } else { e.help(IN_SLACK) }
+}
+
+/// The help of an action that works only in Slack.
+const IN_SLACK: &str = "Edit this scheduled message in Slack";
+
+/// Gives `item` its action only when `on`; else it stays disabled.
+fn on_if(item: Item, on: bool, f: impl Fn(&mut State, &mut Tx) + 'static) -> Item {
+    if on { item.on(f) } else { item }
 }
 
 /// The edit box in place of the row's text. Save waits while the doc is blank or saving.
@@ -367,11 +395,12 @@ impl State {
         else {
             return false;
         };
-        let (c, id) = (r.channel.clone(), r.id.clone());
+        let (c, id, on) = (r.channel.clone(), r.id.clone(), r.editable);
         let items = vec![
-            Item::new("scheduled-menu-send", "Send now")
-                .icon(&icons::SEND)
-                .on({
+            on_if(
+                Item::new("scheduled-menu-send", "Send now").icon(&icons::SEND),
+                on,
+                {
                     let (c, id) = (c.clone(), id.clone());
                     move |s, _| {
                         s.command(Command::SendScheduledNow {
@@ -379,19 +408,24 @@ impl State {
                             id: id.clone(),
                         })
                     }
-                }),
-            Item::new("scheduled-menu-edit", "Edit")
-                .icon(&icons::PENCIL)
-                .on({
+                },
+            ),
+            on_if(
+                Item::new("scheduled-menu-edit", "Edit").icon(&icons::PENCIL),
+                on,
+                {
                     let id = id.clone();
                     move |s, tx| s.start_scheduled_edit(&id, tx)
-                }),
-            Item::new("scheduled-menu-reschedule", "Reschedule")
-                .icon(&icons::CLOCK)
-                .on({
+                },
+            ),
+            on_if(
+                Item::new("scheduled-menu-reschedule", "Reschedule").icon(&icons::CLOCK),
+                on,
+                {
                     let (c, id) = (c.clone(), id.clone());
                     move |s, tx| s.open_reschedule_modal(c.clone(), id.clone(), tx)
-                }),
+                },
+            ),
             Item::new("scheduled-menu-delete", "Delete")
                 .icon(&icons::TRASH)
                 .danger()

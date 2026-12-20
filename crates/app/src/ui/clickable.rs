@@ -34,13 +34,13 @@ pub fn clickable<M>(e: El, hover: Color, action: Option<impl IntoPressHandler<M>
     }
 }
 
-/// A row's hover action: a small glyph button (Later, Scheduled).
+/// A row's hover action: a small glyph button (Later, Scheduled). `None` renders it disabled.
 pub fn hover_action<M>(
     key: String,
     label: &'static str,
     glyph: &'static Icon,
     t: &Theme,
-    press: impl IntoPressHandler<M>,
+    press: Option<impl IntoPressHandler<M>>,
 ) -> El {
     clickable(
         row()
@@ -52,6 +52,6 @@ pub fn hover_action<M>(
             .center()
             .child(icon(glyph, LATER_ACTION_GLYPH).color(t.toolbar_glyph)),
         t.hover_pane,
-        Some(press),
+        press,
     )
 }
