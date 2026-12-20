@@ -88,8 +88,8 @@ fn only_app_depends_on_rune() {
     assert!(app_seen, "rusty-slack not found in the workspace");
 }
 
-/// Test files over this many lines are split by topic, with shared code in a `<name>_support/`
-/// module.
+/// Test files over this many lines are split by topic, as one test binary per suite
+/// (`tests/<suite>/main.rs` with topic modules): each extra binary costs CI disk.
 const MAX_TEST_LINES: usize = 800;
 
 /// Test files still over the limit, relative to `crates/`. The list only shrinks: a file that

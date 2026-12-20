@@ -32,7 +32,7 @@ No test is skipped on Windows or Linux. The UI tests draw with Rune's CPU painte
 
 Fixed for CI, both timing assumptions the Windows runner broke:
 - `undecodable_image_keeps_the_placeholder` (`crates/app/tests/media.rs`) asserted the good avatar was not decoded yet; the runner had already decoded it.
-- `draft_empty_text_deletes` (`crates/core/tests/sync.rs`) flushed during the first sync, and the flush gave up after its 1 s bound; it now waits for `Ready` first, like the other flush tests.
+- `draft_empty_text_deletes` (`crates/core/tests/sync/drafts.rs`) flushed during the first sync, and the flush gave up after its 1 s bound; it now waits for `Ready` first, like the other flush tests.
 
 The trigger is push to main, pull requests and `workflow_dispatch` (`gh workflow run ci.yml --ref <branch>`).
 
