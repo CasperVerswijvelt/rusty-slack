@@ -11,6 +11,8 @@ use std::sync::Arc;
 pub const CHANNEL_NAME_MAX: usize = 80;
 /// The most people [`crate::Command::PeopleSearch`] lists.
 pub const PEOPLE_LIMIT: usize = 20;
+/// The most people [`crate::Command::AddPeopleSearch`] lists.
+pub const ADD_PEOPLE_LIMIT: usize = 5;
 
 /// The channel browser: public channels matching the query, by name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -56,6 +58,14 @@ pub struct PersonRow {
     pub real_name: String,
     pub avatar: Option<MediaKey>,
     pub presence: Option<Presence>,
+}
+
+/// One person the add people picker lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddPersonRow {
+    pub person: PersonRow,
+    /// Already in the channel: shown, not pickable.
+    pub already_member: bool,
 }
 
 /// Why a channel name is refused.
@@ -231,6 +241,8 @@ pub(crate) struct Channels {
     pub create: Option<CreateChannelState>,
     /// The people the last [`crate::Command::PeopleSearch`] found, best first.
     pub people: Vec<UserRecord>,
+    /// The last [`crate::Command::AddPeopleSearch`]: the person and whether the channel has them.
+    pub add_people: Vec<(UserRecord, bool)>,
     /// The cached users a people search reads, with the user generation they were read at;
     /// read again when users change, dropped when the picker opens a conversation.
     pub known: Option<(u64, Vec<UserRecord>)>,

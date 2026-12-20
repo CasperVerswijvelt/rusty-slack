@@ -55,6 +55,21 @@ pub fn archive_confirm(rt: &mut Runtime<State>) {
     rt.frame(1.0 / 60.0);
 }
 
+pub fn remove_confirm(rt: &mut Runtime<State>) {
+    open(rt, "CDEMORND");
+    tab(rt, "details-tab-members", DetailsTab::Members);
+    crate::support::settle(rt);
+    let user = match &rt.state.view_state().details.as_ref().unwrap().members {
+        Loadable::Ready(rows) => rows.iter().find(|m| m.can_remove).map(|m| m.user.clone()),
+        _ => None,
+    };
+    let user = user.expect("a removable member");
+    rt.click(&format!("member-more-{user}"));
+    rt.frame(1.0 / 60.0);
+    rt.click("member-remove");
+    rt.frame(1.0 / 60.0);
+}
+
 fn tab(rt: &mut Runtime<State>, key: &str, want: DetailsTab) {
     rt.click(key);
     wait(rt, "the tab", move |s| {
@@ -90,11 +105,25 @@ pub fn add_people(rt: &mut Runtime<State>) {
     rt.click("details-add-people");
     rt.frame(1.0 / 60.0);
     super::type_text(rt, "a");
-    wait(rt, "the people", |s| !s.view_state().people.is_empty());
-    let id = rt.state.view_state().people[0].id.clone();
+    wait(rt, "the people", |s| {
+        s.view_state().add_people.iter().any(|p| !p.already_member)
+    });
+    let id = rt
+        .state
+        .view_state()
+        .add_people
+        .iter()
+        .find(|p| !p.already_member)
+        .unwrap()
+        .person
+        .id
+        .clone();
     rt.click(&format!("add-people-person-{id}"));
     super::type_text(rt, "e");
-    wait(rt, "the people", |s| s.view_state().people.len() > 1);
+    wait(rt, "the people", |s| {
+        let v = s.view_state();
+        v.add_people.iter().any(|p| p.already_member) && v.add_people.len() > 1
+    });
     rt.frame(1.0 / 60.0);
 }
 

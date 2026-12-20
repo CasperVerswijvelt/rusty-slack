@@ -1,5 +1,5 @@
-//! The details modal's two confirms with Slack's copy: leaving a private channel and archiving
-//! a channel. Over the modal, Esc and a press outside cancel, the action button has the focus.
+//! The details modal's confirms with Slack's copy: leaving a private channel, archiving a
+//! channel and removing a member. Over the modal, Esc and a press outside cancel, the action button has the focus.
 
 use super::{TEXT_FONT, TEXT_LINE};
 use crate::ui::{
@@ -14,10 +14,15 @@ use slack_core::{Command, DetailsView};
 /// Key of the action button of either confirm: focused on open, so Enter confirms.
 pub(super) const OK_KEY: &str = "details-confirm-ok";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Confirm {
     Leave,
     Archive,
+    /// Removing a member of the open channel.
+    Remove {
+        user: String,
+        name: String,
+    },
 }
 
 const ARCHIVE_INTRO: &str =
@@ -53,6 +58,7 @@ impl State {
                 channel: conversation,
             },
             Confirm::Archive => Command::Archive { conversation },
+            Confirm::Remove { user, .. } => Command::Remove { conversation, user },
         });
     }
 }
@@ -65,7 +71,7 @@ struct Copy {
     bullets: Vec<&'static str>,
 }
 
-fn copy(what: Confirm, d: &DetailsView) -> Copy {
+fn copy(what: &Confirm, d: &DetailsView) -> Copy {
     match what {
         Confirm::Leave => Copy {
             title: format!("Leave {}", d.title),
@@ -79,12 +85,18 @@ fn copy(what: Confirm, d: &DetailsView) -> Copy {
             paragraphs: vec![ARCHIVE_INTRO, ARCHIVE_OUTRO],
             bullets: ARCHIVE_BULLETS.to_vec(),
         },
+        Confirm::Remove { name, .. } => Copy {
+            title: format!("Remove {name} from {}?", d.title),
+            ok: "Remove",
+            paragraphs: vec![],
+            bullets: vec![],
+        },
     }
 }
 
 /// The confirm and its scrim, while one is asked over the open details.
 pub(crate) fn confirm(s: &State, t: &Theme) -> Option<El> {
-    let what = s.details_confirm?;
+    let what = s.details_confirm.as_ref()?;
     let d = s.view.details.as_ref()?;
     let c = copy(what, d);
     let line = |line: &str| {

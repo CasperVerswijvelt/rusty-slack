@@ -6,7 +6,8 @@ use super::full::sync_fresh;
 use super::serve::{open_recorded, send_outgoing, user_message};
 use super::{Command, Ctx, SyncError, conv_record, fetch_users};
 use crate::channels::{
-    CreateChannelState, NameError, match_people, normalize_channel_name, validate_channel_name,
+    ADD_PEOPLE_LIMIT, CreateChannelState, NameError, match_people, normalize_channel_name,
+    validate_channel_name,
 };
 use crate::compose::Outgoing;
 use crate::nav::{NavDir, NavTarget, next_row};
@@ -39,7 +40,30 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             ctx.model.lock().unwrap().channels.create = None;
             ctx.publish();
         }
-        Command::PeopleSearch { query } => people(ctx, &query),
+        Command::PeopleSearch { query } => {
+            people(ctx, &query, |m, found| m.channels.people = found)
+        }
+        Command::AddPeopleSearch {
+            conversation,
+            query,
+            picked,
+        } => people(ctx, &query, move |m, found| {
+            let members = m
+                .details
+                .facts
+                .get(&conversation)
+                .and_then(|f| f.members.as_deref())
+                .unwrap_or(&[]);
+            m.channels.add_people = found
+                .into_iter()
+                .filter(|u| !picked.contains(&u.id))
+                .take(ADD_PEOPLE_LIMIT)
+                .map(|u| {
+                    let member = members.contains(&u.id);
+                    (u, member)
+                })
+                .collect();
+        }),
         Command::OpenDm { users } => open_dm(ctx, users, None),
         Command::OpenDmAndSend { users, text } => open_dm(ctx, users, Some(Outgoing::Text(text))),
         Command::OpenDmAndSendDoc { users, doc } => open_dm(ctx, users, Some(Outgoing::Doc(doc))),
@@ -341,7 +365,11 @@ fn create<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, name: String, private: bo
 
 /// The people matching `query` among the cached and loaded users (D13). The cache is read once
 /// per picker, and again when users change.
-fn people<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, query: &str) {
+fn people<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    query: &str,
+    keep: impl FnOnce(&mut crate::model::Model, Vec<UserRecord>),
+) {
     let read = {
         let m = ctx.model.lock().unwrap();
         let users_gen = m.users.generation;
@@ -363,7 +391,7 @@ fn people<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, query: &str) {
         // Loaded users are the newest.
         all.extend(m.users.values().map(|u| (u.id.as_str(), u)));
         let found = match_people(all.into_values(), query, m.self_id.as_deref());
-        m.channels.people = found;
+        keep(&mut m, found);
     }
     ctx.publish();
 }

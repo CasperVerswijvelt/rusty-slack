@@ -2,7 +2,7 @@
 //! `Command::SetMemberQuery`), the "Add people" row, and a row per person. "Remove from channel"
 //! sits behind a "…" button on hover, only on rows core marks `can_remove`.
 
-use super::{INSET, SMALL_FONT, SMALL_LINE, TEXT_FONT, TEXT_LINE, link};
+use super::{Confirm, INSET, SMALL_FONT, SMALL_LINE, TEXT_FONT, TEXT_LINE, link};
 use crate::ui::avatar;
 use crate::ui::{
     State,
@@ -98,7 +98,7 @@ pub(super) fn body(s: &State, d: &DetailsView, t: &Theme) -> El {
             &format!("No one matches \u{201c}{}\u{201d}.", d.member_query),
             t,
         )),
-        Loadable::Ready(rows) => out.children(rows.iter().map(|r| member(s, d, r, t))),
+        Loadable::Ready(rows) => out.children(rows.iter().map(|r| member(s, r, t))),
     }
 }
 
@@ -162,7 +162,7 @@ fn add_row(t: &Theme) -> El {
     )
 }
 
-fn member(s: &State, d: &DetailsView, m: &MemberRow, t: &Theme) -> El {
+fn member(s: &State, m: &MemberRow, t: &Theme) -> El {
     let tile = avatar::tile(
         s,
         m.avatar.as_ref(),
@@ -215,16 +215,16 @@ fn member(s: &State, d: &DetailsView, m: &MemberRow, t: &Theme) -> El {
         .child(names)
         .child(el().grow(1.0));
     if m.can_remove {
-        line = line.child(more_button(s, d, m, t));
+        line = line.child(more_button(s, m, t));
     }
     line
 }
 
 /// The "…" button: shown while the row is hovered, or its menu is open.
-fn more_button(s: &State, d: &DetailsView, m: &MemberRow, t: &Theme) -> El {
+fn more_button(s: &State, m: &MemberRow, t: &Theme) -> El {
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let key = format!("member-more-{}", m.user);
-    let (conversation, user, name) = (d.conversation.clone(), m.user.clone(), m.name.clone());
+    let (user, name) = (m.user.clone(), m.name.clone());
     let anchor_key = key.clone();
     let target = user.clone();
     let button = clickable(
@@ -238,14 +238,15 @@ fn more_button(s: &State, d: &DetailsView, m: &MemberRow, t: &Theme) -> El {
             .child(icon(&icons::MORE, 16.0).color(t.toolbar_glyph)),
         t.hover_pane,
         Some(move |s: &mut State| {
-            let (conversation, user) = (conversation.clone(), user.clone());
+            let (user, name) = (user.clone(), name.clone());
             let remove = Item::new("member-remove", "Remove from channel")
                 .danger()
-                .on(move |s: &mut State, _: &mut Tx| {
-                    s.command(Command::Remove {
-                        conversation: conversation.clone(),
+                .on(move |s: &mut State, tx: &mut Tx| {
+                    let what = Confirm::Remove {
                         user: user.clone(),
-                    })
+                        name: name.clone(),
+                    };
+                    s.ask_details_confirm(what, tx)
                 });
             let anchor = Anchor::Element {
                 key: anchor_key.clone(),

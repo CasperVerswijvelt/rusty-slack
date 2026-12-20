@@ -55,8 +55,9 @@ mod workspaces;
 pub use activity::{ActivityItem, ActivityKind, ActivityList, Headline};
 pub use bookmarks::{BookmarkAdd, BookmarkIcon, BookmarkRow};
 pub use channels::{
-    Browser, BrowserRow, CHANNEL_NAME_MAX, CreateChannelState, NameError, PEOPLE_LIMIT, PersonRow,
-    live_channel_name, normalize_channel_name, validate_channel_name,
+    ADD_PEOPLE_LIMIT, AddPersonRow, Browser, BrowserRow, CHANNEL_NAME_MAX, CreateChannelState,
+    NameError, PEOPLE_LIMIT, PersonRow, live_channel_name, normalize_channel_name,
+    validate_channel_name,
 };
 pub use compose::{
     EmojiGroup, edit_changed, edit_doc, edit_text, emoji_groups, encode_outgoing, search_emoji,

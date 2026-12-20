@@ -429,6 +429,14 @@ pub enum Command {
     PeopleSearch {
         query: String,
     },
+    /// The add people picker's matches for `query` in [`ViewState::add_people`]: people already
+    /// in `conversation` are marked, `picked` ones left out, at most
+    /// [`crate::ADD_PEOPLE_LIMIT`]. A blank query lists nobody.
+    AddPeopleSearch {
+        conversation: String,
+        query: String,
+        picked: Vec<String>,
+    },
     /// Forwards message `ts` of `channel` to conversation `to` with `note` (empty for none).
     /// A toast says how it went; its "View" action opens `to`. Where Slack has no forward the
     /// note and the message's link are posted instead (D16).

@@ -294,3 +294,4 @@ None block the build: every choice is a default (Casper asked for defaults while
 - Disk: cargo clean of the workspace crates freed 27 GB before T4; do it again whenever free space is under 28 GB.
 
 - T9a critique (16c13c5): majors (muted header label, Nothing level had no checked radio) and minors fixed in c195640 (BellChoice in core, three rows as the bell menu); DM About Topic row logged in review-later. Final close button position not re-shot; T9b renders details again.
+- T9b critique (e40dabf): major (picker offers current members) plus minors (picker filtering in app, dropdown covers footer, local-only search, remove without confirm) go to one fix wave.

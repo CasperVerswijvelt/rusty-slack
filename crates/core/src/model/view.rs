@@ -175,16 +175,21 @@ impl Model {
             .map(|c| c.id.as_str())
             .collect();
         let browser = self.channels.browser_view(&joined);
-        let people = self
+        let person = |u: &slack_store::UserRecord| crate::channels::PersonRow {
+            id: u.id.clone(),
+            name: crate::channels::person_name(u).to_string(),
+            real_name: u.real_name.clone(),
+            avatar: u.avatar_url.clone().map(MediaKey),
+            presence: self.presence.get(&u.id).copied(),
+        };
+        let people = self.channels.people.iter().map(person).collect();
+        let add_people = self
             .channels
-            .people
+            .add_people
             .iter()
-            .map(|u| crate::channels::PersonRow {
-                id: u.id.clone(),
-                name: crate::channels::person_name(u).to_string(),
-                real_name: u.real_name.clone(),
-                avatar: u.avatar_url.clone().map(MediaKey),
-                presence: self.presence.get(&u.id).copied(),
+            .map(|(u, already_member)| crate::channels::AddPersonRow {
+                person: person(u),
+                already_member: *already_member,
             })
             .collect();
         let composer_placeholder = if channel_title.is_empty() {
@@ -266,6 +271,7 @@ impl Model {
             browser,
             create_channel: self.channels.create.clone(),
             people,
+            add_people,
             pending_files: self.uploads.view(),
             composer_restore: self.uploads.restore.clone(),
             self_status: me.and_then(|me| self.users.get(me)).and_then(|u| {

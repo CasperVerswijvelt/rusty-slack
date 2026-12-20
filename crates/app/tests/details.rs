@@ -339,15 +339,19 @@ fn add_people_invites_selected() {
         type_text(&mut rt, query);
         let known = picked.clone();
         wait(&mut rt, "the people", move |s| {
-            s.view_state().people.iter().any(|p| !known.contains(&p.id))
+            s.view_state()
+                .add_people
+                .iter()
+                .any(|p| !p.already_member && !known.contains(&p.person.id))
         });
         let id = rt
             .state
             .view_state()
-            .people
+            .add_people
             .iter()
-            .find(|p| !picked.contains(&p.id))
+            .find(|p| !p.already_member && !picked.contains(&p.person.id))
             .unwrap()
+            .person
             .id
             .clone();
         rt.click(&format!("add-people-person-{id}"));
@@ -391,7 +395,21 @@ fn remove_from_channel_removes() {
     rt.click(&format!("member-more-{}", target.user));
     rt.frame(1.0 / 60.0);
     assert!(has_key(&rt, "member-menu"));
+    let removes = |rt: &Runtime<State>| count(rt, |c| matches!(c, Command::Remove { .. }));
     rt.click("member-remove");
+    rt.frame(1.0 / 60.0);
+    // Slack asks first; Cancel removes nobody.
+    assert!(has_key(&rt, "details-confirm"));
+    assert_eq!(removes(&rt), 0);
+    rt.click("details-confirm-cancel");
+    rt.frame(1.0 / 60.0);
+    assert!(!has_key(&rt, "details-confirm"));
+    assert_eq!(removes(&rt), 0);
+    rt.click(&format!("member-more-{}", target.user));
+    rt.frame(1.0 / 60.0);
+    rt.click("member-remove");
+    rt.frame(1.0 / 60.0);
+    rt.click("details-confirm-ok");
     assert_eq!(
         rt.state.sent_commands().last(),
         Some(&Command::Remove {

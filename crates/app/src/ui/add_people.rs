@@ -1,5 +1,5 @@
 //! The people picker of the details Members tab ("Add people"): a field that takes people as
-//! pills, a dropdown of the people core found (`Command::PeopleSearch`), and Add, which invites
+//! pills, a dropdown of the people core found (`Command::AddPeopleSearch`, members marked), and Add, which invites
 //! them (`Command::Invite`) and closes. It stacks on the details modal, shows at once and fades
 //! out over `Motion::SHORT`, like every modal.
 
@@ -8,7 +8,7 @@ use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, spacer,
     text, text_input,
 };
-use slack_core::{Command, MediaKey, PersonRow, initial};
+use slack_core::{ADD_PEOPLE_LIMIT, AddPersonRow, Command, MediaKey, PersonRow, initial};
 
 /// Key of the field: focused on open.
 pub(super) const FIELD_KEY: &str = "add-people-field";
@@ -23,8 +23,9 @@ const CHIP_H: f32 = 28.0;
 const CHIP_AVATAR: f32 = 20.0;
 const ROW_H: f32 = 40.0;
 const ROW_AVATAR: f32 = 28.0;
-const ROWS_SHOWN: usize = 5;
 const TEXT_SIZE: f32 = 15.0;
+/// The height of a full dropdown, kept free under the field.
+const DROPDOWN_ROOM: f32 = ROW_H * ADD_PEOPLE_LIMIT as f32 + 2.0 * MENU_PAD;
 
 struct Chip {
     id: String,
@@ -71,46 +72,58 @@ impl State {
 
     pub(super) fn close_add_people(&mut self) {
         if self.add_people.take().is_some() {
-            self.command(Command::PeopleSearch {
+            self.command(Command::AddPeopleSearch {
+                conversation: String::new(),
                 query: String::new(),
+                picked: Vec::new(),
             });
         }
     }
 
-    /// The people the dropdown lists: core's matches for the typed text, minus the pills.
-    fn add_people_rows(&self) -> Vec<&PersonRow> {
-        let Some(a) = self.add_people.as_ref() else {
-            return Vec::new();
-        };
-        if a.query.text.trim().is_empty() {
-            return Vec::new();
+    /// The people the dropdown lists, as core found them for the typed text.
+    fn add_people_rows(&self) -> &[AddPersonRow] {
+        match self.add_people.as_ref() {
+            Some(a) if !a.query.text.trim().is_empty() => &self.view.add_people,
+            _ => &[],
         }
-        self.view
-            .people
-            .iter()
-            .filter(|p| !a.chips.iter().any(|c| c.id == p.id))
-            .take(ROWS_SHOWN)
-            .collect()
     }
 
-    fn add_people_query_changed(&mut self) {
+    /// Asks core for the matches of the typed text.
+    fn add_people_search(&mut self) {
         let Some(a) = &mut self.add_people else {
             return;
         };
         a.selected = 0;
-        let query = a.query.text.clone();
-        self.command(Command::PeopleSearch { query });
+        let cmd = Command::AddPeopleSearch {
+            conversation: a.conversation.clone(),
+            query: a.query.text.clone(),
+            picked: a.chips.iter().map(|c| c.id.clone()).collect(),
+        };
+        self.command(cmd);
+    }
+
+    fn add_people_query_changed(&mut self) {
+        self.add_people_search();
     }
 
     fn add_people_move(&mut self, down: bool) -> bool {
-        let count = self.add_people_rows().len();
-        if let (Some(a), true) = (&mut self.add_people, count > 0) {
-            let at = a.selected.min(count - 1);
-            a.selected = if down {
-                (at + 1) % count
-            } else {
-                (at + count - 1) % count
-            };
+        let rows = self.add_people_rows();
+        let count = rows.len();
+        let free: Vec<bool> = rows.iter().map(|r| !r.already_member).collect();
+        if let (Some(a), true) = (&mut self.add_people, free.contains(&true)) {
+            // Members are skipped.
+            let mut at = a.selected.min(count - 1);
+            loop {
+                at = if down {
+                    (at + 1) % count
+                } else {
+                    (at + count - 1) % count
+                };
+                if free[at] {
+                    break;
+                }
+            }
+            a.selected = at;
         }
         true
     }
@@ -129,16 +142,14 @@ impl State {
             avatar: person.avatar.clone(),
         });
         a.query.clear();
-        a.selected = 0;
-        self.command(Command::PeopleSearch {
-            query: String::new(),
-        });
+        self.add_people_search();
     }
 
     fn add_people_unpick(&mut self, id: &str) {
         if let Some(a) = &mut self.add_people {
             a.chips.retain(|c| c.id != id);
         }
+        self.add_people_search();
     }
 
     /// Enter: picks the highlighted person, else (an empty field) adds the pills.
@@ -147,7 +158,8 @@ impl State {
         let at = self.add_people.as_ref().map_or(0, |a| a.selected);
         let pick = rows
             .get(at.min(rows.len().saturating_sub(1)))
-            .map(|p| (*p).clone());
+            .filter(|r| !r.already_member)
+            .map(|r| r.person.clone());
         match pick {
             Some(p) => self.add_people_pick(&p),
             None if self
@@ -302,7 +314,8 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .gap(z(12.0))
         .child(header)
         .child(field)
-        .child(el().h(z(120.0)))
+        // Room for the dropdown, so the footer stays visible.
+        .child(el().h(DROPDOWN_ROOM))
         .child(footer)
         // Esc and a press outside cancel.
         .modal(true, |s: &mut State| s.close_add_people());
@@ -382,7 +395,8 @@ fn dropdown(s: &State, t: &Theme) -> Option<El> {
         .fill(t.popup_bg)
         .border(TOOLBAR_RING, t.popup_ring)
         .shadow(6.0, 18.0, t.modal_shadow);
-    for (i, p) in rows.into_iter().enumerate() {
+    for (i, r) in rows.iter().enumerate() {
+        let p = &r.person;
         let mut line = row()
             .key(format!("add-people-person-{}", p.id))
             .role("option")
@@ -416,24 +430,29 @@ fn dropdown(s: &State, t: &Theme) -> Option<El> {
                     .truncate(),
             );
         }
-        if i == selected {
+        if r.already_member {
+            line = line.child(spacer()).child(
+                text("Already in this channel")
+                    .font(TextStyle::new(TEXT_SIZE, 400.0))
+                    .color(t.text_tertiary),
+            );
+        }
+        let current = i == selected && !r.already_member;
+        if current {
             line = line.fill(t.hover_pane);
         }
-        let hover = if i == selected {
+        let hover = if current {
             rune::Color::TRANSPARENT
         } else {
             t.hover_pane
         };
-        let person = p.clone();
+        // A member has no action: it renders disabled.
+        let action = (!r.already_member).then(|| {
+            let person = p.clone();
+            move |s: &mut State| s.add_people_pick(&person)
+        });
         // Not focusable: a press must not take the focus from the field.
-        surface = surface.child(
-            clickable(
-                line,
-                hover,
-                Some(move |s: &mut State| s.add_people_pick(&person)),
-            )
-            .focusable(false),
-        );
+        surface = surface.child(clickable(line, hover, action).focusable(false));
     }
     Some(appear_now(surface))
 }

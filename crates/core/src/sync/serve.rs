@@ -414,6 +414,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::CreateChannel { .. }
             | Command::CloseCreateChannel
             | Command::PeopleSearch { .. }
+            | Command::AddPeopleSearch { .. }
             | Command::OpenDm { .. }
             | Command::OpenDmAndSend { .. }
             | Command::OpenDmAndSendDoc { .. } => channels::handle(&ctx, cmd),

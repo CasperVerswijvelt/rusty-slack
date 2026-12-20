@@ -657,3 +657,54 @@ async fn archive_marks_archived() {
     });
     r.until(|v| !details(v).is_archived).await;
 }
+
+fn add_people(v: &ViewState) -> Vec<(String, bool)> {
+    v.add_people
+        .iter()
+        .map(|p| (p.person.id.clone(), p.already_member))
+        .collect()
+}
+
+fn add_search(r: &Run, query: &str, picked: &[&str]) {
+    r.send(Command::AddPeopleSearch {
+        conversation: "C2".into(),
+        query: query.into(),
+        picked: picked.iter().map(|s| s.to_string()).collect(),
+    });
+}
+
+#[tokio::test(start_paused = true)]
+async fn add_people_search_marks_members() {
+    let r = start(Shared::plain()).await;
+    r.members("C2").await;
+    // Di leaves: known, no longer in #project. Ann stays.
+    r.send(Command::Remove {
+        conversation: "C2".into(),
+        user: "U4".into(),
+    });
+    r.until(|v| !names(v).contains(&"Di".to_string())).await;
+    add_search(&r, "d", &[]);
+    let v = r.until(|v| !v.add_people.is_empty()).await;
+    assert_eq!(add_people(&v), [("U4".to_string(), false)]);
+    add_search(&r, "ann", &[]);
+    let v = r
+        .until(|v| add_people(v) == [("U1".to_string(), true)])
+        .await;
+    assert!(v.add_people[0].already_member);
+    add_search(&r, " ", &[]);
+    r.until(|v| v.add_people.is_empty()).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn add_people_search_drops_picked() {
+    let r = start(Shared::plain()).await;
+    r.members("C2").await;
+    add_search(&r, "ann", &[]);
+    r.until(|v| !v.add_people.is_empty()).await;
+    add_search(&r, "ann", &["U1"]);
+    r.until(|v| v.add_people.is_empty()).await;
+    // The cap is core's.
+    add_search(&r, "a", &[]);
+    let v = r.until(|v| !v.add_people.is_empty()).await;
+    assert!(v.add_people.len() <= ADD_PEOPLE_LIMIT);
+}
