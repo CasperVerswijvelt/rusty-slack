@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::Command;
+use slack_core::{Command, Doc};
 use std::sync::Arc;
 use support::{
     channel, demo_state, focused_key, has_key, has_text, hover, info, launch, press, settle,
@@ -26,10 +26,12 @@ fn demo_runtime() -> (Runtime<State>, Rows) {
         let own = Arc::make_mut(&mut v.messages[n - 1]);
         own.is_own = true;
         own.edit_text = Some(OWN_TEXT.into());
+        own.edit_doc = Some(Doc::from_mrkdwn(OWN_TEXT));
         let own = own.ts.clone();
         let other = Arc::make_mut(&mut v.messages[n - 2]);
         other.is_own = false;
         other.edit_text = None;
+        other.edit_doc = None;
         v.last_own_ts = Some(own.clone());
         rows = Some(Rows {
             own,
@@ -235,10 +237,10 @@ fn inline_edit_enter_saves_and_esc_cancels() {
     press(&mut rt, Key::Enter, Mods::NONE);
     assert_eq!(
         rt.state.sent_commands(),
-        [Command::Edit {
-            channel: channel(&rt),
+        [Command::EditDoc {
+            conversation: channel(&rt),
             ts: rows.own.clone(),
-            text: "my words & more\ntwo".into(),
+            doc: Doc::from_mrkdwn("my words & more\ntwo"),
         }]
     );
     assert_eq!(rt.state.editing(), None);

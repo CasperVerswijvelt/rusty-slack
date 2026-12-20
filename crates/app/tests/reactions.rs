@@ -6,7 +6,9 @@ use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{Command, CustomEmoji, EmojiRef, ReactionRow, search_emoji};
 use std::sync::Arc;
-use support::{channel, demo_state, focused_key, has_text, hover, info, launch, press, settle};
+use support::{
+    channel, demo_state, emoji_doc, focused_key, has_text, hover, info, launch, press, settle,
+};
 
 struct Rows {
     /// Has an own and a custom reaction.
@@ -169,7 +171,8 @@ fn composer_emoji_button_inserts_shortcode() {
         .name
         .clone();
     press(&mut rt, Key::Enter, Mods::NONE);
-    assert_eq!(rt.state.composer_text(), format!("hi :{first}:"));
+    // A standard emoji is a pill showing its glyph (D14).
+    assert_eq!(rt.state.composer_doc(), emoji_doc("hi ", &first));
     assert!(rt.state.sent_commands().is_empty());
     assert!(!rt.state.overlay_open());
     settle(&mut rt);

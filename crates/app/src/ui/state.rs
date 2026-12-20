@@ -202,6 +202,8 @@ pub struct State {
     pub(super) settings_dir: Option<PathBuf>,
     /// The `SaveDraft` commands sent, when a test asked for the record.
     pub(super) sent_drafts: Vec<Command>,
+    /// Aa hid the formatting strip: for every composer, for the run.
+    pub(super) strip_hidden: bool,
     /// Where `Core`'s notifications go: a no-op until the app installs the real one.
     pub(super) notifier: Arc<dyn Notifier>,
     /// The time zone Remind me times are made in.
@@ -230,8 +232,8 @@ impl DerefMut for State {
 pub(super) struct Editing {
     pub(super) pane: Pane,
     pub(super) ts: String,
-    /// The message's raw text: saving the field unchanged sends nothing.
-    pub(super) original: String,
+    /// The message's document as the field holds it: saving it unchanged sends nothing.
+    pub(super) original: Doc,
     pub(super) edit: TextEdit,
 }
 
@@ -289,6 +291,7 @@ impl State {
             settings: Settings::default(),
             settings_dir: None,
             sent_drafts: Vec::new(),
+            strip_hidden: false,
             notifier: Arc::new(NoopNotifier),
             tz,
         };

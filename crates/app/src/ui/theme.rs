@@ -597,6 +597,8 @@ tokens! {
     rail_selected_tile: Tok { light: 0xffffff40, dark: 0xffffff40 },
     /// Composer box border: `otl-sec`.
     composer_border: Tok { light: 0x5e5d6073, dark: 0x797c8180 },
+    /// Fill behind a formatting strip button whose mark or block is active (derived).
+    strip_active: Tok { light: 0x1264a31f, dark: 0x2ba5ce33 },
     /// Send button fill: F `--TextyTheme-send-bg`, the same in both appearances.
     send_bg: Tok::solid(0x007a5a, 0x007a5a),
     /// Send button glyph.

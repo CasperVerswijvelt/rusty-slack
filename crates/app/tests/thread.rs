@@ -4,8 +4,10 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::{State, theme};
-use slack_core::Command;
-use support::{count, demo_runtime_keys, focused_key, has_text, hover, info, press, settle, wait};
+use slack_core::{Command, Doc};
+use support::{
+    count, demo_runtime_keys, emoji_doc, focused_key, has_text, hover, info, press, settle, wait,
+};
 
 fn pane_width(rt: &Runtime<State>) -> f32 {
     info(rt, "inspector-pane").map_or(0.0, |e| e.rect[2])
@@ -113,7 +115,7 @@ fn reply_with_also_send_broadcasts() {
     let mut rt = demo_runtime_keys();
     let root = open_thread(&mut rt);
     let channel = rt.state.view_state().selected.clone().unwrap();
-    let is_send = |c: &Command| matches!(c, Command::Send { .. });
+    let is_send = |c: &Command| matches!(c, Command::SendDoc { .. });
 
     // Checked: the reply goes to the channel too.
     press(&mut rt, Key::Text("on it".into()), Mods::NONE);
@@ -126,10 +128,10 @@ fn reply_with_also_send_broadcasts() {
             .iter()
             .filter(|c| is_send(c))
             .collect::<Vec<_>>(),
-        [&Command::Send {
-            channel: channel.clone(),
-            thread_ts: Some(root.clone()),
-            text: "on it".into(),
+        [&Command::SendDoc {
+            conversation: channel.clone(),
+            thread: Some(root.clone()),
+            doc: Doc::from_mrkdwn("on it"),
             broadcast: true,
         }]
     );
@@ -149,10 +151,10 @@ fn reply_with_also_send_broadcasts() {
     assert_eq!(sends.len(), 2);
     assert_eq!(
         sends[1],
-        Command::Send {
-            channel,
-            thread_ts: Some(root),
-            text: "and again".into(),
+        Command::SendDoc {
+            conversation: channel,
+            thread: Some(root),
+            doc: Doc::from_mrkdwn("and again"),
             broadcast: false,
         }
     );
@@ -211,6 +213,7 @@ fn cmd_up_in_empty_reply_composer_edits_last_own_reply() {
         let m = std::sync::Arc::make_mut(t.rows.last_mut().unwrap());
         m.is_own = true;
         m.edit_text = Some("my reply".into());
+        m.edit_doc = Some(Doc::from_mrkdwn("my reply"));
         own = m.ts.clone();
         t.last_own_ts = Some(own.clone());
     });
@@ -229,10 +232,10 @@ fn cmd_up_in_empty_reply_composer_edits_last_own_reply() {
     let channel = rt.state.view_state().selected.clone().unwrap();
     assert_eq!(
         rt.state.sent_commands().last(),
-        Some(&Command::Edit {
-            channel,
+        Some(&Command::EditDoc {
+            conversation: channel,
             ts: own,
-            text: "my reply too".into()
+            doc: Doc::from_mrkdwn("my reply too")
         })
     );
     let focused = rt
@@ -257,7 +260,8 @@ fn composer_emoji_button_inserts_in_the_reply() {
         .name
         .clone();
     press(&mut rt, Key::Enter, Mods::NONE);
-    assert_eq!(rt.state.thread_composer_text(), format!("ok :{first}:"));
+    // A standard emoji is a pill showing its glyph (D14).
+    assert_eq!(rt.state.thread_composer_doc(), emoji_doc("ok ", &first));
     assert_eq!(rt.state.composer_text(), channel_draft);
 }
 
@@ -272,6 +276,7 @@ fn thread_up_focuses_newest_reply() {
         let m = std::sync::Arc::make_mut(&mut t.rows[n - 1]);
         m.is_own = true;
         m.edit_text = Some("my reply".into());
+        m.edit_doc = Some(Doc::from_mrkdwn("my reply"));
         own = m.ts.clone();
         let m = std::sync::Arc::make_mut(&mut t.rows[n - 2]);
         m.is_own = false;

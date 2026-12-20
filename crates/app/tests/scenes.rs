@@ -5,7 +5,7 @@
 
 use rune::{Env, ImageCache, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{DemoWorkspace, SendState, Source};
+use slack_core::{DemoWorkspace, Doc, DocBlock, Inline, SendState, Source, Style};
 use support::step;
 
 #[path = "scenes/channels.rs"]
@@ -27,6 +27,7 @@ type Scene = fn(&mut Runtime<State>);
 const SCENES: &[(&str, Scene)] = &[
     ("composer-empty", |_| {}),
     ("composer-text", composer_text),
+    ("composer_rich", composer_rich),
     ("upload-strip", upload_strip),
     ("upload-strip-failed", upload_strip_failed),
     ("failed-send", failed_send),
@@ -246,6 +247,54 @@ fn composer_text(rt: &mut Runtime<State>) {
     type_text(rt, "Can you share the build log too?");
     newline(rt);
     type_text(rt, "It helps to see the full output.");
+}
+
+/// The rich composer: bold, italic, code and a link, a list and a quote, the caret in bold text
+/// of the quote so the Bold and Quote strip buttons are active.
+fn composer_rich(rt: &mut Runtime<State>) {
+    let text = |t: &str, style: Style| Inline::Text {
+        text: t.into(),
+        style,
+    };
+    let on = |f: fn(&mut Style)| {
+        let mut s = Style::default();
+        f(&mut s);
+        s
+    };
+    let plain = Style::default;
+    let doc = Doc {
+        blocks: vec![
+            DocBlock::Paragraph(vec![
+                text("Release notes: ", plain()),
+                text("bold", on(|s| s.bold = true)),
+                text(", ", plain()),
+                text("italic", on(|s| s.italic = true)),
+                text(", ", plain()),
+                text("code", on(|s| s.code = true)),
+                text(" and ", plain()),
+                Inline::Link {
+                    url: "https://example.com/notes".into(),
+                    text: Some("a link".into()),
+                    style: plain(),
+                },
+            ]),
+            DocBlock::List {
+                ordered: false,
+                indent: 0,
+                offset: 0,
+                border: false,
+                items: vec![
+                    vec![text("first change", plain())],
+                    vec![text("second change", plain())],
+                ],
+            },
+            DocBlock::Quote(vec![
+                text("quoted: ", plain()),
+                text("thanks all", on(|s| s.bold = true)),
+            ]),
+        ],
+    };
+    rt.state.set_composer_doc(&doc);
 }
 
 fn failed_send(rt: &mut Runtime<State>) {

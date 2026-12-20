@@ -12,6 +12,7 @@ mod edit_flow;
 mod emoji_picker;
 mod files;
 mod form_modal;
+mod format_strip;
 mod forward;
 mod icons;
 mod jump;
@@ -32,6 +33,7 @@ mod quick_switcher;
 mod rail;
 mod reactions;
 mod read_keys;
+mod richtext_edit;
 mod saving;
 mod schedule_modal;
 mod search;
@@ -57,8 +59,8 @@ use rune_kit::root;
 use rune_kit::shell::{PaneState, SplitView};
 use slack_auth::{SessionStore, data_dir};
 use slack_core::{
-    Command, Core, MediaKey, MediaState, MessageRow, RailPolicy, SendState, Settings, Source,
-    Status, ThreadView, ViewState, composer_key, encode_outgoing, rail_policy, signed_in_count,
+    Command, Core, Doc, MediaKey, MediaState, MessageRow, RailPolicy, SendState, Settings, Source,
+    Status, ThreadView, ViewState, composer_key, rail_policy, signed_in_count,
 };
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

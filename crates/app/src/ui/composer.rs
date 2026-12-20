@@ -1,4 +1,4 @@
-//! The channel composer: box, formatting strip (drawn disabled), input, bottom row. Numbers in
+//! The channel composer: box, formatting strip, rich input, bottom row. Numbers in
 //! `slack-ui.md` ("Composer (channel)", "Composer send button"). The text lives in `State`, one
 //! `TextEdit` per conversation; what to send and whether Send is enabled come from `slack-core`.
 
@@ -6,9 +6,11 @@ use super::{
     Pane, State,
     clickable::{DISABLED, clickable},
     emoji_picker::Target,
+    format_strip::{self, Field},
     icons,
     motion::Motion,
     pending_files,
+    richtext_edit::{doc_from_edit, empty_edit},
     switcher::{appear_now, instant},
     theme::*,
 };
@@ -16,31 +18,8 @@ use rune::{
     ClipboardContent, El, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, auto_grow, col,
     edit_access, edit_access_opt, el, icon, rich, row, spacer, text, text_input,
 };
-use slack_core::{ViewKind, composer_key, encode_outgoing};
+use slack_core::{ViewKind, composer_key};
 use std::time::Duration;
-
-/// The formatting strip in its groups 5|3|4, 12 icons (slack-ui.md "Composer (channel)"), all
-/// disabled. The paragraph icon carries a small chevron.
-static STRIP: [&[(&str, &Icon)]; 3] = [
-    &[
-        ("bold", &icons::BOLD),
-        ("italic", &icons::ITALIC),
-        ("underline", &icons::UNDERLINE),
-        ("strike", &icons::STRIKE),
-        ("paragraph", &icons::PARAGRAPH),
-    ],
-    &[
-        ("link", &icons::LINK),
-        ("ordered", &icons::LIST_ORDERED),
-        ("bullet", &icons::LIST_BULLET),
-    ],
-    &[
-        ("quote", &icons::QUOTE),
-        ("code", &icons::CODE),
-        ("code-block", &icons::CODE_BLOCK),
-        ("block", &icons::BLOCK),
-    ],
-];
 
 /// The composer of the open conversation, `None` while none is open.
 pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
@@ -90,21 +69,19 @@ fn build(
     let edit = match own {
         Some(e) => e,
         None => {
-            fallback = TextEdit::default();
+            fallback = empty_edit();
             &fallback
         }
     };
     // With files pending the files decide (failed or sending ones block it); text may go along.
     let files = !new && pending_files::has_files(v, &id);
+    let has_text = !doc_from_edit(edit).is_empty();
     let can_send = match s.files_gate(&id).filter(|_| !new) {
         Some(gate) => gate,
-        None => {
-            encode_outgoing(&edit.text).is_some()
-                && (!new || s.new_msg.as_ref().is_some_and(|n| n.has_people()))
-        }
+        None => has_text && (!new || s.new_msg.as_ref().is_some_and(|n| n.has_people())),
     };
     // Scheduling is text only (D22): not with files pending, not before there is a place to send.
-    let can_schedule = !new && !files && encode_outgoing(&edit.text).is_some();
+    let can_schedule = !new && !files && has_text;
     let pre = pane.prefix();
     let (placeholder, label) = match pane {
         Pane::Channel if new => ("Start a new message".to_string(), "New message".to_string()),
@@ -124,6 +101,7 @@ fn build(
         .placeholder(placeholder, t.text_tertiary)
         .no_focus_ring()
         .label(label);
+    let field = format_strip::rich_look(field, t);
     let field = if new {
         field
             .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
@@ -131,7 +109,7 @@ fn build(
                     s.close_new_message();
                     return true;
                 }
-                false
+                s.formatting_key(&Field::New, ev)
             })
             .on_edit_opt(edit_access_opt(|s: &mut State| {
                 s.new_msg.as_mut().map(|n| &mut n.text)
@@ -148,6 +126,9 @@ fn build(
             .on_key_preview(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
                 if ev.key == Key::Escape && ev.mods == Mods::NONE {
                     s.mark_read_on_esc();
+                    return true;
+                }
+                if s.formatting_key(&Field::Composer(key.clone()), ev) {
                     return true;
                 }
                 let empty = s.composers.get(&key).is_none_or(|e| e.text.is_empty());
@@ -178,14 +159,22 @@ fn build(
         .fill(t.pane_bg_raised)
         .focus_within_ring(z(0.8), 0.0, t.accent_blue)
         .frame_motion(Motion::size(Motion::MEDIUM))
-        .child(strip(t, pre))
+        .child(strip_slot(s, t, pane, &key_of_strip, new, edit))
         .child(input)
         .child(pending_files::strip(s, t, pre, &key_of_strip))
         .children(
             also_send
                 .map(|(label, target)| also_send_row(s.thread_broadcast, label, target, files, t)),
         )
-        .child(bottom_row(t, can_send, can_schedule, files, pane, new));
+        .child(bottom_row(
+            t,
+            !s.strip_hidden,
+            can_send,
+            can_schedule,
+            files,
+            pane,
+            new,
+        ));
     // The typing line lives in the gap under the box: its row is always there.
     let line = match pane {
         Pane::Channel if new => None,
@@ -227,6 +216,17 @@ fn build(
             .unwrap_or_default(),
     };
     instant(format!("{pre}composer-{which}"), outer).w_full()
+}
+
+/// The strip's slot: it grows from nothing and back over `Motion::MEDIUM` when Aa shows or hides
+/// the strip.
+fn strip_slot(s: &State, t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit) -> El {
+    col()
+        .key(format!("{}strip-slot", pane.prefix()))
+        .w_full()
+        .frame_motion(Motion::size(Motion::MEDIUM))
+        .clip_soft(0.0)
+        .children((!s.strip_hidden).then(|| format_strip::strip(t, pane, id, new, edit)))
 }
 
 /// "N scheduled messages · See all" above the box (D23): its slot grows from nothing and back over
@@ -342,47 +342,8 @@ fn also_send_row(checked: bool, label: &str, target: Option<&str>, files: bool, 
         .child(target)
 }
 
-fn strip(t: &Theme, pre: &str) -> El {
-    // The icons wrap onto lines below the strip when the box is narrow, and the strip clips
-    // them: whole icons only. A separator travels with the icon after it.
-    let mut r = row()
-        .key(format!("{pre}strip"))
-        .w_full()
-        .h(COMPOSER_STRIP_H)
-        .pl(COMPOSER_STRIP_PAD_L)
-        .pr(COMPOSER_INSET)
-        .flex_wrap()
-        .items_start()
-        .clip_soft(0.0);
-    for (i, group) in STRIP.iter().enumerate() {
-        r = r.children(group.iter().enumerate().map(|(j, (name, glyph))| {
-            let mut b = row()
-                .key(format!("{pre}format-{name}"))
-                .role("button")
-                .label(*name)
-                .center_y()
-                .child(icon(glyph, COMPOSER_STRIP_ICON).color(t.text_secondary));
-            if *name == "paragraph" {
-                b = b.child(
-                    icon(&icons::CHEVRON_DOWN, COMPOSER_STRIP_CHEVRON).color(t.text_secondary),
-                );
-            }
-            let b = clickable(b, t.hover_pane, DISABLED);
-            let lead = (i > 0 && j == 0).then(|| separator(t));
-            row()
-                .h(COMPOSER_STRIP_H)
-                .center_y()
-                .gap(COMPOSER_STRIP_GAP)
-                .pr(COMPOSER_STRIP_GAP)
-                .children(lead)
-                .child(b)
-        }));
-    }
-    r
-}
-
 /// The 1 px divider between button groups, in the strip and the bottom row.
-fn separator(t: &Theme) -> El {
+pub(super) fn separator(t: &Theme) -> El {
     el().w(1.0).h(COMPOSER_STRIP_SEPARATOR_H).fill(t.divider)
 }
 
@@ -461,8 +422,35 @@ fn send_block(send: El, options: El, can_send: bool, pre: &str, t: &Theme) -> El
         .child(options)
 }
 
+/// Aa: shows or hides the formatting strip.
+fn aa_button(pane: Pane, strip_shown: bool, t: &Theme) -> El {
+    let label = if strip_shown {
+        "Hide formatting"
+    } else {
+        "Show formatting"
+    };
+    clickable(
+        row()
+            .key(format!("{}composer-aa", pane.prefix()))
+            .role("button")
+            .label(label)
+            .help(label)
+            .size(COMPOSER_BUTTON, COMPOSER_BUTTON)
+            .radius(COMPOSER_BUTTON_RADIUS)
+            .center()
+            .child(
+                rich("Aa", vec![Span::new(0, 2).underline(t.text_secondary)])
+                    .font(TextStyle::new(SIDEBAR_FONT, 600.0))
+                    .color(t.text_secondary),
+            ),
+        t.hover_pane,
+        Some(move |s: &mut State| s.toggle_strip(pane)),
+    )
+}
+
 fn bottom_row(
     t: &Theme,
+    strip_shown: bool,
     can_send: bool,
     can_schedule: bool,
     files: bool,
@@ -518,13 +506,7 @@ fn bottom_row(
         .gap(COMPOSER_BUTTON_GAP)
         .center_y()
         .child(plus_button(pane, new, glyph(&icons::PLUS), t))
-        .child(disabled_button(
-            format!("{pre}composer-aa"),
-            rich("Aa", vec![Span::new(0, 2).underline(t.text_secondary)])
-                .font(TextStyle::new(SIDEBAR_FONT, 600.0))
-                .color(t.text_secondary),
-            t,
-        ))
+        .child(aa_button(pane, strip_shown, t))
         .child(emoji_button(pane, new, glyph(&icons::EMOJI), t))
         .child(disabled_button(
             format!("{pre}composer-mention"),

@@ -95,7 +95,7 @@ impl State {
                 to: TextEdit::default(),
                 chips: Vec::new(),
                 selected: 0,
-                text: TextEdit::default(),
+                text: super::richtext_edit::empty_edit(),
                 field_w: 0.0,
             });
         }
@@ -214,10 +214,10 @@ impl State {
             return;
         }
         let users: Vec<String> = n.chips.iter().map(|c| c.id.clone()).collect();
-        let text = n.text.text.clone();
+        let doc = super::richtext_edit::doc_from_edit(&n.text);
         self.close_new_message();
-        if slack_core::encode_outgoing(&text).is_some() {
-            self.command(Command::OpenDmAndSend { users, text });
+        if !doc.is_empty() {
+            self.command(Command::OpenDmAndSendDoc { users, doc });
         } else {
             self.command(Command::OpenDm { users });
         }

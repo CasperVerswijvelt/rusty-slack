@@ -1,5 +1,6 @@
 //! Commands to `Core` and the UI state around them: composers, drafts, settings, threads.
 
+use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::*;
 
 impl State {
@@ -59,15 +60,16 @@ impl State {
         drafts: &HashMap<String, String>,
     ) -> &mut TextEdit {
         self.composers.entry(id.to_string()).or_insert_with(|| {
-            let mut edit = TextEdit::new(drafts.get(id).cloned().unwrap_or_default());
-            edit.set_caret(edit.text.len());
-            edit
+            let draft = drafts
+                .get(id)
+                .map_or_else(Doc::default, |d| Doc::from_draft(d));
+            edit_from_doc(&draft)
         })
     }
 
     /// The composer `id` changed: its text is the draft, saved by core after a pause.
     pub(super) fn draft_edited(&mut self, id: &str) {
-        let text = self.composers.get(id).map(|e| e.text.clone());
+        let text = self.composers.get(id).map(|e| doc_from_edit(e).to_draft());
         if let Some(text) = text {
             self.command(Command::SaveDraft {
                 key: id.to_string(),
@@ -142,20 +144,22 @@ impl State {
         // Pending files decide whether it may go (text is optional then); else the text does.
         let gate = self.files_gate(&id);
         let edit = self.composer_mut(&id);
+        let doc = doc_from_edit(edit);
         match gate {
             Some(false) => return,
-            None if encode_outgoing(&edit.text).is_none() => return,
+            None if doc.is_empty() => return,
             _ => {}
         }
-        let text = edit.text.clone();
-        edit.clear();
+        let focused = edit.focused;
+        *edit = empty_edit();
+        edit.focused = focused;
         // A reply with files stays in the thread (D3).
         let broadcast =
             pane == Pane::Thread && std::mem::take(&mut self.thread_broadcast) && gate.is_none();
-        self.command(Command::Send {
-            channel,
-            thread_ts,
-            text,
+        self.command(Command::SendDoc {
+            conversation: channel,
+            thread: thread_ts,
+            doc,
             broadcast,
         });
         tx.scroll_to_bottom_instant(&key);
@@ -234,6 +238,22 @@ impl State {
         self.editing.as_ref().map(|e| e.edit.text.as_str())
     }
 
+    /// Fills the open conversation's composer with `doc` and focuses it, as typing it would.
+    #[cfg(feature = "test-support")]
+    pub fn set_composer_doc(&mut self, doc: &Doc) {
+        if let Some(id) = pane_info(&self.view, Pane::Channel).map(|p| p.id) {
+            let mut edit = edit_from_doc(doc);
+            edit.focused = true;
+            self.composers.insert(id, edit);
+        }
+    }
+
+    /// The document in the inline edit field.
+    #[cfg(feature = "test-support")]
+    pub fn edit_field_doc(&self) -> Option<Doc> {
+        self.editing.as_ref().map(|e| doc_from_edit(&e.edit))
+    }
+
     /// Opens the thread with root `ts`.
     pub(super) fn open_thread(&mut self, ts: &str) {
         if let Some(channel) = self.view.selected.clone() {
@@ -309,6 +329,22 @@ impl State {
     /// The text in the open conversation's composer.
     pub fn composer_text(&self) -> &str {
         self.composer_text_of(Pane::Channel)
+    }
+
+    /// The document in the open conversation's composer.
+    #[cfg(feature = "test-support")]
+    pub fn composer_doc(&self) -> Doc {
+        pane_info(&self.view, Pane::Channel)
+            .and_then(|p| self.composers.get(&p.id))
+            .map_or_else(Doc::default, doc_from_edit)
+    }
+
+    /// The document in the open thread's reply composer.
+    #[cfg(feature = "test-support")]
+    pub fn thread_composer_doc(&self) -> Doc {
+        pane_info(&self.view, Pane::Thread)
+            .and_then(|p| self.composers.get(&p.id))
+            .map_or_else(Doc::default, doc_from_edit)
     }
 
     pub(super) fn composer_text_of(&self, pane: Pane) -> &str {

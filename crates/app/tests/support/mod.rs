@@ -3,11 +3,27 @@
 
 use rune::{Env, Key, KeyEvent, Mods, PresentedOutcome, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, DemoWorkspace, Source};
+use slack_core::{Command, DemoWorkspace, Doc, DocBlock, Inline, Source, Style};
 use std::time::{Duration, Instant};
 
 /// How long a wait for the core lasts before the test fails.
 const WAIT: Duration = Duration::from_secs(20);
+
+/// The document of a field holding `text` and then emoji `name` as a pill.
+pub fn emoji_doc(text: &str, name: &str) -> Doc {
+    Doc {
+        blocks: vec![DocBlock::Paragraph(vec![
+            Inline::Text {
+                text: text.into(),
+                style: Style::default(),
+            },
+            Inline::Emoji {
+                name: name.into(),
+                skin_tone: None,
+            },
+        ])],
+    }
+}
 
 /// One frame of `dt` seconds, then what the host does once it presented: runs the
 /// `after_presented` callbacks (the jump tint's fade waits for them).

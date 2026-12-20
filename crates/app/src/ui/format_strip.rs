@@ -1,0 +1,278 @@
+//! The formatting strip over a rich composer, the formatting shortcuts and the look of the rich
+//! field. The strip and the chords only drive Rune's marks and blocks; the document they make is
+//! read back by `richtext_edit`.
+
+use super::{
+    Pane, State,
+    clickable::{DISABLED, clickable},
+    composer::separator,
+    icons,
+    motion::Motion,
+    richtext_edit::edit_from_doc,
+    theme::*,
+};
+use rune::{
+    Block, CodeBlockStyle, El, Icon, Key, KeyEvent, Mark, PillStyle, RichStyle, TextEdit, el, icon,
+    row,
+};
+use slack_core::Doc;
+use std::time::Duration;
+
+/// A mark or block the strip and the chords toggle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Format {
+    Bold,
+    Italic,
+    Underline,
+    Strike,
+    Code,
+    Ordered,
+    Bullet,
+    Quote,
+    CodeBlock,
+}
+
+impl Format {
+    fn apply(self, e: &mut TextEdit) {
+        match self {
+            Format::Bold => e.toggle_mark(Mark::Bold),
+            Format::Italic => e.toggle_mark(Mark::Italic),
+            Format::Underline => e.toggle_mark(Mark::Underline),
+            Format::Strike => e.toggle_mark(Mark::Strike),
+            Format::Code => e.toggle_mark(Mark::Code),
+            Format::Ordered => e.toggle_block(Block::Numbered(0)),
+            Format::Bullet => e.toggle_block(Block::Bullet(0)),
+            Format::Quote => e.toggle_block(Block::Quote),
+            Format::CodeBlock => e.toggle_block(Block::Code),
+        }
+    }
+
+    /// Whether the caret or the whole selection has it.
+    fn active(self, e: &TextEdit) -> bool {
+        let kind = e.active_block();
+        match self {
+            Format::Bold => e.has_mark(&Mark::Bold),
+            Format::Italic => e.has_mark(&Mark::Italic),
+            Format::Underline => e.has_mark(&Mark::Underline),
+            Format::Strike => e.has_mark(&Mark::Strike),
+            Format::Code => e.has_mark(&Mark::Code),
+            Format::Ordered => matches!(kind, Block::Numbered(_)),
+            Format::Bullet => matches!(kind, Block::Bullet(_)),
+            Format::Quote => kind == Block::Quote,
+            Format::CodeBlock => kind == Block::Code,
+        }
+    }
+}
+
+/// One slot of the strip: its key name, glyph and what it does (`None`: not built yet).
+type Slot = (&'static str, &'static Icon, Option<Format>);
+
+/// The strip in its groups 5|3|4, 12 icons (slack-ui.md "Composer (channel)"). Link, paragraph
+/// styles and the divider block are not built yet: they render disabled. The paragraph icon
+/// carries a small chevron.
+static STRIP: [&[Slot]; 3] = [
+    &[
+        ("bold", &icons::BOLD, Some(Format::Bold)),
+        ("italic", &icons::ITALIC, Some(Format::Italic)),
+        ("underline", &icons::UNDERLINE, Some(Format::Underline)),
+        ("strike", &icons::STRIKE, Some(Format::Strike)),
+        ("paragraph", &icons::PARAGRAPH, None),
+    ],
+    &[
+        ("link", &icons::LINK, None),
+        ("ordered", &icons::LIST_ORDERED, Some(Format::Ordered)),
+        ("bullet", &icons::LIST_BULLET, Some(Format::Bullet)),
+    ],
+    &[
+        ("quote", &icons::QUOTE, Some(Format::Quote)),
+        ("code", &icons::CODE, Some(Format::Code)),
+        ("code-block", &icons::CODE_BLOCK, Some(Format::CodeBlock)),
+        ("block", &icons::BLOCK, None),
+    ],
+];
+
+/// The strip of the composer `id` of `pane`, drawn from `edit`'s active marks and block. `new`
+/// is the New message composer.
+pub(super) fn strip(t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit) -> El {
+    let pre = pane.prefix();
+    let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
+    // The icons wrap onto lines below the strip when the box is narrow, and the strip clips
+    // them: whole icons only. A separator travels with the icon after it.
+    let mut r = row()
+        .key(format!("{pre}strip"))
+        .w_full()
+        .h(COMPOSER_STRIP_H)
+        .pl(COMPOSER_STRIP_PAD_L)
+        .pr(COMPOSER_INSET)
+        .flex_wrap()
+        .items_start()
+        .clip_soft(0.0);
+    for (i, group) in STRIP.iter().enumerate() {
+        r = r.children(group.iter().enumerate().map(|(j, (name, glyph, format))| {
+            let key = format!("{pre}format-{name}");
+            let on = format.is_some_and(|f| f.active(edit));
+            let mut b = row()
+                .key(key.clone())
+                .role("button")
+                .label(*name)
+                .center_y()
+                // The active fill reaches past the glyph without changing the layout.
+                .child(
+                    el().key(format!("{key}-on"))
+                        .pin(Some(-3.0), Some(-3.0), Some(-3.0), Some(-3.0))
+                        .radius(TOOLBAR_BUTTON_RADIUS)
+                        .fill(t.strip_active)
+                        .opacity(if on { 1.0 } else { 0.0 })
+                        .opacity_motion(fade),
+                )
+                .child(icon(glyph, COMPOSER_STRIP_ICON).color(t.text_secondary));
+            if *name == "paragraph" {
+                b = b.child(
+                    icon(&icons::CHEVRON_DOWN, COMPOSER_STRIP_CHEVRON).color(t.text_secondary),
+                );
+            }
+            let id = id.to_string();
+            let b = match format {
+                Some(f) => {
+                    let f = *f;
+                    clickable(
+                        b,
+                        t.hover_pane,
+                        Some(move |s: &mut State| s.format_clicked(pane, &id, new, f)),
+                    )
+                }
+                None => clickable(b, t.hover_pane, DISABLED),
+            };
+            let lead = (i > 0 && j == 0).then(|| separator(t));
+            row()
+                .h(COMPOSER_STRIP_H)
+                .center_y()
+                .gap(COMPOSER_STRIP_GAP)
+                .pr(COMPOSER_STRIP_GAP)
+                .children(lead)
+                .child(b)
+        }));
+    }
+    r
+}
+
+/// Which rich field a shortcut or a button acts on.
+#[derive(Clone, Debug)]
+pub(super) enum Field {
+    /// The composer of a conversation or thread, by its key.
+    Composer(String),
+    /// The New message pane's composer.
+    New,
+    /// The inline edit of a message.
+    Edit,
+}
+
+/// What a formatting chord does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Shortcut {
+    Format(Format),
+    /// Cmd+Shift+F: the field's text read as mrkdwn.
+    Markdown,
+}
+
+/// The chord of `ev`, if it is one of ours. Cmd+B, I and U are Rune's own.
+pub(super) fn shortcut(ev: &KeyEvent) -> Option<Shortcut> {
+    let Key::Command(c) = ev.key else {
+        return None;
+    };
+    let m = ev.mods;
+    if !m.cmd || !m.shift {
+        return None;
+    }
+    let c = c.to_ascii_lowercase();
+    Some(match (m.alt, c) {
+        (true, 'c') => Shortcut::Format(Format::CodeBlock),
+        (true, _) => return None,
+        (false, 'x') => Shortcut::Format(Format::Strike),
+        (false, 'c') => Shortcut::Format(Format::Code),
+        // Shifted digits arrive as the digit or as the symbol on its key.
+        (false, '7' | '&') => Shortcut::Format(Format::Ordered),
+        (false, '8' | '*') => Shortcut::Format(Format::Bullet),
+        (false, '9' | '(') => Shortcut::Format(Format::Quote),
+        (false, 'f') => Shortcut::Markdown,
+        _ => return None,
+    })
+}
+
+impl State {
+    fn field_mut(&mut self, field: &Field) -> Option<&mut TextEdit> {
+        match field {
+            Field::Composer(id) => Some(self.composer_mut(id)),
+            Field::New => self.new_msg.as_mut().map(|n| &mut n.text),
+            Field::Edit => self.editing.as_mut().map(|e| &mut e.edit),
+        }
+    }
+
+    /// Runs the chord of `ev` on `field`; true when it was one.
+    pub(super) fn formatting_key(&mut self, field: &Field, ev: &KeyEvent) -> bool {
+        let Some(sc) = shortcut(ev) else {
+            return false;
+        };
+        let Some(edit) = self.field_mut(field) else {
+            return false;
+        };
+        match sc {
+            Shortcut::Format(f) => f.apply(edit),
+            Shortcut::Markdown => {
+                let focused = edit.focused;
+                *edit = edit_from_doc(&Doc::from_mrkdwn(&edit.text));
+                edit.focused = focused;
+            }
+        }
+        if let Field::Composer(id) = field {
+            self.draft_edited(id);
+        }
+        true
+    }
+
+    /// A strip button: toggles `f` and gives the focus back to the field.
+    fn format_clicked(&mut self, pane: Pane, id: &str, new: bool, f: Format) {
+        let field = if new {
+            Field::New
+        } else {
+            Field::Composer(id.to_string())
+        };
+        if let Some(edit) = self.field_mut(&field) {
+            f.apply(edit);
+        }
+        if !new {
+            self.draft_edited(id);
+        }
+        self.focus_composer(pane);
+    }
+
+    /// Aa: shows or hides the strip. Kept for the run, for every composer.
+    pub(super) fn toggle_strip(&mut self, pane: Pane) {
+        self.strip_hidden = !self.strip_hidden;
+        self.focus_composer(pane);
+    }
+}
+
+/// Colours of the rich field from the theme: code, links, quotes and pills.
+pub(super) fn rich_look(field: El, t: &Theme) -> El {
+    let style = RichStyle {
+        code_fg: Some(t.danger),
+        code_bg: t.divider,
+        code_block_bg: t.divider,
+        link: t.link,
+        quote_bar: t.card_bar,
+        marker: None,
+    };
+    let (link, clear) = (t.link, rune::Color::TRANSPARENT);
+    field
+        .rich_style(style)
+        .code_block_style(CodeBlockStyle::new())
+        .pill_style(move |id| {
+            // An emoji pill is its glyph, bare. A mention is a tinted link.
+            if id.starts_with(super::richtext_edit::EMOJI) {
+                PillStyle::new().bg(clear)
+            } else {
+                PillStyle::new().bg(link.alpha(0.15)).fg(link)
+            }
+        })
+}

@@ -19,7 +19,8 @@ pub(super) fn edit_box(e: &Editing, show_header: bool, t: &Theme) -> El {
         .key("edit-input")
         .color(t.text_body)
         .no_focus_ring()
-        .label("Edit message")
+        .label("Edit message");
+    let field = super::format_strip::rich_look(field, t)
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.editing.as_mut().map(|e| &mut e.edit)
         }))
@@ -28,7 +29,7 @@ pub(super) fn edit_box(e: &Editing, show_header: bool, t: &Theme) -> El {
             if esc {
                 s.cancel_edit();
             }
-            esc
+            esc || s.formatting_key(&super::format_strip::Field::Edit, ev)
         })
         .on_submit(|s: &mut State, tx: &mut Tx| s.save_edit(tx));
     let boxed = col()

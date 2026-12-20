@@ -4,6 +4,7 @@
 //! Sizes are in design units (slack-ui.md "Composer file preview strip and upload progress"):
 //! the tile sizes are derived at 100%, so they are not `z`-scaled.
 
+use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::{
     Pane, State,
     clickable::clickable,
@@ -18,7 +19,9 @@ use rune::{
     text,
 };
 use rune_kit::Placement;
-use slack_core::{Command, FileClass, PendingFileRow, PendingStrip, ViewState, merge_restore};
+use slack_core::{
+    Command, Doc, FileClass, PendingFileRow, PendingStrip, ViewState, merge_restore_doc,
+};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -172,8 +175,11 @@ impl State {
         }
         self.cleared = Some(c.seq);
         let e = self.composer_mut(&c.key);
-        if e.text == c.text {
-            e.clear();
+        let scheduled = c.doc.clone().unwrap_or_else(|| Doc::from_draft(&c.text));
+        if doc_from_edit(e) == scheduled {
+            let focused = e.focused;
+            *e = empty_edit();
+            e.focused = focused;
             self.draft_edited(&c.key);
         }
     }
@@ -191,9 +197,8 @@ impl State {
         // A composer not opened yet starts from its stored draft.
         let e = self.composer_with(&r.key, &view.drafts);
         let focused = e.focused;
-        let text = merge_restore(&e.text, &r.text);
-        *e = rune::TextEdit::new(text.clone());
-        e.set_caret(text.len());
+        let restored = r.doc.clone().unwrap_or_else(|| Doc::from_draft(&r.text));
+        *e = edit_from_doc(&merge_restore_doc(&doc_from_edit(e), &restored));
         e.focused = focused;
         self.draft_edited(&r.key);
     }

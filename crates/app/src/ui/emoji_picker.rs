@@ -4,6 +4,7 @@
 //! Opened from a message (the toolbar's Add reaction or the add pill) it adds your reaction;
 //! opened from a composer it inserts `:name:` at the caret.
 
+use super::richtext_edit::emoji_pill;
 use super::{
     Pane, State, clickable::clickable, icons, pane_info, reactions, switcher::appear_now, theme::*,
 };
@@ -148,7 +149,8 @@ impl State {
             Target::Message { ts, .. } => self.toggle_reaction(ts, name),
             Target::Composer(pane) => {
                 if let Some(id) = pane_info(&self.view, *pane).map(|p| p.id) {
-                    self.composer_mut(&id).insert(&format!(":{name}:"));
+                    let (pill, label) = emoji_pill(e);
+                    self.composer_mut(&id).insert_pill(pill, &label);
                     self.draft_edited(&id);
                 }
             }

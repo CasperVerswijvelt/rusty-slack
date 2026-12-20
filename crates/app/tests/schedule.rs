@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, ComposerCleared, composer_key};
+use slack_core::{Command, ComposerCleared, Doc, composer_key};
 use std::sync::Arc;
 use support::{channel, count, demo_runtime_keys, has_key, info, press, settle, type_text};
 
@@ -20,7 +20,7 @@ fn schedules(rt: &Runtime<State>) -> Vec<Command> {
     rt.state
         .sent_commands()
         .iter()
-        .filter(|c| matches!(c, Command::Schedule { .. }))
+        .filter(|c| matches!(c, Command::ScheduleDoc { .. }))
         .cloned()
         .collect()
 }
@@ -125,18 +125,18 @@ fn schedule_row_sends_schedule() {
     rt.click("schedule-option-0");
     let sent = schedules(&rt);
     let [
-        Command::Schedule {
-            channel: c,
-            thread_ts: None,
-            text,
+        Command::ScheduleDoc {
+            conversation: c,
+            thread: None,
+            doc,
             post_at,
         },
     ] = sent.as_slice()
     else {
-        panic!("one Schedule, got {sent:?}");
+        panic!("one ScheduleDoc, got {sent:?}");
     };
     assert_eq!(c, &channel(&rt));
-    assert_eq!(text, "see you then");
+    assert_eq!(doc, &Doc::from_mrkdwn("see you then"));
     assert!(*post_at > unix_now());
     // Core clears the composer on success, not the app.
     assert_eq!(rt.state.composer_text(), "see you then");
@@ -179,18 +179,18 @@ fn custom_time_modal_schedules() {
     rt.click("schedule-save");
     let sent = schedules(&rt);
     let [
-        Command::Schedule {
-            channel: c,
-            thread_ts: None,
-            text,
+        Command::ScheduleDoc {
+            conversation: c,
+            thread: None,
+            doc,
             post_at,
         },
     ] = sent.as_slice()
     else {
-        panic!("one Schedule, got {sent:?}");
+        panic!("one ScheduleDoc, got {sent:?}");
     };
     assert_eq!(c, &channel(&rt));
-    assert_eq!(text, "see you then");
+    assert_eq!(doc, &Doc::from_mrkdwn("see you then"));
     // The demo runs in UTC: tomorrow at 0:45 is between 45 minutes and 25 hours out.
     let ahead = post_at - unix_now();
     assert!(
@@ -227,7 +227,7 @@ fn remind_custom_opens_modal_and_sets_due() {
     };
     assert_eq!((c, t), (&channel(&rt), &ts));
     assert!(*due > unix_now());
-    assert_eq!(count(&rt, |c| matches!(c, Command::Schedule { .. })), 0);
+    assert_eq!(count(&rt, |c| matches!(c, Command::ScheduleDoc { .. })), 0);
     settle(&mut rt);
     assert!(!has_key(&rt, "schedule-modal"));
 }

@@ -1,0 +1,395 @@
+//! `Doc` to and from Rune's rich `TextEdit`: a structural mapping and no decisions (what a
+//! document may hold, what sends, what is blank is `slack-core`'s).
+//!
+//! One line of the field per paragraph, quote line, list item or code line. Marks carry the
+//! styles and links; atomic pills carry the rest, by id: `user:U..`, `channel:C..`, `group:S..`,
+//! `broadcast:here|channel|everyone`, `emoji:<name>:<tone>` and, for an element this client does
+//! not edit, `other:<json>` (inline) or `other-block:<json>` (a line of its own), so it round
+//! trips unchanged. A list's offset and border have no place in the field: core works the
+//! numbering out again when it writes the blocks.
+
+use rune::{Block, MAX_LIST_LEVEL, Mark, MarkRange, TextEdit};
+use serde_json::Value;
+use slack_core::{Broadcast, Doc, DocBlock, EmojiRef, Inline, Style, emoji_ref};
+use std::ops::Range;
+
+pub(super) const EMOJI: &str = "emoji:";
+const USER: &str = "user:";
+const CHANNEL: &str = "channel:";
+const GROUP: &str = "group:";
+const BROADCAST: &str = "broadcast:";
+const OTHER: &str = "other:";
+const OTHER_BLOCK: &str = "other-block:";
+/// What a pill of an element this client does not draw says.
+const OTHER_LABEL: &str = "[unsupported]";
+
+/// The block kinds the field keeps (list levels do not matter to Rune's allow list): headings and
+/// rules a paste brings become paragraphs.
+const BLOCKS: [Block; 4] = [
+    Block::Bullet(0),
+    Block::Numbered(0),
+    Block::Quote,
+    Block::Code,
+];
+
+/// An empty rich field.
+pub(super) fn empty_edit() -> TextEdit {
+    edit_from_doc(&Doc::default())
+}
+
+/// The field for `doc`, the caret at its end.
+pub(super) fn edit_from_doc(doc: &Doc) -> TextEdit {
+    let mut b = Builder::default();
+    for block in &doc.blocks {
+        match block {
+            DocBlock::Paragraph(inlines) => b.inlines(Block::Paragraph, inlines),
+            DocBlock::Quote(inlines) => b.inlines(Block::Quote, inlines),
+            DocBlock::List {
+                ordered,
+                indent,
+                items,
+                ..
+            } => {
+                let level = (*indent).min(MAX_LIST_LEVEL);
+                let kind = if *ordered {
+                    Block::Numbered(level)
+                } else {
+                    Block::Bullet(level)
+                };
+                for item in items {
+                    b.inlines(kind, item);
+                }
+            }
+            DocBlock::Code(code) => {
+                for line in code.split('\n') {
+                    b.line(Block::Code);
+                    b.push(line, Vec::new());
+                }
+            }
+            DocBlock::Other(v) => {
+                b.line(Block::Paragraph);
+                b.pill(format!("{OTHER_BLOCK}{v}"), OTHER_LABEL);
+            }
+        }
+    }
+    TextEdit::from_parts(b.text, b.marks, b.blocks).allow_blocks(BLOCKS)
+}
+
+#[derive(Default)]
+struct Builder {
+    text: String,
+    marks: Vec<MarkRange>,
+    blocks: Vec<Block>,
+}
+
+impl Builder {
+    /// Starts the next line.
+    fn line(&mut self, block: Block) {
+        if !self.blocks.is_empty() {
+            self.text.push('\n');
+        }
+        self.blocks.push(block);
+    }
+
+    fn push(&mut self, s: &str, marks: Vec<Mark>) {
+        let start = self.text.len();
+        self.text.push_str(s);
+        if start < self.text.len() {
+            for m in marks {
+                self.marks.push(MarkRange::new(start..self.text.len(), m));
+            }
+        }
+    }
+
+    fn pill(&mut self, id: String, label: &str) {
+        self.push(label, vec![Mark::Pill(id)]);
+    }
+
+    fn inlines(&mut self, block: Block, inlines: &[Inline]) {
+        self.line(block);
+        for inline in inlines {
+            match inline {
+                Inline::Text { text, style } => self.push(text, style_marks(*style)),
+                Inline::Link { url, text, style } => {
+                    let mut marks = style_marks(*style);
+                    marks.push(Mark::Link(url.clone()));
+                    self.push(text.as_deref().unwrap_or(url), marks);
+                }
+                Inline::User(id) => self.pill(format!("{USER}{id}"), &format!("@{id}")),
+                Inline::Channel(id) => self.pill(format!("{CHANNEL}{id}"), &format!("#{id}")),
+                Inline::Group(id) => self.pill(format!("{GROUP}{id}"), &format!("@{id}")),
+                Inline::Broadcast(b) => {
+                    let word = word(*b);
+                    self.pill(format!("{BROADCAST}{word}"), &format!("@{word}"));
+                }
+                Inline::Emoji { name, skin_tone } => {
+                    let full = match skin_tone {
+                        Some(t) => format!("{name}::skin-tone-{t}"),
+                        None => name.clone(),
+                    };
+                    let (id, label) = emoji_pill(&emoji_ref(&full));
+                    self.pill(id, &label);
+                }
+                Inline::Other(v) => self.pill(format!("{OTHER}{v}"), OTHER_LABEL),
+            }
+        }
+    }
+}
+
+fn word(b: Broadcast) -> &'static str {
+    match b {
+        Broadcast::Here => "here",
+        Broadcast::Channel => "channel",
+        Broadcast::Everyone => "everyone",
+    }
+}
+
+fn style_marks(s: Style) -> Vec<Mark> {
+    [
+        (s.bold, Mark::Bold),
+        (s.italic, Mark::Italic),
+        (s.underline, Mark::Underline),
+        (s.strike, Mark::Strike),
+        (s.code, Mark::Code),
+    ]
+    .into_iter()
+    .filter_map(|(on, m)| on.then_some(m))
+    .collect()
+}
+
+/// The pill id and label of emoji `e`: its glyph when it is a standard one (with the tone), else
+/// `:name:` (D14). A name with a `::skin-tone-N` suffix carries the tone into the id.
+pub(super) fn emoji_pill(e: &EmojiRef) -> (String, String) {
+    let (name, tone) = match e.name.split_once("::skin-tone-") {
+        Some((name, tone)) => (name, tone),
+        None => (e.name.as_str(), ""),
+    };
+    let label = e.unicode.clone().unwrap_or_else(|| format!(":{name}:"));
+    (format!("{EMOJI}{name}:{tone}"), label)
+}
+
+/// The document the field holds.
+pub(super) fn doc_from_edit(edit: &TextEdit) -> Doc {
+    let mut blocks: Vec<DocBlock> = Vec::new();
+    // Whether the last block came from a code line, so only those join into one code block.
+    let mut in_code = false;
+    for p in edit.paragraphs() {
+        let was_code = std::mem::replace(&mut in_code, p.block == Block::Code);
+        match p.block {
+            Block::Code => {
+                let line = &edit.text[p.range];
+                match blocks.last_mut() {
+                    Some(DocBlock::Code(code)) if was_code => {
+                        code.push('\n');
+                        code.push_str(line);
+                    }
+                    _ => blocks.push(DocBlock::Code(line.to_string())),
+                }
+            }
+            Block::Bullet(level) | Block::Numbered(level) => {
+                let ordered = matches!(p.block, Block::Numbered(_));
+                let item = inlines_of(edit, p.range);
+                match blocks.last_mut() {
+                    Some(DocBlock::List {
+                        ordered: o,
+                        indent,
+                        items,
+                        ..
+                    }) if *o == ordered && *indent == level => items.push(item),
+                    _ => blocks.push(DocBlock::List {
+                        ordered,
+                        indent: level,
+                        offset: 0,
+                        border: false,
+                        items: vec![item],
+                    }),
+                }
+            }
+            Block::Quote => blocks.push(DocBlock::Quote(inlines_of(edit, p.range))),
+            _ => match other_block(edit, &p.range) {
+                Some(v) => blocks.push(DocBlock::Other(v)),
+                None => blocks.push(DocBlock::Paragraph(inlines_of(edit, p.range))),
+            },
+        }
+    }
+    Doc { blocks }
+}
+
+/// The element of a line that is one `other-block:` pill.
+fn other_block(edit: &TextEdit, line: &Range<usize>) -> Option<Value> {
+    let (_, id) = edit.pills().find(|(r, _)| r == line)?;
+    serde_json::from_str(id.strip_prefix(OTHER_BLOCK)?).ok()
+}
+
+/// The inlines of the line at `line`: text cut where a mark starts or ends, a pill as its own
+/// inline.
+fn inlines_of(edit: &TextEdit, line: Range<usize>) -> Vec<Inline> {
+    let marks = edit.marks();
+    let mut cuts = vec![line.start, line.end];
+    for m in marks {
+        for at in [m.start, m.end] {
+            if line.contains(&at) {
+                cuts.push(at);
+            }
+        }
+    }
+    cuts.sort_unstable();
+    cuts.dedup();
+    let mut out: Vec<Inline> = Vec::new();
+    for w in cuts.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let covering = || marks.iter().filter(move |m| m.start <= a && b <= m.end);
+        let label = &edit.text[a..b];
+        let mut style = Style::default();
+        let mut link = None;
+        let mut pill = None;
+        for m in covering() {
+            match &m.mark {
+                Mark::Bold => style.bold = true,
+                Mark::Italic => style.italic = true,
+                Mark::Underline => style.underline = true,
+                Mark::Strike => style.strike = true,
+                Mark::Code => style.code = true,
+                Mark::Link(url) => link = Some(url.clone()),
+                Mark::Pill(id) => pill = Some(id.as_str()),
+                _ => {}
+            }
+        }
+        let inline = match (pill.and_then(pill_inline), link) {
+            (Some(i), _) => i,
+            (None, Some(url)) => Inline::Link {
+                text: (label != url).then(|| label.to_string()),
+                url,
+                style,
+            },
+            (None, None) => Inline::Text {
+                text: label.to_string(),
+                style,
+            },
+        };
+        match (out.last_mut(), inline) {
+            (
+                Some(Inline::Text { text, style: s }),
+                Inline::Text {
+                    text: more,
+                    style: next,
+                },
+            ) if *s == next => text.push_str(&more),
+            (_, inline) => out.push(inline),
+        }
+    }
+    out
+}
+
+/// The inline a pill id stands for; `None` for an id this client did not write.
+fn pill_inline(id: &str) -> Option<Inline> {
+    if let Some(u) = id.strip_prefix(USER) {
+        Some(Inline::User(u.to_string()))
+    } else if let Some(c) = id.strip_prefix(CHANNEL) {
+        Some(Inline::Channel(c.to_string()))
+    } else if let Some(g) = id.strip_prefix(GROUP) {
+        Some(Inline::Group(g.to_string()))
+    } else if let Some(b) = id.strip_prefix(BROADCAST) {
+        Some(Inline::Broadcast(match b {
+            "here" => Broadcast::Here,
+            "channel" => Broadcast::Channel,
+            "everyone" => Broadcast::Everyone,
+            _ => return None,
+        }))
+    } else if let Some(e) = id.strip_prefix(EMOJI) {
+        let (name, tone) = e.rsplit_once(':')?;
+        Some(Inline::Emoji {
+            name: name.to_string(),
+            skin_tone: tone.parse().ok(),
+        })
+    } else if let Some(o) = id.strip_prefix(OTHER) {
+        serde_json::from_str(o).ok().map(Inline::Other)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn text(t: &str, style: Style) -> Inline {
+        Inline::Text {
+            text: t.into(),
+            style,
+        }
+    }
+
+    /// A document in canonical form survives the field and back, unknown elements included.
+    #[test]
+    fn doc_round_trips_through_the_field() {
+        let bold = Style {
+            bold: true,
+            code: false,
+            ..Style::default()
+        };
+        let both = Style {
+            bold: true,
+            italic: true,
+            ..Style::default()
+        };
+        let doc = Doc {
+            blocks: vec![
+                DocBlock::Paragraph(vec![
+                    text("a ", Style::default()),
+                    text("b", bold),
+                    text("c", both),
+                    Inline::Link {
+                        url: "https://x.test".into(),
+                        text: Some("site".into()),
+                        style: bold,
+                    },
+                    Inline::Link {
+                        url: "https://y.test".into(),
+                        text: None,
+                        style: Style::default(),
+                    },
+                    Inline::User("U1".into()),
+                    Inline::Channel("C1".into()),
+                    Inline::Group("S1".into()),
+                    Inline::Broadcast(Broadcast::Here),
+                    Inline::Emoji {
+                        name: "wave".into(),
+                        skin_tone: Some(3),
+                    },
+                    Inline::Emoji {
+                        name: "partyparrot".into(),
+                        skin_tone: None,
+                    },
+                    Inline::Other(json!({"type": "date", "timestamp": 5})),
+                ]),
+                DocBlock::Paragraph(vec![]),
+                DocBlock::List {
+                    ordered: false,
+                    indent: 0,
+                    offset: 0,
+                    border: false,
+                    items: vec![vec![text("one", Style::default())], vec![]],
+                },
+                DocBlock::List {
+                    ordered: true,
+                    indent: 1,
+                    offset: 0,
+                    border: false,
+                    items: vec![vec![text("two", Style::default())]],
+                },
+                DocBlock::Quote(vec![text("q", Style::default())]),
+                DocBlock::Code("fn a() {\n  1\n}".into()),
+                DocBlock::Other(json!({"type": "rich_text_unknown"})),
+            ],
+        };
+        assert_eq!(doc_from_edit(&edit_from_doc(&doc)), doc);
+    }
+
+    #[test]
+    fn empty_field_is_an_empty_paragraph() {
+        assert!(doc_from_edit(&empty_edit()).is_empty());
+        assert!(empty_edit().is_rich());
+    }
+}

@@ -510,6 +510,13 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 8 · T2b An edit event with new text and no blocks clears the cached `rich_text`, a text edit sends none, and a blocks schedule Slack answers without text shows the mrkdwn until the list reloads · alt: keep the old blocks · cost: one branch each.
 - Phase 8 · T2a A custom emoji is sent by name only, its tone dropped (the reference; T1a's fixture shows a custom emoji with `skin_tone`) · alt: keep `skin_tone` on custom emoji · cost: one branch.
 - Phase 8 · T2a `plain_len` counts a mention, emoji or unknown element as one char, a link as its label, and one char between blocks and list items · alt: the length of `to_mrkdwn` · cost: one function.
+- Phase 8 · T3a D14 A standard emoji from the picker is a pill showing its glyph (id `emoji:<name>:<tone>`), a custom one a `:name:` pill · alt: insert `:name:` text · cost: the pill id carries the name so the document keeps `Inline::Emoji`.
+- Phase 8 · T3a User, channel and group pills show their id (`@U1`, `#C1`) because the field has no name lookup yet; the document keeps the id · alt: pass a name lookup into the mapping · cost: T4 and T5 supply names and only change the label.
+- Phase 8 · T3a Link, paragraph styles and the divider block of the strip render disabled until their tasks (link T3b, headings out of scope) · alt: hide them · cost: none, the strip keeps Slack's layout.
+- Phase 8 · T3a Cmd+Shift+F replaces the whole field with `Doc::from_mrkdwn` of its text, so marks and pills already in it are read back as plain mrkdwn · alt: convert only the plain runs · cost: a merge pass in the mapping.
+- Phase 8 · T3a Enter in a list or quote line is Rune's new line (Slack does the same); send is Enter on a plain line or the Send button · alt: Cmd+Enter always sends · cost: a key rule over Rune's own.
+- Phase 8 · T3a A Shift+Enter line break is read as a new paragraph in the document (core joins paragraphs with a line break) · alt: keep soft breaks inside one paragraph · cost: a text node with a line break per soft break.
+- Phase 8 · T3a Elements this client does not edit (`Inline::Other`, `DocBlock::Other`) are pills with a JSON id and the label `[unsupported]` · alt: drop them · cost: none, an edit keeps them.
 
 ## Phase 7 live check
 

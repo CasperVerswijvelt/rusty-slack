@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::Command;
+use slack_core::{Command, Doc};
 use support::{count, demo_runtime_keys, focused_key, has_key, press, settle, type_text, wait};
 
 fn ready() -> Runtime<State> {
@@ -119,9 +119,9 @@ fn cmd_n_two_people_opens_group_dm_and_sends() {
     rt.click("composer-input");
     type_text(&mut rt, "hello both");
     press(&mut rt, Key::Enter, Mods::NONE);
-    let sent = Command::OpenDmAndSend {
+    let sent = Command::OpenDmAndSendDoc {
         users: vec![first, second],
-        text: "hello both".into(),
+        doc: Doc::from_mrkdwn("hello both"),
     };
     assert_eq!(count(&rt, |c| *c == sent), 1);
     wait(&mut rt, "the group DM", |s| {

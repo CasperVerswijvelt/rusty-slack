@@ -3,7 +3,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, SendState};
+use slack_core::{Command, Doc, SendState};
 use support::{demo_runtime, focused_key, has_key, press, settle, type_text, wait};
 
 #[test]
@@ -31,10 +31,10 @@ fn enter_sends_and_clears_composer() {
     assert_eq!(rt.state.composer_text(), "");
     assert_eq!(
         rt.state.sent_commands(),
-        [Command::Send {
-            channel,
-            thread_ts: None,
-            text: "hello there".into(),
+        [Command::SendDoc {
+            conversation: channel,
+            thread: None,
+            doc: Doc::from_mrkdwn("hello there"),
             broadcast: false,
         }]
     );

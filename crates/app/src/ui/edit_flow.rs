@@ -1,24 +1,25 @@
 //! The edit, delete and modal flow.
 
+use super::richtext_edit::{doc_from_edit, edit_from_doc};
 use super::{Editing, Pane, State, modal, pane_info};
-use rune::{TextEdit, Tx};
-use slack_core::{Command, edit_changed, encode_outgoing};
+use rune::Tx;
+use slack_core::Command;
 
 impl State {
     /// Edits message `ts` of `pane` in place if it is yours and sent. Brings its row into view.
     pub(super) fn start_edit(&mut self, pane: Pane, ts: &str, tx: &mut Tx) {
         self.menu = None;
         self.msg_focus = None;
-        let Some(text) = self.message_in(pane, ts).and_then(|m| m.edit_text.clone()) else {
+        let Some(doc) = self.message_in(pane, ts).and_then(|m| m.edit_doc.clone()) else {
             return;
         };
-        let mut edit = TextEdit::new(text.clone());
-        edit.set_caret(text.len());
+        let mut edit = edit_from_doc(&doc);
         edit.focused = true;
         self.editing = Some(Editing {
             pane,
             ts: ts.to_string(),
-            original: encode_outgoing(&text).unwrap_or_default(),
+            // As the field holds it, so a save with no change compares equal.
+            original: doc_from_edit(&edit),
             edit,
         });
         tx.scroll_into_view(format!("{}{ts}", pane.prefix()));
@@ -40,14 +41,19 @@ impl State {
             return;
         };
         let pane = e.pane;
-        if encode_outgoing(&e.edit.text).is_none() {
+        let doc = doc_from_edit(&e.edit);
+        if doc.is_empty() {
             let ts = e.ts.clone();
             self.ask_delete(pane, channel, ts, tx);
             return;
         }
-        let (ts, text) = (e.ts.clone(), e.edit.text.clone());
-        if edit_changed(&e.original, &text) {
-            self.command(Command::Edit { channel, ts, text });
+        let ts = e.ts.clone();
+        if doc != e.original {
+            self.command(Command::EditDoc {
+                conversation: channel,
+                ts,
+                doc,
+            });
         }
         self.editing = None;
         self.focus_composer(pane);

@@ -3,7 +3,7 @@
 
 mod support;
 use rune::{Key, Mods};
-use slack_core::Command;
+use slack_core::{Command, Doc};
 use std::sync::Arc;
 use support::{demo_runtime, press, type_text, wait};
 
@@ -41,7 +41,7 @@ fn draft_saved_on_edit() {
         rt.state.sent_drafts().last(),
         Some(&Command::SaveDraft {
             key: channel,
-            text: "abc".into()
+            text: Doc::from_mrkdwn("abc").to_draft()
         })
     );
 }
@@ -56,7 +56,7 @@ fn send_does_not_send_empty_draft() {
         rt.state
             .sent_commands()
             .iter()
-            .any(|c| matches!(c, Command::Send { .. }))
+            .any(|c| matches!(c, Command::SendDoc { .. }))
     );
     let drafts = rt.state.sent_drafts();
     assert!(!drafts.is_empty());

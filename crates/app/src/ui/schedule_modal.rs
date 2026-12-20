@@ -13,8 +13,8 @@ use rune::{
 };
 use rune_kit::Placement;
 use slack_core::{
-    Command, Purpose, check_custom_now, custom_default_now, date_choices_now, date_field_label,
-    encode_outgoing, quarter_hours, schedule_options_now,
+    Command, Doc, Purpose, check_custom_now, custom_default_now, date_choices_now,
+    date_field_label, quarter_hours, schedule_options_now,
 };
 
 const DATE_KEY: &str = "schedule-date";
@@ -34,11 +34,11 @@ const TIME_MENU_H: f32 = 264.0;
 
 /// What the modal sets a time for.
 enum Target {
-    /// Schedule `text` as a message of `channel` (a reply under `thread_ts`).
+    /// Schedule `doc` as a message of `channel` (a reply under `thread_ts`).
     Message {
         channel: String,
         thread_ts: Option<String>,
-        text: String,
+        doc: Doc,
     },
     /// Remind about message `ts` of `channel`.
     Remind { channel: String, ts: String },
@@ -83,16 +83,16 @@ impl State {
         let Target::Message {
             channel,
             thread_ts,
-            text,
+            doc,
         } = target
         else {
             return;
         };
         let send = |post_at: i64| {
-            let c = Command::Schedule {
-                channel: channel.clone(),
-                thread_ts: thread_ts.clone(),
-                text: text.clone(),
+            let c = Command::ScheduleDoc {
+                conversation: channel.clone(),
+                thread: thread_ts.clone(),
+                doc: doc.clone(),
                 post_at,
             };
             move |s: &mut State, _: &mut Tx| s.command(c.clone())
@@ -127,12 +127,11 @@ impl State {
     /// The message the composer of `pane` would schedule: `None` without text.
     fn schedule_target(&self, pane: Pane) -> Option<Target> {
         let p = pane_info(&self.view, pane)?;
-        let text = self.composers.get(&p.id)?.text.clone();
-        encode_outgoing(&text)?;
-        Some(Target::Message {
+        let doc = super::richtext_edit::doc_from_edit(self.composers.get(&p.id)?);
+        (!doc.is_empty()).then(|| Target::Message {
             channel: p.channel.to_string(),
             thread_ts: p.thread_ts.map(str::to_string),
-            text,
+            doc,
         })
     }
 
@@ -228,11 +227,11 @@ impl State {
             Target::Message {
                 channel,
                 thread_ts,
-                text,
-            } => Command::Schedule {
-                channel: channel.clone(),
-                thread_ts: thread_ts.clone(),
-                text: text.clone(),
+                doc,
+            } => Command::ScheduleDoc {
+                conversation: channel.clone(),
+                thread: thread_ts.clone(),
+                doc: doc.clone(),
                 post_at,
             },
             Target::Remind { channel, ts } => Command::SetDue {

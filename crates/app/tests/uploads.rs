@@ -4,7 +4,9 @@
 mod support;
 use rune::{ClipboardContent, ClipboardImage, Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, ComposerRestore, PendingFileRow, PendingStrip, composer_key};
+use slack_core::{
+    Command, ComposerRestore, Doc, DocBlock, PendingFileRow, PendingStrip, composer_key,
+};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -245,22 +247,24 @@ fn send_enabled_with_only_files() {
     assert_eq!(rt.state.composer_text(), "");
     // No text, no files: Send does nothing.
     rt.click("composer-send");
-    assert_eq!(count(&rt, |c| matches!(c, Command::Send { .. })), 0);
+    assert_eq!(count(&rt, |c| matches!(c, Command::SendDoc { .. })), 0);
     // A failed file blocks it.
     let mut bad = row(1, "bad.pdf");
     bad.failed = Some("Upload failed".into());
     pend(&mut rt, &key, strip(vec![bad], false));
     rt.click("composer-send");
-    assert_eq!(count(&rt, |c| matches!(c, Command::Send { .. })), 0);
+    assert_eq!(count(&rt, |c| matches!(c, Command::SendDoc { .. })), 0);
     // Files that may go: Send posts with empty text.
     pend(&mut rt, &key, strip(vec![row(2, "ok.pdf")], true));
     rt.click("composer-send");
     assert_eq!(
         rt.state.sent_commands().last(),
-        Some(&Command::Send {
-            channel: "CDEMOGEN".into(),
-            thread_ts: None,
-            text: String::new(),
+        Some(&Command::SendDoc {
+            conversation: "CDEMOGEN".into(),
+            thread: None,
+            doc: Doc {
+                blocks: vec![DocBlock::Paragraph(vec![])],
+            },
             broadcast: false,
         })
     );
