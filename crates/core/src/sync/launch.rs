@@ -357,6 +357,7 @@ impl Core {
             store.save_draft(key, text, 0).expect("demo cache");
         }
         let source = DemoSource::new(&data, live, tz);
+        source.remember_scheduled(&store).expect("demo cache");
         let mut model = load_cache(&store);
         model.status = Status::Ready;
         let msgs = store

@@ -248,39 +248,50 @@ async fn delete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, id:
     }
 }
 
-/// Stores the thread of reply `id` (the list does not return it), so it survives a restart.
+/// Stores where message `id` goes (the list does not return it), so it survives a restart:
+/// its thread, or `""` for top level.
 fn remember<S>(ctx: &Ctx<S>, channel: &str, id: &str, thread: Option<&str>) {
-    if let Some(t) = thread {
-        let _ = ctx
-            .store
+    let _ =
+        ctx.store
             .lock()
             .unwrap()
-            .put_scheduled_thread(id, channel, t);
-    }
+            .put_scheduled_thread(id, channel, thread.unwrap_or(TOP_LEVEL));
 }
 
 fn forget<S>(ctx: &Ctx<S>, id: &str) {
     let _ = ctx.store.lock().unwrap().delete_scheduled_thread(id);
 }
 
-/// The scheduled message `id` and the thread it replies in.
-fn find<S>(ctx: &Ctx<S>, id: &str) -> Option<(ScheduledMessage, Option<String>)> {
+/// The stored thread of a top-level message.
+const TOP_LEVEL: &str = "";
+
+/// Why a change of a message whose thread is unknown is refused.
+const THREAD_UNKNOWN: &str = "Edit this scheduled message in Slack";
+
+/// The scheduled message `id` and where it goes: `Some(None)` top level, `Some(Some(ts))` a
+/// reply in thread `ts`, `None` unknown (scheduled elsewhere, or the cache was dropped).
+type Found = (ScheduledMessage, Option<Option<String>>);
+
+/// The scheduled message `id` and where it goes, when it is listed.
+fn find<S>(ctx: &Ctx<S>, id: &str) -> Option<Found> {
     let m = ctx.model.lock().unwrap();
     let item = m.scheduled.find(id)?.clone();
     drop(m);
-    let thread = ctx
-        .store
-        .lock()
-        .unwrap()
-        .scheduled_thread(id)
-        .ok()
-        .flatten();
+    let stored = ctx.store.lock().unwrap().scheduled_thread(id);
+    let thread = match stored {
+        Ok(Some(t)) if t == TOP_LEVEL => Some(None),
+        Ok(Some(t)) => Some(Some(t)),
+        _ => None,
+    };
     Some((item, thread))
 }
 
 async fn send_now<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, id: String) {
     let Some((item, thread)) = find(&ctx, &id) else {
         return;
+    };
+    let Some(thread) = thread else {
+        return ctx.toast(THREAD_UNKNOWN, None);
     };
     // Posted first: a failure sends nothing and the schedule stays.
     let r = if item.blocks.is_empty() {
@@ -334,6 +345,9 @@ async fn reschedule<S: SlackSource + 'static>(
     let Some((old, thread)) = find(&ctx, &id) else {
         return;
     };
+    let Some(thread) = thread else {
+        return ctx.toast(THREAD_UNKNOWN, None);
+    };
     if let Err(why) = validate_custom(post_at, now_secs(), Purpose::Schedule) {
         return ctx.toast(why, None);
     }
@@ -354,6 +368,15 @@ async fn edit<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String, doc: crate
         m.scheduled.edit_reached(&id, EditOutcome::Saving);
         m.views.touch();
         doc.to_blocks(&m.emoji)
+    };
+    // Refused as an attempt that failed, so the editor keeps the text and stops saving.
+    let Some(thread) = thread else {
+        {
+            let mut m = ctx.model.lock().unwrap();
+            m.scheduled.edit_reached(&id, EditOutcome::Failed);
+            m.views.touch();
+        }
+        return ctx.toast(THREAD_UNKNOWN, None);
     };
     // At the same time, in the same thread.
     let mut want = old;

@@ -21,6 +21,8 @@ pub const ME: &str = "U0";
 pub struct Fake {
     pub boot: Arc<Mutex<UserBoot>>,
     pub counts: Arc<Mutex<Counts>>,
+    /// The next `counts` calls are rate limited for these waits, one each.
+    pub counts_limits: Arc<Mutex<Vec<Duration>>>,
     /// Latest pages by channel.
     pub history: Arc<Mutex<HashMap<String, HistoryPage>>>,
     /// `history_range` answers by (channel, latest).
@@ -98,6 +100,11 @@ impl SlackSource for Fake {
     }
     async fn counts(&self) -> slack_api::Result<Counts> {
         self.call("counts".into());
+        let mut limits = self.counts_limits.lock().unwrap();
+        if !limits.is_empty() {
+            let retry_after = limits.remove(0);
+            return Err(slack_api::Error::RateLimited { retry_after });
+        }
         Ok(self.counts.lock().unwrap().clone())
     }
     async fn conversation_history(
@@ -353,6 +360,7 @@ pub fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
             read("D1"),
             read("G1"),
         ]))),
+        counts_limits: Arc::default(),
         history: Arc::new(Mutex::new(history)),
         older: HashMap::new(),
         threads: Arc::default(),

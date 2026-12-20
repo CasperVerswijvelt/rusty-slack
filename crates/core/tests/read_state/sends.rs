@@ -298,3 +298,34 @@ async fn stale_sync_does_not_cancel_mark_all() {
     assert_eq!(landed(&r, "C40").last().map(String::as_str), Some(T3));
     assert!(!row(&r.core.view(), "C40").unread);
 }
+
+#[tokio::test(start_paused = true)]
+async fn rate_limited_mark_waits_full_retry_after() {
+    let r = start().await;
+    r.open("C1").await;
+    r.s.limit_once
+        .lock()
+        .unwrap()
+        .insert("C1".into(), Duration::from_secs(300));
+    r.send(Command::MarkRead {
+        channel: "C1".into(),
+    });
+    r.until(|v| !row(v, "C1").unread).await;
+    r.settle().await;
+    let first = r.s.marks.lock().unwrap()[0].2;
+    // A newer wish during the wait replaces the stale one, but waits too.
+    tokio::time::sleep(Duration::from_secs(100)).await;
+    r.send(Command::MarkUnread {
+        channel: "C1".into(),
+        ts: T2.into(),
+    });
+    r.until(|v| row(v, "C1").unread).await;
+    tokio::time::sleep(Duration::from_secs(195)).await;
+    assert_eq!(r.marks(), [("C1".into(), T3.into())]);
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    let marks = r.s.marks.lock().unwrap().clone();
+    assert_eq!(marks.len(), 2, "{marks:?}");
+    assert!(marks[1].2 - first >= Duration::from_secs(300));
+    assert_eq!(marks[1].1, "1700000199.999999");
+    assert_eq!(landed(&r, "C1"), ["1700000199.999999"]);
+}

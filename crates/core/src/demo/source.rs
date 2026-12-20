@@ -105,6 +105,15 @@ impl DemoSource {
         src
     }
 
+    /// Records the demo's scheduled messages in `cache` as top level, as if scheduled here, so
+    /// they can be edited.
+    pub(crate) fn remember_scheduled(&self, cache: &Store) -> slack_store::Result<()> {
+        for m in self.scheduled.list() {
+            cache.put_scheduled_thread(&m.id, &m.channel, "")?;
+        }
+        Ok(())
+    }
+
     /// [`DemoSource::read`] for a call that changes the store.
     pub(super) fn write<T>(
         &self,

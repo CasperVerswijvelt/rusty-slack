@@ -321,3 +321,24 @@ fn demo_shows_divider_and_reactions() {
         "a custom emoji, drawn as text"
     );
 }
+
+#[test]
+fn demo_scheduled_seed_can_be_edited() {
+    let (core, rx) = start_demo();
+    core.send(Command::OpenView(ViewKind::Scheduled));
+    let rows = |v: &ViewState| {
+        v.view
+            .as_ref()
+            .and_then(|d| d.scheduled())
+            .map(|s| s.rows.clone())
+            .unwrap_or_default()
+    };
+    let v = wait_for(&core, &rx, |v| !rows(v).is_empty());
+    let id = rows(&v)[0].id.clone();
+    core.send(Command::EditScheduled {
+        id,
+        doc: Doc::from_mrkdwn("new words"),
+    });
+    let v = wait_for(&core, &rx, |v| v.toast.is_some());
+    assert_eq!(v.toast.as_ref().unwrap().text, "Scheduled message updated");
+}

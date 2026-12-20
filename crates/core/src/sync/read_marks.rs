@@ -14,8 +14,6 @@ use std::time::Duration;
 pub(crate) const MARK_ALL_SPACING: Duration = Duration::from_millis(1200);
 /// Calls one mark makes at most when Slack keeps rate limiting it.
 const MARK_TRIES: usize = 3;
-/// The longest `Retry-After` a mark waits, as `Client::call` caps it.
-const MAX_RETRY_WAIT: Duration = Duration::from_secs(60);
 
 /// [`Command::MarkUnread`]: shows it at once, then sends it.
 pub(super) fn mark_unread<S: SlackSource + 'static>(
@@ -113,12 +111,13 @@ async fn send_wish<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
                 ctx.model.lock().unwrap().reads.settle(channel);
                 return store_convs(ctx, &[channel.to_string()]);
             }
-            // A changed wish starts its tries again, still after the wait.
+            // The full wait, never shorter: an early call can extend the limit. A changed wish
+            // starts its tries again, still after the wait.
             Err(slack_api::Error::RateLimited { retry_after })
                 if tries < MARK_TRIES || !current =>
             {
                 tries = if current { tries + 1 } else { 1 };
-                tokio::time::sleep(retry_after.min(MAX_RETRY_WAIT)).await;
+                tokio::time::sleep(retry_after).await;
             }
             Err(e) if current || matches!(e, slack_api::Error::InvalidAuth) => {
                 {

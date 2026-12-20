@@ -46,8 +46,14 @@ fn edit(id: &str, text: &str) -> Command {
     }
 }
 
-/// A core with one scheduled message `Qold` in C1, the Scheduled view open.
+/// A core with one top-level scheduled message `Qold` in C1, the Scheduled view open.
 async fn with_old(s: Shared) -> Run {
+    with_qold(s, true).await
+}
+
+/// As [`with_old`]; `known`: the cache recorded it as top level, else it holds no row for it
+/// (scheduled elsewhere, or the cache was dropped).
+async fn with_qold(s: Shared, known: bool) -> Run {
     *s.scheduled.lock().unwrap() = vec![ScheduledMessage {
         id: "Qold".into(),
         channel: "C1".into(),
@@ -55,10 +61,58 @@ async fn with_old(s: Shared) -> Run {
         text: "old *text*".into(),
         blocks: Vec::new(),
     }];
-    let r = start(s).await;
+    let store = slack_store::Store::open_in_memory().unwrap();
+    if known {
+        store.put_scheduled_thread("Qold", "C1", "").unwrap();
+    }
+    let r = start_with(s, store).await;
     r.send(Command::OpenView(ViewKind::Scheduled));
     r.until(|v| rows(v).len() == 1).await;
     r
+}
+
+#[tokio::test(start_paused = true)]
+async fn scheduled_edit_without_thread_info_refuses() {
+    let r = with_qold(Shared::plain(), false).await;
+    let before = rows(&r.core.view());
+    r.send(edit("Qold", "new text"));
+    let v = r.until(|v| v.toast.is_some()).await;
+    assert_eq!(
+        v.toast.as_ref().unwrap().text,
+        "Edit this scheduled message in Slack"
+    );
+    // Nothing scheduled or deleted; the editor gets its answer and keeps the text.
+    assert!(writes(&r).is_empty());
+    assert_eq!(rows(&v), before);
+    assert_eq!(
+        edit_status(&v),
+        Some(("Qold".into(), 1, EditOutcome::Failed))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn scheduled_edit_known_top_level_still_works() {
+    let r = with_old(Shared::plain()).await;
+    r.send(edit("Qold", "new text"));
+    let v = r
+        .until(|v| {
+            v.toast
+                .as_ref()
+                .is_some_and(|t| t.text == "Scheduled message updated")
+        })
+        .await;
+    assert_eq!(writes(&r), ["blocks C1", "delete Qold"]);
+    let sent = r.s.sched_blocks.lock().unwrap().clone();
+    assert_eq!(sent[0].2, None);
+    assert_eq!(
+        edit_status(&v),
+        Some(("Qold".into(), 1, EditOutcome::Replaced))
+    );
+    // The new one is known as top level too.
+    r.send(edit("Qblocks1", "again"));
+    r.until(|v| edit_status(v).is_some_and(|e| e.0 == "Qblocks1" && e.2 == EditOutcome::Replaced))
+        .await;
+    assert_eq!(r.s.sched_blocks.lock().unwrap()[1].2, None);
 }
 
 #[tokio::test(start_paused = true)]

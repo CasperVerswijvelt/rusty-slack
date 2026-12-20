@@ -52,7 +52,7 @@ Small fixes in code a task already touches are in scope. Unrelated or large find
 - #64: a rate-limited `catch_up` (`realtime.rs`) keeps the connected status and retries the whole catch-up once after `Retry-After`; a second rate limit stays connected and gives up quietly; a reconnect cancels the pending retry. Other errors behave as today.
 - Tests: `scheduled_edit_without_thread_info_refuses`, `scheduled_reschedule_without_thread_info_refuses`, `scheduled_edit_known_top_level_still_works`, `rate_limited_mark_waits_full_retry_after` (paused time, no call before the wait), `rate_limited_catch_up_stays_connected_and_retries`.
 - Closes #62, #63, #64.
-- [ ] done
+- [x] done
 
 ### T5 Thread broadcast with files via files.share (#54). Model: opus. `crates/slack-api`, `crates/core`. After T1
 - When a thread reply carries files and "Also send to channel" is checked: `getUploadURLExternal`, upload, `files.completeUploadExternal` without `channel` (files stay private), then `files.share` with `files` (csv ids), `channel`, `thread_ts`, `broadcast=true`, `comment` = the same wire text as today, `blocks` empty, `resharing_aware=true`, `client_msg_id`. Share is called right away (the web client waits for `file_created`; accepted under D1). Without broadcast the current single `completeUploadExternal` call stays.

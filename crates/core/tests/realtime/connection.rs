@@ -714,3 +714,49 @@ async fn mark_unread_from_another_client_moves_cursor_back() {
     });
     r.until(|v| !row(v, "C2").unread).await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn rate_limited_catch_up_stays_connected_and_retries() {
+    let (f, gw) = fake();
+    let (calls, limits, counts_now) = (f.calls.clone(), f.counts_limits.clone(), f.counts.clone());
+    let r = start(f, gw).await;
+    let count = || {
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| *c == "counts")
+            .count()
+    };
+    // Limited once: still connected, the whole catch-up again after Retry-After.
+    *limits.lock().unwrap() = vec![Duration::from_secs(30)];
+    *counts_now.lock().unwrap() = counts(&[("C2", true, 4, E, B)]);
+    calls.lock().unwrap().clear();
+    reconnect(&r).await;
+    r.settle().await;
+    assert_eq!(count(), 1);
+    assert_eq!(r.core.view().status, Status::Ready);
+    tokio::time::sleep(Duration::from_secs(29)).await;
+    assert_eq!(count(), 1);
+    let v = r.until(|v| row(v, "C2").mentions == 4).await;
+    assert_eq!(count(), 2);
+    assert_eq!(v.status, Status::Ready);
+    // Limited twice: stays connected and gives up quietly.
+    *limits.lock().unwrap() = vec![Duration::from_secs(30); 2];
+    calls.lock().unwrap().clear();
+    reconnect(&r).await;
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(count(), 2);
+    let v = r.core.view();
+    assert_eq!(v.status, Status::Ready);
+    assert!(!v.connecting_banner);
+    // A reconnect cancels a pending retry: its own catch-up is the only one.
+    *limits.lock().unwrap() = vec![Duration::from_secs(30)];
+    calls.lock().unwrap().clear();
+    reconnect(&r).await;
+    r.settle().await;
+    reconnect(&r).await;
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(count(), 2);
+    assert_eq!(r.core.view().status, Status::Ready);
+}

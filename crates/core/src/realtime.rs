@@ -108,16 +108,17 @@ pub(crate) async fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rt: Real
 fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool {
     match e {
         GatewayEvent::Connected => {
-            {
+            let link = {
                 let mut m = ctx.model.lock().unwrap();
                 m.connected = true;
                 m.link_gen += 1;
                 m.connecting_banner = false;
                 // A new connection subscribes afresh.
                 m.presence_sub = None;
-            }
+                m.link_gen
+            };
             presence::subscribe(ctx);
-            tokio::spawn(catch_up(ctx.clone()));
+            tokio::spawn(catch_up(ctx.clone(), link));
             true
         }
         GatewayEvent::Disconnected { .. } => {
@@ -158,12 +159,25 @@ fn went_offline<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
 }
 
 /// After every (re)connect: counts, the open conversation's latest page (merged, D29) and the
-/// open thread, so no gap from the time offline stays (D5).
-async fn catch_up<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
-    let since = ctx.model.lock().unwrap().reads.generation;
-    let counts = match ctx.source.counts().await {
-        Ok(c) => c,
-        Err(e) => return ctx.fail(e.into()),
+/// open thread, so no gap from the time offline stays (D5). A rate limit keeps the connected
+/// status: tried again once after its `Retry-After`, unless link `link` was replaced by then
+/// (D6).
+async fn catch_up<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, link: u64) {
+    let mut retried = false;
+    let (since, counts) = loop {
+        let since = ctx.model.lock().unwrap().reads.generation;
+        match ctx.source.counts().await {
+            Ok(c) => break (since, c),
+            Err(slack_api::Error::RateLimited { retry_after }) if !retried => {
+                retried = true;
+                tokio::time::sleep(retry_after).await;
+                if ctx.model.lock().unwrap().link_gen != link || *ctx.stop.borrow() {
+                    return;
+                }
+            }
+            Err(slack_api::Error::RateLimited { .. }) => return,
+            Err(e) => return ctx.fail(e.into()),
+        }
     };
     let changed = ctx.model.lock().unwrap().apply_counts(&counts, since);
     if let Err(e) = ctx.store.lock().unwrap().put_conversations(&changed) {

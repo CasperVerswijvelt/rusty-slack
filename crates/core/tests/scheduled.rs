@@ -287,6 +287,15 @@ fn writes(r: &Run) -> Vec<String> {
     log.iter().filter(|l| *l != "list").cloned().collect()
 }
 
+/// [`start`] with every listed message recorded as top level, as this app scheduled it.
+async fn start_known(s: Shared) -> Run {
+    let store = slack_store::Store::open_in_memory().unwrap();
+    for m in s.scheduled.lock().unwrap().iter() {
+        store.put_scheduled_thread(&m.id, &m.channel, "").unwrap();
+    }
+    start_with(s, store).await
+}
+
 #[tokio::test(start_paused = true)]
 async fn schedule_keeps_draft_until_success() {
     let s = Shared::plain();
@@ -369,7 +378,7 @@ async fn schedule_success_signals_composer_clear() {
 async fn reschedule_schedules_before_deleting() {
     let s = Shared::plain();
     *s.scheduled.lock().unwrap() = vec![scheduled("Qold", "C1", 7200, "later")];
-    let r = start(s).await;
+    let r = start_known(s).await;
     r.until(|v| v.scheduled_count == 1).await;
     let post_at = tomorrow_nine();
     r.send(Command::Reschedule {
@@ -395,7 +404,7 @@ async fn reschedule_schedules_before_deleting() {
     let s = Shared::plain();
     *s.scheduled.lock().unwrap() = vec![scheduled("Qold", "C1", 7200, "later")];
     *s.sched_error.lock().unwrap() = Some("time_too_far");
-    let r = start(s).await;
+    let r = start_known(s).await;
     r.until(|v| v.scheduled_count == 1).await;
     r.send(Command::Reschedule {
         channel: "C1".into(),
@@ -415,7 +424,7 @@ async fn reschedule_schedules_before_deleting() {
 async fn send_now_posts_before_deleting() {
     let s = Shared::plain();
     *s.scheduled.lock().unwrap() = vec![scheduled("Qa", "C1", 7200, "fish &amp; chips <@U1>")];
-    let r = start(s).await;
+    let r = start_known(s).await;
     r.until(|v| v.scheduled_count == 1).await;
     // The post fails (the fake's default): nothing is deleted, the schedule stays.
     r.send(Command::SendScheduledNow {
@@ -447,7 +456,7 @@ async fn send_now_posts_before_deleting() {
     *s.scheduled.lock().unwrap() = vec![scheduled("Qa", "C1", 7200, "hi")];
     s.sched_delete_fail.store(true, Ordering::SeqCst);
     s.post_ok.store(true, Ordering::SeqCst);
-    let r = start(s).await;
+    let r = start_known(s).await;
     r.until(|v| v.scheduled_count == 1).await;
     r.send(Command::SendScheduledNow {
         channel: "C1".into(),
@@ -584,8 +593,9 @@ async fn scheduled_reply_keeps_thread_after_reload() {
 
 /// Schedules a reply in `thread`, then a load answers with a list that lacks it (Slack's list
 /// lags a fresh schedule), `lag_secs` after the schedule. Then the list catches up and the
-/// reply is rescheduled: returns the thread the new schedule was sent with.
-async fn thread_after_lagging_list(lag_secs: i64) -> Option<String> {
+/// reply is rescheduled: returns the thread the new schedule was sent with, or the toast when
+/// it was refused.
+async fn thread_after_lagging_list(lag_secs: i64) -> Result<Option<String>, String> {
     let thread = "1700000000.000100";
     let r = start(Shared::plain()).await;
     r.send(schedule("C1", Some(thread), "in thread", tomorrow_nine()));
@@ -604,24 +614,71 @@ async fn thread_after_lagging_list(lag_secs: i64) -> Option<String> {
         id: listed[0].id.clone(),
         post_at: tomorrow_nine() + 3600,
     });
-    r.until(|v| {
-        v.toast
-            .as_ref()
-            .is_some_and(|t| t.text.starts_with("Message rescheduled"))
-    })
-    .await;
-    r.s.sched_threads.lock().unwrap().last().cloned().flatten()
+    let v = r
+        .until(|v| {
+            v.toast.as_ref().is_some_and(|t| {
+                t.text.starts_with("Message rescheduled") || t.text.contains("in Slack")
+            })
+        })
+        .await;
+    let toast = v.toast.as_ref().unwrap().text.clone();
+    if !toast.starts_with("Message rescheduled") {
+        assert_eq!(r.s.sched_threads.lock().unwrap().len(), 1);
+        return Err(toast);
+    }
+    Ok(r.s.sched_threads.lock().unwrap().last().cloned().flatten())
 }
 
 #[tokio::test(start_paused = true)]
 async fn scheduled_thread_survives_lagging_list() {
     assert_eq!(
-        thread_after_lagging_list(5).await.as_deref(),
-        Some("1700000000.000100")
+        thread_after_lagging_list(5).await,
+        Ok(Some("1700000000.000100".into()))
     );
 }
 
 #[tokio::test(start_paused = true)]
 async fn scheduled_thread_pruned_after_grace() {
-    assert_eq!(thread_after_lagging_list(121).await, None);
+    // Its thread is no longer known: refused, never posted top level.
+    assert_eq!(
+        thread_after_lagging_list(121).await,
+        Err("Edit this scheduled message in Slack".into())
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn scheduled_reschedule_without_thread_info_refuses() {
+    let s = Shared::plain();
+    *s.scheduled.lock().unwrap() = vec![scheduled("Qold", "C1", 7200, "later")];
+    s.post_ok.store(true, Ordering::SeqCst);
+    let r = start(s).await;
+    r.until(|v| v.scheduled_count == 1).await;
+    r.send(Command::Reschedule {
+        channel: "C1".into(),
+        id: "Qold".into(),
+        post_at: tomorrow_nine(),
+    });
+    let v = r.until(|v| v.toast.is_some()).await;
+    assert_eq!(
+        v.toast.as_ref().unwrap().text,
+        "Edit this scheduled message in Slack"
+    );
+    // Send now refuses too: nothing posted, scheduled or deleted.
+    r.send(Command::ShowToast { text: "x".into() });
+    r.until(|v| v.toast.as_ref().is_some_and(|t| t.text == "x"))
+        .await;
+    r.send(Command::SendScheduledNow {
+        channel: "C1".into(),
+        id: "Qold".into(),
+    });
+    let v = r
+        .until(|v| v.toast.as_ref().is_some_and(|t| t.text != "x"))
+        .await;
+    assert_eq!(
+        v.toast.as_ref().unwrap().text,
+        "Edit this scheduled message in Slack"
+    );
+    assert!(writes(&r).is_empty());
+    assert!(r.s.posts.lock().unwrap().is_empty());
+    assert_eq!(v.scheduled_count, 1);
 }
