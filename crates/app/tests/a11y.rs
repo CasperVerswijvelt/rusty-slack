@@ -4,7 +4,7 @@
 mod support;
 use rune::{ElementInfo, Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use support::{demo_runtime_keys, focused_key, has_key, press, settle, wait};
+use support::{demo_runtime_keys, focused_key, has_key, info, press, settle, wait};
 
 const LANDMARKS: [&str; 4] = ["search", "navigation", "main", "form"];
 
@@ -159,4 +159,41 @@ fn dialog_traps_and_returns_focus() {
     settle(&mut rt);
     assert!(!has_key(&rt, "quick-switcher"));
     assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+}
+
+#[test]
+fn sidebar_rows_are_named_and_selected() {
+    let mut rt = demo_runtime_keys();
+    rt.click("CDEMOGEN");
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    settle(&mut rt);
+    let row = info(&rt, "CDEMOGEN").expect("the open channel's row");
+    let name = row.accessible_name.expect("the row has a name");
+    assert!(name.starts_with("general"), "{name}");
+    // `a11y_selected` goes to AccessKit only: `ElementInfo` has no field to read it back.
+    let other = rt
+        .state
+        .view_state()
+        .sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .find(|r| r.id != "CDEMOGEN" && !r.collapsed_hidden)
+        .expect("another row")
+        .id
+        .clone();
+    let other = info(&rt, &other).expect("its element");
+    assert!(other.accessible_name.is_some_and(|n| !n.is_empty()));
+    let header = rt
+        .elements()
+        .into_iter()
+        .find(|e| {
+            e.key
+                .as_deref()
+                .is_some_and(|k| k.starts_with("section-header-"))
+        })
+        .expect("a section header");
+    assert_eq!(header.role, "button");
+    assert_eq!(header.expanded, Some(true));
 }

@@ -177,6 +177,7 @@ impl NameLookup for Me {
     }
 }
 
+mod a11y;
 mod editing;
 mod emoji;
 mod files;

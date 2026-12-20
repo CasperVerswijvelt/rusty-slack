@@ -1,5 +1,6 @@
 //! Mrkdwn parsing, view rows, cache-first sync and demo data. No Rune.
 
+mod a11y;
 mod activity;
 pub mod autocomplete;
 mod bookmarks;
@@ -53,6 +54,7 @@ mod views;
 mod window;
 mod workspaces;
 
+pub use a11y::rail_tile_label;
 pub use activity::{ActivityItem, ActivityKind, ActivityList, Headline};
 pub use bookmarks::{BookmarkAdd, BookmarkIcon, BookmarkRow, split_visible};
 pub use channels::{

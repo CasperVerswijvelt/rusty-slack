@@ -319,6 +319,7 @@ mod tests {
             author_status: None,
             author_id: None,
             keyword_hits: vec![],
+            a11y_label: String::new(),
         };
         let mut v = view("C1");
         v.has_newer = true;

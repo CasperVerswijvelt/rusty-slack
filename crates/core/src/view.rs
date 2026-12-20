@@ -137,6 +137,8 @@ pub struct MessageRow {
     /// Your keywords in the text, highlighted: (index into `spans`, byte range of that text
     /// span), in order. Only plain text spans carry them.
     pub keyword_hits: Vec<(usize, std::ops::Range<usize>)>,
+    /// What a screen reader says for the row: author, time, text, reactions, replies.
+    pub a11y_label: String,
 }
 
 impl MessageRow {
@@ -407,27 +409,32 @@ pub(crate) fn build_row(
     let attachments = attachment_rows(m, own, names, tz);
     let blocks = block_rows(&m.blocks, names);
     let spans = body_spans(m, &blocks, &attachments, names);
+    let reactions: Vec<ReactionRow> = m
+        .reactions
+        .iter()
+        .map(|r| ReactionRow {
+            emoji: emoji_ref_with(&r.name, |base| names.custom_emoji(base)),
+            count: r.count,
+            mine: ctx
+                .self_id
+                .is_some_and(|me| r.users.iter().any(|u| u == me)),
+        })
+        .collect();
+    let time_label = clock_label(&m.ts, tz);
+    let a11y_label =
+        crate::a11y::message_label(&author, &time_label, &spans, &reactions, m.reply_count);
     MessageRow {
+        a11y_label,
         ts: m.ts.clone(),
         author,
-        time_label: clock_label(&m.ts, tz),
+        time_label,
         date_label: crate::search_state::day_label(&local, Some(chrono::Utc::now().year())),
         day_separator: new_day.then(|| local.format("%A, %B %-d, %Y").to_string()),
         show_header: new_day || !same_author,
         spans,
         edited: m.edited,
         reply_count: m.reply_count,
-        reactions: m
-            .reactions
-            .iter()
-            .map(|r| ReactionRow {
-                emoji: emoji_ref_with(&r.name, |base| names.custom_emoji(base)),
-                count: r.count,
-                mine: ctx
-                    .self_id
-                    .is_some_and(|me| r.users.iter().any(|u| u == me)),
-            })
-            .collect(),
+        reactions,
         avatar: m
             .user
             .as_deref()

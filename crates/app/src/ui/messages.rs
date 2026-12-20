@@ -438,6 +438,8 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // The "Saved for later" label is part of the block: the hover fill and the toolbar start at
     // its top, and a pale band sits behind both.
     let mut line = col()
+        .role("article")
+        .label(m.a11y_label.clone())
         .w_full()
         .hover_group()
         .hover_motion(fade, fade)

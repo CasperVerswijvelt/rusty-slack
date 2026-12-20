@@ -81,7 +81,7 @@ Small fixes in code a task already touches are in scope. Unrelated or large find
 - VoiceOver names and roles for rail tiles (workspace name, unread state), sidebar rows (channel name plus "unread", "N mentions", "muted", presence for DMs), section headers (`button`, `expanded`), message rows (author, time, text, reactions, "N replies").
 - The text a row reads is built in `slack-core` view data (an `a11y_label` field or similar) with tests there: `sidebar_row_a11y_label_reads_unread_and_mentions`, `message_row_a11y_label_reads_author_time_and_replies`, `rail_tile_a11y_label_reads_unread`.
 - Shrinks the T7 unnamed-node allowlist for these nodes.
-- [ ] done
+- [x] done
 
 ### T8b Accessibility: controls, menus, dialogs, live regions. Sonnet. `crates/app`. After T8a
 - Composer and its toolbar buttons, every icon-only button (`label` or `help`), menus (`menu`, `menuitem`), modals (`dialog` with a title label), toasts and banners (`status` live region, errors `alert`).

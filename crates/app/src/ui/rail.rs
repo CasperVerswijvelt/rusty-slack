@@ -18,6 +18,8 @@ use slack_core::{ActivityFilter, Presence, ViewKind, ViewState, count_label, ini
 pub(super) struct TileData {
     pub team_id: String,
     pub name: String,
+    /// What a screen reader says: the name and the unread state.
+    pub label: String,
     pub icon: Option<Image>,
     /// The white dot: an unread conversation that is not muted.
     pub unread: bool,
@@ -33,6 +35,12 @@ impl TileData {
         TileData {
             team_id: v.team_id.clone(),
             name: v.workspace_name.clone(),
+            label: slack_core::rail_tile_label(
+                &v.workspace_name,
+                badge.unread,
+                badge.mentions,
+                v.status.session_ended(),
+            ),
             icon,
             unread: badge.unread,
             mentions: badge.mentions,
@@ -256,7 +264,8 @@ fn workspace_tile(i: usize, tile: &TileData, active: bool, t: &Theme) -> El {
     let mut outer = el()
         .key(tile_key(&tile.team_id))
         .role("button")
-        .label(tile.name.clone())
+        .label(tile.label.clone())
+        .a11y_selected(active)
         .w(RAIL_TILE_W)
         .h(RAIL_TILE_H)
         .radius(RAIL_TILE_RADIUS)
@@ -399,6 +408,7 @@ mod tests {
             .map(|i| TileData {
                 team_id: format!("T{i}"),
                 name: format!("Team {i}"),
+                label: format!("Team {i}"),
                 icon: None,
                 unread: false,
                 mentions: 0,
