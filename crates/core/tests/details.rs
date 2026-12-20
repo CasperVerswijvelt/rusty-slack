@@ -44,6 +44,7 @@ async fn details_view_has_topic_description_created_by() {
     );
     assert_eq!(d.member_count, 5);
     assert!(d.can_rename && d.can_archive && d.can_leave && d.can_edit_topic);
+    assert!(d.can_invite);
     assert_eq!(v.channel_topic, "Ship it");
     // Permissions are asked once per open, for the two names.
     assert_eq!(
@@ -297,6 +298,7 @@ async fn archive_rules_general_dm_archived_nonmember_admin() {
     let v = r.open("D1", DetailsTab::About).await;
     let d = details(&v);
     assert!(d.is_dm && !d.can_archive && !d.can_rename && !d.can_leave && !d.can_edit_topic);
+    assert!(!d.can_invite);
     assert_eq!(r.s.info_calls.load(Ordering::SeqCst), 0);
     assert!(r.s.perm_calls.lock().unwrap().is_empty());
     // Its person comes with the local time of their zone.
@@ -628,6 +630,7 @@ async fn archive_marks_archived() {
     let v = r.until(|v| details(v).is_archived).await;
     assert_eq!(r.s.writes(), ["archive C2"]);
     assert!(!details(&v).can_archive && !details(&v).can_edit_topic);
+    assert!(!details(&v).can_invite);
 
     // Refused: not archived, with a toast.
     r.open("C3", DetailsTab::Settings).await;

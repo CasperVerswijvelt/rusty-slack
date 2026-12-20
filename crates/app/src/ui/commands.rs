@@ -235,6 +235,7 @@ impl State {
             || self.status_modal.is_some()
             || self.schedule_modal.is_some()
             || self.forward.is_some()
+            || self.add_people.is_some()
             || self.browser.is_some()
             || self.ws_menu
     }

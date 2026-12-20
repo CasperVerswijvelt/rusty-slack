@@ -98,6 +98,7 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32) -> El {
             .chain(schedule_modal::view(s, t))
             .chain(forward::view(s, t))
             .chain(details::view(s, t, window_h))
+            .chain(add_people::view(s, t))
             .chain(menu::view(s, t))
             .chain(emoji_picker::popover(s, t))
             .chain(autocomplete::popover(s, t))

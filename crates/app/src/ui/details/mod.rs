@@ -1,12 +1,13 @@
 //! The conversation details modal (slack-ui.md "Conversation details modal (channel)"): Cmd+Shift+I
 //! or the header name opens it on About; Settings holds rename, the notification level, leave and
 //! archive. Core owns what is open (`ViewState.details`), what each control is allowed
-//! (`can_*`) and every refusal; this draws it and sends the commands. Members and Integrations
-//! come with T9b: their tabs show disabled until then. It shows at once and fades out over
+//! (`can_*`) and every refusal; this draws it and sends the commands. It shows at once and fades out over
 //! `Motion::SHORT`, like every modal; tab bodies swap through `switcher::fade_through`.
 
 mod about;
 mod confirm;
+mod integrations;
+mod members;
 mod settings;
 
 pub(super) use confirm::{Confirm, confirm};
@@ -70,6 +71,8 @@ impl State {
     pub(super) fn track_details(&mut self) {
         let Some(d) = self.view.details.clone() else {
             self.details_confirm = None;
+            self.add_people = None;
+            self.reset_member_search();
             if self.rename_wait.take().is_some() {
                 self.close_form();
             }
@@ -102,7 +105,8 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
     let content = match d.tab {
         DetailsTab::About => about::body(s, d, t),
         DetailsTab::Settings => settings::body(s, d, t),
-        DetailsTab::Members | DetailsTab::Integrations => soon(t),
+        DetailsTab::Members => members::body(s, d, t),
+        DetailsTab::Integrations => integrations::body(s, d, t),
     };
     let content = match (&d.error, d.loaded) {
         (Some(e), false) => col()
@@ -123,7 +127,11 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
             switcher::fade_through(key, content)
                 .w_full()
                 .px(INSET)
-                .pt(16.0)
+                .pt(if d.tab == DetailsTab::Members {
+                    0.0
+                } else {
+                    16.0
+                })
                 .pb(INSET),
         );
     let surface = col()
@@ -139,6 +147,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         .child(header)
         .child(tabs)
         .child(el().w_full().h(1.0).fill(t.divider))
+        .child(members::sticky(s, d, t))
         .child(body)
         // Esc and a press outside close it.
         .modal(true, |s: &mut State| s.close_details());
@@ -308,7 +317,7 @@ fn pill<M>(
     clickable(button, t.hover_pane, action)
 }
 
-/// The tab row. Members and Integrations are disabled until T9b; a DM has no Settings.
+/// The tab row; a DM has no Settings.
 fn tabs(d: &DetailsView, t: &Theme) -> El {
     let mut all = vec![
         (DetailsTab::About, "About".to_string()),
@@ -332,7 +341,6 @@ fn tabs(d: &DetailsView, t: &Theme) -> El {
         .gap(24.0)
         .children(all.into_iter().map(|(tab, label)| {
             let active = tab == d.tab;
-            let live = matches!(tab, DetailsTab::About | DetailsTab::Settings);
             let underline = el().w_full().h(3.0).radius(1.5).fill(if active {
                 t.accent_blue
             } else {
@@ -357,16 +365,9 @@ fn tabs(d: &DetailsView, t: &Theme) -> El {
                     )
                     .child(underline),
                 rune::Color::TRANSPARENT,
-                live.then_some(move |s: &mut State| s.command(Command::SetDetailsTab(tab))),
+                Some(move |s: &mut State| s.command(Command::SetDetailsTab(tab))),
             )
         }))
-}
-
-/// A tab whose body is not built yet.
-fn soon(t: &Theme) -> El {
-    text("Not available yet.")
-        .font(TextStyle::new(TEXT_FONT, 400.0).lh(TEXT_LINE))
-        .color(t.text_secondary)
 }
 
 /// A load that failed: core's line and a way to ask again.

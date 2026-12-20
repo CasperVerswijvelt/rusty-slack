@@ -100,6 +100,8 @@ pub struct DetailsView {
     pub can_archive: bool,
     pub can_leave: bool,
     pub can_edit_topic: bool,
+    /// "Add people" in the Members tab: not in a DM, not in an archived channel.
+    pub can_invite: bool,
     pub notify: ChannelBell,
     /// A one-to-one DM's other person; `None` for a channel and a group DM.
     pub peer: Option<DmPeer>,
@@ -385,6 +387,7 @@ impl Model {
             can_archive: rights.archive,
             can_leave: rights.leave,
             can_edit_topic: rights.edit_topic,
+            can_invite: rights.invite,
             notify: self.bell(&o.conversation, crate::saved::now_secs(), tz),
             peer,
             error: o.error.clone(),

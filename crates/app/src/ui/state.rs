@@ -116,6 +116,10 @@ pub struct WsUi {
     pub(super) details_confirm: Option<details::Confirm>,
     /// The rename form waits for core's answer: the title it was sent against.
     pub(super) rename_wait: Option<String>,
+    /// The Members tab's search field.
+    pub(super) member_search: TextEdit,
+    /// The Add people picker over the details, while open.
+    pub(super) add_people: Option<add_people::AddPeople>,
     /// The add-bookmark form waits for core's answer: the `bookmark_add.seq` it was sent after.
     pub(super) bookmark_wait: Option<u64>,
 }
@@ -172,6 +176,8 @@ impl WsUi {
             pins_open: None,
             details_confirm: None,
             rename_wait: None,
+            member_search: TextEdit::default(),
+            add_people: None,
             bookmark_wait: None,
         }
     }

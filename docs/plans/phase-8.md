@@ -40,7 +40,7 @@ References: `docs/reference/slack-web-api.md` "## Phase 8: composer, details, no
 - [x] T10a core: notification prefs, levels, keywords, group mentions, sound, notify decision, writes. Model: opus
 - [x] T10b core: DND state, schedule math, pause options, DND commands and view data. Model: opus
 - [x] T9a app: details modal, About, Settings (with notifications and mute), edit dialogs, rename, leave and archive
-- [ ] T9b app: Members (add, remove) and Integrations tabs
+- [x] T9b app: Members (add, remove) and Integrations tabs
 - [ ] T11a app: channel bell menu, DND menu and zzz badge
 - [ ] T11b app: Preferences > Notifications pane and keyword highlight
 - [ ] T12 follow-ups #44, #45, #48
@@ -293,3 +293,4 @@ None block the build: every choice is a default (Casper asked for defaults while
 - T5 critique (52c4603), minors for the review fix wave: m1 lock and @ icons not in the 20 glyph box, names 4 px left (autocomplete.rs:490, :496) (fixed in the T7 critique wave); m2 selected row fill covers the container ring (autocomplete.rs:352, :437-454) (fixed in the T7 critique wave); m3 emoji :name: may render bold, retake the emoji scene to confirm (autocomplete.rs:395).
 - Disk: cargo clean of the workspace crates freed 27 GB before T4; do it again whenever free space is under 28 GB.
 
+- T9a critique (16c13c5): majors (muted header label, Nothing level had no checked radio) and minors fixed in c195640 (BellChoice in core, three rows as the bell menu); DM About Topic row logged in review-later. Final close button position not re-shot; T9b renders details again.

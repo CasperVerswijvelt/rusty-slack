@@ -29,6 +29,8 @@ pub(crate) struct Rights {
     pub archive: bool,
     pub leave: bool,
     pub edit_topic: bool,
+    /// "Add people" is offered.
+    pub invite: bool,
 }
 
 /// The rights in a channel (a DM has none). Without Slack's answer the creator and a
@@ -49,6 +51,7 @@ pub(crate) fn rights(f: &Facts, me: &str, admin: bool, slack: Option<Slack>) -> 
         archive: live && present && slack.archive && !f.general && !f.org_mandatory,
         leave: f.member && !f.general && !f.org_mandatory,
         edit_topic: live && present,
+        invite: live && present,
     }
 }
 

@@ -4,8 +4,10 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, DetailsTab, Level};
-use support::{count, demo_runtime_keys, has_key, has_text, press, settle, type_text, wait};
+use slack_core::{Command, DetailsTab, Level, Loadable, MemberRow};
+use support::{
+    count, demo_runtime_keys, focused_key, has_key, has_text, press, settle, type_text, wait,
+};
 
 /// `#random`: not #general, so it can be renamed, left and archived.
 const RANDOM: &str = "CDEMORND";
@@ -61,9 +63,6 @@ fn cmd_shift_i_opens_details() {
     assert!(has_key(&rt, "details-modal"));
     assert!(has_text(&rt, "#random"));
     assert!(has_key(&rt, "details-edit-topic"), "allowed, so Edit shows");
-    // Members and Integrations wait for T9b: their tabs are disabled.
-    rt.click("details-tab-members");
-    assert_eq!(count(&rt, |c| matches!(c, Command::SetDetailsTab(_))), 0);
     // Esc closes it.
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);
@@ -259,4 +258,176 @@ fn leave_private_confirms() {
             channel: RANDOM.into()
         })
     );
+}
+
+fn tab(rt: &mut Runtime<State>, key: &str, want: DetailsTab) {
+    rt.click(key);
+    wait(rt, "the tab", |s| {
+        s.view_state().details.as_ref().is_some_and(|d| {
+            d.tab == want
+                && match want {
+                    DetailsTab::Members => matches!(d.members, Loadable::Ready(_)),
+                    DetailsTab::Integrations => matches!(d.integrations, Loadable::Ready(_)),
+                    _ => true,
+                }
+        })
+    });
+}
+
+fn members(rt: &Runtime<State>) -> Vec<MemberRow> {
+    match &rt.state.view_state().details.as_ref().unwrap().members {
+        Loadable::Ready(rows) => rows.clone(),
+        other => panic!("members not ready: {other:?}"),
+    }
+}
+
+#[test]
+fn members_tab_lists_and_filters() {
+    let mut rt = ready();
+    open(&mut rt);
+    tab(&mut rt, "details-tab-members", DetailsTab::Members);
+    let all = members(&rt);
+    assert!(all.len() > 2);
+    assert!(has_key(&rt, "details-member-search"));
+    assert!(has_key(&rt, "details-add-people"));
+    for m in &all {
+        assert!(has_key(&rt, &format!("member-{}", m.user)), "{}", m.name);
+    }
+    // Typing filters through core, not here.
+    rt.click("details-member-search");
+    let other = all.iter().find(|m| !m.is_self).unwrap().clone();
+    type_text(&mut rt, &other.name.to_lowercase());
+    assert_eq!(
+        rt.state.sent_commands().last(),
+        Some(&Command::SetMemberQuery {
+            query: other.name.to_lowercase()
+        })
+    );
+    wait(&mut rt, "the filter", |s| {
+        s.view_state()
+            .details
+            .as_ref()
+            .is_some_and(|d| matches!(&d.members, Loadable::Ready(r) if r.len() < all.len()))
+    });
+    assert!(has_key(&rt, &format!("member-{}", other.user)));
+    assert!(!has_key(&rt, &format!("member-{}", all[0].user)) || all[0].user == other.user);
+    // No match: a line says so.
+    type_text(&mut rt, "zzzzqq");
+    wait(&mut rt, "no match", |s| {
+        s.view_state()
+            .details
+            .as_ref()
+            .is_some_and(|d| matches!(&d.members, Loadable::Ready(r) if r.is_empty()))
+    });
+    assert!(has_key(&rt, "details-members-note"));
+}
+
+#[test]
+fn add_people_invites_selected() {
+    let mut rt = ready();
+    open(&mut rt);
+    tab(&mut rt, "details-tab-members", DetailsTab::Members);
+    rt.click("details-add-people");
+    rt.frame(1.0 / 60.0);
+    assert!(has_key(&rt, "add-people-modal"));
+    assert_eq!(focused_key(&rt).as_deref(), Some("add-people-field"));
+    // Add waits for a person.
+    rt.click("add-people-add");
+    assert_eq!(count(&rt, |c| matches!(c, Command::Invite { .. })), 0);
+    let mut picked = Vec::new();
+    for query in ["a", "e"] {
+        type_text(&mut rt, query);
+        let known = picked.clone();
+        wait(&mut rt, "the people", move |s| {
+            s.view_state().people.iter().any(|p| !known.contains(&p.id))
+        });
+        let id = rt
+            .state
+            .view_state()
+            .people
+            .iter()
+            .find(|p| !picked.contains(&p.id))
+            .unwrap()
+            .id
+            .clone();
+        rt.click(&format!("add-people-person-{id}"));
+        picked.push(id);
+        assert_eq!(rt.state.add_people_picked(), Some(picked.clone()));
+    }
+    rt.click("add-people-add");
+    assert_eq!(
+        rt.state
+            .sent_commands()
+            .iter()
+            .rev()
+            .find(|c| matches!(c, Command::Invite { .. })),
+        Some(&Command::Invite {
+            conversation: RANDOM.into(),
+            users: picked
+        })
+    );
+    settle(&mut rt);
+    assert!(!has_key(&rt, "add-people-modal"));
+    assert!(has_key(&rt, "details-modal"), "the details stay");
+}
+
+#[test]
+fn remove_from_channel_removes() {
+    let mut rt = ready();
+    open(&mut rt);
+    tab(&mut rt, "details-tab-members", DetailsTab::Members);
+    let all = members(&rt);
+    let me = all.iter().find(|m| m.is_self).unwrap();
+    assert!(!me.can_remove);
+    assert!(
+        !has_key(&rt, &format!("member-more-{}", me.user)),
+        "never yourself"
+    );
+    let target = all
+        .iter()
+        .find(|m| m.can_remove)
+        .expect("a removable member")
+        .clone();
+    rt.click(&format!("member-more-{}", target.user));
+    rt.frame(1.0 / 60.0);
+    assert!(has_key(&rt, "member-menu"));
+    rt.click("member-remove");
+    assert_eq!(
+        rt.state.sent_commands().last(),
+        Some(&Command::Remove {
+            conversation: RANDOM.into(),
+            user: target.user.clone()
+        })
+    );
+    wait(&mut rt, "the removal", |s| {
+        s.view_state().details.as_ref().is_some_and(
+            |d| matches!(&d.members, Loadable::Ready(r) if r.iter().all(|m| m.user != target.user)),
+        )
+    });
+    assert!(!has_key(&rt, &format!("member-{}", target.user)));
+}
+
+#[test]
+fn integrations_lists_apps() {
+    let mut rt = ready();
+    open(&mut rt);
+    tab(
+        &mut rt,
+        "details-tab-integrations",
+        DetailsTab::Integrations,
+    );
+    let apps = match &rt.state.view_state().details.as_ref().unwrap().integrations {
+        Loadable::Ready(a) => a.clone(),
+        other => panic!("apps not ready: {other:?}"),
+    };
+    assert!(!apps.is_empty(), "the demo has apps");
+    assert!(has_text(&rt, "Apps"));
+    for (i, a) in apps.iter().enumerate() {
+        assert!(has_key(&rt, &format!("app-{i}")));
+        assert!(has_text(&rt, &a.name));
+    }
+    // Read-only: no way to add one yet.
+    let before = rt.state.sent_commands().len();
+    rt.click("details-add-app");
+    assert_eq!(rt.state.sent_commands().len(), before);
 }

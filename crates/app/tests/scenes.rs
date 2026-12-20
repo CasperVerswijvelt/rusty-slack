@@ -144,6 +144,9 @@ const SCENES: &[(&str, Scene)] = &[
     ("details_dm", details::dm),
     ("edit_topic", details::edit_topic),
     ("archive_confirm", details::archive_confirm),
+    ("details_members", details::members_tab),
+    ("add_people", details::add_people),
+    ("details_integrations", details::integrations_tab),
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
@@ -250,6 +253,9 @@ const WHOLE_WINDOW: &[&str] = &[
     "details_dm",
     "edit_topic",
     "archive_confirm",
+    "details_members",
+    "add_people",
+    "details_integrations",
 ];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {

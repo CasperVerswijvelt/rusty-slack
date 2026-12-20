@@ -41,7 +41,11 @@ impl DemoSource {
         let me = me
             .into_iter()
             .next()
-            .map(api_user)
+            // An admin, so the demo shows what admins may do (remove people from a channel).
+            .map(|u| slack_api::User {
+                is_admin: true,
+                ..api_user(u)
+            })
             .ok_or(slack_api::Error::InvalidAuth)?;
         let mut boot = slack_api::UserBoot {
             self_user: me,
