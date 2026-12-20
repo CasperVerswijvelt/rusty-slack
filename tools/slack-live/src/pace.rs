@@ -58,7 +58,7 @@ impl State {
 fn now_ms_up() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_micros().div_ceil(1000) as u64)
+        .map_or(0, |d| d.as_nanos().div_ceil(1_000_000) as u64)
 }
 
 fn now_ms() -> u64 {
