@@ -1,9 +1,10 @@
 //! Demo file uploads, in memory: a slot per file, bytes read and paced (about 1.5 s per file
-//! while live, at once in snaps and tests), and the posted message with the files.
+//! while live, at once in snaps and tests), and the posted message with the files. A
+//! channel-less complete keeps the files until `files.share` posts them.
 
 use super::slack::api_file;
 use super::*;
-use slack_api::{CompletedUpload, UploadSlot};
+use slack_api::{CompletedUpload, FilesShare, UploadSlot};
 use tokio::io::AsyncRead;
 
 /// How long one file takes in the live demo.
@@ -17,6 +18,8 @@ pub(super) struct DemoUploads(
     Mutex<Vec<(String, String, u64)>>,
     /// The bytes of each uploaded file by `demo:upload-<file id>` key, for its preview.
     Mutex<HashMap<String, Vec<u8>>>,
+    /// Files completed without a channel, waiting for `files.share`.
+    Mutex<Vec<FileRecord>>,
 );
 
 /// Width and height from a PNG header; `None` for any other bytes.
@@ -95,16 +98,52 @@ impl DemoSource {
         Ok(())
     }
 
-    /// Posts the files as one message with `comment` as its text.
+    /// Posts the files as one message in `channel` with `comment` as its text; without a
+    /// channel keeps them for [`DemoSource::upload_share`].
     pub(super) fn upload_complete(
         &self,
         files: &[(String, String)],
-        channel: &str,
+        channel: Option<&str>,
         thread_ts: Option<&str>,
         comment: Option<&str>,
     ) -> slack_api::Result<CompletedUpload> {
+        let records = self.file_records(files)?;
+        let Some(channel) = channel else {
+            self.uploads.2.lock().unwrap().extend(records.clone());
+            return Ok(CompletedUpload {
+                files: records.into_iter().map(api_file).collect(),
+                message_ts: None,
+            });
+        };
+        let ts = self.post_files(&records, channel, thread_ts, comment, false)?;
+        Ok(CompletedUpload {
+            files: records.into_iter().map(api_file).collect(),
+            message_ts: Some(ts),
+        })
+    }
+
+    /// Posts files completed without a channel; the message's ts.
+    pub(super) fn upload_share(&self, args: &FilesShare) -> slack_api::Result<String> {
+        let kept = self.uploads.2.lock().unwrap().clone();
+        let records: Vec<FileRecord> = args
+            .files
+            .iter()
+            .map(|id| {
+                kept.iter()
+                    .find(|r| r.id == *id)
+                    .cloned()
+                    .ok_or_else(demo_error)
+            })
+            .collect::<slack_api::Result<_>>()?;
+        let comment = Some(args.comment.as_str()).filter(|c| !c.is_empty());
+        let thread_ts = args.thread_ts.as_deref();
+        let broadcast = args.broadcast && thread_ts.is_some();
+        self.post_files(&records, &args.channel, thread_ts, comment, broadcast)
+    }
+
+    fn file_records(&self, files: &[(String, String)]) -> slack_api::Result<Vec<FileRecord>> {
         let slotted = self.uploads.0.lock().unwrap().clone();
-        let records: Vec<FileRecord> = files
+        files
             .iter()
             .map(|(id, title)| {
                 let (_, name, size) = slotted.iter().find(|f| f.0 == *id).ok_or_else(demo_error)?;
@@ -147,7 +186,17 @@ impl DemoSource {
                     original_h: dims.map(|d| d.1),
                 })
             })
-            .collect::<slack_api::Result<_>>()?;
+            .collect()
+    }
+
+    fn post_files(
+        &self,
+        records: &[FileRecord],
+        channel: &str,
+        thread_ts: Option<&str>,
+        comment: Option<&str>,
+        broadcast: bool,
+    ) -> slack_api::Result<String> {
         let rec = MessageRecord {
             channel: channel.into(),
             ts: self.next_ts(),
@@ -155,12 +204,12 @@ impl DemoSource {
             text: comment.unwrap_or_default().into(),
             edited: false,
             reply_count: 0,
-            subtype: None,
+            subtype: broadcast.then(|| BROADCAST.into()),
             author_name: None,
             thread_ts: thread_ts.map(Into::into),
             latest_reply: None,
             reactions: Vec::new(),
-            files: records.clone(),
+            files: records.to_vec(),
             attachments: Vec::new(),
             blocks: Vec::new(),
             pinned_to: Vec::new(),
@@ -170,9 +219,6 @@ impl DemoSource {
         if let Some(root) = thread_ts {
             self.add_reply(channel, root, &rec.ts)?;
         }
-        Ok(CompletedUpload {
-            files: records.into_iter().map(api_file).collect(),
-            message_ts: Some(rec.ts),
-        })
+        Ok(rec.ts)
     }
 }

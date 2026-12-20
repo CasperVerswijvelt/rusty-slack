@@ -1,5 +1,7 @@
 //! File upload with the documented pair: `files.getUploadURLExternal`, a raw POST of the
-//! bytes to the returned URL, then one `files.completeUploadExternal` per message.
+//! bytes to the returned URL, then one `files.completeUploadExternal` per message. A thread
+//! reply also sent to the channel completes without a channel, then posts with the web-only
+//! `files.share`.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -12,7 +14,7 @@ use url::Url;
 
 use crate::client::Client;
 use crate::error::{Error, Result};
-use crate::types::{CompletedUpload, UploadSlot};
+use crate::types::{CompletedUpload, FilesShare, UploadSlot};
 
 /// Bytes read from the source per body chunk.
 const CHUNK: usize = 64 * 1024;
@@ -69,10 +71,11 @@ impl Client {
 
     /// `files.completeUploadExternal` for every uploaded `(id, title)` at once, so they post
     /// as one message in `channel` (a reply when `thread_ts`), `initial_comment` its text.
+    /// Without `channel` the files stay private, for [`Client::files_share`].
     pub async fn complete_upload(
         &self,
         files: &[(String, String)],
-        channel: &str,
+        channel: Option<&str>,
         thread_ts: Option<&str>,
         initial_comment: Option<&str>,
     ) -> Result<CompletedUpload> {
@@ -83,7 +86,10 @@ impl Client {
                 .collect(),
         )
         .to_string();
-        let mut params = vec![("files", files_json.as_str()), ("channel_id", channel)];
+        let mut params = vec![("files", files_json.as_str())];
+        if let Some(channel) = channel {
+            params.push(("channel_id", channel));
+        }
         if let Some(thread_ts) = thread_ts {
             params.push(("thread_ts", thread_ts));
         }
@@ -92,6 +98,32 @@ impl Client {
         }
         let body: serde_json::Value = self.call("files.completeUploadExternal", &params).await?;
         Ok(CompletedUpload::from_json(&body, channel))
+    }
+
+    /// `files.share` (web-only, unprobed): posts completed files as one message, a reply
+    /// when `thread_ts`, also in the channel when `broadcast`. The message's ts from
+    /// `file_msg_ts` (or `ts`); empty when Slack sends neither.
+    pub async fn files_share(&self, args: FilesShare) -> Result<String> {
+        let files = args.files.join(",");
+        let broadcast = if args.broadcast { "true" } else { "false" };
+        let mut params = vec![
+            ("files", files.as_str()),
+            ("channel", args.channel.as_str()),
+            ("broadcast", broadcast),
+            ("blocks", "[]"),
+            ("comment", args.comment.as_str()),
+            ("client_msg_id", args.client_msg_id.as_str()),
+            ("resharing_aware", "true"),
+            ("skip_dlp_user_warning", "false"),
+            ("from_share_modal", "false"),
+        ];
+        if let Some(thread_ts) = args.thread_ts.as_deref() {
+            params.push(("thread_ts", thread_ts));
+        }
+        let body: serde_json::Value = self.call("files.share", &params).await?;
+        Ok(crate::types::str_at(&body, "file_msg_ts")
+            .or_else(|| crate::types::str_at(&body, "ts"))
+            .unwrap_or_default())
     }
 }
 

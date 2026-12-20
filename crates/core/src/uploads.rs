@@ -129,12 +129,16 @@ pub(crate) struct PendingFile {
     pub task: Option<AbortHandle>,
     /// Bumped at each start: an answer from an earlier attempt is dropped.
     pub attempt: u64,
+    /// Completed without a channel, as Slack returned it: a retry only shares it.
+    pub completed: Option<slack_api::File>,
 }
 
 /// A Send waiting for its files.
 pub(crate) struct SendJob {
     pub channel: String,
     pub thread_ts: Option<String>,
+    /// "Also send to the channel" of a thread reply.
+    pub broadcast: bool,
     /// Text as typed, or a document.
     pub out: Outgoing,
     /// The composer's draft generation at Send.

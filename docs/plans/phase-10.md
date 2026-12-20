@@ -62,7 +62,7 @@ Small fixes in code a task already touches are in scope. Unrelated or large find
 - Tests: `slack-api`: `files_share_sends_ids_channel_thread_and_broadcast` (wiremock asserts the form). `core`: `broadcast_reply_with_files_completes_without_channel_then_shares`, `reply_with_files_without_broadcast_completes_once`, `failed_share_restores_text_and_keeps_files`.
 - Docs: a decisions.md line "Default while away" for `files.share` next to the other web-only methods (unprobed, a wrong shape shows an error).
 - Closes #54.
-- [ ] done
+- [x] done
 
 ### T6 Update available UI. Sonnet. `crates/app`. After T3
 - Slack-style notice: a banner in the existing banner slot (`crates/app/src/ui/messages.rs` banner helper, which today takes one `fn(&mut State)` button; extend it to a link action plus a dismiss), lowest priority after offline, error and connecting, existing colour token (decide yourself): "A new version of Rusty Slack is available (vX.Y.Z)" with a "View release" link that opens the release page through `tx.open_url`, and a dismiss X (labelled for VoiceOver). Data comes only from the core notice.

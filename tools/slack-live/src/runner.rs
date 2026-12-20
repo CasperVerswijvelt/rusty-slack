@@ -426,7 +426,7 @@ impl Runner {
                 comment.clone(),
             );
             async move {
-                c.complete_upload(&files, &channel, thread_ts.as_deref(), Some(&comment))
+                c.complete_upload(&files, Some(&channel), thread_ts.as_deref(), Some(&comment))
                     .await
             }
         })

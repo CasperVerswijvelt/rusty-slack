@@ -3,8 +3,8 @@
 
 use slack_api::{
     AuthTest, CompletedUpload, Conversation, ConversationCounts, ConversationKind as ApiKind,
-    Counts, Event, File, GatewayEvent, HistoryPage, Media, MediaError, Message, Team, UploadSlot,
-    User, UserBoot,
+    Counts, Event, File, FilesShare, GatewayEvent, HistoryPage, Media, MediaError, Message, Team,
+    UploadSlot, User, UserBoot,
 };
 use slack_core::*;
 use slack_store::{Store, WorkspaceRecord};
@@ -21,12 +21,14 @@ const ME: &str = "U0";
 const TS: &str = "1700000100.000100";
 const ROOT: &str = "1700000050.000100";
 const POSTED: &str = "1700000200.000100";
+/// The ts `files.share` answers.
+const SHARED: &str = "1700000250.000100";
 
 /// Bytes each upload read: (file id, bytes).
 type Uploaded = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
 type Completed = (
     Vec<(String, String)>,
-    String,
+    Option<String>,
     Option<String>,
     Option<String>,
 );
@@ -49,6 +51,10 @@ struct Fake {
     /// `complete_upload` calls.
     completed: Arc<Mutex<Vec<Completed>>>,
     fail_complete: bool,
+    /// `share_files` calls.
+    shared: Arc<Mutex<Vec<FilesShare>>>,
+    /// How many `share_files` calls fail before one works.
+    fail_share: AtomicUsize,
     /// When set, `complete_upload` waits for a permit.
     complete_gate: Option<Arc<Semaphore>>,
     /// The posted message's files come back as stubs (size 0, no mimetype).
@@ -286,13 +292,13 @@ impl SlackSource for Fake {
     async fn complete_upload(
         &self,
         files: &[(String, String)],
-        channel: &str,
+        channel: Option<&str>,
         thread_ts: Option<&str>,
         initial_comment: Option<&str>,
     ) -> slack_api::Result<CompletedUpload> {
         self.completed.lock().unwrap().push((
             files.to_vec(),
-            channel.into(),
+            channel.map(Into::into),
             thread_ts.map(Into::into),
             initial_comment.map(Into::into),
         ));
@@ -309,8 +315,21 @@ impl SlackSource for Fake {
                 .iter()
                 .map(|(id, title)| api_file(id, title, self.stub_files))
                 .collect(),
-            message_ts: Some(POSTED.into()),
+            message_ts: channel.map(|_| POSTED.into()),
         })
+    }
+    async fn share_files(&self, args: FilesShare) -> slack_api::Result<String> {
+        self.shared.lock().unwrap().push(args);
+        let fail = self
+            .fail_share
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok();
+        if fail {
+            return Err(slack_api::Error::Slack {
+                code: "invalid_arguments".into(),
+            });
+        }
+        Ok(SHARED.into())
     }
     fn realtime(&self, _: &str) -> Option<Realtime> {
         Some(Realtime::from_channel(
@@ -407,11 +426,16 @@ impl Run {
     }
 
     fn send(&self, thread_ts: Option<&str>, text: &str) {
+        self.send_with(thread_ts, text, false);
+    }
+
+    /// A send with "Also send to the channel" as given.
+    fn send_with(&self, thread_ts: Option<&str>, text: &str, broadcast: bool) {
         self.core.send(Command::Send {
             channel: "C1".into(),
             thread_ts: thread_ts.map(Into::into),
             text: text.into(),
-            broadcast: true,
+            broadcast,
         });
     }
 
@@ -430,5 +454,6 @@ fn uploaded_all(s: &Option<PendingStrip>, n: usize) -> bool {
     })
 }
 
+mod broadcast;
 mod files;
 mod pipeline;

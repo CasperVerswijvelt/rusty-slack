@@ -607,7 +607,7 @@ fn send_composer<S: SlackSource + 'static>(
     out: Outgoing,
     broadcast: bool,
 ) {
-    if !uploads::send(ctx, &channel, thread_ts.clone(), &out) {
+    if !uploads::send(ctx, &channel, thread_ts.clone(), &out, broadcast) {
         send_outgoing(ctx, channel, thread_ts, out, broadcast)
     }
 }

@@ -82,7 +82,7 @@ async fn send_waits_for_uploads_then_completes_once_with_all_ids_and_text() {
             ("F2".to_string(), "b.pdf".to_string())
         ]
     );
-    assert_eq!(channel, "C1");
+    assert_eq!(channel.as_deref(), Some("C1"));
     assert_eq!(*thread, None);
     assert_eq!(comment.as_deref(), Some("hello &lt;there&gt;"));
     // The posted message shows with its files.
@@ -92,26 +92,6 @@ async fn send_waits_for_uploads_then_completes_once_with_all_ids_and_text() {
             .any(|m| m.ts == POSTED && m.files.len() == 2)
     })
     .await;
-}
-
-#[tokio::test]
-async fn send_in_thread_passes_thread_ts() {
-    let dir = temp_dir("thread");
-    let a = write(&dir, "a.txt", b"aaa");
-    let f = Fake::default();
-    let completed = f.completed.clone();
-    let run = Run::start(f).await;
-    let key = composer_key("C1", Some(ROOT));
-    run.attach(&key, vec![a]);
-    run.until(|v| uploaded_all(&v.pending_files.get(&key).cloned(), 1))
-        .await;
-    // "Also send to" is ignored with files (D3).
-    run.send(Some(ROOT), "");
-    run.until(|v| !v.pending_files.contains_key(&key)).await;
-    let calls = completed.lock().unwrap().clone();
-    assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].2.as_deref(), Some(ROOT));
-    assert_eq!(calls[0].3, None, "blank text: no comment");
 }
 
 #[tokio::test]

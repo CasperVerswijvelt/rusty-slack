@@ -458,11 +458,15 @@ impl SlackSource for DemoSource {
     async fn complete_upload(
         &self,
         files: &[(String, String)],
-        channel: &str,
+        channel: Option<&str>,
         thread_ts: Option<&str>,
         initial_comment: Option<&str>,
     ) -> slack_api::Result<slack_api::CompletedUpload> {
         self.upload_complete(files, channel, thread_ts, initial_comment)
+    }
+
+    async fn share_files(&self, args: slack_api::FilesShare) -> slack_api::Result<String> {
+        self.upload_share(&args)
     }
 
     async fn chat_delete_attachment(

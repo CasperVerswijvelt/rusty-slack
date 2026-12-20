@@ -10,7 +10,7 @@ use crate::uploads::{
     MAX_FILE_BYTES, MAX_FILES, PREVIEW_MAX, PendingFile, SendJob, Source, UploadState, image_mime,
     is_stub, pasted_name,
 };
-use slack_api::Error as Api;
+use slack_api::{Error as Api, File, FilesShare};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -128,6 +128,7 @@ fn attach<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String, files: Vec<N
                     state: UploadState::Queued,
                     task: None,
                     attempt: 0,
+                    completed: None,
                 });
             added.push(local_id);
         }
@@ -299,6 +300,7 @@ pub(super) fn send<S: SlackSource + 'static>(
     channel: &str,
     thread_ts: Option<String>,
     out: &Outgoing,
+    broadcast: bool,
 ) -> bool {
     let key = composer_key(channel, thread_ts.as_deref());
     // Lock order: drafts before the model.
@@ -320,6 +322,7 @@ pub(super) fn send<S: SlackSource + 'static>(
             c.send = Some(SendJob {
                 channel: channel.to_string(),
                 thread_ts,
+                broadcast,
                 out: out.clone(),
                 draft,
                 completing: false,
@@ -352,15 +355,18 @@ fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
         let job = c.send.take().expect("checked above");
         m.uploads.tidy(key);
         drop(m);
-        return send_outgoing(ctx, job.channel, job.thread_ts, job.out, false);
+        return send_outgoing(ctx, job.channel, job.thread_ts, job.out, job.broadcast);
     }
-    let files: Option<Vec<(u64, String, String)>> = c
+    let files: Option<Vec<Ready>> = c
         .files
         .iter()
         .map(|f| match &f.state {
-            UploadState::Uploaded { file_id } => {
-                Some((f.local_id, file_id.clone(), f.name.clone()))
-            }
+            UploadState::Uploaded { file_id } => Some(Ready {
+                local_id: f.local_id,
+                file_id: file_id.clone(),
+                name: f.name.clone(),
+                completed: f.completed.clone(),
+            }),
             _ => None,
         })
         .collect();
@@ -373,6 +379,7 @@ fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
         key: key.to_string(),
         channel: job.channel.clone(),
         thread_ts: job.thread_ts.clone(),
+        broadcast: job.broadcast && job.thread_ts.is_some(),
         out: job.out.clone(),
         draft: job.draft,
         files,
@@ -387,32 +394,48 @@ struct Post {
     key: String,
     channel: String,
     thread_ts: Option<String>,
+    /// A thread reply also sent to the channel.
+    broadcast: bool,
     out: Outgoing,
     draft: u64,
-    /// (local id, file id, name), in strip order.
-    files: Vec<(u64, String, String)>,
+    /// In strip order.
+    files: Vec<Ready>,
 }
 
-/// One `files.completeUploadExternal` with every file and the text (D1). Posted: the files
+/// An uploaded file of a [`Post`].
+struct Ready {
+    local_id: u64,
+    file_id: String,
+    name: String,
+    /// Already completed without a channel by an earlier send whose share failed.
+    completed: Option<File>,
+}
+
+/// One `files.completeUploadExternal` with every file and the text (D1), or for a broadcast
+/// (or a retry of one) a channel-less complete then `files.share` (#54). Posted: the files
 /// leave the strip, the draft goes, the message shows. Failed: the files stay, the text goes
 /// back to the composer.
 async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post) {
     // A document goes as its mrkdwn: the upload call takes text only.
     let comment = post.out.wire_text();
-    let ids: Vec<(String, String)> = post
-        .files
-        .iter()
-        .map(|(_, id, name)| (id.clone(), name.clone()))
-        .collect();
-    let r = ctx
-        .source
-        .complete_upload(
-            &ids,
-            &post.channel,
-            post.thread_ts.as_deref(),
-            comment.as_deref(),
-        )
-        .await;
+    let r = if post.broadcast || post.files.iter().any(|f| f.completed.is_some()) {
+        share(&ctx, &post, comment.clone()).await
+    } else {
+        let ids: Vec<(String, String)> = post
+            .files
+            .iter()
+            .map(|f| (f.file_id.clone(), f.name.clone()))
+            .collect();
+        ctx.source
+            .complete_upload(
+                &ids,
+                Some(&post.channel),
+                post.thread_ts.as_deref(),
+                comment.as_deref(),
+            )
+            .await
+            .map(|done| (done.files, done.message_ts))
+    };
     let sent = r.is_ok();
     {
         let mut m = ctx.model.lock().unwrap();
@@ -420,7 +443,7 @@ async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post) {
             c.send = None;
             if sent {
                 c.files
-                    .retain(|f| !post.files.iter().any(|(id, ..)| *id == f.local_id));
+                    .retain(|f| !post.files.iter().any(|r| r.local_id == f.local_id));
             }
         }
         if sent {
@@ -429,20 +452,21 @@ async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post) {
             m.uploads.restore(&post.key, post.out.clone());
         }
     }
-    let done = match r {
+    let (files, message_ts) = match r {
         Ok(done) => done,
         Err(e) => return ctx.write_failed(e, Some("Couldn't send the files")),
     };
     if let Err(e) = drafts::sent(&ctx, &post.key, post.draft) {
         return ctx.fail(e.into());
     }
-    if let Some(ts) = done.message_ts {
+    if let Some(ts) = message_ts {
         let msg = slack_api::Message {
             ts,
             user: ctx.model.lock().unwrap().self_id.clone(),
             text: comment.unwrap_or_default(),
             thread_ts: post.thread_ts.clone(),
-            files: Some(done.files),
+            subtype: post.broadcast.then(|| "thread_broadcast".into()),
+            files: Some(files),
             ..Default::default()
         };
         if let Err(e) = show_posted(&ctx, &post.channel, msg) {
@@ -450,6 +474,68 @@ async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post) {
         }
     }
     ctx.publish();
+}
+
+/// Completes the files not yet completed without a channel (kept on the pending files, so a
+/// retry never completes twice), then `files.share` of every file with the text. The files
+/// as completed and the message's ts.
+async fn share<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    post: &Post,
+    comment: Option<String>,
+) -> Result<(Vec<File>, Option<String>), Api> {
+    let todo: Vec<(String, String)> = post
+        .files
+        .iter()
+        .filter(|f| f.completed.is_none())
+        .map(|f| (f.file_id.clone(), f.name.clone()))
+        .collect();
+    let mut fresh = Vec::new();
+    if !todo.is_empty() {
+        fresh = ctx
+            .source
+            .complete_upload(&todo, None, None, None)
+            .await?
+            .files;
+    }
+    let files: Vec<File> = post
+        .files
+        .iter()
+        .map(|r| {
+            r.completed.clone().unwrap_or_else(|| {
+                fresh
+                    .iter()
+                    .find(|f| f.id == r.file_id)
+                    .cloned()
+                    .unwrap_or_else(|| File {
+                        id: r.file_id.clone(),
+                        name: Some(r.name.clone()),
+                        title: Some(r.name.clone()),
+                        ..File::default()
+                    })
+            })
+        })
+        .collect();
+    {
+        let mut m = ctx.model.lock().unwrap();
+        for (r, f) in post.files.iter().zip(&files) {
+            if let Some(p) = m.uploads.file_mut(&post.key, r.local_id) {
+                p.completed = Some(f.clone());
+            }
+        }
+    }
+    let ts = ctx
+        .source
+        .share_files(FilesShare {
+            files: post.files.iter().map(|f| f.file_id.clone()).collect(),
+            channel: post.channel.clone(),
+            thread_ts: post.thread_ts.clone(),
+            broadcast: post.broadcast,
+            comment: comment.unwrap_or_default(),
+            client_msg_id: crate::compose::new_client_msg_id(),
+        })
+        .await?;
+    Ok((files, Some(ts).filter(|t| !t.is_empty())))
 }
 
 /// Shows the message Slack posted (its echo may have come first), and fetches it again while

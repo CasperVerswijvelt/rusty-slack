@@ -246,11 +246,14 @@ impl SlackSource for Client {
     fn complete_upload(
         &self,
         files: &[(String, String)],
-        channel: &str,
+        channel: Option<&str>,
         thread_ts: Option<&str>,
         initial_comment: Option<&str>,
     ) -> impl Future<Output = Result<CompletedUpload>> + Send {
         Client::complete_upload(self, files, channel, thread_ts, initial_comment)
+    }
+    fn share_files(&self, args: FilesShare) -> impl Future<Output = Result<String>> + Send {
+        Client::files_share(self, args)
     }
     fn users_profile_set_status(
         &self,

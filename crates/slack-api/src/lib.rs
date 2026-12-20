@@ -30,7 +30,7 @@ pub use types::{
     Block, BlockImage, BlockText, Bookmark, BroadcastRange, ChannelInfo, ChannelSection,
     ChannelsPage, CommandKind, CommandReply, CompletedUpload, ContextElement, Conversation,
     ConversationCounts, ConversationInfo, ConversationKind, ConversationNote, Counts, DndInfo,
-    EmojiList, EmojiValue, File, FileEntry, FilesPage, HistoryPage, ListStyle, Message,
+    EmojiList, EmojiValue, File, FileEntry, FilesPage, FilesShare, HistoryPage, ListStyle, Message,
     NOTIFY_PREFS, NotifyTarget, PinnedItem, PostedMessage, Reaction, RichTextBlock,
     RichTextElement, RichTextInline, SavedItem, SavedPage, SavedRef, SavedUpdate, ScheduledMessage,
     SearchMatch, SearchPage, SectionKind, SectionsPage, SlashCommand, Team, TextStyle,

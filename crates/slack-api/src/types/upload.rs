@@ -1,5 +1,5 @@
-//! File upload: the slot from `files.getUploadURLExternal` and the answer of
-//! `files.completeUploadExternal`.
+//! File upload: the slot from `files.getUploadURLExternal`, the answer of
+//! `files.completeUploadExternal` and the arguments of `files.share`.
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -34,13 +34,14 @@ pub struct CompletedUpload {
 }
 
 impl CompletedUpload {
-    pub(crate) fn from_json(body: &Value, channel: &str) -> Self {
+    /// `message_ts` stays `None` without a `channel` (the files are not shared yet).
+    pub(crate) fn from_json(body: &Value, channel: Option<&str>) -> Self {
         let raw = body
             .get("files")
             .and_then(Value::as_array)
             .map(Vec::as_slice)
             .unwrap_or_default();
-        let message_ts = raw.iter().find_map(|f| share_ts(f, channel));
+        let message_ts = channel.and_then(|c| raw.iter().find_map(|f| share_ts(f, c)));
         let files = raw
             .iter()
             .filter_map(|f| File::deserialize(f).ok())
@@ -60,4 +61,19 @@ fn share_ts(file: &Value, channel: &str) -> Option<String> {
             .as_str()
             .map(str::to_owned)
     })
+}
+
+/// `files.share` (web-only): posts completed, unshared files as one message.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FilesShare {
+    /// File ids, in order.
+    pub files: Vec<String>,
+    pub channel: String,
+    /// The parent, for a reply.
+    pub thread_ts: Option<String>,
+    /// A reply also sent to the channel.
+    pub broadcast: bool,
+    /// The message text (mrkdwn); empty for none.
+    pub comment: String,
+    pub client_msg_id: String,
 }

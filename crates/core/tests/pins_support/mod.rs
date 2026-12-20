@@ -425,15 +425,14 @@ impl SlackSource for Fake {
     async fn complete_upload(
         &self,
         _: &[(String, String)],
-        channel: &str,
+        channel: Option<&str>,
         _: Option<&str>,
         initial_comment: Option<&str>,
     ) -> slack_api::Result<CompletedUpload> {
-        self.s
-            .completed
-            .lock()
-            .unwrap()
-            .push((channel.into(), initial_comment.map(Into::into)));
+        self.s.completed.lock().unwrap().push((
+            channel.unwrap_or_default().into(),
+            initial_comment.map(Into::into),
+        ));
         if self.s.complete_fail.load(Ordering::SeqCst) {
             return Err(refused());
         }

@@ -4,9 +4,9 @@ use crate::realtime::Realtime;
 use slack_api::{
     ActivityEntry, ActivityPage, AuthTest, Bookmark, ChannelInfo, ChannelsPage, CommandReply,
     CompletedUpload, ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, FilesPage,
-    HistoryPage, Media, MediaError, Message, NotifyTarget, PinnedItem, PostedMessage, Result,
-    RichTextBlock, SavedItem, SavedPage, SavedUpdate, ScheduledMessage, SearchPage, SectionsPage,
-    SlashCommand, ThreadsView, UploadSlot, User, UserBoot, UserGroup,
+    FilesShare, HistoryPage, Media, MediaError, Message, NotifyTarget, PinnedItem, PostedMessage,
+    Result, RichTextBlock, SavedItem, SavedPage, SavedUpdate, ScheduledMessage, SearchPage,
+    SectionsPage, SlashCommand, ThreadsView, UploadSlot, User, UserBoot, UserGroup,
 };
 use slack_auth::StoredSession;
 use std::collections::HashMap;
@@ -284,14 +284,19 @@ pub trait SlackSource: Send + Sync {
         async { Err(slack_api::Error::Unsupported) }
     }
     /// `files.completeUploadExternal`: the uploaded `(id, title)` pairs as one message in
-    /// `channel`, a reply when `thread_ts`, with `initial_comment` as its text.
+    /// `channel`, a reply when `thread_ts`, with `initial_comment` as its text. Without
+    /// `channel` the files stay private until [`SlackSource::share_files`].
     fn complete_upload(
         &self,
         _files: &[(String, String)],
-        _channel: &str,
+        _channel: Option<&str>,
         _thread_ts: Option<&str>,
         _initial_comment: Option<&str>,
     ) -> impl Future<Output = Result<CompletedUpload>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `files.share` (web-only): completed files as one message; its ts, empty when unknown.
+    fn share_files(&self, _args: FilesShare) -> impl Future<Output = Result<String>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
     /// `users.profile.set`: the status text, emoji (`:name:`) and expiration (unix seconds,

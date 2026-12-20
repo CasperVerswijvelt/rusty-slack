@@ -6,7 +6,7 @@ mod common;
 use std::sync::{Arc, Mutex};
 
 use common::{client, field, json_field, ok_body, requests};
-use slack_api::{Error, UploadSlot};
+use slack_api::{Error, FilesShare, UploadSlot};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -239,7 +239,7 @@ async fn complete_upload_sends_files_json_channel_thread_and_comment() {
                 ("F0A".into(), "a.png".into()),
                 ("F0B".into(), "b.pdf".into()),
             ],
-            "C0GENERAL",
+            Some("C0GENERAL"),
             Some("1700000100.000100"),
             Some("two files *here*"),
         )
@@ -249,9 +249,14 @@ async fn complete_upload_sends_files_json_channel_thread_and_comment() {
     assert_eq!(done.files[0].id, "F0A");
     assert_eq!(done.message_ts, None);
 
-    c.complete_upload(&[("F0C".into(), "c.txt".into())], "C0GENERAL", None, None)
-        .await
-        .unwrap();
+    c.complete_upload(
+        &[("F0C".into(), "c.txt".into())],
+        Some("C0GENERAL"),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
 
     let sent = requests(&server, "files.completeUploadExternal").await;
     assert_eq!(sent.len(), 2);
@@ -293,7 +298,12 @@ async fn complete_upload_reads_message_ts_from_shares() {
     .await;
 
     let done = client(&server)
-        .complete_upload(&[("F0A".into(), "a.png".into())], "C0GENERAL", None, None)
+        .complete_upload(
+            &[("F0A".into(), "a.png".into())],
+            Some("C0GENERAL"),
+            None,
+            None,
+        )
         .await
         .unwrap();
     assert_eq!(done.files.len(), 1);
@@ -311,7 +321,12 @@ async fn complete_upload_reads_message_ts_from_shares() {
     )
     .await;
     let done = client(&server)
-        .complete_upload(&[("F0A".into(), "a.png".into())], "G0PRIV", None, None)
+        .complete_upload(
+            &[("F0A".into(), "a.png".into())],
+            Some("G0PRIV"),
+            None,
+            None,
+        )
         .await
         .unwrap();
     assert_eq!(done.message_ts.as_deref(), Some("1700000300.000300"));
@@ -330,4 +345,81 @@ async fn upload_fails_when_the_reader_has_more_than_the_length() {
         )
         .await;
     assert!(r.is_err(), "{r:?}");
+}
+
+#[tokio::test]
+async fn complete_upload_without_channel() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "files.completeUploadExternal",
+        ok_body(
+            r#"{"ok":true,"files":[{"id":"F0A","title":"a.png","shares":{"public":{"C0X":[{"ts":"1.1"}]}}}]}"#,
+        ),
+    )
+    .await;
+    let done = client(&server)
+        .complete_upload(&[("F0A".into(), "a.png".into())], None, None, None)
+        .await
+        .unwrap();
+    assert_eq!(done.files.len(), 1);
+    assert_eq!(done.message_ts, None);
+    let sent = requests(&server, "files.completeUploadExternal").await;
+    assert_eq!(field(&sent[0], "channel_id"), None);
+    assert_eq!(field(&sent[0], "channels"), None);
+    assert_eq!(field(&sent[0], "thread_ts"), None);
+}
+
+#[tokio::test]
+async fn files_share_sends_ids_channel_thread_and_broadcast() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "files.share",
+        ok_body(r#"{"ok":true,"file_msg_ts":"1700000400.000400"}"#),
+    )
+    .await;
+    let c = client(&server);
+    let ts = c
+        .files_share(FilesShare {
+            files: vec!["F0A".into(), "F0B".into()],
+            channel: "C0GENERAL".into(),
+            thread_ts: Some("1700000100.000100".into()),
+            broadcast: true,
+            comment: "two *files*".into(),
+            client_msg_id: "6f1e2d3c-0000-4000-8000-000000000001".into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(ts, "1700000400.000400");
+
+    let sent = requests(&server, "files.share").await;
+    let f = |k| field(&sent[0], k);
+    assert_eq!(f("files").as_deref(), Some("F0A,F0B"));
+    assert_eq!(f("channel").as_deref(), Some("C0GENERAL"));
+    assert_eq!(f("thread_ts").as_deref(), Some("1700000100.000100"));
+    assert_eq!(f("broadcast").as_deref(), Some("true"));
+    assert_eq!(f("comment").as_deref(), Some("two *files*"));
+    assert_eq!(f("blocks").as_deref(), Some("[]"));
+    assert_eq!(f("resharing_aware").as_deref(), Some("true"));
+    assert_eq!(
+        f("client_msg_id").as_deref(),
+        Some("6f1e2d3c-0000-4000-8000-000000000001")
+    );
+
+    // Lenient: `ts` when there is no `file_msg_ts`, empty when neither.
+    server.reset().await;
+    mount(&server, "files.share", ok_body(r#"{"ok":true,"ts":"1.2"}"#)).await;
+    let args = FilesShare {
+        files: vec!["F0A".into()],
+        channel: "C0GENERAL".into(),
+        ..Default::default()
+    };
+    assert_eq!(c.files_share(args.clone()).await.unwrap(), "1.2");
+    server.reset().await;
+    mount(&server, "files.share", ok_body(r#"{"ok":true}"#)).await;
+    assert_eq!(c.files_share(args).await.unwrap(), "");
+    let sent = requests(&server, "files.share").await;
+    assert_eq!(field(&sent[0], "broadcast").as_deref(), Some("false"));
+    assert_eq!(field(&sent[0], "thread_ts"), None);
 }

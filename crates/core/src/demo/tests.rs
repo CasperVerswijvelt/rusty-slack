@@ -233,7 +233,7 @@ async fn demo_uploaded_image_posts_as_preview() {
     let done = src
         .complete_upload(
             &[(slot.file_id.clone(), "wide".into())],
-            GENERAL,
+            Some(GENERAL),
             None,
             None,
         )

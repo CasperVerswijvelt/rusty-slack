@@ -1,0 +1,101 @@
+//! Thread replies with files and "Also send to the channel" (#54): a channel-less complete,
+//! then `files.share`.
+use super::*;
+
+/// A run with `a.txt` uploaded in the thread composer of [`ROOT`].
+async fn uploaded_in_thread(name: &str, f: Fake) -> (Run, String) {
+    let dir = temp_dir(name);
+    let a = write(&dir, "a.txt", b"aaa");
+    let run = Run::start(f).await;
+    let key = composer_key("C1", Some(ROOT));
+    run.attach(&key, vec![a]);
+    run.until(|v| uploaded_all(&v.pending_files.get(&key).cloned(), 1))
+        .await;
+    (run, key)
+}
+
+/// The shared message shows in the channel as a broadcast with its file.
+async fn shows_broadcast(run: &Run) {
+    run.until(|v| {
+        v.messages
+            .iter()
+            .any(|m| m.ts == SHARED && m.broadcast && m.files.len() == 1)
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn broadcast_reply_with_files_completes_without_channel_then_shares() {
+    let f = Fake::default();
+    let (completed, shared) = (f.completed.clone(), f.shared.clone());
+    let (run, key) = uploaded_in_thread("broadcast", f).await;
+    run.send_with(Some(ROOT), "hello <there>", true);
+    run.until(|v| !v.pending_files.contains_key(&key)).await;
+    let calls = completed.lock().unwrap().clone();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0, [("F1".to_string(), "a.txt".to_string())]);
+    assert_eq!((calls[0].1.as_deref(), calls[0].2.as_deref()), (None, None));
+    assert_eq!(calls[0].3, None, "the text goes with the share");
+    let shares = shared.lock().unwrap().clone();
+    assert_eq!(shares.len(), 1);
+    let s = &shares[0];
+    assert_eq!(s.files, ["F1"]);
+    assert_eq!(s.channel, "C1");
+    assert_eq!(s.thread_ts.as_deref(), Some(ROOT));
+    assert!(s.broadcast);
+    assert_eq!(s.comment, "hello &lt;there&gt;");
+    assert_eq!(s.client_msg_id.len(), 36, "a uuid");
+    shows_broadcast(&run).await;
+}
+
+#[tokio::test]
+async fn reply_with_files_without_broadcast_completes_once() {
+    let f = Fake::default();
+    let (completed, shared) = (f.completed.clone(), f.shared.clone());
+    let (run, key) = uploaded_in_thread("thread", f).await;
+    run.send(Some(ROOT), "");
+    run.until(|v| !v.pending_files.contains_key(&key)).await;
+    let calls = completed.lock().unwrap().clone();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].1.as_deref(), Some("C1"));
+    assert_eq!(calls[0].2.as_deref(), Some(ROOT));
+    assert_eq!(calls[0].3, None, "blank text: no comment");
+    assert!(shared.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn failed_share_restores_text_and_keeps_files() {
+    let f = Fake::default();
+    f.fail_share.store(1, Ordering::SeqCst);
+    let (completed, shared) = (f.completed.clone(), f.shared.clone());
+    let (run, key) = uploaded_in_thread("share-fail", f).await;
+    run.send_with(Some(ROOT), "keep me", true);
+    run.until(|v| v.composer_restore.is_some()).await;
+    let v = run.core.view();
+    let r = v.composer_restore.clone().unwrap();
+    assert_eq!((r.key.as_str(), r.text.as_str()), (key.as_str(), "keep me"));
+    let s = &v.pending_files[&key];
+    assert_eq!(s.files.len(), 1, "the files stay");
+    assert!(!s.sending && s.can_send_files, "Send works again");
+    assert!(v.toast.is_some());
+    assert_eq!(completed.lock().unwrap().len(), 1);
+    assert_eq!(shared.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn share_retry_does_not_complete_twice() {
+    let f = Fake::default();
+    f.fail_share.store(1, Ordering::SeqCst);
+    let (completed, shared) = (f.completed.clone(), f.shared.clone());
+    let (run, key) = uploaded_in_thread("share-retry", f).await;
+    run.send_with(Some(ROOT), "again", true);
+    run.until(|v| v.composer_restore.is_some()).await;
+    run.send_with(Some(ROOT), "again", true);
+    run.until(|v| !v.pending_files.contains_key(&key)).await;
+    assert_eq!(completed.lock().unwrap().len(), 1, "completed once");
+    let shares = shared.lock().unwrap().clone();
+    assert_eq!(shares.len(), 2);
+    assert_eq!(shares[1].files, ["F1"]);
+    assert_eq!(shares[1].comment, "again");
+    shows_broadcast(&run).await;
+}

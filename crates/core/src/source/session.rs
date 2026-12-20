@@ -231,13 +231,16 @@ impl SlackSource for SessionClient {
     async fn complete_upload(
         &self,
         files: &[(String, String)],
-        channel: &str,
+        channel: Option<&str>,
         thread_ts: Option<&str>,
         initial_comment: Option<&str>,
     ) -> Result<CompletedUpload> {
         self.client()
             .complete_upload(files, channel, thread_ts, initial_comment)
             .await
+    }
+    async fn share_files(&self, args: FilesShare) -> Result<String> {
+        self.client().files_share(args).await
     }
     async fn users_profile_set_status(
         &self,
