@@ -2,10 +2,12 @@
 //! with its count, and the pinned list popover. The popover draws `ViewState::pins`; it shows at
 //! once and fades out over `Motion::SHORT`. Esc or a press outside closes it.
 
-use super::{Pane, State, clickable::clickable, icons, switcher::appear_now, theme::*};
-use rune::{El, ScrollSpec, TextStyle, Tx, col, icon, row, text};
+use super::{
+    Pane, State, attachments, avatar, clickable::clickable, icons, switcher::appear_now, theme::*,
+};
+use rune::{El, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::{FloatingPlacement, Placement};
-use slack_core::{ChannelKind, Command, MessageRow, PinsStatus, ViewState};
+use slack_core::{ChannelKind, Command, MessageRow, PinsStatus, ViewState, initial};
 
 /// Pixels at 100% (slack-ui.md "Pinned list popover").
 const WIDTH: f32 = 400.0;
@@ -15,6 +17,8 @@ const ROW_H: f32 = 72.0;
 const PAD_X: f32 = 16.0;
 const PAD_Y: f32 = 12.0;
 const ROW_HEADER_H: f32 = 28.0;
+const ROW_AVATAR: f32 = 20.0;
+const ROW_TEXT_H: f32 = 20.0;
 const RADIUS: f32 = 8.0;
 const TITLE_FONT: f32 = 15.0;
 const TEXT_FONT: f32 = 14.0;
@@ -133,11 +137,14 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
     let pins = s.view.pins.as_ref().filter(|p| p.channel == channel);
     let rows: &[_] = pins.map_or(&[], |p| &p.rows);
     let status = pins.map_or(PinsStatus::Loading, |p| p.status);
-    let (content, units) = if !rows.is_empty() {
+    let (content, units, rules) = if !rows.is_empty() {
         let list = col()
             .w_full()
-            .children(rows.iter().map(|m| pin_row(channel, m, t)));
-        (list, rows.len())
+            .children(rows.iter().enumerate().flat_map(|(i, m)| {
+                let rule = (i > 0).then(|| el().w_full().h(HAIRLINE).fill(t.divider));
+                rule.into_iter().chain([pin_row(s, channel, m, t)])
+            }));
+        (list, rows.len(), rows.len() - 1)
     } else {
         let (key, label) = match status {
             PinsStatus::Loading => ("pins-loading", "Loading pinned messages"),
@@ -149,7 +156,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
                 .font(TextStyle::new(TEXT_FONT, 400.0))
                 .color(t.text_secondary),
         );
-        (col().w_full().child(note), 1)
+        (col().w_full().child(note), 1, 0)
     };
     let list = col()
         .key("pins-list")
@@ -168,12 +175,13 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         .role("dialog")
         .label("Pinned")
         .w(WIDTH)
-        .h((TITLE_H + units as f32 * ROW_H).min(MAX_H))
+        .h((TITLE_H + HAIRLINE * (1 + rules) as f32 + units as f32 * ROW_H).min(MAX_H))
         .radius(RADIUS)
         .fill(t.popup_bg)
         .border(TOOLBAR_RING, t.popup_ring)
         .shadow(8.0, 24.0, t.modal_shadow)
         .child(title)
+        .child(el().w_full().h(HAIRLINE).fill(t.divider))
         .child(list)
         // Esc and a press outside close it.
         .modal(true, |s: &mut State| s.pins_open = None);
@@ -184,7 +192,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
 }
 
 /// One pinned message: sender and time, then its text on one line. A press jumps to it.
-fn pin_row(channel: &str, m: &MessageRow, t: &Theme) -> El {
+fn pin_row(s: &State, channel: &str, m: &MessageRow, t: &Theme) -> El {
     let (channel, ts) = (channel.to_string(), m.ts.clone());
     clickable(
         col()
@@ -201,6 +209,15 @@ fn pin_row(channel: &str, m: &MessageRow, t: &Theme) -> El {
                     .h(ROW_HEADER_H)
                     .gap(8.0)
                     .center_y()
+                    .child(avatar::tile(
+                        s,
+                        m.avatar.as_ref(),
+                        initial(&m.author),
+                        ROW_AVATAR,
+                        AVATAR_RADIUS,
+                        TIME_FONT,
+                        (t.badge_text, t.badge_bg),
+                    ))
                     .child(
                         text(m.author.clone())
                             .font(TextStyle::new(TEXT_FONT, 700.0))
@@ -212,11 +229,14 @@ fn pin_row(channel: &str, m: &MessageRow, t: &Theme) -> El {
                             .color(t.text_tertiary),
                     ),
             )
+            // The formatted text on one line, cut with an ellipsis.
             .child(
-                text(m.plain_text())
-                    .font(TextStyle::new(TEXT_FONT, 400.0))
-                    .color(t.text_body)
-                    .truncate(),
+                col().w_full().h(ROW_TEXT_H).clip_soft(0.0).children(
+                    attachments::spans(s, &m.spans, t)
+                        .into_iter()
+                        .take(1)
+                        .map(|e| e.max_lines(1)),
+                ),
             ),
         t.hover_pane,
         Some(move |s: &mut State, _: &mut Tx| {

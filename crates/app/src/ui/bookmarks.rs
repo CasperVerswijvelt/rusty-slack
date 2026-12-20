@@ -13,7 +13,7 @@ use super::{
     switcher::{fade_through_slot, instant},
     theme::*,
 };
-use rune::{El, TextStyle, Tx, col, el, icon, row, text};
+use rune::{El, TextStyle, Tx, el, icon, row, text};
 use slack_core::{BookmarkIcon, BookmarkRow, Command, ViewState};
 use std::sync::Arc;
 
@@ -24,6 +24,9 @@ const CHIP_RADIUS: f32 = 6.0;
 const CHIP_GAP: f32 = 8.0;
 const CHIP_ICON: f32 = 16.0;
 const CHIP_FONT: f32 = 13.0;
+/// Key of the hairline at the bar's bottom edge.
+pub(super) const DIVIDER_KEY: &str = "bookmarks-divider";
+const BAR_DIVIDER: f32 = 1.0;
 const BAR_PAD_X: f32 = 16.0;
 const HEADER_BUTTON: f32 = 28.0;
 
@@ -118,18 +121,20 @@ fn content(s: &State, t: &Theme) -> El {
         .center_y()
         .children(s.view_state().bookmarks.iter().map(|b| chip(s, b, t)))
         .child(add_chip(t));
-    col()
+    // The hairline sits inside the bar's height, over the chips' box: a sibling under it was lost
+    // in the size-animated slot.
+    row()
         .w_full()
         .min_w(0.0)
-        .child(
-            row()
-                .w_full()
-                .min_w(0.0)
-                .h(BAR_H)
-                .clip_soft(0.0)
-                .child(chips),
-        )
-        .child(el().w_full().h(HAIRLINE).fill(t.divider))
+        .h(BAR_H)
+        .clip_soft(0.0)
+        .child(chips)
+        .child(el().key(DIVIDER_KEY).h(BAR_DIVIDER).fill(t.divider).pin(
+            Some(0.0),
+            None,
+            Some(0.0),
+            Some(0.0),
+        ))
 }
 
 /// A chip: its icon (emoji, site icon, else a link mark) and title.
@@ -141,15 +146,14 @@ fn chip(s: &State, b: &BookmarkRow, t: &Theme) -> El {
                 .center()
                 .child(emoji_picker::glyph(s, e, CHIP_ICON, &b.id, t)),
         ),
-        Some(BookmarkIcon::Image(k)) => {
+        // The link mark stands in until the site icon is decoded.
+        Some(BookmarkIcon::Image(k)) if s.image(k).is_some() => {
             Some(attachments::image_box(s, k, CHIP_ICON, CHIP_ICON, 3.0, t))
         }
-        None => b.link.is_some().then(|| {
-            row()
-                .size(CHIP_ICON, CHIP_ICON)
-                .center()
-                .child(icon(&icons::LINK, CHIP_ICON - 2.0).color(t.text_secondary))
-        }),
+        Some(BookmarkIcon::Image(_)) => Some(mark(&icons::LINK, t)),
+        None if b.link.is_some() => Some(mark(&icons::LINK, t)),
+        // No link: a file mark, the chip stays disabled.
+        None => Some(mark(&icons::FILES, t)),
     };
     let action = b.link.clone().map(|url| {
         move |_: &mut State, tx: &mut Tx| {
@@ -175,6 +179,13 @@ fn chip(s: &State, b: &BookmarkRow, t: &Theme) -> El {
         t.hover_pane,
         action,
     )
+}
+
+fn mark(glyph: &'static rune::Icon, t: &Theme) -> El {
+    row()
+        .size(CHIP_ICON, CHIP_ICON)
+        .center()
+        .child(icon(glyph, CHIP_ICON - 2.0).color(t.text_secondary))
 }
 
 /// "+ Add a bookmark" at the end of the bar.

@@ -432,6 +432,9 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · T11 `Toast` gets `label` ("Undo" unless set through `Ctx::toast_action`); the field holding the command stays named `undo`. The forward toast's action is `OpenChannel(destination)` · alt: rename `undo` to `action` · cost: app edits.
 - Phase 7 · T11 Quick reactions: `frecency` entries count by `count` (else `visits` length), ids not starting with `E` or not a plain name (a unicode id) are skipped, ties keep Slack's order; a frecency list with entries wins whole over `emoji_use`; the model keeps names, the view resolves them (custom emoji win). Read once per sync, as its own task beside the emoji list; the app draws the defaults until then.
 - Phase 7 · T11 Demo `users.prefs.get` answers `emoji_use` of `white_check_mark`, `eyes`, `raised_hands`; a demo forward adds a card message (T3a shape) of the source's text to the destination.
+- Phase 7 · T10 fix: the pins button stays in the header (D13); Slack puts it at the bar's start or as a Pins tab · alt: move it into the bar · cost: a bar that exists without bookmarks.
+- Phase 7 · T10 fix: the bar's 1 px divider is a pinned child inside the 44 px bar (a sibling under the size-animated slot did not draw); the popover rows draw the row's spans with `max_lines(1)` (first paragraph only), so `plain_text` is unused there · alt: keep plain text · cost: none.
+- Phase 7 · T10 fix: a chip without a link gets the file glyph and stays disabled; an image icon not yet decoded shows the link glyph.
 
 ## Phase 5 live check
 

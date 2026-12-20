@@ -185,3 +185,16 @@ fn pinned_message_shows_pinned_by_line() {
     // The header count follows.
     assert!(has_key(&rt, "header-pins"));
 }
+
+#[test]
+fn bookmarks_bar_has_divider() {
+    let rt = open_general();
+    let bar = info(&rt, "bookmarks-bar").expect("the bar").rect;
+    let line = info(&rt, "bookmarks-divider").expect("the divider").rect;
+    assert!((line[3] - 1.0).abs() < 0.01, "{line:?}");
+    assert!(
+        (line[1] + line[3] - (bar[1] + bar[3])).abs() < 0.01,
+        "{line:?} {bar:?}"
+    );
+    assert!(line[2] >= bar[2] - 0.5, "{line:?} {bar:?}");
+}
