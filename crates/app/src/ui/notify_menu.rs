@@ -6,6 +6,7 @@
 use super::{
     State,
     menu::{Anchor, Item, Menu},
+    prefs::Tab,
 };
 use rune::Tx;
 use rune_kit::Placement;
@@ -78,7 +79,7 @@ impl State {
         more.push(Item::separator());
         more.push(
             Item::new("bell-edit-prefs", "Edit default preferences")
-                .on(|s: &mut State, _: &mut Tx| s.open_prefs()),
+                .on(|s: &mut State, _: &mut Tx| s.open_prefs_at(Tab::Notifications)),
         );
         items.push(Item::new("bell-more", "More options").submenu(more));
         let anchor = Anchor::Element {

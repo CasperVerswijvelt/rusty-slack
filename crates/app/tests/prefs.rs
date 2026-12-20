@@ -3,8 +3,8 @@
 mod support;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Rgb, Settings, ThemeId};
-use support::{demo_runtime_keys, has_key, press, settle};
+use slack_core::{Command, Days, Level, Rgb, Settings, ThemeId};
+use support::{count, demo_runtime_keys, has_key, has_text, press, settle, type_text, wait};
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("rs-prefs-{name}-{}", std::process::id()));
@@ -75,4 +75,157 @@ fn picking_theme_saves_settings() {
         Some(Rgb(0xff, 0x88, 0x00))
     );
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Preferences open on Notifications, on the demo (no settings dir writes).
+fn open_notifications() -> rune::Runtime<State> {
+    let mut rt = demo_runtime_keys();
+    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    rt.click("prefs-nav-notifications");
+    settle(&mut rt);
+    rt
+}
+
+/// Scrolls the pane down to its last section.
+fn scroll_to_sound(rt: &mut rune::Runtime<State>) {
+    for _ in 0..5 {
+        rt.wheel(700.0, 400.0, -300.0);
+        rt.frame(1.0 / 60.0);
+    }
+    settle(rt);
+}
+
+fn last(rt: &rune::Runtime<State>) -> Option<&Command> {
+    rt.state.sent_commands().last()
+}
+
+#[test]
+fn prefs_has_notifications_pane() {
+    let mut rt = demo_runtime_keys();
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    assert!(has_key(&rt, "prefs-nav-themes"));
+    assert!(has_key(&rt, "prefs-nav-notifications"));
+    assert!(!has_key(&rt, "prefs-notifications"));
+    rt.click("prefs-nav-notifications");
+    settle(&mut rt);
+    assert!(has_key(&rt, "prefs-notifications"));
+    for t in [
+        "What to notify you about",
+        "Channel keywords",
+        "Notification schedule",
+        "Sound & appearance",
+        "Mute all sounds from Slack",
+    ] {
+        assert!(has_text(&rt, t), "{t}");
+    }
+}
+
+#[test]
+fn level_radio_sets_global_level() {
+    let mut rt = open_notifications();
+    rt.click("notif-level-everything");
+    assert_eq!(last(&rt), Some(&Command::SetGlobalLevel(Level::Everything)));
+    rt.click("notif-level-nothing");
+    assert_eq!(last(&rt), Some(&Command::SetGlobalLevel(Level::Nothing)));
+}
+
+#[test]
+fn keywords_save_on_enter() {
+    let mut rt = open_notifications();
+    rt.click("prefs-keywords");
+    press(&mut rt, Key::Command('a'), Mods::CMD);
+    type_text(&mut rt, "deploy, outage");
+    assert_eq!(count(&rt, |c| matches!(c, Command::SetKeywords { .. })), 0);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(
+        last(&rt),
+        Some(&Command::SetKeywords {
+            text: "deploy, outage".into()
+        })
+    );
+    // The blur after Enter does not send it twice.
+    scroll_to_sound(&mut rt);
+    rt.click("notif-mute-sounds");
+    assert_eq!(count(&rt, |c| matches!(c, Command::SetKeywords { .. })), 1);
+}
+
+#[test]
+fn schedule_weekdays_saves() {
+    let mut rt = open_notifications();
+    rt.click("notif-days");
+    rt.click("notif-days-weekdays");
+    let Some(Command::SetSchedule(s)) = last(&rt).cloned() else {
+        panic!("no schedule sent");
+    };
+    assert!(s.enabled);
+    assert_eq!(s.days, Days::Weekdays);
+    wait(&mut rt, "the schedule", |s| {
+        s.view_state().notify_pane.schedule.enabled
+    });
+    settle(&mut rt);
+    assert!(has_text(
+        &rt,
+        "You won't receive notifications on Saturday or Sunday."
+    ));
+    // A time pick keeps the days and changes the hour.
+    rt.click("notif-from");
+    rt.click("notif-from-2-0");
+    let Some(Command::SetSchedule(s)) = last(&rt).cloned() else {
+        panic!("no schedule sent");
+    };
+    assert_eq!((s.days, s.end), (Days::Weekdays, (2, 0)));
+}
+
+#[test]
+fn mute_sounds_toggle_saves() {
+    let mut rt = open_notifications();
+    scroll_to_sound(&mut rt);
+    rt.click("notif-mute-sounds");
+    assert_eq!(last(&rt), Some(&Command::SetMuteSounds(true)));
+}
+
+/// Pixels of the message pane that look like the yellow highlight.
+fn yellow(rt: &mut rune::Runtime<State>) -> usize {
+    let (_, _, rgba) = rt
+        .capture_subtree_pixels("pane")
+        .expect("pane pixels")
+        .to_rgba()
+        .expect("rgba");
+    rgba.chunks(4)
+        .filter(|p| {
+            let (r, g, b) = (p[0] as i32, p[1] as i32, p[2] as i32);
+            r >= g && g > b + 25 && r > b + 40
+        })
+        .count()
+}
+
+#[test]
+fn keyword_is_highlighted_in_row() {
+    let mut rt = demo_runtime_keys();
+    wait(&mut rt, "rows", |s| {
+        s.view_state()
+            .messages
+            .iter()
+            .any(|m| !m.keyword_hits.is_empty())
+    });
+    let with = yellow(&mut rt);
+    // Clear the keywords in Preferences.
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    rt.click("prefs-nav-notifications");
+    settle(&mut rt);
+    rt.click("prefs-keywords");
+    press(&mut rt, Key::Command('a'), Mods::CMD);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    wait(&mut rt, "no hits", |s| {
+        s.view_state()
+            .messages
+            .iter()
+            .all(|m| m.keyword_hits.is_empty())
+    });
+    let without = yellow(&mut rt);
+    assert!(with > without + 100, "{with} highlighted vs {without}");
 }

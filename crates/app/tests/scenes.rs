@@ -153,6 +153,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("bell_menu", notify::bell_menu),
     ("pause_menu", notify::pause_menu),
     ("rail_paused", notify::rail_paused),
+    ("prefs_notifications", notify::prefs_notifications),
+    ("keyword_highlight", notify::keyword_highlight),
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
@@ -266,6 +268,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "bell_menu",
     "pause_menu",
     "rail_paused",
+    "prefs_notifications",
 ];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {

@@ -42,7 +42,7 @@ References: `docs/reference/slack-web-api.md` "## Phase 8: composer, details, no
 - [x] T9a app: details modal, About, Settings (with notifications and mute), edit dialogs, rename, leave and archive
 - [x] T9b app: Members (add, remove) and Integrations tabs
 - [x] T11a app: channel bell menu, DND menu and zzz badge
-- [ ] T11b app: Preferences > Notifications pane and keyword highlight
+- [x] T11b app: Preferences > Notifications pane and keyword highlight
 - [ ] T12 follow-ups #44, #45, #48
 
 Order is the list order (T10a and T10b run before T9a so Settings can show the notification level).

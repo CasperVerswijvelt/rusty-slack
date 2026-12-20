@@ -703,6 +703,9 @@ tokens! {
     drop_tint: Tok { light: 0x1264a31f, dark: 0x0a77a73d },
     /// A search hit in a result: Slack yellow (`row_editing`'s colour) at 40%, 25% in dark.
     search_hit: Tok { light: 0xf2c74466, dark: 0xf2c74440 },
+    /// One of your keywords in a message: the same yellow, a little stronger since the text stays
+    /// regular weight (derived).
+    keyword_hit: Tok { light: 0xf2c7448c, dark: 0xf2c74459 },
 }
 
 impl Theme {

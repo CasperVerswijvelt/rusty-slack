@@ -5,7 +5,7 @@ mod support;
 use rune::Runtime;
 use rusty_slack::ui::State;
 use slack_core::{Command, Level, PauseFor, TempMuteFor};
-use support::{count, demo_runtime_keys, has_key, has_text, wait};
+use support::{count, demo_runtime_keys, has_key, has_text, settle, wait};
 
 /// `#random`: the demo's mentions level, not muted.
 const RANDOM: &str = "CDEMORND";
@@ -153,4 +153,25 @@ fn custom_opens_date_modal() {
     // Its default is in the future: Pause sends the snooze.
     rt.click("schedule-save");
     assert_eq!(count(&rt, |c| matches!(c, Command::Snooze { .. })), 1);
+}
+
+#[test]
+fn edit_default_preferences_opens_notifications() {
+    let mut rt = ready();
+    open_bell(&mut rt);
+    rt.click("bell-more");
+    rt.click("bell-edit-prefs");
+    assert!(
+        has_key(&rt, "prefs-notifications"),
+        "opens at Notifications"
+    );
+}
+
+#[test]
+fn set_a_schedule_opens_notifications() {
+    let mut rt = ready();
+    open_pause(&mut rt);
+    rt.click("pause-schedule");
+    settle(&mut rt);
+    assert!(has_key(&rt, "prefs-notifications"));
 }

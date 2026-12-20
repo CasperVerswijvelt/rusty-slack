@@ -70,6 +70,7 @@ impl State {
         self.track_thread(&view);
         self.drop_stale(&view);
         self.flash_view_taken(&view);
+        self.keywords_view_taken(&view);
         self.view = view;
         self.track_browser();
         self.track_bookmark_add();

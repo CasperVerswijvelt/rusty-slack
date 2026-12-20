@@ -4,7 +4,7 @@ use super::{
     Pane, State,
     clickable::clickable,
     files, icons,
-    inline::{NO_HITS, content},
+    inline::{NO_HITS, content, keyword_ranges},
     message_actions,
     message_parts::{day_separator, edit_box, failed_line, new_divider},
     motion::Motion,
@@ -315,13 +315,17 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .editing
         .as_ref()
         .filter(|e| list.is_some() && e.pane == pane && e.ts == m.ts);
+    let hits = keyword_ranges(m);
     let body = match editing {
         Some(e) => fade_through("edit", edit_box(e, m.show_header, t)),
         None => fade_through(
             "view",
             col().children(content(
                 s,
-                m.spans.iter().map(|sp| (sp, NO_HITS)),
+                m.spans
+                    .iter()
+                    .enumerate()
+                    .map(|(i, sp)| (sp, hits.get(i).map_or(NO_HITS, |h| h.as_slice()))),
                 m.edited,
                 false,
                 tint.is_some(),

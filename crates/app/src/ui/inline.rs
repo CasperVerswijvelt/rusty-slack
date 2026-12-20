@@ -60,16 +60,32 @@ impl Inline {
 /// No highlighted ranges: a message in the channel.
 pub(super) const NO_HITS: &[Range<usize>] = &[];
 
-/// Pushes `text` with `base` applied; each of `hits` (byte ranges of `text`) is also bold on the
-/// search tint.
+/// `m`'s keyword hits grouped by span, for [`content`]. Empty, and no allocation, for a row
+/// without hits.
+pub(super) fn keyword_ranges(m: &slack_core::MessageRow) -> Vec<Vec<Range<usize>>> {
+    if m.keyword_hits.is_empty() {
+        return Vec::new();
+    }
+    let mut out = vec![Vec::new(); m.spans.len()];
+    for (i, r) in &m.keyword_hits {
+        if let Some(v) = out.get_mut(*i) {
+            v.push(r.clone());
+        }
+    }
+    out
+}
+
+/// Pushes `text` with `base` applied; each of `hits` (byte ranges of `text`) is also on a tint:
+/// bold on the search tint in a result (`search`), else your keyword's tint at the text's weight.
 fn push_hits(
     cur: &mut Inline,
     text: &str,
     hits: &[Range<usize>],
+    search: bool,
     t: &Theme,
     base: impl Fn(Run) -> Run,
 ) {
-    let bg = t.search_hit;
+    let bg = if search { t.search_hit } else { t.keyword_hit };
     let mut at = 0;
     for h in hits {
         let (a, b) = (h.start.max(at), h.end.min(text.len()));
@@ -78,7 +94,9 @@ fn push_hits(
         }
         cur.push(&text[at..a], &base);
         cur.push(&text[a..b], |r| {
-            base(r).weight(700.0).bg(bg, SEARCH_HIT_RADIUS)
+            let r = base(r);
+            let r = if search { r.weight(700.0) } else { r };
+            r.bg(bg, SEARCH_HIT_RADIUS)
         });
         at = b;
     }
@@ -103,7 +121,7 @@ pub(super) fn content<'a>(
         match span {
             Span::Text { text, style } => {
                 let (th, style) = (*t, *style);
-                push_hits(&mut cur, text, hits, t, |mut r| {
+                push_hits(&mut cur, text, hits, in_search, t, |mut r| {
                     if style.bold {
                         r = r.weight(700.0);
                     }
@@ -128,7 +146,7 @@ pub(super) fn content<'a>(
                     text(code.to_string())
                 } else {
                     let mut runs = Inline::default();
-                    push_hits(&mut runs, code, hits, t, |r| r);
+                    push_hits(&mut runs, code, hits, in_search, t, |r| r);
                     rich(runs.text, runs.runs)
                 };
                 out.push(
@@ -146,7 +164,7 @@ pub(super) fn content<'a>(
             Span::Link { url, text } => {
                 let c = t.link;
                 let start = cur.text.len();
-                push_hits(&mut cur, text, hits, t, |r| r.color(c));
+                push_hits(&mut cur, text, hits, in_search, t, |r| r.color(c));
                 let end = cur.text.len();
                 cur.links.push(
                     Link::new(start..end, url.clone())

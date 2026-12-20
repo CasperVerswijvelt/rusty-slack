@@ -41,3 +41,32 @@ pub fn rail_paused(rt: &mut Runtime<State>) {
     wait(rt, "the pause", |s| s.view_state().dnd_badge);
     frames(rt);
 }
+
+/// Preferences on Notifications, with the weekday schedule on.
+pub fn prefs_notifications(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Command(','),
+        mods: rune::Mods::CMD,
+    });
+    rt.click("prefs-nav-notifications");
+    frames(rt);
+    rt.click("notif-days");
+    rt.click("notif-days-weekdays");
+    wait(rt, "the schedule", |s| {
+        s.view_state().notify_pane.schedule.enabled
+    });
+    frames(rt);
+}
+
+/// A message with your keyword in it, highlighted.
+pub fn keyword_highlight(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    wait(rt, "rows", |s| {
+        s.view_state()
+            .messages
+            .iter()
+            .any(|m| !m.keyword_hits.is_empty())
+    });
+    frames(rt);
+}

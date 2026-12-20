@@ -338,6 +338,8 @@ pub(crate) fn build() -> Data {
             let n = top.len();
             top[n - 4].text = format!("<@{SELF}> the deploy is waiting on your review");
             top[n - 2].text = "<!here> standup moved to 10:30".into();
+            // Your keyword ("release", demo/notify.rs) is in view, highlighted.
+            top[n - 3].text = "Release notes are ready, the release goes out at noon".into();
         }
         if c.id == DESIGN {
             attach_files(&mut top);

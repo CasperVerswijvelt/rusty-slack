@@ -1,14 +1,23 @@
-//! The Cmd+, Preferences modal (ruling 14): a left nav with one section, "Themes". Which colours a
-//! theme has is `slack_core::palette`; this draws the choices, applies a pick at once and saves it.
+//! The Cmd+, Preferences modal (ruling 14): a left nav with "Themes" and "Notifications" (its own
+//! file). Which colours a theme has is `slack_core::palette`; this draws the choices, applies a
+//! pick at once and saves it.
 //! Sizes are derived (`slack-ui.md`, "Preferences modal"). It shows at once and fades out over
 //! `Motion::SHORT`, like every modal.
 
-use super::{Pane, State, clickable::clickable, icons, switcher::appear_now, theme::*};
+use super::{
+    Pane, State,
+    clickable::clickable,
+    icons,
+    switcher::{appear_now, fade_through},
+    theme::*,
+};
 use rune::{
     Color, El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row,
     spacer, text, text_input,
 };
 use slack_core::{CUSTOM_SWATCHES, PRESETS, Rgb, Settings, ThemeId, effective_theme, palette};
+
+mod notifications;
 
 /// Key of the custom colour field.
 pub(super) const HEX_KEY: &str = "prefs-hex";
@@ -31,8 +40,37 @@ const FIELD_W: f32 = 140.0;
 const FIELD_H: f32 = 32.0;
 const FONT: f32 = 13.0;
 
+/// A section of the left nav.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Tab {
+    Themes,
+    Notifications,
+}
+
+impl Tab {
+    const ALL: [Tab; 2] = [Tab::Themes, Tab::Notifications];
+
+    fn label(self) -> &'static str {
+        match self {
+            Tab::Themes => "Themes",
+            Tab::Notifications => "Notifications",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Tab::Themes => "prefs-nav-themes",
+            Tab::Notifications => "prefs-nav-notifications",
+        }
+    }
+}
+
 /// The open Preferences.
 pub(super) struct Prefs {
+    tab: Tab,
+    /// The Channel keywords field, and the text last sent from it.
+    keywords: TextEdit,
+    keywords_sent: String,
     hex: TextEdit,
     /// The field holds text that is not a colour.
     error: bool,
@@ -41,8 +79,13 @@ pub(super) struct Prefs {
 }
 
 impl State {
-    /// Opens Preferences (Cmd+,).
+    /// Opens Preferences (Cmd+,) at Themes.
     pub(super) fn open_prefs(&mut self) {
+        self.open_prefs_at(Tab::Themes);
+    }
+
+    /// Opens Preferences on `tab`.
+    pub(super) fn open_prefs_at(&mut self, tab: Tab) {
         // The details' bell menu opens it on top of the details.
         let Some(from) = self.begin_stacked_modal() else {
             return;
@@ -52,14 +95,18 @@ impl State {
             .custom_sidebar
             .map(Rgb::to_hex)
             .unwrap_or_default();
+        let keywords = self.view_state().notify_pane.keywords_text.clone();
         self.prefs = Some(Prefs {
+            tab,
+            keywords_sent: keywords.clone(),
+            keywords: TextEdit::new(keywords),
             hex: TextEdit::new(hex),
             error: false,
             from,
         });
     }
 
-    fn close_prefs(&mut self) {
+    pub(super) fn close_prefs(&mut self) {
         if let Some(p) = self.prefs.take() {
             self.focus_composer(p.from);
         }
@@ -131,39 +178,14 @@ pub(super) fn modal(s: &State, t: &Theme, dark: bool) -> Option<El> {
         .fill(t.pane_bg_raised)
         .px(12.0)
         .py(12.0)
-        .child(
-            row()
-                .key("prefs-nav-themes")
-                .role("tab")
-                .label("Themes")
-                .w_full()
-                .h(FIELD_H)
-                .px(10.0)
-                .radius(6.0)
-                .fill(t.accent_blue)
-                .center_y()
-                .child(
-                    text("Themes")
-                        .font(TextStyle::new(FONT + 1.0, 700.0))
-                        .color(Color::WHITE),
-                ),
-        );
-    let body = col()
-        .grow(1.0)
-        .h_full()
-        .px(PAD)
-        .py(PAD)
-        .gap(12.0)
-        .child(heading(t, "Themes"))
-        .children(PRESETS.chunks(4).map(|ids| {
-            row()
-                .w_full()
-                .gap(TILE_GAP)
-                .children(ids.iter().map(|&id| tile(s, t, dark, id)))
-        }))
-        .child(el().h(8.0))
-        .child(heading(t, "Custom sidebar colour"))
-        .child(custom(s, p, t));
+        .gap(2.0)
+        .children(Tab::ALL.map(|tab| nav_item(tab, p.tab == tab, t)));
+    let body = match p.tab {
+        Tab::Themes => fade_through("prefs-themes", themes(s, p, t, dark)),
+        Tab::Notifications => fade_through("prefs-notifications", notifications::pane(s, p, t)),
+    };
+    // The slot is as tall as the modal, so a long section scrolls inside it.
+    let body = body.grow(1.0).h_full().min_w(0.0).min_h(0.0);
     let surface = col()
         .key("prefs")
         .role("dialog")
@@ -188,6 +210,57 @@ pub(super) fn modal(s: &State, t: &Theme, dark: bool) -> Option<El> {
         .fill(t.scrim)
         .child(surface);
     Some(appear_now(layer))
+}
+
+/// One row of the left nav; the open section is filled.
+fn nav_item(tab: Tab, on: bool, t: &Theme) -> El {
+    let label = text(tab.label())
+        .font(TextStyle::new(FONT + 1.0, if on { 700.0 } else { 400.0 }))
+        .color(if on { Color::WHITE } else { t.text_strong });
+    clickable(
+        row()
+            .key(tab.key())
+            .role("tab")
+            .label(tab.label())
+            .checked(on)
+            .w_full()
+            .h(FIELD_H)
+            .px(10.0)
+            .radius(6.0)
+            .fill(if on {
+                t.accent_blue
+            } else {
+                Color::TRANSPARENT
+            })
+            .center_y()
+            .child(label),
+        if on { t.accent_blue } else { t.hover_pane },
+        Some(move |s: &mut State| {
+            if let Some(p) = &mut s.prefs {
+                p.tab = tab;
+            }
+        }),
+    )
+}
+
+/// The Themes section: the presets and the custom sidebar colour.
+fn themes(s: &State, p: &Prefs, t: &Theme, dark: bool) -> El {
+    col()
+        .w_full()
+        .h_full()
+        .px(PAD)
+        .py(PAD)
+        .gap(12.0)
+        .child(heading(t, "Themes"))
+        .children(PRESETS.chunks(4).map(|ids| {
+            row()
+                .w_full()
+                .gap(TILE_GAP)
+                .children(ids.iter().map(|&id| tile(s, t, dark, id)))
+        }))
+        .child(el().h(8.0))
+        .child(heading(t, "Custom sidebar colour"))
+        .child(custom(s, p, t))
 }
 
 fn heading(t: &Theme, label: &str) -> El {
