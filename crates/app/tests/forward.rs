@@ -54,13 +54,7 @@ fn f_opens_forward_for_focused_message() {
     open_forward(&mut rt);
     assert!(has_key(&rt, "forward-modal"));
     assert!(has_text(&rt, "Forward this message"));
-    assert_eq!(
-        count(
-            &rt,
-            |c| matches!(c, Command::ForwardQuery { text } if text.is_empty())
-        ),
-        1
-    );
+    assert_eq!(count(&rt, |c| matches!(c, Command::OpenForward)), 1);
     // Esc closes it.
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);

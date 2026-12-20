@@ -48,6 +48,8 @@ pub struct PendingFileRow {
     pub progress: Option<f32>,
     /// Why the upload failed, in plain words; Retry or remove it.
     pub failed: Option<String>,
+    /// The message is being posted with the files: Remove does nothing now.
+    pub completing: bool,
 }
 
 /// A composer's pending files.
@@ -155,8 +157,9 @@ impl Composer {
     }
 
     fn strip(&self) -> PendingStrip {
+        let completing = self.send.as_ref().is_some_and(|j| j.completing);
         PendingStrip {
-            files: self.files.iter().map(row).collect(),
+            files: self.files.iter().map(|f| row(f, completing)).collect(),
             sending: self.send.is_some(),
             can_send_files: !self.files.is_empty()
                 && self.failed().is_none()
@@ -268,7 +271,7 @@ pub(crate) fn is_stub(f: &FileRecord) -> bool {
     f.size.unwrap_or(0) == 0 && f.mimetype.as_deref().unwrap_or("").is_empty()
 }
 
-fn row(f: &PendingFile) -> PendingFileRow {
+fn row(f: &PendingFile, completing: bool) -> PendingFileRow {
     let ext = extension(&f.name);
     let previewable = f
         .mime
@@ -290,6 +293,7 @@ fn row(f: &PendingFile) -> PendingFileRow {
             .then(|| MediaKey(format!("{LOCAL}{}", f.local_id))),
         progress,
         failed,
+        completing,
     }
 }
 

@@ -89,7 +89,7 @@ impl State {
     pub(super) fn close_status_modal(&mut self) {
         self.menu = None;
         if let Some(m) = self.status_modal.take() {
-            self.focus_composer(m.from);
+            self.restore_focus(m.from);
         }
     }
 

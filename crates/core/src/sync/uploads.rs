@@ -378,6 +378,7 @@ fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
         files,
     };
     drop(m);
+    ctx.publish();
     tokio::spawn(complete(ctx.clone(), post));
 }
 

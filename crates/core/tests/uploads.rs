@@ -49,6 +49,8 @@ struct Fake {
     /// `complete_upload` calls.
     completed: Arc<Mutex<Vec<Completed>>>,
     fail_complete: bool,
+    /// When set, `complete_upload` waits for a permit.
+    complete_gate: Option<Arc<Semaphore>>,
     /// The posted message's files come back as stubs (size 0, no mimetype).
     stub_files: bool,
     /// `history_range` calls (refetches).
@@ -294,6 +296,9 @@ impl SlackSource for Fake {
             thread_ts.map(Into::into),
             initial_comment.map(Into::into),
         ));
+        if let Some(g) = &self.complete_gate {
+            g.acquire().await.unwrap().forget();
+        }
         if self.fail_complete {
             return Err(slack_api::Error::Slack {
                 code: "file_not_found".into(),
@@ -569,6 +574,38 @@ async fn remove_pending_cancels_upload_and_drops_file() {
     run.settle().await;
     assert!(uploaded.lock().unwrap().is_empty());
     assert!(a.exists(), "the user's file is untouched");
+}
+
+#[tokio::test]
+async fn remove_disabled_while_completing() {
+    let dir = temp_dir("completing");
+    let a = write(&dir, "a.txt", b"aaa");
+    let gate = Arc::new(Semaphore::new(0));
+    let f = Fake {
+        complete_gate: Some(gate.clone()),
+        ..Fake::default()
+    };
+    let run = Run::start(f).await;
+    run.attach("C1", vec![a]);
+    run.until(|v| uploaded_all(&v.pending_files.get("C1").cloned(), 1))
+        .await;
+    assert!(!run.strip("C1").unwrap().files[0].completing);
+    run.send(None, "hi");
+    run.until(|v| {
+        v.pending_files
+            .get("C1")
+            .is_some_and(|s| s.files[0].completing)
+    })
+    .await;
+    let id = run.strip("C1").unwrap().files[0].local_id;
+    run.core.send(Command::RemovePending {
+        key: "C1".into(),
+        local_id: id,
+    });
+    run.settle().await;
+    assert_eq!(run.strip("C1").unwrap().files.len(), 1, "remove refused");
+    gate.add_permits(1);
+    run.until(|v| !v.pending_files.contains_key("C1")).await;
 }
 
 #[tokio::test]

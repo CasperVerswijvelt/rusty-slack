@@ -214,10 +214,7 @@ impl State {
     fn close_schedule_modal(&mut self) {
         self.menu = None;
         if let Some(m) = self.schedule_modal.take() {
-            // A pane view covers the conversation: its composer stays unfocused.
-            if !self.view_shown() {
-                self.focus_composer(m.from);
-            }
+            self.restore_focus(m.from);
         }
     }
 

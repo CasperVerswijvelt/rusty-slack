@@ -403,7 +403,8 @@ fn remove(pre: &str, id: &str, f: &PendingFileRow) -> El {
     clickable(
         button,
         Color::srgba(0xffffff28),
-        Some(move |s: &mut State| {
+        // Core refuses while the post completes: the button is disabled then.
+        (!f.completing).then_some(move |s: &mut State| {
             s.command(Command::RemovePending {
                 key: key.clone(),
                 local_id,

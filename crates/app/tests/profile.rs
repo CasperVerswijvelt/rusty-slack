@@ -238,3 +238,17 @@ fn profile_popover_keeps_opener_visible() {
         "card {px},{py},{pw},{ph} covers the opener {ox},{oy},{ow},{oh}"
     );
 }
+
+/// Closing a modal under a pane view must not focus the composer hidden below it.
+#[test]
+fn closing_modal_under_pane_view_keeps_focus() {
+    let mut rt = open_announcements();
+    rt.click("rail-tile-Files");
+    wait(&mut rt, "the Files view", |s| s.view_state().view.is_some());
+    settle(&mut rt);
+    open_status_modal(&mut rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "status-modal"));
+    assert!(!rt.state.composer_focused());
+}

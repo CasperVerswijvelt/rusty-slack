@@ -340,6 +340,14 @@ impl State {
         })
     }
 
+    /// Whether the open conversation's composer holds the focus.
+    #[cfg(feature = "test-support")]
+    pub fn composer_focused(&self) -> bool {
+        pane_info(&self.view, Pane::Channel)
+            .and_then(|p| self.composers.get(&p.id))
+            .is_some_and(|e| e.focused)
+    }
+
     /// The text in the open conversation's composer.
     pub fn composer_text(&self) -> &str {
         self.composer_text_of(Pane::Channel)

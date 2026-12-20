@@ -455,6 +455,9 @@ pub enum Command {
     ForwardQuery {
         text: String,
     },
+    /// The forward modal opened: the query starts over, so the recents show, not the last
+    /// query's matches.
+    OpenForward,
     /// Schedules `text` as typed for `post_at` (unix seconds; 5 minutes to 120 days ahead, D22)
     /// in `channel` or its thread. Nothing changes until Slack accepts it: then the composer's
     /// draft goes, [`ViewState::composer_cleared`] tells the app to clear it, and a toast says

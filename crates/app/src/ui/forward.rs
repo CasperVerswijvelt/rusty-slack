@@ -72,16 +72,14 @@ impl State {
             note: TextEdit::default(),
             from,
         });
-        self.command(Command::ForwardQuery {
-            text: String::new(),
-        });
+        self.command(Command::OpenForward);
         tx.focus(DEST_KEY, true);
     }
 
     /// Closes the modal; the focus goes back to the composer it came from.
     pub(super) fn close_forward(&mut self) {
         if let Some(f) = self.forward.take() {
-            self.focus_composer(f.from);
+            self.restore_focus(f.from);
         }
     }
 

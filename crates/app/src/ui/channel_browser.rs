@@ -86,7 +86,7 @@ impl State {
     fn close_browser(&mut self) {
         if let Some(b) = self.browser.take() {
             self.command(Command::CloseBrowser);
-            self.focus_composer(b.from);
+            self.restore_focus(b.from);
         }
     }
 
@@ -101,7 +101,7 @@ impl State {
         } else if b.seen {
             let from = b.from;
             self.browser = None;
-            self.focus_composer(from);
+            self.restore_focus(from);
         }
     }
 

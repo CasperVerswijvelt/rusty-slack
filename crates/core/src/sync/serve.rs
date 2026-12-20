@@ -399,9 +399,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::Reschedule { .. } => scheduled::handle(&ctx, cmd),
             Command::AutocompleteSearch { .. } => ac::handle(&ctx, cmd),
             Command::ShowToast { text } => ctx.toast(text, None),
-            Command::ForwardMessage { .. } | Command::ForwardQuery { .. } => {
-                share::handle(&ctx, cmd)
-            }
+            Command::ForwardMessage { .. }
+            | Command::ForwardQuery { .. }
+            | Command::OpenForward => share::handle(&ctx, cmd),
             Command::DownloadViewFile { id } => files::download(&ctx, id),
             Command::AttachFiles { .. }
             | Command::AttachBytes { .. }

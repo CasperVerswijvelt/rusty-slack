@@ -58,7 +58,7 @@ impl State {
     /// Closes the switcher; the focus goes back to the composer it came from.
     fn close_switcher(&mut self) {
         if let Some(j) = self.jump.take() {
-            self.focus_composer(j.from);
+            self.restore_focus(j.from);
         }
     }
 

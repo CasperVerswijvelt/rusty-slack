@@ -180,6 +180,24 @@ async fn forward_targets_match_switcher_order() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn forward_query_resets_on_open() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    r.open("D1").await;
+    r.send(Command::ForwardQuery { text: "zzz".into() });
+    r.settle().await;
+    assert!(r.core.view().forward_targets.is_empty());
+    r.send(Command::OpenForward);
+    let v = r.until(|v| !v.forward_targets.is_empty()).await;
+    let want: Vec<String> = jump_results("", &v.jump_items(), &v.recents, JUMP_LIMIT)
+        .into_iter()
+        .map(|j| j.item.id)
+        .collect();
+    let got: Vec<String> = v.forward_targets.iter().map(|t| t.id.clone()).collect();
+    assert_eq!(got, want);
+}
+
+#[tokio::test(start_paused = true)]
 async fn quick_reactions_from_frecency_top_three() {
     let s = Shared::plain();
     let frecency = json!([

@@ -120,7 +120,7 @@ impl State {
     pub(super) fn close_prefs(&mut self) {
         self.save_keywords();
         if let Some(p) = self.prefs.take() {
-            self.focus_composer(p.from);
+            self.restore_focus(p.from);
         }
     }
 

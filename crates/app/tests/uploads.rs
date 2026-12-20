@@ -103,6 +103,7 @@ fn row(local_id: u64, name: &str) -> PendingFileRow {
         preview: None,
         progress: None,
         failed: None,
+        completing: false,
     }
 }
 

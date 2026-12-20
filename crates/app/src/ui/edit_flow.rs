@@ -98,6 +98,14 @@ impl State {
         })
     }
 
+    /// A modal closed: the composer it came from gets the focus back, unless a pane view covers
+    /// the conversation (its composer is hidden).
+    pub(super) fn restore_focus(&mut self, pane: Pane) {
+        if !self.view_shown() {
+            self.focus_composer(pane);
+        }
+    }
+
     /// Focuses the composer under `pane`'s list.
     pub(super) fn focus_composer(&mut self, pane: Pane) {
         self.msg_focus = None;

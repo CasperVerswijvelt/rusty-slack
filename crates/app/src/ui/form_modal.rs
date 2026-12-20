@@ -116,7 +116,7 @@ impl State {
             self.command(slack_core::Command::CloseCreateChannel);
         }
         if let Some(f) = self.form.take() {
-            self.focus_composer(f.from);
+            self.restore_focus(f.from);
         }
     }
 
