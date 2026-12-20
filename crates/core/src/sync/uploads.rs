@@ -191,20 +191,26 @@ impl Job {
 /// the outcome. Aborting the task drops the request.
 async fn upload<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, job: Job, source: Source) {
     let r: Result<String, Option<Api>> = async {
-        let slot = ctx.source.get_upload_url(&job.name, job.size).await?;
+        // The file may have changed since it was attached: its length now is the one sent.
+        let size = match &source {
+            // An unreadable file has no API error to show.
+            Source::Path(p) => std::fs::metadata(p).map_err(|_| None)?.len(),
+            Source::Bytes(_) => job.size,
+        };
+        if size != job.size {
+            job.update(&ctx, |p| p.size = size);
+        }
+        let slot = ctx.source.get_upload_url(&job.name, size).await?;
         let progress = progress(ctx.clone(), job.clone());
         match source {
             Source::Path(p) => {
-                // An unreadable file has no API error to show.
                 let file = tokio::fs::File::open(&p).await.map_err(|_| None)?;
-                ctx.source
-                    .upload_bytes(&slot, file, job.size, progress)
-                    .await?
+                ctx.source.upload_bytes(&slot, file, size, progress).await?
             }
             Source::Bytes(b) => {
                 let reader = std::io::Cursor::new(b);
                 ctx.source
-                    .upload_bytes(&slot, reader, job.size, progress)
+                    .upload_bytes(&slot, reader, size, progress)
                     .await?
             }
         }

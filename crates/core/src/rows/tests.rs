@@ -688,17 +688,20 @@ impl crate::mrkdwn::NameLookup for Names2 {
 }
 
 #[test]
-fn footer_date_is_ordinal_without_current_year() {
-    use crate::rows::content::footer_date;
+fn day_label_is_ordinal_without_current_year() {
+    use crate::search_state::day_label;
     use chrono::{TimeZone, Utc};
     let d = |y, m, day| Utc.with_ymd_and_hms(y, m, day, 12, 0, 0).unwrap();
-    assert_eq!(footer_date(d(2026, 11, 30), 2026), "Nov 30th");
-    assert_eq!(footer_date(d(2025, 11, 30), 2026), "Nov 30th, 2025");
+    assert_eq!(day_label(&d(2026, 11, 30), Some(2026)), "Nov 30th");
+    assert_eq!(day_label(&d(2025, 11, 30), Some(2026)), "Nov 30th, 2025");
     let days = [(1, "1st"), (2, "2nd"), (3, "3rd"), (4, "4th"), (11, "11th")];
     let days = days
         .iter()
         .chain(&[(12, "12th"), (13, "13th"), (21, "21st"), (22, "22nd")]);
     for (n, want) in days {
-        assert_eq!(footer_date(d(2026, 1, *n), 2026), format!("Jan {want}"));
+        assert_eq!(
+            day_label(&d(2026, 1, *n), Some(2026)),
+            format!("Jan {want}")
+        );
     }
 }

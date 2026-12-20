@@ -117,15 +117,20 @@ pub enum BlockRow {
     },
 }
 
-/// `url` as a media key: through the image proxy unless its host is already allowed. Keys
-/// that are not http(s) URLs (`demo:`) stay as they are.
-pub(crate) fn media_key(url: &str) -> MediaKey {
-    let web = url::Url::parse(url)
+/// The media key of an image URL an author supplied (attachments, blocks, bookmarks). Only
+/// `files.slack.com` (file content) and the image proxy are fetched direct, the first with the
+/// `d` cookie; every other host goes through the proxy. Only http(s) URLs (and generated
+/// `demo:` keys) count: a `local:` key would read a pending upload's preview.
+pub(crate) fn media_key(url: &str) -> Option<MediaKey> {
+    if url.starts_with("demo:") {
+        return Some(MediaKey(url.to_string()));
+    }
+    let host = url::Url::parse(url)
         .ok()
         .filter(|u| matches!(u.scheme(), "http" | "https"))
-        .and_then(|u| u.host_str().map(|h| !slack_api::is_media_host(h)));
-    if web != Some(true) {
-        return MediaKey(url.to_string());
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))?;
+    if matches!(host.as_str(), "files.slack.com" | "slack-imgs.com") {
+        return Some(MediaKey(url.to_string()));
     }
     let mut out = String::from("https://slack-imgs.com/?c=1&o1=ro&url=");
     for b in url.bytes() {
@@ -135,11 +140,11 @@ pub(crate) fn media_key(url: &str) -> MediaKey {
             out.push_str(&format!("%{b:02X}"));
         }
     }
-    MediaKey(out)
+    Some(MediaKey(out))
 }
 
 /// The image fit inside the preview square, never upscaled; a fixed box without a size.
-fn preview(url: &str, w: Option<u32>, h: Option<u32>) -> ImagePreview {
+fn preview(url: &str, w: Option<u32>, h: Option<u32>) -> Option<ImagePreview> {
     let (display_w, display_h) = match (w, h) {
         (Some(w), Some(h)) if w > 0 && h > 0 => {
             let scale = (PREVIEW_MAX as f64 / w.max(h) as f64).min(1.0);
@@ -150,11 +155,11 @@ fn preview(url: &str, w: Option<u32>, h: Option<u32>) -> ImagePreview {
         }
         _ => UNSIZED,
     };
-    ImagePreview {
-        key: media_key(url),
+    Some(ImagePreview {
+        key: media_key(url)?,
         display_w,
         display_h,
-    }
+    })
 }
 
 fn text_spans(t: &BlockTextRecord, names: &impl NameLookup) -> Vec<Span> {
@@ -176,7 +181,7 @@ fn non_empty(s: &Option<String>) -> Option<&str> {
     s.as_deref().filter(|s| !s.trim().is_empty())
 }
 
-fn accessory(i: &BlockImageRecord) -> MediaKey {
+fn accessory(i: &BlockImageRecord) -> Option<MediaKey> {
     media_key(&i.url)
 }
 
@@ -191,7 +196,7 @@ pub(crate) fn block_rows(blocks: &[BlockRecord], names: &impl NameLookup) -> Vec
             } => {
                 let spans = text.as_ref().map(|t| text_spans(t, names));
                 let fields: Vec<Vec<Span>> = fields.iter().map(|f| text_spans(f, names)).collect();
-                let image = accessory_image.as_ref().map(accessory);
+                let image = accessory_image.as_ref().and_then(accessory);
                 if spans.is_none() && fields.is_empty() && image.is_none() {
                     return None;
                 }
@@ -205,12 +210,14 @@ pub(crate) fn block_rows(blocks: &[BlockRecord], names: &impl NameLookup) -> Vec
             BlockRecord::Context { elements } => {
                 let items: Vec<ContextItem> = elements
                     .iter()
-                    .map(|e| match e {
-                        ContextElementRecord::Image { url, alt } => ContextItem::Image {
-                            key: media_key(url),
+                    .filter_map(|e| match e {
+                        ContextElementRecord::Image { url, alt } => Some(ContextItem::Image {
+                            key: media_key(url)?,
                             alt: alt.clone(),
-                        },
-                        ContextElementRecord::Text(t) => ContextItem::Text(text_spans(t, names)),
+                        }),
+                        ContextElementRecord::Text(t) => {
+                            Some(ContextItem::Text(text_spans(t, names)))
+                        }
                     })
                     .collect();
                 (!items.is_empty()).then_some(BlockRow::Context(items))
@@ -223,7 +230,7 @@ pub(crate) fn block_rows(blocks: &[BlockRecord], names: &impl NameLookup) -> Vec
                 width,
                 height,
             } => Some(BlockRow::Image {
-                preview: preview(url, *width, *height),
+                preview: preview(url, *width, *height)?,
                 title: title.clone(),
                 alt: alt.clone(),
             }),
@@ -244,28 +251,10 @@ fn color(c: &str) -> Option<Rgb> {
 fn date_label(ts: &str, tz: chrono_tz::Tz) -> Option<String> {
     let secs: i64 = ts.split('.').next()?.parse().ok()?;
     let t = tz.timestamp_opt(secs, 0).single()?;
-    Some(footer_date(t, chrono::Utc::now().year()))
-}
-
-/// Slack's footer date: "Nov 30th", with the year only when it is not the current one.
-pub(crate) fn footer_date<Z: TimeZone>(t: chrono::DateTime<Z>, current_year: i32) -> String
-where
-    Z::Offset: std::fmt::Display,
-{
-    let day = t.day();
-    let suffix = match (day % 10, day / 10) {
-        (_, 1) => "th",
-        (1, _) => "st",
-        (2, _) => "nd",
-        (3, _) => "rd",
-        _ => "th",
-    };
-    let base = format!("{} {day}{suffix}", t.format("%b"));
-    if t.year() == current_year {
-        base
-    } else {
-        format!("{base}, {}", t.year())
-    }
+    Some(crate::search_state::day_label(
+        &t,
+        Some(chrono::Utc::now().year()),
+    ))
 }
 
 /// The text of a forwarded message: its section and header blocks when there are any, else
@@ -295,12 +284,13 @@ fn forward_card(a: &AttachmentRecord, names: &impl NameLookup, tz: chrono_tz::Tz
         .or_else(|| a.author_id.as_deref().and_then(|id| names.user(id)))
         .unwrap_or_default();
     ForwardCard {
+        // The profile photo is Slack's own field; the attachment's icon is the author's.
         avatar: a
             .author_id
             .as_deref()
             .and_then(|id| names.avatar(id))
-            .or_else(|| a.author_icon.clone())
-            .map(|u| media_key(&u)),
+            .map(MediaKey)
+            .or_else(|| a.author_icon.as_deref().and_then(media_key)),
         author,
         channel_label: non_empty(&a.channel_name)
             .map(|c| format!("#{c}"))
@@ -339,7 +329,7 @@ fn attachment_row(
     let labelled = |name: &Option<String>, icon: &Option<String>, link: &Option<String>| {
         let name = non_empty(name)?;
         Some(IconLabel {
-            icon: icon.as_deref().map(media_key),
+            icon: icon.as_deref().and_then(media_key),
             name: name.to_string(),
             link: link.clone(),
         })
@@ -376,14 +366,15 @@ fn attachment_row(
         image: a
             .image_url
             .as_deref()
-            .map(|u| preview(u, a.image_width, a.image_height)),
-        thumb: a.thumb_url.as_deref().map(media_key),
+            .and_then(|u| preview(u, a.image_width, a.image_height)),
+        thumb: a.thumb_url.as_deref().and_then(media_key),
         footer: non_empty(&a.footer).map(str::to_string),
-        footer_icon: a.footer_icon.as_deref().map(media_key),
+        footer_icon: a.footer_icon.as_deref().and_then(media_key),
         time_label: (kind != AttachmentKind::Forward)
             .then(|| a.ts.as_deref().and_then(|t| date_label(t, tz)))
             .flatten(),
-        can_hide: own && a.from_url.is_some() && !a.is_share,
+        // Hiding goes by Slack's attachment id: without one the X would do nothing.
+        can_hide: own && a.id.is_some() && a.from_url.is_some() && !a.is_share,
         forward: (kind == AttachmentKind::Forward).then(|| forward_card(a, names, tz)),
         blocks: block_rows(&a.blocks, names),
     };

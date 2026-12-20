@@ -61,6 +61,8 @@ pub struct Shared {
     pub sched_page: AtomicUsize,
     /// Each scheduled call in order: `list`, `schedule <channel> <text>`, `delete <id>`.
     pub sched_log: Mutex<Vec<String>>,
+    /// The thread of each `chat.scheduleMessage` call, in order.
+    pub sched_threads: Mutex<Vec<Option<String>>>,
     /// The error code `chat.scheduleMessage` answers with; `None` schedules.
     pub sched_error: Mutex<Option<&'static str>>,
     pub sched_delete_fail: AtomicBool,
@@ -339,8 +341,13 @@ impl SlackSource for Fake {
         channel: &str,
         post_at: i64,
         text: &str,
-        _: Option<&str>,
+        thread_ts: Option<&str>,
     ) -> slack_api::Result<ScheduledMessage> {
+        self.s
+            .sched_threads
+            .lock()
+            .unwrap()
+            .push(thread_ts.map(Into::into));
         let n = {
             let mut log = self.s.sched_log.lock().unwrap();
             log.push(format!("schedule {channel} {text}"));
@@ -455,13 +462,17 @@ impl Run {
 }
 
 pub async fn start(s: Shared) -> Run {
+    start_with(s, Store::open_in_memory().unwrap()).await
+}
+
+/// [`start`] on `store`, which keeps what an earlier run left.
+pub async fn start_with(s: Shared, store: Store) -> Run {
     let (tx, rx) = unbounded_channel();
     let s = Arc::new(s);
     let f = Fake {
         s: s.clone(),
         realtime: Mutex::new(Some(Realtime::from_channel(rx))),
     };
-    let store = Store::open_in_memory().unwrap();
     store
         .put_workspace(&WorkspaceRecord {
             team_id: "T1".into(),

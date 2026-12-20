@@ -302,7 +302,7 @@ fn old_schema_cache_resets() {
     let v: i32 = c
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 13);
+    assert_eq!(v, 14);
     drop(c);
     let _ = std::fs::remove_file(&path);
 }
@@ -785,4 +785,27 @@ fn attachments_survive_cache_round_trip() {
     s.put_messages("C1", std::slice::from_ref(&m)).unwrap();
     assert_eq!(s.message("C1", "1.000001").unwrap().unwrap(), m);
     assert_eq!(s.latest_messages("C1", 10).unwrap(), vec![m]);
+}
+
+#[test]
+fn scheduled_threads_persist_and_prune() {
+    let path =
+        std::env::temp_dir().join(format!("slack-store-sched-{}.sqlite", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    {
+        let s = Store::open(&path).unwrap();
+        s.put_scheduled_thread("Q1", "C1", "1.000001").unwrap();
+        s.put_scheduled_thread("Q2", "C1", "2.000001").unwrap();
+    }
+    let s = Store::open(&path).unwrap();
+    assert_eq!(
+        s.scheduled_thread("Q1").unwrap().as_deref(),
+        Some("1.000001")
+    );
+    s.retain_scheduled_threads(&["Q2".to_string()]).unwrap();
+    assert_eq!(s.scheduled_thread("Q1").unwrap(), None);
+    s.delete_scheduled_thread("Q2").unwrap();
+    assert_eq!(s.scheduled_thread("Q2").unwrap(), None);
+    drop(s);
+    let _ = std::fs::remove_file(&path);
 }

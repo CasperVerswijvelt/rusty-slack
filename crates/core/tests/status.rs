@@ -409,6 +409,10 @@ async fn set_status_is_optimistic_and_reverts_on_error() {
     assert_eq!(st.text, "In a meeting");
     assert_eq!(st.emoji.map(|e| e.name), Some("calendar".to_string()));
     assert!(st.until_label.starts_with("Until "));
+    assert!(
+        st.expires_at
+            .is_some_and(|e| (at + 3590..=at + 3700).contains(&e))
+    );
     let writes = r.s.writes.lock().unwrap().clone();
     assert_eq!(writes.len(), 1);
     assert_eq!(
@@ -453,6 +457,7 @@ async fn expired_status_is_hidden_and_republished_at_expiry() {
     let palm = Some("palm_tree".to_string());
     assert_eq!(shown(&v), (palm.clone(), palm));
     // The end passes: rows and sidebar publish again without it.
+    slack_core::status::advance_test_clock(3601);
     tokio::time::advance(Duration::from_secs(3601)).await;
     let v = r
         .until(|v| v.messages.len() == 1 && v.messages[0].author_status.is_none())
@@ -542,4 +547,21 @@ async fn partial_status_event_merges_into_known_user() {
     })));
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(r.core.view().messages[0].author, "Ann");
+}
+
+#[tokio::test(start_paused = true)]
+async fn status_now_follows_wall_clock() {
+    // Tokio's clock runs ahead (after a long sleep it would run behind): the expiration sent
+    // to Slack still comes from the wall clock.
+    let r = start(Shared::default()).await;
+    tokio::time::advance(Duration::from_secs(36_000)).await;
+    let at = now();
+    r.send(Command::SetStatus {
+        text: "Away".into(),
+        emoji: "palm_tree".into(),
+        clear: ClearAfter::Hour1,
+    });
+    r.until(|v| v.self_status.is_some()).await;
+    let writes = r.s.writes.lock().unwrap().clone();
+    assert!((at + 3590..=at + 3700).contains(&writes[0].2), "{writes:?}");
 }

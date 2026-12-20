@@ -3,7 +3,8 @@
 //! own pin writes keep it current.
 
 use crate::mrkdwn::NameLookup;
-use crate::view::MessageRow;
+use crate::sync::ViewState;
+use crate::view::{ChannelKind, MessageRow};
 use slack_store::MessageRecord;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -26,6 +27,24 @@ pub enum PinsStatus {
     Loading,
     Ready,
     Failed,
+}
+
+impl ViewState {
+    /// The More menu's pin row for a message in `channel`: "Pin to channel", "Unpin from this
+    /// conversation" and so on (a direct message has no channel).
+    pub fn pin_label(&self, channel: &str, pinned: bool) -> &'static str {
+        let dm = self
+            .sections
+            .iter()
+            .flat_map(|s| &s.rows)
+            .any(|r| r.id == channel && matches!(r.kind, ChannelKind::Im | ChannelKind::Mpim));
+        match (pinned, dm) {
+            (false, false) => "Pin to channel",
+            (false, true) => "Pin to this conversation",
+            (true, false) => "Unpin from channel",
+            (true, true) => "Unpin from this conversation",
+        }
+    }
 }
 
 /// The pinned list of the open channel (the popover's data).
@@ -183,5 +202,51 @@ pub(crate) fn set_pinned(m: &mut MessageRecord, channel: &str, pinned: bool) {
     m.pinned_to.retain(|c| c != channel);
     if pinned {
         m.pinned_to.push(channel.to_string());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::view::{ChannelRow, SidebarSection};
+    use crate::view_sidebar::SectionKind;
+
+    #[test]
+    fn pin_label_names_channel_or_conversation() {
+        let row = |id: &str, kind| ChannelRow {
+            id: id.into(),
+            name: id.into(),
+            kind,
+            unread: false,
+            mentions: 0,
+            avatar: None,
+            has_draft: false,
+            member_count: 0,
+            muted: false,
+            presence: None,
+            collapsed_hidden: false,
+            starred: false,
+            status: None,
+        };
+        let view = ViewState {
+            sections: vec![SidebarSection {
+                title: "s".into(),
+                rows: vec![
+                    row("C1", ChannelKind::Channel),
+                    row("D1", ChannelKind::Im),
+                    row("G1", ChannelKind::Mpim),
+                ],
+                id: "s".into(),
+                kind: SectionKind::Custom,
+                collapsed: false,
+                can_rename: true,
+                can_delete: true,
+            }],
+            ..ViewState::default()
+        };
+        assert_eq!(view.pin_label("C1", false), "Pin to channel");
+        assert_eq!(view.pin_label("C1", true), "Unpin from channel");
+        assert_eq!(view.pin_label("D1", false), "Pin to this conversation");
+        assert_eq!(view.pin_label("G1", true), "Unpin from this conversation");
     }
 }

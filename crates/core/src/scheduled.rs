@@ -9,7 +9,6 @@ use crate::view::{ChannelKind, title};
 use crate::view_sidebar::channel_row;
 use crate::views::ViewStatus;
 use slack_api::ScheduledMessage;
-use std::collections::HashMap;
 
 /// One scheduled message of the Scheduled view.
 #[derive(Debug, Clone, PartialEq)]
@@ -25,7 +24,7 @@ pub struct ScheduledRow {
     pub author: String,
     pub avatar: Option<MediaKey>,
     pub spans: Vec<Span>,
-    /// "Tomorrow at 9:00", "Dec 24th at 9:00".
+    /// Reads after "Scheduled for": "tomorrow at 9:00", "Monday at 9:00", "Dec 24th at 9:00".
     pub when_label: String,
 }
 
@@ -56,8 +55,6 @@ pub(crate) struct Scheduled {
     pub started: bool,
     /// Numbers loads and local changes: a load that started before a change is dropped.
     pub seq: u64,
-    /// The thread of each message scheduled as a reply, by id (the list does not say).
-    pub threads: HashMap<String, String>,
     pub cleared: Option<ComposerCleared>,
 }
 
@@ -72,13 +69,9 @@ impl Scheduled {
         self.sort();
     }
 
-    /// Adds `item`, a reply in `thread` when set.
-    pub fn add(&mut self, item: ScheduledMessage, thread: Option<String>) {
+    pub fn add(&mut self, item: ScheduledMessage) {
         self.seq += 1;
         self.items.retain(|i| i.id != item.id);
-        if let Some(t) = thread {
-            self.threads.insert(item.id.clone(), t);
-        }
         self.items.push(item);
         self.sort();
     }
@@ -86,7 +79,6 @@ impl Scheduled {
     pub fn remove(&mut self, id: &str) {
         self.seq += 1;
         self.items.retain(|i| i.id != id);
-        self.threads.remove(id);
     }
 
     /// Tells the app composer `key` was cleared of `text`.
@@ -144,7 +136,9 @@ impl Model {
                     author: author.clone(),
                     avatar: avatar.clone(),
                     spans: parse_mrkdwn(&i.text, &names),
-                    when_label: crate::schedule::when_label(now, i.post_at, tz),
+                    when_label: crate::schedule::sentence(crate::schedule::when_label(
+                        now, i.post_at, tz,
+                    )),
                 }
             })
             .collect();

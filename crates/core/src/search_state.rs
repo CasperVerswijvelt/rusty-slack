@@ -98,8 +98,9 @@ fn grouped(n: u32) -> String {
     out
 }
 
-/// "Dec 14th at 16:28": the day with its ordinal, then the 24-hour time messages use.
-pub(crate) fn stamp<Tz: TimeZone>(t: &chrono::DateTime<Tz>) -> String
+/// "Dec 14th": the day with its ordinal. With `current_year`, the year follows ("Dec 14th,
+/// 2024") when `t` is in another one.
+pub(crate) fn day_label<Tz: TimeZone>(t: &chrono::DateTime<Tz>, current_year: Option<i32>) -> String
 where
     Tz::Offset: std::fmt::Display,
 {
@@ -112,7 +113,19 @@ where
         (3, _) => "rd",
         _ => "th",
     };
-    format!("{} {d}{suffix} at {}", t.format("%b"), t.format("%H:%M"))
+    let base = format!("{} {d}{suffix}", t.format("%b"));
+    match current_year {
+        Some(y) if y != t.year() => format!("{base}, {}", t.year()),
+        _ => base,
+    }
+}
+
+/// "Dec 14th at 16:28": the day with its ordinal, then the 24-hour time messages use.
+pub(crate) fn stamp<Tz: TimeZone>(t: &chrono::DateTime<Tz>) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    format!("{} at {}", day_label(t, None), t.format("%H:%M"))
 }
 
 /// One result.

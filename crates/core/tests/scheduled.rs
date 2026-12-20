@@ -196,6 +196,8 @@ fn parse_custom_date_forms() {
     assert_eq!(day("Dec 1"), ymd(2027, 12, 1));
     assert_eq!(day("Dec 22"), ymd(2026, 12, 22));
     assert_eq!(day("1 Mar 2026"), ymd(2026, 3, 1));
+    // Feb 29 waits for the next leap year.
+    assert_eq!(day("Feb 29"), ymd(2028, 2, 29));
     for bad in [
         "",
         "someday",
@@ -505,6 +507,12 @@ async fn scheduled_list_pages_and_counts_per_channel() {
     assert_eq!(view.rows[2].destination, "to Ann");
     assert_eq!(view.rows[0].author, "u0");
     assert_eq!(view.rows[0].when_label.split(" at ").count(), 2);
+    // Read after "Scheduled for", as the toast does.
+    assert!(
+        view.rows
+            .iter()
+            .all(|r| !r.when_label.starts_with("Today") && !r.when_label.starts_with("Tomorrow"))
+    );
     assert!(
         view.rows[1]
             .spans
@@ -543,4 +551,41 @@ async fn scheduled_top_item_only_with_count() {
     // A normal top row: keyboard navigation walks onto it, after Later.
     let order = v.sidebar_order();
     assert_eq!(order[3], NavTarget::View(ViewKind::Scheduled));
+}
+
+#[tokio::test(start_paused = true)]
+async fn scheduled_reply_keeps_thread_after_reload() {
+    let path = std::env::temp_dir().join(format!("slack-core-sched-{}.sqlite", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let thread = "1700000000.000100";
+    let listed = {
+        let r = start_with(Shared::plain(), slack_store::Store::open(&path).unwrap()).await;
+        r.send(schedule("C1", Some(thread), "in thread", tomorrow_nine()));
+        r.until(|v| v.scheduled_count == 1).await;
+        r.settle().await;
+        let items = r.s.scheduled.lock().unwrap().clone();
+        drop(r);
+        items
+    };
+    // A restart: a new core on the same file; Slack's list carries no thread.
+    let s = Shared::plain();
+    *s.scheduled.lock().unwrap() = listed.clone();
+    let r = start_with(s, slack_store::Store::open(&path).unwrap()).await;
+    r.until(|v| v.scheduled_count == 1).await;
+    r.send(Command::Reschedule {
+        channel: "C1".into(),
+        id: listed[0].id.clone(),
+        post_at: tomorrow_nine() + 3600,
+    });
+    r.until(|v| {
+        v.toast
+            .as_ref()
+            .is_some_and(|t| t.text.starts_with("Message rescheduled"))
+    })
+    .await;
+    assert_eq!(
+        *r.s.sched_threads.lock().unwrap(),
+        [Some(thread.to_string())]
+    );
+    let _ = std::fs::remove_file(&path);
 }

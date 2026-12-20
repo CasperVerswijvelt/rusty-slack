@@ -7,7 +7,7 @@ use super::{Command, views};
 use crate::compose::{edit_text, encode_outgoing};
 use crate::drafts::{self, composer_key};
 use crate::saved::now_secs;
-use crate::schedule::{Purpose, validate_custom, when_label};
+use crate::schedule::{Purpose, sentence, validate_custom, when_label};
 use crate::source::SlackSource;
 use crate::views::{ViewKind, ViewStatus};
 use slack_api::ScheduledMessage;
@@ -93,7 +93,7 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, quiet: bool)
         Ok::<_, SyncError>(items)
     }
     .await;
-    let err = {
+    let (err, live) = {
         let mut m = ctx.model.lock().unwrap();
         if m.scheduled.seq != seq {
             return;
@@ -112,8 +112,12 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, quiet: bool)
             }
         };
         m.views.touch();
-        err
+        let live: Vec<String> = m.scheduled.items.iter().map(|i| i.id.clone()).collect();
+        (err, live)
     };
+    if err.is_none() {
+        let _ = ctx.store.lock().unwrap().retain_scheduled_threads(&live);
+    }
     views::after(&ctx, err);
 }
 
@@ -127,15 +131,6 @@ fn refusal(e: &slack_api::Error) -> &'static str {
             _ => "Could not schedule the message.",
         },
         _ => "Could not schedule the message.",
-    }
-}
-
-/// "Today at 9:00" read inside a sentence: "today at 9:00".
-fn sentence(label: String) -> String {
-    if label.starts_with("Today") || label.starts_with("Tomorrow") {
-        label.to_lowercase()
-    } else {
-        label
     }
 }
 
@@ -166,9 +161,10 @@ async fn schedule<S: SlackSource + 'static>(
         }
     };
     let when = when_label(now_secs(), item.post_at, ctx.tz());
+    remember(&ctx, &channel, &item.id, thread_ts.as_deref());
     {
         let mut m = ctx.model.lock().unwrap();
-        m.scheduled.add(item, thread_ts);
+        m.scheduled.add(item);
         m.scheduled.clear_composer(key.clone(), text);
         m.views.touch();
     }
@@ -190,6 +186,7 @@ async fn delete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, id:
                 m.scheduled.remove(&id);
                 m.views.touch();
             }
+            forget(&ctx, &id);
             ctx.toast("Scheduled message deleted", None);
             begin(&ctx, true);
         }
@@ -197,11 +194,33 @@ async fn delete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, id:
     }
 }
 
+/// Stores the thread of reply `id` (the list does not return it), so it survives a restart.
+fn remember<S>(ctx: &Ctx<S>, channel: &str, id: &str, thread: Option<&str>) {
+    if let Some(t) = thread {
+        let _ = ctx
+            .store
+            .lock()
+            .unwrap()
+            .put_scheduled_thread(id, channel, t);
+    }
+}
+
+fn forget<S>(ctx: &Ctx<S>, id: &str) {
+    let _ = ctx.store.lock().unwrap().delete_scheduled_thread(id);
+}
+
 /// The scheduled message `id` and the thread it replies in.
 fn find<S>(ctx: &Ctx<S>, id: &str) -> Option<(ScheduledMessage, Option<String>)> {
     let m = ctx.model.lock().unwrap();
     let item = m.scheduled.find(id)?.clone();
-    let thread = m.scheduled.threads.get(id).cloned();
+    drop(m);
+    let thread = ctx
+        .store
+        .lock()
+        .unwrap()
+        .scheduled_thread(id)
+        .ok()
+        .flatten();
     Some((item, thread))
 }
 
@@ -218,6 +237,7 @@ async fn send_now<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, i
         m.scheduled.remove(&id);
         m.views.touch();
     }
+    forget(&ctx, &id);
     let r = ctx
         .source
         .post_message(&channel, &item.text, thread.as_deref(), false)
@@ -271,9 +291,10 @@ async fn reschedule<S: SlackSource + 'static>(
         }
     };
     let when = when_label(now_secs(), new.post_at, ctx.tz());
+    remember(&ctx, &channel, &new.id, thread.as_deref());
     {
         let mut m = ctx.model.lock().unwrap();
-        m.scheduled.add(new, thread);
+        m.scheduled.add(new);
         m.views.touch();
     }
     match ctx.source.chat_delete_scheduled(&channel, &id).await {
@@ -283,6 +304,7 @@ async fn reschedule<S: SlackSource + 'static>(
                 m.scheduled.remove(&id);
                 m.views.touch();
             }
+            forget(&ctx, &id);
             ctx.toast(format!("Message rescheduled for {}", sentence(when)), None);
         }
         Err(e) => ctx.write_failed(

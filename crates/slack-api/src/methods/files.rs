@@ -154,8 +154,8 @@ impl Tracker {
 }
 
 /// The body: `length` bytes from `reader` in chunks. Each poll first reports the bytes of
-/// the chunks before it, which the connection has taken by then. A reader that ends early
-/// fails the body.
+/// the chunks before it, which the connection has taken by then. A reader that ends early or
+/// runs past `length` fails the body.
 fn body_stream<R>(
     reader: R,
     length: u64,
@@ -180,7 +180,25 @@ where
                 Ok(0) => Some((Err(std::io::ErrorKind::UnexpectedEof.into()), None)),
                 Ok(n) => {
                     buf.truncate(n);
-                    Some((Ok(buf), Some((reader, sent + n as u64))))
+                    let sent = sent + n as u64;
+                    // More to read than announced: the file grew, and sending it cut off
+                    // would look like a success. Checked before the last chunk goes out,
+                    // as the connection stops polling once it has `length` bytes.
+                    if sent >= length {
+                        let mut probe = [0u8; 1];
+                        match reader.read(&mut probe).await {
+                            Ok(0) => {}
+                            Ok(_) => {
+                                let changed = std::io::Error::new(
+                                    std::io::ErrorKind::InvalidData,
+                                    "the file changed while uploading",
+                                );
+                                return Some((Err(changed), None));
+                            }
+                            Err(e) => return Some((Err(e), None)),
+                        }
+                    }
+                    Some((Ok(buf), Some((reader, sent))))
                 }
                 Err(e) => Some((Err(e), None)),
             }

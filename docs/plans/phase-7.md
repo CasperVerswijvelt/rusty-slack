@@ -338,9 +338,26 @@ Scheduling round 2 (c18 to c21 fixed in fcbd296):
 - [x] c24 No divider between scheduled rows (scheduled.rs:136 hairline does not draw; use the 1 px overlay used for pinned rows).
 - [x] c25 Custom modal "Time zone" line: content-pry at 70% (about #616061 light), not text_secondary (schedule_modal.rs:329-332).
 - [x] c26 Scheduled rows start at x 369 while the header starts at 361: one left edge for the pane content.
+- [x] c27 (minor) Scheduled list label reads "Scheduled for Tomorrow": lowercase via the same `sentence()` the toast uses (core/src/scheduled.rs:147).
+- [ ] c28 (minor) Scheduled row avatar top aligns with the "Scheduled for" line; Slack aligns it with the author name (views/scheduled.rs).
+- [ ] c29 (minor, low confidence) Forward dropdown suggestion names 13 px bold; Slack uses 15 px (forward.rs).
 
 Seen during T10: `media.rs` `avatar_requests_media_once` failed once under full-suite load (2 requests, expected 1); passed alone. Check in review; fix or file.
 
 ## Open questions
 
 None for Casper before the build: every choice above is a default (he asked for defaults while away).
+
+## Phase review round 1 (11013c2): D, 1 blocker, 5 majors
+
+Gate full green (941 tests), bench p95 0.98 / 0.35 ms. Every finding goes to the fix wave (wave A core, then wave B app).
+- [x] r1 (blocker, confirmed) status::now_secs lags wall clock after macOS sleep (status.rs:154); use one wall-clock now (saved::now_secs) with an injectable test clock; drop the duplicate now_secs.
+- [x] r2 (major, confirmed) scheduled reply thread kept only in memory (core/scheduled.rs:60); persist id -> thread_ts in the store so Reschedule and Send now keep the thread after restart.
+- [x] r3 (major) forward note skips encode_outgoing (sync/share.rs:80, 101).
+- [ ] r4 (major) apply_restore overwrites composer text typed since send (app pending_files.rs:178); restore only when the composer is empty or still equals the sent text, else keep the user's text (and a toast).
+- [ ] r5 (major) status modal opens with ClearAfter::Never, so editing a timed status makes it permanent (status_modal.rs:62).
+- [x] r6 (major) footer_date duplicates search_state::stamp ordinal formatting; when_label parses stamp output (rows/content.rs:251, schedule.rs:223).
+- [x] r7 minors core: pins refetch loop leaves Loading (sync/pins.rs:66); unfurl X with no attachment id does nothing (rows/content.rs:348); upload length from attach-time metadata (files.rs:174); Feb 29 not tried next year (schedule.rs:265); `local:` keys from message URLs (rows/content.rs:122); cookie to author-supplied Slack-host image URLs (rows/content.rs:126); dead MessageRow::plain_text; pin_item_label decides in app (pins.rs:47); review-later Phase 7 lines misplaced and missing alternative/cost; c27.
+- [ ] r8 minors app: profile popover survives conversation switch (intake.rs:37); Cmd+O attaches to hidden composer under a pane view (pending_files.rs:60); paste with text and image drops the text (pending_files.rs:139); no Remove while sending or on failed file (pending_files.rs:290); disabled send chevron gives no reason (schedule_modal.rs:79); duplicate hover action and 1 px top rule helpers (scheduled.rs:170, later.rs:234, pins.rs:206); c28; c29.
+- Follow-ups to file at landing: bookmarks bar overflow "More" menu; edit scheduled text and keyboard access to scheduled row actions; bookmarks event refetch debounce; http Slack-host images; forward_query not reset on close; focus_composer under a pane view; views.rs at 800 lines.
+- Closed with reason: "Schedule message" copy is Slack's own wording (schedule_menu.go).

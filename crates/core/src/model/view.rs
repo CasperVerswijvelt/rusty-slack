@@ -247,7 +247,7 @@ impl Model {
             pending_files: self.uploads.view(),
             composer_restore: self.uploads.restore.clone(),
             self_status: me.and_then(|me| self.users.get(me)).and_then(|u| {
-                crate::status::self_status(u, crate::status::now_secs(), tz, |n| {
+                crate::status::self_status(u, crate::saved::now_secs(), tz, |n| {
                     self.emoji.resolve(n)
                 })
             }),
@@ -268,7 +268,7 @@ impl Model {
     fn profile_view(&self, tz: chrono_tz::Tz) -> Option<crate::profile::ProfileView> {
         let id = self.profile.as_deref()?;
         let mut p =
-            crate::profile::build(id, self.users.get(id), crate::status::now_secs(), tz, |n| {
+            crate::profile::build(id, self.users.get(id), crate::saved::now_secs(), tz, |n| {
                 self.emoji.resolve(n)
             });
         p.presence = self.presence.get(id).copied();

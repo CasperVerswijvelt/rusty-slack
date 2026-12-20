@@ -81,6 +81,26 @@ async fn forward_sends_share_message() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn forward_note_is_encoded() {
+    for fallback in [false, true] {
+        let s = Shared::plain();
+        if fallback {
+            *s.share_error.lock().unwrap() = Some("unknown_method");
+            s.post_ok.store(true, Ordering::SeqCst);
+        }
+        let r = start(s).await;
+        r.open("C1").await;
+        forward(&r, "a <b> & c").await;
+        let sent = if fallback {
+            r.s.posts.lock().unwrap()[0].1.clone()
+        } else {
+            r.s.shares.lock().unwrap()[0].3.clone()
+        };
+        assert!(sent.starts_with("a &lt;b&gt; &amp; c"), "{sent}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn forward_falls_back_to_permalink_post() {
     for code in ["unknown_method", "not_allowed_token_type"] {
         let s = Shared::plain();

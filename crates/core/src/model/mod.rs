@@ -443,7 +443,7 @@ impl NameLookup for Names<'_> {
     }
     fn status(&self, id: &str) -> Option<EmojiRef> {
         let u = self.users.get(id)?;
-        crate::status::emoji_of(u, crate::status::now_secs(), |n| self.emoji.resolve(n))
+        crate::status::emoji_of(u, crate::saved::now_secs(), |n| self.emoji.resolve(n))
     }
     fn custom_emoji(&self, name: &str) -> Option<CustomTarget> {
         self.emoji.resolve(name)

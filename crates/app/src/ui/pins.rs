@@ -7,7 +7,7 @@ use super::{
 };
 use rune::{El, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::{FloatingPlacement, Placement};
-use slack_core::{ChannelKind, Command, MessageRow, PinsStatus, ViewState, initial};
+use slack_core::{Command, MessageRow, PinsStatus, ViewState, initial};
 
 /// Pixels at 100% (slack-ui.md "Pinned list popover").
 const WIDTH: f32 = 400.0;
@@ -42,26 +42,13 @@ impl State {
         });
     }
 
-    /// The More menu's pin row: "Pin to channel" or "Unpin from channel" ("this conversation" in
-    /// a direct message).
+    /// The More menu's pin row: "Pin to channel" or "Unpin from this conversation".
     pub(super) fn pin_item_label(&self, pane: Pane, ts: &str) -> String {
         let pinned = self
             .message_in(pane, ts)
             .is_some_and(|m| m.pinned_by.is_some());
-        let dm = self.pane_channel(pane).is_some_and(|id| {
-            self.view
-                .sections
-                .iter()
-                .flat_map(|s| &s.rows)
-                .any(|r| r.id == id && matches!(r.kind, ChannelKind::Im | ChannelKind::Mpim))
-        });
-        match (pinned, dm) {
-            (false, false) => "Pin to channel",
-            (false, true) => "Pin to this conversation",
-            (true, false) => "Unpin from channel",
-            (true, true) => "Unpin from this conversation",
-        }
-        .to_string()
+        let channel = self.pane_channel(pane).unwrap_or_default();
+        self.view.pin_label(channel, pinned).to_string()
     }
 
     /// The pin button: opens the list (and loads it again), or closes it.

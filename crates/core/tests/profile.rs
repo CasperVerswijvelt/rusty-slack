@@ -16,6 +16,12 @@ use tokio::sync::Notify;
 const ME: &str = "U0";
 const T1: &str = "1700000100.000000";
 
+/// Lets `secs` pass on tokio's paused clock and on the wall clock the core reads.
+async fn pass_time(secs: u64) {
+    slack_core::status::advance_test_clock(secs as i64);
+    tokio::time::sleep(Duration::from_secs(secs)).await;
+}
+
 fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -306,7 +312,7 @@ async fn profile_local_time_uses_user_zone() {
     // The core's zone (UTC) is not the user's.
     assert!(!labels("UTC", at).contains(&p.local_time_label));
     // The label moves on while the profile stays open.
-    tokio::time::sleep(Duration::from_secs(2 * 3600)).await;
+    pass_time(2 * 3600).await;
     let first = p.local_time_label.clone();
     let v = r
         .until(|v| {
@@ -366,7 +372,7 @@ async fn profile_shows_status_until_label() {
     assert!(p.status.is_none());
     // Ends while the profile is open: gone without a new open.
     r.profile("U2").await;
-    tokio::time::sleep(Duration::from_secs(3601)).await;
+    pass_time(3601).await;
     r.until(|v| v.profile.as_ref().is_some_and(|p| p.status.is_none()))
         .await;
 }
@@ -459,6 +465,6 @@ async fn demo_has_users_with_statuses() {
     profile("UDEMO6");
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(core.view().profile.clone().unwrap().status.is_some());
-    tokio::time::sleep(Duration::from_secs(10 * 60)).await;
+    pass_time(10 * 60).await;
     assert!(core.view().profile.clone().unwrap().status.is_none());
 }

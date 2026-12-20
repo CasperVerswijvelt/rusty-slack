@@ -75,7 +75,7 @@ fn icon(b: &Bookmark, custom: &impl Fn(&str) -> Option<CustomTarget>) -> Option<
         return Some(BookmarkIcon::Emoji(emoji_ref_with(name, |n| custom(n))));
     }
     let url = b.icon_url.as_deref().filter(|u| !u.is_empty())?;
-    Some(BookmarkIcon::Image(crate::rows::content::media_key(url)))
+    crate::rows::content::media_key(url).map(BookmarkIcon::Image)
 }
 
 #[derive(Default)]

@@ -326,6 +326,48 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// Remembers that scheduled message `id` replies in `thread_ts` (the list does not say).
+    pub fn put_scheduled_thread(&self, id: &str, channel: &str, thread_ts: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO scheduled_threads (id, channel, thread_ts) VALUES (?1, ?2, ?3)",
+            params![id, channel, thread_ts],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_scheduled_thread(&self, id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM scheduled_threads WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    /// The thread scheduled message `id` replies in.
+    pub fn scheduled_thread(&self, id: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT thread_ts FROM scheduled_threads WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Forgets every scheduled thread whose id is not in `keep`.
+    pub fn retain_scheduled_threads(&self, keep: &[String]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        let ids: Vec<String> = {
+            let mut st = tx.prepare("SELECT id FROM scheduled_threads")?;
+            let rows = st.query_map([], |r| r.get(0))?;
+            rows.collect::<std::result::Result<_, _>>()?
+        };
+        for id in ids.iter().filter(|i| !keep.contains(i)) {
+            tx.execute("DELETE FROM scheduled_threads WHERE id = ?1", params![id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Records that `channel` was opened at `opened_at` (milliseconds). Keeps the newest
     /// [`MAX_RECENTS`].
     pub fn touch_recent(&self, channel: &str, opened_at: i64) -> Result<()> {

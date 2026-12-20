@@ -88,6 +88,15 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, on_op
         drop(m);
         return ctx.publish();
     }
+    // Every answer crossed a change: failed, not Loading for good.
+    {
+        let mut m = ctx.model.lock().unwrap();
+        m.pins.fail(&channel);
+        if on_open {
+            m.pins.unrequest(&channel);
+        }
+    }
+    ctx.publish();
 }
 
 /// `#name` for a channel, else "this conversation".

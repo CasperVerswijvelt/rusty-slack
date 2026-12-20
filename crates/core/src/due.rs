@@ -48,9 +48,7 @@ pub fn due_label(now: i64, due: i64, tz: Tz) -> String {
         1 => format!("Due tomorrow at {at}"),
         2..=6 => format!("Due {} at {at}", d.format("%A")),
         _ => {
-            let stamp = crate::search_state::stamp(&d);
-            let date = stamp.split(" at ").next().unwrap_or_default();
-            format!("Due {date} at {at}")
+            format!("Due {} at {at}", crate::search_state::day_label(&d, None))
         }
     }
 }

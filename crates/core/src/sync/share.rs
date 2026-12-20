@@ -3,6 +3,7 @@
 
 use super::serve::Ctx;
 use super::{Command, jump_items_of};
+use crate::compose::encode_outgoing;
 use crate::jump::{JUMP_LIMIT, JumpKind, jump_results};
 use crate::media::MediaKey;
 use crate::permalink::permalink;
@@ -77,6 +78,7 @@ async fn forward<S: SlackSource + 'static>(
     to: String,
     note: String,
 ) {
+    let note = encode_outgoing(&note).unwrap_or_default();
     let mut r = ctx
         .source
         .chat_share_message(&channel, &ts, &to, &note)

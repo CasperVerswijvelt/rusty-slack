@@ -372,6 +372,33 @@ fn can_hide_is_set_only_on_your_own_unfurl() {
     m.attachments = vec![unfurl()];
     assert!(row(&m, Some("U1")).attachments[0].can_hide);
     assert!(!row(&m, Some("U2")).attachments[0].can_hide);
+    // Hiding goes by Slack's id: without one there is nothing to hide.
+    m.attachments[0].id = None;
+    assert!(!row(&m, Some("U1")).attachments[0].can_hide);
+}
+
+#[test]
+fn author_supplied_image_urls_never_reach_the_cookie_hosts_or_local_keys() {
+    let mut a = unfurl();
+    a.image_url = Some("local:1".into());
+    a.thumb_url = Some("https://evil.slack.com/x.png".into());
+    a.author_name = Some("A".into());
+    a.author_icon = Some("https://files.slack-edge.com/a.png".into());
+    a.footer = Some("F".into());
+    a.footer_icon = Some("https://example.slack-files.com/f.png".into());
+    let mut m = msg("x");
+    m.attachments = vec![a];
+    let a = &row(&m, None).attachments[0];
+    assert!(a.image.is_none(), "a non-http URL gives no image");
+    let proxied = |k: &Option<MediaKey>| {
+        k.as_ref()
+            .unwrap()
+            .0
+            .starts_with("https://slack-imgs.com/?c=1&o1=ro&url=")
+    };
+    assert!(proxied(&a.thumb));
+    assert!(proxied(&a.author.as_ref().unwrap().icon));
+    assert!(proxied(&a.footer_icon));
 }
 
 // Commands and realtime: a fake source and a channel-fed gateway, no network.

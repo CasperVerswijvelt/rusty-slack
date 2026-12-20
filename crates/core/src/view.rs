@@ -3,9 +3,7 @@
 use crate::compose::edit_text;
 use crate::media::MediaKey;
 use crate::mrkdwn::{EmojiRef, NameLookup, Span, emoji_ref_with};
-use crate::rows::content::{
-    AttachmentRow, BlockRow, attachment_rows, block_rows, body_spans, footer_date,
-};
+use crate::rows::content::{AttachmentRow, BlockRow, attachment_rows, block_rows, body_spans};
 use chrono::{DateTime, Datelike, TimeZone};
 use slack_api::Presence;
 use slack_store::{ConversationKind, ConversationRecord, FileRecord, MessageRecord};
@@ -136,11 +134,6 @@ pub struct MessageRow {
 }
 
 impl MessageRow {
-    /// The message's words in one line (mentions with their sign, emoji as characters).
-    pub fn plain_text(&self) -> String {
-        crate::saved::plain_line(&self.spans)
-    }
-
     /// The ts of the thread this message opens: its parent's for a reply (also a broadcast),
     /// its own otherwise.
     pub fn thread_root(&self) -> &str {
@@ -407,7 +400,7 @@ pub(crate) fn build_row(
         ts: m.ts.clone(),
         author,
         time_label: local.format("%H:%M").to_string(),
-        date_label: footer_date(local, chrono::Utc::now().year()),
+        date_label: crate::search_state::day_label(&local, Some(chrono::Utc::now().year())),
         day_separator: new_day.then(|| local.format("%A, %B %-d, %Y").to_string()),
         show_header: new_day || !same_author,
         spans,

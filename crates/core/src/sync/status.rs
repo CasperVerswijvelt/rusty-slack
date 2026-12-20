@@ -3,8 +3,9 @@
 
 use super::Command;
 use super::serve::Ctx;
+use crate::saved::now_secs;
 use crate::source::SlackSource;
-use crate::status::{ClearAfter, expiration_in, now_secs, wire};
+use crate::status::{ClearAfter, expiration_in, wire};
 use slack_store::UserRecord;
 use std::sync::Arc;
 use std::time::Duration;

@@ -220,10 +220,17 @@ pub fn when_label(now: i64, post_at: i64, tz: Tz) -> String {
         1 => format!("Tomorrow at {at}"),
         2..=6 => format!("{} at {at}", d.format("%A")),
         _ => {
-            let stamp = crate::search_state::stamp(&d);
-            let date = stamp.split(" at ").next().unwrap_or_default();
-            format!("{date} at {at}")
+            format!("{} at {at}", crate::search_state::day_label(&d, None))
         }
+    }
+}
+
+/// "Today at 9:00" read inside a sentence: "today at 9:00".
+pub(crate) fn sentence(label: String) -> String {
+    if label.starts_with("Today") || label.starts_with("Tomorrow") {
+        label.to_lowercase()
+    } else {
+        label
     }
 }
 
@@ -262,11 +269,9 @@ fn named<T: Copy>(word: &str, names: impl IntoIterator<Item = (&'static str, T)>
 
 /// `date` with no year: this year's, else next year's when that has passed.
 fn yearless(today: NaiveDate, month: u32, day: u32) -> Option<NaiveDate> {
-    let this = NaiveDate::from_ymd_opt(today.year(), month, day)?;
-    if this >= today {
-        return Some(this);
-    }
-    NaiveDate::from_ymd_opt(today.year() + 1, month, day)
+    // Feb 29 exists only in leap years: this year's may be missing, so try the next ones.
+    let this = NaiveDate::from_ymd_opt(today.year(), month, day).filter(|d| *d >= today);
+    this.or_else(|| (1..=8).find_map(|n| NaiveDate::from_ymd_opt(today.year() + n, month, day)))
 }
 
 fn year_of(s: &str) -> Option<i32> {

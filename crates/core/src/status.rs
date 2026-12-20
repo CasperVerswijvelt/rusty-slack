@@ -6,7 +6,6 @@ use crate::mrkdwn::{EmojiRef, emoji_ref_with};
 use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Utc, Weekday};
 use chrono_tz::Tz;
 use slack_store::UserRecord;
-use std::sync::OnceLock;
 
 /// Most characters Slack takes for a status text.
 pub const MAX_TEXT: usize = 100;
@@ -149,14 +148,11 @@ pub(crate) fn local_clock(u: &UserRecord, now: i64) -> String {
     }
 }
 
-/// Now, unix seconds. Follows tokio's clock from the first call on, so paused time in tests
-/// moves it.
-pub(crate) fn now_secs() -> i64 {
-    static START: OnceLock<(i64, tokio::time::Instant)> = OnceLock::new();
-    let (wall, at) = START.get_or_init(|| (Utc::now().timestamp(), tokio::time::Instant::now()));
-    wall + tokio::time::Instant::now()
-        .saturating_duration_since(*at)
-        .as_secs() as i64
+/// Moves [`crate::saved::now_secs`] ahead on this thread, for tests of timers that run on
+/// paused tokio time. Never called in production.
+#[doc(hidden)]
+pub fn advance_test_clock(secs: i64) {
+    crate::saved::CLOCK_SKEW.with(|c| c.set(c.get() + secs));
 }
 
 /// Whether a status with `expiration` shows at `now` (D10).
@@ -181,6 +177,9 @@ pub struct SelfStatus {
     pub text: String,
     /// "Until 15:30", "Until Friday", "Until Dec 24"; empty when it never ends.
     pub until_label: String,
+    /// When it ends, unix seconds; `None` when it never ends. The status modal keeps it when
+    /// the person edits without choosing a new clear-after.
+    pub expires_at: Option<i64>,
 }
 
 /// `u`'s status when it has an emoji or a text that has not ended at `now`.
@@ -203,6 +202,7 @@ pub(crate) fn self_status(
         emoji,
         text,
         until_label,
+        expires_at: u.status_expiration.filter(|e| *e > 0),
     })
 }
 

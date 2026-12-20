@@ -316,3 +316,18 @@ async fn complete_upload_reads_message_ts_from_shares() {
         .unwrap();
     assert_eq!(done.message_ts.as_deref(), Some("1700000300.000300"));
 }
+
+#[tokio::test]
+async fn upload_fails_when_the_reader_has_more_than_the_length() {
+    let server = MockServer::start().await;
+    mount_upload(&server, ResponseTemplate::new(200).set_body_string("OK")).await;
+    let r = client(&server)
+        .upload_bytes(
+            &slot(&server),
+            std::io::Cursor::new(payload(1010)),
+            1000,
+            |_| {},
+        )
+        .await;
+    assert!(r.is_err(), "{r:?}");
+}

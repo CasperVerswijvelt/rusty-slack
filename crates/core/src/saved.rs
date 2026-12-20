@@ -198,9 +198,14 @@ pub(crate) fn new_entry(channel: &str, ts: &str, now: i64, due: Option<i64>) -> 
     }
 }
 
-/// Now, unix seconds.
+thread_local! {
+    /// Test-only offset of the clock; see [`crate::status::advance_test_clock`].
+    pub(crate) static CLOCK_SKEW: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+}
+
+/// Now, unix seconds, from the wall clock.
 pub(crate) fn now_secs() -> i64 {
-    chrono::Utc::now().timestamp()
+    chrono::Utc::now().timestamp() + CLOCK_SKEW.with(|c| c.get())
 }
 
 impl Model {

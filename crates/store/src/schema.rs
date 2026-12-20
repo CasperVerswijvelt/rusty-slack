@@ -1,7 +1,7 @@
 //! Schema and version. Bump `VERSION` on any change: the cache is disposable and is reset,
 //! all but [`DRAFTS_SQL`].
 
-pub const VERSION: i32 = 13;
+pub const VERSION: i32 = 14;
 
 /// The one table a version change keeps: drafts are user-authored (docs/decisions.md). Runs on
 /// every open. Any change to this table needs a real migration, never a drop.
@@ -101,6 +101,11 @@ CREATE TABLE prefs (
 );
 CREATE TABLE collapsed (
     section_id TEXT PRIMARY KEY
+);
+CREATE TABLE scheduled_threads (
+    id TEXT PRIMARY KEY,
+    channel TEXT NOT NULL,
+    thread_ts TEXT NOT NULL
 );
 CREATE INDEX messages_order ON messages (channel, ts_key);
 ";
