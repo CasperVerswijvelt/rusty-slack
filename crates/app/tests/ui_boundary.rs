@@ -103,9 +103,6 @@ const LONG_TEST_FILES: &[&str] = &[
     "core/tests/section_writes.rs",
     "core/tests/uploads.rs",
     "core/tests/views.rs",
-    "slack-api/tests/client.rs",
-    "slack-api/tests/gateway.rs",
-    "store/tests/store.rs",
 ];
 
 fn test_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {

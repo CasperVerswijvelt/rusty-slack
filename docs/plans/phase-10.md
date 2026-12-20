@@ -26,7 +26,7 @@ Small fixes in code a task already touches are in scope. Unrelated or large find
 - Goal: every test file under 800 lines; each part removes its files from `LONG_TEST_FILES` in `crates/app/tests/ui_boundary.rs`.
 - Layout: one binary per suite, as `ui_boundary.rs:91-92` and `crates/core/tests/sync/` require: `tests/<suite>/main.rs` plus topic modules. Move tests verbatim, no behaviour change.
 - Acceptance per part: same test count per crate before and after (`cargo test -p <crate> -- --list 2>/dev/null | grep -c ': test$'`), all pass, `ui_boundary` passes.
-- T1a: `crates/slack-api/tests/{client,gateway}.rs`, `crates/store/tests/store.rs`. [ ] done
+- T1a: `crates/slack-api/tests/{client,gateway}.rs`, `crates/store/tests/store.rs`. [x] done
 - T1b: `crates/core/tests/{read_state,core,views,section_writes}.rs`. [ ] done
 - T1c: `crates/core/tests/{activity,uploads,content,later}.rs`; empty allowlist; closes #60. [ ] done
 

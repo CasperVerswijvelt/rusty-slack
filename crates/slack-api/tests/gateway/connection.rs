@@ -1,0 +1,510 @@
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use futures_util::SinkExt;
+use serde_json::json;
+use slack_api::{ConversationKind, Event, GatewayConfig, GatewayEvent, Session, connect};
+use tokio::net::TcpListener;
+use tokio_tungstenite::tungstenite::Message as Frame;
+use url::Url;
+
+use crate::support::*;
+
+#[tokio::test]
+async fn connects_with_token_query_cookie_and_gateway_params() {
+    let mut server = Server::accept_all().await;
+    let mut gateway = server.gateway(server.config());
+    let mut conn = server.conn().await;
+
+    let url = Url::parse(&format!("ws://localhost{}", conn.uri)).unwrap();
+    let query: Vec<(String, String)> = url.query_pairs().into_owned().collect();
+    let get = |key: &str| {
+        query
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    };
+    assert_eq!(get("token"), Some(TOKEN));
+    assert_eq!(get("gateway_server"), Some("T123-1"));
+    assert_eq!(get("slack_client"), Some("desktop"));
+    assert_eq!(get("batch_presence_aware"), Some("1"));
+    assert_eq!(conn.headers["cookie"], format!("d={COOKIE}").as_str());
+    assert_eq!(conn.headers["user-agent"], AGENT);
+    assert_eq!(conn.headers["origin"], "https://app.slack.com");
+
+    conn.hello().await;
+    assert_eq!(next(&mut gateway).await, Some(GatewayEvent::Connected));
+}
+
+#[tokio::test]
+async fn sends_ping_every_interval() {
+    let mut server = Server::accept_all().await;
+    let mut config = server.config();
+    let every = Duration::from_millis(200);
+    config.ping_every = every;
+    let start = Instant::now();
+    let mut gateway = server.gateway(config);
+    let mut conn = server.conn().await;
+    conn.hello().await;
+
+    // Four pings on one connection: answered pongs keep it open past two intervals.
+    for id in 1..=4u64 {
+        let ping = conn.recv().await.expect("a ping");
+        assert_eq!(ping, json!({"type": "ping", "id": id}));
+        assert!(start.elapsed() >= every * id as u32);
+        conn.send(json!({"type": "pong", "reply_to": id})).await;
+    }
+    assert_eq!(next(&mut gateway).await, Some(GatewayEvent::Connected));
+    assert_eq!(server.accepted.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn reconnects_with_backoff_after_close() {
+    // Handshakes 1 to 4 fail; the rest succeed.
+    let mut server = Server::start(|n| (1..=4).contains(&n).then_some(500)).await;
+    let mut config = server.config();
+    config.backoff_initial = Duration::from_millis(20);
+    config.backoff_max = Duration::from_millis(80);
+    let mut gateway = server.gateway(config);
+
+    let mut conn = server.conn().await;
+    conn.hello().await;
+    assert_eq!(next(&mut gateway).await, Some(GatewayEvent::Connected));
+    let start = Instant::now();
+    conn.ws.close(None).await.unwrap();
+
+    // A server close retries at once, then backs off: 20, 40, 80, capped at 80 ms.
+    assert_eq!(retry_in(&mut gateway).await, Duration::ZERO);
+    let mut waited = Duration::ZERO;
+    for base in [20, 40, 80, 80] {
+        let delay = retry_in(&mut gateway).await;
+        assert_jittered(delay, base);
+        waited += delay;
+    }
+    let mut conn = server.conn().await;
+    conn.hello().await;
+    assert_eq!(next(&mut gateway).await, Some(GatewayEvent::Connected));
+    assert!(start.elapsed() >= waited);
+
+    // A short connection keeps the backoff: the next close waits instead of retrying at once.
+    conn.ws.close(None).await.unwrap();
+    assert_jittered(retry_in(&mut gateway).await, 80);
+}
+
+#[tokio::test]
+async fn backoff_resets_after_stable_connection() {
+    // Handshakes 0, 1 and 3 fail.
+    let mut server = Server::start(|n| [0, 1, 3].contains(&n).then_some(500)).await;
+    let mut config = server.config();
+    config.backoff_initial = Duration::from_millis(20);
+    config.backoff_max = Duration::from_millis(80);
+    config.backoff_reset_after = Duration::ZERO;
+    let mut gateway = server.gateway(config);
+
+    assert_jittered(retry_in(&mut gateway).await, 20);
+    assert_jittered(retry_in(&mut gateway).await, 40);
+    let mut conn = server.conn().await;
+    conn.hello().await;
+    assert_eq!(next(&mut gateway).await, Some(GatewayEvent::Connected));
+    conn.ws.close(None).await.unwrap();
+
+    assert_eq!(retry_in(&mut gateway).await, Duration::ZERO);
+    assert_jittered(retry_in(&mut gateway).await, 20);
+}
+
+#[tokio::test]
+async fn reconnects_when_pongs_stop() {
+    let mut server = Server::accept_all().await;
+    let mut config = server.config();
+    let every = Duration::from_millis(200);
+    config.ping_every = every;
+    let start = Instant::now();
+    let mut gateway = server.gateway(config);
+
+    let mut conn = server.conn().await;
+    conn.hello().await;
+    assert_eq!(next(&mut gateway).await, Some(GatewayEvent::Connected));
+    // Two pings go unanswered, then the client drops the connection.
+    assert_eq!(conn.recv().await.unwrap()["id"], 1);
+    assert_eq!(conn.recv().await.unwrap()["id"], 2);
+    assert_eq!(conn.recv().await, None);
+
+    assert_jittered(retry_in(&mut gateway).await, 10);
+    // Pings at 1 and 2 intervals, the drop at 3.
+    assert!(start.elapsed() >= every * 3);
+    let mut conn = server.conn().await;
+    conn.hello().await;
+    assert_eq!(next(&mut gateway).await, Some(GatewayEvent::Connected));
+}
+
+#[tokio::test]
+async fn goodbye_reconnects_at_once() {
+    let mut server = Server::accept_all().await;
+    let mut config = server.config();
+    // Any wait at all would outlast WAIT.
+    config.backoff_initial = LONG;
+    config.backoff_max = LONG;
+    let mut gateway = server.gateway(config);
+
+    let mut conn = server.conn().await;
+    conn.hello().await;
+    assert_eq!(next(&mut gateway).await, Some(GatewayEvent::Connected));
+    conn.send(json!({"type": "goodbye"})).await;
+
+    assert_eq!(retry_in(&mut gateway).await, Duration::ZERO);
+    let mut conn = server.conn().await;
+    conn.hello().await;
+    assert_eq!(next(&mut gateway).await, Some(GatewayEvent::Connected));
+}
+
+#[tokio::test]
+async fn auth_failure_stops_reconnecting() {
+    let mut server = Server::accept_all().await;
+    let mut gateway = server.gateway(server.config());
+
+    // An error frame without an auth code reconnects.
+    let mut conn = server.conn().await;
+    conn.send(json!({"type": "error", "error": {"code": 1, "msg": "Socket URL has expired"}}))
+        .await;
+    assert_jittered(retry_in(&mut gateway).await, 10);
+
+    // An auth error before hello stops the gateway.
+    let mut conn = server.conn().await;
+    conn.send(json!({"type": "error", "error": {"code": 4, "msg": "invalid_auth"}}))
+        .await;
+    assert_eq!(next(&mut gateway).await, Some(GatewayEvent::AuthFailed));
+    assert_eq!(next(&mut gateway).await, None);
+    assert_eq!(server.accepted.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn handshake_401_is_auth_failure() {
+    for status in [401, 403] {
+        let server = Server::start(move |_| Some(status)).await;
+        let mut gateway = server.gateway(server.config());
+        assert_eq!(next(&mut gateway).await, Some(GatewayEvent::AuthFailed));
+        assert_eq!(next(&mut gateway).await, None);
+        assert_eq!(server.accepted.load(Ordering::SeqCst), 1, "status {status}");
+    }
+}
+
+#[tokio::test]
+async fn parses_message_events_and_subtypes() {
+    let mut server = Server::accept_all().await;
+    let mut gateway = server.gateway(server.config());
+    let mut conn = server.conn().await;
+    conn.hello().await;
+    assert_eq!(next(&mut gateway).await, Some(GatewayEvent::Connected));
+
+    conn.send(
+        json!({"type": "message", "channel": "C1", "user": "U1", "text": "hi",
+        "ts": "1700000000.000100", "team": "T123"}),
+    )
+    .await;
+    let Event::Message { channel, message } = next_event(&mut gateway).await else {
+        panic!("plain message")
+    };
+    assert_eq!(channel, "C1");
+    assert_eq!(message.ts, "1700000000.000100");
+    assert_eq!(message.user.as_deref(), Some("U1"));
+    assert_eq!(message.text, "hi");
+    assert_eq!(message.subtype, None);
+
+    conn.send(
+        json!({"type": "message", "channel": "C1", "user": "U2", "text": "reply",
+        "ts": "1700000000.000200", "thread_ts": "1700000000.000100"}),
+    )
+    .await;
+    let Event::Message { message, .. } = next_event(&mut gateway).await else {
+        panic!("thread reply")
+    };
+    assert_eq!(message.thread_ts.as_deref(), Some("1700000000.000100"));
+
+    conn.send(
+        json!({"type": "message", "subtype": "thread_broadcast", "channel": "C1",
+        "user": "U2", "text": "also here", "ts": "1700000000.000300",
+        "thread_ts": "1700000000.000100", "root": {"ts": "1700000000.000100"}}),
+    )
+    .await;
+    let Event::Message { message, .. } = next_event(&mut gateway).await else {
+        panic!("broadcast")
+    };
+    assert_eq!(message.subtype.as_deref(), Some("thread_broadcast"));
+    assert_eq!(message.thread_ts.as_deref(), Some("1700000000.000100"));
+
+    conn.send(
+        json!({"type": "message", "subtype": "message_changed", "hidden": true,
+        "channel": "C1", "ts": "1700000000.000400",
+        "message": {"type": "message", "user": "U1", "text": "hi edited",
+            "ts": "1700000000.000100", "edited": {"user": "U1", "ts": "1700000000.000400"}},
+        "previous_message": {"type": "message", "user": "U1", "text": "hi",
+            "ts": "1700000000.000100"}}),
+    )
+    .await;
+    let Event::MessageChanged { channel, message } = next_event(&mut gateway).await else {
+        panic!("message_changed")
+    };
+    assert_eq!(channel, "C1");
+    assert_eq!(message.ts, "1700000000.000100");
+    assert_eq!(message.text, "hi edited");
+    assert!(message.edited);
+
+    conn.send(
+        json!({"type": "message", "subtype": "message_replied", "hidden": true,
+        "channel": "C1", "ts": "1700000000.000500",
+        "message": {"type": "message", "user": "U1", "text": "hi",
+            "ts": "1700000000.000100", "thread_ts": "1700000000.000100",
+            "reply_count": 2, "latest_reply": "1700000000.000300"}}),
+    )
+    .await;
+    let Event::MessageChanged { message, .. } = next_event(&mut gateway).await else {
+        panic!("message_replied")
+    };
+    assert_eq!(message.reply_count, 2);
+    assert_eq!(message.latest_reply.as_deref(), Some("1700000000.000300"));
+
+    conn.send(
+        json!({"type": "message", "subtype": "message_deleted", "hidden": true,
+        "channel": "C1", "ts": "1700000000.000600", "deleted_ts": "1700000000.000200"}),
+    )
+    .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::MessageDeleted {
+            channel: "C1".into(),
+            ts: "1700000000.000200".into()
+        }
+    );
+}
+
+#[tokio::test]
+async fn parses_reaction_marked_joined_left_events() {
+    let mut server = Server::accept_all().await;
+    let mut gateway = server.gateway(server.config());
+    let mut conn = server.conn().await;
+    conn.hello().await;
+    assert_eq!(next(&mut gateway).await, Some(GatewayEvent::Connected));
+
+    conn.send(
+        json!({"type": "reaction_added", "user": "U1", "reaction": "+1",
+        "item_user": "U2", "item": {"type": "message", "channel": "C1", "ts": "1.000100"},
+        "event_ts": "1.000200"}),
+    )
+    .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::ReactionAdded {
+            channel: "C1".into(),
+            ts: "1.000100".into(),
+            name: "+1".into(),
+            user: "U1".into()
+        }
+    );
+    conn.send(
+        json!({"type": "reaction_removed", "user": "U1", "reaction": "wave::skin-tone-2",
+        "item": {"type": "message", "channel": "D1", "ts": "1.000100"}}),
+    )
+    .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::ReactionRemoved {
+            channel: "D1".into(),
+            ts: "1.000100".into(),
+            name: "wave::skin-tone-2".into(),
+            user: "U1".into()
+        }
+    );
+
+    conn.send(
+        json!({"type": "channel_marked", "channel": "C1", "ts": "1.000300",
+        "unread_count": 4, "unread_count_display": 3, "mention_count": 1,
+        "mention_count_display": 1, "event_ts": "1.000400"}),
+    )
+    .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::Marked {
+            channel: "C1".into(),
+            ts: "1.000300".into(),
+            unread_count: Some(3),
+            mention_count: Some(1)
+        }
+    );
+    conn.send(
+        json!({"type": "im_marked", "channel": "D1", "ts": "1.000300",
+        "mention_count_display": 2}),
+    )
+    .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::Marked {
+            channel: "D1".into(),
+            ts: "1.000300".into(),
+            unread_count: None,
+            mention_count: Some(2)
+        }
+    );
+    for kind in ["group_marked", "mpim_marked"] {
+        conn.send(json!({"type": kind, "channel": "G1", "ts": "1.000300"}))
+            .await;
+        assert!(matches!(
+            next_event(&mut gateway).await,
+            Event::Marked { channel, unread_count: None, mention_count: None, .. } if channel == "G1"
+        ));
+    }
+
+    conn.send(
+        json!({"type": "channel_joined", "channel": {"id": "C9", "name": "new-channel",
+        "is_channel": true, "is_private": false, "is_member": true, "created": 1}}),
+    )
+    .await;
+    let Event::Joined { conversation } = next_event(&mut gateway).await else {
+        panic!("channel_joined")
+    };
+    assert_eq!(conversation.id, "C9");
+    assert_eq!(conversation.name, "new-channel");
+    assert_eq!(conversation.kind, ConversationKind::Channel);
+    assert!(!conversation.is_private);
+
+    conn.send(json!({"type": "group_joined", "channel": {"id": "G9",
+        "name": "mpdm-a--b--c-1", "is_group": true, "is_mpim": true,
+        "members": ["U1", "U2", "U3"]}}))
+        .await;
+    let Event::Joined { conversation } = next_event(&mut gateway).await else {
+        panic!("group_joined")
+    };
+    assert_eq!(conversation.kind, ConversationKind::Mpim);
+    assert_eq!(conversation.members, ["U1", "U2", "U3"]);
+
+    conn.send(json!({"type": "channel_left", "channel": "C9"}))
+        .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::Left {
+            channel: "C9".into()
+        }
+    );
+    conn.send(json!({"type": "group_left", "channel": "G9"}))
+        .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::Left {
+            channel: "G9".into()
+        }
+    );
+}
+
+#[tokio::test]
+async fn unknown_event_is_ignored() {
+    let mut server = Server::accept_all().await;
+    let mut gateway = server.gateway(server.config());
+    let mut conn = server.conn().await;
+    conn.hello().await;
+    assert_eq!(next(&mut gateway).await, Some(GatewayEvent::Connected));
+
+    conn.send(json!({"type": "dnd_updated_user", "user": "U1"}))
+        .await;
+    // Malformed frames are skipped: not JSON, binary, no type, a message without its channel
+    // or ts. A reaction on a file is another unknown event.
+    conn.ws.send(Frame::text("not json {")).await.unwrap();
+    conn.ws.send(Frame::binary(vec![1, 2, 3])).await.unwrap();
+    conn.send(json!({"no": "type"})).await;
+    conn.send(json!({"type": "message", "text": "no channel", "ts": "1.000100"}))
+        .await;
+    conn.send(json!({"type": "message", "channel": "C1", "text": "no ts"}))
+        .await;
+    conn.send(
+        json!({"type": "reaction_added", "user": "U1", "reaction": "+1",
+        "item": {"type": "file", "file": "F1"}}),
+    )
+    .await;
+    conn.send(
+        json!({"type": "message", "channel": "C1", "user": "U1", "text": "still here",
+        "ts": "1.000200"}),
+    )
+    .await;
+
+    assert_eq!(next_event(&mut gateway).await, Event::Unknown);
+    assert_eq!(next_event(&mut gateway).await, Event::Unknown);
+    let Event::Message { message, .. } = next_event(&mut gateway).await else {
+        panic!("the connection survives malformed frames")
+    };
+    assert_eq!(message.text, "still here");
+    assert_eq!(server.accepted.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn gateway_debug_and_errors_never_contain_token_or_cookie() {
+    // Every handshake fails, then the port is unreachable: the event stream stays clean.
+    let server = Server::start(|n| Some(if n == 0 { 500 } else { 401 })).await;
+    let config = server.config();
+    let config_debug = format!("{config:?}");
+    let mut gateway = server.gateway(config);
+    let mut shown = vec![config_debug, format!("{gateway:?}")];
+    while let Some(event) = next(&mut gateway).await {
+        shown.push(format!("{event:?}"));
+    }
+    let closed = {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        listener.local_addr().unwrap()
+    };
+    let mut config = server.config();
+    config.base = Url::parse(&format!("ws://{closed}/")).unwrap();
+    let mut gateway = server.gateway(config);
+    shown.push(format!("{:?}", next(&mut gateway).await));
+    shown.push(format!("{gateway:?}"));
+    gateway.shutdown();
+
+    assert!(shown.len() >= 6, "{shown:?}");
+    for text in shown {
+        assert!(!text.contains("SECRET"), "secret in {text}");
+        assert!(!text.contains("xoxc"), "token in {text}");
+    }
+}
+
+#[tokio::test]
+async fn plain_ws_refused_except_loopback() {
+    for base in [
+        "ws://example.com/",
+        "ws://localhost.example.com/",
+        "ws://127.0.0.1.example.com/",
+        "http://127.0.0.1/",
+        "https://wss-primary.slack.com/",
+    ] {
+        let mut config = GatewayConfig::new("T123");
+        config.base = Url::parse(base).unwrap();
+        let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            connect(Session::new(TOKEN, COOKIE), config, AGENT)
+        }));
+        let message = refused.expect_err(base);
+        let text = message
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| message.downcast_ref::<String>().cloned())
+            .unwrap_or_default();
+        assert!(!text.contains("SECRET"), "{text}");
+    }
+
+    let mut server = Server::accept_all().await;
+    let mut gateway = server.gateway(server.config());
+    server.conn().await.hello().await;
+    assert_eq!(next(&mut gateway).await, Some(GatewayEvent::Connected));
+}
+
+#[test]
+fn tls_connector_builds_with_ring() {
+    let config = slack_api::gateway_tls_config();
+    #[allow(deprecated)] // rustls deprecates ring for lacking post-quantum key exchange.
+    let ring = rustls::crypto::ring::default_provider();
+    let suites = |p: &rustls::crypto::CryptoProvider| {
+        p.cipher_suites
+            .iter()
+            .map(|s| s.suite())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(suites(config.crypto_provider()), suites(&ring));
+    let groups = |p: &rustls::crypto::CryptoProvider| {
+        p.kx_groups.iter().map(|g| g.name()).collect::<Vec<_>>()
+    };
+    assert_eq!(groups(config.crypto_provider()), groups(&ring));
+}

@@ -1,0 +1,248 @@
+use slack_store::*;
+
+use crate::support::*;
+
+#[test]
+fn files_survive_store_roundtrip() {
+    let s = Store::open_in_memory().unwrap();
+    let mut m = parent("100.000001", "see attached");
+    m.files = vec![
+        FileRecord {
+            id: "F1".into(),
+            name: Some("shot.png".into()),
+            title: Some("Shot".into()),
+            mimetype: Some("image/png".into()),
+            filetype: Some("png".into()),
+            size: Some(1_234_567),
+            url_private: Some("https://files.slack.com/files-pri/T1-F1/shot.png".into()),
+            url_private_download: Some(
+                "https://files.slack.com/files-pri/T1-F1/download/shot.png".into(),
+            ),
+            thumbs: vec![
+                ThumbRecord {
+                    size: 360,
+                    url: "https://files.slack.com/t360.png".into(),
+                    w: Some(360),
+                    h: Some(270),
+                },
+                ThumbRecord {
+                    size: 720,
+                    url: "https://files.slack.com/t720.png".into(),
+                    w: None,
+                    h: None,
+                },
+            ],
+            original_w: Some(1440),
+            original_h: Some(1080),
+        },
+        FileRecord {
+            id: "F2".into(),
+            ..FileRecord::default()
+        },
+    ];
+    let mut r = reply("100.000002", "100.000001", "and this");
+    r.files = vec![FileRecord {
+        id: "F3".into(),
+        filetype: Some("pdf".into()),
+        ..FileRecord::default()
+    }];
+    s.put_messages("C1", &[m.clone(), r.clone()]).unwrap();
+    assert_eq!(s.latest_messages("C1", 1).unwrap(), vec![m.clone()]);
+    assert_eq!(
+        s.thread_messages("C1", "100.000001").unwrap(),
+        vec![m.clone(), r.clone()]
+    );
+    assert_eq!(s.message("C1", "100.000002").unwrap(), Some(r));
+    assert_eq!(s.message("C1", "9.000001").unwrap(), None);
+}
+
+#[test]
+fn custom_emoji_replace_and_read() {
+    let s = Store::open_in_memory().unwrap();
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    s.replace_custom_emoji(&[pair("a", "https://x/a.png"), pair("b", "alias:a")])
+        .unwrap();
+    s.replace_custom_emoji(&[pair("c", "alias:a")]).unwrap();
+    assert_eq!(s.custom_emoji().unwrap(), vec![pair("c", "alias:a")]);
+}
+
+#[test]
+fn muted_replace_and_read() {
+    let s = Store::open_in_memory().unwrap();
+    let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert!(s.muted().unwrap().is_empty());
+    s.replace_muted(&ids(&["C2", "C1", "C2"])).unwrap();
+    assert_eq!(s.muted().unwrap(), ids(&["C1", "C2"]));
+    s.replace_muted(&ids(&["D1"])).unwrap();
+    assert_eq!(s.muted().unwrap(), ids(&["D1"]));
+    s.replace_muted(&[]).unwrap();
+    assert!(s.muted().unwrap().is_empty());
+}
+
+/// Drafts are user-authored: a schema version change drops the cache but keeps them.
+#[test]
+fn drafts_survive_schema_bump() {
+    let path =
+        std::env::temp_dir().join(format!("slack-store-drafts-{}.sqlite", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    {
+        let s = Store::open(&path).unwrap();
+        s.put_messages("C1", &[msg("1.000001", "hi")]).unwrap();
+        s.save_draft("C1", "half a thought", 10).unwrap();
+        s.save_draft("C1:1.000001", "a reply", 11).unwrap();
+        s.save_draft("C2", "gone", 12).unwrap();
+        s.delete_draft("C2").unwrap();
+        s.touch_recent("C1", 10).unwrap();
+        s.replace_sections(&[section("L1", "standard", None, &["C1"])])
+            .unwrap();
+        s.set_collapsed("L1", true).unwrap();
+        s.set_pref("channel_sort", "recent").unwrap();
+    }
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        c.pragma_update(None, "user_version", 9999).unwrap();
+    }
+    let s = Store::open(&path).unwrap();
+    assert!(s.latest_messages("C1", 10).unwrap().is_empty());
+    assert!(s.recents().unwrap().is_empty(), "recents are cache");
+    assert!(s.sections().unwrap().is_empty(), "sections are cache");
+    assert!(
+        s.collapsed().unwrap().is_empty(),
+        "collapse resets (logged cost)"
+    );
+    assert_eq!(s.pref("channel_sort").unwrap(), None);
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(
+        s.drafts().unwrap(),
+        vec![pair("C1", "half a thought"), pair("C1:1.000001", "a reply")]
+    );
+    s.save_draft("C1", "edited", 13).unwrap();
+    assert_eq!(s.drafts().unwrap()[0], pair("C1", "edited"));
+    drop(s);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn recents_keep_the_newest_fifty() {
+    let s = Store::open_in_memory().unwrap();
+    for i in 0..=slack_store::MAX_RECENTS as i64 {
+        s.touch_recent(&format!("C{i}"), i).unwrap();
+    }
+    let r = s.recents().unwrap();
+    assert_eq!(r.len(), slack_store::MAX_RECENTS);
+    assert_eq!(r[0], format!("C{}", slack_store::MAX_RECENTS));
+    assert!(!r.contains(&"C0".to_string()), "the oldest goes");
+}
+
+#[test]
+fn sections_replace_and_read_in_list_order() {
+    let s = Store::open_in_memory().unwrap();
+    let a = section("L2", "standard", Some("L1"), &["C2", "C1"]);
+    let b = section("L1", "channels", None, &[]);
+    s.replace_sections(&[a.clone(), b.clone()]).unwrap();
+    assert_eq!(s.sections().unwrap(), vec![a.clone(), b]);
+    s.replace_sections(std::slice::from_ref(&a)).unwrap();
+    assert_eq!(s.sections().unwrap(), vec![a], "replace drops the rest");
+}
+
+#[test]
+fn prefs_set_and_overwrite() {
+    let s = Store::open_in_memory().unwrap();
+    assert_eq!(s.pref("channel_sort").unwrap(), None);
+    s.set_pref("channel_sort", "default").unwrap();
+    s.set_pref("channel_sort", "recent").unwrap();
+    assert_eq!(s.pref("channel_sort").unwrap().as_deref(), Some("recent"));
+}
+
+#[test]
+fn collapse_survives_restart() {
+    let path = std::env::temp_dir().join(format!(
+        "slack-store-collapse-{}.sqlite",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&path);
+    {
+        let s = Store::open(&path).unwrap();
+        s.set_collapsed("L1", true).unwrap();
+        s.set_collapsed("L2", true).unwrap();
+        s.set_collapsed("L2", false).unwrap();
+        s.set_collapsed("L3", true).unwrap();
+    }
+    let s = Store::open(&path).unwrap();
+    assert_eq!(s.collapsed().unwrap(), ["L1", "L3"]);
+    drop(s);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn attachments_survive_cache_round_trip() {
+    let attachment = AttachmentRecord {
+        id: Some(1),
+        title: Some("Example".into()),
+        title_link: Some("https://example.com/a".into()),
+        from_url: Some("https://example.com/a".into()),
+        color: Some("36a64f".into()),
+        image_url: Some("https://example.com/i.png".into()),
+        image_width: Some(640),
+        image_height: Some(480),
+        fields: vec![AttachmentFieldRecord {
+            title: Some("Status".into()),
+            value: Some("open".into()),
+            short: true,
+        }],
+        message_blocks: vec![BlockRecord::Header { text: "h".into() }],
+        ..AttachmentRecord::default()
+    };
+    let blocks = vec![
+        BlockRecord::Section {
+            text: Some(BlockTextRecord {
+                text: "*hi*".into(),
+                mrkdwn: true,
+            }),
+            fields: vec![],
+            accessory_image: Some(BlockImageRecord {
+                url: "https://example.com/a.png".into(),
+                alt: None,
+            }),
+        },
+        BlockRecord::Context {
+            elements: vec![ContextElementRecord::Image {
+                url: "https://example.com/c.png".into(),
+                alt: Some("c".into()),
+            }],
+        },
+        BlockRecord::Divider,
+        BlockRecord::Other,
+    ];
+    let mut m = msg("1.000001", "link");
+    m.attachments = vec![attachment];
+    m.blocks = blocks;
+    m.pinned_to = vec!["C1".into()];
+    let s = Store::open_in_memory().unwrap();
+    s.put_messages("C1", std::slice::from_ref(&m)).unwrap();
+    assert_eq!(s.message("C1", "1.000001").unwrap().unwrap(), m);
+    assert_eq!(s.latest_messages("C1", 10).unwrap(), vec![m]);
+}
+
+#[test]
+fn scheduled_threads_persist_and_prune() {
+    let path =
+        std::env::temp_dir().join(format!("slack-store-sched-{}.sqlite", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    {
+        let s = Store::open(&path).unwrap();
+        s.put_scheduled_thread("Q1", "C1", "1.000001").unwrap();
+        s.put_scheduled_thread("Q2", "C1", "2.000001").unwrap();
+    }
+    let s = Store::open(&path).unwrap();
+    assert_eq!(
+        s.scheduled_thread("Q1").unwrap().as_deref(),
+        Some("1.000001")
+    );
+    s.retain_scheduled_threads(&["Q2".to_string()]).unwrap();
+    assert_eq!(s.scheduled_thread("Q1").unwrap(), None);
+    s.delete_scheduled_thread("Q2").unwrap();
+    assert_eq!(s.scheduled_thread("Q2").unwrap(), None);
+    drop(s);
+    let _ = std::fs::remove_file(&path);
+}
