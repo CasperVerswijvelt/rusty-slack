@@ -103,6 +103,8 @@ fn build(
                 && (!new || s.new_msg.as_ref().is_some_and(|n| n.has_people()))
         }
     };
+    // Scheduling is text only (D22): not with files pending, not before there is a place to send.
+    let can_schedule = !new && !files && encode_outgoing(&edit.text).is_some();
     let pre = pane.prefix();
     let (placeholder, label) = match pane {
         Pane::Channel if new => ("Start a new message".to_string(), "New message".to_string()),
@@ -183,7 +185,7 @@ fn build(
             also_send
                 .map(|(label, target)| also_send_row(s.thread_broadcast, label, target, files, t)),
         )
-        .child(bottom_row(t, can_send, pane, new));
+        .child(bottom_row(t, can_send, can_schedule, pane, new));
     // The typing line lives in the gap under the box: its row is always there.
     let line = match pane {
         Pane::Channel if new => None,
@@ -402,7 +404,7 @@ fn emoji_button(pane: Pane, new: bool, content: El, t: &Theme) -> El {
     )
 }
 
-fn bottom_row(t: &Theme, can_send: bool, pane: Pane, new: bool) -> El {
+fn bottom_row(t: &Theme, can_send: bool, can_schedule: bool, pane: Pane, new: bool) -> El {
     let pre = pane.prefix();
     let glyph = |i: &'static Icon| icon(i, COMPOSER_GLYPH * 1.4).color(t.text_secondary);
     // The send button: filled and live with text to send, a bare dim glyph without.
@@ -468,9 +470,16 @@ fn bottom_row(t: &Theme, can_send: bool, pane: Pane, new: bool) -> El {
         ))
         .child(spacer())
         .child(send)
-        .child(disabled_button(
-            format!("{pre}composer-send-options"),
-            icon(&icons::CHEVRON_DOWN, z(8.0)).color(t.send_disabled),
-            t,
+        .child(clickable(
+            row()
+                .key(format!("{pre}composer-send-options"))
+                .role("button")
+                .label("Schedule message")
+                .size(COMPOSER_BUTTON, COMPOSER_BUTTON)
+                .radius(COMPOSER_BUTTON_RADIUS)
+                .center()
+                .child(icon(&icons::CHEVRON_DOWN, z(8.0)).color(t.send_disabled)),
+            t.hover_pane,
+            can_schedule.then_some(move |s: &mut State| s.open_schedule_menu(pane)),
         ))
 }

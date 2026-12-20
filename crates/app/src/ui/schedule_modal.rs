@@ -1,0 +1,385 @@
+//! The send button's schedule menu and the custom date and time modal (slack-ui.md "Send-button
+//! menu and custom schedule modal"), also behind Remind me's "Custom...". The rows, defaults,
+//! parsing and limits are `slack_core::schedule`; this draws them and sends the command. The
+//! modal shows at once and fades out over `Motion::SHORT`, like every modal.
+
+use super::{
+    Pane, State, clickable::clickable, icons, menu, modal, pane_info, switcher::appear_now,
+    theme::*,
+};
+use rune::{
+    El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row, spacer,
+    text, text_input,
+};
+use rune_kit::Placement;
+use slack_core::{
+    Command, Purpose, check_custom_now, custom_default_now, encode_outgoing, quarter_hours,
+    schedule_options_now,
+};
+
+const DATE_KEY: &str = "schedule-date";
+const TIME_KEY: &str = "schedule-time";
+
+/// Pixels at 100% (slack-ui.md "Send-button menu and custom schedule modal").
+const MENU_WIDTH: f32 = 260.0;
+const MODAL_WIDTH: f32 = 520.0;
+const FIELD_H: f32 = 44.0;
+const FIELD_RADIUS: f32 = 8.0;
+const FIELD_GAP: f32 = 12.0;
+const TEXT_SIZE: f32 = 15.0;
+const NOTE_SIZE: f32 = 13.0;
+/// The quarter-hour menu scrolls inside this height.
+const TIME_MENU_H: f32 = 264.0;
+
+/// What the modal sets a time for.
+enum Target {
+    /// Schedule `text` as a message of `channel` (a reply under `thread_ts`).
+    Message {
+        channel: String,
+        thread_ts: Option<String>,
+        text: String,
+    },
+    /// Remind about message `ts` of `channel`.
+    Remind { channel: String, ts: String },
+}
+
+impl Target {
+    fn purpose(&self) -> Purpose {
+        match self {
+            Target::Message { .. } => Purpose::Schedule,
+            Target::Remind { .. } => Purpose::Remind,
+        }
+    }
+}
+
+/// The open modal.
+pub(super) struct ScheduleModal {
+    target: Target,
+    date: TextEdit,
+    time: (u32, u32),
+    /// The pane whose composer had the focus: it gets it back on close.
+    from: Pane,
+}
+
+impl ScheduleModal {
+    /// The unix time the fields say, or what to tell the person.
+    fn check(&self, tz: chrono_tz::Tz) -> Result<i64, &'static str> {
+        check_custom_now(&self.date.text, self.time, self.target.purpose(), tz)
+    }
+}
+
+impl State {
+    /// The send chevron: the menu of times over the composer of `pane`. Scheduling is text only
+    /// (D22), so nothing opens without text or with files pending.
+    pub(super) fn open_schedule_menu(&mut self, pane: Pane) {
+        let Some(target) = self.schedule_target(pane) else {
+            return;
+        };
+        let Target::Message {
+            channel,
+            thread_ts,
+            text,
+        } = target
+        else {
+            return;
+        };
+        let send = |post_at: i64| {
+            let c = Command::Schedule {
+                channel: channel.clone(),
+                thread_ts: thread_ts.clone(),
+                text: text.clone(),
+                post_at,
+            };
+            move |s: &mut State, _: &mut Tx| s.command(c.clone())
+        };
+        let mut items = vec![menu::Item::header("Schedule message")];
+        for (i, o) in schedule_options_now(self.tz).into_iter().enumerate() {
+            let (day, time) = o.parts();
+            items.push(
+                menu::Item::new(format!("schedule-option-{i}"), day)
+                    .hint(time)
+                    .on(send(o.post_at)),
+            );
+        }
+        items.push(menu::Item::separator());
+        items.push(menu::Item::new("schedule-custom", "Custom time").on(
+            move |s: &mut State, tx: &mut Tx| {
+                if let Some(t) = s.schedule_target(pane) {
+                    s.open_schedule_modal(t, tx);
+                }
+            },
+        ));
+        self.open_menu(
+            menu::Menu::new(
+                "schedule-menu",
+                menu::Anchor::Element {
+                    key: format!("{}composer-send-options", pane.prefix()),
+                    placement: Placement::TopEnd,
+                    gap: MENU_GAP,
+                },
+                items,
+            )
+            .width(MENU_WIDTH),
+        );
+    }
+
+    /// The message the composer of `pane` would schedule: `None` without text.
+    fn schedule_target(&self, pane: Pane) -> Option<Target> {
+        let p = pane_info(&self.view, pane)?;
+        let text = self.composers.get(&p.id)?.text.clone();
+        encode_outgoing(&text)?;
+        Some(Target::Message {
+            channel: p.channel.to_string(),
+            thread_ts: p.thread_ts.map(str::to_string),
+            text,
+        })
+    }
+
+    /// Remind me's "Custom...": the modal for message `ts` of `channel`.
+    pub(super) fn open_remind_modal(&mut self, channel: String, ts: String, tx: &mut Tx) {
+        self.open_schedule_modal(Target::Remind { channel, ts }, tx);
+    }
+
+    fn open_schedule_modal(&mut self, target: Target, tx: &mut Tx) {
+        let Some(from) = self.begin_modal() else {
+            return;
+        };
+        let (date, time) = custom_default_now(target.purpose(), self.tz);
+        let mut date = TextEdit::new(date);
+        date.set_caret(date.text.len());
+        self.schedule_modal = Some(ScheduleModal {
+            target,
+            date,
+            time,
+            from,
+        });
+        tx.focus(DATE_KEY, true);
+    }
+
+    /// Closes the modal; the focus goes back to the composer it came from.
+    fn close_schedule_modal(&mut self) {
+        self.menu = None;
+        if let Some(m) = self.schedule_modal.take() {
+            self.focus_composer(m.from);
+        }
+    }
+
+    /// Enter or the primary button: sends the command when the fields are valid.
+    fn save_schedule(&mut self) {
+        let Some((post_at, target)) = self
+            .schedule_modal
+            .as_ref()
+            .and_then(|m| Some((m.check(self.tz).ok()?, &m.target)))
+        else {
+            return;
+        };
+        let cmd = match target {
+            Target::Message {
+                channel,
+                thread_ts,
+                text,
+            } => Command::Schedule {
+                channel: channel.clone(),
+                thread_ts: thread_ts.clone(),
+                text: text.clone(),
+                post_at,
+            },
+            Target::Remind { channel, ts } => Command::SetDue {
+                channel: channel.clone(),
+                ts: ts.clone(),
+                due: Some(post_at),
+            },
+        };
+        self.command(cmd);
+        self.close_schedule_modal();
+    }
+
+    /// The quarter-hour menu under the time field.
+    fn open_time_menu(&mut self) {
+        let Some(current) = self.schedule_modal.as_ref().map(|m| m.time) else {
+            return;
+        };
+        let items = quarter_hours()
+            .into_iter()
+            .enumerate()
+            .map(|(i, (hour, minute, label))| {
+                menu::Item::new(format!("schedule-time-menu-{i}"), label)
+                    .checked((hour, minute) == current)
+                    .on(move |s: &mut State, _: &mut Tx| {
+                        if let Some(m) = &mut s.schedule_modal {
+                            m.time = (hour, minute);
+                        }
+                    })
+            })
+            .collect();
+        let width = self.schedule_time_width();
+        self.open_menu(
+            menu::Menu::new(
+                "schedule-time-menu",
+                menu::Anchor::Element {
+                    key: TIME_KEY.into(),
+                    placement: Placement::BottomStart,
+                    gap: 4.0,
+                },
+                items,
+            )
+            .width(width)
+            .max_height(TIME_MENU_H),
+        );
+    }
+
+    fn schedule_time_width(&self) -> f32 {
+        field_widths().1
+    }
+}
+
+/// The date and time fields' widths: 60% and 40% of the row less the gap.
+fn field_widths() -> (f32, f32) {
+    let free = MODAL_WIDTH - 2.0 * MODAL_PAD_X - FIELD_GAP;
+    (free * 0.6, free * 0.4)
+}
+
+/// The modal and its scrim, while open.
+pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
+    let m = s.schedule_modal.as_ref()?;
+    let remind = matches!(m.target, Target::Remind { .. });
+    let (title, primary) = if remind {
+        ("Remind me", "Save")
+    } else {
+        ("Schedule message", "Schedule")
+    };
+    let heading = col()
+        .w_full()
+        .gap(2.0)
+        .child(
+            text(title)
+                .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
+                .color(t.text_strong),
+        )
+        .child(
+            text(format!("Time zone: {}", s.tz.name()))
+                .key("schedule-zone")
+                .font(TextStyle::new(NOTE_SIZE, 400.0))
+                .color(t.text_secondary),
+        );
+    let (date_w, time_w) = field_widths();
+    let date = text_input(&m.date, TextStyle::new(TEXT_SIZE, 400.0))
+        .key(DATE_KEY)
+        .grow(1.0)
+        .color(t.text_body)
+        .placeholder("Date", t.text_tertiary)
+        .no_focus_ring()
+        .label("Date")
+        .on_edit_opt(edit_access_opt(|s: &mut State| {
+            s.schedule_modal.as_mut().map(|m| &mut m.date)
+        }))
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+            if ev.key == Key::Escape && ev.mods == Mods::NONE {
+                s.close_schedule_modal();
+                return true;
+            }
+            false
+        })
+        .on_submit(|s: &mut State, _: &mut Tx| s.save_schedule());
+    let date_field = row()
+        .w(date_w)
+        .h(FIELD_H)
+        .px(12.0)
+        .radius(FIELD_RADIUS)
+        .border(z(0.8), t.composer_border)
+        .center_y()
+        .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+        .child(date);
+    let time_label = quarter_hours()
+        .into_iter()
+        .find(|(h, mi, _)| (*h, *mi) == m.time)
+        .map(|(_, _, l)| l)
+        .unwrap_or_default();
+    let time_field = clickable(
+        row()
+            .key(TIME_KEY)
+            .role("button")
+            .label("Time")
+            .w(time_w)
+            .h(FIELD_H)
+            .px(12.0)
+            .radius(FIELD_RADIUS)
+            .border(z(0.8), t.composer_border)
+            .center_y()
+            .child(
+                text(time_label)
+                    .font(TextStyle::new(TEXT_SIZE, 400.0))
+                    .color(t.text_strong),
+            )
+            .child(spacer())
+            .child(icon(&icons::CHEVRON_DOWN, z(12.0)).color(t.text_tertiary)),
+        t.hover_pane,
+        Some(|s: &mut State| s.open_time_menu()),
+    );
+    let mut body = col().w_full().gap(8.0).child(
+        row()
+            .w_full()
+            .gap(FIELD_GAP)
+            .child(date_field)
+            .child(time_field),
+    );
+    let checked = m.check(s.tz);
+    if let Err(reason) = checked {
+        body = body.child(
+            text(reason)
+                .key("schedule-error")
+                .font(TextStyle::new(NOTE_SIZE, 400.0))
+                .color(t.danger),
+        );
+    }
+    let save = checked
+        .is_ok()
+        .then_some(|s: &mut State, _: &mut Tx| s.save_schedule());
+    let footer = row()
+        .w_full()
+        .gap(MODAL_BUTTON_GAP)
+        .child(spacer())
+        .child(modal::button(
+            "schedule-cancel",
+            "Cancel",
+            modal::Kind::Outline,
+            modal::MEDIUM,
+            t,
+            |s: &mut State, _: &mut Tx| s.close_schedule_modal(),
+        ))
+        .child(modal::button_opt(
+            "schedule-save",
+            primary,
+            modal::Kind::Primary,
+            modal::MEDIUM,
+            t,
+            save,
+        ));
+    let surface = col()
+        .key("schedule-modal")
+        .role("dialog")
+        .label(title)
+        .w(MODAL_WIDTH)
+        .radius(MODAL_RADIUS)
+        .fill(t.pane_bg)
+        .border(z(0.8), t.popup_ring)
+        .shadow(18.0, 48.0, t.modal_shadow)
+        .px(MODAL_PAD_X)
+        .pt(MODAL_TITLE_TOP)
+        .pb(MODAL_FOOTER_PAD_Y)
+        .gap(z(16.0))
+        .child(heading)
+        .child(body)
+        .child(footer)
+        // Esc and a press outside cancel.
+        .modal(true, |s: &mut State| s.close_schedule_modal());
+    let layer = col()
+        .key("schedule-scrim")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .center()
+        .fill(t.scrim)
+        .child(surface);
+    Some(appear_now(layer))
+}

@@ -125,6 +125,25 @@ fn custom_time_limits() {
 }
 
 #[test]
+fn check_custom_now_parses_and_limits() {
+    let tz = Brussels;
+    let (date, time) = custom_default_now(Purpose::Schedule, tz);
+    let at = check_custom_now(&date, time, Purpose::Schedule, tz).unwrap();
+    assert!(at > unix_now());
+    // Yesterday is out of range, junk is not a date.
+    assert!(check_custom_now("2020-01-01", (9, 0), Purpose::Schedule, tz).is_err());
+    assert!(check_custom_now("never", (9, 0), Purpose::Remind, tz).is_err());
+    // Remind starts an hour out, inside its limits.
+    let (date, time) = custom_default_now(Purpose::Remind, tz);
+    assert!(check_custom_now(&date, time, Purpose::Remind, tz).is_ok());
+    let opt = ScheduleOption {
+        label: "Tomorrow at 9:00".into(),
+        post_at: 0,
+    };
+    assert_eq!(opt.parts(), ("Tomorrow", "9:00"));
+}
+
+#[test]
 fn parse_custom_date_forms() {
     // Tuesday 2026-12-22.
     let now = at(2026, 12, 22, 10, 0);

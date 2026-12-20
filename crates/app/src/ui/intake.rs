@@ -56,6 +56,7 @@ impl State {
             self.near_top = false;
         }
         self.apply_restore(&view);
+        self.apply_cleared(&view);
         self.view_swapped(&view);
         self.track_thread(&view);
         self.drop_stale(&view);

@@ -33,6 +33,7 @@ mod rail;
 mod reactions;
 mod read_keys;
 mod saving;
+mod schedule_modal;
 mod search;
 mod section_menus;
 mod sidebar;

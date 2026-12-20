@@ -95,6 +95,7 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32) -> El {
         window,
         status_modal::view(s, t)
             .into_iter()
+            .chain(schedule_modal::view(s, t))
             .chain(forward::view(s, t))
             .chain(menu::view(s, t))
             .chain(emoji_picker::popover(s, t))

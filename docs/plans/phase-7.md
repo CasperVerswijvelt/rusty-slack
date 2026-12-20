@@ -40,7 +40,7 @@ References: `docs/reference/slack-web-api.md` "## Phase 7: content features" (sh
 - [x] T11 core: forward, copy link, quick reactions
 - [x] T12 app: forward modal (F), copy link, full hover toolbar
 - [x] T13 core: scheduled messages, Remind me custom time
-- [ ] T14a app: send-button menu and the date and time modal (schedule and Remind me Custom)
+- [x] T14a app: send-button menu and the date and time modal (schedule and Remind me Custom)
 - [ ] T14b app: Scheduled view, sidebar row, composer note
 
 After each app task (T4, T6, T8, T10, T12, T14): a fresh critique agent compares demo snaps of the new UI (light and dark) with `reference-shots/` and `docs/reference/slack-ui.md`; its majors become a fix wave by a fresh implementer before the next task. Then `my-review` over the branch, fix waves, landing, plan close.
@@ -322,6 +322,9 @@ T12 critique (toolbar matches; forward modal):
 - [x] c14 Destination placeholder "Add a channel, person, or group"; note placeholder "Add a message, if you'd like."
 - [x] c15 Preview card: time beside the name, footer "Posted in #channel | <date>", visible neutral bar (same as c3).
 - [x] c16 (unverified) Slack may show the preview inside the note box; check against a real capture before changing; else keep and log.
+
+Pins and forward follow-up round (c12, c13 majors fixed in 0e09ae6):
+- [ ] c17 Forward target lock icon (0.7) reads smaller and fainter than the # text (0.8): same visual size and weight (forward.rs:386-395). Date format in footers is c4.
 
 Seen during T10: `media.rs` `avatar_requests_media_once` failed once under full-suite load (2 requests, expected 1); passed alone. Check in review; fix or file.
 

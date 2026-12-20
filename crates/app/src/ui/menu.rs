@@ -12,7 +12,9 @@ use super::{
     switcher::appear_now,
     theme::*,
 };
-use rune::{Color, El, Icon, Key, KeyEvent, Mods, TextStyle, Tx, col, icon, row, spacer, text};
+use rune::{
+    Color, El, Icon, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, icon, row, spacer, text,
+};
 use rune_kit::{FloatingPlacement, Placement};
 use std::sync::Arc;
 
@@ -31,6 +33,7 @@ pub(super) struct Item {
     action: Option<Action>,
     sub: Vec<Item>,
     separator: bool,
+    header: bool,
 }
 
 impl Item {
@@ -46,6 +49,7 @@ impl Item {
             action: None,
             sub: Vec::new(),
             separator: false,
+            header: false,
         }
     }
 
@@ -56,8 +60,15 @@ impl Item {
         }
     }
 
-    /// The shortcut hint at the right edge.
-    #[cfg(feature = "test-support")]
+    /// A heading row: not an item, never highlighted.
+    pub(super) fn header(label: impl Into<String>) -> Item {
+        Item {
+            header: true,
+            ..Item::new("", label)
+        }
+    }
+
+    /// The shortcut hint, or any text, at the right edge.
     pub(super) fn hint(mut self, hint: impl Into<String>) -> Item {
         self.hint = Some(hint.into());
         self
@@ -94,7 +105,7 @@ impl Item {
     }
 
     fn enabled(&self) -> bool {
-        !self.separator && (self.action.is_some() || !self.sub.is_empty())
+        !self.separator && !self.header && (self.action.is_some() || !self.sub.is_empty())
     }
 }
 
@@ -123,6 +134,10 @@ pub(super) struct Menu {
     owner: Option<(Pane, String)>,
     /// The sidebar row or section the menu is about: it keeps its hover fill while the menu is open.
     target: Option<String>,
+    /// A fixed surface width.
+    width: Option<f32>,
+    /// The items scroll inside this height.
+    max_h: Option<f32>,
 }
 
 impl Menu {
@@ -137,7 +152,19 @@ impl Menu {
             sub_hot: None,
             owner: None,
             target: None,
+            width: None,
+            max_h: None,
         }
+    }
+
+    pub(super) fn width(mut self, w: f32) -> Menu {
+        self.width = Some(w);
+        self
+    }
+
+    pub(super) fn max_height(mut self, h: f32) -> Menu {
+        self.max_h = Some(h);
+        self
     }
 
     pub(super) fn target(mut self, id: &str) -> Menu {
@@ -324,11 +351,26 @@ impl State {
 /// The menu and, beside its parent item, the open submenu.
 pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let m = s.menu.as_ref()?;
-    let mut surface = surface(&m.key, t).children(m.items.iter().enumerate().map(|(i, item)| {
+    let items = m.items.iter().enumerate().map(|(i, item)| {
         // With the pointer or keys in the submenu, its item is the one highlight.
         let hot = m.hot == Some(i) && !(m.sub_open && m.sub_hot.is_some());
         item_el(item, (i, None), hot, t)
-    }));
+    });
+    let mut surface = surface(&m.key, t);
+    if let Some(w) = m.width {
+        surface = surface.w(w);
+    }
+    surface = match m.max_h {
+        Some(h) => surface.child(
+            col()
+                .key(format!("{}-list", m.key))
+                .w_full()
+                .max_h(h)
+                .scroll(ScrollSpec::default())
+                .children(items),
+        ),
+        None => surface.children(items),
+    };
     if let Some(parent) = m.hot.filter(|_| m.sub_open).map(|h| (h, &m.items[h])) {
         let sub = self::surface(&format!("{}-sub", m.key), t).children(
             parent
@@ -374,6 +416,18 @@ fn surface(key: &str, t: &Theme) -> El {
 }
 
 fn item_el(item: &Item, at: (usize, Option<usize>), hot: bool, t: &Theme) -> El {
+    if item.header {
+        return row()
+            .w_full()
+            .h(MENU_ITEM_H)
+            .px(MENU_ITEM_PAD_X)
+            .center_y()
+            .child(
+                text(item.label.clone())
+                    .font(TextStyle::new(SIDEBAR_FONT, 700.0))
+                    .color(t.text_strong),
+            );
+    }
     if item.separator {
         return col()
             .w_full()

@@ -154,6 +154,23 @@ impl State {
         (!p.files.is_empty()).then_some(p.can_send_files)
     }
 
+    /// Empties the composer a scheduled message came from, once per `seq`, when it still holds
+    /// the text that was scheduled (typing since is kept).
+    pub(super) fn apply_cleared(&mut self, view: &ViewState) {
+        let Some(c) = &view.composer_cleared else {
+            return;
+        };
+        if self.cleared == Some(c.seq) {
+            return;
+        }
+        self.cleared = Some(c.seq);
+        let e = self.composer_mut(&c.key);
+        if e.text == c.text {
+            e.clear();
+            self.draft_edited(&c.key);
+        }
+    }
+
     /// Puts the text of a failed send back into its composer, once per `seq` (the composer's
     /// own state is the app's).
     pub(super) fn apply_restore(&mut self, view: &ViewState) {

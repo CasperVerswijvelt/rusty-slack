@@ -18,6 +18,8 @@ mod new_message;
 mod pins;
 #[path = "scenes/profile.rs"]
 mod profile;
+#[path = "scenes/schedule.rs"]
+mod schedule;
 mod support;
 
 type Scene = fn(&mut Runtime<State>);
@@ -120,6 +122,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("t12-toolbar", forward::toolbar),
     ("t12-forward-dropdown", forward::dropdown),
     ("t12-forward", forward::picked),
+    ("t14-menu", schedule::menu),
+    ("t14-custom", schedule::custom),
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
@@ -130,6 +134,8 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 const WHOLE_WINDOW: &[&str] = &[
     "t12-forward-dropdown",
     "t12-forward",
+    "t14-menu",
+    "t14-custom",
     "t10-channel",
     "t10-pins",
     "t10-add",

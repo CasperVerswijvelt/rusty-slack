@@ -77,8 +77,9 @@ pub use rows::content::{
 };
 pub use saved::SavedItem;
 pub use schedule::{
-    Purpose, ScheduleOption, custom_default, parse_custom, quarter_hours, remind_custom_default,
-    schedule_options, validate_custom, when_label,
+    Purpose, ScheduleOption, check_custom_now, custom_default, custom_default_now, parse_custom,
+    quarter_hours, remind_custom_default, schedule_options, schedule_options_now, validate_custom,
+    when_label,
 };
 pub use scheduled::{ComposerCleared, ScheduledRow, ScheduledView};
 pub use search::{

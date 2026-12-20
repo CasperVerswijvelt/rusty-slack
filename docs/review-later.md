@@ -451,6 +451,10 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · T13 The list does not give a reply's thread, so core remembers the thread of messages scheduled this run; a message from an earlier run rescheduled or sent now goes to the channel · alt: drop reply scheduling · cost: none.
 - Phase 7 · T13 No sidebar `TopItem` for Scheduled yet (T14b adds the row from `scheduled_count`, only above 0); with the demo's two seeded messages that row and the composer note will change the first #general view, so T14b re-measures check-snap · alt: a hidden demo count · cost: a measure.
 - Phase 7 · T13 `SetDue` is unchanged: a Custom reminder time reaches it as `due`, and the app checks `validate_custom(.., Purpose::Remind)` before sending · alt: core refuses an out-of-range due · cost: one check.
+- Phase 7 · T14a The chevron is enabled with text and no pending files, in the channel and thread composers (not in New message); the menu rows split core's label at " at " (`ScheduleOption::parts`) into day left and time right, in the 24-hour clock · alt: Slack's AM/PM · cost: the T13 labels
+- Phase 7 · T14a The dialog's "now" comes from new core wrappers (`schedule_options_now`, `custom_default_now`, `check_custom_now`) over the app's zone, so the app does no time math; the check runs on every frame, so the error and the primary button follow the clock · alt: check on edit only · cost: none
+- Phase 7 · T14a The time menu lists the 96 quarter hours in a 264 px scroll and does not scroll to the current value on open (motion rule: no unasked scrolling); a time that is not a quarter hour cannot be typed, the field is a menu only · alt: auto-scroll, a typed time · cost: a question for Casper, or a time parser
+- Phase 7 · T14a Cancel keeps the composer text; the menu and modal use no new motion tokens (modal appears at once, fades out over SHORT like the others); Remind me's modal shows "Time zone" too and its primary reads "Save"
 
 ## Phase 5 live check
 

@@ -89,6 +89,10 @@ pub struct WsUi {
     pub(super) restored: Option<u64>,
     /// The set-status modal (Cmd+Shift+Y), while open.
     pub(super) status_modal: Option<status_modal::StatusModal>,
+    /// The custom date and time modal (schedule, Remind me), while open.
+    pub(super) schedule_modal: Option<schedule_modal::ScheduleModal>,
+    /// The `seq` of the last composer clear applied (`ViewState::composer_cleared`).
+    pub(super) cleared: Option<u64>,
     /// The element the profile popover hangs from.
     pub(super) profile_anchor: Option<String>,
     /// Where that element sits, in window points, once laid out.
@@ -140,6 +144,8 @@ impl WsUi {
             drop_hover: None,
             restored: None,
             status_modal: None,
+            schedule_modal: None,
+            cleared: None,
             profile_anchor: None,
             profile_anchor_rect: None,
             forward: None,

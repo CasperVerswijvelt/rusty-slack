@@ -150,6 +150,44 @@ pub fn remind_custom_default(now: DateTime<Tz>) -> (String, (u32, u32)) {
     (d.format("%Y-%m-%d").to_string(), (d.hour(), d.minute()))
 }
 
+fn now_in(tz: Tz) -> DateTime<Tz> {
+    local(crate::saved::now_secs(), tz)
+}
+
+/// [`schedule_options`] at the current time in `tz`.
+pub fn schedule_options_now(tz: Tz) -> Vec<ScheduleOption> {
+    schedule_options(now_in(tz))
+}
+
+/// The dialog's start for `purpose` at the current time in `tz`.
+pub fn custom_default_now(purpose: Purpose, tz: Tz) -> (String, (u32, u32)) {
+    match purpose {
+        Purpose::Schedule => custom_default(now_in(tz)),
+        Purpose::Remind => remind_custom_default(now_in(tz)),
+    }
+}
+
+/// The time a person typed and picked, parsed and checked against the limits of `purpose` at
+/// the current time in `tz`: unix seconds, or what to tell them.
+pub fn check_custom_now(
+    date_text: &str,
+    time: (u32, u32),
+    purpose: Purpose,
+    tz: Tz,
+) -> Result<i64, &'static str> {
+    let now = now_in(tz);
+    let post_at = parse_custom(date_text, time, now)?;
+    validate_custom(post_at, now.timestamp(), purpose)?;
+    Ok(post_at)
+}
+
+impl ScheduleOption {
+    /// The label as (day, time): "Tomorrow at 9:00" is ("Tomorrow", "9:00").
+    pub fn parts(&self) -> (&str, &str) {
+        self.label.split_once(" at ").unwrap_or((&self.label, ""))
+    }
+}
+
 /// When a scheduled message goes, at `now`: "Today at 13:00", "Tomorrow at 9:00", "Monday at
 /// 9:00" (within a week), else "Dec 24th at 9:00".
 pub fn when_label(now: i64, post_at: i64, tz: Tz) -> String {
