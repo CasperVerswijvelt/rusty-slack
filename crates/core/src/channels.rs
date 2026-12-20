@@ -68,6 +68,34 @@ pub struct AddPersonRow {
     pub already_member: bool,
 }
 
+impl AddPersonRow {
+    /// The row the arrow key moves the highlight to from `from`, wrapping and skipping members.
+    /// `None` when no row can be picked.
+    pub fn step(rows: &[AddPersonRow], from: usize, down: bool) -> Option<usize> {
+        let count = rows.len();
+        if count == 0 || rows.iter().all(|r| r.already_member) {
+            return None;
+        }
+        let mut at = from.min(count - 1);
+        loop {
+            at = if down {
+                (at + 1) % count
+            } else {
+                (at + count - 1) % count
+            };
+            if !rows[at].already_member {
+                return Some(at);
+            }
+        }
+    }
+
+    /// The person Enter picks with the highlight at `at`: none for a member or no rows.
+    pub fn pick_at(rows: &[AddPersonRow], at: usize) -> Option<&PersonRow> {
+        let row = rows.get(at.min(rows.len().checked_sub(1)?))?;
+        (!row.already_member).then_some(&row.person)
+    }
+}
+
 /// Why a channel name is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NameError {

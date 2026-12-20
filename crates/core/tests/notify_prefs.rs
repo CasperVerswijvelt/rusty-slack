@@ -79,8 +79,6 @@ fn level_values_parse() {
         assert_eq!(Level::parse(l.as_str()), Some(l));
     }
     assert_eq!(Level::Mentions.pane_label(), "Mentions and direct messages");
-    assert_eq!(Level::Everything.bell_label(), "All new posts");
-    assert_eq!(Level::Mentions.bell_label(), "Just mentions");
 }
 
 #[test]

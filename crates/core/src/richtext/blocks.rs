@@ -42,15 +42,18 @@ impl Doc {
                     Some(Part::Quote(prev)) => join_line(prev, line),
                     _ => parts.push(Part::Quote(line.clone())),
                 },
-                Out::Block(DocBlock::Code(text)) => {
-                    parts.push(Part::Done(RichTextElement::Preformatted {
-                        elements: vec![RichTextInline::Text {
-                            text: text.clone(),
-                            style: TextStyle::default(),
-                        }],
-                        border: 0,
-                    }))
-                }
+                Out::Block(DocBlock::Code {
+                    text,
+                    border,
+                    language,
+                }) => parts.push(Part::Done(RichTextElement::Preformatted {
+                    elements: vec![RichTextInline::Text {
+                        text: text.clone(),
+                        style: TextStyle::default(),
+                    }],
+                    border: u8::from(*border),
+                    language: language.clone(),
+                })),
                 Out::Block(DocBlock::Other(v)) => {
                     parts.push(Part::Done(RichTextElement::Other(v.clone())))
                 }
@@ -121,7 +124,11 @@ impl Doc {
                         _ => out.push(other_block(element)),
                     }
                 }
-                RichTextElement::Preformatted { elements, .. } => {
+                RichTextElement::Preformatted {
+                    elements,
+                    border,
+                    language,
+                } => {
                     let text: Option<String> = elements
                         .iter()
                         .map(|e| match e {
@@ -132,7 +139,14 @@ impl Doc {
                             _ => None,
                         })
                         .collect();
-                    out.push(text.map_or_else(|| other_block(element), DocBlock::Code));
+                    out.push(text.map_or_else(
+                        || other_block(element),
+                        |text| DocBlock::Code {
+                            text,
+                            border: *border != 0,
+                            language: language.clone(),
+                        },
+                    ));
                 }
                 RichTextElement::Other(v) => out.push(DocBlock::Other(v.clone())),
             }

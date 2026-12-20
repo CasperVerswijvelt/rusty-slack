@@ -153,7 +153,7 @@ fn doc_to_blocks_quote_and_code_block() {
             border: true,
             items: vec![vec![t("in quote")]],
         },
-        DocBlock::Code("let a = 1;\nlet b = 2;".into()),
+        DocBlock::code("let a = 1;\nlet b = 2;"),
     ]);
     let expected = rich(json!([
         {"type": "rich_text_quote", "elements": [
@@ -276,7 +276,7 @@ fn doc_from_blocks_round_trips() {
         ]
     );
     assert_eq!(d.blocks[6], DocBlock::Quote(vec![t("q1")]));
-    assert_eq!(d.blocks[8], DocBlock::Code("code()".into()));
+    assert_eq!(d.blocks[8], DocBlock::code("code()"));
     assert_eq!(blocks_json(&d, &CustomEmoji::default()), raw);
     assert_eq!(Doc::from_blocks(&d.to_blocks(&CustomEmoji::default())), d);
 }
@@ -353,7 +353,7 @@ fn doc_to_mrkdwn_escapes_and_tokens() {
         p(vec![]),
         list(true, 0, 0, vec![vec![t("first")], vec![t("second")]]),
         DocBlock::Quote(vec![t("quoted "), st("q", |s| s.bold = true)]),
-        DocBlock::Code("let a = 1 < 2;".into()),
+        DocBlock::code("let a = 1 < 2;"),
     ]);
     assert_eq!(
         d.to_mrkdwn(),
@@ -411,7 +411,7 @@ fn doc_from_mrkdwn_parses_markup_lists_quote_code() {
         list(true, 0, 0, vec![vec![t("one")], vec![t("two")]]),
         DocBlock::Quote(vec![t("q "), st("b", |s| s.bold = true)]),
         DocBlock::Quote(vec![t("plain quote")]),
-        DocBlock::Code("code\nmore".into()),
+        DocBlock::code("code\nmore"),
         p(vec![t("after")]),
     ]);
     assert_eq!(d, expected);
@@ -451,7 +451,7 @@ fn draft_keeps_literal_markers() {
         p(vec![t("• not a list")]),
         p(vec![t("1. not a list")]),
         p(vec![t("```not code```")]),
-        DocBlock::Code("a ``` b \\ c".into()),
+        DocBlock::code("a ``` b \\ c"),
         DocBlock::Quote(vec![t("> nested marker")]),
     ]);
     let draft = d.to_draft();
@@ -522,7 +522,7 @@ fn draft_keeps_mention_and_emoji_tokens() {
         },
         DocBlock::Quote(vec![st("q", |s| s.italic = true)]),
         p(vec![]),
-        DocBlock::Code("x < y".into()),
+        DocBlock::code("x < y"),
     ]);
     let draft = d.to_draft();
     assert!(draft.contains("<@U1>"), "{draft}");
@@ -590,18 +590,31 @@ fn typed_marker_inside_word_does_not_convert() {
 }
 
 #[test]
-fn doc_emptiness_and_plain_len() {
+fn doc_emptiness() {
     assert!(Doc::default().is_empty());
     assert!(doc(vec![p(vec![]), p(vec![t("  ")])]).is_empty());
-    let d = doc(vec![
-        p(vec![
-            t("h\u{e9}"),
-            Inline::User("U1".into()),
-            emoji("wave", None),
-        ]),
-        DocBlock::Code("ab".into()),
-    ]);
-    assert!(!d.is_empty());
-    // "hé" 2, two pills 1 each, a newline between blocks, "ab" 2.
-    assert_eq!(d.plain_len(), 7);
+}
+
+#[test]
+fn preformatted_border_and_language_round_trip() {
+    let blocks = parse_blocks(rich(json!([
+        {"type": "rich_text_preformatted", "border": 1, "language": "rust",
+         "elements": [{"type": "text", "text": "let a = 1;"}]}
+    ])));
+    let d = Doc::from_blocks(&blocks);
+    assert_eq!(
+        d.blocks,
+        [DocBlock::Code {
+            text: "let a = 1;".into(),
+            border: true,
+            language: Some("rust".into()),
+        }]
+    );
+    assert_eq!(
+        blocks_json(&d, &CustomEmoji::default()),
+        json!([{"type": "rich_text", "elements": [
+            {"type": "rich_text_preformatted", "border": 1, "language": "rust",
+             "elements": [{"type": "text", "text": "let a = 1;"}]}
+        ]}])
+    );
 }

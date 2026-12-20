@@ -75,7 +75,7 @@ fn write(blocks: &[DocBlock], mode: Mode) -> String {
                     ));
                 }
             }
-            Out::Block(DocBlock::Code(text)) => {
+            Out::Block(DocBlock::Code { text, .. }) => {
                 let edge = |b: bool| if b { "\n" } else { "" };
                 lines.push(format!(
                     "```{}{}{}```",

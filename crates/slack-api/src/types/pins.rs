@@ -3,8 +3,8 @@
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::Message;
 use super::value::{int_at, next_cursor, str_at};
+use super::{Message, RichTextBlock};
 
 /// One pinned message from `pins.list`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +88,17 @@ pub struct ScheduledMessage {
     /// Unix seconds.
     pub post_at: i64,
     pub text: String,
+    /// The `rich_text` blocks it holds, when the list or the answer has them.
+    pub blocks: Vec<RichTextBlock>,
+}
+
+fn blocks_at(v: &Value) -> Vec<RichTextBlock> {
+    v.get("blocks")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|b| serde_json::from_value(b.clone()).ok())
+        .collect()
 }
 
 impl ScheduledMessage {
@@ -98,6 +109,7 @@ impl ScheduledMessage {
             channel: str_at(v, "channel_id")?,
             post_at: int_at(v, "post_at")?,
             text: str_at(v, "text").unwrap_or_default(),
+            blocks: blocks_at(v),
         })
     }
 
@@ -127,6 +139,7 @@ impl ScheduledMessage {
                 .get("message")
                 .and_then(|m| str_at(m, "text"))
                 .unwrap_or_else(|| text.to_owned()),
+            blocks: body.get("message").map(blocks_at).unwrap_or_default(),
         })
     }
 }

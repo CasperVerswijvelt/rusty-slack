@@ -21,6 +21,8 @@ struct AcKey {
     frequent: Vec<String>,
     /// People lists of channels read by the details.
     members: u64,
+    /// The open channel is the workspace's general channel (known once its facts load).
+    general: bool,
 }
 
 /// The people part, rebuilt only for another user set or member set.
@@ -52,6 +54,11 @@ impl Model {
         } else {
             self.quick_reactions.clone()
         };
+        let in_general = self
+            .selected
+            .as_deref()
+            .and_then(|id| self.details.facts.get(id))
+            .is_some_and(|f| f.general);
         let key = AcKey {
             users: self.users.generation,
             names: self.channel_names.1,
@@ -65,6 +72,7 @@ impl Model {
             skin_tone: self.skin_tone,
             frequent: frequent.clone(),
             members: self.details.members_gen,
+            general: in_general,
         };
         if self.ac_cache.key.as_ref() == Some(&key) {
             return self.ac_cache.data.clone();
@@ -113,11 +121,7 @@ impl Model {
             custom_emoji: self.emoji.clone(),
             frequent_emoji: frequent,
             skin_tone: self.skin_tone,
-            in_general: self.selected.as_deref().is_some_and(|id| {
-                self.convs.iter().any(|c| {
-                    c.id == id && c.kind == ConversationKind::Channel && c.name == "general"
-                })
-            }),
+            in_general,
             members_known: members.is_some(),
         };
         let data = Arc::new(data);

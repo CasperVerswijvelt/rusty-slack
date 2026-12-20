@@ -65,8 +65,14 @@ impl Scheduled {
         self.items.iter().find(|i| i.id == id)
     }
 
-    /// Replaces the list.
-    pub fn set(&mut self, items: Vec<ScheduledMessage>) {
+    /// Replaces the list. An item the list answers without blocks keeps the ones it was
+    /// scheduled with.
+    pub fn set(&mut self, mut items: Vec<ScheduledMessage>) {
+        for item in items.iter_mut().filter(|i| i.blocks.is_empty()) {
+            if let Some(old) = self.items.iter().find(|o| o.id == item.id) {
+                item.blocks = old.blocks.clone();
+            }
+        }
         self.items = items;
         self.sort();
     }

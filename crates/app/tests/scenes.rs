@@ -345,7 +345,7 @@ fn composer_rich(rt: &mut Runtime<State>) {
                 text("quoted: ", plain()),
                 text("thanks all", on(|s| s.bold = true)),
             ]),
-            DocBlock::Code("cargo build --release".into()),
+            DocBlock::code("cargo build --release"),
         ],
     };
     rt.state.set_composer_doc(&doc);

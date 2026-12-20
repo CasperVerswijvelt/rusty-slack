@@ -150,7 +150,7 @@ pub(super) fn plain(doc: &Doc) -> String {
                 .map(|i| inlines_text(i))
                 .collect::<Vec<_>>()
                 .join("\n"),
-            DocBlock::Code(t) => t.clone(),
+            DocBlock::Code { text, .. } => text.clone(),
             DocBlock::Other(_) => String::new(),
         })
         .collect();

@@ -102,28 +102,11 @@ impl State {
         self.command(cmd);
     }
 
-    fn add_people_query_changed(&mut self) {
-        self.add_people_search();
-    }
-
     fn add_people_move(&mut self, down: bool) -> bool {
-        let rows = self.add_people_rows();
-        let count = rows.len();
-        let free: Vec<bool> = rows.iter().map(|r| !r.already_member).collect();
-        if let (Some(a), true) = (&mut self.add_people, free.contains(&true)) {
-            // Members are skipped.
-            let mut at = a.selected.min(count - 1);
-            loop {
-                at = if down {
-                    (at + 1) % count
-                } else {
-                    (at + count - 1) % count
-                };
-                if free[at] {
-                    break;
-                }
-            }
-            a.selected = at;
+        let at = self.add_people.as_ref().map_or(0, |a| a.selected);
+        let next = AddPersonRow::step(self.add_people_rows(), at, down);
+        if let (Some(a), Some(next)) = (&mut self.add_people, next) {
+            a.selected = next;
         }
         true
     }
@@ -154,12 +137,8 @@ impl State {
 
     /// Enter: picks the highlighted person, else (an empty field) adds the pills.
     fn add_people_enter(&mut self) {
-        let rows = self.add_people_rows();
         let at = self.add_people.as_ref().map_or(0, |a| a.selected);
-        let pick = rows
-            .get(at.min(rows.len().saturating_sub(1)))
-            .filter(|r| !r.already_member)
-            .map(|r| r.person.clone());
+        let pick = AddPersonRow::pick_at(self.add_people_rows(), at).cloned();
         match pick {
             Some(p) => self.add_people_pick(&p),
             None if self
@@ -225,7 +204,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.add_people.as_mut().map(|a| &mut a.query)
         }))
-        .on_input_change(|s: &mut State, _: &mut Tx| s.add_people_query_changed())
+        .on_input_change(|s: &mut State, _: &mut Tx| s.add_people_search())
         .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
             if ev.mods != Mods::NONE {
                 return false;

@@ -382,6 +382,7 @@ impl SlackSource for Fake {
             channel: channel.into(),
             post_at,
             text: String::new(),
+            blocks: Vec::new(),
         };
         self.s.scheduled.lock().unwrap().push(item.clone());
         Ok(item)
@@ -536,6 +537,7 @@ impl SlackSource for Fake {
             channel: channel.into(),
             post_at,
             text: text.into(),
+            blocks: Vec::new(),
         };
         self.s.scheduled.lock().unwrap().push(item.clone());
         Ok(item)

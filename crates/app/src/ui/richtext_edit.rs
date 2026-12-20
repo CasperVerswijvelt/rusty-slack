@@ -65,7 +65,7 @@ pub(super) fn edit_from_doc(doc: &Doc, names: &PillNames) -> TextEdit {
                     b.inlines(kind, item);
                 }
             }
-            DocBlock::Code(code) => {
+            DocBlock::Code { text: code, .. } => {
                 for line in code.split('\n') {
                     b.line(Block::Code);
                     b.push(line, Vec::new());
@@ -190,11 +190,11 @@ pub(super) fn doc_from_edit(edit: &TextEdit) -> Doc {
             Block::Code => {
                 let line = &edit.text[p.range];
                 match blocks.last_mut() {
-                    Some(DocBlock::Code(code)) if was_code => {
+                    Some(DocBlock::Code { text: code, .. }) if was_code => {
                         code.push('\n');
                         code.push_str(line);
                     }
-                    _ => blocks.push(DocBlock::Code(line.to_string())),
+                    _ => blocks.push(DocBlock::code(line)),
                 }
             }
             Block::Bullet(level) | Block::Numbered(level) => {
@@ -391,7 +391,7 @@ mod tests {
                     items: vec![vec![text("two", Style::default())]],
                 },
                 DocBlock::Quote(vec![text("q", Style::default())]),
-                DocBlock::Code("fn a() {\n  1\n}".into()),
+                DocBlock::code("fn a() {\n  1\n}"),
                 DocBlock::Other(json!({"type": "rich_text_unknown"})),
             ],
         };

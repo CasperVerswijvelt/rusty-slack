@@ -268,6 +268,7 @@ fn scheduled(id: &str, channel: &str, in_secs: i64, text: &str) -> ScheduledMess
         channel: channel.into(),
         post_at: unix_now() + in_secs,
         text: text.into(),
+        blocks: Vec::new(),
     }
 }
 
@@ -411,31 +412,37 @@ async fn reschedule_schedules_before_deleting() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn send_now_restores_text_on_failure() {
+async fn send_now_posts_before_deleting() {
     let s = Shared::plain();
     *s.scheduled.lock().unwrap() = vec![scheduled("Qa", "C1", 7200, "fish &amp; chips <@U1>")];
     let r = start(s).await;
     r.until(|v| v.scheduled_count == 1).await;
-    // The post fails (the fake's default): deleted, and the text is back as typed.
+    // The post fails (the fake's default): nothing is deleted, the schedule stays.
     r.send(Command::SendScheduledNow {
         channel: "C1".into(),
         id: "Qa".into(),
     });
-    let v = r.until(|v| v.composer_restore.is_some()).await;
-    let restore = v.composer_restore.clone().unwrap();
-    assert_eq!(
-        (restore.key.as_str(), restore.text.as_str(), restore.seq),
-        ("C1", "fish & chips <@U1>", 1)
-    );
-    assert_eq!(writes(&r), ["delete Qa"]);
-    assert_eq!(r.s.posts.lock().unwrap().len(), 1);
+    let v = r.until(|v| v.toast.is_some()).await;
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "Could not send the message. Its text is back in the composer."
+        "Could not send the message now."
     );
+    assert!(writes(&r).is_empty());
+    assert_eq!(r.s.posts.lock().unwrap().len(), 1);
+    assert_eq!(v.scheduled_count, 1);
+    assert_eq!(v.composer_restore, None);
+    // A good post sends the scheduled text, then deletes.
+    r.s.post_ok.store(true, Ordering::SeqCst);
+    r.send(Command::SendScheduledNow {
+        channel: "C1".into(),
+        id: "Qa".into(),
+    });
+    r.until(|v| v.toast.as_ref().is_some_and(|t| t.text == "Message sent"))
+        .await;
+    assert_eq!(writes(&r), ["delete Qa"]);
     let v = r.until(|v| v.scheduled_count == 0).await;
     assert_eq!(v.scheduled_count, 0);
-    // A refused delete posts nothing and restores nothing.
+    // A refused delete after the post says so and keeps the item.
     let s = Shared::plain();
     *s.scheduled.lock().unwrap() = vec![scheduled("Qa", "C1", 7200, "hi")];
     s.sched_delete_fail.store(true, Ordering::SeqCst);
@@ -447,24 +454,9 @@ async fn send_now_restores_text_on_failure() {
         id: "Qa".into(),
     });
     let v = r.until(|v| v.toast.is_some()).await;
-    assert_eq!(
-        v.toast.as_ref().unwrap().text,
-        "Could not send the message now."
-    );
-    assert!(r.s.posts.lock().unwrap().is_empty());
-    assert_eq!(v.composer_restore, None);
-    // A good post sends the scheduled text.
-    r.s.sched_delete_fail.store(false, Ordering::SeqCst);
-    r.send(Command::SendScheduledNow {
-        channel: "C1".into(),
-        id: "Qa".into(),
-    });
-    r.until(|v| v.toast.as_ref().is_some_and(|t| t.text == "Message sent"))
-        .await;
-    assert_eq!(
-        *r.s.posts.lock().unwrap(),
-        [("C1".to_string(), "hi".to_string())]
-    );
+    assert!(v.toast.as_ref().unwrap().text.starts_with("Sent, but"));
+    assert_eq!(r.s.posts.lock().unwrap().len(), 1);
+    assert_eq!(v.scheduled_count, 1);
 }
 
 #[tokio::test(start_paused = true)]

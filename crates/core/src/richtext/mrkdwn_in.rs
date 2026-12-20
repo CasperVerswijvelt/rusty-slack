@@ -97,7 +97,7 @@ fn parse_doc(chars: &[Ch], mode: Mode) -> Doc {
         if is(body.last(), '\n') {
             body = &body[..body.len() - 1];
         }
-        blocks.push(DocBlock::Code(text_of(body, mode)));
+        blocks.push(DocBlock::code(text_of(body, mode)));
         start = close + 3;
         after_fence = true;
     }

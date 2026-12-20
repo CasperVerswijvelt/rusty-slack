@@ -21,16 +21,26 @@ fn until_next_minute(now: i64) -> Duration {
 }
 
 /// At every full minute, while a side list or a profile shows, or when Do Not Disturb starts
-/// or ends: publishes again, so due and time labels and the DND badge move on (the list's
+/// or ends, or a temporary mute ends: publishes again, so due and time labels and the DND badge move on (the list's
 /// build key holds the minute). Runs until the core is dropped.
 pub(super) async fn minute_ticks<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+    let mut last = now_secs();
     loop {
         tokio::time::sleep(until_next_minute(now_secs())).await;
+        let now = now_secs();
         let shown = {
             let m = ctx.model.lock().unwrap();
-            let dnd = crate::notify_prefs::dnd_active(&m, now_secs(), ctx.tz());
-            m.views.side.is_some() || m.profile.is_some() || dnd != m.dnd_badge_shown
+            let dnd = crate::notify_prefs::dnd_active(&m, now, ctx.tz());
+            // A temporary mute that ended since the last tick changes the bell.
+            let unmuted = m
+                .notify
+                .channels
+                .values()
+                .filter_map(|c| c.temp_mute_until)
+                .any(|t| t > last && t <= now);
+            m.views.side.is_some() || m.profile.is_some() || dnd != m.dnd_badge_shown || unmuted
         };
+        last = now;
         if shown {
             ctx.publish();
         }

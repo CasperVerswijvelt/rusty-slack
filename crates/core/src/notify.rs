@@ -101,7 +101,13 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
         && msg.subtype.as_deref() != Some("thread_broadcast");
     let named =
         || mentions_you(&msg.text, ctx) || !keyword_ranges(&text, &ctx.prefs.keywords).is_empty();
-    let wanted = match ctx.prefs.level(&msg.channel, kind) {
+    let own = ctx.prefs.channels.get(&msg.channel).and_then(|c| c.desktop);
+    let level = match ctx.prefs.level(&msg.channel, kind) {
+        // Slack reads a conversation's own `nothing` as mentions; only the global one is silent.
+        Level::Nothing if own.is_some() => Level::Mentions,
+        l => l,
+    };
+    let wanted = match level {
         Level::Nothing => false,
         Level::Everything => kind != ConversationKind::Channel || !reply || named(),
         Level::Mentions => kind == ConversationKind::Im || named(),
@@ -225,13 +231,22 @@ mod tests {
         focused: bool,
         open: Option<&str>,
     ) -> Option<Notification> {
+        run_with(conv, msg, focused, open, &NotifyPrefs::default())
+    }
+
+    fn run_with(
+        conv: &ConversationRecord,
+        msg: &MessageRecord,
+        focused: bool,
+        open: Option<&str>,
+        prefs: &NotifyPrefs,
+    ) -> Option<Notification> {
         let mut users = Users::default();
         users.insert("U1".into(), user("U1", "Ann"));
         users.insert("U2".into(), user("U2", "Bob"));
         let emoji = CustomEmoji::default();
         let convs = [conv.clone()];
         let names = Names::new(&users, &convs, &emoji, None);
-        let prefs = NotifyPrefs::default();
         should_notify(
             msg,
             &NotifyCtx {
@@ -242,7 +257,7 @@ mod tests {
                 conv,
                 muted: false,
                 names: &names,
-                prefs: &prefs,
+                prefs,
                 groups: &[],
                 now: 0,
                 dnd: false,
@@ -285,6 +300,25 @@ mod tests {
             let n = run(&c, &msg("C1", "U1", t), true, None).unwrap();
             assert_eq!(n.title, "#general", "{t}");
         }
+    }
+
+    #[test]
+    fn channel_nothing_level_notifies_mentions() {
+        let c = conv("C1", "general", ConversationKind::Channel);
+        let mut prefs = NotifyPrefs::default();
+        prefs.channels.insert(
+            "C1".into(),
+            crate::notify_prefs::ChannelPrefs {
+                desktop: Some(Level::Nothing),
+                ..Default::default()
+            },
+        );
+        assert!(run_with(&c, &msg("C1", "U1", "plain"), true, None, &prefs).is_none());
+        assert!(run_with(&c, &msg("C1", "U1", "hey <@U0>"), true, None, &prefs).is_some());
+        // The global Nothing stays silent.
+        let mut global = NotifyPrefs::default();
+        global.global = Level::Nothing;
+        assert!(run_with(&c, &msg("C1", "U1", "hey <@U0>"), true, None, &global).is_none());
     }
 
     #[test]

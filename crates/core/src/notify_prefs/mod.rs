@@ -160,10 +160,18 @@ impl NotifyPrefs {
         true
     }
 
-    /// Sets the keywords as a write of `global_keywords` does.
-    pub(crate) fn set_keywords(&mut self, keywords: Vec<String>) {
-        self.global_keywords = Some(keywords.clone());
-        self.keywords = keywords;
+    /// Sets `global_keywords` as a write of it does (`None`: back to `highlight_words`) and
+    /// returns the previous value.
+    pub(crate) fn replace_keywords(
+        &mut self,
+        keywords: Option<Vec<String>>,
+    ) -> Option<Vec<String>> {
+        let old = std::mem::replace(&mut self.global_keywords, keywords);
+        self.keywords = self
+            .global_keywords
+            .clone()
+            .unwrap_or_else(|| self.highlight_words.clone());
+        old
     }
 
     /// The level of a conversation: its own, else the group DM level for a group DM, else the

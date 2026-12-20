@@ -58,6 +58,9 @@ pub enum RichTextElement {
         elements: Vec<RichTextInline>,
         #[serde(default)]
         border: u8,
+        /// The syntax name of the code, when Slack sends one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        language: Option<String>,
     },
     /// Anything else (`rich_text_header`, a future type, an unreadable shape), as sent.
     #[serde(untagged)]

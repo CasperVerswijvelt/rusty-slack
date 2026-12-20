@@ -79,7 +79,7 @@ fn apply_markdown_keeps_marks_and_mentions() {
             ]),
             DocBlock::Paragraph(vec![text("1. one", Style::default())]),
             DocBlock::Paragraph(vec![text("2. two", Style::default())]),
-            DocBlock::Code("*not*".into()),
+            DocBlock::code("*not*"),
         ],
     };
     let out = doc.apply_markdown();
@@ -105,5 +105,66 @@ fn apply_markdown_keeps_marks_and_mentions() {
         "neighbouring plain lines read as one text: {:?}",
         out.blocks
     );
-    assert_eq!(out.blocks[2], DocBlock::Code("*not*".into()));
+    assert_eq!(out.blocks[2], DocBlock::code("*not*"));
+}
+
+#[test]
+fn typed_entities_stay_as_typed_in_apply_markdown() {
+    let d = Doc {
+        blocks: vec![DocBlock::Paragraph(vec![text(
+            "a &lt; b &amp; *c*",
+            Style::default(),
+        )])],
+    };
+    assert_eq!(
+        d.apply_markdown().blocks,
+        [DocBlock::Paragraph(vec![
+            text("a &lt; b &amp; ", Style::default()),
+            text("c", bold()),
+        ])]
+    );
+}
+
+#[test]
+fn link_schemes_allow_list() {
+    use slack_core::{Span, parse_mrkdwn};
+    for bad in ["javascript://x", "file:///etc/passwd", "vnc://host"] {
+        assert_eq!(link_url(bad), None, "{bad}");
+        assert_eq!(pasted_url(bad), None, "{bad}");
+    }
+    for ok in [
+        "http://a.io",
+        "https://a.io/x",
+        "mailto:a@b.io",
+        "tel:+3212345",
+    ] {
+        assert_eq!(link_url(ok).as_deref(), Some(ok), "{ok}");
+        assert_eq!(pasted_url(ok).as_deref(), Some(ok), "{ok}");
+    }
+    struct None_;
+    impl slack_core::NameLookup for None_ {
+        fn user(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn channel(&self, _: &str) -> Option<String> {
+            None
+        }
+    }
+    let spans = parse_mrkdwn("<javascript://x|click> <https://a.io|ok>", &None_);
+    let links: Vec<_> = spans
+        .iter()
+        .filter_map(|s| match s {
+            Span::Link { url, .. } => Some(url.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(links, ["https://a.io"]);
+    let plain: String = spans
+        .iter()
+        .filter_map(|s| match s {
+            Span::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(plain.contains("click"), "{plain:?}");
 }

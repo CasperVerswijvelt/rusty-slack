@@ -14,6 +14,7 @@ mod mrkdwn_in;
 mod mrkdwn_out;
 mod pill_names;
 
+pub(crate) use editing::link_scheme_allowed;
 pub use editing::{link_url, pasted_url};
 pub use markdown_typing::{MarkdownConversion, markdown_trigger};
 pub use pill_names::PillNames;
@@ -40,7 +41,12 @@ pub enum DocBlock {
         items: Vec<Vec<Inline>>,
     },
     Quote(Vec<Inline>),
-    Code(String),
+    /// A code block. `border`: inside a quote. `language`: the syntax name Slack sent.
+    Code {
+        text: String,
+        border: bool,
+        language: Option<String>,
+    },
     /// A block element this client does not edit, kept as Slack sent it.
     Other(Value),
 }
@@ -120,26 +126,6 @@ impl Doc {
         self.blocks.iter().all(DocBlock::is_blank)
     }
 
-    /// Length in chars of the text as the field shows it: a mention, emoji or unknown
-    /// element counts as one (a pill), a link as its label, and blocks and list items are
-    /// one line break apart.
-    pub fn plain_len(&self) -> usize {
-        let lines = |n: usize| n.saturating_sub(1);
-        let blocks: usize = self
-            .blocks
-            .iter()
-            .map(|b| match b {
-                DocBlock::Paragraph(i) | DocBlock::Quote(i) => inlines_len(i),
-                DocBlock::List { items, .. } => {
-                    items.iter().map(|i| inlines_len(i)).sum::<usize>() + lines(items.len())
-                }
-                DocBlock::Code(text) => text.chars().count(),
-                DocBlock::Other(_) => 1,
-            })
-            .sum();
-        blocks + lines(self.blocks.len())
-    }
-
     /// Leading and trailing blank paragraphs left out, for sending.
     fn trimmed(&self) -> &[DocBlock] {
         let blank = |b: &DocBlock| matches!(b, DocBlock::Paragraph(i) if inlines_blank(i));
@@ -158,11 +144,20 @@ impl Doc {
 }
 
 impl DocBlock {
+    /// A plain code block.
+    pub fn code(text: impl Into<String>) -> Self {
+        Self::Code {
+            text: text.into(),
+            border: false,
+            language: None,
+        }
+    }
+
     fn is_blank(&self) -> bool {
         match self {
             Self::Paragraph(i) | Self::Quote(i) => inlines_blank(i),
             Self::List { items, .. } => items.iter().all(|i| inlines_blank(i)),
-            Self::Code(text) => text.trim().is_empty(),
+            Self::Code { text, .. } => text.trim().is_empty(),
             Self::Other(_) => false,
         }
     }
@@ -172,17 +167,6 @@ fn inlines_blank(inlines: &[Inline]) -> bool {
     inlines
         .iter()
         .all(|i| matches!(i, Inline::Text { text, .. } if text.trim().is_empty()))
-}
-
-fn inlines_len(inlines: &[Inline]) -> usize {
-    inlines
-        .iter()
-        .map(|i| match i {
-            Inline::Text { text, .. } => text.chars().count(),
-            Inline::Link { url, text, .. } => text.as_deref().unwrap_or(url).chars().count(),
-            _ => 1,
-        })
-        .sum()
 }
 
 /// `inlines` with empty texts dropped and neighbouring texts of one style joined.

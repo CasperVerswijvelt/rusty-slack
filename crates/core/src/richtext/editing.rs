@@ -3,6 +3,18 @@
 
 use super::{Doc, DocBlock, Inline, Style, normalize};
 
+/// The only schemes a link may have: others (`javascript:`, `file:`, app schemes) are text.
+const LINK_SCHEMES: [&str; 4] = ["http", "https", "mailto", "tel"];
+
+/// Whether `url` starts with an allowed scheme (any case).
+pub(crate) fn link_scheme_allowed(url: &str) -> bool {
+    url.split_once(':').is_some_and(|(scheme, _)| {
+        LINK_SCHEMES
+            .iter()
+            .any(|allowed| scheme.eq_ignore_ascii_case(allowed))
+    })
+}
+
 /// The address a link dialog saves for what was typed in its Link field: trimmed, a scheme
 /// added when there is none. `None` for blank text, text with whitespace and a host that is
 /// no name (no dot and not `localhost`).
@@ -14,12 +26,8 @@ pub fn link_url(input: &str) -> Option<String> {
     if let Some(rest) = s.strip_prefix("mailto:").or_else(|| s.strip_prefix("tel:")) {
         return (!rest.is_empty()).then(|| s.to_string());
     }
-    if let Some((scheme, rest)) = s.split_once("://") {
-        let scheme_ok = !scheme.is_empty()
-            && scheme
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c));
-        return (scheme_ok && !rest.is_empty()).then(|| s.to_string());
+    if let Some((_, rest)) = s.split_once("://") {
+        return (link_scheme_allowed(s) && !rest.is_empty()).then(|| s.to_string());
     }
     let host = s.split(['/', '?', '#']).next().unwrap_or_default();
     let host = host.rsplit('@').next().unwrap_or_default();
@@ -29,12 +37,12 @@ pub fn link_url(input: &str) -> Option<String> {
     ok.then(|| format!("https://{s}"))
 }
 
-/// The link a paste over a selection makes: the whole clipboard text is one `http`, `https` or
-/// `mailto` address. `None` for anything else, which pastes as text.
+/// The link a paste over a selection makes: the whole clipboard text is one `http`, `https`,
+/// `mailto` or `tel` address. `None` for anything else, which pastes as text.
 pub fn pasted_url(text: &str) -> Option<String> {
     let s = text.trim();
     let lower = s.to_ascii_lowercase();
-    let known = ["http://", "https://", "mailto:"]
+    let known = ["http://", "https://", "mailto:", "tel:"]
         .iter()
         .any(|p| lower.starts_with(p));
     (known && !s.chars().any(char::is_whitespace))
@@ -53,7 +61,7 @@ impl Doc {
         let mut plain: Vec<String> = Vec::new();
         let flush = |plain: &mut Vec<String>, out: &mut Vec<DocBlock>| {
             if !plain.is_empty() {
-                out.extend(Doc::from_mrkdwn(&plain.join("\n")).blocks);
+                out.extend(typed_mrkdwn(&plain.join("\n")).blocks);
                 plain.clear();
             }
         };
@@ -70,7 +78,7 @@ impl Doc {
             flush(&mut plain, &mut out);
             let converted = inlines.iter().flat_map(|i| match i {
                 Inline::Text { text, style } if *style == Style::default() => {
-                    match Doc::from_mrkdwn(text).blocks.as_slice() {
+                    match typed_mrkdwn(text).blocks.as_slice() {
                         [DocBlock::Paragraph(p)] => p.clone(),
                         _ => vec![i.clone()],
                     }
@@ -82,6 +90,11 @@ impl Doc {
         flush(&mut plain, &mut out);
         Doc { blocks: out }
     }
+}
+
+/// Typed text read as mrkdwn: its `&` is no entity, so `&lt;` stays as typed.
+fn typed_mrkdwn(text: &str) -> Doc {
+    Doc::from_mrkdwn(&text.replace('&', "&amp;"))
 }
 
 /// The text of a paragraph of unstyled text only.

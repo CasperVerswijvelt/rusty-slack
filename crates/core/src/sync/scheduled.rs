@@ -4,7 +4,7 @@
 
 use super::serve::{Ctx, SyncError, user_message};
 use super::{Command, views};
-use crate::compose::{Outgoing, edit_text};
+use crate::compose::{Outgoing, new_client_msg_id};
 use crate::drafts::{self, composer_key};
 use crate::saved::now_secs;
 use crate::schedule::{Purpose, sentence, validate_custom, when_label};
@@ -186,11 +186,18 @@ async fn schedule<S: SlackSource + 'static>(
     };
     let item = match r {
         // Slack may answer blocks without its text: the list shows the mrkdwn until reloaded.
-        Ok(item) if item.text.is_empty() => ScheduledMessage {
-            text: encoded,
-            ..item
-        },
-        Ok(item) => item,
+        Ok(mut item) => {
+            if item.text.is_empty() {
+                item.text = encoded;
+            }
+            if item.blocks.is_empty()
+                && let Some(doc) = out.doc()
+            {
+                let emoji = ctx.model.lock().unwrap().emoji.clone();
+                item.blocks = doc.to_blocks(&emoji);
+            }
+            item
+        }
         Err(e) => {
             let why = refusal(&e);
             return ctx.write_failed(e, Some(why));
@@ -264,40 +271,45 @@ async fn send_now<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, i
     let Some((item, thread)) = find(&ctx, &id) else {
         return;
     };
-    // Deleted first: a failure here sends nothing and loses nothing.
-    if let Err(e) = ctx.source.chat_delete_scheduled(&channel, &id).await {
+    // Posted first: a failure sends nothing and the schedule stays.
+    let r = if item.blocks.is_empty() {
+        ctx.source
+            .post_message(&channel, &item.text, thread.as_deref(), false)
+            .await
+            .map(|_| ())
+    } else {
+        ctx.source
+            .post_blocks(
+                &channel,
+                &item.blocks,
+                &new_client_msg_id(),
+                thread.as_deref(),
+                false,
+            )
+            .await
+            .map(|_| ())
+    };
+    if let Err(e) = r {
         return ctx.write_failed(e, Some("Could not send the message now."));
     }
-    {
-        let mut m = ctx.model.lock().unwrap();
-        m.scheduled.remove(&id);
-        m.views.touch();
+    let open = ctx.model.lock().unwrap().selected.as_deref() == Some(channel.as_str());
+    if open {
+        super::history::fetch_history(&ctx, channel.clone()).await;
     }
-    forget(&ctx, &id);
-    let r = ctx
-        .source
-        .post_message(&channel, &item.text, thread.as_deref(), false)
-        .await;
-    match r {
-        Ok(_) => {
-            let open = ctx.model.lock().unwrap().selected.as_deref() == Some(channel.as_str());
-            if open {
-                super::history::fetch_history(&ctx, channel).await;
+    match ctx.source.chat_delete_scheduled(&channel, &id).await {
+        Ok(()) => {
+            {
+                let mut m = ctx.model.lock().unwrap();
+                m.scheduled.remove(&id);
+                m.views.touch();
             }
+            forget(&ctx, &id);
             ctx.toast("Message sent", None);
         }
-        Err(e) => {
-            let key = composer_key(&channel, thread.as_deref());
-            ctx.model
-                .lock()
-                .unwrap()
-                .uploads
-                .restore(&key, Outgoing::Text(edit_text(&item.text)));
-            ctx.write_failed(
-                e,
-                Some("Could not send the message. Its text is back in the composer."),
-            );
-        }
+        Err(e) => ctx.write_failed(
+            e,
+            Some("Sent, but the scheduled message is still there. Delete it to avoid a repeat."),
+        ),
     }
     begin(&ctx, true);
 }
@@ -315,12 +327,25 @@ async fn reschedule<S: SlackSource + 'static>(
         return ctx.toast(why, None);
     }
     // The new one first: the old one goes only once it exists.
-    let r = ctx
-        .source
-        .chat_schedule_message(&channel, post_at, &old.text, thread.as_deref())
-        .await;
+    let r = if old.blocks.is_empty() {
+        ctx.source
+            .chat_schedule_message(&channel, post_at, &old.text, thread.as_deref())
+            .await
+    } else {
+        ctx.source
+            .schedule_blocks(&channel, post_at, &old.blocks, thread.as_deref())
+            .await
+    };
     let new = match r {
-        Ok(new) => new,
+        Ok(mut new) => {
+            if new.text.is_empty() {
+                new.text = old.text.clone();
+            }
+            if new.blocks.is_empty() {
+                new.blocks = old.blocks.clone();
+            }
+            new
+        }
         Err(e) => {
             let why = refusal(&e);
             return ctx.write_failed(e, Some(why));

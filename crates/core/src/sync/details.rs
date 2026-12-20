@@ -618,7 +618,15 @@ pub(crate) fn on_member<S: SlackSource + 'static>(
 ) -> bool {
     let (changed, unknown) = {
         let mut m = ctx.model.lock().unwrap();
-        let changed = m.details.member_event(channel, &user, joined);
+        let mut changed = m.details.member_event(channel, &user, joined);
+        // Leaving yourself ends the actions only a member has (Leave, Edit topic, Add people).
+        if !joined
+            && m.self_id.as_deref() == Some(user.as_str())
+            && let Some(f) = m.details.facts.get_mut(channel)
+            && std::mem::replace(&mut f.member, false)
+        {
+            changed = true;
+        }
         (changed, joined && !m.users.contains_key(&user))
     };
     if changed && unknown {

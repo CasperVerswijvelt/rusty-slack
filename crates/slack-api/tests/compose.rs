@@ -102,6 +102,7 @@ fn rich_text_serialises_styles_only_when_set() {
             RichTextElement::Preformatted {
                 elements: vec![text("x = 1")],
                 border: 0,
+                language: None,
             },
         ],
     };
@@ -293,6 +294,7 @@ fn message_keeps_rich_text_blocks() {
         RichTextElement::Preformatted {
             elements: vec![text("code()")],
             border: 0,
+            language: None,
         }
     );
     // A message without blocks has no rich text.

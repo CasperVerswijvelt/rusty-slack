@@ -84,7 +84,7 @@ fn put(m: &mut crate::model::Model, channel: &str, names: &[String]) {
     m.mute_gen += 1;
 }
 
-fn persist<S>(ctx: &Ctx<S>) {
+pub(super) fn persist<S>(ctx: &Ctx<S>) {
     let all = ctx.model.lock().unwrap().muted_ids();
     // A cache that cannot be written only loses the mute across a restart.
     let _ = ctx.store.lock().unwrap().replace_muted(&all);

@@ -40,6 +40,7 @@ impl DemoScheduled {
                     channel: channel?.into(),
                     post_at,
                     text: text.into(),
+                    blocks: Vec::new(),
                 })
             })
             .collect();
@@ -57,6 +58,7 @@ impl DemoScheduled {
             channel: channel.into(),
             post_at,
             text: text.into(),
+            blocks: Vec::new(),
         };
         self.items.lock().unwrap().push(item.clone());
         item

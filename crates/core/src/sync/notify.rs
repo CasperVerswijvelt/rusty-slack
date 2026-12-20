@@ -18,7 +18,8 @@ enum Change {
     Channel(String, Option<Level>),
     TempMute(String, Option<i64>),
     Global(Level),
-    Keywords(Vec<String>),
+    /// `global_keywords`; `None` follows `highlight_words`.
+    Keywords(Option<Vec<String>>),
     MuteSounds(bool),
 }
 
@@ -34,11 +35,7 @@ impl Change {
                 Change::TempMute(id, std::mem::replace(&mut c.temp_mute_until, until))
             }
             Change::Global(level) => Change::Global(std::mem::replace(&mut p.global, level)),
-            Change::Keywords(k) => {
-                let old = p.keywords.clone();
-                p.set_keywords(k);
-                Change::Keywords(old)
-            }
+            Change::Keywords(k) => Change::Keywords(p.replace_keywords(k)),
             Change::MuteSounds(m) => Change::MuteSounds(std::mem::replace(&mut p.mute_sounds, m)),
         }
     }
@@ -118,7 +115,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             let keywords = parse_keywords(&text);
             let csv = keywords.join(",");
             (
-                Change::Keywords(keywords),
+                Change::Keywords(Some(keywords)),
                 Wire::Notification("global_keywords", csv, NotifyTarget::Global, false),
             )
         }
@@ -167,9 +164,7 @@ fn write<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, change: Change, wire: Wire
 pub(super) fn take<S>(ctx: &Ctx<S>, prefs: &Map<String, Value>) -> bool {
     let (changed, muted) = ctx.model.lock().unwrap().take_notify_prefs(prefs);
     if muted {
-        let all = ctx.model.lock().unwrap().muted_ids();
-        // A cache that cannot be written only loses the mute across a restart.
-        let _ = ctx.store.lock().unwrap().replace_muted(&all);
+        super::mute::persist(ctx);
     }
     changed || muted
 }

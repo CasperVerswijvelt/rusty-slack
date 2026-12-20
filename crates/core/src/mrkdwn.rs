@@ -375,6 +375,13 @@ fn token(inner: &str, names: &impl NameLookup) -> Option<Span> {
     if head.contains(':') && !head.contains(char::is_whitespace) {
         let url = unescape(head);
         let text = label.map(unescape).unwrap_or_else(|| url.clone());
+        // A scheme off the allow list (`javascript:`, `file:`, app schemes) is only text.
+        if !crate::richtext::link_scheme_allowed(&url) {
+            return Some(Span::Text {
+                text,
+                style: TextStyle::default(),
+            });
+        }
         return Some(Span::Link { url, text });
     }
     None

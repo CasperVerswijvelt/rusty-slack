@@ -337,6 +337,50 @@ async fn schedule_doc_sends_blocks() {
     assert_eq!(r.until(|v| v.scheduled_count == 1).await.scheduled_count, 1);
 }
 
+#[tokio::test(start_paused = true)]
+async fn send_now_keeps_blocks_and_deletes_after_post() {
+    let s = Shared::plain();
+    s.post_ok.store(false, Ordering::SeqCst);
+    let r = start(s).await;
+    r.open("C1").await;
+    r.send(Command::ScheduleDoc {
+        conversation: "C1".into(),
+        thread: Some(T2.into()),
+        doc: hello(),
+        post_at: tomorrow_nine(),
+    });
+    r.until(|v| v.scheduled_count == 1).await;
+    let delete = || {
+        let log = r.s.sched_log.lock().unwrap();
+        log.iter().filter(|l| l.starts_with("delete ")).count()
+    };
+    // A refused post deletes nothing.
+    r.send(Command::SendScheduledNow {
+        channel: "C1".into(),
+        id: "Qblocks1".into(),
+    });
+    r.until(|v| {
+        v.toast
+            .as_ref()
+            .is_some_and(|t| t.text.starts_with("Could not"))
+    })
+    .await;
+    assert_eq!(delete(), 0);
+    r.s.post_ok.store(true, Ordering::SeqCst);
+    r.send(Command::SendScheduledNow {
+        channel: "C1".into(),
+        id: "Qblocks1".into(),
+    });
+    r.until(|v| v.toast.as_ref().is_some_and(|t| t.text == "Message sent"))
+        .await;
+    let posts = r.s.block_posts.lock().unwrap();
+    assert_eq!(posts.len(), 2);
+    assert_eq!(posts[1].blocks, blocks_of(&hello()));
+    assert_eq!(posts[1].thread_ts.as_deref(), Some(T2));
+    assert_eq!(delete(), 1);
+    assert!(r.s.posts.lock().unwrap().is_empty());
+}
+
 /// The text schedule calls.
 fn writes_text(r: &Run) -> Vec<String> {
     let log = r.s.sched_log.lock().unwrap();

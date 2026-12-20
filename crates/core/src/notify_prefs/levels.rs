@@ -41,15 +41,6 @@ impl Level {
             Level::Nothing => "Nothing",
         }
     }
-
-    /// The row in the channel bell menu.
-    pub fn bell_label(self) -> &'static str {
-        match self {
-            Level::Everything => "All new posts",
-            Level::Mentions => "Just mentions",
-            Level::Nothing => "Nothing",
-        }
-    }
 }
 
 /// A pref's level: a string value, else `None`.
