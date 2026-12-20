@@ -170,3 +170,53 @@ fn status_emoji_shows_after_author_name() {
     assert!((emoji[0] - (name[0] + name[2]) - 8.0).abs() < 1.5, "gap");
     assert!((emoji[3] - 16.0).abs() < 1.5, "size");
 }
+
+#[test]
+fn profile_popover_stays_inside_window() {
+    // A short window, so the opener sits low and the card cannot hang below it.
+    const H: f32 = 640.0;
+    let mut rt = Runtime::new(
+        support::demo_state(),
+        rusty_slack::ui::view,
+        (1200.0, H),
+        rune::Env::new(true, 1.0),
+    );
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
+    rt.click(ANNOUNCEMENTS);
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some(ANNOUNCEMENTS)
+    });
+    settle(&mut rt);
+    // Barbara's lowest drawn header: the opener sits low in the short window.
+    let ts = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .filter(|m| m.show_header && m.author_id.as_deref() == Some(BARBARA))
+        .filter(|m| {
+            info(&rt, &format!("author-{}", m.ts)).is_some_and(|i| i.rect[1] + i.rect[3] < H)
+        })
+        .max_by(|a, b| {
+            let y = |m: &slack_core::MessageRow| {
+                info(&rt, &format!("author-{}", m.ts)).unwrap().rect[1]
+            };
+            y(a).total_cmp(&y(b))
+        })
+        .expect("a drawn message of Barbara's")
+        .ts
+        .clone();
+    rt.click(&format!("author-{ts}"));
+    wait(&mut rt, "the profile", |s| s.view_state().profile.is_some());
+    let [x, y, w, h] = info(&rt, "profile-popover").expect("the card").rect;
+    assert!(x >= 8.0 && y >= 8.0, "inside at top left: {x} {y}");
+    assert!(x + w <= 1200.0 - 8.0, "right edge {}", x + w);
+    // Nothing is cut: the 12 px padding still sits under the button.
+    let b = info(&rt, "profile-message").expect("the button").rect;
+    assert!(
+        b[1] + b[3] + 12.0 <= y + h + 0.5,
+        "padding cut: card {y}+{h}, button {b:?}"
+    );
+    assert!(y + h <= H - 8.0, "bottom edge {}, height {h}", y + h);
+}

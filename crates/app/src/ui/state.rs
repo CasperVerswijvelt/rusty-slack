@@ -91,6 +91,8 @@ pub struct WsUi {
     pub(super) status_modal: Option<status_modal::StatusModal>,
     /// The element the profile popover hangs from.
     pub(super) profile_anchor: Option<String>,
+    /// Where that element sits, in window points, once laid out.
+    pub(super) profile_anchor_rect: Option<[f32; 4]>,
 }
 
 impl WsUi {
@@ -133,6 +135,7 @@ impl WsUi {
             restored: None,
             status_modal: None,
             profile_anchor: None,
+            profile_anchor_rect: None,
         }
     }
 }

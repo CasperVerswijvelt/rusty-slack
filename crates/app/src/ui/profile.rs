@@ -38,6 +38,7 @@ impl State {
     /// A press on an author's name or avatar: the popover opens beside element `anchor`.
     fn open_profile(&mut self, user_id: &str, anchor: String) {
         self.profile_anchor = Some(anchor);
+        self.profile_anchor_rect = None;
         self.command(Command::OpenProfile {
             user_id: user_id.to_string(),
         });
@@ -46,6 +47,16 @@ impl State {
 
 fn author_key(what: &str, pane: Pane, ts: &str) -> String {
     format!("{what}-{}{ts}", pane.prefix())
+}
+
+/// While `key` is the opener of the open profile, it reports where it sits, so the card can be
+/// placed against that rect.
+fn track(e: El, s: &State, key: &str) -> El {
+    if s.profile_anchor.as_deref() == Some(key) {
+        e.on_layout(|s: &mut State, r: [f32; 4]| s.profile_anchor_rect = Some(r))
+    } else {
+        e
+    }
 }
 
 /// The avatar of a message row; a press opens the author's profile.
@@ -65,11 +76,15 @@ pub(super) fn avatar_lead(s: &State, m: &MessageRow, pane: Pane, size: f32, t: &
     let key = author_key("author-avatar", pane, &m.ts);
     let anchor = key.clone();
     clickable(
-        row()
-            .key(key)
-            .role("button")
-            .label(m.author.clone())
-            .child(tile),
+        track(
+            row()
+                .key(key.clone())
+                .role("button")
+                .label(m.author.clone())
+                .child(tile),
+            s,
+            &key,
+        ),
         Color::TRANSPARENT,
         Some(move |s: &mut State| s.open_profile(&id, anchor.clone())),
     )
@@ -85,7 +100,7 @@ pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, t: &Theme) -> E
             let key = author_key("author", pane, &m.ts);
             let anchor = key.clone();
             clickable(
-                row().key(key).role("button").child(name),
+                track(row().key(key.clone()).role("button").child(name), s, &key),
                 Color::TRANSPARENT,
                 Some(move |s: &mut State| s.open_profile(&id, anchor.clone())),
             )
@@ -102,7 +117,8 @@ pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, t: &Theme) -> E
 /// The popover beside the element that opened it, while a profile is open.
 pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
     let p = s.view.profile.as_ref()?;
-    let anchor = s.profile_anchor.as_ref()?;
+    s.profile_anchor.as_ref()?;
+    let opener = s.profile_anchor_rect?;
     let tile = avatar::tile(
         s,
         p.avatar.as_ref(),
@@ -128,28 +144,33 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
                 .color(t.text_secondary)
         }));
     if let Some((e, status, until)) = &p.status {
-        let label = if until.is_empty() {
-            status.clone()
-        } else {
-            format!("{status} · {until}")
-        };
+        let line = row()
+            .w_full()
+            .gap(8.0)
+            .center_y()
+            .child(
+                row()
+                    .size(STATUS_EMOJI, STATUS_EMOJI)
+                    .center()
+                    .child(emoji_picker::glyph(s, e, STATUS_EMOJI, "profile", t)),
+            )
+            .child(
+                text(status.clone())
+                    .font(TextStyle::new(TEXT_FONT, 700.0))
+                    .color(t.text_strong),
+            );
         body = body.child(
-            row()
+            col()
                 .key("profile-status")
                 .w_full()
-                .gap(8.0)
-                .center_y()
-                .child(
-                    row()
-                        .size(STATUS_EMOJI, STATUS_EMOJI)
-                        .center()
-                        .child(emoji_picker::glyph(s, e, STATUS_EMOJI, "profile", t)),
-                )
-                .child(
-                    text(label)
+                .gap(2.0)
+                .child(line)
+                .children((!until.is_empty()).then(|| {
+                    text(until.clone())
+                        .key("profile-status-until")
                         .font(TextStyle::new(TEXT_FONT, 400.0))
-                        .color(t.text_strong),
-                ),
+                        .color(t.text_secondary)
+                })),
         );
     }
     if !p.local_time_label.is_empty() {
@@ -194,9 +215,16 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         .child(button(p, t))
         // Esc and a press outside close it.
         .modal(true, |s: &mut State| s.command(Command::CloseProfile));
-    let placed = FloatingPlacement::new(Placement::BottomStart)
-        .gap(4.0)
-        .apply(surface, anchor);
+    // Below the opener. Rune clamps a card only along the side's cross axis and would flip or
+    // shrink it, cutting its padding, border and shadow. So it hangs off the left edge of a point
+    // under the opener: the vertical clamp keeps it whole inside the window, shifting up over the
+    // opener where there is no room (as Slack's does).
+    let under = [opener[0] + WIDTH, opener[1] + opener[3] + 4.0, 0.0, 0.0];
+    let placed = FloatingPlacement::new(Placement::LeftStart)
+        .gap(0.0)
+        .flip(false)
+        .fit(false)
+        .apply_rect(surface, under);
     Some(appear_now(placed))
 }
 

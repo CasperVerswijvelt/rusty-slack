@@ -619,6 +619,8 @@ tokens! {
     modal_shadow: Tok { light: 0x0000004d, dark: 0x0000004d },
     /// Primary button fill: `base-inv-hgl-2`, dark `presence_active`.
     primary_bg: Tok::solid(0x007a5a, 0x177e56),
+    /// Disabled primary button fill: light `base-ter`-ish #dddddd, dark a step above the pane.
+    primary_disabled_bg: Tok::solid(0xdddddd, 0x35373b),
     /// Toast pill and its text: derived, dark in both appearances like Slack's.
     toast_bg: Tok::solid(0x1d1c1d, 0x2e3034),
     toast_text: Tok::solid(0xffffff, 0xf8f8f8),

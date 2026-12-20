@@ -241,6 +241,13 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     // The presets give way to what is typed.
     if m.field.text.is_empty() {
         body = body.child(
+            text(format!("For {}", s.view.workspace_name))
+                .key("status-preset-heading")
+                .font(TextStyle::new(13.0, 700.0))
+                .color(t.text_secondary)
+                .mt(4.0),
+        );
+        body = body.child(
             col()
                 .w_full()
                 .children(presets().into_iter().enumerate().map(|(i, p)| {

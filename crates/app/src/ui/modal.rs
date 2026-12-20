@@ -71,7 +71,14 @@ pub(super) fn button_opt(
     t: &Theme,
     action: Option<impl Fn(&mut State, &mut Tx) + 'static>,
 ) -> El {
+    let enabled = action.is_some();
     let (fill, color, hover) = match kind {
+        // A disabled primary is grey, not faded green.
+        Kind::Primary if !enabled => (
+            t.primary_disabled_bg,
+            t.text_secondary,
+            t.primary_disabled_bg,
+        ),
         Kind::Outline => (t.pane_bg, t.text_strong, t.hover_pane),
         Kind::Primary => (t.primary_bg, Color::WHITE, t.hover_send),
         Kind::Danger => (t.danger, Color::WHITE, t.hover_send),
@@ -93,7 +100,6 @@ pub(super) fn button_opt(
     if matches!(kind, Kind::Outline) {
         b = b.border(z(0.8), t.composer_border);
     }
-    let enabled = action.is_some();
     let b = clickable(b, hover, action);
     if enabled { b.press_on_return() } else { b }
 }

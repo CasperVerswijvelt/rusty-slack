@@ -403,6 +403,10 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · T8 The workspace menu shows "Set a status", or with a status its emoji, text and until label (opens the modal) above "Clear status" · alt: one row · cost: none.
 - Phase 7 · T8 Sizes are plain pixels at 100% in `profile.rs` and `status_modal.rs` (not `z`), as T6; the modal reuses the delete confirm's padding, radius and buttons with a 520 width.
 - Phase 7 · T8 Scenes for the shots: `profile`, `status-modal` and `names-status` in `crates/app/tests/scenes/profile.rs` (`RUSTY_SLACK_SCENES=<dir> RUSTY_SLACK_ONLY=<scene> cargo test -p rusty-slack --test scenes -- --ignored`).
+- Phase 7 · T8 fix The profile card is placed under the opener's reported rect (`on_layout`, only on the open profile's opener) with Rune's vertical clamp (Left side, no flip, no fit), so it shifts up over the opener where there is no room and is never shrunk; horizontally it starts at the opener's left edge with no right clamp · alt: Rune's BottomStart (flips and shrinks, cutting the padding) · cost: one State field.
+- Phase 7 · T8 fix A disabled primary button is grey: new token `primary_disabled_bg` (light #dddddd near `base-ter`, dark #35373b derived) with `text_secondary` text, in the shared `modal::button_opt` · alt: faded green · cost: one token.
+- Phase 7 · T8 fix The set-status modal shows a "For <workspace name>" heading (13 bold, secondary) above the presets; the profile status is emoji and bold text, with the until label on its own secondary line.
+- Phase 7 · T8 fix Not doing: the huddle and more buttons beside Message in the profile popover (out of scope).
 
 ## Phase 5 live check
 
