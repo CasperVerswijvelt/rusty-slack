@@ -1,0 +1,109 @@
+//! What happens in a rich field as the writer types and pastes: HTML and links from the
+//! clipboard, and typed markdown turning into marks. Which text is a link and which markers
+//! convert is `slack-core`'s (`pasted_url`, `markdown_trigger`); this maps the answers onto
+//! Rune's field. Lists keep their keys in Rune itself: Enter continues an item and, on an empty
+//! one, leaves the list; Tab and Shift+Tab indent and outdent.
+
+use super::{State, format_strip::Field};
+use rune::{Block, ClipboardContent, Mark};
+use slack_core::{Style, markdown_trigger, pasted_url};
+
+impl State {
+    /// A paste into a rich field: a link address over a selection links it, HTML keeps its
+    /// marks, lists and links (Rune flattens what the field has no block for), plain text is
+    /// left to the field. True when the paste was taken.
+    pub(super) fn paste_rich(&mut self, field: &Field, c: &ClipboardContent) -> bool {
+        let Some(edit) = self.field_mut(field) else {
+            return false;
+        };
+        let url = pasted_url(c.text()).or_else(|| c.url().and_then(pasted_url));
+        let taken = match (url, c.html()) {
+            (Some(url), _) if !edit.selected().is_empty() => {
+                edit.set_link(Some(&url));
+                true
+            }
+            (_, Some(html)) => {
+                edit.paste_html(html, c.text());
+                true
+            }
+            _ => false,
+        };
+        if taken && let Field::Composer(id) = field {
+            self.draft_edited(id);
+        }
+        taken
+    }
+
+    /// The field was edited: when the edit was one typed marker closing a pair (`*b*`, `_i_`,
+    /// `~s~`, `` `c` ``), the pair turns into the style. Pasting, deleting and typing inside
+    /// code never convert.
+    pub(super) fn typed_markdown(&mut self, field: &Field) {
+        let key = field.key();
+        let Some(edit) = self.field_mut(field) else {
+            return;
+        };
+        let len = edit.text.len();
+        let (a, b) = edit.range();
+        let one_char = self
+            .typed_len
+            .insert(key, len)
+            .is_some_and(|p| p + 1 == len);
+        let Some(edit) = self.field_mut(field) else {
+            return;
+        };
+        if !one_char
+            || a != b
+            || edit.active_block() == Block::Code
+            || edit.has_mark(&Mark::Code)
+            || edit.text.get(..a).is_none()
+        {
+            return;
+        }
+        let before = &edit.text[..a];
+        let Some(conv) = markdown_trigger(before) else {
+            return;
+        };
+        let at = |n: usize| before.char_indices().nth(n).map_or(a, |(i, _)| i);
+        let (open, close) = (at(conv.range.start), at(conv.range.end - 1));
+        if edit.pills().any(|(r, _)| r.start < a && open < r.end) {
+            return;
+        }
+        // Markers are one byte: the closing one goes first so the opening offset holds.
+        edit.set_selection(close, close + 1);
+        edit.insert("");
+        edit.set_selection(open, open + 1);
+        edit.insert("");
+        edit.set_selection(open, close - 1);
+        let mark = mark_of(conv.style);
+        edit.set_mark(mark.clone());
+        // Typing goes on outside the style.
+        edit.set_caret(close - 1);
+        if edit.has_mark(&mark) {
+            edit.toggle_mark(mark);
+        }
+        let len = self.field_len(field);
+        self.typed_len.insert(field.key(), len);
+        if let Field::Composer(id) = field {
+            self.draft_edited(id);
+        }
+    }
+
+    fn field_len(&mut self, field: &Field) -> usize {
+        self.field_mut(field).map_or(0, |e| e.text.len())
+    }
+}
+
+/// The mark of the one style a marker pair gives.
+fn mark_of(s: Style) -> Mark {
+    if s.bold {
+        Mark::Bold
+    } else if s.italic {
+        Mark::Italic
+    } else if s.strike {
+        Mark::Strike
+    } else if s.underline {
+        Mark::Underline
+    } else {
+        Mark::Code
+    }
+}

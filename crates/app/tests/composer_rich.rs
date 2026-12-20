@@ -2,7 +2,7 @@
 //! edit hand to core. Headless, on demo data.
 
 mod support;
-use rune::{Key, Mods, Runtime};
+use rune::{ClipboardContent, Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{Command, Doc, DocBlock, Inline, Style};
 use std::sync::Arc;
@@ -29,6 +29,12 @@ fn bold() -> Style {
 
 fn para(inlines: Vec<Inline>) -> DocBlock {
     DocBlock::Paragraph(inlines)
+}
+
+/// A paste of plain text and the frame that takes it.
+fn paste(rt: &mut Runtime<State>, text: &str) {
+    rt.paste(text);
+    rt.frame(1.0 / 60.0);
 }
 
 fn select_all(rt: &mut Runtime<State>) {
@@ -222,4 +228,282 @@ fn apply_markdown_converts_field() {
         ])]
     );
     assert_eq!(rt.state.composer_text(), "hi there");
+}
+
+fn link(url: &str, label: Option<&str>) -> Inline {
+    Inline::Link {
+        url: url.into(),
+        text: label.map(Into::into),
+        style: Style::default(),
+    }
+}
+
+fn bullets(indent: u8, items: &[&str]) -> DocBlock {
+    DocBlock::List {
+        ordered: false,
+        indent,
+        offset: 0,
+        border: false,
+        items: items
+            .iter()
+            .map(|i| {
+                if i.is_empty() {
+                    vec![]
+                } else {
+                    vec![text(i, Style::default())]
+                }
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn link_dialog_sets_link() {
+    let mut rt = demo_runtime();
+    type_text(&mut rt, "see docs");
+    select_all(&mut rt);
+    press(&mut rt, Key::Command('u'), CMD_SHIFT);
+    settle(&mut rt);
+    assert!(support::has_text(&rt, "Add link"));
+    assert_eq!(support::focused_key(&rt).as_deref(), Some("link-url"));
+    // Save waits for an address.
+    type_text(&mut rt, "not an address");
+    assert_eq!(
+        rt.state.composer_doc().blocks,
+        vec![para(vec![text("see docs", Style::default())])]
+    );
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert!(
+        support::has_key(&rt, "link-dialog"),
+        "a bad address does not save"
+    );
+    select_all(&mut rt);
+    type_text(&mut rt, "example.com/a");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert!(!support::has_key(&rt, "link-dialog"));
+    assert_eq!(
+        rt.state.composer_doc().blocks,
+        vec![para(vec![link("https://example.com/a", Some("see docs"))])]
+    );
+    assert_eq!(support::focused_key(&rt).as_deref(), Some("composer-input"));
+
+    // The strip's link button opens it too; Cancel changes nothing.
+    press(&mut rt, Key::Left, Mods::NONE);
+    rt.click("format-link");
+    settle(&mut rt);
+    assert!(
+        support::has_text(&rt, "Edit link"),
+        "the caret is on the link"
+    );
+    rt.click("link-cancel");
+    settle(&mut rt);
+    assert!(!support::has_key(&rt, "link-dialog"));
+}
+
+#[test]
+fn link_dialog_edits_existing_link() {
+    let mut rt = demo_runtime();
+    rt.state.set_composer_doc(&Doc {
+        blocks: vec![para(vec![
+            text("go ", Style::default()),
+            link("https://old.test", Some("site")),
+            text(" now", Style::default()),
+        ])],
+    });
+    rt.frame(1.0 / 60.0);
+    // Caret inside the link: the link's own text and address open.
+    press(&mut rt, Key::Left, Mods::NONE);
+    for _ in 0..5 {
+        press(&mut rt, Key::Left, Mods::NONE);
+    }
+    press(&mut rt, Key::Command('u'), CMD_SHIFT);
+    settle(&mut rt);
+    assert!(support::has_text(&rt, "Edit link"));
+    select_all(&mut rt);
+    type_text(&mut rt, "https://new.test/x");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(
+        rt.state.composer_doc().blocks,
+        vec![para(vec![
+            text("go ", Style::default()),
+            link("https://new.test/x", Some("site")),
+            text(" now", Style::default()),
+        ])]
+    );
+
+    // Renaming the text keeps the link on the new text.
+    press(&mut rt, Key::Left, Mods::NONE);
+    press(&mut rt, Key::Left, Mods::NONE);
+    press(&mut rt, Key::Left, Mods::NONE);
+    press(&mut rt, Key::Command('u'), CMD_SHIFT);
+    settle(&mut rt);
+    rt.click("link-text");
+    select_all(&mut rt);
+    type_text(&mut rt, "renamed");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(
+        rt.state.composer_doc().blocks,
+        vec![para(vec![
+            text("go ", Style::default()),
+            link("https://new.test/x", Some("renamed")),
+            text(" now", Style::default()),
+        ])]
+    );
+}
+
+#[test]
+fn paste_html_keeps_bold_and_list() {
+    let mut rt = demo_runtime();
+    let html = "<p>a <b>bold</b> <a href=\"https://e.test\">link</a></p>\
+                <ul><li>one</li><li>two</li></ul><h2>Head</h2>";
+    rt.paste_content(ClipboardContent::new("a bold link\none\ntwo\nHead").with_html(html));
+    settle(&mut rt);
+    assert_eq!(
+        rt.state.composer_doc().blocks,
+        vec![
+            para(vec![
+                text("a ", Style::default()),
+                text("bold", bold()),
+                text(" ", Style::default()),
+                link("https://e.test", Some("link")),
+            ]),
+            bullets(0, &["one", "two"]),
+            // A heading has no block here: it is a plain line.
+            para(vec![text("Head", Style::default())]),
+        ]
+    );
+    // Plain text pastes as text, whatever it looks like.
+    paste(&mut rt, "*x*");
+    assert!(rt.state.composer_text().ends_with("*x*"));
+}
+
+#[test]
+fn paste_url_over_selection_links() {
+    let mut rt = demo_runtime();
+    type_text(&mut rt, "docs");
+    select_all(&mut rt);
+    paste(&mut rt, "https://example.com/d");
+    assert_eq!(
+        rt.state.composer_doc().blocks,
+        vec![para(vec![link("https://example.com/d", Some("docs"))])]
+    );
+    // Without a selection the address is text; other text over a selection replaces it.
+    press(&mut rt, Key::End, Mods::NONE);
+    paste(&mut rt, " https://plain.test");
+    assert_eq!(rt.state.composer_text(), "docs https://plain.test");
+    select_all(&mut rt);
+    paste(&mut rt, "two words https://x.test");
+    assert_eq!(rt.state.composer_text(), "two words https://x.test");
+}
+
+#[test]
+fn typed_star_converts_to_bold() {
+    let mut rt = demo_runtime();
+    for c in ["s", "a", "y", " ", "*", "h", "i", "*"] {
+        type_text(&mut rt, c);
+    }
+    assert_eq!(
+        rt.state.composer_doc().blocks,
+        vec![para(vec![
+            text("say ", Style::default()),
+            text("hi", bold())
+        ])]
+    );
+    assert_eq!(rt.state.composer_text(), "say hi");
+    // Typing goes on outside the bold.
+    type_text(&mut rt, "!");
+    assert_eq!(
+        rt.state.composer_doc().blocks,
+        vec![para(vec![
+            text("say ", Style::default()),
+            text("hi", bold()),
+            text("!", Style::default())
+        ])]
+    );
+    // A marker pair inside a word stays, and so does a pasted one.
+    for c in ["a", "*", "b", "*"] {
+        type_text(&mut rt, c);
+    }
+    assert!(rt.state.composer_text().ends_with("a*b*"));
+    paste(&mut rt, " _x_");
+    assert!(rt.state.composer_text().ends_with("a*b* _x_"));
+}
+
+#[test]
+fn enter_continues_list_and_empty_item_leaves() {
+    let mut rt = demo_runtime();
+    type_text(&mut rt, "one");
+    press(&mut rt, Key::Command('8'), CMD_SHIFT);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert!(
+        rt.state.sent_commands().is_empty(),
+        "Enter in a list does not send"
+    );
+    assert_eq!(
+        rt.state.composer_doc().blocks,
+        vec![bullets(0, &["one", ""])]
+    );
+    type_text(&mut rt, "two");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    // Enter on the empty item leaves the list.
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert!(rt.state.sent_commands().is_empty());
+    assert_eq!(
+        rt.state.composer_doc().blocks,
+        vec![bullets(0, &["one", "two"]), para(vec![])]
+    );
+    // Then Enter sends as usual.
+    type_text(&mut rt, "after");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    let [Command::SendDoc { doc, .. }] = rt.state.sent_commands() else {
+        panic!("one send: {:?}", rt.state.sent_commands());
+    };
+    assert_eq!(
+        doc.blocks,
+        vec![
+            bullets(0, &["one", "two"]),
+            para(vec![text("after", Style::default())])
+        ]
+    );
+}
+
+#[test]
+fn tab_indents_list_item() {
+    let mut rt = demo_runtime();
+    type_text(&mut rt, "a");
+    press(&mut rt, Key::Command('8'), CMD_SHIFT);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    type_text(&mut rt, "b");
+    press(&mut rt, Key::Tab, Mods::NONE);
+    assert_eq!(
+        rt.state.composer_doc().blocks,
+        vec![bullets(0, &["a"]), bullets(1, &["b"])]
+    );
+    press(&mut rt, Key::Tab, Mods::SHIFT);
+    assert_eq!(
+        rt.state.composer_doc().blocks,
+        vec![bullets(0, &["a", "b"])]
+    );
+}
+
+#[test]
+fn apply_markdown_keeps_existing_marks() {
+    let mut rt = demo_runtime();
+    type_text(&mut rt, "a *x*");
+    press(&mut rt, Key::Home, Mods::NONE);
+    press(&mut rt, Key::Right, Mods::SHIFT);
+    press(&mut rt, Key::Command('b'), Mods::CMD);
+    press(&mut rt, Key::End, Mods::NONE);
+    press(&mut rt, Key::Command('f'), CMD_SHIFT);
+    assert_eq!(
+        rt.state.composer_doc().blocks,
+        vec![para(vec![
+            text("a", bold()),
+            text(" ", Style::default()),
+            text("x", bold())
+        ])]
+    );
 }

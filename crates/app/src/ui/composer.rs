@@ -95,6 +95,7 @@ fn build(
     let key = id.clone();
     let key_of_strip = id.clone();
     let draft_key = id.clone();
+    let paste_key = id.clone();
     let field = text_input(edit, TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
         .key(format!("{pre}composer-input"))
         .color(t.text_body)
@@ -104,12 +105,16 @@ fn build(
     let field = format_strip::rich_look(field, t);
     let field = if new {
         field
-            .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+            .on_input_paste(|s: &mut State, c: &ClipboardContent, _: &mut Tx| {
+                s.paste_rich(&Field::New, c)
+            })
+            .on_input_change(|s: &mut State, _: &mut Tx| s.typed_markdown(&Field::New))
+            .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
                 if ev.key == Key::Escape && ev.mods == Mods::NONE {
                     s.close_new_message();
                     return true;
                 }
-                s.formatting_key(&Field::New, ev)
+                s.formatting_key(&Field::New, ev, tx)
             })
             .on_edit_opt(edit_access_opt(|s: &mut State| {
                 s.new_msg.as_mut().map(|n| &mut n.text)
@@ -119,7 +124,7 @@ fn build(
         field
             // Files or an image on the clipboard attach; text pastes as ever.
             .on_input_paste(move |s: &mut State, c: &ClipboardContent, _: &mut Tx| {
-                s.paste_files(pane, c)
+                s.paste_files(pane, c) || s.paste_rich(&Field::Composer(paste_key.clone()), c)
             })
             // Up in an empty composer focuses the newest message and Cmd+Up edits yours. Esc keeps
             // the focus; in an empty composer it marks the conversation read.
@@ -128,7 +133,7 @@ fn build(
                     s.mark_read_on_esc();
                     return true;
                 }
-                if s.formatting_key(&Field::Composer(key.clone()), ev) {
+                if s.formatting_key(&Field::Composer(key.clone()), ev, tx) {
                     return true;
                 }
                 let empty = s.composers.get(&key).is_none_or(|e| e.text.is_empty());
@@ -140,6 +145,7 @@ fn build(
             })
             .on_edit(edit_access(move |s: &mut State| s.composer_edit(&id)))
             .on_input_change(move |s: &mut State, _: &mut Tx| {
+                s.typed_markdown(&Field::Composer(draft_key.clone()));
                 s.draft_edited(&draft_key);
                 s.typing_edited(pane, &draft_key);
             })

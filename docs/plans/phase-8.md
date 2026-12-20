@@ -31,7 +31,7 @@ References: `docs/reference/slack-web-api.md` "## Phase 8: composer, details, no
 - [x] T2a core: rich text document and its four converters (pure). Model: opus
 - [x] T2b core: send, edit, retry, schedule with blocks; store field; drafts; demo. Model: opus
 - [x] T3a app: rich composer (TextEdit mapping, strip, shortcuts, send, inline edit, thread and New message)
-- [ ] T3b app: link dialog, HTML and URL paste, typed markdown conversion, list keys
+- [x] T3b app: link dialog, HTML and URL paste, typed markdown conversion, list keys
 - [ ] T4 core: autocomplete (triggers, sources, ranking, skin tone, user groups, people search)
 - [ ] T5 app: autocomplete popover for `@`, `#`, `:`, `/`
 - [ ] T6 core: slash commands (list, built-ins, `chat.command`, ephemeral replies)

@@ -28,6 +28,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("composer-empty", |_| {}),
     ("composer-text", composer_text),
     ("composer_rich", composer_rich),
+    ("link_dialog", link_dialog),
     ("upload-strip", upload_strip),
     ("upload-strip-failed", upload_strip_failed),
     ("failed-send", failed_send),
@@ -192,6 +193,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "theme-custom-yellow",
     "menu-submenu",
     "form-modal-error",
+    "link_dialog",
     "sidebar-sections",
     "sidebar-collapsed",
     "sidebar-row-menu",
@@ -1011,6 +1013,21 @@ fn form_modal_error(rt: &mut Runtime<State>) {
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     rt.click("form-toggle");
+}
+
+/// The link dialog over a selection, its address typed.
+fn link_dialog(rt: &mut Runtime<State>) {
+    type_text(rt, "See the release notes for details");
+    cmd(rt, 'a');
+    rt.key(KeyEvent {
+        key: Key::Command('u'),
+        mods: Mods {
+            shift: true,
+            ..Mods::CMD
+        },
+    });
+    rt.frame(1.0 / 60.0);
+    type_text(rt, "https://example.com/release-notes");
 }
 
 /// A toast with an Undo.

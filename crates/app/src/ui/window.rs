@@ -106,6 +106,7 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32) -> El {
             .chain(modal::delete_scheduled_confirm(s, t))
             .chain(modal::sign_out_confirm(s, t))
             .chain(form_modal::view(s, t))
+            .chain(link_dialog::view(s, t))
             .chain(workspace_menu::popover(s, t))
             .chain(search::dropdown(s, t))
             .chain(new_message::dropdown(s, t))

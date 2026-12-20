@@ -8,11 +8,13 @@
 //! neighbouring texts of the same style.
 
 mod blocks;
+mod editing;
 mod markdown_typing;
 mod mrkdwn_in;
 mod mrkdwn_out;
 mod pill_names;
 
+pub use editing::{link_url, pasted_url};
 pub use markdown_typing::{MarkdownConversion, markdown_trigger};
 pub use pill_names::PillNames;
 

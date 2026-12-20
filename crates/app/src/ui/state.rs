@@ -44,6 +44,11 @@ pub struct WsUi {
     pub(super) menu: Option<menu::Menu>,
     /// The open form modal: one text field, an optional toggle.
     pub(super) form: Option<form_modal::Form>,
+    /// The link dialog (Cmd+Shift+U), while open.
+    pub(super) link_dialog: Option<link_dialog::LinkDialog>,
+    /// The text length of each rich field after its last edit: a conversion of typed markdown
+    /// needs the edit to be one typed character.
+    pub(super) typed_len: HashMap<String, usize>,
     /// Set while the open form is the create channel one.
     pub(super) creating: Option<channel_browser::CreateWatch>,
     /// The channel browser, while open.
@@ -119,6 +124,8 @@ impl WsUi {
             picker: None,
             menu: None,
             form: None,
+            link_dialog: None,
+            typed_len: HashMap::new(),
             creating: None,
             browser: None,
             confirm_delete: None,

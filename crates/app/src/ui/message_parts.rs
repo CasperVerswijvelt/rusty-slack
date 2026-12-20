@@ -3,12 +3,13 @@
 use super::{
     Editing, State,
     clickable::clickable,
+    format_strip::Field,
     modal::{self, Kind},
     theme::*,
 };
 use rune::{
-    El, Key, KeyEvent, Mods, TextStyle, Tx, auto_grow, col, edit_access_opt, el, row, spacer, text,
-    text_input,
+    ClipboardContent, El, Key, KeyEvent, Mods, TextStyle, Tx, auto_grow, col, edit_access_opt, el,
+    row, spacer, text, text_input,
 };
 use slack_core::Command;
 
@@ -24,12 +25,16 @@ pub(super) fn edit_box(e: &Editing, show_header: bool, t: &Theme) -> El {
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.editing.as_mut().map(|e| &mut e.edit)
         }))
-        .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+        .on_input_paste(|s: &mut State, c: &ClipboardContent, _: &mut Tx| {
+            s.paste_rich(&Field::Edit, c)
+        })
+        .on_input_change(|s: &mut State, _: &mut Tx| s.typed_markdown(&Field::Edit))
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             let esc = ev.key == Key::Escape && ev.mods == Mods::NONE;
             if esc {
                 s.cancel_edit();
             }
-            esc || s.formatting_key(&super::format_strip::Field::Edit, ev)
+            esc || s.formatting_key(&Field::Edit, ev, tx)
         })
         .on_submit(|s: &mut State, tx: &mut Tx| s.save_edit(tx));
     let boxed = col()

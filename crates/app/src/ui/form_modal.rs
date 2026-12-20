@@ -301,7 +301,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
 }
 
 /// The box around a field: its border turns red with an error.
-fn field_frame(error: bool, t: &Theme) -> El {
+pub(super) fn field_frame(error: bool, t: &Theme) -> El {
     row()
         .w_full()
         .h(z(34.0))

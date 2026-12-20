@@ -8,14 +8,13 @@ use super::{
     composer::separator,
     icons,
     motion::Motion,
-    richtext_edit::edit_from_doc,
+    richtext_edit::{doc_from_edit, edit_from_doc},
     theme::*,
 };
 use rune::{
-    Block, CodeBlockStyle, El, Icon, Key, KeyEvent, Mark, PillStyle, RichStyle, TextEdit, el, icon,
-    row,
+    Block, CodeBlockStyle, El, Icon, Key, KeyEvent, Mark, PillStyle, RichStyle, TextEdit, Tx, el,
+    icon, row,
 };
-use slack_core::Doc;
 use std::time::Duration;
 
 /// A mark or block the strip and the chords toggle.
@@ -30,6 +29,8 @@ pub(super) enum Format {
     Bullet,
     Quote,
     CodeBlock,
+    /// Opens the link dialog; active on a link.
+    Link,
 }
 
 impl Format {
@@ -44,6 +45,8 @@ impl Format {
             Format::Bullet => e.toggle_block(Block::Bullet(0)),
             Format::Quote => e.toggle_block(Block::Quote),
             Format::CodeBlock => e.toggle_block(Block::Code),
+            // The dialog is opened by the caller: it needs the window.
+            Format::Link => {}
         }
     }
 
@@ -60,6 +63,7 @@ impl Format {
             Format::Bullet => matches!(kind, Block::Bullet(_)),
             Format::Quote => kind == Block::Quote,
             Format::CodeBlock => kind == Block::Code,
+            Format::Link => e.active_link().is_some(),
         }
     }
 }
@@ -67,7 +71,7 @@ impl Format {
 /// One slot of the strip: its key name, glyph and what it does (`None`: not built yet).
 type Slot = (&'static str, &'static Icon, Option<Format>);
 
-/// The strip in its groups 5|3|4, 12 icons (slack-ui.md "Composer (channel)"). Link, paragraph
+/// The strip in its groups 5|3|4, 12 icons (slack-ui.md "Composer (channel)"). Paragraph
 /// styles and the divider block are not built yet: they render disabled. The paragraph icon
 /// carries a small chevron.
 static STRIP: [&[Slot]; 3] = [
@@ -79,7 +83,7 @@ static STRIP: [&[Slot]; 3] = [
         ("paragraph", &icons::PARAGRAPH, None),
     ],
     &[
-        ("link", &icons::LINK, None),
+        ("link", &icons::LINK, Some(Format::Link)),
         ("ordered", &icons::LIST_ORDERED, Some(Format::Ordered)),
         ("bullet", &icons::LIST_BULLET, Some(Format::Bullet)),
     ],
@@ -144,7 +148,9 @@ pub(super) fn strip(t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit)
                     clickable(
                         b,
                         t.hover_pane,
-                        Some(move |s: &mut State| s.format_clicked(pane, &id, new, f)),
+                        Some(move |s: &mut State, tx: &mut Tx| {
+                            s.format_clicked(pane, &id, new, f, tx)
+                        }),
                     )
                 }
                 None => clickable(b, t.hover_pane, DISABLED),
@@ -179,6 +185,8 @@ pub(super) enum Shortcut {
     Format(Format),
     /// Cmd+Shift+F: the field's text read as mrkdwn.
     Markdown,
+    /// Cmd+Shift+U: the link dialog.
+    Link,
 }
 
 /// The chord of `ev`, if it is one of ours. Cmd+B, I and U are Rune's own.
@@ -201,12 +209,24 @@ pub(super) fn shortcut(ev: &KeyEvent) -> Option<Shortcut> {
         (false, '8' | '*') => Shortcut::Format(Format::Bullet),
         (false, '9' | '(') => Shortcut::Format(Format::Quote),
         (false, 'f') => Shortcut::Markdown,
+        (false, 'u') => Shortcut::Link,
         _ => return None,
     })
 }
 
+impl Field {
+    /// A name for the field in per-field maps.
+    pub(super) fn key(&self) -> String {
+        match self {
+            Field::Composer(id) => id.clone(),
+            Field::New => "new-message".into(),
+            Field::Edit => "edit".into(),
+        }
+    }
+}
+
 impl State {
-    fn field_mut(&mut self, field: &Field) -> Option<&mut TextEdit> {
+    pub(super) fn field_mut(&mut self, field: &Field) -> Option<&mut TextEdit> {
         match field {
             Field::Composer(id) => Some(self.composer_mut(id)),
             Field::New => self.new_msg.as_mut().map(|n| &mut n.text),
@@ -215,10 +235,14 @@ impl State {
     }
 
     /// Runs the chord of `ev` on `field`; true when it was one.
-    pub(super) fn formatting_key(&mut self, field: &Field, ev: &KeyEvent) -> bool {
+    pub(super) fn formatting_key(&mut self, field: &Field, ev: &KeyEvent, tx: &mut Tx) -> bool {
         let Some(sc) = shortcut(ev) else {
             return false;
         };
+        if sc == Shortcut::Link {
+            self.open_link_dialog(field.clone(), tx);
+            return true;
+        }
         let names = self.view.pill_names.clone();
         let Some(edit) = self.field_mut(field) else {
             return false;
@@ -227,9 +251,10 @@ impl State {
             Shortcut::Format(f) => f.apply(edit),
             Shortcut::Markdown => {
                 let focused = edit.focused;
-                *edit = edit_from_doc(&Doc::from_mrkdwn(&edit.text), &names);
+                *edit = edit_from_doc(&doc_from_edit(edit).apply_markdown(), &names);
                 edit.focused = focused;
             }
+            Shortcut::Link => {}
         }
         if let Field::Composer(id) = field {
             self.draft_edited(id);
@@ -238,12 +263,16 @@ impl State {
     }
 
     /// A strip button: toggles `f` and gives the focus back to the field.
-    fn format_clicked(&mut self, pane: Pane, id: &str, new: bool, f: Format) {
+    fn format_clicked(&mut self, pane: Pane, id: &str, new: bool, f: Format, tx: &mut Tx) {
         let field = if new {
             Field::New
         } else {
             Field::Composer(id.to_string())
         };
+        if f == Format::Link {
+            self.open_link_dialog(field, tx);
+            return;
+        }
         if let Some(edit) = self.field_mut(&field) {
             f.apply(edit);
         }

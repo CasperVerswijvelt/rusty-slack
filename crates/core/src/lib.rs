@@ -74,7 +74,8 @@ pub use profile::ProfileView;
 pub use read_state::ts_before;
 pub use realtime::Realtime;
 pub use richtext::{
-    Broadcast, Doc, DocBlock, Inline, MarkdownConversion, PillNames, Style, markdown_trigger,
+    Broadcast, Doc, DocBlock, Inline, MarkdownConversion, PillNames, Style, link_url,
+    markdown_trigger, pasted_url,
 };
 pub use rows::content::{
     AttachmentKind, AttachmentRow, BlockRow, ContextItem, FieldRow, ForwardCard, IconLabel,
