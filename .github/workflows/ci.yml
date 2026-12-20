@@ -48,4 +48,13 @@ jobs:
       - name: Gate
         env:
           RUSTY_SLACK_SKIP_SNAP: ${{ matrix.skip_snap }}
+          RUSTY_SLACK_SNAP_DIR: ${{ runner.temp }}/snaps
         run: scripts/gate full
+      - name: Upload demo snaps
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: snaps-${{ matrix.os }}
+          path: ${{ runner.temp }}/snaps
+          retention-days: 3
+          if-no-files-found: ignore

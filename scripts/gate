@@ -22,8 +22,14 @@ case "${1:-}" in
     else
       # Demo snaps in both appearances, then the geometry check against docs/reference/slack-ui.md.
       cargo build -p rusty-slack
-      snaps="$(mktemp -d)"
-      trap 'rm -rf "$snaps"' EXIT
+      if [ -n "${RUSTY_SLACK_SNAP_DIR:-}" ]; then
+        # Kept for CI to upload.
+        snaps="$RUSTY_SLACK_SNAP_DIR"
+        mkdir -p "$snaps"
+      else
+        snaps="$(mktemp -d)"
+        trap 'rm -rf "$snaps"' EXIT
+      fi
       target_dir="${CARGO_TARGET_DIR:-target}"
       # Windows (Git Bash) runs the .exe and may have only `python`.
       exe=""
