@@ -325,6 +325,20 @@ pub enum Command {
     PeopleSearch {
         query: String,
     },
+    /// Forwards message `ts` of `channel` to conversation `to` with `note` (empty for none).
+    /// A toast says how it went; its "View" action opens `to`. Where Slack has no forward the
+    /// note and the message's link are posted instead (D16).
+    ForwardMessage {
+        channel: String,
+        ts: String,
+        to: String,
+        note: String,
+    },
+    /// The forward modal's destinations for `text`, in [`ViewState::forward_targets`]: the
+    /// switcher's matcher and order. An empty text lists the recents.
+    ForwardQuery {
+        text: String,
+    },
     /// Opens the DM with one user, or the group DM with 2 to 8 (D13), new ones included.
     OpenDm {
         users: Vec<String>,

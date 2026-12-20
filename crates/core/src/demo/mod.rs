@@ -11,6 +11,7 @@ mod saved;
 mod search;
 mod second;
 mod sections;
+mod share;
 mod slack;
 mod source;
 #[cfg(test)]

@@ -16,9 +16,11 @@ mod model;
 mod mrkdwn;
 mod nav;
 mod notify;
+mod permalink;
 mod pins;
 mod presence;
 mod profile;
+mod quick_reactions;
 mod read_state;
 mod realtime;
 mod realtime_messages;
@@ -63,6 +65,7 @@ pub use media::{
 pub use mrkdwn::{EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn};
 pub use nav::{HISTORY_CAP, History, NavDir, NavTarget, first_unread_ts, next_row, next_unread};
 pub use notify::Notification;
+pub use permalink::permalink;
 pub use pins::{PinsStatus, PinsView};
 pub use profile::ProfileView;
 pub use read_state::ts_before;
@@ -84,7 +87,7 @@ pub use status::{ClearAfter, SelfStatus};
 pub use sync::MPIM_MAX;
 #[cfg(feature = "test-support")]
 pub use sync::team_media_dir;
-pub use sync::{Command, Core, RailBadge, Status, Toast, ViewState};
+pub use sync::{Command, Core, ForwardTarget, RailBadge, Status, Toast, ViewState};
 pub use theme::{CUSTOM_SWATCHES, PRESETS, Palette, effective_theme, palette};
 pub use typing::TypingEntry;
 pub use tz::{system_tz, tz_from};

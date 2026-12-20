@@ -15,6 +15,7 @@ mod profile;
 mod read_marks;
 mod sections;
 mod serve;
+mod share;
 mod status;
 mod toast;
 mod unfurl;
@@ -44,6 +45,8 @@ pub(crate) use sections::{
     SORT_PREF, insert_section, place, record as section_record, remove_section,
 };
 pub(crate) use serve::{Ctx, SyncError};
+pub use share::ForwardTarget;
+pub(crate) use share::targets as forward_targets;
 use slack_api::Presence;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -218,6 +221,11 @@ pub struct ViewState {
     pub bookmarks: Arc<Vec<crate::bookmarks::BookmarkRow>>,
     /// The result of the last [`Command::AddBookmark`]; `None` before one.
     pub bookmark_add: Option<crate::bookmarks::BookmarkAdd>,
+    /// The forward modal's destinations for the last [`Command::ForwardQuery`], best first;
+    /// empty before one.
+    pub forward_targets: Vec<ForwardTarget>,
+    /// The three quick reaction chips (D19), always three.
+    pub quick_reactions: Vec<crate::EmojiRef>,
 }
 
 /// What a workspace's rail tile shows besides its icon.
@@ -242,25 +250,30 @@ impl ViewState {
     /// What "Jump to..." searches: every conversation of the sidebar (channels, and the people
     /// and groups with a direct message), in sidebar order.
     pub fn jump_items(&self) -> Vec<JumpItem> {
-        self.sections
-            .iter()
-            .flat_map(|s| &s.rows)
-            .map(|r| JumpItem {
-                id: r.id.clone(),
-                label: r.name.clone(),
-                kind: match r.kind {
-                    ChannelKind::Channel => JumpKind::Channel,
-                    ChannelKind::PrivateChannel => JumpKind::PrivateChannel,
-                    ChannelKind::Im => JumpKind::Dm,
-                    ChannelKind::Mpim => JumpKind::GroupDm,
-                },
-                avatar: r.avatar.clone(),
-                tile: r.tile_label(),
-                unread: r.unread,
-                presence: r.presence,
-            })
-            .collect()
+        jump_items_of(&self.sections)
     }
+}
+
+/// [`ViewState::jump_items`] of `sections`.
+pub(crate) fn jump_items_of(sections: &[SidebarSection]) -> Vec<JumpItem> {
+    sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .map(|r| JumpItem {
+            id: r.id.clone(),
+            label: r.name.clone(),
+            kind: match r.kind {
+                ChannelKind::Channel => JumpKind::Channel,
+                ChannelKind::PrivateChannel => JumpKind::PrivateChannel,
+                ChannelKind::Im => JumpKind::Dm,
+                ChannelKind::Mpim => JumpKind::GroupDm,
+            },
+            avatar: r.avatar.clone(),
+            tile: r.tile_label(),
+            unread: r.unread,
+            presence: r.presence,
+        })
+        .collect()
 }
 
 struct Shared {

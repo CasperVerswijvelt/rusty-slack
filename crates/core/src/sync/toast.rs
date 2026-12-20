@@ -15,8 +15,10 @@ pub(super) const UNDO_TOAST_FOR: Duration = Duration::from_secs(10);
 pub struct Toast {
     /// Plain words: no URL, token or cookie.
     pub text: String,
-    /// Sent when the user picks Undo.
+    /// Sent when the user picks the action: Undo, or `label`.
     pub undo: Option<Command>,
+    /// The action's words: "Undo" unless the toast says otherwise.
+    pub label: String,
     /// Counts toasts: a new value is a new toast, also with the same text.
     pub seq: u64,
 }
@@ -32,6 +34,16 @@ impl<S: SlackSource + 'static> Ctx<S> {
     /// Shows `text` (with an `undo` command, if any) in place of any toast, publishes, and
     /// clears it after 5 s, 10 s with an undo.
     pub(crate) fn toast(self: &Arc<Self>, text: impl Into<String>, undo: Option<Command>) {
+        self.toast_action(text, "Undo", undo);
+    }
+
+    /// As [`Ctx::toast`] with an action named `label` (such as "View") that sends `action`.
+    pub(crate) fn toast_action(
+        self: &Arc<Self>,
+        text: impl Into<String>,
+        label: &str,
+        undo: Option<Command>,
+    ) {
         let wait = if undo.is_some() {
             UNDO_TOAST_FOR
         } else {
@@ -44,6 +56,7 @@ impl<S: SlackSource + 'static> Ctx<S> {
             m.toast.current = Some(Toast {
                 text: text.into(),
                 undo,
+                label: label.into(),
                 seq,
             });
             seq

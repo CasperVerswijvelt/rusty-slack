@@ -183,6 +183,18 @@ impl Model {
         } else {
             format!("Message {channel_title}")
         };
+        let forward_targets = self.forward_query.as_deref().map_or_else(Vec::new, |q| {
+            crate::sync::forward_targets(q, &sections, &self.recents)
+        });
+        let quick: Vec<&str> = if self.quick_reactions.is_empty() {
+            crate::quick_reactions::DEFAULTS.to_vec()
+        } else {
+            self.quick_reactions.iter().map(String::as_str).collect()
+        };
+        let quick_reactions = quick
+            .into_iter()
+            .map(|n| crate::mrkdwn::emoji_ref_with(n, |c| self.emoji.resolve(c)))
+            .collect();
         ViewState {
             status: self.status.clone(),
             team_id: self.team_key(),
@@ -244,6 +256,8 @@ impl Model {
             pin_count,
             bookmarks,
             bookmark_add: self.bookmark_add.clone(),
+            forward_targets,
+            quick_reactions,
         }
     }
 

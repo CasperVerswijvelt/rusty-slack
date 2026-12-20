@@ -149,6 +149,10 @@ pub(crate) struct Model {
     /// Bookmarks per channel, and the last add's result for the form.
     pub bookmarks: Bookmarks,
     pub bookmark_add: Option<BookmarkAdd>,
+    /// The forward modal's query; `None` until [`crate::Command::ForwardQuery`].
+    pub forward_query: Option<String>,
+    /// The quick reaction names the last sync read; empty until then (the defaults show).
+    pub quick_reactions: Vec<String>,
 }
 
 /// The [`Model::muted`] key of the list the cache gives before the first sync.

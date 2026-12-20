@@ -330,6 +330,21 @@ impl SlackSource for DemoSource {
             self.pin_state.add_bookmark(channel, title, link, emoji),
         ))
     }
+    async fn users_prefs_get(
+        &self,
+        _: &[&str],
+    ) -> slack_api::Result<serde_json::Map<String, serde_json::Value>> {
+        Ok(self.prefs())
+    }
+    async fn chat_share_message(
+        &self,
+        channel: &str,
+        ts: &str,
+        share_channel: &str,
+        text: &str,
+    ) -> slack_api::Result<String> {
+        self.forward(channel, ts, share_channel, text)
+    }
     async fn files_list(&self, _: u32, _: u32) -> slack_api::Result<slack_api::FilesPage> {
         self.read(|s| super::saved::files(s, api_file))
     }

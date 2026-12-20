@@ -166,3 +166,24 @@ fn links_channel_has_every_kind_with_demo_media() {
     assert!(kinds.contains(&AttachmentKind::Forward));
     assert_eq!(hideable, 1, "one unfurl of yours");
 }
+
+/// A demo forward lands in the destination as a forward card with the note.
+#[tokio::test(start_paused = true)]
+async fn demo_forward_posts_a_card() {
+    let data = build();
+    let src = DemoSource::new(&data, false, chrono_tz::UTC);
+    let from = data.messages.iter().find(|m| m.channel == GENERAL).unwrap();
+    let ts = src
+        .chat_share_message(GENERAL, &from.ts, "CDEMOLNK", "see this")
+        .await
+        .unwrap();
+    let got = src.read(|s| s.thread_messages("CDEMOLNK", &ts)).unwrap();
+    let m = got.iter().find(|m| m.ts == ts).expect("the card message");
+    assert_eq!(m.text, "see this");
+    let a = &m.attachments[0];
+    assert!(a.is_share && a.is_msg_unfurl);
+    assert_eq!(a.ts.as_deref(), Some(from.ts.as_str()));
+    assert_eq!(a.text.as_deref(), Some(from.text.as_str()));
+    let prefs = src.users_prefs_get(&["emoji_use"]).await.unwrap();
+    assert!(prefs["emoji_use"].as_str().unwrap().contains("eyes"));
+}

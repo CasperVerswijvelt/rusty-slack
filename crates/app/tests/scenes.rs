@@ -950,6 +950,7 @@ fn toast_undo(rt: &mut Runtime<State>) {
         v.toast = Some(slack_core::Toast {
             text: "Moved #general to Later".into(),
             undo: Some(slack_core::Command::Refresh),
+            label: "Undo".into(),
             seq: 1,
         })
     });

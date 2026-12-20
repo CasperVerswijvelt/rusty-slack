@@ -43,6 +43,18 @@ pub struct Shared {
     pub add_hold: AtomicBool,
     pub add_release: Notify,
     pub add_fail: AtomicBool,
+    /// What `users.prefs.get` answers; `None` is unsupported. `prefs_calls` counts the calls.
+    pub prefs: Mutex<Option<serde_json::Map<String, serde_json::Value>>>,
+    pub prefs_calls: AtomicUsize,
+    /// The error code `chat.shareMessage` answers with; `None` shares.
+    pub share_error: Mutex<Option<&'static str>>,
+    /// (channel, ts, destination, note) of each `chat.shareMessage`.
+    pub shares: Mutex<Vec<(String, String, String, String)>>,
+    /// `chat.postMessage` works while set; (channel, text) of each post.
+    pub post_ok: AtomicBool,
+    pub posts: Mutex<Vec<(String, String)>>,
+    /// C1 has unread messages while set.
+    pub unread: AtomicBool,
 }
 
 pub fn msg(ts: &str, user: &str, pinned_to: &[&str]) -> Message {
@@ -124,13 +136,13 @@ fn conv(id: &str, name: &str, kind: ConvKind, user: Option<&str>) -> Conversatio
     }
 }
 
-fn counts(id: &str) -> ConversationCounts {
+fn counts(id: &str, unread: bool) -> ConversationCounts {
     ConversationCounts {
         id: id.into(),
-        has_unreads: false,
+        has_unreads: unread,
         mention_count: 0,
         latest: Some(T4.into()),
-        last_read: Some(T4.into()),
+        last_read: Some(if unread { T1 } else { T4 }.into()),
     }
 }
 
@@ -170,9 +182,9 @@ impl SlackSource for Fake {
     }
     async fn counts(&self) -> slack_api::Result<Counts> {
         Ok(Counts {
-            channels: vec![counts("C1")],
+            channels: vec![counts("C1", self.s.unread.load(Ordering::SeqCst))],
             mpims: vec![],
-            ims: vec![counts("D1")],
+            ims: vec![counts("D1", false)],
             threads: ThreadCounts::default(),
         })
     }
@@ -212,12 +224,49 @@ impl SlackSource for Fake {
     }
     async fn post_message(
         &self,
-        _: &str,
-        _: &str,
+        channel: &str,
+        text: &str,
         _: Option<&str>,
         _: bool,
     ) -> slack_api::Result<Message> {
-        Err(refused())
+        self.s
+            .posts
+            .lock()
+            .unwrap()
+            .push((channel.into(), text.into()));
+        if !self.s.post_ok.load(Ordering::SeqCst) {
+            return Err(refused());
+        }
+        Ok(msg("1700000900.000000", ME, &[]))
+    }
+    async fn users_prefs_get(
+        &self,
+        _: &[&str],
+    ) -> slack_api::Result<serde_json::Map<String, serde_json::Value>> {
+        self.s.prefs_calls.fetch_add(1, Ordering::SeqCst);
+        self.s
+            .prefs
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or(slack_api::Error::Unsupported)
+    }
+    async fn chat_share_message(
+        &self,
+        channel: &str,
+        ts: &str,
+        to: &str,
+        text: &str,
+    ) -> slack_api::Result<String> {
+        self.s
+            .shares
+            .lock()
+            .unwrap()
+            .push((channel.into(), ts.into(), to.into(), text.into()));
+        match *self.s.share_error.lock().unwrap() {
+            Some(code) => Err(slack_api::Error::Slack { code: code.into() }),
+            None => Ok("1700000800.000000".into()),
+        }
     }
     async fn update_message(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
         Ok(())

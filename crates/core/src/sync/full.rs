@@ -65,6 +65,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     }
     // Off the critical path: the sidebar does not wait for it, a failed sync does not drop it.
     tokio::spawn(refresh_emoji(ctx.clone()));
+    tokio::spawn(super::share::refresh_quick_reactions(ctx.clone()));
     let (mute_gen, hidden_gen, sort_gen, since) = {
         let m = ctx.model.lock().unwrap();
         (m.mute_gen, m.hidden_gen, m.sort_gen, m.reads.generation)

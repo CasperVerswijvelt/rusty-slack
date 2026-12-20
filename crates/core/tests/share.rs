@@ -1,0 +1,228 @@
+//! Forward, copy link and quick reactions (phase 7, T11). A fake source, paused tokio time,
+//! no network.
+
+mod pins_support;
+
+use pins_support::*;
+use serde_json::{Map, Value, json};
+use slack_core::*;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+fn prefs(pairs: &[(&str, Value)]) -> Option<Map<String, Value>> {
+    Some(
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect(),
+    )
+}
+
+fn names(v: &ViewState) -> Vec<&str> {
+    v.quick_reactions.iter().map(|e| e.name.as_str()).collect()
+}
+
+async fn forward(r: &Run, note: &str) {
+    r.send(Command::ForwardMessage {
+        channel: "C1".into(),
+        ts: T1.into(),
+        to: "D1".into(),
+        note: note.into(),
+    });
+    r.until(|v| v.toast.is_some()).await;
+}
+
+#[test]
+fn permalink_for_message_and_reply() {
+    assert_eq!(
+        permalink("https://acme.slack.com/", "C1", "1358546515.000008", None),
+        "https://acme.slack.com/archives/C1/p1358546515000008"
+    );
+    assert_eq!(
+        permalink(
+            "https://acme.slack.com/",
+            "C1",
+            "1358546600.000009",
+            Some("1358546515.000008")
+        ),
+        "https://acme.slack.com/archives/C1/p1358546600000009?thread_ts=1358546515.000008&cid=C1"
+    );
+    // A root is not a reply to itself.
+    assert_eq!(
+        permalink("https://a.slack.com", "C1", "1.000001", Some("1.000001")),
+        "https://a.slack.com/archives/C1/p1000001"
+    );
+}
+
+#[test]
+fn permalink_handles_scheme_and_slash() {
+    let want = "https://acme.slack.com/archives/C1/p1700000100000000";
+    for url in [
+        "https://acme.slack.com/",
+        "https://acme.slack.com",
+        "acme.slack.com",
+        "acme.slack.com/",
+    ] {
+        assert_eq!(permalink(url, "C1", T1, None), want, "{url}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn forward_sends_share_message() {
+    let s = Shared::plain();
+    let r = start(s).await;
+    r.open("C1").await;
+    forward(&r, "fyi").await;
+    assert_eq!(
+        *r.s.shares.lock().unwrap(),
+        [("C1".into(), T1.into(), "D1".into(), "fyi".into())]
+    );
+    assert!(r.s.posts.lock().unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn forward_falls_back_to_permalink_post() {
+    for code in ["unknown_method", "not_allowed_token_type"] {
+        let s = Shared::plain();
+        *s.share_error.lock().unwrap() = Some(code);
+        s.post_ok.store(true, Ordering::SeqCst);
+        let r = start(s).await;
+        r.open("C1").await;
+        forward(&r, "fyi").await;
+        let link = "https://acme.slack.com/archives/C1/p1700000100000000";
+        assert_eq!(
+            *r.s.posts.lock().unwrap(),
+            [("D1".to_string(), format!("fyi\n{link}"))],
+            "{code}"
+        );
+        assert_eq!(
+            r.core.view().toast.as_ref().unwrap().text,
+            "Message forwarded"
+        );
+    }
+    // No note: the link alone. Any other error is a failure, with no post.
+    let s = Shared::plain();
+    *s.share_error.lock().unwrap() = Some("unknown_method");
+    s.post_ok.store(true, Ordering::SeqCst);
+    let r = start(s).await;
+    r.open("C1").await;
+    forward(&r, "").await;
+    assert_eq!(
+        r.s.posts.lock().unwrap()[0].1,
+        "https://acme.slack.com/archives/C1/p1700000100000000"
+    );
+    let s = Shared::plain();
+    *s.share_error.lock().unwrap() = Some("channel_not_found");
+    let r = start(s).await;
+    r.open("C1").await;
+    forward(&r, "x").await;
+    let t = r.core.view().toast.clone().unwrap();
+    assert_eq!(t.text, "Could not forward the message.");
+    assert_eq!(t.undo, None);
+    assert!(r.s.posts.lock().unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn forward_toast_view_jumps_to_destination() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    forward(&r, "").await;
+    let t = r.core.view().toast.clone().unwrap();
+    assert_eq!(
+        (t.text.as_str(), t.label.as_str()),
+        ("Message forwarded", "View")
+    );
+    r.send(t.undo.expect("the View action"));
+    r.until(|v| v.selected.as_deref() == Some("D1")).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn forward_targets_match_switcher_order() {
+    let r = start(Shared::plain()).await;
+    assert!(r.core.view().forward_targets.is_empty());
+    r.open("C1").await;
+    r.open("D1").await;
+    for q in ["", "g", "an", "zzz"] {
+        r.send(Command::ForwardQuery { text: q.into() });
+        r.settle().await;
+        let v = r.core.view();
+        let want: Vec<String> = jump_results(q, &v.jump_items(), &v.recents, JUMP_LIMIT)
+            .into_iter()
+            .map(|j| j.item.id)
+            .collect();
+        let got: Vec<String> = v.forward_targets.iter().map(|t| t.id.clone()).collect();
+        assert_eq!(got, want, "query {q:?}");
+    }
+    r.send(Command::ForwardQuery { text: "gen".into() });
+    let v = r.until(|v| v.forward_targets.len() == 1).await;
+    assert_eq!(v.forward_targets[0].label, "general");
+    assert_eq!(v.forward_targets[0].kind, JumpKind::Channel);
+}
+
+#[tokio::test(start_paused = true)]
+async fn quick_reactions_from_frecency_top_three() {
+    let s = Shared::plain();
+    let frecency = json!([
+        {"id": "Eeyes", "count": 4},
+        {"id": "Ewhite_check_mark", "count": 9},
+        {"id": "Ebug", "count": 1},
+        {"id": "Efire", "count": 7},
+    ])
+    .to_string();
+    *s.prefs.lock().unwrap() = prefs(&[
+        ("frecency", Value::String(frecency)),
+        ("emoji_use", Value::String(json!({"heart": 99}).to_string())),
+    ]);
+    let r = start(s).await;
+    let v = r
+        .until(|v| names(v) == ["white_check_mark", "fire", "eyes"])
+        .await;
+    assert_eq!(v.quick_reactions[0].unicode.as_deref(), Some("\u{2705}"));
+    // Read once per sync, not per publish.
+    assert_eq!(r.s.prefs_calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn quick_reactions_from_emoji_use_when_no_frecency() {
+    let s = Shared::plain();
+    let use_ = json!({"tada": 2, "rocket": 30, "eyes": 5, "heart": 1}).to_string();
+    *s.prefs.lock().unwrap() = prefs(&[("emoji_use", Value::String(use_))]);
+    let r = start(s).await;
+    r.until(|v| names(v) == ["rocket", "eyes", "tada"]).await;
+    // A short list is padded with the defaults not in it.
+    let s = Shared::plain();
+    let use_ = json!({"heart": 3}).to_string();
+    *s.prefs.lock().unwrap() = prefs(&[("emoji_use", Value::String(use_))]);
+    let r = start(s).await;
+    r.until(|v| names(v) == ["heart", "slightly_smiling_face", "+1"])
+        .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn quick_reactions_default_without_pref() {
+    let defaults = ["slightly_smiling_face", "heart", "+1"];
+    // Unsupported (the fake's default), an empty answer and nonsense all give the defaults.
+    for p in [
+        None,
+        prefs(&[]),
+        prefs(&[("frecency", Value::String("not json".into()))]),
+    ] {
+        let s = Shared::plain();
+        *s.prefs.lock().unwrap() = p;
+        let r = start(s).await;
+        r.settle().await;
+        assert_eq!(names(&r.core.view()), defaults);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn undo_toasts_keep_undo_label() {
+    let s = Shared::plain();
+    s.unread.store(true, Ordering::SeqCst);
+    let r = start(s).await;
+    r.send(Command::MarkAllRead);
+    let v: Arc<ViewState> = r.until(|v| v.toast.is_some()).await;
+    let t = v.toast.as_ref().unwrap();
+    assert_eq!(t.label, "Undo");
+    assert_eq!(t.undo, Some(Command::UndoMarkAllRead));
+}

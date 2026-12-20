@@ -1,0 +1,126 @@
+//! Forward (D16, D17): `chat.shareMessage`, else a post of the note and the message's link;
+//! the forward modal's destination list; and the quick reactions read once per sync (D19).
+
+use super::serve::Ctx;
+use super::{Command, jump_items_of};
+use crate::jump::{JUMP_LIMIT, JumpKind, jump_results};
+use crate::media::MediaKey;
+use crate::permalink::permalink;
+use crate::quick_reactions::{PREFS, from_prefs};
+use crate::source::SlackSource;
+use crate::view::SidebarSection;
+use std::sync::Arc;
+
+/// A conversation the forward modal can send to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ForwardTarget {
+    pub id: String,
+    /// The channel name without `#`, or the people's names.
+    pub label: String,
+    pub kind: JumpKind,
+    pub avatar: Option<MediaKey>,
+    /// The avatar tile's text when there is no picture.
+    pub tile: String,
+}
+
+/// The switcher's matches of `query` over the sidebar's conversations, same order.
+pub(crate) fn targets(
+    query: &str,
+    sections: &[SidebarSection],
+    recents: &[String],
+) -> Vec<ForwardTarget> {
+    jump_results(query, &jump_items_of(sections), recents, JUMP_LIMIT)
+        .into_iter()
+        .map(|r| ForwardTarget {
+            id: r.item.id,
+            label: r.item.label,
+            kind: r.item.kind,
+            avatar: r.item.avatar,
+            tile: r.item.tile,
+        })
+        .collect()
+}
+
+pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
+    match cmd {
+        Command::ForwardQuery { text } => {
+            ctx.model.lock().unwrap().forward_query = Some(text);
+            ctx.publish();
+        }
+        Command::ForwardMessage {
+            channel,
+            ts,
+            to,
+            note,
+        } => {
+            tokio::spawn(forward(ctx.clone(), channel, ts, to, note));
+        }
+        _ => {}
+    }
+}
+
+/// Slack has no such call here: the web-only method is unknown or refused for this session.
+fn no_forward(e: &slack_api::Error) -> bool {
+    match e {
+        slack_api::Error::Unsupported => true,
+        slack_api::Error::Slack { code } => {
+            code == "unknown_method" || code.starts_with("not_allowed")
+        }
+        _ => false,
+    }
+}
+
+async fn forward<S: SlackSource + 'static>(
+    ctx: Arc<Ctx<S>>,
+    channel: String,
+    ts: String,
+    to: String,
+    note: String,
+) {
+    let mut r = ctx
+        .source
+        .chat_share_message(&channel, &ts, &to, &note)
+        .await
+        .map(|_| ());
+    if let Err(e) = &r
+        && no_forward(e)
+    {
+        let (team, root) = {
+            let m = ctx.model.lock().unwrap();
+            let root = m.find(&channel, &ts).and_then(|r| r.thread_ts.clone());
+            (m.workspace_url.clone(), root)
+        };
+        let link = permalink(&team, &channel, &ts, root.as_deref());
+        let text = if note.trim().is_empty() {
+            link
+        } else {
+            format!("{note}\n{link}")
+        };
+        r = ctx
+            .source
+            .post_message(&to, &text, None, false)
+            .await
+            .map(|_| ());
+    }
+    match r {
+        Ok(()) => ctx.toast_action("Message forwarded", "View", Some(Command::OpenChannel(to))),
+        Err(e) => ctx.write_failed(e, Some("Could not forward the message.")),
+    }
+}
+
+/// Reads the quick reaction prefs; a failure gives the defaults. Once per sync.
+pub(super) async fn refresh_quick_reactions<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+    let names = match ctx.source.users_prefs_get(&PREFS).await {
+        Ok(prefs) => from_prefs(&prefs),
+        Err(_) => from_prefs(&Default::default()),
+    };
+    let changed = {
+        let mut m = ctx.model.lock().unwrap();
+        let changed = m.quick_reactions != names;
+        m.quick_reactions = names;
+        changed
+    };
+    if changed {
+        ctx.publish();
+    }
+}

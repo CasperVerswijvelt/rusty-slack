@@ -426,6 +426,12 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · T10 The add form is the generic form modal with an optional second field (`Spec.second`, read by submit through `State::form_second`); Name is labelled "Name" with the placeholder "Optional" · alt: a dedicated two-field form · cost: duplicated chrome.
 - Phase 7 · T10 `MessageRow::plain_text` (core, wraps the existing `plain_line`) gives the popover's one-line text · alt: draw spans with ellipsis · cost: a truncating span renderer.
 - Phase 7 · T10 `bookmark_chip_opens_link` asserts through Rune's headless `Runtime::take_url_requests` (the link recorded instead of opened); no test hook of ours.
+- Phase 7 · T11 Forward targets are `ForwardTarget {id, label, kind, avatar, tile}` from `Command::ForwardQuery {text}` (state stays until the next query; no close command), through `jump_results` over the sidebar rows, so they match Cmd+K exactly (empty text lists recents) · alt: a close command, people without a DM · cost: one command.
+- Phase 7 · T11 The fallback post (D16) also covers `Error::Unsupported` and any `not_allowed*` code; it sends `note\nlink` (the link alone without a note), as a plain top-level post · alt: only `unknown_method` · cost: one match arm.
+- Phase 7 · T11 `permalink()` is the only copy-link code; no `CopyLink` command. The app passes `ViewState::workspace_url` (host, no scheme), the row's channel and ts, and the thread root for a reply.
+- Phase 7 · T11 `Toast` gets `label` ("Undo" unless set through `Ctx::toast_action`); the field holding the command stays named `undo`. The forward toast's action is `OpenChannel(destination)` · alt: rename `undo` to `action` · cost: app edits.
+- Phase 7 · T11 Quick reactions: `frecency` entries count by `count` (else `visits` length), ids not starting with `E` or not a plain name (a unicode id) are skipped, ties keep Slack's order; a frecency list with entries wins whole over `emoji_use`; the model keeps names, the view resolves them (custom emoji win). Read once per sync, as its own task beside the emoji list; the app draws the defaults until then.
+- Phase 7 · T11 Demo `users.prefs.get` answers `emoji_use` of `white_check_mark`, `eyes`, `raised_hands`; a demo forward adds a card message (T3a shape) of the source's text to the destination.
 
 ## Phase 5 live check
 

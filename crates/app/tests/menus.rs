@@ -179,6 +179,7 @@ fn with_toast(undo: Option<Command>, seq: u64) -> Runtime<State> {
         v.toast = Some(Toast {
             text: "Moved to Later".into(),
             undo,
+            label: "Undo".into(),
             seq,
         })
     });
