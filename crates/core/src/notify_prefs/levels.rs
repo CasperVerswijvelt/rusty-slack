@@ -56,3 +56,60 @@ impl Level {
 pub(super) fn level_of(v: Option<&serde_json::Value>) -> Option<Level> {
     Level::parse(v?.as_str()?)
 }
+
+/// The bell menu's three rows: the one a channel is at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BellChoice {
+    AllNewPosts,
+    JustMentions,
+    MuteAndHide,
+}
+
+impl BellChoice {
+    pub const ALL: [BellChoice; 3] = [
+        BellChoice::AllNewPosts,
+        BellChoice::JustMentions,
+        BellChoice::MuteAndHide,
+    ];
+
+    /// The row's label.
+    pub fn label(self) -> &'static str {
+        match self {
+            BellChoice::AllNewPosts => "All new posts",
+            BellChoice::JustMentions => "Just mentions",
+            BellChoice::MuteAndHide => "Mute and hide",
+        }
+    }
+
+    /// What picking this row sends. A level row first unmutes a muted or temporarily muted
+    /// channel; Mute and hide mutes.
+    pub fn commands(self, bell: &super::ChannelBell, channel: &str) -> Vec<crate::Command> {
+        use crate::Command;
+        let channel = channel.to_string();
+        let level = match self {
+            BellChoice::AllNewPosts => Level::Everything,
+            BellChoice::JustMentions => Level::Mentions,
+            BellChoice::MuteAndHide => {
+                return vec![Command::SetMuted {
+                    channel,
+                    muted: true,
+                }];
+            }
+        };
+        let mut out = Vec::new();
+        if bell.muted {
+            out.push(Command::SetMuted {
+                channel: channel.clone(),
+                muted: false,
+            });
+        }
+        if bell.temp_muted_until_label.is_some() {
+            out.push(Command::TempMute {
+                channel: channel.clone(),
+                until: 0,
+            });
+        }
+        out.push(Command::SetChannelLevel { channel, level });
+        out
+    }
+}

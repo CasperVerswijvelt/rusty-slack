@@ -14,8 +14,8 @@ use super::{
     theme::*,
 };
 use rune::{
-    Color, El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row,
-    spacer, text, text_input,
+    Color, El, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon,
+    rich, row, spacer, text, text_input,
 };
 use std::sync::Arc;
 
@@ -55,6 +55,8 @@ pub(super) struct Spec {
     pub second: Option<(String, String)>,
     /// A line of help under the field.
     pub hint: Option<String>,
+    /// A byte range of the hint drawn bold.
+    pub hint_bold: Option<std::ops::Range<usize>>,
     /// A blank field may be submitted (clearing a topic).
     pub allow_empty: bool,
     /// The primary button waits for the text to differ from `initial`.
@@ -238,11 +240,18 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     }
     if let Some(hint) = &f.spec.hint {
         body = body.child(
-            text(hint.clone())
-                .key("form-hint")
-                .font(TextStyle::new(SECONDARY_FONT + z(1.0), 400.0))
-                .color(t.text_secondary)
-                .wrap(),
+            rich(
+                hint.clone(),
+                f.spec
+                    .hint_bold
+                    .iter()
+                    .map(|r| Span::new(r.start, r.end).bold())
+                    .collect(),
+            )
+            .key("form-hint")
+            .font(TextStyle::new(SECONDARY_FONT + z(1.0), 400.0))
+            .color(t.text_secondary)
+            .wrap(),
         );
     }
     if let Some(err) = &f.error {

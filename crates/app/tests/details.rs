@@ -190,14 +190,13 @@ fn settings_mute_mutes() {
     let mut rt = ready();
     open(&mut rt);
     settings(&mut rt);
-    // The row toggles: it mutes what is not muted and unmutes what is.
-    let muted = rt.state.view_state().details.as_ref().unwrap().notify.muted;
+    // A radio: picking Mute and hide mutes, whatever the state was.
     rt.click("details-level-mute");
     assert_eq!(
         rt.state.sent_commands().last(),
         Some(&Command::SetMuted {
             channel: RANDOM.into(),
-            muted: !muted
+            muted: true
         })
     );
 }

@@ -5,7 +5,7 @@ use super::about::{card, field, leave_row};
 use super::{CARD_RADIUS, Confirm, TEXT_FONT, TEXT_LINE};
 use crate::ui::{State, clickable::clickable, theme::*};
 use rune::{Color, El, TextStyle, Tx, col, el, row, text};
-use slack_core::{Command, DetailsView, Level};
+use slack_core::{BellChoice, DetailsView};
 
 const RADIO: f32 = 18.0;
 const RADIO_ROW_H: f32 = 48.0;
@@ -41,48 +41,31 @@ fn heading(label: &str, t: &Theme) -> El {
         .color(t.text_strong)
 }
 
-/// All new posts, Just mentions and Mute and hide: one is checked. Muted wins over the level.
+/// The bell menu's three rows: one is checked, as core says (`ChannelBell::choice`).
 fn notifications(d: &DetailsView, t: &Theme) -> El {
-    let (muted, level) = (d.notify.muted, d.notify.level);
-    let level_row = |key: &str, which: Level| {
-        let conversation = d.conversation.clone();
-        radio(
-            key,
-            which.bell_label(),
-            !muted && level == which,
-            t,
-            move |s: &mut State, _: &mut Tx| {
-                if muted {
-                    s.command(Command::SetMuted {
-                        channel: conversation.clone(),
-                        muted: false,
-                    });
-                }
-                s.command(Command::SetChannelLevel {
-                    channel: conversation.clone(),
-                    level: which,
-                });
-            },
-        )
-    };
-    let conversation = d.conversation.clone();
+    let current = d.notify.choice();
     card(
-        vec![
-            level_row("details-level-all", Level::Everything),
-            level_row("details-level-mentions", Level::Mentions),
-            radio(
-                "details-level-mute",
-                "Mute and hide",
-                muted,
-                t,
-                move |s: &mut State, _: &mut Tx| {
-                    s.command(Command::SetMuted {
-                        channel: conversation.clone(),
-                        muted: !muted,
-                    })
-                },
-            ),
-        ],
+        BellChoice::ALL
+            .into_iter()
+            .map(|choice| {
+                let (conversation, bell) = (d.conversation.clone(), d.notify.clone());
+                radio(
+                    match choice {
+                        BellChoice::AllNewPosts => "details-level-all",
+                        BellChoice::JustMentions => "details-level-mentions",
+                        BellChoice::MuteAndHide => "details-level-mute",
+                    },
+                    choice.label(),
+                    choice == current,
+                    t,
+                    move |s: &mut State, _: &mut Tx| {
+                        for c in choice.commands(&bell, &conversation) {
+                            s.command(c);
+                        }
+                    },
+                )
+            })
+            .collect(),
         t,
     )
 }

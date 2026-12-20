@@ -494,3 +494,57 @@ async fn prefs_get_replaces_boot_values() {
     let v = r.until(|v| v.notify_pane.keywords_text == "boot").await;
     assert_eq!(v.notify_pane.global, Level::Everything);
 }
+
+#[test]
+fn bell_choice_from_level_and_mute() {
+    let bell = |level, muted, temp: Option<&str>| ChannelBell {
+        level,
+        muted,
+        temp_muted_until_label: temp.map(String::from),
+    };
+    let c = |b: ChannelBell| b.choice();
+    assert_eq!(
+        c(bell(Level::Everything, false, None)),
+        BellChoice::AllNewPosts
+    );
+    assert_eq!(
+        c(bell(Level::Mentions, false, None)),
+        BellChoice::JustMentions
+    );
+    assert_eq!(
+        c(bell(Level::Nothing, false, None)),
+        BellChoice::JustMentions
+    );
+    assert_eq!(
+        c(bell(Level::Everything, true, None)),
+        BellChoice::MuteAndHide
+    );
+    assert_eq!(
+        c(bell(Level::Mentions, false, Some("14:30"))),
+        BellChoice::MuteAndHide
+    );
+    assert_eq!(BellChoice::MuteAndHide.label(), "Mute and hide");
+    assert_eq!(BellChoice::JustMentions.label(), "Just mentions");
+}
+
+#[test]
+fn bell_choice_commands_unmute_when_picking_a_level() {
+    let muted = ChannelBell {
+        muted: true,
+        ..Default::default()
+    };
+    let cmds = BellChoice::AllNewPosts.commands(&muted, "C1");
+    assert_eq!(cmds.len(), 2);
+    assert!(matches!(&cmds[0], Command::SetMuted { muted: false, .. }));
+    assert!(matches!(
+        &cmds[1],
+        Command::SetChannelLevel {
+            level: Level::Everything,
+            ..
+        }
+    ));
+    let cmds = BellChoice::JustMentions.commands(&ChannelBell::default(), "C1");
+    assert_eq!(cmds.len(), 1);
+    let cmds = BellChoice::MuteAndHide.commands(&ChannelBell::default(), "C1");
+    assert!(matches!(&cmds[..], [Command::SetMuted { muted: true, .. }]));
+}

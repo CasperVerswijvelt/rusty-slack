@@ -236,18 +236,22 @@ fn channel_id(d: &DetailsView, t: &Theme) -> El {
         ))
 }
 
+/// The topic hint up to the channel name, which is bold.
+const PREFIX: &str = "Let people know what ";
+
 impl State {
     /// Edit topic (`purpose` false) or Edit description: a stacked form with the current text.
     fn ask_note(&mut self, purpose: bool, tx: &mut Tx) {
         let Some(d) = self.view.details.clone() else {
             return;
         };
-        let (title, label, current, hint) = if purpose {
+        let (title, label, current, hint, bold) = if purpose {
             (
                 "Edit description",
                 "Description",
                 d.description.clone(),
                 "Let people know what this channel is for.".to_string(),
+                None,
             )
         } else {
             (
@@ -255,9 +259,10 @@ impl State {
                 "Topic",
                 d.topic.clone(),
                 format!(
-                    "Let people know what {} is focused on right now (ex. a project milestone). Topics are always visible in the header.",
+                    "{PREFIX}{} is focused on right now (ex. a project milestone). Topics are always visible in the header.",
                     d.title
                 ),
+                Some(PREFIX.len()..PREFIX.len() + d.title.len()),
             )
         };
         let spec = form_modal::Spec {
@@ -267,6 +272,7 @@ impl State {
             primary: "Save".into(),
             initial: current,
             hint: Some(hint),
+            hint_bold: bold,
             max_chars: Some(NOTE_MAX),
             allow_empty: true,
             ..form_modal::Spec::default()

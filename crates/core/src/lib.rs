@@ -77,9 +77,9 @@ pub use mrkdwn::{EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn}
 pub use nav::{HISTORY_CAP, History, NavDir, NavTarget, first_unread_ts, next_row, next_unread};
 pub use notify::Notification;
 pub use notify_prefs::{
-    ChannelBell, ChannelPrefs, DayMode, DaySchedule, Days, DndMenu, DndSchedule, DndState, Level,
-    NotifyPane, NotifyPrefs, PauseOption, SCHEDULE_DAYS, half_hours, keyword_ranges,
-    parse_keywords, pause_options, snooze_minutes,
+    BellChoice, ChannelBell, ChannelPrefs, DayMode, DaySchedule, Days, DndMenu, DndSchedule,
+    DndState, Level, NotifyPane, NotifyPrefs, PauseOption, SCHEDULE_DAYS, half_hours,
+    keyword_ranges, parse_keywords, pause_options, snooze_minutes,
 };
 pub use permalink::permalink;
 pub use pins::{PinsStatus, PinsView};

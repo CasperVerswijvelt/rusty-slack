@@ -13,7 +13,7 @@ pub use schedule::{DayMode, DaySchedule, Days, DndSchedule, SCHEDULE_DAYS, half_
 
 pub(crate) use keywords::span_hits;
 pub use keywords::{keyword_ranges, parse_keywords};
-pub use levels::Level;
+pub use levels::{BellChoice, Level};
 
 use crate::model::Model;
 use levels::level_of;
@@ -198,6 +198,20 @@ pub struct ChannelBell {
     pub muted: bool,
     /// "Muted until 14:30", "Muted until Friday at 09:00"; `None` unless temporarily muted.
     pub temp_muted_until_label: Option<String>,
+}
+
+impl ChannelBell {
+    /// The bell's current row: muted or temporarily muted is Mute and hide; Slack reads the
+    /// `nothing` level as mentions.
+    pub fn choice(&self) -> BellChoice {
+        if self.muted || self.temp_muted_until_label.is_some() {
+            return BellChoice::MuteAndHide;
+        }
+        match self.level {
+            Level::Everything => BellChoice::AllNewPosts,
+            Level::Mentions | Level::Nothing => BellChoice::JustMentions,
+        }
+    }
 }
 
 /// Preferences > Notifications.

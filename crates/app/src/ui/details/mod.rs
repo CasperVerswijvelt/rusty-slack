@@ -30,6 +30,9 @@ const TITLE_FONT: f32 = 22.0;
 const TITLE_LINE: f32 = 30.0;
 const CLOSE: f32 = 36.0;
 const BUTTON_H: f32 = 28.0;
+const STAR_W: f32 = 56.0;
+const TITLE_TOP: f32 = 20.0;
+const BUTTONS_Y: f32 = 62.0;
 const TAB_FONT: f32 = 15.0;
 const TAB_H: f32 = 32.0;
 const DM_AVATAR: f32 = 72.0;
@@ -182,16 +185,14 @@ fn header(s: &State, d: &DetailsView, t: &Theme) -> El {
         .color(t.text_strong);
     let name = row()
         .w_full()
-        .h(CLOSE)
+        .h(TITLE_LINE)
         .center_y()
         .gap(6.0)
         .children(
             d.is_private
                 .then(|| icon(&icons::LOCK, 20.0).color(t.text_strong)),
         )
-        .child(title)
-        .child(spacer())
-        .child(close_button(t));
+        .child(title);
     let conversation = d.conversation.clone();
     let star = s
         .view
@@ -214,25 +215,28 @@ fn header(s: &State, d: &DetailsView, t: &Theme) -> El {
                 if starred { "Starred" } else { "Star" },
                 Some(&icons::STAR),
                 action,
+                Some(STAR_W),
                 t,
             )
         });
     // The bell opens its menu with T11a.
     let bell = pill(
         "details-bell",
-        d.notify.level.bell_label(),
+        d.notify.choice().label(),
         Some(&icons::BELL),
         None::<fn(&mut State)>,
+        None,
         t,
     );
     col()
         .w_full()
         .h(HEADER_H - TAB_H - 8.0)
         .px(INSET)
-        .pt(20.0)
-        .gap(12.0)
+        .pt(TITLE_TOP)
+        .gap(BUTTONS_Y - TITLE_TOP - TITLE_LINE)
         .child(name)
         .child(row().w_full().gap(8.0).children(star).child(bell))
+        .child(close_button(t).pin(None, Some(12.0), Some(20.0), None))
 }
 
 /// A direct message's header: the person's picture and name.
@@ -273,34 +277,35 @@ fn dm_header(s: &State, d: &DetailsView, t: &Theme) -> El {
         .child(close_button(t).mt(-INSET + 20.0))
 }
 
-/// A small outlined button (13 bold, 28 tall); with no action it renders disabled.
+/// A small outlined button (13 bold, 28 tall); with no action it renders disabled. With an
+/// `icon_only` width it shows the glyph alone, centred, and keeps the label for access.
 fn pill<M>(
     key: &str,
     label: &str,
     glyph: Option<&'static rune::Icon>,
     action: Option<impl rune::IntoPressHandler<M>>,
+    icon_only: Option<f32>,
     t: &Theme,
 ) -> El {
-    clickable(
-        row()
-            .key(key.to_string())
-            .role("button")
-            .label(label.to_string())
-            .h(BUTTON_H)
-            .px(10.0)
-            .gap(6.0)
-            .radius(4.0)
-            .border(z(0.8), t.composer_border)
-            .center_y()
-            .children(glyph.map(|g| icon(g, 14.0).color(t.text_strong)))
-            .child(
-                text(label.to_string())
-                    .font(TextStyle::new(SMALL_FONT, 700.0))
-                    .color(t.text_strong),
-            ),
-        t.hover_pane,
-        action,
-    )
+    let button = row()
+        .key(key.to_string())
+        .role("button")
+        .label(label.to_string())
+        .h(BUTTON_H)
+        .gap(6.0)
+        .radius(4.0)
+        .border(z(0.8), t.composer_border)
+        .center_y()
+        .children(glyph.map(|g| icon(g, 14.0).color(t.text_strong)));
+    let button = match icon_only {
+        Some(w) => button.w(w).center(),
+        None => button.px(10.0).child(
+            text(label.to_string())
+                .font(TextStyle::new(SMALL_FONT, 700.0))
+                .color(t.text_strong),
+        ),
+    };
+    clickable(button, t.hover_pane, action)
 }
 
 /// The tab row. Members and Integrations are disabled until T9b; a DM has no Settings.
