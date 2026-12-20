@@ -138,9 +138,17 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
     };
     // The note's slot fades it through and eases the column's size with it. The gap above the note
     // is the note's own padding, so an empty slot adds no space.
-    let note = fade_through_slot(
-        note.map(|(id, msg, color)| (id.to_string(), text(msg).pt(z(12.0)).color(color))),
-    );
+    let note = fade_through_slot(note.map(|(id, msg, color)| {
+        let role = if id == "note-failed" {
+            "alert"
+        } else {
+            "status"
+        };
+        (
+            id.to_string(),
+            text(msg).role(role).pt(z(12.0)).color(color),
+        )
+    }));
     col()
         .key("sign-in-screen")
         .w_full()

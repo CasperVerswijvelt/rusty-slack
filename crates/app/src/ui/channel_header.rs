@@ -75,6 +75,7 @@ fn bell_button(v: &ViewState, t: &Theme) -> Option<El> {
             .key(HEADER_BELL)
             .role("button")
             .label("Notifications")
+            .has_popup(rune::HasPopup::Menu)
             .size(z(28.0), z(28.0))
             .radius(MODAL_BUTTON_RADIUS)
             .center()

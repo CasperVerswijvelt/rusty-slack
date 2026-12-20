@@ -291,6 +291,7 @@ fn more_chip(t: &Theme) -> El {
             .key(MORE_KEY)
             .role("button")
             .label("More bookmarks")
+            .has_popup(rune::HasPopup::Menu)
             .on_layout(|s: &mut State, r: [f32; 4]| s.bookmark_bar.more_w = r[2])
             .h(CHIP_H)
             .px(8.0)

@@ -46,6 +46,7 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
             "banner-signin",
             banner(
                 "banner-signin",
+                "alert",
                 super::signin::FAILED_TEXT,
                 t.danger,
                 t.sidebar_selected_text,
@@ -57,6 +58,7 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
             "banner-offline",
             banner(
                 "banner-offline",
+                "alert",
                 "Offline, showing cached messages",
                 t.highlight_yellow,
                 t.text_body,
@@ -68,6 +70,7 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
             "banner-error",
             banner(
                 "banner-error",
+                "alert",
                 msg,
                 t.danger,
                 t.sidebar_selected_text,
@@ -80,6 +83,7 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
             "banner-connecting",
             banner(
                 "banner-connecting",
+                "status",
                 "Connecting to Slack",
                 t.highlight_yellow,
                 t.text_body,
@@ -122,8 +126,11 @@ type BannerButton = Option<(&'static str, fn(&mut State))>;
 
 const RETRY: BannerButton = Some(("Try again", |s| s.retry()));
 
+/// `role` is `alert` for a failure the user must hear (sign-in, offline, error), `status` for
+/// a notice.
 fn banner(
     key: &'static str,
+    role: &'static str,
     msg: &str,
     fill: Color,
     color: Color,
@@ -139,6 +146,8 @@ fn banner(
         .gap(z(12.0))
         .center_y()
         .fill(fill)
+        .role(role)
+        .label(msg.to_string())
         .child(text(msg.to_string()).font(font).color(color));
     let Some((label, action)) = button else {
         return bar;
@@ -198,7 +207,7 @@ fn update_banner(version: &str, url: String, t: &Theme) -> El {
             }
         }),
     );
-    banner("banner-update", &msg, t.accent_blue, ink, None, t)
+    banner("banner-update", "status", &msg, t.accent_blue, ink, None, t)
         .child(link)
         .child(spacer())
         .child(dismiss)

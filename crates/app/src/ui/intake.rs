@@ -299,32 +299,26 @@ impl State {
 
     /// Wakes the UI through `AppHandle` (callable from any thread) to take `Core`'s latest view.
     pub(super) fn wake(&self) -> impl Fn() + Clone + Send + Sync + 'static {
-        let app = self.app.clone();
-        move || {
-            if let Some(app) = &app {
-                app.update(|s, tx| {
-                    let before = std::mem::discriminant(&s.view.status);
-                    s.refresh();
-                    // Data arrives unprompted and would land at once. A change of status
-                    // (loading to ready, offline, error) is a swap: let it fade through,
-                    // unless it lands while the window is still appearing.
-                    if std::mem::discriminant(&s.view.status) != before && status_fades(tx) {
-                        tx.animated();
-                    }
-                });
-            }
-        }
+        self.waker(false)
     }
 
     /// [`State::wake`] for a change that is a swap by itself (the update notice appearing): it
     /// fades through, unless it lands while the window is still appearing.
     fn wake_animated(&self) -> impl Fn() + Clone + Send + Sync + 'static {
+        self.waker(true)
+    }
+
+    /// With `always_swap` unset, only a change of status (loading to ready, offline, error) is a
+    /// swap that fades through; data arriving unprompted lands at once.
+    fn waker(&self, always_swap: bool) -> impl Fn() + Clone + Send + Sync + 'static {
         let app = self.app.clone();
         move || {
             if let Some(app) = &app {
-                app.update(|s, tx| {
+                app.update(move |s, tx| {
+                    let before = std::mem::discriminant(&s.view.status);
                     s.refresh();
-                    if status_fades(tx) {
+                    let swapped = std::mem::discriminant(&s.view.status) != before;
+                    if (always_swap || swapped) && status_fades(tx) {
                         tx.animated();
                     }
                 });

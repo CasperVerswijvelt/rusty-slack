@@ -257,6 +257,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         body = body.child(
             text(err.clone())
                 .key("form-error")
+                .role("alert")
                 .font(TextStyle::new(SECONDARY_FONT + z(1.0), 400.0))
                 .color(t.danger),
         );

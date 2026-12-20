@@ -366,6 +366,9 @@ fn item(
         .radius(RAIL_TILE_RADIUS)
         .center()
         .child(icon(glyph, RAIL_ICON).color(t.sidebar_selected_text));
+    if label == "More" {
+        tile = tile.has_popup(rune::HasPopup::Menu);
+    }
     if selected {
         tile = tile.fill(t.rail_selected_tile);
     }

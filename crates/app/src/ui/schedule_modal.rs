@@ -396,6 +396,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         body = body.child(
             text(reason)
                 .key("schedule-error")
+                .role("alert")
                 .font(TextStyle::new(NOTE_SIZE, 400.0))
                 .color(t.danger),
         );

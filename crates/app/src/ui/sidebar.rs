@@ -285,6 +285,7 @@ fn add_channels_row(s: &State, t: &Theme) -> El {
         .key(ADD_CHANNELS_KEY)
         .role("button")
         .label("Add channels")
+        .has_popup(rune::HasPopup::Menu)
         .w_full()
         .h(SIDEBAR_ROW_H)
         .center_y()

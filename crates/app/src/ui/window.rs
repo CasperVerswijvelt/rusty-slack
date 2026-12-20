@@ -34,8 +34,8 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32) -> El {
         (p, "New message".to_string())
     } else if let Some(p) = search::pane(s, t) {
         (p, "Search results".to_string())
-    } else if let Some(p) = views::pane(s, t) {
-        (p, "Messages".to_string())
+    } else if let Some((p, title)) = views::pane(s, t) {
+        (p, title.to_string())
     } else {
         let title = s.view_state().channel_title.clone();
         let label = if title.is_empty() {

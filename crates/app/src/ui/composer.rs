@@ -15,8 +15,8 @@ use super::{
     theme::*,
 };
 use rune::{
-    ClipboardContent, El, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, auto_grow, col,
-    edit_access, edit_access_opt, el, icon, rich, row, spacer, text, text_input,
+    ClipboardContent, El, HasPopup, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx,
+    auto_grow, col, edit_access, edit_access_opt, el, icon, rich, row, spacer, text, text_input,
 };
 use slack_core::{ViewKind, composer_key};
 use std::time::Duration;
@@ -371,11 +371,12 @@ pub(super) fn separator(t: &Theme) -> El {
 }
 
 /// A square bottom-row button around `content`, disabled (no action yet).
-fn disabled_button(key: String, content: El, t: &Theme) -> El {
+fn disabled_button(key: String, label: &'static str, content: El, t: &Theme) -> El {
     clickable(
         row()
             .key(key)
             .role("button")
+            .label(label)
             .size(COMPOSER_BUTTON, COMPOSER_BUTTON)
             .radius(COMPOSER_BUTTON_RADIUS)
             .center()
@@ -420,6 +421,7 @@ fn plus_button(pane: Pane, new: bool, content: El, t: &Theme) -> El {
             .key(format!("{pre}composer-plus"))
             .role("button")
             .label("Attach")
+            .has_popup(HasPopup::Menu)
             .size(COMPOSER_PLUS_W, COMPOSER_PLUS_H)
             .radius(COMPOSER_PLUS_RADIUS)
             .fill(t.tile_bg)
@@ -439,6 +441,7 @@ fn emoji_button(pane: Pane, new: bool, content: El, t: &Theme) -> El {
         .key(key)
         .role("button")
         .label("Emoji")
+        .has_popup(HasPopup::Dialog)
         .size(COMPOSER_BUTTON, COMPOSER_BUTTON)
         .radius(COMPOSER_BUTTON_RADIUS)
         .center()
@@ -525,6 +528,8 @@ fn bottom_row(
         t.send_disabled
     };
     let tile = half(format!("{pre}composer-send"), COMPOSER_BUTTON)
+        .label("Send now")
+        .help("Send now")
         .child(icon(&icons::SEND, COMPOSER_GLYPH).color(glyph_color));
     let send = clickable(
         tile,
@@ -540,6 +545,7 @@ fn bottom_row(
     let options = clickable(
         half(format!("{pre}composer-send-options"), COMPOSER_CHEVRON_W)
             .label("Schedule message")
+            .has_popup(HasPopup::Menu)
             .help(if files {
                 "Scheduling isn't available for messages with files"
             } else {
@@ -570,11 +576,13 @@ fn bottom_row(
         .child(separator(t))
         .child(disabled_button(
             format!("{pre}composer-video"),
+            "Record video clip",
             glyph(&icons::VIDEO),
             t,
         ))
         .child(disabled_button(
             format!("{pre}composer-mic"),
+            "Record audio clip",
             glyph(&icons::MIC),
             t,
         ))

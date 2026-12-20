@@ -87,7 +87,7 @@ Small fixes in code a task already touches are in scope. Unrelated or large find
 - Composer and its toolbar buttons, every icon-only button (`label` or `help`), menus (`menu`, `menuitem`), modals (`dialog` with a title label), toasts and banners (`status` live region, errors `alert`).
 - Empties the T7 allowlist. Extend `crates/app/tests/a11y.rs`: `dialogs_have_dialog_role_and_title`, `toasts_are_live_regions`.
 - If any role or property is missing in Rune, file an issue with the exact gap and leave that piece out.
-- [ ] done
+- [x] done
 
 ### T9 Increase Contrast. Sonnet. `crates/app`. After T8
 - Read `cx.system_increased_contrast()` next to `cx.system_dark()` in `crates/app/src/ui/window.rs` and pass it to the theme. A contrast pass in `crates/app/src/ui/theme.rs` raises, in light and dark: borders and dividers, secondary and tertiary text, to at least 4.5:1 text contrast and 3:1 for borders against their background (translucent tokens composited over their background first). Add a `Cx::focus_ring` call in `window.rs` for a wider ring when contrast is on. Disabled opacity (WCAG exempt) and custom sidebar palettes stay as they are.
@@ -135,6 +135,7 @@ None blocking.
 - T5 review round 1: D (134aae0), blocker: app gates dropped broadcast with files; fixed with the minor (orphan files) and the demo follow-up.
 - T4 review round 1: D (80e6223), blocker: only counts() was covered in catch-up; fixed with both minors. Default: unknown-thread scheduled rows render Edit, Reschedule and Send now disabled (project rule), toast kept as backstop.
 - T6 review round 1: A (8f486b6), 2 minors go to T7.
+- T7 review round 1: A- (329bf88), 4 minors fixed in T8b.
 - T5 review round 2: B (784c477), blocker fixed; new major: removal after a lost share reply deleted a posted file; fixed by deleting only after a definite refusal.
 - T4 review round 2: A (5c544b2).
 - T5 review round 3 verify: A (1b6aed2). Tidy wave fixed the two notes (scheduled known race, reshare refusal after a lost reply).

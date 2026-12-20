@@ -1,9 +1,10 @@
-//! Keyboard access: F6 landmarks, names on focusable nodes and the dialog focus trap.
-//! Headless, on demo data.
+//! Keyboard access: F6 landmarks, names on focusable nodes, the dialog focus trap, menus, dialog
+//! roles and live regions. Headless, on demo data.
 
 mod support;
 use rune::{ElementInfo, Key, Mods, Runtime};
 use rusty_slack::ui::State;
+use slack_core::Toast;
 use support::{demo_runtime_keys, focused_key, has_key, info, press, settle, wait};
 
 const LANDMARKS: [&str; 4] = ["search", "navigation", "main", "form"];
@@ -87,12 +88,27 @@ fn f6_cycles_landmarks_in_order() {
 #[test]
 fn f6_enters_the_composer_on_its_field_and_the_sidebar_on_a_row() {
     let mut rt = demo_runtime_keys();
-    while f6(&mut rt, Mods::NONE).as_deref() != Some("form: Message composer") {}
+    let selected = rt
+        .state
+        .view_state()
+        .selected
+        .clone()
+        .expect("a selected row");
+    f6_until(&mut rt, "form: Message composer");
     assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+    f6_until(&mut rt, "region: Channels and direct messages");
+    assert_eq!(focused_key(&rt).as_deref(), Some(selected.as_str()));
 }
 
-/// Focusable nodes that still have no accessible name, by key (the composer's Send, an icon button). T8a and T8b empty this list.
-const UNNAMED: &[&str] = &["composer-send"];
+/// F6 until the focus is in `landmark`, failing after one lap of landmarks and a spare.
+fn f6_until(rt: &mut Runtime<State>, landmark: &str) {
+    for _ in 0..8 {
+        if f6(rt, Mods::NONE).as_deref() == Some(landmark) {
+            return;
+        }
+    }
+    panic!("F6 never reached {landmark}");
+}
 
 fn node_id(e: &ElementInfo) -> String {
     e.key
@@ -117,14 +133,7 @@ fn every_focusable_node_has_a_name() {
         .collect();
     unnamed.sort();
     unnamed.dedup();
-    let new: Vec<_> = unnamed
-        .iter()
-        .filter(|k| !UNNAMED.contains(&k.as_str()))
-        .collect();
-    assert!(
-        new.is_empty(),
-        "unnamed focusable nodes not on the allowlist: {new:#?}"
-    );
+    assert!(unnamed.is_empty(), "unnamed focusable nodes: {unnamed:#?}");
 }
 
 #[test]
@@ -196,4 +205,104 @@ fn sidebar_rows_are_named_and_selected() {
         .expect("a section header");
     assert_eq!(header.role, "button");
     assert_eq!(header.expanded, Some(true));
+}
+
+fn role_and_label(rt: &Runtime<State>, key: &str) -> (&'static str, Option<String>) {
+    let e = info(rt, key).unwrap_or_else(|| panic!("{key} is not on screen"));
+    (e.role, e.label)
+}
+
+#[test]
+fn dialogs_have_dialog_role_and_title() {
+    // Cmd+K.
+    let mut rt = demo_runtime_keys();
+    press(&mut rt, Key::Command('k'), Mods::CMD);
+    assert_eq!(
+        role_and_label(&rt, "quick-switcher"),
+        ("dialog", Some("Jump to".into()))
+    );
+    // Preferences.
+    let mut rt = demo_runtime_keys();
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    assert_eq!(
+        role_and_label(&rt, "prefs"),
+        ("dialog", Some("Preferences".into()))
+    );
+    // A form.
+    let mut rt = demo_runtime_keys();
+    rt.update(|s, tx| s.open_demo_form(false, tx));
+    settle(&mut rt);
+    assert_eq!(
+        role_and_label(&rt, "form-modal"),
+        ("dialog", Some("Create a channel".into()))
+    );
+    // A confirmation is an alert dialog: deleting an edited message down to nothing.
+    let mut rt = demo_runtime_keys();
+    press(&mut rt, Key::Up, Mods::CMD);
+    settle(&mut rt);
+    press(&mut rt, Key::Command('a'), Mods::CMD);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(
+        role_and_label(&rt, "delete-confirm"),
+        ("alertdialog", Some("Delete message".into()))
+    );
+}
+
+#[test]
+fn toasts_are_live_regions() {
+    let mut rt = demo_runtime_keys();
+    rt.state.edit_view(|v| {
+        v.toast = Some(Toast {
+            text: "Moved to Later".into(),
+            undo: None,
+            label: "Undo".into(),
+            seq: 1,
+        })
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    // Rune's `status` role is a polite live region.
+    assert_eq!(
+        role_and_label(&rt, "toast-1"),
+        ("status", Some("Moved to Later".into()))
+    );
+    // Offline and errors interrupt (`alert`).
+    rt.state
+        .edit_view(|v| v.status = slack_core::Status::Offline);
+    rt.invalidate();
+    settle(&mut rt);
+    assert_eq!(role_and_label(&rt, "banner-offline").0, "alert");
+    rt.state
+        .edit_view(|v| v.status = slack_core::Status::Error("Boom".into()));
+    rt.invalidate();
+    settle(&mut rt);
+    assert_eq!(role_and_label(&rt, "banner-error").0, "alert");
+}
+
+#[test]
+fn menu_returns_focus_to_its_opener() {
+    let mut rt = demo_runtime_keys();
+    rt.click("CDEMOGEN");
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    settle(&mut rt);
+    let opener = info(&rt, "header-bell").expect("the bell");
+    assert!(opener.accessible_name.is_some());
+    rt.click("header-bell");
+    settle(&mut rt);
+    let menu = info(&rt, "bell-menu").expect("the menu opened");
+    assert_eq!(menu.role, "menu");
+    let items = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.role == "menuitem" && inside(e, &menu))
+        .count();
+    assert!(items > 0, "a menu holds menuitems");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "bell-menu"));
+    assert_eq!(focused_key(&rt).as_deref(), Some("header-bell"));
 }

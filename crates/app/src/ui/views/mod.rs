@@ -192,8 +192,8 @@ impl State {
 }
 
 /// The pane of the shown view, in place of the message pane; `None` while the conversation shows
-/// (or a view whose pane is not drawn yet).
-pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
+/// (or a view whose pane is not drawn yet). With the pane's title, which names its landmark.
+pub(super) fn pane(s: &State, t: &Theme) -> Option<(El, &'static str)> {
     let data = s.view.view.as_ref()?;
     let (slug, title, action, (id, body)) = match data.kind {
         ViewKind::Unreads => (
@@ -212,7 +212,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         ),
         _ => return None,
     };
-    let title = text(title)
+    let heading = text(title)
         .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))
         .color(t.text_strong);
     let title_row = row()
@@ -222,7 +222,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         .center_y()
         .px(CHANNEL_TITLE_INSET)
         .gap(SEARCH_HEADER_GAP)
-        .child(title)
+        .child(heading)
         .child(spacer())
         .children(action);
     let content = col()
@@ -239,11 +239,12 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         )
         .child(toast::slot(s, t, None));
     // Opening a view swaps instantly, like opening a conversation.
-    Some(
+    Some((
         switcher::instant(format!("view-{slug}"), content)
             .w_full()
             .h_full(),
-    )
+        title,
+    ))
 }
 
 /// A heading in 15 px bold and a 13 px secondary line under it, centred in the pane.
