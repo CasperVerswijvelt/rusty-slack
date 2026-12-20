@@ -103,6 +103,7 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32) -> El {
             .chain(pins::popover(s, t))
             .chain(modal::delete_confirm(s, t))
             .chain(modal::delete_section_confirm(s, t))
+            .chain(modal::delete_scheduled_confirm(s, t))
             .chain(modal::sign_out_confirm(s, t))
             .chain(form_modal::view(s, t))
             .chain(workspace_menu::popover(s, t))

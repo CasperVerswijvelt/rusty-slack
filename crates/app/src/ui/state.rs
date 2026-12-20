@@ -52,6 +52,8 @@ pub struct WsUi {
     pub(super) confirm_delete: Option<(Pane, String, String)>,
     /// The section the delete-section confirm asks about.
     pub(super) confirm_section: Option<String>,
+    /// The scheduled message the delete confirm asks about: `(channel, id)`.
+    pub(super) confirm_scheduled: Option<(String, String)>,
     /// The thread pane: right of the channel, opens with the thread and closes with it.
     pub(super) thread_pane: PaneState,
     /// The thread that just closed, drawn while the pane closes.
@@ -121,6 +123,7 @@ impl WsUi {
             browser: None,
             confirm_delete: None,
             confirm_section: None,
+            confirm_scheduled: None,
             // Closed until a thread opens. Dragging stops at the limits; the edge snaps to the
             // default (`thread_width_changed`).
             thread_pane: PaneState::new(theme::THREAD_W)

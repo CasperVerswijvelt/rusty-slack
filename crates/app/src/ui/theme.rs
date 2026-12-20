@@ -400,6 +400,12 @@ pub const SIDE_TAB_UNDERLINE: f32 = z(2.0);
 pub const LATER_ACTION: f32 = z(22.0);
 pub const LATER_ACTION_GLYPH: f32 = z(13.0);
 pub const FILE_ROW_H: f32 = z(56.0);
+/// A Scheduled row (slack-ui.md "Scheduled messages list"): at least 72 tall, padding 12 x 20.
+pub const SCHEDULED_ROW_MIN_H: f32 = z(72.0);
+pub const SCHEDULED_ROW_PAD_X: f32 = z(20.0);
+pub const SCHEDULED_ROW_PAD_Y: f32 = z(12.0);
+/// The composer note's line: "N scheduled messages · See all".
+pub const COMPOSER_NOTE_H: f32 = z(24.0);
 pub const FILE_TILE: f32 = z(36.0);
 pub const FILE_TILE_RADIUS: f32 = z(6.0);
 pub const FILE_GLYPH: f32 = z(18.0);

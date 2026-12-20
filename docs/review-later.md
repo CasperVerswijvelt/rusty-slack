@@ -455,6 +455,11 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · T14a The dialog's "now" comes from new core wrappers (`schedule_options_now`, `custom_default_now`, `check_custom_now`) over the app's zone, so the app does no time math; the check runs on every frame, so the error and the primary button follow the clock · alt: check on edit only · cost: none
 - Phase 7 · T14a The time menu lists the 96 quarter hours in a 264 px scroll and does not scroll to the current value on open (motion rule: no unasked scrolling); a time that is not a quarter hour cannot be typed, the field is a menu only · alt: auto-scroll, a typed time · cost: a question for Casper, or a time parser
 - Phase 7 · T14a Cancel keeps the composer text; the menu and modal use no new motion tokens (modal appears at once, fades out over SHORT like the others); Remind me's modal shows "Time zone" too and its primary reads "Save"
+- Phase 7 · T14b The sidebar "Scheduled" row is drawn by the app after Later while `scheduled_count > 0`, with the count as plain text (the red badge stays for mentions); core's `top_items` is unchanged · alt: a `TopItem` from core · cost: keyboard navigation (`nav.rs`) skips the row.
+- Phase 7 · T14b Reschedule reuses the T14a modal with title "Reschedule message" and button "Reschedule", the same 5 minute to 120 day limits and the default of a new schedule; a pane view covers the conversation, so closing the modal focuses no composer · alt: default to the row's own time (core does not send it) · cost: none.
+- Phase 7 · T14b Delete asks "Delete scheduled message?" ("It will not be sent. This cannot be undone.") through the shared confirm; Send now and Reschedule act at once · alt: confirm Send now too · cost: a dialog.
+- Phase 7 · T14b The Scheduled hover actions are Send now (send glyph), Reschedule (clock) and Delete (new trash glyph), 28 wide as Later's; there is no Edit, as core has no command for it · alt: Edit · cost: a command.
+- Phase 7 · T14b The composer note is "1 scheduled message" or "N scheduled messages" plus "See all" in the link colour, 24 tall above the composer box in channels only (not the thread pane or New message); its slot eases over `Motion::MEDIUM` · alt: thread pane too · cost: one call.
 
 ## Phase 5 live check
 

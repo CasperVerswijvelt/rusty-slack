@@ -41,12 +41,14 @@ enum Target {
     },
     /// Remind about message `ts` of `channel`.
     Remind { channel: String, ts: String },
+    /// Move scheduled message `id` of `channel` to another time.
+    Reschedule { channel: String, id: String },
 }
 
 impl Target {
     fn purpose(&self) -> Purpose {
         match self {
-            Target::Message { .. } => Purpose::Schedule,
+            Target::Message { .. } | Target::Reschedule { .. } => Purpose::Schedule,
             Target::Remind { .. } => Purpose::Remind,
         }
     }
@@ -140,6 +142,11 @@ impl State {
         self.open_schedule_modal(Target::Remind { channel, ts }, tx);
     }
 
+    /// The Scheduled view's Reschedule: the modal for message `id` of `channel`.
+    pub(super) fn open_reschedule_modal(&mut self, channel: String, id: String, tx: &mut Tx) {
+        self.open_schedule_modal(Target::Reschedule { channel, id }, tx);
+    }
+
     fn open_schedule_modal(&mut self, target: Target, tx: &mut Tx) {
         let Some(from) = self.begin_modal() else {
             return;
@@ -160,7 +167,10 @@ impl State {
     fn close_schedule_modal(&mut self) {
         self.menu = None;
         if let Some(m) = self.schedule_modal.take() {
-            self.focus_composer(m.from);
+            // A pane view covers the conversation: its composer stays unfocused.
+            if !self.view_shown() {
+                self.focus_composer(m.from);
+            }
         }
     }
 
@@ -188,6 +198,11 @@ impl State {
                 channel: channel.clone(),
                 ts: ts.clone(),
                 due: Some(post_at),
+            },
+            Target::Reschedule { channel, id } => Command::Reschedule {
+                channel: channel.clone(),
+                id: id.clone(),
+                post_at,
             },
         };
         self.command(cmd);
@@ -242,11 +257,10 @@ fn field_widths() -> (f32, f32) {
 /// The modal and its scrim, while open.
 pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let m = s.schedule_modal.as_ref()?;
-    let remind = matches!(m.target, Target::Remind { .. });
-    let (title, primary) = if remind {
-        ("Remind me", "Save")
-    } else {
-        ("Schedule message", "Schedule")
+    let (title, primary) = match m.target {
+        Target::Remind { .. } => ("Remind me", "Save"),
+        Target::Reschedule { .. } => ("Reschedule message", "Reschedule"),
+        Target::Message { .. } => ("Schedule message", "Schedule"),
     };
     let heading = col()
         .w_full()

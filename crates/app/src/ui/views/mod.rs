@@ -8,6 +8,7 @@ mod activity;
 mod dms;
 mod files;
 mod later;
+mod scheduled;
 mod side;
 mod threads;
 mod unreads;
@@ -188,6 +189,12 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         ),
         ViewKind::Threads => ("threads", "Threads", None, threads::body(s, data, t)),
         ViewKind::Files => ("files", "Files", None, files::body(data, t)),
+        ViewKind::Scheduled => (
+            "scheduled",
+            "Scheduled messages",
+            None,
+            scheduled::body(s, data, t),
+        ),
         _ => return None,
     };
     let title = text(title)

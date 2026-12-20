@@ -143,6 +143,27 @@ pub(super) fn delete_section_confirm(s: &State, t: &Theme) -> Option<El> {
     ))
 }
 
+/// Key of the Delete button of the scheduled-message confirm: focused on open.
+pub(super) const DELETE_SCHEDULED_KEY: &str = "scheduled-delete-confirm-delete";
+
+/// The delete-scheduled-message confirm and its scrim, while one is asked.
+pub(super) fn delete_scheduled_confirm(s: &State, t: &Theme) -> Option<El> {
+    s.confirm_scheduled.as_ref()?;
+    Some(dialog(
+        &Dialog {
+            prefix: "scheduled-delete",
+            title: "Delete scheduled message?".to_string(),
+            body: "It will not be sent. This cannot be undone.",
+            ok_key: DELETE_SCHEDULED_KEY,
+            ok_label: "Delete",
+            ok_kind: Kind::Danger,
+        },
+        t,
+        State::cancel_scheduled_delete,
+        State::scheduled_delete_confirmed,
+    ))
+}
+
 /// Key of the Sign Out button: focused on open, so Enter confirms.
 pub(super) const SIGN_OUT_KEY: &str = "sign-out-confirm-signout";
 

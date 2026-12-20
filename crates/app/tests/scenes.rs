@@ -124,6 +124,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("t12-forward", forward::picked),
     ("t14-menu", schedule::menu),
     ("t14-custom", schedule::custom),
+    ("t14-view", schedule::view),
+    ("t14-note", schedule::note),
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
@@ -136,6 +138,8 @@ const WHOLE_WINDOW: &[&str] = &[
     "t12-forward",
     "t14-menu",
     "t14-custom",
+    "t14-view",
+    "t14-note",
     "t10-channel",
     "t10-pins",
     "t10-add",

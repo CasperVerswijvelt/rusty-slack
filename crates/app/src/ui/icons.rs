@@ -226,6 +226,11 @@ line_icon!(
     "rs-clock",
     r#"<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>"#
 );
+line_icon!(
+    TRASH,
+    "rs-trash",
+    r#"<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/>"#
+);
 // File type tiles of the Files view.
 line_icon!(
     FILE_IMAGE,

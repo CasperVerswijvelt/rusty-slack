@@ -41,7 +41,7 @@ References: `docs/reference/slack-web-api.md` "## Phase 7: content features" (sh
 - [x] T12 app: forward modal (F), copy link, full hover toolbar
 - [x] T13 core: scheduled messages, Remind me custom time
 - [x] T14a app: send-button menu and the date and time modal (schedule and Remind me Custom)
-- [ ] T14b app: Scheduled view, sidebar row, composer note
+- [x] T14b app: Scheduled view, sidebar row, composer note
 
 After each app task (T4, T6, T8, T10, T12, T14): a fresh critique agent compares demo snaps of the new UI (light and dark) with `reference-shots/` and `docs/reference/slack-ui.md`; its majors become a fix wave by a fresh implementer before the next task. Then `my-review` over the branch, fix waves, landing, plan close.
 
@@ -325,6 +325,13 @@ T12 critique (toolbar matches; forward modal):
 
 Pins and forward follow-up round (c12, c13 majors fixed in 0e09ae6):
 - [ ] c17 Forward target lock icon (0.7) reads smaller and fainter than the # text (0.8): same visual size and weight (forward.rs:386-395). Date format in footers is c4.
+
+T14a critique:
+- [ ] c18 (major) Send chevron is a grey glyph outside the green send tile; make Slack's split button: one green block, thin lighter divider, white chevron (slack-ui.md:302).
+- [ ] c19 (major) Date field is a bare text box "2026-12-21"; show a select-style field with a readable date ("Monday, December 21", "Today", "Tomorrow" from core) and a calendar icon or chevron, editable by typing as today.
+- [ ] c20 Menu rows: one left-aligned label "Monday at 9:00" (Slack), not day left and time right (the doc row is derived).
+- [ ] c21 Confirm button "Schedule Message"; header close X on the custom time modal.
+- c22 24-hour clock kept: the app follows its message clock (logged default); not a fix.
 
 Seen during T10: `media.rs` `avatar_requests_media_once` failed once under full-suite load (2 requests, expected 1); passed alone. Check in review; fix or file.
 

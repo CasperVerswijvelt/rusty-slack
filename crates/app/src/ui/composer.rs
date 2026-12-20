@@ -16,7 +16,7 @@ use rune::{
     ClipboardContent, El, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, auto_grow, col,
     edit_access, edit_access_opt, el, icon, rich, row, spacer, text, text_input,
 };
-use slack_core::{composer_key, encode_outgoing};
+use slack_core::{ViewKind, composer_key, encode_outgoing};
 use std::time::Duration;
 
 /// The formatting strip in its groups 5|3|4, 12 icons (slack-ui.md "Composer (channel)"), all
@@ -198,6 +198,10 @@ fn build(
         Pane::Channel => col()
             .w_full()
             .px(COMPOSER_MARGIN_X)
+            .child(scheduled_note(
+                if new { 0 } else { v.scheduled_in_channel },
+                t,
+            ))
             .child(boxed)
             .child(typing_row(
                 pre,
@@ -223,6 +227,43 @@ fn build(
             .unwrap_or_default(),
     };
     instant(format!("{pre}composer-{which}"), outer).w_full()
+}
+
+/// "N scheduled messages · See all" above the box (D23): its slot grows from nothing and back over
+/// `Motion::MEDIUM`. "See all" opens the Scheduled view.
+fn scheduled_note(count: usize, t: &Theme) -> El {
+    let note = (count > 0).then(|| {
+        let plural = if count == 1 { "message" } else { "messages" };
+        row()
+            .key("scheduled-note")
+            .w_full()
+            .h(COMPOSER_NOTE_H)
+            .px(COMPOSER_INSET)
+            .center_y()
+            .child(
+                text(format!("{count} scheduled {plural} \u{b7} "))
+                    .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                    .color(t.text_secondary),
+            )
+            .child(clickable(
+                row()
+                    .key("scheduled-see-all")
+                    .role("button")
+                    .label("See all")
+                    .child(
+                        text("See all")
+                            .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                            .color(t.link),
+                    ),
+                t.hover_pane,
+                Some(|s: &mut State| s.open_view(ViewKind::Scheduled)),
+            ))
+    });
+    col()
+        .key("scheduled-note-slot")
+        .w_full()
+        .frame_motion(Motion::size(Motion::MEDIUM))
+        .children(note)
 }
 
 /// The fixed row under the box, `h` tall (the whole margin below it): "Ana is typing…" in the

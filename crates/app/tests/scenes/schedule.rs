@@ -1,8 +1,9 @@
 //! The phase 7 T14a scenes: the send button's schedule menu and the custom time modal.
 
-use super::type_text;
+use super::{open_channel, type_text, wait};
 use rune::Runtime;
 use rusty_slack::ui::State;
+use slack_core::{ViewKind, ViewStatus};
 
 /// The send menu open over a composer with text.
 pub fn menu(rt: &mut Runtime<State>) {
@@ -16,4 +17,34 @@ pub fn custom(rt: &mut Runtime<State>) {
     menu(rt);
     rt.click("schedule-custom");
     rt.frame(1.0 / 60.0);
+}
+
+/// The Scheduled view with its sidebar row.
+pub fn view(rt: &mut Runtime<State>) {
+    wait(rt, "the scheduled count", |s| {
+        s.view_state().scheduled_count > 0
+    });
+    rt.click("top-scheduled");
+    wait(rt, "the scheduled view", |s| {
+        s.view_state().view.as_ref().is_some_and(|d| {
+            d.kind == ViewKind::Scheduled
+                && d.state == ViewStatus::Ready
+                && d.scheduled().is_some_and(|v| !v.rows.is_empty())
+        })
+    });
+    for _ in 0..40 {
+        rt.frame(0.05);
+    }
+}
+
+/// #general with the note above its composer.
+pub fn note(rt: &mut Runtime<State>) {
+    wait(rt, "the scheduled count", |s| {
+        s.view_state().scheduled_count > 0
+    });
+    open_channel(rt, "CDEMOGEN");
+    wait(rt, "the note", |s| s.view_state().scheduled_in_channel > 0);
+    for _ in 0..40 {
+        rt.frame(0.05);
+    }
 }
