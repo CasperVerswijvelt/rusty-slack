@@ -35,7 +35,7 @@ Small fixes in code a task already touches are in scope. Unrelated or large find
 - #66: `admit()` in `tools/slack-live/src/pace.rs` returns a guard holding the pace lock; the runner (`tools/slack-live/src/runner.rs`, around `attempt`) keeps it through send and response and drops it before `pacer.limited()`, which re-locks the same file (flock on a second handle in one process would deadlock).
 - Tests (in `tools/slack-live/tests/`, no network; plant a future stamp by writing `pace.json`): `future_stamp_is_clamped_to_one_gap` (a stamp an hour ahead waits at most one gap), `lock_is_held_until_send` (a second process cannot admit while the first holds the guard; sends are at least one gap apart). Existing `calls_are_paced_across_processes` stays green.
 - Closes #65, #66.
-- [ ] done
+- [x] done
 
 ### T3 Update check logic (#59 narrow). Sonnet. `crates/slack-api`, `crates/core`
 - Goal: know when a newer published release exists.

@@ -131,8 +131,11 @@ impl Runner {
     {
         let mut retried = false;
         loop {
-            self.pacer.admit().await?;
-            match attempt(self.client.clone()).await {
+            let admitted = self.pacer.admit().await?;
+            let result = attempt(self.client.clone()).await;
+            // `limited` below takes the pace lock again: release it first.
+            drop(admitted);
+            match result {
                 Err(Error::RateLimited { retry_after })
                     if !retried && retry_after <= RETRY_WAIT =>
                 {

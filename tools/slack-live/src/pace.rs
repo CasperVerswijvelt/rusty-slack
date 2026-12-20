@@ -21,6 +21,14 @@ pub struct Pacer {
     budget: u64,
 }
 
+/// An admitted call. Holds the pace lock until dropped, so no other process admits a call
+/// before this one is sent.
+#[must_use = "drop the guard only after the call is sent"]
+#[derive(Debug)]
+pub struct Admitted {
+    _lock: File,
+}
+
 #[derive(Debug, Default, Clone, Copy)]
 struct State {
     last_call_ms: u64,
@@ -98,8 +106,8 @@ impl Pacer {
         self.dir.join("pace.json")
     }
 
-    /// Holds the lock file while `f` runs on the state, then writes the state back.
-    fn locked<T>(&self, f: impl FnOnce(&mut State) -> T) -> Result<T, Failure> {
+    /// Opens and locks the lock file; the lock lasts until the file is closed.
+    fn lock(&self) -> Result<File, Failure> {
         fs::create_dir_all(&self.dir).map_err(|_| local("pace_state_unwritable"))?;
         let lock: File = OpenOptions::new()
             .create(true)
@@ -108,13 +116,24 @@ impl Pacer {
             .open(self.dir.join("pace.lock"))
             .map_err(|_| local("pace_lock_unavailable"))?;
         lock.lock().map_err(|_| local("pace_lock_unavailable"))?;
+        Ok(lock)
+    }
+
+    /// Runs `f` on the state under `lock`, then writes the state back.
+    fn update<T>(&self, f: impl FnOnce(&mut State) -> T) -> Result<T, Failure> {
         let path = self.state_path();
         let mut state = State::read(&path);
         let out = f(&mut state);
-        let written = state.write(&path);
-        let _ = lock.unlock();
-        written.map_err(|_| local("pace_state_unwritable"))?;
+        state
+            .write(&path)
+            .map_err(|_| local("pace_state_unwritable"))?;
         Ok(out)
+    }
+
+    /// Holds the lock file while `f` runs on the state, then writes the state back.
+    fn locked<T>(&self, f: impl FnOnce(&mut State) -> T) -> Result<T, Failure> {
+        let _lock = self.lock()?;
+        self.update(f)
     }
 
     /// Refuses when Slack's last `Retry-After` has not passed or the day's budget is spent.
@@ -139,14 +158,20 @@ impl Pacer {
 
     /// Admits one call: waits (holding the lock, so other processes queue) until `gap` has
     /// passed since the last call of any process, and counts it against the day's budget.
-    pub async fn admit(&self) -> Result<(), Failure> {
+    /// The returned guard keeps the lock: hold it through the send, and drop it before
+    /// [`Pacer::limited`], which takes the same lock.
+    pub async fn admit(&self) -> Result<Admitted, Failure> {
         let this = self.clone();
         tokio::task::spawn_blocking(move || {
-            this.locked(|s| {
+            let lock = this.lock()?;
+            this.update(|s| {
                 if let Some(f) = this.blocked(s, now_ms()) {
                     return Err(f);
                 }
-                let next = s.last_call_ms + this.gap.as_millis() as u64;
+                // A stamp in the future means the wall clock stepped back: count it as now,
+                // so the call waits one gap at most.
+                let last = s.last_call_ms.min(now_ms_up());
+                let next = last + this.gap.as_millis() as u64;
                 let now = now_ms();
                 if next > now {
                     std::thread::sleep(Duration::from_millis(next - now));
@@ -159,7 +184,8 @@ impl Pacer {
                 s.count += 1;
                 s.last_call_ms = now_ms_up();
                 Ok(())
-            })?
+            })??;
+            Ok(Admitted { _lock: lock })
         })
         .await
         .map_err(|_| local("pace_failed"))?

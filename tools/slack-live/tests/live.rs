@@ -44,6 +44,25 @@ fn pace_dir() -> PathBuf {
     dir
 }
 
+/// Plants one field of `pace.json` directly, as another process (or a clock step) left it.
+fn plant(dir: &std::path::Path, key: &str, value: u64) {
+    std::fs::create_dir_all(dir).unwrap();
+    let file = dir.join("pace.json");
+    let mut state: Value = std::fs::read(&file)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_else(|| json!({}));
+    state[key] = json!(value);
+    std::fs::write(&file, state.to_string()).unwrap();
+}
+
+fn wall_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+}
+
 /// A server that knows the user (`auth.test`), their self-DM (`conversations.open`) and two
 /// self-DM messages: a prefixed test message and a note.
 async fn server() -> MockServer {
@@ -575,10 +594,12 @@ async fn a_longer_limit_from_another_process_ends_the_call() {
         .await;
     let dir = pace_dir();
     let mut r = runner_with(&s, Pacer::new(&dir).with_gap(Duration::ZERO));
-    let other = Pacer::new(&dir);
+    // The runner holds the pace lock through the request, so the other process's record
+    // lands in the file directly.
+    let other = dir.clone();
     let record = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        other.limited(Duration::from_secs(30));
+        plant(&other, "limited_until_ms", wall_ms() + 30_000);
     });
     let start = Instant::now();
     let error = api_error(r.step(&step(Mode::Read, "team.info", json!({}))).await);
@@ -655,6 +676,47 @@ async fn calls_are_paced_across_processes() {
     );
 }
 
+/// A stamp in the future (the wall clock stepped back) waits one gap, not until the stamp.
+#[tokio::test]
+async fn future_stamp_is_clamped_to_one_gap() {
+    let dir = pace_dir();
+    plant(&dir, "last_call_ms", wall_ms() + 3_600_000);
+    let gap = Duration::from_millis(200);
+    let pacer = Pacer::new(&dir).with_gap(gap);
+    let start = Instant::now();
+    drop(pacer.admit().await.unwrap());
+    let waited = start.elapsed();
+    assert!(waited < gap * 2, "waited {waited:?}");
+}
+
+/// The admitted call keeps the pace lock until its send is done: another process cannot
+/// admit meanwhile, and the two sends are at least one gap apart.
+#[tokio::test]
+async fn lock_is_held_until_send() {
+    let dir = pace_dir();
+    let gap = Duration::from_millis(100);
+    let a = Pacer::new(&dir).with_gap(gap);
+    let b = Pacer::new(&dir).with_gap(gap);
+    let start = Instant::now();
+    let guard = a.admit().await.unwrap();
+    let a_sent = start.elapsed();
+    let second = tokio::spawn(async move {
+        let guard = b.admit().await.unwrap();
+        (start.elapsed(), guard)
+    });
+    // A slow send: longer than the gap.
+    tokio::time::sleep(gap * 4).await;
+    assert!(!second.is_finished(), "admitted while the lock was held");
+    let a_done = start.elapsed();
+    drop(guard);
+    let (b_sent, _guard) = second.await.unwrap();
+    assert!(
+        b_sent >= a_done,
+        "admitted at {b_sent:?}, before {a_done:?}"
+    );
+    assert!(b_sent - a_sent >= gap, "sends {a_sent:?} and {b_sent:?}");
+}
+
 /// The stored call time never lies before the call: a time rounded down to the millisecond
 /// lets the next process start up to 1 ms early, so two calls land under the gap.
 #[tokio::test]
@@ -669,7 +731,7 @@ async fn the_stamped_call_time_is_not_before_the_call() {
     };
     for _ in 0..50 {
         let before = micros();
-        pacer.admit().await.unwrap();
+        drop(pacer.admit().await.unwrap());
         let state: Value =
             serde_json::from_slice(&std::fs::read(dir.join("pace.json")).unwrap()).unwrap();
         let stamp = state["last_call_ms"].as_u64().unwrap() * 1000;
