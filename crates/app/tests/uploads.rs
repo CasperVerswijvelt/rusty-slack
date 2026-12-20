@@ -267,7 +267,7 @@ fn send_enabled_with_only_files() {
 }
 
 #[test]
-fn composer_restore_refills_text() {
+fn composer_restore_keeps_what_is_there() {
     let mut rt = demo_runtime_keys();
     open_channel(&mut rt);
     let key = composer_key("CDEMOGEN", None);
@@ -276,15 +276,19 @@ fn composer_restore_refills_text() {
         text: "the report".into(),
         seq,
     };
+    // The channel's stored draft stays; the restored text follows a blank line.
+    let draft = rt.state.composer_text().to_string();
     publish(&mut rt, |v| v.composer_restore = Some(restore(1)));
-    assert_eq!(rt.state.composer_text(), "the report");
+    assert_eq!(rt.state.composer_text(), format!("{draft}\n\nthe report"));
     // The same seq again (any later publish) leaves what was typed since.
     rt.click("composer-input");
     rt.frame(1.0 / 60.0);
     press(&mut rt, Key::Text(" more".into()), Mods::NONE);
+    let typed = rt.state.composer_text().to_string();
+    assert!(typed.contains(" more"));
     publish(&mut rt, |v| v.composer_restore = Some(restore(1)));
-    assert_eq!(rt.state.composer_text(), "the report more");
-    // A new seq puts the text back, also with the same text.
+    assert_eq!(rt.state.composer_text(), typed);
+    // A new seq keeps what was typed since and adds the restored text after a blank line.
     publish(&mut rt, |v| v.composer_restore = Some(restore(2)));
-    assert_eq!(rt.state.composer_text(), "the report");
+    assert_eq!(rt.state.composer_text(), format!("{typed}\n\nthe report"));
 }

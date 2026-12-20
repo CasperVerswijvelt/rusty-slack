@@ -18,7 +18,7 @@ use rune::{
     text,
 };
 use rune_kit::Placement;
-use slack_core::{Command, FileClass, PendingFileRow, PendingStrip, ViewState};
+use slack_core::{Command, FileClass, PendingFileRow, PendingStrip, ViewState, merge_restore};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -66,7 +66,8 @@ impl State {
 
     /// Cmd+O: the file dialog for the focused composer. False when there is none.
     pub(super) fn upload_key_pressed(&mut self, tx: &mut Tx) -> bool {
-        if self.modal_open() {
+        // A pane view covering the conversation hides its composer.
+        if self.modal_open() || self.view_shown() {
             return false;
         }
         let pane = self.upload_pane();
@@ -134,6 +135,10 @@ impl State {
         let Some(key) = self.upload_key(pane) else {
             return false;
         };
+        // Text next to an image (a copied cell) pastes as text.
+        if c.files().is_empty() && !c.text().is_empty() {
+            return false;
+        }
         if !c.files().is_empty() {
             self.attach_paths(key, c.files().to_vec());
         } else if let Some(img) = c.image() {
@@ -173,8 +178,8 @@ impl State {
         }
     }
 
-    /// Puts the text of a failed send back into its composer, once per `seq` (the composer's
-    /// own state is the app's).
+    /// Puts the text of a failed send back into its composer, once per `seq`, after what is
+    /// there ([`merge_restore`]); the composer's own state is the app's.
     pub(super) fn apply_restore(&mut self, view: &ViewState) {
         let Some(r) = &view.composer_restore else {
             return;
@@ -183,10 +188,12 @@ impl State {
             return;
         }
         self.restored = Some(r.seq);
-        let e = self.composer_mut(&r.key);
+        // A composer not opened yet starts from its stored draft.
+        let e = self.composer_with(&r.key, &view.drafts);
         let focused = e.focused;
-        *e = rune::TextEdit::new(r.text.clone());
-        e.set_caret(r.text.len());
+        let text = merge_restore(&e.text, &r.text);
+        *e = rune::TextEdit::new(text.clone());
+        e.set_caret(text.len());
         e.focused = focused;
         self.draft_edited(&r.key);
     }
@@ -287,9 +294,8 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
                 .fill(t.accent_blue),
         );
     }
-    if !sending {
-        face = face.child(remove(pre, id, f));
-    }
+    // While sending, Remove cancels the upload (core refuses once the post is on its way).
+    face = face.child(remove(pre, id, f));
     face.key(key)
         .label(f.name.clone())
         .hover_group()
@@ -368,19 +374,26 @@ fn error_mark(t: &Theme) -> El {
 fn remove(pre: &str, id: &str, f: &PendingFileRow) -> El {
     let (key, local_id) = (id.to_string(), f.local_id);
     let fade_in = Motion::fade(Motion::SHORT, Duration::ZERO);
-    clickable(
-        row()
-            .key(format!("{pre}pending-remove-{local_id}"))
-            .role("button")
-            .label(format!("Remove {}", f.name))
-            .pin(None, Some(4.0), Some(4.0), None)
-            .size(REMOVE, REMOVE)
-            .radius(REMOVE / 2.0)
-            .center()
-            .fill(Color::srgba(REMOVE_FILL))
+    let button = row()
+        .key(format!("{pre}pending-remove-{local_id}"))
+        .role("button")
+        .label(format!("Remove {}", f.name))
+        .pin(None, Some(4.0), Some(4.0), None)
+        .size(REMOVE, REMOVE)
+        .radius(REMOVE / 2.0)
+        .center()
+        .fill(Color::srgba(REMOVE_FILL))
+        .child(icon(&icons::CLOSE, REMOVE_GLYPH).color(Color::WHITE));
+    // Hover-only, but always there on a failed file.
+    let button = if f.failed.is_some() {
+        button
+    } else {
+        button
             .group_opacity(0.0, 1.0)
             .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade_in)
-            .child(icon(&icons::CLOSE, REMOVE_GLYPH).color(Color::WHITE)),
+    };
+    clickable(
+        button,
         Color::srgba(0xffffff28),
         Some(move |s: &mut State| {
             s.command(Command::RemovePending {

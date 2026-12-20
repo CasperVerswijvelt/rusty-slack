@@ -43,6 +43,19 @@ impl State {
             user_id: user_id.to_string(),
         });
     }
+
+    /// Closes the popover when it is open and, with `thread_only`, was opened from the thread.
+    pub(super) fn close_profile_from(&mut self, thread_only: bool) {
+        let from_thread = self
+            .profile_anchor
+            .as_ref()
+            .is_some_and(|a| a.contains(Pane::Thread.prefix()));
+        if self.view.profile.is_some() && (from_thread || !thread_only) {
+            self.profile_anchor = None;
+            self.profile_anchor_rect = None;
+            self.command(Command::CloseProfile);
+        }
+    }
 }
 
 fn author_key(what: &str, pane: Pane, ts: &str) -> String {

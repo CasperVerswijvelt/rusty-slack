@@ -5,16 +5,19 @@
 use super::{State, error_line, loading};
 use crate::ui::{
     avatar,
-    clickable::clickable,
+    clickable::hover_action,
     icons,
     inline::{NO_HITS, content},
     modal,
     motion::Motion,
     theme::*,
 };
-use rune::{El, Icon, TextStyle, Tx, col, el, icon, row, text};
+use rune::{El, TextStyle, Tx, col, row, text};
 use slack_core::{Command, ScheduledRow, ViewData, ViewKind, ViewStatus, initial};
 use std::time::Duration;
+
+/// The "Scheduled for" line's height: the avatar starts below it.
+const WHEN_LINE_H: f32 = z(14.0);
 
 /// The view's content and its id: another id fades through.
 pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) {
@@ -79,7 +82,7 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, t: &Theme) -> El {
         .child(
             text(format!("Scheduled for {}", r.when_label))
                 .key(format!("scheduled-when-{id}"))
-                .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                .font(TextStyle::new(SECONDARY_FONT, 400.0).lh(WHEN_LINE_H))
                 .color(t.text_secondary),
         )
         .child(header)
@@ -92,7 +95,9 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, t: &Theme) -> El {
         AVATAR_RADIUS,
         BODY_FONT,
         (t.badge_text, t.badge_bg),
-    );
+    )
+    // Level with the author line, under "Scheduled for".
+    .mt(WHEN_LINE_H);
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let (c, i) = (r.channel.clone(), r.id.clone());
     let actions = row()
@@ -109,7 +114,7 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, t: &Theme) -> El {
         .border(TOOLBAR_RING, t.popup_ring)
         .group_opacity(0.0, 1.0)
         .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade)
-        .child(action(
+        .child(hover_action(
             format!("scheduled-send-{id}"),
             "Send now",
             &icons::SEND,
@@ -124,7 +129,7 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, t: &Theme) -> El {
                 }
             },
         ))
-        .child(action(
+        .child(hover_action(
             format!("scheduled-reschedule-{id}"),
             "Reschedule",
             &icons::CLOCK,
@@ -134,7 +139,7 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, t: &Theme) -> El {
                 move |s: &mut State, tx: &mut Tx| s.open_reschedule_modal(c.clone(), i.clone(), tx)
             },
         ))
-        .child(action(
+        .child(hover_action(
             format!("scheduled-delete-{id}"),
             "Delete",
             &icons::TRASH,
@@ -147,12 +152,7 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, t: &Theme) -> El {
         .hover_group()
         .hover_motion(fade, fade)
         // The rule sits over the row's top edge: a 1 px sibling between rows never drew.
-        .children(rule.then(|| {
-            el().key(format!("scheduled-divider-{id}"))
-                .h(1.0)
-                .fill(t.divider)
-                .pin(Some(0.0), Some(0.0), Some(0.0), None)
-        }))
+        .children(rule.then(|| top_rule(format!("scheduled-divider-{id}"), t)))
         .child(
             row()
                 .w_full()
@@ -165,27 +165,6 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, t: &Theme) -> El {
                 .child(lines),
         )
         .child(actions)
-}
-
-fn action(
-    key: String,
-    label: &'static str,
-    glyph: &'static Icon,
-    t: &Theme,
-    press: impl Fn(&mut State, &mut Tx) + 'static,
-) -> El {
-    clickable(
-        row()
-            .key(key)
-            .role("button")
-            .label(label)
-            .size(LATER_ACTION, LATER_ACTION)
-            .radius(TOOLBAR_BUTTON_RADIUS)
-            .center()
-            .child(icon(glyph, LATER_ACTION_GLYPH).color(t.toolbar_glyph)),
-        t.hover_pane,
-        Some(press),
-    )
 }
 
 impl State {

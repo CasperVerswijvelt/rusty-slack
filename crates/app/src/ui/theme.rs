@@ -2,7 +2,7 @@
 //! `docs/reference/slack-ui.md` ("Default theme: Aubergine"), a light and a dark value each.
 //! Geometry: `slack-ui.md` measurements scaled by [`ZOOM_SCALE`].
 
-use rune::Color;
+use rune::{Color, El, el};
 use slack_core::Palette;
 
 /// The reference shots were downscaled to about 80% when pasted; Slack itself is at its default
@@ -12,6 +12,14 @@ pub const ZOOM_SCALE: f32 = 1.0 / 0.8;
 /// A measured length from `slack-ui.md` at the build zoom.
 pub const fn z(v: f32) -> f32 {
     v * ZOOM_SCALE
+}
+
+/// A 1 px rule over the top edge of its parent: a sibling between rows never drew.
+pub fn top_rule(key: String, t: &Theme) -> El {
+    el().key(key)
+        .h(1.0)
+        .fill(t.divider)
+        .pin(Some(0.0), Some(0.0), Some(0.0), None)
 }
 
 // Window and columns.

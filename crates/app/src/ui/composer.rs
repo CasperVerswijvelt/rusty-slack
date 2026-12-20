@@ -185,7 +185,7 @@ fn build(
             also_send
                 .map(|(label, target)| also_send_row(s.thread_broadcast, label, target, files, t)),
         )
-        .child(bottom_row(t, can_send, can_schedule, pane, new));
+        .child(bottom_row(t, can_send, can_schedule, files, pane, new));
     // The typing line lives in the gap under the box: its row is always there.
     let line = match pane {
         Pane::Channel if new => None,
@@ -461,7 +461,14 @@ fn send_block(send: El, options: El, can_send: bool, pre: &str, t: &Theme) -> El
         .child(options)
 }
 
-fn bottom_row(t: &Theme, can_send: bool, can_schedule: bool, pane: Pane, new: bool) -> El {
+fn bottom_row(
+    t: &Theme,
+    can_send: bool,
+    can_schedule: bool,
+    files: bool,
+    pane: Pane,
+    new: bool,
+) -> El {
     let pre = pane.prefix();
     let glyph = |i: &'static Icon| icon(i, COMPOSER_GLYPH * 1.4).color(t.text_secondary);
     // Slack's split send button: one green block holding the send glyph and the chevron, a thin
@@ -495,6 +502,11 @@ fn bottom_row(t: &Theme, can_send: bool, can_schedule: bool, pane: Pane, new: bo
     let options = clickable(
         half(format!("{pre}composer-send-options"), COMPOSER_CHEVRON_W)
             .label("Schedule message")
+            .help(if files {
+                "Scheduling isn't available for messages with files"
+            } else {
+                "Schedule message"
+            })
             .child(icon(&icons::CHEVRON_DOWN, z(8.0)).color(glyph_color)),
         t.hover_send,
         can_schedule.then_some(move |s: &mut State| s.open_schedule_menu(pane)),

@@ -70,6 +70,19 @@ pub struct ComposerRestore {
     pub seq: u64,
 }
 
+/// What a composer holds after a restore of `restored`: the restored text into an empty
+/// composer (or one that already holds exactly it), else what is there with the restored text
+/// after a blank line, so nothing typed since is lost.
+pub fn merge_restore(current: &str, restored: &str) -> String {
+    if current.trim().is_empty() || current == restored {
+        restored.to_string()
+    } else if restored.trim().is_empty() {
+        current.to_string()
+    } else {
+        format!("{current}\n\n{restored}")
+    }
+}
+
 /// Where a pending file's bytes are: the chosen file (never copied) or pasted bytes.
 #[derive(Clone)]
 pub(crate) enum Source {
@@ -264,6 +277,19 @@ fn row(f: &PendingFile) -> PendingFileRow {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn restore_into_empty_composer() {
+        assert_eq!(merge_restore("", "report"), "report");
+        assert_eq!(merge_restore("  ", "report"), "report");
+        assert_eq!(merge_restore("report", "report"), "report");
+    }
+
+    #[test]
+    fn restore_keeps_text_typed_since_send() {
+        assert_eq!(merge_restore("next", "report"), "next\n\nreport");
+        assert_eq!(merge_restore("next", ""), "next");
+    }
 
     #[test]
     fn class_by_extension_then_mime() {

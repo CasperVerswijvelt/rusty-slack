@@ -565,3 +565,28 @@ async fn status_now_follows_wall_clock() {
     let writes = r.s.writes.lock().unwrap().clone();
     assert!((at + 3590..=at + 3700).contains(&writes[0].2), "{writes:?}");
 }
+
+#[tokio::test(start_paused = true)]
+async fn editing_timed_status_keeps_its_end() {
+    let s = Shared::default();
+    let end = now() + 3 * 3600;
+    *s.me_status.lock().unwrap() = Some(("Lunch".into(), ":pizza:".into(), end));
+    let r = start(s).await;
+    let v = r.until(|v| v.self_status.is_some()).await;
+    let st = v.self_status.clone().unwrap();
+    assert_eq!(st.expires_at, Some(end));
+    assert!(st.end_label.contains(" at "), "{}", st.end_label);
+    r.send(Command::SetStatus {
+        text: "Late lunch".into(),
+        emoji: "pizza".into(),
+        clear: ClearAfter::At(end),
+    });
+    r.until(|v| {
+        v.self_status
+            .as_ref()
+            .is_some_and(|s| s.text == "Late lunch")
+    })
+    .await;
+    let writes = r.s.writes.lock().unwrap().clone();
+    assert_eq!(writes[0].2, end, "{writes:?}");
+}

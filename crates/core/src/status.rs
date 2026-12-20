@@ -21,6 +21,8 @@ pub enum ClearAfter {
     Today,
     /// The coming Friday 23:59:59 local; on Saturday and Sunday, that Sunday 23:59:59.
     ThisWeek,
+    /// The end the status already has (unix seconds): editing keeps it. Not in [`Self::ALL`].
+    At(i64),
 }
 
 impl ClearAfter {
@@ -42,6 +44,7 @@ impl ClearAfter {
             ClearAfter::Hours4 => "4 hours",
             ClearAfter::Today => "Today",
             ClearAfter::ThisWeek => "This week",
+            ClearAfter::At(_) => "Current end",
         }
     }
 }
@@ -72,6 +75,7 @@ pub fn expiration<Z: TimeZone>(clear: ClearAfter, now: DateTime<Z>) -> i64 {
     let after = |d: Duration| (now.clone() + d).timestamp();
     match clear {
         ClearAfter::Never => 0,
+        ClearAfter::At(end) => end,
         ClearAfter::Minutes30 => after(Duration::minutes(30)),
         ClearAfter::Hour1 => after(Duration::hours(1)),
         ClearAfter::Hours4 => after(Duration::hours(4)),
@@ -180,6 +184,9 @@ pub struct SelfStatus {
     /// When it ends, unix seconds; `None` when it never ends. The status modal keeps it when
     /// the person edits without choosing a new clear-after.
     pub expires_at: Option<i64>,
+    /// [`Self::expires_at`] as the clear-after select shows it: "Today at 15:15", "Friday at
+    /// 15:15", "Dec 24 at 15:15"; empty when it never ends.
+    pub end_label: String,
 }
 
 /// `u`'s status when it has an emoji or a text that has not ended at `now`.
@@ -194,26 +201,42 @@ pub(crate) fn self_status(
     if (emoji.is_none() && text.is_empty()) || !is_live(u.status_expiration, now) {
         return None;
     }
-    let until_label = match u.status_expiration {
-        Some(e) if e > 0 => until_label(e, now, user_tz(u, fallback)),
-        _ => String::new(),
+    let tz = user_tz(u, fallback);
+    let (until_label, end_label) = match u.status_expiration {
+        Some(e) if e > 0 => (until_label(e, now, tz), end_label(e, now, tz)),
+        _ => Default::default(),
     };
     Some(SelfStatus {
         emoji,
         text,
         until_label,
         expires_at: u.status_expiration.filter(|e| *e > 0),
+        end_label,
     })
 }
 
-fn until_label(end: i64, now: i64, tz: Tz) -> String {
-    let at = |t| {
-        Utc.timestamp_opt(t, 0)
-            .single()
-            .unwrap_or_default()
-            .with_timezone(&tz)
+fn at_in(t: i64, tz: Tz) -> DateTime<Tz> {
+    Utc.timestamp_opt(t, 0)
+        .single()
+        .unwrap_or_default()
+        .with_timezone(&tz)
+}
+
+/// "Today at 15:15", "Friday at 15:15", "Dec 24 at 15:15".
+fn end_label(end: i64, now: i64, tz: Tz) -> String {
+    let (end, now) = (at_in(end, tz), at_in(now, tz));
+    let day = if end.date_naive() == now.date_naive() {
+        "Today".to_string()
+    } else if (end.date_naive() - now.date_naive()).num_days() < 7 {
+        end.format("%A").to_string()
+    } else {
+        end.format("%b %-d").to_string()
     };
-    let (end, now) = (at(end), at(now));
+    format!("{day} at {}", end.format("%H:%M"))
+}
+
+fn until_label(end: i64, now: i64, tz: Tz) -> String {
+    let (end, now) = (at_in(end, tz), at_in(now, tz));
     if end.date_naive() == now.date_naive() {
         format!("Until {}", end.format("%H:%M"))
     } else if (end.date_naive() - now.date_naive()).num_days() < 7 {

@@ -7,14 +7,14 @@ use super::side;
 use super::{State, not_ready};
 use crate::ui::{
     avatar,
-    clickable::clickable,
+    clickable::{clickable, hover_action},
     icons,
     menu::{Anchor, Menu},
     motion::Motion,
     saving::remind_items,
     theme::*,
 };
-use rune::{El, GrowthSpec, Icon, Spring, TextStyle, col, el, icon, row, text};
+use rune::{El, GrowthSpec, Spring, TextStyle, col, el, row, text};
 use rune_kit::Placement;
 use slack_core::{Command, SavedItem, ViewData, ViewKind, initial};
 use std::borrow::Cow;
@@ -170,7 +170,7 @@ fn item(s: &State, i: &SavedItem, t: &Theme) -> El {
         .border(TOOLBAR_RING, t.popup_ring)
         .group_opacity(0.0, 1.0)
         .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade)
-        .child(action(
+        .child(hover_action(
             format!("later-complete-{id}"),
             "Complete",
             &icons::CHECK,
@@ -185,7 +185,7 @@ fn item(s: &State, i: &SavedItem, t: &Theme) -> El {
                 }
             },
         ))
-        .child(action(
+        .child(hover_action(
             format!("later-remind-{id}"),
             "Remind me",
             &icons::CLOCK,
@@ -204,7 +204,7 @@ fn item(s: &State, i: &SavedItem, t: &Theme) -> El {
                 }
             },
         ))
-        .child(action(
+        .child(hover_action(
             format!("later-remove-{id}"),
             "Remove from Later",
             &icons::CLOSE,
@@ -229,25 +229,4 @@ fn item(s: &State, i: &SavedItem, t: &Theme) -> El {
         .hover_motion(fade, fade)
         .child(content)
         .child(actions)
-}
-
-fn action(
-    key: String,
-    label: &'static str,
-    glyph: &'static Icon,
-    t: &Theme,
-    press: impl Fn(&mut State) + 'static,
-) -> El {
-    clickable(
-        row()
-            .key(key)
-            .role("button")
-            .label(label)
-            .size(LATER_ACTION, LATER_ACTION)
-            .radius(TOOLBAR_BUTTON_RADIUS)
-            .center()
-            .child(icon(glyph, LATER_ACTION_GLYPH).color(t.toolbar_glyph)),
-        t.hover_pane,
-        Some(press),
-    )
 }

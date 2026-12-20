@@ -19,7 +19,6 @@ const PAD_Y: f32 = 12.0;
 const ROW_HEADER_H: f32 = 28.0;
 const ROW_AVATAR: f32 = 20.0;
 const ROW_TEXT_H: f32 = 20.0;
-const ROW_DIVIDER: f32 = 1.0;
 const RADIUS: f32 = 8.0;
 const TITLE_FONT: f32 = 15.0;
 const TEXT_FONT: f32 = 14.0;
@@ -191,12 +190,7 @@ fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> E
             .px(PAD_X)
             .py(PAD_Y)
             // The rule sits over the row's top edge: a 1 px sibling between rows never drew.
-            .children(rule.then(|| {
-                el().key(format!("pin-divider-{}", m.ts))
-                    .h(ROW_DIVIDER)
-                    .fill(t.divider)
-                    .pin(Some(0.0), Some(0.0), Some(0.0), None)
-            }))
+            .children(rule.then(|| top_rule(format!("pin-divider-{}", m.ts), t)))
             .child(
                 row()
                     .w_full()

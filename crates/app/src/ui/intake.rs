@@ -35,6 +35,7 @@ impl State {
             self.picker = None;
             self.confirm_delete = None;
             self.pins_open = None;
+            self.close_profile_from(false);
             // The list is a new one: it reports again.
             self.at_bottom = None;
             self.reported = None;
@@ -111,6 +112,7 @@ impl State {
             {
                 self.picker = None;
             }
+            self.close_profile_from(true);
             self.thread_broadcast = false;
             self.thread_closing = if next.thread.is_none() {
                 self.view.thread.clone()

@@ -4,8 +4,12 @@
 //! no press handling. The element stays in the tree, so enabling and disabling fades over
 //! `Motion::SHORT`. Colours and the dimming are theme tokens.
 
-use super::{State, motion::Motion, theme::DISABLED_OPACITY};
-use rune::{Color, Cursor, El, IntoPressHandler};
+use super::{
+    State,
+    motion::Motion,
+    theme::{DISABLED_OPACITY, LATER_ACTION, LATER_ACTION_GLYPH, TOOLBAR_BUTTON_RADIUS, Theme},
+};
+use rune::{Color, Cursor, El, Icon, IntoPressHandler, icon, row};
 use std::time::Duration;
 
 /// The action of a control that does not work yet: it renders disabled.
@@ -28,4 +32,26 @@ pub fn clickable<M>(e: El, hover: Color, action: Option<impl IntoPressHandler<M>
             .on_press(action),
         None => e.opacity(DISABLED_OPACITY).disabled(true),
     }
+}
+
+/// A row's hover action: a small glyph button (Later, Scheduled).
+pub fn hover_action<M>(
+    key: String,
+    label: &'static str,
+    glyph: &'static Icon,
+    t: &Theme,
+    press: impl IntoPressHandler<M>,
+) -> El {
+    clickable(
+        row()
+            .key(key)
+            .role("button")
+            .label(label)
+            .size(LATER_ACTION, LATER_ACTION)
+            .radius(TOOLBAR_BUTTON_RADIUS)
+            .center()
+            .child(icon(glyph, LATER_ACTION_GLYPH).color(t.toolbar_glyph)),
+        t.hover_pane,
+        Some(press),
+    )
 }

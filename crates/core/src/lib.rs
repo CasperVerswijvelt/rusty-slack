@@ -99,7 +99,9 @@ pub use sync::{Command, Core, ForwardTarget, RailBadge, Status, Toast, ViewState
 pub use theme::{CUSTOM_SWATCHES, PRESETS, Palette, effective_theme, palette};
 pub use typing::TypingEntry;
 pub use tz::{system_tz, tz_from};
-pub use uploads::{ComposerRestore, MAX_FILE_BYTES, MAX_FILES, PendingFileRow, PendingStrip};
+pub use uploads::{
+    ComposerRestore, MAX_FILE_BYTES, MAX_FILES, PendingFileRow, PendingStrip, merge_restore,
+};
 pub use view::{
     ChannelKind, ChannelRow, FileRow, ImagePreview, MessageRow, ReactionRow, RowContext, SendState,
     SidebarSection, ThreadView, badge_text, initial, message_neighbours, message_rows,

@@ -35,11 +35,20 @@ pub(super) struct StatusModal {
     pub(super) field: TextEdit,
     emoji: Option<EmojiRef>,
     clear: ClearAfter,
+    /// The label of the end the status has now ([`ClearAfter::At`]), listed first in the select.
+    keep: Option<(ClearAfter, String)>,
     /// The pane whose composer had the focus: it gets it back on close.
     from: Pane,
 }
 
 impl StatusModal {
+    fn clear_label(&self) -> String {
+        match (&self.keep, self.clear) {
+            (Some((k, label)), c) if *k == c => label.clone(),
+            (_, c) => c.label().to_string(),
+        }
+    }
+
     fn can_save(&self) -> bool {
         self.emoji.is_some() || !self.field.text.trim().is_empty()
     }
@@ -56,10 +65,14 @@ impl State {
         let text = current.as_ref().map(|c| c.text.clone()).unwrap_or_default();
         let mut field = TextEdit::new(text);
         field.set_caret(field.text.len());
+        let keep = current
+            .as_ref()
+            .and_then(|c| Some((ClearAfter::At(c.expires_at?), c.end_label.clone())));
         self.status_modal = Some(StatusModal {
             field,
             emoji: current.and_then(|c| c.emoji),
-            clear: ClearAfter::Never,
+            clear: keep.as_ref().map_or(ClearAfter::Never, |k| k.0),
+            keep,
             from,
         });
         tx.focus(INPUT_KEY, true);
@@ -124,15 +137,16 @@ impl State {
 
     /// The "Clear after" menu under its field.
     fn open_clear_after_menu(&mut self) {
-        let Some(current) = self.status_modal.as_ref().map(|m| m.clear) else {
+        let Some(m) = self.status_modal.as_ref() else {
             return;
         };
-        let items = ClearAfter::ALL
-            .iter()
+        let current = m.clear;
+        let kept = m.keep.iter().map(|(c, l)| (*c, l.clone()));
+        let items = kept
+            .chain(ClearAfter::ALL.iter().map(|c| (*c, c.label().to_string())))
             .enumerate()
-            .map(|(i, c)| {
-                let c = *c;
-                menu::Item::new(format!("status-clear-menu-{i}"), c.label())
+            .map(|(i, (c, label))| {
+                menu::Item::new(format!("status-clear-menu-{i}"), label)
                     .checked(c == current)
                     .on(move |s: &mut State, _: &mut Tx| {
                         if let Some(m) = &mut s.status_modal {
@@ -292,7 +306,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             .border(z(0.8), t.composer_border)
             .center_y()
             .child(
-                text(m.clear.label())
+                text(m.clear_label())
                     .font(TextStyle::new(TEXT_SIZE, 400.0))
                     .color(t.text_strong),
             )
