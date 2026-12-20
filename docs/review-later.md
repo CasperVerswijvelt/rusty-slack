@@ -616,6 +616,32 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 9 · Test length rule allowlists the eight core files plus slack-api client.rs, gateway.rs and store/tests/store.rs (issue #60) · alt: split the files · cost: long files stay.
 - Phase 9 · slack-api retries a rate-limited call once only when Slack's `Retry-After` is within the client's cap (60 s in the app); a longer one fails at once with `RateLimited`, which sync handles as any rate limit (offline with a cache, else a plain error) · alt: retry early after the cap, as before · cost: one guard in `call` and `edge_call`.
 
+## Phase 10 defaults
+
+Casper was away: defaults taken, to go over when he is back.
+
+- Phase 10 · D1 #54: `files.share` (web-only, unprobed) for thread broadcasts with files, after a channel-less `completeUploadExternal`; share is called right away, not after `file_created` · alt: none without it · cost: if the shape is wrong the broadcast-with-files path fails with the send error (text and files kept) until fixed.
+- Phase 10 · D2 Update check: GitHub `releases/latest` at launch and every 24 h, on by default, no opt-out setting (env `RUSTY_SLACK_NO_UPDATE_CHECK` only), dismiss lasts for the run, off in demo · alt: a Preferences toggle · cost: one anonymous GitHub request a day; reversible.
+- Phase 10 · D3 Update notice sits in the message pane banner slot, below offline, error and connecting in priority · alt: a global bar · cost: none.
+- Phase 10 · D4 #62: an unknown thread for a scheduled message refuses with a toast instead of reading the thread from Slack; top level is recorded with `""` · alt: read the thread (a new web-only read) · cost: every top-level message scheduled before this version, or after a cache drop, must be edited in Slack.
+- Phase 10 · D5 #63: a read mark waits the full Retry-After, replaced by any newer wish but never retried early · alt: retry early · cost: a longer wait.
+- Phase 10 · D6 #64: a rate-limited catch-up stays connected and retries once after Retry-After; a second limit gives up quietly · alt: show offline · cost: a missed catch-up until the next event.
+- Phase 10 · D7 #26 not built: it needs a live probe of `users.prefs.get` and `users.channelSections.list` first; labelled `needs-live-slack` · alt: build from the reference · cost: a feature waits.
+- Phase 10 · D8 Increase Contrast raises borders, secondary text and focus rings only (WCAG 4.5:1 text, 3:1 borders); disabled opacity and custom sidebar palettes unchanged · alt: a full high-contrast theme · cost: some tokens stay low contrast.
+- Phase 10 · D9 Scheduled messages whose thread is unknown show Edit, Reschedule and Send now disabled, with the refusal toast as a backstop · alt: toast only · cost: none.
+- Phase 10 · D10 Sidebar and thread are Rune SplitView `region` landmarks (Rune fixes the pane role), not navigation and complementary; F6 order unchanged · alt: patch Rune · cost: VoiceOver reads them as regions.
+- Phase 10 · Rune element pool: per-frame growth in headless runs comes from Rune's `ElPool`, which is bounded and trimmed at rest, not a leak; real-window behaviour at rest not measured.
+- Phase 10 · `rt.elements()` (ElementInfo) exposes neither the live-region setting nor `has_popup`, so those are unchecked headlessly.
+
+## Phase 10 live check
+
+1. Thread reply with a file and "Also send to channel" checked: it posts in the thread and the channel (`files.share` is unprobed).
+2. Update notice: only shows when a newer GitHub release is published. `RUSTY_SLACK_DEMO_UPDATE=0.2.0 scripts/run --demo` shows it.
+3. VoiceOver pass over the rail, sidebar, messages, composer, a dialog and a toast.
+4. F6 and Shift+F6 order, and Tab order inside each section.
+5. Increase Contrast on and off (System Settings, Accessibility, Display).
+6. Edit a scheduled message that is an older top-level one (D4): it is disabled or refuses with a toast.
+
 ## Phase 9 live check
 
 1. Install from the DMG (`scripts/package`, or the release workflow artifact) and open it the Gatekeeper way in docs/release.md.

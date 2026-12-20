@@ -57,6 +57,6 @@ Local signed builds read `MACOS_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_TEAM_ID` a
 
 ## Not yet
 
-- Auto-update: [#59](https://github.com/CasperVerswijvelt/rusty-slack/issues/59).
+- Auto-update: the update notice shipped; auto-install waits for signing, [#59](https://github.com/CasperVerswijvelt/rusty-slack/issues/59).
 - Windows code signing.
 - Linux packages (deb, rpm, AppImage, Flatpak).

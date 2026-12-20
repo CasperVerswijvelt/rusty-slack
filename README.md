@@ -37,6 +37,8 @@ Demo data, no real account.
 - **Composing:** a rich text composer with a formatting toolbar (bold, italic, underline, strike, code, links, lists, quotes, code blocks), autocomplete for @ people and groups, # channels and : emoji, slash commands (built-ins, and any workspace command through Slack)
 - **Conversation details:** About, Members, Integrations and Settings tabs, with edits for name, topic, description and members
 - **Notifications:** global and per-channel levels from a bell in the channel header, keywords highlighted, Pause notifications, a notification schedule, all synced with Slack's other clients
+- **Accessibility:** VoiceOver labels and roles, F6 and Shift+F6 between sections, visible focus rings, Increase Contrast
+- **Updates:** a notice when a newer release is published (install is manual)
 - **Speed:** a local cache for an instant start
 - **Platforms:** macOS. Windows and Linux builds exist but are only built in CI, not yet run by hand.
 
@@ -48,14 +50,14 @@ Demo data, no real account.
 | Runtime | One native binary | Bundled Chromium plus Node.js |
 | Storage | SQLite cache, session in the Keychain | Browser storage |
 | App size on disk | 46 MB app (both binaries, release bundle) | 312 MB (`Slack.app`) |
-| Memory | 148 MB peak, demo data, one frame | 674 MB across 7 processes, normal use |
-| Startup | Window and first frame from the local cache, no page to load | Loads the web app |
+| Memory | 180 MB peak at start, 181 MB after 20 channel opens (demo data, headless) | 674 MB across 7 processes, normal use |
+| Startup | 112 ms to first frame (headless demo, no cache) | Loads the web app |
 
-Measured on one Mac. Sizes come from `du -sh` and a release build. Slack's memory is the summed RSS of its running processes (`ps -axo rss,comm`). Ours is the peak RSS (`/usr/bin/time -l`) of a headless demo snapshot run, so it covers startup and one drawn frame, not a long session. The two memory numbers are not like for like.
+Measured on one Mac. Sizes come from `du -sh` and a release build. Slack's memory is the summed RSS of its running processes (`ps -axo rss,comm`). Ours is the peak RSS (`/usr/bin/time -l`) of a headless demo snapshot run, so it covers startup and one drawn frame, not a long session. Our numbers are from a release build on an Apple M3 with 24 GB, demo data, headless, median of 3: peak RSS at start with one frame (179.7 MB with `--settle`, against 148 MB measured earlier by the same method) and after 20 channel opens (181.0 MB), and time to first frame with no cache (111.5 ms). Start from a real cache is not measured. The two memory numbers are not like for like.
 
 ## Status
 
-An early MVP, macOS first. Phases 0 to 9 are done. It signs in with Slack's web client session, which is unofficial, can break, and may trigger security alerts in your workspace. The token stays in the macOS Keychain. Not affiliated with Slack.
+An early MVP, macOS first. Phases 0 to 10 are done. It signs in with Slack's web client session, which is unofficial, can break, and may trigger security alerts in your workspace. The token stays in the macOS Keychain. Not affiliated with Slack.
 
 ## Install
 
