@@ -133,7 +133,11 @@ def measure(path, scale, zoom, inp):
     gutter_x = avatar_left - 2
     runs = s.runs_down_bg(avatar_left + 9, gutter_x)
     runs = [r for r in runs if r[0] > 100 and 15 < r[1] < 60]  # below the headers
-    runs = [r for r in runs if r[1] >= max(h for _, h in runs) - 0.5]  # not clipped by the scroll edge
+    # Not clipped by the scroll edge: a full avatar has the commonest height (the composer
+    # toolbar below the list can also leave a run in this column, taller than an avatar).
+    heights = [h for _, h in runs]
+    full = max(set(heights), key=heights.count)
+    runs = [r for r in runs if abs(r[1] - full) <= 0.5]
     assert len(runs) >= 3, "found %d avatars" % len(runs)
     # Header row: the smallest avatar top to avatar top pitch is a one-line message.
     header = min(b[0] - a[0] for a, b in zip(runs, runs[1:]))
@@ -143,7 +147,9 @@ def measure(path, scale, zoom, inp):
         not near(s.px(text_x + dx, yy), s.px(gutter_x, yy), 2) for dx in range(0, 300, 2)
     )
     tops, inside = [], False
-    list_bottom = s.h - int((inp["composer_h"] + inp["composer_margin"] + 2) * zoom * scale)
+    # The reference composer is one line; the rich composer adds a formatting toolbar above it.
+    toolbar_h = 40
+    list_bottom = s.h - int((inp["composer_h"] + inp["composer_margin"] + 2 + toolbar_h) * zoom * scale)
     for k in range(int(100 * scale), list_bottom):
         on = ink(k / scale)
         if on and not inside:
@@ -156,7 +162,7 @@ def measure(path, scale, zoom, inp):
     assert pitches, "no continuation rows found"
     # Pitches land in neighbouring half-pixel buckets, so a bucket counts its neighbours too.
     near_count = lambda k: sum(v for kk, v in pitches.items() if abs(kk - k) <= 0.5)
-    cont = max(pitches, key=lambda k: (near_count(k), pitches[k], k))
+    cont = max(pitches, key=lambda k: (near_count(k), pitches[k], -k))  # a tie goes to the plain row, not one with a pill or code
     return {
         "rail width": rail_w,
         "sidebar width": sidebar_w,
