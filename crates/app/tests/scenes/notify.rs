@@ -59,6 +59,16 @@ pub fn prefs_notifications(rt: &mut Runtime<State>) {
     frames(rt);
 }
 
+/// The same pane scrolled to the bottom: Sound & appearance.
+pub fn prefs_notifications_sound(rt: &mut Runtime<State>) {
+    prefs_notifications(rt);
+    for _ in 0..5 {
+        rt.wheel(700.0, 400.0, -300.0);
+        rt.frame(1.0 / 60.0);
+    }
+    frames(rt);
+}
+
 /// A message with your keyword in it, highlighted.
 pub fn keyword_highlight(rt: &mut Runtime<State>) {
     sections_ready(rt);

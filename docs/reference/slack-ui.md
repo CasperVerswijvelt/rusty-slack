@@ -599,7 +599,7 @@ The bell opens a menu, not a modal. A modal exists only behind its More options.
 | Entry | profile menu, hover "Notifications" (older "Pause notifications"), then a time frame or "Custom"; while paused the same item reads "Resume notifications" | Measured: H 214908388 |
 | Rows | 30 minutes, 1 hour, 2 hours, Until tomorrow, Until next week, Custom, then "Set a notification schedule" (opens Preferences, Working hours) | Derived (H gives the shape only: "a time frame ... or Custom") |
 | Badge | a snooze (zzz) glyph beside the name for everyone; on our avatar a small badge at the avatar's bottom right, 12 | Measured: H "snooze icon next to your name"; size Derived |
-| Schedule editor | Preferences > Working hours (Availability): "Allow notifications" select Every day, Weekdays, Custom; two selects of half hour options plus Midnight; Weekdays adds "You won't receive notifications on Saturday or Sunday."; Custom rows 36 tall, 16 apart, 120 day label, "None" option | Measured: CL PREFS-AUDIT, H |
+| Schedule editor | Preferences > Working hours (Availability): "Allow notifications" select Every day, Weekdays, Custom; two selects of half hour options plus Midnight; Weekdays adds "You won't receive notifications on Saturday or Sunday."; Custom rows 36 tall, 16 apart, 120 day label, "None" option (the "All day" option of a custom day is Derived, not seen in the sources) | Measured: CL PREFS-AUDIT, H |
 | Slash | `/dnd for 15 mins`, `/dnd until 5pm`, `/dnd off` | Measured: H 214908388 |
 
 ### Preferences > Notifications pane

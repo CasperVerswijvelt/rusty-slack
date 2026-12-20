@@ -6,7 +6,6 @@ use super::{
     State,
     clickable::clickable,
     menu::{Anchor, Item, Menu},
-    prefs::Tab,
     profile,
     rail::tile_key,
     switcher::appear_now,
@@ -106,9 +105,13 @@ impl State {
                 None => item.on(|s: &mut State, _: &mut Tx| s.open_pause_modal()),
             });
         }
+        items.push(Item::separator());
         items.push(
-            Item::new("pause-schedule", "Set a notification schedule")
-                .on(|s: &mut State, _: &mut Tx| s.open_prefs_at(Tab::Notifications)),
+            Item::new("pause-schedule", "Set a notification schedule").on(
+                |s: &mut State, _: &mut Tx| {
+                    s.open_prefs_at_schedule();
+                },
+            ),
         );
         let anchor = Anchor::Element {
             key: tile_key(&v.team_id),

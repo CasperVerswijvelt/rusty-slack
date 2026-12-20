@@ -74,6 +74,8 @@ pub(super) struct Prefs {
     hex: TextEdit,
     /// The field holds text that is not a colour.
     error: bool,
+    /// Scroll the Notifications pane to the schedule once it is on screen (one shot).
+    show_schedule: bool,
     /// The pane whose composer had focus when it opened: it gets the focus back.
     from: Pane,
 }
@@ -82,6 +84,14 @@ impl State {
     /// Opens Preferences (Cmd+,) at Themes.
     pub(super) fn open_prefs(&mut self) {
         self.open_prefs_at(Tab::Themes);
+    }
+
+    /// Opens Preferences on Notifications, scrolled to the schedule.
+    pub(super) fn open_prefs_at_schedule(&mut self) {
+        self.open_prefs_at(Tab::Notifications);
+        if let Some(p) = &mut self.prefs {
+            p.show_schedule = true;
+        }
     }
 
     /// Opens Preferences on `tab`.
@@ -102,11 +112,13 @@ impl State {
             keywords: TextEdit::new(keywords),
             hex: TextEdit::new(hex),
             error: false,
+            show_schedule: false,
             from,
         });
     }
 
     pub(super) fn close_prefs(&mut self) {
+        self.save_keywords();
         if let Some(p) = self.prefs.take() {
             self.focus_composer(p.from);
         }

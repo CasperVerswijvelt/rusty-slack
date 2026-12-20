@@ -5,7 +5,7 @@ mod support;
 use rune::Runtime;
 use rusty_slack::ui::State;
 use slack_core::{Command, Level, PauseFor, TempMuteFor};
-use support::{count, demo_runtime_keys, has_key, has_text, settle, wait};
+use support::{count, demo_runtime_keys, has_key, has_text, info, settle, wait};
 
 /// `#random`: the demo's mentions level, not muted.
 const RANDOM: &str = "CDEMORND";
@@ -174,4 +174,11 @@ fn set_a_schedule_opens_notifications() {
     rt.click("pause-schedule");
     settle(&mut rt);
     assert!(has_key(&rt, "prefs-notifications"));
+    // Scrolled so the whole schedule shows (below the fold otherwise).
+    let modal = info(&rt, "prefs").expect("prefs").rect;
+    let schedule = info(&rt, "notif-schedule").expect("schedule").rect;
+    assert!(
+        schedule[1] + schedule[3] <= modal[1] + modal[3],
+        "schedule {schedule:?} in a modal {modal:?}"
+    );
 }

@@ -229,3 +229,21 @@ fn keyword_is_highlighted_in_row() {
     let without = yellow(&mut rt);
     assert!(with > without + 100, "{with} highlighted vs {without}");
 }
+
+#[test]
+fn closing_prefs_saves_keywords() {
+    let mut rt = open_notifications();
+    rt.click("prefs-keywords");
+    press(&mut rt, Key::Command('a'), Mods::CMD);
+    type_text(&mut rt, "deploy");
+    assert_eq!(count(&rt, |c| matches!(c, Command::SetKeywords { .. })), 0);
+    // Esc in the field closes without an Enter or a blur first.
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert!(!rt.state.overlay_open());
+    assert_eq!(
+        last(&rt),
+        Some(&Command::SetKeywords {
+            text: "deploy".into()
+        })
+    );
+}

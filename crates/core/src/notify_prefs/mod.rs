@@ -6,6 +6,7 @@ mod dnd;
 mod keywords;
 mod levels;
 mod schedule;
+mod schedule_view;
 
 pub(crate) use dnd::dnd_active;
 pub use dnd::{
@@ -13,6 +14,9 @@ pub use dnd::{
     snooze_minutes,
 };
 pub use schedule::{DayMode, DaySchedule, Days, DndSchedule, SCHEDULE_DAYS, half_hours};
+pub use schedule_view::{
+    Choice, DayFrom, DayRowView, HoursView, ScheduleView, TimeSelect, time_label,
+};
 
 pub(crate) use keywords::span_hits;
 pub use keywords::{keyword_ranges, parse_keywords};
@@ -230,6 +234,8 @@ pub struct NotifyPane {
     /// The notification schedule (the defaults, off, until Slack's was read). The editor's
     /// times come from [`half_hours`], its custom rows' names from [`SCHEDULE_DAYS`].
     pub schedule: DndSchedule,
+    /// The schedule section as drawn: labels, option rows and which are checked.
+    pub schedule_view: ScheduleView,
 }
 
 /// "for 1 hour", "for 45 minutes" within two hours, else "until tomorrow".
@@ -303,11 +309,13 @@ impl Model {
     }
 
     pub(crate) fn notify_pane(&self) -> NotifyPane {
+        let schedule = self.dnd.schedule.clone().unwrap_or_default();
         NotifyPane {
+            schedule_view: schedule.view(),
             global: self.notify.global,
             keywords_text: self.notify.keywords.join(", "),
             mute_sounds: self.notify.mute_sounds,
-            schedule: self.dnd.schedule.clone().unwrap_or_default(),
+            schedule,
         }
     }
 

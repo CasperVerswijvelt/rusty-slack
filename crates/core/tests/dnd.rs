@@ -574,3 +574,87 @@ async fn pause_resolves_end_at_command_time() {
     r.settle().await;
     assert_eq!(r.s.writes(), ["snooze 30"]);
 }
+
+#[test]
+fn schedule_time_label_off_grid() {
+    assert_eq!(time_label((0, 0)), "Midnight");
+    assert_eq!(time_label((24, 0)), "Midnight");
+    assert_eq!(time_label((9, 15)), "9:15");
+    let v = DndSchedule {
+        enabled: true,
+        end: (9, 15),
+        ..DndSchedule::default()
+    }
+    .view();
+    let hours = v.hours.unwrap();
+    assert_eq!(hours.from.label, "9:15");
+    let checked: Vec<_> = hours.from.options.iter().filter(|c| c.checked).collect();
+    assert_eq!(checked.len(), 1);
+    assert_eq!(checked[0].value, (9, 15));
+    // In order, between 9:00 and 9:30; the grid stays whole.
+    let at = hours.from.options.iter().position(|c| c.checked).unwrap();
+    assert_eq!(hours.from.options[at - 1].value, (9, 0));
+    assert_eq!(hours.from.options[at + 1].value, (9, 30));
+    assert_eq!(hours.from.options.len(), 49);
+    // On the grid: no extra row.
+    assert_eq!(hours.to.options.len(), 48);
+}
+
+#[test]
+fn notify_pane_schedule_options() {
+    let off = DndSchedule::default().view();
+    assert_eq!(off.days_label, "Any time");
+    assert!(off.hours.is_none() && off.custom_days.is_empty());
+    let labels: Vec<_> = off.days_options.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(labels, ["Any time", "Every day", "Weekdays", "Custom"]);
+    assert!(off.days_options[0].checked && !off.days_options[1].checked);
+    assert_eq!(off.days_options[0].value, (false, Days::Every));
+
+    let weekdays = DndSchedule {
+        enabled: true,
+        days: Days::Weekdays,
+        ..DndSchedule::default()
+    }
+    .view();
+    assert_eq!(weekdays.days_label, "Weekdays");
+    assert!(weekdays.weekend_note && weekdays.days_options[2].checked);
+    // Allowed from the end hour (8:00) to the start hour (22:00).
+    let hours = weekdays.hours.unwrap();
+    assert_eq!(
+        (hours.from.label.as_str(), hours.to.label.as_str()),
+        ("8:00", "22:00")
+    );
+
+    let mut custom = DndSchedule {
+        enabled: true,
+        days: Days::Custom,
+        ..DndSchedule::default()
+    };
+    custom.week[1].mode = DayMode::AllDay;
+    custom.week[2].mode = DayMode::Disabled;
+    let v = custom.view();
+    assert!(v.hours.is_none() && v.custom_days.len() == 7);
+    let partial = &v.custom_days[0];
+    assert_eq!(
+        (partial.name, partial.from_label.as_str()),
+        ("Monday", "8:00")
+    );
+    assert!(partial.to.is_some());
+    assert_eq!(partial.from_options.len(), 50);
+    assert!(partial.from_options[0].label == "None" && !partial.from_options[0].checked);
+    let checked = |r: &DayRowView| {
+        r.from_options
+            .iter()
+            .filter(|c| c.checked)
+            .map(|c| c.value)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(checked(partial), [DayFrom::Time((8, 0))]);
+    let none = &v.custom_days[1];
+    assert_eq!(none.from_label, "None");
+    assert!(none.to.is_none());
+    assert_eq!(checked(none), [DayFrom::Mode(DayMode::AllDay)]);
+    let all = &v.custom_days[2];
+    assert_eq!(all.from_label, "All day");
+    assert_eq!(checked(all), [DayFrom::Mode(DayMode::Disabled)]);
+}

@@ -154,6 +154,10 @@ const SCENES: &[(&str, Scene)] = &[
     ("pause_menu", notify::pause_menu),
     ("rail_paused", notify::rail_paused),
     ("prefs_notifications", notify::prefs_notifications),
+    (
+        "prefs_notifications_sound",
+        notify::prefs_notifications_sound,
+    ),
     ("keyword_highlight", notify::keyword_highlight),
 ];
 
@@ -269,6 +273,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "pause_menu",
     "rail_paused",
     "prefs_notifications",
+    "prefs_notifications_sound",
 ];
 
 fn type_text(rt: &mut Runtime<State>, s: &str) {
