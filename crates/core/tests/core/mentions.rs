@@ -37,11 +37,12 @@ fn mrkdwn_unmatched_markers_linear() {
         assert!(!spans.is_empty());
         took
     }
-    // Warm up, then compare 100k against 25k: linear is about 4x, quadratic 16x.
-    time(25_000);
-    let small = time(25_000).max(std::time::Duration::from_micros(50));
-    let big = time(100_000);
-    assert!(big <= small * 8, "{big:?} vs {small:?}");
+    // A 16x input is 16x the work when linear and 256x when quadratic, so the bound of 64x
+    // separates them even when a loaded machine slows single runs. Best of seven.
+    let best = |chars| (0..7).map(|_| time(chars)).min().unwrap();
+    let small = best(10_000).max(std::time::Duration::from_micros(50));
+    let big = best(160_000);
+    assert!(big <= small * 64, "{big:?} vs {small:?}");
 }
 
 #[test]
@@ -55,11 +56,13 @@ fn mrkdwn_unmatched_backtick_and_angle_linear() {
         took
     }
     // `<` never closes; fences and ticks pair up or stay adjacent, all must stay linear.
+    // A 16x input is 16x the work when linear and 256x when quadratic, so the bound of 64x
+    // separates them by a wide margin even when a loaded machine slows single runs.
     for unit in ["``` a ", "< a ", "`` "] {
-        // Best of five: a loaded runner only ever slows a run down, never speeds it up.
-        let best = |chars| (0..5).map(|_| time(unit, chars)).min().unwrap();
-        let small = best(25_000).max(std::time::Duration::from_micros(50));
-        let big = best(100_000);
-        assert!(big <= small * 8, "{unit:?}: {big:?} vs {small:?}");
+        // Best of seven: a loaded runner only ever slows a run down, never speeds it up.
+        let best = |chars| (0..7).map(|_| time(unit, chars)).min().unwrap();
+        let small = best(10_000).max(std::time::Duration::from_micros(50));
+        let big = best(160_000);
+        assert!(big <= small * 64, "{unit:?}: {big:?} vs {small:?}");
     }
 }
