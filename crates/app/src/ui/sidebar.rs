@@ -297,9 +297,13 @@ fn add_channels_row(s: &State, t: &Theme) -> El {
         .pl(CHANNEL_TEXT_INSET - GLYPH_W)
         .pr(z(8.0))
         .radius(SIDEBAR_ROW_RADIUS)
-        .child(glyph_slot(
-            icon(&icons::PLUS, z(11.0)).color(t.sidebar_text),
-        ))
+        .child(
+            row()
+                .w(GLYPH_W)
+                .center_y()
+                .pl(z(1.5))
+                .child(icon(&icons::PLUS, z(11.0)).color(t.sidebar_text)),
+        )
         .child(
             text("Add channels")
                 .font(TextStyle::new(SIDEBAR_FONT, 400.0))
@@ -385,8 +389,8 @@ fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
     })
 }
 
-/// The glyph column before a row's name: one fixed width that never shrinks, the glyph (`#`,
-/// lock, avatar, plus) centred in it, so names start at the same x for every kind of row.
+/// The glyph column before a channel's name: one fixed width, the glyph (`#` or lock) centred in
+/// it, so names start at the same x and the two glyphs sit on one centre.
 fn glyph_slot(glyph: El) -> El {
     row().w(GLYPH_W).min_w(GLYPH_W).center().child(glyph)
 }
@@ -440,6 +444,11 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
             avatar::with_presence(&r.id, tile, glyph_size, r.presence, d, t)
         }
     };
+    // `#` and the lock share one centred slot; avatars keep the slot's left edge.
+    let slot = match r.kind {
+        ChannelKind::Channel | ChannelKind::PrivateChannel => glyph_slot(glyph),
+        ChannelKind::Im | ChannelKind::Mpim => row().w(GLYPH_W).center_y().child(glyph),
+    };
     let id = r.id.clone();
     let mut line = row()
         .key(r.id.clone())
@@ -452,7 +461,7 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
         .pl(CHANNEL_TEXT_INSET - GLYPH_W)
         .pr(z(8.0))
         .radius(SIDEBAR_ROW_RADIUS)
-        .child(glyph_slot(glyph))
+        .child(slot)
         .child(
             text(r.name.clone())
                 .font(TextStyle::new(

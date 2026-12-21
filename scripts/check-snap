@@ -157,7 +157,7 @@ def sidebar_name_spread(s, row_left, first_y, inset):
             continue
         name_x = min(left - 1 + i * step for i in range(100) if any(ink(left - 1 + i * step, y) for y in ys))
         glyph = [left - 30 + i * step for i in range(56) if any(ink(left - 30 + i * step, y) for y in ys)]
-        starts.append((name_x, (min(glyph) + max(glyph)) / 2))
+        starts.append((name_x, (min(glyph) + max(glyph)) / 2, min(glyph)))
     return starts
 
 
@@ -306,6 +306,8 @@ def measure(path, scale, zoom, inp, doc):
         "sidebar row height": sel[0][1],
         "sidebar name x, lock vs #": abs(name_starts[2][0] - name_starts[1][0]),
         "sidebar glyph centre, lock vs #": abs(name_starts[2][1] - name_starts[1][1]),
+        # A DM avatar keeps the left edge of the glyph slot (the last row is a DM).
+        "sidebar DM avatar x": name_starts[-1][2] - (row_left + (inp["sidebar_inset"] - 18) * zoom),
         "avatar size": max(h for _, h in runs),
         "message row, with header": header,
         "message row, continuation": cont,
@@ -343,13 +345,14 @@ def main(paths):
     expected.update({n: find_chrome(n, rx) for n, rx in CHROME_VALUES})
     # One glyph slot for every row kind.
     expected["sidebar name x, lock vs #"] = expected["sidebar glyph centre, lock vs #"] = 0.0
+    expected["sidebar DM avatar x"] = 0.0
     expected.update({n: find_chrome(n, rx) * zoom for n, rx in CHROME_SCALED})
     failed = False
     for path in paths:
         print(path)
         # `scripts/run --demo --snap` renders at scale 2.
         got = measure(path, 2, zoom, inp, doc)
-        for name, _ in CHROME_VALUES + CHROME_SCALED + DOC_VALUES + [("sidebar name x, lock vs #", 0), ("sidebar glyph centre, lock vs #", 0)]:
+        for name, _ in CHROME_VALUES + CHROME_SCALED + DOC_VALUES + [("sidebar name x, lock vs #", 0), ("sidebar glyph centre, lock vs #", 0), ("sidebar DM avatar x", 0)]:
             tol = PLATFORM_TOLERANCE.get(sys.platform, {}).get(name, TOLERANCE)
             ok = abs(got[name] - expected[name]) <= tol
             failed |= not ok

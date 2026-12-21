@@ -324,21 +324,23 @@ impl State {
         let app = self.app.clone();
         move || {
             if let Some(app) = &app {
-                app.update(move |s, tx| {
-                    let before = std::mem::discriminant(&s.view.status);
-                    let details = s.view.details.is_some();
-                    s.refresh();
-                    let swapped = std::mem::discriminant(&s.view.status) != before;
-                    if (always_swap || swapped) && status_fades(tx) {
-                        tx.animated();
-                    }
-                    // The details modal opens and closes on core's answer, a commit no input
-                    // caused: Rune mounts and unmounts it at once unless asked to animate.
-                    if s.view.details.is_some() != details {
-                        tx.animated();
-                    }
-                });
+                app.update(move |s, tx| s.wake_refresh(tx, always_swap));
             }
+        }
+    }
+
+    /// What the wake-up does in the UI thread: takes core's view and says which changes animate.
+    /// A commit no input caused mounts and unmounts at once, so a change of status, and a modal
+    /// that core shows or hides (details, /status, the channel browser, a form closing on
+    /// success), ask for it. Content keyed through `switcher::instant`, such as a channel
+    /// switch in the same commit (leaving from the details), stays instant.
+    pub fn wake_refresh(&mut self, tx: &mut Tx, always_swap: bool) {
+        let before = std::mem::discriminant(&self.view.status);
+        let modal = self.modal_open();
+        self.refresh();
+        let swapped = std::mem::discriminant(&self.view.status) != before;
+        if ((always_swap || swapped) && status_fades(tx)) || self.modal_open() != modal {
+            tx.animated();
         }
     }
 
