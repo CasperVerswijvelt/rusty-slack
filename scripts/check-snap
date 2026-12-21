@@ -118,7 +118,7 @@ def measure(path, scale, zoom, inp, doc):
     s = Snap(path, scale)
     wpt, hpt = s.w / scale, s.h / scale
     step = 1 / scale
-    y = hpt - 100  # below every list: the rail and the sidebar are empty here
+    y = hpt - 130  # between the rail's More item and its Create tile, in a gap between sidebar rows
     rail, pane = s.px(2, y), s.px(wpt - 4, 50)
     x = 0.0
     while near(s.px(x, y), rail, 2):

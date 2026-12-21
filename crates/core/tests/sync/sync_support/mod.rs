@@ -497,7 +497,10 @@ pub fn fake(auth: AuthResult) -> Fake {
         .map(|(i, p)| api_conv(&format!("D{}", i + 1), "", ApiKind::Im, Some(p)))
         .collect();
     let boot = UserBoot {
-        self_user: user("U0", "me"),
+        self_user: User {
+            avatar_url: Some("https://example.test/me.png".into()),
+            ..user("U0", "me")
+        },
         team: Team {
             id: "T1".into(),
             name: "Acme".into(),

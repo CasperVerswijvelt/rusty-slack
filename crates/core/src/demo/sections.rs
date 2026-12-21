@@ -127,6 +127,17 @@ impl DemoSections {
         }
     }
 
+    /// `stars.add` / `stars.remove`: in or out of the Starred section.
+    pub fn set_star(&self, channel: &str, on: bool) {
+        let mut list = self.list.lock().unwrap();
+        if let Some(s) = list.iter_mut().find(|s| s.kind == SectionKind::Stars) {
+            s.channel_ids.retain(|c| c != channel);
+            if on {
+                s.channel_ids.push(channel.into());
+            }
+        }
+    }
+
     pub fn move_channels(
         &self,
         insert: &[(String, Vec<String>)],

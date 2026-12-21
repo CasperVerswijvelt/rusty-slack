@@ -37,7 +37,7 @@ pub use rich_text::{
     BroadcastRange, ListStyle, RichTextBlock, RichTextElement, RichTextInline, TextStyle,
 };
 pub use saved::{SavedItem, SavedPage, SavedRef, SavedUpdate};
-pub use sections::{ChannelSection, SectionKind, SectionsPage};
+pub use sections::{ChannelSection, SectionKind, SectionsPage, StarsPage};
 pub use upload::{CompletedUpload, FilesShare, UploadSlot};
 pub(crate) use value::{int_at, messages_at, next_cursor, str_at, strs_at, ts_at};
 pub use views::{

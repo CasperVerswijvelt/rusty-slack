@@ -135,6 +135,7 @@ fn user(id: &str) -> User {
         name: id.to_lowercase(),
         display_name: (id == "U1").then(|| "Ann".to_string()),
         tz: Some("Europe/Brussels".into()),
+        avatar_url: Some("https://example.test/a.png".into()),
         ..Default::default()
     }
 }

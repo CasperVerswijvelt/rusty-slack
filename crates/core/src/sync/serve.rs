@@ -26,7 +26,7 @@ use chrono_tz::Tz;
 use slack_api::{GatewaySender, OutFrame};
 use slack_store::{MessageRecord, Store, UserRecord};
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::watch;
@@ -98,6 +98,12 @@ pub(crate) struct Ctx<S> {
     realtime_started: AtomicBool,
     /// `emoji.list` was fetched this launch.
     pub(super) emoji_fetched: AtomicBool,
+    /// The starred conversations were read this launch.
+    pub(super) starred_fetched: AtomicBool,
+    /// Star writes in flight, and a count that moves at every start and end of one: a
+    /// `stars.list` read that overlapped a write is stale and dropped.
+    pub(super) star_pending: AtomicUsize,
+    pub(super) star_seq: AtomicU64,
     /// Set on sign-out: the realtime stream stops.
     pub stop: watch::Sender<bool>,
     /// The cache is in memory (its file could not be opened) and that was not shown yet.
@@ -150,6 +156,9 @@ impl<S> Ctx<S> {
             sync_ok: AtomicBool::new(false),
             realtime_started: AtomicBool::new(false),
             emoji_fetched: AtomicBool::new(false),
+            starred_fetched: AtomicBool::new(false),
+            star_pending: AtomicUsize::new(0),
+            star_seq: AtomicU64::new(0),
             stop: watch::Sender::new(false),
             in_memory: AtomicBool::new(false),
             forget: Mutex::default(),

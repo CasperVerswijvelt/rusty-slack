@@ -66,7 +66,7 @@ async fn move_removes_channel_from_every_listing_section() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn star_removes_channel_from_every_listing_section() {
+async fn star_leaves_every_other_listing_section() {
     let (mut f, gw) = fake();
     two_listings(&mut f);
     let r = start(f, gw).await;
@@ -77,13 +77,7 @@ async fn star_removes_channel_from_every_listing_section() {
     r.until(|v| section_of(v, "C2").as_deref() == Some("LST"))
         .await;
     r.settle().await;
-    assert_eq!(
-        r.calls(),
-        [Call::Move {
-            insert: pairs(&[("LST", &["C2"])]),
-            remove: pairs(&[("LPR", &["C2"]), ("LTM", &["C2"])]),
-        }]
-    );
+    assert_eq!(r.calls(), [Call::Star("C2".into(), true)]);
 }
 
 #[tokio::test(start_paused = true)]

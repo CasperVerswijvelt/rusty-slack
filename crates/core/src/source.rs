@@ -6,7 +6,7 @@ use slack_api::{
     CompletedUpload, ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, FilesPage,
     FilesShare, HistoryPage, Media, MediaError, Message, NotifyTarget, PinnedItem, PostedMessage,
     Result, RichTextBlock, SavedItem, SavedPage, SavedUpdate, ScheduledMessage, SearchPage,
-    SectionsPage, SlashCommand, ThreadsView, UploadSlot, User, UserBoot, UserGroup,
+    SectionsPage, SlashCommand, StarsPage, ThreadsView, UploadSlot, User, UserBoot, UserGroup,
 };
 use slack_auth::StoredSession;
 use std::collections::HashMap;
@@ -130,6 +130,14 @@ pub trait SlackSource: Send + Sync {
         &self,
         _cursor: Option<&str>,
     ) -> impl Future<Output = Result<SectionsPage>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `stars.add` (`true`) or `stars.remove` for a conversation.
+    fn set_star(&self, _channel: &str, _starred: bool) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// One page of the starred conversations (`stars.list`), from page 1.
+    fn starred_page(&self, _page: u32) -> impl Future<Output = Result<StarsPage>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
     /// `users.channelSections.create`; returns the new section's id.

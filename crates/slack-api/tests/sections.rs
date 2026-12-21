@@ -244,3 +244,82 @@ async fn prefs_set_sends_name_value() {
         ]
     );
 }
+
+/// Recorded shape of a real workspace (2026-12-21, ids replaced): the starred channels are
+/// not in the list. `stars` has an empty `channel_ids_page` with `count` 0, as does every
+/// other section, and the top-level `cursor` is the last section's id.
+#[tokio::test]
+async fn real_sections_list_has_types_order_and_no_channel_ids() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/users.channelSections.list"))
+        .respond_with(ok_json("sections_real.json"))
+        .mount(&server)
+        .await;
+    let page = client(&server).channel_sections(None).await.unwrap();
+    let kinds: Vec<_> = page.sections.iter().map(|s| s.kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "temporary_channels",
+            "salesforce_records",
+            "slack_connect",
+            "stars",
+            "channels",
+            "direct_messages",
+            "recent_apps",
+            "agents"
+        ]
+    );
+    assert_eq!(page.sections[7].next_id, None);
+    assert!(page.sections.iter().all(|s| s.channel_ids.is_empty()));
+    assert_eq!(page.next_cursor.as_deref(), Some("L0APPS"));
+}
+
+#[tokio::test]
+async fn star_and_unstar_send_the_channel_only() {
+    let server = MockServer::start().await;
+    for method in ["stars.add", "stars.remove"] {
+        Mock::given(path(format!("/api/{method}")))
+            .respond_with(ok_json("ok.json"))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let c = client(&server);
+    c.star_conversation("C0GENERAL").await.unwrap();
+    c.unstar_conversation("D0BOB").await.unwrap();
+    let add = requests(&server, "stars.add").await;
+    assert_eq!(form(&add[0]), [("channel".into(), "C0GENERAL".into())]);
+    let remove = requests(&server, "stars.remove").await;
+    assert_eq!(form(&remove[0]), [("channel".into(), "D0BOB".into())]);
+}
+
+#[tokio::test]
+async fn stars_list_keeps_conversations_and_follows_pages() {
+    let server = MockServer::start().await;
+    let page1 = r#"{"ok":true,"items":[
+        {"type":"message","channel":"C0MSG","message":{"ts":"1.0"}},
+        {"type":"channel","channel":"C0GENERAL"},
+        {"type":"im","channel":"D0BOB"},
+        {"type":"file","file":{"id":"F1"}}],
+        "paging":{"count":100,"total":3,"page":1,"pages":2}}"#;
+    let page2 = r#"{"ok":true,"items":[{"type":"group","channel":"G0SECRET"}],
+        "paging":{"count":100,"total":3,"page":2,"pages":2}}"#;
+    Mock::given(path("/api/stars.list"))
+        .and(body_string_contains("page=2"))
+        .respond_with(ok_body(page2))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/api/stars.list"))
+        .respond_with(ok_body(page1))
+        .mount(&server)
+        .await;
+    let c = client(&server);
+    let first = c.stars_list(1).await.unwrap();
+    assert_eq!(first.channels, ["C0GENERAL", "D0BOB"]);
+    assert_eq!(first.next_page, Some(2));
+    let second = c.stars_list(2).await.unwrap();
+    assert_eq!(second.channels, ["G0SECRET"]);
+    assert_eq!(second.next_page, None);
+}

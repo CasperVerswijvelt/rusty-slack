@@ -5,7 +5,7 @@ use serde_json::json;
 
 use crate::client::Client;
 use crate::error::Result;
-use crate::types::SectionsPage;
+use crate::types::{SectionsPage, StarsPage};
 
 impl Client {
     /// One page of `users.channelSections.list`. Pass the previous page's `next_cursor`.
@@ -15,6 +15,23 @@ impl Client {
             params.push(("cursor", cursor));
         }
         self.call("users.channelSections.list", &params).await
+    }
+
+    /// `stars.add` for a conversation (the sidebar star).
+    pub async fn star_conversation(&self, channel: &str) -> Result<()> {
+        self.call_ok("stars.add", &[("channel", channel)]).await
+    }
+
+    /// `stars.remove` for a conversation.
+    pub async fn unstar_conversation(&self, channel: &str) -> Result<()> {
+        self.call_ok("stars.remove", &[("channel", channel)]).await
+    }
+
+    /// One page of `stars.list`, from page 1; pass the previous page's `next_page`.
+    pub async fn stars_list(&self, page: u32) -> Result<StarsPage> {
+        let page = page.to_string();
+        self.call("stars.list", &[("page", page.as_str()), ("count", "100")])
+            .await
     }
 
     /// `users.channelSections.create` without an emoji. Returns the new section's id.

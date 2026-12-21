@@ -118,6 +118,16 @@ impl SlackSource for Client {
     ) -> impl Future<Output = Result<SectionsPage>> + Send {
         Client::channel_sections(self, cursor)
     }
+    async fn set_star(&self, channel: &str, starred: bool) -> Result<()> {
+        if starred {
+            Client::star_conversation(self, channel).await
+        } else {
+            Client::unstar_conversation(self, channel).await
+        }
+    }
+    fn starred_page(&self, page: u32) -> impl Future<Output = Result<StarsPage>> + Send {
+        Client::stars_list(self, page)
+    }
     fn create_section(&self, name: &str) -> impl Future<Output = Result<String>> + Send {
         Client::create_section(self, name)
     }

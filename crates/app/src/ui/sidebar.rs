@@ -328,7 +328,7 @@ fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
         SectionKind::Starred => &icons::STAR,
         SectionKind::Channels => &icons::CHANNELS,
         SectionKind::DirectMessages => &icons::DMS,
-        SectionKind::Custom | SectionKind::Other => &icons::FOLDER,
+        SectionKind::Custom | SectionKind::Apps | SectionKind::Other => &icons::FOLDER,
     };
     // The section's icon at rest, the caret on hover (and while its menu is open).
     let menu_open = s.menu_target() == Some(sec.id.as_str());

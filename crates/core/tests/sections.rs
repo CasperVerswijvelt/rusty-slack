@@ -24,6 +24,9 @@ impl NameLookup for Names {
     fn channel(&self, _: &str) -> Option<String> {
         None
     }
+    fn is_bot(&self, id: &str) -> bool {
+        id == "UBOT"
+    }
 }
 
 fn conv(id: &str, name: &str, kind: ConversationKind, latest: Option<&str>) -> ConversationRecord {
@@ -340,6 +343,40 @@ fn hidden_dm_dropped_unless_selected() {
     assert_eq!(ids(&s[0]), ["D1"]);
 }
 
+#[test]
+fn bot_dms_go_to_apps_at_the_bottom() {
+    let convs = [
+        dm("D1", "U1", None),
+        dm("D2", "UBOT", None),
+        channel("C1", "one", None),
+    ];
+    let l = layout(
+        vec![
+            sec("CH", "channels", Some("DM"), &[]),
+            sec("DM", "direct_messages", None, &[]),
+        ],
+        Sort::Alphabetical,
+    );
+    let s = build(&convs, &l);
+    let t: Vec<_> = s.iter().map(|s| s.title.as_str()).collect();
+    assert_eq!(t, ["Channels", "Direct messages", "Apps"]);
+    assert_eq!(ids(&s[1]), ["D1"]);
+    assert_eq!(ids(&s[2]), ["D2"]);
+    // Slack's own `recent_apps` section is the one used, in its list place.
+    let l = layout(
+        vec![
+            sec("DM", "direct_messages", Some("RA"), &[]),
+            sec("RA", "recent_apps", Some("CH"), &[]),
+            sec("CH", "channels", None, &[]),
+        ],
+        Sort::Alphabetical,
+    );
+    let s = build(&convs, &l);
+    assert_eq!(section_ids(&s), ["DM", "RA", "CH"]);
+    assert_eq!(s[1].title, "Apps");
+    assert_eq!(ids(&s[1]), ["D2"]);
+}
+
 // Sync against a fake source.
 
 const ME: &str = "U0";
@@ -351,6 +388,10 @@ struct Fake {
     /// `channel_sections` calls, by cursor ("" for none).
     calls: Arc<Mutex<Vec<String>>>,
     channel_sort: Option<String>,
+    /// The picture `users.info` gives the signed-in user (boot's `self` has none).
+    self_avatar: Option<String>,
+    /// What `stars.list` holds; `None`: it fails.
+    starred: Option<Vec<String>>,
 }
 
 fn api_conv(id: &str, name: &str, kind: ApiKind, user: Option<&str>) -> Conversation {
@@ -441,7 +482,11 @@ impl SlackSource for Fake {
         Ok(empty_page())
     }
     async fn user_info(&self, id: &str) -> slack_api::Result<User> {
-        Ok(user(id))
+        let mut u = user(id);
+        if id == ME {
+            u.avatar_url = self.self_avatar.clone();
+        }
+        Ok(u)
     }
     async fn history_range(
         &self,
@@ -489,6 +534,12 @@ impl SlackSource for Fake {
     async fn search(&self, _: &str, _: u32) -> slack_api::Result<slack_api::SearchPage> {
         Err(slack_api::Error::Slack {
             code: "not_used".into(),
+        })
+    }
+    async fn starred_page(&self, _: u32) -> slack_api::Result<slack_api::StarsPage> {
+        Ok(slack_api::StarsPage {
+            channels: self.starred.clone().ok_or(slack_api::Error::Unsupported)?,
+            next_page: None,
         })
     }
     async fn channel_sections(&self, cursor: Option<&str>) -> slack_api::Result<SectionsPage> {
@@ -672,4 +723,72 @@ async fn channel_sort_from_boot_else_cache() {
     s.set_pref("channel_sort", "recent").unwrap();
     let (_core, v) = ready(s, f).await;
     assert_eq!(v.sort, Sort::Alphabetical);
+}
+
+#[tokio::test]
+async fn own_avatar_comes_from_users_info_when_boot_has_none() {
+    let f = Fake {
+        self_avatar: Some("https://avatars.example/me_72.png".into()),
+        ..Default::default()
+    };
+    let (_core, v) = ready(store(), f).await;
+    assert_eq!(
+        v.self_avatar.map(|k| k.0),
+        Some("https://avatars.example/me_72.png".to_string())
+    );
+}
+
+fn real_pages() -> HashMap<String, SectionsPage> {
+    // As seen live: every section comes back without channel ids.
+    HashMap::from([(
+        String::new(),
+        page(
+            vec![
+                api_sec("S", ApiSectionKind::Stars, Some("CH"), &[]),
+                api_sec("CH", ApiSectionKind::Channels, Some("DM"), &[]),
+                api_sec("DM", ApiSectionKind::DirectMessages, None, &[]),
+            ],
+            None,
+        ),
+    )])
+}
+
+#[tokio::test]
+async fn starred_come_from_stars_list_when_the_list_has_no_ids() {
+    let f = Fake {
+        pages: real_pages(),
+        starred: Some(vec!["C2".into()]),
+        ..Default::default()
+    };
+    let (core, _) = ready(store(), f).await;
+    let v = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let v = core.view();
+            if v.sections.first().is_some_and(|s| s.title == "Starred") {
+                break v;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("Starred section appears");
+    assert_eq!(ids(&v.sections[0]), ["C2"]);
+    assert!(v.sections[0].rows[0].starred);
+}
+
+#[tokio::test]
+async fn empty_stars_in_a_refetch_keep_the_stars_we_have() {
+    let s = store();
+    s.replace_sections(&[
+        sec("S", "stars", Some("CH"), &["C1"]),
+        sec("CH", "channels", None, &[]),
+    ])
+    .unwrap();
+    let f = Fake {
+        pages: real_pages(),
+        ..Default::default()
+    };
+    let (_core, v) = ready(s, f).await;
+    assert_eq!(titles(&v)[0], "Starred");
+    assert_eq!(ids(&v.sections[0]), ["C1"]);
 }

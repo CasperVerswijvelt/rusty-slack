@@ -22,8 +22,7 @@ Demo data, no real account.
 ## Features
 
 - **Messaging:** channels and DMs, history that loads as you scroll, live updates, send, edit and delete, threads, reactions with an emoji picker, mrkdwn formatting, drafts per channel and thread
-- **Navigation:** a rail with Home, DMs, Activity (live badge) and Later, Unreads and Threads views, Starred and custom sidebar sections, Cmd+K quick switcher, back and forward buttons (Cmd+[ and Cmd+], or the mouse buttons) with a Recent list, search with modifiers that jumps to a result in context
-- **Channels:** browse and join, leave, create, New message
+- **Navigation:** a rail with Home, DMs, Activity (live badge) and Later, Unreads and Threads views, Starred, custom and Apps sidebar sections, a Create new menu on the rail, your own avatar with presence, Cmd+K quick switcher, back and forward buttons (Cmd+[ and Cmd+], or the mouse buttons) with a Recent list, search with modifiers that jumps to a result in context
 - **Read state:** unread and mention badges, the "New" divider, mark read and unread, mark all read, shortcuts for each, steady across refreshes and reconnects
 - **Media:** images, files, avatars and animated custom emoji
 - **Downloads:** save a file from its card, then Open it with the default app or show it in Finder; the downloaded state survives a restart

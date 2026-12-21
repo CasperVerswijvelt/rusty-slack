@@ -1,0 +1,113 @@
+{
+  "ok": true,
+  "channel_sections": [
+    {
+      "channel_ids_page": {
+        "channel_ids": [],
+        "count": 0
+      },
+      "channel_section_id": "L0TEMP",
+      "emoji": "",
+      "is_redacted": false,
+      "last_updated": 1700000000,
+      "name": "",
+      "next_channel_section_id": "L0SFDC",
+      "type": "temporary_channels"
+    },
+    {
+      "channel_ids_page": {
+        "channel_ids": [],
+        "count": 0
+      },
+      "channel_section_id": "L0SFDC",
+      "emoji": "",
+      "is_redacted": false,
+      "last_updated": 1700000001,
+      "name": "",
+      "next_channel_section_id": "L0CONNECT",
+      "type": "salesforce_records"
+    },
+    {
+      "channel_ids_page": {
+        "channel_ids": [],
+        "count": 0
+      },
+      "channel_section_id": "L0CONNECT",
+      "emoji": "",
+      "is_redacted": false,
+      "last_updated": 1700000002,
+      "name": "",
+      "next_channel_section_id": "L0STARS",
+      "type": "slack_connect"
+    },
+    {
+      "channel_ids_page": {
+        "channel_ids": [],
+        "count": 0
+      },
+      "channel_section_id": "L0STARS",
+      "emoji": "",
+      "is_redacted": false,
+      "last_updated": 1700000003,
+      "name": "Stars",
+      "next_channel_section_id": "L0CHANNELS",
+      "type": "stars"
+    },
+    {
+      "channel_ids_page": {
+        "channel_ids": [],
+        "count": 0
+      },
+      "channel_section_id": "L0CHANNELS",
+      "emoji": "",
+      "is_redacted": false,
+      "last_updated": 1700000004,
+      "name": "",
+      "next_channel_section_id": "L0DMS",
+      "type": "channels"
+    },
+    {
+      "channel_ids_page": {
+        "channel_ids": [],
+        "count": 0
+      },
+      "channel_section_id": "L0DMS",
+      "emoji": "",
+      "is_redacted": false,
+      "last_updated": 1700000005,
+      "name": "",
+      "next_channel_section_id": "L0APPS",
+      "type": "direct_messages"
+    },
+    {
+      "channel_ids_page": {
+        "channel_ids": [],
+        "count": 0
+      },
+      "channel_section_id": "L0APPS",
+      "emoji": "",
+      "is_redacted": false,
+      "last_updated": 1700000006,
+      "name": "",
+      "next_channel_section_id": "L0AGENTS",
+      "type": "recent_apps"
+    },
+    {
+      "channel_ids_page": {
+        "channel_ids": [],
+        "count": 0
+      },
+      "channel_section_id": "L0AGENTS",
+      "emoji": "",
+      "is_redacted": false,
+      "last_updated": 1700000007,
+      "name": "",
+      "next_channel_section_id": null,
+      "type": "agents"
+    }
+  ],
+  "count": 8,
+  "cursor": "L0APPS",
+  "entities": [],
+  "last_updated": 1700000100
+}

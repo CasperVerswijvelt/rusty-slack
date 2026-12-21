@@ -44,13 +44,7 @@ async fn star_moves_into_stars_section() {
     r.until(|v| section_of(v, "C3").as_deref() == Some("LST"))
         .await;
     r.settle().await;
-    assert_eq!(
-        r.calls(),
-        [Call::Move {
-            insert: pairs(&[("LST", &["C3"])]),
-            remove: pairs(&[("LCH", &["C3"])]),
-        }]
-    );
+    assert_eq!(r.calls(), [Call::Star("C3".into(), true)]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -65,13 +59,7 @@ async fn unstar_returns_dm_to_direct_messages() {
     r.until(|v| section_of(v, "D1").as_deref() == Some("LDM"))
         .await;
     r.settle().await;
-    assert_eq!(
-        r.calls(),
-        [Call::Move {
-            insert: pairs(&[("LDM", &["D1"])]),
-            remove: pairs(&[("LST", &["D1"])]),
-        }]
-    );
+    assert_eq!(r.calls(), [Call::Star("D1".into(), false)]);
     // Unstarring what is not starred sends nothing.
     r.send(Command::SetStarred {
         channel: "C3".into(),
@@ -106,6 +94,122 @@ async fn failed_move_rolls_back_and_toasts() {
         Status::Ready,
         "a write failure is no status error"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn stars_list_replaces_the_stars_section() {
+    let (mut f, gw) = fake();
+    // Two pages. C1 and D1 are cached stars that were unstarred elsewhere; GONE is unknown.
+    f.star_list = Some(vec!["C3".into(), "C2".into(), "GONE".into()]);
+    let r = start(f, gw).await;
+    let v = r
+        .until(|v| section_of(v, "C3").as_deref() == Some("LST"))
+        .await;
+    assert_eq!(section_of(&v, "C2").as_deref(), Some("LST"));
+    assert_eq!(section_of(&v, "C1").as_deref(), Some("LCH"));
+    assert_eq!(section_of(&v, "D1").as_deref(), Some("LDM"));
+    assert!(r.calls().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_stars_list_keeps_the_stars_and_asks_no_one_else() {
+    for page in [1, 2] {
+        let (mut f, gw) = fake();
+        f.star_list = Some(vec!["C3".into(), "C2".into()]);
+        f.star_list_fails_at = Some(page);
+        let info = f.info_calls.clone();
+        let r = start(f, gw).await;
+        r.settle().await;
+        let v = r.core.view();
+        assert_eq!(section_of(&v, "C1").as_deref(), Some("LST"));
+        assert_eq!(section_of(&v, "D1").as_deref(), Some("LST"));
+        assert_eq!(section_of(&v, "C3").as_deref(), Some("LCH"));
+        assert_eq!(info.load(Ordering::SeqCst), 0);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn endless_stars_list_stops_at_the_cap_and_keeps_the_stars() {
+    let (mut f, gw) = fake();
+    f.star_list = Some(vec![]);
+    f.star_list_endless = true;
+    let reads = f.list_reads.clone();
+    let r = start(f, gw).await;
+    r.settle().await;
+    assert_eq!(reads.load(Ordering::SeqCst), 50);
+    let v = r.core.view();
+    assert_eq!(section_of(&v, "C1").as_deref(), Some("LST"));
+    assert_eq!(section_of(&v, "D1").as_deref(), Some("LST"));
+    assert_eq!(section_of(&v, "C3").as_deref(), Some("LCH"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn stars_list_read_during_a_star_write_is_dropped() {
+    let (mut f, gw) = fake();
+    // The server still has D1 starred: the unstar below has not reached it.
+    f.star_list = Some(vec!["C1".into(), "D1".into()]);
+    let list_gate = Arc::new(Semaphore::new(0));
+    let write_gate = Arc::new(Semaphore::new(0));
+    f.list_gate = Some(list_gate.clone());
+    f.gate = Some(write_gate.clone());
+    let r = start(f, gw).await;
+    r.send(Command::SetStarred {
+        channel: "D1".into(),
+        starred: false,
+    });
+    r.until(|v| section_of(v, "D1").as_deref() == Some("LDM"))
+        .await;
+    // The list arrives while the unstar is on its way: it must not undo it.
+    list_gate.add_permits(4);
+    r.settle().await;
+    assert_eq!(section_of(&r.core.view(), "D1").as_deref(), Some("LDM"));
+    write_gate.add_permits(2);
+    r.settle().await;
+    assert_eq!(section_of(&r.core.view(), "D1").as_deref(), Some("LDM"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn unstarring_a_bot_dm_returns_it_to_apps() {
+    let (mut f, gw) = fake();
+    f.bot_dm = true;
+    f.sections = vec![
+        api_sec("LST", "", ApiSectionKind::Stars, Some("LCH"), &["D9"]),
+        api_sec("LCH", "", ApiSectionKind::Channels, Some("LDM"), &[]),
+        api_sec("LDM", "", ApiSectionKind::DirectMessages, Some("LAP"), &[]),
+        api_sec(
+            "LAP",
+            "",
+            ApiSectionKind::Other("recent_apps".into()),
+            None,
+            &[],
+        ),
+    ];
+    let r = start(f, gw).await;
+    assert_eq!(section_of(&r.core.view(), "D9").as_deref(), Some("LST"));
+    r.send(Command::SetStarred {
+        channel: "D9".into(),
+        starred: false,
+    });
+    r.until(|v| section_of(v, "D9").as_deref() == Some("LAP"))
+        .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_star_reverts_and_toasts() {
+    let (mut f, gw) = fake();
+    f.fail.store(true, Ordering::SeqCst);
+    let gate = Arc::new(Semaphore::new(0));
+    f.gate = Some(gate.clone());
+    let r = start(f, gw).await;
+    r.send(Command::SetStarred {
+        channel: "C3".into(),
+        starred: true,
+    });
+    r.until(|v| section_of(v, "C3").as_deref() == Some("LST"))
+        .await;
+    gate.add_permits(1);
+    let v = r.until(|v| v.toast.is_some()).await;
+    assert_eq!(section_of(&v, "C3").as_deref(), Some("LCH"));
 }
 
 #[tokio::test(start_paused = true)]

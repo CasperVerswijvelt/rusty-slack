@@ -94,6 +94,7 @@ fn skin_tone(s: &str) -> Option<emojis::SkinTone> {
 pub(crate) fn standard(name: &str) -> Option<&'static emojis::Emoji> {
     emojis::get_by_shortcode(name)
         .or_else(|| emojis::get_by_shortcode(emoji_alias::canonical(name)))
+        .or_else(|| emoji_alias::by_name(name))
 }
 
 fn unicode(base: &str, tone: Option<emojis::SkinTone>) -> Option<String> {
@@ -112,6 +113,10 @@ pub trait NameLookup {
     /// The user's profile image URL.
     fn avatar(&self, _id: &str) -> Option<String> {
         None
+    }
+    /// Whether the user is a bot or app.
+    fn is_bot(&self, _id: &str) -> bool {
+        false
     }
     /// The emoji of the user's status, when it has one that has not ended (D10).
     fn status(&self, _id: &str) -> Option<EmojiRef> {

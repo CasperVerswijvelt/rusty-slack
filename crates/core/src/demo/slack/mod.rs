@@ -59,6 +59,10 @@ impl SlackSource for DemoSource {
         self.sections.move_channels(insert, remove);
         Ok(())
     }
+    async fn set_star(&self, channel: &str, starred: bool) -> slack_api::Result<()> {
+        self.sections.set_star(channel, starred);
+        Ok(())
+    }
     async fn prefs_set(&self, name: &str, value: &str) -> slack_api::Result<()> {
         self.notify.set_pref(name, value);
         Ok(())

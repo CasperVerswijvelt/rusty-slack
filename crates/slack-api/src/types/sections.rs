@@ -82,6 +82,45 @@ impl ChannelSection {
     }
 }
 
+/// One page of `stars.list`: the ids of its starred conversations. The list also holds
+/// starred messages and files, which are left out.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(from = "Value")]
+pub struct StarsPage {
+    pub channels: Vec<String>,
+    /// The next `page` to ask for; `None` on the last page.
+    pub next_page: Option<u32>,
+}
+
+impl From<Value> for StarsPage {
+    fn from(v: Value) -> Self {
+        let channels = v
+            .get("items")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter(|i| {
+                        matches!(
+                            str_at(i, "type").as_deref(),
+                            Some("channel" | "im" | "group")
+                        )
+                    })
+                    .filter_map(|i| str_at(i, "channel"))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let paging = |k: &str| v.pointer(&format!("/paging/{k}")).and_then(Value::as_u64);
+        let next_page = match (paging("page"), paging("pages")) {
+            (Some(page), Some(pages)) if page < pages => Some(page as u32 + 1),
+            _ => None,
+        };
+        Self {
+            channels,
+            next_page,
+        }
+    }
+}
+
 /// One page of `users.channelSections.list`. Sections without an id are dropped.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(from = "Value")]

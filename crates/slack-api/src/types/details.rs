@@ -41,6 +41,8 @@ pub struct ConversationInfo {
     pub is_im: bool,
     pub is_mpim: bool,
     pub is_org_mandatory: bool,
+    /// Starred by the signed-in user (also set for channels starred in the sidebar).
+    pub is_starred: bool,
     pub creator: Option<String>,
     /// Unix seconds.
     pub created: Option<i64>,
@@ -64,6 +66,7 @@ impl ConversationInfo {
             is_im: bool_at(c, "is_im"),
             is_mpim: bool_at(c, "is_mpim"),
             is_org_mandatory: bool_at(c, "is_org_mandatory"),
+            is_starred: bool_at(c, "is_starred"),
             creator: str_at(c, "creator"),
             created: int_at(c, "created").filter(|t| *t > 0),
             topic: ConversationNote::from_value(c.get("topic")),

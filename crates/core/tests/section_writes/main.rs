@@ -24,6 +24,7 @@ enum Call {
     Rename(String, String, String),
     Delete(String),
     Move { insert: Pairs, remove: Pairs },
+    Star(String, bool),
     Pref(String, String),
 }
 
@@ -45,6 +46,19 @@ struct Fake {
     realtime: Mutex<Option<Realtime>>,
     /// The section list every fetch returns.
     sections: Vec<ChannelSection>,
+    /// What `stars.list` holds, one conversation per page; `None`: it is unsupported.
+    star_list: Option<Vec<String>>,
+    /// The `stars.list` page that fails with a rate limit.
+    star_list_fails_at: Option<u32>,
+    /// A direct message with a bot (U9) is in the boot, and U9 is a bot.
+    bot_dm: bool,
+    /// `stars.list` waits for a permit before it answers.
+    list_gate: Option<Arc<Semaphore>>,
+    /// `stars.list` always reports another page; `list_reads` counts the pages asked.
+    star_list_endless: bool,
+    list_reads: Arc<AtomicUsize>,
+    /// `conversations.info` calls (it answers nothing).
+    info_calls: Arc<AtomicUsize>,
 }
 
 impl Fake {
@@ -153,9 +167,17 @@ impl SlackSource for Fake {
                 api_conv("C2", "random", ApiKind::Channel, None),
                 api_conv("C3", "design", ApiKind::Channel, None),
             ],
-            ims: vec![api_conv("D1", "", ApiKind::Im, Some("U1"))],
+            ims: [("D1", "U1")]
+                .into_iter()
+                .chain(self.bot_dm.then_some(("D9", "U9")))
+                .map(|(d, u)| api_conv(d, "", ApiKind::Im, Some(u)))
+                .collect(),
             mpims: vec![],
-            is_open: vec!["D1".into()],
+            is_open: ["D1", "D9"]
+                .map(Into::into)
+                .into_iter()
+                .take(1 + self.bot_dm as usize)
+                .collect(),
             muted: Default::default(),
             channel_sort: self.channel_sort.clone(),
             enterprise_id: None,
@@ -179,7 +201,10 @@ impl SlackSource for Fake {
         Ok(empty_page())
     }
     async fn user_info(&self, id: &str) -> slack_api::Result<User> {
-        Ok(user(id))
+        Ok(User {
+            is_bot: id == "U9",
+            ..user(id)
+        })
     }
     async fn history_range(
         &self,
@@ -260,6 +285,38 @@ impl SlackSource for Fake {
         })
         .await
     }
+    async fn conversation_info(&self, _: &str) -> slack_api::Result<slack_api::ConversationInfo> {
+        self.info_calls.fetch_add(1, Ordering::SeqCst);
+        Err(slack_api::Error::Unsupported)
+    }
+    async fn starred_page(&self, page: u32) -> slack_api::Result<slack_api::StarsPage> {
+        if let Some(g) = &self.list_gate {
+            g.acquire().await.unwrap().forget();
+        }
+        let list = self
+            .star_list
+            .as_ref()
+            .ok_or(slack_api::Error::Unsupported)?;
+        if self.star_list_fails_at == Some(page) {
+            return Err(slack_api::Error::RateLimited {
+                retry_after: Duration::from_secs(1),
+            });
+        }
+        if self.star_list_endless {
+            self.list_reads.fetch_add(1, Ordering::SeqCst);
+            return Ok(slack_api::StarsPage {
+                channels: vec!["C3".into()],
+                next_page: Some(page + 1),
+            });
+        }
+        Ok(slack_api::StarsPage {
+            channels: list.get(page as usize - 1).cloned().into_iter().collect(),
+            next_page: ((page as usize) < list.len()).then_some(page + 1),
+        })
+    }
+    async fn set_star(&self, channel: &str, starred: bool) -> slack_api::Result<()> {
+        self.write(Call::Star(channel.into(), starred)).await
+    }
     async fn prefs_set(&self, name: &str, value: &str) -> slack_api::Result<()> {
         self.write(Call::Pref(name.into(), value.into())).await
     }
@@ -280,6 +337,13 @@ fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         gate: None,
         calls: Arc::default(),
         realtime: Mutex::new(Some(Realtime::from_channel(rx))),
+        star_list: None,
+        star_list_fails_at: None,
+        bot_dm: false,
+        list_gate: None,
+        star_list_endless: false,
+        list_reads: Arc::default(),
+        info_calls: Arc::default(),
         sections: vec![
             api_sec("LST", "", ApiSectionKind::Stars, Some("LPR"), &["C1", "D1"]),
             ChannelSection {

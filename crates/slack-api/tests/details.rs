@@ -25,7 +25,7 @@ async fn info_parses_creator_topic_and_purpose() {
         ok_body(
             &json!({"ok": true, "channel": {
                 "id": "C0TEAM", "name": "team", "is_channel": true, "is_private": true,
-                "is_general": false, "is_archived": false, "is_member": true,
+                "is_general": false, "is_archived": false, "is_member": true, "is_starred": true,
                 "creator": "U0ANN", "created": 1700000000, "num_members": 12,
                 "topic": {"value": "Ship it", "creator": "U0BOB", "last_set": 1700000100},
                 "purpose": {"value": "", "creator": "", "last_set": 0}
@@ -37,7 +37,7 @@ async fn info_parses_creator_topic_and_purpose() {
     let info = client(&server).conversation_info("C0TEAM").await.unwrap();
     assert_eq!(info.id, "C0TEAM");
     assert_eq!(info.name, "team");
-    assert!(info.is_private && info.is_member);
+    assert!(info.is_private && info.is_member && info.is_starred);
     assert!(!info.is_general && !info.is_archived && !info.is_im && !info.is_org_mandatory);
     assert_eq!(info.creator.as_deref(), Some("U0ANN"));
     assert_eq!(info.created, Some(1_700_000_000));

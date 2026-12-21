@@ -486,6 +486,9 @@ impl NameLookup for Names<'_> {
     fn avatar(&self, id: &str) -> Option<String> {
         self.users.get(id)?.avatar_url.clone()
     }
+    fn is_bot(&self, id: &str) -> bool {
+        self.users.get(id).is_some_and(|u| u.is_bot)
+    }
     fn status(&self, id: &str) -> Option<EmojiRef> {
         let u = self.users.get(id)?;
         crate::status::emoji_of(u, crate::saved::now_secs(), |n| self.emoji.resolve(n))

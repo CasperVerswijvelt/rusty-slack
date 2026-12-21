@@ -157,6 +157,7 @@ pub(super) fn view(
             .view(t),
         )
         .child(spacer())
+        .child(create_tile(t))
         .child(self_tile(me, t))
 }
 
@@ -184,6 +185,24 @@ impl State {
         self.open_menu(Menu::new("rail-more-menu", anchor, items).target(MORE_TARGET));
     }
 
+    /// The Create new menu beside the rail's "+" above your avatar.
+    pub(super) fn open_create_menu(&mut self) {
+        let items = vec![
+            Item::new("create-message", "New message")
+                .icon(&icons::COMPOSE)
+                .on(|s, tx| s.open_new_message(tx)),
+            Item::new("create-channel", "Create channel")
+                .icon(&icons::CHANNELS)
+                .on(|s, tx| s.open_create_channel(tx)),
+        ];
+        let anchor = Anchor::Element {
+            key: "rail-create".into(),
+            placement: Placement::RightEnd,
+            gap: z(8.0),
+        };
+        self.open_menu(Menu::new("rail-create-menu", anchor, items));
+    }
+
     /// The More menu is open.
     pub(super) fn more_menu_open(&self) -> bool {
         self.menu_target() == Some(MORE_TARGET)
@@ -192,6 +211,26 @@ impl State {
 
 /// What the More menu is about: the rail item shows selected while it is open.
 const MORE_TARGET: &str = "rail-more";
+
+/// The "+" above your avatar: Create new, a menu of New message and Create channel.
+fn create_tile(t: &Theme) -> El {
+    let tile = el()
+        .key("rail-create")
+        .role("button")
+        .label("Create new")
+        .has_popup(rune::HasPopup::Menu)
+        .w(RAIL_TILE_W)
+        .h(RAIL_TILE_H)
+        .radius(RAIL_TILE_RADIUS)
+        .fill(t.rail_selected_tile)
+        .center()
+        .child(icon(&icons::PLUS, RAIL_LABEL_FONT * 1.7).color(t.sidebar_selected_text));
+    row().w_full().pl(RAIL_TILE_X).pb(z(10.0)).child(clickable(
+        tile,
+        t.hover_rail,
+        Some(|s: &mut State| s.open_create_menu()),
+    ))
+}
 
 /// Your avatar (29 square, x 13.5) with the presence dot at its bottom right.
 fn self_tile(me: &SelfTile, t: &Theme) -> El {

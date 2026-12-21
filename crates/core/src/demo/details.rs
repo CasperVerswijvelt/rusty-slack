@@ -90,6 +90,7 @@ impl DemoSource {
             is_im: c.kind == ConversationKind::Im,
             is_mpim: c.kind == ConversationKind::Mpim,
             is_org_mandatory: false,
+            is_starred: false,
             creator: Some(self.p.users[1].0.into()),
             created: Some(CREATED),
             topic: note(topic.or(known.topic).unwrap_or_default()),

@@ -339,7 +339,10 @@ pub fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
     let mut g1 = api_conv("G1", "mpdm-u1--u2-1", ApiKind::Mpim, None);
     g1.members = vec![ME.into(), "U1".into(), "U2".into()];
     let boot = UserBoot {
-        self_user: user_of(ME, "me"),
+        self_user: User {
+            avatar_url: Some("https://example.test/me.png".into()),
+            ..user_of(ME, "me")
+        },
         team: Team {
             id: "T1".into(),
             name: "Acme".into(),

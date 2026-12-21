@@ -4,6 +4,7 @@
 
 use super::{Ctx, SyncError};
 use crate::model::{Model, Names};
+use crate::mrkdwn::NameLookup;
 use crate::source::SlackSource;
 use crate::view::title;
 use crate::view_sidebar::{Sort, channel_row, list_order};
@@ -73,6 +74,7 @@ pub(super) fn apply<S: SlackSource>(
         let mut collapsed = Vec::new();
         if let Some(list) = &mut sections {
             keep_pending(m.layout.sections.as_deref(), list);
+            keep_stars(m.layout.sections.as_deref(), list);
             // Collapsed in fallback mode under a built-in's kind: now under its id.
             for kind in [CHANNELS, DIRECT_MESSAGES] {
                 if let Some(id) = builtin(list, kind)
@@ -119,11 +121,93 @@ fn keep_pending(old: Option<&[SectionRecord]>, list: &mut Vec<SectionRecord>) {
     }
 }
 
+/// Slack's list comes back with no channel ids at all (seen live: every section empty,
+/// `count` 0, while `stars.list` has the stars). A `stars` section that arrives empty keeps
+/// the stars the model has (cache, an optimistic star, [`refresh_starred`]) until
+/// [`refresh_starred`] replaces them; a list that does carry ids wins.
+fn keep_stars(old: Option<&[SectionRecord]>, list: &mut [SectionRecord]) {
+    let kept = old
+        .and_then(|o| o.iter().find(|s| s.kind == STARS))
+        .map(|s| s.channel_ids.clone())
+        .unwrap_or_default();
+    if let Some(new) = list.iter_mut().find(|s| s.kind == STARS)
+        && new.channel_ids.is_empty()
+    {
+        new.channel_ids = kept;
+    }
+}
+
+/// Reads the starred conversations once per launch with `stars.list`. When every page came,
+/// that set is the truth and replaces the `stars` section (the section list does not carry
+/// stars, and a star removed in another client must go). Any failure keeps the stars we have
+/// and the next sync tries again; so does a read that overlapped a star write of ours.
+pub(super) async fn refresh_starred<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+    if ctx.starred_fetched.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let retry = || ctx.starred_fetched.store(false, Ordering::SeqCst);
+    let seq = ctx.star_seq.load(Ordering::SeqCst);
+    let clean_start = ctx.star_pending.load(Ordering::SeqCst) == 0;
+    let Ok(listed) = starred_from_list(&ctx).await else {
+        return retry();
+    };
+    let mut starred = listed;
+    starred.sort();
+    {
+        let mut m = ctx.model.lock().unwrap();
+        let stale = !clean_start
+            || ctx.star_pending.load(Ordering::SeqCst) != 0
+            || ctx.star_seq.load(Ordering::SeqCst) != seq;
+        let known: HashSet<String> = m.convs.iter().map(|c| c.id.clone()).collect();
+        let Some(list) = m.layout.sections.as_mut() else {
+            return retry();
+        };
+        let Some(stars) = builtin(list, STARS).map(str::to_owned) else {
+            return retry();
+        };
+        if stale {
+            return retry();
+        }
+        starred.retain(|id| known.contains(id));
+        if let Some(s) = list.iter_mut().find(|s| s.id == stars) {
+            s.channel_ids.retain(|id| starred.contains(id));
+        }
+        for id in &starred {
+            if !listing(list, id).contains(&stars) {
+                place(list, id, &stars);
+            }
+        }
+    }
+    persist(&ctx);
+    ctx.publish();
+}
+
+/// The starred conversations from `stars.list`, every page; one failed page fails all. A list
+/// that never ends (past [`MAX_PAGES`], or a next page that does not advance) is no list: it
+/// fails too, so the stars we have stay.
+async fn starred_from_list<S: SlackSource>(ctx: &Ctx<S>) -> slack_api::Result<Vec<String>> {
+    let mut all = Vec::new();
+    let mut page = 1;
+    for _ in 0..MAX_PAGES {
+        let got = ctx.source.starred_page(page).await?;
+        all.extend(got.channels);
+        match got.next_page {
+            None => return Ok(all),
+            Some(next) if next > page => page = next,
+            Some(_) => break,
+        }
+    }
+    Err(slack_api::Error::Slack {
+        code: "too_many_pages".into(),
+    })
+}
+
 /// Wire types of the sections commands treat specially.
 const STARS: &str = "stars";
 const CUSTOM: &str = "standard";
 const CHANNELS: &str = "channels";
 const DIRECT_MESSAGES: &str = "direct_messages";
+const RECENT_APPS: &str = "recent_apps";
 /// Id prefix of a section being created, until Slack gives its id. Slack's ids start with `L`.
 const PENDING: &str = "pending:";
 
@@ -132,11 +216,23 @@ static NEXT_PENDING: AtomicU64 = AtomicU64::new(1);
 // The section list: pure edits, shared with the section events (`realtime_sections`).
 
 /// The built-in section a conversation falls into when no section lists it.
-fn default_kind(c: &ConversationRecord) -> &'static str {
+/// `bot` is a direct message with a bot or app: it falls into Apps when the list has one.
+fn default_section<'a>(
+    list: &'a [SectionRecord],
+    c: &ConversationRecord,
+    bot: bool,
+) -> Option<&'a str> {
     match c.kind {
-        ConversationKind::Channel => CHANNELS,
-        _ => DIRECT_MESSAGES,
+        ConversationKind::Channel => builtin(list, CHANNELS),
+        _ if bot => builtin(list, RECENT_APPS).or_else(|| builtin(list, DIRECT_MESSAGES)),
+        _ => builtin(list, DIRECT_MESSAGES),
     }
+}
+
+/// Whether `c` is a direct message with a bot or app, as the sidebar decides it.
+fn bot_dm(m: &Model, c: &ConversationRecord) -> bool {
+    let names = Names::new(&m.users, &m.convs, &m.emoji, m.self_id.as_deref());
+    c.kind == ConversationKind::Im && c.dm_peer.as_deref().is_some_and(|p| names.is_bot(p))
 }
 
 fn builtin<'a>(list: &'a [SectionRecord], kind: &str) -> Option<&'a str> {
@@ -145,12 +241,12 @@ fn builtin<'a>(list: &'a [SectionRecord], kind: &str) -> Option<&'a str> {
 
 /// The section `c` shows in, as [`crate::view_sidebar::sidebar`] places it: the first in
 /// sidebar order that lists it, else the built-in for its kind.
-fn shown_in(list: &[SectionRecord], c: &ConversationRecord) -> Option<String> {
+fn shown_in(list: &[SectionRecord], c: &ConversationRecord, bot: bool) -> Option<String> {
     list_order(list)
         .into_iter()
         .find(|s| s.channel_ids.contains(&c.id))
         .map(|s| s.id.as_str())
-        .or_else(|| builtin(list, default_kind(c)))
+        .or_else(|| default_section(list, c, bot))
         .map(str::to_owned)
 }
 
@@ -305,7 +401,7 @@ pub(crate) fn move_to<S: SlackSource + 'static>(
     channel: String,
     section: String,
 ) {
-    move_with(ctx, channel, section, "move");
+    move_with(ctx, channel, section, None);
 }
 
 /// [`crate::Command::SetStarred`]: into the `stars` section, or out of it into the built-in
@@ -322,30 +418,26 @@ pub(crate) fn set_starred<S: SlackSource + 'static>(
             return;
         };
         let stars = builtin(list, STARS);
+        let bot = bot_dm(&m, c);
         if starred {
             stars.map(str::to_owned)
-        } else if stars.is_some() && shown_in(list, c).as_deref() == stars {
-            builtin(list, default_kind(c)).map(str::to_owned)
+        } else if stars.is_some() && shown_in(list, c, bot).as_deref() == stars {
+            default_section(list, c, bot).map(str::to_owned)
         } else {
             None
         }
     };
     if let Some(target) = target {
-        move_with(
-            ctx,
-            channel,
-            target,
-            if starred { "star" } else { "unstar" },
-        );
+        move_with(ctx, channel, target, Some(starred));
     }
 }
 
-/// Moves `channel` into section `to` at once, then asks Slack; `verb` words the toast.
+/// Moves `channel` into section `to` at once, then asks Slack (`star`: see `send_move`).
 fn move_with<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
     to: String,
-    verb: &'static str,
+    star: Option<bool>,
 ) {
     let plan = {
         let mut m = ctx.model.lock().unwrap();
@@ -353,10 +445,11 @@ fn move_with<S: SlackSource + 'static>(
             return;
         };
         let label = label(&m, &c);
+        let bot = bot_dm(&m, &c);
         let Some(list) = m.layout.sections.as_mut() else {
             return;
         };
-        let from = shown_in(list, &c);
+        let from = shown_in(list, &c, bot);
         // Already shown in `to` and listed nowhere else: nothing to do.
         let only_to = listing(list, &channel).iter().all(|s| *s == to);
         if to.starts_with(PENDING)
@@ -371,15 +464,23 @@ fn move_with<S: SlackSource + 'static>(
     persist(ctx);
     ctx.publish();
     let ctx = ctx.clone();
+    if star.is_some() {
+        ctx.star_pending.fetch_add(1, Ordering::SeqCst);
+        ctx.star_seq.fetch_add(1, Ordering::SeqCst);
+    }
     tokio::spawn(async move {
         let (from, before, label) = plan;
-        send_move(&ctx, channel, to, from, before, &label, verb).await;
+        send_move(&ctx, channel, to, from, before, &label, star).await;
+        if star.is_some() {
+            ctx.star_pending.fetch_sub(1, Ordering::SeqCst);
+            ctx.star_seq.fetch_add(1, Ordering::SeqCst);
+        }
     });
 }
 
-/// The bulkUpdate of a move made in the model; rolls it back and toasts on failure. It
-/// removes the channel from every section that listed it (`before`), else from the built-in
-/// it showed in (`from`).
+/// Sends a move made in the model; rolls it back and toasts on failure. A star (`star` set)
+/// is `stars.add` or `stars.remove`; any other move is a bulkUpdate that removes the channel
+/// from every section that listed it (`before`), else from the built-in it showed in (`from`).
 async fn send_move<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
@@ -387,8 +488,36 @@ async fn send_move<S: SlackSource + 'static>(
     from: Option<String>,
     before: Vec<String>,
     label: &str,
-    verb: &str,
+    star: Option<bool>,
 ) {
+    let verb = match star {
+        Some(true) => "star",
+        Some(false) => "unstar",
+        None => "move",
+    };
+    let result = match star {
+        Some(on) => ctx.source.set_star(&channel, on).await,
+        None => bulk_update(ctx, &channel, &to, from, &before).await,
+    };
+    let Err(e) = result else {
+        return;
+    };
+    let text = format!("Couldn't {verb} {label}. Try again.");
+    failed(ctx, e, &text, |list| {
+        if listing(list, &channel) == [to] {
+            restore(list, &channel, &before);
+        }
+    });
+}
+
+async fn bulk_update<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: &str,
+    to: &str,
+    from: Option<String>,
+    before: &[String],
+) -> slack_api::Result<()> {
+    let (channel, to) = (channel.to_owned(), to.to_owned());
     let insert = [(to.clone(), vec![channel.clone()])];
     let sources = if before.is_empty() {
         from.into_iter().collect()
@@ -403,15 +532,7 @@ async fn send_move<S: SlackSource + 'static>(
         .into_iter()
         .map(|s| (s, vec![channel.clone()]))
         .collect();
-    let Err(e) = ctx.source.move_channels(&insert, &remove).await else {
-        return;
-    };
-    let text = format!("Couldn't {verb} {label}. Try again.");
-    failed(ctx, e, &text, |list| {
-        if listing(list, &channel) == [to] {
-            restore(list, &channel, &before);
-        }
-    });
+    ctx.source.move_channels(&insert, &remove).await
 }
 
 /// [`crate::Command::CreateSection`]: shown at once before Channels under a pending id, then
@@ -432,6 +553,7 @@ pub(crate) fn create<S: SlackSource + 'static>(
             .as_ref()
             .and_then(|id| m.convs.iter().find(|c| c.id == *id).cloned());
         let label = conv.as_ref().map(|c| label(&m, c));
+        let bot = conv.as_ref().is_some_and(|c| bot_dm(&m, c));
         let Some(list) = m.layout.sections.as_mut() else {
             return;
         };
@@ -446,7 +568,7 @@ pub(crate) fn create<S: SlackSource + 'static>(
         };
         insert_section(list, rec, channels.as_deref());
         conv.zip(label).map(|(c, label)| {
-            let from = shown_in(list, &c);
+            let from = shown_in(list, &c, bot);
             let before = place(list, &c.id, &pending);
             (c.id, from, before, label)
         })
@@ -475,7 +597,7 @@ pub(crate) fn create<S: SlackSource + 'static>(
         persist(&ctx);
         ctx.publish();
         if let Some((channel, from, before, label)) = moved {
-            send_move(&ctx, channel, id, from, before, &label, "move").await;
+            send_move(&ctx, channel, id, from, before, &label, None).await;
         }
     });
 }

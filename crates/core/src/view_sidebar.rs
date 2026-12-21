@@ -42,7 +42,9 @@ pub enum SectionKind {
     Custom,
     Channels,
     DirectMessages,
-    /// Any other type (`recent_apps`, `slack_connect`, ...): shown only with rows.
+    /// `recent_apps`, shown as "Apps": direct messages with bots and apps.
+    Apps,
+    /// Any other type (`slack_connect`, ...): shown only with rows.
     Other,
 }
 
@@ -54,6 +56,7 @@ impl SectionKind {
             "standard" => SectionKind::Custom,
             "channels" => SectionKind::Channels,
             "direct_messages" => SectionKind::DirectMessages,
+            "recent_apps" => SectionKind::Apps,
             _ => SectionKind::Other,
         }
     }
@@ -106,6 +109,7 @@ pub fn sidebar(
     for (kind, id) in [
         (SectionKind::Channels, "channels"),
         (SectionKind::DirectMessages, "direct_messages"),
+        (SectionKind::Apps, "recent_apps"),
     ] {
         if !slots.iter().any(|s| s.kind == kind) {
             slots.push(Slot {
@@ -138,12 +142,16 @@ pub fn sidebar(
     let default_slot = |slots: &[Slot], kind| slots.iter().position(|s| s.kind == kind);
     let channels = default_slot(&slots, SectionKind::Channels);
     let dms = default_slot(&slots, SectionKind::DirectMessages);
+    let apps = default_slot(&slots, SectionKind::Apps);
     for c in convs {
         if placed.contains(c.id.as_str()) || !shown(c) {
             continue;
         }
+        let bot_dm =
+            c.kind == ConversationKind::Im && c.dm_peer.as_deref().is_some_and(|p| names.is_bot(p));
         let slot = match c.kind {
             ConversationKind::Channel => channels,
+            _ if bot_dm => apps,
             _ => dms,
         };
         if let Some(i) = slot {
@@ -212,7 +220,7 @@ fn title(s: &Slot) -> String {
         SectionKind::Starred => "Starred".into(),
         SectionKind::Channels => "Channels".into(),
         SectionKind::DirectMessages => "Direct messages".into(),
-        // `recent_apps` reads "Recent apps".
+        SectionKind::Apps => "Apps".into(),
         SectionKind::Custom | SectionKind::Other => {
             let words = s.wire.replace('_', " ");
             let mut chars = words.chars();
