@@ -168,3 +168,39 @@ fn the_rule_catches_literals() {
     assert!(!bad("a.delay = delay.as_secs_f32();"));
     assert_eq!(violations("a\nb\n  x.enter_delay(\n 0.1)")[0].0, 3);
 }
+
+/// Files that may call `.modal(` or `.modal_tx(` themselves: the dialog wrapper, and the popovers
+/// and the image viewer, which have no scrim (they appear at once, `docs/motion.md`).
+const OWN_MODAL: &[&str] = &[
+    "modal.rs",
+    "menu.rs",
+    "profile.rs",
+    "pins.rs",
+    "emoji_picker.rs",
+    "workspace_menu.rs",
+    "nav_bar.rs",
+    "viewer.rs",
+];
+
+/// A dialog is built by `modal::layer` or `modal::scrim`, which own its scrim and panel fade. A
+/// dialog that calls `.modal(` itself would skip them and open and close at once.
+#[test]
+fn dialogs_go_through_the_shared_wrapper() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    rs_files(&src, &mut files);
+    let mut bad = Vec::new();
+    for file in files {
+        let name = file.file_name().unwrap().to_string_lossy().to_string();
+        let text = fs::read_to_string(&file).unwrap();
+        let (flat, _) = flatten(&text);
+        let own = flat.contains(".modal(") || flat.contains(".modal_tx(");
+        if own && !OWN_MODAL.contains(&name.as_str()) {
+            bad.push(name);
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "build a dialog with modal::layer or modal::scrim (fades in and out), not .modal(): {bad:?}"
+    );
+}
