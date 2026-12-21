@@ -15,8 +15,12 @@ ROOT = Path(__file__).resolve().parent.parent
 TOLERANCE = 1.0
 # Per platform (`sys.platform`) and check. Windows CI: "message row, with header" measures 54.50
 # against 53.12 (run 50530880290), and 60.00 against 58.12 since the card chrome change (run
-# 50821678790), with the runner's fonts, so the miss plus 0.2.
-PLATFORM_TOLERANCE = {"win32": {"message row, with header": 2.08}}
+# 50821678790), with the runner's fonts, so the miss plus 0.2. Linux CI: 60.00 against 58.75
+# since the name line became 21 tall (run 50856337185), the same runner-font line rounding.
+PLATFORM_TOLERANCE = {
+    "win32": {"message row, with header": 2.08},
+    "linux": {"message row, with header": 1.5},
+}
 SELECTED = (0x11, 0x64, 0xA3)  # `sidebar_selected_bg`, the same in both modes
 
 # Expected values: (name, regex over docs/reference/slack-ui.md naming the row it reads).
