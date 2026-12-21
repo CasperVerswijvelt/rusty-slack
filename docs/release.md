@@ -33,6 +33,17 @@ It never opens the app. macOS builds are ad-hoc signed unless the signing variab
 
 The workflow can also be run by hand (`workflow_dispatch`) to build the artifacts without a release.
 
+## Beta builds
+
+Test builds go out as GitHub prereleases.
+
+1. Bump the workspace `version` in `Cargo.toml` (for example `0.3.0`) and commit.
+2. Tag `vX.Y.Z-beta.N` (for example `v0.3.0-beta.1`) on main and push the tag. The DMG and the app show the plain version (`0.3.0`): only the tag tells beta N from the final release.
+3. The workflow builds all three platforms and publishes a prerelease at once, no draft, with the same files and `SHA256SUMS`.
+4. Download it from the repo's Releases page (prereleases are marked "Pre-release").
+
+Signing and notarization apply as soon as the six secrets below are set; until then the DMG is ad-hoc signed. The in-app update notice only looks at `releases/latest`, which never returns a prerelease, and ignores tags with a suffix, so stable users are never pointed at a beta.
+
 ## Signing and notarization setup
 
 Needed once, for signed and notarized macOS builds. Without the secrets the workflow still succeeds and ships an ad-hoc signed DMG.

@@ -83,8 +83,15 @@ jobs:
       - name: Checksums
         working-directory: dist
         run: sha256sum RustySlack-* > SHA256SUMS
-      - name: Draft release
+      - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" --draft --generate-notes dist/RustySlack-* dist/SHA256SUMS
+        run: |
+          # vX.Y.Z-beta.N is published at once as a prerelease; vX.Y.Z stays a draft.
+          if [[ "$GITHUB_REF_NAME" == v*-beta.* ]]; then
+            mode=(--prerelease)
+          else
+            mode=(--draft)
+          fi
+          gh release create "$GITHUB_REF_NAME" "${mode[@]}" --generate-notes dist/RustySlack-* dist/SHA256SUMS
