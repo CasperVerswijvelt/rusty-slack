@@ -41,6 +41,13 @@ button to the pane edge: 13.
 | Search | 821 to 840 | centre x 830.5 |
 | Kebab (vertical dots) | 866 to 869 | centre x 868 |
 
+## Narrow pane
+
+Not from the shot: the right-hand controls keep their size. The topic shrinks first and ends in an
+ellipsis before the member count; at very narrow widths it is gone, and only then does the name
+truncate (also with an ellipsis). Pinned by `scripts/check-header-snap --narrow` on a 900 wide
+window.
+
 ## Tabs row
 
 Tab boxes sit 4 apart. Each has 10 left and right padding, a 16 px glyph, then the label.

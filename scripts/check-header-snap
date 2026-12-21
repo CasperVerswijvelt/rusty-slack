@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Usage: scripts/check-header-snap <channel.png> <starred.png> <dm.png> [more triples...]
+"""Usage: scripts/check-header-snap <channel.png> <starred.png> <dm.png> [more triples...] [--narrow <narrow.png>...]
 
 Measures the channel header of `scripts/run --demo --snap` captures (scale 2, so 1 pt = 2 px)
 and compares each length with `docs/reference/channel-header.md` (logical px at 100%, no zoom).
@@ -56,7 +56,8 @@ def measure(path):
         x += 0.5
     left = x
     # Pane top: first row of the pane colour in a column right of the topic, left of the buttons.
-    col = left + 500
+    # A narrow pane has no clear column at 500: its tabs and topic fill it, so use the left gutter.
+    col = left + (500 if wpt - CARD_EDGE - left > 700 else 5)
     y = 0.0
     while not cs.near(s.px(col, y), pane, 2):
         y += 0.5
@@ -108,8 +109,34 @@ def check(name, got, want, tol, results):
     print("  %-34s measured %7s  expected %7.2f  +-%.1f  %s" % (name, got_s, want, tol, "ok" if ok else "MISS"))
 
 
+def check_narrow(path, results):
+    """A channel with a topic in a narrow window: the topic ends before the controls on the right
+    (it used to draw underneath them), and the name is not cut yet."""
+    print(path, "(narrow channel)")
+    m = measure(path)
+    title, W = m["title"], m["pane_w"]
+    people = [c for c in title if W - 260 < c[0] and c[1] < W - 180]
+    check("people glyph and count found", len(people), 2, 0, results)
+    if len(people) != 2:  # the topic's ink ran into them
+        return
+    name_end = title[1][1]
+    topic = [c for c in title[2:] if c[0] > name_end + 10 and c[1] < people[0][0]]
+    check("topic shown", min(len(topic), 1), 1, 0, results)
+    # No ink of the topic reaches the people button (its padding is 6, so a clear gap remains).
+    check("topic end to people glyph gap", people[0][0] - topic[-1][1], 12, 8, results)
+    # The full topic is over 200 wide: what shows is cut (to about 90 here), not drawn whole.
+    check("topic is cut (width)", topic[-1][1] - topic[0][0], 100, 80, results)
+
+
 def main(paths):
     results = []
+    if "--narrow" in paths:
+        i = paths.index("--narrow")
+        for path in paths[i + 1 :]:
+            check_narrow(path, results)
+        paths = paths[:i]
+        if not paths:
+            sys.exit(0 if all(results) else 1)
     for i in range(0, len(paths), 3):
         for path, kind in zip(paths[i : i + 3], ("channel", "starred", "dm")):
             print(path, "(%s)" % kind)
@@ -175,6 +202,8 @@ def main(paths):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 4 or len(sys.argv) % 3 != 1:
+    args = sys.argv[1:]
+    triples = args[: args.index("--narrow")] if "--narrow" in args else args
+    if (len(triples) < 3 and "--narrow" not in args) or len(triples) % 3 != 0:
         sys.exit(__doc__)
-    main(sys.argv[1:])
+    main(args)

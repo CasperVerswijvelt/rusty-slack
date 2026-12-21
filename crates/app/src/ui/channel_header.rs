@@ -13,7 +13,7 @@ use super::{
     section_menus::leave_item,
     theme::*,
 };
-use rune::{El, Icon, IntoPressHandler, TextStyle, Tx, col, el, icon, row, spacer, text};
+use rune::{El, Icon, IntoPressHandler, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::Placement;
 use slack_core::{BellChoice, ChannelHeader, Command, DetailsTab, ViewState};
 
@@ -31,6 +31,8 @@ const NAME_FONT: f32 = 18.0;
 const NAME_PAD: f32 = 6.0;
 const TOPIC_FONT: f32 = 14.0;
 const TOPIC_GAP: f32 = 12.0;
+/// How much faster the topic shrinks than the name when the pane narrows.
+const TOPIC_SHRINK: f32 = 50.0;
 const BUTTON: f32 = 32.0;
 const BUTTON_GAP: f32 = 6.0;
 const GLYPH: f32 = 20.0;
@@ -80,7 +82,7 @@ fn title_row(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> El {
             .key("header-topic")
             .font(TextStyle::new(TOPIC_FONT, 400.0))
             .color(t.text_secondary)
-            .max_lines(1)
+            .truncate()
     });
     row()
         .w_full()
@@ -91,8 +93,16 @@ fn title_row(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> El {
         .gap(NAME_PAD)
         .child(lead(s, h, t))
         .child(name(h, t))
-        .child(row().grow(1.0).min_w(0.0).ml(TOPIC_GAP).children(topic))
-        .child(spacer())
+        // The topic gives way first: it shrinks far faster than the name, down to nothing, and
+        // ends in an ellipsis before the controls on the right.
+        .child(
+            row()
+                .grow(1.0)
+                .shrink_by(TOPIC_SHRINK)
+                .min_w(0.0)
+                .ml(TOPIC_GAP)
+                .children(topic),
+        )
         .child(
             row()
                 .gap(BUTTON_GAP)
@@ -177,7 +187,7 @@ fn name(h: &ChannelHeader, t: &Theme) -> El {
     let title = text(h.title.clone())
         .font(TextStyle::new(NAME_FONT, 700.0))
         .color(t.text_strong)
-        .max_lines(1);
+        .truncate();
     let status = h
         .status
         .as_ref()
@@ -192,6 +202,7 @@ fn name(h: &ChannelHeader, t: &Theme) -> El {
             .gap(6.0)
             .px(NAME_PAD)
             .py(3.0)
+            .shrink()
             .radius(MODAL_BUTTON_RADIUS)
             .center_y()
             .child(title)

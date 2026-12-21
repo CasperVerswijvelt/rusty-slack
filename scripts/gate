@@ -40,6 +40,8 @@ case "${1:-}" in
         RUSTY_SLACK_DEMO_OPEN=CDEMOANN RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/header-channel-$theme.png" --theme "$theme" --settle
         RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/header-starred-$theme.png" --theme "$theme" --settle
         RUSTY_SLACK_DEMO_OPEN=DDEMO2 RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/header-dm-$theme.png" --theme "$theme" --settle
+        # The same channel in a narrow window: the topic must end before the controls.
+        RUSTY_SLACK_DEMO_OPEN=CDEMOANN RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/header-narrow-$theme.png" --theme "$theme" --settle --size 900x800
       done
       # Git Bash on Windows often has `python` but no `python3`.
       py="$(command -v python3 || command -v python || true)"
@@ -50,7 +52,8 @@ case "${1:-}" in
       "$py" scripts/check-snap "$snaps/demo-light.png" "$snaps/demo-dark.png"
       "$py" scripts/check-header-snap \
         "$snaps/header-channel-light.png" "$snaps/header-starred-light.png" "$snaps/header-dm-light.png" \
-        "$snaps/header-channel-dark.png" "$snaps/header-starred-dark.png" "$snaps/header-dm-dark.png"
+        "$snaps/header-channel-dark.png" "$snaps/header-starred-dark.png" "$snaps/header-dm-dark.png" \
+        --narrow "$snaps/header-narrow-light.png" "$snaps/header-narrow-dark.png"
     fi
     ;;
   *) echo "usage: scripts/gate fast|full" >&2; exit 2 ;;
