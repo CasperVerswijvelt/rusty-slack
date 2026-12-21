@@ -29,6 +29,7 @@ mod message_parts;
 mod messages;
 mod modal;
 pub mod motion;
+mod nav_bar;
 mod new_message;
 mod notify_menu;
 mod pending_files;

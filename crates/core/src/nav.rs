@@ -139,30 +139,30 @@ impl History {
         self.index = self.entries.len() - 1;
     }
 
-    /// Steps back; the entry to open.
-    pub fn back(&mut self) -> Option<NavTarget> {
-        if !self.can_back() {
-            return None;
+    /// The index [`History::step`] moves to: the nearest entry in the direction that `exists`.
+    fn reach(&self, forward: bool, exists: impl Fn(&NavTarget) -> bool) -> Option<usize> {
+        let found = |i: &usize| exists(&self.entries[*i].0);
+        if forward {
+            (self.index + 1..self.entries.len()).find(found)
+        } else {
+            (0..self.index).rev().find(found)
         }
-        self.index -= 1;
+    }
+
+    /// Steps to the nearest entry that `exists` (a left channel is skipped); the entry to open.
+    /// With none in that direction nothing moves.
+    pub fn step(
+        &mut self,
+        forward: bool,
+        exists: impl Fn(&NavTarget) -> bool,
+    ) -> Option<NavTarget> {
+        self.index = self.reach(forward, exists)?;
         self.current().cloned()
     }
 
-    /// Steps forward; the entry to open.
-    pub fn forward(&mut self) -> Option<NavTarget> {
-        if !self.can_forward() {
-            return None;
-        }
-        self.index += 1;
-        self.current().cloned()
-    }
-
-    pub fn can_back(&self) -> bool {
-        self.index > 0
-    }
-
-    pub fn can_forward(&self) -> bool {
-        self.index + 1 < self.entries.len()
+    /// Whether [`History::step`] would move.
+    pub fn can_step(&self, forward: bool, exists: impl Fn(&NavTarget) -> bool) -> bool {
+        self.reach(forward, exists).is_some()
     }
 
     /// The entry shown.
@@ -286,23 +286,46 @@ mod tests {
     #[test]
     fn history_back_forward_truncates_on_push() {
         let mut h = History::default();
-        assert!(!h.can_back() && !h.can_forward());
+        let any = |_: &NavTarget| true;
+        assert!(!h.can_step(false, any) && !h.can_step(true, any));
         for id in ["A", "B", "C"] {
             h.push(conv(id));
         }
         // The same place again is not a new entry.
         h.push(conv("C"));
         assert_eq!(h.len(), 3);
-        assert_eq!(h.back(), Some(conv("B")));
-        assert_eq!(h.back(), Some(conv("A")));
-        assert_eq!(h.back(), None);
-        assert_eq!(h.forward(), Some(conv("B")));
-        assert!(h.can_back() && h.can_forward());
+        assert_eq!(h.step(false, any), Some(conv("B")));
+        assert_eq!(h.step(false, any), Some(conv("A")));
+        assert_eq!(h.step(false, any), None);
+        assert_eq!(h.step(true, any), Some(conv("B")));
+        assert!(h.can_step(false, any) && h.can_step(true, any));
         h.push(conv("D"));
-        assert!(!h.can_forward());
+        assert!(!h.can_step(true, any));
         assert_eq!(h.len(), 3);
-        assert_eq!(h.back(), Some(conv("B")));
-        assert_eq!(h.back(), Some(conv("A")));
+        assert_eq!(h.step(false, any), Some(conv("B")));
+        assert_eq!(h.step(false, any), Some(conv("A")));
+    }
+
+    #[test]
+    fn history_steps_skip_places_that_are_gone() {
+        let mut h = History::default();
+        for id in ["A", "B", "C", "D"] {
+            h.push(conv(id));
+        }
+        let exists = |t: &NavTarget| *t != conv("B") && *t != conv("C");
+        assert!(h.can_step(false, exists));
+        assert_eq!(h.step(false, exists), Some(conv("A")));
+        assert!(!h.can_step(false, exists));
+        assert_eq!(h.step(false, exists), None);
+        assert_eq!(h.current(), Some(&conv("A")));
+        assert_eq!(h.step(true, exists), Some(conv("D")));
+        // Nothing reachable ahead: stays.
+        let none = |_: &NavTarget| false;
+        assert_eq!(h.step(false, none), None);
+        assert_eq!(h.current(), Some(&conv("D")));
+        // Views never go away.
+        h.push(NavTarget::View(ViewKind::Later));
+        assert_eq!(h.step(false, exists), Some(conv("D")));
     }
 
     #[test]
@@ -313,8 +336,9 @@ mod tests {
         }
         assert_eq!(h.len(), HISTORY_CAP);
         assert_eq!(h.current(), Some(&conv("C59")));
+        let any = |_: &NavTarget| true;
         let mut oldest = None;
-        while let Some(t) = h.back() {
+        while let Some(t) = h.step(false, any) {
             oldest = Some(t);
         }
         assert_eq!(oldest, Some(conv("C10")));

@@ -268,6 +268,22 @@ pub fn switcher_recents(rt: &mut Runtime<State>) {
     cmd(rt, 'k');
 }
 
+/// Three channels visited, one step back (the Back button), the Recent dropdown open.
+pub fn nav_recent(rt: &mut Runtime<State>) {
+    open_channel(rt, "CDEMOENG");
+    open_channel(rt, "CDEMOGEN");
+    open_channel(rt, "CDEMODSN");
+    rt.click("nav-back");
+    wait(rt, "the step back", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
+    rt.click("nav-recent");
+    rt.frame(1.0 / 60.0);
+}
+
 /// 125 % zoom, eight recents: the modal must fit the window.
 pub fn switcher_zoom_recents(rt: &mut Runtime<State>) {
     cmd(rt, '=');

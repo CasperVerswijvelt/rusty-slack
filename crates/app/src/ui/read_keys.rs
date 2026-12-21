@@ -98,19 +98,15 @@ impl State {
             };
             return self.step_sidebar(dir, m.shift);
         }
+        if m.alt && matches!(ev.key, Key::Left | Key::Right) && !self.modal_open() {
+            // Alt+Left and Alt+Right step history off macOS; on macOS they move the caret.
+            return self.nav_key(ev);
+        }
         if !m.cmd || m.alt || m.ctrl || m.shift || self.modal_open() {
             return false;
         }
         if ev.is_command('[') || ev.is_command(']') {
-            let back = ev.is_command('[');
-            if (back && self.view.can_back) || (!back && self.view.can_forward) {
-                self.command(if back {
-                    Command::Back
-                } else {
-                    Command::Forward
-                });
-            }
-            true
+            self.nav_key(ev)
         } else if ev.is_command('j') {
             self.scroll_to_divider(tx)
         } else {

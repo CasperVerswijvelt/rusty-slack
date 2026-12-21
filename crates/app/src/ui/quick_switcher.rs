@@ -7,7 +7,7 @@ use rune::{
     Color, El, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon,
     rich, row, text, text_input,
 };
-use slack_core::{Command, JUMP_LIMIT, JumpKind, JumpRow, jump_results};
+use slack_core::{Command, JUMP_LIMIT, JumpItem, JumpKind, JumpRow, jump_results};
 
 /// Key of the query field: focused on open.
 pub(super) const INPUT_KEY: &str = "quick-switcher-input";
@@ -21,7 +21,7 @@ const FIELD_FONT: f32 = 17.0;
 const ROW_H: f32 = 40.0;
 const ROW_FONT: f32 = 15.0;
 const ROW_RADIUS: f32 = 6.0;
-const GLYPH: f32 = 24.0;
+pub(super) const GLYPH: f32 = 24.0;
 /// The channel and lock glyphs, centred in the `GLYPH` cell.
 const MARK: f32 = 16.0;
 const PAD: f32 = 12.0;
@@ -191,35 +191,13 @@ fn result_row(s: &State, t: &Theme, r: &JumpRow, selected: bool) -> El {
     };
     // A match is bold and, off the selected row, in the stronger ink.
     let hit = if selected { ink } else { t.text_strong };
-    let glyph = match r.item.kind {
-        JumpKind::Channel => text("#").font(TextStyle::new(MARK, 400.0)).color(ink),
-        JumpKind::PrivateChannel => icon(&icons::LOCK, MARK).color(ink),
-        JumpKind::Dm | JumpKind::GroupDm => {
-            let tile = avatar::tile(
-                s,
-                r.item.avatar.as_ref(),
-                r.item.tile.clone(),
-                GLYPH,
-                z(3.0),
-                11.0,
-                (t.badge_text, t.badge_bg),
-            );
-            let d = avatar::Dot {
-                size: PRESENCE_DOT_LARGE,
-                ring: 0.0,
-                ring_color: if selected { t.accent_blue } else { t.pane_bg },
-                away_ink: ink,
-            };
-            avatar::with_presence(
-                &format!("jump-{}", r.item.id),
-                tile,
-                GLYPH,
-                r.item.presence,
-                d,
-                t,
-            )
-        }
-    };
+    let glyph = item_glyph(
+        s,
+        t,
+        &r.item,
+        ink,
+        if selected { t.accent_blue } else { t.pane_bg },
+    );
     let label = r.item.label.as_str();
     let byte = |ci: usize| label.char_indices().nth(ci).map_or(label.len(), |(b, _)| b);
     let spans: Vec<Span> = r
@@ -256,4 +234,38 @@ fn result_row(s: &State, t: &Theme, r: &JumpRow, selected: bool) -> El {
         hover,
         Some(move |s: &mut State| s.jump_to(id.clone())),
     )
+}
+
+/// The icon cell of a conversation: `#`, a lock, or the avatar with its presence dot. `ink` draws
+/// the marks; `ring` is the row colour under the dot.
+pub(super) fn item_glyph(s: &State, t: &Theme, item: &JumpItem, ink: Color, ring: Color) -> El {
+    match item.kind {
+        JumpKind::Channel => text("#").font(TextStyle::new(MARK, 400.0)).color(ink),
+        JumpKind::PrivateChannel => icon(&icons::LOCK, MARK).color(ink),
+        JumpKind::Dm | JumpKind::GroupDm => {
+            let tile = avatar::tile(
+                s,
+                item.avatar.as_ref(),
+                item.tile.clone(),
+                GLYPH,
+                z(3.0),
+                11.0,
+                (t.badge_text, t.badge_bg),
+            );
+            let d = avatar::Dot {
+                size: PRESENCE_DOT_LARGE,
+                ring: 0.0,
+                ring_color: ring,
+                away_ink: ink,
+            };
+            avatar::with_presence(
+                &format!("jump-{}", item.id),
+                tile,
+                GLYPH,
+                item.presence,
+                d,
+                t,
+            )
+        }
+    }
 }

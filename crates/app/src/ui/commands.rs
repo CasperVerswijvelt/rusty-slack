@@ -237,6 +237,7 @@ impl State {
             || self.add_people.is_some()
             || self.browser.is_some()
             || self.ws_menu
+            || self.recent_open
     }
 
     /// The id of the scheduled message being edited in place.

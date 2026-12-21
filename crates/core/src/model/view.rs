@@ -173,6 +173,7 @@ impl Model {
             .search
             .as_mut()
             .map(|s| s.view(&names, &self.convs, search_key, tz));
+        let known = self.known_conversations();
         let me = self.self_id.as_deref();
         let joined: HashSet<&str> = self
             .convs
@@ -270,8 +271,8 @@ impl Model {
             highlight_seq: self.jump_seq,
             saved_loaded: self.views.saved.loaded,
             toast: self.toast.current.clone(),
-            can_back: self.history.can_back(),
-            can_forward: self.history.can_forward(),
+            can_back: self.history.can_step(false, |t| known.exists(t)),
+            can_forward: self.history.can_step(true, |t| known.exists(t)),
             view,
             side,
             top_items,

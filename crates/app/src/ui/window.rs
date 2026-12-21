@@ -129,6 +129,7 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32) -> El {
             .chain(details::confirm(s, t))
             .chain(link_dialog::view(s, t))
             .chain(workspace_menu::popover(s, t))
+            .chain(nav_bar::popover(s, t, window_h))
             .chain(search::dropdown(s, t))
             .chain(new_message::dropdown(s, t))
             .chain(quick_switcher::modal(s, t))

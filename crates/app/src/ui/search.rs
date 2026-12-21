@@ -7,6 +7,7 @@ use super::{
     clickable::clickable,
     icons, messages,
     motion::Motion,
+    nav_bar,
     switcher::{appear_now, fade_through},
     theme::*,
 };
@@ -250,13 +251,16 @@ pub(super) fn title_field(s: &State, t: &Theme) -> El {
         .child(field)
 }
 
-/// The title bar's content: an empty stretch (drag area) and the field at its measured place.
-pub(super) fn title_bar_content(s: &State, t: &Theme) -> [El; 2] {
+/// The title bar's content: drag stretches around the history buttons, and the field at its
+/// measured place.
+pub(super) fn title_bar_content(s: &State, t: &Theme) -> [El; 4] {
     [
-        el().key("title-drag")
-            .w(TITLE_SEARCH_X)
-            .h_full()
-            .window_drag(),
+        nav_bar::drag("title-drag-start", NAV_X),
+        nav_bar::buttons(s, t),
+        nav_bar::drag(
+            "title-drag",
+            TITLE_SEARCH_X - NAV_X - 3.0 * NAV_BTN - 2.0 * z(2.0),
+        ),
         col().pt(TITLE_SEARCH_TOP).child(title_field(s, t)),
     ]
 }

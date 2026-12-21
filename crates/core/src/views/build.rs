@@ -14,6 +14,19 @@ use slack_api::Presence;
 use slack_store::{ConversationKind, MessageRecord};
 use std::sync::Arc;
 
+/// Ids of the conversations that exist.
+pub(crate) struct Known(std::collections::HashSet<String>);
+
+impl Known {
+    /// Whether `t` can still be opened: a view always, a conversation while it exists.
+    pub(crate) fn exists(&self, t: &crate::nav::NavTarget) -> bool {
+        match t {
+            crate::nav::NavTarget::Conversation(id) => self.0.contains(id),
+            crate::nav::NavTarget::View(_) => true,
+        }
+    }
+}
+
 impl Model {
     /// The conversation shown: none while a pane view covers it, so nothing auto-marks or
     /// skips a notification for it. A side list leaves it shown (D21).
@@ -22,6 +35,18 @@ impl Model {
             None => self.selected.as_deref(),
             Some(_) => None,
         }
+    }
+
+    /// The conversations history can still open, to skip the rest.
+    pub(crate) fn known_conversations(&self) -> Known {
+        let visiting = self.window.visiting.iter().map(|v| v.id.clone());
+        Known(
+            self.convs
+                .iter()
+                .map(|c| c.id.clone())
+                .chain(visiting)
+                .collect(),
+        )
     }
 
     /// Records an open of `target`, beside the side list shown (D21).

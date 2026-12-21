@@ -5,6 +5,8 @@ use slack_api::Presence;
 
 /// Recents an empty query lists.
 pub const JUMP_RECENTS: usize = 8;
+/// Conversations the title bar's Recent list shows.
+pub const RECENT_LIMIT: usize = 25;
 /// Results a search shows.
 pub const JUMP_LIMIT: usize = 10;
 
@@ -45,6 +47,19 @@ pub struct JumpRow {
     pub item: JumpItem,
     /// Indices (in chars) of `item.label` that matched the query, ascending.
     pub matched: Vec<usize>,
+}
+
+/// The Recent list: the `recents` (ids, most recent first) that exist, at most `limit`. Unlike
+/// the empty-query switcher it is not padded with other conversations.
+pub fn recent_items(items: &[JumpItem], recents: &[String], limit: usize) -> Vec<JumpItem> {
+    let mut seen = std::collections::HashSet::new();
+    recents
+        .iter()
+        .filter(|id| seen.insert(*id))
+        .filter_map(|id| items.iter().find(|i| i.id == *id))
+        .take(limit)
+        .cloned()
+        .collect()
 }
 
 /// At most `limit` rows. An empty query lists the first [`JUMP_RECENTS`] of `recents` (ids,
@@ -183,6 +198,18 @@ mod tests {
 
     fn recents(ids: &[&str]) -> Vec<String> {
         ids.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn recent_list_keeps_order_skips_gone_and_is_not_padded() {
+        let list = recent_items(&items(), &recents(&["C3", "GONE", "C1", "C3"]), 25);
+        let got: Vec<&str> = list.iter().map(|i| i.id.as_str()).collect();
+        assert_eq!(got, ["C3", "C1"]);
+        assert_eq!(
+            recent_items(&items(), &recents(&["C0", "C1", "C2"]), 2).len(),
+            2
+        );
+        assert!(recent_items(&items(), &[], 25).is_empty());
     }
 
     #[test]

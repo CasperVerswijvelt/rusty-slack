@@ -765,3 +765,4 @@ Follow-up issues: #9, #10, #11, #12, #13, #14, #15, #16, #17, #18, #19
 - Phase 8 · Add people searches cached users only · alt: edge users/search as the @ popover · cost: one search request path in the picker
 - Phase 8 · D13 No Advanced settings modal behind the bell menu; More options holds the temporary mutes and Edit default preferences · alt: the modal of switches · cost: a modal.
 - Phase 8 · Notification schedule has an "Any time" option that turns it off (dnd_enabled false) · alt: Slack's current pane, which has no visible off · cost: one option row
+- Navigation history · Back and Forward skip conversations you left; the Recent dropdown lists the last visited conversations, newest first, from the same visit list as the Cmd+K switcher; Cmd+[ and Cmd+] (Alt+Left and Alt+Right off macOS) and mouse buttons 4 and 5 step · alt: a full history list · cost: one more popover

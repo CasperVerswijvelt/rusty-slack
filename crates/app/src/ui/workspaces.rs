@@ -75,6 +75,7 @@ impl State {
         }
         self.active = i;
         self.ws_menu = false;
+        self.recent_open = false;
         self.confirm_sign_out = None;
         self.sync_focus();
         self.report_read();
@@ -114,6 +115,7 @@ impl State {
     pub(super) fn remove_workspace(&mut self, i: usize) {
         self.workspaces.remove(i);
         self.ws_menu = false;
+        self.recent_open = false;
         self.confirm_sign_out = None;
         let was_active = i == self.active;
         self.active = active_after_remove(self.active, i, self.workspaces.len());

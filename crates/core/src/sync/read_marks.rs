@@ -161,17 +161,14 @@ fn store_convs<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, ids: &[String]) {
 }
 
 /// [`Command::Back`] (`forward` false) and [`Command::Forward`]: opens the entry without
-/// recording it. The step is taken even when the conversation is gone. Gives the entry and the
-/// side list shown with it.
+/// recording it. A conversation that is gone is skipped. Gives the entry and the side list shown
+/// with it.
 pub(super) fn step<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     forward: bool,
 ) -> Option<(NavTarget, Option<crate::views::ViewKind>)> {
     let mut m = ctx.model.lock().unwrap();
-    let target = if forward {
-        m.history.forward()
-    } else {
-        m.history.back()
-    }?;
+    let known = m.known_conversations();
+    let target = m.history.step(forward, |t| known.exists(t))?;
     Some((target, m.history.current_side()))
 }

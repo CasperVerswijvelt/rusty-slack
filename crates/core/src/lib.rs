@@ -73,7 +73,9 @@ pub use details::{
 pub use drafts::composer_key;
 pub use due::{due_label, remind_options, remind_options_now};
 pub use files::{FileClass, FileItem};
-pub use jump::{JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, jump_results};
+pub use jump::{
+    JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, RECENT_LIMIT, jump_results, recent_items,
+};
 pub use media::{
     DEFAULT_CACHE_CAP, DEFAULT_MEMORY_CAP, DownloadState, MediaKey, MediaOptions, MediaState,
     OpenAction, Opener,

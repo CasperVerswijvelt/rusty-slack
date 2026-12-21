@@ -141,6 +141,16 @@ strip_icon!(
     "rs-divider",
     r#"<path d="M4 12h16M8 6h8M8 18h8"/>"#
 );
+line_icon!(
+    ARROW_LEFT,
+    "rs-arrow-left",
+    r#"<path d="M20 12H5M11 6l-6 6 6 6"/>"#
+);
+line_icon!(
+    ARROW_RIGHT,
+    "rs-arrow-right",
+    r#"<path d="M4 12h15M13 6l6 6-6 6"/>"#
+);
 line_icon!(PLUS, "rs-plus", r#"<path d="M12 5v14M5 12h14"/>"#);
 line_icon!(
     EMOJI,

@@ -359,6 +359,13 @@ pub const REACTION_ADD_GLYPH: f32 = z(16.0);
 
 // Title bar search field ("Title bar") and its dropdown.
 pub const TITLE_SEARCH_X: f32 = z(228.5);
+/// The history buttons ("Title bar"): after the window buttons, each a square with its glyph.
+pub const NAV_X: f32 = z(84.0);
+pub const NAV_BTN: f32 = z(24.0);
+pub const NAV_GLYPH: f32 = z(16.0);
+/// Recent list width, row height and the gap under the clock button.
+pub const RECENT_W: f32 = z(260.0);
+pub const RECENT_ROW_H: f32 = z(32.0);
 pub const TITLE_SEARCH_W: f32 = z(296.0);
 pub const TITLE_SEARCH_H: f32 = z(22.0);
 pub const TITLE_SEARCH_TOP: f32 = z(5.0);

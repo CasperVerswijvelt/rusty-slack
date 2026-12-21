@@ -201,6 +201,8 @@ pub struct State {
     pub(super) demo: bool,
     /// The workspace menu of the active tile is open.
     pub(super) ws_menu: bool,
+    /// The title bar's Recent list is open.
+    pub(super) recent_open: bool,
     /// The team the sign-out confirm asks about.
     pub(super) confirm_sign_out: Option<String>,
     /// `None` in headless tests: nothing wakes the UI, the test refreshes by hand.
@@ -309,6 +311,7 @@ impl State {
             image_cache,
             demo: false,
             ws_menu: false,
+            recent_open: false,
             confirm_sign_out: None,
             app,
             // Dragging stops at the minimum: a sidebar dragged shut had no way back.
