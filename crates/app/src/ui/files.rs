@@ -1,10 +1,21 @@
 //! A message's attachments: image previews and file cards. Sizes in `slack-ui.md`
 //! ("Attachment / image", "File card"): design units, which `z` scales (288 is 360 px at 100%).
 
-use super::{Pane, State, clickable::clickable, icons, theme::*};
-use rune::{El, SurfaceFit, TextStyle, col, el, icon, row, text};
-use slack_core::{Command, DownloadState, FileRow, ImagePreview, MessageRow};
+use super::{Pane, State, clickable::clickable, icons, motion::Motion, theme::*};
+use rune::{Color, El, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
+use slack_core::{
+    Command, DownloadState, FileRow, ImagePreview, ImageViewer, MessageRow, SendState,
+};
+use std::time::Duration;
 
+/// The same in both themes: black at 65% (the buttons over an image) and at 95% (their hover and
+/// the viewer's scrim).
+pub(super) fn overlay_button_fill() -> Color {
+    Color::srgba(0x000000a6)
+}
+pub(super) fn overlay_dark() -> Color {
+    Color::srgba(0x000000f2)
+}
 const CARD_W: f32 = z(288.0);
 const CARD_RADIUS: f32 = z(8.0);
 /// The icon tile (45 px at 100%), inset by `CARD_INSET` on the left, top and bottom.
@@ -20,30 +31,158 @@ pub(super) fn files(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El>
     m.files
         .iter()
         .map(|f| match &f.preview {
-            Some(p) => preview(s, f, p, t),
+            Some(p) => preview(s, m, f, p, t, pane),
             None => card(s, m, f, t, pane),
         })
         .collect()
 }
 
 /// The final size from the first frame: an empty rounded box until the image is decoded.
-fn preview(s: &State, f: &FileRow, p: &ImagePreview, t: &Theme) -> El {
+/// Pressing the image opens the viewer (it is disabled when it cannot open); the download
+/// button at its top-right corner shows while the pointer is on the image and works either way.
+fn preview(s: &State, m: &MessageRow, f: &FileRow, p: &ImagePreview, t: &Theme, pane: Pane) -> El {
+    // A thread whose rows are still loading has no channel of its own: the open one is it.
+    let channel = s.pane_channel(pane).or(s.view_state().selected.as_deref());
+    let sent = m.send_state == SendState::Sent;
+    let viewer = ImageViewer::open(channel, &m.ts, &m.author, sent, f);
     let b = el()
-        .key(format!("preview-{}", f.id))
-        .w(z(p.display_w as f32))
-        .h(z(p.display_h as f32))
-        .mt(z(4.0))
-        .mb(z(3.0))
+        .key(format!("preview-open-{}", f.id))
+        .role("button")
+        .label(format!("Open {}", f.name))
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .radius(CARD_RADIUS);
     let b = match s.image(&p.key) {
         Some(img) => b.pixels_fit(img.pixels(), SurfaceFit::Fill),
         None => b.fill(t.pane_bg_raised),
     };
     // Over the image, so the edge shows on a dark one too.
-    b.child(
+    let b = b.child(
         el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .radius(CARD_RADIUS)
             .border(1.0, t.preview_edge),
+    );
+    let open = viewer.map(|v| move |s: &mut State, tx: &mut Tx| s.open_viewer(v.clone(), tx));
+    // The download button is the image's sibling, so the image being disabled leaves it alone.
+    el().key(format!("preview-{}", f.id))
+        .hover_group()
+        .w(z(p.display_w as f32))
+        .h(z(p.display_h as f32))
+        .mt(z(4.0))
+        .mb(z(3.0))
+        .child(clickable(b, Color::TRANSPARENT, open))
+        .child(
+            row()
+                .key(format!("preview-actions-{}", f.id))
+                .pin(None, Some(z(8.0)), Some(z(8.0)), None)
+                .group_opacity(0.0, 1.0)
+                .group_motion(
+                    Motion::fade(Motion::INSTANT, Duration::ZERO),
+                    Motion::fade(Motion::SHORT, Duration::ZERO),
+                )
+                .child(overlay_download(
+                    s,
+                    format!("preview-download-{}", f.id),
+                    channel.unwrap_or_default(),
+                    &m.ts,
+                    &f.id,
+                )),
+        )
+}
+
+/// Where a file's download stands.
+#[derive(PartialEq)]
+enum Phase {
+    Idle,
+    Running,
+    Failed,
+    Done,
+}
+
+/// What a file's download button does now, for the file card and the dark button over an image
+/// alike. Not downloaded: `Command::Download` (disabled while running and with no downloads
+/// folder; Retry after a failure). Downloaded: `Command::OpenDownload`. A file gone from disk
+/// leaves the downloaded state, so Download comes back.
+struct Plan {
+    phase: Phase,
+    can: bool,
+    command: Command,
+}
+
+impl Plan {
+    fn new(s: &State, channel: &str, ts: &str, file_id: &str) -> Self {
+        let phase = match s.view_state().downloads.get(file_id) {
+            Some(DownloadState::Running) => Phase::Running,
+            Some(DownloadState::Failed) => Phase::Failed,
+            Some(DownloadState::Done) => Phase::Done,
+            _ => Phase::Idle,
+        };
+        let command = if phase == Phase::Done {
+            Command::OpenDownload {
+                file_id: file_id.to_string(),
+                reveal: false,
+            }
+        } else {
+            Command::Download {
+                channel: channel.to_string(),
+                ts: ts.to_string(),
+                file_id: file_id.to_string(),
+            }
+        };
+        Plan {
+            phase,
+            can: s.view_state().can_download,
+            command,
+        }
+    }
+
+    /// The press action, `None` (disabled) while it runs or with no downloads folder.
+    fn action(&self) -> Option<impl Fn(&mut State) + 'static> {
+        let command = self.command.clone();
+        (self.can && self.phase != Phase::Running)
+            .then_some(move |s: &mut State| s.command(command.clone()))
+    }
+}
+
+/// The dark square download button over an image and in the viewer's bar. Once downloaded it
+/// shows the Open glyph.
+pub(super) fn overlay_download(
+    s: &State,
+    key: String,
+    channel: &str,
+    ts: &str,
+    file_id: &str,
+) -> El {
+    let plan = Plan::new(s, channel, ts, file_id);
+    let (label, glyph) = match plan.phase {
+        Phase::Done => ("Open downloaded file", &icons::OPEN),
+        Phase::Running => ("Downloading", &icons::DOWNLOAD),
+        Phase::Failed => ("Retry download", &icons::DOWNLOAD),
+        Phase::Idle => ("Download", &icons::DOWNLOAD),
+    };
+    overlay_button(key, label, glyph, plan.action())
+}
+
+/// A dark rounded square button with a white glyph (`overlay_button_fill`, `overlay_dark` on hover);
+/// no action renders it disabled.
+pub(super) fn overlay_button<M>(
+    key: String,
+    label: &'static str,
+    glyph: &'static rune::Icon,
+    action: Option<impl rune::IntoPressHandler<M>>,
+) -> El {
+    clickable(
+        row()
+            .key(key)
+            .role("button")
+            .label(label)
+            .help(label)
+            .size(z(32.0), z(32.0))
+            .radius(z(6.0))
+            .fill(overlay_button_fill())
+            .center()
+            .child(icon(glyph, z(18.0)).color(rune::Color::WHITE)),
+        overlay_dark(),
+        action,
     )
 }
 
@@ -83,45 +222,39 @@ fn card(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
         .child(download_button(s, m, f, t, pane))
 }
 
-/// The card's buttons. Not downloaded: `Command::Download` (disabled while running and with no
-/// downloads folder). Downloaded: Open and Show in the file manager (`Command::OpenDownload`);
-/// a file gone from disk leaves the downloaded state, so Download comes back.
+/// The card's buttons: Download, or once downloaded Open and Show in the file manager.
 fn download_button(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
-    let state = s.view_state().downloads.get(&f.id);
-    let can = s.view_state().can_download;
-    if state == Some(&DownloadState::Done) {
-        let open = |reveal, key: &str, label| {
-            let id = f.id.clone();
-            let action = can.then_some(move |s: &mut State| {
-                s.command(Command::OpenDownload {
-                    file_id: id.clone(),
-                    reveal,
-                })
-            });
-            card_button(format!("{key}-{}", f.id), label, t, action)
-        };
+    let channel = s.pane_channel(pane).unwrap_or_default();
+    let plan = Plan::new(s, channel, &m.ts, &f.id);
+    if plan.phase == Phase::Done {
+        let id = f.id.clone();
+        let reveal = plan.can.then_some(move |s: &mut State| {
+            s.command(Command::OpenDownload {
+                file_id: id.clone(),
+                reveal: true,
+            })
+        });
         return col()
             .gap(z(4.0))
-            .child(open(false, "open", "Open"))
-            .child(open(true, "reveal", REVEAL_LABEL));
+            .child(card_button(
+                format!("open-{}", f.id),
+                "Open",
+                t,
+                plan.action(),
+            ))
+            .child(card_button(
+                format!("reveal-{}", f.id),
+                REVEAL_LABEL,
+                t,
+                reveal,
+            ));
     }
-    let (label, enabled) = match state {
-        Some(DownloadState::Running) => ("Download", false),
-        Some(DownloadState::Failed) => ("Retry", can),
-        _ => ("Download", can),
+    let label = if plan.phase == Phase::Failed {
+        "Retry"
+    } else {
+        "Download"
     };
-    let channel = s.pane_channel(pane).map(str::to_string).unwrap_or_default();
-    let (ts, file_id) = (m.ts.clone(), f.id.clone());
-    let action = enabled.then_some({
-        move |s: &mut State| {
-            s.command(Command::Download {
-                channel: channel.clone(),
-                ts: ts.clone(),
-                file_id: file_id.clone(),
-            })
-        }
-    });
-    card_button(format!("download-{}", f.id), label, t, action)
+    card_button(format!("download-{}", f.id), label, t, plan.action())
 }
 
 #[cfg(target_os = "macos")]

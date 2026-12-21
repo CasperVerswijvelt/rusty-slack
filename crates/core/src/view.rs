@@ -4,6 +4,7 @@ use crate::compose::{edit_doc, edit_text};
 use crate::media::MediaKey;
 use crate::mrkdwn::{EmojiRef, NameLookup, Span, emoji_ref_with};
 use crate::rows::content::{AttachmentRow, BlockRow, attachment_rows, block_rows, body_spans};
+use crate::viewer::FullImage;
 use chrono::{DateTime, Datelike, TimeZone};
 use slack_api::Presence;
 use slack_store::{ConversationKind, ConversationRecord, FileRecord, MessageRecord};
@@ -184,6 +185,8 @@ pub struct FileRow {
     pub info: String,
     /// Set for an image that can be shown inline.
     pub preview: Option<ImagePreview>,
+    /// The image the viewer shows: the largest thumbnail Slack gave, else a small original.
+    pub full: Option<FullImage>,
 }
 
 /// An inline image: what to load and the box it is drawn in, in logical px at 100% zoom.
@@ -533,14 +536,16 @@ pub(crate) fn file_row(f: &FileRecord) -> FileRow {
         size_label,
         kind_label: kind_label.into(),
         preview: preview(f),
+        full: crate::viewer::full(f),
     }
 }
 
 /// Mimetypes shown inline from the original when Slack gave no thumbnail.
-const INLINE: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+pub(crate) const INLINE: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 /// The preview of an image file: the image fit in a [`PREVIEW_MAX`] square, never upscaled,
-/// drawn from the smallest thumbnail that covers that box at 2x, else the largest one.
+/// drawn from the smallest thumbnail that covers that box at 2x, else the largest one, else a
+/// small original (`viewer::small_original`: a big one is a file card).
 fn preview(f: &FileRecord) -> Option<ImagePreview> {
     let mime = f.mimetype.as_deref()?;
     if !mime.starts_with("image/") {
@@ -567,7 +572,7 @@ fn preview(f: &FileRecord) -> Option<ImagePreview> {
         .min_by_key(|t| t.size)
         .or(largest)
         .map(|t| t.url.clone())
-        .or_else(|| f.url_private.clone().filter(|_| INLINE.contains(&mime)))?;
+        .or_else(|| crate::viewer::small_original(f).map(|(url, _)| url))?;
     Some(ImagePreview {
         key: MediaKey(url),
         display_w,

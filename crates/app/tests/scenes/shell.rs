@@ -635,3 +635,43 @@ pub fn remind_menu_more(rt: &mut Runtime<State>) {
     rt.frame(1.0 / 60.0);
     hover_key(rt, "menu-remind");
 }
+
+/// #design scrolled to an image message, the pointer on the image: the download button shows.
+pub fn design_image_hover(rt: &mut Runtime<State>) {
+    let key = scroll_to_image(rt);
+    rt.state.edit_view(|v| v.can_download = true);
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    hover_key(rt, &key);
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
+}
+
+/// The viewer open on that image.
+pub fn image_viewer(rt: &mut Runtime<State>) {
+    let key = scroll_to_image(rt);
+    rt.state.edit_view(|v| v.can_download = true);
+    rt.click(&key);
+    settle_images(rt);
+}
+
+/// #design scrolled to a message with an inline image; the key of the image.
+fn scroll_to_image(rt: &mut Runtime<State>) -> String {
+    design_images(rt);
+    let (ts, id) = {
+        let m = rt
+            .state
+            .view_state()
+            .messages
+            .iter()
+            .rev()
+            .find(|m| m.files.iter().any(|f| f.preview.is_some()))
+            .expect("an image");
+        let f = m.files.iter().find(|f| f.preview.is_some()).unwrap();
+        (m.ts.clone(), f.id.clone())
+    };
+    rt.update(|_, tx| tx.scroll_into_view(ts));
+    settle_images(rt);
+    format!("preview-{id}")
+}

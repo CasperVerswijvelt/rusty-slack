@@ -195,6 +195,16 @@ line_icon!(
     r#"<path d="m5 12.5 4.5 4.5L19 7.5"/>"#,
     "3"
 );
+line_icon!(
+    DOWNLOAD,
+    "rs-download",
+    r#"<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>"#
+);
+line_icon!(
+    OPEN,
+    "rs-open",
+    r#"<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>"#
+);
 line_icon!(CLOSE, "rs-close", r#"<path d="m6 6 12 12M18 6 6 18"/>"#);
 
 // Message hover toolbar and menu.

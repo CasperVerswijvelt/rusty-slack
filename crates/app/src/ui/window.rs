@@ -32,10 +32,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.shows_signin() {
         return signin::screen(s, &t);
     }
-    main_window(s, &t, dark, cx.window_height())
+    // Read only while the viewer is open: a resize rebuilds the view only then.
+    let size = s.viewer.is_some().then(|| cx.window_size());
+    main_window(s, &t, dark, cx.window_height(), size)
 }
 
-fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32) -> El {
+fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f32, f32)>) -> El {
     let kit = Kit::neutral(dark);
     let (main, main_label) = if let Some(p) = new_message::pane(s, t) {
         (p, "New message".to_string())
@@ -148,6 +150,7 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32) -> El {
             .chain(form_modal::view(s, t))
             .chain(details::confirm(s, t))
             .chain(link_dialog::view(s, t))
+            .chain(size.and_then(|size| viewer::view(s, t, size)))
             .chain(workspace_menu::popover(s, t))
             .chain(nav_bar::popover(s, t, window_h))
             .chain(search::dropdown(s, t))

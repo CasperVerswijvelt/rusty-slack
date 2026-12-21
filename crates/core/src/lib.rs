@@ -51,6 +51,7 @@ mod uploads;
 mod user_refresh;
 mod view;
 mod view_sidebar;
+mod viewer;
 mod views;
 mod window;
 mod workspaces;
@@ -146,6 +147,7 @@ pub use view::{
     newest_message, reply_label, size_label,
 };
 pub use view_sidebar::{SectionKind, SidebarLayout, Sort, sidebar};
+pub use viewer::{FullImage, ImageViewer, fit_image};
 pub use views::{
     ActivityFilter, DmRow, ThreadItem, ThreadList, TopItem, UnreadGroup, ViewBody, ViewData,
     ViewKind, ViewStatus,

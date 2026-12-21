@@ -46,6 +46,8 @@ pub struct WsUi {
     pub(super) menu: Option<menu::Menu>,
     /// The open form modal: one text field, an optional toggle.
     pub(super) form: Option<form_modal::Form>,
+    /// The image viewer, while open.
+    pub(super) viewer: Option<slack_core::ImageViewer>,
     /// The link dialog (Cmd+Shift+U), while open.
     pub(super) link_dialog: Option<link_dialog::LinkDialog>,
     /// The text length of each rich field after its last edit: a conversion of typed markdown
@@ -146,6 +148,7 @@ impl WsUi {
             picker: None,
             menu: None,
             form: None,
+            viewer: None,
             link_dialog: None,
             typed_len: HashMap::new(),
             creating: None,

@@ -55,6 +55,7 @@ pub mod theme;
 mod thread;
 mod toast;
 mod tooltip;
+mod viewer;
 mod views;
 mod workspace_menu;
 mod workspaces;

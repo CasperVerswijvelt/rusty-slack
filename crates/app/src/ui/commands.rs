@@ -231,6 +231,7 @@ impl State {
             || self.confirm_sign_out.is_some()
             || self.form.is_some()
             || self.link_dialog.is_some()
+            || self.viewer.is_some()
             || self.status_modal.is_some()
             || self.schedule_modal.is_some()
             || self.forward.is_some()
