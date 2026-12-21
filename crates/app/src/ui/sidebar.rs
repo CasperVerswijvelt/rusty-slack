@@ -297,13 +297,9 @@ fn add_channels_row(s: &State, t: &Theme) -> El {
         .pl(CHANNEL_TEXT_INSET - GLYPH_W)
         .pr(z(8.0))
         .radius(SIDEBAR_ROW_RADIUS)
-        .child(
-            row()
-                .w(GLYPH_W)
-                .center_y()
-                .pl(z(1.5))
-                .child(icon(&icons::PLUS, z(11.0)).color(t.sidebar_text)),
-        )
+        .child(glyph_slot(
+            icon(&icons::PLUS, z(11.0)).color(t.sidebar_text),
+        ))
         .child(
             text("Add channels")
                 .font(TextStyle::new(SIDEBAR_FONT, 400.0))
@@ -389,6 +385,12 @@ fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
     })
 }
 
+/// The glyph column before a row's name: one fixed width that never shrinks, the glyph (`#`,
+/// lock, avatar, plus) centred in it, so names start at the same x for every kind of row.
+fn glyph_slot(glyph: El) -> El {
+    row().w(GLYPH_W).min_w(GLYPH_W).center().child(glyph)
+}
+
 fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
     let color = match (selected, r.unread) {
         (true, _) => t.sidebar_selected_text,
@@ -450,7 +452,7 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
         .pl(CHANNEL_TEXT_INSET - GLYPH_W)
         .pr(z(8.0))
         .radius(SIDEBAR_ROW_RADIUS)
-        .child(row().w(GLYPH_W).center_y().child(glyph))
+        .child(glyph_slot(glyph))
         .child(
             text(r.name.clone())
                 .font(TextStyle::new(

@@ -131,6 +131,36 @@ def near(a, b, tol=6):
     return all(abs(p - q) <= tol for p, q in zip(a, b))
 
 
+def sidebar_name_spread(s, row_left, first_y, inset):
+    """(left edge of the name, centre of the glyph) in pt, for each channel row below the selected
+    row, in order. `#` rows, lock rows, DM avatars and Add channels share one glyph slot, so
+    their names start at one x and their glyphs sit on one centre. Section headers are skipped."""
+    left = row_left + inset
+    bg_x = row_left - 3
+    step = 1 / s.scale
+    ink = lambda x, y: not near(s.px(x, y), s.px(bg_x, y), 70)
+    lines, cur = [], None  # text lines: [first y, last y]
+    for k in range(int(first_y * s.scale), int((s.h / s.scale - 60) * s.scale)):
+        y = k / s.scale
+        if any(ink(left - 1 + i * step, y) for i in range(100)):
+            cur = [y, y] if cur is None else [cur[0], y]
+        elif cur:
+            lines.append(cur)
+            cur = None
+    starts = []
+    for y0, y1 in lines:
+        if y1 - y0 < 5:
+            continue
+        ys = [y0 + i * step for i in range(int((y1 - y0) / step) + 1)]
+        # Ink just left of the name column: a header's text runs through it.
+        if any(ink(left - 2 + i * step, y) for i in range(3) for y in ys):
+            continue
+        name_x = min(left - 1 + i * step for i in range(100) if any(ink(left - 1 + i * step, y) for y in ys))
+        glyph = [left - 30 + i * step for i in range(56) if any(ink(left - 30 + i * step, y) for y in ys)]
+        starts.append((name_x, (min(glyph) + max(glyph)) / 2))
+    return starts
+
+
 def measure(path, scale, zoom, inp, doc):
     s = Snap(path, scale)
     wpt, hpt = s.w / scale, s.h / scale
@@ -150,6 +180,13 @@ def measure(path, scale, zoom, inp, doc):
     sel = s.runs_down(pane_x - 30, lambda p, y: near(p, SELECTED, 2))
     sel = [r for r in sel if r[1] > 10]
     assert sel, "no selected sidebar row found"
+    # The selected row's fill starts at the row's left edge; its name starts one inset in.
+    row_left, mid_y = pane_x - 30, sel[0][0] + 5  # below the rounded corner, above the text
+    while near(s.px(row_left - step, mid_y), SELECTED, 2):
+        row_left -= step
+    name_starts = sidebar_name_spread(s, row_left, sel[0][0], inp["sidebar_inset"] * zoom)
+    # The demo's rows below #firehose: #general, #design, the lock row engineering.
+    assert len(name_starts) >= 3, "found %d sidebar names" % len(name_starts)
     # Avatars: ink in a column inside the avatar, clear of its rounded corners and its letter.
     avatar_left = pane_x + inp["gutter"] * zoom
     # The row's own background is read in the gutter left of the avatar: a saved or highlighted
@@ -267,6 +304,8 @@ def measure(path, scale, zoom, inp, doc):
         "rail width": rail_w,
         "sidebar width": sidebar_w,
         "sidebar row height": sel[0][1],
+        "sidebar name x, lock vs #": abs(name_starts[2][0] - name_starts[1][0]),
+        "sidebar glyph centre, lock vs #": abs(name_starts[2][1] - name_starts[1][1]),
         "avatar size": max(h for _, h in runs),
         "message row, with header": header,
         "message row, continuation": cont,
@@ -298,14 +337,19 @@ def main(paths):
         return float(m.group(1))
 
     inp.update({n: find_chrome(n, rx) for n, rx in CHROME_INPUTS.items()})
+    m = re.search(r"CHANNEL_TEXT_INSET: f32 = z\((\d+(?:\.\d+)?)\)", theme)
+    assert m, "theme.rs has no CHANNEL_TEXT_INSET"
+    inp["sidebar_inset"] = float(m.group(1))
     expected.update({n: find_chrome(n, rx) for n, rx in CHROME_VALUES})
+    # One glyph slot for every row kind.
+    expected["sidebar name x, lock vs #"] = expected["sidebar glyph centre, lock vs #"] = 0.0
     expected.update({n: find_chrome(n, rx) * zoom for n, rx in CHROME_SCALED})
     failed = False
     for path in paths:
         print(path)
         # `scripts/run --demo --snap` renders at scale 2.
         got = measure(path, 2, zoom, inp, doc)
-        for name, _ in CHROME_VALUES + CHROME_SCALED + DOC_VALUES:
+        for name, _ in CHROME_VALUES + CHROME_SCALED + DOC_VALUES + [("sidebar name x, lock vs #", 0), ("sidebar glyph centre, lock vs #", 0)]:
             tol = PLATFORM_TOLERANCE.get(sys.platform, {}).get(name, TOLERANCE)
             ok = abs(got[name] - expected[name]) <= tol
             failed |= not ok
