@@ -10,7 +10,7 @@
 //! when it has none. A handle drawn in the last two draw epochs is never evicted: if the visible
 //! set alone is over the budget, it stays over.
 
-use rune::{GpuBudget, Image, ImageCache};
+use rune::{GpuBudget, Image, ImageCache, ImageLimits};
 use slack_core::{Core, MediaKey, MediaState};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -19,8 +19,21 @@ use std::rc::Rc;
 /// Decoded textures kept on the GPU across frames: a screenful of previews and avatars.
 const GPU_RESIDENT: u64 = 128 * 1024 * 1024;
 const GPU_VOLATILE: u64 = 64 * 1024 * 1024;
-/// Decoded RGBA (width x height x 4) kept as handles before the least recently drawn go.
+/// Decoded bytes (every animation frame and mip level, see `Loaded::bytes`) kept as handles
+/// before the least recently drawn go. One image over the budget on its own stays while drawn.
 const IMAGE_BUDGET: usize = 64 * 1024 * 1024;
+/// An animation whose decoded frames pass this streams (first frame, the encoded bytes and two
+/// decoded frames) instead of holding every frame.
+const ANIMATION_EAGER: u64 = 4 * 1024 * 1024;
+
+/// Decodes `bytes`: big animations stream (never all frames at once). Stills keep Rune's own
+/// decode limit (256 MiB), so a large photo still shows; it goes with the budget when not drawn.
+fn load(cache: &ImageCache, bytes: std::sync::Arc<[u8]>) -> Image {
+    cache.load_with_limits(
+        bytes,
+        ImageLimits::new().with_stream_animations_over(ANIMATION_EAGER),
+    )
+}
 
 struct Loaded {
     img: Image,
@@ -36,12 +49,23 @@ impl Loaded {
         self.img.size().is_some() || self.img.error().is_some()
     }
 
-    /// Decoded RGBA, estimated from the size; 0 until known.
+    /// Decoded bytes held: every animation frame and mip level count, not just the first
+    /// frame (`width x height x 4`, the floor); 0 until known.
     fn bytes(&self) -> usize {
-        self.img
-            .size()
-            .map_or(0, |[w, h]| w as usize * h as usize * 4)
+        self.img.size().map_or(0, |[w, h]| {
+            (w as usize * h as usize * 4).max(self.img.decoded_bytes())
+        })
     }
+}
+
+/// Decoded bytes the handles hold: handles that share one decode (same `Image::id`) count once.
+fn held(images: &HashMap<MediaKey, Loaded>) -> usize {
+    let mut seen = HashSet::new();
+    images
+        .values()
+        .filter(|l| seen.insert(l.img.id()))
+        .map(Loaded::bytes)
+        .sum()
 }
 
 /// The decoder cache every workspace's [`Media`] decodes in: one per app.
@@ -122,7 +146,7 @@ impl Media {
             if let Some(cache) = &*self.cache.borrow()
                 && let Some(MediaState::Ready(bytes)) = state
             {
-                let img = cache.load(bytes);
+                let img = load(cache, bytes);
                 img.warm();
                 self.failed.borrow_mut().remove(key);
                 self.images.borrow_mut().insert(
@@ -170,7 +194,7 @@ impl Media {
                 }
                 Some(MediaState::Ready(bytes)) => match &*cache {
                     Some(cache) => {
-                        let img = cache.load(bytes);
+                        let img = load(cache, bytes);
                         img.warm();
                         let used = self.tick.get();
                         let epoch = self.epoch.get();
@@ -212,7 +236,7 @@ impl Media {
     fn evict(&self) {
         let keep_from = self.epoch.get().saturating_sub(1);
         let mut images = self.images.borrow_mut();
-        let mut total: usize = images.values().map(Loaded::bytes).sum();
+        let mut total = held(&images);
         while total > self.budget.get() {
             let Some(key) = images
                 .iter()
@@ -222,9 +246,8 @@ impl Media {
             else {
                 break;
             };
-            if let Some(l) = images.remove(&key) {
-                total -= l.bytes();
-            }
+            images.remove(&key);
+            total = held(&images);
         }
     }
 
@@ -258,5 +281,139 @@ impl Media {
     pub(super) fn set_budget(&self, bytes: usize) {
         self.budget.set(bytes);
         self.evict();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    /// An animated GIF of `frames` frames, `side` x `side` pixels.
+    fn gif(side: u16, frames: u8, seed: usize) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut enc = gif::Encoder::new(&mut out, side, side, &[0, 0, 0, 255, 255, 255]).unwrap();
+        for i in 0..frames {
+            let mut px = vec![0u8; side as usize * side as usize];
+            px[i as usize + seed] = 1;
+            let f = gif::Frame {
+                width: side,
+                height: side,
+                buffer: px.into(),
+                ..gif::Frame::default()
+            };
+            enc.write_frame(&f).unwrap();
+        }
+        drop(enc);
+        out
+    }
+
+    /// A one-frame GIF of `w` x `h` pixels.
+    fn gif_still(w: u16, h: u16) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut enc = gif::Encoder::new(&mut out, w, h, &[0, 0, 0, 255, 255, 255]).unwrap();
+        let f = gif::Frame {
+            width: w,
+            height: h,
+            buffer: vec![0u8; w as usize * h as usize].into(),
+            ..gif::Frame::default()
+        };
+        enc.write_frame(&f).unwrap();
+        drop(enc);
+        out
+    }
+
+    /// The budget counts every decoded animation frame, not just the first: a long GIF must not
+    /// pass as one image's worth of memory.
+    #[test]
+    fn animation_frames_count_against_the_budget() {
+        let cache = ImageCache::new(Arc::new(|| {}));
+        let img = load(&cache, gif(64, 40, 0).into());
+        img.wait().unwrap();
+        assert!(img.is_animated());
+        let l = Loaded {
+            img,
+            used: 0,
+            epoch: 0,
+        };
+        assert!(l.bytes() >= 40 * 64 * 64 * 4, "counted {}", l.bytes());
+    }
+
+    /// Many distinct animated images (a custom emoji set) stay under the decoded budget.
+    #[test]
+    fn evict_bounds_decoded_animation_memory() {
+        let cache: SharedCache = Rc::new(RefCell::new(Some(ImageCache::new(Arc::new(|| {})))));
+        let media = Media::new(cache.clone());
+        let ic = cache.borrow();
+        let ic = ic.as_ref().unwrap();
+        for n in 0..120 {
+            // 128 x 128 x 30 frames: about 2 MB decoded each, 240 MB in all.
+            let img = load(ic, gif(128, 30, n as usize).into());
+            img.wait().unwrap();
+            media.images.borrow_mut().insert(
+                MediaKey(format!("e{n}")),
+                Loaded {
+                    img,
+                    used: n,
+                    epoch: 0,
+                },
+            );
+        }
+        media.epoch.set(10);
+        media.evict();
+        let held: usize = media
+            .images
+            .borrow()
+            .values()
+            .map(|l| l.img.decoded_bytes())
+            .sum();
+        assert!(held <= IMAGE_BUDGET, "{held} decoded bytes held");
+    }
+
+    /// One animation bigger than the whole budget does not decode whole.
+    #[test]
+    fn huge_animation_stays_within_the_budget() {
+        let cache = ImageCache::new(Arc::new(|| {}));
+        // 400 x 400 x 200 frames: 128 MB decoded eagerly.
+        let img = load(&cache, gif(400, 200, 0).into());
+        assert!(img.wait().is_ok(), "decodes");
+        assert!(
+            img.decoded_bytes() <= IMAGE_BUDGET,
+            "{} decoded bytes held",
+            img.decoded_bytes()
+        );
+    }
+
+    /// Two handles on one decode count once.
+    #[test]
+    fn shared_decode_counts_once() {
+        let cache = ImageCache::new(Arc::new(|| {}));
+        let bytes: Arc<[u8]> = gif(64, 10, 0).into();
+        let a = load(&cache, bytes.clone());
+        a.wait().unwrap();
+        let b = load(&cache, bytes);
+        b.wait().unwrap();
+        let mut m = HashMap::new();
+        for (k, img) in [("a", a), ("b", b)] {
+            m.insert(
+                MediaKey(k.into()),
+                Loaded {
+                    img,
+                    used: 0,
+                    epoch: 0,
+                },
+            );
+        }
+        let one = m.values().next().unwrap().bytes();
+        assert_eq!(held(&m), one);
+    }
+
+    /// A large still (6000 x 4000, 96 MB decoded) displays, within Rune's decode limit.
+    #[test]
+    fn large_still_displays_and_is_bounded() {
+        let cache = ImageCache::new(Arc::new(|| {}));
+        let img = load(&cache, gif_still(6000, 4000).into());
+        assert_eq!(img.wait(), Ok([6000, 4000]));
+        assert!(img.decoded_bytes() <= 256 * 1024 * 1024);
     }
 }

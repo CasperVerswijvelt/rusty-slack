@@ -26,5 +26,6 @@ serde_json.workspace = true
 [dev-dependencies]
 secrecy.workspace = true
 url.workspace = true
+gif.workspace = true
 slack-core = { workspace = true, features = ["test-support"] }
 rusty-slack = { path = ".", features = ["test-support"] }
