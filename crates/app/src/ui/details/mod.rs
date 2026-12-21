@@ -206,6 +206,7 @@ fn close_button(t: &Theme) -> El {
             .key("details-close")
             .role("button")
             .label("Close")
+            .help("Close")
             .size(CLOSE, CLOSE)
             .radius(MODAL_BUTTON_RADIUS)
             .center()
@@ -354,7 +355,7 @@ fn pill<M>(
         .center_y()
         .children(glyph.map(|g| icon(g, 14.0).color(t.text_strong)));
     let button = match icon_only {
-        Some(w) => button.w(w).center(),
+        Some(w) => button.w(w).center().help(label.to_string()),
         None => button.px(10.0).child(
             text(label.to_string())
                 .font(TextStyle::new(SMALL_FONT, 700.0))

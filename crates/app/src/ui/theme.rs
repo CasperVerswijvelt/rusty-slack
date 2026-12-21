@@ -5,6 +5,8 @@
 use rune::{Color, El, el};
 use slack_core::Palette;
 
+pub use super::chrome::*;
+
 /// The reference shots were downscaled to about 80% when pasted; Slack itself is at its default
 /// 100% zoom. So every measured length is divided by 0.8. Set this to `1.0` to build the shots' own size.
 pub const ZOOM_SCALE: f32 = 1.0 / 0.8;
@@ -115,7 +117,7 @@ pub const SIDEBAR_RULE_OPACITY: f32 = 0.25;
 /// "Sidebar", Workspace header row: compose icon x 250.5 to 263 (12.5, so 15.5 px at 100% zoom),
 /// its right edge 5 inside the margin (x 328 at 100%); the settings icon's place is left free.
 pub const COMPOSE_ICON_SIZE: f32 = 15.5;
-pub const COMPOSE_PAD_R: f32 = z(5.0);
+pub const COMPOSE_PAD_R: f32 = 0.0;
 /// "Sidebar", Workspace header row: chevron x 124.5 to 130.5 (6 wide), 4 after the name (derived).
 pub const WORKSPACE_CHEVRON_SIZE: f32 = z(10.0);
 
@@ -139,10 +141,11 @@ pub const AVATAR: f32 = z(29.0);
 pub const AVATAR_RADIUS: f32 = z(6.0);
 /// "Message pane, Message list", Avatar to text gap: 6.5.
 pub const AVATAR_GAP: f32 = z(6.5);
-/// "Message pane, Message list", Body text: about 12.8 pt, so 13.
-pub const BODY_FONT: f32 = z(13.0);
-/// "Message pane, Message list", Body text: line height 18.
-pub const BODY_LINE_H: f32 = z(18.0);
+/// Body text: 15 at 100% (`docs/reference/chrome.md`, "Message text", measured against the
+/// official client: the old 13 at the 80% shots read about a pixel too big).
+pub const BODY_FONT: f32 = 15.0;
+/// Body text: line height 25 at 100% (official, same section).
+pub const BODY_LINE_H: f32 = 25.0;
 /// "Message pane, Message list", Timestamp: about 10 pt.
 pub const TIMESTAMP_FONT: f32 = z(10.0);
 /// "Message pane, Message list", Timestamp: 6.5 after the name.
@@ -150,7 +153,7 @@ pub const TIMESTAMP_GAP: f32 = z(6.5);
 /// "Message pane, Message list", Secondary text: about 10.5 pt.
 pub const SECONDARY_FONT: f32 = z(10.5);
 /// "Message pane, Message list", Header message: avatar top to next avatar top, 42.5 for one line.
-pub const MESSAGE_HEADER_H: f32 = z(42.5);
+pub const MESSAGE_HEADER_H: f32 = z(46.5);
 /// "Message pane, Day separator": in-list row height 40 (derived, unmeasured).
 pub const DAY_SEPARATOR_H: f32 = z(40.0);
 /// "New" divider ("\"New\" divider"): row 19.2 tall with 6.4 above and below; line 0.8 thick;
@@ -186,7 +189,7 @@ pub const THREAD_HEADER_PAD_X: f32 = z(12.8);
 pub const THREAD_HEADER_RULE: f32 = z(0.8);
 pub const THREAD_TITLE_FONT: f32 = z(12.0);
 pub const THREAD_CHANNEL_FONT: f32 = z(10.4);
-pub const THREAD_CLOSE_BUTTON: f32 = z(22.4);
+pub const THREAD_CLOSE_BUTTON: f32 = THREAD_CLOSE_GLYPH + 2.0 * ICON_BUTTON_PAD;
 pub const THREAD_CLOSE_GLYPH: f32 = z(12.0);
 /// The "N replies" separator row: 19.2 tall, 6.4 above and below, count 10.4, 9.6 gap to the rule.
 pub const THREAD_SEPARATOR_H: f32 = z(19.2);
@@ -194,9 +197,8 @@ pub const THREAD_SEPARATOR_MARGIN: f32 = z(6.4);
 pub const THREAD_SEPARATOR_GAP: f32 = z(9.6);
 /// The rule after the count: 1 px.
 pub const THREAD_SEPARATOR_RULE: f32 = 1.0;
-/// Reply composer margin: 9.6 above, 12.8 left and right.
+/// Reply composer margin above the box: 9.6 (the side and bottom margins are `COMPOSER_MARGIN`).
 pub const THREAD_COMPOSER_MARGIN_TOP: f32 = z(9.6);
-pub const THREAD_COMPOSER_MARGIN_X: f32 = z(12.8);
 /// "Also send" checkbox row: box 10.5 with radius 2, label 10.5 a gap of 9.5 after it. Row centre
 /// 73.3 below the box top and bottom row centre 96.8 in a 113 tall box (thread-dark, measured),
 /// which makes the padding 6.25 above and 2.25 below.
@@ -208,10 +210,6 @@ pub const CHECKBOX_ROW_PAD_TOP: f32 = z(6.25);
 pub const CHECKBOX_ROW_PAD_BOTTOM: f32 = z(2.25);
 
 // Composer ("Composer (channel)", "Composer send button", "Thread reply composer and checkbox row").
-/// Margin left and right of the box: 16.
-pub const COMPOSER_MARGIN_X: f32 = z(16.0);
-/// Margin below the box: 19.5.
-pub const COMPOSER_MARGIN_B: f32 = z(19.5);
 /// Box corner radius: about 6.
 pub const COMPOSER_RADIUS: f32 = z(6.0);
 /// Formatting strip height: 31.
@@ -240,7 +238,7 @@ pub const COMPOSER_MAX_LINES: usize = 12;
 /// Bottom row height, button tile 22.4 plus 4.8 above and 4.8 below (box 94 = 31 + 30.8 + 32).
 pub const COMPOSER_BOTTOM_H: f32 = z(32.0);
 /// Bottom row button: 22.4 square (28 at 100%).
-pub const COMPOSER_BUTTON: f32 = z(22.4);
+pub const COMPOSER_BUTTON: f32 = COMPOSER_GLYPH * 1.4 + 2.0 * ICON_BUTTON_PAD;
 /// Bottom row button radius: 3.2 (4 at 100%).
 /// The send block's chevron half.
 pub const COMPOSER_CHEVRON_W: f32 = z(16.0);
@@ -421,7 +419,7 @@ pub const SIDE_TAB_FONT: f32 = z(11.0);
 pub const SIDE_TAB_UNDERLINE: f32 = z(2.0);
 /// Later items and the Files rows, derived: a Later item's hover action buttons, a Files row's
 /// height, icon tile and glyph, and the "Saved for later" line above a message.
-pub const LATER_ACTION: f32 = z(22.0);
+pub const LATER_ACTION: f32 = LATER_ACTION_GLYPH + 2.0 * ICON_BUTTON_PAD;
 pub const LATER_ACTION_GLYPH: f32 = z(13.0);
 pub const FILE_ROW_H: f32 = z(56.0);
 /// A Scheduled row (slack-ui.md "Scheduled messages list"): at least 72 tall, padding 12, and the
@@ -528,12 +526,6 @@ pub const RAIL_PAUSED_BADGE: f32 = z(12.0);
 pub const RAIL_SELF_BOTTOM: f32 = z(14.0);
 /// The DM header's dot.
 pub const HEADER_DOT: f32 = z(9.0);
-
-// Typing line.
-pub const TYPING_FONT: f32 = z(12.0);
-/// The typing row: one line box of `TYPING_FONT` at Rune's default 1.25 line height. In the
-/// thread composer it is all the space under the box.
-pub const TYPING_ROW_H: f32 = TYPING_FONT * 1.25;
 
 /// One colour token: its light and dark value as `0xRRGGBBAA`.
 #[derive(Clone, Copy)]
@@ -678,6 +670,11 @@ tokens! {
     /// Toast pill and its text: derived, dark in both appearances like Slack's.
     toast_bg: Tok::solid(0x1d1c1d, 0x2e3034),
     toast_text: Tok::solid(0xffffff, 0xf8f8f8),
+    /// Tooltip: a dark label in both appearances (Slack's), a ring in dark so it reads on the pane.
+    tooltip_bg: Tok::solid(0x1d1c1d, 0x0b0c0e),
+    tooltip_text: Tok::solid(0xffffff, 0xf8f8f8),
+    tooltip_key_bg: Tok { light: 0xffffff33, dark: 0xffffff26 },
+    tooltip_ring: Tok { light: 0x00000000, dark: 0xf8f8f833 },
     /// The toast's Undo: `link` lightened to read on the dark pill (derived).
     toast_action: Tok::solid(0x36c5f0, 0x36c5f0),
     /// Rail count, "Unread mentions" pill.

@@ -10,6 +10,7 @@ use super::{
     motion::Motion,
     richtext_edit::{doc_from_edit, edit_from_doc},
     theme::*,
+    tooltip,
 };
 use rune::{
     Block, CodeBlockStyle, El, Icon, Key, KeyEvent, Mark, PillStyle, RichStyle, TextEdit, Tx, el,
@@ -139,8 +140,6 @@ pub(super) fn strip(t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit)
         .h(COMPOSER_STRIP_H)
         .pl(COMPOSER_STRIP_PAD_L)
         .pr(COMPOSER_INSET)
-        .fill(t.pane_bg_raised)
-        .corners([COMPOSER_RADIUS, COMPOSER_RADIUS, 0.0, 0.0])
         .flex_wrap()
         .items_start()
         .clip_soft(0.0);
@@ -156,12 +155,11 @@ pub(super) fn strip(t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit)
                         .key(key.clone())
                         .role("button")
                         .label(*label)
-                        .help(*label)
                         .center_y()
                         // The active fill reaches past the glyph without changing the layout.
                         .child(
                             el().key(format!("{key}-on"))
-                                .pin(Some(-3.0), Some(-3.0), Some(-3.0), Some(-3.0))
+                                .pin(Some(-4.0), Some(-4.0), Some(-4.0), Some(-4.0))
                                 .radius(TOOLBAR_BUTTON_RADIUS)
                                 .fill(t.strip_active)
                                 .opacity(if on { 1.0 } else { 0.0 })
@@ -178,6 +176,11 @@ pub(super) fn strip(t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit)
                                 .color(t.text_secondary),
                         );
                     }
+                    // "Bold (⌘B)": the tooltip names it and shows the chord as keycaps.
+                    let (name_, keys) = label
+                        .split_once(" (")
+                        .map_or((*label, ""), |(n, k)| (n, k.trim_end_matches(')')));
+                    let b = tooltip::tip(b, name_, keys);
                     let id = id.to_string();
                     let b = match format {
                         Some(f) => {

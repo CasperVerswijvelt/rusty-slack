@@ -183,6 +183,8 @@ fn build(
         .border(HAIRLINE, t.composer_border)
         .fill(t.composer_fill)
         .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+        // The box and the blocks around it ease on the one curve, so the bottom edge stays put
+        // while the top rises (mixed springs let it sink).
         .frame_motion(Motion::size(Motion::MEDIUM))
         .child(strip_slot(s, t, pane, &key_of_strip, new, edit))
         .child(input)
@@ -202,33 +204,28 @@ fn build(
     // The typing line lives in the gap under the box: its row is always there.
     let line = match pane {
         Pane::Channel if new => None,
-        Pane::Channel => v.selected.as_deref().and_then(|c| v.typing_line(c, None)),
+        Pane::Channel => v.selected.as_deref().and_then(|c| v.typing_marked(c, None)),
         Pane::Thread => s
             .thread_shown()
-            .and_then(|t| v.typing_line(&t.channel, Some(&t.root_ts))),
+            .and_then(|t| v.typing_marked(&t.channel, Some(&t.root_ts))),
     };
     let outer = match pane {
         Pane::Channel => col()
             .w_full()
-            .px(COMPOSER_MARGIN_X)
+            .px(COMPOSER_MARGIN)
             .child(scheduled_note(
                 if new { 0 } else { v.scheduled_in_channel },
                 t,
             ))
             .child(boxed)
-            .child(typing_row(
-                pre,
-                line,
-                COMPOSER_MARGIN_B.max(TYPING_ROW_H),
-                t,
-            )),
+            .child(typing_row(pre, line, COMPOSER_MARGIN.max(TYPING_ROW_H), t)),
         Pane::Thread => col()
             .w_full()
-            .px(THREAD_COMPOSER_MARGIN_X)
+            .px(COMPOSER_MARGIN)
             .pt(THREAD_COMPOSER_MARGIN_TOP)
             .child(boxed)
             // The row is the whole space under the box.
-            .child(typing_row(pre, line, TYPING_ROW_H, t)),
+            .child(typing_row(pre, line, COMPOSER_MARGIN.max(TYPING_ROW_H), t)),
     };
     // Another conversation brings its own composer, whole, with no swap.
     let which = match pane {
@@ -239,7 +236,16 @@ fn build(
             .map(|t| t.root_ts.clone())
             .unwrap_or_default(),
     };
-    instant(format!("{pre}composer-{which}"), outer).w_full()
+    // The list runs under the top of the block (`COMPOSER_OVERLAP`); the New message pane has
+    // no list under it.
+    let under = if new { 0.0 } else { COMPOSER_OVERLAP };
+    instant(
+        format!("{pre}composer-{which}"),
+        outer.frame_motion(Motion::size(Motion::MEDIUM)),
+    )
+    .w_full()
+    .frame_motion(Motion::size(Motion::MEDIUM))
+    .mt(-under)
 }
 
 /// The strip's slot: it grows from nothing and back over `Motion::MEDIUM` when Aa shows or hides
@@ -293,16 +299,22 @@ fn scheduled_note(count: usize, t: &Theme) -> El {
 /// The fixed row under the box, `h` tall (the whole margin below it): "Ana is typing…" in the
 /// secondary colour, centred vertically, left aligned with the composer text. The line shows at
 /// once and fades out over `SHORT`.
-fn typing_row(pre: &str, line: Option<String>, h: f32, t: &Theme) -> El {
+fn typing_row(
+    pre: &str,
+    line: Option<(String, Vec<std::ops::Range<usize>>)>,
+    h: f32,
+    t: &Theme,
+) -> El {
     row()
         .key(format!("{pre}typing-row"))
         .w_full()
         .h(h)
         .px(COMPOSER_INSET)
         .center_y()
-        .children(line.map(|l| {
+        .children(line.map(|(l, names)| {
+            let spans = names.into_iter().map(|r| Span::new(r.start, r.end).bold());
             appear_now(
-                text(l)
+                rich(l, spans.collect::<Vec<_>>())
                     .key(format!("{pre}typing-line"))
                     .font(TextStyle::new(TYPING_FONT, 400.0))
                     .color(t.text_secondary)
@@ -377,6 +389,7 @@ fn disabled_button(key: String, label: &'static str, content: El, t: &Theme) -> 
             .key(key)
             .role("button")
             .label(label)
+            .help(label)
             .size(COMPOSER_BUTTON, COMPOSER_BUTTON)
             .radius(COMPOSER_BUTTON_RADIUS)
             .center()
@@ -403,6 +416,7 @@ fn insert_button(
             .key(format!("{}composer-{name}", pane.prefix()))
             .role("button")
             .label(label)
+            .help(label)
             .size(COMPOSER_BUTTON, COMPOSER_BUTTON)
             .radius(COMPOSER_BUTTON_RADIUS)
             .center()
@@ -421,6 +435,7 @@ fn plus_button(pane: Pane, new: bool, content: El, t: &Theme) -> El {
             .key(format!("{pre}composer-plus"))
             .role("button")
             .label("Attach")
+            .help("Attach")
             .has_popup(HasPopup::Menu)
             .size(COMPOSER_PLUS_W, COMPOSER_PLUS_H)
             .radius(COMPOSER_PLUS_RADIUS)
@@ -441,6 +456,7 @@ fn emoji_button(pane: Pane, new: bool, content: El, t: &Theme) -> El {
         .key(key)
         .role("button")
         .label("Emoji")
+        .help("Emoji")
         .has_popup(HasPopup::Dialog)
         .size(COMPOSER_BUTTON, COMPOSER_BUTTON)
         .radius(COMPOSER_BUTTON_RADIUS)
@@ -530,6 +546,7 @@ fn bottom_row(
     let tile = half(format!("{pre}composer-send"), COMPOSER_BUTTON)
         .label("Send now")
         .help("Send now")
+        .help_keys(["↵"])
         .child(icon(&icons::SEND, COMPOSER_GLYPH).color(glyph_color));
     let send = clickable(
         tile,

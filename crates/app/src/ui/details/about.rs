@@ -222,6 +222,7 @@ fn channel_id(d: &DetailsView, t: &Theme) -> El {
                 .key("details-copy-id")
                 .role("button")
                 .label("Copy channel ID")
+                .help("Copy channel ID")
                 .size(24.0, 24.0)
                 .radius(4.0)
                 .center()

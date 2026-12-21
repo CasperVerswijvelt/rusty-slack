@@ -343,7 +343,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             .h_full()
             .fill(t.pane_bg)
             .child(header)
-            .child(el().w_full().h(HAIRLINE).fill(t.divider))
+            .child(el().w_full().h(CHROME_BORDER).fill(t.divider))
             .child(to)
             .child(el().w_full().h(1.0).fill(t.divider))
             .child(
@@ -391,6 +391,7 @@ fn chip(s: &State, c: &Chip, t: &Theme) -> El {
                     .key(format!("new-chip-remove-{}", c.id))
                     .role("button")
                     .label(format!("Remove {}", c.name))
+                    .help(format!("Remove {}", c.name))
                     .size(z(16.0), z(16.0))
                     .radius(z(8.0))
                     .center()

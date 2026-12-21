@@ -29,8 +29,12 @@ fn long_runs_do_not_widen_the_message_area() {
     );
     let wide: Vec<_> = els
         .into_iter()
-        // The closed thread pane waits at the edge; a code block scrolls sideways inside its box.
-        .filter(|e| !e.exiting && e.rect[0] < WIDTH && e.rect[0] + e.rect[2] > WIDTH + 0.5)
+        // The closed thread pane waits at the card's right edge; a code block scrolls sideways inside its box.
+        .filter(|e| {
+            !e.exiting
+                && e.rect[0] < WIDTH - ui::theme::CHROME_FRAME
+                && e.rect[0] + e.rect[2] > WIDTH + 0.5
+        })
         .filter(|e| {
             !e.text
                 .as_deref()

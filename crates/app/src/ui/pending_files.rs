@@ -386,6 +386,7 @@ fn remove(pre: &str, id: &str, f: &PendingFileRow) -> El {
         .key(format!("{pre}pending-remove-{local_id}"))
         .role("button")
         .label(format!("Remove {}", f.name))
+        .help(format!("Remove {}", f.name))
         .pin(None, Some(4.0), Some(4.0), None)
         .size(REMOVE, REMOVE)
         .radius(REMOVE / 2.0)

@@ -23,6 +23,8 @@ spec = importlib.util.spec_from_loader("check_snap", loader)
 cs = importlib.util.module_from_spec(spec)
 loader.exec_module(cs)
 
+# The card's top right corner is rounded (radius 12): the scan stops short of it. The card's right edge is this far in from the window edge (`chrome-card`), its border inside it.
+CARD_EDGE = 4.0
 DOC_PANE_W = 898  # the pane of the reference shot
 DARK_UNDERLINE = (227, 206, 235)
 
@@ -46,7 +48,8 @@ def star_box(s, left, top, pane):
 def measure(path):
     s = cs.Snap(path, 2)
     wpt = s.w / 2
-    pane = s.px(wpt - 4, 60)
+    # The card ends 4 pt before the window edge (`chrome-card`).
+    pane = s.px(wpt - 20, 60)
     # Pane left edge: the first column of the pane colour that stays so for 10 pt at row 50.
     x = 200.0
     while not all(cs.near(s.px(x + d, 50), pane, 2) for d in (0, 5, 10)):
@@ -57,7 +60,7 @@ def measure(path):
     y = 0.0
     while not cs.near(s.px(col, y), pane, 2):
         y += 0.5
-    top = y
+    top = y - 1.0  # the card's 1 pt border covers the pane's first row
     out = {}
     # Divider: the first row after the title row that is not the pane colour.
     y = top + 60
@@ -68,7 +71,7 @@ def measure(path):
     def clusters(y0, y1, gap=3.0, tol=30):
         """Ink runs (x from the pane's left, start and end) in the rows y0..y1 below the top."""
         found, cur = [], None
-        for k in range(int(left * 2), s.w):
+        for k in range(int(left * 2), int((wpt - CARD_EDGE - 12) * 2)):
             xx = k / 2
             ink = any(
                 not cs.near(s.px(xx, top + y0 + j / 2), pane, tol)
@@ -88,9 +91,9 @@ def measure(path):
     under = clusters(93.5, 94.5, gap=1.0, tol=0)
     under = [c for c in under if c[1] - c[0] > 20]
     out["underline"] = under[0] if under else None
-    out["title"], out["tabs"], out["right"] = title, tabs, wpt - left
+    out["title"], out["tabs"], out["right"] = title, tabs, wpt - CARD_EDGE - left
     out["star box"] = star_box(s, left, top, pane)
-    out["pane_w"] = wpt - left
+    out["pane_w"] = wpt - CARD_EDGE - left
     out["underline colour"] = s.px(left + 40, top + 93.75)
     # Underline thickness, in a column through the Messages tab.
     run = s.runs_down(left + 20, lambda p, yy: cs.near(p, out["underline colour"], 3) and yy > top + 85)

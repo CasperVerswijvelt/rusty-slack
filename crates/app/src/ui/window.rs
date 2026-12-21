@@ -28,6 +28,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         // A wider ring, a step away from the control, in the link colour.
         cx.focus_ring(3.0, 2.0, t.link);
     }
+    cx.help_look(tooltip::look(dark, &t));
     if s.shows_signin() {
         return signin::screen(s, &t);
     }
@@ -52,12 +53,12 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32) -> El {
         .sidebar(
             &s.sidebar,
             |s: &mut State| &mut s.sidebar,
-            sidebar::view(s, t),
+            edge_rule(sidebar::view(s, t), Edge::Right, t),
         )
         .inspector(
             &s.thread_pane,
             |s: &mut State| &mut s.thread_pane,
-            thread::view(s, t),
+            edge_rule(thread::view(s, t), Edge::Left, t),
         )
         .on_inspector_width_change(|s: &mut State, w| s.thread_width_changed(w))
         .grip_step(theme::THREAD_KEY_STEP, theme::THREAD_KEY_STEP * 4.0)
@@ -74,6 +75,24 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32) -> El {
         .build(&kit)
         .grow(1.0)
         .min_h(0.0);
+    // The sidebar and the message area are one card on the frame: a 1 px border all round, rounded
+    // where it meets the frame (`docs/reference/chrome.md`). The border is drawn over the panes.
+    let card = el()
+        .key("chrome-card")
+        .grow(1.0)
+        .min_w(0.0)
+        .min_h(0.0)
+        .mr(theme::CHROME_FRAME)
+        .mb(theme::CHROME_FRAME)
+        .radius(theme::CHROME_RADIUS)
+        .clip_rounded(theme::CHROME_RADIUS)
+        .child(split.w_full().h_full())
+        .child(
+            el().key("chrome-border")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(theme::CHROME_RADIUS)
+                .border(theme::CHROME_BORDER, t.divider),
+        );
 
     let window = col()
         .w_full()
@@ -97,6 +116,7 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32) -> El {
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
+                .fill(t.frame)
                 .child(rail::view(
                     &s.tiles(),
                     s.active,
@@ -106,7 +126,7 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32) -> El {
                     (s.view_state().activity_unread, s.more_menu_open()),
                     t,
                 ))
-                .child(split),
+                .child(card),
         );
     root(
         window,
@@ -137,6 +157,26 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32) -> El {
             .chain(prefs::modal(s, t, dark)),
     )
     .on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
+}
+
+#[derive(Clone, Copy)]
+enum Edge {
+    Left,
+    Right,
+}
+
+/// `content` with a 1 px rule down one edge: the line between two panes of the card.
+fn edge_rule(content: El, edge: Edge, t: &Theme) -> El {
+    let (left, right) = match edge {
+        Edge::Left => (Some(0.0), None),
+        Edge::Right => (None, Some(0.0)),
+    };
+    el().w_full().h_full().child(content).child(
+        el().key("pane-rule")
+            .w(theme::CHROME_BORDER)
+            .fill(t.divider)
+            .pin(left, Some(0.0), right, Some(0.0)),
+    )
 }
 
 #[cfg(test)]

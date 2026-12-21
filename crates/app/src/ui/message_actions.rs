@@ -55,6 +55,7 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
         row()
             .key(key)
             .role("button")
+            .help(label.clone())
             .label(label)
             .size(TOOLBAR_BUTTON, TOOLBAR_BUTTON)
             .radius(TOOLBAR_BUTTON_RADIUS)

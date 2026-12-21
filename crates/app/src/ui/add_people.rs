@@ -327,6 +327,7 @@ fn chip(s: &State, c: &Chip, t: &Theme) -> El {
                     .key(format!("add-people-chip-remove-{}", c.id))
                     .role("button")
                     .label(format!("Remove {}", c.name))
+                    .help(format!("Remove {}", c.name))
                     .size(16.0, 16.0)
                     .radius(8.0)
                     .center()

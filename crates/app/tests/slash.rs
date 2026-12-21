@@ -86,3 +86,24 @@ fn status_command_opens_status_modal() {
     assert!(has_key(&rt, "status-input"));
     assert_eq!(rt.state.composer_text(), "");
 }
+
+/// The list runs under the composer, so its end (after an ephemeral reply, Dismiss included)
+/// must still come to rest above the composer.
+#[test]
+fn ephemeral_reply_ends_above_the_composer() {
+    let mut rt = demo_runtime();
+    run_poll(&mut rt);
+    wait(&mut rt, "the reply", |s| {
+        !s.view_state().ephemerals.is_empty()
+    });
+    settle(&mut rt);
+    let id = rt.state.view_state().ephemerals[0].id;
+    let dismiss = support::info(&rt, &format!("ephemeral-dismiss-{id}")).expect("dismiss");
+    let composer = support::info(&rt, "composer").expect("composer");
+    assert!(
+        dismiss.rect[1] + dismiss.rect[3] <= composer.rect[1],
+        "dismiss bottom {} is above the composer top {}",
+        dismiss.rect[1] + dismiss.rect[3],
+        composer.rect[1]
+    );
+}

@@ -1,0 +1,38 @@
+//! Window chrome, tooltip and composer-margin lengths (`docs/reference/chrome.md`), re-exported
+//! by `theme`.
+
+use super::theme::GUTTER;
+
+// Window chrome (`docs/reference/chrome.md`): the sidebar and the message area are one card on the
+// frame, with a 1 px border and rounded outer corners; panes inside it are split by 1 px rules.
+/// Corner radius of the card where it meets the frame.
+pub const CHROME_RADIUS: f32 = 12.0;
+/// Border of the card and of the rules between panes and under headers.
+pub const CHROME_BORDER: f32 = 1.0;
+/// Frame left showing right of and below the card.
+pub const CHROME_FRAME: f32 = 4.0;
+/// Icon buttons: padding between the glyph and the hover box edge.
+pub const ICON_BUTTON_PAD: f32 = 7.0;
+
+// Tooltips (`ui/tooltip.rs`).
+pub const TOOLTIP_FONT: f32 = 12.0;
+pub const TOOLTIP_RADIUS: f32 = 6.0;
+pub const TOOLTIP_PAD_X: f32 = 8.0;
+pub const TOOLTIP_PAD_Y: f32 = 5.0;
+pub const TOOLTIP_GAP: f32 = 6.0;
+
+/// Margin left, right and below the composer box, in the channel and the thread pane: the
+/// message gutter, so the box is as wide as the message column and the three gaps are equal
+/// (`docs/reference/chrome.md`, "Composer over the list").
+pub const COMPOSER_MARGIN: f32 = GUTTER;
+/// How far the message list runs under the top of the composer block (above the box, the
+/// scheduled note and the box itself): messages scroll behind the opaque box and vanish there
+/// instead of ending in a hard line. Less than the shortest box (input row plus bottom row).
+pub const COMPOSER_OVERLAP: f32 = 40.0;
+
+// Typing line.
+/// 12 at 100%, the sender names bold (official, `chrome.md`).
+pub const TYPING_FONT: f32 = 12.0;
+/// The typing row: one line box of `TYPING_FONT` at Rune's default 1.25 line height. In the
+/// thread composer it is all the space under the box.
+pub const TYPING_ROW_H: f32 = TYPING_FONT * 1.25;

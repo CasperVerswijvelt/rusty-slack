@@ -15,7 +15,10 @@ Casper's motion rules were written for a mobile app. They are adapted here to a 
 
 - Window resize and live dragging of a split or sidebar: layout never animates, it follows the pointer instantly (no smear).
 - Hover: the background fades in over `SHORT` and out over `SHORT`.
-- Context menus, popovers and tooltips match native macOS: they appear at once and fade out over `SHORT`. No invented scale or slide.
+- Context menus and popovers match native macOS: they appear at once and fade out over `SHORT`. No invented scale or slide.
+- Tooltips (`ui/tooltip.rs`) show after `TOOLTIP_DELAY`, at once when another tooltip hid within `TOOLTIP_SKIP`, and fade out over `SHORT`.
+- Dialogs (`modal::layer`, `switcher::dialog_scrim` and `dialog_panel`): the scrim fades in over `SHORT`, the panel fades in over `SHORT` while it scales up from `DIALOG_SCALE` (a no-bounce spring over `SHORT`). On close both play the same in reverse before the layer leaves the tree.
+- The composer grows a line over `MEDIUM`, bottom-anchored: the box and the blocks around it (`composer.rs`) all ease their frame on the one `Motion::size` curve, so the bottom edge never moves while the top rises. Mixing that curve with Rune's default spring on a parent made the bottom sink (`composer_growth.rs`).
 - Opening a channel or DM swaps its content instantly, on purpose: Slack does not fade between channels. Later panels, such as the thread panel, open as a size change over `MEDIUM`, with their content fading through.
 - Scrolling is native momentum only. Never add scroll animations; the auto-scroll question rule above still applies.
 - Live feel is judged on the Mac, not on a phone.
@@ -28,6 +31,8 @@ Casper's motion rules were written for a mobile app. They are adapted here to a 
 | `SHORT` | 150 ms | hover, icons, enabling and disabling, fade-out of menus and tooltips |
 | `MEDIUM` | 250 ms | content swaps and size changes (panels) |
 | `HALF_MEDIUM` | 125 ms | one leg of a swap (out or in) |
+
+`TOOLTIP_DELAY` (400 ms) and `TOOLTIP_SKIP` (300 ms) are holds, not motion. `DIALOG_SCALE` (0.96) is the start scale of a dialog panel, not a duration.
 
 Holds are not motion and are not durations of movement, but they time one: `HIGHLIGHT_HOLD` (2 s) is how long the tint of a message jumped to from a search stays whole before it fades out over `MEDIUM` (a delayed opacity animation, so Rune plays it and tells `on_anim_complete` when it ends). `ENTRANCE` (375 ms) is how long a pane opening and the swap of its content take to land; the hold starts after it. Like `SNAP_SETTLE` they live in `motion.rs` and are named so the rules test finds no literal elsewhere. The jump scrolls the row to the middle at once (an instant scroll, not an animation).
 

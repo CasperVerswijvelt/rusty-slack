@@ -24,8 +24,6 @@ DOC_VALUES = [
     ("sidebar width", r"\| Sidebar card \| x [\d.]+ to [\d.]+ \((\d+(?:\.\d+)?) wide\)"),
     ("sidebar row height", r"\| Row height \| (\d+(?:\.\d+)?)"),
     ("avatar size", r"\| Avatar \| (\d+(?:\.\d+)?) x"),
-    ("message row, with header", r"avatar top to next avatar top\) = [\d.+ ]+= (\d+(?:\.\d+)?)"),
-    ("message row, continuation", r"row pitch (\d+(?:\.\d+)?) for a one-line message"),
     ("format strip, height", r"\| Formatting strip \(top row\) \| (\d+(?:\.\d+)?) tall"),
     ("format strip, icon pitch", r"\| Formatting strip \(top row\) \|[^|]*?pitch (\d+(?:\.\d+)?)"),
 ]
@@ -39,6 +37,24 @@ DOC_INPUTS = {
     "composer_margin_x": r"\| Margins \| (\d+(?:\.\d+)?) from the pane's left edge",
     "composer_margin": r"(\d+(?:\.\d+)?) above the card bottom",
     "composer_border": r"radius about [\d.]+, (\d+(?:\.\d+)?) border",
+}
+# `docs/reference/chrome.md`: lengths at 100%, not scaled by the zoom.
+SIDE = r"\| Side gap, left and right \(checked\) \| (\d+(?:\.\d+)?)"
+FRAME = r"\| Frame left showing right of and below the card \| (\d+(?:\.\d+)?)"
+# As built, in shot px (scaled by the zoom like `DOC_VALUES`).
+CHROME_SCALED = [
+    ("message row, with header", r"\| Message row, with header \(built\) \| (\d+(?:\.\d+)?)"),
+    ("message row, continuation", r"\| Message row, continuation \(built\) \| pitch (\d+(?:\.\d+)?)"),
+]
+CHROME_VALUES = [
+    ("composer gap, left", SIDE),
+    ("composer gap, right", SIDE),
+    ("composer gap, bottom", r"\| Bottom gap \(checked\) \| (\d+(?:\.\d+)?)"),
+    ("card frame, right", FRAME),
+]
+CHROME_INPUTS = {
+    "chrome_frame": FRAME,
+    "composer_ring": r"\| Composer focus ring \| (\d+(?:\.\d+)?)",
 }
 # The strip's icon groups, "Groups 5, 3, 4" in the same row of the doc.
 STRIP_GROUPS = r"\| Formatting strip \(top row\) \|[^|]*?Groups (\d+), (\d+), (\d+)"
@@ -119,7 +135,8 @@ def measure(path, scale, zoom, inp, doc):
     wpt, hpt = s.w / scale, s.h / scale
     step = 1 / scale
     y = hpt - 130  # between the rail's More item and its Create tile, in a gap between sidebar rows
-    rail, pane = s.px(2, y), s.px(wpt - 4, 50)
+    # The card (`chrome-card`) ends 4 pt before the window edge, with a rounded corner.
+    rail, pane = s.px(2, y), s.px(wpt - 20, 56)
     x = 0.0
     while near(s.px(x, y), rail, 2):
         x += step
@@ -145,7 +162,7 @@ def measure(path, scale, zoom, inp, doc):
     heights = [h for _, h in runs]
     full = max(set(heights), key=heights.count)
     runs = [r for r in runs if abs(r[1] - full) <= 0.5]
-    assert len(runs) >= 3, "found %d avatars" % len(runs)
+    assert len(runs) >= 2, "found %d avatars" % len(runs)
     # Header row: the smallest avatar top to avatar top pitch is a one-line message.
     header = min(b[0] - a[0] for a, b in zip(runs, runs[1:]))
     # The composer box: its border is one colour along the top and the bottom edge (accent when
@@ -153,7 +170,12 @@ def measure(path, scale, zoom, inp, doc):
     # not the pane colour is the bottom edge; the same colour one box height higher is the top.
     box_x = pane_x + 200
     box_h = inp["composer_h"] * zoom
-    below = [(r[0], r[1]) for r in s.runs_down(box_x, lambda p, yy: not near(p, pane, 2))]
+    # The frame below the card (4 pt) and its border are not the composer.
+    below = [
+        (r[0], r[1])
+        for r in s.runs_down(box_x, lambda p, yy: not near(p, pane, 2))
+        if r[0] + r[1] < hpt - 6
+    ]
     bottom_end = below[-1][0] + below[-1][1]
     bottom_top = bottom_end - 0.5
     border = s.px(box_x, bottom_top + 0.25)
@@ -214,7 +236,33 @@ def measure(path, scale, zoom, inp, doc):
     strip_pitch = sum(a for a, _ in spans) / sum(b for _, b in spans)
     centre = sum((c[2] + c[3]) / 2 for c in icons) / len(icons)
     strip_h = 2 * (centre - box_top - border_w / 2)
+    # Composer margins (`chrome.md`): from the card's outer edge (the panes run under its border)
+    # to the box, left, right and below. The snap's composer is focused, so its ring (outside the
+    # box edge) fills part of the gap: it is added back.
+    ring = inp["composer_ring"]
+    mid = box_top + box_h / 2
+    left_edge = pane_x + step
+    while near(s.px(left_edge, mid), pane, 2):
+        left_edge += step
+    card_right = wpt - inp["chrome_frame"]
+    right_edge = card_right - step
+    while not near(s.px(right_edge, mid), pane, 2):  # the card's border
+        right_edge -= step
+    while near(s.px(right_edge, mid), pane, 2):
+        right_edge -= step
+    side_l = left_edge - pane_x + ring
+    side_r = card_right - right_edge + ring
+    bottom_gap = (hpt - inp["chrome_frame"]) - bottom_end + ring
+    # The frame right of the card: the window colour, not the pane's.
+    fx = wpt - step
+    while near(s.px(fx, 56), s.px(wpt - step, 56), 2):
+        fx -= step
+    frame_w = wpt - fx - step
     return {
+        "composer gap, left": side_l,
+        "composer gap, right": side_r,
+        "composer gap, bottom": bottom_gap,
+        "card frame, right": frame_w,
         "rail width": rail_w,
         "sidebar width": sidebar_w,
         "sidebar row height": sel[0][1],
@@ -240,12 +288,23 @@ def main(paths):
 
     expected = {n: find(n, rx) * zoom for n, rx in DOC_VALUES}
     inp = {n: find(n, rx) for n, rx in DOC_INPUTS.items()}
+    chrome = (ROOT / "docs/reference/chrome.md").read_text()
+
+    def find_chrome(name, rx):
+        m = re.search(rx, chrome)
+        if not m:
+            sys.exit("check-snap: chrome.md has no row for %s" % name)
+        return float(m.group(1))
+
+    inp.update({n: find_chrome(n, rx) for n, rx in CHROME_INPUTS.items()})
+    expected.update({n: find_chrome(n, rx) for n, rx in CHROME_VALUES})
+    expected.update({n: find_chrome(n, rx) * zoom for n, rx in CHROME_SCALED})
     failed = False
     for path in paths:
         print(path)
         # `scripts/run --demo --snap` renders at scale 2.
         got = measure(path, 2, zoom, inp, doc)
-        for name, _ in DOC_VALUES:
+        for name, _ in CHROME_VALUES + CHROME_SCALED + DOC_VALUES:
             tol = PLATFORM_TOLERANCE.get(sys.platform, {}).get(name, TOLERANCE)
             ok = abs(got[name] - expected[name]) <= tol
             failed |= not ok

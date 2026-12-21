@@ -168,6 +168,18 @@ fn typing_line_formats_one_two_many() {
     );
 }
 
+#[test]
+fn typing_marks_the_names() {
+    let mut v = ViewState::default();
+    v.typing.push(typing_entry("C1", None, "Ana"));
+    v.typing.push(typing_entry("C1", None, "Bo"));
+    let (line, marks) = v.typing_marked("C1", None).unwrap();
+    let names: Vec<&str> = marks.iter().map(|r| &line[r.clone()]).collect();
+    assert_eq!(names, ["Ana", "Bo"]);
+    v.typing.push(typing_entry("C1", None, "Cy"));
+    assert!(v.typing_marked("C1", None).unwrap().1.is_empty());
+}
+
 fn typing(channel: &str, user: &str, thread_ts: Option<&str>) -> Event {
     Event::UserTyping {
         channel: channel.into(),

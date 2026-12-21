@@ -3,7 +3,7 @@
 //! Every duration the UI uses goes through [`Motion::fade_of`] or [`Motion::move_of`], so Reduce Motion
 //! (the macOS setting) is honoured in one place. A test forbids duration literals elsewhere.
 
-use rune::{Anim, Curve, Cx, Easing, Spring};
+use rune::{Anim, Curve, Cx, Easing, Spring, SpringPair};
 use rune_kit::shell::PaneMotion;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -22,6 +22,15 @@ impl Motion {
     /// Half of `MEDIUM`: one leg of a fade-through swap.
     pub const HALF_MEDIUM: Duration = Duration::from_micros(125_000);
 
+    /// Not motion: how long the pointer rests on a control before its tooltip shows, and how long
+    /// after one hides the next shows at once (moving along a toolbar).
+    pub const TOOLTIP_DELAY: Duration = Duration::from_millis(400);
+    pub const TOOLTIP_SKIP: Duration = Duration::from_millis(300);
+    /// A tooltip shows at once (Rune's 0 enter); it only fades out.
+    pub const TOOLTIP_ENTER: Duration = Duration::ZERO;
+    /// A tooltip does not grow or shrink while it fades: a scale of 1.
+    pub const TOOLTIP_SCALE: f32 = 1.0;
+
     /// Not motion: how long `--snap --settle` waits for the avatars and previews.
     pub const SNAP_SETTLE: Duration = Duration::from_secs(10);
 
@@ -36,6 +45,10 @@ impl Motion {
 
     /// Not motion: how long the quit hook may flush drafts before the app exits.
     pub const QUIT_CLEANUP: Duration = Duration::from_secs(3);
+
+    /// A dialog's panel grows from this scale while its scrim fades in, and shrinks back to it on
+    /// exit. A scale, not a duration: the spring below times it over `SHORT`.
+    pub const DIALOG_SCALE: f32 = 0.96;
 
     /// Swaps and size changes: Material's emphasized curve, the closest single cubic Bezier Rune has
     /// to ease-in-out-cubic-emphasized (which is two segments).
@@ -81,6 +94,12 @@ impl Motion {
     /// A size change over `d` on [`Motion::CURVE`].
     pub fn size(d: Duration) -> Anim {
         Anim::new(Curve::tween(Self::move_of(d).as_secs_f32(), Self::CURVE))
+    }
+
+    /// The panel of a dialog scaling in and out over `SHORT`, no bounce.
+    pub fn dialog_springs() -> SpringPair {
+        let spring = Spring::new(Self::SHORT.as_secs_f32(), 0.0);
+        SpringPair::new(spring, spring)
     }
 
     /// A side pane opening or closing: a spring with no bounce that settles over `MEDIUM`.

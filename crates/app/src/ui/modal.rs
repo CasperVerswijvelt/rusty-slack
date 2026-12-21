@@ -1,8 +1,13 @@
 //! The delete confirm modal (slack-ui.md "Delete confirm modal"), the sign-out confirm built the
-//! same way, and the buttons they share with the inline edit field. A modal shows at once over a
-//! scrim and fades out over `Motion::SHORT`.
+//! same way, and the buttons they share with the inline edit field. A modal fades in over a scrim
+//! (its panel also scales up a little) and out again over `Motion::SHORT`.
 
-use super::{State, clickable::clickable, switcher::appear_now, theme::*};
+use super::{
+    State,
+    clickable::clickable,
+    switcher::{dialog_panel, dialog_scrim},
+    theme::*,
+};
 use rune::{Color, El, TextStyle, Tx, col, row, spacer, text};
 
 /// Key of the Delete button: focused on open, so Enter confirms.
@@ -306,5 +311,5 @@ pub(super) fn layer(
         Some(top) => l.items_center().pt(top),
         None => l.center(),
     };
-    appear_now(l.child(surface.modal(true, close)))
+    dialog_scrim(l.child(dialog_panel(surface.modal(true, close))))
 }

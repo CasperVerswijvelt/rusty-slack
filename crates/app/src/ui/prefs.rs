@@ -171,6 +171,7 @@ pub(super) fn modal(s: &State, t: &Theme, dark: bool) -> Option<El> {
                 .key("prefs-close")
                 .role("button")
                 .label("Close preferences")
+                .help("Close preferences")
                 .size(THREAD_CLOSE_BUTTON, THREAD_CLOSE_BUTTON)
                 .radius(TOOLBAR_BUTTON_RADIUS)
                 .center()

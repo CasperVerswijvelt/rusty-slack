@@ -56,6 +56,7 @@ fn header(thread: &ThreadView, t: &Theme) -> El {
                 .key("thread-close")
                 .role("button")
                 .label("Close thread")
+                .help("Close thread")
                 .size(THREAD_CLOSE_BUTTON, THREAD_CLOSE_BUTTON)
                 .radius(TOOLBAR_BUTTON_RADIUS)
                 .center()
@@ -143,6 +144,7 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
                 ),
         )
         .child(super::ephemeral::rows(s, &t, Pane::Thread, Some(root)))
+        .child(messages::composer_clearance())
 }
 
 /// "N replies" and a rule, under the root.

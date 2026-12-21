@@ -344,6 +344,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             .key("search-close")
             .role("button")
             .label("Close search")
+            .help("Close search")
             .size(SEARCH_CLOSE, SEARCH_CLOSE)
             .radius(SEARCH_CLOSE_RADIUS)
             .center()
@@ -380,7 +381,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             .h_full()
             .fill(t.pane_bg)
             .child(header)
-            .child(el().w_full().h(HAIRLINE).fill(t.divider))
+            .child(el().w_full().h(CHROME_BORDER).fill(t.divider))
             .child(
                 fade_through(id, content)
                     .w_full()

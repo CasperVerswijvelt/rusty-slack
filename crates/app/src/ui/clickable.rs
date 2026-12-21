@@ -47,6 +47,7 @@ pub fn hover_action<M>(
             .key(key)
             .role("button")
             .label(label)
+            .help(label)
             .size(LATER_ACTION, LATER_ACTION)
             .radius(TOOLBAR_BUTTON_RADIUS)
             .center()

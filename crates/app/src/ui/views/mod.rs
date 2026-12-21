@@ -230,7 +230,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<(El, &'static str)> {
         .h_full()
         .fill(t.pane_bg)
         .child(title_row)
-        .child(el().w_full().h(HAIRLINE).fill(t.divider))
+        .child(el().w_full().h(CHROME_BORDER).fill(t.divider))
         .child(
             switcher::fade_through(id, body)
                 .w_full()

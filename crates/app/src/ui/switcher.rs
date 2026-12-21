@@ -62,3 +62,25 @@ pub(super) fn fade_in_out(content: El) -> El {
             Motion::fade(Motion::SHORT, Duration::ZERO),
         )
 }
+
+/// The scrim of a dialog: it fades in and out over `Motion::SHORT`. The exit plays before the
+/// layer leaves the tree.
+pub(super) fn dialog_scrim(content: El) -> El {
+    content
+        .transition(Transition::opacity())
+        .transition_opacity_motion(
+            Motion::fade(Motion::SHORT, Duration::ZERO),
+            Motion::fade(Motion::SHORT, Duration::ZERO),
+        )
+}
+
+/// The panel of a dialog: a small scale from `Motion::DIALOG_SCALE` plus a fade over
+/// `Motion::SHORT`, in and out.
+pub(super) fn dialog_panel(content: El) -> El {
+    content
+        .transition(Transition::scale(Motion::DIALOG_SCALE).springs(Motion::dialog_springs()))
+        .transition_opacity_motion(
+            Motion::fade(Motion::SHORT, Duration::ZERO),
+            Motion::fade(Motion::SHORT, Duration::ZERO),
+        )
+}

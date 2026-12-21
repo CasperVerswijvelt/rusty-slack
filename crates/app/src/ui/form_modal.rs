@@ -184,6 +184,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                     .key("form-close")
                     .role("button")
                     .label("Cancel")
+                    .help("Cancel")
                     .size(THREAD_CLOSE_BUTTON, THREAD_CLOSE_BUTTON)
                     .radius(TOOLBAR_BUTTON_RADIUS)
                     .center()

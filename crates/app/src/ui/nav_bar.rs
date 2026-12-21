@@ -100,6 +100,7 @@ fn nav_button(
             .key(key)
             .role("button")
             .label(label)
+            .help(label)
             .size(NAV_BTN, NAV_BTN)
             .radius(TOOLBAR_BUTTON_RADIUS)
             .center()

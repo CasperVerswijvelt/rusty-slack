@@ -45,7 +45,7 @@ const TAB_LABEL_GAP: f32 = 4.0;
 const PLUS_GLYPH: f32 = 14.0;
 const TAB_GAP: f32 = 4.0;
 const TAB_GLYPH: f32 = 16.0;
-const TAB_FONT: f32 = 13.0;
+const TAB_FONT: f32 = 14.5;
 const UNDERLINE: f32 = 2.0;
 
 const KEBAB_KEY: &str = "header-kebab";
@@ -155,6 +155,11 @@ fn lead(s: &State, h: &ChannelHeader, t: &Theme) -> El {
         } else {
             "Star channel"
         })
+        .help(if starred {
+            "Unstar channel"
+        } else {
+            "Star channel"
+        })
         .size(LEAD, LEAD)
         .radius(LEAD_RADIUS)
         .center()
@@ -182,6 +187,8 @@ fn name(h: &ChannelHeader, t: &Theme) -> El {
             .key("header-name")
             .role("button")
             .label("Conversation details")
+            .help("Conversation details")
+            .help_keys(["⇧", "⌘", "I"])
             .gap(6.0)
             .px(NAME_PAD)
             .py(3.0)
@@ -207,6 +214,7 @@ fn glyph_button<M>(
             .key(key)
             .role("button")
             .label(label)
+            .help(label)
             .size(BUTTON, BUTTON)
             .radius(MODAL_BUTTON_RADIUS)
             .center()
@@ -292,6 +300,7 @@ fn bell_button(v: &ViewState, t: &Theme) -> Option<El> {
         .key(HEADER_BELL)
         .role("button")
         .label("Notifications")
+        .help("Notifications")
         .has_popup(rune::HasPopup::Menu)
         .size(BUTTON, BUTTON)
         .radius(MODAL_BUTTON_RADIUS)
@@ -323,6 +332,7 @@ fn kebab_button(t: &Theme) -> El {
             .key(KEBAB_KEY)
             .role("button")
             .label("More")
+            .help("More")
             .has_popup(rune::HasPopup::Menu)
             .size(BUTTON, BUTTON)
             .radius(MODAL_BUTTON_RADIUS)

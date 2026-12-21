@@ -80,7 +80,12 @@ pub(super) fn compose_button(t: &Theme) -> El {
             .key("sidebar-compose")
             .role("button")
             .label("New message")
-            .size(COMPOSE_ICON_SIZE, WORKSPACE_HEADER_H * 0.7)
+            .help("New message")
+            .help_keys(["⌘", "N"])
+            .size(
+                COMPOSE_ICON_SIZE + 2.0 * ICON_BUTTON_PAD,
+                COMPOSE_ICON_SIZE + 2.0 * ICON_BUTTON_PAD,
+            )
             .radius(SIDEBAR_ROW_RADIUS)
             .center()
             .child(icon(&icons::COMPOSE, COMPOSE_ICON_SIZE).color(t.sidebar_text_unread)),

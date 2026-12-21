@@ -158,6 +158,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                     .key("link-close")
                     .role("button")
                     .label("Close")
+                    .help("Close")
                     .size(THREAD_CLOSE_BUTTON, THREAD_CLOSE_BUTTON)
                     .radius(TOOLBAR_BUTTON_RADIUS)
                     .center()

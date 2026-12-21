@@ -39,7 +39,7 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
         .h_full()
         .fill(t.pane_bg)
         .child(super::channel_header::header(s, v, t))
-        .child(el().w_full().h(HAIRLINE).fill(t.divider))
+        .child(el().w_full().h(CHROME_BORDER).fill(t.divider))
         .child(super::bookmarks::bar(s, t));
     let banner = match &v.status {
         _ if s.signin_failed => Some((
@@ -196,6 +196,7 @@ fn update_banner(n: UpdateNotice, t: &Theme) -> El {
             .key("banner-update-dismiss")
             .role("button")
             .label("Dismiss update notice")
+            .help("Dismiss update notice")
             .size(z(20.0), z(20.0))
             .radius(z(4.0))
             .center()
@@ -287,9 +288,16 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
                     move |s: &State, i| message(s, &s.view_state().messages[i], &t, Pane::Channel),
                 ),
         )
-        .child(super::ephemeral::rows(s, &t, Pane::Channel, None));
+        .child(super::ephemeral::rows(s, &t, Pane::Channel, None))
+        // The end of the list, after the last row of any kind, clears the composer it runs under.
+        .child(composer_clearance());
     // The swap re-keys its content with this id: the list keeps its own key.
     (LIST_KEY, list)
+}
+
+/// The space at the very end of a list that runs under its composer (`COMPOSER_OVERLAP`).
+pub(super) fn composer_clearance() -> El {
+    el().key("composer-clearance").w_full().h(COMPOSER_OVERLAP)
 }
 
 pub(super) fn placeholders(t: &Theme) -> El {

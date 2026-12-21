@@ -150,6 +150,7 @@ fn add_pill(m: &MessageRow, t: &Theme, pane: Pane) -> El {
             .key(key)
             .role("button")
             .label("Add reaction")
+            .help("Add reaction")
             .w(REACTION_ADD_W)
             .px(0.0)
             .center()

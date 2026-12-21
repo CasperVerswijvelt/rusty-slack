@@ -119,7 +119,7 @@ fn typing_line_shows_under_composer() {
         "under the box"
     );
     assert!(
-        (row.rect[3] - theme::COMPOSER_MARGIN_B).abs() < 0.5,
+        (row.rect[3] - theme::COMPOSER_MARGIN).abs() < 0.5,
         "got {}",
         row.rect[3]
     );

@@ -15,6 +15,8 @@ const ANIMATION_CALLS: &[&str] = &[
     ".enter_delay(",
     ".exit_delay(",
     ".delay(",
+    ".skip_delay(",
+    ".fade(",
 ];
 
 /// Field assignments (`a.delay = 0.1`, `delay: 0.1`) whose value is a number.
@@ -56,6 +58,28 @@ fn starts_with_number(s: &str) -> bool {
     s.trim_start().starts_with(|c: char| c.is_ascii_digit())
 }
 
+/// The top-level arguments of a call, `rest` being the text after its opening bracket.
+fn call_args(rest: &str) -> Vec<&str> {
+    let (mut depth, mut start, mut args) = (0usize, 0usize, Vec::new());
+    for (i, c) in rest.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' if depth == 0 => {
+                args.push(&rest[start..i]);
+                return args;
+            }
+            ')' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                args.push(&rest[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    args.push(&rest[start..]);
+    args
+}
+
 /// `(line, what)` for each duration literal in `src`.
 fn violations(src: &str) -> Vec<(usize, String)> {
     let (flat, lines) = flatten(src);
@@ -74,7 +98,7 @@ fn violations(src: &str) -> Vec<(usize, String)> {
                 let body = rest.split('}').next().unwrap_or("");
                 body.split(':').skip(1).any(starts_with_number)
             } else {
-                starts_with_number(rest)
+                call_args(rest).iter().any(|a| starts_with_number(a))
             };
             if hit {
                 at(i, format!("a literal in `{call}`"));
@@ -121,6 +145,11 @@ fn the_rule_catches_literals() {
     // Arguments rustfmt wrapped onto the next line.
     assert!(bad("Curve::tween(\n        0.3,\n        e,\n    )"));
     assert!(bad("x.exit_delay(\n    0.1,\n)"));
+    // Any argument, not only the first.
+    assert!(bad("x.fade(Motion::A, 0.2, 1.0)"));
+    assert!(!bad(
+        "x.fade(Motion::A.as_secs_f64(), Motion::B.as_secs_f64(), Motion::C)"
+    ));
     // Springs and fields.
     assert!(bad("Spring::new(120.0, 14.0)"));
     assert!(bad("Spring::new(\n    120.0,\n    14.0,\n)"));
