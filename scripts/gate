@@ -5,6 +5,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 fast() {
+  # A tool that took a flag for its output file (`--tree --settle`) leaves a file named like one.
+  stray="$(git ls-files --cached --others --exclude-standard | grep '^--' || true)"
+  if [ -n "$stray" ]; then
+    echo "scripts/gate: stray flag-named file(s): $stray" >&2
+    exit 1
+  fi
   cargo fmt --all --check
   cargo clippy --workspace --all-targets -- -D warnings
   # The sign-in helper is behind a feature the workspace run skips.

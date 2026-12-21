@@ -34,6 +34,7 @@ fn files_survive_store_roundtrip() {
             ],
             original_w: Some(1440),
             original_h: Some(1080),
+            permalink: None,
         },
         FileRecord {
             id: "F2".into(),

@@ -48,6 +48,8 @@ pub struct WsUi {
     pub(super) form: Option<form_modal::Form>,
     /// The image viewer, while open.
     pub(super) viewer: Option<slack_core::ImageViewer>,
+    /// The message list the open viewer was opened from.
+    pub(super) viewer_pane: Pane,
     /// The link dialog (Cmd+Shift+U), while open.
     pub(super) link_dialog: Option<link_dialog::LinkDialog>,
     /// The text length of each rich field after its last edit: a conversion of typed markdown
@@ -149,6 +151,7 @@ impl WsUi {
             menu: None,
             form: None,
             viewer: None,
+            viewer_pane: Pane::Channel,
             link_dialog: None,
             typed_len: HashMap::new(),
             creating: None,

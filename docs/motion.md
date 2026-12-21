@@ -32,6 +32,8 @@ Casper's motion rules were written for a mobile app. They are adapted here to a 
 | `MEDIUM` | 250 ms | content swaps and size changes (panels) |
 | `HALF_MEDIUM` | 125 ms | one leg of a swap (out or in) |
 
+`VIEWER` (300 ms) with `VIEWER_CURVE` is the image viewer: the image flies between its place in the chat and its fitted place in the panel (a matched element, `Motion::viewer_flight()`) while the backdrop fades. With the chat image scrolled away, closing is the fade alone. Zoom by button or click eases over `MEDIUM`; scroll, pinch and drag follow the pointer at once. The header and control groups fade over `SHORT` when the pointer enters or leaves the viewer.
+
 `TOOLTIP_DELAY` (400 ms) and `TOOLTIP_SKIP` (300 ms) are holds, not motion. `DIALOG_SCALE` (0.96) is the start scale of a dialog panel, not a duration.
 
 Holds are not motion and are not durations of movement, but they time one: `HIGHLIGHT_HOLD` (2 s) is how long the tint of a message jumped to from a search stays whole before it fades out over `MEDIUM` (a delayed opacity animation, so Rune plays it and tells `on_anim_complete` when it ends). `ENTRANCE` (375 ms) is how long a pane opening and the swap of its content take to land; the hold starts after it. Like `SNAP_SETTLE` they live in `motion.rs` and are named so the rules test finds no literal elsewhere. The jump scrolls the row to the middle at once (an instant scroll, not an animation).

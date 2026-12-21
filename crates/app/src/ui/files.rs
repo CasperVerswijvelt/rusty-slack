@@ -44,16 +44,29 @@ fn preview(s: &State, m: &MessageRow, f: &FileRow, p: &ImagePreview, t: &Theme, 
     // A thread whose rows are still loading has no channel of its own: the open one is it.
     let channel = s.pane_channel(pane).or(s.view_state().selected.as_deref());
     let sent = m.send_state == SendState::Sent;
-    let viewer = ImageViewer::open(channel, &m.ts, &m.author, sent, f);
+    let viewer = ImageViewer::open(channel, &m.ts, &m.author, sent, f).map(|v| v.from_message(m));
     let b = el()
         .key(format!("preview-open-{}", f.id))
         .role("button")
         .label(format!("Open {}", f.name))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .radius(CARD_RADIUS);
-    let b = match s.image(&p.key) {
-        Some(img) => b.pixels_fit(img.pixels(), SurfaceFit::Fill),
-        None => b.fill(t.pane_bg_raised),
+    // The picture is its own element: while the viewer shows this file it leaves the tree, so
+    // the viewer's image flies out of its place (and back into it on close).
+    let picture = el()
+        .key(format!("preview-image-{}", f.id))
+        .matched(super::viewer::matched_id(pane, &f.id))
+        .matched_motion(Motion::viewer_flight())
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(CARD_RADIUS);
+    let picture = match s.image(&p.key) {
+        Some(img) => picture.pixels_fit(img.pixels(), SurfaceFit::Fill),
+        None => picture.fill(t.pane_bg_raised),
+    };
+    let b = if s.viewer_shows(pane, &f.id) {
+        b
+    } else {
+        b.child(picture)
     };
     // Over the image, so the edge shows on a dark one too.
     let b = b.child(
@@ -61,7 +74,7 @@ fn preview(s: &State, m: &MessageRow, f: &FileRow, p: &ImagePreview, t: &Theme, 
             .radius(CARD_RADIUS)
             .border(1.0, t.preview_edge),
     );
-    let open = viewer.map(|v| move |s: &mut State, tx: &mut Tx| s.open_viewer(v.clone(), tx));
+    let open = viewer.map(|v| move |s: &mut State, tx: &mut Tx| s.open_viewer(v.clone(), pane, tx));
     // The download button is the image's sibling, so the image being disabled leaves it alone.
     el().key(format!("preview-{}", f.id))
         .hover_group()
@@ -136,7 +149,7 @@ impl Plan {
     }
 
     /// The press action, `None` (disabled) while it runs or with no downloads folder.
-    fn action(&self) -> Option<impl Fn(&mut State) + 'static> {
+    fn action(&self) -> Option<impl Fn(&mut State) + 'static + use<>> {
         let command = self.command.clone();
         (self.can && self.phase != Phase::Running)
             .then_some(move |s: &mut State| s.command(command.clone()))
@@ -152,6 +165,21 @@ pub(super) fn overlay_download(
     ts: &str,
     file_id: &str,
 ) -> El {
+    let (label, glyph, action) = download_parts(s, channel, ts, file_id);
+    overlay_button(key, label, glyph, action)
+}
+
+/// A download button's label, glyph and press action (`None` is disabled).
+pub(super) fn download_parts(
+    s: &State,
+    channel: &str,
+    ts: &str,
+    file_id: &str,
+) -> (
+    &'static str,
+    &'static rune::Icon,
+    Option<impl Fn(&mut State) + 'static>,
+) {
     let plan = Plan::new(s, channel, ts, file_id);
     let (label, glyph) = match plan.phase {
         Phase::Done => ("Open downloaded file", &icons::OPEN),
@@ -159,7 +187,14 @@ pub(super) fn overlay_download(
         Phase::Failed => ("Retry download", &icons::DOWNLOAD),
         Phase::Idle => ("Download", &icons::DOWNLOAD),
     };
-    overlay_button(key, label, glyph, plan.action())
+    (label, glyph, plan.action())
+}
+
+/// The command that opens a file already downloaded; `None` before that, or with no downloads
+/// folder.
+pub(super) fn open_command(s: &State, channel: &str, ts: &str, file_id: &str) -> Option<Command> {
+    let plan = Plan::new(s, channel, ts, file_id);
+    (plan.phase == Phase::Done && plan.can).then_some(plan.command)
 }
 
 /// A dark rounded square button with a white glyph (`overlay_button_fill`, `overlay_dark` on hover);

@@ -263,6 +263,11 @@ impl State {
         self.menu = Some(menu);
     }
 
+    /// Whether the open menu's surface key is `key`.
+    pub(super) fn menu_is_keyed(&self, key: &str) -> bool {
+        self.menu.as_ref().is_some_and(|m| m.key == key)
+    }
+
     /// Closes the open menu when its surface key is `key`.
     pub(super) fn close_menu_keyed(&mut self, key: &str) {
         if self.menu.as_ref().is_some_and(|m| m.key == key) {

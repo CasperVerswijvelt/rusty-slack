@@ -79,3 +79,150 @@ fn the_download_button_on_the_image_downloads_and_does_not_open_the_viewer() {
     );
     assert_eq!(rt.state.viewer_file(), None);
 }
+
+fn rect(rt: &Runtime<State>, key: &str) -> [f32; 4] {
+    info(rt, key).unwrap_or_else(|| panic!("{key}")).rect
+}
+
+fn open(rt: &mut Runtime<State>, id: &str) {
+    rt.click(&format!("preview-{id}"));
+    settle(rt);
+    assert_eq!(rt.state.viewer_file(), Some(id));
+}
+
+#[test]
+fn opening_flies_from_the_chat_image_to_its_fitted_place() {
+    let (mut rt, id) = on_image();
+    let from = rect(&rt, &format!("preview-image-{id}"));
+    rt.click(&format!("preview-{id}"));
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+    let early = rect(&rt, "viewer-image");
+    let end = info(&rt, "viewer-image").expect("image").target;
+    assert!(
+        (early[2] - from[2]).abs() < (end[2] - from[2]).abs() * 0.5,
+        "starts near the chat size: {early:?} from {from:?} to {end:?}"
+    );
+    settle(&mut rt);
+    let done = rect(&rt, "viewer-image");
+    assert!((done[2] - end[2]).abs() < 1.0 && (done[0] - end[0]).abs() < 1.0);
+}
+
+#[test]
+fn closing_flies_back_to_the_chat_image() {
+    let (mut rt, id) = on_image();
+    open(&mut rt, &id);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    rt.frame(1.0 / 60.0);
+    let home = info(&rt, &format!("preview-image-{id}")).expect("the chat image is back");
+    assert!(
+        (home.rect[2] - home.target[2]).abs() > 1.0 || (home.rect[0] - home.target[0]).abs() > 1.0,
+        "the image flies home: {:?} to {:?}",
+        home.rect,
+        home.target
+    );
+    settle(&mut rt);
+    assert!(!has_key(&rt, "viewer"));
+    assert!(has_key(&rt, &format!("preview-image-{id}")));
+}
+
+#[test]
+fn closing_with_the_source_scrolled_away_fades_instead_of_flying() {
+    let (mut rt, id) = on_image();
+    open(&mut rt, &id);
+    let first = rt.state.view_state().messages[0].ts.clone();
+    rt.update(|_, tx| tx.scroll_into_view(first));
+    settle(&mut rt);
+    assert!(
+        !has_key(&rt, &format!("preview-image-{id}")),
+        "the source row is off screen"
+    );
+    press(&mut rt, Key::Escape, Mods::NONE);
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+    assert!(
+        !rt.elements().iter().any(|e| e.flying),
+        "no partner, nothing flies"
+    );
+    let layer = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("viewer"))
+        .expect("the layer is still fading out");
+    assert!(
+        layer.exiting && layer.opacity < 1.0,
+        "it fades: {}",
+        layer.opacity
+    );
+    settle(&mut rt);
+    assert!(!has_key(&rt, "viewer"));
+    assert_eq!(rt.state.viewer_file(), None);
+}
+
+#[test]
+fn a_click_toggles_fit_and_full_size_and_the_wheel_zooms() {
+    let (mut rt, id) = on_image();
+    open(&mut rt, &id);
+    let size = (1200.0, 800.0);
+    let fit = rt.state.viewer_percent(size).unwrap();
+    let click = |rt: &mut Runtime<State>| {
+        let r = rect(rt, "viewer-image");
+        let (cx, cy) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+        rt.pointer_move(cx, cy);
+        rt.pointer_down(cx, cy);
+        rt.pointer_up(cx, cy);
+        settle(rt);
+        (cx, cy)
+    };
+    let (cx, cy) = click(&mut rt);
+    assert!(
+        has_key(&rt, "viewer"),
+        "a click on the image does not close"
+    );
+    let mut ev = rune::WheelEvent::default();
+    (ev.dy, ev.x, ev.y) = (300.0, cx, cy);
+    rt.wheel_event(ev);
+    settle(&mut rt);
+    assert!(
+        rt.state.viewer_percent(size).unwrap() > fit,
+        "the wheel zooms in"
+    );
+    click(&mut rt);
+    assert_eq!(
+        rt.state.viewer_percent(size),
+        Some(fit),
+        "a click returns to fit"
+    );
+}
+
+#[test]
+fn the_viewer_panel_stays_below_the_title_bar() {
+    let (mut rt, id) = on_image();
+    open(&mut rt, &id);
+    let bar = rect(&rt, "title-bar");
+    let bottom = bar[1] + bar[3];
+    for key in [
+        "viewer-panel",
+        "viewer-header",
+        "viewer-close",
+        "viewer-actions",
+        "viewer-controls",
+    ] {
+        assert!(
+            rect(&rt, key)[1] >= bottom - 0.5,
+            "{key} is under the title bar"
+        );
+    }
+}
+
+#[test]
+fn rotate_turns_the_image_and_the_menu_opens() {
+    let (mut rt, id) = on_image();
+    open(&mut rt, &id);
+    rt.click("viewer-rotate");
+    settle(&mut rt);
+    assert_eq!(rt.state.viewer_turns(), Some(1));
+    rt.click("viewer-more");
+    settle(&mut rt);
+    assert!(has_key(&rt, "viewer-menu-open") && has_key(&rt, "viewer-menu-copy"));
+}

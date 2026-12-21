@@ -187,6 +187,8 @@ pub struct FileRow {
     pub preview: Option<ImagePreview>,
     /// The image the viewer shows: the largest thumbnail Slack gave, else a small original.
     pub full: Option<FullImage>,
+    /// The file's page in the workspace (Copy link to file).
+    pub permalink: Option<String>,
 }
 
 /// An inline image: what to load and the box it is drawn in, in logical px at 100% zoom.
@@ -537,6 +539,7 @@ pub(crate) fn file_row(f: &FileRecord) -> FileRow {
         kind_label: kind_label.into(),
         preview: preview(f),
         full: crate::viewer::full(f),
+        permalink: f.permalink.clone(),
     }
 }
 

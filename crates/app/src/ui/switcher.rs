@@ -53,6 +53,16 @@ pub(super) fn appear_now(content: El) -> El {
         )
 }
 
+/// The image viewer's layer: it fades in and out over `Motion::VIEWER`, as the image flies.
+pub(super) fn viewer_layer(content: El) -> El {
+    content
+        .transition(Transition::opacity())
+        .transition_opacity_motion(
+            Motion::fade(Motion::VIEWER, Duration::ZERO),
+            Motion::fade(Motion::VIEWER, Duration::ZERO),
+        )
+}
+
 /// A pill that fades in and out over `Motion::SHORT` (a toast).
 pub(super) fn fade_in_out(content: El) -> El {
     content
