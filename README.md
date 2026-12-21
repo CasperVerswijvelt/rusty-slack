@@ -72,6 +72,13 @@ scripts/run          # build and start with your account
 scripts/run --demo   # generated data, no account
 ```
 
+On Linux (tested on Ubuntu 26.04), install these system packages first (same as in `.github/workflows/ci.yml`):
+
+```sh
+sudo apt install pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libdbus-1-dev \
+  libxkbcommon-dev libwayland-dev libvulkan1 mesa-vulkan-drivers
+```
+
 ## Layout
 
 - `crates/slack-api`: typed Slack web API client and realtime socket
