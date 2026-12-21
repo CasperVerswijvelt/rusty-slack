@@ -43,7 +43,25 @@ case "${1:-}" in
         # The same channel in a narrow window: the topic must end before the controls.
         RUSTY_SLACK_DEMO_OPEN=CDEMOANN RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/header-narrow-$theme.png" --theme "$theme" --settle --size 900x800
       done
-      # Git Bash on Windows often has `python` but no `python3`.
+      # Message padding and the unfocused composer: a tall window on #design, scripted captures of
+      # the last of 45 frames, 0.75 s in (`--start` would skip the script's events). `scripts/check-message-snap`
+      # has the hover points.
+      scripted() { # out script theme
+        local dir; dir="$(mktemp -d)"
+        RUSTY_SLACK_DEMO_OPEN=CDEMODSN RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" \
+          --script "$2" --frames 45 --size 1200x1400 --out "$dir" --theme "$3" --settle
+        cp "$dir/frame_0044.png" "$1"
+        rm -rf "$dir"
+      }
+      echo '[{"t":0.1,"type":"move","x":700,"y":900},{"t":0.3,"type":"move","x":705,"y":900}]' > "$snaps/hover.json"
+      echo '[{"t":0.1,"type":"tap","x":900,"y":65},{"t":0.4,"type":"move","x":700,"y":1170},{"t":0.5,"type":"move","x":705,"y":1170}]' > "$snaps/last.json"
+      echo '[]' > "$snaps/none.json"
+      for theme in light dark; do
+        scripted "$snaps/msg-hover-$theme.png" "$snaps/hover.json" "$theme"
+        scripted "$snaps/msg-last-$theme.png" "$snaps/last.json" "$theme"
+        scripted "$snaps/msg-focused-$theme.png" "$snaps/none.json" "$theme"
+      done
+      # Windows (Git Bash) often has `python` but no `python3`.
       py="$(command -v python3 || command -v python || true)"
       if [ -z "$py" ]; then
         echo "scripts/gate: the snap check needs python3 or python on PATH" >&2
@@ -54,6 +72,9 @@ case "${1:-}" in
         "$snaps/header-channel-light.png" "$snaps/header-starred-light.png" "$snaps/header-dm-light.png" \
         "$snaps/header-channel-dark.png" "$snaps/header-starred-dark.png" "$snaps/header-dm-dark.png" \
         --narrow "$snaps/header-narrow-light.png" "$snaps/header-narrow-dark.png"
+      "$py" scripts/check-message-snap \
+        "$snaps/msg-hover-light.png" "$snaps/msg-last-light.png" "$snaps/msg-focused-light.png" \
+        "$snaps/msg-hover-dark.png" "$snaps/msg-last-dark.png" "$snaps/msg-focused-dark.png"
     fi
     ;;
   *) echo "usage: scripts/gate fast|full" >&2; exit 2 ;;

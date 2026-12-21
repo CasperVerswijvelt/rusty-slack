@@ -28,10 +28,10 @@ Sources: the official-client shots `reference-shots/` (kept out of git; this ses
 |---|---|
 | Official 7.png | composer side gap 22, bottom gap 27 including the typing line, avatar x = composer x (zoom of the shot not recorded, so only the relations below are checked) |
 | Side gap, left and right (checked) | 15.6 (12.5 x 1.25 zoom), equal to the avatar x offset from the pane edge |
-| Bottom gap (checked) | 15.6, equal to the side gap. The typing line sits inside it |
+| Bottom gap (checked) | 30.6: the side gap 15.6 plus the typing row 15 (a 12 px line, always there, so the box does not move when a line shows). Measured by `docs/reference/messages.md` |
 | Composer focus ring | 1, outside the box edge (the snap's composer is focused, so the check adds it back to the gaps) |
 | Typing line | 12, names bold, secondary colour |
-| List behind the composer | the list runs 40 under the top of the composer block, a 40 clearance element ends the list after the last row of any kind (ephemeral replies included), so the newest row rests 21 above the block. Same in the thread composer |
+| List behind the composer | the list runs 40 under the top of the composer block, a 40 clearance element ends the list after the last row of any kind (ephemeral replies included), so the newest row's hover fill rests 16 above the box (`messages.md`). Same in the thread composer |
 | Growth | a new line grows the box over 250 ms (`Motion::MEDIUM`) with its bottom edge fixed, only the top rises (`composer_growth.rs`) |
 
 ## Message rows (as built)
@@ -40,7 +40,7 @@ Same px as `slack-ui.md` (the 80% shots, scaled by the build zoom). The build di
 
 | Item | Value |
 |---|---|
-| Message row, with header (built) | 46.5 avatar top to next avatar top for a one-line message (measured 42.5) |
+| Message row, with header (built) | 47.0 avatar top to next avatar top for a one-line message (measured 42.5): pads of 6.5 above and below the content, the name line 21 tall and lifted 3.5 |
 | Message row, continuation (built) | pitch 26.4 for a one-line message, 20 more per extra wrapped line (measured 24.3 and 18) |
 
 ## Message text

@@ -106,7 +106,7 @@ pub(super) fn avatar_lead(s: &State, m: &MessageRow, pane: Pane, size: f32, t: &
 /// A message row's author name (a press opens the profile) and the author's status emoji.
 pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, t: &Theme) -> El {
     let name = text(m.author.clone())
-        .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
+        .font(TextStyle::new(BODY_FONT, 700.0).lh(NAME_LINE_H))
         .color(t.text_strong);
     let name = match m.author_id.clone() {
         Some(id) => {

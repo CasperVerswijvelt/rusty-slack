@@ -271,7 +271,7 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
             col()
                 .key("rows")
                 .w_full()
-                .pb(LIST_BOTTOM_PAD)
+                .pb(COMPOSER_LIST_PAD)
                 .growth(growth)
                 .selection_group(true)
                 .virtual_rows(
@@ -349,6 +349,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     if m.show_header {
         text_col = text_col.child(
             row()
+                .mt(-NAME_LIFT)
                 .gap(TIMESTAMP_GAP)
                 .center_y()
                 .child(profile::author_name(s, m, pane, t))
@@ -405,7 +406,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         text_col = text_col.child(failed_line(id, t));
     }
     let (top, bottom) = if m.show_header {
-        (z(6.5), 0.0)
+        (HEADER_PAD_Y, HEADER_PAD_Y)
     } else {
         (z(3.15), z(3.15))
     };

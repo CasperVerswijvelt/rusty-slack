@@ -132,8 +132,7 @@ pub const CHANNEL_TITLE_INSET: f32 = z(14.5);
 pub const GUTTER: f32 = z(12.5);
 /// Space under the last ephemeral row, so "Dismiss message" clears the composer.
 pub const EPHEMERAL_END_GAP: f32 = z(8.0);
-/// Space under the last message row, above the composer: 24.2 from the last row's bottom edge to
-/// the composer top in channel-dark.png, less the row's own 3.15 bottom padding.
+/// Space under the last row of a list with no composer under it.
 pub const LIST_BOTTOM_PAD: f32 = z(21.0);
 /// "Message pane, Message list", Avatar: 29 x 29.
 pub const AVATAR: f32 = z(29.0);
@@ -146,6 +145,10 @@ pub const AVATAR_GAP: f32 = z(6.5);
 pub const BODY_FONT: f32 = 15.0;
 /// Body text: line height 25 at 100% (official, same section).
 pub const BODY_LINE_H: f32 = 25.0;
+/// Header row (`docs/reference/messages.md`): name line height and lift, equal fill padding.
+pub const NAME_LINE_H: f32 = 21.0;
+pub const NAME_LIFT: f32 = 3.5;
+pub const HEADER_PAD_Y: f32 = z(6.5);
 /// "Message pane, Message list", Timestamp: about 10 pt.
 pub const TIMESTAMP_FONT: f32 = z(10.0);
 /// "Message pane, Message list", Timestamp: 6.5 after the name.

@@ -116,7 +116,7 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
             col()
                 .key("thread-rows")
                 .w_full()
-                .pb(LIST_BOTTOM_PAD)
+                .pb(COMPOSER_LIST_PAD)
                 .growth(growth)
                 .selection_group(true)
                 .virtual_rows(

@@ -30,8 +30,14 @@ const CARD_GAP: f32 = z(8.0);
 pub(super) fn files(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El> {
     m.files
         .iter()
-        .map(|f| match &f.preview {
-            Some(p) => preview(s, m, f, p, t, pane),
+        .enumerate()
+        .map(|(i, f)| match &f.preview {
+            // The gap after an image is the next item's extra top margin, so the last image
+            // ends the content.
+            Some(p) => {
+                let after = i > 0 && m.files[i - 1].preview.is_some();
+                preview(s, m, f, p, t, pane, after)
+            }
             None => card(s, m, f, t, pane),
         })
         .collect()
@@ -40,7 +46,15 @@ pub(super) fn files(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El>
 /// The final size from the first frame: an empty rounded box until the image is decoded.
 /// Pressing the image opens the viewer (it is disabled when it cannot open); the download
 /// button at its top-right corner shows while the pointer is on the image and works either way.
-fn preview(s: &State, m: &MessageRow, f: &FileRow, p: &ImagePreview, t: &Theme, pane: Pane) -> El {
+fn preview(
+    s: &State,
+    m: &MessageRow,
+    f: &FileRow,
+    p: &ImagePreview,
+    t: &Theme,
+    pane: Pane,
+    after_image: bool,
+) -> El {
     // A thread whose rows are still loading has no channel of its own: the open one is it.
     let channel = s.pane_channel(pane).or(s.view_state().selected.as_deref());
     let sent = m.send_state == SendState::Sent;
@@ -67,8 +81,9 @@ fn preview(s: &State, m: &MessageRow, f: &FileRow, p: &ImagePreview, t: &Theme, 
         .hover_group()
         .w(z(p.display_w as f32))
         .h(z(p.display_h as f32))
-        .mt(z(4.0))
-        .mb(z(3.0))
+        // No margin below: the image is the end of the content, so the row's own bottom padding is
+        // the whole gap to the hover fill's edge (`docs/reference/messages.md`).
+        .mt(z(if after_image { 7.0 } else { 4.0 }))
         .child(clickable(b, Color::TRANSPARENT, open))
         .child(
             row()

@@ -213,19 +213,20 @@ fn build(
         Pane::Channel => col()
             .w_full()
             .px(COMPOSER_MARGIN)
+            .pb(COMPOSER_MARGIN)
             .child(scheduled_note(
                 if new { 0 } else { v.scheduled_in_channel },
                 t,
             ))
             .child(boxed)
-            .child(typing_row(pre, line, COMPOSER_MARGIN.max(TYPING_ROW_H), t)),
+            .child(typing_row(pre, line, TYPING_ROW_H, t)),
         Pane::Thread => col()
             .w_full()
             .px(COMPOSER_MARGIN)
             .pt(THREAD_COMPOSER_MARGIN_TOP)
+            .pb(COMPOSER_MARGIN)
             .child(boxed)
-            // The row is the whole space under the box.
-            .child(typing_row(pre, line, COMPOSER_MARGIN.max(TYPING_ROW_H), t)),
+            .child(typing_row(pre, line, TYPING_ROW_H, t)),
     };
     // Another conversation brings its own composer, whole, with no swap.
     let which = match pane {
@@ -296,7 +297,7 @@ fn scheduled_note(count: usize, t: &Theme) -> El {
         .children(note)
 }
 
-/// The fixed row under the box, `h` tall (the whole margin below it): "Ana is typing…" in the
+/// The fixed row under the box, `h` tall (the margin comes after it): "Ana is typing…" in the
 /// secondary colour, centred vertically, left aligned with the composer text. The line shows at
 /// once and fades out over `SHORT`.
 fn typing_row(

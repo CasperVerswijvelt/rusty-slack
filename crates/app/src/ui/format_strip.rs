@@ -142,7 +142,14 @@ pub(super) fn strip(t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit)
         .pr(COMPOSER_INSET)
         .flex_wrap()
         .items_start()
-        .clip_soft(0.0);
+        .clip_soft(0.0)
+        // Muted until the composer has the focus, then back to full over `SHORT`.
+        .opacity(if edit.focused {
+            1.0
+        } else {
+            COMPOSER_STRIP_MUTED
+        })
+        .opacity_motion(fade);
     for (i, group) in STRIP.iter().enumerate() {
         r = r.children(
             group
