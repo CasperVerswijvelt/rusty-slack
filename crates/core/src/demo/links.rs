@@ -227,8 +227,30 @@ pub(crate) fn links_messages(end: i64) -> Vec<MessageRecord> {
         ..AttachmentRecord::default()
     }];
     out.push(m);
+
+    // Nothing in it can break at a space: long URLs, one long word, code, a long title.
+    let mut m = message(7, "UDEMO1", LONG_RUNS, end);
+    m.attachments = vec![AttachmentRecord {
+        id: Some(1),
+        color: some("2da44e"),
+        title: some(LONG_TITLE),
+        title_link: some("https://ci.example.com/builds/413"),
+        text: some("An attachment whose title has no space."),
+        ..AttachmentRecord::default()
+    }];
+    out.push(m);
     out
 }
+
+/// A message of long unbreakable runs: wraps anywhere, never widens the column (`wrap_overflow`).
+pub(crate) const LONG_RUNS: &str = "Builds for the weekend: \
+<https://gitlab.com/basaltians/grand-theft-basalte/-/jobs/19162755856/artifacts/file/rust/target/package/grand-theft-basalte_0.1.0_x64-setup.exe> \
+<https://gitlab.com/basaltians/grand-theft-basalte/-/jobs/19162755854/artifacts/file/rust/target/package/grand-theft-basalte_0.1.0_x86_64.AppImage>\n\
+Supercalifragilisticexpialidocious_Supercalifragilisticexpialidocious_Supercalifragilisticexpialidocious_Supercalifragilisticexpialidocious\n\
+`cargo_build_--release_--package_rusty-slack_--features_snap_--target-dir_/Users/demo/very/long/target/dir/for/the/demo`\n\
+```\ncargo build --release --package rusty-slack --features snap --target-dir /Users/demo/very/long/target/dir/for/the/demo\n```";
+
+const LONG_TITLE: &str = "api-gateway_build_413_artifacts_grand-theft-basalte_0.1.0_x64-setup_final_release_candidate_two";
 
 /// Adds #links to the main demo.
 pub(crate) fn extend(data: &mut Data) {

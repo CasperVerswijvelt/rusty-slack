@@ -344,7 +344,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     } else {
         el().w(AVATAR)
     };
-    let mut text_col = col().grow(1.0).shrink();
+    let mut text_col = col().w(0.0).grow(1.0).shrink().min_w(0.0);
     if m.show_header {
         text_col = text_col.child(
             row()

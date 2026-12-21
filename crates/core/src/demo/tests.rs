@@ -93,9 +93,9 @@ fn links_channel_has_every_kind_with_demo_media() {
         .iter()
         .filter(|m| m.channel == "CDEMOLNK")
         .collect();
-    assert_eq!(msgs.len(), 7);
+    assert_eq!(msgs.len(), 8);
     let attachments: Vec<_> = msgs.iter().flat_map(|m| &m.attachments).collect();
-    assert_eq!(attachments.len(), 6);
+    assert_eq!(attachments.len(), 7);
     assert!(msgs.iter().any(|m| !m.blocks.is_empty()));
     for m in &msgs {
         let api = api_message((*m).clone());

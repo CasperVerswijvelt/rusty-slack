@@ -34,6 +34,7 @@ impl Inline {
         let mut e = rich(this.text, this.runs)
             .font(TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
             .color(t.text_body)
+            .wrap_anywhere()
             .selectable(true);
         if !this.links.is_empty() {
             for l in this.links {
@@ -158,7 +159,13 @@ pub(super) fn content<'a>(
                         .radius(z(4.0))
                         .fill(t.pane_bg_raised)
                         .border(1.0, t.divider)
-                        .child(body.font(font).color(t.text_body).selectable(true)),
+                        .child(
+                            // A long line scrolls sideways instead of widening the column.
+                            col()
+                                .w_full()
+                                .scroll_x()
+                                .child(body.font(font).color(t.text_body).selectable(true)),
+                        ),
                 );
             }
             Span::Link { url, text } => {

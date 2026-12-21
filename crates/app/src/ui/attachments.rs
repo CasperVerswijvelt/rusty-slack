@@ -96,7 +96,8 @@ pub(super) fn link(key: String, label: &str, url: String, weight: f32, size: f32
             text(label.to_string())
                 .font(TextStyle::new(size, weight))
                 .color(t.link)
-                .wrap(),
+                .wrap_anywhere()
+                .shrink(),
         ),
         t.hover_pane,
         Some(move |_: &mut State, tx: &mut Tx| {
@@ -122,7 +123,9 @@ fn icon_label(s: &State, k: &str, l: &IconLabel, size: f32, t: &Theme) -> El {
         ),
         None => text(l.name.clone())
             .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
-            .color(t.text_strong),
+            .color(t.text_strong)
+            .wrap_anywhere()
+            .shrink(),
     };
     row()
         .key(k.to_string())
@@ -141,7 +144,8 @@ fn field(s: &State, f: &FieldRow, t: &Theme) -> El {
         .child(
             text(f.title.clone())
                 .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
-                .color(t.text_strong),
+                .color(t.text_strong)
+                .wrap_anywhere(),
         )
         .children(spans(s, &f.spans, t))
 }
@@ -211,7 +215,7 @@ fn footer(s: &State, a: &AttachmentRow, t: &Theme) -> Option<El> {
                 text(label)
                     .font(TextStyle::new(SECONDARY_FONT, 400.0))
                     .color(t.text_secondary)
-                    .wrap(),
+                    .wrap_anywhere(),
             ),
     )
 }
@@ -300,7 +304,7 @@ fn forward_footer(m: &MessageRow, a: &AttachmentRow, t: &Theme) -> El {
             text(format!("{lead} {place}{sep}").trim_end().to_string())
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_secondary)
-                .wrap(),
+                .wrap_anywhere(),
         )
         .children(view)
 }
@@ -378,7 +382,7 @@ pub(super) fn forward_preview(s: &State, m: &MessageRow, place: &str, t: &Theme)
             text(format!("Posted in {place} | {}", m.date_label))
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_secondary)
-                .wrap(),
+                .wrap_anywhere(),
         );
     row()
         .key("forward-preview")
@@ -418,7 +422,7 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pan
                     .key(key)
                     .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
                     .color(t.text_strong)
-                    .wrap(),
+                    .wrap_anywhere(),
             });
         }
         body = body.children(body_text(s, m, a, t));

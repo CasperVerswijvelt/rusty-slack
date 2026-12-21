@@ -51,7 +51,7 @@ fn block(s: &State, b: &BlockRow, key: String, t: &Theme) -> El {
             .key(key)
             .font(TextStyle::new(HEADER_FONT, 700.0).lh(z(18.0)))
             .color(t.text_strong)
-            .wrap()
+            .wrap_anywhere()
             .mt(z(4.8)),
         BlockRow::Divider => el().key(key).w_full().h(1.0).my(z(4.8)).fill(t.divider),
         BlockRow::Image {
@@ -63,7 +63,7 @@ fn block(s: &State, b: &BlockRow, key: String, t: &Theme) -> El {
                 text(title.clone())
                     .font(TextStyle::new(BODY_FONT, 700.0))
                     .color(t.text_strong)
-                    .wrap()
+                    .wrap_anywhere()
             }))
             .child(preview(s, format!("{key}-image"), p, t)),
         BlockRow::Context(items) => {
@@ -76,6 +76,7 @@ fn block(s: &State, b: &BlockRow, key: String, t: &Theme) -> El {
                     ContextItem::Text(sp) => r.children(spans(s, sp, t).into_iter().map(|e| {
                         e.font(TextStyle::new(SECONDARY_FONT, 400.0))
                             .color(t.text_tertiary)
+                            .shrink()
                     })),
                 };
             }

@@ -30,7 +30,7 @@ Demo data, no real account.
 - **Awareness:** presence dots, typing indicators, system notifications
 - **Workspaces:** sign in with your browser session, several workspaces at once
 - **Look:** dark and light, theme presets in Preferences (Cmd+,), zoom
-- **Files and links:** file upload with Cmd+O, drag and drop and paste, link previews you can hide
+- **Files and links:** file upload with Cmd+O, drag and drop and paste, link previews you can hide, long URLs wrap and code blocks scroll sideways
 - **People:** profiles and status with clear-after, status emoji next to names
 - **Pins and bookmarks:** pin and unpin, the pinned list, the channel bookmarks bar with a More menu
 - **Sharing:** forward, copy link, quick reactions
