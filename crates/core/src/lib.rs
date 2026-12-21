@@ -147,7 +147,7 @@ pub use view::{
     newest_message, reply_label, size_label,
 };
 pub use view_sidebar::{SectionKind, SidebarLayout, Sort, sidebar};
-pub use viewer::{CLICK_SLOP, FullImage, ImageViewer, pinch_factor, wheel_factor};
+pub use viewer::{FullImage, ImageViewer, pinch_factor, wheel_factor};
 pub use views::{
     ActivityFilter, DmRow, ThreadItem, ThreadList, TopItem, UnreadGroup, ViewBody, ViewData,
     ViewKind, ViewStatus,

@@ -167,6 +167,17 @@ impl Media {
         None
     }
 
+    /// The image for `key` when it is already decoded here: no load is asked for.
+    pub(super) fn loaded(&self, key: &MediaKey) -> Option<Image> {
+        let tick = self.tick.get() + 1;
+        self.tick.set(tick);
+        let mut images = self.images.borrow_mut();
+        let l = images.get_mut(key)?;
+        l.used = tick;
+        l.epoch = self.epoch.get();
+        l.img.size().is_some().then(|| l.img.clone())
+    }
+
     /// Takes what core has finished since the last call. True when an image changed.
     pub(super) fn refresh(&self, core: &Core) -> bool {
         let mut changed = self.reap_decode_errors(core);

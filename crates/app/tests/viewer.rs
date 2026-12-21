@@ -226,3 +226,39 @@ fn rotate_turns_the_image_and_the_menu_opens() {
     settle(&mut rt);
     assert!(has_key(&rt, "viewer-menu-open") && has_key(&rt, "viewer-menu-copy"));
 }
+
+#[test]
+fn the_original_stays_drawn_after_the_thumbnail_is_evicted_and_the_zoom_drops() {
+    let (mut rt, id) = on_image();
+    open(&mut rt, &id);
+    let size = (1200.0, 800.0);
+    let original = "demo:image-wide";
+    // Headless tests have no waker: decode through a cache of our own.
+    rt.state
+        .set_image_cache(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+    // Zoomed past the loaded 100 px image, the original loads and is drawn.
+    rt.state.viewer_set_original(original, (100, 75));
+    rt.invalidate();
+    let mut drawn = None;
+    for _ in 0..400 {
+        rt.state.refresh();
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        drawn = rt.state.viewer_drawn_key(size);
+        if drawn.as_deref() == Some(original) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(drawn.as_deref(), Some(original), "the original loads");
+    // Memory pressure evicts what is not drawn, then the loaded size is above the zoom.
+    rt.state.set_image_budget(1);
+    rt.state.viewer_set_original(original, (100_000, 75_000));
+    rt.invalidate();
+    settle(&mut rt);
+    assert_eq!(
+        rt.state.viewer_drawn_key(size).as_deref(),
+        Some(original),
+        "no grey box: the decoded original stays the picture"
+    );
+}
