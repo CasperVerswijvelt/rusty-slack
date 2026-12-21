@@ -3,6 +3,9 @@
 use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::*;
 
+/// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
+const MODAL_KINDS: usize = 18;
+
 impl State {
     /// Sends `cmd` to `Core`.
     pub(super) fn command(&mut self, cmd: Command) {
@@ -224,7 +227,7 @@ impl State {
     /// Which modals are open, one bit each (the details included): a change means a modal
     /// appeared or went, even while another stays open.
     pub(super) fn modal_kinds(&self) -> u32 {
-        [
+        let kinds: [bool; MODAL_KINDS] = [
             self.view.details.is_some(),
             self.jump.is_some(),
             self.prefs.is_some(),
@@ -242,15 +245,19 @@ impl State {
             self.browser.is_some(),
             self.ws_menu,
             self.recent_open,
-        ]
-        .iter()
-        .enumerate()
-        .fold(0, |bits, (i, on)| bits | (u32::from(*on) << i))
+            self.details_confirm.is_some(),
+        ];
+        kinds
+            .iter()
+            .enumerate()
+            .fold(0, |bits, (i, on)| bits | (u32::from(*on) << i))
     }
 
     /// A modal other than the details is open: the details' own dialogs wait for it.
     pub(super) fn stacked_modal_open(&self) -> bool {
-        self.modal_kinds() & !1 != 0
+        // Not the details (bit 0) nor their own confirm (the last bit): those are not stacked.
+        let own = 1 | 1 << (MODAL_KINDS - 1);
+        self.modal_kinds() & !own != 0
     }
 
     /// The id of the scheduled message being edited in place.
