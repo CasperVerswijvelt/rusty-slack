@@ -9,16 +9,16 @@
 use serde::Deserialize;
 use slack_auth::{
     Action, CLIENT_URL, EXIT_CANCELLED, EXIT_FAILED, EXIT_GAVE_UP, PageKind, SAFARI_USER_AGENT,
-    SigninFlow, classify_url,
+    SigninFlow, classify_url, follow_new_window,
 };
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, StartCause, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoop};
+use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::{Window, WindowBuilder};
-use wry::{WebView, WebViewBuilder};
+use wry::{NewWindowResponse, WebView, WebViewBuilder};
 
 const SIGNIN_URL: &str = "https://app.slack.com/signin";
 const POLL: Duration = Duration::from_secs(1);
@@ -83,7 +83,9 @@ struct Snapshot {
 }
 
 fn main() {
-    let event_loop = EventLoop::new();
+    // User event: a url a page asked to open in a new window, to load in this view.
+    let event_loop = EventLoopBuilder::<String>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
     let window = WindowBuilder::new()
         .with_title("Sign in to Slack")
         .with_inner_size(LogicalSize::new(480.0, 720.0))
@@ -97,7 +99,15 @@ fn main() {
         // WebView2 InPrivate, an ephemeral WebKitGTK context); `cookies()` reads the same store.
         .with_incognito(true)
         // Slack's handoff page opens `slack://` for the desktop app: stay in the view.
-        .with_navigation_handler(|url| classify_url(&url) != PageKind::DesktopHandoff);
+        .with_navigation_handler(|url| classify_url(&url) != PageKind::DesktopHandoff)
+        // The workspace picker opens the chosen workspace in a new window (`target=_blank`).
+        // There is one view, so a Slack page is loaded here; anything else is dropped.
+        .with_new_window_req_handler(move |url, _| {
+            if follow_new_window(&url) {
+                let _ = proxy.send_event(url);
+            }
+            NewWindowResponse::Deny
+        });
     let webview = build_webview(builder, &window)
         .unwrap_or_else(|e| fail(&format!("cannot open web view: {e}")));
 
@@ -109,6 +119,9 @@ fn main() {
         Event::NewEvents(StartCause::Init | StartCause::ResumeTimeReached { .. }) => {
             poll(&webview, &snapshot, &mut flow);
             *control_flow = ControlFlow::WaitUntil(Instant::now() + POLL);
+        }
+        Event::UserEvent(url) => {
+            let _ = webview.load_url(&url);
         }
         Event::WindowEvent {
             event: WindowEvent::CloseRequested,

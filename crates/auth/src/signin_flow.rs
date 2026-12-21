@@ -56,6 +56,30 @@ pub fn classify_url(url: &str) -> PageKind {
     PageKind::Other
 }
 
+/// Slack hosts that are never a workspace: the marketing site (sign-in footer
+/// links: legal, help, download) and service pages.
+const NOT_WORKSPACE_HOSTS: &[&str] = &[
+    "slack.com",
+    "www.slack.com",
+    "status.slack.com",
+    "api.slack.com",
+    "docs.slack.com",
+];
+
+/// Whether a page's request for a new window (`window.open`, a `target=_blank`
+/// link, as the workspace picker uses) is loaded in the sign-in view instead.
+/// Only an https workspace page (`<team>.slack.com`, `app.slack.com`): the
+/// helper has one view and no back button, so a footer link that replaced the
+/// sign-in page would strand it.
+pub fn follow_new_window(url: &str) -> bool {
+    Url::parse(url).is_ok_and(|url| {
+        is_slack_team_url(&url)
+            && url
+                .host_str()
+                .is_some_and(|h| !NOT_WORKSPACE_HOSTS.contains(&h))
+    })
+}
+
 /// The `xoxc-` token in Slack's boot data: `"api_token":"(xoxc-[^"]+)"`.
 pub fn extract_api_token(html: &str) -> Option<&str> {
     find_values(html, "api_token").find(|v| is_xoxc(v))
@@ -243,6 +267,22 @@ mod tests {
     const SSB: &str = "https://acme.slack.com/ssb/redirect";
     const FAKE_TOKEN: &str = "xoxc-1111-2222-3333-fake";
     const BOOT_HTML: &str = r#"<html><script>var boot_data = {"team_id":"T0FAKE01","api_token":"xoxc-1111-2222-3333-fake","other":"x"};</script></html>"#;
+
+    #[test]
+    fn new_window_followed_only_for_https_workspace_pages() {
+        assert!(follow_new_window("https://acme.slack.com/"));
+        assert!(follow_new_window("https://acme.enterprise.slack.com/"));
+        assert!(follow_new_window("https://app.slack.com/client/T0FAKE01"));
+        // Footer and service links: not a workspace.
+        assert!(!follow_new_window("https://slack.com/intl/en-gb/legal"));
+        assert!(!follow_new_window("https://www.slack.com/help"));
+        assert!(!follow_new_window("https://status.slack.com/"));
+        assert!(!follow_new_window("http://acme.slack.com/"));
+        assert!(!follow_new_window("slack://open"));
+        assert!(!follow_new_window("https://evilslack.com/"));
+        assert!(!follow_new_window("https://example.com/"));
+        assert!(!follow_new_window("not a url"));
+    }
 
     #[test]
     fn handoff_url_is_detected() {
