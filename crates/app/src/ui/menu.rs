@@ -6,15 +6,13 @@
 //! submenu, Left closes it, Esc closes the menu. A pointer hover moves the key highlight: one highlight.
 
 use super::{
-    Pane, State,
+    Pane, State, bounds,
     clickable::{DISABLED, clickable},
     icons,
     switcher::appear_now,
     theme::*,
 };
-use rune::{
-    Color, El, Icon, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, icon, row, spacer, text,
-};
+use rune::{Color, El, Icon, Key, KeyEvent, Mods, TextStyle, Tx, col, icon, row, spacer, text};
 use rune_kit::{FloatingPlacement, Placement};
 use std::sync::Arc;
 
@@ -369,21 +367,16 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         let hot = m.hot == Some(i) && !(m.sub_open && m.sub_hot.is_some());
         item_el(item, (i, None), hot, t)
     });
-    let mut surface = surface(&m.key, t);
+    let mut surface = bounds::surface(surface(&m.key, t));
     if let Some(w) = m.width {
         surface = surface.w(w);
     }
-    surface = match m.max_h {
-        Some(h) => surface.child(
-            col()
-                .key(format!("{}-list", m.key))
-                .w_full()
-                .max_h(h)
-                .scroll(ScrollSpec::default())
-                .children(items),
-        ),
-        None => surface.children(items),
-    };
+    // Always a scrolling list: a menu taller than the room left in the window scrolls.
+    let mut list = col().key(format!("{}-list", m.key)).w_full();
+    if let Some(h) = m.max_h {
+        list = list.max_h(h);
+    }
+    surface = surface.child(bounds::scrolling(list.children(items)));
     if let Some(parent) = m.hot.filter(|_| m.sub_open).map(|h| (h, &m.items[h])) {
         let sub = self::surface(&format!("{}-sub", m.key), t).children(
             parent

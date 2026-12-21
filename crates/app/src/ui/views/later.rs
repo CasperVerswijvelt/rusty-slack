@@ -5,6 +5,7 @@
 
 use super::side;
 use super::{State, not_ready};
+use crate::ui::empty;
 use crate::ui::{
     avatar,
     clickable::{clickable, hover_action},
@@ -69,23 +70,18 @@ fn item_key(i: &SavedItem) -> String {
 
 /// Nothing saved: Slack's heading and how to save.
 fn empty(t: &Theme) -> El {
-    col()
-        .key("side-empty")
-        .w_full()
-        .grow(1.0)
-        .center()
+    empty::block("side-empty")
         .gap(z(4.0))
-        .px(SIDE_ROW_PAD_X)
-        .child(
-            text("Nothing saved yet")
-                .font(TextStyle::new(VIEW_GROUP_FONT, 700.0))
-                .color(t.sidebar_text_unread),
-        )
-        .child(
-            text("Save a message with the bookmark on its toolbar.")
-                .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.sidebar_text),
-        )
+        .child(empty::line(
+            "Nothing saved yet",
+            TextStyle::new(VIEW_GROUP_FONT, 700.0),
+            t.sidebar_text_unread,
+        ))
+        .child(empty::line(
+            "Save a message with the bookmark on its toolbar.",
+            TextStyle::new(SECONDARY_FONT, 400.0),
+            t.sidebar_text,
+        ))
 }
 
 fn item(s: &State, i: &SavedItem, t: &Theme) -> El {

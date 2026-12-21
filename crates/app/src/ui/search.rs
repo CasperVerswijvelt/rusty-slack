@@ -11,6 +11,7 @@ use super::{
     switcher::{appear_now, fade_through},
     theme::*,
 };
+use crate::ui::empty;
 use rune::{
     El, GrowthSpec, Key, KeyEvent, Mods, ScrollSpec, Spring, TextEdit, TextStyle, Tx, col,
     edit_access_opt, el, icon, row, spacer, text, text_input,
@@ -394,11 +395,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
 }
 
 fn message_line(text_: &'static str, t: &Theme) -> El {
-    col().w_full().grow(1.0).center().child(
-        text(text_)
-            .font(TextStyle::new(BODY_FONT, 400.0))
-            .color(t.text_tertiary),
-    )
+    empty::message("search-empty", text_, t)
 }
 
 /// The pane's content and its id. The list's id names the workspace and the query, so another
@@ -410,16 +407,13 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
             SearchStatus::Done => ("empty".into(), message_line("No results", t)),
             SearchStatus::Error(msg) => (
                 "error".into(),
-                col()
-                    .w_full()
-                    .grow(1.0)
-                    .center()
+                empty::block("search-error")
                     .gap(SEARCH_HEADER_GAP)
-                    .child(
-                        text(msg.clone())
-                            .font(TextStyle::new(BODY_FONT, 400.0))
-                            .color(t.text_tertiary),
-                    )
+                    .child(empty::line(
+                        msg.as_str(),
+                        TextStyle::new(BODY_FONT, 400.0),
+                        t.text_tertiary,
+                    ))
                     .child(retry_button(t)),
             ),
         };

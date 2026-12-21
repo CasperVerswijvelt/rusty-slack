@@ -152,7 +152,7 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
             .chain(link_dialog::view(s, t))
             .chain(size.and_then(|size| viewer::view(s, t, size)))
             .chain(workspace_menu::popover(s, t))
-            .chain(nav_bar::popover(s, t, window_h))
+            .chain(nav_bar::popover(s, t))
             .chain(search::dropdown(s, t))
             .chain(new_message::dropdown(s, t))
             .chain(quick_switcher::modal(s, t))

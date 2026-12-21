@@ -4,14 +4,14 @@
 //! off macOS) step too.
 
 use super::{
-    State,
+    State, bounds,
     clickable::clickable,
     icons,
     quick_switcher::{GLYPH, item_glyph},
     switcher::appear_now,
     theme::*,
 };
-use rune::{El, Icon, PointerButton, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
+use rune::{El, Icon, PointerButton, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::{Command, JumpItem, RECENT_LIMIT, recent_items};
 
@@ -19,8 +19,6 @@ use slack_core::{Command, JumpItem, RECENT_LIMIT, recent_items};
 const RECENT_KEY: &str = "nav-recent";
 const RECENT_PAD: f32 = z(12.0);
 const RECENT_FONT: f32 = z(14.0);
-/// Space kept between the list and the window's bottom edge.
-const RECENT_WINDOW_GAP: f32 = z(40.0);
 
 impl State {
     /// Back or forward one place. Does nothing when there is none.
@@ -139,20 +137,14 @@ pub(super) fn buttons(s: &State, t: &Theme) -> El {
 }
 
 /// The "Recent" list under the clock, while open.
-pub(super) fn popover(s: &State, t: &Theme, window_h: f32) -> Option<El> {
+pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
     if !s.recent_open {
         return None;
     }
     let items = s.recent_list();
     let rows = items.into_iter().map(|i| recent_row(s, t, i));
-    let list = col()
-        .key("nav-recent-list")
-        .w_full()
-        .max_h((window_h - TITLE_BAR_H - RECENT_WINDOW_GAP).max(RECENT_ROW_H))
-        .scroll(ScrollSpec::default())
-        .children(rows);
-    let surface = col()
-        .key("nav-recent-menu")
+    let list = bounds::scrolling(col().key("nav-recent-list").w_full().children(rows));
+    let surface = bounds::surface(col().key("nav-recent-menu"))
         .role("menu")
         .label("Recent")
         .w(RECENT_W)

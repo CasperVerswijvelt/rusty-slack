@@ -12,6 +12,7 @@ use super::{
     switcher::{fade_through, fade_through_slot, instant},
     theme::*,
 };
+use crate::ui::empty;
 use rune::{
     Color, El, GrowthSpec, Mods, ScrollPos, ScrollSpec, Spring, TextStyle, Tx, col, el, icon, row,
     spacer, text,
@@ -226,22 +227,14 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
     if v.selected.is_none() {
         return (
             "empty",
-            col().w_full().grow(1.0).center().child(
-                text("Select a channel")
-                    .font(TextStyle::new(BODY_FONT, 400.0))
-                    .color(t.text_tertiary),
-            ),
+            empty::message("select-channel", "Select a channel", t),
         );
     }
     let own_reply = v.ephemerals.iter().any(|r| r.thread.is_none());
     if v.messages.is_empty() && v.status == Status::Ready && !own_reply {
         return (
             "no-messages",
-            col().w_full().grow(1.0).center().child(
-                text("No messages yet")
-                    .font(TextStyle::new(BODY_FONT, 400.0))
-                    .color(t.text_tertiary),
-            ),
+            empty::message("no-messages-text", "No messages yet", t),
         );
     }
     let t = *t;

@@ -41,12 +41,20 @@ fn open_custom(rt: &mut Runtime<State>) {
     assert!(has_key(rt, "schedule-modal"));
 }
 
+/// "Other date..." ends the long date menu, which scrolls when the window has no room for it.
+fn pick_other_date(rt: &mut Runtime<State>) {
+    let menu = info(rt, "schedule-date-menu").expect("the date menu").rect;
+    rt.wheel(menu[0] + menu[2] / 2.0, menu[1] + menu[3] / 2.0, -1000.0);
+    rt.frame(1.0 / 60.0);
+    rt.click("schedule-date-other");
+}
+
 /// Replaces the date field's text.
 fn type_date(rt: &mut Runtime<State>, date: &str) {
     if !has_key(rt, "schedule-date") {
         rt.click("schedule-date-select");
         settle(rt);
-        rt.click("schedule-date-other");
+        pick_other_date(rt);
         settle(rt);
     }
     rt.click("schedule-date");
@@ -108,7 +116,7 @@ fn date_field_selects_a_day_or_types() {
     assert!(!has_key(&rt, "schedule-date"));
     rt.click("schedule-date-select");
     settle(&mut rt);
-    rt.click("schedule-date-other");
+    pick_other_date(&mut rt);
     settle(&mut rt);
     assert!(has_key(&rt, "schedule-date"));
 }
