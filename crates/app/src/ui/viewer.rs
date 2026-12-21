@@ -21,11 +21,11 @@ use super::{
     theme::*,
 };
 use rune::{
-    Color, Drag, El, Icon, MagnifyEvent, Phase, SurfaceFit, TextStyle, Tx, WheelEvent, col, el,
-    icon, row, text,
+    Color, Drag, El, Icon, Image, MagnifyEvent, Phase, SurfaceFit, TextStyle, Tx, WheelEvent, col,
+    el, icon, row, text,
 };
 use rune_kit::Placement;
-use slack_core::{Command, ImageViewer, initial, pinch_factor, wheel_factor};
+use slack_core::{Command, ImageViewer, MediaKey, initial, pinch_factor, wheel_factor};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Sizes in logical px at 100%, as measured in `docs/reference/viewer.md`: no `z()`.
@@ -139,6 +139,22 @@ impl State {
         self.viewer.as_ref().map(|v| v.zoom.percent(avail(size)))
     }
 
+    /// The key of the image the open viewer draws from, if any is decoded (tests).
+    #[cfg(feature = "test-support")]
+    pub fn viewer_drawn_key(&self, size: (f32, f32)) -> Option<String> {
+        let v = self.viewer.as_ref()?;
+        picture(self, v, avail(size)).map(|(k, _)| k.0)
+    }
+
+    /// Gives the open viewer an original to swap in and a loaded size (tests).
+    #[cfg(feature = "test-support")]
+    pub fn viewer_set_original(&mut self, key: &str, loaded: (u32, u32)) {
+        if let Some(v) = self.viewer.as_mut() {
+            v.original = Some(MediaKey(key.into()));
+            v.loaded = loaded;
+        }
+    }
+
     /// The open viewer's turn in quarter turns clockwise (tests).
     #[cfg(feature = "test-support")]
     pub fn viewer_turns(&self) -> Option<i32> {
@@ -214,13 +230,7 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
                 _ => {}
             },
         );
-    // The inline preview stands in while the full image loads.
-    // Zoomed past what is loaded, the original loads and replaces it once decoded.
-    let shown = v
-        .wants_original(room)
-        .and_then(|k| s.image(k))
-        .or_else(|| s.image(&v.key))
-        .or_else(|| v.placeholder.as_ref().and_then(|k| s.image(k)));
+    let shown = picture(s, v, room).map(|(_, img)| img);
     image = match shown {
         Some(img) => image.pixels_fit(img.pixels(), SurfaceFit::Fill),
         None => image.fill(t.pane_bg_raised),
@@ -306,6 +316,27 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
     Some(viewer_layer(
         layer.modal_tx(true, |s: &mut State, tx: &mut Tx| s.close_viewer(tx)),
     ))
+}
+
+/// What the image draws from, with its key. The original, once it is decoded, stays the picture
+/// however far the zoom drops: the thumbnail and the inline preview may be evicted by then (an
+/// original is large), and a flat box would flash. It loads only while the zoom wants it. Else
+/// the full image, else the inline preview that stands in while it loads.
+fn picture(s: &State, v: &ImageViewer, room: (f32, f32)) -> Option<(MediaKey, Image)> {
+    let original = v.original.as_ref().and_then(|k| {
+        let img = if v.wants_original(room).is_some() {
+            s.image(k)
+        } else {
+            s.image_if_loaded(k)
+        };
+        img.map(|img| (k.clone(), img))
+    });
+    original
+        .or_else(|| s.image(&v.key).map(|img| (v.key.clone(), img)))
+        .or_else(|| {
+            let k = v.placeholder.as_ref()?;
+            s.image(k).map(|img| (k.clone(), img))
+        })
 }
 
 /// A black gradient at the top or bottom edge, so the header and the controls stay readable over
