@@ -4,6 +4,7 @@
 //! with the inline edit box. What the rows hold is `slack-core` view data.
 
 use super::{State, error_line, loading};
+use crate::ui::empty;
 use crate::ui::{
     avatar,
     clickable::hover_action,
@@ -69,11 +70,11 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
 
 /// Nothing scheduled: one centred line.
 fn empty(t: &Theme) -> El {
-    col().key("view-empty").w_full().grow(1.0).center().child(
-        text("No scheduled messages")
-            .font(TextStyle::new(BODY_FONT, 400.0))
-            .color(t.text_secondary),
-    )
+    empty::block("view-empty").child(empty::line(
+        "No scheduled messages",
+        TextStyle::new(BODY_FONT, 400.0),
+        t.text_secondary,
+    ))
 }
 
 fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El {

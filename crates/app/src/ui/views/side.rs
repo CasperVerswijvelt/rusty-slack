@@ -4,6 +4,7 @@
 //! (docs/motion.md); loading to content fades through.
 
 use super::{State, activity, dms, later, retry_button};
+use crate::ui::empty;
 use crate::ui::{clickable::clickable, switcher, theme::*};
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, spacer, text};
 use slack_core::{ViewKind, ViewStatus};
@@ -185,40 +186,28 @@ pub(super) fn scroll(key: &'static str) -> El {
 /// A list without rows: loading bars, one line of copy, or the error with Try again.
 pub(super) fn not_listed(
     state: Option<&ViewStatus>,
-    empty: &str,
+    empty_line: &str,
     kind: ViewKind,
     t: &Theme,
 ) -> (&'static str, El) {
     match state {
         Some(ViewStatus::Error(msg)) => (
             "error",
-            col()
-                .key("side-error")
-                .w_full()
-                .grow(1.0)
-                .center()
+            empty::block("side-error")
                 .gap(SEARCH_HEADER_GAP)
-                .px(SIDE_ROW_PAD_X)
                 .child(copy(msg, t))
                 .child(retry_button("side-retry".into(), kind, t)),
         ),
         Some(_) => ("loading", loading(t)),
         None => (
             "empty",
-            col()
-                .key("side-empty")
-                .w_full()
-                .grow(1.0)
-                .center()
-                .child(copy(empty, t)),
+            empty::block("side-empty").child(copy(empty_line, t)),
         ),
     }
 }
 
 fn copy(line: &str, t: &Theme) -> El {
-    text(line.to_string())
-        .font(TextStyle::new(SIDEBAR_FONT, 400.0))
-        .color(t.sidebar_text)
+    empty::line(line, TextStyle::new(SIDEBAR_FONT, 400.0), t.sidebar_text)
 }
 
 /// Row-shaped placeholders while the first page loads.

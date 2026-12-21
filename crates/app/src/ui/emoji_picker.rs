@@ -6,11 +6,12 @@
 
 use super::richtext_edit::emoji_pill;
 use super::{
-    Pane, State, clickable::clickable, icons, pane_info, reactions, switcher::appear_now, theme::*,
+    Pane, State, bounds, clickable::clickable, icons, pane_info, reactions, switcher::appear_now,
+    theme::*,
 };
 use rune::{
-    El, GrowthSpec, ScrollPos, ScrollSpec, Spring, SurfaceFit, TextEdit, TextStyle, Tx, col,
-    edit_access_opt, el, icon, row, text, text_input,
+    El, GrowthSpec, ScrollPos, Spring, SurfaceFit, TextEdit, TextStyle, Tx, col, edit_access_opt,
+    el, icon, row, text, text_input,
 };
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::{EmojiGroup, EmojiRef, emoji_groups, search_emoji};
@@ -295,8 +296,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
             )
     };
     let footer = footer(s, p, &t);
-    let surface = col()
-        .key("emoji-picker")
+    let surface = bounds::surface(col().key("emoji-picker"))
         .role("dialog")
         .label("Emoji picker")
         .w(PICKER_W)
@@ -328,13 +328,7 @@ const GRID_KEY: &str = "emoji-grid";
 
 /// The scrolling grid frame.
 fn scroller() -> El {
-    col()
-        .key(GRID_KEY)
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .pl(PICKER_GRID_PAD_L)
-        .scroll(ScrollSpec::default())
+    bounds::scrolling(col().key(GRID_KEY).w_full().grow(1.0).pl(PICKER_GRID_PAD_L))
 }
 
 fn section_key(i: usize) -> String {

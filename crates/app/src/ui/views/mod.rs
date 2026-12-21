@@ -17,7 +17,7 @@ pub(super) use scheduled::ScheduledEdit;
 pub(super) use side::column as side_column;
 
 use super::{
-    Pane, State, avatar, clickable::clickable, icons, messages, modal, pane_info, switcher,
+    Pane, State, avatar, clickable::clickable, empty, icons, messages, modal, pane_info, switcher,
     theme::*, toast,
 };
 use rune::{El, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text};
@@ -249,46 +249,34 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<(El, &'static str)> {
 
 /// A heading in 15 px bold and a 13 px secondary line under it, centred in the pane.
 fn empty_state(key: &'static str, heading: &str, line: &str, t: &Theme) -> El {
-    col()
-        .key(key)
-        .w_full()
-        .grow(1.0)
-        .center()
+    empty::block(key)
         .gap(z(4.0))
-        .child(
-            text(heading.to_string())
-                .font(TextStyle::new(VIEW_GROUP_FONT, 700.0))
-                .color(t.text_strong),
-        )
-        .child(
-            text(line.to_string())
-                .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.text_secondary),
-        )
+        .child(empty::line(
+            heading,
+            TextStyle::new(VIEW_GROUP_FONT, 700.0),
+            t.text_strong,
+        ))
+        .child(empty::line(
+            line,
+            TextStyle::new(SECONDARY_FONT, 400.0),
+            t.text_secondary,
+        ))
 }
 
 /// One line of copy centred in the pane.
 fn message_line(key: &'static str, line: &str, t: &Theme) -> El {
-    col().key(key).w_full().grow(1.0).center().child(
-        text(line.to_string())
-            .font(TextStyle::new(BODY_FONT, 400.0))
-            .color(t.text_tertiary),
-    )
+    empty::message(key, line, t)
 }
 
 /// An error in one line and a Retry button that opens the view again.
 fn error_line(key: &'static str, msg: &str, kind: ViewKind, t: &Theme) -> El {
-    col()
-        .key(key)
-        .w_full()
-        .grow(1.0)
-        .center()
+    empty::block(key)
         .gap(SEARCH_HEADER_GAP)
-        .child(
-            text(msg.to_string())
-                .font(TextStyle::new(BODY_FONT, 400.0))
-                .color(t.text_tertiary),
-        )
+        .child(empty::line(
+            msg,
+            TextStyle::new(BODY_FONT, 400.0),
+            t.text_tertiary,
+        ))
         .child(retry_button("view-retry".into(), kind, t))
 }
 

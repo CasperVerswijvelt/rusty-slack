@@ -4,7 +4,9 @@
 //! hands core the people and the text (`OpenDmAndSend`): it opens the DM or group DM, then
 //! sends. The pane closes on send, on Esc, and when anything else opens.
 
-use super::{State, avatar, clickable::clickable, composer, icons, switcher::appear_now, theme::*};
+use super::{
+    State, avatar, clickable::clickable, composer, empty, icons, switcher::appear_now, theme::*,
+};
 use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, text,
     text_input,
@@ -317,24 +319,19 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             ),
     );
     let hint = (n.chips.is_empty() && n.to.text.is_empty()).then(|| {
-        col()
-            .key("new-message-hint")
-            .w_full()
+        empty::top("new-message-hint")
             .pt(z(56.0))
             .gap(z(6.0))
-            .items_center()
-            .child(
-                text(HINT_TITLE)
-                    .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))
-                    .color(t.text_strong),
-            )
-            .child(
-                text(HINT)
-                    .w(z(420.0))
-                    .font(TextStyle::new(BODY_FONT, 400.0))
-                    .color(t.text_secondary)
-                    .wrap(),
-            )
+            .child(empty::line(
+                HINT_TITLE,
+                TextStyle::new(CHANNEL_TITLE_FONT, 700.0),
+                t.text_strong,
+            ))
+            .child(empty::line(
+                HINT,
+                TextStyle::new(BODY_FONT, 400.0),
+                t.text_secondary,
+            ))
     });
     Some(
         col()

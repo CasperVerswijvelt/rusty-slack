@@ -2,7 +2,7 @@
 //! ranks is `slack_core::jump_results`; this draws the rows and moves the selection. It shows at
 //! once and fades out over `Motion::SHORT`, like every popover.
 
-use super::{Pane, State, avatar, clickable::clickable, icons, modal, theme::*};
+use super::{Pane, State, avatar, bounds, clickable::clickable, icons, modal, theme::*};
 use rune::{
     Color, El, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon,
     rich, row, text, text_input,
@@ -162,8 +162,7 @@ pub(super) fn modal(s: &State, t: &Theme) -> Option<El> {
                 .map(|(i, r)| result_row(s, t, r, i == selected)),
         )
     };
-    let surface = col()
-        .key("quick-switcher")
+    let surface = bounds::surface(col().key("quick-switcher"))
         .role("dialog")
         .label("Jump to")
         .w(W)
@@ -173,7 +172,9 @@ pub(super) fn modal(s: &State, t: &Theme) -> Option<El> {
         .shadow(18.0, 48.0, t.modal_shadow)
         .child(header)
         .child(el().w_full().h(1.0).fill(t.divider))
-        .child(col().w_full().px(PAD / 2.0).py(PAD / 2.0).child(list));
+        .child(bounds::scrolling(
+            col().w_full().px(PAD / 2.0).py(PAD / 2.0).child(list),
+        ));
     Some(modal::layer(
         "quick-switcher-scrim",
         Some(TOP),

@@ -3,9 +3,10 @@
 //! once and fades out over `Motion::SHORT`. Esc or a press outside closes it.
 
 use super::{
-    Pane, State, attachments, avatar, clickable::clickable, icons, switcher::appear_now, theme::*,
+    Pane, State, attachments, avatar, bounds, clickable::clickable, icons, switcher::appear_now,
+    theme::*,
 };
-use rune::{El, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
+use rune::{El, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::{Command, MessageRow, PinsStatus, initial};
 
@@ -110,20 +111,13 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         );
         (col().w_full().child(note), 1)
     };
-    let list = col()
-        .key("pins-list")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .scroll(ScrollSpec::default())
-        .child(content);
+    let list = bounds::scrolling(col().key("pins-list").w_full().grow(1.0).child(content));
     let title = row().w_full().h(TITLE_H).px(PAD_X).center_y().child(
         text("Pinned")
             .font(TextStyle::new(TITLE_FONT, 900.0))
             .color(t.text_strong),
     );
-    let surface = col()
-        .key("pins-popover")
+    let surface = bounds::surface(col().key("pins-popover"))
         .role("dialog")
         .label("Pinned")
         .w(WIDTH)
