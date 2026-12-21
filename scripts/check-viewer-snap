@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Usage: scripts/check-viewer-snap <fit.png> [zoomed.png...]
+
+Measures the image viewer in `scripts/run --demo --snap` captures (scale 2, so 1 pt = 2 px) and
+compares it with `docs/reference/viewer.md` (logical px at 100%, no zoom). The shot is
+`RUSTY_SLACK_DEMO_OPEN=CDEMODSN scripts/run --demo --theme dark --script <open.json> --snap <out>`
+with a script that taps `preview-FDEMO297I` and moves the pointer over `viewer-image` (the
+chrome shows while the pointer is in the viewer). Lengths are from the panel's outer edge.
+Also checks that the panel starts at the title bar's bottom edge (40 pt) and that no viewer
+control draws above it. Exits non-zero on a miss. Standard library only; reuses the PNG reader
+of `scripts/check-snap`.
+"""
+import importlib.machinery
+import importlib.util
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+loader = importlib.machinery.SourceFileLoader("check_snap", str(ROOT / "scripts/check-snap"))
+spec = importlib.util.spec_from_loader("check_snap", loader)
+cs = importlib.util.module_from_spec(spec)
+loader.exec_module(cs)
+
+TITLE_BAR = 40.0
+INSET = 27.0
+FILL = (7, 9, 14)
+BORDER = (39, 41, 44)
+TOL = 1.0
+
+
+def lum(p):
+    return sum(p) / 3
+
+
+def edges(s):
+    """The panel's outer box (left, top, right, bottom) in pt: where the panel fill starts."""
+    w, h = s.w / s.scale, s.h / s.scale
+    step = 1 / s.scale
+
+    def first(points):
+        for v, p in points:
+            if cs.near(p, BORDER, 9):
+                return v
+        return None
+
+    xs = [i * step for i in range(int(w * s.scale))]
+    ys = [i * step for i in range(int(h * s.scale))]
+    row, col = h * 0.5, w * 0.5
+    # The 1 pt border is the panel's outer edge.
+    left = first((x, s.px(x, row)) for x in xs)
+    right = first((x, s.px(x, row)) for x in reversed(xs))
+    top = first((y, s.px(col, y)) for y in ys)
+    bottom = first((y, s.px(col, y)) for y in reversed(ys))
+    return left, top, right + step, bottom + step
+
+
+def bbox(s, box, pred):
+    xs, ys = [], []
+    step = 1 / s.scale
+    x0, y0, x1, y1 = box
+    y = y0
+    while y < y1:
+        x = x0
+        while x < x1:
+            if pred(s.px(x, y)):
+                xs.append(x)
+                ys.append(y)
+            x += step
+        y += step
+    return (min(xs), min(ys), max(xs) + step, max(ys) + step) if xs else None
+
+
+def main(path, full=True):
+    s = cs.Snap(path, 2)
+    out = []
+
+    def check(name, got, want, tol=TOL):
+        ok = got is not None and abs(got - want) <= tol
+        out.append(ok)
+        print(("ok   " if ok else "FAIL ") + f"{name}: {got} (doc {want})")
+
+    w, h = s.w / 2, s.h / 2
+    # A zoomed image covers the panel's border, so only the fit shot gives the edges.
+    left, top, right, bottom = edges(s) if full else (INSET, TITLE_BAR, w - INSET, h - INSET)
+    check("panel left inset", left, INSET)
+    check("panel right inset", w - right, INSET)
+    check("panel bottom inset", h - bottom, INSET)
+    check("panel top (title bar bottom)", top, TITLE_BAR)
+    # Nothing of the chrome above the title bar's bottom edge: the strip over the panel's top
+    # edge is the dimmed window, so no pixel there is as bright as the header's text.
+    strip = bbox(s, (left, 0, right, TITLE_BAR - 1), lambda p: lum(p) > 200)
+    out.append(strip is None)
+    print(("ok   " if strip is None else "FAIL ") + f"no bright viewer ink above the title bar: {strip}")
+    if full:
+        # Header avatar: x 13, y 13.5, 36 x 36 (coloured, brighter than the panel fill).
+        av = bbox(s, (left + 4, top + 4, left + 52, top + 60), lambda p: lum(p) > 50)
+        if av:
+            check("avatar left", av[0] - left, 13.0)
+            check("avatar top", av[1] - top, 13.5)
+            check("avatar width", av[2] - av[0], 36.0)
+        else:
+            out.append(False)
+            print("FAIL avatar not found")
+        # Rotate box: x 13 to 48, 31.5 tall, 11 above the panel's bottom (its 1 pt border).
+        box = bbox(s, (left + 4, bottom - 48, left + 52, bottom - 4), lambda p: lum(p) > 40)
+        if box:
+            check("rotate box left", box[0] - left, 13.0)
+            check("rotate box width", box[2] - box[0], 35.0)
+            check("rotate box height", box[3] - box[1], 31.5)
+            check("rotate box bottom", bottom - box[3], 11.0)
+        else:
+            out.append(False)
+            print("FAIL rotate box not found")
+    # Slider knob: blue (28, 153, 206), 12.5 across.
+    knob = bbox(s, (left + 50, bottom - 50, left + 200, bottom - 5), lambda p: cs.near(p, (28, 153, 206), 12))
+    if knob:
+        check("knob size", knob[2] - knob[0], 12.5, 1.5)
+    else:
+        out.append(False)
+        print("FAIL knob not found")
+    return all(out)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    ok = all([main(p, i == 0) for i, p in enumerate(sys.argv[1:])])
+    sys.exit(0 if ok else 1)

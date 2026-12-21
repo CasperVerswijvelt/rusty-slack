@@ -1,0 +1,64 @@
+# Image viewer (official Slack, dark)
+
+Measured from Casper's shots `viewer/6.png` (the viewer open, controls showing) and
+`viewer/7.png` (its `...` menu). Both are 2x: 1470 x 1722 px for a window of 735 x 861 logical px.
+The numbers below are logical px (px / 2) at 100% zoom and are used as they are, with no `z()`.
+Scripted: pixel scans of rows and columns of the shots. x is from the panel's left edge, y from
+its top edge, unless the row says otherwise. `scripts/check-viewer-snap` checks a demo snap
+against them.
+
+## Panel
+
+The viewer is a rounded panel inset from the window, over a dimmed backdrop that covers the
+window. The panel starts below the title bar: nothing of the viewer (header, close, controls)
+draws above the title bar's bottom edge, on any platform.
+
+| Part | Value |
+|---|---|
+| Panel, left, right and bottom inset from the window | 27 (outer edge including the border) |
+| Panel top | the title bar's bottom edge (`TITLE_BAR_H`). 40 here, as in the shot |
+| Border | 1, (39, 41, 44) |
+| Fill | (7, 9, 14) |
+| Radius | about 12 |
+| Image room | the panel less 24 at each side and 56 above and below. The image fits it and is never scaled past its natural size |
+
+## Header, top left
+
+| Part | Value |
+|---|---|
+| Avatar | x 13, y 13.5, 36 x 36, radius about 6 |
+| Name | x 57 from the panel (8 after the avatar), 14 px, bold, white |
+| Subtitle | "5 hours ago - filename" (an en dash in the app), 12 px regular, white like the name (measured: the ink reaches 251 in the shot) |
+| Close glyph | 13.5 wide, ink right edge 20.5 and top 20 from the panel's top right |
+
+## Controls, bottom left
+
+Boxes are 31.5 tall, 1 border (47, 48, 48), radius 6, bottom 11 from the panel's bottom, 8 apart.
+
+| Part | Value |
+|---|---|
+| Rotate box | x 13 to 48 (35 wide), glyph 14 |
+| Zoom box | x 56 to 182 (126 wide) |
+| Minus, plus | 14 wide glyphs, x 68 and x 157 |
+| Slider track | 54 wide, 1 tall, (53, 54, 58) |
+| Slider knob | 12.5, blue (28, 153, 206), on the track at the zoom's place (log scale, fit to 400%) |
+
+## Actions, bottom right
+
+Download, then `...`, 32 pitch, the `...` ink ending 23 from the panel's right edge. Official
+Slack has "+ ALT", a side panel toggle and "open in new window" between them. None is built, so
+the download button sits next to `...`.
+
+## Menu (`7.png`)
+
+| Part | Value |
+|---|---|
+| Width | 221 |
+| Background | (33, 36, 40), separator (60, 63, 67) |
+| Items built | View thread (only for a message in a thread), Open (disabled until downloaded), Copy link to file |
+
+## Behaviour (not pixels)
+
+Click on the image toggles fit and 100% at the click point. Scroll and pinch zoom around the
+pointer, a drag pans, the zoom clamps at 400%. The header and both control groups fade out when
+the pointer is not over the viewer. Math in `slack_core::viewer`.

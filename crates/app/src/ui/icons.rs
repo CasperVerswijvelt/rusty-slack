@@ -152,6 +152,12 @@ line_icon!(
     r#"<path d="M4 12h15M13 6l6 6-6 6"/>"#
 );
 line_icon!(PLUS, "rs-plus", r#"<path d="M12 5v14M5 12h14"/>"#);
+line_icon!(MINUS, "rs-minus", r#"<path d="M5 12h14"/>"#);
+line_icon!(
+    ROTATE,
+    "rs-rotate",
+    r#"<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/>"#
+);
 line_icon!(
     EMOJI,
     "rs-emoji",

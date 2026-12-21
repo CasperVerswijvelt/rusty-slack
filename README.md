@@ -25,7 +25,7 @@ Demo data, no real account.
 - **Navigation:** a rail with Home, DMs, Activity (live badge) and Later, Unreads and Threads views, Starred, custom and Apps sidebar sections, a Create new menu on the rail, your own avatar with presence, Cmd+K quick switcher, back and forward buttons (Cmd+[ and Cmd+], or the mouse buttons) with a Recent list, search with modifiers that jumps to a result in context
 - **Read state:** unread and mention badges, the "New" divider, mark read and unread, mark all read, shortcuts for each, steady across refreshes and reconnects
 - **Media:** images, files, avatars and animated custom emoji
-- **Image viewer:** click an inline image to see it full window with the sender and file name; a download button on hover and in the viewer, Esc closes
+- **Image viewer:** click an inline image and it flies into a viewer panel; click, scroll, pinch or the slider zooms, drag pans, rotate, download and a menu (view thread, open, copy link); Esc closes and it flies back
 - **Downloads:** save a file from its card, then Open it with the default app or show it in Finder; the downloaded state survives a restart
 - **Awareness:** presence dots, typing indicators, system notifications
 - **Workspaces:** sign in with your browser session, several workspaces at once

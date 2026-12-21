@@ -195,6 +195,7 @@ impl DemoSource {
                     thumbs,
                     original_w: dims.map(|d| d.0),
                     original_h: dims.map(|d| d.1),
+                    permalink: None,
                 })
             })
             .collect()

@@ -39,6 +39,9 @@ pub(super) fn attach_files(top: &mut [MessageRecord]) {
                 }],
                 original_w: Some(w),
                 original_h: Some(h),
+                permalink: Some(format!(
+                    "https://demo.slack.com/files/UDEMO1/FDEMO{i}I/{kind}-{i}.png"
+                )),
             });
         }
         if i % 10 == 0 {

@@ -56,6 +56,7 @@ pub(crate) fn api_file(f: FileRecord) -> slack_api::File {
         url_private_download: f.url_private_download,
         original_w: f.original_w,
         original_h: f.original_h,
+        permalink: f.permalink,
     }
 }
 

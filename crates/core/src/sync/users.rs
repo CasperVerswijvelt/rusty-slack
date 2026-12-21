@@ -144,6 +144,7 @@ pub(crate) fn file_record(f: slack_api::File) -> FileRecord {
         thumbs,
         original_w: f.original_w,
         original_h: f.original_h,
+        permalink: f.permalink,
     }
 }
 

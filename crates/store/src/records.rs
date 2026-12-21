@@ -123,6 +123,9 @@ pub struct FileRecord {
     pub original_w: Option<u32>,
     #[serde(default)]
     pub original_h: Option<u32>,
+    /// The file's page in the workspace (Copy link to file).
+    #[serde(default)]
+    pub permalink: Option<String>,
 }
 
 /// A file thumbnail: Slack's `thumb_<size>`, which fits a `size` px square.

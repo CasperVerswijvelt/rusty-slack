@@ -1,4 +1,5 @@
-//! The full-window image viewer: which file is open, and the size the image is drawn at.
+//! The full-window image viewer: which file is open, the size the image is drawn at, and its zoom
+//! and pan. The UI only draws the numbers this module gives.
 
 use crate::view::INLINE;
 use crate::{FileRow, MediaKey};
@@ -9,12 +10,18 @@ const MAX_ORIGINAL_BYTES: u64 = 8 * 1024 * 1024;
 /// The most pixels such an original may have (width x height).
 const MAX_ORIGINAL_PIXELS: u64 = 24_000_000;
 
-/// The full-size image of a file: what to load and its natural size in px.
+/// The full-size image of a file: what to load and its size in px.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FullImage {
     pub key: MediaKey,
     pub w: u32,
     pub h: u32,
+    /// The original's size, which the zoom percentages measure: that of `w` x `h` when Slack
+    /// gave no other.
+    pub natural: (u32, u32),
+    /// The original, when `key` is a smaller image and the original is small enough to decode
+    /// ([`small_original`]): the viewer swaps it in when zoomed past `w` x `h`.
+    pub original: Option<MediaKey>,
 }
 
 /// The original of an inline mimetype, with its size in px, while it is small: a known size under
@@ -41,10 +48,20 @@ pub(crate) fn full(f: &FileRecord) -> Option<FullImage> {
         .max_by_key(|(size, ..)| *size)
         .map(|(_, url, dims)| (url, dims))
         .or_else(|| small_original(f))?;
+    let natural = f
+        .original_w
+        .zip(f.original_h)
+        .filter(|(w, h)| *w > 0 && *h > 0)
+        .unwrap_or((w, h));
+    let original = small_original(f)
+        .map(|(u, _)| MediaKey(u))
+        .filter(|k| k.0 != url);
     (w > 0 && h > 0).then_some(FullImage {
         key: MediaKey(url),
         w,
         h,
+        natural,
+        original,
     })
 }
 
@@ -59,11 +76,22 @@ pub struct ImageViewer {
     pub name: String,
     /// The full-size image, through the one media cache.
     pub key: MediaKey,
-    /// Its natural size in px.
-    pub w: u32,
-    pub h: u32,
+    /// The size in px of `key`'s image.
+    pub loaded: (u32, u32),
+    /// The original to swap in when zoomed past `loaded`: see [`FullImage::original`].
+    pub original: Option<MediaKey>,
     /// The inline preview, drawn while the full image loads.
     pub placeholder: Option<MediaKey>,
+    /// How far it is zoomed in and where.
+    pub zoom: Zoom,
+    /// The sender's profile image.
+    pub avatar: Option<MediaKey>,
+    /// The thread the message is in (its root ts), for View thread.
+    pub thread_ts: Option<String>,
+    /// The file's page, for Copy link to file.
+    pub permalink: Option<String>,
+    /// The message's date, for a subtitle past [`ago_label`]'s reach.
+    pub date: String,
 }
 
 impl ImageViewer {
@@ -77,6 +105,12 @@ impl ImageViewer {
         f: &FileRow,
     ) -> Option<Self> {
         let full = f.full.as_ref().filter(|_| sent)?;
+        // Only the loaded image to show: no zooming it past its own size (100% of it).
+        let max = if full.original.is_some() || full.w >= full.natural.0 {
+            MAX_SCALE
+        } else {
+            (full.w as f32 / full.natural.0 as f32).min(MAX_SCALE)
+        };
         Some(ImageViewer {
             channel: channel?.to_string(),
             ts: ts.to_string(),
@@ -84,21 +118,296 @@ impl ImageViewer {
             sender: sender.to_string(),
             name: f.name.clone(),
             key: full.key.clone(),
-            w: full.w,
-            h: full.h,
+            loaded: (full.w, full.h),
+            original: full.original.clone(),
             placeholder: f.preview.as_ref().map(|p| p.key.clone()),
+            zoom: Zoom::new(full.natural, max),
+            avatar: None,
+            thread_ts: None,
+            permalink: f.permalink.clone(),
+            date: String::new(),
         })
     }
 
-    /// The size the image is drawn at inside `avail`: see [`fit_image`].
-    pub fn fitted(&self, avail: (f32, f32)) -> (f32, f32) {
-        fit_image((self.w, self.h), avail)
+    /// Adds what the message gives: the sender's picture, its thread and its date.
+    pub fn from_message(mut self, m: &crate::MessageRow) -> Self {
+        self.avatar = m.avatar.clone();
+        self.thread_ts = m.thread_ts.clone();
+        self.date = m.date_label.clone();
+        self
     }
+
+    /// The original to load and swap in, once the zoom draws the image past the size of what is
+    /// loaded. `None` before that, and when there is no original small enough to decode.
+    pub fn wants_original(&self, avail: (f32, f32)) -> Option<&MediaKey> {
+        let original = self.original.as_ref()?;
+        (self.zoom.size(avail).0 > self.loaded.0 as f32 + 0.5).then_some(original)
+    }
+
+    /// "5 hours ago - cat.png": how long ago it was sent (its date past a month) and the name.
+    pub fn subtitle(&self, now: i64) -> String {
+        let when = ago_label(&self.ts, now).unwrap_or_else(|| self.date.clone());
+        format!("{when} \u{2013} {}", self.name)
+    }
+}
+
+/// The most the viewer zooms in: 400% of the original.
+pub const MAX_SCALE: f32 = 4.0;
+/// A press that travels no further than this (px) is a click, not a pan.
+pub const CLICK_SLOP: f32 = 4.0;
+/// One press of a zoom button.
+const STEP: f32 = 1.25;
+/// Closer to fit than this is fit.
+const EPS: f32 = 1e-3;
+
+/// The zoom and pan of the viewer. Zoom is the scale of the original's size (as in Slack's
+/// percentages), between the fit and the most the loaded image allows; pan is where the image's
+/// centre sits from the centre of the stage, and is always held inside what keeps the image over
+/// the stage.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Zoom {
+    /// The original's size in px: what 100% is.
+    natural: (u32, u32),
+    /// The most it zooms in: [`MAX_SCALE`], less when only a smaller image can be shown.
+    max: f32,
+    /// `None` is fit, so a resized window keeps fitting.
+    scale: Option<f32>,
+    pan: (f32, f32),
+    /// The pan when the current drag began.
+    grab: (f32, f32),
+    /// The furthest the pointer has been from where the drag began, in px.
+    reach: f32,
+    /// Quarter turns clockwise, counted past a full turn so a turn animates the short way.
+    turns: i32,
+}
+
+impl Zoom {
+    /// At fit, for an original of `natural` px that can be shown up to `max` times its size.
+    pub fn new(natural: (u32, u32), max: f32) -> Self {
+        Zoom {
+            natural,
+            max,
+            scale: None,
+            pan: (0.0, 0.0),
+            grab: (0.0, 0.0),
+            reach: 0.0,
+            turns: 0,
+        }
+    }
+
+    /// The natural size as it shows: the sides swap on a quarter turn.
+    fn shown(&self) -> (u32, u32) {
+        if self.turns.rem_euclid(2) == 1 {
+            (self.natural.1, self.natural.0)
+        } else {
+            self.natural
+        }
+    }
+
+    fn fit(&self, avail: (f32, f32)) -> f32 {
+        let (w, _) = fit_image(self.shown(), avail);
+        match self.shown().0 {
+            0 => 0.0,
+            n => w / n as f32,
+        }
+    }
+
+    /// The most it zooms in: never below fit.
+    fn limit(&self, avail: (f32, f32)) -> f32 {
+        self.max.max(self.fit(avail))
+    }
+
+    fn clamp_pan(&self, pan: (f32, f32), scale: f32, avail: (f32, f32)) -> (f32, f32) {
+        let (w, h) = self.shown();
+        let over = |n: u32, a: f32| ((n as f32 * scale - a) / 2.0).max(0.0);
+        let (lx, ly) = (over(w, avail.0), over(h, avail.1));
+        (pan.0.clamp(-lx, lx), pan.1.clamp(-ly, ly))
+    }
+
+    /// The scale now, from fit to the limit.
+    pub fn scale(&self, avail: (f32, f32)) -> f32 {
+        let fit = self.fit(avail);
+        self.scale.unwrap_or(fit).clamp(fit, self.limit(avail))
+    }
+
+    /// The zoom as a percentage of the original.
+    pub fn percent(&self, avail: (f32, f32)) -> u32 {
+        (self.scale(avail) * 100.0).round() as u32
+    }
+
+    pub fn is_fit(&self, avail: (f32, f32)) -> bool {
+        self.scale(avail) <= self.fit(avail) + EPS
+    }
+
+    /// Back to fit, centred; the turn stays.
+    pub fn reset(&mut self) {
+        self.scale = None;
+        self.pan = (0.0, 0.0);
+    }
+
+    /// Turn a quarter clockwise. The pan turns with the image; fit stays fit.
+    pub fn rotate(&mut self, avail: (f32, f32)) {
+        let was_fit = self.is_fit(avail);
+        let pan = self.offset(avail);
+        self.turns += 1;
+        if was_fit {
+            self.reset();
+        } else {
+            self.pan = self.clamp_pan((-pan.1, pan.0), self.scale(avail), avail);
+        }
+    }
+
+    /// The turn in radians, clockwise.
+    pub fn radians(&self) -> f32 {
+        self.turns as f32 * std::f32::consts::FRAC_PI_2
+    }
+
+    /// Where the point `local` (px from the top-left of the unturned drawn image) is from the
+    /// image's centre on screen, turned with the image.
+    fn turned(&self, local: (f32, f32), avail: (f32, f32)) -> (f32, f32) {
+        let (w, h) = self.size(avail);
+        let (x, y) = (local.0 - w / 2.0, local.1 - h / 2.0);
+        match self.turns.rem_euclid(4) {
+            0 => (x, y),
+            1 => (-y, x),
+            2 => (-x, -y),
+            _ => (y, -x),
+        }
+    }
+
+    /// Where the zoom sits between fit (0) and the limit (1), evenly in how much it magnifies:
+    /// the slider's knob.
+    pub fn fraction(&self, avail: (f32, f32)) -> f32 {
+        let fit = self.fit(avail);
+        let span = (self.limit(avail) / fit).ln();
+        if fit <= 0.0 || span <= 0.0 {
+            return 0.0;
+        }
+        ((self.scale(avail) / fit).ln() / span).clamp(0.0, 1.0)
+    }
+
+    /// Zoom to the slider position `t` (0 to 1) around the centre.
+    pub fn zoom_to_fraction(&mut self, t: f32, avail: (f32, f32)) {
+        let fit = self.fit(avail);
+        if fit <= 0.0 {
+            return;
+        }
+        let target = fit * (self.limit(avail) / fit).powf(t.clamp(0.0, 1.0));
+        self.zoom_at(target, (0.0, 0.0), avail);
+    }
+
+    pub fn can_zoom_in(&self, avail: (f32, f32)) -> bool {
+        self.scale(avail) < self.limit(avail) - EPS
+    }
+
+    /// Zoom in (`1`) or out (`-1`) one step around the centre.
+    pub fn step(&mut self, dir: i32, avail: (f32, f32)) {
+        self.zoom_by(STEP.powi(dir), (0.0, 0.0), avail);
+    }
+
+    /// The drawn size in px.
+    pub fn size(&self, avail: (f32, f32)) -> (f32, f32) {
+        let s = self.scale(avail);
+        (self.natural.0 as f32 * s, self.natural.1 as f32 * s)
+    }
+
+    /// The pan held inside its limits at the current scale (a resize can narrow them).
+    pub fn offset(&self, avail: (f32, f32)) -> (f32, f32) {
+        self.clamp_pan(self.pan, self.scale(avail), avail)
+    }
+
+    /// Zoom to `target` (clamped) keeping the image point under `anchor` (px from the centre of
+    /// `avail`) where it is.
+    pub fn zoom_at(&mut self, target: f32, anchor: (f32, f32), avail: (f32, f32)) {
+        let fit = self.fit(avail);
+        let old = self.scale(avail);
+        if old <= 0.0 {
+            return;
+        }
+        let o = self.offset(avail);
+        let point = ((anchor.0 - o.0) / old, (anchor.1 - o.1) / old);
+        let new = target.clamp(fit, self.limit(avail));
+        if new <= fit + EPS {
+            self.reset();
+            return;
+        }
+        let pan = (anchor.0 - point.0 * new, anchor.1 - point.1 * new);
+        self.scale = Some(new);
+        self.pan = self.clamp_pan(pan, new, avail);
+    }
+
+    /// Scale by `factor` keeping the image point under `anchor` put.
+    pub fn zoom_by(&mut self, factor: f32, anchor: (f32, f32), avail: (f32, f32)) {
+        let s = self.scale(avail);
+        self.zoom_at(s * factor, anchor, avail);
+    }
+
+    /// A click at `local` (px from the drawn image's top-left): fit goes to 100% there, any
+    /// zoom goes back to fit.
+    pub fn toggle_at(&mut self, local: (f32, f32), avail: (f32, f32)) {
+        if self.is_fit(avail) {
+            let (tx, ty) = self.turned(local, avail);
+            let (ox, oy) = self.offset(avail);
+            self.zoom_at(1.0, (ox + tx, oy + ty), avail);
+        } else {
+            self.reset();
+        }
+    }
+
+    /// A pan starts from where the image is now.
+    pub fn begin_pan(&mut self, avail: (f32, f32)) {
+        self.grab = self.offset(avail);
+        self.reach = 0.0;
+    }
+
+    /// Whether the drag that began at [`Zoom::begin_pan`] was a click: the pointer never went
+    /// further than [`CLICK_SLOP`] from where it began, even if it came back.
+    pub fn was_click(&self) -> bool {
+        self.reach <= CLICK_SLOP
+    }
+
+    /// Pan to where the drag that began at [`Zoom::begin_pan`] has travelled `total` px. It
+    /// moves the image once the drag is no longer a click.
+    pub fn pan_to(&mut self, total: (f32, f32), avail: (f32, f32)) {
+        self.reach = self.reach.max(total.0.hypot(total.1));
+        if self.was_click() {
+            return;
+        }
+        let s = self.scale(avail);
+        let pan = (self.grab.0 + total.0, self.grab.1 + total.1);
+        self.pan = self.clamp_pan(pan, s, avail);
+    }
+}
+
+/// "just now", "5 minutes ago", "2 hours ago" or "3 days ago" for the message `ts` (Slack's
+/// `seconds.micros`) at `now` (unix seconds); older than a month, or a ts that does not parse,
+/// gives `None` and the caller shows the date.
+pub fn ago_label(ts: &str, now: i64) -> Option<String> {
+    let then: i64 = ts.split('.').next()?.parse().ok()?;
+    let secs = (now - then).max(0);
+    let (n, unit) = match secs {
+        0..=59 => return Some("just now".into()),
+        60..=3599 => (secs / 60, "minute"),
+        3600..=86_399 => (secs / 3600, "hour"),
+        86_400..=2_591_999 => (secs / 86_400, "day"),
+        _ => return None,
+    };
+    Some(format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" }))
+}
+
+/// The scale factor of one scroll event of `dy` px: scrolling up (positive) zooms in.
+pub fn wheel_factor(dy: f32) -> f32 {
+    (dy.clamp(-100.0, 100.0) / 200.0).exp()
+}
+
+/// The scale factor of one pinch event (`1 + delta`), never collapsing to nothing.
+pub fn pinch_factor(delta: f32) -> f32 {
+    (1.0 + delta).clamp(0.5, 2.0)
 }
 
 /// The size an image of `natural` px is drawn at inside `avail`: fitted, aspect kept, never
 /// larger than natural. A size with a zero side gives zero.
-pub fn fit_image(natural: (u32, u32), avail: (f32, f32)) -> (f32, f32) {
+fn fit_image(natural: (u32, u32), avail: (f32, f32)) -> (f32, f32) {
     let (w, h) = (natural.0 as f32, natural.1 as f32);
     if w <= 0.0 || h <= 0.0 || avail.0 <= 0.0 || avail.1 <= 0.0 {
         return (0.0, 0.0);
@@ -108,167 +417,4 @@ pub fn fit_image(natural: (u32, u32), avail: (f32, f32)) -> (f32, f32) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use slack_store::ThumbRecord;
-
-    #[test]
-    fn fit_shrinks_to_the_limiting_side_and_keeps_aspect() {
-        assert_eq!(fit_image((2000, 1000), (1000.0, 800.0)), (1000.0, 500.0));
-        assert_eq!(fit_image((1000, 2000), (1000.0, 800.0)), (400.0, 800.0));
-    }
-
-    #[test]
-    fn fit_never_upscales() {
-        assert_eq!(fit_image((300, 200), (1000.0, 800.0)), (300.0, 200.0));
-    }
-
-    #[test]
-    fn fit_of_nothing_is_nothing() {
-        assert_eq!(fit_image((0, 200), (1000.0, 800.0)), (0.0, 0.0));
-        assert_eq!(fit_image((300, 200), (0.0, 800.0)), (0.0, 0.0));
-    }
-
-    fn file(full: Option<FullImage>) -> FileRow {
-        FileRow {
-            id: "F1".into(),
-            name: "cat.png".into(),
-            size_label: String::new(),
-            kind_label: String::new(),
-            info: String::new(),
-            preview: None,
-            full,
-        }
-    }
-
-    fn some_full() -> Option<FullImage> {
-        Some(FullImage {
-            key: MediaKey("k".into()),
-            w: 720,
-            h: 480,
-        })
-    }
-
-    #[test]
-    fn open_takes_the_full_image_and_names_the_sender() {
-        let f = file(some_full());
-        let v = ImageViewer::open(Some("C1"), "1.1", "Ada", true, &f).unwrap();
-        assert_eq!(
-            (v.channel.as_str(), v.ts.as_str(), v.file_id.as_str()),
-            ("C1", "1.1", "F1")
-        );
-        assert_eq!((v.sender.as_str(), v.name.as_str()), ("Ada", "cat.png"));
-        assert_eq!((v.key, v.w, v.h), (MediaKey("k".into()), 720, 480));
-    }
-
-    #[test]
-    fn it_does_not_open_without_an_image_a_channel_or_a_sent_message() {
-        let open = |c, sent, f: &FileRow| ImageViewer::open(c, "1.1", "Ada", sent, f);
-        assert!(open(Some("C1"), true, &file(None)).is_none());
-        assert!(open(None, true, &file(some_full())).is_none());
-        assert!(open(Some("C1"), false, &file(some_full())).is_none());
-    }
-
-    fn record() -> FileRecord {
-        FileRecord {
-            id: "F1".into(),
-            name: None,
-            title: None,
-            mimetype: Some("image/png".into()),
-            filetype: Some("png".into()),
-            size: Some(100_000),
-            url_private: Some("https://files/orig.png".into()),
-            url_private_download: None,
-            thumbs: Vec::new(),
-            original_w: Some(1600),
-            original_h: Some(1200),
-        }
-    }
-
-    fn thumb(size: u32, w: Option<u32>) -> ThumbRecord {
-        ThumbRecord {
-            size,
-            url: format!("https://files/t{size}.png"),
-            w,
-            h: w.map(|w| w * 3 / 4),
-        }
-    }
-
-    #[test]
-    fn full_is_the_largest_thumbnail_with_its_size() {
-        let mut f = record();
-        f.thumbs = vec![
-            thumb(360, Some(360)),
-            thumb(720, Some(720)),
-            thumb(480, Some(480)),
-        ];
-        let got = full(&f).unwrap();
-        assert_eq!(got.key, MediaKey("https://files/t720.png".into()));
-        assert_eq!((got.w, got.h), (720, 540));
-    }
-
-    #[test]
-    fn full_skips_a_larger_thumbnail_without_a_size() {
-        let mut f = record();
-        f.thumbs = vec![thumb(360, Some(360)), thumb(720, None)];
-        let got = full(&f).unwrap();
-        assert_eq!(got.key, MediaKey("https://files/t360.png".into()));
-        assert_eq!((got.w, got.h), (360, 270));
-    }
-
-    #[test]
-    fn full_falls_back_to_a_small_original() {
-        let f = record();
-        let got = full(&f).unwrap();
-        assert_eq!(got.key, MediaKey("https://files/orig.png".into()));
-        assert_eq!((got.w, got.h), (1600, 1200));
-        // A thumbnail without a size is as good as none.
-        let mut f = record();
-        f.thumbs = vec![thumb(720, None)];
-        assert_eq!(
-            full(&f).unwrap().key,
-            MediaKey("https://files/orig.png".into())
-        );
-    }
-
-    #[test]
-    fn full_never_decodes_a_big_or_unsized_original() {
-        let mut pixels = record();
-        pixels.original_w = Some(8000);
-        pixels.original_h = Some(6000);
-        assert!(full(&pixels).is_none());
-        let mut bytes = record();
-        bytes.size = Some(16 * 1024 * 1024);
-        assert!(full(&bytes).is_none());
-        let mut unknown = record();
-        unknown.size = None;
-        assert!(full(&unknown).is_none());
-        let mut svg = record();
-        svg.mimetype = Some("image/svg+xml".into());
-        assert!(full(&svg).is_none());
-        let mut text = record();
-        text.mimetype = Some("text/plain".into());
-        assert!(full(&text).is_none());
-    }
-
-    #[test]
-    fn a_big_original_without_thumbnails_is_a_card_not_an_inline_image() {
-        let mut big = record();
-        big.original_w = Some(8000);
-        big.original_h = Some(6000);
-        let row = crate::view::file_row(&big);
-        assert!(row.preview.is_none() && row.full.is_none());
-        let mut heavy = record();
-        heavy.size = Some(16 * 1024 * 1024);
-        let row = crate::view::file_row(&heavy);
-        assert!(row.preview.is_none() && row.full.is_none());
-    }
-
-    #[test]
-    fn a_small_original_is_the_preview_and_the_viewer_reuses_its_key() {
-        let row = crate::view::file_row(&record());
-        let key = row.preview.expect("an inline preview").key;
-        assert_eq!(key, MediaKey("https://files/orig.png".into()));
-        assert_eq!(row.full.expect("a viewer image").key, key);
-    }
-}
+mod tests;

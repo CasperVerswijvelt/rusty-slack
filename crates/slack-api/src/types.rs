@@ -297,6 +297,9 @@ pub struct File {
     pub original_w: Option<u32>,
     #[serde(default, deserialize_with = "lenient_num")]
     pub original_h: Option<u32>,
+    /// The file's page in the workspace.
+    #[serde(default)]
+    pub permalink: Option<String>,
 }
 
 /// `emoji.list`: the team's custom emoji by name (without colons).

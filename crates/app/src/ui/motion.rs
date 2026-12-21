@@ -56,6 +56,11 @@ impl Motion {
     /// Opacity changes.
     pub const FADE: Easing = Easing::EASE_IN_OUT;
 
+    /// The image viewer opening and closing: the image flies between the chat and its fitted
+    /// place while the backdrop fades, over one duration on one curve.
+    pub const VIEWER: Duration = Duration::from_millis(300);
+    pub const VIEWER_CURVE: Easing = Self::CURVE;
+
     /// Reads the macOS Reduce Motion setting; call once at the top of the root view.
     pub fn sync<S: 'static>(cx: &Cx<S>) {
         REDUCED.store(cx.system_reduced_motion(), Ordering::Relaxed);
@@ -94,6 +99,14 @@ impl Motion {
     /// A size change over `d` on [`Motion::CURVE`].
     pub fn size(d: Duration) -> Anim {
         Anim::new(Curve::tween(Self::move_of(d).as_secs_f32(), Self::CURVE))
+    }
+
+    /// The viewer image flying between the chat and the viewer.
+    pub fn viewer_flight() -> Anim {
+        Anim::new(Curve::tween(
+            Self::move_of(Self::VIEWER).as_secs_f32(),
+            Self::VIEWER_CURVE,
+        ))
     }
 
     /// The panel of a dialog scaling in and out over `SHORT`, no bounce.

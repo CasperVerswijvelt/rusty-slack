@@ -22,8 +22,9 @@ fn main_demo_unchanged() {
     // `pinned_to` to messages (all empty here), phase 7 T7a the profile and status fields to
     // users (all `None`), phase 8 T2b `rich_text` to messages (all empty): the data itself did
     // not change. Phase 8 T11b rewrote one #firehose message so the keyword "release" shows
-    // highlighted (intended demo data).
-    assert_eq!(digest(&all), 14_566_097_108_186_179_976);
+    // highlighted (intended demo data). The image viewer added `permalink` to files (the demo's
+    // images carry one for Copy link to file).
+    assert_eq!(digest(&all), 9_012_586_386_572_309_452);
 }
 
 /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.
