@@ -70,6 +70,22 @@ fn load_older_without_more_is_noop() {
 }
 
 #[test]
+fn back_to_back_load_older_fetches_one_page() {
+    let f = paged_fake();
+    let calls = f.older_calls.clone();
+    let (core, rx) = start(Store::open_in_memory().unwrap(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    open(&core, &rx, "C1", 2);
+
+    core.send(Command::LoadOlder);
+    core.send(Command::LoadOlder);
+    // Commands run in order: once C2 shows, both LoadOlder were handled.
+    core.send(Command::OpenChannel("C2".into()));
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+    assert_eq!(calls.lock().unwrap().len(), 1);
+}
+
+#[test]
 fn refetch_latest_keeps_older_pages() {
     let f = paged_fake();
     let history_now = f.history_now.clone();
