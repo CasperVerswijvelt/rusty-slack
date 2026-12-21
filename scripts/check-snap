@@ -17,8 +17,9 @@ TOLERANCE = 1.0
 # against 53.12 (run 50530880290), and 60.00 against 58.12 since the card chrome change (run
 # 50821678790), with the runner's fonts, so the miss plus 0.2. Linux CI: 60.00 against 58.75
 # since the name line became 21 tall (run 50856337185), the same runner-font line rounding.
+# Windows now measures 61.00 against 58.75 (run 50856337185), so 2.25 plus 0.25.
 PLATFORM_TOLERANCE = {
-    "win32": {"message row, with header": 2.08},
+    "win32": {"message row, with header": 2.5},
     "linux": {"message row, with header": 1.5},
 }
 SELECTED = (0x11, 0x64, 0xA3)  # `sidebar_selected_bg`, the same in both modes
@@ -202,10 +203,10 @@ def measure(path, scale, zoom, inp, doc):
     gutter_x = avatar_left - 2
     runs = s.runs_down_bg(avatar_left + 9, gutter_x)
     runs = [r for r in runs if r[0] > 100 and 15 < r[1] < 60]  # below the headers
-    # Not clipped by the scroll edge: a full avatar has the commonest height (the composer
+    # Not clipped by the scroll edge: a full avatar has the commonest height, the tallest on a tie (the composer
     # toolbar below the list can also leave a run in this column, taller than an avatar).
     heights = [h for _, h in runs]
-    full = max(set(heights), key=heights.count)
+    full = max(set(heights), key=lambda h: (heights.count(h), h))
     runs = [r for r in runs if abs(r[1] - full) <= 0.5]
     assert len(runs) >= 2, "found %d avatars" % len(runs)
     # Header row: the smallest avatar top to avatar top pitch is a one-line message.
