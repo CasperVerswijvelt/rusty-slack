@@ -326,9 +326,15 @@ impl State {
             if let Some(app) = &app {
                 app.update(move |s, tx| {
                     let before = std::mem::discriminant(&s.view.status);
+                    let details = s.view.details.is_some();
                     s.refresh();
                     let swapped = std::mem::discriminant(&s.view.status) != before;
                     if (always_swap || swapped) && status_fades(tx) {
+                        tx.animated();
+                    }
+                    // The details modal opens and closes on core's answer, a commit no input
+                    // caused: Rune mounts and unmounts it at once unless asked to animate.
+                    if s.view.details.is_some() != details {
                         tx.animated();
                     }
                 });
