@@ -3,10 +3,13 @@
 
 mod disk;
 mod download;
+mod open;
 
 pub use download::DownloadState;
 pub(crate) use download::start as download;
 pub(crate) use download::start_file as download_file;
+pub(crate) use download::{open as open_download, restore as restore_downloads};
+pub use open::{OpenAction, Opener};
 
 use crate::source::SlackSource;
 use crate::sync::Ctx;
@@ -53,6 +56,8 @@ pub struct MediaOptions {
     pub memory_cap_bytes: usize,
     /// Where downloads are saved; `None` makes every download fail.
     pub downloads_dir: Option<PathBuf>,
+    /// What opens a downloaded file; the system's by default.
+    pub opener: Opener,
 }
 
 impl Default for MediaOptions {
@@ -62,6 +67,7 @@ impl Default for MediaOptions {
             cache_cap_bytes: DEFAULT_CACHE_CAP,
             memory_cap_bytes: DEFAULT_MEMORY_CAP,
             downloads_dir: None,
+            opener: Opener::default(),
         }
     }
 }
@@ -94,6 +100,7 @@ pub(crate) struct MediaCache {
     memory_cap: usize,
     disk: Option<Arc<DiskCache>>,
     pub downloads_dir: Option<PathBuf>,
+    pub opener: Opener,
 }
 
 impl MediaCache {
@@ -107,6 +114,7 @@ impl MediaCache {
                 .cache_dir
                 .map(|dir| Arc::new(DiskCache::new(dir, opts.cache_cap_bytes))),
             downloads_dir: opts.downloads_dir,
+            opener: opts.opener,
         }
     }
 

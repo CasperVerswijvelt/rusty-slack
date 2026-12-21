@@ -4,3 +4,4 @@ mod media_support;
 
 mod downloads;
 mod loader;
+mod open;

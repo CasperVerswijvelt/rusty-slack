@@ -531,6 +531,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 ts,
                 file_id,
             } => media::download(&ctx, channel, ts, file_id),
+            Command::OpenDownload { file_id, reveal } => {
+                media::open_download(&ctx, file_id, reveal)
+            }
             Command::WindowFocus(focused) => {
                 ctx.model.lock().unwrap().unfocused = !focused;
             }

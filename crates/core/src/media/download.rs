@@ -1,8 +1,11 @@
 //! Saving a message's file to the downloads folder (ruling 6).
 
+use super::OpenAction;
+use crate::model::Model;
 use crate::source::SlackSource;
 use crate::sync::Ctx;
 use slack_api::is_html;
+use slack_store::Store;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -85,26 +88,83 @@ pub(crate) fn start_file<S: SlackSource + 'static>(
             .await;
         let saved = match got {
             Ok(_) => tokio::task::spawn_blocking(move || {
-                let saved = finish(&guard.path, &dir, &name).is_ok();
+                let saved = finish(&guard.path, &dir, &name).ok();
                 guard.claim();
                 saved
             })
             .await
-            .unwrap_or(false),
+            .unwrap_or(None),
             // The source removes its own part on error: nothing left for the guard to do.
             Err(_) => {
                 guard.claim();
-                false
+                None
             }
         };
-        let state = if saved {
-            DownloadState::Done
-        } else {
-            DownloadState::Failed
+        let state = match saved {
+            Some(path) => {
+                if let Some(p) = path.to_str() {
+                    let _ = ctx.store.lock().unwrap().put_download(&file_id, p);
+                }
+                ctx.model
+                    .lock()
+                    .unwrap()
+                    .download_paths
+                    .insert(file_id.clone(), path);
+                DownloadState::Done
+            }
+            None => DownloadState::Failed,
         };
         ctx.model.lock().unwrap().downloads.insert(file_id, state);
         ctx.publish();
     });
+}
+
+/// A regular file (not a link, not a folder) at `path`.
+fn is_file(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+}
+
+/// Marks the stored downloads whose file is still on disk as `Done`. A missing file is
+/// skipped (its row stays: a drive may come back).
+pub(crate) fn restore(m: &mut Model, store: &Store) {
+    for (id, path) in store.downloads().unwrap_or_default() {
+        let path = PathBuf::from(path);
+        if is_file(&path) {
+            m.downloads.insert(id.clone(), DownloadState::Done);
+            m.download_paths.insert(id, path);
+        }
+    }
+}
+
+/// [`crate::Command::OpenDownload`]. Opens only a file we saved directly in the downloads
+/// folder; anything else, or a file gone from disk, forgets the download so the card offers
+/// Download again.
+pub(crate) fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, reveal: bool) {
+    let path = ctx.model.lock().unwrap().download_paths.get(&id).cloned();
+    let Some(path) = path else {
+        return;
+    };
+    let ours = ctx
+        .media()
+        .downloads_dir
+        .as_deref()
+        .is_some_and(|dir| path.parent() == Some(dir));
+    if ours && is_file(&path) {
+        let action = if reveal {
+            OpenAction::Reveal
+        } else {
+            OpenAction::Open
+        };
+        ctx.media().opener.run(action, &path);
+        return;
+    }
+    {
+        let mut m = ctx.model.lock().unwrap();
+        m.download_paths.remove(&id);
+        m.downloads.remove(&id);
+    }
+    let _ = ctx.store.lock().unwrap().delete_download(&id);
+    ctx.publish();
 }
 
 /// A file name safe to save under: no path separator, control or bidi format character, no

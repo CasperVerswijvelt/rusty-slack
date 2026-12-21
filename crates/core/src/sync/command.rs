@@ -103,6 +103,13 @@ pub enum Command {
         ts: String,
         file_id: String,
     },
+    /// Opens the file saved for `file_id` with the system's app, or shows it in the file
+    /// manager when `reveal`. Only a file this app saved in the downloads folder is opened;
+    /// one gone from disk leaves [`ViewState::downloads`] (the card offers Download again).
+    OpenDownload {
+        file_id: String,
+        reveal: bool,
+    },
     /// The text of composer `key` ([`composer_key`]) changed: saved as its draft 400 ms
     /// after the last change; blank text deletes it.
     SaveDraft {

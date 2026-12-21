@@ -192,12 +192,21 @@ fn download_button_sends_command() {
         .edit_view(|v| _ = v.downloads.insert(id.clone(), DownloadState::Done));
     rt.invalidate();
     rt.frame(1.0 / 60.0);
-    let b = info(&rt, &key).expect("button");
-    assert!(b.disabled);
+    // Done: Open and Show in the file manager replace Download.
+    assert!(info(&rt, &key).is_none());
+    assert!(info(&rt, &format!("reveal-{id}")).is_some());
+    let open = format!("open-{id}");
+    assert!(!info(&rt, &open).expect("Open").disabled);
+    let r = find(&mut rt, &ts, &open).rect;
+    let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
     assert!(
-        rt.elements()
-            .into_iter()
-            .any(|e| e.text.as_deref() == Some("Downloaded"))
+        rt.state.sent_commands().iter().any(
+            |c| matches!(c, Command::OpenDownload { file_id, reveal: false } if *file_id == id)
+        )
     );
 }
 

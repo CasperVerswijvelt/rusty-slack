@@ -159,7 +159,10 @@ impl Store {
                 .query_map([], |r| r.get(0))?
                 .collect::<std::result::Result<_, _>>()?;
             let tx = conn.unchecked_transaction()?;
-            for t in tables.iter().filter(|t| *t != schema::DRAFTS_TABLE) {
+            for t in tables
+                .iter()
+                .filter(|t| *t != schema::DRAFTS_TABLE && *t != schema::DOWNLOADS_TABLE)
+            {
                 tx.execute_batch(&format!("DROP TABLE \"{t}\""))?;
             }
             tx.execute_batch(schema::SQL)?;
@@ -167,6 +170,7 @@ impl Store {
             conn.pragma_update(None, "user_version", schema::VERSION)?;
         }
         conn.execute_batch(schema::DRAFTS_SQL)?;
+        conn.execute_batch(schema::DOWNLOADS_SQL)?;
         Ok(Store { conn })
     }
 
@@ -323,6 +327,28 @@ impl Store {
         let mut st = self
             .conn
             .prepare("SELECT key, text FROM drafts ORDER BY key")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Remembers that file `file_id` was saved at `path` (replaces an earlier copy).
+    pub fn put_download(&self, file_id: &str, path: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO downloads (file_id, path) VALUES (?1, ?2)",
+            params![file_id, path],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_download(&self, file_id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM downloads WHERE file_id = ?1", params![file_id])?;
+        Ok(())
+    }
+
+    /// Every saved file as (file id, path).
+    pub fn downloads(&self) -> Result<Vec<(String, String)>> {
+        let mut st = self.conn.prepare("SELECT file_id, path FROM downloads")?;
         let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }

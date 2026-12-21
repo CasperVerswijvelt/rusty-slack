@@ -83,15 +83,32 @@ fn card(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
         .child(download_button(s, m, f, t, pane))
 }
 
-/// Sends `Command::Download`. Disabled while running, once done and with no downloads folder.
+/// The card's buttons. Not downloaded: `Command::Download` (disabled while running and with no
+/// downloads folder). Downloaded: Open and Show in the file manager (`Command::OpenDownload`);
+/// a file gone from disk leaves the downloaded state, so Download comes back.
 fn download_button(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
     let state = s.view_state().downloads.get(&f.id);
     let can = s.view_state().can_download;
+    if state == Some(&DownloadState::Done) {
+        let open = |reveal, key: &str, label| {
+            let id = f.id.clone();
+            let action = can.then_some(move |s: &mut State| {
+                s.command(Command::OpenDownload {
+                    file_id: id.clone(),
+                    reveal,
+                })
+            });
+            card_button(format!("{key}-{}", f.id), label, t, action)
+        };
+        return col()
+            .gap(z(4.0))
+            .child(open(false, "open", "Open"))
+            .child(open(true, "reveal", REVEAL_LABEL));
+    }
     let (label, enabled) = match state {
         Some(DownloadState::Running) => ("Download", false),
-        Some(DownloadState::Done) => ("Downloaded", false),
         Some(DownloadState::Failed) => ("Retry", can),
-        None => ("Download", can),
+        _ => ("Download", can),
     };
     let channel = s.pane_channel(pane).map(str::to_string).unwrap_or_default();
     let (ts, file_id) = (m.ts.clone(), f.id.clone());
@@ -104,9 +121,25 @@ fn download_button(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane
             })
         }
     });
+    card_button(format!("download-{}", f.id), label, t, action)
+}
+
+#[cfg(target_os = "macos")]
+const REVEAL_LABEL: &str = "Show in Finder";
+#[cfg(windows)]
+const REVEAL_LABEL: &str = "Show in Explorer";
+#[cfg(not(any(target_os = "macos", windows)))]
+const REVEAL_LABEL: &str = "Show in folder";
+
+fn card_button<M>(
+    key: String,
+    label: &str,
+    t: &Theme,
+    action: Option<impl rune::IntoPressHandler<M>>,
+) -> El {
     clickable(
         row()
-            .key(format!("download-{}", f.id))
+            .key(key)
             .role("button")
             .h(z(28.0))
             .px(z(10.0))

@@ -79,6 +79,33 @@ fn muted_replace_and_read() {
     assert!(s.muted().unwrap().is_empty());
 }
 
+/// Downloads are user state, not cache: a schema version change keeps them.
+#[test]
+fn downloads_survive_schema_bump() {
+    let path = std::env::temp_dir().join(format!(
+        "slack-store-downloads-{}.sqlite",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&path);
+    {
+        let s = Store::open(&path).unwrap();
+        s.put_download("F1", "/tmp/a.txt").unwrap();
+        s.put_download("F2", "/tmp/b.txt").unwrap();
+        s.delete_download("F2").unwrap();
+    }
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        c.pragma_update(None, "user_version", 9999).unwrap();
+    }
+    let s = Store::open(&path).unwrap();
+    assert_eq!(
+        s.downloads().unwrap(),
+        vec![("F1".to_string(), "/tmp/a.txt".to_string())]
+    );
+    drop(s);
+    let _ = std::fs::remove_file(&path);
+}
+
 /// Drafts are user-authored: a schema version change drops the cache but keeps them.
 #[test]
 fn drafts_survive_schema_bump() {

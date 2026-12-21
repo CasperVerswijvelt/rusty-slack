@@ -228,8 +228,8 @@ pub fn design_emoji_reaction(rt: &mut Runtime<State>) {
     settle_images(rt);
 }
 
-/// The same card with a downloads folder and the file already downloaded: the dimmed button.
-pub fn design_file_card_disabled(rt: &mut Runtime<State>) {
+/// The same card with a downloads folder and the file already downloaded: enabled Open and reveal buttons.
+pub fn design_file_card_downloaded(rt: &mut Runtime<State>) {
     design_file_card(rt);
     let ids: Vec<String> = rt
         .state

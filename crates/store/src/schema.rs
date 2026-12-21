@@ -14,6 +14,16 @@ CREATE TABLE IF NOT EXISTS drafts (
 );
 ";
 
+/// Files saved to the downloads folder, by file id. Created on every open like drafts, so a
+/// version change keeps it: the files are on disk, and only this table knows where.
+pub const DOWNLOADS_TABLE: &str = "downloads";
+pub const DOWNLOADS_SQL: &str = "
+CREATE TABLE IF NOT EXISTS downloads (
+    file_id TEXT PRIMARY KEY,
+    path TEXT NOT NULL
+);
+";
+
 pub const SQL: &str = "
 CREATE TABLE workspace (
     id INTEGER PRIMARY KEY CHECK (id = 1),

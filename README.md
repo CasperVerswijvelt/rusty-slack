@@ -26,6 +26,7 @@ Demo data, no real account.
 - **Channels:** browse and join, leave, create, New message
 - **Read state:** unread and mention badges, the "New" divider, mark read and unread, mark all read, shortcuts for each, steady across refreshes and reconnects
 - **Media:** images, files, avatars and animated custom emoji
+- **Downloads:** save a file from its card, then Open it with the default app or show it in Finder; the downloaded state survives a restart
 - **Awareness:** presence dots, typing indicators, system notifications
 - **Workspaces:** sign in with your browser session, several workspaces at once
 - **Look:** dark and light, theme presets in Preferences (Cmd+,), zoom
