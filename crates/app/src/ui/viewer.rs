@@ -146,11 +146,20 @@ impl State {
         picture(self, v, avail(size)).map(|(k, _)| k.0)
     }
 
-    /// Gives the open viewer an original to swap in and a loaded size (tests).
+    /// Whether the open viewer's own (not original) image is decoded now (tests).
     #[cfg(feature = "test-support")]
-    pub fn viewer_set_original(&mut self, key: &str, loaded: (u32, u32)) {
+    pub fn viewer_thumbnail_decoded(&self) -> bool {
+        let v = self.viewer.as_ref();
+        v.is_some_and(|v| self.image_if_loaded(&v.key).is_some())
+    }
+
+    /// Gives the open viewer its own image, an original to swap in and a loaded size (tests).
+    #[cfg(feature = "test-support")]
+    pub fn viewer_set_images(&mut self, key: &str, original: Option<&str>, loaded: (u32, u32)) {
         if let Some(v) = self.viewer.as_mut() {
-            v.original = Some(MediaKey(key.into()));
+            v.key = MediaKey(key.into());
+            v.placeholder = None;
+            v.original = original.map(|k| MediaKey(k.into()));
             v.loaded = loaded;
         }
     }

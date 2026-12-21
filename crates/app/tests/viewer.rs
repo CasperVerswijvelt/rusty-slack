@@ -232,33 +232,41 @@ fn the_original_stays_drawn_after_the_thumbnail_is_evicted_and_the_zoom_drops() 
     let (mut rt, id) = on_image();
     open(&mut rt, &id);
     let size = (1200.0, 800.0);
-    let original = "demo:image-wide";
+    // Images no chat row shows, so nothing else keeps the thumbnail drawn.
+    let (thumb, original) = ("demo:avatar-4242", "demo:image-wide");
     // Headless tests have no waker: decode through a cache of our own.
     rt.state
         .set_image_cache(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+    let drawn_is = |rt: &mut Runtime<State>, key: &str| {
+        for _ in 0..400 {
+            rt.state.refresh();
+            rt.invalidate();
+            rt.frame(1.0 / 60.0);
+            if rt.state.viewer_drawn_key(size).as_deref() == Some(key) {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        false
+    };
+    rt.state.viewer_set_images(thumb, None, (100, 75));
+    assert!(drawn_is(&mut rt, thumb), "the thumbnail loads");
     // Zoomed past the loaded 100 px image, the original loads and is drawn.
-    rt.state.viewer_set_original(original, (100, 75));
-    rt.invalidate();
-    let mut drawn = None;
-    for _ in 0..400 {
+    rt.state.viewer_set_images(thumb, Some(original), (100, 75));
+    assert!(drawn_is(&mut rt, original), "the original loads");
+    // Memory pressure, and the draw epochs the thumbnail was last drawn in pass.
+    rt.state.set_image_budget(1);
+    rt.state
+        .viewer_set_images(thumb, Some(original), (100_000, 75_000));
+    for _ in 0..6 {
         rt.state.refresh();
         rt.invalidate();
         rt.frame(1.0 / 60.0);
-        drawn = rt.state.viewer_drawn_key(size);
-        if drawn.as_deref() == Some(original) {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    assert_eq!(drawn.as_deref(), Some(original), "the original loads");
-    // Memory pressure evicts what is not drawn, then the loaded size is above the zoom.
-    rt.state.set_image_budget(1);
-    rt.state.viewer_set_original(original, (100_000, 75_000));
-    rt.invalidate();
-    settle(&mut rt);
-    assert_eq!(
-        rt.state.viewer_drawn_key(size).as_deref(),
-        Some(original),
-        "no grey box: the decoded original stays the picture"
+    assert!(
+        !rt.state.viewer_thumbnail_decoded(),
+        "the thumbnail is evicted"
     );
+    // The zoom is now below the loaded size, and the decoded original still draws: no grey box.
+    assert_eq!(rt.state.viewer_drawn_key(size).as_deref(), Some(original));
 }
