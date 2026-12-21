@@ -221,24 +221,36 @@ impl State {
         self.view.details.is_some() || self.stacked_modal_open()
     }
 
+    /// Which modals are open, one bit each (the details included): a change means a modal
+    /// appeared or went, even while another stays open.
+    pub(super) fn modal_kinds(&self) -> u32 {
+        [
+            self.view.details.is_some(),
+            self.jump.is_some(),
+            self.prefs.is_some(),
+            self.confirm_delete.is_some(),
+            self.confirm_section.is_some(),
+            self.confirm_scheduled.is_some(),
+            self.confirm_sign_out.is_some(),
+            self.form.is_some(),
+            self.link_dialog.is_some(),
+            self.viewer.is_some(),
+            self.status_modal.is_some(),
+            self.schedule_modal.is_some(),
+            self.forward.is_some(),
+            self.add_people.is_some(),
+            self.browser.is_some(),
+            self.ws_menu,
+            self.recent_open,
+        ]
+        .iter()
+        .enumerate()
+        .fold(0, |bits, (i, on)| bits | (u32::from(*on) << i))
+    }
+
     /// A modal other than the details is open: the details' own dialogs wait for it.
     pub(super) fn stacked_modal_open(&self) -> bool {
-        self.jump.is_some()
-            || self.prefs.is_some()
-            || self.confirm_delete.is_some()
-            || self.confirm_section.is_some()
-            || self.confirm_scheduled.is_some()
-            || self.confirm_sign_out.is_some()
-            || self.form.is_some()
-            || self.link_dialog.is_some()
-            || self.viewer.is_some()
-            || self.status_modal.is_some()
-            || self.schedule_modal.is_some()
-            || self.forward.is_some()
-            || self.add_people.is_some()
-            || self.browser.is_some()
-            || self.ws_menu
-            || self.recent_open
+        self.modal_kinds() & !1 != 0
     }
 
     /// The id of the scheduled message being edited in place.

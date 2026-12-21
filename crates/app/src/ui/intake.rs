@@ -336,10 +336,10 @@ impl State {
     /// switch in the same commit (leaving from the details), stays instant.
     pub fn wake_refresh(&mut self, tx: &mut Tx, always_swap: bool) {
         let before = std::mem::discriminant(&self.view.status);
-        let modal = self.modal_open();
+        let modals = self.modal_kinds();
         self.refresh();
         let swapped = std::mem::discriminant(&self.view.status) != before;
-        if ((always_swap || swapped) && status_fades(tx)) || self.modal_open() != modal {
+        if ((always_swap || swapped) && status_fades(tx)) || self.modal_kinds() != modals {
             tx.animated();
         }
     }

@@ -140,7 +140,7 @@ def sidebar_name_spread(s, row_left, first_y, inset):
     step = 1 / s.scale
     ink = lambda x, y: not near(s.px(x, y), s.px(bg_x, y), 70)
     lines, cur = [], None  # text lines: [first y, last y]
-    for k in range(int(first_y * s.scale), int((s.h / s.scale - 60) * s.scale)):
+    for k in range(int(first_y * s.scale), int((s.h / s.scale - 8) * s.scale)):
         y = k / s.scale
         if any(ink(left - 1 + i * step, y) for i in range(100)):
             cur = [y, y] if cur is None else [cur[0], y]
@@ -152,12 +152,11 @@ def sidebar_name_spread(s, row_left, first_y, inset):
         if y1 - y0 < 5:
             continue
         ys = [y0 + i * step for i in range(int((y1 - y0) / step) + 1)]
-        # Ink just left of the name column: a header's text runs through it.
-        if any(ink(left - 2 + i * step, y) for i in range(3) for y in ys):
-            continue
         name_x = min(left - 1 + i * step for i in range(100) if any(ink(left - 1 + i * step, y) for y in ys))
         glyph = [left - 30 + i * step for i in range(56) if any(ink(left - 30 + i * step, y) for y in ys)]
-        starts.append((name_x, (min(glyph) + max(glyph)) / 2, min(glyph)))
+        if max(glyph) - min(glyph) > 20:  # a section header: its icon and its text
+            continue
+        starts.append((name_x, (min(glyph) + max(glyph)) / 2, min(glyph), max(glyph) - min(glyph)))
     return starts
 
 
@@ -186,6 +185,10 @@ def measure(path, scale, zoom, inp, doc):
         row_left -= step
     name_starts = sidebar_name_spread(s, row_left, sel[0][0], inp["sidebar_inset"] * zoom)
     # The demo's rows below #firehose: #general, #design, the lock row engineering.
+    slot_left = row_left + (inp["sidebar_inset"] - 18) * zoom
+    dms = [g for g in name_starts if g[3] >= 13 * zoom - 1.5]
+    assert len(dms) >= 3, "found %d DM rows (avatar glyphs)" % len(dms)
+    print("  DM rows measured: %d, avatar left x %s" % (len(dms), [round(g[2] - slot_left, 2) for g in dms]))
     assert len(name_starts) >= 3, "found %d sidebar names" % len(name_starts)
     # Avatars: ink in a column inside the avatar, clear of its rounded corners and its letter.
     avatar_left = pane_x + inp["gutter"] * zoom
@@ -306,8 +309,9 @@ def measure(path, scale, zoom, inp, doc):
         "sidebar row height": sel[0][1],
         "sidebar name x, lock vs #": abs(name_starts[2][0] - name_starts[1][0]),
         "sidebar glyph centre, lock vs #": abs(name_starts[2][1] - name_starts[1][1]),
-        # A DM avatar keeps the left edge of the glyph slot (the last row is a DM).
-        "sidebar DM avatar x": name_starts[-1][2] - (row_left + (inp["sidebar_inset"] - 18) * zoom),
+        # A DM avatar keeps the left edge of the glyph slot. A DM row is one whose glyph is an
+        # avatar tile (13 wide at 100%), wider than the `#`, the lock and the plus.
+        "sidebar DM avatar x": max(abs(g[2] - slot_left) for g in dms),
         "avatar size": max(h for _, h in runs),
         "message row, with header": header,
         "message row, continuation": cont,
