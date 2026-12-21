@@ -146,7 +146,6 @@ impl Model {
                     status: self.pins.status(c),
                 }
             });
-        let pin_count = self.selected.as_deref().and_then(|c| self.pins.count(c));
         let bookmarks = match self.selected.as_deref() {
             Some(c) => self
                 .bookmarks
@@ -290,7 +289,6 @@ impl Model {
             }),
             profile: self.profile_view(tz),
             pins,
-            pin_count,
             bookmarks,
             bookmark_add: self.bookmark_add.clone(),
             forward_targets,
@@ -303,6 +301,8 @@ impl Model {
             ephemerals,
             open_status_seq: self.slash.open_status_seq,
             channel_topic: self.channel_topic(),
+            selected_kind: self.selected_kind(),
+            header_people: self.header_people(),
             details: self.details_view(tz),
             bell: self
                 .selected

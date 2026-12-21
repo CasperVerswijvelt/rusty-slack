@@ -37,6 +37,7 @@ const LEAVE_BODY: &str = "When you leave a private channel, you’ll no longer b
 impl State {
     pub(super) fn ask_details_confirm(&mut self, what: Confirm, tx: &mut Tx) {
         self.menu = None;
+        self.details_confirm_for = self.view.details.as_ref().map(|d| d.conversation.clone());
         self.details_confirm = Some(what);
         tx.focus(OK_KEY, true);
     }
@@ -118,17 +119,20 @@ pub(crate) fn confirm(s: &State, t: &Theme) -> Option<El> {
             }));
         }
     }
-    Some(modal::dialog(
-        modal::Dialog {
-            prefix: "details",
-            title: c.title,
-            body,
-            ok_key: OK_KEY,
-            ok_label: c.ok,
-            ok_kind: Kind::Danger,
-        },
-        t,
-        State::cancel_details_confirm,
-        State::details_confirmed,
-    ))
+    Some(
+        modal::dialog(
+            modal::Dialog {
+                prefix: "details",
+                title: c.title,
+                body,
+                ok_key: OK_KEY,
+                ok_label: c.ok,
+                ok_kind: Kind::Danger,
+            },
+            t,
+            State::cancel_details_confirm,
+            State::details_confirmed,
+        )
+        .on_mount(|_: &mut State, tx: &mut Tx| tx.focus(OK_KEY, true)),
+    )
 }

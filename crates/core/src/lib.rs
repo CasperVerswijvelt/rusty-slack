@@ -13,6 +13,7 @@ mod drafts;
 mod due;
 mod emoji_alias;
 mod files;
+mod header;
 mod jump;
 mod media;
 mod model;
@@ -73,6 +74,7 @@ pub use details::{
 pub use drafts::composer_key;
 pub use due::{due_label, remind_options, remind_options_now};
 pub use files::{FileClass, FileItem};
+pub use header::{ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople};
 pub use jump::{
     JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, RECENT_LIMIT, jump_results, recent_items,
 };

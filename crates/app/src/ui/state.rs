@@ -116,6 +116,11 @@ pub struct WsUi {
     pub(super) pins_open: Option<String>,
     /// The details modal's leave or archive confirm, while one is asked.
     pub(super) details_confirm: Option<details::Confirm>,
+    /// The conversation `details_confirm` was asked for: it ends when the details move on.
+    pub(super) details_confirm_for: Option<String>,
+    /// Leave was chosen outside the details modal for this private channel: its confirm is asked
+    /// once that channel's details show.
+    pub(super) leave_pending: Option<String>,
     /// The rename form waits for core's answer: the title it was sent against.
     pub(super) rename_wait: Option<String>,
     /// The Members tab's search field.
@@ -180,6 +185,8 @@ impl WsUi {
             forward: None,
             pins_open: None,
             details_confirm: None,
+            details_confirm_for: None,
+            leave_pending: None,
             rename_wait: None,
             member_search: TextEdit::default(),
             add_people: None,

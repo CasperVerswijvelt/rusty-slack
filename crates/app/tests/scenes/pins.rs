@@ -10,7 +10,7 @@ pub fn channel(rt: &mut Runtime<State>) {
     open_channel(rt, "CDEMOGEN");
     wait(rt, "pins and bookmarks", |s| {
         let v = s.view_state();
-        v.pin_count.is_some() && !v.bookmarks.is_empty()
+        !v.bookmarks.is_empty()
     });
     for _ in 0..20 {
         rt.frame(0.05);

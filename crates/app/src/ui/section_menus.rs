@@ -8,25 +8,34 @@ use super::{
     modal,
 };
 use rune::Tx;
-use slack_core::{ChannelKind, ChannelRow, Command, SectionKind, Sort};
+use slack_core::{ChannelKind, Command, SectionKind, Sort};
 use std::sync::Arc;
 
-/// "Leave channel" for a channel row (danger). `#general` shows it disabled: Slack refuses it.
-/// `None` for a DM, which is closed, not left.
-pub(super) fn leave_item(key: &str, row: &ChannelRow) -> Option<Item> {
-    if !matches!(row.kind, ChannelKind::Channel | ChannelKind::PrivateChannel) {
+/// "Leave channel" (danger), shared by the row menu and the header menu. `None` for a DM, which
+/// is closed, not left. Disabled where Slack refuses it (`#general`). A private channel asks
+/// first, in the details modal's confirm; a public one leaves at once.
+pub(super) fn leave_item(
+    key: &str,
+    channel: &str,
+    is_channel: bool,
+    private: bool,
+    can_leave: bool,
+) -> Option<Item> {
+    if !is_channel {
         return None;
     }
     let item = Item::new(key, "Leave channel").danger();
-    Some(if row.can_leave() {
-        let channel = row.id.clone();
+    let channel = channel.to_string();
+    Some(if !can_leave {
+        item
+    } else if private {
+        item.on(move |s, _| s.ask_leave_private(&channel))
+    } else {
         item.on(move |s, _| {
             s.command(Command::Leave {
                 channel: channel.clone(),
             })
         })
-    } else {
-        item
     })
 }
 
@@ -114,7 +123,13 @@ impl State {
         }
         items.push(star);
         items.push(mv);
-        if let Some(leave) = leave_item("row-menu-leave", row) {
+        if let Some(leave) = leave_item(
+            "row-menu-leave",
+            &row.id,
+            row.kind.is_channel(),
+            row.kind == ChannelKind::PrivateChannel,
+            row.can_leave(),
+        ) {
             items.push(Item::separator());
             items.push(leave);
         }

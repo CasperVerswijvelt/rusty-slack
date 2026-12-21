@@ -284,6 +284,28 @@ line_icon!(
     "rs-eye",
     r#"<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>"#
 );
+// Channel header.
+line_icon!(
+    KEBAB,
+    "rs-kebab",
+    r#"<circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/>"#
+);
+line_icon!(
+    HEADSET,
+    "rs-headset",
+    r#"<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3.5" y="14" width="4" height="6" rx="1.5"/><rect x="16.5" y="14" width="4" height="6" rx="1.5"/>"#
+);
+line_icon!(
+    PEOPLE,
+    "rs-people",
+    r#"<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0zM16 4.8a3.5 3.5 0 0 1 0 6.4M18 14a6.5 6.5 0 0 1 3.5 6"/>"#
+);
+/// The star of a starred conversation: solid.
+pub static STAR_FILLED: Icon = Icon {
+    name: "rs-star-filled",
+    view: 24.0,
+    body: r#"<path d="m12 3.5 2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.4 9.8l6-.8z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>"#,
+};
 /// The bookmark of a saved message: solid.
 pub static BOOKMARK_FILLED: Icon = Icon {
     name: "rs-bookmark-filled",

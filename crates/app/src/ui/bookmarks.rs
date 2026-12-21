@@ -1,4 +1,4 @@
-//! Bookmarks (D14): the bar under the channel header, the header's "Add a bookmark" button and the
+//! Bookmarks (D14): the bar under the channel header, the header's "Add a bookmark" menu item (the "+" tab) and the
 //! add form. The bar draws `ViewState::bookmarks` and exists only while the channel has some; it
 //! appears and disappears as a size change over `Motion::MEDIUM`. A chip opens its link in the
 //! browser (one without a link renders disabled). Chips that do not fit the pane go behind a "More"
@@ -18,7 +18,7 @@ use super::{
 };
 use rune::{El, TextStyle, Tx, el, icon, row, text};
 use rune_kit::Placement;
-use slack_core::{BookmarkIcon, BookmarkRow, Command, ViewState, split_visible};
+use slack_core::{BookmarkIcon, BookmarkRow, Command, split_visible};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -33,7 +33,6 @@ const CHIP_FONT: f32 = 13.0;
 pub(super) const DIVIDER_KEY: &str = "bookmarks-divider";
 const BAR_DIVIDER: f32 = 1.0;
 const BAR_PAD_X: f32 = 16.0;
-const HEADER_BUTTON: f32 = 28.0;
 /// Key of the "More" chip and of its menu.
 const MORE_KEY: &str = "bookmark-more";
 const MORE_MENU_KEY: &str = "bookmark-more-menu";
@@ -161,24 +160,6 @@ impl State {
             }
         }
     }
-}
-
-/// The "Add a bookmark" button of the channel header, so the first bookmark can be added while
-/// the bar is hidden.
-pub(super) fn header_add_button(v: &ViewState, t: &Theme) -> Option<El> {
-    v.selected.as_ref()?;
-    Some(clickable(
-        row()
-            .key("header-add-bookmark")
-            .role("button")
-            .label("Add a bookmark")
-            .size(HEADER_BUTTON, HEADER_BUTTON)
-            .radius(MODAL_BUTTON_RADIUS)
-            .center()
-            .child(icon(&icons::PLUS, CHIP_ICON).color(t.toolbar_glyph)),
-        t.hover_pane,
-        Some(|s: &mut State, tx: &mut Tx| s.open_add_bookmark(tx)),
-    ))
 }
 
 /// The bar under the header divider. Opening another channel swaps it at once; the bar of one

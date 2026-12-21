@@ -231,8 +231,6 @@ pub struct ViewState {
     /// The pinned list of the open channel once [`Command::LoadPins`] asked for it; the app
     /// shows it in its popover.
     pub pins: Option<crate::pins::PinsView>,
-    /// The open channel's pin count (header button); `None` until its pins loaded.
-    pub pin_count: Option<u32>,
     /// The open channel's bookmarks, top-level only, in rank order (D14).
     pub bookmarks: Arc<Vec<crate::bookmarks::BookmarkRow>>,
     /// The result of the last [`Command::AddBookmark`]; `None` before one.
@@ -262,6 +260,11 @@ pub struct ViewState {
     pub open_status_seq: u64,
     /// The open conversation's topic for the header; empty until its facts were read.
     pub channel_topic: String,
+    /// The open conversation's kind, from the conversation itself (a closed DM opened from
+    /// search has no sidebar row).
+    pub selected_kind: Option<crate::ChannelKind>,
+    /// The open conversation's people for the header: count, and first faces once known.
+    pub header_people: crate::HeaderPeople,
     /// The open conversation details modal; `None` when closed.
     pub details: Option<crate::DetailsView>,
     /// The open conversation's bell; `None` when none is open.

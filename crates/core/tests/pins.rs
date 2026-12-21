@@ -13,10 +13,19 @@ fn row<'a>(v: &'a ViewState, ts: &str) -> &'a MessageRow {
     v.messages.iter().find(|m| m.ts == ts).expect("the row")
 }
 
-/// Opens C1 and waits for its pins to load (the header count).
+/// How many of the loaded messages show "Pinned by".
+fn pinned(v: &ViewState) -> usize {
+    v.messages.iter().filter(|m| m.pinned_by.is_some()).count()
+}
+
+/// Opens C1 and waits for its pins to load.
 async fn open_loaded(r: &Run) -> Arc<ViewState> {
     r.open("C1").await;
-    r.until(|v| v.pin_count.is_some()).await
+    while r.s.pins_calls.load(Ordering::SeqCst) == 0 {
+        r.settle().await;
+    }
+    r.settle().await;
+    r.core.view()
 }
 
 #[tokio::test(start_paused = true)]
@@ -26,7 +35,7 @@ async fn toggle_pin_is_optimistic_and_reverts() {
     s.pin_fail.store(true, Ordering::SeqCst);
     let r = start(s).await;
     let v = open_loaded(&r).await;
-    assert_eq!(v.pin_count, Some(0));
+    assert_eq!(pinned(&v), 0);
     // The list loads with the open, once.
     assert_eq!(r.s.pins_calls.load(Ordering::SeqCst), 1);
 
@@ -35,7 +44,7 @@ async fn toggle_pin_is_optimistic_and_reverts() {
         ts: T1.into(),
     });
     // Shown before Slack answered.
-    let v = r.until(|v| v.pin_count == Some(1)).await;
+    let v = r.until(|v| pinned(v) == 1).await;
     assert_eq!(row(&v, T1).pinned_by.as_deref(), Some("Pinned by you"));
     assert_eq!(v.toast.as_ref().unwrap().text, "Pinned to #general");
     assert_eq!(*r.s.pin_writes.lock().unwrap(), [(true, T1.to_string())]);
@@ -44,7 +53,7 @@ async fn toggle_pin_is_optimistic_and_reverts() {
     r.s.pin_release.notify_one();
     let v = r
         .until(|v| {
-            v.pin_count == Some(0)
+            pinned(v) == 0
                 && v.toast
                     .as_ref()
                     .is_some_and(|t| t.text.starts_with("Could"))
@@ -68,18 +77,18 @@ async fn unpin_reverts_to_pinned_and_dm_toast_names_the_conversation() {
     s.pin_fail.store(true, Ordering::SeqCst);
     let r = start(s).await;
     let v = open_loaded(&r).await;
-    assert_eq!(v.pin_count, Some(1));
+    assert_eq!(pinned(&v), 1);
     assert_eq!(row(&v, T1).pinned_by.as_deref(), Some("Pinned by Bob"));
     r.send(Command::TogglePin {
         channel: "C1".into(),
         ts: T1.into(),
     });
-    let v = r.until(|v| v.pin_count == Some(0)).await;
+    let v = r.until(|v| pinned(v) == 0).await;
     assert_eq!(row(&v, T1).pinned_by, None);
     assert_eq!(v.toast.as_ref().unwrap().text, "Unpinned from #general");
     r.s.pin_release.notify_one();
     // Back, with its pinner.
-    let v = r.until(|v| v.pin_count == Some(1)).await;
+    let v = r.until(|v| pinned(v) == 1).await;
     assert_eq!(row(&v, T1).pinned_by.as_deref(), Some("Pinned by Bob"));
 
     // In a DM the toast says "this conversation".
@@ -109,16 +118,13 @@ async fn unpin_reverts_to_pinned_and_dm_toast_names_the_conversation() {
 async fn pin_event_from_other_client_updates_row_and_count() {
     let r = start(Shared::plain()).await;
     let v = open_loaded(&r).await;
-    assert_eq!(
-        (v.pin_count, row(&v, T2).pinned_by.clone()),
-        (Some(0), None)
-    );
+    assert_eq!((pinned(&v), row(&v, T2).pinned_by.clone()), (0, None));
     r.event(Event::PinAdded {
         channel: "C1".into(),
         ts: Some(T2.into()),
         created_by: Some("U1".into()),
     });
-    let v = r.until(|v| v.pin_count == Some(1)).await;
+    let v = r.until(|v| pinned(v) == 1).await;
     assert_eq!(row(&v, T2).pinned_by.as_deref(), Some("Pinned by Ann"));
     // Another channel's pin changes nothing here.
     r.event(Event::PinAdded {
@@ -127,13 +133,13 @@ async fn pin_event_from_other_client_updates_row_and_count() {
         created_by: Some("U1".into()),
     });
     r.settle().await;
-    assert_eq!(r.core.view().pin_count, Some(1));
+    assert_eq!(pinned(&r.core.view()), 1);
     r.event(Event::PinRemoved {
         channel: "C1".into(),
         ts: Some(T2.into()),
         has_pins: Some(false),
     });
-    let v = r.until(|v| v.pin_count == Some(0)).await;
+    let v = r.until(|v| pinned(v) == 0).await;
     assert_eq!(row(&v, T2).pinned_by, None);
 }
 
@@ -173,7 +179,6 @@ async fn pins_list_newest_first() {
         .map(|m| m.ts.as_str())
         .collect();
     assert_eq!(ts, [T4, T2, T1]);
-    assert_eq!(v.pin_count, Some(3));
     // The popover asks again on every open.
     let before = r.s.pins_calls.load(Ordering::SeqCst);
     r.send(Command::LoadPins {
@@ -224,7 +229,9 @@ async fn pin_change_rebuilds_cached_row() {
     // The pins arrive: the message did not change, its cached row still must.
     r.s.list_hold.store(false, Ordering::SeqCst);
     r.s.list_release.notify_waiters();
-    let after = r.until(|v| v.pin_count == Some(1)).await;
+    let after = r
+        .until(|v| row(v, T1).pinned_by.as_deref() == Some("Pinned by Bob"))
+        .await;
     assert_eq!(row(&after, T1).pinned_by.as_deref(), Some("Pinned by Bob"));
     assert!(!Arc::ptr_eq(
         v.messages.iter().find(|m| m.ts == T1).unwrap(),
@@ -252,7 +259,7 @@ async fn demo_general_has_pins_and_bookmarks_that_change_in_memory() {
     core.send(Command::OpenChannel("CDEMOGEN".into()));
     settle().await;
     let v = core.view();
-    assert_eq!(v.pin_count, Some(2));
+    assert_eq!(pinned(&v), 2);
     assert_eq!(v.bookmarks.len(), 3);
     let by: Vec<_> = v
         .messages
@@ -283,7 +290,7 @@ async fn demo_general_has_pins_and_bookmarks_that_change_in_memory() {
     });
     settle().await;
     let v = core.view();
-    assert_eq!(v.pin_count, Some(1));
+    assert_eq!(pinned(&v), 1);
     assert_eq!(v.pins.as_ref().unwrap().rows.len(), 1);
     assert_eq!(v.bookmarks.len(), 4);
     assert_eq!(v.bookmarks[3].title, "example.com");

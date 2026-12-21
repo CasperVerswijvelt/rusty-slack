@@ -47,12 +47,26 @@ impl State {
     /// Cmd+Shift+I and the header name: opens the open conversation's details on `tab`.
     /// Nothing opens over another modal.
     pub(super) fn open_details(&mut self, tab: DetailsTab) {
-        let Some(conversation) = self.view.selected.clone() else {
-            return;
-        };
-        if self.begin_modal().is_some() {
+        if let Some(conversation) = self.view.selected.clone() {
+            self.open_details_for(conversation, tab);
+        }
+    }
+
+    /// Opens the details of `conversation`, which need not be the open one. False when another
+    /// modal is open.
+    fn open_details_for(&mut self, conversation: String, tab: DetailsTab) -> bool {
+        let opened = self.begin_modal().is_some();
+        if opened {
             self.command(Command::OpenDetails { conversation, tab });
         }
+        opened
+    }
+
+    /// Leave the private channel `conversation` from outside the modal (the header menu, the row
+    /// menu): open its details, which ask the same confirm as their own Leave.
+    pub(crate) fn ask_leave_private(&mut self, conversation: &str) {
+        let opened = self.open_details_for(conversation.to_string(), DetailsTab::About);
+        self.leave_pending = opened.then(|| conversation.to_string());
     }
 
     pub(super) fn close_details(&mut self) {
@@ -60,6 +74,7 @@ impl State {
             return;
         }
         self.details_confirm = None;
+        self.leave_pending = None;
         self.command(Command::CloseDetails);
         // Core's view still shows the details here: only the stacked modals count.
         self.restore_focus_unless(Pane::Channel, self.stacked_modal_open());
@@ -70,6 +85,13 @@ impl State {
     pub(super) fn track_details(&mut self) {
         let Some(d) = self.view.details.clone() else {
             self.details_confirm = None;
+            // One attempt: gone with its channel, it must not show later unasked.
+            let view = self.view.clone();
+            let (selected, rows) = (view.selected.as_deref(), &view.sections);
+            self.leave_pending.take_if(|c| {
+                selected != Some(c.as_str())
+                    && !rows.iter().flat_map(|s| &s.rows).any(|r| r.id == *c)
+            });
             self.add_people = None;
             self.reset_member_search();
             if self.rename_wait.take().is_some() {
@@ -77,6 +99,22 @@ impl State {
             }
             return;
         };
+        // The details moved to another conversation: a confirm or a Leave asked for the old one
+        // must not act on this one.
+        if self.details_confirm_for.as_deref() != Some(d.conversation.as_str()) {
+            self.details_confirm = None;
+        }
+        if self
+            .leave_pending
+            .as_deref()
+            .is_some_and(|c| c != d.conversation)
+        {
+            self.leave_pending = None;
+        }
+        if self.leave_pending.take().is_some() {
+            self.details_confirm = Some(Confirm::Leave);
+            self.details_confirm_for = Some(d.conversation.clone());
+        }
         if self.form.is_none() {
             self.rename_wait = None;
         }

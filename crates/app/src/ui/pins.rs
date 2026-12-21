@@ -1,5 +1,5 @@
-//! Pins (D13): the "Pinned by" line above a pinned message, the pin button in the channel header
-//! with its count, and the pinned list popover. The popover draws `ViewState::pins`; it shows at
+//! Pins (D13): the "Pinned by" line above a pinned message, the Pins tab of the channel header,
+//! and the pinned list popover. The popover draws `ViewState::pins`; it shows at
 //! once and fades out over `Motion::SHORT`. Esc or a press outside closes it.
 
 use super::{
@@ -7,7 +7,7 @@ use super::{
 };
 use rune::{El, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::{FloatingPlacement, Placement};
-use slack_core::{Command, MessageRow, PinsStatus, ViewState, initial};
+use slack_core::{Command, MessageRow, PinsStatus, initial};
 
 /// Pixels at 100% (slack-ui.md "Pinned list popover").
 const WIDTH: f32 = 400.0;
@@ -23,10 +23,8 @@ const RADIUS: f32 = 8.0;
 const TITLE_FONT: f32 = 15.0;
 const TEXT_FONT: f32 = 14.0;
 const TIME_FONT: f32 = 12.0;
-const BUTTON_H: f32 = 28.0;
-const BUTTON_GLYPH: f32 = 16.0;
 
-/// Key of the header's pin button: the popover hangs from it.
+/// Key of the header's Pins tab: the popover hangs from it.
 pub(super) const BUTTON_KEY: &str = "header-pins";
 
 impl State {
@@ -50,8 +48,8 @@ impl State {
         self.view.pin_label(channel, pinned).to_string()
     }
 
-    /// The pin button: opens the list (and loads it again), or closes it.
-    fn toggle_pins_popover(&mut self) {
+    /// The Pins tab: opens the list (and loads it again), or closes it.
+    pub(super) fn toggle_pins_popover(&mut self) {
         let Some(channel) = self.view.selected.clone() else {
             return;
         };
@@ -81,39 +79,6 @@ pub(super) fn pinned_label(m: &MessageRow, by: &str, list: Option<Pane>, t: &The
                 .font(TextStyle::new(SAVED_LABEL_FONT, 400.0))
                 .color(t.text_secondary),
         )
-}
-
-/// The header's pin button with the count: shown while the channel has pins (or its list is open).
-pub(super) fn header_button(s: &State, v: &ViewState, t: &Theme) -> Option<El> {
-    let channel = v.selected.as_deref()?;
-    let count = v.pin_count.unwrap_or(0);
-    let open = s.pins_open.as_deref() == Some(channel);
-    if count == 0 && !open {
-        return None;
-    }
-    let body = row()
-        .key(BUTTON_KEY)
-        .role("button")
-        .has_popup(rune::HasPopup::Dialog)
-        .label(format!("{count} pinned"))
-        .h(BUTTON_H)
-        .px(8.0)
-        .gap(4.0)
-        .radius(MODAL_BUTTON_RADIUS)
-        .center_y()
-        .child(icon(&icons::PIN, BUTTON_GLYPH).color(t.toolbar_glyph))
-        .child(
-            text(count.to_string())
-                .key("header-pins-count")
-                .font(TextStyle::new(TEXT_FONT, 600.0))
-                .color(t.toolbar_glyph),
-        );
-    let body = if open { body.fill(t.hover_pane) } else { body };
-    Some(clickable(
-        body,
-        t.hover_pane,
-        Some(|s: &mut State| s.toggle_pins_popover()),
-    ))
 }
 
 /// The popover under the pin button, while it is open.
@@ -172,7 +137,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         .child(list)
         // Esc and a press outside close it.
         .modal(true, |s: &mut State| s.pins_open = None);
-    let placed = FloatingPlacement::new(Placement::BottomEnd)
+    let placed = FloatingPlacement::new(Placement::BottomStart)
         .gap(4.0)
         .apply(surface, BUTTON_KEY);
     Some(appear_now(placed))

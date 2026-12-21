@@ -1,0 +1,273 @@
+//! The channel header's data: who is in the conversation (for the member stack and count) and
+//! the header's own facts, so the app only draws them.
+
+use crate::media::MediaKey;
+use crate::model::Model;
+use crate::sync::ViewState;
+use crate::view::{ChannelKind, initial};
+use slack_api::Presence;
+use slack_store::{ConversationKind, UserRecord};
+
+/// Faces in the member stack.
+pub const HEADER_FACES: usize = 3;
+
+/// One face of the member stack.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeaderFace {
+    pub user: String,
+    pub avatar: Option<MediaKey>,
+    /// The tile's label until the picture shows.
+    pub tile: String,
+}
+
+/// The open channel's people: Slack's count, and the first faces once its members are known
+/// (the Members tab loads them; the header does not ask for them).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HeaderPeople {
+    pub count: u32,
+    pub faces: Vec<HeaderFace>,
+}
+
+/// What the header of the open conversation draws.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChannelHeader {
+    pub id: String,
+    pub title: String,
+    /// A channel (public or private), not a direct message: it has a star, a topic and Leave.
+    pub is_channel: bool,
+    /// A private channel: leaving asks first.
+    pub private: bool,
+    /// Channels only; empty until read.
+    pub topic: String,
+    /// `None` when it cannot be starred (Slack's section list is unknown, or the conversation
+    /// is not in the sidebar); else whether it is.
+    pub starred: Option<bool>,
+    /// People button: channels and group DMs with a known count; 0 hides it.
+    pub member_count: u32,
+    pub faces: Vec<HeaderFace>,
+    /// A direct message's person: avatar tile, presence and status.
+    pub avatar: Option<MediaKey>,
+    pub tile: String,
+    pub presence: Option<Presence>,
+    pub status: Option<crate::EmojiRef>,
+    pub can_leave: bool,
+    /// Unread or mentioned: "Mark as read" works.
+    pub unread: bool,
+}
+
+impl Model {
+    /// The open conversation's kind, read from its record.
+    pub(crate) fn selected_kind(&self) -> Option<ChannelKind> {
+        let c = self
+            .convs
+            .iter()
+            .find(|c| Some(&c.id) == self.selected.as_ref())?;
+        Some(match c.kind {
+            ConversationKind::Channel if c.is_private => ChannelKind::PrivateChannel,
+            ConversationKind::Channel => ChannelKind::Channel,
+            ConversationKind::Im => ChannelKind::Im,
+            ConversationKind::Mpim => ChannelKind::Mpim,
+        })
+    }
+
+    /// The open channel's people for the header.
+    pub(crate) fn header_people(&self) -> HeaderPeople {
+        let Some(facts) = self
+            .selected
+            .as_deref()
+            .and_then(|c| self.details.facts.get(c))
+        else {
+            return HeaderPeople::default();
+        };
+        let faces = facts
+            .members
+            .iter()
+            .flatten()
+            .filter_map(|id| Some((id, self.users.get(id)?)))
+            .filter(|(_, u)| !u.deleted)
+            .take(HEADER_FACES)
+            .map(|(id, u)| face(id, u))
+            .collect();
+        HeaderPeople {
+            count: facts.count,
+            faces,
+        }
+    }
+}
+
+fn face(id: &str, u: &UserRecord) -> HeaderFace {
+    HeaderFace {
+        user: id.to_string(),
+        avatar: u.avatar_url.clone().map(MediaKey),
+        tile: initial(crate::channels::person_name(u)),
+    }
+}
+
+impl ViewState {
+    /// The header of the open conversation; `None` when none is open.
+    pub fn header(&self) -> Option<ChannelHeader> {
+        let id = self.selected.as_deref()?;
+        let found = self
+            .sections
+            .iter()
+            .find_map(|s| s.rows.iter().find(|r| r.id == id));
+        let kind = self
+            .selected_kind
+            .or(found.map(|r| r.kind))
+            .unwrap_or(ChannelKind::Channel);
+        let channel = kind.is_channel();
+        let dm = kind == ChannelKind::Im;
+        Some(ChannelHeader {
+            id: id.to_string(),
+            title: self.channel_title.clone(),
+            is_channel: channel,
+            private: kind == ChannelKind::PrivateChannel,
+            topic: if channel {
+                self.channel_topic.clone()
+            } else {
+                String::new()
+            },
+            starred: found.filter(|_| self.sections_editable).map(|r| r.starred),
+            member_count: match kind {
+                ChannelKind::Mpim => found.map_or(0, |r| r.member_count),
+                _ if channel => self.header_people.count,
+                _ => 0,
+            },
+            faces: if channel {
+                self.header_people.faces.clone()
+            } else {
+                Vec::new()
+            },
+            avatar: found.filter(|_| dm).and_then(|r| r.avatar.clone()),
+            tile: found.map(|r| r.tile_label()).unwrap_or_default(),
+            presence: self.selected_presence.filter(|_| dm),
+            status: found.filter(|_| dm).and_then(|r| r.status.clone()),
+            can_leave: channel && found.is_some_and(|r| r.can_leave()),
+            unread: found.is_some_and(|r| r.unread || r.mentions > 0),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::view::{ChannelRow, SidebarSection};
+    use crate::view_sidebar::SectionKind;
+
+    fn row(id: &str, name: &str, kind: ChannelKind) -> ChannelRow {
+        ChannelRow {
+            id: id.into(),
+            name: name.into(),
+            kind,
+            unread: false,
+            mentions: 0,
+            avatar: None,
+            has_draft: false,
+            member_count: 0,
+            muted: false,
+            presence: None,
+            collapsed_hidden: false,
+            starred: false,
+            status: None,
+            a11y_label: String::new(),
+            general: false,
+        }
+    }
+
+    fn view(rows: Vec<ChannelRow>, selected: &str) -> ViewState {
+        ViewState {
+            sections: vec![SidebarSection {
+                title: "Channels".into(),
+                rows,
+                id: "channels".into(),
+                kind: SectionKind::Channels,
+                collapsed: false,
+                can_rename: false,
+                can_delete: false,
+            }],
+            sections_editable: true,
+            selected: Some(selected.into()),
+            channel_title: "#dev".into(),
+            channel_topic: "Ship it".into(),
+            header_people: HeaderPeople {
+                count: 12,
+                faces: Vec::new(),
+            },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn nothing_open_has_no_header() {
+        assert_eq!(ViewState::default().header(), None);
+    }
+
+    #[test]
+    fn channel_header_has_topic_count_and_star() {
+        let mut r = row("C1", "dev", ChannelKind::Channel);
+        r.starred = true;
+        let h = view(vec![r], "C1").header().unwrap();
+        assert_eq!(h.topic, "Ship it");
+        assert_eq!(h.member_count, 12);
+        assert_eq!(h.starred, Some(true));
+        assert!(h.can_leave);
+    }
+
+    #[test]
+    fn star_needs_sections_and_a_sidebar_row() {
+        let rows = vec![row("C1", "dev", ChannelKind::Channel)];
+        let mut v = view(rows, "C1");
+        v.sections_editable = false;
+        assert_eq!(v.header().unwrap().starred, None);
+        let v = view(Vec::new(), "C9");
+        let h = v.header().unwrap();
+        assert_eq!((h.starred, h.can_leave), (None, false));
+        assert!(h.is_channel);
+    }
+
+    #[test]
+    fn closed_dm_without_a_row_is_not_a_channel() {
+        let mut v = view(Vec::new(), "D1");
+        v.selected_kind = Some(ChannelKind::Im);
+        let h = v.header().unwrap();
+        assert_eq!((h.is_channel, h.can_leave), (false, false));
+        assert_eq!(h.topic, "");
+        v.selected_kind = Some(ChannelKind::PrivateChannel);
+        let h = v.header().unwrap();
+        assert!(h.is_channel && h.private);
+    }
+
+    #[test]
+    fn general_cannot_be_left() {
+        let mut r = row("C1", "general", ChannelKind::Channel);
+        r.general = true;
+        assert!(!view(vec![r], "C1").header().unwrap().can_leave);
+    }
+
+    #[test]
+    fn dm_header_has_no_topic_or_stack() {
+        let r = row("D1", "Ann", ChannelKind::Im);
+        let mut v = view(vec![r], "D1");
+        v.selected_presence = Some(Presence::Active);
+        let h = v.header().unwrap();
+        assert_eq!((h.topic.as_str(), h.member_count), ("", 0));
+        assert_eq!(h.presence, Some(Presence::Active));
+        assert_eq!(h.tile, "A");
+    }
+
+    #[test]
+    fn group_dm_counts_its_row_people() {
+        let mut r = row("G1", "Ann, Bob", ChannelKind::Mpim);
+        r.member_count = 3;
+        let h = view(vec![r], "G1").header().unwrap();
+        assert_eq!(h.member_count, 3);
+        assert_eq!(h.tile, "3");
+    }
+
+    #[test]
+    fn unread_row_offers_mark_as_read() {
+        let mut r = row("C1", "dev", ChannelKind::Channel);
+        r.mentions = 1;
+        assert!(view(vec![r], "C1").header().unwrap().unread);
+    }
+}

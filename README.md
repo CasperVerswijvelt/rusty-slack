@@ -32,6 +32,7 @@ Demo data, no real account.
 - **Files and links:** file upload with Cmd+O, drag and drop and paste, link previews you can hide, long URLs wrap and code blocks scroll sideways
 - **People:** profiles and status with clear-after, status emoji next to names
 - **Pins and bookmarks:** pin and unpin, the pinned list, the channel bookmarks bar with a More menu
+- **Channel header:** star, topic, member faces and count (opens Members), bell, search in the channel, a menu, and Messages, Files and links, Pins and + tabs; the same for DMs
 - **Sharing:** forward, copy link, quick reactions
 - **Later:** scheduled messages with a Scheduled list and edit, Remind me
 - **Composing:** a rich text composer with a formatting toolbar (bold, italic, underline, strike, code, links, lists, quotes, code blocks), autocomplete for @ people and groups, # channels and : emoji, slash commands (built-ins, and any workspace command through Slack)

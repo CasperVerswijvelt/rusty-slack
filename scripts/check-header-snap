@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Usage: scripts/check-header-snap <channel.png> <starred.png> <dm.png> [more triples...]
+
+Measures the channel header of `scripts/run --demo --snap` captures (scale 2, so 1 pt = 2 px)
+and compares each length with `docs/reference/channel-header.md` (logical px at 100%, no zoom).
+The channel snap is `RUSTY_SLACK_DEMO_OPEN=CDEMOANN` (a topic and a member count), the starred
+snap the default channel (a starred one, no topic), the DM snap `RUSTY_SLACK_DEMO_OPEN=DDEMO2`.
+The demo loads no member faces (the Members tab does), so the member stack (3 faces, 22 px,
+pitch 18) is not measured; its stand-in, the people glyph and the count, is checked for the
+row's centre line and for its distance to the huddle button. x is from the pane's left edge, y from its top edge. Right-hand
+controls are measured from the pane's right edge, because the pane is narrower than the shot's.
+Text widths differ by the font, so tab ends use a wider tolerance. Exits non-zero on a miss.
+Standard library only; reuses the PNG reader of `scripts/check-snap`.
+"""
+import importlib.machinery
+import importlib.util
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+loader = importlib.machinery.SourceFileLoader("check_snap", str(ROOT / "scripts/check-snap"))
+spec = importlib.util.spec_from_loader("check_snap", loader)
+cs = importlib.util.module_from_spec(spec)
+loader.exec_module(cs)
+
+DOC_PANE_W = 898  # the pane of the reference shot
+DARK_UNDERLINE = (227, 206, 235)
+
+
+def star_box(s, left, top, pane):
+    """Width and height of the tinted star button (x 20 to 51, y 12 to 43 in the doc)."""
+    x0 = left + 28  # inside the button, clear of its rounded corners
+    col = s.runs_down(x0, lambda p, yy: top + 2 < yy < top + 52 and not cs.near(p, pane, 2))
+    if not col:
+        return None
+    row_y = col[0][0] + col[0][1] / 2
+    x = left + 5
+    while cs.near(s.px(x, row_y), pane, 2):
+        x += 0.5
+    start = x
+    while not cs.near(s.px(x, row_y), pane, 2):
+        x += 0.5
+    return (x - start, col[0][1], start - left, col[0][0] - top)
+
+
+def measure(path):
+    s = cs.Snap(path, 2)
+    wpt = s.w / 2
+    pane = s.px(wpt - 4, 60)
+    # Pane left edge: the first column of the pane colour that stays so for 10 pt at row 50.
+    x = 200.0
+    while not all(cs.near(s.px(x + d, 50), pane, 2) for d in (0, 5, 10)):
+        x += 0.5
+    left = x
+    # Pane top: first row of the pane colour in a column right of the topic, left of the buttons.
+    col = left + 500
+    y = 0.0
+    while not cs.near(s.px(col, y), pane, 2):
+        y += 0.5
+    top = y
+    out = {}
+    # Divider: the first row after the title row that is not the pane colour.
+    y = top + 60
+    while cs.near(s.px(col, y), pane, 2):
+        y += 0.5
+    out["header height"] = y - top
+
+    def clusters(y0, y1, gap=3.0, tol=30):
+        """Ink runs (x from the pane's left, start and end) in the rows y0..y1 below the top."""
+        found, cur = [], None
+        for k in range(int(left * 2), s.w):
+            xx = k / 2
+            ink = any(
+                not cs.near(s.px(xx, top + y0 + j / 2), pane, tol)
+                for j in range(int((y1 - y0) * 2))
+            )
+            if ink:
+                if cur and xx - cur[1] <= gap:
+                    cur[1] = xx
+                else:
+                    cur = [xx, xx]
+                    found.append(cur)
+        return [(a - left, b - left) for a, b in found]
+
+    title = clusters(2, 52)
+    tabs = clusters(56, 92)
+    # Active tab underline: ink in the rows of the doc's underline, from the tabs' left edge.
+    under = clusters(93.5, 94.5, gap=1.0, tol=0)
+    under = [c for c in under if c[1] - c[0] > 20]
+    out["underline"] = under[0] if under else None
+    out["title"], out["tabs"], out["right"] = title, tabs, wpt - left
+    out["star box"] = star_box(s, left, top, pane)
+    out["pane_w"] = wpt - left
+    out["underline colour"] = s.px(left + 40, top + 93.75)
+    # Underline thickness, in a column through the Messages tab.
+    run = s.runs_down(left + 20, lambda p, yy: cs.near(p, out["underline colour"], 3) and yy > top + 85)
+    out["underline y"] = (run[0][0] - top, run[0][1]) if run else None
+    return out
+
+
+def check(name, got, want, tol, results):
+    ok = got is not None and abs(got - want) <= tol
+    results.append(ok)
+    got_s = "none" if got is None else "%.2f" % got
+    print("  %-34s measured %7s  expected %7.2f  +-%.1f  %s" % (name, got_s, want, tol, "ok" if ok else "MISS"))
+
+
+def main(paths):
+    results = []
+    for i in range(0, len(paths), 3):
+        for path, kind in zip(paths[i : i + 3], ("channel", "starred", "dm")):
+            print(path, "(%s)" % kind)
+            m = measure(path)
+            title, tabs, W = m["title"], m["tabs"], m["pane_w"]
+            check("header height (divider y)", m["header height"], 95, 1, results)
+            # Lead: star glyph (channel) or the 31 pt avatar (DM).
+            lead = title[0]
+            if kind == "starred":
+                box = m["star box"]
+                check("star button width", box and box[0], 31, 1.5, results)
+                check("star button height", box and box[1], 31, 1.5, results)
+                check("star button left x", box and box[2], 20, 1, results)
+                check("star button top y", box and box[3], 12, 1.5, results)
+                name_i = 1
+            elif kind == "channel":
+                check("star centre x", (lead[0] + lead[1]) / 2, 35.5, 1.5, results)
+                name_i = 1
+            else:
+                check("avatar left x", lead[0], 20, 1, results)
+                check("avatar width", lead[1] - lead[0], 31, 1.5, results)
+                name_i = 1
+            check("name left x", title[name_i][0], 62, 1.5, results)
+            if kind == "channel":
+                # The name ends where its cluster ends; the topic starts 24 later.
+                name_end = title[name_i][1]
+                topic = [c for c in title[name_i + 1 :] if c[0] > name_end + 10]
+                check("name to topic gap", topic[0][0] - name_end, 24, 2.5, results)
+            if kind == "channel":
+                # The people glyph and count stand in for the member stack: on the centre line
+                # (y 27), and 6 (the button gap) plus the huddle button's padding apart.
+                people = [c for c in title if W - 260 < c[0] and c[1] < W - 180]
+                check("people glyph and count found", len(people), 2, 0, results)
+            # Right-hand controls, from the right edge. Doc: x in a 898 wide pane.
+            right = [(W - b, W - a) for a, b in reversed(title)]
+            centre = lambda c: (c[0] + c[1]) / 2
+            kebab, search, bell = right[0], right[1], right[2]
+            check("kebab centre from right", centre(kebab), DOC_PANE_W - 868, 1, results)
+            check("search centre from right", centre(search), DOC_PANE_W - 830.5, 1, results)
+            check("bell centre from right", centre(bell), DOC_PANE_W - 792.5, 1, results)
+            check("search to bell pitch", centre(bell) - centre(search), 38, 1, results)
+            # Huddle headphones: 724 to 743 in the doc, 19 wide; the chevron sits right of it.
+            phones = [c for c in title if W - 180 < c[0] and c[1] < W - 150][0]
+            check("huddle glyph centre from right", W - centre(phones), DOC_PANE_W - 733.5, 2, results)
+            chev = [c for c in title if W - 150 <= c[0] and c[1] < W - 125][0]
+            check("huddle chevron right from right", W - chev[1], DOC_PANE_W - 764, 2, results)
+            # Tabs.
+            u = m["underline"]
+            check("tab row left (underline x)", u[0] if u else None, 18, 1, results)
+            check("Messages tab box width", u[1] - u[0] if u else None, 102, 3, results)
+            check("underline thickness", m["underline y"][1] if m["underline y"] else None, 2, 0.5, results)
+            check("underline top y", m["underline y"][0] if m["underline y"] else None, 94, 1, results)
+            if "dark" in path:
+                ok = all(abs(a - b) <= 3 for a, b in zip(m["underline colour"], DARK_UNDERLINE))
+                results.append(ok)
+                print("  underline colour %s expected %s  %s" % (m["underline colour"], DARK_UNDERLINE, "ok" if ok else "MISS"))
+            # Tab content ends: Files and links 242, Pins 313; the "+" glyph ends at 351.
+            ends = [b for a, b in tabs]
+            check("Files and links content end", max(e for e in ends if e < 265), 242, 3, results)
+            check("Pins content end", max(e for e in ends if e < 335), 313, 3, results)
+            check("plus glyph right x", ends[-1], 351, 2, results)
+    sys.exit(0 if all(results) else 1)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 4 or len(sys.argv) % 3 != 1:
+        sys.exit(__doc__)
+    main(sys.argv[1:])

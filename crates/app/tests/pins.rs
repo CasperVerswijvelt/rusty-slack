@@ -14,7 +14,7 @@ fn open_general() -> Runtime<State> {
     rt.click(GENERAL);
     wait(&mut rt, "the channel", |s| {
         let v = s.view_state();
-        v.selected.as_deref() == Some(GENERAL) && v.pin_count.is_some() && !v.bookmarks.is_empty()
+        v.selected.as_deref() == Some(GENERAL) && !v.bookmarks.is_empty()
     });
     settle(&mut rt);
     rt
@@ -56,8 +56,6 @@ fn p_toggles_pin_on_focused_message() {
 #[test]
 fn header_pin_button_opens_list_and_row_jumps() {
     let mut rt = open_general();
-    let n = rt.state.view_state().pin_count.unwrap();
-    assert!(n > 0, "demo #general has pins");
     assert!(!has_key(&rt, "pins-popover"));
     rt.click("header-pins");
     assert_eq!(
@@ -75,7 +73,7 @@ fn header_pin_button_opens_list_and_row_jumps() {
     });
     assert!(has_key(&rt, "pins-popover"));
     let rows = rt.state.view_state().pins.as_ref().unwrap().rows.clone();
-    assert_eq!(rows.len() as u32, n);
+    assert!(!rows.is_empty(), "demo #general has pins");
     // 400 wide, at most 480 tall.
     let card = info(&rt, "pins-popover").unwrap().rect;
     assert!(
@@ -108,6 +106,7 @@ fn bookmark_chip_opens_link() {
 }
 
 fn open_form(rt: &mut Runtime<State>) {
+    rt.click("header-tab-add");
     rt.click("header-add-bookmark");
     assert!(has_key(rt, "form-modal"));
 }

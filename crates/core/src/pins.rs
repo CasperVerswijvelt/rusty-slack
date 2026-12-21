@@ -162,12 +162,6 @@ impl Pins {
         self.get(channel, ts)?.created_by.as_deref()
     }
 
-    /// The header's count: known once a list loaded.
-    pub fn count(&self, channel: &str) -> Option<u32> {
-        let c = self.map.get(channel)?;
-        c.loaded.then_some(c.items.len() as u32)
-    }
-
     pub fn shown(&self, channel: &str) -> bool {
         self.map.get(channel).is_some_and(|c| c.shown)
     }

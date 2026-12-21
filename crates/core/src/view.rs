@@ -18,6 +18,13 @@ pub enum ChannelKind {
     Mpim,
 }
 
+impl ChannelKind {
+    /// A channel, public or private: not a direct message.
+    pub fn is_channel(self) -> bool {
+        matches!(self, Self::Channel | Self::PrivateChannel)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChannelRow {
     pub id: String,
@@ -76,10 +83,7 @@ impl ChannelRow {
 
     /// Leave channel is offered: a channel (not a DM) other than #general, which Slack refuses.
     pub fn can_leave(&self) -> bool {
-        matches!(
-            self.kind,
-            ChannelKind::Channel | ChannelKind::PrivateChannel
-        ) && !self.general
+        self.kind.is_channel() && !self.general
     }
 }
 

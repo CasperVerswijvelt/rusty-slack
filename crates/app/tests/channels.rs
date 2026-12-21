@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::Command;
+use slack_core::{ChannelKind, Command};
 use support::{
     count, demo_runtime_keys, focused_key, has_key, info, press, settle, type_text, wait,
 };
@@ -210,6 +210,81 @@ fn leave_from_row_menu() {
             .any(|r| r.id == ANNOUNCEMENTS)
     });
     assert!(!has_key(&rt, ANNOUNCEMENTS));
+}
+
+#[test]
+fn row_menu_leave_private_confirms_the_row_not_the_open_channel() {
+    let mut rt = ready();
+    // The demo has no private channel with you in it: show this row as private.
+    rt.state.edit_view(|v| {
+        for sec in &mut v.sections {
+            for r in &mut sec.rows {
+                if r.id == ANNOUNCEMENTS {
+                    r.kind = ChannelKind::PrivateChannel;
+                }
+            }
+        }
+    });
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    let open = rt.state.view_state().selected.clone().unwrap();
+    assert_ne!(open, ANNOUNCEMENTS);
+    right_click(&mut rt, ANNOUNCEMENTS);
+    rt.click("row-menu-leave");
+    wait(&mut rt, "the confirm", |s| {
+        s.view_state()
+            .details
+            .as_ref()
+            .is_some_and(|d| d.conversation == ANNOUNCEMENTS)
+    });
+    rt.frame(1.0 / 60.0);
+    assert!(has_key(&rt, "details-confirm"));
+    assert_eq!(count(&rt, |c| matches!(c, Command::Leave { .. })), 0);
+    let title = rt
+        .state
+        .view_state()
+        .details
+        .as_ref()
+        .unwrap()
+        .title
+        .clone();
+    assert!(title.contains("announcements"), "{title}");
+    assert_eq!(focused_key(&rt).as_deref(), Some("details-confirm-ok"));
+    rt.click("details-confirm-ok");
+    assert_eq!(
+        rt.state.sent_commands().last(),
+        Some(&Command::Leave {
+            channel: ANNOUNCEMENTS.into()
+        })
+    );
+}
+
+#[test]
+fn private_leave_confirm_ends_when_details_switch_to_the_open_channel() {
+    let mut rt = ready();
+    rt.state.edit_view(|v| {
+        for r in v.sections.iter_mut().flat_map(|s| &mut s.rows) {
+            if r.id == ANNOUNCEMENTS {
+                r.kind = ChannelKind::PrivateChannel;
+            }
+        }
+    });
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    let open = rt.state.view_state().selected.clone().unwrap();
+    right_click(&mut rt, ANNOUNCEMENTS);
+    rt.click("row-menu-leave");
+    // Before core answers: the open channel's details.
+    press(&mut rt, Key::Command('i'), SHIFT_CMD);
+    wait(&mut rt, "the open channel's details", |s| {
+        s.view_state()
+            .details
+            .as_ref()
+            .is_some_and(|d| d.conversation == open)
+    });
+    settle(&mut rt);
+    assert!(!has_key(&rt, "details-confirm"));
+    assert_eq!(count(&rt, |c| matches!(c, Command::Leave { .. })), 0);
 }
 
 #[test]

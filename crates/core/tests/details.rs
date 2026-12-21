@@ -708,3 +708,29 @@ async fn add_people_search_drops_picked() {
     let v = r.until(|v| !v.add_people.is_empty()).await;
     assert!(v.add_people.len() <= ADD_PEOPLE_LIMIT);
 }
+
+#[tokio::test(start_paused = true)]
+async fn header_people_count_then_first_faces() {
+    let s = Shared::plain();
+    *s.member_pages.lock().unwrap() = vec![vec![
+        "U0".into(),
+        "U1".into(),
+        "U2".into(),
+        "U3".into(),
+        "U4".into(),
+    ]];
+    let r = start(s).await;
+    // The count comes with the facts read on open; no faces until the members load.
+    let v = r.open("C2", DetailsTab::About).await;
+    assert_eq!(v.header_people.count, 5);
+    assert!(v.header_people.faces.is_empty());
+    let v = r.members("C2").await;
+    assert_eq!(v.header_people.count, 5);
+    let ids: Vec<_> = v
+        .header_people
+        .faces
+        .iter()
+        .map(|f| f.user.as_str())
+        .collect();
+    assert_eq!(ids, ["U0", "U1", "U2"]);
+}

@@ -661,6 +661,8 @@ tokens! {
     popup_bg: Tok::solid(0xffffff, 0x212428),
     /// Ring around the toolbar and menus: light F `#1d1c1d21`, dark the divider.
     popup_ring: Tok { light: 0x1d1c1d21, dark: 0x797c814d },
+    tab_underline: Tok::solid(0x611f69, 0xe3ceeb), // Channel header, active tab (dark measured)
+    star_on: Tok::solid(0xecb22e, 0xe6be30), // Channel header, starred (dark measured)
     /// Toolbar glyph: F `#616061`, dark derived.
     toolbar_glyph: Tok::solid(0x616061, 0xb9babd),
     /// Secondary line of the schedule modal: `content-pry` at 70% (light #616061), dark derived.

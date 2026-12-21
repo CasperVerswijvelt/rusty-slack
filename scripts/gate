@@ -36,6 +36,10 @@ case "${1:-}" in
       case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=".exe" ;; esac
       for theme in light dark; do
         RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/demo-$theme.png" --theme "$theme"
+        # The header: a channel with a topic, the starred default channel, a DM.
+        RUSTY_SLACK_DEMO_OPEN=CDEMOANN RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/header-channel-$theme.png" --theme "$theme" --settle
+        RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/header-starred-$theme.png" --theme "$theme" --settle
+        RUSTY_SLACK_DEMO_OPEN=DDEMO2 RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/header-dm-$theme.png" --theme "$theme" --settle
       done
       # Git Bash on Windows often has `python` but no `python3`.
       py="$(command -v python3 || command -v python || true)"
@@ -44,6 +48,9 @@ case "${1:-}" in
         exit 1
       fi
       "$py" scripts/check-snap "$snaps/demo-light.png" "$snaps/demo-dark.png"
+      "$py" scripts/check-header-snap \
+        "$snaps/header-channel-light.png" "$snaps/header-starred-light.png" "$snaps/header-dm-light.png" \
+        "$snaps/header-channel-dark.png" "$snaps/header-starred-dark.png" "$snaps/header-dm-dark.png"
     fi
     ;;
   *) echo "usage: scripts/gate fast|full" >&2; exit 2 ;;
