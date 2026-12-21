@@ -41,12 +41,12 @@ fn open_custom(rt: &mut Runtime<State>) {
     assert!(has_key(rt, "schedule-modal"));
 }
 
-/// "Other date..." ends the long date menu, which scrolls when the window has no room for it.
+/// "Other date..." ends the long date menu, which scrolls when the window has no room for it:
+/// Up from nothing wraps to it, and the menu scrolls it into view.
 fn pick_other_date(rt: &mut Runtime<State>) {
-    let menu = info(rt, "schedule-date-menu").expect("the date menu").rect;
-    rt.wheel(menu[0] + menu[2] / 2.0, menu[1] + menu[3] / 2.0, -1000.0);
-    rt.frame(1.0 / 60.0);
-    rt.click("schedule-date-other");
+    press(rt, Key::Up, Mods::NONE);
+    settle(rt);
+    press(rt, Key::Enter, Mods::NONE);
 }
 
 /// Replaces the date field's text.

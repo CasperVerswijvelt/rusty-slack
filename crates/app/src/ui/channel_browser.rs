@@ -9,6 +9,7 @@
 use super::{
     Pane, State,
     clickable::clickable,
+    empty,
     form_modal::{self, Spec},
     icons,
     menu::{Anchor, Item, Menu},
@@ -527,31 +528,27 @@ fn empty_state(query: &str, t: &Theme) -> El {
     } else {
         format!("No channels match \u{201c}{}\u{201d}", query.trim())
     };
-    col()
-        .key("browser-empty")
-        .w_full()
+    empty::block("browser-empty")
+        .grow(0.0)
         .h(ROW_H * 2.0)
-        .center()
-        .child(
-            text(line)
-                .font(TextStyle::new(ROW_FONT, 400.0))
-                .color(t.text_tertiary),
-        )
+        .child(empty::line(
+            line,
+            TextStyle::new(ROW_FONT, 400.0),
+            t.text_tertiary,
+        ))
 }
 
 fn error_state(error: &str, s: &State, t: &Theme) -> El {
     let query = s.browser_query();
-    col()
-        .key("browser-error")
-        .w_full()
+    empty::block("browser-error")
+        .grow(0.0)
         .h(ROW_H * 3.0)
-        .center()
         .gap(z(12.0))
-        .child(
-            text(error.to_string())
-                .font(TextStyle::new(ROW_FONT, 400.0))
-                .color(t.danger),
-        )
+        .child(empty::line(
+            error,
+            TextStyle::new(ROW_FONT, 400.0),
+            t.danger,
+        ))
         .child(modal::button(
             "browser-retry",
             "Try again",

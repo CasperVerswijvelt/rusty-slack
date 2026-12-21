@@ -71,6 +71,7 @@ fn item_key(i: &SavedItem) -> String {
 /// Nothing saved: Slack's heading and how to save.
 fn empty(t: &Theme) -> El {
     empty::block("side-empty")
+        .px(SIDE_ROW_PAD_X)
         .gap(z(4.0))
         .child(empty::line(
             "Nothing saved yet",

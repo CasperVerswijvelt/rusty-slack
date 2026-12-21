@@ -308,7 +308,8 @@ pub(super) fn layer(
         .h_full()
         .fill(t.scrim);
     let l = match top {
-        Some(top) => l.items_center().pt(top),
+        // Top-anchored: the panel keeps the 8 px popover edge gap at the bottom.
+        Some(top) => l.items_center().pt(top).pb(8.0),
         None => l.center(),
     };
     dialog_scrim(l.child(dialog_panel(surface.modal(true, close))))

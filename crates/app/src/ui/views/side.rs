@@ -194,6 +194,7 @@ pub(super) fn not_listed(
         Some(ViewStatus::Error(msg)) => (
             "error",
             empty::block("side-error")
+                .px(SIDE_ROW_PAD_X)
                 .gap(SEARCH_HEADER_GAP)
                 .child(copy(msg, t))
                 .child(retry_button("side-retry".into(), kind, t)),
@@ -201,7 +202,9 @@ pub(super) fn not_listed(
         Some(_) => ("loading", loading(t)),
         None => (
             "empty",
-            empty::block("side-empty").child(copy(empty_line, t)),
+            empty::block("side-empty")
+                .px(SIDE_ROW_PAD_X)
+                .child(copy(empty_line, t)),
         ),
     }
 }

@@ -73,11 +73,14 @@ impl State {
     }
 
     /// Up or Down: moves the selection, wrapping.
-    fn jump_move(&mut self, down: bool) {
-        let n = self.jump_rows().len();
+    fn jump_move(&mut self, down: bool, tx: &mut Tx) {
+        let rows = self.jump_rows();
+        let n = rows.len();
         if let (Some(j), true) = (&mut self.jump, n > 0) {
             let at = j.selected_in(n);
             j.selected = if down { (at + 1) % n } else { (at + n - 1) % n };
+            // The selected row stays in view when the list scrolls.
+            tx.scroll_into_view(format!("jump-{}", rows[j.selected].item.id));
         }
     }
 
@@ -126,13 +129,13 @@ pub(super) fn modal(s: &State, t: &Theme) -> Option<El> {
             s.jump.as_mut().map(|j| &mut j.query)
         }))
         .on_input_change(|s: &mut State, _: &mut Tx| s.jump_query_changed())
-        .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             if ev.mods != Mods::NONE {
                 return false;
             }
             match ev.key {
-                Key::Down => s.jump_move(true),
-                Key::Up => s.jump_move(false),
+                Key::Down => s.jump_move(true, tx),
+                Key::Up => s.jump_move(false, tx),
                 Key::Escape => s.close_switcher(),
                 _ => return false,
             }

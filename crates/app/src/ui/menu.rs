@@ -325,8 +325,13 @@ impl State {
         }
         match ev.key {
             Key::Escape => self.menu = None,
-            Key::Down => m.step(true),
-            Key::Up => m.step(false),
+            Key::Down | Key::Up => {
+                m.step(ev.key == Key::Down);
+                // The highlighted row stays in view in a menu that scrolls.
+                if let Some(i) = m.cur() {
+                    tx.scroll_into_view(m.list()[i].key.clone());
+                }
+            }
             Key::Right => {
                 if let Some(h) = m.hot.filter(|&h| !m.sub_open && !m.items[h].sub.is_empty()) {
                     m.open_sub(h, true);

@@ -61,3 +61,27 @@ fn the_recent_popover_ends_inside_a_short_window() {
         );
     }
 }
+
+/// The emoji picker has a fixed height: in a window shorter than it, it shrinks and stays whole
+/// inside the window.
+#[test]
+fn the_emoji_picker_shrinks_in_a_short_window() {
+    const SHORT: f32 = 360.0;
+    let mut rt: Runtime<State> =
+        Runtime::new(demo_state(), ui::view, (1200.0, SHORT), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
+    rt.click("composer-emoji");
+    settle(&mut rt);
+    let r = info(&rt, "emoji-picker").expect("the picker is open").rect;
+    assert!(
+        r[3] < ui::theme::PICKER_H,
+        "the picker did not shrink: {r:?}"
+    );
+    assert!(
+        r[1] >= EDGE - 0.5 && r[1] + r[3] <= SHORT - EDGE + 0.5,
+        "the picker {r:?} is not inside the {SHORT} px window less its edge gap"
+    );
+    let grid = info(&rt, "emoji-grid").expect("the grid").rect;
+    assert!(grid[1] + grid[3] <= SHORT - EDGE + 0.5, "grid {grid:?}");
+}
