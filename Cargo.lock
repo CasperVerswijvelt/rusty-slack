@@ -2001,7 +2001,7 @@ checksum = "c41e0c4fef86961ac6d6f8a82609f55f31b05e4fce149ac5710e439df7619ba4"
 
 [[package]]
 name = "make-icon"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "resvg",
 ]
@@ -3927,7 +3927,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rusty-slack"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono-tz",
  "directories",
@@ -4222,7 +4222,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "slack-api"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "futures-util",
  "reqwest",
@@ -4241,7 +4241,7 @@ dependencies = [
 
 [[package]]
 name = "slack-auth"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "directories",
  "keyring",
@@ -4256,7 +4256,7 @@ dependencies = [
 
 [[package]]
 name = "slack-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -4281,7 +4281,7 @@ dependencies = [
 
 [[package]]
 name = "slack-live"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "futures-util",
  "hex",
@@ -4298,7 +4298,7 @@ dependencies = [
 
 [[package]]
 name = "slack-store"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rusqlite",
  "serde",
