@@ -140,7 +140,7 @@ Measured from 2x crops of the official client (3 shots, scale calibrated on the 
 | Hand-over | the next day's pill pushes the stuck one up and out, frame by frame with the scroll |
 | Before (ours) | 15 pt bold, about 30 tall, 12 + 1 padding, not sticky |
 
-The build omits the chevron until the Jump to menu exists (a control with no action may not look clickable).
+The chip is a button with a chevron (not in the thread pane, where it stays a label). It opens the Jump to menu, left-aligned under it: "Jump to..." heading, Today, Yesterday, Last week, Last month, The very beginning, a divider, "Jump to a specific date" (a month calendar under the chip: opens on the chip's day, no future days, none before the channel was created when that is known). Each entry goes to the first message on or after that day, or the bottom when there is none.
 
 ### Composer (channel)
 

@@ -4,14 +4,15 @@
 //! local midnight so the chips' words follow the date.
 
 use super::{
-    Pane, State, day_chip,
+    Pane, State, bounds, day_chip,
     menu::{Anchor, Item, Menu},
     messages::LIST_KEY,
+    switcher::appear_now,
     theme::*,
 };
-use chrono::{DateTime, Utc};
-use rune::{Tx, WakeKey};
-use rune_kit::Placement;
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use rune::{El, Tx, WakeKey, col};
+use rune_kit::{DatePicker, DatePickerState, DateValue, FloatingPlacement, Kit, Placement};
 use slack_core::{Command, JumpTarget, ViewState, day_in, next_midnight};
 
 /// The wake at the next local midnight.
@@ -25,6 +26,10 @@ pub struct DayJump {
     seen: u64,
     /// A scroll to do on the next wake-up: the row (`None`: the bottom).
     pending: Option<Option<String>>,
+    /// The calendar's month, focus and selection.
+    calendar: DatePickerState,
+    /// The key of the chip the open calendar hangs under.
+    calendar_at: Option<String>,
 }
 
 impl State {
@@ -77,6 +82,11 @@ impl State {
             entry("last-week", "Last week", JumpTarget::LastWeek),
             entry("last-month", "Last month", JumpTarget::LastMonth),
             entry("beginning", "The very beginning", JumpTarget::Beginning),
+            Item::separator(),
+            Item::new("day-jump-date", "Jump to a specific date").on({
+                let anchor = anchor.clone();
+                move |s: &mut State, tx: &mut Tx| s.open_day_calendar(anchor.clone(), tx)
+            }),
         ];
         self.open_menu(
             Menu::new(
@@ -90,6 +100,33 @@ impl State {
             )
             .width(MENU_W),
         );
+    }
+
+    /// Opens the calendar under the chip keyed `anchor`, on the chip's day.
+    fn open_day_calendar(&mut self, anchor: String, tx: &mut Tx) {
+        let day = chip_day(&anchor, self.tz).unwrap_or(self.today);
+        let day = value(day.min(self.today));
+        self.day_jump.calendar = DatePickerState::with_focus(Some(day), day);
+        self.day_jump.calendar_at = Some(anchor);
+        tx.focus(cell_key(day), true);
+    }
+
+    fn close_day_calendar(&mut self) {
+        self.day_jump.calendar_at = None;
+    }
+
+    /// A day picked in the calendar: close it and jump there.
+    fn day_picked(&mut self, day: DateValue, tx: &mut Tx) {
+        self.close_day_calendar();
+        let (Some(channel), Some(day)) = (self.view.selected.clone(), date(day)) else {
+            return;
+        };
+        self.command(Command::JumpToDate {
+            channel,
+            target: JumpTarget::Day(day),
+            now: wall_now(tx),
+            tz: self.tz,
+        });
     }
 
     /// Wakes at the next local midnight, also after sleep (a wall-clock wake, no polling).
@@ -110,4 +147,95 @@ pub fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
     s.today = today;
     s.arm_midnight(tx);
     moved
+}
+
+const CAL_GAP: f32 = z(4.0);
+const CAL_PAD: f32 = z(12.0);
+const CAL_RADIUS: f32 = z(8.0);
+
+/// The calendar under the chip, while it is open. It shows at once and fades out; Esc or a press
+/// outside closes it. Future days, and days before the channel existed when that is known, are
+/// out of reach.
+pub(super) fn calendar(s: &State, t: &Theme, dark: bool) -> Option<El> {
+    let at = s.day_jump.calendar_at.as_deref()?;
+    let today = value(s.today);
+    let mut picker = DatePicker::new(&s.day_jump.calendar)
+        .key("day-calendar")
+        .label("Jump to a date")
+        .today(today)
+        .max(today)
+        .on_edit(|s: &mut State| &mut s.day_jump.calendar)
+        .on_select_tx(|s: &mut State, d, tx: &mut Tx| s.day_picked(d, tx))
+        .on_escape(|s: &mut State, _: &mut Tx| s.close_day_calendar());
+    if let Some(created) = s
+        .view_state()
+        .channel_created
+        .and_then(|c| DateTime::from_timestamp(c, 0))
+    {
+        picker = picker.min(value(day_in(created, s.tz)));
+    }
+    let surface = bounds::surface(col().key("day-calendar-surface"))
+        .role("dialog")
+        .label("Jump to a date")
+        .padding(CAL_PAD)
+        .radius(CAL_RADIUS)
+        .fill(t.popup_bg)
+        .border(TOOLBAR_RING, t.popup_ring)
+        .shadow(8.0, 24.0, t.modal_shadow)
+        .child(picker.build(&kit(t, dark)))
+        .modal(true, |s: &mut State| s.close_day_calendar());
+    Some(appear_now(
+        FloatingPlacement::new(Placement::BottomStart)
+            .gap(CAL_GAP)
+            .apply(surface, at),
+    ))
+}
+
+/// The calendar's colours from the app's theme (the kit's own are Rune's neutral ones).
+fn kit(t: &Theme, dark: bool) -> Kit {
+    let base = Kit::neutral(dark);
+    let c = rune_kit::Palette {
+        bg_base: t.popup_bg,
+        bg_contrast: t.sidebar_selected_bg,
+        text_contrast: t.sidebar_selected_text,
+        text_base: t.text_strong,
+        text_muted: t.text_secondary,
+        text_faint: t.text_tertiary,
+        icon_base: t.text_strong,
+        icon_muted: t.text_secondary,
+        icon_faint: t.text_tertiary,
+        border_focus: t.link,
+        hover: t.hover_pane,
+        ..base.c
+    };
+    Kit { c, ..base }
+}
+
+fn value(d: NaiveDate) -> DateValue {
+    DateValue::new(d.year(), d.month() as u8, d.day() as u8).expect("a calendar date")
+}
+
+fn date(d: DateValue) -> Option<NaiveDate> {
+    NaiveDate::from_ymd_opt(d.year(), u32::from(d.month()), u32::from(d.day()))
+}
+
+fn cell_key(d: DateValue) -> String {
+    format!(
+        "day-calendar-day-{:04}-{:02}-{:02}",
+        d.year(),
+        d.month(),
+        d.day()
+    )
+}
+
+/// The local day of the chip keyed `anchor` (`jump-{pane}day-{ts}`).
+fn chip_day(anchor: &str, tz: chrono_tz::Tz) -> Option<NaiveDate> {
+    let secs: i64 = anchor
+        .rsplit("day-")
+        .next()?
+        .split('.')
+        .next()?
+        .parse()
+        .ok()?;
+    Some(day_in(DateTime::from_timestamp(secs, 0)?, tz))
 }

@@ -43,6 +43,8 @@ async fn details_view_has_topic_description_created_by() {
         Some(("Ann".to_string(), "May 17, 2026".to_string()))
     );
     assert_eq!(d.member_count, 5);
+    // The day calendar reads the creation time from the same facts.
+    assert_eq!(v.channel_created, Some(1_779_019_200));
     assert!(d.can_rename && d.can_archive && d.can_leave && d.can_edit_topic);
     assert!(d.can_invite);
     assert_eq!(v.channel_topic, "Ship it");

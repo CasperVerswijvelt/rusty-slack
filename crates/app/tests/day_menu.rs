@@ -268,6 +268,13 @@ fn a_jump_puts_the_chip_at_the_top_with_its_first_message_under_it() {
             message[1] >= chip[1] + chip[3] - 1.0 && message[1] < chip[1] + chip[3] + 8.0,
             "{entry}: message right under: {message:?} {chip:?}"
         );
+        // The chip that landed is a button still.
+        click_in(&mut rt, chip);
+        settle(&mut rt);
+        assert!(
+            has_key(&rt, "day-menu"),
+            "{entry}: the landed chip opens the menu"
+        );
     }
 }
 
@@ -282,4 +289,70 @@ fn a_jump_to_the_bottom_ends_at_the_latest_message() {
     let list = rect(&rt, LIST).unwrap();
     let r = rect(&rt, &last).expect("the newest message is drawn");
     assert!(r[1] + r[3] <= list[1] + list[3] + 1.0, "{r:?} {list:?}");
+}
+
+/// Opens the calendar from the newest day's chip, with the wall clock on that day: returns the day.
+fn calendar_opened() -> (Runtime<State>, chrono::NaiveDate) {
+    let mut rt = opened();
+    let last: i64 = rt
+        .state
+        .view_state()
+        .messages
+        .last()
+        .and_then(|m| m.ts.split('.').next()?.parse().ok())
+        .unwrap();
+    let now = DateTime::from_timestamp(last, 0).unwrap();
+    rt.set_wall_time(now.into());
+    rt.update(|s, tx| {
+        ui::poll(s, 0.0, tx);
+    });
+    settle(&mut rt);
+    let (_, r) = chips(&rt).pop().unwrap();
+    click_in(&mut rt, r);
+    settle(&mut rt);
+    let item = rect(&rt, "day-jump-date").expect("the specific date entry");
+    click_in(&mut rt, item);
+    settle(&mut rt);
+    assert!(has_key(&rt, "day-calendar"), "the calendar opens");
+    assert!(!has_key(&rt, "day-menu"), "the menu closed");
+    (rt, slack_core::day_in(now, chrono_tz::Tz::UTC))
+}
+
+fn cell(day: chrono::NaiveDate) -> String {
+    format!("day-calendar-day-{}", day.format("%Y-%m-%d"))
+}
+
+#[test]
+fn the_calendar_opens_on_the_chips_day_and_a_click_jumps_to_that_day() {
+    let (mut rt, day) = calendar_opened();
+    assert!(has_key(&rt, &cell(day)), "the chip's month is shown");
+    let before = day.pred_opt().unwrap();
+    let r = rect(&rt, &cell(before)).expect("the day before");
+    click_in(&mut rt, r);
+    assert_eq!(jumps(&rt), [JumpTarget::Day(before)]);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "day-calendar"));
+}
+
+#[test]
+fn keys_pick_a_day_and_the_future_stays_out_of_reach() {
+    // Today is the newest day: the arrow cannot go on into the future, so Enter takes today.
+    let (mut rt, day) = calendar_opened();
+    press(&mut rt, Key::Right, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(jumps(&rt), [JumpTarget::Day(day)]);
+
+    let (mut rt, day) = calendar_opened();
+    press(&mut rt, Key::Left, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(jumps(&rt), [JumpTarget::Day(day.pred_opt().unwrap())]);
+}
+
+#[test]
+fn escape_closes_the_calendar_without_a_jump() {
+    let (mut rt, _) = calendar_opened();
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "day-calendar"));
+    assert!(jumps(&rt).is_empty());
 }

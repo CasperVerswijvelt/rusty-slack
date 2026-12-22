@@ -356,6 +356,7 @@ Recorded with slack-live against one real workspace (non-enterprise), session to
 - `latest=X` alone: the `limit` messages at or before X (`inclusive` decides X).
 - `oldest=X` alone: the `limit` messages right after X (`inclusive` decides X), still newest first in the array; the cursor then pages newer. `has_more` is true when more exist after the page.
 - `oldest` and `latest` together: the newest `limit` of the range, anchored at `latest`.
+- The published docs say a range returns the most recent messages first and that `oldest` defaults to 0. The live notes above win. `oldest=0` is the same as no `oldest`, so a jump to the very beginning asks `oldest=0.000001` (the oldest `limit` messages, no paging). Not yet confirmed live. A jump to a day asks `oldest` just before that day's start (the first message on or after it), plus `latest` there with `inclusive` for the page above.
 - `conversations.replies` with no bounds: the parent, then the newest `limit` replies, ascending within the page. The cursor pages toward older replies. The parent repeats on every page, on top of `limit`.
 - `conversations.replies` with `oldest` and a cursor pages newer but skips replies (reproducible). Never page replies with `oldest`.
 - `oldest=latest=X` with `inclusive=true` and `limit=1` returns message X.
