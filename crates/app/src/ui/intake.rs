@@ -605,8 +605,12 @@ fn list_swap(before: Option<&str>, after: Option<&str>) -> bool {
 }
 
 /// A row of the open conversation or of its thread changed its saved state and no row came or
-/// went: `Some` with its ts and the keys of the rows after it (one per list), if any.
+/// went: `Some` with its ts and the keys of the rows after it (one per list), if any. Rows that
+/// turn saved because the saved list only now loaded were not toggled.
 fn saved_toggled(before: &ViewState, after: &ViewState) -> Option<(String, Vec<String>)> {
+    if !before.saved_loaded {
+        return None;
+    }
     let flipped = |a: &Arc<MessageRow>, b: &Arc<MessageRow>| {
         !Arc::ptr_eq(a, b) && a.ts == b.ts && a.saved != b.saved
     };
