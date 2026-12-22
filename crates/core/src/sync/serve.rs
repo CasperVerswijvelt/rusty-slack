@@ -118,6 +118,37 @@ pub(crate) struct Ctx<S> {
     pub(super) status_wake: tokio::sync::Notify,
 }
 
+/// One load the window draws from, in flight: counted in [`Core::pending_loads`] until
+/// dropped, however the load ends. Counting publishes nothing.
+pub(super) struct Pending<S: SlackSource + 'static>(Arc<Ctx<S>>);
+
+impl<S: SlackSource + 'static> Drop for Pending<S> {
+    fn drop(&mut self) {
+        self.0.shared.pending_loads.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl<S: SlackSource + 'static> Ctx<S> {
+    /// Counts a load that is about to start. Taken before the task is spawned, so a view
+    /// published in between already shows it.
+    pub(super) fn pending(self: &Arc<Self>) -> Pending<S> {
+        self.shared.pending_loads.fetch_add(1, Ordering::SeqCst);
+        Pending(self.clone())
+    }
+
+    /// Spawns `load`, counted until it ends or is dropped.
+    pub(super) fn spawn_pending(
+        self: &Arc<Self>,
+        load: impl std::future::Future<Output = ()> + Send + 'static,
+    ) {
+        let pending = self.pending();
+        tokio::spawn(async move {
+            load.await;
+            drop(pending);
+        });
+    }
+}
+
 impl<S> Ctx<S> {
     /// The selected conversation and its oldest shown ts, when an older page may exist and
     /// none is loading. Marks it loading.
@@ -717,7 +748,7 @@ fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
         ctx.publish();
     }
     drafts::opened(ctx, &id);
-    tokio::spawn(open_channel(ctx.clone(), id));
+    ctx.spawn_pending(open_channel(ctx.clone(), id));
 }
 
 /// Asks the source for live events once the team is known, unless signed out.

@@ -68,6 +68,8 @@ pub use compose::{
     EmojiGroup, edit_changed, edit_doc, edit_text, emoji_groups, encode_outgoing, search_emoji,
 };
 pub use custom_emoji::{CustomEmoji, CustomTarget};
+#[cfg(feature = "test-support")]
+pub use demo::set_latency as set_demo_latency;
 pub use details::{
     AppRow, DetailsTab, DetailsView, DmPeer, Loadable, MemberRow, normalize_rename_name,
     validate_rename_name,

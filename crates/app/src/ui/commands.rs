@@ -507,6 +507,10 @@ impl State {
     /// Asks `Core` to open a channel; the result arrives through the wake-up.
     pub fn open_channel(&self, id: &str) {
         if let Some(w) = self.ws() {
+            // Only a row core will open: an unknown id is refused, nothing to wait for.
+            if w.view.jump_items().iter().any(|j| j.id == id) {
+                *self.open_requested.borrow_mut() = Some(id.to_string());
+            }
             w.core.send(Command::OpenChannel(id.to_string()));
         }
     }

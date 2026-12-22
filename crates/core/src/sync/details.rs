@@ -115,12 +115,12 @@ pub(super) fn on_open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str
 }
 
 fn spawn_info<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
+    let task = ctx.clone();
+    ctx.spawn_pending(async move {
         if let Err(e @ SyncError::Api(slack_api::Error::InvalidAuth)) =
-            fetch_info(&ctx, &channel).await
+            fetch_info(&task, &channel).await
         {
-            ctx.fail(e);
+            task.fail(e);
         }
     });
 }

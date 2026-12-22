@@ -86,9 +86,10 @@ fn main() {
             cleanup.finish();
         },
     )
-    // `--snap` waits for the visible avatars and previews, and the saved set in each Ready workspace.
+    // `--snap` waits for the visible avatars and previews, the saved set and the loads the shell
+    // draws from. At the limit rune says on stderr that the settle timed out.
     .settle_ready(ui::motion::Motion::SNAP_SETTLE, |s: &ui::State| {
-        s.images_settled()
+        s.shell_settled()
     })
     .run();
 }

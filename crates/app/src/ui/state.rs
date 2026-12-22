@@ -229,6 +229,9 @@ pub struct State {
     /// The `LoadMedia` keys sent, in order, when a test asked for the record (the view builds
     /// from `&State`, so these cannot go through `command`).
     pub(super) media_sent: RefCell<Option<Vec<MediaKey>>>,
+    /// The channel [`State::open_channel`] asked core for last, until core shows it: a core
+    /// that has not read the command yet has not counted its loads.
+    pub(super) open_requested: RefCell<Option<String>>,
     /// The read-position reports (`ViewedLatest`, `ScrolledAway`), kept apart so a test of
     /// something else is not bothered by the list's own reports.
     pub(super) sent_reads: Vec<Command>,
@@ -335,6 +338,7 @@ impl State {
             signin_failed: false,
             sent: None,
             media_sent: RefCell::new(None),
+            open_requested: RefCell::new(None),
             sent_reads: Vec::new(),
             sent_typing: Vec::new(),
             focus_sent: RefCell::new(None),
