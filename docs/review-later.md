@@ -61,7 +61,7 @@ Taken while Casper was away, grouped by area.
 
 ### Search
 
-- Phase 3 · Search uses the documented `search.messages` only, by relevance, 20 per page, sent as a form POST with the token in the body; no file, channel or people tabs · alt: `search.modules` after a probe, or GET · cost: a new source method and tabs; GET puts the token in URLs.
+- Phase 3 · Search uses the documented `search.messages` only, by relevance, 20 per page, sent as a form POST with the token in the body; the Files, Channels and People tabs came later with other calls · alt: `search.modules` after a probe, or GET · cost: a new source method and tabs; GET puts the token in URLs.
 - Phase 3 · Results open on Enter, not live; the dropdown shows on focus (five modifiers, plus people and channels for a plain word) and hints are picked by click only · alt: live results, keyboard selection · cost: debounce and more calls, a selection index.
 - Phase 3 · Cmd+G opens search, Cmd+F prefills `in:#channel ` (group DMs nothing), Cmd+K stays the switcher; Enter drops the field's focus; Esc closes the dropdown, clears the text, then leaves the field · alt: other keys or a different Esc ladder · cost: small.
 - Phase 3 · A `from:` or `in:@` name matches the handle, display or real name of users in memory (any case, lowest id on a tie) and goes as `<@U1>`; an unmatched one goes as typed · alt: every cached user · cost: a store query by name.
@@ -355,7 +355,7 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · T2 `User` status fields keep what Slack sent (`Some("")` is a cleared status, `None` absent) so partial `user_status_changed` payloads can merge; the two new user events accept a user without a handle · alt: filter empty strings · cost: none.
 - Phase 7 · T3a Image boxes use the app's design units (`PREVIEW_MAX` 288 = 360 px at 100% zoom, as file previews do), and an image with no reported size gets a 288 x 160 box (360 x 200 px) · alt: raw px in core · cost: constants.
 - Phase 7 · T3a "Show more" has no state in core: a row carries `text_long` (over 700 characters or 5 lines) and the app clips and expands it · alt: an expand command · cost: a command and model state.
-- Phase 7 · T3a Drawn Block Kit blocks replace the message's own `text` (it is only their notification text, as in Slack); undrawable blocks leave the text, then the attachments' `fallback`, in place · alt: always show the text too · cost: one condition.
+- Phase 7 · T3a Drawn Block Kit blocks with text replace the message's own `text` (it is only their notification text, as in Slack); blocks without text (controls, dividers) and undrawable blocks leave the text, then the attachments' `fallback`, in place · alt: always show the text too · cost: one condition.
 - Phase 7 · T3a `can_hide` is false on a forward (`is_share`) even though it has a `from_url`: a forward is not a link preview · alt: any attachment with `from_url` · cost: one condition.
 - Phase 7 · T3a A forward card reads `message_blocks` section and header text, else the plain `text`; T2 drops `rich_text`, which is what real forwards carry, so live forwards show the plain text · alt: keep `rich_text` and draw it · cost: a rich_text type and renderer.
 - Phase 7 · T3a Rows stay fresh without a `RowKey` generation for content: every change goes through `Messages::update` and `splice`, which drop the row, and Later and Activity rows compare the whole record · alt: a content generation in `RowKey` · cost: a counter bumped at every write.
