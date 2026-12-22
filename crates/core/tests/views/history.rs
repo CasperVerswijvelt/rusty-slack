@@ -95,10 +95,17 @@ async fn back_to_a_list_opened_with_nothing_selected_selects_nothing() {
     let r = start().await;
     assert_eq!(r.core.view().selected, None);
     r.show_side(ViewKind::Dms).await;
-    r.open("D1").await;
+    let v = r.open("D1").await;
+    let root = v.messages[0].ts.clone();
+    r.send(Command::OpenThread {
+        channel: "D1".into(),
+        ts: root,
+    });
+    r.until(|v| v.thread.is_some()).await;
     let none = (false, None, Some(ViewKind::Dms), None);
     let v = r.step(Command::Back, none).await;
     assert!(v.messages.is_empty() && v.can_forward);
+    assert!(v.thread.is_none());
     r.step(Command::Forward, at(Some(ViewKind::Dms), "D1"))
         .await;
 }

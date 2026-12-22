@@ -4,6 +4,7 @@
 use super::serve::{Ctx, send_outgoing};
 use super::{Command, channels, dnd, mute, status};
 use crate::compose::{Outgoing, new_client_msg_id};
+use crate::drafts::{self, composer_key};
 use crate::slash::{PlanCtx, PresenceChange, SLACKBOT, SlashAction, command_error, parse, plan};
 use crate::source::SlackSource;
 use crate::status::ClearAfter;
@@ -158,6 +159,7 @@ fn run<S: SlackSource + 'static>(
     let Some(input) = parse(doc) else {
         return;
     };
+    let key = composer_key(&conversation, thread.as_deref());
     let action = {
         let mut m = ctx.model.lock().unwrap();
         m.slash.drop_feedback(&conversation);
@@ -174,6 +176,14 @@ fn run<S: SlackSource + 'static>(
         };
         plan(&input, &pctx)
     };
+    // The command left the composer, so its draft goes. A posted one (`/shrug`) keeps it
+    // until Slack has the message, as any send does.
+    if !matches!(action, SlashAction::PostDoc(_)) {
+        let generation = ctx.drafts.lock().unwrap().generation(&key);
+        if let Err(e) = drafts::sent(ctx, &key, generation) {
+            ctx.fail(e.into());
+        }
+    }
     // The earlier feedback is gone, whatever this command shows.
     ctx.publish();
     let place = Place {

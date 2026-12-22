@@ -662,3 +662,18 @@ fn words(spans: &[Span]) -> String {
         })
         .collect()
 }
+
+/// The command left the composer: its saved draft (the sidebar's pencil) goes with it.
+#[tokio::test(start_paused = true)]
+async fn a_run_command_drops_its_draft() {
+    let r = start(with_apps()).await;
+    r.open("C1").await;
+    r.send(Command::SaveDraft {
+        key: "C1".into(),
+        text: "/giphy cats".into(),
+    });
+    r.until(|v| v.drafts.contains_key("C1")).await;
+    run(&r, typed("/giphy cats"));
+    r.settle().await;
+    assert!(!r.core.view().drafts.contains_key("C1"));
+}

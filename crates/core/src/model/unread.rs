@@ -117,6 +117,8 @@ impl Model {
     /// No conversation is shown any more.
     pub(crate) fn deselect(&mut self) {
         self.selected = None;
+        // Another conversation closes the thread pane (D38), none does too.
+        self.thread = None;
         self.messages.clear();
         self.divider_cursor = None;
         self.older = Older::default();
