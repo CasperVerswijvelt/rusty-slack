@@ -24,8 +24,8 @@ pub const TOOLTIP_PAD_X: f32 = 8.0;
 pub const TOOLTIP_PAD_Y: f32 = 5.0;
 pub const TOOLTIP_GAP: f32 = 6.0;
 
-/// Margin left, right and below the composer box (below, the typing row comes first), in the channel and the thread pane: the
-/// message gutter, so the box is as wide as the message column and the three gaps are equal
+/// Margin left and right of the composer box (`TYPING_ROW_H` is the gap below), in the channel
+/// and the thread pane: the message gutter, so the box is as wide as the message column
 /// (`docs/reference/chrome.md`, "Composer over the list").
 pub const COMPOSER_MARGIN: f32 = GUTTER;
 /// How far the message list runs under the top of the composer block (above the box, the
@@ -43,7 +43,7 @@ pub const COMPOSER_LIST_PAD: f32 = 16.0;
 // Typing line.
 /// 12 at 100%, the sender names bold (official, `chrome.md`).
 pub const TYPING_FONT: f32 = 12.0;
-/// The typing row: one line box of `TYPING_FONT` at Rune's default 1.25 line height, always
-/// there under the box, before the `COMPOSER_MARGIN` below it, so the box does not move when a
-/// line shows or goes.
-pub const TYPING_ROW_H: f32 = TYPING_FONT * 1.25;
+/// The typing row, the whole gap under the box with the line centred in it: one line box of
+/// `TYPING_FONT` at Rune's default 1.25 line height plus the side gap. Always there, so the box
+/// does not move when a line shows or goes.
+pub const TYPING_ROW_H: f32 = TYPING_FONT * 1.25 + COMPOSER_MARGIN;

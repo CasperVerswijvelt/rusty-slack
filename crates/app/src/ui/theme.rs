@@ -200,7 +200,7 @@ pub const THREAD_SEPARATOR_MARGIN: f32 = z(6.4);
 pub const THREAD_SEPARATOR_GAP: f32 = z(9.6);
 /// The rule after the count: 1 px.
 pub const THREAD_SEPARATOR_RULE: f32 = 1.0;
-/// Reply composer margin above the box: 9.6 (the side and bottom margins are `COMPOSER_MARGIN`).
+/// Reply composer margin above the box: 9.6 (sides `COMPOSER_MARGIN`, below `TYPING_ROW_H`).
 pub const THREAD_COMPOSER_MARGIN_TOP: f32 = z(9.6);
 /// "Also send" checkbox row: box 10.5 with radius 2, label 10.5 a gap of 9.5 after it. Row centre
 /// 73.3 below the box top and bottom row centre 96.8 in a 113 tall box (thread-dark, measured),

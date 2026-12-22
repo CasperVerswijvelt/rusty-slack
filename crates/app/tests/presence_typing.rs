@@ -123,6 +123,12 @@ fn typing_line_shows_under_composer() {
         "got {}",
         row.rect[3]
     );
+    let above = line.rect[1] - row.rect[1];
+    let below = row.rect[1] + row.rect[3] - line.rect[1] - line.rect[3];
+    assert!(
+        above > 5.0 && (above - below).abs() < 1.0,
+        "clear of the box and the window edge: {above} {below}"
+    );
 
     show_typing(
         &mut rt,

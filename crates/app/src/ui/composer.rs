@@ -215,7 +215,6 @@ fn build(
         Pane::Channel => col()
             .w_full()
             .px(COMPOSER_MARGIN)
-            .pb(COMPOSER_MARGIN)
             .child(scheduled_note(
                 if new { 0 } else { v.scheduled_in_channel },
                 t,
@@ -226,7 +225,6 @@ fn build(
             .w_full()
             .px(COMPOSER_MARGIN)
             .pt(THREAD_COMPOSER_MARGIN_TOP)
-            .pb(COMPOSER_MARGIN)
             .child(boxed)
             .child(typing_row(pre, line, TYPING_ROW_H, t)),
     };
@@ -299,9 +297,9 @@ fn scheduled_note(count: usize, t: &Theme) -> El {
         .children(note)
 }
 
-/// The fixed row under the box, `h` tall (the margin comes after it): "Ana is typing…" in the
-/// secondary colour, centred vertically, left aligned with the composer text. The line shows at
-/// once and fades out over `SHORT`.
+/// The fixed row under the box, `h` tall: "Ana is typing…" in the secondary colour, centred
+/// vertically, left aligned with the composer text. The line shows at once and fades out over
+/// `SHORT`.
 fn typing_row(
     pre: &str,
     line: Option<(String, Vec<std::ops::Range<usize>>)>,

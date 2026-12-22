@@ -59,5 +59,5 @@ is dim in both (it is disabled with an empty box). So only the strip is built mu
 
 No shot shows it. Not measured: the text is 12 px (as in `chrome.md`) and the line has its own
 row under the box, always there, so the box does not move when someone starts or stops typing.
-The gap below the box is the side gap (15.6 in the build, 12.5 x 1.25 zoom) plus the typing row
-(15, one 12 px line at line height 1.25), 30.6 in all.
+The row is the whole gap below the box, 30.6: the side gap (15.6 in the build, 12.5 x 1.25 zoom)
+plus one 12 px line at line height 1.25 (15). The line is centred in it.
