@@ -139,6 +139,17 @@ pub(crate) struct PendingFile {
     /// The `client_msg_id` of the last `files.share` with this file, reused by a retry so
     /// Slack drops a duplicate of a post whose reply was lost.
     pub share_msg_id: Option<String>,
+    /// Its private file was deleted on Slack ([`PendingFile::orphan_id`]).
+    pub deleted: bool,
+}
+
+impl PendingFile {
+    /// The id of the private file to delete when this file goes: completed without a channel,
+    /// its share refused for sure (never when a share may have posted it), not deleted yet.
+    pub(crate) fn orphan_id(&self) -> Option<String> {
+        let done = self.completed.as_ref()?;
+        (self.share_refused && !self.maybe_shared && !self.deleted).then(|| done.id.clone())
+    }
 }
 
 /// A Send waiting for its files.

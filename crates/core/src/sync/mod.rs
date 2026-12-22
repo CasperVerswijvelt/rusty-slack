@@ -448,7 +448,8 @@ impl Core {
         let _ = self.tx.send(cmd);
     }
 
-    /// Writes the drafts still waiting out their delay, after every command sent before it.
+    /// Writes the drafts still waiting out their delay, after every command sent before it, and
+    /// deletes the refused-share files left in the strips (see [`Command::FlushDrafts`]).
     /// Blocks until done (for quit): a second for the core thread, then, when it has not
     /// answered (busy or gone), the drafts it has not written go to the cache file directly.
     /// Must not run on the core's own runtime.

@@ -576,7 +576,8 @@ pub enum Command {
     },
     /// Removes ephemeral row `id` ([`crate::EphemeralRow::id`]).
     DismissEphemeral(u64),
-    /// Sent by [`Core::flush_drafts`]: writes pending drafts, then acknowledges the ticket.
+    /// Sent by [`Core::flush_drafts`]: writes pending drafts, deletes the refused-share files
+    /// left in the strips (once each), then acknowledges the ticket.
     /// Only the core can make a ticket.
     #[doc(hidden)]
     FlushDrafts(FlushTicket),

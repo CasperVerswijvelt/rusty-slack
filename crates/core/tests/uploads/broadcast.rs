@@ -164,12 +164,32 @@ async fn quitting_deletes_refused_share_files_left_in_a_strip() {
     run.send_with(Some(ROOT), "never mind", true);
     run.until(|v| v.composer_restore.is_some()).await;
     assert!(deleted.lock().unwrap().is_empty());
+    // Quit flushes twice (on_quit and its cleanup): the file goes once.
+    tokio::task::block_in_place(|| run.core.flush_drafts());
     tokio::task::block_in_place(|| run.core.flush_drafts());
     assert_eq!(
         *deleted.lock().unwrap(),
         ["F1"],
         "the private orphan goes on quit"
     );
+}
+
+#[tokio::test]
+async fn signing_out_deletes_refused_share_files_left_in_a_strip() {
+    let f = Fake::default();
+    f.fail_share.store(1, Ordering::SeqCst);
+    let deleted = f.deleted.clone();
+    let (run, _key) = uploaded_in_thread("signout-orphan", f).await;
+    run.send_with(Some(ROOT), "never mind", true);
+    run.until(|v| v.composer_restore.is_some()).await;
+    run.core.send(Command::SignOut);
+    for _ in 0..100 {
+        if !deleted.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(*deleted.lock().unwrap(), ["F1"]);
 }
 
 #[tokio::test]

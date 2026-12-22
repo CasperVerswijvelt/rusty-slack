@@ -132,6 +132,7 @@ fn attach<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String, files: Vec<N
                     share_refused: false,
                     maybe_shared: false,
                     share_msg_id: None,
+                    deleted: false,
                 });
             added.push(local_id);
         }
@@ -290,13 +291,12 @@ fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, local_id: u64)
             return;
         };
         let f = c.files.remove(at);
+        let orphan = f.orphan_id();
         if let Some(task) = f.task {
             task.abort();
         }
         m.uploads.tidy(key);
-        f.completed
-            .filter(|_| f.share_refused && !f.maybe_shared)
-            .map(|done| done.id)
+        orphan
     };
     if let Some(id) = orphan {
         let ctx = ctx.clone();
@@ -311,14 +311,18 @@ fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, local_id: u64)
 /// On quit: deletes, best effort and within `wait`, every file still in a strip whose share
 /// Slack refused (see [`remove`]), so none stays behind as a private file.
 pub(super) async fn delete_orphans<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, wait: Duration) {
+    // Marked deleted here, so quit's two flushes and a sign-out delete each file once.
     let ids: Vec<String> = {
-        let m = ctx.model.lock().unwrap();
+        let mut m = ctx.model.lock().unwrap();
         m.uploads
             .composers
-            .values()
-            .flat_map(|c| &c.files)
-            .filter(|f| f.share_refused && !f.maybe_shared)
-            .filter_map(|f| f.completed.as_ref().map(|d| d.id.clone()))
+            .values_mut()
+            .flat_map(|c| &mut c.files)
+            .filter_map(|f| {
+                let id = f.orphan_id()?;
+                f.deleted = true;
+                Some(id)
+            })
             .collect()
     };
     let mut set = tokio::task::JoinSet::new();

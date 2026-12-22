@@ -35,7 +35,7 @@ Demo data, no real account.
 - **Pins and bookmarks:** pin and unpin, the pinned list, the channel bookmarks bar with a More menu
 - **Channel header:** star, topic, member faces and count (opens Members), bell, search in the channel, a menu, and Messages, Files and links, Pins and + tabs; the same for DMs
 - **Sharing:** forward, copy link, quick reactions
-- **Later:** scheduled messages with a Scheduled list and edit, Remind me
+- **Later:** Remind me
 - **Composing:** a rich text composer with a formatting toolbar (bold, italic, underline, strike, code, links, lists, quotes, code blocks), autocomplete for @ people and groups, # channels and : emoji, slash commands (built-ins, and any workspace command through Slack)
 - **Conversation details:** About, Members, Integrations and Settings tabs, with edits for name, topic, description and members
 - **Notifications:** global and per-channel levels from a bell in the channel header, keywords highlighted, Pause notifications, a notification schedule, all synced with Slack's other clients

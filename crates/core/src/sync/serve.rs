@@ -549,7 +549,10 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             }
             Command::Typing { channel, .. } if !ctx.has_conversation(&channel) => {}
             Command::Typing { channel, thread_ts } => typing::typing_out(&ctx, channel, thread_ts),
-            Command::SignOut => return ctx.sign_out().await,
+            Command::SignOut => {
+                uploads::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
+                return ctx.sign_out().await;
+            }
             Command::Search { query, page } => search_state::search(&ctx, query, page),
             Command::CloseSearch => {
                 search_state::close(&mut ctx.model.lock().unwrap());
