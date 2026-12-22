@@ -2,12 +2,14 @@
 //! never in the demo, a snap, a test or under Claude Code. What it shows is `slack_core::TrayView`.
 
 use crate::APP_ID;
-use crate::lifecycle::{real_shell_allowed, set_tray};
+use crate::lifecycle::{real_shell_allowed, set_tray, tray_is_live};
 use crate::startup::RunMode;
 use crate::tray_icon::tray_icon;
 use crate::ui::State;
 use rune::{AppHandle, Tray, TrayEvent, TrayItem, TraySpec};
-use slack_core::{APP_NAME, TrayCommand, TrayEntry, TrayGlyph, TrayView, tray_live};
+use slack_core::{
+    APP_NAME, TRAY_HOST_GRACE, TrayCommand, TrayEntry, TrayGlyph, TrayView, tray_live,
+};
 use std::ffi::OsString;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -168,6 +170,16 @@ fn menu(entries: &[TrayEntry]) -> (Vec<TrayItem>, Vec<TrayCommand>) {
     (items, cmds)
 }
 
+/// The grace after the tray went is over: whether the window has to open now, going by the tray and
+/// the window as they are at this moment.
+fn grace_over(s: &mut State, macos: bool, tray: impl FnOnce() -> bool) -> bool {
+    let reopen = s.tray_lost_window(macos, tray());
+    if reopen {
+        s.window_reopened();
+    }
+    reopen
+}
+
 impl Shared {
     /// Runs on the tray's thread (the main thread on macOS): hands the work to the UI thread.
     fn on_event(&self, event: TrayEvent) {
@@ -194,18 +206,28 @@ impl Shared {
             }
             // The host that draws the icon came or went (Linux without a tray, Explorer).
             TrayEvent::HostChanged(shown) => {
-                let live = set_tray(|| tray_live(true, Some(shown)));
-                let app = self.app.clone();
                 // Without a tray a closed window has no way back (Windows, Linux).
-                self.app.update(move |s, _| {
-                    if s.tray_lost_window(cfg!(target_os = "macos"), live) {
-                        app.open();
-                        s.window_reopened();
-                    }
-                });
+                let live = set_tray(|| tray_live(true, Some(shown)));
+                if !live {
+                    self.reopen_after_grace();
+                }
             }
             _ => {}
         }
+    }
+
+    /// Waits off the tray's and the UI's threads, then asks again.
+    fn reopen_after_grace(&self) {
+        let app = self.app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(TRAY_HOST_GRACE);
+            let window = app.clone();
+            app.update(move |s, _| {
+                if grace_over(s, cfg!(target_os = "macos"), tray_is_live) {
+                    window.open();
+                }
+            });
+        });
     }
 }
 
@@ -287,7 +309,7 @@ pub fn sink_for(
 mod tests {
     use super::*;
     use slack_core::{DockBadge, PauseFor, PauseOption, TrayInput, tray_view};
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     #[derive(Default)]
     struct Fake(RefCell<Vec<String>>);
@@ -381,5 +403,36 @@ mod tests {
             enabled: true,
         }]);
         assert_eq!(picked(&out, &status), None);
+    }
+
+    /// A closed window in a demo state, and a tray flag that lost its host.
+    fn closed_without_tray() -> (State, Cell<bool>) {
+        let mut s = State::demo(None, false, chrono_tz::Tz::UTC, None);
+        s.window_closed();
+        (s, Cell::new(false))
+    }
+
+    #[test]
+    fn a_host_back_within_the_grace_leaves_the_window_closed() {
+        let (mut s, tray) = closed_without_tray();
+        // The read is made after the host returned, not when it went.
+        let read = || tray.get();
+        tray.set(true);
+        assert!(!grace_over(&mut s, false, read));
+        assert!(s.is_window_closed());
+    }
+
+    #[test]
+    fn a_host_that_stays_away_reopens_the_window() {
+        let (mut s, tray) = closed_without_tray();
+        assert!(grace_over(&mut s, false, || tray.get()));
+        assert!(!s.is_window_closed());
+    }
+
+    #[test]
+    fn a_window_the_person_already_reopened_is_left_alone() {
+        let (mut s, tray) = closed_without_tray();
+        s.window_reopened();
+        assert!(!grace_over(&mut s, false, || tray.get()));
     }
 }

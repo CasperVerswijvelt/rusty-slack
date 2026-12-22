@@ -15,10 +15,14 @@ pub fn set_tray(read: impl FnOnce() -> bool) -> bool {
     store(&TRAY, read)
 }
 
+/// The tray icon is on screen, as last reported.
+pub fn tray_is_live() -> bool {
+    *TRAY.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// A closed window can be brought back: the Dock icon on macOS, a live tray icon elsewhere.
 pub fn can_reopen() -> bool {
-    let tray = *TRAY.lock().unwrap_or_else(PoisonError::into_inner);
-    slack_core::can_reopen(cfg!(target_os = "macos"), tray)
+    slack_core::can_reopen(cfg!(target_os = "macos"), tray_is_live())
 }
 
 /// Whether this run may touch the real system shell (badge, tray, instance lock): [`real_allowed`],

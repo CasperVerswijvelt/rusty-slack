@@ -2,6 +2,11 @@
 //! this to the system's tray.
 
 use crate::{DockBadge, PauseFor, PauseOption};
+use std::time::Duration;
+
+/// How long a tray that went away gets to come back (Linux: the panel restarting) before a closed
+/// window is opened.
+pub const TRAY_HOST_GRACE: Duration = Duration::from_secs(5);
 
 /// The three looks of the icon (`DockBadge`: nothing, a dot, a mention count).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
