@@ -400,6 +400,14 @@ pub fn is_draft_method(method: &str) -> bool {
     method.starts_with("drafts.")
 }
 
+/// The form of `drafts.list`.
+pub fn draft_list_form() -> Vec<(String, String)> {
+    vec![
+        ("is_active".into(), "true".into()),
+        ("limit".into(), "100".into()),
+    ]
+}
+
 /// Checks a `drafts.*` request and builds its form. The destination must be exactly the
 /// self-DM, the text becomes one prefixed rich_text block, and a send time is required (no
 /// unscheduled drafts). The runner adds the message id and, for a draft it verified as its
@@ -411,10 +419,7 @@ fn prepare_draft(
 ) -> Result<Vec<(String, String)>, Refusal> {
     let mut out: Vec<(String, String)> = Vec::new();
     if step.method == "drafts.list" {
-        return Ok(vec![
-            ("is_active".into(), "true".into()),
-            ("limit".into(), "100".into()),
-        ]);
+        return Ok(draft_list_form());
     }
     for (k, v) in map {
         let resolved = reference(step.mode, k, v, ctx)?;
@@ -631,7 +636,13 @@ pub fn guard_self(
         ));
     }
     for (k, v) in pairs.iter() {
-        if foreign_ids(v).any(|id| id != self_dm) {
+        // JSON escapes can hide an id: look at what `blocks` says once parsed.
+        let foreign = if k == "blocks" {
+            mentions_foreign(&strict::parse(v)?, self_dm)
+        } else {
+            foreign_ids(v).any(|id| id != self_dm)
+        };
+        if foreign {
             return Err(Refusal::new(format!(
                 "{k} mentions a conversation, file or workspace other than the self-DM"
             )));
@@ -700,6 +711,19 @@ fn foreign_ids(s: &str) -> impl Iterator<Item = &str> {
                 .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
             && w.chars().any(|c| c.is_ascii_digit())
     })
+}
+
+/// Whether a string or key anywhere in `v` holds a foreign id.
+fn mentions_foreign(v: &Value, self_dm: &str) -> bool {
+    let foreign = |s: &str| foreign_ids(s).any(|id| id != self_dm);
+    match v {
+        Value::String(s) => foreign(s),
+        Value::Array(a) => a.iter().any(|v| mentions_foreign(v, self_dm)),
+        Value::Object(m) => m
+            .iter()
+            .any(|(k, v)| foreign(k) || mentions_foreign(v, self_dm)),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -881,6 +905,32 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn a_json_escape_cannot_hide_a_foreign_id_in_blocks() {
+        let blocks = |text: &str| {
+            let raw = format!(r#"[{{"type": "section", "text": "{text}"}}]"#);
+            prep(
+                "chat.postMessage",
+                json!({"channel": "self", "blocks": raw}),
+            )
+        };
+        assert!(blocks("fine").is_ok());
+        for text in [
+            "C0OTHER123",
+            r"\u0043OTHER1234",
+            r"<#\u0043\u0030OTHER123>",
+            r"\nC0OTHER123",
+        ] {
+            assert!(blocks(text).unwrap_err().0.contains("mentions"), "{text}");
+        }
+        let nested = json!([{"type": "x", "text": "line\nC0OTHER123"}]);
+        let key = r#"[{"\u0043OTHER1234": 1}]"#;
+        for b in [nested, json!(key)] {
+            let p = json!({"channel": "self", "blocks": b});
+            assert!(prep("chat.postMessage", p).is_err());
+        }
     }
 
     #[test]

@@ -1,14 +1,14 @@
 //! One button press (`blocks.actions`). A press can change something in another system, so it
 //! is not a step: it has its own command, one per process, on the message and button given, and
-//! it needs [`Confirmed`], which only the phrase typed at the terminal gives.
+//! it needs [`Confirmed`], which only the macOS owner authentication dialog gives.
 //! The form is unconfirmed: see docs/reference/drafts-and-actions.md.
 
 use crate::policy::Refusal;
 use crate::redact::{is_id, is_ts};
 use serde_json::{Map, Value, json};
-use std::fs::{File, OpenOptions};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::path::Path;
+#[cfg(any(target_os = "macos", test))]
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
 
 /// The one method a press calls. It is on no `call` or `self` allowlist.
 pub const METHOD: &str = "blocks.actions";
@@ -16,8 +16,8 @@ pub const METHOD: &str = "blocks.actions";
 pub const PARAMS: [&str; 3] = ["channel", "ts", "button"];
 /// The element fields sent back to the app; a field outside this list is dropped.
 const ELEMENT_FIELDS: [&str; 5] = ["type", "action_id", "text", "value", "style"];
-/// Longest line read from the terminal.
-const MAX_TYPED: u64 = 200;
+/// How long the dialog stays up, within the run's deadline.
+pub const CONFIRM_WAIT: Duration = Duration::from_secs(60);
 
 /// The message and button to press, as given on the command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,43 +116,17 @@ impl Button {
         })
     }
 
-    /// What Casper must type. It names the button, so it cannot be typed ahead of the prompt.
-    pub fn phrase(&self) -> String {
-        format!("press button {} of {}", self.target.button, self.total)
-    }
-
-    /// What the terminal shows: the parameters given, and sizes and kinds from the message.
-    /// Never the label, the value or a name.
-    pub fn describe(&self) -> String {
+    /// What the dialog shows. macOS puts "slack-live is trying to" in front. Never the label,
+    /// the value or a name.
+    pub fn reason(&self) -> String {
         let style = match self.element.get("style").and_then(Value::as_str) {
             Some("primary") => "primary",
             Some("danger") => "danger",
             _ => "default",
         };
-        let label = self
-            .element
-            .get("text")
-            .map_or(0, |t| t["text"].as_str().map_or(0, |s| s.chars().count()));
-        let asks = if self.element.contains_key("confirm") {
-            "yes (Slack would show it, this tool does not)"
-        } else {
-            "no"
-        };
         format!(
-            "slack-live is about to press ONE button in Slack as you.\n\
-             This can change something in another system and cannot be undone here.\n\
-             \x20 conversation: {}\n\
-             \x20 message ts:   {}\n\
-             \x20 button:       {} of {}, counted from the top\n\
-             \x20 label:        {label} characters, {style} style\n\
-             \x20 app asks for its own confirmation: {asks}\n\
-             Check it in Slack first. Anything else than the phrase cancels.\n\
-             Type \"{}\": ",
-            self.target.channel,
-            self.target.ts,
-            self.target.button,
-            self.total,
-            self.phrase()
+            "press a button in a Slack message as you: button {} of {}, {style} style",
+            self.target.button, self.total
         )
     }
 
@@ -201,64 +175,133 @@ fn buttons(message: &Value) -> Vec<(Option<&str>, &Map<String, Value>)> {
     out
 }
 
-/// Proof that the phrase was typed. Only [`confirm`] makes one.
+/// Proof that the owner of this Mac approved the press. Only [`confirm`] makes one.
 #[derive(Debug)]
 pub struct Confirmed(());
 
-/// Where the phrase is typed: [`Tty`], or a stand-in in tests.
-pub trait Ask {
-    /// Shows `prompt` and returns the line typed.
-    fn ask(&mut self, prompt: &str) -> Result<String, Refusal>;
+/// Who approves a press: [`DeviceOwner`], or a stand-in in tests.
+pub trait Approve {
+    /// Asks with `reason` for at most `wait`. Anything but an approval is a refusal.
+    fn approve(&mut self, reason: &str, wait: Duration) -> Result<(), Refusal>;
 }
 
-/// Shows the target and refuses unless its exact phrase is typed.
-pub fn confirm(button: &Button, ask: &mut dyn Ask) -> Result<Confirmed, Refusal> {
-    if ask.ask(&button.describe())?.trim_end_matches(['\r', '\n']) == button.phrase() {
-        Ok(Confirmed(()))
-    } else {
-        Err(Refusal::new(
-            "the press was not confirmed: nothing was sent",
-        ))
+/// Asks to approve this one button.
+pub fn confirm(
+    button: &Button,
+    approve: &mut dyn Approve,
+    wait: Duration,
+) -> Result<Confirmed, Refusal> {
+    approve.approve(&button.reason(), wait).map(Confirmed)
+}
+
+/// The macOS dialog for Touch ID, Apple Watch or the login password. The system draws and
+/// answers it, so no input of this process (stdin, a terminal, a flag, a variable) can.
+pub struct DeviceOwner;
+
+impl DeviceOwner {
+    /// Refused where the dialog cannot be shown. Shows nothing.
+    pub fn available() -> Result<(), Refusal> {
+        system::available()
     }
 }
 
-/// The controlling terminal. Never stdin, a flag or an environment variable.
-pub struct Tty(File);
-
-impl Tty {
-    /// Refused without a controlling terminal, and in an agent's shell (`CLAUDECODE`).
-    pub fn open() -> Result<Self, Refusal> {
-        Self::open_at(
-            Path::new("/dev/tty"),
-            std::env::var_os("CLAUDECODE").is_some(),
-        )
-    }
-
-    fn open_at(path: &Path, agent: bool) -> Result<Self, Refusal> {
-        if agent {
-            return Err(Refusal::new(
-                "a press runs only in Casper's own terminal, not in an agent's shell",
-            ));
-        }
-        OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(path)
-            .map(Self)
-            .map_err(|_| Refusal::new("a press needs a terminal to confirm at: there is none"))
+impl Approve for DeviceOwner {
+    fn approve(&mut self, reason: &str, wait: Duration) -> Result<(), Refusal> {
+        system::ask(reason, wait)
     }
 }
 
-impl Ask for Tty {
-    fn ask(&mut self, prompt: &str) -> Result<String, Refusal> {
-        let failed = |_| Refusal::new("could not ask at the terminal: nothing was sent");
-        self.0.write_all(prompt.as_bytes()).map_err(failed)?;
-        self.0.flush().map_err(failed)?;
-        let mut line = String::new();
-        BufReader::new((&self.0).take(MAX_TYPED))
-            .read_line(&mut line)
-            .map_err(failed)?;
-        Ok(line)
+/// The dialog's answer: `Err` holds the LocalAuthentication error code. No answer within
+/// `wait` is a refusal.
+#[cfg(any(target_os = "macos", test))]
+fn answer(reply: &Receiver<Result<(), isize>>, wait: Duration) -> Result<(), Refusal> {
+    match reply.recv_timeout(wait) {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(code)) => Err(Refusal::new(format!(
+            "the press was not confirmed (LocalAuthentication {code}): nothing was sent"
+        ))),
+        Err(_) => Err(Refusal::new(
+            "the press was not confirmed in time: nothing was sent",
+        )),
+    }
+}
+
+#[cfg(all(target_os = "macos", not(test)))]
+mod system {
+    use super::{Refusal, answer};
+    use block2::RcBlock;
+    use objc2::runtime::Bool;
+    use objc2_foundation::{NSError, NSString};
+    use objc2_local_authentication::{LAContext, LAPolicy};
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    const POLICY: LAPolicy = LAPolicy::DeviceOwnerAuthentication;
+
+    pub fn available() -> Result<(), Refusal> {
+        // SAFETY: plain calls on a context this function owns.
+        unsafe { LAContext::new().canEvaluatePolicy_error(POLICY) }.map_err(|e| {
+            Refusal::new(format!(
+                "a press needs Touch ID or the login password (LocalAuthentication {})",
+                e.code()
+            ))
+        })
+    }
+
+    pub fn ask(reason: &str, wait: Duration) -> Result<(), Refusal> {
+        let (tx, rx) = mpsc::channel();
+        let reply = RcBlock::new(move |ok: Bool, error: *mut NSError| {
+            // SAFETY: the system passes null or an error that lives through this call.
+            let code = unsafe { error.as_ref() }.map_or(0, NSError::code);
+            let _ = tx.send(if ok.as_bool() { Ok(()) } else { Err(code) });
+        });
+        // SAFETY: the block owns what it captures, and the system may call it on any thread:
+        // the sender is `Send`.
+        let context = unsafe {
+            // A new context per press, so no earlier authentication counts.
+            let context = LAContext::new();
+            context.setTouchIDAuthenticationAllowableReuseDuration(0.0);
+            context.evaluatePolicy_localizedReason_reply(
+                POLICY,
+                &NSString::from_str(reason),
+                &reply,
+            );
+            context
+        };
+        let out = answer(&rx, wait);
+        // Closes a dialog that is still up. An answer after this goes nowhere.
+        // SAFETY: a plain call on the context above.
+        unsafe { context.invalidate() };
+        out
+    }
+}
+
+#[cfg(all(not(target_os = "macos"), not(test)))]
+mod system {
+    use super::Refusal;
+    use std::time::Duration;
+
+    pub fn available() -> Result<(), Refusal> {
+        Err(Refusal::new("a press works on macOS only"))
+    }
+
+    pub fn ask(_: &str, _: Duration) -> Result<(), Refusal> {
+        available()
+    }
+}
+
+/// Unit tests never raise the real dialog: this stand-in refuses and names what it was asked.
+#[cfg(test)]
+mod system {
+    use super::Refusal;
+    use std::time::Duration;
+
+    pub fn available() -> Result<(), Refusal> {
+        Ok(())
+    }
+
+    pub fn ask(reason: &str, wait: Duration) -> Result<(), Refusal> {
+        Err(Refusal::new(format!("system dialog, {wait:?}: {reason}")))
     }
 }
 
@@ -266,13 +309,23 @@ impl Ask for Tty {
 pub(crate) mod tests {
     use super::*;
 
-    /// Types a fixed line and keeps what was shown.
-    pub(crate) struct Types(pub &'static str, pub String);
+    /// Answers as told and keeps what it was asked.
+    pub(crate) struct Says {
+        pub yes: bool,
+        pub asked: Vec<(String, Duration)>,
+    }
 
-    impl Ask for Types {
-        fn ask(&mut self, prompt: &str) -> Result<String, Refusal> {
-            self.1 = prompt.to_owned();
-            Ok(self.0.to_owned())
+    pub(crate) fn says(yes: bool) -> Says {
+        Says {
+            yes,
+            asked: Vec::new(),
+        }
+    }
+
+    impl Approve for Says {
+        fn approve(&mut self, reason: &str, wait: Duration) -> Result<(), Refusal> {
+            self.asked.push((reason.to_owned(), wait));
+            self.yes.then_some(()).ok_or_else(|| Refusal::new("no"))
         }
     }
 
@@ -313,7 +366,7 @@ pub(crate) mod tests {
             json!([]),
             json!({"channel": "C0PUBLIC12", "ts": TS}),
             // Extra parameters, a confirmation among them.
-            with("confirm", json!("press button 2 of 2")),
+            with("confirm", json!(true)),
             with("value", json!("x")),
             with("actions", json!([{"action_id": "x"}])),
             with("container", json!({"channel_id": "C0OTHER123"})),
@@ -350,33 +403,42 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn only_the_exact_phrase_confirms_and_the_prompt_shows_no_content() {
+    fn the_dialog_names_the_button_and_shows_no_content() {
         let b = Button::find(&app_message(), &target(2), "T0OWNTEAM1").unwrap();
-        for typed in [
-            "",
-            "\n",
-            "y\n",
-            "yes\n",
-            "press button 1 of 2\n",
-            "PRESS BUTTON 2 OF 2\n",
-        ] {
-            assert!(
-                confirm(&b, &mut Types(typed, String::new())).is_err(),
-                "{typed:?}"
-            );
-        }
-        let mut right = Types("press button 2 of 2\n", String::new());
-        assert!(confirm(&b, &mut right).is_ok());
-        assert!(right.1.contains("14 characters, danger"), "{}", right.1);
-        for leak in ["secret", "Approve", "approve", "Deploy"] {
-            assert!(!right.1.contains(leak), "{leak} in {}", right.1);
-        }
+        assert!(confirm(&b, &mut says(false), CONFIRM_WAIT).is_err());
+        let mut yes = says(true);
+        assert!(confirm(&b, &mut yes, CONFIRM_WAIT).is_ok());
+        assert_eq!(
+            yes.asked[0].0,
+            "press a button in a Slack message as you: button 2 of 2, danger style"
+        );
+    }
+
+    #[test]
+    fn only_an_approval_in_time_counts() {
+        let ask = |sent: Option<Result<(), isize>>| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            if let Some(r) = sent {
+                tx.send(r).unwrap();
+            }
+            // `tx` lives on: without an answer this is a timeout.
+            let out = answer(&rx, Duration::from_millis(20));
+            drop(tx);
+            out
+        };
+        assert!(ask(Some(Ok(()))).is_ok());
+        // -2 is LAErrorUserCancel.
+        assert!(ask(Some(Err(-2))).unwrap_err().0.contains("-2"));
+        assert!(ask(None).unwrap_err().0.contains("in time"));
+        // The system dropped the block without calling it.
+        let (_, rx) = std::sync::mpsc::channel();
+        assert!(answer(&rx, CONFIRM_WAIT).is_err());
     }
 
     #[test]
     fn the_form_presses_the_named_button_only() {
         let b = Button::find(&app_message(), &target(2), "T0OWNTEAM1").unwrap();
-        let ok = confirm(&b, &mut Types("press button 2 of 2", String::new())).unwrap();
+        let ok = confirm(&b, &mut says(true), CONFIRM_WAIT).unwrap();
         let form: std::collections::BTreeMap<_, _> =
             b.form(&ok, 1700000000123).into_iter().collect();
         let json_of = |k: &str| serde_json::from_str::<Value>(&form[k]).unwrap();
@@ -395,13 +457,5 @@ pub(crate) mod tests {
         assert_eq!(form["service_team_id"], "T0APPTEAM1");
         assert_eq!(form["client_token"], "web-1700000000123");
         assert_eq!(form.len(), 7);
-    }
-
-    #[test]
-    fn without_a_terminal_or_in_an_agents_shell_there_is_no_press() {
-        let missing = std::env::temp_dir().join("slack-live-no-such-tty");
-        assert!(Tty::open_at(&missing, false).is_err());
-        // Refused before the terminal is opened, even where one exists.
-        assert!(Tty::open_at(Path::new("/dev/null"), true).is_err());
     }
 }

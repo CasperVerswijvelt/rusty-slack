@@ -32,7 +32,7 @@ pub const USAGE: &str = "usage: slack-live [--team N] [--shape] [--items N] <com
   gateway --seconds N [--self-only]  record realtime event shapes (N up to 150), sends only pings
           [--steps steps|-]       and run these self steps (no drafts) during the recording
   press <target>                  press ONE button, {\"channel\", \"ts\", \"button\": 1..}; asks
-                                  Casper to type a phrase at his terminal, never retried
+                                  Casper for Touch ID or his password, never retried
   methods                         print the allowlists (no Keychain)
 params and steps are JSON, from the argument or stdin (\"-\"). \"self\" and \"me\" stand for
 the self-DM and your user id; \"$N/json/pointer\" takes a value from step N's raw reply.";
@@ -52,7 +52,7 @@ pub enum Command {
         /// `self` steps to run while recording.
         steps: Vec<Step>,
     },
-    /// One `blocks.actions` press, confirmed at the terminal.
+    /// One `blocks.actions` press, confirmed in the macOS dialog.
     Press(Target),
 }
 
@@ -312,7 +312,7 @@ mod tests {
             args(&["press"]),
             // `no_stdin` panics if a press ever reads stdin.
             args(&["press", "-"]),
-            args(&["press", target, "press button 1 of 1"]),
+            args(&["press", target, "yes"]),
             args(&["press", target, "--yes"]),
             args(&["press", target, target]),
             args(&[

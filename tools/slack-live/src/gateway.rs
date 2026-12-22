@@ -51,7 +51,8 @@ pub async fn record(
 
 /// As [`record`], and runs `steps` (`self` steps only) on `runner` once the first event came.
 /// No step starts within [`STEP_MARGIN`] of the end, and one still running at the end is
-/// dropped (`"error": "recording_ended"`): it may have landed. Adds `steps` as `run` prints
+/// dropped (`"error": "recording_ended"`): it may have landed. Without a handshake or a first
+/// event no step ran (`"error": "not_started"` at step 0). Adds `steps` as `run` prints
 /// them, and `ok` is false when one failed.
 pub async fn record_with_steps(
     session: &Session,
@@ -65,13 +66,21 @@ pub async fn record_with_steps(
         return Failure::from(r).to_json();
     }
     runner.set_run_deadline(rec.duration.saturating_sub(STEP_MARGIN));
-    let mut result = None;
-    let work = async { result = Some(runner.run(steps).await) };
+    let (mut started, mut result) = (false, None);
+    let work = async {
+        started = true;
+        result = Some(runner.run(steps).await);
+    };
     let mut out = record_while(session, rec, redactor, admitted, work).await;
     let (done, steps_ok) = result.unwrap_or_else(|| {
         let finished = runner.finished_steps();
         let mut done = finished.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        done.push(json!({"ok": false, "error": "recording_ended", "step": done.len()}));
+        let error = if started {
+            "recording_ended"
+        } else {
+            "not_started"
+        };
+        done.push(json!({"ok": false, "error": error, "step": done.len()}));
         (done, false)
     });
     out["ok"] = json!(out["ok"] == true && steps_ok);
@@ -334,6 +343,7 @@ mod tests {
     async fn no_step_runs_before_the_first_event_or_off_the_policy() {
         let (out, posts) = run(false, 5500, Duration::ZERO, &post(Mode::SelfDm)).await;
         assert_eq!((&out["ok"], posts), (&json!(false), 0), "{out}");
+        assert_eq!(out["steps"][0]["error"], "not_started");
         let (out, posts) = run(true, 5500, Duration::ZERO, &post(Mode::Read)).await;
         assert!(out["refused"].is_string(), "{out}");
         assert_eq!(posts, 0);

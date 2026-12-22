@@ -4,7 +4,7 @@
 
 use crate::pace::Pacer;
 use crate::policy::{self, Ctx, Mode, PREFIX, Refusal, Step, is_own_draft, own_message_key};
-use crate::press::{self, Ask, Button, Target};
+use crate::press::{self, Approve, Button, CONFIRM_WAIT, DeviceOwner, Target};
 use crate::redact::{Redactor, is_ts};
 use crate::shape::{error_code, shape};
 use serde_json::{Value, json};
@@ -431,15 +431,7 @@ impl Runner {
             .find(|(k, _)| k == "draft_id")
             .map(|(_, v)| v.clone())
             .ok_or_else(|| Refusal::new("draft_id is required"))?;
-        let list = self
-            .api(
-                "drafts.list",
-                &[
-                    ("is_active".into(), "true".into()),
-                    ("limit".into(), "100".into()),
-                ],
-            )
-            .await?;
+        let list = self.api("drafts.list", &policy::draft_list_form()).await?;
         list["drafts"]
             .as_array()
             .and_then(|a| a.iter().find(|d| d["id"] == id.as_str()))
@@ -450,10 +442,19 @@ impl Runner {
             .ok_or_else(|| Refusal::new("that draft is not a test draft of this tool").into())
     }
 
-    /// Presses one button: fetches the message, shows the target at `ask` and sends
-    /// `blocks.actions` once if the exact phrase came back. A second call is refused, whatever
-    /// the first one did. Never retried: after a failure the press may still have landed.
-    pub async fn press(&mut self, target: &Target, ask: &mut dyn Ask) -> Result<Value, Failure> {
+    /// Presses one button: fetches the message, asks the owner of this Mac to approve and sends
+    /// `blocks.actions` once if he does. A second call is refused, whatever the first one did.
+    /// Never retried: after a failure the press may still have landed.
+    pub async fn press(&mut self, target: &Target) -> Result<Value, Failure> {
+        self.press_with(target, &mut DeviceOwner).await
+    }
+
+    /// Private, so a caller cannot bring its own approval.
+    async fn press_with(
+        &mut self,
+        target: &Target,
+        approve: &mut dyn Approve,
+    ) -> Result<Value, Failure> {
         if std::mem::replace(&mut self.pressed, true) {
             return Err(Refusal::new("one press per process").into());
         }
@@ -469,7 +470,8 @@ impl Runner {
             .await?
             .ok_or_else(|| Refusal::new("no message with that ts in that conversation"))?;
         let button = Button::find(&message, target, &own_team)?;
-        let confirmed = press::confirm(&button, ask)?;
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        let confirmed = press::confirm(&button, approve, CONFIRM_WAIT.min(left))?;
         if Instant::now() >= self.deadline {
             return Err(Failure::Api {
                 error: "run_deadline".into(),
@@ -599,7 +601,7 @@ pub fn api_failure(e: Error) -> Failure {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::press::tests::{TS, Types, app_message, target};
+    use crate::press::tests::{TS, app_message, says, target};
     use slack_api::Session;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use wiremock::matchers::path;
@@ -669,32 +671,37 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_press_without_the_confirmation_sends_nothing() {
-        struct NoTty;
-        impl Ask for NoTty {
-            fn ask(&mut self, _: &str) -> Result<String, Refusal> {
-                Err(Refusal::new("no terminal"))
-            }
-        }
+    async fn a_press_without_the_approval_sends_nothing() {
         let s = press_server(200, json!({"ok": true})).await;
-        refused(runner(&s).press(&target(2), &mut NoTty).await);
         let mut r = runner(&s);
-        let mut wrong = Types("yes\n", String::new());
-        assert!(refused(r.press(&target(2), &mut wrong).await).contains("not confirmed"));
+        refused(r.press_with(&target(2), &mut says(false)).await);
         // The refused try was this process's one press.
-        let mut right = Types("press button 2 of 2\n", String::new());
-        assert!(refused(r.press(&target(2), &mut right).await).contains("one press"));
-        assert!(sent(&s, "blocks.actions").await.is_empty());
-        // A phrase typed after the deadline sends nothing either.
-        let mut late = runner(&s).with_run_deadline(Duration::from_secs(1));
-        struct Slow;
-        impl Ask for Slow {
-            fn ask(&mut self, _: &str) -> Result<String, Refusal> {
-                std::thread::sleep(Duration::from_millis(1100));
-                Ok("press button 2 of 2".into())
+        let mut yes = says(true);
+        assert!(refused(r.press_with(&target(2), &mut yes).await).contains("one press"));
+        assert!(yes.asked.is_empty());
+
+        // The dialog never outlasts the run, and an approval after the deadline is too late.
+        struct Slow(Duration);
+        impl Approve for Slow {
+            fn approve(&mut self, _: &str, wait: Duration) -> Result<(), Refusal> {
+                self.0 = wait;
+                std::thread::sleep(wait + Duration::from_millis(50));
+                Ok(())
             }
         }
-        assert!(late.press(&target(2), &mut Slow).await.is_err());
+        let mut late = runner(&s).with_run_deadline(Duration::from_secs(1));
+        let mut slow = Slow(Duration::MAX);
+        assert!(late.press_with(&target(2), &mut slow).await.is_err());
+        assert!(slow.0 <= Duration::from_secs(1), "{:?}", slow.0);
+        assert!(sent(&s, "blocks.actions").await.is_empty());
+    }
+
+    /// `press`, the only way in for the CLI, asks the system (a refusing stand-in here).
+    #[tokio::test]
+    async fn the_public_press_asks_the_system_dialog() {
+        let s = press_server(200, json!({"ok": true})).await;
+        let r = refused(runner(&s).press(&target(2)).await);
+        assert!(r.starts_with("system dialog, 60s: press a button"), "{r}");
         assert!(sent(&s, "blocks.actions").await.is_empty());
     }
 
@@ -703,13 +710,17 @@ mod tests {
         let reply = json!({"ok": true, "note": "secret-value", "id": "C0PUBLIC12"});
         let s = press_server(200, reply).await;
         let mut r = runner(&s);
-        let mut right = Types("press button 2 of 2\n", String::new());
-        let out = r.press(&target(2), &mut right).await.unwrap().to_string();
+        let mut yes = says(true);
+        let out = r
+            .press_with(&target(2), &mut yes)
+            .await
+            .unwrap()
+            .to_string();
         assert!(
             !out.contains("secret") && !out.contains("C0PUBLIC12"),
             "{out}"
         );
-        refused(r.press(&target(2), &mut right).await);
+        refused(r.press_with(&target(2), &mut yes).await);
         let calls = sent(&s, "blocks.actions").await;
         assert_eq!(calls.len(), 1);
         assert!(field(&calls[0], "container").unwrap().contains(TS));
@@ -725,8 +736,7 @@ mod tests {
         limited.mount(&s).await;
         let broken = press_server(500, json!({})).await;
         for s in [s, broken] {
-            let mut right = Types("press button 2 of 2", String::new());
-            let out = runner(&s).press(&target(2), &mut right).await;
+            let out = runner(&s).press_with(&target(2), &mut says(true)).await;
             assert!(matches!(out, Err(Failure::Api { .. })), "{out:?}");
             assert_eq!(sent(&s, "blocks.actions").await.len(), 1);
         }

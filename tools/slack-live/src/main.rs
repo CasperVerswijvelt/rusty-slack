@@ -10,7 +10,7 @@ use slack_live::cli::{BACKSTOP, Command, USAGE, gateway_duration, plan};
 use slack_live::gateway::{self, Recording};
 use slack_live::pace::Pacer;
 use slack_live::policy::{READS, Refusal, SELF_METHODS};
-use slack_live::press::{self, Tty};
+use slack_live::press::{self, DeviceOwner};
 use slack_live::redact::Redactor;
 use slack_live::runner::{Failure, RUN_DEADLINE, Runner};
 use std::io::Read;
@@ -108,13 +108,11 @@ async fn run() -> ExitCode {
         _ => {}
     }
 
-    // A press needs Casper's terminal before anything else, the Keychain included.
-    let mut tty = None;
-    if matches!(plan.command, Command::Press(_)) {
-        match Tty::open() {
-            Ok(t) => tty = Some(t),
-            Err(Refusal(r)) => return refuse(r),
-        }
+    // A press that could not be confirmed is refused before the Keychain is read.
+    if matches!(plan.command, Command::Press(_))
+        && let Err(Refusal(r)) = DeviceOwner::available()
+    {
+        return refuse(r);
     }
 
     let store = match KeychainStore::new() {
@@ -219,10 +217,7 @@ async fn run() -> ExitCode {
             };
         }
         Command::Press(target) => {
-            let Some(tty) = &mut tty else {
-                return refuse("a press needs a terminal to confirm at");
-            };
-            return match runner.press(&target, tty).await {
+            return match runner.press(&target).await {
                 Ok(reply) => {
                     print(&reply);
                     ExitCode::SUCCESS
