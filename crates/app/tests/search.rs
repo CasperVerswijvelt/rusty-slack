@@ -239,7 +239,7 @@ fn results_over_a_focused_message_take_its_keys() {
     });
     rt.invalidate();
     settle(&mut rt);
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     assert!(rt.state.focused_message().is_some());
     cmd(&mut rt, 'g');
     assert_eq!(rt.state.focused_message(), None, "search takes the focus");

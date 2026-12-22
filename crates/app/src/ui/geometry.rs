@@ -248,22 +248,20 @@ pub const TOOLBAR_RIGHT: f32 = z(13.6);
 /// Group ring 0.8.
 pub const TOOLBAR_RING: f32 = z(0.8);
 
-// Inline edit ("Inline edit field and buttons").
-/// Field radius 6.4.
+// Inline edit ("Edit box in the message row"): the composer's parts in a box that starts at the
+// avatar's top, inside a band.
 pub const EDIT_RADIUS: f32 = z(6.4);
-/// The field replaces the body: 3.2 above it and 6.4 below.
-pub const EDIT_MARGIN_TOP: f32 = -z(3.2);
-/// The same margin under a row with no header line, where the field has fill above it instead:
-/// the row's own top padding (3.15) is the 4 px of fill.
-pub const EDIT_MARGIN_TOP_CONTINUATION: f32 = 0.0;
-/// Halo around the focused edit field: 3.2 wide, starting outside the 0.8 ring.
-pub const EDIT_HALO: f32 = z(3.2);
-pub const EDIT_MARGIN_BOTTOM: f32 = z(6.4);
-/// Field padding (as the composer input).
-pub const EDIT_PAD_X: f32 = z(9.6);
-pub const EDIT_PAD_Y: f32 = z(6.4);
-/// Cancel and Save: 22.4 tall, at least 44.8 wide, padding 9.6, label 10.4, radius 3.2, gap 6.4.
-pub const EDIT_BUTTON_H: f32 = z(22.4);
+/// The band above and below the box (8.4 at 100%).
+pub const EDIT_BAND_PAD: f32 = z(6.7);
+/// The bottom row's inset: "+" and Aa 5.4 from the left, Save 5.1 from the right.
+pub const EDIT_BOTTOM_PAD_L: f32 = z(5.4);
+pub const EDIT_BOTTOM_PAD_R: f32 = z(5.1);
+/// The field's line (22.5 at 100%) and the gap under it (5.6), as measured.
+pub const EDIT_LINE_H: f32 = z(18.0);
+pub const EDIT_INPUT_PAD_B: f32 = z(5.6);
+/// Cancel and Save: 21.6 tall, at least 44.8 wide, padding 9.6, label 10.4 (Lato Bold "Cancel"
+/// is 31 wide, so the button is Slack's 63 px), radius 3.2, gap 6.4.
+pub const EDIT_BUTTON_H: f32 = z(21.6);
 pub const EDIT_BUTTON_MIN_W: f32 = z(44.8);
 pub const EDIT_BUTTON_PAD_X: f32 = z(9.6);
 pub const EDIT_BUTTON_FONT: f32 = z(10.4);

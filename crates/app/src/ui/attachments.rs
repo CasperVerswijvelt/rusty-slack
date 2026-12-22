@@ -80,6 +80,10 @@ pub(super) fn preview(s: &State, key: String, p: &ImagePreview, t: &Theme) -> El
         IMAGE_RADIUS,
         t,
     )
+    // Core's size is the largest: in a narrow column the image shrinks at its ratio.
+    .aspect_fit(p.display_w as f32 / p.display_h.max(1) as f32)
+    .max_w(z(p.display_w as f32))
+    .max_h(z(p.display_h as f32))
     .key(key)
     .mt(z(3.2))
     // Over the image, so the edge shows on a dark one too.

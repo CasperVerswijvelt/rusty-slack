@@ -32,6 +32,7 @@ impl State {
             self.new_msg = None;
             // An edit, menu or confirm belongs to the conversation it was opened in.
             self.editing = None;
+            self.edit_glide = None;
             self.menu = None;
             self.picker = None;
             self.close_day_calendar();
@@ -95,7 +96,22 @@ impl State {
         let gone = |pane: Pane, ts: &str| {
             pane_info(next, pane).is_none_or(|p| !p.rows.iter().any(|m| m.ts == ts))
         };
-        self.editing.take_if(|e| gone(e.pane, &e.ts));
+        if let Some(e) = self.editing.take_if(|e| gone(e.pane, &e.ts)) {
+            // Its emoji picker goes with it. The composer gets the focus back only when the edit
+            // or its picker had it: the user may be typing in the other pane.
+            let picker = self
+                .picker
+                .take_if(|p| {
+                    matches!(
+                        &p.target,
+                        emoji_picker::Target::Field(format_strip::Field::Edit, _)
+                    )
+                })
+                .is_some();
+            if picker || e.edit.focused {
+                self.focus_composer(e.pane);
+            }
+        }
         // The focused message was deleted: the focus goes back to its composer.
         if let Some(pane) = self
             .msg_focus

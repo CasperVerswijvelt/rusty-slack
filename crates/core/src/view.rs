@@ -492,7 +492,9 @@ pub(crate) fn build_row(
         files: m.files.iter().map(file_row).collect(),
         is_own: is_own(m, ctx),
         edit_text: own.then(|| edit_text(&m.text)),
-        edit_doc: own.then(|| edit_doc(&m.rich_text, &m.text)),
+        // Block Kit blocks beside the text (not `rich_text`) have no place in the editor, and a
+        // save would drop them: such a message is not edited.
+        edit_doc: (own && m.blocks.is_empty()).then(|| edit_doc(&m.rich_text, &m.text)),
         broadcast: m.subtype.as_deref() == Some("thread_broadcast"),
         thread_ts: m.thread_ts.clone(),
         new_divider,

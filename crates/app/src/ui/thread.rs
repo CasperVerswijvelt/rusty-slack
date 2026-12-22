@@ -123,6 +123,10 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
         .scroll_margin(day_chip::CLEAR_OF_CHIP)
         .scroll(ScrollSpec::stick_bottom())
         .on_mount(|s: &mut State, tx: &mut Tx| s.flash_list_mounted(Pane::Thread, tx))
+        .on_at_bottom_if(|s: &mut State, at| {
+            s.thread_at_bottom = Some(at);
+            false
+        })
         .child(
             col()
                 .key("thread-rows")

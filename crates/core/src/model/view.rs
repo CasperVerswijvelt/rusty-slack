@@ -86,7 +86,10 @@ impl Model {
             read_cursor: self.divider_cursor.as_deref(),
             saved: Some(self.views.saved.open()),
         };
-        let last_own_ts = last_own(&self.messages, ctx.self_id);
+        // A window that misses the latest messages has no newest message of yours to edit.
+        let last_own_ts = (!self.window.newer)
+            .then(|| last_own(&self.messages, ctx.self_id))
+            .flatten();
         let channel_local = self
             .selected
             .as_deref()

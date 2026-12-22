@@ -6,6 +6,7 @@
 use super::{
     State, avatar,
     clickable::{DISABLED, clickable},
+    fit::measured,
     icons,
     menu::{Anchor, Item, Menu},
     notify_menu::HEADER_BELL,
@@ -34,6 +35,8 @@ const TOPIC_FONT: f32 = 14.0;
 const TOPIC_GAP: f32 = 12.0;
 /// How much faster the topic shrinks than the name when the pane narrows.
 const TOPIC_SHRINK: f32 = 50.0;
+/// The least the name keeps when the pane narrows (about "#firehose"); the controls give way after.
+const NAME_MIN_W: f32 = 112.0;
 const BUTTON: f32 = 32.0;
 const BUTTON_GAP: f32 = 6.0;
 const GLYPH: f32 = 20.0;
@@ -53,6 +56,13 @@ const UNDERLINE: f32 = 2.0;
 
 const KEBAB_KEY: &str = "header-kebab";
 const TAB_ADD_KEY: &str = "header-tab-add";
+const TITLE_ROW_KEY: &str = "header-title-row";
+const TABS_ROW_KEY: &str = "header-tabs-row";
+const NAME_KEY: &str = "header-name";
+const NATURAL_KEY: &str = "header-name-natural";
+/// What the title row keeps besides the name's minimum and the controls: both paddings, the
+/// lead, three gaps and the topic's margin (the topic itself shrinks to nothing).
+const TITLE_FIXED: f32 = PAD_LEFT + PAD_RIGHT + LEAD + 3.0 * NAME_PAD + TOPIC_GAP;
 
 /// The header of the message pane.
 pub(super) fn header(s: &State, v: &ViewState, t: &Theme) -> El {
@@ -85,7 +95,7 @@ fn title_row(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> El {
             .color(t.text_secondary)
             .truncate()
     });
-    row()
+    measured(row(), TITLE_ROW_KEY)
         .w_full()
         .h(TITLE_ROW_H)
         .center_y()
@@ -93,7 +103,7 @@ fn title_row(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> El {
         .pr(PAD_RIGHT)
         .gap(NAME_PAD)
         .child(lead(s, h, t))
-        .child(name(h, t))
+        .child(name(s, h, t))
         // The topic gives way first: it shrinks far faster than the name, down to nothing, and
         // ends in an ellipsis before the controls on the right.
         .child(
@@ -104,16 +114,43 @@ fn title_row(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> El {
                 .ml(TOPIC_GAP)
                 .children(topic),
         )
-        .child(
-            row()
-                .gap(BUTTON_GAP)
-                .center_y()
-                .children(people_button(s, h, t))
-                .child(huddle_button(t))
-                .children(bell_button(v, t))
-                .child(search_button(t))
-                .child(kebab_button(t)),
-        )
+        .child(controls(s, v, h, t))
+}
+
+/// The controls on the right, in reading order. A pane too narrow for all of them builds only the
+/// last ones that fit (people first to go), never fewer than the menu.
+fn controls(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> El {
+    let mut all: Vec<(String, El)> = Vec::new();
+    // The people button's width follows its faces and the digits of its count, and a width is
+    // kept while the button is left out: a key per shape, so another channel's is not borrowed.
+    let people = format!(
+        "header-people-{}-{}",
+        h.faces.len(),
+        h.member_count.to_string().len()
+    );
+    all.extend(people_button(s, h, t).map(|e| (people, e)));
+    all.push(("header-huddle".into(), huddle_button(t)));
+    all.extend(bell_button(v, t).map(|e| (HEADER_BELL.into(), e)));
+    all.push(("header-search".into(), search_button(t)));
+    all.push((KEBAB_KEY.into(), kebab_button(t)));
+    let name = match s.fit.get(NAME_KEY) {
+        w if w > 0.0 => w.min(NAME_MIN_W),
+        _ => NAME_MIN_W,
+    };
+    let row_w = s.fit.get(TITLE_ROW_KEY);
+    let avail = if row_w > 0.0 {
+        (row_w - TITLE_FIXED - name).max(0.001)
+    } else {
+        0.0
+    };
+    let from_end: Vec<&str> = all.iter().rev().map(|c| c.0.as_str()).collect();
+    let shown = s.fit.leading(&from_end, BUTTON_GAP, avail).max(1);
+    let skip = all.len() - shown.min(all.len());
+    row()
+        .h(BUTTON)
+        .gap(BUTTON_GAP)
+        .center_y()
+        .children(all.into_iter().skip(skip).map(|(k, e)| measured(e, k)))
 }
 
 /// What stands before the name: the star of a channel, the person's avatar in a direct message.
@@ -183,31 +220,53 @@ fn lead(s: &State, h: &ChannelHeader, t: &Theme) -> El {
     clickable(body, t.hover_pane, action)
 }
 
-/// The conversation's name: a button that opens its details (Cmd+Shift+I does the same).
-fn name(h: &ChannelHeader, t: &Theme) -> El {
+/// The conversation's name: a button that opens its details (Cmd+Shift+I does the same). It keeps
+/// `NAME_MIN_W` when the pane narrows, a short name only its own width.
+fn name(s: &State, h: &ChannelHeader, t: &Theme) -> El {
+    let font = TextStyle::new(NAME_FONT, 700.0);
     let title = text(h.title.clone())
-        .font(TextStyle::new(NAME_FONT, 700.0))
+        .font(font)
         .color(t.text_strong)
         .truncate();
+    // The text's natural width, which the shown one (squeezed in a narrow pane) cannot tell.
+    let natural = measured(
+        text(h.title.clone())
+            .key("header-name-natural")
+            .font(font)
+            .absolute(0.0, 0.0)
+            .opacity(0.0),
+        NATURAL_KEY,
+    );
     let status = h
         .status
         .as_ref()
         .map(|e| super::reactions::emoji(e, NAME_FONT, t.text_body));
+    // No minimum until the hidden text has a width: a first frame has none, and a measured one
+    // follows the title on its own (a layout that moves less than half a point is not reported).
+    let least = match s.fit.get(NATURAL_KEY) {
+        w if w > 0.0 => (w + 2.0 * NAME_PAD).min(NAME_MIN_W),
+        _ => 0.0,
+    };
     clickable(
-        row()
-            .key("header-name")
-            .role("button")
-            .label("Conversation details")
-            .help("Conversation details")
-            .help_keys(tooltip::keycaps("⇧⌘I"))
-            .gap(6.0)
-            .px(NAME_PAD)
-            .py(3.0)
-            .shrink()
-            .radius(MODAL_BUTTON_RADIUS)
-            .center_y()
-            .child(title)
-            .children(status),
+        measured(
+            row()
+                .key(NAME_KEY)
+                .role("button")
+                .label("Conversation details")
+                .help("Conversation details")
+                .help_keys(tooltip::keycaps("⇧⌘I"))
+                .gap(6.0)
+                .px(NAME_PAD)
+                .py(3.0)
+                .shrink()
+                .min_w(least)
+                .radius(MODAL_BUTTON_RADIUS)
+                .center_y()
+                .child(natural)
+                .child(title)
+                .children(status),
+            NAME_KEY,
+        ),
         t.hover_pane,
         Some(|s: &mut State| s.open_details(DetailsTab::About)),
     )
@@ -355,46 +414,92 @@ fn kebab_button(t: &Theme) -> El {
     )
 }
 
+const TAB_KEYS: [&str; 4] = [
+    "header-tab-messages",
+    "header-tab-files",
+    pins::BUTTON_KEY,
+    TAB_ADD_KEY,
+];
+
+impl State {
+    /// How many of the tabs (Messages, Files and links, Pins, "+") fit the pane: the rest are in
+    /// the header menu. Messages always shows.
+    fn tabs_shown(&self) -> usize {
+        let w = self.fit.get(TABS_ROW_KEY);
+        let avail = if w > 0.0 {
+            (w - TAB_LEFT).max(0.001)
+        } else {
+            0.0
+        };
+        self.fit.leading(&TAB_KEYS, TAB_GAP, avail).max(1)
+    }
+
+    /// How wide the Pins popover can be: `wanted`, or the pane less the header's right padding
+    /// (it hangs from the menu button at the pane's right edge when the tab is left out).
+    pub(super) fn within_pane(&self, wanted: f32) -> f32 {
+        match self.fit.get(TITLE_ROW_KEY) {
+            w if w > 0.0 => wanted.min(w - PAD_RIGHT),
+            _ => wanted,
+        }
+    }
+
+    /// Where the Pins popover hangs: from the tab, else from the menu button.
+    pub(super) fn pins_anchor(&self) -> (&'static str, Placement) {
+        if self.tabs_shown() > 2 {
+            (pins::BUTTON_KEY, Placement::BottomStart)
+        } else {
+            (KEBAB_KEY, Placement::BottomEnd)
+        }
+    }
+}
+
 fn tabs_row(s: &State, t: &Theme) -> El {
     let pins_open = s.pins_open.is_some();
-    row()
-        .w_full()
-        .h(TABS_ROW_H)
-        .pl(TAB_LEFT)
-        .gap(TAB_GAP)
-        .child(tab(
-            "header-tab-messages",
+    let pins = tab(
+        pins::BUTTON_KEY,
+        "Pins",
+        &icons::PIN,
+        false,
+        Some(|s: &mut State, tx: &mut Tx| s.toggle_pins_popover(tx)),
+        t,
+    );
+    let tabs = [
+        tab(
+            TAB_KEYS[0],
             "Messages",
             &icons::DMS,
             true,
             Some(|s: &mut State| s.pins_open = None),
             t,
-        ))
+        ),
         // No per-channel file list is loaded.
-        .child(tab(
-            "header-tab-files",
+        tab(
+            TAB_KEYS[1],
             "Files and links",
             &icons::FILES,
             false,
             DISABLED,
             t,
-        ))
-        .child({
-            let tab = tab(
-                pins::BUTTON_KEY,
-                "Pins",
-                &icons::PIN,
-                false,
-                Some(|s: &mut State, tx: &mut Tx| s.toggle_pins_popover(tx)),
-                t,
-            );
-            if pins_open {
-                tab.fill(t.hover_pane)
-            } else {
-                tab
-            }
-        })
-        .child(add_tab(t))
+        ),
+        if pins_open {
+            pins.fill(t.hover_pane)
+        } else {
+            pins
+        },
+        add_tab(t),
+    ];
+    // A narrow pane builds only the tabs that fit; Pins and "+" are then in the header menu.
+    measured(row(), TABS_ROW_KEY)
+        .w_full()
+        .h(TABS_ROW_H)
+        .pl(TAB_LEFT)
+        .gap(TAB_GAP)
+        .children(
+            tabs.into_iter()
+                .zip(TAB_KEYS)
+                .take(s.tabs_shown())
+                .map(|(e, k)| measured(e, k)),
+        )
 }
 
 /// A tab: glyph and label, with the underline under the active one.
@@ -459,13 +564,14 @@ fn add_tab(t: &Theme) -> El {
     )
 }
 
+fn add_bookmark_item() -> Item {
+    Item::new("header-add-bookmark", "Add a bookmark")
+        .icon(&icons::BOOKMARK)
+        .on(|s: &mut State, tx: &mut Tx| s.open_add_bookmark(tx))
+}
+
 impl State {
     fn open_tab_add_menu(&mut self) {
-        let items = vec![
-            Item::new("header-add-bookmark", "Add a bookmark")
-                .icon(&icons::BOOKMARK)
-                .on(|s: &mut State, tx: &mut Tx| s.open_add_bookmark(tx)),
-        ];
         self.open_menu(Menu::new(
             "header-tab-add-menu",
             Anchor::Element {
@@ -473,7 +579,7 @@ impl State {
                 placement: Placement::BottomStart,
                 gap: MENU_GAP,
             },
-            items,
+            vec![add_bookmark_item()],
         ));
     }
 
@@ -486,6 +592,18 @@ impl State {
             Item::new("header-menu-details", "Conversation details")
                 .on(|s: &mut State, _: &mut Tx| s.open_details(DetailsTab::About)),
         ];
+        // What the narrow tabs row left out.
+        let shown = self.tabs_shown();
+        if shown <= 2 {
+            items.push(
+                Item::new("header-menu-pins", "Pins")
+                    .icon(&icons::PIN)
+                    .on(|s: &mut State, tx: &mut Tx| s.toggle_pins_popover(tx)),
+            );
+        }
+        if shown <= 3 {
+            items.push(add_bookmark_item());
+        }
         if h.unread {
             let channel = h.id.clone();
             items.push(Item::new("header-menu-read", "Mark as read").on(

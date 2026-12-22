@@ -179,6 +179,23 @@ impl ViewState {
     }
 }
 
+/// How many of `widths` (side by side, `gap` apart, in order) fit in `avail`: the first that does
+/// not fit ends the list, so the shown ones are always a prefix. A width of 0 is an item layout
+/// has not measured yet. No measured room (`avail` 0 or less) shows all.
+pub fn fit_leading(widths: &[f32], gap: f32, avail: f32) -> usize {
+    if avail <= 0.0 {
+        return widths.len();
+    }
+    let mut used = 0.0;
+    widths
+        .iter()
+        .take_while(|w| {
+            used += **w + if used > 0.0 { gap } else { 0.0 };
+            used <= avail + 0.01
+        })
+        .count()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -315,5 +332,24 @@ mod tests {
         let mut r = row("C1", "dev", ChannelKind::Channel);
         r.mentions = 1;
         assert!(view(vec![r], "C1").header().unwrap().unread);
+    }
+
+    #[test]
+    fn fit_leading_keeps_a_prefix_that_fits() {
+        use super::fit_leading;
+        assert_eq!(fit_leading(&[40.0, 40.0, 40.0], 6.0, 140.0), 3);
+        // 40 + 6 + 40 = 86 fits; the third would end at 132.
+        assert_eq!(fit_leading(&[40.0, 40.0, 40.0], 6.0, 131.0), 2);
+        assert_eq!(fit_leading(&[40.0, 40.0, 40.0], 6.0, 85.0), 1);
+        assert_eq!(fit_leading(&[40.0, 40.0], 6.0, 39.0), 0);
+        // A small item after one that did not fit stays out: the order is kept.
+        assert_eq!(fit_leading(&[100.0, 10.0], 6.0, 60.0), 0);
+    }
+
+    #[test]
+    fn fit_leading_shows_all_before_layout_has_measured() {
+        use super::fit_leading;
+        assert_eq!(fit_leading(&[40.0, 40.0], 6.0, 0.0), 2);
+        assert_eq!(fit_leading(&[0.0, 0.0], 6.0, 10.0), 2);
     }
 }

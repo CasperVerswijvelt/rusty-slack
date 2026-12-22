@@ -91,6 +91,8 @@ fn main() {
         state
     })
     .on_visibility(ui::on_visibility)
+    .on_window(ui::on_window)
+    .on_placement(ui::on_placement)
     .on_close_request(ui::on_close_request)
     // Drafts still waiting out their delay are written before the app exits. Rune skips the
     // cleanup hook on a session end, so `on_quit` flushes too (each wait is bounded by core).

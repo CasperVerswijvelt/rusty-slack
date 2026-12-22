@@ -6,9 +6,10 @@ use super::{
     Pane, State,
     clickable::{DISABLED, clickable},
     composer::separator,
+    fit::measured,
     icons,
     motion::Motion,
-    richtext_edit::{doc_from_edit, edit_from_doc},
+    richtext_edit::{doc_from_edit, edit_from_doc, holds_block_pill},
     theme::*,
     tooltip,
 };
@@ -45,6 +46,9 @@ impl Format {
             Format::Ordered => e.toggle_block(Block::Numbered(0)),
             Format::Bullet => e.toggle_block(Block::Bullet(0)),
             Format::Quote => e.toggle_block(Block::Quote),
+            // A code line holds plain text: the pill of an unsupported block would turn into its
+            // label, so a selection holding one stays as it is.
+            Format::CodeBlock if holds_block_pill(e) => {}
             Format::CodeBlock => e.toggle_block(Block::Code),
             // The dialog is opened by the caller: it needs the window.
             Format::Link => {}
@@ -127,34 +131,44 @@ static STRIP: [&[Slot]; 3] = [
     ],
 ];
 
-/// The strip of the composer `id` of `pane`, drawn from `edit`'s active marks and block. `new`
-/// is the New message composer.
+/// The element key prefix of `field`'s strip and buttons: the pane's for a composer.
+pub(super) fn scope(pane: Pane, field: &Field) -> &'static str {
+    match field {
+        Field::Composer(_) | Field::New => pane.prefix(),
+        Field::Edit => "edit-",
+        Field::Scheduled => "scheduled-edit-",
+    }
+}
+
+/// The strip of `field` in `pane`, drawn from `edit`'s active marks and block. `active` is
+/// whether its box is in use; otherwise the strip is muted.
 pub(super) fn strip(
+    s: &State,
     t: &Theme,
     pane: Pane,
-    id: &str,
-    new: bool,
+    field: &Field,
     edit: &TextEdit,
     active: bool,
 ) -> El {
-    let pre = pane.prefix();
+    let pre = scope(pane, field);
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
-    // The icons wrap onto lines below the strip when the box is narrow, and the strip clips
-    // them: whole icons only. A separator travels with the icon after it.
-    let mut r = row()
-        .key(format!("{pre}strip"))
+    // A narrow box builds only the icons that fit, from the left. A separator travels with the
+    // icon after it.
+    let mut items: Vec<(String, El)> = Vec::new();
+    let row_key = format!("{pre}strip");
+    let r = measured(row(), row_key.clone())
+        .key(row_key.clone())
         .w_full()
         .h(COMPOSER_STRIP_H)
         .pl(COMPOSER_STRIP_PAD_L)
         .pr(COMPOSER_INSET)
-        .flex_wrap()
         .items_start()
         .clip_soft(0.0)
         // Muted until the composer is in use, then back to full over `SHORT`.
         .opacity(if active { 1.0 } else { COMPOSER_STRIP_MUTED })
         .opacity_motion(fade);
     for (i, group) in STRIP.iter().enumerate() {
-        r = r.children(
+        items.extend(
             group
                 .iter()
                 .enumerate()
@@ -196,7 +210,7 @@ pub(super) fn strip(
                         );
                     }
                     let b = tooltip::tip(b, name_, keys);
-                    let id = id.to_string();
+                    let field = field.clone();
                     let b = match format {
                         Some(f) => {
                             let f = *f;
@@ -204,28 +218,33 @@ pub(super) fn strip(
                                 b,
                                 t.hover_pane,
                                 Some(move |s: &mut State, tx: &mut Tx| {
-                                    s.format_clicked(pane, &id, new, f, tx)
+                                    s.format_clicked(pane, &field, f, tx)
                                 }),
                             )
                         }
                         None => clickable(b, t.hover_pane, DISABLED),
                     };
                     let lead = (i > 0 && j == 0).then(|| separator(t));
-                    row()
+                    let item = row()
                         .h(COMPOSER_STRIP_H)
                         .center_y()
                         .gap(COMPOSER_STRIP_GAP)
                         .pr(COMPOSER_STRIP_GAP)
                         .children(lead)
-                        .child(b)
+                        .child(b);
+                    (format!("{pre}strip-item-{name}"), item)
                 }),
         );
     }
-    r
+    let room = s.fit.get(&row_key) - COMPOSER_STRIP_PAD_L - COMPOSER_INSET;
+    let avail = if room > 0.0 { room } else { 0.0 };
+    let keys: Vec<&str> = items.iter().map(|(k, _)| k.as_str()).collect();
+    let shown = s.fit.leading(&keys, 0.0, avail);
+    r.children(items.into_iter().take(shown).map(|(k, e)| measured(e, k)))
 }
 
 /// Which rich field a shortcut or a button acts on.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum Field {
     /// The composer of a conversation or thread, by its key.
     Composer(String),
@@ -311,29 +330,37 @@ impl State {
     }
 
     /// A strip button: toggles `f` and gives the focus back to the field.
-    fn format_clicked(&mut self, pane: Pane, id: &str, new: bool, f: Format, tx: &mut Tx) {
-        let field = if new {
-            Field::New
-        } else {
-            Field::Composer(id.to_string())
-        };
+    fn format_clicked(&mut self, pane: Pane, field: &Field, f: Format, tx: &mut Tx) {
         if f == Format::Link {
-            self.open_link_dialog(field, tx);
+            self.open_link_dialog(field.clone(), tx);
             return;
         }
-        if let Some(edit) = self.field_mut(&field) {
+        if let Some(edit) = self.field_mut(field) {
             f.apply(edit);
         }
-        if !new {
+        if let Field::Composer(id) = field {
             self.draft_edited(id);
         }
-        self.focus_composer(pane);
+        self.focus_field(pane, field);
     }
 
-    /// Aa: shows or hides the strip. Kept for the run, for every composer.
-    pub(super) fn toggle_strip(&mut self, pane: Pane) {
+    /// The focus goes to `field`: an edit box or a composer.
+    pub(super) fn focus_field(&mut self, pane: Pane, field: &Field) {
+        match field {
+            Field::Edit | Field::Scheduled => {
+                self.msg_focus = None;
+                if let Some(e) = self.field_mut(field) {
+                    e.focused = true;
+                }
+            }
+            Field::Composer(_) | Field::New => self.focus_composer(pane),
+        }
+    }
+
+    /// Aa: shows or hides the strip. Kept for the run, for every composer and edit box.
+    pub(super) fn toggle_strip(&mut self, pane: Pane, field: &Field) {
         self.strip_hidden = !self.strip_hidden;
-        self.focus_composer(pane);
+        self.focus_field(pane, field);
     }
 }
 

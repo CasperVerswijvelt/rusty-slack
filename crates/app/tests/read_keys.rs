@@ -104,7 +104,7 @@ fn option_click_on_link_does_not_mark() {
 #[test]
 fn u_marks_unread() {
     let mut rt = demo_runtime_keys();
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     let ts = rt.state.focused_message().expect("focused").to_string();
     rt.state.record_commands();
     press(&mut rt, Key::Text("u".into()), Mods::NONE);

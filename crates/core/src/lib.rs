@@ -17,6 +17,7 @@ mod files;
 mod header;
 mod jump;
 mod media;
+mod min_window;
 mod model;
 mod mrkdwn;
 mod nav;
@@ -83,7 +84,7 @@ pub use details::{
 pub use drafts::composer_key;
 pub use due::{due_label, remind_options, remind_options_now};
 pub use files::{FileClass, FileItem};
-pub use header::{APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople};
+pub use header::{APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, fit_leading};
 pub use jump::{
     JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, RECENT_LIMIT, jump_results, recent_items,
 };
@@ -91,6 +92,7 @@ pub use media::{
     DEFAULT_CACHE_CAP, DEFAULT_MEMORY_CAP, DownloadState, MediaKey, MediaOptions, MediaState,
     OpenAction, Opener,
 };
+pub use min_window::{MIN_WINDOW, grown_to_min, min_window, screen_points};
 pub use mrkdwn::{EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn};
 pub use nav::{HISTORY_CAP, History, NavDir, NavTarget, first_unread_ts, next_row, next_unread};
 pub use notify::Notification;

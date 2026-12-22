@@ -209,6 +209,7 @@ pub(super) fn title_field(s: &State, t: &Theme) -> El {
         .key(FIELD_KEY)
         .single_line()
         .grow(1.0)
+        .single_line()
         .color(ink)
         .placeholder(&placeholder, hint)
         .no_focus_ring()
@@ -228,7 +229,7 @@ pub(super) fn title_field(s: &State, t: &Theme) -> El {
         .role("search")
         .label("Search")
         .focus_visible_within_ring(z(2.0), 0.0, t.accent_blue)
-        .w(TITLE_SEARCH_W)
+        .w_full()
         .h(TITLE_SEARCH_H)
         .radius(TITLE_SEARCH_H / 2.0)
         .fill(fill)
@@ -249,7 +250,14 @@ pub(super) fn title_bar_content(s: &State, t: &Theme) -> [El; 4] {
             "title-drag",
             TITLE_SEARCH_X - NAV_X - 3.0 * NAV_BTN - 2.0 * z(2.0),
         ),
-        col().pt(TITLE_SEARCH_TOP).child(title_field(s, t)),
+        // A window narrower than the field shrinks it, leaving the frame's width at the right.
+        col()
+            .w(TITLE_SEARCH_W)
+            .pt(TITLE_SEARCH_TOP)
+            .mr(CHROME_FRAME)
+            .shrink()
+            .min_w(0.0)
+            .child(title_field(s, t)),
     ]
 }
 
