@@ -250,7 +250,12 @@ impl SlackSource for Fake {
             has_more: page < 3,
         })
     }
-    async fn search_people(&self, query: &str, page: u32) -> slack_api::Result<PeoplePage> {
+    async fn search_people(
+        &self,
+        _: &str,
+        query: &str,
+        page: u32,
+    ) -> slack_api::Result<PeoplePage> {
         self.0.call(format!("people {query}|{page}")).await?;
         Ok(PeoplePage {
             people: vec![user("U5", "Plank")],

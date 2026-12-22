@@ -297,15 +297,9 @@ async fn edge_rate_limit_beyond_the_cap_is_not_retried() {
     );
 }
 
-/// The scope comes from `client.userBoot`: the client's last one, else one it makes itself.
 #[tokio::test]
-async fn search_people_reads_one_page_in_the_booted_scope() {
+async fn search_people_reads_one_page() {
     let server = MockServer::start().await;
-    Mock::given(path("/api/client.userBoot"))
-        .respond_with(ok_json("user_boot_enterprise.json"))
-        .expect(1)
-        .mount(&server)
-        .await;
     Mock::given(path("/cache/E0EXAMPLE/users/search"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(json!({"ok": true, "results": [
@@ -318,21 +312,19 @@ async fn search_people_reads_one_page_in_the_booted_scope() {
         .await;
     let c = edge_client(&server);
 
-    let page = c.search_people("bo", 1).await.unwrap();
+    let page = c.search_people("E0EXAMPLE", "bo", 1, 20).await.unwrap();
     // As the composer's people search: bots stay, deleted people go.
     let ids: Vec<&str> = page.people.iter().map(|u| u.id.as_str()).collect();
     assert_eq!(ids, ["U1", "U2"]);
     assert_eq!((page.total, page.page, page.has_more), (Some(2), 1, false));
 
     // No second page, and no request for one.
-    let next = c.search_people("bo", 2).await.unwrap();
+    let next = c.search_people("E0EXAMPLE", "bo", 2, 20).await.unwrap();
     assert!(next.people.is_empty() && !next.has_more);
     assert_eq!(next.page, 2);
-    // A clone knows the scope too: still one boot.
-    c.clone().search_people("bo", 1).await.unwrap();
 
     let sent = edge_requests(&server).await;
-    assert_eq!(sent.len(), 2);
+    assert_eq!(sent.len(), 1);
     let body = body_json(&sent[0]);
     assert_eq!((&body["query"], &body["count"]), (&json!("bo"), &json!(20)));
 }
@@ -340,10 +332,6 @@ async fn search_people_reads_one_page_in_the_booted_scope() {
 #[tokio::test]
 async fn search_people_reports_an_error_answer() {
     let server = MockServer::start().await;
-    Mock::given(path("/api/client.userBoot"))
-        .respond_with(ok_json("user_boot_enterprise.json"))
-        .mount(&server)
-        .await;
     Mock::given(path("/cache/E0EXAMPLE/users/search"))
         .respond_with(
             ResponseTemplate::new(200)
@@ -352,8 +340,25 @@ async fn search_people_reports_an_error_answer() {
         .mount(&server)
         .await;
     let err = edge_client(&server)
-        .search_people("bo", 1)
+        .search_people("E0EXAMPLE", "bo", 1, 20)
         .await
         .unwrap_err();
     assert!(matches!(&err, Error::Slack { code, .. } if code == "invalid_arguments"));
+}
+
+/// A user that cannot be read still counts towards a full page.
+#[tokio::test]
+async fn search_people_total_is_unknown_for_a_full_page_with_an_unreadable_user() {
+    let server = MockServer::start().await;
+    Mock::given(path("/cache/E0EXAMPLE/users/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({"ok": true, "results": [{"id": "U1", "name": "bo"}, {"name": "no id"}]}),
+        ))
+        .mount(&server)
+        .await;
+    let c = edge_client(&server);
+    let full = c.search_people("E0EXAMPLE", "bo", 1, 2).await.unwrap();
+    assert_eq!((full.people.len(), full.total), (1, None));
+    let short = c.search_people("E0EXAMPLE", "bo", 1, 3).await.unwrap();
+    assert_eq!(short.total, Some(1));
 }

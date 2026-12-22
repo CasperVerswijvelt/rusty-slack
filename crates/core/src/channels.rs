@@ -269,7 +269,7 @@ pub(crate) fn match_people<'a>(
 /// What the channel commands keep in the model.
 #[derive(Debug, Default)]
 pub(crate) struct Channels {
-    /// The team's public channels, loaded once per run. Changed through [`Channels::list_mut`].
+    /// The team's public channels, loaded once per run. Every change bumps `list_gen`.
     list: Option<Vec<ChannelInfo>>,
     /// Bumped by every change of `list`.
     list_gen: u64,
@@ -306,6 +306,17 @@ impl Channels {
     pub fn list_mut(&mut self) -> &mut Option<Vec<ChannelInfo>> {
         self.list_gen += 1;
         &mut self.list
+    }
+
+    /// Names channel `id` of the list `name`; whether that changed it.
+    pub fn rename(&mut self, id: &str, name: &str) -> bool {
+        let mut list = self.list.iter_mut().flatten();
+        let Some(c) = list.find(|c| c.id == id && c.name != name) else {
+            return false;
+        };
+        c.name = name.into();
+        self.list_gen += 1;
+        true
     }
 
     /// The open browser, rebuilt only when what it shows changed.

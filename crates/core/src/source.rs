@@ -93,9 +93,10 @@ pub trait SlackSource: Send + Sync {
         async { Err(slack_api::Error::Unsupported) }
     }
     /// The people matching `query` (plain words), bots included, deleted people not. Only page
-    /// 1 has any.
+    /// 1 has any. `scope_id` is [`UserBoot::edge_scope_id`].
     fn search_people(
         &self,
+        _scope_id: &str,
         _query: &str,
         _page: u32,
     ) -> impl Future<Output = Result<PeoplePage>> + Send {

@@ -39,6 +39,18 @@ impl Client {
         count: u32,
         channel: Option<&str>,
     ) -> Result<Vec<User>> {
+        let (users, _) = self.users_search(scope_id, query, count, channel).await?;
+        Ok(users)
+    }
+
+    /// [`Self::edge_users_search`] and how many results Slack sent, unreadable ones included.
+    pub(crate) async fn users_search(
+        &self,
+        scope_id: &str,
+        query: &str,
+        count: u32,
+        channel: Option<&str>,
+    ) -> Result<(Vec<User>, usize)> {
         let mut body = Map::new();
         body.insert("query".into(), query.into());
         body.insert("count".into(), count.into());
@@ -49,7 +61,8 @@ impl Client {
             body.insert("current_channel".into(), channel.into());
         }
         let reply = self.edge_call(scope_id, "users/search", body).await?;
-        users_of(&reply)
+        let sent = reply["results"].as_array().map_or(0, Vec::len);
+        Ok((users_of(&reply)?, sent))
     }
 
     /// Edge `users/list` scoped to one channel (not the banned `users.list`): one page of its

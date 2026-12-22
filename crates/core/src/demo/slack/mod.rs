@@ -362,6 +362,7 @@ impl SlackSource for DemoSource {
     }
     async fn search_people(
         &self,
+        _scope_id: &str,
         query: &str,
         page: u32,
     ) -> slack_api::Result<slack_api::PeoplePage> {

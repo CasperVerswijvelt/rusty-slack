@@ -114,7 +114,8 @@ pub struct SearchTabs {
     /// [`FileItem::title`] is empty: a search does not say where a file was shared. Downloads
     /// are in [`crate::ViewState::downloads`], as for the Files view.
     pub files: TabView<FileItem>,
-    /// Channels you are in show at once, the others when the channel list is loaded.
+    /// Channels you are in show at once, the others when the channel list is loaded. `Done`
+    /// without a `total`: only part of the list loaded ([`crate::Browser::partial`]).
     pub channels: TabView<BrowserRow>,
     pub people: TabView<PersonRow>,
 }

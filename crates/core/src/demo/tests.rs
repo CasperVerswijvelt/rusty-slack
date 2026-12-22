@@ -384,8 +384,14 @@ async fn demo_searches_files_and_people() {
         (0, Some(0), false)
     );
 
-    let people = src.search_people("ada", 1).await.unwrap();
+    let people = src.search_people("T1", "ada", 1).await.unwrap();
     assert!(people.people.iter().any(|u| u.id == "UDEMO1"));
     assert!(!people.has_more);
-    assert!(src.search_people("ada", 2).await.unwrap().people.is_empty());
+    assert!(
+        src.search_people("T1", "ada", 2)
+            .await
+            .unwrap()
+            .people
+            .is_empty()
+    );
 }

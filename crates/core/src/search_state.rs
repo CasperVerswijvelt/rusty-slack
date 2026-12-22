@@ -322,7 +322,12 @@ async fn fetch<S: SlackSource + 'static>(
             finish(&ctx, |s| &mut s.files, seq, page, r).await;
         }
         SearchTab::People => {
-            let r = ctx.source.search_people(&query, page).await.map(|p| {
+            let scope = ctx.model.lock().unwrap().edge_scope.clone();
+            let r = match scope {
+                Some(scope) => ctx.source.search_people(&scope, &query, page).await,
+                None => Err(slack_api::Error::Unsupported),
+            };
+            let r = r.map(|p| {
                 let found: Vec<UserRecord> = p.people.into_iter().map(user_record).collect();
                 // Known from now on, as the composer's people search does; a cache that cannot
                 // be written only loses them.

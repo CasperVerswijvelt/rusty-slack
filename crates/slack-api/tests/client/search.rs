@@ -492,7 +492,7 @@ async fn search_files_parses_items_and_sends_params() {
         .await;
 
     let page = client(&server)
-        .search_files("report from:<@U1>", 1)
+        .search_files("report from:<@U1>", 1, 20)
         .await
         .unwrap();
     assert_eq!((page.total, page.page, page.has_more), (Some(22), 1, true));
@@ -561,7 +561,7 @@ async fn search_files_ends_at_the_last_page() {
             .respond_with(ResponseTemplate::new(200).set_body_raw(reply, "application/json"))
             .mount(&server)
             .await;
-        let got = client(&server).search_files("x", page).await.unwrap();
+        let got = client(&server).search_files("x", page, 20).await.unwrap();
         assert_eq!(
             (got.page, got.total, got.has_more),
             (page, total, more),
@@ -585,11 +585,11 @@ async fn search_files_empty_and_error_answers() {
         .await;
     let c = client(&server);
 
-    let empty = c.search_files("nothing-matches", 1).await.unwrap();
+    let empty = c.search_files("nothing-matches", 1, 20).await.unwrap();
     assert!(empty.files.is_empty());
     assert_eq!((empty.total, empty.has_more), (Some(0), false));
 
-    let err = c.search_files("", 1).await.unwrap_err();
+    let err = c.search_files("", 1, 20).await.unwrap_err();
     assert!(matches!(&err, Error::Slack { code, .. } if code == "invalid_arguments"));
     assert_clean("error", &format!("{err} {err:?}"));
 }

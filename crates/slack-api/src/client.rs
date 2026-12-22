@@ -1,7 +1,6 @@
 use std::fmt;
 use std::net::Ipv4Addr;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use reqwest::StatusCode;
@@ -48,9 +47,6 @@ const IMAGE_PROXY_HOST: &str = "slack-imgs.com";
 /// The edge API host (web-only `users/search`, `users/list`).
 pub(crate) const EDGE_HOST: &str = "edgeapi.slack.com";
 
-/// Results per page of a file or people search.
-const SEARCH_COUNT: u32 = 20;
-
 /// Whether media from `host` may be fetched at all (with or without the cookie): what core
 /// leaves alone, and sends everything else through the image proxy.
 pub fn is_media_host(host: &str) -> bool {
@@ -77,8 +73,6 @@ pub struct Client {
     api_base: Url,
     /// `https://edgeapi.slack.com/`; a test server under `test-support`.
     pub(crate) edge_base: Url,
-    /// [`UserBoot::edge_scope_id`] of the last `client.userBoot`, shared by clones.
-    edge_scope: Arc<Mutex<Option<String>>>,
     pub(crate) token: SecretString,
     pub(crate) max_retry_wait: Duration,
 }
@@ -133,7 +127,6 @@ impl Client {
             loopback,
             api_base,
             edge_base: Url::parse(&format!("https://{EDGE_HOST}/")).expect("edge URL"),
-            edge_scope: Arc::default(),
             token: session.token,
             max_retry_wait: DEFAULT_MAX_RETRY_WAIT,
         }
@@ -281,9 +274,7 @@ impl Client {
 
     /// Web-only method `client.userBoot`.
     pub async fn user_boot(&self) -> Result<UserBoot> {
-        let boot: UserBoot = self.call("client.userBoot", &[]).await?;
-        *self.edge_scope.lock().unwrap() = Some(boot.edge_scope_id().to_owned());
-        Ok(boot)
+        self.call("client.userBoot", &[]).await
     }
 
     /// Web-only method `client.counts`, with followed thread counts.
@@ -353,37 +344,35 @@ impl Client {
     }
 
     /// Web-only `search.modules` with `module=files`. `page` counts from 1.
-    pub async fn search_files(&self, query: &str, page: u32) -> Result<FilePage> {
-        let (number, count) = (page.to_string(), SEARCH_COUNT.to_string());
+    pub async fn search_files(&self, query: &str, page: u32, count: u32) -> Result<FilePage> {
+        let (number, per_page) = (page.to_string(), count.to_string());
         let params = [
             ("module", "files"),
             ("query", query),
-            ("count", count.as_str()),
+            ("count", per_page.as_str()),
             ("page", number.as_str()),
         ];
         let reply = self.call("search.modules", &params).await?;
-        Ok(FilePage::read(&reply, page, SEARCH_COUNT))
+        Ok(FilePage::read(&reply, page, count))
     }
 
     /// People matching `query`, through [`Self::edge_users_search`] without the deleted ones.
-    /// That call has no paging: a page after the first is empty, without a request. The scope
-    /// is the last [`Self::user_boot`]'s; a client that has none yet boots first.
-    pub async fn search_people(&self, query: &str, page: u32) -> Result<PeoplePage> {
+    /// That call has no paging: a page after the first is empty, without a request.
+    pub async fn search_people(
+        &self,
+        scope_id: &str,
+        query: &str,
+        page: u32,
+        count: u32,
+    ) -> Result<PeoplePage> {
         if page > 1 {
             return Ok(PeoplePage {
                 page,
                 ..PeoplePage::default()
             });
         }
-        let known = self.edge_scope.lock().unwrap().clone();
-        let scope = match known {
-            Some(scope) => scope,
-            None => self.user_boot().await?.edge_scope_id().to_owned(),
-        };
-        let mut people = self
-            .edge_users_search(&scope, query, SEARCH_COUNT, None)
-            .await?;
-        let all = people.len() < SEARCH_COUNT as usize;
+        let (mut people, sent) = self.users_search(scope_id, query, count, None).await?;
+        let all = sent < count as usize;
         people.retain(|u| !u.deleted);
         Ok(PeoplePage {
             total: all.then_some(people.len() as u32),
