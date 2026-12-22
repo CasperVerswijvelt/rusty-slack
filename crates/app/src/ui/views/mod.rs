@@ -46,7 +46,6 @@ impl State {
     /// Opens view `kind` (`Home`: the channel sidebar and the conversation). Closes the search.
     /// A side list takes the keys: no composer keeps the focus.
     pub(super) fn open_view(&mut self, kind: ViewKind) {
-        self.uncover_thread();
         self.search_closed_by_view();
         self.msg_focus = None;
         self.view_ui = ViewUi::default();
@@ -81,6 +80,11 @@ impl State {
         let kind = |v: &slack_core::ViewState| v.view.as_ref().map(|d| d.kind);
         if kind(next) == kind(&self.view) {
             return;
+        }
+        // A pane view newly shown (opened, or reached by Back or Forward) must not sit under a
+        // covering thread. Side lists replace the sidebar only: they never reach here.
+        if kind(next).is_some_and(|k| !k.is_side_list()) {
+            self.uncover_thread();
         }
         self.msg_focus = None;
         self.view_ui.at_end = false;

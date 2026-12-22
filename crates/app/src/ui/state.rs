@@ -75,11 +75,13 @@ pub struct WsUi {
     /// A pane opened over the covering thread and its close is on the way: the thread no longer
     /// covers, so the pane shows (and takes the focus) in this very frame.
     pub(super) thread_dismissed: bool,
-    /// The thread's layout swapped with its reply composer focused: it takes the focus on mounting.
-    pub(super) thread_refocus: bool,
-    /// Whether the reply composer's field has the focus, and when that last changed (reported by
-    /// the field itself).
-    pub(super) thread_input_focus: (bool, f64),
+    /// Whether the reply composer's field has the focus (reported by the field itself), or lost it
+    /// to the thread's unmount.
+    pub(super) thread_input_focus: bool,
+    /// The reply composer lost the focus and no key or press came since.
+    pub(super) thread_blurred: bool,
+    /// What `thread_full` was when the layout last reported (`layout_swapped`).
+    pub(super) layout_full: bool,
     /// The width the card (sidebar, message pane and thread pane) laid out at.
     pub(super) card_w: f32,
     /// The thread that just closed, drawn while the pane closes.
@@ -182,8 +184,9 @@ impl WsUi {
             card_w: 0.0,
             saved_glide: None,
             thread_dismissed: false,
-            thread_refocus: false,
-            thread_input_focus: (false, f64::NEG_INFINITY),
+            thread_input_focus: false,
+            layout_full: false,
+            thread_blurred: false,
             thread_closing: None,
             thread_broadcast: false,
             at_bottom: None,

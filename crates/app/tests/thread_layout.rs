@@ -295,6 +295,10 @@ fn the_channel_keeps_its_place_under_a_thread_that_covered_it() {
     wait(&mut rt, "the channel", |s| {
         s.view_state().selected.as_deref() == Some("CDEMOGEN")
     });
+    // The bookmarks bar pushes the list down by its height when it arrives.
+    wait(&mut rt, "the bookmarks", |s| {
+        !s.view_state().bookmarks.is_empty()
+    });
     rt.settle_all();
     settle(&mut rt);
     let to = rt.scroll_max_f64(LIST).unwrap().1 - 700.0;
@@ -481,4 +485,130 @@ fn channel_keys_leave_the_hidden_channel_alone() {
         })
         .collect();
     assert_eq!(attached, vec![want]);
+}
+
+/// Cmd+Shift+D, then one frame of `dt` seconds.
+fn toggle_sidebar(rt: &mut Runtime<State>, dt: f64) {
+    rt.key(KeyEvent {
+        key: Key::Command('d'),
+        mods: CMD_SHIFT,
+    });
+    step(rt, dt);
+    settle(rt);
+}
+
+/// A thread open beside the channel in a window where the shown sidebar would leave the channel
+/// no room: the sidebar is hidden, and Cmd+Shift+D makes the thread cover the channel.
+fn sidebar_decides() -> Runtime<State> {
+    let mut rt = start((1400.0, 800.0), 0);
+    rt.on_key = Some(ui::on_key);
+    open_thread(&mut rt, "DDEMO1");
+    toggle_sidebar(&mut rt, 1.0 / 60.0);
+    for w in (1000..1500).step_by(10) {
+        rt.set_viewport((w as f32, 800.0), 1.0);
+        settle(&mut rt);
+        if !side_by_side(&rt) {
+            continue;
+        }
+        toggle_sidebar(&mut rt, 1.0 / 60.0);
+        let covers = !side_by_side(&rt);
+        toggle_sidebar(&mut rt, 1.0 / 60.0);
+        if covers {
+            assert!(side_by_side(&rt));
+            // The probing toggles may have cost the focus: start from the reply composer.
+            press(&mut rt, "thread-composer-input");
+            assert!(thread_composer_focused(&rt));
+            return rt;
+        }
+    }
+    panic!("no window width where the sidebar decides");
+}
+
+fn thread_composer_focused(rt: &Runtime<State>) -> bool {
+    support::focused_key(rt)
+        .is_some_and(|k| k.starts_with("thread-") && k.ends_with("composer-input"))
+}
+
+/// Back to a view opens it uncovered, as opening it does.
+#[test]
+fn back_to_a_pane_view_uncovers_it() {
+    let mut rt = start((1400.0, 800.0), 0);
+    rt.on_key = Some(ui::on_key);
+    support::press(&mut rt, Key::Command('a'), CMD_SHIFT);
+    wait(&mut rt, "unreads", |s| s.view_state().view.is_some());
+    open_thread(&mut rt, "DDEMO1");
+    rt.set_viewport((1000.0, 800.0), 1.0);
+    settle(&mut rt);
+    assert!(!side_by_side(&rt), "the thread covers the channel");
+    support::press(&mut rt, Key::Command('['), Mods::CMD);
+    wait(&mut rt, "unreads again", |s| s.view_state().view.is_some());
+    wait(&mut rt, "the thread closing", |s| {
+        s.view_state().thread.is_none()
+    });
+    assert!(support::has_key(&rt, "view-header"));
+    assert!(!support::has_key(&rt, "thread-main"));
+}
+
+/// A side list replaces the sidebar only: the thread being read stays open.
+#[test]
+fn a_side_list_keeps_the_thread_open() {
+    for key in ['m', 'k'] {
+        let mut rt = narrow_with_thread();
+        support::press(&mut rt, Key::Command(key), CMD_SHIFT);
+        wait(&mut rt, "the side list", |s| s.view_state().side.is_some());
+        settle(&mut rt);
+        assert!(rt.state.view_state().thread.is_some(), "the thread is open");
+        assert!(
+            support::has_key(&rt, "thread-main"),
+            "and covers the channel"
+        );
+    }
+}
+
+/// A sidebar toggle that makes the thread cover the channel tells core the channel is not seen.
+#[test]
+fn a_sidebar_toggle_that_covers_the_channel_reports_it_unseen() {
+    let mut rt = sidebar_decides();
+    let last = |rt: &Runtime<State>| rt.state.sent_reads().last().cloned();
+    assert!(
+        matches!(last(&rt), Some(Command::ViewedLatest { .. })),
+        "seen beside the thread: {:?}",
+        last(&rt)
+    );
+    toggle_sidebar(&mut rt, 1.0 / 60.0);
+    assert!(!side_by_side(&rt));
+    assert!(
+        matches!(last(&rt), Some(Command::ScrolledAway { .. })),
+        "covered: {:?}",
+        last(&rt)
+    );
+}
+
+/// The reply composer keeps the focus when the sidebar toggle swaps the layouts, on a normal
+/// frame and on a slow one.
+#[test]
+fn the_reply_composer_keeps_focus_on_a_sidebar_toggle() {
+    for dt in [1.0 / 60.0, 0.5] {
+        let mut rt = sidebar_decides();
+        assert!(thread_composer_focused(&rt), "before");
+        toggle_sidebar(&mut rt, dt);
+        assert!(!side_by_side(&rt));
+        assert!(thread_composer_focused(&rt), "covered, frame {dt}");
+        toggle_sidebar(&mut rt, dt);
+        assert!(side_by_side(&rt));
+        assert!(thread_composer_focused(&rt), "beside again, frame {dt}");
+    }
+}
+
+/// A swap never moves the focus into the thread: with the channel composer focused, the reply
+/// composer stays out of it (the covered channel cannot hold the focus itself).
+#[test]
+fn the_channel_composer_keeps_focus_across_a_swap() {
+    let mut rt = sidebar_decides();
+    press(&mut rt, "composer-input");
+    assert_eq!(support::focused_key(&rt).as_deref(), Some("composer-input"));
+    toggle_sidebar(&mut rt, 1.0 / 60.0);
+    assert!(!thread_composer_focused(&rt), "covered");
+    toggle_sidebar(&mut rt, 1.0 / 60.0);
+    assert!(!thread_composer_focused(&rt), "beside again");
 }

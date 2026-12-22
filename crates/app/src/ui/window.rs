@@ -53,7 +53,18 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
     // With no room beside the thread, the thread takes the message area and the pane waits
     // hidden next to it, still mounted: its scroll position and composer text are there when the
     // thread's close button brings it back.
-    let mut main = col().key("main-slot").w_full().h_full().fill(t.pane_bg);
+    // Its size changes with the sidebar and the thread's edge, which the card's width does not
+    // see: the layout watch for those.
+    let mut main = col()
+        .key("main-slot")
+        .on_layout_tx(|s: &mut State, _: [f32; 4], tx: &mut Tx| {
+            if s.layout_swapped() {
+                tx.instant();
+            }
+        })
+        .w_full()
+        .h_full()
+        .fill(t.pane_bg);
     let label = if full {
         main = main.child(pane.hidden(true)).child(
             switcher::fade_through("thread-main", thread::view(s, t))
@@ -103,13 +114,8 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
         // A resize crossing the thread's threshold swaps the layouts in the commit this report
         // causes: live resizing never animates.
         .on_layout_tx(|s: &mut State, r: [f32; 4], tx: &mut Tx| {
-            let full = s.thread_full();
             s.card_w = r[2];
-            if s.thread_full() != full {
-                s.thread_remounts(tx.clock());
-                // It may now cover the channel, or leave it in the open.
-                s.report_read();
-            }
+            s.layout_swapped();
             tx.instant();
         })
         .grow(1.0)
@@ -132,7 +138,9 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
         .h_full()
         .fill(t.pane_bg)
         // Whatever has focus, Cmd+. closes the thread pane and the global keys work.
+        .on_any_press(|s: &mut State, _, _, _| s.user_input())
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            s.user_input();
             hide_right_sidebar(s, ev) || s.view_key(ev, tx) || global_keys(s, ev, tx)
         })
         .child(

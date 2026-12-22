@@ -79,6 +79,7 @@ impl State {
         self.track_bookmark_more();
         self.track_create();
         self.track_details();
+        self.layout_swapped();
         self.report_read();
         self.load_older_if_needed();
         self.search_view_taken();

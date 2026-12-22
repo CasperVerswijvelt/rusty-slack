@@ -24,7 +24,8 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
         .w_full()
         .h_full()
         .fill(t.pane_bg)
-        .on_mount(|s: &mut State, tx: &mut Tx| s.thread_mounted(tx));
+        .on_mount(|s: &mut State, tx: &mut Tx| s.thread_mounted(tx))
+        .on_unmount(|s: &mut State, _: &mut Tx| s.thread_unmounted());
     let Some(thread) = s.thread_shown() else {
         return pane;
     };

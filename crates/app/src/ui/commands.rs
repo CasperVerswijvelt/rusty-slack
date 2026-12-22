@@ -6,10 +6,6 @@ use super::*;
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
 const MODAL_KINDS: usize = 18;
 
-/// How soon after the reply composer lost the focus a layout swap still counts as its cause
-/// (seconds of the logical clock): the split unmounts the thread a pass before the swap lands.
-const THREAD_SWAP_BLUR: f64 = 0.1;
-
 impl State {
     /// Sends `cmd` to `Core`.
     pub(super) fn command(&mut self, cmd: Command) {
@@ -214,21 +210,44 @@ impl State {
         }
     }
 
-    /// The reply composer's field gained or lost the focus, at logical time `clock`.
-    pub(super) fn thread_input_focus_changed(&mut self, focused: bool, clock: f64) {
-        self.thread_input_focus = (focused, clock);
+    /// The reply composer's field gained or lost the focus.
+    pub(super) fn thread_input_focus_changed(&mut self, focused: bool) {
+        if !focused && self.thread_input_focus {
+            self.thread_blurred = true;
+        }
+        self.thread_input_focus = focused;
     }
 
-    /// The thread is about to mount in another place (a layout swap): remembers whether its reply
-    /// composer has the focus, or lost it just now to the unmount that the swap starts with.
-    pub(super) fn thread_remounts(&mut self, clock: f64) {
-        let (focused, at) = self.thread_input_focus;
-        self.thread_refocus = focused || clock - at < THREAD_SWAP_BLUR;
+    /// A key or a press anywhere: a blur that follows is the user's.
+    pub(super) fn user_input(&mut self) {
+        self.thread_blurred = false;
     }
 
-    /// The thread mounted: its reply composer gets the focus back after a swap.
+    /// The thread unmounts (a layout swap, a close). A blur with no input since was the
+    /// unmount's: the memory keeps the focus, by event and not by time, however slow the frames.
+    pub(super) fn thread_unmounted(&mut self) {
+        if std::mem::take(&mut self.thread_blurred) {
+            self.thread_input_focus = true;
+        }
+    }
+
+    /// `thread_full` may have changed, whatever the cause (a resize, the sidebar, a pane edge, a
+    /// thread opening or closing): the one place that follows. Core is told what is really visible.
+    /// True when it changed.
+    pub(super) fn layout_swapped(&mut self) -> bool {
+        let full = self.thread_full();
+        if full == self.layout_full {
+            return false;
+        }
+        self.layout_full = full;
+        self.report_read();
+        true
+    }
+
+    /// The thread mounted: after a swap its reply composer gets the focus back if it had it. It
+    /// never takes the focus from anything else, as the memory is only of the reply composer.
     pub(super) fn thread_mounted(&mut self, tx: &mut Tx) {
-        if std::mem::take(&mut self.thread_refocus) {
+        if self.thread_input_focus {
             tx.focus(format!("{}composer-input", Pane::Thread.prefix()), true);
         }
     }
