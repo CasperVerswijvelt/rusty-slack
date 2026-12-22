@@ -27,6 +27,8 @@ pub enum EdgeFilter {
 
 /// Members per `users/list` page.
 const PAGE: u32 = 100;
+/// People asked for per `users/search`, as the web composer does.
+pub const EDGE_SEARCH_COUNT: u32 = 25;
 
 impl Client {
     /// Edge `users/search`: people matching `query`, ranked by Slack, at most `count`.
@@ -39,6 +41,20 @@ impl Client {
         count: u32,
         channel: Option<&str>,
     ) -> Result<Vec<User>> {
+        let results = self
+            .edge_users_search_raw(scope_id, query, count, channel)
+            .await?;
+        Ok(readable(&results))
+    }
+
+    /// As [`Self::edge_users_search`], but every entry as Slack sent it, for `slack-live`.
+    pub async fn edge_users_search_raw(
+        &self,
+        scope_id: &str,
+        query: &str,
+        count: u32,
+        channel: Option<&str>,
+    ) -> Result<Vec<Value>> {
         let mut body = Map::new();
         body.insert("query".into(), query.into());
         body.insert("count".into(), count.into());
@@ -48,8 +64,8 @@ impl Client {
         if let Some(channel) = channel {
             body.insert("current_channel".into(), channel.into());
         }
-        let reply = self.edge_call(scope_id, "users/search", body).await?;
-        users_of(&reply)
+        let mut reply = self.edge_call(scope_id, "users/search", body).await?;
+        results_of(&mut reply)
     }
 
     /// Edge `users/list` scoped to one channel (not the banned `users.list`): one page of its
@@ -77,8 +93,9 @@ impl Client {
         if let Some(marker) = marker {
             body.insert("marker".into(), marker.into());
         }
-        let reply = self.edge_call(scope_id, "users/list", body).await?;
-        Ok((users_of(&reply)?, str_at(&reply, "next_marker")))
+        let mut reply = self.edge_call(scope_id, "users/list", body).await?;
+        let users = readable(&results_of(&mut reply)?);
+        Ok((users, str_at(&reply, "next_marker")))
     }
 
     /// One edge call, retried once after a rate limit. Refused without a request for a
@@ -123,6 +140,10 @@ impl Client {
             .map_or(DEFAULT_RETRY_AFTER, Duration::from_secs);
         if response.status() == StatusCode::TOO_MANY_REQUESTS {
             return Err(Error::RateLimited { retry_after });
+        }
+        // Not followed (the body carries the token), and its own body is not an answer.
+        if response.status().is_redirection() {
+            return Err(Error::Status(response.status().as_u16()));
         }
         let bytes = response
             .error_for_status()
@@ -172,17 +193,21 @@ impl Client {
     }
 }
 
-/// The readable users of `results`; a missing list is none, any other shape an error.
-fn users_of(reply: &Value) -> Result<Vec<User>> {
-    match reply.get("results") {
+/// Takes `results` out of the reply; a missing list is empty, any other shape an error.
+fn results_of(reply: &mut Value) -> Result<Vec<Value>> {
+    match reply.get_mut("results").map(Value::take) {
         None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::Array(results)) => Ok(results
-            .iter()
-            .filter_map(|u| User::deserialize(u).ok())
-            .filter(|u| !u.id.is_empty())
-            .collect()),
+        Some(Value::Array(results)) => Ok(results),
         Some(_) => Err(unreadable()),
     }
+}
+
+fn readable(results: &[Value]) -> Vec<User> {
+    results
+        .iter()
+        .filter_map(|u| User::deserialize(u).ok())
+        .filter(|u| !u.id.is_empty())
+        .collect()
 }
 
 fn unreadable() -> Error {

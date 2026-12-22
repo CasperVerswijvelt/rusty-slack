@@ -225,6 +225,15 @@ async fn run() -> ExitCode {
                 Err(f) => fail(&f),
             };
         }
+        Command::EdgePictures(letter) => {
+            return match runner.edge_pictures(&letter).await {
+                Ok(counts) => {
+                    print(&counts);
+                    ExitCode::SUCCESS
+                }
+                Err(f) => fail(&f),
+            };
+        }
         Command::Steps { steps, single } => (steps, single),
         Command::Help | Command::Methods => return ExitCode::SUCCESS,
     };

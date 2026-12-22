@@ -43,6 +43,7 @@ confirm (see "The press").
   no step ran: step 0 gives `"error": "not_started"` and nothing was sent. `--self-only` can hide
   `saved_*` and `star_*` events, whose channel sits elsewhere: leave it off for those.
 - `press <target>`: one button press, below.
+- `edge-pictures <letter>`: does the people search behind `@` send pictures? See "The picture check".
 - `run [steps]`: up to 50 steps in one process, so later steps can use values from earlier replies
   without the caller seeing them.
 
@@ -67,6 +68,27 @@ web client makes for a button. It can change something in another system, so:
 - One press per process, never retried, not even after a rate limit. After any error but
   `refused`, look in Slack before anything else: the press may have landed.
 - A dialog Casper did not start himself: he cancels it.
+
+## The picture check
+
+`"$live" edge-pictures a` sends the app's own edge `users/search` (same request, 25 people) for one
+letter, then `users.info` for the signed-in user, and prints counts only. It is the only edge call
+the tool makes. It takes four calls of the budget (`auth.test` and `client.userBoot` come first).
+
+- `with_image_*` and `with_avatar_hash` count non-empty fields in `profile`.
+- All `with_image_*` at 0 in `edge_users_search` but 1 in `users_info_me`: the search leaves
+  pictures out, so its records must not overwrite stored ones.
+- `with_image_*` equal to `users`: the search sends pictures, look for another cause. In between:
+  only some people have them. 0 with `with_avatar_hash` above 0: a picture exists but its URL is
+  not sent.
+- `refused_image_*` counts the URLs the app would never request (its media host rule in
+  `slack-api`). Above 0: those people have a picture the app cannot show, whatever is stored.
+  `image_72`, then `image_48`, is the avatar in lists; `image_192` is the profile. The tool does not
+  download pictures, so a URL that is allowed but fails to load does not show here.
+- `users` at 0 says nothing: try another letter. 0 in `users_info_me` too: no picture is set there,
+  so there is nothing to compare with.
+- A failure is a code (`http_status_403`, `not_allowed`). A failed `users.info` shows its code in
+  `users_info_me` and keeps the search counts.
 
 ## Output
 
