@@ -56,9 +56,9 @@ fn header(s: &State, t: &Theme) -> El {
     let name = clickable(
         name,
         t.hover_sidebar,
-        Some(|s: &mut State| {
+        Some(|s: &mut State, tx: &mut Tx| {
             let active = s.active;
-            s.tile_pressed(active)
+            s.tile_pressed(active, tx)
         }),
     );
     let compose = compose_button(t);

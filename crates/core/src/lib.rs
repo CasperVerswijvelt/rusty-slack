@@ -39,6 +39,7 @@ mod saved;
 mod schedule;
 mod scheduled;
 mod search;
+mod search_menu;
 mod search_state;
 mod search_tabs;
 mod search_ui;
@@ -131,6 +132,9 @@ pub use scheduled::{
 pub use search::{
     DateRange, Filter, LocalMsg, SearchQuery, Term, api_query, highlight, matches_local, parse,
     parse_at,
+};
+pub use search_menu::{
+    MenuAction, MenuItem, MenuLead, MenuModifier, MenuOpen, MenuRow, SearchMenu, search_menu,
 };
 pub use search_state::{SearchRow, SearchSpan};
 pub use search_tabs::{

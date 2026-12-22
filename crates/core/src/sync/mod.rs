@@ -175,6 +175,8 @@ pub struct ViewState {
     pub pill_names: Arc<crate::PillNames>,
     /// Conversations by when they were last opened, most recent first.
     pub recents: Vec<String>,
+    /// Searches typed in this workspace, newest first (private: never log them).
+    pub searches: Vec<String>,
     /// Your presence; `None` until Slack says.
     pub self_presence: Option<Presence>,
     /// Your avatar, for the rail.
@@ -336,6 +338,9 @@ pub(crate) fn jump_items_of(sections: &[SidebarSection]) -> Vec<JumpItem> {
             tile: r.tile_label(),
             unread: r.unread,
             presence: r.presence,
+            real_name: r.real_name.clone(),
+            members: r.member_count,
+            last_message: r.last_message.clone(),
         })
         .collect()
 }

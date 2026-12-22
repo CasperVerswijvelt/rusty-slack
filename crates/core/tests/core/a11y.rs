@@ -24,6 +24,8 @@ fn channel(name: &str, kind: ChannelKind) -> ChannelRow {
         starred: false,
         a11y_label: String::new(),
         general: false,
+        real_name: String::new(),
+        last_message: String::new(),
         status: None,
     }
 }

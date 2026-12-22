@@ -140,12 +140,12 @@ fn every_focusable_node_has_a_name() {
 fn dialog_traps_and_returns_focus() {
     let mut rt = demo_runtime_keys();
     assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
-    press(&mut rt, Key::Command('k'), Mods::CMD);
-    assert!(has_key(&rt, "quick-switcher"));
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    assert!(has_key(&rt, "prefs"));
     let modal = |rt: &Runtime<State>| {
         rt.elements()
             .into_iter()
-            .find(|e| e.key.as_deref() == Some("quick-switcher"))
+            .find(|e| e.key.as_deref() == Some("prefs"))
             .expect("the dialog")
     };
     for shift in [false, true] {
@@ -166,7 +166,7 @@ fn dialog_traps_and_returns_focus() {
     }
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);
-    assert!(!has_key(&rt, "quick-switcher"));
+    assert!(!has_key(&rt, "prefs"));
     assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
 }
 
@@ -214,13 +214,6 @@ fn role_and_label(rt: &Runtime<State>, key: &str) -> (&'static str, Option<Strin
 
 #[test]
 fn dialogs_have_dialog_role_and_title() {
-    // Cmd+K.
-    let mut rt = demo_runtime_keys();
-    press(&mut rt, Key::Command('k'), Mods::CMD);
-    assert_eq!(
-        role_and_label(&rt, "quick-switcher"),
-        ("dialog", Some("Jump to".into()))
-    );
     // Preferences.
     let mut rt = demo_runtime_keys();
     press(&mut rt, Key::Command(','), Mods::CMD);

@@ -55,6 +55,10 @@ pub struct ChannelRow {
     pub a11y_label: String,
     /// The workspace's #general ([`is_general`]).
     pub general: bool,
+    /// A direct message's person by their real name; empty when unknown or not a DM.
+    pub real_name: String,
+    /// A group DM's last message day, short ("17 Apr"); empty for the rest or without one.
+    pub last_message: String,
 }
 
 /// Whether channel `id` named `name` is #general: the channel Slack's `is_general` flag marks
@@ -703,6 +707,8 @@ mod tests {
             a11y_label: String::new(),
             status: None,
             general: false,
+            real_name: String::new(),
+            last_message: String::new(),
         };
         assert_eq!(r.tile_label(), "3");
         r.kind = ChannelKind::Im;
@@ -727,6 +733,8 @@ mod tests {
             a11y_label: String::new(),
             status: None,
             general: false,
+            real_name: String::new(),
+            last_message: String::new(),
         };
         assert!(r.can_leave());
         r.kind = ChannelKind::PrivateChannel;
@@ -757,6 +765,8 @@ mod tests {
             a11y_label: String::new(),
             status: None,
             general: false,
+            real_name: String::new(),
+            last_message: String::new(),
         };
         assert_eq!(r.default_section(), SectionKind::Channels);
         r.kind = ChannelKind::Mpim;

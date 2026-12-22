@@ -144,6 +144,35 @@ fn launch_sign_out_while_keychain_unreadable_forgets_team() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Recent searches live in the team's cache file: signing out deletes them with it.
+#[test]
+fn launch_sign_out_removes_recent_searches() {
+    let dir = temp_dir("sign-out-searches");
+    cache_with(&dir, "T1", "C1", "general");
+    let path = dir.join("cache-T1.sqlite");
+    Store::open(&path)
+        .unwrap()
+        .touch_search("launch", 1)
+        .unwrap();
+    let sessions = ScriptedSessions {
+        teams: vec!["T1".into()],
+        loads: Mutex::new(vec![Err(slack_auth::Error::Keychain("denied".into()))]),
+        gate: None,
+        calls: Arc::default(),
+        deleted: Arc::default(),
+    };
+    let (core, rx) = launch(&dir, sessions);
+    let v = wait_for(&core, &rx, |v| matches!(v.status, Status::Error(_)));
+    assert_eq!(v.searches, ["launch"], "restored from the cache");
+    core.send(Command::SignOut);
+    wait_for(&core, &rx, |v| {
+        v.status == Status::SignedOut { by_user: true }
+    });
+    assert!(!path.exists(), "the cache file, searches included, is gone");
+    drop(core);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn cache_with(dir: &std::path::Path, team: &str, id: &str, name: &str) {
     let cache = Store::open(&dir.join(format!("cache-{team}.sqlite"))).unwrap();
     cache
@@ -491,6 +520,55 @@ fn sign_out_in_demo_touches_nothing_on_disk() {
     assert!(!v.sections.is_empty(), "memory only: the demo data stays");
     let files: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
     assert!(files.is_empty(), "{files:?}");
+    drop(core);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// After a restart only the people the sidebar needs are loaded. A full name of anyone else in
+/// the cache must still search on Enter, not complete to a longer name that starts with it.
+#[test]
+fn a_name_only_the_cache_holds_searches_on_enter() {
+    let dir = temp_dir("cached-name");
+    let cache = Store::open(&dir.join("cache-T1.sqlite")).unwrap();
+    let user = |id: &str, name: &str| slack_store::UserRecord {
+        id: id.into(),
+        name: name.to_lowercase(),
+        real_name: name.into(),
+        display_name: name.into(),
+        ..Default::default()
+    };
+    cache
+        .put_users(&[user("U1", "Bobby"), user("U2", "Bob")])
+        .unwrap();
+    cache
+        .put_conversations(&[ConversationRecord {
+            id: "D1".into(),
+            name: String::new(),
+            kind: ConversationKind::Im,
+            is_private: true,
+            unread: false,
+            mentions: 0,
+            latest_ts: None,
+            dm_peer: Some("U1".into()),
+            mpim_members: vec![],
+            last_read: None,
+        }])
+        .unwrap();
+    drop(cache);
+
+    let sessions = ScriptedSessions {
+        teams: vec!["T1".into()],
+        loads: Mutex::new(vec![Ok(vec![])]),
+        gate: None,
+        calls: Arc::default(),
+        deleted: Arc::default(),
+    };
+    let (core, rx) = launch(&dir, sessions);
+    let v = wait_for(&core, &rx, |v| !v.jump_items().is_empty());
+    let text = "from:@Bob";
+    let menu = v.search_menu(text, text.len(), MenuOpen::Shortcut);
+    let selected = menu.rows().nth(menu.selected).expect("a row");
+    assert_eq!(selected.action, MenuAction::Search(text.into()));
     drop(core);
     let _ = std::fs::remove_dir_all(&dir);
 }

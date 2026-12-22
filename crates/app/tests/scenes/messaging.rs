@@ -214,20 +214,20 @@ pub fn presence_typing(rt: &mut Runtime<State>) {
     }
 }
 
-/// Cmd+G, a word half typed: the dropdown lists the modifiers it starts and the people and
+/// Cmd+G, a word half typed: the menu lists the modifiers it starts and the people and
 /// channels it matches.
 pub fn search_hints(rt: &mut Runtime<State>) {
     cmd(rt, 'g');
     type_text(rt, "fr");
 }
 
-/// Cmd+G, `gr` typed: the dropdown lists the demo people it matches, with their avatars.
+/// Cmd+G, `gr` typed: the menu lists the demo people it matches, with their avatars.
 pub fn search_hints_people(rt: &mut Runtime<State>) {
     cmd(rt, 'g');
     type_text(rt, "gr");
 }
 
-/// Cmd+G, nothing typed: the dropdown lists the modifiers.
+/// Cmd+G, nothing typed: the menu lists the modifiers.
 pub fn search_hints_empty(rt: &mut Runtime<State>) {
     cmd(rt, 'g');
 }

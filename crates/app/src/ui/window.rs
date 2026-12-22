@@ -144,12 +144,23 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else {
         // Read only while the viewer is open: a resize rebuilds the view only then.
         let size = s.viewer.is_some().then(|| cx.window_size());
-        main_window(s, &t, dark, cx.window_height(), size)
+        let window_w = if s.search_menu_open() {
+            cx.window_width()
+        } else {
+            0.0
+        };
+        main_window(s, &t, dark, (window_w, cx.window_height()), size)
     };
     window.on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
 }
 
-fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f32, f32)>) -> El {
+fn main_window(
+    s: &State,
+    t: &Theme,
+    dark: bool,
+    (window_w, window_h): (f32, f32),
+    size: Option<(f32, f32)>,
+) -> El {
     let kit = Kit::neutral(dark);
     let full = s.thread_full();
     let pane = new_message::pane(s, t)
@@ -306,9 +317,8 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
             .chain(link_dialog::view(s, t))
             .chain(workspace_menu::popover(s, t))
             .chain(nav_bar::popover(s, t))
-            .chain(search::dropdown(s, t))
+            .chain(search_menu::panel(s, t, window_w, window_h))
             .chain(new_message::dropdown(s, t))
-            .chain(quick_switcher::modal(s, t))
             .chain(channel_browser::view(s, t, window_h))
             .chain(prefs::modal(s, t, dark)),
     )

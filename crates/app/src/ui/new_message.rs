@@ -54,6 +54,11 @@ pub(super) struct NewMessage {
 }
 
 impl NewMessage {
+    /// One of the pane's fields is marked focused.
+    pub(super) fn focused(&self) -> bool {
+        self.to.focused || self.text.focused
+    }
+
     pub(super) fn blur(&mut self) {
         self.to.focused = false;
         self.text.focused = false;

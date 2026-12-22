@@ -1,7 +1,7 @@
 //! Several workspaces in one `State`: the demo starts both, the first is active, and each keeps
 //! its own images.
 
-use rune::{Env, Runtime};
+use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::notify::RecordingNotifier;
 use rusty_slack::ui::{self, State};
 use slack_auth::{SessionStore, StoredSession};
@@ -227,5 +227,34 @@ fn add_session_appends_activates_and_replaces_the_same_team() {
     // The same team again replaces its workspace in place and takes over.
     s.add_session("TA", dir.clone(), sessions, chrono_tz::Tz::UTC);
     assert_eq!(s.workspace_teams(), (vec!["TA".into(), "TB".into()], 0));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_workspace_added_under_the_search_menu_closes_it() {
+    let dir = temp_dir("add-under-menu");
+    let sessions = FakeSessions {
+        teams: vec!["TA"],
+        with_secret: vec!["TA", "TB"],
+    };
+    // A new workspace, and the active one replaced by signing in again.
+    for team in ["TB", "TDEMO"] {
+        let sessions = FakeSessions {
+            with_secret: vec!["TA", "TB", "TDEMO"],
+            ..sessions.clone()
+        };
+        let mut rt = support::launch(demo(), true);
+        support::press(&mut rt, Key::Command('k'), Mods::CMD);
+        support::type_text(&mut rt, "engi");
+        assert!(support::has_key(&rt, "search-menu"));
+        rt.state
+            .add_session(team, dir.clone(), sessions, chrono_tz::Tz::UTC);
+        rt.invalidate();
+        support::settle(&mut rt);
+        assert!(!support::has_key(&rt, "search-menu"), "{team}");
+        assert!(!rt.state.search_focused(), "{team}");
+        let focused = support::focused_key(&rt);
+        assert_ne!(focused.as_deref(), Some("search-field"), "{team}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

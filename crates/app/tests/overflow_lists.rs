@@ -6,7 +6,7 @@ use rune::{ElementInfo, Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State, theme::MIN_WINDOW};
 use slack_core::{Loadable, ViewBody};
 use std::sync::Arc;
-use support::{demo_state, has_key, info, press, settle, type_text, wait};
+use support::{demo_state, info, press, settle, type_text, wait};
 
 fn long() -> String {
     "Wolfeschlegelstein".repeat(5)[..80].to_string()
@@ -162,10 +162,10 @@ fn title_search_placeholder_stays_in_one_line_in_the_pill() {
 }
 
 #[test]
-fn search_dropdown_rows_stay_inside_the_dropdown() {
+fn search_menu_rows_stay_inside_the_menu() {
     let mut rt = runtime();
     let name = long();
-    // The hints are the sidebar's conversations.
+    // The menu's conversations are the sidebar's.
     rt.state.edit_view(|v| {
         for s in &mut v.sections {
             for r in &mut s.rows {
@@ -173,25 +173,20 @@ fn search_dropdown_rows_stay_inside_the_dropdown() {
             }
         }
     });
-    press(&mut rt, Key::Command('g'), Mods::CMD);
-    rt.click("search-hint-from:");
+    press(&mut rt, Key::Command('k'), Mods::CMD);
     frames(&mut rt);
-    assert!(has_key(&rt, "search-dropdown"));
-    assert!(
-        !keys_with(&rt, "search-hint-from:@").is_empty(),
-        "people are offered"
-    );
-    let drop = rect(&rt, "search-dropdown");
-    let out: Vec<_> = shown(&rt)
+    let menu = rect(&rt, "search-menu");
+    let long_rows: Vec<_> = shown(&rt)
         .into_iter()
         .filter(|e| e.text.as_deref().is_some_and(|t| t.contains(&name)))
-        .filter(|e| e.rect[0] + e.rect[2] > drop[0] + drop[2] + 0.5)
+        .collect();
+    assert!(!long_rows.is_empty(), "conversations are offered");
+    let out: Vec<_> = long_rows
+        .into_iter()
+        .filter(|e| e.rect[0] + e.rect[2] > menu[0] + menu[2] + 0.5)
         .map(|e| (e.key, e.rect))
         .collect();
-    assert!(
-        out.is_empty(),
-        "hint rows pass the dropdown {drop:?}: {out:#?}"
-    );
+    assert!(out.is_empty(), "rows pass the menu {menu:?}: {out:#?}");
 }
 
 #[test]
