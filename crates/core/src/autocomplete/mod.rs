@@ -120,6 +120,8 @@ fn emoji_char(c: char) -> bool {
 pub struct AcData {
     /// Every user the core knows, without deleted accounts.
     pub people: Arc<Vec<AcPerson>>,
+    /// The deleted accounts: never offered, still names a search can filter on.
+    pub former_people: Arc<Vec<AcPerson>>,
     pub groups: Vec<AcGroup>,
     /// Channels (not DMs): the ones you are in, and the public ones the browser loaded.
     pub channels: Vec<AcChannel>,

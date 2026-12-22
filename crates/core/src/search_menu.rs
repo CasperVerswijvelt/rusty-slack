@@ -1,6 +1,7 @@
 //! The menu under the search field: rows ready to draw, each with its action and the row that
 //! starts selected. The jump window's matcher ranks the conversations ([`jump_results`]).
 
+use crate::autocomplete::AcData;
 use crate::jump::{JUMP_LIMIT, JumpItem, JumpKind, jump_results};
 use crate::search_ui::{
     HintKind, SearchHint, has_filter, names_in_full, prefill_of, search_hints, word_at_caret,
@@ -110,12 +111,14 @@ impl ViewState {
             text,
             caret,
             open,
+            &self.autocomplete,
         )
     }
 }
 
 /// The menu over `items`, with `current` the open conversation, `searches` the recent ones
-/// (newest first) and `recents` the opened conversations.
+/// (newest first), `recents` the opened conversations and `known` what the cache holds.
+#[allow(clippy::too_many_arguments)]
 pub fn search_menu(
     items: &[JumpItem],
     recents: &[String],
@@ -124,6 +127,7 @@ pub fn search_menu(
     text: &str,
     caret: usize,
     open: MenuOpen,
+    known: &AcData,
 ) -> SearchMenu {
     let query = text.trim();
     let mut out: Vec<MenuItem> = Vec::new();
@@ -168,7 +172,7 @@ pub fn search_menu(
         let hints = search_hints(text, caret, items);
         if !hints.is_empty() {
             // A name typed in full searches on Enter; longer names stay on offer under it.
-            if names_in_full(text, caret, items) {
+            if names_in_full(text, caret, items, known) {
                 out.push(MenuItem::Row(search_row(
                     "show",
                     MenuLead::Search,
@@ -373,6 +377,20 @@ fn hint_row(h: SearchHint, value: &str, items: &[JumpItem]) -> MenuRow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`super::search_menu`] with an empty cache.
+    fn search_menu(
+        items: &[JumpItem],
+        recents: &[String],
+        searches: &[String],
+        current: Option<&JumpItem>,
+        text: &str,
+        caret: usize,
+        open: MenuOpen,
+    ) -> SearchMenu {
+        let known = AcData::default();
+        super::search_menu(items, recents, searches, current, text, caret, open, &known)
+    }
 
     fn item(id: &str, label: &str, kind: JumpKind) -> JumpItem {
         JumpItem {

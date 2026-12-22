@@ -1,6 +1,7 @@
 //! What the search field decides for the UI: the text Cmd+F prefills for the open conversation,
 //! and the hints under the field while typing.
 
+use crate::autocomplete::{AcData, AcPerson};
 use crate::jump::{JumpItem, JumpKind, jump_results};
 use crate::media::MediaKey;
 use crate::sync::ViewState;
@@ -142,9 +143,10 @@ fn token_end(text: &str, start: usize) -> usize {
     text.len()
 }
 
-/// Whether the word the caret (byte `caret`) is in is a filter whose value names a known person,
-/// channel or `has:` value in full: it needs no completion, so Enter can search.
-pub(crate) fn names_in_full(text: &str, caret: usize, items: &[JumpItem]) -> bool {
+/// Whether the word the caret (byte `caret`) is in is a filter whose value is complete: `me`
+/// after `from:`, a `has:` value, or the whole name of a sidebar entry (`items`) or of a user
+/// or channel the cache holds (`known`). It needs no completion, so Enter can search.
+pub(crate) fn names_in_full(text: &str, caret: usize, items: &[JumpItem], known: &AcData) -> bool {
     let start = last_token_start(&text[..caret]);
     let word = &text[start..token_end(text, start).max(caret)];
     let Some((name, value)) = word.split_once(':') else {
@@ -154,17 +156,27 @@ pub(crate) fn names_in_full(text: &str, caret: usize, items: &[JumpItem]) -> boo
     let value = value[mark.map_or(0, char::len_utf8)..]
         .trim_matches('"')
         .to_lowercase();
-    let known = |person: bool| {
+    if value.is_empty() {
+        return false;
+    }
+    let is = |n: &str| n.chars().flat_map(char::to_lowercase).eq(value.chars());
+    let listed = |person: bool| {
         items.iter().any(|i| {
-            i.kind != JumpKind::GroupDm
-                && (i.kind == JumpKind::Dm) == person
-                && i.label.to_lowercase() == value
+            i.kind != JumpKind::GroupDm && (i.kind == JumpKind::Dm) == person && is(&i.label)
         })
     };
-    let person = mark != Some('#') && known(true);
+    let named = |p: &AcPerson| is(&p.name) || is(&p.handle) || is(&p.real_name);
+    let person = || {
+        mark != Some('#')
+            && (listed(true)
+                || known.people.iter().any(named)
+                || known.former_people.iter().any(named))
+    };
+    let channel =
+        || mark != Some('@') && (listed(false) || known.channels.iter().any(|c| is(&c.name)));
     match name.to_lowercase().as_str() {
-        "from" | "-from" => person,
-        "in" | "-in" => person || (mark != Some('@') && known(false)),
+        "from" | "-from" => (value == "me" && mark != Some('#')) || person(),
+        "in" | "-in" => person() || channel(),
         "has" => mark.is_none() && HAS_VALUES.contains(&value.as_str()),
         _ => false,
     }
@@ -302,6 +314,7 @@ fn channels(head: &str, neg: &str, value: &str, items: &[JumpItem], out: &mut Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::autocomplete::{AcChannel, AcData, AcPerson};
     use crate::view::{ChannelKind, ChannelRow, SidebarSection};
 
     /// The hints with the caret at the end of the field.
@@ -481,5 +494,79 @@ mod tests {
         // A caret in a later word does not look at the earlier ones.
         let h = search_hints("from:bob has:", "from:bob has:".len(), &[]);
         assert!(h.iter().all(|h| h.label.starts_with("has:")));
+    }
+    /// Whether the value of `text`'s last word is complete.
+    fn full(v: &ViewState, text: &str) -> bool {
+        names_in_full(text, text.len(), &v.jump_items(), &v.autocomplete)
+    }
+
+    /// DMs with James and Bobby, a channel #devops; Bob, Carol and #dev are only cached.
+    fn cached() -> ViewState {
+        let mut v = view("C1");
+        v.sections[0].rows = vec![
+            row("D1", "James", ChannelKind::Im),
+            row("D2", "Bobby", ChannelKind::Im),
+            row("C3", "devops", ChannelKind::Channel),
+        ];
+        let person = |id: &str, name: &str, real: &str, handle: &str| AcPerson {
+            id: id.into(),
+            name: name.into(),
+            real_name: real.into(),
+            handle: handle.into(),
+            ..AcPerson::default()
+        };
+        v.autocomplete = std::sync::Arc::new(AcData {
+            people: std::sync::Arc::new(vec![person("U1", "Bob", "Robert Ray", "bray")]),
+            former_people: std::sync::Arc::new(vec![person("U2", "Jam", "Jam Old", "jold")]),
+            channels: vec![AcChannel {
+                name: "dev".into(),
+                ..AcChannel::default()
+            }],
+            ..AcData::default()
+        });
+        v
+    }
+
+    #[test]
+    fn me_is_a_full_name_for_from() {
+        let v = cached();
+        for text in ["from:me", "from:@me", "-from:Me"] {
+            assert!(full(&v, text), "{text}");
+        }
+        // Not where Slack wants a conversation.
+        for text in ["in:#me", "in:me", "from:#me"] {
+            assert!(!full(&v, text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_name_known_in_the_cache_is_full() {
+        let v = cached();
+        for text in [
+            "from:@Bob",
+            "from:bray",
+            "from:@\"robert ray\"",
+            "from:@jam",
+            "from:jold",
+            "in:@Bob",
+            "in:#Dev",
+            "in:dev",
+        ] {
+            assert!(full(&v, text), "{text}");
+        }
+        // A part of a name, or a name of the other sort, is completed.
+        for text in ["from:@Bo", "in:#de", "from:dev", "in:@dev", "in:#Bob"] {
+            assert!(!full(&v, text), "{text}");
+        }
+    }
+
+    #[test]
+    fn enter_keeps_a_complete_name_over_a_longer_one() {
+        let v = cached();
+        for text in ["from:me", "from:@me", "from:@Bob"] {
+            let menu = v.search_menu(text, text.len(), crate::MenuOpen::Click);
+            let first = menu.rows().next().expect("a row");
+            assert_eq!(first.key, "show", "{text}");
+        }
     }
 }
