@@ -237,6 +237,53 @@ async fn decode_failure_reported_counts_as_failed() {
     run.until(|_, _| calls.lock().unwrap().len() == 2).await;
 }
 
+/// Core with a counter of the UI wake-ups, for the retry timer tests.
+async fn counted(f: Fake) -> (Core, Arc<AtomicUsize>) {
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let w = wakes.clone();
+    let core = Core::start_in_runtime(
+        store(),
+        f,
+        chrono_tz::UTC,
+        MediaOptions::default(),
+        move || {
+            w.fetch_add(1, Ordering::SeqCst);
+        },
+    );
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    (core, wakes)
+}
+
+/// A failed image becomes due again after a minute; nothing else redraws the app then, so the
+/// timer must wake the UI itself.
+#[tokio::test(start_paused = true)]
+async fn the_ui_is_woken_when_a_failed_image_is_due() {
+    let url = "https://avatars.slack-edge.com/a_72.png";
+    let (core, wakes) = counted(Fake::default()).await;
+    core.send(Command::LoadMedia(key(url)));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(core.media(&key(url)), Some(MediaState::Failed));
+    let before = wakes.load(Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_secs(130)).await;
+    assert!(wakes.load(Ordering::SeqCst) > before);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_ui_is_not_woken_when_nothing_failed() {
+    let url = "https://avatars.slack-edge.com/a_72.png";
+    let f = Fake {
+        media: [png(url, b"one")].into(),
+        ..Fake::default()
+    };
+    let (core, wakes) = counted(f).await;
+    core.send(Command::LoadMedia(key(url)));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(matches!(core.media(&key(url)), Some(MediaState::Ready(_))));
+    let before = wakes.load(Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_secs(600)).await;
+    assert_eq!(wakes.load(Ordering::SeqCst), before);
+}
+
 /// The ask is recorded when it is sent, not when the core thread reaches it: the UI must never
 /// see "not asked" for a key it just asked for, whatever else finishes meanwhile.
 #[tokio::test]

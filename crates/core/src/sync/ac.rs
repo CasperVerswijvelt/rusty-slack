@@ -80,7 +80,7 @@ async fn search<S: SlackSource + 'static>(
             .map(|u| AcPerson::from_record(u, false))
             .collect();
         // Known from now on; a cache that cannot be written only loses them.
-        let _ = ctx.update_users(records);
+        let _ = ctx.update_listed_users(records);
     }
     ctx.model.lock().unwrap().ac_search = Some(Arc::new(result));
     ctx.publish();

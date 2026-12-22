@@ -119,7 +119,7 @@ fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool 
             };
             presence::subscribe(ctx);
             // Images that failed while the link was down are asked for again now.
-            ctx.media().retry_failed();
+            ctx.media().retry_failed(std::time::Duration::ZERO);
             tokio::spawn(catch_up(ctx.clone(), link));
             true
         }

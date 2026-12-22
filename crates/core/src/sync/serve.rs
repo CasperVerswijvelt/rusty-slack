@@ -24,7 +24,7 @@ use crate::views::ViewKind;
 use crate::{typing, window};
 use chrono_tz::Tz;
 use slack_api::{GatewaySender, OutFrame};
-use slack_store::{MessageRecord, Store, UserRecord};
+use slack_store::{MessageRecord, Store};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -300,62 +300,6 @@ impl<S> Ctx<S> {
             Err(e) => self.fail(e.into()),
         }
     }
-
-    pub fn add_users(&self, mut users: Vec<UserRecord>) -> Result<(), SyncError> {
-        self.keep_known_pictures(&mut users);
-        self.store.lock().unwrap().put_users(&users)?;
-        self.user_refresh.fresh(users.iter().map(|u| &u.id));
-        let mut m = self.model.lock().unwrap();
-        for u in users {
-            m.users.insert(u.id.clone(), u);
-        }
-        drop(m);
-        self.status_wake.notify_one();
-        Ok(())
-    }
-
-    /// Fills missing pictures from what is known: the model, else the cache (one query for
-    /// every user the model lacks).
-    fn keep_known_pictures(&self, users: &mut [UserRecord]) {
-        let bare = |u: &UserRecord| u.avatar_url.is_none() || u.image_192.is_none();
-        let m = self.model.lock().unwrap();
-        let cached: Vec<String> = users
-            .iter()
-            .filter(|u| bare(u) && !m.users.contains_key(&u.id))
-            .map(|u| u.id.clone())
-            .collect();
-        let cached = if cached.is_empty() {
-            Vec::new()
-        } else {
-            self.store
-                .lock()
-                .unwrap()
-                .users(&cached)
-                .unwrap_or_default()
-        };
-        for u in users.iter_mut().filter(|u| bare(u)) {
-            let known = m
-                .users
-                .get(&u.id)
-                .or_else(|| cached.iter().find(|c| c.id == u.id));
-            super::users::keep_pictures(known, u);
-        }
-    }
-
-    /// Stores those of `users` that differ from the model; returns whether any did.
-    pub fn update_users(&self, mut users: Vec<UserRecord>) -> Result<bool, SyncError> {
-        self.keep_known_pictures(&mut users);
-        let changed: Vec<UserRecord> = {
-            let m = self.model.lock().unwrap();
-            users
-                .into_iter()
-                .filter(|u| m.users.get(&u.id) != Some(u))
-                .collect()
-        };
-        let any = !changed.is_empty();
-        self.add_users(changed)?;
-        Ok(any)
-    }
 }
 
 pub(super) fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, rx: UnboundedReceiver<Command>) {
@@ -379,6 +323,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
     }
     tokio::spawn(user_refresh::run(ctx.clone()));
     tokio::spawn(later::minute_ticks(ctx.clone()));
+    tokio::spawn(crate::media::retry_ticks(ctx.clone()));
     tokio::spawn(status::watch_expiry(ctx.clone()));
     tokio::spawn(sync(ctx.clone(), false));
     while let Some(cmd) = rx.recv().await {

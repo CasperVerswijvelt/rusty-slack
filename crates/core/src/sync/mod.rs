@@ -27,6 +27,7 @@ mod status;
 mod toast;
 mod unfurl;
 mod uploads;
+mod user_store;
 mod users;
 mod views;
 mod writes;
@@ -416,6 +417,11 @@ impl Core {
     /// again only after the retry interval, like a failed fetch.
     pub fn media_decode_failed(&self, key: &MediaKey) {
         self.shared.media.decode_failed(key);
+    }
+
+    /// The UI decoded the bytes of `key`: a decode failure before it no longer counts.
+    pub fn media_decoded(&self, key: &MediaKey) {
+        self.shared.media.decoded(key);
     }
 
     /// Makes failed media due a retry. For tests.

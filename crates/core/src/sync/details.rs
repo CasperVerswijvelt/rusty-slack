@@ -302,7 +302,7 @@ async fn show_members<S: SlackSource + 'static>(
         Found::Users(users) => {
             let records: Vec<_> = users.into_iter().map(user_record).collect();
             let ids = records.iter().map(|u| u.id.clone()).collect();
-            ctx.add_users(records)?;
+            ctx.add_listed_users(records)?;
             ids
         }
     };

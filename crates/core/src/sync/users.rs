@@ -94,6 +94,11 @@ pub(crate) fn user_record(u: User) -> UserRecord {
     }
 }
 
+/// Whether `u` has any picture URL.
+pub(crate) fn has_picture(u: &UserRecord) -> bool {
+    u.avatar_url.is_some() || u.image_192.is_some()
+}
+
 /// A reply without picture fields (a members list, a search hit) keeps the `known` pictures.
 /// The old `image_192` stays only while the photo is the same: a new `avatar_url` with no
 /// `image_192` beside it would pair a new small picture with an old large one.

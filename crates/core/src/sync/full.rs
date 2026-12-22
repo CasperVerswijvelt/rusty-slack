@@ -2,7 +2,9 @@
 
 use super::history::fetch_history;
 use super::serve::{Ctx, SyncError, start_realtime};
-use super::users::{drop_token, fetch_users, keep_last_read, merge, open_dms, peers, user_record};
+use super::users::{
+    drop_token, fetch_users, has_picture, keep_last_read, merge, open_dms, peers, user_record,
+};
 use super::{MEMORY_CACHE, Status};
 use super::{activity, later};
 use crate::custom_emoji::CustomEmoji;
@@ -194,17 +196,17 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     tokio::spawn(super::sections::refresh_starred(ctx.clone()));
     presence::subscribe(ctx);
     // Boot's `self.profile` carries no picture URLs (only `avatar_hash`), so the signed-in
-    // user's picture comes from the cache, else from `users.info` below.
-    let mut me = me;
-    let has_picture = |u: &slack_store::UserRecord| u.avatar_url.is_some() || u.image_192.is_some();
-    if !has_picture(&me)
-        && let Some(old) = ctx.store.lock().unwrap().users(&[me.id.clone()])?.pop()
-    {
-        me.avatar_url = old.avatar_url;
-        me.image_192 = old.image_192;
-    }
-    let me_id = (!has_picture(&me)).then(|| me.id.clone());
+    // user's picture comes from what is known, else from `users.info` below.
+    let me_id = me.id.clone();
     ctx.add_users(vec![me])?;
+    let me_id = ctx
+        .model
+        .lock()
+        .unwrap()
+        .users
+        .get(&me_id)
+        .is_none_or(|u| !has_picture(u))
+        .then_some(me_id);
     let mut missing = ctx.known_users(peers)?;
     missing.extend(me_id);
     // The sidebar shows now with the peers the cache knows; the rest fill in once fetched.

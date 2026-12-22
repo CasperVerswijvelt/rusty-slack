@@ -95,9 +95,31 @@ async fn members_fallback_to_edge_on_enterprise_restricted() {
         *r.s.edge_calls.lock().unwrap(),
         ["T1 C2 Everyone -", "T1 C2 Everyone m1"]
     );
-    // The edge gave the people whole: no `users.info` for them.
-    assert!(!r.s.user_calls.lock().unwrap().iter().any(|u| u == "U3"));
     assert_eq!(details(&v).member_count, 3);
+}
+
+/// A person first seen in a reply without pictures is fetched once in the background, so the
+/// picture shows; `users.info` answering with none ends it: no refetch loop.
+#[tokio::test(start_paused = true)]
+async fn pictureless_reply_user_is_fetched_once() {
+    let s = Shared::plain();
+    *s.members_error.lock().unwrap() = Some("enterprise_is_restricted");
+    *s.edge_pages.lock().unwrap() = vec![vec![user("U1"), user("U3")]];
+    let r = start(s).await;
+    r.members("C2").await;
+    r.settle().await;
+    let asked = |r: &Run| {
+        r.s.user_calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|u| *u == "U3")
+            .count()
+    };
+    assert_eq!(asked(&r), 1);
+    r.members("C2").await;
+    r.settle().await;
+    assert_eq!(asked(&r), 1);
 }
 
 /// A members reply without pictures (the edge fallback) must not blank a known one: for a
