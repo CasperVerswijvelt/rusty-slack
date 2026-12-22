@@ -74,10 +74,15 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
 /// Shows the browser for `query`; the list loads at the first open of the run (or again
 /// after it failed outright).
 fn browse<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, query: String) {
+    ctx.model.lock().unwrap().channels.query = Some(query);
+    load_channel_list(ctx);
+}
+
+/// Publishes, then loads the team's channels unless they are loaded or loading.
+pub(crate) fn load_channel_list<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let start = {
         let mut m = ctx.model.lock().unwrap();
         let c = &mut m.channels;
-        c.query = Some(query);
         let start = c.list().is_none() && !c.loading;
         if start {
             c.loading = true;
@@ -159,7 +164,8 @@ fn label<S>(ctx: &Ctx<S>, channel: &str) -> String {
     }
 }
 
-/// Joins `channel` and opens it, closing the browser. One already joined just opens.
+/// Joins `channel` and opens it, closing the browser. One already joined just opens. Joined
+/// from the search results, the results stay and its row shows as joined.
 fn join<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
     if ctx
         .model
@@ -173,11 +179,18 @@ fn join<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
         open_recorded(ctx, channel);
         return;
     }
+    let from_search = {
+        let m = ctx.model.lock().unwrap();
+        m.search.is_some() && m.channels.query.is_none()
+    };
     let ctx = ctx.clone();
     tokio::spawn(async move {
         match ctx.source.join(&channel).await {
             Ok(info) => {
                 let id = insert_channel(&ctx, &info);
+                if from_search {
+                    return ctx.publish();
+                }
                 ctx.model.lock().unwrap().channels.query = None;
                 open_recorded(&ctx, id);
             }

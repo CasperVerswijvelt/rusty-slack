@@ -550,7 +550,8 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 uploads::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
                 return ctx.sign_out().await;
             }
-            Command::Search { query, page } => search_state::search(&ctx, query, page),
+            Command::Search { query, tab, page } => search_state::search(&ctx, query, tab, page),
+            Command::ReopenSearch => search_state::reopen(&ctx),
             Command::CloseSearch => {
                 search_state::close(&mut ctx.model.lock().unwrap());
                 ctx.publish();

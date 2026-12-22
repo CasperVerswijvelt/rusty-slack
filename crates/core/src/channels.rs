@@ -48,7 +48,7 @@ pub struct CreateChannelState {
     pub busy: bool,
 }
 
-/// One person the new message picker offers.
+/// One person the new message picker or a search offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PersonRow {
     pub id: String,
@@ -56,6 +56,8 @@ pub struct PersonRow {
     pub name: String,
     /// Empty when unknown.
     pub real_name: String,
+    /// What they do; empty when unknown.
+    pub title: String,
     pub avatar: Option<MediaKey>,
     pub presence: Option<Presence>,
 }
@@ -164,11 +166,15 @@ pub fn validate_channel_name(name: &str) -> Result<(), NameError> {
 
 /// The browser rows of `list` for `query`: channels whose name contains it (any case) first,
 /// then those whose topic or purpose does, each by name. `joined` holds your channel ids.
-pub fn browser_rows(list: &[ChannelInfo], query: &str, joined: &HashSet<&str>) -> Vec<BrowserRow> {
+pub(crate) fn browser_rows<'a>(
+    list: impl IntoIterator<Item = &'a ChannelInfo>,
+    query: &str,
+    joined: &HashSet<&str>,
+) -> Vec<BrowserRow> {
     let q = query.trim().to_lowercase();
     let has = |s: &Option<String>| s.as_ref().is_some_and(|s| s.to_lowercase().contains(&q));
     let mut hits: Vec<(bool, &ChannelInfo)> = list
-        .iter()
+        .into_iter()
         .filter(|c| !c.is_archived)
         .filter_map(|c| {
             if c.name.to_lowercase().contains(&q) {
@@ -207,6 +213,17 @@ pub(crate) fn person_name(u: &UserRecord) -> &str {
         .into_iter()
         .find(|s| !s.is_empty())
         .map_or("", |s| s.as_str())
+}
+
+pub(crate) fn person_row(u: &UserRecord, presence: Option<Presence>) -> PersonRow {
+    PersonRow {
+        id: u.id.clone(),
+        name: person_name(u).to_string(),
+        real_name: u.real_name.clone(),
+        title: u.title.clone().unwrap_or_default(),
+        avatar: u.avatar_url.clone().map(MediaKey),
+        presence,
+    }
 }
 
 /// People of `users` matching `query` by handle, display name or real name, without bots,
