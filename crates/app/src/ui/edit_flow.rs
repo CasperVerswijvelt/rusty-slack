@@ -8,11 +8,12 @@ use slack_core::Command;
 impl State {
     /// Edits message `ts` of `pane` in place if it is yours and sent. Brings its row into view.
     pub(super) fn start_edit(&mut self, pane: Pane, ts: &str, tx: &mut Tx) {
-        self.menu = None;
-        self.msg_focus = None;
+        // A message that cannot be edited here (Block Kit) changes nothing, focus included.
         let Some(doc) = self.message_in(pane, ts).and_then(|m| m.edit_doc.clone()) else {
             return;
         };
+        self.menu = None;
+        self.msg_focus = None;
         let mut edit = edit_from_doc(&doc, &self.view.pill_names);
         edit.focused = true;
         self.editing = Some(Editing {

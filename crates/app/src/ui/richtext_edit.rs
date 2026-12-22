@@ -179,57 +179,107 @@ pub(super) fn emoji_pill(e: &EmojiRef) -> (String, String) {
     (format!("{EMOJI}{name}:{tone}"), label)
 }
 
-/// The document the field holds.
+/// A part of a line: text, or the block an `other-block:` pill stands for.
+enum Part {
+    Text(Range<usize>),
+    /// `None` for a pill whose block cannot be read back: nothing is sent for it.
+    Block(Option<Value>),
+}
+
+/// `line` cut at its `other-block:` pills. A line without one is one text part (even when empty);
+/// around a pill only the text that is there is kept.
+fn parts_of(edit: &TextEdit, line: Range<usize>) -> Vec<Part> {
+    let mut pills: Vec<_> = edit
+        .pills()
+        .filter(|(r, id)| id.starts_with(OTHER_BLOCK) && line.start <= r.start && r.end <= line.end)
+        .collect();
+    if pills.is_empty() {
+        return vec![Part::Text(line)];
+    }
+    pills.sort_by_key(|(r, _)| r.start);
+    let mut out = Vec::new();
+    let mut at = line.start;
+    for (r, id) in pills {
+        if at < r.start {
+            out.push(Part::Text(at..r.start));
+        }
+        let block = id
+            .strip_prefix(OTHER_BLOCK)
+            .and_then(|j| serde_json::from_str(j).ok());
+        out.push(Part::Block(block));
+        at = r.end;
+    }
+    if at < line.end {
+        out.push(Part::Text(at..line.end));
+    }
+    out
+}
+
+/// Whether a line the selection (or caret) touches holds the pill of an unsupported block.
+pub(super) fn holds_block_pill(edit: &TextEdit) -> bool {
+    let (from, to) = edit.range();
+    edit.paragraphs().into_iter().any(|p| {
+        p.range.start <= to
+            && from <= p.range.end
+            && parts_of(edit, p.range)
+                .iter()
+                .any(|x| matches!(x, Part::Block(_)))
+    })
+}
+
+/// The document the field holds. A pill of a block this client does not edit gives the block back
+/// unchanged wherever it sits; text around it on its line becomes a block of that line's kind.
 pub(super) fn doc_from_edit(edit: &TextEdit) -> Doc {
     let mut blocks: Vec<DocBlock> = Vec::new();
     // Whether the last block came from a code line, so only those join into one code block.
     let mut in_code = false;
     for p in edit.paragraphs() {
-        let was_code = std::mem::replace(&mut in_code, p.block == Block::Code);
-        match p.block {
-            Block::Code => {
-                let line = &edit.text[p.range];
-                match blocks.last_mut() {
-                    Some(DocBlock::Code { text: code, .. }) if was_code => {
-                        code.push('\n');
-                        code.push_str(line);
+        for part in parts_of(edit, p.range.clone()) {
+            let range = match part {
+                Part::Text(r) => r,
+                Part::Block(v) => {
+                    in_code = false;
+                    blocks.extend(v.map(DocBlock::Other));
+                    continue;
+                }
+            };
+            let was_code = std::mem::replace(&mut in_code, p.block == Block::Code);
+            match p.block {
+                Block::Code => {
+                    let line = &edit.text[range];
+                    match blocks.last_mut() {
+                        Some(DocBlock::Code { text: code, .. }) if was_code => {
+                            code.push('\n');
+                            code.push_str(line);
+                        }
+                        _ => blocks.push(DocBlock::code(line)),
                     }
-                    _ => blocks.push(DocBlock::code(line)),
                 }
-            }
-            Block::Bullet(level) | Block::Numbered(level) => {
-                let ordered = matches!(p.block, Block::Numbered(_));
-                let item = inlines_of(edit, p.range);
-                match blocks.last_mut() {
-                    Some(DocBlock::List {
-                        ordered: o,
-                        indent,
-                        items,
-                        ..
-                    }) if *o == ordered && *indent == level => items.push(item),
-                    _ => blocks.push(DocBlock::List {
-                        ordered,
-                        indent: level,
-                        offset: 0,
-                        border: false,
-                        items: vec![item],
-                    }),
+                Block::Bullet(level) | Block::Numbered(level) => {
+                    let ordered = matches!(p.block, Block::Numbered(_));
+                    let item = inlines_of(edit, range);
+                    match blocks.last_mut() {
+                        Some(DocBlock::List {
+                            ordered: o,
+                            indent,
+                            items,
+                            ..
+                        }) if *o == ordered && *indent == level => items.push(item),
+                        _ => blocks.push(DocBlock::List {
+                            ordered,
+                            indent: level,
+                            offset: 0,
+                            border: false,
+                            items: vec![item],
+                        }),
+                    }
                 }
+                Block::Quote => blocks.push(DocBlock::Quote(inlines_of(edit, range))),
+                _ => blocks.push(DocBlock::Paragraph(inlines_of(edit, range))),
             }
-            Block::Quote => blocks.push(DocBlock::Quote(inlines_of(edit, p.range))),
-            _ => match other_block(edit, &p.range) {
-                Some(v) => blocks.push(DocBlock::Other(v)),
-                None => blocks.push(DocBlock::Paragraph(inlines_of(edit, p.range))),
-            },
         }
     }
     Doc { blocks }
-}
-
-/// The element of a line that is one `other-block:` pill.
-fn other_block(edit: &TextEdit, line: &Range<usize>) -> Option<Value> {
-    let (_, id) = edit.pills().find(|(r, _)| r == line)?;
-    serde_json::from_str(id.strip_prefix(OTHER_BLOCK)?).ok()
 }
 
 /// The inlines of the line at `line`: text cut where a mark starts or ends, a pill as its own
@@ -323,6 +373,7 @@ fn pill_inline(id: &str) -> Option<Inline> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rune::{Key, KeyEvent, Mods};
     use serde_json::json;
 
     fn text(t: &str, style: Style) -> Inline {
@@ -399,6 +450,153 @@ mod tests {
             doc_from_edit(&edit_from_doc(&doc, &PillNames::default())),
             doc
         );
+    }
+
+    fn unknown() -> Value {
+        json!({"type": "rich_text_unknown", "n": 1})
+    }
+
+    /// The text of every inline of `doc`, to check no label went out as text.
+    fn sent_text(doc: &Doc) -> String {
+        format!("{doc:?}")
+    }
+
+    fn only_block_kept(doc: &Doc) {
+        let kept = doc
+            .blocks
+            .iter()
+            .filter(|b| **b == DocBlock::Other(unknown()))
+            .count();
+        assert_eq!(kept, 1, "{doc:?}");
+        assert!(!sent_text(doc).contains(OTHER_LABEL), "{doc:?}");
+    }
+
+    fn after_block() -> Doc {
+        Doc {
+            blocks: vec![DocBlock::Other(unknown())],
+        }
+    }
+
+    /// Text typed on the line of the pill: the block comes back as it was, the text beside it is
+    /// a paragraph of its own.
+    #[test]
+    fn block_pill_keeps_its_block_when_text_joins_its_line() {
+        let mut edit = edit_from_doc(&after_block(), &PillNames::default());
+        edit.insert(" more");
+        let doc = doc_from_edit(&edit);
+        only_block_kept(&doc);
+        assert_eq!(
+            doc.blocks,
+            vec![
+                DocBlock::Other(unknown()),
+                DocBlock::Paragraph(vec![text(" more", Style::default())])
+            ]
+        );
+        // And in front of it.
+        let mut edit = edit_from_doc(&after_block(), &PillNames::default());
+        edit.set_caret(0);
+        edit.insert("see ");
+        let doc = doc_from_edit(&edit);
+        only_block_kept(&doc);
+        assert_eq!(
+            doc.blocks,
+            vec![
+                DocBlock::Paragraph(vec![text("see ", Style::default())]),
+                DocBlock::Other(unknown()),
+            ]
+        );
+    }
+
+    /// The same for a pill in a quote and a list item. A code line holds plain text (Rune turns a
+    /// pill into its label there), so the strip refuses code format on a line with one.
+    #[test]
+    fn block_pill_keeps_its_block_in_quote_and_list() {
+        for kind in [Block::Quote, Block::Bullet(0), Block::Numbered(0)] {
+            let mut edit = edit_from_doc(&after_block(), &PillNames::default());
+            edit.toggle_block(kind);
+            let doc = doc_from_edit(&edit);
+            assert_eq!(doc.blocks, vec![DocBlock::Other(unknown())], "{kind:?}");
+            edit.insert(" more");
+            let doc = doc_from_edit(&edit);
+            only_block_kept(&doc);
+            assert_eq!(doc.blocks.len(), 2, "{kind:?}: {doc:?}");
+            assert!(
+                !matches!(doc.blocks[1], DocBlock::Paragraph(_)),
+                "{kind:?}: {doc:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn code_format_is_refused_on_a_line_with_a_block_pill() {
+        let mut edit = edit_from_doc(&after_block(), &PillNames::default());
+        assert!(holds_block_pill(&edit));
+        edit.insert(" more");
+        assert!(holds_block_pill(&edit));
+        assert!(!holds_block_pill(&empty_edit()));
+        let doc = Doc {
+            blocks: vec![
+                DocBlock::Other(unknown()),
+                DocBlock::Paragraph(vec![text("far below", Style::default())]),
+            ],
+        };
+        // The caret on the second line does not touch the pill's line.
+        assert!(!holds_block_pill(&edit_from_doc(
+            &doc,
+            &PillNames::default()
+        )));
+    }
+
+    /// Backspace at the start of the line after joins it to the line above the pill.
+    #[test]
+    fn block_pill_survives_lines_joined_with_backspace() {
+        let doc = Doc {
+            blocks: vec![
+                DocBlock::Paragraph(vec![text("a", Style::default())]),
+                DocBlock::Other(unknown()),
+            ],
+        };
+        let mut edit = edit_from_doc(&doc, &PillNames::default());
+        edit.set_caret(2);
+        edit.key(
+            &KeyEvent {
+                key: Key::Backspace,
+                mods: Mods::NONE,
+            },
+            None,
+        );
+        assert!(!edit.text.contains('\n'), "{:?}", edit.text);
+        let out = doc_from_edit(&edit);
+        only_block_kept(&out);
+        assert_eq!(
+            out.blocks[0],
+            DocBlock::Paragraph(vec![text("a", Style::default())])
+        );
+    }
+
+    /// A copy of the pill (pasted into the same or another field) never sends its label; only
+    /// deleting the pill drops the block.
+    #[test]
+    fn block_pill_copies_send_the_block_not_the_label_and_deleting_drops_it() {
+        let mut edit = edit_from_doc(&after_block(), &PillNames::default());
+        let id = format!("{OTHER_BLOCK}{}", unknown());
+        edit.insert_pill(id, OTHER_LABEL);
+        let doc = doc_from_edit(&edit);
+        assert!(!sent_text(&doc).contains(OTHER_LABEL), "{doc:?}");
+        // A pill whose id cannot be read sends nothing.
+        let mut edit = empty_edit();
+        edit.insert_pill(format!("{OTHER_BLOCK}{{broken"), OTHER_LABEL);
+        assert!(!sent_text(&doc_from_edit(&edit)).contains(OTHER_LABEL));
+        // Deleting the pill removes the block.
+        let mut edit = edit_from_doc(&after_block(), &PillNames::default());
+        edit.key(
+            &KeyEvent {
+                key: Key::Backspace,
+                mods: Mods::NONE,
+            },
+            None,
+        );
+        assert!(doc_from_edit(&edit).is_empty());
     }
 
     #[test]

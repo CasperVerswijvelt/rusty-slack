@@ -157,7 +157,7 @@ Taken while Casper was away, one heading per task of the backlog phase.
 
 ### Keyboard message actions (#10)
 
-- Phase 4 · Up in an empty composer focuses the newest message (Casper's ask for #10); Cmd+Up edits your last message instead (phase 1 had Up, as Slack's default); in a focused message E edit, Delete or Backspace delete, R react, T thread, Up and Down move, Esc or Down past the newest back to the composer; it shows its hover look and toolbar · alt: keep Up = edit (Slack's default) and enter messages with Shift+Up · cost: swap two key branches and their tests.
+- Phase 4 · Up in an empty composer edits your last message again (Slack's default, Casper's ask on the edit box; it had focused messages for #10), and Shift+Up focuses the newest message; in a focused message E edit, Delete or Backspace delete, R react, T thread, Up and Down move, Esc or Down past the newest back to the composer; it shows its hover look and toolbar · alt: Up focuses messages and Cmd+Up edits (the #10 choice, reversed) · cost: swap two key branches and their tests.
 - Phase 4 · Message keys are plain unmodified keys (E, R, T match either case; Shift or Cmd chords do nothing); the focus is dropped, not kept, when the message list is covered by an edit, menu, picker, modal or search results, and when the composer takes the focus; T on a thread reply opens its thread root; the thread pane has the same keys but T, which does nothing there (a reply has no thread of its own); the focus is also dropped on a conversation or thread change, and a live delete of the focused message gives the focus to its composer · alt: accept Shift chords; keep focus across a modal and restore it on close · cost: a few lines in `message_key` and `focused_ts`.
 
 ### Split sync.rs (#20)
@@ -716,7 +716,7 @@ Agents never touched your workspace, so every web-only API shape phase 5 uses is
 Try these with your real account, on your Mac:
 
 1. Scroll a long channel and the sidebar with the trackpad: smooth at 120 Hz? (Low Power Mode caps the Mac at 60 Hz.)
-2. In a test channel or a DM with yourself: send, Shift+Enter for a new line, Cmd+Up to edit the last message inline (Up now focuses messages), delete with the confirm.
+2. In a test channel or a DM with yourself: send, Shift+Enter for a new line, Up in the empty composer to edit the last message inline (Shift+Up focuses messages), delete with the confirm.
 3. Open a thread from "N replies", reply, reply with "Also send to #channel" ticked, drag the pane edge, close with X and Cmd+.
 4. Add and remove reactions by clicking pills, add one through the picker, insert an emoji into the composer.
 5. Leave a channel with unreads, come back: the red "New" divider sits above the first unread; Esc marks read; the sidebar badge clears, also on your phone.

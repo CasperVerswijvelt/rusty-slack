@@ -109,6 +109,25 @@ fn shift_up_in_empty_composer_focuses_newest_message() {
     assert!(rt.state.sent_commands().is_empty());
 }
 
+/// E on your own message that cannot be edited here (Block Kit) leaves it focused.
+#[test]
+fn e_on_an_uneditable_own_message_keeps_the_focus() {
+    let (mut rt, rows) = demo_runtime();
+    rt.state.edit_view(|v| {
+        let n = v.messages.len();
+        let own = Arc::make_mut(&mut v.messages[n - 1]);
+        own.edit_text = None;
+        own.edit_doc = None;
+    });
+    rt.invalidate();
+    press(&mut rt, Key::Up, Mods::SHIFT);
+    assert_eq!(rt.state.focused_message(), Some(rows.own.as_str()));
+    press(&mut rt, Key::Text("e".into()), Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.editing(), None);
+    assert_eq!(rt.state.focused_message(), Some(rows.own.as_str()));
+}
+
 #[test]
 fn down_past_newest_returns_to_composer() {
     let (mut rt, rows) = demo_runtime();
@@ -198,6 +217,7 @@ fn focus_cleared_when_message_deleted() {
     rt.invalidate();
     settle(&mut rt);
     assert_eq!(rt.state.focused_message(), None);
+    assert!(info(&rt, "emoji-search").is_none());
     assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
     type_text(&mut rt, "hi");
     assert_eq!(rt.state.composer_text(), "hi");
@@ -477,6 +497,31 @@ fn edit_and_menu_close_when_message_is_deleted() {
     v.messages.retain(|m| m.ts != rows.own);
     rt.state.publish_view(Arc::new(v));
     assert_eq!(rt.state.editing(), None);
+}
+
+/// The message goes while the edit box's emoji picker is open: the picker closes with the edit and
+/// the composer has the focus, so typing is not swallowed.
+#[test]
+fn edit_picker_closes_with_a_message_deleted_elsewhere() {
+    let (mut rt, rows) = demo_runtime();
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.editing(), Some(rows.own.as_str()));
+    rt.click("edit-emoji");
+    settle(&mut rt);
+    assert!(has_key(&rt, "emoji-search"));
+    let mut v = rt.state.view_state().clone();
+    v.messages.retain(|m| m.ts != rows.own);
+    v.last_own_ts = None;
+    rt.state.publish_view(Arc::new(v));
+    rt.invalidate();
+    settle(&mut rt);
+    assert_eq!(rt.state.editing(), None);
+    assert!(!rt.state.overlay_open());
+    assert!(rt.state.composer_focused());
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+    type_text(&mut rt, "hi");
+    assert_eq!(rt.state.composer_text(), "hi");
 }
 
 /// A conversation opened from outside the window (a notification click) leaves no stale composer

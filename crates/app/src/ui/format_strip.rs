@@ -8,7 +8,7 @@ use super::{
     composer::separator,
     icons,
     motion::Motion,
-    richtext_edit::{doc_from_edit, edit_from_doc},
+    richtext_edit::{doc_from_edit, edit_from_doc, holds_block_pill},
     theme::*,
     tooltip,
 };
@@ -45,6 +45,9 @@ impl Format {
             Format::Ordered => e.toggle_block(Block::Numbered(0)),
             Format::Bullet => e.toggle_block(Block::Bullet(0)),
             Format::Quote => e.toggle_block(Block::Quote),
+            // A code line holds plain text: the pill of an unsupported block would turn into its
+            // label, so a selection holding one stays as it is.
+            Format::CodeBlock if holds_block_pill(e) => {}
             Format::CodeBlock => e.toggle_block(Block::Code),
             // The dialog is opened by the caller: it needs the window.
             Format::Link => {}

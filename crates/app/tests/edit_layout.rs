@@ -7,7 +7,7 @@ use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::Doc;
 use std::sync::Arc;
-use support::{demo_runtime_keys, info, press, settle, wait};
+use support::{demo_state, info, launch_lato, press, settle, wait};
 
 type Rect = [f32; 4];
 
@@ -49,7 +49,7 @@ fn own_last_channel_row(rt: &mut Runtime<State>) -> String {
 
 #[test]
 fn edit_box_matches_slacks_measurements() {
-    let mut rt = demo_runtime_keys();
+    let mut rt = launch_lato(demo_state(), true);
     let ts = own_last_channel_row(&mut rt);
     press(&mut rt, Key::Up, Mods::NONE);
     settle(&mut rt);
@@ -116,7 +116,7 @@ fn edit_box_matches_slacks_measurements() {
 
 /// The thread pane at its narrowest, with the newest reply yours and its edit box open.
 fn narrow_thread_edit() -> (Runtime<State>, String) {
-    let mut rt = demo_runtime_keys();
+    let mut rt = launch_lato(demo_state(), true);
     rt.click("CDEMOGEN");
     wait(&mut rt, "the channel", |s| {
         s.view_state().selected.as_deref() == Some("CDEMOGEN")

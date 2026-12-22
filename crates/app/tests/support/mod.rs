@@ -1,6 +1,7 @@
 //! Helpers shared by the headless UI tests (`mod support;`).
 #![allow(dead_code)]
 
+use rune::text::TextSystem;
 use rune::{Env, Key, KeyEvent, Mods, PresentedOutcome, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{Command, DemoWorkspace, Doc, DocBlock, Inline, Source, Style};
@@ -101,6 +102,29 @@ pub fn demo_state() -> State {
 /// as Rune's host does for every key nothing focused handled.
 pub fn launch(state: State, on_key: bool) -> Runtime<State> {
     let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
+    if on_key {
+        rt.on_key = Some(ui::on_key);
+    }
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
+    rt
+}
+
+/// As [`launch`] with the app's own fonts (Lato first, as `main.rs` sets them), so text measures
+/// as it does in the window.
+pub fn launch_lato(state: State, on_key: bool) -> Runtime<State> {
+    let mut text = TextSystem::default();
+    text.set_respect_user_font_smoothing(false);
+    for font in [
+        &include_bytes!("../../assets/fonts/Lato-Regular.ttf")[..],
+        &include_bytes!("../../assets/fonts/Lato-Bold.ttf")[..],
+        &include_bytes!("../../assets/fonts/Lato-Italic.ttf")[..],
+        &include_bytes!("../../assets/fonts/Lato-BoldItalic.ttf")[..],
+    ] {
+        text.add_font_bytes(font);
+    }
+    text.set_families("Lato, Inter", "ui-monospace");
+    let mut rt = Runtime::with_text(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0), text);
     if on_key {
         rt.on_key = Some(ui::on_key);
     }
