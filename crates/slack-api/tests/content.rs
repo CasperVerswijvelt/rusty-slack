@@ -102,6 +102,29 @@ fn bad_attachment_does_not_drop_message() {
 }
 
 #[test]
+fn message_icons_prefer_the_ones_chosen_for_it() {
+    let icons = |extra: serde_json::Value| {
+        let mut v = serde_json::json!({
+            "ts": "1.000001", "bot_id": "B1",
+            "bot_profile": {"icons": {"image_36": "p36", "image_72": "p72"}},
+        });
+        v.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let i = serde_json::from_value::<slack_api::Message>(v)
+            .unwrap()
+            .icons;
+        (i.emoji, i.image)
+    };
+    let some = |s: &str| Some(s.to_string());
+    assert_eq!(icons(serde_json::json!({})), (None, some("p72")));
+    assert_eq!(
+        icons(serde_json::json!({"icons": {"emoji": ":x:", "image_48": "own"}})),
+        (some(":x:"), some("own"))
+    );
+}
+
+#[test]
 fn message_parses_block_kit_sections() {
     let m = message("1700000040");
     let blocks = m.blocks.unwrap();
