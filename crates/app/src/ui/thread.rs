@@ -19,7 +19,14 @@ pub(super) fn list_key(root: &str) -> String {
 /// The pane's content. It stays while the pane closes (the thread that just closed is drawn),
 /// and is empty until the first thread opens.
 pub(super) fn view(s: &State, t: &Theme) -> El {
-    let pane = col().key(scope_key()).w_full().h_full().fill(t.pane_bg);
+    // Mounting in the other place (beside the channel, over it) keeps the reply composer's focus.
+    let pane = col()
+        .key(scope_key())
+        .w_full()
+        .h_full()
+        .fill(t.pane_bg)
+        .on_mount(|s: &mut State, tx: &mut Tx| s.thread_mounted(tx))
+        .on_unmount(|s: &mut State, tx: &mut Tx| s.thread_unmounted(tx.frame_id()));
     let Some(thread) = s.thread_shown() else {
         return pane;
     };
@@ -127,62 +134,70 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
             s.thread_at_bottom = Some(at);
             false
         })
+        // One column holds everything, so the growth stack has no sibling in the viewport: with
+        // one, a reply saved at the list's bottom jumps the rows above (as in the channel's list).
         .child(
             col()
-                .key("thread-rows")
                 .w_full()
-                .pb(COMPOSER_LIST_PAD)
-                .growth(growth)
-                .selection_group(true)
-                .virtual_rows(
-                    items.len(),
-                    MESSAGE_HEADER_H,
-                    {
-                        let items = items.clone();
-                        move |s: &State, i| {
-                            let Some(th) = s.thread_shown() else {
-                                return Cow::Borrowed("");
-                            };
-                            match items[i] {
-                                ListItem::Message(r) => Cow::Owned(row_key(&th.rows[r].ts)),
-                                ListItem::Day { row, .. } => {
-                                    Cow::Owned(day_chip::key(Pane::Thread, &th.rows[row].ts))
-                                }
-                            }
-                        }
-                    },
-                    {
-                        let items = items.clone();
-                        move |s: &State, i| {
-                            let Some(th) = s.thread_shown() else {
-                                return el();
-                            };
-                            match items[i] {
-                                ListItem::Day { row, .. } => day_chip::sticky_row(
-                                    day_chip::key(Pane::Thread, &th.rows[row].ts),
-                                    &items[i].chip_label(s.today).unwrap_or_default(),
-                                    &t,
-                                ),
-                                ListItem::Message(r) => {
-                                    let row = messages::message(s, &th.rows[r], &t, Pane::Thread);
-                                    // The count of replies sits between the root and them.
-                                    if r == 0 && th.rows.len() > 1 {
-                                        col()
-                                            .w_full()
-                                            .child(row)
-                                            .child(separator(th.rows.len() as u32 - 1, &t))
-                                    } else {
-                                        row
+                .child(
+                    col()
+                        .key("thread-rows")
+                        .w_full()
+                        .pb(COMPOSER_LIST_PAD)
+                        .growth(growth)
+                        .selection_group(true)
+                        .virtual_rows(
+                            items.len(),
+                            MESSAGE_HEADER_H,
+                            {
+                                let items = items.clone();
+                                move |s: &State, i| {
+                                    let Some(th) = s.thread_shown() else {
+                                        return Cow::Borrowed("");
+                                    };
+                                    match items[i] {
+                                        ListItem::Message(r) => Cow::Owned(row_key(&th.rows[r].ts)),
+                                        ListItem::Day { row, .. } => Cow::Owned(day_chip::key(
+                                            Pane::Thread,
+                                            &th.rows[row].ts,
+                                        )),
                                     }
                                 }
-                            }
-                        }
-                    },
+                            },
+                            {
+                                let items = items.clone();
+                                move |s: &State, i| {
+                                    let Some(th) = s.thread_shown() else {
+                                        return el();
+                                    };
+                                    match items[i] {
+                                        ListItem::Day { row, .. } => day_chip::sticky_row(
+                                            day_chip::key(Pane::Thread, &th.rows[row].ts),
+                                            &items[i].chip_label(s.today).unwrap_or_default(),
+                                            &t,
+                                        ),
+                                        ListItem::Message(r) => {
+                                            let row =
+                                                messages::message(s, &th.rows[r], &t, Pane::Thread);
+                                            // The count of replies sits between the root and them.
+                                            if r == 0 && th.rows.len() > 1 {
+                                                col()
+                                                    .w_full()
+                                                    .child(row)
+                                                    .child(separator(th.rows.len() as u32 - 1, &t))
+                                            } else {
+                                                row
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                        )
+                        .virtual_sticky_headers(headers),
                 )
-                .virtual_sticky_headers(headers),
+                .child(super::ephemeral::rows(s, &t, Pane::Thread, Some(root)))
+                .child(messages::composer_clearance()),
         )
-        .child(super::ephemeral::rows(s, &t, Pane::Thread, Some(root)))
-        .child(messages::composer_clearance())
 }
 
 /// "N replies" and a rule, under the root.

@@ -461,7 +461,11 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                     tokio::spawn(load_older(ctx.clone(), id, oldest, detached));
                 }
             }
-            Command::OpenThread { channel, .. } if !ctx.has_conversation(&channel) => {}
+            // Not silent: the click says it could not open.
+            Command::OpenThread { channel, .. } if !ctx.has_conversation(&channel) => ctx.toast(
+                "Couldn't open the thread. Open the conversation first.",
+                None,
+            ),
             Command::OpenThread { channel, ts } => open_thread_pane(&ctx, channel, ts),
             Command::CloseThread => {
                 let mut m = ctx.model.lock().unwrap();

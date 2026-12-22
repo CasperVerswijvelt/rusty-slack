@@ -1,7 +1,7 @@
 //! Window chrome, tooltip and composer-margin lengths (`docs/reference/chrome.md`), re-exported
 //! by `theme`.
 
-use super::theme::{COMPOSER_BOTTOM_H, COMPOSER_PLUS_H, GUTTER};
+use super::theme::{COMPOSER_BOTTOM_H, COMPOSER_PLUS_H, GUTTER, z};
 
 // Window chrome (`docs/reference/chrome.md`): the sidebar and the message area are one card on the
 // frame, with a 1 px border and rounded outer corners; panes inside it are split by 1 px rules.
@@ -51,3 +51,8 @@ pub const TYPING_ROW_H: f32 = TYPING_FONT * 1.25;
 pub const TYPING_CAP_NUDGE: f32 = 0.76;
 /// The composer "+" tile's gap to the bottom border, also used as its gap to the left border.
 pub const COMPOSER_PLUS_GAP: f32 = (COMPOSER_BOTTOM_H - COMPOSER_PLUS_H) / 2.0;
+
+/// The channel beside an open thread needs this much (its header and composer: the send button
+/// and the tabs fit). With less room the thread takes the whole message area instead
+/// (`State::thread_full`).
+pub const CHANNEL_MIN_W: f32 = z(310.0);
