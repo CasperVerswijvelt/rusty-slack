@@ -75,3 +75,7 @@ No shot shows it. Not measured: the text is 12 px (as in `chrome.md`) and the li
 row under the box, always there, so the box does not move when someone starts or stops typing.
 The gap below the box is the side gap (15.6 in the build, 12.5 x 1.25 zoom) plus the typing row
 (15, one 12 px line at line height 1.25), 30.6 in all.
+
+Casper's choice, not official Slack: the line is regular weight, names included, and its cap top
+to baseline (9 tall) is centred in those 30.6, 10.6 to 11 above and below, measured on a snap at
+100% and 150% zoom, in the channel and the thread pane.

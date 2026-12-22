@@ -213,20 +213,18 @@ fn build(
         Pane::Channel => col()
             .w_full()
             .px(COMPOSER_MARGIN)
-            .pb(COMPOSER_MARGIN)
             .child(scheduled_note(
                 if new { 0 } else { v.scheduled_in_channel },
                 t,
             ))
             .child(boxed)
-            .child(typing_row(pre, line, TYPING_ROW_H, t)),
+            .child(typing_row(pre, line, TYPING_ROW_H + COMPOSER_MARGIN, t)),
         Pane::Thread => col()
             .w_full()
             .px(COMPOSER_MARGIN)
             .pt(THREAD_COMPOSER_MARGIN_TOP)
-            .pb(COMPOSER_MARGIN)
             .child(boxed)
-            .child(typing_row(pre, line, TYPING_ROW_H, t)),
+            .child(typing_row(pre, line, TYPING_ROW_H + COMPOSER_MARGIN, t)),
     };
     // Another conversation brings its own composer, whole, with no swap.
     let which = match pane {
@@ -297,9 +295,9 @@ fn scheduled_note(count: usize, t: &Theme) -> El {
         .children(note)
 }
 
-/// The fixed row under the box, `h` tall (the margin comes after it): "Ana is typing…" in the
-/// secondary colour, centred vertically, left aligned with the composer text. The line shows at
-/// once and fades out over `SHORT`.
+/// The fixed row under the box, `h` tall, reaching the pane's bottom edge: "Ana is typing…" in
+/// regular weight and the secondary colour, its cap top to baseline centred vertically in the
+/// row, left aligned with the composer text. The line shows at once and fades out over `SHORT`.
 fn typing_row(
     pre: &str,
     line: Option<(String, Vec<std::ops::Range<usize>>)>,
@@ -311,11 +309,11 @@ fn typing_row(
         .w_full()
         .h(h)
         .px(COMPOSER_INSET)
+        .pt(TYPING_CAP_NUDGE)
         .center_y()
-        .children(line.map(|(l, names)| {
-            let spans = names.into_iter().map(|r| Span::new(r.start, r.end).bold());
+        .children(line.map(|(l, _)| {
             appear_now(
-                rich(l, spans.collect::<Vec<_>>())
+                rich(l, Vec::<Span>::new())
                     .key(format!("{pre}typing-line"))
                     .font(TextStyle::new(TYPING_FONT, 400.0))
                     .color(t.text_secondary)
