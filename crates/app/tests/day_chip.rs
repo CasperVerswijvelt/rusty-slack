@@ -268,6 +268,32 @@ fn the_thread_chip_names_the_day_of_its_rows() {
             .as_deref()
             .is_some_and(|k| k.starts_with("jump-thread-"))
     }));
+
+    // A window short enough that the replies scroll under the chip: it stays stuck there, over
+    // the day of the row below it, all the way down.
+    rt.set_viewport((1400.0, 470.0), 1.0);
+    rt.settle_all();
+    settle(&mut rt);
+    let list = list_key_of(&rt, &root);
+    let max = rt.scroll_max_f64(&list).expect("the thread scrolls").1 as f32;
+    assert!(max > 40.0, "{max}");
+    let top = rect_of(&rt, &list).expect("the thread list")[1];
+    let (mut y, mut checked) = (0.0, 0);
+    while y <= max {
+        rt.update(|_, tx| tx.scroll_to_y(&list, y));
+        step(&mut rt, 1.0 / 60.0);
+        step(&mut rt, 1.0 / 60.0);
+        let els: Vec<_> = rt.elements().into_iter().filter(|e| !e.exiting).collect();
+        checked += usize::from(check_stuck(&els, top, &day_of, "thread-"));
+        y += 13.0;
+    }
+    assert!(checked > 3, "{checked} of {max}");
+}
+
+fn list_key_of(rt: &Runtime<State>, root: &str) -> String {
+    let key = format!("thread-list-{root}");
+    assert!(has_key(rt, &key), "no {key}");
+    key
 }
 
 /// Room a chip row leaves between its pill and its own bottom edge.

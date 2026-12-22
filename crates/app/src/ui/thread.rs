@@ -3,8 +3,8 @@
 //! close motion) is the `SplitView` inspector in `mod.rs`.
 
 use super::{
-    Pane, State, clickable::clickable, composer, day_chip, icons, messages, pending_files,
-    switcher::fade_through, theme::*,
+    Pane, State, clickable::clickable, composer, day_chip, ephemeral, icons, messages,
+    pending_files, switcher::fade_through, theme::*,
 };
 use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, Tx, col, el, icon, row, spacer, text};
 use slack_core::{ListItem, ThreadView, header_items, list_items, reply_label};
@@ -19,7 +19,14 @@ pub(super) fn list_key(root: &str) -> String {
 /// The pane's content. It stays while the pane closes (the thread that just closed is drawn),
 /// and is empty until the first thread opens.
 pub(super) fn view(s: &State, t: &Theme) -> El {
-    let pane = col().key(scope_key()).w_full().h_full().fill(t.pane_bg);
+    // Mounting in the other place (beside the channel, over it) keeps the reply composer's focus.
+    let pane = col()
+        .key(scope_key())
+        .w_full()
+        .h_full()
+        .fill(t.pane_bg)
+        .on_mount(|s: &mut State, tx: &mut Tx| s.thread_mounted(tx))
+        .on_unmount(|s: &mut State, tx: &mut Tx| s.thread_unmounted(tx.frame_id()));
     let Some(thread) = s.thread_shown() else {
         return pane;
     };
@@ -115,6 +122,13 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
     let rows = s.thread_shown().map(|th| th.rows.as_slice()).unwrap_or(&[]);
     debug_assert_eq!(rows.len(), count);
     let items = Arc::new(list_items(rows));
+    let own_reply = s
+        .view_state()
+        .ephemerals
+        .iter()
+        .any(|r| r.thread.as_deref() == Some(root));
+    let owned_root = root.to_string();
+    let (end_pad, clearance) = messages::list_end(s);
     let headers = header_items(&items);
     col()
         .w_full()
@@ -131,11 +145,11 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
             col()
                 .key("thread-rows")
                 .w_full()
-                .pb(COMPOSER_LIST_PAD)
+                .pb(end_pad)
                 .growth(growth)
                 .selection_group(true)
                 .virtual_rows(
-                    items.len(),
+                    items.len() + usize::from(own_reply),
                     MESSAGE_HEADER_H,
                     {
                         let items = items.clone();
@@ -143,7 +157,10 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
                             let Some(th) = s.thread_shown() else {
                                 return Cow::Borrowed("");
                             };
-                            match items[i] {
+                            let Some(&item) = items.get(i) else {
+                                return Cow::Owned(ephemeral::key(Pane::Thread));
+                            };
+                            match item {
                                 ListItem::Message(r) => Cow::Owned(row_key(&th.rows[r].ts)),
                                 ListItem::Day { row, .. } => {
                                     Cow::Owned(day_chip::key(Pane::Thread, &th.rows[row].ts))
@@ -157,7 +174,10 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
                             let Some(th) = s.thread_shown() else {
                                 return el();
                             };
-                            match items[i] {
+                            let Some(&item) = items.get(i) else {
+                                return ephemeral::rows(s, &t, Pane::Thread, Some(&owned_root));
+                            };
+                            match item {
                                 ListItem::Day { row, .. } => day_chip::sticky_row(
                                     day_chip::key(Pane::Thread, &th.rows[row].ts),
                                     &items[i].chip_label(s.today).unwrap_or_default(),
@@ -181,8 +201,7 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
                 )
                 .virtual_sticky_headers(headers),
         )
-        .child(super::ephemeral::rows(s, &t, Pane::Thread, Some(root)))
-        .child(messages::composer_clearance())
+        .children(clearance)
 }
 
 /// "N replies" and a rule, under the root.

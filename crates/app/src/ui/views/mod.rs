@@ -81,6 +81,11 @@ impl State {
         if kind(next) == kind(&self.view) {
             return;
         }
+        // A pane view newly shown (opened, or reached by Back or Forward) must not sit under a
+        // covering thread. Side lists replace the sidebar only: they never reach here.
+        if kind(next).is_some_and(|k| !k.is_side_list()) {
+            self.uncover_thread();
+        }
         self.msg_focus = None;
         self.view_ui.at_end = false;
         self.view_ui.asked = None;

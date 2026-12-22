@@ -74,6 +74,23 @@ pub struct WsUi {
     pub(super) scheduled_edit: Option<views::ScheduledEdit>,
     /// The thread pane: right of the channel, opens with the thread and closes with it.
     pub(super) thread_pane: PaneState,
+    /// The row whose saved toggle is easing its height. Only it glides: rows that arrive or
+    /// load land whole.
+    pub(super) saved_glide: Option<String>,
+    /// A pane opened over the covering thread and its close is on the way: the thread no longer
+    /// covers, so the pane shows (and takes the focus) in this very frame.
+    pub(super) thread_dismissed: bool,
+    /// Whether the reply composer's field has the focus (reported by the field itself), or lost it
+    /// to the thread's unmount.
+    pub(super) thread_input_focus: bool,
+    /// The frame in which the reply composer lost the focus.
+    pub(super) thread_blurred: Option<u64>,
+    /// `thread_full` changed and the thread has not unmounted since.
+    pub(super) layout_swap: bool,
+    /// What `thread_full` was when the layout last reported (`layout_swapped`).
+    pub(super) layout_full: bool,
+    /// The width the card (sidebar, message pane and thread pane) laid out at.
+    pub(super) card_w: f32,
     /// The thread that just closed, drawn while the pane closes.
     pub(super) thread_closing: Option<ThreadView>,
     /// The "Also send" checkbox of the reply composer.
@@ -181,6 +198,13 @@ impl WsUi {
                 .range(theme::THREAD_MIN_W, theme::THREAD_MAX_W)
                 .auto_collapse(false)
                 .collapsed(),
+            card_w: 0.0,
+            saved_glide: None,
+            thread_dismissed: false,
+            thread_input_focus: false,
+            layout_full: false,
+            thread_blurred: None,
+            layout_swap: false,
             thread_closing: None,
             edit_glide: None,
             thread_broadcast: false,
