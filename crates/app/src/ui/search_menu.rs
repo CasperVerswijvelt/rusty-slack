@@ -100,7 +100,9 @@ impl State {
         let kept = |a: &[String], b: &[String]| -> Vec<String> {
             a.iter().filter(|k| b.contains(k)).cloned().collect()
         };
-        self.search.glide = kept(&self.search.shown, &keys) == kept(&keys, &self.search.shown);
+        // The first change of a menu does not know what it replaces: nothing glides.
+        self.search.glide = !self.search.shown.is_empty()
+            && kept(&self.search.shown, &keys) == kept(&keys, &self.search.shown);
         self.search.shown = keys;
     }
 
@@ -151,6 +153,7 @@ impl State {
                 } else {
                     self.search.field.focused = false;
                     tx.blur();
+                    self.search.shown.clear();
                     self.search.field.clear();
                     self.search.open = MenuOpen::Click;
                 }
@@ -184,8 +187,8 @@ fn fade(d: Duration) -> rune::Anim {
 /// A row, heading or divider of the list. It glides to its new place over `MEDIUM` with the
 /// panel's height (at once when the change reorders the ones that stay: they would cross); a
 /// new one fades in after that, and one that goes is gone at once, so the things on screen
-/// never overlap.
-fn glide(e: El, glides: bool) -> El {
+/// never overlap. The first list of a menu comes in with the panel, without that wait.
+fn glide(e: El, (glides, fresh): (bool, bool)) -> El {
     let size = if glides {
         Motion::size(Motion::MEDIUM)
     } else {
@@ -194,7 +197,11 @@ fn glide(e: El, glides: bool) -> El {
     e.frame_motion(size)
         .transition(Transition::opacity())
         .transition_opacity_motion(fade(Motion::HALF_MEDIUM), fade(Motion::INSTANT))
-        .enter_delay(Motion::fade_of(Motion::MEDIUM).as_secs_f32())
+        .enter_delay(if fresh {
+            0.0
+        } else {
+            Motion::fade_of(Motion::MEDIUM).as_secs_f32()
+        })
 }
 
 /// The menu and its layer, while open. `window_h` caps its height; the panel is centred on a
@@ -205,7 +212,7 @@ pub(super) fn panel(s: &State, t: &Theme, window_w: f32, window_h: f32) -> Optio
     }
     let m = s.menu();
     let sel = s.menu_selected(&m);
-    let glides = s.search.glide;
+    let glides = (s.search.glide, s.search.shown.is_empty());
     let ease = || Motion::size(Motion::MEDIUM);
     let mut list = col()
         .key("sm-list")
@@ -308,7 +315,7 @@ fn field_row(s: &State, t: &Theme) -> El {
         .child(clear)
 }
 
-fn heading(label: &'static str, t: &Theme, first: bool, glides: bool) -> El {
+fn heading(label: &'static str, t: &Theme, first: bool, glides: (bool, bool)) -> El {
     // Clear space above a section, except at the very top of the list.
     glide(
         col()
@@ -326,7 +333,7 @@ fn heading(label: &'static str, t: &Theme, first: bool, glides: bool) -> El {
     )
 }
 
-fn divider(n: usize, t: &Theme, glides: bool) -> El {
+fn divider(n: usize, t: &Theme, glides: (bool, bool)) -> El {
     glide(
         col()
             .key(format!("sm-div-{n}"))
@@ -438,7 +445,13 @@ fn cell_icon(i: &'static Icon, t: &Theme) -> El {
     icon(i, ICON).color(t.text_strong)
 }
 
-fn row_el(s: &State, t: &Theme, r: MenuRow, (index, selected): (usize, bool), glides: bool) -> El {
+fn row_el(
+    s: &State,
+    t: &Theme,
+    r: MenuRow,
+    (index, selected): (usize, bool),
+    glides: (bool, bool),
+) -> El {
     let label = r.label.as_str();
     let byte = |ci: usize| label.char_indices().nth(ci).map_or(label.len(), |(b, _)| b);
     let spans: Vec<Span> = r

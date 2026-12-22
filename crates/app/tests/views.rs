@@ -356,6 +356,7 @@ fn opening_a_view_closes_search_text() {
     support::type_text(&mut rt, "deploy");
     assert!(rt.state.search_text().contains("deploy"));
     press(&mut rt, Key::Command('a'), CMD_SHIFT);
+    support::settle(&mut rt);
     assert_eq!(rt.state.search_text(), "");
     assert!(!rt.state.search_focused());
 }

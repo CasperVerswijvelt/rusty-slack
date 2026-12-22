@@ -6,8 +6,8 @@ use super::{
     Pane, State, icons, motion::Motion, nav_bar, search_menu, search_results::Paging, theme::*,
 };
 use rune::{
-    Color, El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row, text,
-    text_input,
+    Color, El, Icon, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row,
+    text, text_input,
 };
 use slack_core::{Command, MenuOpen, SearchHint, SearchTab, search_placeholder};
 use std::time::Duration;
@@ -30,6 +30,9 @@ pub(super) struct SearchUi {
     /// now keeps the items that stay in their order: only then do they glide.
     pub(super) shown: Vec<String>,
     pub(super) glide: bool,
+    /// The menu closed where nothing could blur its input: the input that mounts in its place
+    /// does, as the closing panel's still holds Rune's focus.
+    closing: bool,
     /// Where the results list is in its paging, per tab.
     pub(super) paging: Paging,
 }
@@ -43,6 +46,7 @@ impl SearchUi {
             from: Pane::Channel,
             shown: Vec::new(),
             glide: true,
+            closing: false,
             paging: Paging::default(),
         }
     }
@@ -70,6 +74,8 @@ impl State {
             String::new()
         };
         self.set_search_text(text);
+        // A new menu: its first list comes in with the panel.
+        self.search.shown.clear();
         self.search.field.focused = true;
         true
     }
@@ -103,6 +109,7 @@ impl State {
         self.search.field.focused = false;
         self.search.field.clear();
         self.search.sel = None;
+        self.search.shown.clear();
         self.search.open = MenuOpen::Click;
         self.restore_focus(self.search.from);
     }
@@ -127,6 +134,7 @@ impl State {
         self.search.field.focused = false;
         // The input of the closing panel still holds Rune's focus.
         tx.blur();
+        self.search.shown.clear();
         self.search.open = MenuOpen::Click;
         self.msg_focus = None;
         self.command(Command::Search {
@@ -141,8 +149,16 @@ impl State {
         self.close_menu();
     }
 
+    /// A key closed the menu where no handler could blur the input of its closing panel.
+    pub(super) fn blur_if_search_closed(&mut self, tx: &mut Tx) {
+        if std::mem::take(&mut self.search.closing) {
+            tx.blur();
+        }
+    }
+
     /// A view opened: the field gives up its focus and text; core closes the results.
     pub(super) fn search_closed_by_view(&mut self) {
+        self.search.closing = self.search_menu_open();
         self.search.field.focused = false;
         self.search.field.clear();
         self.search.paging.reset();
@@ -199,6 +215,12 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color) -> El {
         .no_focus_ring()
         .label("Search")
         .on_edit_opt(edit_access_opt(|s: &mut State| Some(&mut s.search.field)))
+        .on_mount(|s: &mut State, tx: &mut Tx| {
+            if std::mem::take(&mut s.search.closing) {
+                s.search.field.focused = false;
+                tx.blur();
+            }
+        })
         .on_input_change(|s: &mut State, tx: &mut Tx| {
             tx.animated();
             s.search.sel = None;
@@ -225,12 +247,31 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color) -> El {
         .on_submit(|s: &mut State, tx: &mut Tx| s.menu_enter(tx))
 }
 
-/// The shortcut the bar shows at its right end.
-const SHORTCUT_HINT: &str = if cfg!(target_os = "macos") {
-    "\u{2318}K"
-} else {
-    "Ctrl K"
+/// The command key: Lato has no glyph for it, and a fallback font costs the first frame a second.
+static CMD_KEY: Icon = Icon {
+    name: "rs-cmd-key",
+    view: 24.0,
+    body: r#"<path d="M9 9h6v6H9zM9 9V6.5A2.5 2.5 0 1 0 6.5 9zm6 0V6.5A2.5 2.5 0 1 1 17.5 9zm0 6v2.5a2.5 2.5 0 1 0 2.5-2.5zM9 15v2.5A2.5 2.5 0 1 1 6.5 15z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>"#,
 };
+
+/// The shortcut the bar shows at its right end: "⌘K" on macOS, "Ctrl K" elsewhere. Muted, regular
+/// weight, fading out as the menu opens, and not read out: the bar's own name says what it is.
+fn shortcut_hint(hint: Color, open: bool) -> El {
+    let key = |t: &'static str| {
+        text(t)
+            .font(TextStyle::new(SIDEBAR_FONT, 400.0))
+            .color(hint)
+    };
+    let keys = row().role("presentation").center_y();
+    let keys = if cfg!(target_os = "macos") {
+        keys.child(icon(&CMD_KEY, TITLE_SEARCH_ICON).color(hint))
+            .child(key("K"))
+    } else {
+        keys.child(key("Ctrl K"))
+    };
+    keys.opacity(if open { 0.0 } else { 1.0 })
+        .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO))
+}
 
 /// The field with its magnifier, in the title bar. At rest it is the frame's translucent pill;
 /// focused it turns the pane colour, as Slack's. While the menu is open the panel holds the
@@ -250,14 +291,7 @@ pub(super) fn title_field(s: &State, t: &Theme) -> El {
     } else {
         field_input(s, SIDEBAR_FONT, ink, hint)
     };
-    // Muted, regular weight, inside the bar's padding. It fades out as the menu opens and is not
-    // read out: the bar's own name says what it is.
-    let shortcut = text(SHORTCUT_HINT)
-        .role("presentation")
-        .font(TextStyle::new(SIDEBAR_FONT, 400.0))
-        .color(hint)
-        .opacity(if focused { 0.0 } else { 1.0 })
-        .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO));
+    let shortcut = shortcut_hint(hint, focused);
     row()
         .key(BOX_KEY)
         .role("search")
