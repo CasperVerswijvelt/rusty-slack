@@ -10,7 +10,7 @@ use rune::{
     Color, El, Icon, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row,
     text, text_input,
 };
-use slack_core::{Command, MenuOpen, SearchHint, SearchTab, Status, search_placeholder};
+use slack_core::{Command, MenuOpen, SearchHint, SearchTab, Status, ViewKind, search_placeholder};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -239,12 +239,40 @@ impl State {
         self.close_menu(tx);
     }
 
-    /// A field of the conversation is marked focused: a composer, the reply field, an inline
-    /// edit or New message.
+    /// The channel's messages and composer are on screen: nothing covers the main pane.
+    fn channel_drawn(&self) -> bool {
+        !self.thread_full()
+            && self.new_msg.is_none()
+            && self.view.search.is_none()
+            && !self.view_shown()
+    }
+
+    /// A field that is on screen is marked focused: a composer, the reply field, an inline edit
+    /// (a message's or a scheduled one's) or New message. Each by what covers its own pane: a
+    /// view or the results leave the thread beside them.
     fn field_marked(&self) -> bool {
-        self.composers.values().any(|c| c.focused)
-            || self.editing.as_ref().is_some_and(|e| e.edit.focused)
-            || self.new_msg.as_ref().is_some_and(|n| n.focused())
+        let channel = self.channel_drawn();
+        let drawn = |pane| match pane {
+            Pane::Channel => channel,
+            Pane::Thread => self.view.thread.is_some(),
+        };
+        let composer = |pane| {
+            drawn(pane)
+                && pane_info(&self.view, pane)
+                    .and_then(|p| self.composers.get(&p.id))
+                    .is_some_and(|c| c.focused)
+        };
+        // A covering thread hides whatever the main pane holds.
+        let main = !self.thread_full();
+        let new_msg = self.new_msg.as_ref();
+        let scheduled = new_msg.is_none()
+            && self.view.search.is_none()
+            && (self.view.view.as_ref()).is_some_and(|d| d.kind == ViewKind::Scheduled);
+        composer(Pane::Channel)
+            || composer(Pane::Thread)
+            || (self.editing.as_ref()).is_some_and(|e| e.edit.focused && drawn(e.pane))
+            || main && new_msg.is_some_and(|n| n.focused())
+            || main && scheduled && self.scheduled_edit.as_ref().is_some_and(|e| e.edit.focused)
     }
 
     /// The menu closed where no handler could blur the input of its closing panel.
@@ -407,14 +435,13 @@ fn workspace_mark(s: &State) -> El {
         .on_mount(|s: &mut State, tx: &mut Tx| {
             if std::mem::take(&mut s.search.closing) {
                 s.search.field.focused = false;
-                let drawn = !s.view_shown() && s.view.search.is_none();
                 // The dialog or the marked field has the focus.
-                if s.modal_open() || (drawn && s.field_marked()) {
+                if s.modal_open() || s.field_marked() {
                     return;
                 }
                 tx.blur();
                 // A request for a composer that is not there would replace the blur.
-                if drawn && pane_info(&s.view, Pane::Channel).is_some() {
+                if s.channel_drawn() && pane_info(&s.view, Pane::Channel).is_some() {
                     tx.focus(COMPOSER_KEY, false);
                 }
             }

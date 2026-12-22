@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, Status};
+use slack_core::{Command, Status, ViewKind};
 use std::sync::Arc;
 use support::{focused_key, has_key, launch, press, settle, type_text, wait};
 
@@ -71,7 +71,12 @@ fn notify(rt: &mut Runtime<State>, thread: Option<&str>) {
 
 /// Signs out of the first workspace with the menu opened while the core works on it.
 fn sign_out_under_menu(rt: &mut Runtime<State>) {
-    rt.click("workspace-tile-TDEMO");
+    sign_out_of(rt, "TDEMO", "TDEMO2");
+}
+
+/// Signs out of `team`, the menu opened while the core works on it: `left` stays.
+fn sign_out_of(rt: &mut Runtime<State>, team: &str, left: &'static str) {
+    rt.click(&format!("workspace-tile-{team}"));
     settle(rt);
     rt.click("workspace-menu-signout");
     settle(rt);
@@ -80,8 +85,8 @@ fn sign_out_under_menu(rt: &mut Runtime<State>) {
     press(rt, Key::Command('k'), Mods::CMD);
     type_text(rt, "engi");
     assert!(has_key(rt, "search-menu"));
-    wait(rt, "the first workspace gone", |s| {
-        s.workspace_teams().0 == ["TDEMO2"]
+    wait(rt, "the workspace gone", |s| {
+        s.workspace_teams().0 == [left]
     });
 }
 
@@ -244,4 +249,106 @@ fn a_recovered_session_forgets_the_menu_it_lost() {
         focused_key(&rt)
     };
     assert_eq!(focus_after(true), focus_after(false));
+}
+
+/// Opens a pane view (`Cmd+Shift+A` Unreads).
+fn unreads(rt: &mut Runtime<State>) {
+    press(rt, Key::Command('a'), CMD_SHIFT);
+    wait(rt, "the view", |s| s.view_state().view.is_some());
+    settle(rt);
+}
+
+/// From the second workspace, signs out of it under an open menu: the first one is left.
+fn back_to_first_under_menu(rt: &mut Runtime<State>) {
+    cmd(rt, '2');
+    sign_out_of(rt, "TDEMO2", "TDEMO");
+    assert!(!has_key(rt, "search-menu"));
+}
+
+/// The first demo workspace shown, the second one beside it.
+fn in_first() -> Runtime<State> {
+    let mut rt = in_second();
+    cmd(&mut rt, '1');
+    rt
+}
+
+#[test]
+fn a_thread_reply_beside_a_pane_view_keeps_the_focus() {
+    let mut rt = in_first();
+    rt.click("CDEMOGEN");
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    let root = open_thread(&mut rt);
+    unreads(&mut rt);
+    rt.click(THREAD);
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some(THREAD));
+    back_to_first_under_menu(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some(THREAD));
+    assert_eq!(reply(&mut rt), [Some(root)]);
+}
+
+#[test]
+fn a_new_message_over_a_view_or_results_keeps_the_focus() {
+    for under in ["view", "results"] {
+        let mut rt = in_first();
+        if under == "view" {
+            unreads(&mut rt);
+        } else {
+            cmd(&mut rt, 'g');
+            type_text(&mut rt, "the");
+            press(&mut rt, Key::Enter, Mods::NONE);
+            wait(&mut rt, "results", |s| s.view_state().search.is_some());
+            settle(&mut rt);
+        }
+        cmd(&mut rt, 'n');
+        assert_eq!(
+            focused_key(&rt).as_deref(),
+            Some("new-message-to"),
+            "{under}"
+        );
+        back_to_first_under_menu(&mut rt);
+        assert_eq!(
+            focused_key(&rt).as_deref(),
+            Some("new-message-to"),
+            "{under}"
+        );
+    }
+}
+
+#[test]
+fn an_inline_edit_in_the_scheduled_view_keeps_the_focus() {
+    let mut rt = in_first();
+    // Scheduling is off (#70), so the sidebar has no row for the view: add one.
+    rt.state.edit_view(|v| {
+        let mut row = v.top_items[0].clone();
+        row.kind = ViewKind::Scheduled;
+        v.top_items.push(row);
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    rt.click("top-scheduled");
+    wait(&mut rt, "the rows", |s| {
+        s.view_state()
+            .view
+            .as_ref()
+            .and_then(|d| d.scheduled())
+            .is_some_and(|v| !v.rows.is_empty())
+    });
+    settle(&mut rt);
+    let id = rt
+        .state
+        .view_state()
+        .view
+        .as_ref()
+        .and_then(|d| d.scheduled())
+        .map(|v| v.rows[0].id.clone())
+        .unwrap();
+    support::hover(&mut rt, &format!("scheduled-row-{id}"));
+    rt.click(&format!("scheduled-edit-{id}"));
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("scheduled-edit-input"));
+    back_to_first_under_menu(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("scheduled-edit-input"));
 }
