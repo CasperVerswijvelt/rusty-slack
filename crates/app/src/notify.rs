@@ -57,10 +57,11 @@ impl RealNotifier {
     fn new(app: AppHandle<State>) -> Self {
         // Windows posts no toast for a process without an AppUserModelID.
         #[cfg(windows)]
-        let _ = rune_notify::register(&rune_notify::Identity::new(
-            "be.verswijvelt.rusty-slack",
-            "Rusty Slack",
-        ));
+        if let Err(e) =
+            rune_notify::register(&rune_notify::Identity::new(crate::APP_ID, "Rusty Slack"))
+        {
+            eprintln!("rusty-slack: notification registration failed: {e}");
+        }
         rune_notify::on_click(move |click| {
             let Some(channel) = click.get("channel").map(str::to_string) else {
                 return;
