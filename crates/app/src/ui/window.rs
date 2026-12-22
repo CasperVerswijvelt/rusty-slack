@@ -13,6 +13,39 @@ pub fn on_visibility(_: &mut State, visible: bool, tx: &mut Tx) {
     tx.set_animated_images_paused(!visible);
 }
 
+/// `AppSpec.poll`: runs at every frame and after every handler, so the title follows whatever changed the
+/// main pane. Nothing the view draws changes.
+pub fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
+    let title = s.title();
+    if title != s.window_title {
+        tx.set_title(title.clone());
+        s.window_title = title;
+    }
+    false
+}
+
+impl State {
+    /// What the main pane shows in place of the conversation, in the order `main_window` picks.
+    fn pane_name(&self) -> Option<&'static str> {
+        let v = self.view_state();
+        if self.new_msg.is_some() {
+            Some("New message")
+        } else if v.search.is_some() {
+            Some("Search results")
+        } else {
+            v.view.as_ref().and_then(|d| views::pane_title(d.kind))
+        }
+    }
+
+    /// The window title.
+    fn title(&self) -> String {
+        if self.shows_signin() {
+            return slack_core::APP_NAME.to_string();
+        }
+        self.view_state().window_title(self.pane_name())
+    }
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Follows the macOS appearance; Rune re-runs the view when it changes.
     let dark = cx.system_dark();
@@ -29,26 +62,25 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         cx.focus_ring(3.0, 2.0, t.link);
     }
     cx.help_look(tooltip::look(dark, &t));
-    if s.shows_signin() {
-        return signin::screen(s, &t);
-    }
-    // Read only while the viewer is open: a resize rebuilds the view only then.
-    let size = s.viewer.is_some().then(|| cx.window_size());
-    main_window(s, &t, dark, cx.window_height(), size)
+    let window = if s.shows_signin() {
+        signin::screen(s, &t)
+    } else {
+        // Read only while the viewer is open: a resize rebuilds the view only then.
+        let size = s.viewer.is_some().then(|| cx.window_size());
+        main_window(s, &t, dark, cx.window_height(), size)
+    };
+    window.on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
 }
 
 fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f32, f32)>) -> El {
     let kit = Kit::neutral(dark);
-    let (main, main_label) = if let Some(p) = new_message::pane(s, t) {
-        (p, "New message".to_string())
-    } else if let Some(p) = search::pane(s, t) {
-        (p, "Search results".to_string())
-    } else if let Some((p, title)) = views::pane(s, t) {
-        (p, title.to_string())
-    } else {
-        let label = s.view_state().pane_label.clone();
-        (messages::pane(s, t, composer::view(s, t)), label)
-    };
+    let main = new_message::pane(s, t)
+        .or_else(|| search::pane(s, t))
+        .or_else(|| views::pane(s, t))
+        .unwrap_or_else(|| messages::pane(s, t, composer::view(s, t)));
+    let main_label = s
+        .pane_name()
+        .map_or_else(|| s.view_state().pane_label.clone(), str::to_string);
     // F6 cycles the landmarks in tree order: search, rail, sidebar, messages, composer, thread.
     let main = main.role("main").label(main_label);
     let split = SplitView::new(main)
@@ -159,7 +191,6 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
             .chain(channel_browser::view(s, t, window_h))
             .chain(prefs::modal(s, t, dark)),
     )
-    .on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
 }
 
 #[derive(Clone, Copy)]

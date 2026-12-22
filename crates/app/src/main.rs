@@ -33,9 +33,10 @@ fn main() {
             include_bytes!("../assets/fonts/Lato-BoldItalic.ttf"),
         ],
         families: ("Lato, Inter", "ui-monospace"),
+        poll: Some(ui::poll),
         setup: Some(|s: &mut ui::State, waker| s.setup(waker)),
         min_size: Some(ui::theme::MIN_WINDOW),
-        ..AppSpec::without_init("Rusty Slack", (1200.0, 800.0), ui::view)
+        ..AppSpec::without_init(slack_core::APP_NAME, (1200.0, 800.0), ui::view)
     });
     let handle = Some(app.handle());
     // `init` waits on no Keychain or cache: those run on Core's thread. It reads only the small
