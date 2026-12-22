@@ -147,7 +147,7 @@ fn toggle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: Stri
         };
         match r {
             Ok(()) => {
-                let rec = ctx.model.lock().unwrap().find(&channel, &ts).cloned();
+                let rec = ctx.model.lock().unwrap().find_cached(&channel, &ts);
                 ctx.store_message(rec);
             }
             Err(e) => {
@@ -205,7 +205,7 @@ pub(crate) fn on_added<S>(
         m.pins.put(&channel, item);
     }
     let rec = (was == Some(false))
-        .then(|| m.find(&channel, &ts).cloned())
+        .then(|| m.find_cached(&channel, &ts))
         .flatten();
     drop(m);
     store(ctx, rec)?;
@@ -229,7 +229,7 @@ pub(crate) fn on_removed<S>(
             .is_some_and(|r| r.pinned_to.contains(&channel));
         if was {
             m.update(&channel, ts, |r| set_pinned(r, &channel, false));
-            rec = m.find(&channel, ts).cloned();
+            rec = m.find_cached(&channel, ts);
             changed = true;
         }
     }
