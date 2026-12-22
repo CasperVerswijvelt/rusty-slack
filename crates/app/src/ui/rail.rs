@@ -95,7 +95,9 @@ pub(super) fn view(
     let mut stack = col()
         .key("rail-tiles")
         .w_full()
-        .min_h(0.0)
+        // At least the first tile and the add tile show: a rail shorter than its items scrolls as a
+        // whole, nothing in it shrinks.
+        .min_h(RAIL_TILES_TOP + 2.0 * RAIL_TILE_PITCH + z(6.0))
         .shrink()
         .scroll(ScrollSpec::default())
         .pl(RAIL_TILE_X)
@@ -104,17 +106,18 @@ pub(super) fn view(
         .gap(RAIL_TILE_PITCH - RAIL_TILE_H)
         .items_start();
     for (i, tile) in tiles.iter().enumerate() {
-        stack = stack.child(workspace_tile(i, tile, i == active, t));
+        stack = stack.child(fixed(workspace_tile(i, tile, i == active, t)));
     }
-    stack = stack.child(add_tile(can_add, t));
-    col()
-        .key("rail")
-        .role("navigation")
-        .label("Workspaces")
-        .w(RAIL_W)
-        .h_full()
-        .fill(t.frame)
+    stack = stack.child(fixed(add_tile(can_add, t)));
+    // Everything above the create and avatar tiles scrolls when the rail is short; the two tiles
+    // stay pinned at the bottom.
+    let scrolling = col()
+        .key("rail-scroll")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
         .items_start()
+        .scroll(ScrollSpec::default())
         .child(stack)
         // The current place is selected: Home is the channel sidebar, DMs, Activity and Later their
         // lists, Files its view (D21). None is while a pane view covers the conversation; a press returns from it.
@@ -175,9 +178,23 @@ pub(super) fn view(
             .opens_menu()
             .view(t),
         )
-        .child(spacer())
-        .child(create_tile(t))
-        .child(self_tile(me, t))
+        .child(spacer());
+    col()
+        .key("rail")
+        .role("navigation")
+        .label("Workspaces")
+        .w(RAIL_W)
+        .h_full()
+        .fill(t.frame)
+        .items_start()
+        .child(scrolling)
+        .child(fixed(create_tile(t)))
+        .child(fixed(self_tile(me, t)))
+}
+
+/// A rail child that keeps its size when the rail is short.
+fn fixed(e: El) -> El {
+    e.shrink_by(0.0)
 }
 
 impl State {
@@ -511,6 +528,7 @@ impl RailItem {
             .pb(RAIL_ITEM_PAD_B)
             .child(tile)
             .child(name)
+            .shrink_by(0.0)
     }
 }
 
