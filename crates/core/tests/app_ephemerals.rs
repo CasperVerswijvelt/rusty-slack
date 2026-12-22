@@ -1,0 +1,295 @@
+//! An app's ephemeral message (`/giphy`): its row, its buttons and what a press sends, against the
+//! shared fake source with paused tokio time. No network.
+
+mod pins_support;
+
+use pins_support::*;
+use serde_json::json;
+use slack_api::{Event, Message};
+use slack_core::*;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+/// Giphy's preview: named by its bot only, its picture and buttons in an attachment.
+fn giphy_preview(title: &str) -> Message {
+    let button = |id: &str| {
+        json!({"type": "button", "action_id": id, "value": title,
+            "text": {"type": "plain_text", "text": id}})
+    };
+    serde_json::from_value(json!({
+        "type": "message", "subtype": "bot_message", "text": "", "bot_id": "B1",
+        "ts": "1700000700.000000", "is_ephemeral": true,
+        "attachments": [{"id": 1, "fallback": "giphy: url", "blocks": [
+            {"type": "image", "image_url": "https://media.example/a.gif", "alt_text": title,
+                "title": {"type": "plain_text", "text": title}},
+            {"type": "actions", "block_id": "preview",
+                "elements": [button("post"), button("shuffle")]},
+        ]}],
+    }))
+    .unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn app_ephemeral_shows_its_content_and_buttons() {
+    let title = |r: &EphemeralRow| match &r.message.attachments[0].blocks[..] {
+        [BlockRow::Image { title, .. }] => title.clone().unwrap(),
+        other => panic!("{other:?}"),
+    };
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    r.event(Event::Message {
+        channel: "C1".into(),
+        message: giphy_preview("one"),
+    });
+    // Its name and icon come from `bots.info`.
+    let v = r
+        .until(|v| v.ephemerals.iter().any(|e| e.message.author == "giphy"))
+        .await;
+    let row = &v.ephemerals[0];
+    assert!(row.message.app && row.message.avatar.is_some());
+    assert!(
+        row.message
+            .a11y_label
+            .starts_with("Only visible to you. giphy, ")
+    );
+    assert_eq!(title(row), "one");
+    assert_eq!(row.buttons.len(), 2);
+
+    // A press sends the button as received, with its block's id.
+    r.send(Command::PressEphemeral {
+        id: row.id,
+        rev: row.rev,
+        button: 1,
+    });
+    r.settle().await;
+    let press = r.s.presses.lock().unwrap().pop().unwrap();
+    assert_eq!(
+        (press.channel.as_str(), press.ts.as_str()),
+        ("C1", "1700000700.000000")
+    );
+    assert_eq!((press.attachment_id, press.bot_id.as_str()), (1, "B1"));
+    assert_eq!(press.app_id.as_deref(), Some("A1"));
+    let action: serde_json::Value = serde_json::from_str(&press.action.0).unwrap();
+    assert_eq!(
+        action,
+        json!({"type": "button", "action_id": "shuffle", "block_id": "preview", "value": "one",
+            "text": {"type": "plain_text", "text": "shuffle"}})
+    );
+    // Slack took it: the buttons wait for the app, then free themselves.
+    assert!(r.core.view().ephemerals[0].busy);
+    r.until(|v| !v.ephemerals[0].busy).await;
+
+    // While Slack has a press, the app's edit does not free the buttons.
+    let gate = r.s.press_gate.lock().await;
+    let again = || Command::PressEphemeral {
+        id: row.id,
+        rev: row.rev,
+        button: 0,
+    };
+    r.send(again());
+    r.until(|v| v.ephemerals[0].busy).await;
+
+    // The app changes the row in place, then removes it.
+    r.event(Event::MessageChanged {
+        channel: "C1".into(),
+        message: giphy_preview("two"),
+    });
+    let v = r.until(|v| title(&v.ephemerals[0]) == "two").await;
+    assert_eq!((v.ephemerals.len(), v.ephemerals[0].id), (1, row.id));
+    assert!(v.ephemerals[0].busy);
+    r.send(again());
+    r.settle().await;
+    drop(gate);
+    r.until(|v| !v.ephemerals[0].busy).await;
+    assert_eq!(r.s.presses.lock().unwrap().len(), 1);
+    r.event(Event::MessageDeleted {
+        channel: "C1".into(),
+        ts: "1700000700.000000".into(),
+    });
+    r.until(|v| v.ephemerals.is_empty()).await;
+    // A change to a row that is gone does not bring it back.
+    r.event(Event::MessageChanged {
+        channel: "C1".into(),
+        message: giphy_preview("three"),
+    });
+    r.settle().await;
+    assert!(r.core.view().ephemerals.is_empty());
+}
+
+/// Presses button `button` of the first row as it is now.
+fn press_now(r: &Run, button: usize) {
+    let row = r.core.view().ephemerals[0].clone();
+    r.send(Command::PressEphemeral {
+        id: row.id,
+        rev: row.rev,
+        button,
+    });
+}
+
+async fn with_preview() -> Run {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    r.event(Event::Message {
+        channel: "C1".into(),
+        message: giphy_preview("one"),
+    });
+    r.until(|v| !v.ephemerals.is_empty()).await;
+    r
+}
+
+#[tokio::test(start_paused = true)]
+async fn press_of_an_old_picture_is_ignored() {
+    let r = with_preview().await;
+    let old = r.core.view().ephemerals[0].clone();
+    r.event(Event::MessageChanged {
+        channel: "C1".into(),
+        message: giphy_preview("two"),
+    });
+    let v = r.until(|v| v.ephemerals[0].rev > old.rev).await;
+    // The same id and button index, but it names the picture the click saw.
+    r.send(Command::PressEphemeral {
+        id: old.id,
+        rev: old.rev,
+        button: 0,
+    });
+    r.settle().await;
+    assert!(r.s.presses.lock().unwrap().is_empty());
+    assert!(!v.ephemerals[0].busy);
+    press_now(&r, 0);
+    r.settle().await;
+    let sent = r.s.presses.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].action.0.contains("two"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn buttons_wait_for_the_app_after_slack_took_a_press() {
+    let r = with_preview().await;
+    press_now(&r, 0);
+    r.settle().await;
+    assert!(r.core.view().ephemerals[0].busy);
+    // A second click on the same picture sends nothing.
+    press_now(&r, 0);
+    r.settle().await;
+    assert_eq!(r.s.presses.lock().unwrap().len(), 1);
+    // The app's answer frees them at once.
+    r.event(Event::MessageChanged {
+        channel: "C1".into(),
+        message: giphy_preview("two"),
+    });
+    r.until(|v| !v.ephemerals[0].busy).await;
+    // No answer: they free themselves after a few seconds.
+    press_now(&r, 0);
+    r.settle().await;
+    assert!(r.core.view().ephemerals[0].busy);
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert!(r.core.view().ephemerals[0].busy);
+    r.until(|v| !v.ephemerals[0].busy).await;
+    assert_eq!(r.s.presses.lock().unwrap().len(), 2);
+    press_now(&r, 0);
+    r.settle().await;
+    assert_eq!(r.s.presses.lock().unwrap().len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn press_goes_without_app_id_when_bots_info_hangs() {
+    let s = Shared::plain();
+    s.bot_hangs.store(true, Ordering::SeqCst);
+    let r = start(s).await;
+    r.open("C1").await;
+    r.event(Event::Message {
+        channel: "C1".into(),
+        message: giphy_preview("one"),
+    });
+    r.until(|v| !v.ephemerals.is_empty()).await;
+    press_now(&r, 0);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(r.s.presses.lock().unwrap().is_empty());
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let sent = r.s.presses.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].app_id, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_press_toasts_and_frees_the_buttons() {
+    let r = with_preview().await;
+    *r.s.press_error.lock().unwrap() = Some("internal_error");
+    press_now(&r, 0);
+    let v = r.until(|v| v.toast.is_some()).await;
+    assert_eq!(v.toast.as_ref().unwrap().text, "The app didn't respond");
+    assert!(!v.ephemerals[0].busy);
+    // Free to try again.
+    press_now(&r, 0);
+    r.settle().await;
+    assert_eq!(r.s.presses.lock().unwrap().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn press_with_a_dead_session_signs_out() {
+    let r = with_preview().await;
+    *r.s.press_error.lock().unwrap() = Some("invalid_auth");
+    press_now(&r, 0);
+    let v = r
+        .until(|v| v.status == Status::SignedOut { by_user: false })
+        .await;
+    assert!(v.toast.is_none());
+    assert!(!v.ephemerals[0].busy);
+}
+
+#[tokio::test(start_paused = true)]
+async fn message_without_a_bot_keeps_no_buttons() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    let mut m = giphy_preview("one");
+    m.bot_id = None;
+    m.username = Some("Giphy".into());
+    r.event(Event::Message {
+        channel: "C1".into(),
+        message: m,
+    });
+    let v = r.until(|v| !v.ephemerals.is_empty()).await;
+    assert!(v.ephemerals[0].buttons.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn controls_we_cannot_draw_are_shown_disabled() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    let text = |t: &str| json!({"type": "plain_text", "text": t});
+    let m: Message = serde_json::from_value(json!({
+        "type": "message", "subtype": "bot_message", "text": "Approve?", "bot_id": "B1",
+        "ts": "1700000700.000000", "is_ephemeral": true,
+        "attachments": [{"id": 1, "blocks": [
+            {"type": "actions", "block_id": "ask", "elements": [
+                {"type": "button", "action_id": "yes", "text": text("Approve")},
+                {"type": "button", "action_id": "no", "text": text("Reject"),
+                    "confirm": {"title": text("Sure?")}},
+                {"type": "static_select", "action_id": "pick", "placeholder": text("Pick")},
+            ]},
+        ]}],
+    }))
+    .unwrap();
+    r.event(Event::Message {
+        channel: "C1".into(),
+        message: m,
+    });
+    let v = r.until(|v| !v.ephemerals.is_empty()).await;
+    let row = &v.ephemerals[0];
+    let shown: Vec<_> = row
+        .buttons
+        .iter()
+        .map(|b| (b.label.as_str(), b.enabled))
+        .collect();
+    assert_eq!(
+        shown,
+        [("Approve", true), ("Reject", false), ("Pick", false)]
+    );
+    // A disabled one cannot be pressed, even when asked.
+    press_now(&r, 1);
+    r.settle().await;
+    assert!(r.s.presses.lock().unwrap().is_empty());
+    press_now(&r, 0);
+    r.settle().await;
+    assert_eq!(r.s.presses.lock().unwrap().len(), 1);
+}
