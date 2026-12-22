@@ -222,8 +222,12 @@ impl State {
     /// The thread unmounts in frame `frame`. A layout swap (`layout_swapped` saw it, the thread
     /// still open) unmounts the focused reply composer: its blur in this frame or the one before is
     /// the swap's, so the memory keeps the focus. A blur from a press, a key or the window, and a
-    /// close, leave none.
-    pub(super) fn thread_unmounted(&mut self, frame: u64) {
+    /// close, leave none. `team` is the workspace the pane was built for: after a switch the
+    /// pane that goes is the one of the workspace left, which says nothing about this one.
+    pub(super) fn thread_unmounted(&mut self, team: &str, frame: u64) {
+        if self.view.team_id != team {
+            return;
+        }
         let swap = std::mem::take(&mut self.layout_swap)
             && self.view.thread.is_some()
             && (self.thread_input_focus || self.thread_blurred.is_some_and(|b| frame - b <= 1));
