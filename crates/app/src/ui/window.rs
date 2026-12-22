@@ -40,16 +40,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f32, f32)>) -> El {
     let kit = Kit::neutral(dark);
     let full = s.thread_full();
-    let (main, main_label) = if full {
-        // No room beside the channel: the thread takes the message area, its close button
-        // brings the channel back.
-        (
-            switcher::fade_through("thread-main", thread::view(s, t))
-                .w_full()
-                .h_full(),
-            "Thread".to_string(),
-        )
-    } else if let Some(p) = new_message::pane(s, t) {
+    let (pane, label) = if let Some(p) = new_message::pane(s, t) {
         (p, "New message".to_string())
     } else if let Some(p) = search::pane(s, t) {
         (p, "Search results".to_string())
@@ -59,8 +50,21 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
         let label = s.view_state().pane_label.clone();
         (messages::pane(s, t, composer::view(s, t)), label)
     };
+    // With no room beside the thread, the thread takes the message area and the pane waits
+    // hidden next to it, still mounted: its scroll position and composer text are there when the
+    // thread's close button brings it back.
+    let mut main = col().key("main-slot").w_full().h_full().fill(t.pane_bg);
+    let label = if full {
+        main = main.child(pane.hidden(true)).child(
+            switcher::fade_through("thread-main", thread::view(s, t)).w_full().h_full(),
+        );
+        "Thread".to_string()
+    } else {
+        main = main.child(pane);
+        label
+    };
     // F6 cycles the landmarks in tree order: search, rail, sidebar, messages, composer, thread.
-    let main = main.role("main").label(main_label);
+    let main = main.role("main").label(label);
     let mut split = SplitView::new(main).sidebar(
         &s.sidebar,
         |s: &mut State| &mut s.sidebar,
@@ -94,7 +98,12 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
     // where it meets the frame (`docs/reference/chrome.md`). The border is drawn over the panes.
     let card = el()
         .key("chrome-card")
-        .on_layout(|s: &mut State, r: [f32; 4]| s.card_w = r[2])
+        // A resize crossing the thread's threshold swaps the layouts in the commit this report
+        // causes: live resizing never animates.
+        .on_layout_tx(|s: &mut State, r: [f32; 4], tx: &mut Tx| {
+            s.card_w = r[2];
+            tx.instant();
+        })
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)
