@@ -7,7 +7,7 @@ use super::{
     avatar::{self, Dot},
     bounds,
     clickable::clickable,
-    emoji_picker, icons, modal,
+    emoji_picker, fit, icons, modal,
     switcher::appear_now,
     theme::*,
 };
@@ -108,26 +108,30 @@ pub(super) fn avatar_lead(s: &State, m: &MessageRow, pane: Pane, size: f32, t: &
 
 /// A message row's author name (a press opens the profile) and the author's status emoji.
 pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, t: &Theme) -> El {
-    let name = text(m.author.clone())
-        .font(TextStyle::new(BODY_FONT, 700.0).lh(NAME_LINE_H))
-        .color(t.text_strong);
+    let name = fit::name(
+        m.author.clone(),
+        TextStyle::new(BODY_FONT, 700.0).lh(NAME_LINE_H),
+        t.text_strong,
+    );
     let name = match m.author_id.clone() {
         Some(id) => {
             let key = author_key("author", pane, &m.ts);
             let anchor = key.clone();
-            clickable(
+            fit::fit(clickable(
                 track(row().key(key.clone()).role("button").child(name), s, &key),
                 Color::TRANSPARENT,
                 Some(move |s: &mut State| s.open_profile(&id, anchor.clone())),
-            )
+            ))
         }
         None => name,
     };
-    row().gap(NAME_STATUS_GAP).center_y().child(name).children(
-        m.author_status
-            .as_ref()
-            .map(|e| status_chip(s, e, author_key("author-status", pane, &m.ts), t)),
-    )
+    fit::fit(row().gap(NAME_STATUS_GAP).center_y())
+        .child(name)
+        .children(
+            m.author_status
+                .as_ref()
+                .map(|e| status_chip(s, e, author_key("author-status", pane, &m.ts), t)),
+        )
 }
 
 /// The popover beside the element that opened it, while a profile is open.

@@ -3,8 +3,8 @@
 //! Up and Down move the focused group, Esc marks it read, Left and Right fold it.
 
 use super::{State, conversation_name, count_pill, empty_state, loading_row, small_button};
-use crate::ui::{clickable::clickable, icons, messages, theme::*};
-use rune::{Color, El, GrowthSpec, Spring, TextStyle, col, el, icon, row, spacer, text};
+use crate::ui::{clickable::clickable, fit, icons, messages, theme::*};
+use rune::{Color, El, GrowthSpec, Spring, TextStyle, col, el, icon, row, text};
 use slack_core::{Command, UnreadGroup, ViewData, ViewKind, ViewStatus};
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -197,10 +197,7 @@ fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
         &icons::CHEVRON_DOWN
     };
     let id = g.channel.clone();
-    let mut left = row()
-        .w_full()
-        .grow(1.0)
-        .h(VIEW_GROUP_H)
+    let mut left = fit::fit(row().w(0.0).grow(1.0).h(VIEW_GROUP_H))
         .center_y()
         .gap(z(6.0))
         .pl(GUTTER)
@@ -210,7 +207,11 @@ fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
         left = left.child(
             text("Showing the first 20 unread")
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.text_secondary),
+                .color(t.text_secondary)
+                // Takes what the name leaves, so the name never gives way to it.
+                .w(0.0)
+                .grow(1.0)
+                .truncate(),
         );
     }
     if g.mentions > 0 {
@@ -237,7 +238,6 @@ fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
         .pr(GUTTER)
         .gap(z(8.0))
         .child(left)
-        .child(spacer().w(0.0))
         .child(small_button(
             format!("unread-mark-{}", g.channel),
             "Mark as read",

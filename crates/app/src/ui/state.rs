@@ -118,6 +118,9 @@ pub struct WsUi {
     pub(super) forward: Option<forward::Forward>,
     /// The channel whose pinned list popover is open.
     pub(super) pins_open: Option<String>,
+    /// The clock when the channel browser or the pinned list last opened: its list fades from
+    /// loading to content only once that surface has finished appearing.
+    pub(super) list_opened: f64,
     /// The details modal's leave or archive confirm, while one is asked.
     pub(super) details_confirm: Option<details::Confirm>,
     /// The conversation `details_confirm` was asked for: it ends when the details move on.
@@ -190,6 +193,7 @@ impl WsUi {
             profile_anchor_rect: None,
             forward: None,
             pins_open: None,
+            list_opened: 0.0,
             details_confirm: None,
             details_confirm_for: None,
             leave_pending: None,

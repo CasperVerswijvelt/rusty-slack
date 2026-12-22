@@ -18,6 +18,7 @@ mod emoji_picker;
 mod empty;
 mod ephemeral;
 mod files;
+mod fit;
 mod form_modal;
 mod format_strip;
 mod forward;

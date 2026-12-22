@@ -1,5 +1,6 @@
 //! Taking the views `Core` publishes: focus, wake-ups, images and notifications.
 
+use super::motion::Motion;
 use super::window::status_fades;
 use super::*;
 
@@ -337,9 +338,19 @@ impl State {
     pub fn wake_refresh(&mut self, tx: &mut Tx, always_swap: bool) {
         let before = std::mem::discriminant(&self.view.status);
         let modals = self.modal_kinds();
+        let lists = (self.browser_list_id(), self.pins_list_id());
         self.refresh();
         let swapped = std::mem::discriminant(&self.view.status) != before;
-        if ((always_swap || swapped) && status_fades(tx)) || self.modal_kinds() != modals {
+        // The channel browser and the pinned list fade from loading to content, unless that
+        // lands while the surface is still appearing. A surface opening or closing is no swap:
+        // closing the pins with the channel must not animate the whole commit.
+        let (browser, pins) = (self.browser_list_id(), self.pins_list_id());
+        let list_swapped = (list_swap(lists.0, browser) || list_swap(lists.1, pins))
+            && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
+        if ((always_swap || swapped) && status_fades(tx))
+            || self.modal_kinds() != modals
+            || list_swapped
+        {
             tx.animated();
         }
     }
@@ -506,4 +517,9 @@ impl State {
     pub fn view_state(&self) -> &ViewState {
         &self.view
     }
+}
+
+/// Whether a list's content changed under a surface that stayed open: both ids exist and differ.
+fn list_swap(before: Option<&str>, after: Option<&str>) -> bool {
+    matches!((before, after), (Some(a), Some(b)) if a != b)
 }

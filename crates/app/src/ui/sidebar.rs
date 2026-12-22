@@ -2,8 +2,8 @@
 //! side list (DMs, Activity; D21) in their place. The swap is instant.
 
 use super::{
-    State, avatar, channel_browser::ADD_CHANNELS_KEY, clickable::clickable, icons, motion::Motion,
-    profile, theme::*, tooltip,
+    State, avatar, channel_browser::ADD_CHANNELS_KEY, clickable::clickable, fit, icons,
+    motion::Motion, profile, theme::*, tooltip,
 };
 use rune::{
     Color, El, Mods, ScrollSpec, TextStyle, Transition, Tx, col, el, icon, row, spacer, text,
@@ -47,11 +47,11 @@ fn header(s: &State, t: &Theme) -> El {
         .px(WORKSPACE_NAME_INSET - SIDEBAR_MARGIN)
         .gap(z(4.0))
         .radius(SIDEBAR_ROW_RADIUS)
-        .child(
-            text(v.workspace_name.clone())
-                .font(TextStyle::new(WORKSPACE_NAME_FONT, 700.0))
-                .color(t.sidebar_text_unread),
-        )
+        .child(fit::name(
+            v.workspace_name.clone(),
+            TextStyle::new(WORKSPACE_NAME_FONT, 700.0),
+            t.sidebar_text_unread,
+        ))
         .child(icon(&icons::CHEVRON_DOWN, WORKSPACE_CHEVRON_SIZE).color(t.sidebar_text_unread));
     let name = clickable(
         name,
@@ -68,7 +68,7 @@ fn header(s: &State, t: &Theme) -> El {
         .h(WORKSPACE_HEADER_H)
         .center_y()
         .pr(COMPOSE_PAD_R)
-        .child(name)
+        .child(fit::fit(name))
         .child(spacer())
         .child(compose)
 }
@@ -366,11 +366,11 @@ fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
                         .group_opacity(hover, rest),
                 ),
         )
-        .child(
-            text(sec.title.clone())
-                .font(TextStyle::new(SIDEBAR_FONT, 400.0))
-                .color(t.sidebar_text),
-        );
+        .child(fit::name(
+            sec.title.clone(),
+            TextStyle::new(SIDEBAR_FONT, 400.0),
+            t.sidebar_text,
+        ));
     if menu_open {
         line = line.fill(t.hover_sidebar);
     }

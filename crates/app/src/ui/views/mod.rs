@@ -17,8 +17,8 @@ pub(super) use scheduled::ScheduledEdit;
 pub(super) use side::column as side_column;
 
 use super::{
-    Pane, State, avatar, clickable::clickable, empty, icons, messages, modal, pane_info, switcher,
-    theme::*, toast,
+    Pane, State, avatar, clickable::clickable, empty, fit, icons, messages, modal, pane_info,
+    switcher, theme::*, toast,
 };
 use rune::{El, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text};
 use slack_core::{ChannelKind, Command, ViewData, ViewKind, ViewStatus, initial};
@@ -396,9 +396,7 @@ fn conversation_name(
         ChannelKind::PrivateChannel => title.trim_start_matches('#'),
         _ => title,
     };
-    row()
-        .center_y()
-        .gap(z(6.0))
+    fit::fit(row().center_y().gap(z(6.0)))
         .children(lead)
         .child(name(shown))
 }
