@@ -12,6 +12,7 @@ use super::{
     pins,
     section_menus::leave_item,
     theme::*,
+    tooltip,
 };
 use rune::{El, Icon, IntoPressHandler, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::Placement;
@@ -198,7 +199,7 @@ fn name(h: &ChannelHeader, t: &Theme) -> El {
             .role("button")
             .label("Conversation details")
             .help("Conversation details")
-            .help_keys(["⇧", "⌘", "I"])
+            .help_keys(tooltip::keycaps("⇧⌘I"))
             .gap(6.0)
             .px(NAME_PAD)
             .py(3.0)

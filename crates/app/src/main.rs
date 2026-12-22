@@ -1,5 +1,8 @@
 //! Rune UI only: draws `slack-core` view data and sends commands.
 
+// A release build on Windows is a GUI program: without this it opens a console window.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use rune::{App, AppSpec};
 use rusty_slack::{notify, startup, system_tz, ui};
 use slack_auth::KeychainStore;

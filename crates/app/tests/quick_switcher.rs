@@ -15,6 +15,19 @@ fn switcher_opens_with_cmd_k_in_composer() {
     assert_eq!(focused_key(&rt).as_deref(), Some("quick-switcher-input"));
 }
 
+/// The host reports Cmd as `cmd` and `logo` on macOS and Ctrl as `cmd` and `ctrl` elsewhere.
+#[test]
+fn switcher_opens_with_the_modifiers_the_host_reports() {
+    let mut rt = demo_runtime();
+    let host = Mods {
+        logo: cfg!(target_os = "macos"),
+        ctrl: cfg!(not(target_os = "macos")),
+        ..Mods::CMD
+    };
+    press(&mut rt, Key::Command('k'), host);
+    assert!(has_key(&rt, "quick-switcher"));
+}
+
 #[test]
 fn switcher_enter_opens_conversation() {
     let mut rt = demo_runtime();
