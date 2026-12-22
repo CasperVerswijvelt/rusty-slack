@@ -182,13 +182,13 @@ fn profile_button_stays_inside_the_window() {
                 let b = info(&rt, key).unwrap_or_else(|| panic!("no {key}")).rect;
                 let card = info(&rt, "profile-popover").expect("card").rect;
                 assert!(
-                    b[0] >= 0.0
-                        && b[1] >= 0.0
-                        && b[0] + b[2] <= size.0
-                        && b[1] + b[3] <= size.1,
+                    b[0] >= 0.0 && b[1] >= 0.0 && b[0] + b[2] <= size.0 && b[1] + b[3] <= size.1,
                     "{key} {b:?} outside {size:?} ({lens:?}), card {card:?}"
                 );
-                assert!(card[1] >= 0.0 && card[1] + card[3] <= size.1, "card {card:?}");
+                assert!(
+                    card[1] >= 0.0 && card[1] + card[3] <= size.1,
+                    "card {card:?}"
+                );
             }
         }
     }
