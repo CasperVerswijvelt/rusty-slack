@@ -232,6 +232,7 @@ pub struct Message {
     pub subtype: Option<String>,
     pub bot_id: Option<String>,
     pub username: Option<String>,
+    pub icons: MessageIcons,
     pub reactions: Vec<Reaction>,
     /// Attached files. Deleted (`mode: tombstone`), hidden (`hidden_by_limit`)
     /// and id-less entries are left out. `None` when the payload has no `files` key
@@ -252,6 +253,31 @@ pub struct Message {
     pub is_ephemeral: bool,
     /// Ids of the channels the message is pinned to.
     pub pinned_to: Vec<String>,
+}
+
+/// The avatar a bot message shows: `icons` (chosen for the message) before the app's own in
+/// `bot_profile.icons`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MessageIcons {
+    /// An emoji's `:name:`.
+    pub emoji: Option<String>,
+    /// An image's URL.
+    pub image: Option<String>,
+}
+
+impl MessageIcons {
+    fn read(icons: Option<&serde_json::Value>, profile: Option<&serde_json::Value>) -> Self {
+        let own = profile.and_then(|p| p.get("icons"));
+        let image = |v: &serde_json::Value| {
+            ["image_72", "image_64", "image_48", "image_36"]
+                .iter()
+                .find_map(|k| value::str_at(v, k))
+        };
+        Self {
+            emoji: icons.and_then(|v| value::str_at(v, "emoji")),
+            image: icons.and_then(image).or_else(|| own.and_then(image)),
+        }
+    }
 }
 
 /// A file attached to a message. All but `id` may be missing; a number of
@@ -676,6 +702,10 @@ struct RawMessage {
     bot_id: Option<String>,
     #[serde(default)]
     username: Option<String>,
+    #[serde(default)]
+    icons: Option<serde_json::Value>,
+    #[serde(default)]
+    bot_profile: Option<serde_json::Value>,
     #[serde(default, deserialize_with = "nullable")]
     reactions: Vec<Reaction>,
     #[serde(default)]
@@ -705,6 +735,7 @@ impl From<RawMessage> for Message {
             subtype: raw.subtype,
             bot_id: raw.bot_id,
             username: raw.username,
+            icons: MessageIcons::read(raw.icons.as_ref(), raw.bot_profile.as_ref()),
             reactions: raw.reactions,
             files: raw.files.map(|files| {
                 files

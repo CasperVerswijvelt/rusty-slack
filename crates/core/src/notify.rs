@@ -213,6 +213,7 @@ mod tests {
             reply_count: 0,
             subtype: None,
             author_name: None,
+            bot: None,
             thread_ts: None,
             latest_reply: None,
             reactions: Vec::new(),
