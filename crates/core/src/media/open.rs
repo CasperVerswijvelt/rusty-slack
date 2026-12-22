@@ -85,17 +85,6 @@ fn select_arg(path: &Path) -> String {
     format!("/select,\"{}\"", path.display())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn select_arg_quotes_only_the_path() {
-        let p = Path::new(r"C:\Users\me\My Files\a b.txt");
-        assert_eq!(select_arg(p), r#"/select,"C:\Users\me\My Files\a b.txt""#);
-    }
-}
-
 #[cfg(not(any(target_os = "macos", windows)))]
 fn command(action: OpenAction, path: &Path) -> Command {
     let mut c = Command::new("xdg-open");
@@ -105,4 +94,15 @@ fn command(action: OpenAction, path: &Path) -> Command {
         OpenAction::Reveal => c.arg(path.parent().unwrap_or(path)),
     };
     c
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn select_arg_quotes_only_the_path() {
+        let p = Path::new(r"C:\Users\me\My Files\a b.txt");
+        assert_eq!(select_arg(p), r#"/select,"C:\Users\me\My Files\a b.txt""#);
+    }
 }

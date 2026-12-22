@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Usage: scripts/smoke-appimage <file.AppImage>. Linux only, for CI after scripts/package.
+# Starts the AppImage itself on demo data under Xvfb with Mesa lavapipe (a release build has no
+# --snap), three ways: directly, with --appimage-extract-and-run, and from a path with a space.
+# Each run must open a window and stay alive for a few seconds, and print no error or panic.
+# Needs xvfb, x11-utils, libxkbcommon-x11-0 and mesa-vulkan-drivers on the host.
+set -euo pipefail
+
+appimage=$(realpath "${1:?usage: scripts/smoke-appimage <file.AppImage>}")
+work=$(mktemp -d)
+xvfb='' pid=''
+# Also on an early exit or a signal: stop the app's process group and Xvfb, then remove the files.
+cleanup() {
+  [ -n "$pid" ] && kill -KILL -- "-$pid" 2>/dev/null
+  [ -n "$xvfb" ] && kill "$xvfb" 2>/dev/null
+  rm -rf "$work"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+mkdir "$work/with space"
+cp "$appimage" "$work/with space/Rusty Slack.AppImage"
+chmod +x "$work/with space/Rusty Slack.AppImage"
+
+run() { # label command...
+  local label=$1 log="$work/$1.log" display=:99
+  shift
+  Xvfb "$display" -screen 0 1400x900x24 >/dev/null 2>&1 &
+  xvfb=$!
+  for _ in $(seq 20); do
+    xdpyinfo -display "$display" >/dev/null 2>&1 && break
+    sleep 0.25
+  done
+  # setsid: the app gets its own process group. With --appimage-extract-and-run the runtime forks
+  # and waits, so only a group kill stops the app itself. TMPDIR keeps its extracted folder in $work.
+  DISPLAY=$display RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 \
+    RUSTY_SLACK_NO_UPDATE_CHECK=1 XDG_DATA_HOME="$work/data" TMPDIR="$work" \
+    VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
+    setsid "$@" >"$log" 2>&1 &
+  pid=$!
+  local up=0
+  for _ in $(seq 40); do
+    kill -0 "$pid" 2>/dev/null || break
+    if xwininfo -display "$display" -root -tree | grep -q '"Rusty Slack"'; then
+      up=1
+      break
+    fi
+    sleep 0.25
+  done
+  if [ "$up" = 1 ]; then
+    sleep 3 # still alive after the first frames
+  fi
+  local alive=0 bad=0
+  kill -0 "$pid" 2>/dev/null && alive=1
+  # Read the log before anything is stopped: stopping Xvfb can make the app log an X error.
+  grep -Eiq 'error|panic|cannot|failed|abort' "$log" && bad=1
+  # Stop the whole group: SIGTERM, then SIGKILL after 5 s. Never waits unbounded.
+  kill -TERM -- "-$pid" 2>/dev/null || true
+  for _ in $(seq 20); do
+    kill -0 -- "-$pid" 2>/dev/null || break
+    sleep 0.25
+  done
+  kill -KILL -- "-$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  kill "$xvfb" 2>/dev/null || true
+  wait "$xvfb" 2>/dev/null || true
+  xvfb='' pid=''
+  if [ "$up" != 1 ] || [ "$alive" != 1 ]; then
+    echo "smoke ($label): no window, or it exited early (window=$up alive=$alive)" >&2
+    cat "$log" >&2
+    exit 1
+  fi
+  if [ "$bad" = 1 ]; then
+    echo "smoke ($label): startup output has an error" >&2
+    cat "$log" >&2
+    exit 1
+  fi
+  echo "smoke ($label): ok"
+}
+
+run direct "$appimage"
+run extract-and-run "$appimage" --appimage-extract-and-run
+run path-with-space "$work/with space/Rusty Slack.AppImage"

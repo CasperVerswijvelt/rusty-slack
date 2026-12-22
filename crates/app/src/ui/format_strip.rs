@@ -156,12 +156,21 @@ pub(super) fn strip(t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit)
                 .iter()
                 .enumerate()
                 .map(|(j, (name, glyph, format, label))| {
+                    // "Bold (⌘B)": the tooltip names it and shows the chord as keycaps.
+                    let (name_, keys) = label
+                        .split_once(" (")
+                        .map_or((*label, ""), |(n, k)| (n, k.trim_end_matches(')')));
+                    let label = if keys.is_empty() {
+                        name_.to_string()
+                    } else {
+                        format!("{name_} ({})", tooltip::chord_label(keys))
+                    };
                     let key = format!("{pre}format-{name}");
                     let on = format.is_some_and(|f| f.active(edit));
                     let mut b = row()
                         .key(key.clone())
                         .role("button")
-                        .label(*label)
+                        .label(label)
                         .center_y()
                         // The active fill reaches past the glyph without changing the layout.
                         .child(
@@ -183,10 +192,6 @@ pub(super) fn strip(t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit)
                                 .color(t.text_secondary),
                         );
                     }
-                    // "Bold (⌘B)": the tooltip names it and shows the chord as keycaps.
-                    let (name_, keys) = label
-                        .split_once(" (")
-                        .map_or((*label, ""), |(n, k)| (n, k.trim_end_matches(')')));
                     let b = tooltip::tip(b, name_, keys);
                     let id = id.to_string();
                     let b = match format {
