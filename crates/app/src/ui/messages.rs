@@ -345,8 +345,14 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     } else {
         el().w(AVATAR)
     };
+    // The text swaps for the edit field and back (D16).
+    let editing = s
+        .editing
+        .as_ref()
+        .filter(|e| list.is_some() && e.pane == pane && e.ts == m.ts);
     let mut text_col = col().w(0.0).grow(1.0).shrink().min_w(0.0);
-    if m.show_header {
+    // Editing replaces the name line: the box starts at the avatar's top.
+    if m.show_header && editing.is_none() {
         text_col = text_col.child(
             row()
                 .mt(-NAME_LIFT)
@@ -369,14 +375,9 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         );
     }
     let tint = list.and_then(|p| super::jump::tint(s, p, &m.ts, t));
-    // The text swaps for the edit field and back (D16).
-    let editing = s
-        .editing
-        .as_ref()
-        .filter(|e| list.is_some() && e.pane == pane && e.ts == m.ts);
     let hits = keyword_ranges(m);
     let body = match editing {
-        Some(e) => fade_through("edit", edit_box(e, m.show_header, t)),
+        Some(e) => fade_through("edit", edit_box(s, e, t)),
         None => fade_through(
             "view",
             col().children(content(
@@ -405,7 +406,9 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     if let (SendState::Failed, Some(id), Some(_)) = (m.send_state, m.local_id, list) {
         text_col = text_col.child(failed_line(id, t));
     }
-    let (top, bottom) = if m.show_header {
+    let (top, bottom) = if editing.is_some() {
+        (EDIT_BAND_PAD, EDIT_BAND_PAD)
+    } else if m.show_header {
         (HEADER_PAD_Y, HEADER_PAD_Y)
     } else {
         (z(3.15), z(3.15))

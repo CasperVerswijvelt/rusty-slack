@@ -538,3 +538,20 @@ fn apply_markdown_keeps_existing_marks() {
         ])]
     );
 }
+
+/// The edit box has the composer's strip: a button there formats the edit field, not the composer.
+#[test]
+fn edit_box_strip_formats_the_edit_field() {
+    let doc = Doc {
+        blocks: vec![para(vec![text("said", Style::default())])],
+    };
+    let mut rt = launch(state_with_own(&doc), true);
+    press(&mut rt, Key::Up, Mods::CMD);
+    settle(&mut rt);
+    rt.click("edit-format-quote");
+    settle(&mut rt);
+    assert_eq!(
+        rt.state.edit_field_doc().map(|d| d.blocks),
+        Some(vec![DocBlock::Quote(vec![text("said", Style::default())])])
+    );
+}
