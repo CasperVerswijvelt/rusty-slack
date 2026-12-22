@@ -1,6 +1,6 @@
-//! Search: the field in the title bar and the hint dropdown under it. The results page is
-//! `search_results.rs`. What the hints are and what Cmd+F prefills is `slack_core`; this
-//! draws them, sends `Command::Search` and keeps the field's text.
+//! Search: the field in the title bar. The menu under it is `search_menu.rs`, the results page
+//! `search_results.rs`. What Cmd+F prefills is `slack_core`; this draws the field, sends
+//! `Command::Search` and keeps the field's text.
 
 use super::{
     Pane, State, icons, motion::Motion, nav_bar, pane_info, search_menu, search_results::Paging,
@@ -18,7 +18,7 @@ use std::time::Duration;
 pub(super) const FIELD_KEY: &str = "search-field";
 /// Key of the channel composer's input.
 const COMPOSER_KEY: &str = "composer-input";
-/// Key of the field's box, which the dropdown hangs under.
+/// Key of the field's box, the pill in the title bar.
 const BOX_KEY: &str = "search-box";
 
 /// What the field keeps, per workspace.
