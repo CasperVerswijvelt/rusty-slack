@@ -247,6 +247,23 @@ Slack's group holds quick reactions, Add reaction, Reply in thread, Forward, Sav
 | Save | primary: fill `base-inv-hgl-2` (#007a5a light, #177e56 dark, the `presence_active` token), text white bold; hover overlay `base-inv-hgl-2-hover` | | Sourced: F `.c-button--primary` |
 | Disabled Save | not in D16 (empty save opens the delete confirm) | | |
 
+### Edit box in the message row (measured, dark, official client)
+
+Measured from one screenshot of the official client in dark mode, editing a message with one text line (kept out of git). Unit: pt at the app's 100% (avatar 36 pt, so 1.486 px per pt in the shot); the Doc column is that value over `ZOOM_SCALE` (1.25), what `z()` takes. x runs from the pane's left edge, y from the top of the pale band.
+
+| Item | pt (100%) | Doc | Notes |
+|---|---|---|---|
+| Band | 132.6 tall | 106 | Fill `row_editing`, full pane width. Box top 8.4 below the band top, box bottom 8.4 above its bottom |
+| Avatar | 36 x 36, left edge 15.8 from the pane's left, top level with the box top | 29 | The name and time line is gone: the box starts at the avatar's top |
+| Avatar to box | 7.7 | 6.2 | Box right edge 16.5 from the pane's right |
+| Box | 481 wide (pane 570 less 16 and 16 margins less avatar and gap), 115.7 tall with the strip shown and one line | 92.6 | Border 0.5, radius about 8, composer fill. No halo, no thick ring |
+| Strip | icon centre 19.5 below the box top | 15.6 | As the composer strip |
+| Text line | centre 57.9 below the box top | 46.3 | One line, as the composer |
+| Bottom row | centre 95.9 below the box top, 19.8 above its bottom | 76.7 | Left: "+" tile (22 x 22, 6.7 from the box's left), Aa, emoji. Right: Cancel and Save |
+| Cancel | 63 x 27 | 50 x 21.6 | Outline, 8 left of Save |
+| Save | 56 x 27, right edge 6.4 from the box's right, bottom 6.7 above its bottom | 44.8 x 21.6 | Primary green |
+| Cancel and Save gap | 8 | 6.4 | |
+
 ### Delete confirm modal
 
 Built by Slack as `ConfirmationModal` (G): Cancel (outline) and the primary action (danger), "Delete" focused on open, so Enter confirms.
