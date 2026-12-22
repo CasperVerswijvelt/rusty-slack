@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Usage: scripts/release-mac <tag> [--dry-run]. macOS only, from a clean checkout exactly at <tag>.
-# Builds the DMG (scripts/package) and adds it and its SHA256SUMS line to the draft release that
-# release.yml made for the tag. Then publishes a vX.Y.Z-beta.N as a prerelease; vX.Y.Z stays a draft.
+# Usage: scripts/release-mac <tag> [--dry-run]. macOS only, from a clean checkout exactly at <tag>,
+# the same tag as on origin, with the workspace version of <tag>.
+# Builds the DMG (scripts/package), adds it to the draft release that release.yml made for the tag and
+# rewrites SHA256SUMS from the release's own files. Then publishes a vX.Y.Z-beta.N as a prerelease;
+# vX.Y.Z stays a draft.
 # --dry-run keeps the checkout checks, then prints the steps: no build, no gh call.
 # Signing env vars: see scripts/package. No `set -x`: secrets stay out of the log.
 set -euo pipefail
@@ -33,8 +35,15 @@ commit=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || die "no local t
 [ "$(git rev-parse HEAD)" = "$commit" ] || die "HEAD is not at $tag (git checkout $tag)"
 changes=$(git status --porcelain)
 [ -z "$changes" ] || die "the checkout is not clean"
+# An annotated tag has a ^{} line naming its commit; a lightweight tag only the plain ref.
+remote=$(git ls-remote origin "refs/tags/$tag^{}") || die "cannot read the tags on origin"
+[ -n "$remote" ] || remote=$(git ls-remote origin "refs/tags/$tag") || die "cannot read the tags on origin"
+[ -n "$remote" ] || die "$tag is not on origin"
+[ "${remote%%[[:space:]]*}" = "$commit" ] || die "$tag on origin is not at HEAD (git fetch --tags --force)"
 
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+version=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' Cargo.toml | head -1)
+tag_version=${tag#v}
+[ "${tag_version%-beta.*}" = "$version" ] || die "$tag does not match the version in Cargo.toml ($version)"
 case "$(uname -m)" in
   arm64 | aarch64) arch=arm64 ;;
   *) arch=x86_64 ;;
@@ -53,39 +62,53 @@ run() {
   fi
 }
 
-# Checked before the build, so a missing draft fails in seconds.
+# The files release.yml uploads.
+built=(
+  "RustySlack-$version-linux-x86_64.tar.gz"
+  "RustySlack-$version-linux-x86_64.AppImage"
+  "RustySlack-$version-windows-x86_64.zip"
+)
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/assets"
+
+# Checked before the build, so a missing or wrong draft fails early.
 view_draft=(gh release view "$tag" --json isDraft --jq .isDraft)
 view_assets=(gh release view "$tag" --json assets --jq '.assets[].name')
+download=(gh release download "$tag" --dir "$tmp/assets")
 if [ "$dry" = 1 ]; then
   run "${view_draft[@]}"
   run "${view_assets[@]}"
+  run "${download[@]}"
 else
   draft=$("${view_draft[@]}") || die "no release for $tag: wait for release.yml to create the draft"
   [ "$draft" = true ] || die "the release for $tag is already published"
   assets=$("${view_assets[@]}")
-  for want in \
-    "RustySlack-$version-linux-x86_64.tar.gz" \
-    "RustySlack-$version-linux-x86_64.AppImage" \
-    "RustySlack-$version-windows-x86_64.zip" \
-    SHA256SUMS; do
+  for want in "${built[@]}"; do
     grep -qxF -- "$want" <<< "$assets" || die "the draft for $tag lacks $want"
   done
+  "${download[@]}"
+  # SHA256SUMS can be missing: --clobber deletes the old file before it uploads the new one.
+  if [ -f "$tmp/assets/SHA256SUMS" ]; then
+    mv "$tmp/assets/SHA256SUMS" "$tmp/old-sums"
+    for file in "${built[@]}"; do
+      want=$(awk -v name="$file" '$2 == name { print $1 }' "$tmp/old-sums")
+      sum=$(shasum -a 256 "$tmp/assets/$file" | cut -d' ' -f1)
+      [ "$sum" = "$want" ] || die "$file does not match SHA256SUMS on the draft"
+    done
+  fi
 fi
 
 run scripts/package
 [ "$dry" = 1 ] || [ -f "$dmg" ] || die "scripts/package did not make $dmg"
 
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-run gh release download "$tag" --pattern SHA256SUMS --dir "$tmp"
 if [ "$dry" = 1 ]; then
-  echo "+ add the line for $name to $tmp/SHA256SUMS"
+  echo "+ write $tmp/SHA256SUMS from the release's files and $name"
 else
-  sum=$(shasum -a 256 "$dmg" | cut -d' ' -f1)
-  # Drops an older line for the DMG, so a rerun does not list it twice.
-  awk -v name="$name" '$2 != name' "$tmp/SHA256SUMS" > "$tmp/sums"
-  echo "$sum  $name" >> "$tmp/sums"
-  mv "$tmp/sums" "$tmp/SHA256SUMS"
+  # Replaces a DMG from an earlier run.
+  cp "$dmg" "$tmp/assets/$name"
+  (cd "$tmp/assets" && shasum -a 256 -- *) > "$tmp/SHA256SUMS"
 fi
 run gh release upload "$tag" "$dmg" --clobber
 run gh release upload "$tag" "$tmp/SHA256SUMS" --clobber
