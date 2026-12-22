@@ -184,7 +184,9 @@ impl Media {
             {
                 let img = load(cache, bytes, px);
                 img.warm();
-                l.prev = Some(std::mem::replace(&mut l.img, img));
+                // Only a decoded picture can stand in: an empty one would hide the initials.
+                let old = std::mem::replace(&mut l.img, img);
+                l.prev = old.size().is_some().then_some(old);
                 l.px = px;
             }
             return l.shown();
@@ -497,6 +499,24 @@ mod tests {
         assert_eq!(ask(&media, &bytes, 66), [96, 96]);
         // Source size, as the viewer asks.
         assert_eq!(ask(&media, &bytes, 0), [128, 128]);
+    }
+
+    /// Asked at a second size before the first decode landed: what is shown is a decoded
+    /// picture or nothing (the initials), never an empty handle.
+    #[test]
+    fn never_shows_an_undecoded_stand_in() {
+        let (media, bytes) = media_with(gif_still(128, 128));
+        let key = MediaKey("k".into());
+        let get = |px| media.image(&key, px, || Some(MediaState::Ready(bytes.clone())), || {});
+        get(44);
+        let shown = get(96);
+        assert!(shown.is_none_or(|i| i.size().is_some()));
+        assert!(
+            media.images.borrow()[&key]
+                .prev
+                .as_ref()
+                .is_none_or(|p| p.size().is_some())
+        );
     }
 
     /// A source smaller than the draw is decoded once at its own size, never upscaled.

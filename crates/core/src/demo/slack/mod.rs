@@ -31,11 +31,15 @@ impl SlackSource for DemoSource {
     }
 
     fn demo_tick_every(&self) -> Duration {
-        // Benchmarks only: a busier workspace than the profile's one event per few seconds.
-        std::env::var("RUSTY_SLACK_DEMO_TICK_MS")
+        // Benchmarks only (`test-support`): a busier workspace than the profile's one event per few seconds.
+        #[cfg(feature = "test-support")]
+        if let Some(ms) = std::env::var("RUSTY_SLACK_DEMO_TICK_MS")
             .ok()
             .and_then(|v| v.parse().ok())
-            .map_or(self.p.tick, Duration::from_millis)
+        {
+            return Duration::from_millis(ms);
+        }
+        self.p.tick
     }
 
     async fn channel_sections(
