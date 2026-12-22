@@ -14,8 +14,8 @@ use super::{
 };
 use crate::ui::empty;
 use rune::{
-    Color, El, GrowthSpec, Mods, ScrollPos, ScrollSpec, Spring, TextStyle, Tx, col, el, icon, row,
-    spacer, text,
+    Color, El, GrowthSpec, Mods, ScrollPos, ScrollSpec, Spring, TextStyle, Transition, Tx, col, el,
+    icon, row, spacer, text,
 };
 use slack_core::{MessageRow, SendState, Status, UpdateNotice, ViewState, reply_label};
 use std::borrow::Cow;
@@ -333,7 +333,13 @@ pub(super) fn view_message(s: &State, m: &MessageRow, t: &Theme) -> El {
 fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // The view row's pane only scopes keys it never uses.
     let pane = list.unwrap_or(Pane::Channel);
+    // Only the row whose saved toggle plays glides its height (a view row sits in no growth
+    // stack); any other row lands whole.
+    let glide = list.is_some() && s.saved_glide.as_deref() == Some(m.ts.as_str());
     let mut c = col().w_full();
+    if list.is_some() {
+        c = c.fold_glide(Motion::row_growth());
+    }
     if let (Some(day), Some(_)) = (&m.day_separator, list) {
         c = c.child(day_separator(day, t).key("day-separator"));
     }
@@ -432,7 +438,9 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         // A view row sits in a press target that draws the hover.
         backdrop
     };
-    let saved_label = m.saved.then(|| saved_label(m, list, t));
+    // The slot keeps its place so the label fades and the row eases its height on one start and
+    // one curve; a view row has no animated commit, so it just shows or not.
+    let saved_slot = saved_slot(m, list, t, glide);
     let pinned_label = m
         .pinned_by
         .as_ref()
@@ -448,22 +456,21 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .child(text_col);
     // The "Saved for later" label is part of the block: the hover fill and the toolbar start at
     // its top, and a pale band sits behind both.
-    let mut line = col()
+    let mut line = eased(col(), glide)
         .role("article")
         .label(m.a11y_label.clone())
         .w_full()
         .hover_group()
         .hover_motion(fade, fade)
+        .children(saved_band(m, list, t))
         .child(backdrop)
         .children(tint)
         .children(pinned_label)
-        .children(saved_label)
-        .child(message_line)
+        .child(saved_slot)
+        .child(eased(message_line, glide))
         .children(list.and_then(|_| message_actions::toolbar(s, m, t, pane)));
     if m.pinned_by.is_some() {
         line = line.fill(t.pinned_row);
-    } else if m.saved {
-        line = line.fill(t.saved_row);
     }
     // Option-click marks the message unread; a link, reaction or button inside takes its own press.
     if let (Some(pane), SendState::Sent) = (list, m.send_state) {
@@ -492,6 +499,46 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         line = line.opacity(PENDING_OPACITY);
     }
     c.child(line.key("line"))
+}
+
+/// The pale band behind a saved row: always there in a list, it fades in and out.
+fn saved_band(m: &MessageRow, list: Option<Pane>, t: &Theme) -> Option<El> {
+    if m.pinned_by.is_some() {
+        return None;
+    }
+    let band = el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(t.saved_row);
+    Some(match list {
+        Some(_) => band
+            .key("saved-band")
+            .opacity(if m.saved { 1.0 } else { 0.0 })
+            .opacity_motion(Motion::fade(Motion::MEDIUM, Duration::ZERO)),
+        None => band.opacity(if m.saved { 1.0 } else { 0.0 }),
+    })
+}
+
+/// A block whose size eases with the row's saved toggle (only that row's; others land whole).
+fn eased(el: El, glide: bool) -> El {
+    if glide {
+        el.frame_motion(Motion::size(Motion::MEDIUM))
+    } else {
+        el
+    }
+}
+
+/// Where the "Saved for later" line goes: it fades in and out and the row's height eases with it.
+fn saved_slot(m: &MessageRow, list: Option<Pane>, t: &Theme, glide: bool) -> El {
+    let slot = eased(col().key("saved-slot").w_full(), glide);
+    if !m.saved {
+        return slot;
+    }
+    let fade = Motion::fade(Motion::MEDIUM, Duration::ZERO);
+    slot.child(
+        saved_label(m, list, t)
+            .transition(Transition::opacity())
+            .transition_opacity_motion(fade, fade),
+    )
 }
 
 /// Slack's small "Saved for later" line above a saved message: a bookmark and the words, level

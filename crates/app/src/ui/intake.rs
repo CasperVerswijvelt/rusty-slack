@@ -29,6 +29,7 @@ impl State {
         }
         if view.selected != self.view.selected {
             self.new_msg = None;
+            self.saved_glide = None;
             // An edit, menu or confirm belongs to the conversation it was opened in.
             self.editing = None;
             self.menu = None;
@@ -337,9 +338,24 @@ impl State {
     pub fn wake_refresh(&mut self, tx: &mut Tx, always_swap: bool) {
         let before = std::mem::discriminant(&self.view.status);
         let modals = self.modal_kinds();
+        let before_view = self.view.clone();
         self.refresh();
         let swapped = std::mem::discriminant(&self.view.status) != before;
-        if ((always_swap || swapped) && status_fades(tx)) || self.modal_kinds() != modals {
+        // A message saved or unsaved (any way: toolbar, menu, Later, another client) eases its
+        // line, band and height; the same rows loading or a channel opening stay instant.
+        let saved = saved_toggled(&before_view, &self.view);
+        if let Some((ts, _)) = &saved {
+            self.saved_glide = Some(ts.clone());
+        }
+        if let Some((_, Some(below))) = &saved {
+            // The rows below stay where they are on screen (a list at its bottom stays there):
+            // the toggled row grows or shrinks upwards.
+            tx.keep_on_screen(below.clone());
+        }
+        if ((always_swap || swapped) && status_fades(tx))
+            || self.modal_kinds() != modals
+            || saved.is_some()
+        {
             tx.animated();
         }
     }
@@ -488,4 +504,21 @@ impl State {
     pub fn view_state(&self) -> &ViewState {
         &self.view
     }
+}
+
+/// A row of the open conversation changed its saved state and no row came or went: `Some` with
+/// its ts and the ts of the row after it, if any.
+fn saved_toggled(before: &ViewState, after: &ViewState) -> Option<(String, Option<String>)> {
+    if before.selected != after.selected || before.messages.len() != after.messages.len() {
+        return None;
+    }
+    let i = before
+        .messages
+        .iter()
+        .zip(&after.messages)
+        .position(|(a, b)| !Arc::ptr_eq(a, b) && a.ts == b.ts && a.saved != b.saved)?;
+    Some((
+        after.messages[i].ts.clone(),
+        after.messages.get(i + 1).map(|m| m.ts.clone()),
+    ))
 }

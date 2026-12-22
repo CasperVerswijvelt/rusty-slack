@@ -69,6 +69,9 @@ pub struct WsUi {
     pub(super) scheduled_edit: Option<views::ScheduledEdit>,
     /// The thread pane: right of the channel, opens with the thread and closes with it.
     pub(super) thread_pane: PaneState,
+    /// The row whose saved toggle is easing its height. Only it glides: rows that arrive or
+    /// load land whole.
+    pub(super) saved_glide: Option<String>,
     /// The width the card (sidebar, message pane and thread pane) laid out at.
     pub(super) card_w: f32,
     /// The thread that just closed, drawn while the pane closes.
@@ -169,6 +172,7 @@ impl WsUi {
                 .auto_collapse(false)
                 .collapsed(),
             card_w: 0.0,
+            saved_glide: None,
             thread_closing: None,
             thread_broadcast: false,
             at_bottom: None,
