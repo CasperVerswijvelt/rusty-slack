@@ -148,7 +148,7 @@ fn build(
                     return true;
                 }
                 let empty = s.composers.get(&key).is_none_or(|e| e.text.is_empty());
-                match (ev.key == Key::Up, ev.mods) {
+                match (ev.key == Key::Up, super::keys::chord_mods(ev.mods)) {
                     (true, Mods::NONE) => empty && s.focus_newest_message(pane, tx),
                     (true, Mods::CMD) => empty && s.edit_last_own(pane, tx),
                     _ => false,

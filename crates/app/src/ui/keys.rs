@@ -4,6 +4,15 @@ use super::{Pane, State, emoji_picker, pane_info, saving};
 use rune::{Key, KeyEvent, Mods, Tx};
 use slack_core::{ActivityFilter, DetailsTab, RailKey, Settings, ViewKind};
 
+/// The modifiers of a key as Cmd chords read them. Off macOS Rune sets `cmd` together with `ctrl`
+/// for every Ctrl chord, so Ctrl is never an extra modifier there: `ctrl` is cleared when `cmd` is set.
+pub(super) fn chord_mods(m: Mods) -> Mods {
+    Mods {
+        ctrl: m.ctrl && !(m.cmd && cfg!(not(target_os = "macos"))),
+        ..m
+    }
+}
+
 impl State {
     /// A key while a message has the focus. Keys that do not apply do nothing.
     fn message_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -83,7 +92,7 @@ impl State {
 
 /// Cmd+. closes the thread pane.
 pub(super) fn hide_right_sidebar(s: &mut State, ev: &KeyEvent) -> bool {
-    let m = ev.mods;
+    let m = chord_mods(ev.mods);
     ev.is_command('.') && !m.shift && !m.alt && !m.ctrl && s.close_thread()
 }
 
@@ -126,6 +135,7 @@ pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.read_state_key(ev, tx) {
         return true;
     }
+    let m = chord_mods(m);
     if !m.cmd || m.alt || m.ctrl {
         return false;
     }
@@ -209,7 +219,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if hide_right_sidebar(s, ev) || global_keys(s, ev, tx) {
         return true;
     }
-    if ev.is_command('d') && m.shift && !m.alt && !m.ctrl {
+    if ev.is_command('d') && m.shift && !m.alt && !chord_mods(m).ctrl {
         s.sidebar.toggle();
         return true;
     }

@@ -15,6 +15,18 @@ fn switcher_opens_with_cmd_k_in_composer() {
     assert_eq!(focused_key(&rt).as_deref(), Some("quick-switcher-input"));
 }
 
+/// Off macOS the host reports Ctrl as `cmd` and `ctrl` together; the chord must still count as Cmd.
+#[test]
+fn switcher_opens_with_the_modifiers_the_host_reports() {
+    let mut rt = demo_runtime();
+    let host = Mods {
+        ctrl: cfg!(not(target_os = "macos")),
+        ..Mods::CMD
+    };
+    press(&mut rt, Key::Command('k'), host);
+    assert!(has_key(&rt, "quick-switcher"));
+}
+
 #[test]
 fn switcher_enter_opens_conversation() {
     let mut rt = demo_runtime();

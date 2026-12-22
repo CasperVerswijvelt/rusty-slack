@@ -102,7 +102,7 @@ impl State {
             // Alt+Left and Alt+Right step history off macOS; on macOS they move the caret.
             return self.nav_key(ev);
         }
-        if !m.cmd || m.alt || m.ctrl || m.shift || self.modal_open() {
+        if !m.cmd || m.alt || super::keys::chord_mods(m).ctrl || m.shift || self.modal_open() {
             return false;
         }
         if ev.is_command('[') || ev.is_command(']') {
