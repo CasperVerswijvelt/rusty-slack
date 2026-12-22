@@ -23,7 +23,23 @@ impl State {
             source: doc,
             edit,
         });
-        tx.scroll_into_view(format!("{}{ts}", pane.prefix()));
+        self.reveal_edit(pane, ts, tx);
+    }
+
+    /// Brings the row being edited fully into view. A list at its bottom stays pinned, so the
+    /// growing box pushes the rows above it up (a reveal would release the pin and leave the
+    /// box's end behind the composer): only a row out of sight is revealed, centred. Any other
+    /// list follows the row as it grows.
+    pub(super) fn reveal_edit(&mut self, pane: Pane, ts: &str, tx: &mut Tx) {
+        let key = format!("{}{ts}", pane.prefix());
+        let pinned = match pane {
+            Pane::Channel => self.at_bottom,
+            Pane::Thread => self.thread_at_bottom,
+        } == Some(true);
+        match pane_info(&self.view, pane) {
+            Some(p) if pinned => tx.scroll_center_unless_visible_in(p.list_key, key),
+            _ => tx.scroll_into_view(key),
+        }
     }
 
     /// Up in an empty composer: edits your newest editable message there. False when there is
@@ -34,6 +50,11 @@ impl State {
             self.start_edit(pane, &ts, tx);
             self.editing.as_ref().is_some_and(|e| e.ts == ts)
         })
+    }
+
+    /// Closes the edit box; its row keeps easing its height until the next channel.
+    fn close_edit(&mut self) {
+        self.edit_glide = self.editing.take().map(|e| e.ts);
     }
 
     /// Enter or Save in the edit field. Blank text asks to delete the message (D16); text that
@@ -58,12 +79,13 @@ impl State {
                 doc,
             });
         }
-        self.editing = None;
+        self.close_edit();
         self.focus_composer(pane);
     }
 
     pub(super) fn cancel_edit(&mut self) {
-        let pane = self.editing.take().map_or(Pane::Channel, |e| e.pane);
+        let pane = self.editing.as_ref().map_or(Pane::Channel, |e| e.pane);
+        self.close_edit();
         self.focus_composer(pane);
     }
 

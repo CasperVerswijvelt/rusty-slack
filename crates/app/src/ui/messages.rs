@@ -350,21 +350,31 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .editing
         .as_ref()
         .filter(|e| list.is_some() && e.pane == pane && e.ts == m.ts);
+    // The edit box opening or closing eases the row's height. Typing in it does not (the field
+    // asks for an instant commit), nor does any other row.
+    if editing.is_some() || (list.is_some() && s.edit_glide.as_deref() == Some(m.ts.as_str())) {
+        c = c.fold_glide(Motion::row_growth());
+    }
     let mut text_col = col().w(0.0).grow(1.0).shrink().min_w(0.0);
     // Editing replaces the name line: the box starts at the avatar's top.
-    if m.show_header && editing.is_none() {
-        text_col = text_col.child(
-            row()
-                .mt(-NAME_LIFT)
-                .gap(TIMESTAMP_GAP)
-                .center_y()
-                .child(profile::author_name(s, m, pane, t))
-                .child(
-                    text(m.time_label.clone())
-                        .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
-                        .color(t.text_tertiary),
-                ),
-        );
+    if m.show_header {
+        let name = row()
+            .mt(-NAME_LIFT)
+            .gap(TIMESTAMP_GAP)
+            .center_y()
+            .child(profile::author_name(s, m, pane, t))
+            .child(
+                text(m.time_label.clone())
+                    .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
+                    .color(t.text_tertiary),
+            );
+        text_col = text_col.child(if list.is_some() && m.edit_doc.is_some() {
+            // Yours: the line fades out as the box opens and back in as it closes.
+            fade_through_slot(editing.is_none().then(|| ("name".to_string(), name)))
+                .key("name-slot")
+        } else {
+            name.key("name")
+        });
     }
     // A reply also sent to the channel says where it came from (D22).
     if m.broadcast && list == Some(Pane::Channel) {
@@ -393,7 +403,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
             )),
         ),
     };
-    text_col = text_col.child(body.w_full());
+    text_col = text_col.child(body.w_full().key("body"));
     if list.is_some() {
         text_col = text_col.children(super::attachments::rich(s, m, t, pane));
         text_col = text_col.children(files::files(s, m, t, pane));

@@ -31,6 +31,7 @@ impl State {
             self.new_msg = None;
             // An edit, menu or confirm belongs to the conversation it was opened in.
             self.editing = None;
+            self.edit_glide = None;
             self.menu = None;
             self.picker = None;
             self.ac.clear();

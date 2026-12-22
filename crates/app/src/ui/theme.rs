@@ -282,10 +282,14 @@ pub const EDIT_BAND_PAD: f32 = z(6.7);
 /// The bottom row's inset: "+" and Aa 5.4 from the left, Save 5.1 from the right.
 pub const EDIT_BOTTOM_PAD_L: f32 = z(5.4);
 pub const EDIT_BOTTOM_PAD_R: f32 = z(5.1);
-/// Cancel and Save: 21.6 tall, at least 44.8 wide, padding 9.6, label 10.4, radius 3.2, gap 6.4.
+/// The field's line (22.5 at 100%) and the gap under it (5.6), as measured.
+pub const EDIT_LINE_H: f32 = z(18.0);
+pub const EDIT_INPUT_PAD_B: f32 = z(5.6);
+/// Cancel and Save: 21.6 tall, at least 44.8 wide, label 10.4, radius 3.2, gap 6.4. Padding 7.7
+/// (Slack's 9.6) because the system font's "Cancel" is wider: the button comes out 63 wide.
 pub const EDIT_BUTTON_H: f32 = z(21.6);
 pub const EDIT_BUTTON_MIN_W: f32 = z(44.8);
-pub const EDIT_BUTTON_PAD_X: f32 = z(9.6);
+pub const EDIT_BUTTON_PAD_X: f32 = z(7.7);
 pub const EDIT_BUTTON_FONT: f32 = z(10.4);
 pub const EDIT_BUTTON_RADIUS: f32 = z(3.2);
 pub const EDIT_BUTTON_GAP: f32 = z(6.4);

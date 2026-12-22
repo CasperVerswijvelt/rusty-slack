@@ -115,6 +115,18 @@ impl Motion {
         SpringPair::new(spring, spring)
     }
 
+    /// How a message row's height eases when it changes in an animated commit (an edit box
+    /// opening or closing): a spring with no bounce that settles over `MEDIUM`. Instant under
+    /// Reduce Motion. A commit no input caused, such as opening a channel or loading history,
+    /// lands at once whatever this is.
+    pub fn row_growth() -> Spring {
+        if Self::reduced() {
+            Spring::NONE
+        } else {
+            Spring::new(Self::MEDIUM.as_secs_f32(), 0.0)
+        }
+    }
+
     /// A side pane opening or closing: a spring with no bounce that settles over `MEDIUM`.
     /// A live drag is not a dock change, so it stays instant.
     pub fn pane() -> PaneMotion {

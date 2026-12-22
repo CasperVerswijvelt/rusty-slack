@@ -61,7 +61,7 @@ pub(super) fn edit_frame(s: &State, edit: &TextEdit, spec: EditSpec, t: &Theme) 
         save,
         can_save,
     } = spec;
-    let field = text_input(edit, TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
+    let field = text_input(edit, TextStyle::new(BODY_FONT, 400.0).lh(EDIT_LINE_H))
         .key(format!("{prefix}-input"))
         .color(t.text_body)
         .no_focus_ring()
@@ -69,10 +69,18 @@ pub(super) fn edit_frame(s: &State, edit: &TextEdit, spec: EditSpec, t: &Theme) 
     let (paste, typed, keys) = (f.clone(), f.clone(), f.clone());
     let field = super::format_strip::rich_look(field, t)
         .on_edit_opt(edit_access_opt(access))
-        .on_input_paste(move |s: &mut State, c: &ClipboardContent, _: &mut Tx| {
+        .on_input_paste(move |s: &mut State, c: &ClipboardContent, tx: &mut Tx| {
+            tx.instant();
             s.paste_rich(&paste, c)
         })
-        .on_input_change(move |s: &mut State, _: &mut Tx| s.typed_markdown(&typed))
+        .on_input_change(move |s: &mut State, tx: &mut Tx| {
+            // The box follows what is typed at once; only opening and closing ease.
+            tx.instant();
+            s.typed_markdown(&typed);
+            if let Some(ts) = s.editing.as_ref().map(|e| e.ts.clone()) {
+                s.reveal_edit(pane, &ts, tx);
+            }
+        })
         .on_key_preview(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             let esc = ev.key == Key::Escape && ev.mods == Mods::NONE;
             if esc {
@@ -84,7 +92,8 @@ pub(super) fn edit_frame(s: &State, edit: &TextEdit, spec: EditSpec, t: &Theme) 
     let input = col()
         .w_full()
         .px(COMPOSER_INSET)
-        .py(COMPOSER_INPUT_PAD_Y)
+        .pt(COMPOSER_INPUT_PAD_Y)
+        .pb(EDIT_INPUT_PAD_B)
         .child(auto_grow(field, 1, COMPOSER_MAX_LINES));
     // A button of the left group is a full-height cell: one that does not fit wraps onto a line
     // below the row, which clips it.

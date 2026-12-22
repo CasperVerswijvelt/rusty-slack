@@ -30,6 +30,8 @@ pub struct WsUi {
     pub(super) composers: HashMap<String, TextEdit>,
     /// The message being edited in place (D16).
     pub(super) editing: Option<Editing>,
+    /// The row whose edit box just closed: it eases its height back (the open one always does).
+    pub(super) edit_glide: Option<String>,
     /// The message with keyboard focus: `(pane, composer id of the pane's conversation, ts)`.
     /// See [`State::focused_message`].
     pub(super) msg_focus: Option<(Pane, String, String)>,
@@ -75,6 +77,8 @@ pub struct WsUi {
     pub(super) thread_broadcast: bool,
     /// Whether the message list shows its bottom, as the list last reported it.
     pub(super) at_bottom: Option<bool>,
+    /// The same for the thread's reply list.
+    pub(super) thread_at_bottom: Option<bool>,
     /// What the open conversation was last told: `Some(ts)` for viewing the latest, `None` for
     /// away from it. Each is sent on a change only.
     pub(super) reported: Option<(String, Option<String>)>,
@@ -167,8 +171,10 @@ impl WsUi {
                 .auto_collapse(false)
                 .collapsed(),
             thread_closing: None,
+            edit_glide: None,
             thread_broadcast: false,
             at_bottom: None,
+            thread_at_bottom: None,
             reported: None,
             near_top: false,
             older_asked: None,
