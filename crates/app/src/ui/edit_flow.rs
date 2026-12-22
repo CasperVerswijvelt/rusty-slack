@@ -1,8 +1,8 @@
 //! The edit, delete and modal flow.
 
 use super::richtext_edit::{doc_from_edit, edit_from_doc};
-use super::{Editing, Pane, State, modal, pane_info};
-use rune::Tx;
+use super::{Editing, Pane, State, emoji_picker::Target, modal, pane_info};
+use rune::{TextEdit, Tx};
 use slack_core::Command;
 
 impl State {
@@ -110,6 +110,36 @@ impl State {
     pub(super) fn restore_focus_unless(&mut self, pane: Pane, modal: bool) {
         if !modal && !self.view_shown() {
             self.focus_composer(pane);
+        }
+    }
+
+    /// The composer `id` of `pane` is in use: its text field has the focus, the focus is on
+    /// another control inside its box, or a popup it opened (emoji picker, attach or schedule
+    /// menu) is open. The one rule for every control that dims while the composer is not in use.
+    pub(super) fn composer_active(&self, pane: Pane, id: &str, edit: &TextEdit) -> bool {
+        let prefix = format!("{}composer-", pane.prefix());
+        edit.focused
+            || self
+                .composer_within
+                .as_ref()
+                .is_some_and(|(p, i)| *p == pane && i == id)
+            || self
+                .picker
+                .as_ref()
+                .is_some_and(|p| p.target == Target::Composer(pane))
+            || self
+                .menu
+                .as_ref()
+                .and_then(|m| m.anchor_key())
+                .is_some_and(|k| k.starts_with(&prefix))
+    }
+
+    /// The focus entered or left the box of composer `id` of `pane`.
+    pub(super) fn composer_within_changed(&mut self, pane: Pane, id: &str, within: bool) {
+        if within {
+            self.composer_within = Some((pane, id.to_string()));
+        } else if self.composer_within == Some((pane, id.to_string())) {
+            self.composer_within = None;
         }
     }
 

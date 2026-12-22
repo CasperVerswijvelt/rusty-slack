@@ -129,7 +129,14 @@ static STRIP: [&[Slot]; 3] = [
 
 /// The strip of the composer `id` of `pane`, drawn from `edit`'s active marks and block. `new`
 /// is the New message composer.
-pub(super) fn strip(t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit) -> El {
+pub(super) fn strip(
+    t: &Theme,
+    pane: Pane,
+    id: &str,
+    new: bool,
+    edit: &TextEdit,
+    active: bool,
+) -> El {
     let pre = pane.prefix();
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     // The icons wrap onto lines below the strip when the box is narrow, and the strip clips
@@ -143,12 +150,8 @@ pub(super) fn strip(t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit)
         .flex_wrap()
         .items_start()
         .clip_soft(0.0)
-        // Muted until the composer has the focus, then back to full over `SHORT`.
-        .opacity(if edit.focused {
-            1.0
-        } else {
-            COMPOSER_STRIP_MUTED
-        })
+        // Muted until the composer is in use, then back to full over `SHORT`.
+        .opacity(if active { 1.0 } else { COMPOSER_STRIP_MUTED })
         .opacity_motion(fade);
     for (i, group) in STRIP.iter().enumerate() {
         r = r.children(
