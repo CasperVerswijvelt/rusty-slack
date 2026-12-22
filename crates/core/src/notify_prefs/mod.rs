@@ -250,8 +250,10 @@ pub struct NotifyPane {
 fn temp_mute_phrase(now: i64, until: i64) -> String {
     let minutes = (until - now + 30) / 60;
     match minutes {
+        1 => "for 1 minute".into(),
         60 => "for 1 hour".into(),
-        2..=120 => format!("for {minutes} minutes"),
+        120 => "for 2 hours".into(),
+        2..=119 => format!("for {minutes} minutes"),
         _ => "until tomorrow".into(),
     }
 }
@@ -305,7 +307,8 @@ impl Model {
         }
     }
 
-    /// The toast after muting `channel` until `until`: "#random muted for 1 hour.".
+    /// The toast after muting `channel` until `until`: "Muted for 1 hour: #random". The outcome comes first, so a long
+    /// name is what a narrow toast cuts.
     pub(crate) fn temp_mute_toast(&self, channel: &str, now: i64, until: i64) -> String {
         let names = crate::model::Names::new(&self.users, &self.convs, &self.emoji, None);
         let name = self
@@ -313,7 +316,7 @@ impl Model {
             .iter()
             .find(|c| c.id == channel)
             .map_or_else(|| channel.to_string(), |c| crate::notify::title(c, &names));
-        format!("{name} muted {}.", temp_mute_phrase(now, until))
+        format!("Muted {}: {name}", temp_mute_phrase(now, until))
     }
 
     pub(crate) fn notify_pane(&self) -> NotifyPane {
@@ -385,5 +388,15 @@ mod tests {
             until_label(now + 30 * 86_400, now, tz),
             "Muted until Jun 16 at 10:00"
         );
+    }
+
+    #[test]
+    fn temp_mute_phrase_reads_naturally() {
+        let p = |secs| temp_mute_phrase(0, secs);
+        assert_eq!(p(60), "for 1 minute");
+        assert_eq!(p(45 * 60), "for 45 minutes");
+        assert_eq!(p(3600), "for 1 hour");
+        assert_eq!(p(7200), "for 2 hours");
+        assert_eq!(p(20 * 3600), "until tomorrow");
     }
 }

@@ -52,11 +52,15 @@ pub(super) fn slot(s: &State, t: &Theme, composer: Option<&str>) -> El {
         }
         fade_in_out(pill)
     });
-    let slot = row().key("toast").w_full().center().children(pill);
+    let slot = row().key("toast").center().children(pill);
     match composer {
+        // As wide as its pill, centred on the composer; the pill may take most of the pane, so a
+        // margin stays on each side and the placement's window clamp never shifts it.
         Some(key) => FloatingPlacement::new(Placement::Top)
             .gap(TOAST_GAP_ABOVE)
-            .apply(slot, key),
-        None => slot.pin(Some(0.0), None, Some(0.0), Some(TOAST_BOTTOM)),
+            .apply(slot.max_w_frac(TOAST_MAX_FRAC), key),
+        None => slot
+            .w_full()
+            .pin(Some(0.0), None, Some(0.0), Some(TOAST_BOTTOM)),
     }
 }

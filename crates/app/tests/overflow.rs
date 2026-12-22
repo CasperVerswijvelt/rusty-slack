@@ -135,9 +135,17 @@ fn confirm_dialog_title_stays_inside_the_dialog() {
     );
 }
 
-#[test]
-fn profile_card_keeps_long_text_inside() {
-    let mut rt = small();
+/// `n` characters of one long word.
+fn word(n: usize) -> String {
+    "Wonderfullylongname".repeat(n / 19 + 1)[..n].to_string()
+}
+
+/// Opens Barbara's card (or, `own`, the signed-in user's) with a name, title and status of the
+/// given lengths, in a window of `size`.
+fn profile_with(size: (f32, f32), own: bool, lens: (usize, usize, usize)) -> Runtime<State> {
+    let mut rt = Runtime::new(demo_state(), ui::view, size, Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
     open_channel(&mut rt, ANNOUNCEMENTS);
     let ts = rt
         .state
@@ -153,21 +161,51 @@ fn profile_card_keeps_long_text_inside() {
     wait(&mut rt, "the profile", |s| s.view_state().profile.is_some());
     rt.state.edit_view(|v| {
         let p = v.profile.as_mut().expect("profile");
-        p.name = long();
-        p.title = Some(long());
-        if let Some(st) = p.status.as_mut() {
-            st.1 = long();
-            st.2 = long();
-        }
+        p.is_self = own;
+        p.name = word(lens.0);
+        p.title = Some(word(lens.1));
+        let e = p.status.as_ref().map(|s| s.0.clone());
+        p.status = e.map(|e| (e, word(lens.2), word(lens.2)));
     });
     rt.invalidate();
     settle(&mut rt);
-    assert_contained(
-        &rt,
-        "profile-popover",
-        &["Wonderfully"],
-        &["profile-message"],
-    );
+    rt
+}
+
+/// The card's action button lies wholly inside the window, whoever the card is of.
+#[test]
+fn profile_button_stays_inside_the_window() {
+    for size in [MIN_WINDOW, (1100.0, 800.0)] {
+        for (own, key) in [(false, "profile-message"), (true, "profile-set-status")] {
+            for lens in [(38, 43, 51), (88, 160, 160)] {
+                let rt = profile_with(size, own, lens);
+                let b = info(&rt, key).unwrap_or_else(|| panic!("no {key}")).rect;
+                let card = info(&rt, "profile-popover").expect("card").rect;
+                assert!(
+                    b[0] >= 0.0
+                        && b[1] >= 0.0
+                        && b[0] + b[2] <= size.0
+                        && b[1] + b[3] <= size.1,
+                    "{key} {b:?} outside {size:?} ({lens:?}), card {card:?}"
+                );
+                assert!(card[1] >= 0.0 && card[1] + card[3] <= size.1, "card {card:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn profile_name_is_one_line() {
+    let rt = profile_with(MIN_WINDOW, false, (88, 43, 51));
+    let n = info(&rt, "profile-name").expect("name").rect[3];
+    let line = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("profile-name"))
+        .and_then(|e| e.text_style)
+        .expect("style")
+        .line_height;
+    assert!(n < 1.5 * line, "name is {n} tall, one line is {line}");
 }
 
 #[test]
@@ -211,6 +249,48 @@ fn toast_with_a_long_name_keeps_its_action_inside_the_pane() {
         "pill {pill:?}"
     );
     assert_contained(&rt, "toast-1", &["Wonderfully"], &["toast-undo"]);
+    // Inside the composer's span, so clear of the sidebar.
+    let pane = info(&rt, "composer").expect("composer").rect;
+    assert!(
+        pill[0] >= pane[0] && pill[0] + pill[2] <= pane[0] + pane[2],
+        "pill {pill:?} outside the composer {pane:?}"
+    );
+}
+
+#[test]
+fn short_toast_is_centred_on_the_composer() {
+    let mut rt = small();
+    open_channel(&mut rt, RANDOM);
+    rt.state.edit_view(|v| {
+        v.toast = Some(Toast {
+            text: "Saved for later".into(),
+            undo: None,
+            label: String::new(),
+            seq: 1,
+        })
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    let pill = info(&rt, "toast-1").expect("toast").rect;
+    let c = info(&rt, "composer").expect("composer").rect;
+    let (a, b) = (pill[0] + pill[2] / 2.0, c[0] + c[2] / 2.0);
+    assert!((a - b).abs() <= 0.5, "pill centre {a}, composer centre {b}");
+}
+
+#[test]
+fn details_topic_wraps_one_long_word() {
+    let mut rt = small();
+    open_channel(&mut rt, RANDOM);
+    press(&mut rt, Key::Command('i'), SHIFT_CMD);
+    wait(&mut rt, "the details", |s| {
+        s.view_state().details.as_ref().is_some_and(|d| d.loaded)
+    });
+    rt.state
+        .edit_view(|v| v.details.as_mut().expect("details").topic = long());
+    rt.invalidate();
+    settle(&mut rt);
+    assert_contained(&rt, "details-field-topic", &["Wonderfully"], &[]);
+    assert_wrapped(&rt, "Wonderfully");
 }
 
 #[test]
@@ -248,5 +328,30 @@ fn composer_wraps_one_long_word() {
     support::type_text(&mut rt, &"x".repeat(200));
     settle(&mut rt);
     let grown = info(&rt, "composer").expect("composer").rect[3];
+    assert!(grown > rest + 10.0, "one line of {grown}, was {rest}");
+}
+
+#[test]
+fn inline_edit_wraps_one_long_word() {
+    let mut state = demo_state();
+    state.edit_view(|v| {
+        let n = v.messages.len();
+        let own = std::sync::Arc::make_mut(&mut v.messages[n - 1]);
+        own.is_own = true;
+        own.edit_text = Some("short".into());
+        own.edit_doc = Some(slack_core::Doc::from_mrkdwn("short"));
+        v.last_own_ts = Some(own.ts.clone());
+    });
+    let mut rt = Runtime::new(state, ui::view, MIN_WINDOW, Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
+    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    press(&mut rt, Key::Up, Mods::CMD);
+    settle(&mut rt);
+    assert!(has_key(&rt, "edit-input"), "no inline edit");
+    let rest = info(&rt, "edit-input").expect("edit").rect[3];
+    support::type_text(&mut rt, &"x".repeat(300));
+    settle(&mut rt);
+    let grown = info(&rt, "edit-input").expect("edit").rect[3];
     assert!(grown > rest + 10.0, "one line of {grown}, was {rest}");
 }

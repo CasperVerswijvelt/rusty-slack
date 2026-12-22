@@ -164,7 +164,7 @@ pub(super) fn field(
                 .key(format!("details-value-{name}"))
                 .font(TextStyle::new(TEXT_FONT, 400.0).lh(TEXT_LINE))
                 .color(color)
-                .wrap()
+                .wrap_anywhere()
         }))
 }
 

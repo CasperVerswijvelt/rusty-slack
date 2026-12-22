@@ -335,6 +335,8 @@ pub const TOAST_FONT: f32 = z(12.0);
 pub const TOAST_GAP: f32 = z(14.0);
 /// Gap between the pill's bottom and the composer's top.
 pub const TOAST_GAP_ABOVE: f32 = 12.0;
+/// The most of the pane's width a toast takes, leaving a margin on each side.
+pub const TOAST_MAX_FRAC: f32 = 0.9;
 /// Distance from the pane's bottom edge when there is no composer.
 pub const TOAST_BOTTOM: f32 = z(104.0);
 

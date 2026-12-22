@@ -5,6 +5,7 @@
 use super::{
     Pane, State,
     avatar::{self, Dot},
+    bounds,
     clickable::clickable,
     emoji_picker, icons, modal,
     switcher::appear_now,
@@ -17,6 +18,8 @@ use slack_core::{Command, EmojiRef, MessageRow, Presence, ProfileView, initial};
 /// Pixels at 100% (slack-ui.md "Profile popover", "Status emoji size next to names").
 const WIDTH: f32 = 300.0;
 const PAD: f32 = 12.0;
+/// Room kept between the card and the window's edges, top and bottom together.
+const WINDOW_GAP: f32 = 16.0;
 const RADIUS: f32 = 8.0;
 const NAME_FONT: f32 = 18.0;
 const TEXT_FONT: f32 = 15.0;
@@ -128,7 +131,7 @@ pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, t: &Theme) -> E
 }
 
 /// The popover beside the element that opened it, while a profile is open.
-pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
+pub(super) fn popover(s: &State, t: &Theme, window_h: f32) -> Option<El> {
     let p = s.view.profile.as_ref()?;
     s.profile_anchor.as_ref()?;
     let opener = s.profile_anchor_rect?;
@@ -149,7 +152,8 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
                 .key("profile-name")
                 .font(TextStyle::new(NAME_FONT, 900.0))
                 .color(t.text_strong)
-                .wrap_anywhere()
+                // One line: the name gives way to the card's width, never its height.
+                .truncate()
                 .w_full(),
         )
         .children(p.title.as_ref().map(|title| {
@@ -231,8 +235,11 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         .fill(t.popup_bg)
         .border(TOOLBAR_RING, t.popup_ring)
         .shadow(8.0, 24.0, t.modal_shadow)
-        .child(tile)
-        .child(body)
+        // Never taller than the window: the photo and text scroll, the button stays.
+        .max_h(window_h - WINDOW_GAP)
+        .child(bounds::scrolling(
+            col().w_full().gap(PAD).child(tile).child(body),
+        ))
         .child(button(p, t))
         // Esc and a press outside close it.
         .modal(true, |s: &mut State| s.command(Command::CloseProfile));

@@ -589,7 +589,7 @@ The bell opens a menu, not a modal. A modal exists only behind its More options.
 |---|---|---|
 | Menu | 300 wide, right aligned under the bell. "Notify you about…", then three radio rows with descriptions: "All new posts", "Just mentions" (description "@you" when @channel is off), "Mute and hide" ("Mute channel" on older builds; toggles muted). The checked row carries a "Customized" tag when its advanced settings differ | Measured: CL `notify_menu.go`, CHANNELS-AUDIT |
 | More options | "Temporarily mute…" with "Until tomorrow" (ends at the day's notification end, 09:00 when unset) and "1 hour"; "Edit default preferences" (opens Preferences > Notifications); "Advanced settings" | Measured: CL `notify_menu.go` |
-| Toast | "#x muted for 1 hour." or "#x muted until tomorrow." with Undo | Measured: CL |
+| Toast | "#x muted for 1 hour." or "#x muted until tomorrow." with Undo (ours puts the outcome first: "Muted for 1 hour: #x") | Measured: CL |
 | Advanced settings modal | 600 wide, no footer, title "Advanced settings", subtitle "Notifications set to all new posts" / "just mentions" / "nothing" / "Notifications are muted"; switches "Desktop notifications" ("You’ll see a banner when new messages come in."), "Mobile notifications", "Badge every new message in your sidebar", "Follow every thread", "Get broadcast messages"; every switch writes at once. The mobile override radios are skipped | Measured: CL `channel_notify_modal.go` |
 
 ### Do Not Disturb
