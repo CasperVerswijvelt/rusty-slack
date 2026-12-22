@@ -164,9 +164,22 @@ impl History {
             self.entries.truncate(self.index);
             self.index = self.index.saturating_sub(1);
         }
-        if let Some((target, side)) = shown {
+        if let Some((target, side)) = shown
+            && !self.shows(&target, side)
+        {
             self.push_in(target, side);
         }
+    }
+
+    /// Whether the current entry already is the place `target` beside `side`. A side list
+    /// entry shows the open conversation beside the list, so it is that conversation there.
+    pub fn shows(&self, target: &NavTarget, side: Option<ViewKind>) -> bool {
+        let Some((t, s)) = self.entries.get(self.index) else {
+            return false;
+        };
+        let list = matches!(t, NavTarget::View(k) if k.is_side_list() && *s == Some(*k));
+        (t == target && *s == side)
+            || (list && matches!(target, NavTarget::Conversation(_)) && *s == side)
     }
 
     /// The index [`History::step`] moves to: the nearest entry in the direction that `exists`.
