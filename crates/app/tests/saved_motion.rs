@@ -6,7 +6,9 @@ mod support;
 use rune::{Runtime, Tx};
 use rusty_slack::ui::{State, theme::SAVED_LABEL_H};
 use std::time::{Duration, Instant};
-use support::{demo_runtime, hover, info, settle, wait};
+use support::{demo_runtime, hover, info, settle, step, wait};
+
+const LIST: &str = "message-list";
 
 fn rect(rt: &Runtime<State>, k: &str) -> [f32; 4] {
     info(rt, k).unwrap_or_else(|| panic!("{k} not shown")).rect
@@ -32,11 +34,37 @@ fn wake_until_saved(rt: &mut Runtime<State>, ts: &str, want: bool) {
 
 /// A row in the middle of #general, not saved, with a row below it, and its place.
 fn open_general() -> (Runtime<State>, String, String) {
+    let (rt, ts, _, below) = open_general_at(false);
+    (rt, ts, below)
+}
+
+/// As `open_general`, with the row above too, the list at its bottom or scrolled up a page.
+fn open_general_at(scrolled: bool) -> (Runtime<State>, String, String, String) {
     let mut rt = demo_runtime();
     rt.click("CDEMOGEN");
     wait(&mut rt, "the channel", |s| {
         s.view_state().selected.as_deref() == Some("CDEMOGEN")
     });
+    // Core keeps answering a little after a channel opens: wait until the rows stop changing, then
+    // let the list stop moving (rows measure as they mount) before a row is picked.
+    let mut quiet = 0;
+    let mut last = (0, String::new());
+    while quiet < 8 {
+        std::thread::sleep(Duration::from_millis(25));
+        rt.update(|s, tx: &mut Tx| s.wake_refresh(tx, false));
+        let m = &rt.state.view_state().messages;
+        let now = (m.len(), m.first().map(|r| r.ts.clone()).unwrap_or_default());
+        quiet = if now == last { quiet + 1 } else { 0 };
+        last = now;
+    }
+    rt.settle_all();
+    settle(&mut rt);
+    if scrolled {
+        let to = rt.scroll_max_f64(LIST).unwrap().1 - 600.0;
+        rt.update(|_, tx| tx.scroll_to_instant(LIST, 0.0, to as f32));
+        rt.settle_all();
+        settle(&mut rt);
+    }
     let all: Vec<String> = rt
         .state
         .view_state()
@@ -51,19 +79,27 @@ fn open_general() -> (Runtime<State>, String, String) {
         })
     };
     // A visible, unsaved row with a visible row right after it.
-    let rows: Vec<String> = (0..all.len() - 1)
-        .filter(|&i| !saved(&rt, &all[i]) && seen(&all[i]) && seen(&all[i + 1]))
+    let rows: Vec<String> = (1..all.len() - 1)
+        .filter(|&i| {
+            !saved(&rt, &all[i]) && seen(&all[i - 1]) && seen(&all[i]) && seen(&all[i + 1])
+        })
         .map(|i| all[i].clone())
         .collect();
     let i = rows.len() / 2;
-    let below = all[all.iter().position(|t| *t == rows[i]).unwrap() + 1].clone();
-    (rt, rows[i].clone(), below)
+    let at = all.iter().position(|t| *t == rows[i]).unwrap();
+    (rt, rows[i].clone(), all[at - 1].clone(), all[at + 1].clone())
 }
 
 /// Presses the toolbar's save button of `ts` and lets core answer in wake-up commits.
 fn toggle(rt: &mut Runtime<State>, ts: &str, want: bool) {
     hover(rt, ts);
-    rt.click(&format!("save-{ts}"));
+    // No `rt.click`: it settles first, and a list scrolled away from its end then glides home.
+    let r = rect(rt, &format!("save-{ts}"));
+    let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
     wake_until_saved(rt, ts, want);
 }
 
@@ -99,9 +135,7 @@ fn saving_eases_the_row_height_and_keeps_the_list_pinned() {
     plays(&mut rt, &ts, &below, h0, h0 + SAVED_LABEL_H, true);
     assert!(info(&rt, &format!("saved-label-{ts}")).is_some());
     toggle(&mut rt, &ts, false);
-    // Known gap: a shrink at a list's bottom moves the rows above at once (Rune takes the new
-    // scroll extent whole), so only the height and the end state are pinned here.
-    plays(&mut rt, &ts, &below, h0 + SAVED_LABEL_H, h0, false);
+    plays(&mut rt, &ts, &below, h0 + SAVED_LABEL_H, h0, true);
 }
 
 #[test]
@@ -182,5 +216,53 @@ fn arriving_and_older_rows_land_at_once() {
         for h in common {
             assert!(last.contains(h), "{name}: {h:?} lands at once");
         }
+    }
+}
+
+/// Toggles a row in the middle of the list and returns each 1/60 s frame's top of the row above,
+/// of the row below and the row's height, from the commit to well after it settles.
+fn trace(scrolled: bool, save: bool) -> Vec<[f32; 3]> {
+    let (mut rt, ts, above, below) = open_general_at(scrolled);
+    if !save {
+        toggle(&mut rt, &ts, true);
+        rt.settle_all();
+    }
+    toggle(&mut rt, &ts, save);
+    let at = |rt: &Runtime<State>| [rect(rt, &above)[1], rect(rt, &below)[1], rect(rt, &ts)[3]];
+    let mut frames = vec![at(&rt)];
+    for _ in 0..30 {
+        step(&mut rt, 1.0 / 60.0);
+        frames.push(at(&rt));
+    }
+    frames
+}
+
+/// Saving or unsaving moves no row in one jump, in a list at its bottom and in one scrolled up:
+/// the row below keeps its place and the row above eases by the line's height. A row sitting beside
+/// the list's growth stack inside the viewport made Rune take a shrink's new extent whole at a
+/// pinned end, so the rows above jumped down.
+#[test]
+fn toggling_moves_no_row_in_one_frame() {
+    for (scrolled, save) in [(false, true), (false, false), (true, true), (true, false)] {
+        let what = format!("scrolled {scrolled}, save {save}");
+        let f = trace(scrolled, save);
+        let (first, last) = (f[0], f[f.len() - 1]);
+        let moved = if save { -SAVED_LABEL_H } else { SAVED_LABEL_H };
+        assert!(
+            (last[0] - first[0] - moved).abs() < 0.5,
+            "{what}: the row above ends {moved} away: {first:?} to {last:?}"
+        );
+        assert!(
+            f.iter().all(|r| (r[1] - first[1]).abs() < 0.5),
+            "{what}: the row below stays: {f:?}"
+        );
+        let step = |i: usize| f.windows(2).map(move |w| (w[1][i] - w[0][i]).abs());
+        let biggest = step(0).fold(0.0, f32::max);
+        assert!(
+            biggest < SAVED_LABEL_H * 0.35,
+            "{what}: the row above jumps {biggest} px in a frame: {f:?}"
+        );
+        let mid = f.iter().filter(|r| (r[0] - first[0]).abs() > 1.0 && (r[0] - last[0]).abs() > 1.0);
+        assert!(mid.count() >= 4, "{what}: the row above eases over frames: {f:?}");
     }
 }

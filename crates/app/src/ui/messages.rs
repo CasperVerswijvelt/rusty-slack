@@ -267,23 +267,33 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
             s.list_at_end(pos.max[1] > 0.0 && pos.offset[1] >= pos.max[1] - LOAD_NEWER_DISTANCE);
             tx.live_only();
         })
+        // One column holds everything, so the growth stack has no sibling in the viewport: with
+        // one, Rune's pinned-end motion takes a shrinking row's new extent whole and the rows
+        // above jump (`saved_motion.rs`).
         .child(
             col()
-                .key("rows")
                 .w_full()
-                .pb(COMPOSER_LIST_PAD)
-                .growth(growth)
-                .selection_group(true)
-                .virtual_rows(
-                    v.messages.len(),
-                    MESSAGE_HEADER_H,
-                    |s: &State, i| Cow::Borrowed(s.view_state().messages[i].ts.as_str()),
-                    move |s: &State, i| message(s, &s.view_state().messages[i], &t, Pane::Channel),
-                ),
-        )
-        .child(super::ephemeral::rows(s, &t, Pane::Channel, None))
-        // The end of the list, after the last row of any kind, clears the composer it runs under.
-        .child(composer_clearance());
+                .child(
+                    col()
+                        .key("rows")
+                        .w_full()
+                        .pb(COMPOSER_LIST_PAD)
+                        .growth(growth)
+                        .selection_group(true)
+                        .virtual_rows(
+                            v.messages.len(),
+                            MESSAGE_HEADER_H,
+                            |s: &State, i| Cow::Borrowed(s.view_state().messages[i].ts.as_str()),
+                            move |s: &State, i| {
+                                message(s, &s.view_state().messages[i], &t, Pane::Channel)
+                            },
+                        ),
+                )
+                .child(super::ephemeral::rows(s, &t, Pane::Channel, None))
+                // The end of the list, after the last row of any kind, clears the composer it
+                // runs under.
+                .child(composer_clearance()),
+        );
     // The swap re-keys its content with this id: the list keeps its own key.
     (LIST_KEY, list)
 }
