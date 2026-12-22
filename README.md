@@ -74,7 +74,7 @@ An early MVP, macOS first. Phases 0 to 10 are done. It signs in with Slack's web
 
 ## Install
 
-Download the DMG from a release (none published yet), or build it with `scripts/package` (about 23 MB DMG, 46 MB app). Unsigned builds need the Gatekeeper step on the first open, see [docs/release.md](docs/release.md). The Windows and Linux archives were started in a VM (details in [docs/platforms.md](docs/platforms.md)).
+Download the DMG from a release (none published yet), or build it with `scripts/package` (about 23 MB DMG, 46 MB app). Unsigned builds need the Gatekeeper step on the first open, see [docs/release.md](docs/release.md). The Windows and Linux archives were started in a VM (details in [docs/platforms.md](docs/platforms.md)). Each release also carries `RustySlack-<version>-linux-x86_64.AppImage` next to the Linux tar.gz; it needs the host's WebKitGTK 4.1 for sign-in, see [docs/release.md](docs/release.md).
 
 ## Build and run
 

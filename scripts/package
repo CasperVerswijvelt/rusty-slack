@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: scripts/package. Builds release binaries and packages them for the current OS into
-# target/package: a .dmg (macOS), .tar.gz (Linux) or .zip (Windows). Runs on macOS, Linux and
+# target/package: a .dmg (macOS), .tar.gz and, on x86_64, an .AppImage (Linux) or .zip (Windows). Runs on macOS, Linux and
 # Git Bash on Windows. Never opens the app or the DMG. No `set -x`: secrets stay out of the log.
 #
 # Env (all optional, macOS only):
@@ -74,6 +74,48 @@ case "$(uname -s)" in
     artifact="$out/RustySlack-$version-linux-$arch.tar.gz"
     tar -C "$out" -czf "$artifact" "$name"
     rm -rf "$dir"
+
+    # The AppImage: both binaries, nothing else. WebKitGTK, GTK, the Vulkan loader, drivers, libdbus
+    # and glibc come from the host (docs/release.md). Tools are pinned by version and sha256, and the
+    # runtime is the static one, so the host needs no libfuse2.
+    if [ "$arch" = x86_64 ]; then
+      tools="$target_dir/appimage-tools"
+      mkdir -p "$tools"
+      fetch() { # name url sha256
+        local file="$tools/$1"
+        if [ ! -f "$file" ] || [ "$(sha256sum "$file" | cut -d' ' -f1)" != "$3" ]; then
+          curl -fsSL --retry 3 -o "$file" "$2"
+          [ "$(sha256sum "$file" | cut -d' ' -f1)" = "$3" ] || {
+            echo "scripts/package: $1 does not match its pinned sha256" >&2
+            exit 1
+          }
+        fi
+        chmod +x "$file"
+      }
+      fetch appimagetool \
+        https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage \
+        ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+      fetch runtime-x86_64 \
+        https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 \
+        2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+
+      appdir="$out/RustySlack.AppDir"
+      mkdir -p "$appdir/usr/bin" "$appdir/usr/share/icons/hicolor/512x512/apps"
+      cp "$rel/rusty-slack" "$rel/rusty-slack-signin" "$appdir/usr/bin/"
+      cp packaging/linux/rusty-slack.desktop "$appdir/"
+      cp crates/app/assets/icon-512.png "$appdir/rusty-slack.png"
+      cp crates/app/assets/icon-512.png "$appdir/usr/share/icons/hicolor/512x512/apps/rusty-slack.png"
+      ln -s rusty-slack.png "$appdir/.DirIcon"
+      # The app finds rusty-slack-signin next to its own executable (current_exe resolves the
+      # symlink), so the helper must stay beside it in usr/bin.
+      ln -s usr/bin/rusty-slack "$appdir/AppRun"
+      appimage="$out/RustySlack-$version-linux-$arch.AppImage"
+      # The tool is itself an AppImage: run it extracted, so the build host needs no FUSE either.
+      ARCH=x86_64 "$tools/appimagetool" --appimage-extract-and-run --no-appstream \
+        --runtime-file "$tools/runtime-x86_64" "$appdir" "$appimage"
+      rm -rf "$appdir"
+      echo "artifact: $appimage ($(du -h "$appimage" | cut -f1))"
+    fi
     ;;
   MINGW* | MSYS* | CYGWIN*)
     dir="$out/rusty-slack-$version"
