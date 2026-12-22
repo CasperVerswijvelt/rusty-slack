@@ -140,7 +140,37 @@ def measure_last(path_last, path_focused):
     # The focused composer: the same box position (same window), its top ring is the accent line.
     fbox = box_top
     full = strip_strength(f, fpx, fbox)
-    return {"list gap": box_top - bot, "muted": muted / full}
+    return {"list gap": box_top - bot, "muted": muted / full, **plus_gaps(f, fpx, fbox)}
+
+
+def plus_gaps(s, px, box_top):
+    """The "+" tile's gaps (pt) from its filled square to the inside of the box border, in the
+    focused capture: left, and bottom. Casper's choice is that they are equal."""
+    fill = s.px(px + 200, box_top + 3)
+    near = lambda x, y, c: cs.near(s.px(x, y), c, 2)
+    # Row 97.5 below the box top crosses the "+" tile clear of the box's rounded corners, the
+    # tile's own corners and the glyph bar.
+    row = box_top + 97.5
+    x = px
+    while near(x, row, fill):  # the pane, when it has the box's colour (light)
+        x += 0.5
+    while not near(x, row, fill):  # the focus ring and the border
+        x += 0.5
+    inner_left = x
+    x = inner_left
+    while near(x, row, fill):
+        x += 0.5
+    tile_left = x
+    tile = s.px(tile_left + 2, row)
+    # Down column tile_left + 8 (past the corner's curve), from below the glyph bar: the tile, then the fill,
+    # then the border.
+    y = row + 8
+    while near(tile_left + 8, y, tile):
+        y += 0.5
+    tile_bottom = y
+    while near(tile_left + 8, y, fill):
+        y += 0.5
+    return {"plus left": tile_left - inner_left, "plus bottom": y - tile_bottom}
 
 
 def main(paths):
@@ -152,6 +182,8 @@ def main(paths):
         got.update(measure_last(last, focused))
         print(hover)
         for name, value in got.items():
+            if name.startswith("plus "):
+                continue
             tol = 0.08 if name == "muted" else TOL
             ok = abs(value - want[name]) <= tol
             failed |= not ok
@@ -159,6 +191,10 @@ def main(paths):
         eq = abs(got["top pad"] - got["bottom pad"]) <= 0.6
         failed |= not eq
         print("  %-10s %6.2f vs %6.2f  %s" % ("pad equal", got["top pad"], got["bottom pad"], "ok" if eq else "MISS"))
+        # The "+" tile sits as far from the left border as from the bottom border (0.5 tolerance).
+        pl = abs(got["plus left"] - got["plus bottom"]) <= 0.5
+        failed |= not pl
+        print("  %-10s %6.2f vs %6.2f  %s" % ("plus gaps", got["plus left"], got["plus bottom"], "ok" if pl else "MISS"))
     sys.exit(1 if failed else 0)
 
 

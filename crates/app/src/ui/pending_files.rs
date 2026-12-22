@@ -55,13 +55,18 @@ impl State {
         }
         let thread = super::pane_info(&self.view, Pane::Thread)
             .is_some_and(|p| self.composers.get(&p.id).is_some_and(|c| c.focused));
-        if thread { Pane::Thread } else { Pane::Channel }
+        // A thread over the channel is the only composer in sight.
+        if thread || self.thread_full() {
+            Pane::Thread
+        } else {
+            Pane::Channel
+        }
     }
 
     /// The composer key `pane` attaches to, `None` when it has no composer to take files (no
     /// conversation, or the New message pane covers the channel's).
     fn upload_key(&self, pane: Pane) -> Option<String> {
-        if pane == Pane::Channel && self.new_msg.is_some() {
+        if pane == Pane::Channel && (self.new_msg.is_some() || self.thread_full()) {
             return None;
         }
         super::pane_info(&self.view, pane).map(|p| p.id)

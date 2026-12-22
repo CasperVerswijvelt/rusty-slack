@@ -1,6 +1,6 @@
 //! Keyboard routing: the focused-message keys, the global keys and `on_key`.
 
-use super::{Pane, State, emoji_picker, pane_info, saving};
+use super::{Pane, State, emoji_picker, pane_info, saving, window};
 use rune::{Key, KeyEvent, Mods, Tx};
 use slack_core::{ActivityFilter, DetailsTab, MenuOpen, RailKey, Settings, ViewKind};
 
@@ -81,10 +81,20 @@ impl State {
     }
 }
 
+/// The primary shortcut modifier (Cmd on macOS, Ctrl elsewhere) held, with no Alt. Rune reports
+/// Ctrl off macOS as `cmd` and `ctrl` together, so a `cmd && !ctrl` test never passes there.
+pub(super) fn primary(m: Mods) -> bool {
+    primary_on(m, cfg!(target_os = "macos"))
+}
+
+fn primary_on(m: Mods, mac: bool) -> bool {
+    m.cmd && !m.alt && if mac { !m.ctrl } else { !m.logo }
+}
+
 /// Cmd+. closes the thread pane.
 pub(super) fn hide_right_sidebar(s: &mut State, ev: &KeyEvent) -> bool {
     let m = ev.mods;
-    ev.is_command('.') && !m.shift && !m.alt && !m.ctrl && s.close_thread()
+    ev.is_command('.') && primary(m) && !m.shift && s.close_thread()
 }
 
 /// Keys that work whatever has focus: Cmd+K opens the search menu, Cmd+, the Preferences, Cmd = / + / - / 0 zoom.
@@ -132,7 +142,7 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.read_state_key(ev, tx) {
         return true;
     }
-    if !m.cmd || m.alt || m.ctrl {
+    if !primary(m) {
         return false;
     }
     let number = match ev.key {
@@ -182,10 +192,13 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         s.open_prefs();
     } else if ev.is_command('=') || ev.is_command('+') {
         s.change_settings(Settings::zoom_in);
+        window::sync_min_size(s, tx);
     } else if ev.is_command('-') {
         s.change_settings(Settings::zoom_out);
+        window::sync_min_size(s, tx);
     } else if ev.is_command('0') {
         s.change_settings(Settings::zoom_reset);
+        window::sync_min_size(s, tx);
     } else {
         return false;
     }
@@ -215,9 +228,41 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if hide_right_sidebar(s, ev) || global_keys(s, ev, tx) {
         return true;
     }
-    if ev.is_command('d') && m.shift && !m.alt && !m.ctrl {
+    if ev.is_command('d') && primary(m) && m.shift {
         s.sidebar.toggle();
         return true;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WIN_CTRL: Mods = Mods {
+        cmd: true,
+        ctrl: true,
+        ..Mods::NONE
+    };
+    const MAC_CMD: Mods = Mods {
+        cmd: true,
+        logo: true,
+        ..Mods::NONE
+    };
+
+    #[test]
+    fn ctrl_is_the_primary_modifier_off_macos() {
+        assert!(primary_on(WIN_CTRL, false));
+        assert!(primary_on(Mods::CMD, false), "a scripted Cmd key");
+        assert!(!primary_on(Mods::LOGO, false), "the Windows key alone");
+        assert!(!primary_on(Mods::ALT.union(WIN_CTRL), false));
+    }
+
+    #[test]
+    fn cmd_is_the_primary_modifier_on_macos() {
+        assert!(primary_on(MAC_CMD, true));
+        assert!(primary_on(Mods::CMD, true), "a scripted Cmd key");
+        assert!(!primary_on(Mods::CTRL, true), "Ctrl alone is not Cmd");
+        assert!(!primary_on(MAC_CMD.union(Mods::CTRL), true));
+    }
 }

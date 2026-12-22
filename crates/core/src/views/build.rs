@@ -6,6 +6,7 @@ use super::{
     ViewKind, ViewStatus,
 };
 use crate::model::{Model, Names};
+use crate::nav::{NavTarget, Place};
 use crate::notify::{plain, truncate};
 use crate::rows::{Messages, RowKey};
 use crate::view::{ChannelKind, RowContext, title, ts_num};
@@ -15,15 +16,21 @@ use slack_store::{ConversationKind, MessageRecord};
 use std::sync::Arc;
 
 /// Ids of the conversations that exist.
-pub(crate) struct Known(std::collections::HashSet<String>);
+pub(crate) struct Known(std::collections::HashSet<String>, bool);
 
 impl Known {
     /// Whether `t` can still be opened: a view always, a conversation while it exists.
-    pub(crate) fn exists(&self, t: &crate::nav::NavTarget) -> bool {
+    pub(crate) fn exists(&self, t: &NavTarget) -> bool {
         match t {
-            crate::nav::NavTarget::Conversation(id) => self.0.contains(id),
-            crate::nav::NavTarget::View(_) => true,
+            NavTarget::Conversation(id) => self.has(id),
+            NavTarget::View(_) => true,
+            NavTarget::Search => self.1,
         }
+    }
+
+    /// Whether conversation `id` can still be opened.
+    pub(crate) fn has(&self, id: &str) -> bool {
+        self.0.contains(id)
     }
 }
 
@@ -46,13 +53,54 @@ impl Model {
                 .map(|c| c.id.clone())
                 .chain(visiting)
                 .collect(),
+            // A search page exists while one is open or was closed last.
+            self.search.is_some() || self.search_closed.is_some(),
         )
     }
 
-    /// Records an open of `target`, beside the side list shown (D21).
-    pub(crate) fn record(&mut self, target: crate::nav::NavTarget) {
+    /// Records an open of `target`, beside the side list shown (D21). An open search page is
+    /// itself the current entry, so Back from `target` returns to it. The conversation a side
+    /// list already shows beside it is no step.
+    pub(crate) fn record(&mut self, target: NavTarget) {
+        let place = self.place(target, self.views.side);
+        self.history.push_place(place);
+    }
+
+    /// The history entry of `target` beside `side`; a side list keeps the conversation beside it.
+    pub(crate) fn place(&self, target: NavTarget, side: Option<ViewKind>) -> Place {
+        let mut place = Place::new(target, side);
+        if place.is_list() {
+            place.beside = self.selected.clone();
+        }
+        place
+    }
+
+    /// The place the screen shows with no search over it, for history.
+    pub(crate) fn shown_place(&self) -> Place {
         let side = self.views.side;
-        self.history.push_in(target, side);
+        let target = match (self.views.shown, &self.selected) {
+            (Some(kind), _) => NavTarget::View(kind),
+            (None, Some(id)) => NavTarget::Conversation(id.clone()),
+            (None, None) => NavTarget::View(side.unwrap_or(ViewKind::Home)),
+        };
+        self.place(target, side)
+    }
+
+    /// Whether Back and Forward can go to `place`: it still exists and would change the screen.
+    /// A side list whose conversation is gone keeps the one selected now.
+    pub(crate) fn reaches(&self, known: &Known, place: &Place) -> bool {
+        if !known.exists(&place.target) {
+            return false;
+        }
+        let screen = match self.search {
+            Some(_) => Place::new(NavTarget::Search, self.views.side),
+            None => self.shown_place(),
+        };
+        let mut place = place.clone();
+        if place.beside.as_ref().is_some_and(|id| !known.has(id)) {
+            place.beside = self.selected.clone();
+        }
+        !place.looks_like(&screen)
     }
 
     /// A message arrived live: a DM's preview follows it.

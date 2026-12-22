@@ -98,12 +98,12 @@ fn attach<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String, files: Vec<N
                 "You can attach up to {MAX_FILES} files to a message"
             ))
         } else if let Some((name, ..)) = files.iter().find(|f| f.1 > MAX_FILE_BYTES) {
-            Some(format!("{name} is over 1 GB"))
+            Some(format!("Over 1 GB: {name}"))
         } else {
             files
                 .iter()
                 .find(|f| f.1 == 0)
-                .map(|(name, ..)| format!("{name} is empty"))
+                .map(|(name, ..)| format!("Empty file: {name}"))
         }
     };
     if let Some(why) = refused {

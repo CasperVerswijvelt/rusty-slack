@@ -106,6 +106,29 @@ pub fn tile_badge(badge: RailBadge, active: bool) -> RailBadge {
     if active { RailBadge::default() } else { badge }
 }
 
+/// The dot on the app's tray icon, over all workspaces.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AppDot {
+    #[default]
+    None,
+    /// Unread messages, none of them a mention.
+    Unread,
+    /// Mentions or direct messages.
+    Mentions,
+}
+
+pub fn app_dot(badges: impl IntoIterator<Item = RailBadge>) -> AppDot {
+    badges.into_iter().fold(AppDot::None, |dot, b| {
+        if b.mentions > 0 || dot == AppDot::Mentions {
+            AppDot::Mentions
+        } else if b.unread {
+            AppDot::Unread
+        } else {
+            dot
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,5 +239,13 @@ mod tests {
         assert_eq!(rail_target(0, 1, Number(1)), Some(0));
         // A stale current past the end still lands inside.
         assert_eq!(rail_target(5, 3, Next), Some(0));
+    }
+
+    #[test]
+    fn app_dot_takes_the_strongest_badge() {
+        let b = |unread, mentions| RailBadge { unread, mentions };
+        assert_eq!(app_dot([]), AppDot::None);
+        assert_eq!(app_dot([b(true, 0), b(false, 0)]), AppDot::Unread);
+        assert_eq!(app_dot([b(true, 2), b(true, 0)]), AppDot::Mentions);
     }
 }

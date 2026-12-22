@@ -256,6 +256,18 @@ impl State {
         }
     }
 
+    /// A search page that core brought back (Back, Forward) shows its query in the field, as one
+    /// typed there does.
+    pub(super) fn search_field_follows(&mut self, next: &slack_core::ViewState) {
+        let Some(found) = next.search.as_ref().filter(|_| self.view.search.is_none()) else {
+            return;
+        };
+        if self.search.field.text.trim() != found.query {
+            self.search.field.replace_text(found.query.clone());
+            self.search.field.focused = false;
+        }
+    }
+
     /// A menu of another or a dropped workspace was open, and nothing here can blur: the input
     /// that mounts in its place does.
     pub(super) fn blur_on_mount(&mut self, menu_was_open: bool) {
@@ -337,7 +349,9 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color, in_menu
     let placeholder = search_placeholder(&s.view.workspace_name);
     let input = text_input(&s.search.field, TextStyle::new(font, 400.0))
         .key(FIELD_KEY)
+        .single_line()
         .grow(1.0)
+        .single_line()
         .color(ink)
         .placeholder(&placeholder, hint)
         .no_focus_ring()
@@ -458,7 +472,7 @@ pub(super) fn title_field(s: &State, t: &Theme) -> El {
         .role("search")
         .label("Search")
         .focus_visible_within_ring(z(2.0), 0.0, t.accent_blue)
-        .w(TITLE_SEARCH_W)
+        .w_full()
         .h(TITLE_SEARCH_H)
         .radius(TITLE_SEARCH_H / 2.0)
         .fill(fill)
@@ -481,8 +495,13 @@ pub(super) fn title_bar_content(s: &State, t: &Theme) -> [El; 4] {
             "title-drag",
             TITLE_SEARCH_X - NAV_X - 3.0 * NAV_BTN - 2.0 * z(2.0),
         ),
+        // A window narrower than the field shrinks it, leaving the frame's width at the right.
         col()
+            .w(TITLE_SEARCH_W)
             .pt(TITLE_SEARCH_TOP)
+            .mr(CHROME_FRAME)
+            .shrink()
+            .min_w(0.0)
             .child(workspace_mark(s))
             .child(title_field(s, t)),
     ]

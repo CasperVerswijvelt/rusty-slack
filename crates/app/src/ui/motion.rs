@@ -31,7 +31,7 @@ impl Motion {
     /// A tooltip does not grow or shrink while it fades: a scale of 1.
     pub const TOOLTIP_SCALE: f32 = 1.0;
 
-    /// Not motion: how long `--snap --settle` waits for the avatars and previews.
+    /// Not motion: how long `--snap --settle` waits for the avatars, previews and loads.
     pub const SNAP_SETTLE: Duration = Duration::from_secs(10);
 
     /// Not motion: how long the highlighted message of a jump keeps its tint before it fades
@@ -113,6 +113,19 @@ impl Motion {
     pub fn dialog_springs() -> SpringPair {
         let spring = Spring::new(Self::SHORT.as_secs_f32(), 0.0);
         SpringPair::new(spring, spring)
+    }
+
+    /// How a message row's height eases when it changes in an animated commit (an edit box
+    /// opening or closing, a message saved or unsaved): a spring with no bounce that settles
+    /// over `MEDIUM`. Instant under Reduce Motion. Only the row being edited, just closed or
+    /// saved carries it (`messages.rs`); a commit no input caused, such as opening a channel
+    /// or loading history, lands at once.
+    pub fn row_growth() -> Spring {
+        if Self::reduced() {
+            Spring::NONE
+        } else {
+            Spring::new(Self::MEDIUM.as_secs_f32(), 0.0)
+        }
     }
 
     /// A side pane opening or closing: a spring with no bounce that settles over `MEDIUM`.

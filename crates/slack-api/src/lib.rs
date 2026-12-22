@@ -23,17 +23,18 @@ pub use gateway::tls_config as gateway_tls_config;
 pub use gateway::{
     Event, Gateway, GatewayConfig, GatewayEvent, GatewaySender, OutFrame, Presence, connect,
 };
-pub use methods::EdgeFilter;
+pub use methods::{EDGE_SEARCH_COUNT, EdgeFilter};
 pub use releases::{Release, Releases};
 pub use types::{
     ActivityEntry, ActivityItem, ActivityKind, ActivityPage, Attachment, AttachmentField, AuthTest,
-    Block, BlockImage, BlockText, Bookmark, BroadcastRange, ChannelInfo, ChannelSection,
-    ChannelsPage, CommandKind, CommandReply, CompletedUpload, Confirm, ContextElement,
-    Conversation, ConversationCounts, ConversationInfo, ConversationKind, ConversationNote, Counts,
-    DndInfo, Element, ElementOption, ElementValue, EmojiList, EmojiValue, File, FileEntry,
-    FilePage, FilesPage, FilesShare, HistoryPage, ListStyle, Message, NOTIFY_PREFS, NotifyTarget,
-    PeoplePage, PinnedItem, PostedMessage, Reaction, RichTextBlock, RichTextElement,
-    RichTextInline, SavedItem, SavedPage, SavedUpdate, ScheduledMessage, SearchMatch, SearchPage,
-    SectionKind, SectionsPage, SlashCommand, StarsPage, Team, TextStyle, ThreadCounts,
-    ThreadSummary, ThreadsView, UploadSlot, User, UserBoot, UserGroup, muted_in_pref,
+    Block, BlockImage, BlockText, Bookmark, Bot, BroadcastRange, ButtonPress, ChannelInfo,
+    ChannelSection, ChannelsPage, CommandKind, CommandReply, CompletedUpload, Confirm,
+    ContextElement, Conversation, ConversationCounts, ConversationInfo, ConversationKind,
+    ConversationNote, Counts, DndInfo, Element, ElementOption, ElementValue, EmojiList, EmojiValue,
+    File, FileEntry, FilePage, FilesPage, FilesShare, HistoryPage, ListStyle, Message,
+    MessageIcons, NOTIFY_PREFS, NotifyTarget, PeoplePage, PinnedItem, PostedMessage, Reaction,
+    RichTextBlock, RichTextElement, RichTextInline, SavedItem, SavedPage, SavedUpdate,
+    ScheduledMessage, SearchMatch, SearchPage, SectionKind, SectionsPage, SlashCommand, StarsPage,
+    Team, TextStyle, ThreadCounts, ThreadSummary, ThreadsView, UploadSlot, User, UserBoot,
+    UserGroup, muted_in_pref,
 };

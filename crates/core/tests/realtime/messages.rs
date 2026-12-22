@@ -314,6 +314,7 @@ async fn edit_replaces_or_removes_controls() {
             url: None,
             style: None,
             confirm: None,
+            raw: None,
         }],
     };
     let labels = |v: &ViewState| -> Vec<String> {

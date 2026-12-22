@@ -1,10 +1,11 @@
 //! Schema and version. Bump `VERSION` on any change: the cache is disposable and is reset,
-//! all but [`DRAFTS_SQL`].
+//! all but the `drafts`, `downloads` and `scheduled_threads` tables. A change to any of those
+//! three needs a real migration.
 
-pub const VERSION: i32 = 17;
+pub const VERSION: i32 = 18;
 
-/// The one table a version change keeps: drafts are user-authored (docs/decisions.md). Runs on
-/// every open. Any change to this table needs a real migration, never a drop.
+/// Kept across a version change: drafts are user-authored (docs/decisions.md). Runs on every
+/// open. Any change to this table needs a real migration, never a drop.
 pub const DRAFTS_TABLE: &str = "drafts";
 pub const DRAFTS_SQL: &str = "
 CREATE TABLE IF NOT EXISTS drafts (
@@ -21,6 +22,17 @@ pub const DOWNLOADS_SQL: &str = "
 CREATE TABLE IF NOT EXISTS downloads (
     file_id TEXT PRIMARY KEY,
     path TEXT NOT NULL
+);
+";
+
+/// Which thread a scheduled message replies in: the server's list does not say, so a reset
+/// would show a scheduled reply as a channel message. Created on every open; the sync prunes it.
+pub const SCHEDULED_THREADS_TABLE: &str = "scheduled_threads";
+pub const SCHEDULED_THREADS_SQL: &str = "
+CREATE TABLE IF NOT EXISTS scheduled_threads (
+    id TEXT PRIMARY KEY,
+    channel TEXT NOT NULL,
+    thread_ts TEXT NOT NULL
 );
 ";
 
@@ -73,6 +85,7 @@ CREATE TABLE messages (
     author_name TEXT,
     bot_id TEXT,
     app_id TEXT,
+    bot TEXT NOT NULL,
     thread_ts TEXT,
     latest_reply TEXT,
     reactions TEXT NOT NULL,
@@ -118,11 +131,6 @@ CREATE TABLE prefs (
 );
 CREATE TABLE collapsed (
     section_id TEXT PRIMARY KEY
-);
-CREATE TABLE scheduled_threads (
-    id TEXT PRIMARY KEY,
-    channel TEXT NOT NULL,
-    thread_ts TEXT NOT NULL
 );
 CREATE INDEX messages_order ON messages (channel, ts_key);
 ";

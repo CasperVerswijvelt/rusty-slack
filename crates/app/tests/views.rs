@@ -81,6 +81,26 @@ fn cmd_shift_t_opens_threads() {
     assert!(has_key(&rt, "view-threads"));
 }
 
+/// The title bar names the open conversation, then the view that replaces it.
+#[test]
+fn window_title_follows_the_main_pane() {
+    let mut rt = demo_runtime_keys();
+    rt.poll = Some(rusty_slack::ui::poll);
+    settle(&mut rt);
+    let workspace = rt.state.view_state().workspace_name.clone();
+    assert_eq!(
+        rt.window_title(),
+        Some(format!("firehose (Channel) - {workspace} - Rusty Slack").as_str())
+    );
+    press(&mut rt, Key::Command('t'), CMD_SHIFT);
+    wait(&mut rt, "threads", threads_loaded);
+    settle(&mut rt);
+    assert_eq!(
+        rt.window_title(),
+        Some(format!("Threads - {workspace} - Rusty Slack").as_str())
+    );
+}
+
 #[test]
 fn ctrl_1_opens_home() {
     let mut rt = open_threads();

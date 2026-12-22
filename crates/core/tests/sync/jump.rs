@@ -637,3 +637,37 @@ fn demo_jump_works() {
         );
     }
 }
+
+/// In a window that does not reach the latest message, Up has no newest own message to edit:
+/// the one shown is not the newest. It returns once the window reaches the latest.
+#[test]
+fn no_last_own_in_a_window_that_misses_the_latest() {
+    let mut f = fake(AuthResult::Ok);
+    f.full.insert(
+        "C1".into(),
+        (0..300)
+            .map(|i| api_msg(&ts_at(i), "U0", &format!("m{i}")))
+            .collect(),
+    );
+    let (core, rx) = ready(f);
+
+    jump_to(&core, "C1", &ts_at(10), None);
+    let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
+    assert!(v.has_newer);
+    assert_eq!(v.last_own_ts, None);
+
+    let mut len = v.messages.len();
+    for _ in 0..3 {
+        core.send(Command::LoadNewer {
+            channel: "C1".into(),
+        });
+        let v = wait_for(&core, &rx, |v| v.messages.len() > len || !v.has_newer);
+        len = v.messages.len();
+        if !v.has_newer {
+            assert_eq!(v.last_own_ts, Some(ts_at(299)));
+            return;
+        }
+        assert_eq!(v.last_own_ts, None);
+    }
+    panic!("never reached the latest");
+}

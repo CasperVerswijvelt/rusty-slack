@@ -24,8 +24,8 @@ pub enum Error {
     /// The response body did not have the expected shape.
     #[error("could not decode Slack response: {0}")]
     Decode(#[from] serde_json::Error),
-    /// An upload POST answered with a status other than 200.
-    #[error("upload failed with HTTP status {0}")]
+    /// An upload POST answered with a status other than 200, or an edge call with a redirect.
+    #[error("failed with HTTP status {0}")]
     Status(u16),
     /// An upload POST made no progress for a while.
     #[error("upload stalled")]

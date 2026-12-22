@@ -12,7 +12,7 @@ use slack_store::{
 };
 
 /// `u` without Slack's file token when it is a Slack URL.
-fn drop_token(u: String) -> String {
+pub(crate) fn drop_token(u: String) -> String {
     let slack = url::Url::parse(&u)
         .ok()
         .and_then(|p| p.host_str().map(slack_api::is_media_host))
@@ -113,6 +113,8 @@ fn element_record(e: Element) -> ElementRecord {
             url,
             style,
             confirm,
+            // Only an ephemeral message can be pressed, and none is stored.
+            raw: _,
         } => ElementRecord::Button {
             action_id,
             text,
@@ -209,6 +211,7 @@ mod tests {
                 url: Some(url.into()),
                 style: None,
                 confirm: None,
+                raw: None,
             })
         };
         let url = |e: ElementRecord| match e {

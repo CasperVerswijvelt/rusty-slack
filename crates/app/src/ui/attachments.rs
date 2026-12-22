@@ -37,7 +37,9 @@ const CLIP_LINES: usize = 5;
 
 /// What hangs under message `m`: its blocks, then its attachments, in order.
 pub(super) fn rich(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El> {
-    let mut out = super::blocks::blocks(s, &m.blocks, &format!("m-{}", m.ts), t);
+    let owner = super::blocks::Owner { pane, ts: &m.ts };
+    let mut out =
+        super::blocks::blocks(s, &m.blocks, &super::blocks::message_scope(&m.ts), owner, t);
     for a in &m.attachments {
         out.extend(attachment(s, m, a, t, pane));
     }
@@ -79,6 +81,10 @@ pub(super) fn preview(s: &State, key: String, p: &ImagePreview, t: &Theme) -> El
         IMAGE_RADIUS,
         t,
     )
+    // Core's size is the largest: in a narrow column the image shrinks at its ratio.
+    .aspect_fit(p.display_w as f32 / p.display_h.max(1) as f32)
+    .max_w(z(p.display_w as f32))
+    .max_h(z(p.display_h as f32))
     .key(key)
     .mt(z(3.2))
     // Over the image, so the edge shows on a dark one too.
@@ -427,7 +433,14 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pan
         }
         body = body.children(body_text(s, m, a, t));
         body = body.children(fields(s, &a.fields, t));
-        body = body.children(super::blocks::blocks(s, &a.blocks, &format!("a-{id}"), t));
+        let owner = super::blocks::Owner { pane, ts: &m.ts };
+        body = body.children(super::blocks::blocks(
+            s,
+            &a.blocks,
+            &super::blocks::attachment_scope(&m.ts, a.id),
+            owner,
+            t,
+        ));
         if let Some(p) = &a.image {
             body = body.child(preview(s, format!("attachment-image-{id}"), p, t));
         }

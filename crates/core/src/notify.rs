@@ -1,7 +1,7 @@
 //! Which new messages raise a desktop notification, and what it says.
 
 use crate::model::{Names, mentions};
-use crate::mrkdwn::{NameLookup, Span, parse_mrkdwn};
+use crate::mrkdwn::{EmojiRef, NameLookup, Span, parse_mrkdwn};
 use crate::notify_prefs::{Level, NotifyPrefs, keyword_ranges};
 use crate::view::conversation_name;
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord};
@@ -140,6 +140,11 @@ pub(crate) fn title(conv: &ConversationRecord, names: &Names) -> String {
     }
 }
 
+/// A standard emoji as its character; a custom one, which is an image, as `:name:`.
+pub(crate) fn emoji_text(e: EmojiRef) -> String {
+    e.unicode.unwrap_or_else(|| format!(":{}:", e.name))
+}
+
 /// `text` without mrkdwn: names for mentions, labels for links, one line.
 pub(crate) fn plain(text: &str, names: &Names) -> String {
     let mut out = String::new();
@@ -151,10 +156,7 @@ pub(crate) fn plain(text: &str, names: &Names) -> String {
             Span::UserMention { name, .. } => out.push_str(&format!("@{name}")),
             Span::ChannelMention { name, .. } => out.push_str(&format!("#{name}")),
             Span::Broadcast { name } => out.push_str(&format!("@{name}")),
-            Span::Emoji(e) => match e.unicode {
-                Some(u) => out.push_str(&u),
-                None => out.push_str(&format!(":{}:", e.name)),
-            },
+            Span::Emoji(e) => out.push_str(&emoji_text(e)),
         }
     }
     out.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -215,6 +217,7 @@ mod tests {
             author_name: None,
             bot_id: None,
             app_id: None,
+            bot: None,
             thread_ts: None,
             latest_reply: None,
             reactions: Vec::new(),

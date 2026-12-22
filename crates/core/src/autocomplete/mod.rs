@@ -20,8 +20,8 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
-/// The most rows the list shows.
-pub const MAX_ROWS: usize = 25;
+/// The most rows the list shows, and the people one search asks for.
+pub const MAX_ROWS: usize = slack_api::EDGE_SEARCH_COUNT as usize;
 /// The char standing for a pill in [`FieldText::text`].
 pub const PILL: char = '\u{FFFC}';
 /// How far back from the caret a trigger is looked for.

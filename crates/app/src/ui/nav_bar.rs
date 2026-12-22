@@ -51,7 +51,7 @@ impl State {
             self.nav_step(ev.key == rune::Key::Right);
             return true;
         }
-        if m.cmd && !m.alt && !m.ctrl && !m.shift && (ev.is_command('[') || ev.is_command(']')) {
+        if super::keys::primary(m) && !m.shift && (ev.is_command('[') || ev.is_command(']')) {
             self.nav_step(ev.is_command(']'));
             return true;
         }

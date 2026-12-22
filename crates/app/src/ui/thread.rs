@@ -3,12 +3,13 @@
 //! close motion) is the `SplitView` inspector in `mod.rs`.
 
 use super::{
-    Pane, State, clickable::clickable, composer, icons, messages, pending_files,
-    switcher::fade_through, theme::*,
+    Pane, State, clickable::clickable, composer, day_chip, ephemeral, icons, messages,
+    pending_files, switcher::fade_through, theme::*,
 };
 use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, Tx, col, el, icon, row, spacer, text};
-use slack_core::{ThreadView, reply_label};
+use slack_core::{ListItem, ThreadView, header_items, list_items, reply_label};
 use std::borrow::Cow;
+use std::sync::Arc;
 
 /// Key of the reply list's scroll viewport: one per thread, so each opens at its newest reply.
 pub(super) fn list_key(root: &str) -> String {
@@ -18,7 +19,14 @@ pub(super) fn list_key(root: &str) -> String {
 /// The pane's content. It stays while the pane closes (the thread that just closed is drawn),
 /// and is empty until the first thread opens.
 pub(super) fn view(s: &State, t: &Theme) -> El {
-    let pane = col().key(scope_key()).w_full().h_full().fill(t.pane_bg);
+    // Mounting in the other place (beside the channel, over it) keeps the reply composer's focus.
+    let pane = col()
+        .key(scope_key())
+        .w_full()
+        .h_full()
+        .fill(t.pane_bg)
+        .on_mount(|s: &mut State, tx: &mut Tx| s.thread_mounted(tx))
+        .on_unmount(|s: &mut State, tx: &mut Tx| s.thread_unmounted(tx.frame_id()));
     let Some(thread) = s.thread_shown() else {
         return pane;
     };
@@ -77,9 +85,14 @@ fn body(s: &State, thread: &ThreadView, t: &Theme) -> El {
             .messages
             .iter()
             .find(|m| m.ts == thread.root_ts);
-        let rows = col()
-            .w_full()
-            .children(root.map(|m| messages::message(s, m, t, Pane::Thread).key(row_key(&m.ts))));
+        let rows = col().w_full().children(root.into_iter().flat_map(|m| {
+            // Nothing scrolls yet, so the day's chip is no sticky row but its line is drawn.
+            let chip = m
+                .day_label(s.today)
+                .map(|label| day_chip::sticky_row(day_chip::key(Pane::Thread, &m.ts), &label, t));
+            chip.into_iter()
+                .chain([messages::message(s, m, t, Pane::Thread).key(row_key(&m.ts))])
+        }));
         ("loading".to_string(), rows)
     } else {
         // The swap re-keys its content with this id: the list keeps its own key.
@@ -106,45 +119,89 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
         spring: Spring::NONE,
         ..GrowthSpec::default()
     };
+    let rows = s.thread_shown().map(|th| th.rows.as_slice()).unwrap_or(&[]);
+    debug_assert_eq!(rows.len(), count);
+    let items = Arc::new(list_items(rows));
+    let own_reply = s
+        .view_state()
+        .ephemerals
+        .iter()
+        .any(|r| r.thread.as_deref() == Some(root));
+    let owned_root = root.to_string();
+    let (end_pad, clearance) = messages::list_end(s);
+    let headers = header_items(&items);
     col()
         .w_full()
         .grow(1.0)
         .key(list_key(root))
+        .scroll_margin(day_chip::CLEAR_OF_CHIP)
         .scroll(ScrollSpec::stick_bottom())
         .on_mount(|s: &mut State, tx: &mut Tx| s.flash_list_mounted(Pane::Thread, tx))
+        .on_at_bottom_if(|s: &mut State, at| {
+            s.thread_at_bottom = Some(at);
+            false
+        })
         .child(
             col()
                 .key("thread-rows")
                 .w_full()
-                .pb(COMPOSER_LIST_PAD)
+                .pb(end_pad)
                 .growth(growth)
                 .selection_group(true)
                 .virtual_rows(
-                    count,
+                    items.len() + usize::from(own_reply),
                     MESSAGE_HEADER_H,
-                    |s: &State, i| match s.thread_shown() {
-                        Some(th) => Cow::Owned(row_key(&th.rows[i].ts)),
-                        None => Cow::Borrowed(""),
-                    },
-                    move |s: &State, i| {
-                        let Some(th) = s.thread_shown() else {
-                            return el();
-                        };
-                        let row = messages::message(s, &th.rows[i], &t, Pane::Thread);
-                        // The count of replies sits between the root and them.
-                        if i == 0 && th.rows.len() > 1 {
-                            col()
-                                .w_full()
-                                .child(row)
-                                .child(separator(th.rows.len() as u32 - 1, &t))
-                        } else {
-                            row
+                    {
+                        let items = items.clone();
+                        move |s: &State, i| {
+                            let Some(th) = s.thread_shown() else {
+                                return Cow::Borrowed("");
+                            };
+                            let Some(&item) = items.get(i) else {
+                                return Cow::Owned(ephemeral::key(Pane::Thread));
+                            };
+                            match item {
+                                ListItem::Message(r) => Cow::Owned(row_key(&th.rows[r].ts)),
+                                ListItem::Day { row, .. } => {
+                                    Cow::Owned(day_chip::key(Pane::Thread, &th.rows[row].ts))
+                                }
+                            }
                         }
                     },
-                ),
+                    {
+                        let items = items.clone();
+                        move |s: &State, i| {
+                            let Some(th) = s.thread_shown() else {
+                                return el();
+                            };
+                            let Some(&item) = items.get(i) else {
+                                return ephemeral::rows(s, &t, Pane::Thread, Some(&owned_root));
+                            };
+                            match item {
+                                ListItem::Day { row, .. } => day_chip::sticky_row(
+                                    day_chip::key(Pane::Thread, &th.rows[row].ts),
+                                    &items[i].chip_label(s.today).unwrap_or_default(),
+                                    &t,
+                                ),
+                                ListItem::Message(r) => {
+                                    let row = messages::message(s, &th.rows[r], &t, Pane::Thread);
+                                    // The count of replies sits between the root and them.
+                                    if r == 0 && th.rows.len() > 1 {
+                                        col()
+                                            .w_full()
+                                            .child(row)
+                                            .child(separator(th.rows.len() as u32 - 1, &t))
+                                    } else {
+                                        row
+                                    }
+                                }
+                            }
+                        }
+                    },
+                )
+                .virtual_sticky_headers(headers),
         )
-        .child(super::ephemeral::rows(s, &t, Pane::Thread, Some(root)))
-        .child(messages::composer_clearance())
+        .children(clearance)
 }
 
 /// "N replies" and a rule, under the root.

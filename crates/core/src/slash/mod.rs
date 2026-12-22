@@ -8,8 +8,13 @@ mod dnd_args;
 mod errors;
 
 use crate::autocomplete::{AcCommand, CommandSource};
+use crate::mrkdwn::NameLookup;
 use crate::richtext::{Doc, DocBlock, Inline};
-use slack_api::SlashCommand;
+use crate::view::RowContext;
+use crate::{BlockRow, ControlPress, ControlRow};
+use slack_api::{Block, Bot, Element, ElementValue, Message, SlashCommand};
+use slack_store::MessageRecord;
+use std::collections::HashMap;
 use tokio::time::{Duration, Instant};
 
 pub use dnd_args::{DndArg, dnd_minutes};
@@ -170,7 +175,7 @@ fn find<'a>(commands: &'a [SlashCommand], name: &str) -> Option<&'a SlashCommand
     })
 }
 
-/// A line only you see: a command's reply or error, or an ephemeral message Slack sent.
+/// A line only you see: a command's reply or error, or an ephemeral message an app sent.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EphemeralRow {
     /// For [`crate::Command::DismissEphemeral`].
@@ -178,21 +183,133 @@ pub struct EphemeralRow {
     pub conversation: String,
     /// The thread it belongs to; `None` in the conversation itself.
     pub thread: Option<String>,
-    /// mrkdwn.
-    pub text: String,
-    /// `text` parsed for drawing (filled when the view is built).
-    pub spans: Vec<crate::Span>,
-    /// Who says it: "Slackbot", or the app or person.
-    pub from: String,
-    /// Slack ts of the reply (its own, or the time we made the row).
-    pub ts: String,
-    /// `ts` as the clock of message rows (filled when the view is built).
-    pub time_label: String,
-    /// What a screen reader says (filled when the view is built).
-    pub a11y_label: String,
+    /// Drawn as any message.
+    pub message: crate::MessageRow,
+    /// Changes with each edit of the message: a press names the one it saw.
+    pub rev: u64,
+    /// A press is on its way: the buttons wait. Those that can be pressed carry a
+    /// [`crate::ControlPress`] in `message`.
+    pub busy: bool,
+}
+
+/// An ephemeral message as held; the view makes its [`EphemeralRow`].
+pub(crate) struct Ephemeral {
+    pub id: u64,
+    pub rec: MessageRecord,
+    /// What a press of each control in the attachments' `actions` blocks sends, in order, with
+    /// the id of its attachment. `None` for one we cannot press, and for all without a bot to
+    /// press through. Controls in the message's own blocks are left out: what a press of those
+    /// sends is not known. In memory only.
+    pub presses: Vec<(i64, Option<ElementValue>)>,
+    /// Bumped by each edit of the message.
+    pub rev: u64,
+    /// The buttons wait: a press is on its way, or Slack took it and the app has not answered.
+    pub busy: bool,
+    /// A press call is still out; an edit does not free the buttons then.
+    pub sending: bool,
     /// A command's own reply or error: the next command in the conversation removes it. An
     /// app's ephemeral stays until dismissed.
-    pub feedback: bool,
+    feedback: bool,
+}
+
+impl Ephemeral {
+    fn new(conversation: &str, m: Message, feedback: bool) -> Option<Self> {
+        let has_bot = m.bot_id.is_some();
+        let named = m.username.as_deref().is_some_and(|n| !n.is_empty());
+        let presses = m
+            .attachments
+            .iter()
+            .flatten()
+            .enumerate()
+            .flat_map(|(i, a)| {
+                let id = a.id.unwrap_or(i as i64 + 1);
+                a.blocks.iter().map(move |b| (id, b))
+            })
+            .filter_map(|(id, b)| match b {
+                Block::Actions { elements, .. } => Some(elements.iter().map(move |e| (id, e))),
+                _ => None,
+            })
+            .flatten()
+            .map(|(id, e)| match e {
+                Element::Button { raw, .. } if has_bot => (id, raw.clone()),
+                _ => (id, None),
+            })
+            .collect();
+        let mut rec = crate::sync::records(conversation, vec![m]).pop()?;
+        // `records` names a nameless bot by its id; the view asks `bots` instead.
+        if !named {
+            rec.author_name = None;
+        }
+        Some(Self {
+            id: 0,
+            rec,
+            presses,
+            rev: 0,
+            busy: false,
+            sending: false,
+            feedback,
+        })
+    }
+
+    /// The row: named by the message, else its known sender, else its bot, else Slackbot.
+    pub fn row(
+        &self,
+        bots: &HashMap<String, Bot>,
+        names: &impl NameLookup,
+        tz: chrono_tz::Tz,
+    ) -> EphemeralRow {
+        let mut rec = self.rec.clone();
+        let bot = rec.bot_id.as_ref().and_then(|b| bots.get(b));
+        let known = rec.user.as_deref().and_then(|u| names.user(u)).is_some();
+        if rec.author_name.is_some() || !known {
+            rec.user = None;
+            rec.author_name = rec
+                .author_name
+                .or_else(|| bot?.name.clone())
+                .or_else(|| Some(SLACKBOT.into()));
+        }
+        if let Some(own) = &mut rec.bot {
+            own.image = own.image.take().or_else(|| bot?.image.clone());
+        }
+        let mut message =
+            crate::view::build_row(&rec, None, names, tz, RowContext::default(), false, None);
+        self.set_presses(&mut message);
+        message.a11y_label = format!("Only visible to you. {}", message.a11y_label);
+        EphemeralRow {
+            id: self.id,
+            conversation: rec.channel,
+            thread: rec.thread_ts.filter(|t| *t != rec.ts),
+            message,
+            rev: self.rev,
+            busy: self.busy,
+        }
+    }
+
+    /// Gives the buttons of `message` their press: its controls and `presses` are in one order.
+    fn set_presses(&self, message: &mut crate::MessageRow) {
+        let controls: Vec<&mut ControlRow> = message
+            .attachments
+            .iter_mut()
+            .flat_map(|a| &mut a.blocks)
+            .filter_map(|b| match b {
+                BlockRow::Actions(list) => Some(list),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        // Never press another button than the one shown.
+        if controls.len() != self.presses.len() {
+            return;
+        }
+        for (button, (c, (_, raw))) in controls.into_iter().zip(&self.presses).enumerate() {
+            c.press = raw.as_ref().map(|_| ControlPress {
+                id: self.id,
+                rev: self.rev,
+                button,
+                busy: self.busy,
+            });
+        }
+    }
 }
 
 /// The command list and the ephemeral rows, in memory.
@@ -201,7 +318,9 @@ pub(crate) struct State {
     pub commands: Vec<SlashCommand>,
     /// Bumped when `commands` changes.
     pub commands_gen: u64,
-    pub rows: Vec<EphemeralRow>,
+    pub rows: Vec<Ephemeral>,
+    /// The bots behind ephemerals that named none, by bot id.
+    pub bots: HashMap<String, Bot>,
     next_id: u64,
     /// (conversation, name) Slack called unknown, and when.
     unknown: Vec<(String, String, Instant)>,
@@ -210,37 +329,67 @@ pub(crate) struct State {
 }
 
 impl State {
-    pub fn add_row(
-        &mut self,
-        conversation: &str,
-        thread: Option<String>,
-        text: String,
-        from: String,
-        ts: Option<String>,
-        feedback: bool,
-    ) {
+    /// The ts of a row we make: now, apart from the other rows.
+    pub fn feedback_ts(&self) -> String {
+        format!("{}.{:06}", crate::saved::now_secs(), self.next_id)
+    }
+
+    /// Adds an ephemeral message; one with the ts of a held row takes its place.
+    pub fn add(&mut self, conversation: &str, m: Message, feedback: bool) {
+        if self.find(conversation, &m.ts).is_some() {
+            self.change(conversation, m);
+            return;
+        }
+        let Some(mut row) = Ephemeral::new(conversation, m, feedback) else {
+            return;
+        };
         self.next_id += 1;
-        self.rows.push(EphemeralRow {
-            id: self.next_id,
-            conversation: conversation.into(),
-            thread,
-            text,
-            spans: Vec::new(),
-            from,
-            ts: ts.unwrap_or_else(|| format!("{}.000000", crate::saved::now_secs())),
-            time_label: String::new(),
-            a11y_label: String::new(),
-            feedback,
-        });
+        row.id = self.next_id;
+        self.rows.push(row);
         let extra = self.rows.len().saturating_sub(MAX_ROWS);
         self.rows.drain(..extra);
+    }
+
+    /// An app edited its ephemeral; whether it is still held (not dismissed).
+    pub fn change(&mut self, conversation: &str, m: Message) -> bool {
+        let Some(at) = self.find(conversation, &m.ts) else {
+            return false;
+        };
+        // A press of the old picture no longer fits, even when the edit cannot be read.
+        let old = &mut self.rows[at];
+        old.rev += 1;
+        // A press call stays on its way: only its answer ends it. An edit ends the wait after
+        // it.
+        let (id, sending, rev) = (old.id, old.sending, old.rev);
+        if let Some(row) = Ephemeral::new(conversation, m, old.feedback) {
+            self.rows[at] = Ephemeral {
+                id,
+                rev,
+                busy: sending,
+                sending,
+                ..row
+            };
+        }
+        true
+    }
+
+    /// An app deleted its ephemeral; whether it was held.
+    pub fn remove(&mut self, conversation: &str, ts: &str) -> bool {
+        let at = self.find(conversation, ts);
+        at.map(|at| self.rows.remove(at)).is_some()
+    }
+
+    fn find(&self, conversation: &str, ts: &str) -> Option<usize> {
+        self.rows
+            .iter()
+            .position(|r| r.rec.channel == conversation && r.rec.ts == ts)
     }
 
     /// Drops the command feedback of `conversation`; whether any went.
     pub fn drop_feedback(&mut self, conversation: &str) -> bool {
         let before = self.rows.len();
         self.rows
-            .retain(|r| !(r.feedback && r.conversation == conversation));
+            .retain(|r| !(r.feedback && r.rec.channel == conversation));
         self.rows.len() != before
     }
 
@@ -264,14 +413,6 @@ impl State {
             .iter()
             .filter(|(c, _, at)| c == conversation && now.duration_since(*at) < UNKNOWN_FOR)
             .map(|(_, n, _)| n.clone())
-            .collect()
-    }
-
-    pub fn rows_in(&self, conversation: &str) -> Vec<EphemeralRow> {
-        self.rows
-            .iter()
-            .filter(|r| r.conversation == conversation)
-            .cloned()
             .collect()
     }
 }

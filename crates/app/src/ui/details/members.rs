@@ -3,7 +3,6 @@
 //! sits behind a "…" button on hover, only on rows core marks `can_remove`.
 
 use super::{Confirm, INSET, SMALL_FONT, SMALL_LINE, TEXT_FONT, TEXT_LINE, link};
-use crate::ui::avatar;
 use crate::ui::{
     State,
     clickable::clickable,
@@ -13,6 +12,7 @@ use crate::ui::{
     switcher::fade_through_slot,
     theme::*,
 };
+use crate::ui::{avatar, fit};
 use rune::{
     El, Key, KeyEvent, Mods, TextStyle, Tx, col, edit_access_opt, el, icon, row, text, text_input,
 };
@@ -187,7 +187,7 @@ fn member(s: &State, m: &MemberRow, t: &Theme) -> El {
         dot,
         t,
     );
-    let mut names = row().gap(8.0).items_baseline().child(
+    let mut names = fit::fit(row().gap(8.0).items_baseline()).child(
         text(m.name.clone())
             .font(TextStyle::new(TEXT_FONT, 700.0).lh(TEXT_LINE))
             .color(t.text_strong)

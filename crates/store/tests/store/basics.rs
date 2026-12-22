@@ -194,6 +194,10 @@ fn replace_messages_drops_missing_in_fetched_range() {
     let mut bot = msg("500.000001", "new");
     bot.user = None;
     bot.author_name = Some("Deploy bot".into());
+    bot.bot = Some(slack_store::BotRecord {
+        emoji: Some(":rocket:".into()),
+        image: None,
+    });
     s.replace_messages(
         "C1",
         &[msg("300.000001", "kept"), bot.clone()],
@@ -201,12 +205,7 @@ fn replace_messages_drops_missing_in_fetched_range() {
     )
     .unwrap();
     assert_eq!(texts(&s, "C1"), ["old kept", "kept", "new"]);
-    assert_eq!(
-        s.latest_messages("C1", 1).unwrap()[0]
-            .author_name
-            .as_deref(),
-        Some("Deploy bot")
-    );
+    assert_eq!(s.latest_messages("C1", 1).unwrap()[0], bot);
     // The whole history fetched: everything older goes too.
     s.replace_messages("C1", &[msg("300.000001", "kept")], None)
         .unwrap();
@@ -262,7 +261,7 @@ fn old_schema_cache_resets() {
     let v: i32 = c
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 17);
+    assert_eq!(v, 18);
     drop(c);
     let _ = std::fs::remove_file(&path);
 }

@@ -4,8 +4,10 @@
 //! A jumped window lives in the model only: the cache keeps a suffix of the history (its
 //! latest page and older pages joined to it), so no page of a jump is written there.
 
+use crate::JumpPoint;
 use crate::drafts;
 use crate::model::{Model, Older, insert_sorted};
+use crate::search_state;
 use crate::search_state::mpdm_handles;
 use crate::source::SlackSource;
 use crate::sync::{Ctx, SyncError, authors, fetch_users, open_thread, records};
@@ -27,6 +29,15 @@ pub enum HighlightPane {
     Thread,
 }
 
+/// Where the list scrolls after a day jump: the day's chip at the top with its first message
+/// under it. A new `seq` is a new scroll, also to the same row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DayScroll {
+    pub seq: u64,
+    /// The first message of the target day (or the next day with messages); `None`: the bottom.
+    pub to: Option<String>,
+}
+
 /// The open conversation's jump state. Reset whenever a conversation opens.
 #[derive(Debug, Default)]
 pub(crate) struct Window {
@@ -37,12 +48,18 @@ pub(crate) struct Window {
     pub newer: bool,
     /// The window or a newer page is loading.
     pub loading: bool,
+    /// The history request of the day jump whose window is loading. `newer` stays as it was
+    /// until the window is there, so arrivals keep joining the rows; a refetch meanwhile keeps
+    /// this request (`Model::jump_loading`).
+    pub jump: Option<u64>,
     /// The jumped-to message: (channel, ts).
     pub highlight: Option<(String, String)>,
     /// The jumped-to reply in the open thread.
     pub thread_highlight: Option<String>,
     /// The open conversation when the sidebar lacks it.
     pub visiting: Option<ConversationRecord>,
+    /// The scroll of the last day jump.
+    pub scroll: Option<DayScroll>,
 }
 
 impl Model {
@@ -61,6 +78,11 @@ impl Model {
     /// Whether `channel` is open and shows its latest messages, so a new one joins the rows.
     pub fn shows_latest(&self, channel: &str) -> bool {
         self.selected.as_deref() == Some(channel) && !self.window.newer
+    }
+
+    /// The open conversation `channel` waits for the window of a day jump.
+    pub fn jump_loading(&self, channel: &str) -> bool {
+        self.selected.as_deref() == Some(channel) && self.window.jump.is_some()
     }
 
     /// The open conversation `channel` shows a jumped window with newer messages to load.
@@ -103,8 +125,8 @@ fn visiting_record(m: &Model, channel: &str) -> ConversationRecord {
 }
 
 /// `Command::JumpToMessage`: opens `channel` (also one the sidebar lacks) on a window around
-/// `ts`, highlighted. A reply (`thread_ts` set and not `ts`) centres on its parent and opens
-/// the thread with the reply highlighted.
+/// `ts`, highlighted, and closes the search results. A reply (`thread_ts` set and not `ts`)
+/// centres on its parent and opens the thread with the reply highlighted.
 pub(crate) fn jump<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
@@ -125,6 +147,10 @@ pub(crate) fn jump<S: SlackSource + 'static>(
             Some(v) if v.id == channel => Some(v.clone()),
             _ => (!in_sidebar).then(|| visiting_record(&m, &channel)),
         };
+        // Closed once the record has its name from the results; Back returns to them.
+        if m.search.is_some() {
+            search_state::close(&mut m);
+        }
         m.scrolled_away(&channel);
         m.jump_seq += 1;
         m.thread_seq += 1;
@@ -137,6 +163,7 @@ pub(crate) fn jump<S: SlackSource + 'static>(
             highlight: Some((channel.clone(), anchor.clone())),
             thread_highlight: reply.then(|| ts.clone()),
             visiting,
+            ..Window::default()
         };
         (
             m.bump_history(&channel),
@@ -164,7 +191,7 @@ async fn load_window<S: SlackSource + 'static>(
     req: u64,
     fetch: u64,
 ) {
-    let r = window_page(&ctx, &channel, &anchor, req, fetch).await;
+    let r = window_page(&ctx, &channel, &anchor, req, fetch, None).await;
     ctx.model.lock().unwrap().end_fetch(fetch);
     match r {
         Ok(()) => ctx.publish(),
@@ -190,13 +217,15 @@ async fn load_window<S: SlackSource + 'static>(
 }
 
 /// Fetches 25 messages at or before `anchor` and 25 after it, then shows them when this is
-/// still the newest request and `channel` is open.
+/// still the newest request and `channel` is open. With `day_start`, the list then scrolls to
+/// the first of them at or after it (a day jump).
 async fn window_page<S: SlackSource + 'static>(
     ctx: &Ctx<S>,
     channel: &str,
     anchor: &str,
     req: u64,
     fetch: u64,
+    day_start: Option<&str>,
 ) -> Result<(), SyncError> {
     let src = &ctx.source;
     let (before, after) = tokio::join!(
@@ -230,10 +259,109 @@ async fn window_page<S: SlackSource + 'static>(
         on_server: before.has_more,
         loading: false,
     };
+    m.window.active = true;
     m.window.newer = newer;
     m.window.loading = false;
+    m.window.jump = None;
     settle_channel(&mut m);
+    if let Some(start) = day_start {
+        let to = m.first_from(start);
+        m.scroll_to(to);
+    }
     Ok(())
+}
+
+impl Model {
+    /// The first shown message at or after `start`.
+    fn first_from(&self, start: &str) -> Option<String> {
+        let start = ts_num(start);
+        self.messages
+            .iter()
+            .find(|r| ts_num(&r.ts) >= start)
+            .map(|r| r.ts.clone())
+    }
+
+    /// Asks the list to scroll to `to` (`None`: the bottom).
+    fn scroll_to(&mut self, to: Option<String>) {
+        self.day_seq += 1;
+        self.window.scroll = Some(DayScroll {
+            seq: self.day_seq,
+            to,
+        });
+    }
+
+    /// Where a jump to `start` scrolls when the shown rows settle it: `Some(row)` (`None`: the
+    /// bottom), or `None` when Slack must be asked. Rows are contiguous, so the first one at or
+    /// after `start` is the answer when an older row precedes it or nothing older exists, and
+    /// no row at or after it means the bottom once the latest is shown.
+    fn loaded_target(&self, start: &str) -> Option<Option<String>> {
+        match self.first_from(start) {
+            Some(ts) => {
+                let first = self.messages.first().is_some_and(|r| r.ts == ts);
+                (!first || !self.has_older()).then_some(Some(ts))
+            }
+            None => (!self.window.newer && !self.messages.is_empty()).then_some(None),
+        }
+    }
+}
+
+/// `Command::JumpToDate`: scrolls to the day when the shown rows hold it, else shows a window
+/// that starts a page of context before it. The rows stay until the page is there, and stay when
+/// it does not come.
+pub(crate) fn jump_to_date<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    point: JumpPoint,
+) {
+    let fetch = {
+        let mut m = ctx.model.lock().unwrap();
+        if m.selected.as_deref() != Some(channel.as_str()) {
+            return;
+        }
+        match m.loaded_target(&point.start) {
+            Some(to) => {
+                m.scroll_to(to);
+                None
+            }
+            None => {
+                m.scrolled_away(&channel);
+                m.window.loading = true;
+                // A history refetch meanwhile keeps this request.
+                let req = m.bump_history(&channel);
+                m.window.jump = Some(req);
+                Some((req, m.begin_fetch(&channel, None)))
+            }
+        }
+    };
+    ctx.publish();
+    let Some((req, fetch)) = fetch else {
+        return;
+    };
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let r = window_page(
+            &ctx,
+            &channel,
+            &point.anchor,
+            req,
+            fetch,
+            Some(&point.start),
+        )
+        .await;
+        {
+            let mut m = ctx.model.lock().unwrap();
+            m.end_fetch(fetch);
+            if m.history_now(&channel) == req && m.selected.as_deref() == Some(&channel) {
+                // The rows stay as they were when the load failed.
+                m.window.loading = false;
+                m.window.jump = None;
+            }
+        }
+        match r {
+            Ok(()) => ctx.publish(),
+            Err(e) => ctx.fail(e),
+        }
+    });
 }
 
 /// `Command::LoadNewer`: the next page after the last shown message of a jumped window, once

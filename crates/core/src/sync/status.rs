@@ -9,24 +9,30 @@ use crate::status::{ClearAfter, expiration_in, wire};
 use slack_store::UserRecord;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::task::JoinHandle;
 
 /// The status commands; others are not sent here.
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
     match cmd {
-        Command::SetStatus { text, emoji, clear } => set(ctx, &text, &emoji, clear),
-        Command::ClearStatus => set(ctx, "", "", ClearAfter::Never),
+        Command::SetStatus { text, emoji, clear } => drop(set(ctx, &text, &emoji, clear)),
+        Command::ClearStatus => drop(set(ctx, "", "", ClearAfter::Never)),
         _ => {}
     }
 }
 
-fn set<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, text: &str, emoji: &str, clear: ClearAfter) {
+/// Sets the status, empty to clear it. The handle answers whether Slack took it; `None` when
+/// nothing was sent.
+pub(super) fn set<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    text: &str,
+    emoji: &str,
+    clear: ClearAfter,
+) -> Option<JoinHandle<bool>> {
     let (text, emoji) = wire(text, emoji);
     let clearing = text.is_empty() && emoji.is_empty();
     let prev = {
         let m = ctx.model.lock().unwrap();
-        let Some(me) = m.self_id.as_deref() else {
-            return;
-        };
+        let me = m.self_id.as_deref()?;
         m.users.get(me).cloned()
     };
     let at = now_secs();
@@ -50,13 +56,13 @@ fn set<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, text: &str, emoji: &str, cle
         "Could not set the status."
     };
     let ctx = ctx.clone();
-    tokio::spawn(async move {
+    Some(tokio::spawn(async move {
         let Err(e) = ctx
             .source
             .users_profile_set_status(&text, &emoji, expiration)
             .await
         else {
-            return;
+            return true;
         };
         // Put back unless a live event changed the user since.
         if let (Some(prev), Some(next)) = (prev, next) {
@@ -66,7 +72,8 @@ fn set<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, text: &str, emoji: &str, cle
             }
         }
         ctx.write_failed(e, Some(failed));
-    });
+        false
+    }))
 }
 
 fn put<S>(ctx: &Arc<Ctx<S>>, user: UserRecord) {

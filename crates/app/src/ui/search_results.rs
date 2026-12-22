@@ -7,7 +7,7 @@ use super::{
     State, avatar,
     channel_browser::{PARTIAL_NOTE, channel_info},
     clickable::clickable,
-    empty, icons, messages,
+    empty, fit, icons, messages,
     modal::{self, Kind},
     motion::Motion,
     profile,
@@ -17,8 +17,8 @@ use super::{
 };
 use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, col, el, icon, row, spacer, text};
 use slack_core::{
-    BrowserRow, Command, FileItem, PersonRow, SearchRow, SearchStatus, SearchTab, SearchView,
-    TabState, initial,
+    BrowserRow, Command, PersonRow, SearchRow, SearchStatus, SearchTab, SearchView, TabState,
+    initial,
 };
 use std::{borrow::Cow, time::Duration};
 
@@ -211,14 +211,11 @@ fn tab_bar(v: &SearchView, t: &Theme) -> El {
 /// workspace and the query, so another query mounts a fresh list: at the top, its end report new.
 fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
     let st = v.current();
-    let (loaded, partial) = match v.tab {
-        SearchTab::Messages => (!v.tabs.messages.rows.is_empty(), false),
-        SearchTab::Files => (!v.tabs.files.rows.is_empty(), false),
-        SearchTab::Channels => (
-            !v.tabs.channels.rows.is_empty(),
-            st.status == SearchStatus::Done && st.total.is_none(),
-        ),
-        SearchTab::People => (!v.tabs.people.rows.is_empty(), false),
+    let loaded = match v.tab {
+        SearchTab::Messages => !v.tabs.messages.rows.is_empty(),
+        SearchTab::Files => !v.tabs.files.rows.is_empty(),
+        SearchTab::Channels => !v.tabs.channels.rows.is_empty(),
+        SearchTab::People => !v.tabs.people.rows.is_empty(),
     };
     if !loaded {
         return match &st.status {
@@ -227,13 +224,13 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
                 messages::placeholders(t).pt(SEARCH_LOADING_PAD_TOP),
             ),
             // Only part of the channel list is known: an empty answer proves nothing.
-            SearchStatus::Done if partial => (
+            SearchStatus::Done if st.partial => (
                 "partial".into(),
                 empty::message("search-partial", PARTIAL_NOTE, t),
             ),
             SearchStatus::Done => (
                 "empty".into(),
-                empty::message("search-empty", "No results", t),
+                empty::message("search-empty", v.tab.empty_text(), t),
             ),
             SearchStatus::Error(msg) => (
                 "error".into(),
@@ -251,22 +248,34 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
     let id = format!("results-{}-{}", s.view.team_id, v.query);
     let list = match v.tab {
         SearchTab::Messages => message_list(v, t),
-        SearchTab::Files => {
-            let vs = s.view_state();
-            let rows =
-                v.tabs.files.rows.iter().map(|f: &FileItem| {
-                    file_row_with(vs.downloads.get(&f.id), vs.can_download, f, t)
-                });
-            plain_list(v.tab, rows.collect(), st, false, t)
-        }
-        SearchTab::Channels => {
-            let rows = v.tabs.channels.rows.iter().map(|r| channel_row(r, t));
-            plain_list(v.tab, rows.collect(), st, partial, t)
-        }
-        SearchTab::People => {
-            let rows = v.tabs.people.rows.iter().map(|p| person_row(s, p, t));
-            plain_list(v.tab, rows.collect(), st, false, t)
-        }
+        SearchTab::Files => virtual_list(
+            v.tab,
+            v.tabs.files.rows.len(),
+            |v, i| format!("sr-file-{}", v.tabs.files.rows[i].id),
+            |s, v, i, t| {
+                let vs = s.view_state();
+                let f = &v.tabs.files.rows[i];
+                file_row_with(vs.downloads.get(&f.id), vs.can_download, f, t)
+            },
+            st,
+            t,
+        ),
+        SearchTab::Channels => virtual_list(
+            v.tab,
+            v.tabs.channels.rows.len(),
+            |v, i| format!("sr-channel-{}", v.tabs.channels.rows[i].id),
+            |_, v, i, t| channel_row(&v.tabs.channels.rows[i], t),
+            st,
+            t,
+        ),
+        SearchTab::People => virtual_list(
+            v.tab,
+            v.tabs.people.rows.len(),
+            |v, i| format!("sr-person-{}", v.tabs.people.rows[i].id),
+            |s, v, i, t| person_row(s, &v.tabs.people.rows[i], t),
+            st,
+            t,
+        ),
     };
     (id, list)
 }
@@ -286,14 +295,44 @@ fn scroller(key: String) -> El {
         })
 }
 
-/// The rows of Files, Channels or People, with the footer under the last.
-fn plain_list(tab: SearchTab, rows: Vec<El>, st: &TabState, partial: bool, t: &Theme) -> El {
+/// The rows of Files, Channels or People (all `FILE_ROW_H` high), drawn as they scroll into
+/// view, with the footer under the last. `key` and `row` read row `i` of the open search.
+fn virtual_list(
+    tab: SearchTab,
+    len: usize,
+    key: fn(&SearchView, usize) -> String,
+    row: fn(&State, &SearchView, usize, &Theme) -> El,
+    st: &TabState,
+    t: &Theme,
+) -> El {
+    let t = *t;
+    // As the message list: Rune wants a growth stack under a virtual list.
+    let growth = GrowthSpec {
+        spring: Spring::NONE,
+        ..GrowthSpec::default()
+    };
+    let rows = col()
+        .key(format!("search-rows-{}", name(tab).to_lowercase()))
+        .w_full()
+        .growth(growth)
+        .virtual_rows(
+            len,
+            FILE_ROW_H,
+            move |s: &State, i| match &s.view.search {
+                Some(v) => Cow::Owned(key(v, i)),
+                None => Cow::Borrowed(""),
+            },
+            move |s: &State, i| match &s.view.search {
+                Some(v) => row(s, v, i, &t),
+                None => el(),
+            },
+        );
     let mut list = scroller(format!("search-list-{}", name(tab).to_lowercase()))
         .pb(LIST_BOTTOM_PAD)
-        .children(rows)
-        .child(footer(st, t));
-    if partial {
-        list = list.child(partial_note(t));
+        .child(rows)
+        .child(footer(st, &t));
+    if st.partial {
+        list = list.child(partial_note(&t));
     }
     list
 }
@@ -403,25 +442,29 @@ fn message_result(s: &State, r: &SearchRow, t: &Theme) -> El {
         (t.badge_text, t.badge_bg),
     );
     let place = row()
-        .min_w(0.0)
+        .w_full()
         .gap(SEARCH_PLACE_GAP)
         .center_y()
-        .child(
-            text(r.channel_label.clone())
-                .font(TextStyle::new(SECONDARY_FONT, 700.0))
-                .color(t.text_secondary)
-                .truncate(),
-        )
+        .child(fit::name(
+            r.channel_label.clone(),
+            TextStyle::new(SECONDARY_FONT, 700.0),
+            t.text_secondary,
+        ))
         .child(
             text(r.stamp_label.clone())
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_tertiary),
         );
-    let who = row().min_w(0.0).gap(TIMESTAMP_GAP).center_y().child(
-        text(r.author.clone())
-            .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
-            .color(t.text_strong)
-            .truncate(),
+    let who = fit::fit(
+        row()
+            .w_full()
+            .gap(TIMESTAMP_GAP)
+            .center_y()
+            .child(fit::name(
+                r.author.clone(),
+                TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H),
+                t.text_strong,
+            )),
     );
     let (channel, ts, thread_ts) = (r.channel_id.clone(), r.ts.clone(), r.thread_ts.clone());
     clickable(
@@ -489,17 +532,17 @@ fn person_row(s: &State, p: &PersonRow, t: &Theme) -> El {
         .grow(1.0)
         .min_w(0.0)
         .gap(z(2.0))
-        .child(
-            text(p.name.clone())
-                .font(TextStyle::new(BODY_FONT, 700.0))
-                .color(t.text_strong)
-                .truncate(),
-        )
+        .child(fit::name(
+            p.name.clone(),
+            TextStyle::new(BODY_FONT, 700.0),
+            t.text_strong,
+        ))
         .children((!p.title.is_empty()).then(|| {
-            text(p.title.clone())
-                .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.text_tertiary)
-                .truncate()
+            fit::name(
+                p.title.clone(),
+                TextStyle::new(SECONDARY_FONT, 400.0),
+                t.text_tertiary,
+            )
         }));
     let key = format!("sr-person-{}", p.id);
     let (id, anchor) = (p.id.clone(), key.clone());
@@ -523,8 +566,7 @@ fn person_row(s: &State, p: &PersonRow, t: &Theme) -> El {
                     BODY_FONT,
                     (t.badge_text, t.badge_bg),
                 ))
-                .child(lines)
-                .child(spacer()),
+                .child(lines),
             s,
             &key,
         ),

@@ -7,6 +7,7 @@ use crate::source::SlackSource;
 use slack_api::NotifyTarget;
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use tokio::task::JoinHandle;
 
 /// The pref list a mute made here goes into.
 const LIST: &str = "all_notifications_prefs";
@@ -15,8 +16,13 @@ const LEGACY: &str = "muted_channels";
 
 /// Mutes or unmutes `channel`: the sidebar and notifications follow at once. An unmute of a
 /// channel the legacy `muted_channels` lists also writes that list without it
-/// (`users.prefs.set`), so the merge cannot keep it muted.
-pub(crate) fn set_muted<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str, muted: bool) {
+/// (`users.prefs.set`), so the merge cannot keep it muted. The handle answers whether Slack
+/// took it.
+pub(crate) fn set_muted<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: &str,
+    muted: bool,
+) -> JoinHandle<bool> {
     let (before, legacy) = {
         let mut m = ctx.model.lock().unwrap();
         let before = lists_with(&m.muted, channel);
@@ -50,12 +56,14 @@ pub(crate) fn set_muted<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &s
             r = ctx.source.prefs_set(LEGACY, list).await;
         }
         let Err(e) = r else {
-            return super::notify::reread(ctx).await;
+            super::notify::reread(ctx).await;
+            return true;
         };
         put(&mut ctx.model.lock().unwrap(), &channel, &before);
         persist(&ctx);
         ctx.write_failed(e, Some("Couldn't change the mute. Try again."));
-    });
+        false
+    })
 }
 
 /// The pref lists that hold `channel`.

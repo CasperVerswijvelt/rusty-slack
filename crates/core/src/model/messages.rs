@@ -30,6 +30,7 @@ impl Model {
                 author_name: None,
                 bot_id: None,
                 app_id: None,
+                bot: None,
                 thread_ts,
                 latest_reply: None,
                 reactions: Vec::new(),

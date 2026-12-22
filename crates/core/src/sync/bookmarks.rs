@@ -25,7 +25,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
 /// A channel opened: its bookmarks load once per run.
 pub(super) fn on_open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
     if ctx.model.lock().unwrap().bookmarks.request(channel) {
-        tokio::spawn(load(ctx.clone(), channel.to_string(), true));
+        ctx.spawn_pending(load(ctx.clone(), channel.to_string(), true));
     }
 }
 

@@ -237,6 +237,53 @@ async fn decode_failure_reported_counts_as_failed() {
     run.until(|_, _| calls.lock().unwrap().len() == 2).await;
 }
 
+/// Core with a counter of the UI wake-ups, for the retry timer tests.
+async fn counted(f: Fake) -> (Core, Arc<AtomicUsize>) {
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let w = wakes.clone();
+    let core = Core::start_in_runtime(
+        store(),
+        f,
+        chrono_tz::UTC,
+        MediaOptions::default(),
+        move || {
+            w.fetch_add(1, Ordering::SeqCst);
+        },
+    );
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    (core, wakes)
+}
+
+/// A failed image becomes due again after a minute; nothing else redraws the app then, so the
+/// timer must wake the UI itself.
+#[tokio::test(start_paused = true)]
+async fn the_ui_is_woken_when_a_failed_image_is_due() {
+    let url = "https://avatars.slack-edge.com/a_72.png";
+    let (core, wakes) = counted(Fake::default()).await;
+    core.send(Command::LoadMedia(key(url)));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(core.media(&key(url)), Some(MediaState::Failed));
+    let before = wakes.load(Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_secs(130)).await;
+    assert!(wakes.load(Ordering::SeqCst) > before);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_ui_is_not_woken_when_nothing_failed() {
+    let url = "https://avatars.slack-edge.com/a_72.png";
+    let f = Fake {
+        media: [png(url, b"one")].into(),
+        ..Fake::default()
+    };
+    let (core, wakes) = counted(f).await;
+    core.send(Command::LoadMedia(key(url)));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(matches!(core.media(&key(url)), Some(MediaState::Ready(_))));
+    let before = wakes.load(Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_secs(600)).await;
+    assert_eq!(wakes.load(Ordering::SeqCst), before);
+}
+
 /// The ask is recorded when it is sent, not when the core thread reaches it: the UI must never
 /// see "not asked" for a key it just asked for, whatever else finishes meanwhile.
 #[tokio::test]
@@ -259,4 +306,66 @@ async fn ask_survives_unrelated_generation_move() {
     assert_eq!(run.core.media(&key(b)), Some(MediaState::Loading));
     run.settled(&key(b)).await;
     assert_eq!(calls.lock().unwrap().len(), 2);
+}
+
+/// Bytes the UI could not decode must not come back from the disk cache on the retry: the
+/// key would stay a placeholder for good, restarts included.
+#[tokio::test(start_paused = true)]
+async fn undecodable_bytes_are_not_served_from_disk_again() {
+    let dir = temp_dir("undecodable");
+    let url = "https://avatars.slack-edge.com/a_72.png";
+    let f = Fake {
+        media: [png(url, b"not an image")].into(),
+        ..Fake::default()
+    };
+    let calls = f.calls.clone();
+    let opts = MediaOptions {
+        cache_dir: Some(dir.clone()),
+        ..MediaOptions::default()
+    };
+    let run = Run::start(f, opts).await;
+    run.core.send(Command::LoadMedia(key(url)));
+    assert!(matches!(run.settled(&key(url)).await, MediaState::Ready(_)));
+    run.core.media_decode_failed(&key(url));
+    tokio::time::sleep(Duration::from_secs(61)).await;
+    run.core.send(Command::LoadMedia(key(url)));
+    run.until(|_, _| calls.lock().unwrap().len() == 2).await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Bytes that never decode are fetched once more, then the key stays failed: no download of
+/// up to 16 MB after every retry while the image is drawn.
+#[tokio::test(start_paused = true)]
+async fn undecodable_bytes_are_fetched_once_more_then_stay_failed() {
+    let url = "https://avatars.slack-edge.com/a_72.png";
+    let f = Fake {
+        media: [png(url, b"not an image")].into(),
+        ..Fake::default()
+    };
+    let calls = f.calls.clone();
+    let run = Run::start(f, MediaOptions::default()).await;
+    run.core.send(Command::LoadMedia(key(url)));
+    run.settled(&key(url)).await;
+    run.core.media_decode_failed(&key(url));
+    tokio::time::sleep(Duration::from_secs(61)).await;
+    run.core.send(Command::LoadMedia(key(url)));
+    run.until(|_, _| calls.lock().unwrap().len() == 2).await;
+    run.settled(&key(url)).await;
+    run.core.media_decode_failed(&key(url));
+    // Past the backoff the key is still failed, and asking does not fetch.
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(run.core.media(&key(url)), Some(MediaState::Failed));
+    run.core.send(Command::LoadMedia(key(url)));
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert_eq!(calls.lock().unwrap().len(), 2);
+}
+
+/// The rail tile shows an initial until the photo is there (or when there is none).
+#[tokio::test]
+async fn own_initial_is_in_the_view_without_a_picture() {
+    let run = Run::start(Fake::default(), MediaOptions::default()).await;
+    let v = run.core.view();
+    assert_eq!(v.self_avatar, None);
+    // The fake's own name is `u0`.
+    assert_eq!(v.self_initial, "U");
 }

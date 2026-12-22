@@ -5,8 +5,9 @@
 use super::{
     Pane, State,
     avatar::{self, Dot},
+    bounds,
     clickable::clickable,
-    emoji_picker, icons, modal,
+    emoji_picker, fit, icons, modal,
     switcher::appear_now,
     theme::*,
 };
@@ -17,6 +18,8 @@ use slack_core::{Command, EmojiRef, MessageRow, Presence, ProfileView, initial};
 /// Pixels at 100% (slack-ui.md "Profile popover", "Status emoji size next to names").
 const WIDTH: f32 = 300.0;
 const PAD: f32 = 12.0;
+/// Room kept between the card and the window's edges, top and bottom together.
+const WINDOW_GAP: f32 = 16.0;
 const RADIUS: f32 = 8.0;
 const NAME_FONT: f32 = 18.0;
 const TEXT_FONT: f32 = 15.0;
@@ -74,15 +77,7 @@ pub(super) fn track(e: El, s: &State, key: &str) -> El {
 
 /// The avatar of a message row; a press opens the author's profile.
 pub(super) fn avatar_lead(s: &State, m: &MessageRow, pane: Pane, size: f32, t: &Theme) -> El {
-    let tile = avatar::tile(
-        s,
-        m.avatar.as_ref(),
-        initial(&m.author),
-        size,
-        AVATAR_RADIUS,
-        BODY_FONT,
-        (t.badge_text, t.badge_bg),
-    );
+    let tile = avatar::of_message(s, m, size, AVATAR_RADIUS, BODY_FONT, t);
     let Some(id) = m.author_id.clone() else {
         return tile;
     };
@@ -105,30 +100,35 @@ pub(super) fn avatar_lead(s: &State, m: &MessageRow, pane: Pane, size: f32, t: &
 
 /// A message row's author name (a press opens the profile) and the author's status emoji.
 pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, t: &Theme) -> El {
-    let name = text(m.author.clone())
-        .font(TextStyle::new(BODY_FONT, 700.0).lh(NAME_LINE_H))
-        .color(t.text_strong);
+    let name = fit::name(
+        m.author.clone(),
+        TextStyle::new(BODY_FONT, 700.0).lh(NAME_LINE_H),
+        t.text_strong,
+    );
     let name = match m.author_id.clone() {
         Some(id) => {
             let key = author_key("author", pane, &m.ts);
             let anchor = key.clone();
-            clickable(
+            fit::fit(clickable(
                 track(row().key(key.clone()).role("button").child(name), s, &key),
                 Color::TRANSPARENT,
                 Some(move |s: &mut State| s.open_profile(&id, anchor.clone())),
-            )
+            ))
         }
         None => name,
     };
-    row().gap(NAME_STATUS_GAP).center_y().child(name).children(
-        m.author_status
-            .as_ref()
-            .map(|e| status_chip(s, e, author_key("author-status", pane, &m.ts), t)),
-    )
+    fit::fit(row().gap(NAME_STATUS_GAP).center_y())
+        .child(name)
+        .children(
+            m.author_status
+                .as_ref()
+                .map(|e| status_chip(s, e, author_key("author-status", pane, &m.ts), t)),
+        )
+        .children(m.app.then(|| avatar::app_badge(t)))
 }
 
 /// The popover beside the element that opened it, while a profile is open.
-pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
+pub(super) fn popover(s: &State, t: &Theme, window_h: f32) -> Option<El> {
     let p = s.view.profile.as_ref()?;
     s.profile_anchor.as_ref()?;
     let opener = s.profile_anchor_rect?;
@@ -148,13 +148,18 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
             text(p.name.clone())
                 .key("profile-name")
                 .font(TextStyle::new(NAME_FONT, 900.0))
-                .color(t.text_strong),
+                .color(t.text_strong)
+                // One line: the name gives way to the card's width, never its height.
+                .truncate()
+                .w_full(),
         )
         .children(p.title.as_ref().map(|title| {
             text(title.clone())
                 .key("profile-title")
                 .font(TextStyle::new(TEXT_FONT, 400.0))
                 .color(t.text_secondary)
+                .wrap_anywhere()
+                .w_full()
         }));
     if let Some((e, status, until)) = &p.status {
         let line = row()
@@ -170,7 +175,9 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
             .child(
                 text(status.clone())
                     .font(TextStyle::new(TEXT_FONT, 400.0))
-                    .color(t.text_strong),
+                    .color(t.text_strong)
+                    .wrap_anywhere()
+                    .shrink(),
             );
         body = body.child(
             col()
@@ -183,6 +190,8 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
                         .key("profile-status-until")
                         .font(TextStyle::new(TEXT_FONT, 400.0))
                         .color(t.text_secondary)
+                        .wrap_anywhere()
+                        .w_full()
                 })),
         );
     }
@@ -223,8 +232,11 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         .fill(t.popup_bg)
         .border(TOOLBAR_RING, t.popup_ring)
         .shadow(8.0, 24.0, t.modal_shadow)
-        .child(tile)
-        .child(body)
+        // Never taller than the window: the photo and text scroll, the button stays.
+        .max_h(window_h - WINDOW_GAP)
+        .child(bounds::scrolling(
+            col().w_full().gap(PAD).child(tile).child(body),
+        ))
         .child(button(p, t))
         // Esc and a press outside close it.
         .modal(true, |s: &mut State| s.command(Command::CloseProfile));
@@ -250,7 +262,9 @@ fn info_row(key: &str, lead: El, label: &str, t: &Theme) -> El {
         .child(
             text(label.to_string())
                 .font(TextStyle::new(TEXT_FONT, 400.0))
-                .color(t.text_secondary),
+                .color(t.text_secondary)
+                .wrap_anywhere()
+                .shrink(),
         )
 }
 

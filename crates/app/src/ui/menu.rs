@@ -32,6 +32,8 @@ pub(super) struct Item {
     sub: Vec<Item>,
     separator: bool,
     header: bool,
+    /// Why a disabled item is disabled, as its tooltip.
+    tip: Option<String>,
 }
 
 impl Item {
@@ -48,6 +50,7 @@ impl Item {
             sub: Vec::new(),
             separator: false,
             header: false,
+            tip: None,
         }
     }
 
@@ -87,6 +90,12 @@ impl Item {
     /// A check mark at the right edge: the current choice of a group.
     pub(super) fn checked(mut self, checked: bool) -> Item {
         self.checked = checked;
+        self
+    }
+
+    /// The tooltip of an item that is disabled.
+    pub(super) fn tip(mut self, tip: impl Into<String>) -> Item {
+        self.tip = Some(tip.into());
         self
     }
 
@@ -139,6 +148,14 @@ pub(super) struct Menu {
 }
 
 impl Menu {
+    /// The key of the element the menu hangs from, `None` for a menu at a point.
+    pub(super) fn anchor_key(&self) -> Option<&str> {
+        match &self.anchor {
+            Anchor::Element { key, .. } => Some(key),
+            Anchor::Point(..) => None,
+        }
+    }
+
     /// `key` is the surface's element key.
     pub(super) fn new(key: &str, anchor: Anchor, items: Vec<Item>) -> Menu {
         Menu {
@@ -179,6 +196,11 @@ impl Menu {
     pub(super) fn owned_by(mut self, pane: Pane, ts: &str) -> Menu {
         self.owner = Some((pane, ts.to_string()));
         self
+    }
+
+    /// An overflow menu of an app message.
+    pub(super) fn is_block_menu(&self) -> bool {
+        self.key == super::blocks::BLOCK_MENU
     }
 
     /// The open menu belongs to message `ts` of `pane`.
@@ -499,7 +521,11 @@ fn item_el(item: &Item, at: (usize, Option<usize>), hot: bool, t: &Theme) -> El 
         line = line.fill(t.accent_blue);
     }
     if !item.enabled() {
-        return clickable(line, Color::TRANSPARENT, DISABLED);
+        let line = clickable(line, Color::TRANSPARENT, DISABLED);
+        return match &item.tip {
+            Some(tip) => super::tooltip::tip(line, tip.clone(), ""),
+            None => line,
+        };
     }
     clickable(
         line,

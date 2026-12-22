@@ -1,5 +1,6 @@
 //! Taking the views `Core` publishes: focus, wake-ups, images and notifications.
 
+use super::motion::Motion;
 use super::window::status_fades;
 use super::*;
 
@@ -29,10 +30,14 @@ impl State {
         }
         if view.selected != self.view.selected {
             self.new_msg = None;
+            self.saved_glide = None;
             // An edit, menu or confirm belongs to the conversation it was opened in.
             self.editing = None;
+            self.edit_glide = None;
             self.menu = None;
             self.picker = None;
+            self.close_day_calendar();
+            self.day_scroll_dropped();
             self.ac.clear();
             self.confirm_delete = None;
             self.pins_open = None;
@@ -70,7 +75,9 @@ impl State {
         self.track_thread(&view);
         self.drop_stale(&view);
         self.flash_view_taken(&view);
+        self.day_scroll_taken(&view);
         self.keywords_view_taken(&view);
+        self.search_field_follows(&view);
         self.view = view;
         self.track_browser();
         self.track_bookmark_add();
@@ -78,6 +85,7 @@ impl State {
         self.track_bookmark_more();
         self.track_create();
         self.track_details();
+        self.layout_swapped();
         self.report_read();
         self.load_older_if_needed();
         self.search_view_taken();
@@ -90,7 +98,22 @@ impl State {
         let gone = |pane: Pane, ts: &str| {
             pane_info(next, pane).is_none_or(|p| !p.rows.iter().any(|m| m.ts == ts))
         };
-        self.editing.take_if(|e| gone(e.pane, &e.ts));
+        if let Some(e) = self.editing.take_if(|e| gone(e.pane, &e.ts)) {
+            // Its emoji picker goes with it. The composer gets the focus back only when the edit
+            // or its picker had it: the user may be typing in the other pane.
+            let picker = self
+                .picker
+                .take_if(|p| {
+                    matches!(
+                        &p.target,
+                        emoji_picker::Target::Field(format_strip::Field::Edit, _)
+                    )
+                })
+                .is_some();
+            if picker || e.edit.focused {
+                self.focus_composer(e.pane);
+            }
+        }
         // The focused message was deleted: the focus goes back to its composer.
         if let Some(pane) = self
             .msg_focus
@@ -100,8 +123,25 @@ impl State {
         {
             self.focus_composer(pane);
         }
-        self.menu
-            .take_if(|m| m.owner().is_some_and(|o| gone(o.0, &o.1)));
+        // A block menu closes when its control left the rows: with its message, which can be an
+        // ephemeral one, or by an update of it.
+        let overflow_gone = |pane: Pane, ts: &str, key: &str| {
+            let rows = pane_info(next, pane).into_iter().flat_map(|p| p.rows);
+            let rows = rows.map(|m| &**m);
+            let own = next.ephemerals.iter().map(|r| &r.message);
+            !rows
+                .chain(own)
+                .any(|m| m.ts == ts && super::blocks::has_overflow(m, pane, key))
+        };
+        self.menu.take_if(|m| {
+            m.owner().is_some_and(|o| {
+                if m.is_block_menu() {
+                    m.anchor_key().is_none_or(|k| overflow_gone(o.0, &o.1, k))
+                } else {
+                    gone(o.0, &o.1)
+                }
+            })
+        });
         self.picker
             .take_if(|p| p.message().is_some_and(|(pane, ts)| gone(pane, ts)));
         self.confirm_delete.take_if(|c| gone(c.0, &c.2));
@@ -116,6 +156,7 @@ impl State {
                 .map(|t| (t.channel.clone(), t.root_ts.clone()))
         };
         if id(next) != id(&self.view) {
+            self.thread_dismissed = false;
             // A picker in the old thread goes with it (its messages: `drop_stale`).
             if self
                 .picker
@@ -143,6 +184,8 @@ impl State {
                 .selected
                 .as_ref()
                 .filter(|c| Some(*c) == self.view.selected.as_ref())
+                // A pane that opened over the closing thread has the focus, not the channel.
+                .filter(|_| next.view.is_none() && next.side.is_none() && self.new_msg.is_none())
             {
                 self.composer_with(channel, next).focused = true;
             }
@@ -270,7 +313,8 @@ impl State {
             .rev()
             .find(|m| m.send_state == SendState::Sent)
             .map(|m| m.ts.clone());
-        let viewing = at && self.window_focused;
+        // Under a covering thread the channel is not seen: it reads as scrolled away.
+        let viewing = at && self.window_focused && self.conversation_visible();
         if viewing && latest.is_none() {
             return;
         }
@@ -297,7 +341,12 @@ impl State {
 
     /// Esc outside a field with text and with nothing open: marks the conversation read.
     pub(super) fn mark_read_on_esc(&mut self) -> bool {
-        let Some(channel) = self.view.selected.clone().filter(|_| !self.view_shown()) else {
+        let Some(channel) = self
+            .view
+            .selected
+            .clone()
+            .filter(|_| self.conversation_visible())
+        else {
             return false;
         };
         if self.typing_text() || self.overlay_open() {
@@ -337,9 +386,33 @@ impl State {
     pub fn wake_refresh(&mut self, tx: &mut Tx, always_swap: bool) {
         let before = std::mem::discriminant(&self.view.status);
         let modals = self.modal_kinds();
+        let lists = (self.browser_list_id(), self.pins_list_id());
+        let before_view = self.view.clone();
         self.refresh();
+        self.apply_day_scroll(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
-        if ((always_swap || swapped) && status_fades(tx)) || self.modal_kinds() != modals {
+        // The channel browser and the pinned list fade from loading to content, unless that
+        // lands while the surface is still appearing. A surface opening or closing is no swap:
+        // closing the pins with the channel must not animate the whole commit.
+        let (browser, pins) = (self.browser_list_id(), self.pins_list_id());
+        let list_swapped = (list_swap(lists.0, browser) || list_swap(lists.1, pins))
+            && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
+        // A message saved or unsaved (any way: toolbar, menu, Later, another client) eases its
+        // line, band and height; the same rows loading or a channel opening stay instant.
+        let saved = saved_toggled(&before_view, &self.view);
+        if let Some((ts, _)) = &saved {
+            self.saved_glide = Some(ts.clone());
+        }
+        for below in saved.iter().flat_map(|(_, below)| below) {
+            // The rows below stay where they are on screen (a list at its bottom stays there):
+            // the toggled row grows or shrinks upwards.
+            tx.keep_on_screen(below.clone());
+        }
+        if ((always_swap || swapped) && status_fades(tx))
+            || self.modal_kinds() != modals
+            || list_swapped
+            || saved.is_some()
+        {
             tx.animated();
         }
     }
@@ -354,6 +427,19 @@ impl State {
         }
         self.apply_rail_policy();
         self.post_notifications();
+        #[cfg(target_os = "linux")]
+        self.sync_tray_dot();
+    }
+
+    /// The tray icon's dot follows the unreads of every workspace.
+    #[cfg(target_os = "linux")]
+    pub(super) fn sync_tray_dot(&mut self) {
+        let Some(tray) = &self.tray else { return };
+        let dot = slack_core::app_dot(self.workspaces.iter().map(|w| w.view.rail_badge()));
+        if dot != self.tray_dot {
+            crate::linux::set_tray_dot(tray, dot);
+            self.tray_dot = dot;
+        }
     }
 
     /// `AppSpec.setup`: a finished decode wakes the app and rebuilds the view, which then draws
@@ -377,9 +463,21 @@ impl State {
         self.refresh();
     }
 
-    /// The decoded image of `key`; asks core for it the first time.
+    /// The decoded image of `key` at its own size; asks core for it the first time.
     pub(super) fn image(&self, key: &MediaKey) -> Option<Image> {
-        self.image_in(self.active, key)
+        self.image_in(self.active, key, 0.0)
+    }
+
+    /// As [`State::image`], decoded for a draw `pt` view points square (see `Media`).
+    pub(super) fn image_sized(&self, key: &MediaKey, pt: f32) -> Option<Image> {
+        self.image_in(self.active, key, pt)
+    }
+
+    /// Called by every run of the view, before it sets its zoom: `env_scale` is the previous
+    /// run's screen scale times its zoom, `zoom` the one this run sets.
+    pub(super) fn track_scale(&self, env_scale: f32, zoom: f32) {
+        let [last, _] = self.px_scale.get();
+        self.px_scale.set([zoom, env_scale / last * zoom]);
     }
 
     /// The decoded image of `key` when it is already decoded; asks for nothing.
@@ -387,11 +485,18 @@ impl State {
         self.workspaces.get(self.active)?.media.loaded(key)
     }
 
-    /// As [`State::image`] for workspace `i`'s images, drawn or not (the rail's icons).
-    pub(super) fn image_in(&self, i: usize, key: &MediaKey) -> Option<Image> {
+    /// As [`State::image_sized`] for workspace `i`'s images, drawn or not (the rail's icons);
+    /// `pt` 0 is the image's own size.
+    pub(super) fn image_in(&self, i: usize, key: &MediaKey, pt: f32) -> Option<Image> {
         let w = self.workspaces.get(i)?;
+        let px = if pt > 0.0 {
+            (pt * self.px_scale.get()[1]).ceil().max(1.0) as u32
+        } else {
+            0
+        };
         w.media.image(
             key,
+            px,
             || w.core.media(key),
             || {
                 w.core.send(Command::LoadMedia(key.clone()));
@@ -422,8 +527,7 @@ impl State {
         }
     }
 
-    /// Nothing is waiting on core or the decoder, and the first data and saved set are in
-    /// (`--snap` waits for it).
+    /// Nothing is waiting on core or the decoder, and the first data and saved set are in.
     pub fn images_settled(&self) -> bool {
         (self.workspaces.is_empty() || self.view.status != Status::Loading)
             && self.workspaces.iter().all(|w| w.media.settled())
@@ -431,6 +535,25 @@ impl State {
                 .workspaces
                 .iter()
                 .all(|w| w.view.status != Status::Ready || w.view.saved_loaded)
+    }
+
+    /// [`State::images_settled`], and every load the shell draws from (channel facts, stars,
+    /// pins, bookmarks, counts) has arrived or failed and is in the view drawn: what
+    /// `--snap --settle` waits for. A load nobody asked for or the source does not serve is
+    /// not counted by core.
+    pub fn shell_settled(&self) -> bool {
+        // The count first, then the view: a load publishes before it stops counting, so a
+        // zero count means the view read next already holds its result, and a drawn view
+        // that is not core's latest has not taken it yet.
+        let loaded = self
+            .workspaces
+            .iter()
+            .all(|w| w.core.pending_loads() == 0 && Arc::ptr_eq(&w.view, &w.core.view()));
+        let opened = self.open_requested.borrow().as_ref().is_none_or(|id| {
+            self.ws()
+                .is_some_and(|w| w.view.selected.as_deref() == Some(id.as_str()))
+        });
+        loaded && opened && self.images_settled()
     }
 
     /// The `LoadMedia` keys the UI sent, in order, since [`State::record_commands`].
@@ -450,7 +573,12 @@ impl State {
     /// The decoded size of `key`'s image; `None` while loading, failed or evicted. Asks for it.
     #[cfg(feature = "test-support")]
     pub fn image_size(&self, key: &MediaKey) -> Option<[u32; 2]> {
-        self.image(key)?;
+        self.image(key)?.size()
+    }
+
+    /// The decoded size `key`'s handle holds now; asks for nothing. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn image_held_size(&self, key: &MediaKey) -> Option<[u32; 2]> {
         self.media.size_of(key)
     }
 
@@ -480,12 +608,58 @@ impl State {
             .workspaces
             .iter()
             .position(|w| w.view.team_id == team)?;
-        self.image_in(i, key)?;
-        self.workspaces[i].media.size_of(key)
+        self.image_in(i, key, 0.0)?.size()
     }
 
     /// The view the UI draws.
     pub fn view_state(&self) -> &ViewState {
         &self.view
     }
+}
+
+/// Whether a list's content changed under a surface that stayed open: both ids exist and differ.
+fn list_swap(before: Option<&str>, after: Option<&str>) -> bool {
+    matches!((before, after), (Some(a), Some(b)) if a != b)
+}
+
+/// A row of the open conversation or of its thread changed its saved state and no row came or
+/// went: `Some` with its ts and the keys of the rows after it (one per list), if any. Rows that
+/// turn saved because the saved list only now loaded were not toggled.
+fn saved_toggled(before: &ViewState, after: &ViewState) -> Option<(String, Vec<String>)> {
+    if !before.saved_loaded {
+        return None;
+    }
+    let flipped = |a: &Arc<MessageRow>, b: &Arc<MessageRow>| {
+        !Arc::ptr_eq(a, b) && a.ts == b.ts && a.saved != b.saved
+    };
+    let mut found: Option<(String, Vec<String>)> = None;
+    let mut note = |ts: &str, below: Option<String>| {
+        let entry = found.get_or_insert_with(|| (ts.to_string(), Vec::new()));
+        entry.1.extend(below);
+    };
+    if before.selected == after.selected && before.messages.len() == after.messages.len() {
+        let i = before
+            .messages
+            .iter()
+            .zip(&after.messages)
+            .position(|(a, b)| flipped(a, b));
+        if let Some(i) = i {
+            note(
+                &after.messages[i].ts,
+                after.messages.get(i + 1).map(|m| m.ts.clone()),
+            );
+        }
+    }
+    if let (Some(a), Some(b)) = (&before.thread, &after.thread)
+        && a.channel == b.channel
+        && a.root_ts == b.root_ts
+        && a.rows.len() == b.rows.len()
+        && let Some(i) = a.rows.iter().zip(&b.rows).position(|(x, y)| flipped(x, y))
+    {
+        note(
+            &b.rows[i].ts,
+            b.rows.get(i + 1).map(|m| thread::row_key(&m.ts)),
+        );
+    }
+    found
 }

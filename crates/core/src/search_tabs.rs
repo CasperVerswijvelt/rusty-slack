@@ -22,6 +22,16 @@ impl SearchTab {
         SearchTab::Channels,
         SearchTab::People,
     ];
+
+    /// What an answer with no rows says on this tab.
+    pub fn empty_text(self) -> &'static str {
+        match self {
+            SearchTab::Messages => "No messages found",
+            SearchTab::Files => "No files found",
+            SearchTab::Channels => "No channels found",
+            SearchTab::People => "No people found",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -46,31 +56,15 @@ pub struct TabState {
     /// The last page loaded, 0 before the first. The next page, and the retry of a failed
     /// one, is `page + 1`.
     pub page: u32,
+    /// Only part of what is searched is known (the channel list failed on a later page), so
+    /// an empty tab proves nothing.
+    pub partial: bool,
 }
 
 impl TabState {
     /// "1,469"; `None` until known.
     pub fn total_label(&self) -> Option<String> {
         self.total.map(grouped)
-    }
-
-    /// "1 result", "1,469 results"; empty until known.
-    pub fn count_label(&self) -> String {
-        match self.total {
-            None => String::new(),
-            Some(1) => "1 result".into(),
-            Some(n) => format!("{} results", grouped(n)),
-        }
-    }
-
-    /// What the header says next to the query: "Searching\u{2026}" before the first page, the count
-    /// once there is one, nothing after a failure.
-    pub fn header_label(&self) -> String {
-        match &self.status {
-            SearchStatus::Loading if self.page == 0 => "Searching\u{2026}".into(),
-            SearchStatus::Error(_) => String::new(),
-            _ => self.count_label(),
-        }
     }
 
     /// The footer under the last result while a page loads.
@@ -179,34 +173,17 @@ mod tests {
             total,
             has_more,
             page: 1,
+            partial: false,
         }
     }
 
     #[test]
-    fn counts_group_thousands() {
-        let v = |total| done(Some(total), false);
-        assert_eq!(v(1).count_label(), "1 result");
-        assert_eq!(v(42).count_label(), "42 results");
-        assert_eq!(v(1000).count_label(), "1,000 results");
-        assert_eq!(v(1469).count_label(), "1,469 results");
-        assert_eq!(v(1_234_567).count_label(), "1,234,567 results");
-        assert_eq!(v(1469).total_label().as_deref(), Some("1,469"));
-        assert_eq!(done(None, false).count_label(), "");
+    fn total_groups_thousands() {
+        assert_eq!(
+            done(Some(1469), false).total_label().as_deref(),
+            Some("1,469")
+        );
         assert_eq!(done(None, false).total_label(), None);
-    }
-
-    #[test]
-    fn header_says_what_is_going_on() {
-        let mut v = TabState {
-            status: SearchStatus::Loading,
-            ..TabState::default()
-        };
-        assert_eq!(v.header_label(), "Searching\u{2026}");
-        v.page = 1;
-        v.total = Some(40);
-        assert_eq!(v.header_label(), "40 results");
-        v.status = SearchStatus::Error("no".into());
-        assert_eq!(v.header_label(), "");
     }
 
     #[test]
@@ -223,6 +200,20 @@ mod tests {
         v.status = SearchStatus::Done;
         v.has_more = false;
         assert!(!v.wants_more(true, None));
+    }
+
+    #[test]
+    fn each_tab_has_its_own_empty_text() {
+        let texts: Vec<_> = SearchTab::ALL.iter().map(|t| t.empty_text()).collect();
+        assert_eq!(
+            texts,
+            [
+                "No messages found",
+                "No files found",
+                "No channels found",
+                "No people found"
+            ]
+        );
     }
 
     #[test]

@@ -6,6 +6,8 @@ use super::{
     clickable::clickable,
     icons,
     menu::{Anchor, Item, Menu},
+    motion::Motion,
+    rail_icons::{self, Glyph},
     theme::*,
 };
 use rune::{
@@ -13,6 +15,21 @@ use rune::{
 };
 use rune_kit::Placement;
 use slack_core::{ActivityFilter, Presence, ViewKind, ViewState, count_label, initial, tile_badge};
+use std::time::Duration;
+
+// Rail items, measured against Slack's rail (docs/reference/slack-ui.md, "Rail glyphs"). Real pt,
+// not scaled by `z`: the build zoom already makes our pt match Slack's at 100%.
+/// Item tile, square.
+const RAIL_ITEM_TILE: f32 = 35.0;
+/// Item tile corner radius (Slack's measures 7.7 to 8).
+const RAIL_ITEM_RADIUS: f32 = 8.0;
+/// Glyph box: the 24 grid's 3.5 to 20.5 drawing plus its stroke fills about 17 pt of it.
+const RAIL_ICON: f32 = 22.0;
+const RAIL_ITEM_LABEL_FONT: f32 = 10.4;
+/// Tile bottom to label box.
+const RAIL_ITEM_GAP: f32 = 4.4;
+/// Keeps the tile where it was in the pitch.
+const RAIL_ITEM_PAD_B: f32 = 11.8;
 
 /// What one workspace tile draws, built from that workspace's view.
 pub(super) struct TileData {
@@ -53,6 +70,8 @@ impl TileData {
 #[derive(Default)]
 pub(super) struct SelfTile {
     pub avatar: Option<Image>,
+    /// Shown until the avatar is there.
+    pub initial: String,
     pub presence: Option<Presence>,
     /// Notifications are paused: the zzz badge replaces the presence dot.
     pub paused: bool,
@@ -76,7 +95,9 @@ pub(super) fn view(
     let mut stack = col()
         .key("rail-tiles")
         .w_full()
-        .min_h(0.0)
+        // At least the first tile and the add tile show: a rail shorter than its items scrolls as a
+        // whole, nothing in it shrinks.
+        .min_h(RAIL_TILES_TOP + 2.0 * RAIL_TILE_PITCH + z(6.0))
         .shrink()
         .scroll(ScrollSpec::default())
         .pl(RAIL_TILE_X)
@@ -85,24 +106,25 @@ pub(super) fn view(
         .gap(RAIL_TILE_PITCH - RAIL_TILE_H)
         .items_start();
     for (i, tile) in tiles.iter().enumerate() {
-        stack = stack.child(workspace_tile(i, tile, i == active, t));
+        stack = stack.child(fixed(workspace_tile(i, tile, i == active, t)));
     }
-    stack = stack.child(add_tile(can_add, t));
-    col()
-        .key("rail")
-        .role("navigation")
-        .label("Workspaces")
-        .w(RAIL_W)
-        .h_full()
-        .fill(t.frame)
+    stack = stack.child(fixed(add_tile(can_add, t)));
+    // Everything above the create and avatar tiles scrolls when the rail is short; the two tiles
+    // stay pinned at the bottom.
+    let scrolling = col()
+        .key("rail-scroll")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
         .items_start()
+        .scroll(ScrollSpec::default())
         .child(stack)
         // The current place is selected: Home is the channel sidebar, DMs, Activity and Later their
         // lists, Files its view (D21). None is while a pane view covers the conversation; a press returns from it.
         .child(
             RailItem::new(
                 "Home",
-                &icons::HOME,
+                &rail_icons::HOME,
                 pane.is_none() && side.is_none(),
                 Some(|s: &mut State| s.open_view(ViewKind::Home)),
             )
@@ -111,7 +133,7 @@ pub(super) fn view(
         .child(
             RailItem::new(
                 "DMs",
-                &icons::DMS,
+                &rail_icons::DMS,
                 pane.is_none() && side == Some(ViewKind::Dms),
                 Some(|s: &mut State| s.open_view(ViewKind::Dms)),
             )
@@ -120,7 +142,7 @@ pub(super) fn view(
         .child(
             RailItem::new(
                 "Activity",
-                &icons::ACTIVITY,
+                &rail_icons::ACTIVITY,
                 pane.is_none() && matches!(side, Some(ViewKind::Activity(_))),
                 Some(|s: &mut State| s.open_view(ViewKind::Activity(ActivityFilter::All))),
             )
@@ -130,7 +152,7 @@ pub(super) fn view(
         .child(
             RailItem::new(
                 "Later",
-                &icons::BOOKMARK,
+                &rail_icons::LATER,
                 pane.is_none() && side == Some(ViewKind::Later),
                 Some(|s: &mut State| s.open_view(ViewKind::Later)),
             )
@@ -139,7 +161,7 @@ pub(super) fn view(
         .child(
             RailItem::new(
                 "Files",
-                &icons::FILES,
+                &rail_icons::FILES,
                 pane == Some(ViewKind::Files),
                 Some(|s: &mut State| s.open_view(ViewKind::Files)),
             )
@@ -149,16 +171,30 @@ pub(super) fn view(
         .child(
             RailItem::new(
                 "More",
-                &icons::MORE,
+                &rail_icons::MORE,
                 more_open,
                 Some(|s: &mut State| s.open_more_menu()),
             )
             .opens_menu()
             .view(t),
         )
-        .child(spacer())
-        .child(create_tile(t))
-        .child(self_tile(me, t))
+        .child(spacer());
+    col()
+        .key("rail")
+        .role("navigation")
+        .label("Workspaces")
+        .w(RAIL_W)
+        .h_full()
+        .fill(t.frame)
+        .items_start()
+        .child(scrolling)
+        .child(fixed(create_tile(t)))
+        .child(fixed(self_tile(me, t)))
+}
+
+/// A rail child that keeps its size when the rail is short.
+fn fixed(e: El) -> El {
+    e.shrink_by(0.0)
 }
 
 impl State {
@@ -241,10 +277,16 @@ fn self_tile(me: &SelfTile, t: &Theme) -> El {
         .radius(RAIL_TILE_RADIUS);
     let face = match &me.avatar {
         Some(img) => face.pixels_fit(img.pixels(), SurfaceFit::Fill),
-        // A visible fallback on the rail: a light fill with a 1 px edge.
+        // A visible fallback on the rail: your initial on a light fill with a 1 px edge.
         None => face
             .fill(t.rail_selected_tile)
-            .border(1.0, t.sidebar_selected_text),
+            .border(1.0, t.sidebar_selected_text)
+            .center()
+            .child(
+                text(me.initial.clone())
+                    .font(TextStyle::new(RAIL_SELF_SIZE * 0.5, 700.0))
+                    .color(t.sidebar_selected_text),
+            ),
     };
     let d = avatar::Dot {
         size: RAIL_SELF_DOT,
@@ -400,7 +442,7 @@ fn add_tile(can_add: bool, t: &Theme) -> El {
 /// without an action are not built yet: disabled.
 struct RailItem {
     label: &'static str,
-    glyph: &'static Icon,
+    glyph: &'static Glyph,
     selected: bool,
     action: Option<fn(&mut State)>,
     /// A red count at the icon's top right; 0 draws none.
@@ -412,7 +454,7 @@ struct RailItem {
 impl RailItem {
     fn new(
         label: &'static str,
-        glyph: &'static Icon,
+        glyph: &'static Glyph,
         selected: bool,
         action: Option<fn(&mut State)>,
     ) -> Self {
@@ -449,11 +491,11 @@ impl RailItem {
             .key(format!("rail-tile-{label}"))
             .role("button")
             .label(label)
-            .w(RAIL_TILE_W)
-            .h(RAIL_TILE_H)
-            .radius(RAIL_TILE_RADIUS)
+            .w(RAIL_ITEM_TILE)
+            .h(RAIL_ITEM_TILE)
+            .radius(RAIL_ITEM_RADIUS)
             .center()
-            .child(icon(glyph, RAIL_ICON).color(t.sidebar_selected_text));
+            .child(glyph_stack(glyph, selected, t));
         if opens_menu {
             tile = tile.has_popup(rune::HasPopup::Menu);
         }
@@ -471,7 +513,7 @@ impl RailItem {
         let mut name = text(label)
             .role("button")
             .label(label)
-            .font(TextStyle::new(RAIL_LABEL_FONT, 400.0))
+            .font(TextStyle::new(RAIL_ITEM_LABEL_FONT, 400.0))
             .color(t.sidebar_selected_text);
         if !selected {
             tile = clickable(tile, t.hover_rail, action);
@@ -482,12 +524,31 @@ impl RailItem {
             .w_full()
             .h(RAIL_ITEM_PITCH)
             .center()
-            .gap(2.0 + RAIL_ICON_LIFT)
-            // The icon sits higher; the bottom padding keeps the label where it was.
-            .pb(RAIL_ICON_LIFT)
+            .gap(RAIL_ITEM_GAP)
+            .pb(RAIL_ITEM_PAD_B)
             .child(tile)
             .child(name)
+            .shrink_by(0.0)
     }
+}
+
+/// The outline and the filled glyph, one over the other: selecting fades the one into the other
+/// over `SHORT`. An item with one glyph for both (More) draws it once.
+fn glyph_stack(g: &Glyph, selected: bool, t: &Theme) -> El {
+    let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
+    let layer = |ic: &'static Icon, shown: bool| {
+        icon(ic, RAIL_ICON)
+            .color(t.sidebar_selected_text)
+            .opacity(if shown { 1.0 } else { 0.0 })
+            .opacity_motion(fade)
+    };
+    let stack = el().size(RAIL_ICON, RAIL_ICON);
+    if std::ptr::eq(g.outline, g.filled) {
+        return stack.child(icon(g.outline, RAIL_ICON).color(t.sidebar_selected_text));
+    }
+    stack
+        .child(layer(g.outline, !selected))
+        .child(layer(g.filled, selected).absolute(0.0, 0.0))
 }
 
 #[cfg(test)]

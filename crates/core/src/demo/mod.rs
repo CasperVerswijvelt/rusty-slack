@@ -31,6 +31,28 @@ use decorate::{
 pub(crate) use slack::api_message;
 pub(crate) use source::{DemoSource, ticker};
 
+/// How long the demo takes to answer the loads that follow a launch or an open (channel facts,
+/// pins, bookmarks, scheduled, activity), in ms. Zero outside tests.
+#[cfg(feature = "test-support")]
+static LATENCY_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Makes those loads answer after `d`, so a test can see a screen before they land.
+#[cfg(feature = "test-support")]
+pub fn set_latency(d: Duration) {
+    LATENCY_MS.store(d.as_millis() as u64, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Waits the test latency; nothing without `test-support`.
+async fn lag() {
+    #[cfg(feature = "test-support")]
+    {
+        let ms = LATENCY_MS.load(std::sync::atomic::Ordering::SeqCst);
+        if ms > 0 {
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+        }
+    }
+}
+
 use crate::model::mentions;
 use crate::realtime::Realtime;
 use crate::source::{DemoWorkspace, SlackSource};
@@ -227,6 +249,7 @@ pub(crate) fn messages(
             author_name: None,
             bot_id: None,
             app_id: None,
+            bot: None,
             thread_ts: None,
             latest_reply: None,
             reactions: Vec::new(),

@@ -74,6 +74,9 @@ fn channel_list(rt: &Runtime<State>) -> [f32; 4] {
         .expect("the channel list")
 }
 
+/// The height the sticky day chip covers at the top of the message list.
+const STUCK_CHIP: f32 = 2.5 + 36.0;
+
 fn mid(r: [f32; 4]) -> f32 {
     r[1] + r[3] / 2.0
 }
@@ -161,8 +164,14 @@ fn result_click_opens_channel_and_highlights() {
     // The row is in the middle of the list, and tinted.
     let list = channel_list(&rt);
     let row = rect(&rt, &r.ts).expect("the row is built");
-    let off = mid(row) - mid(list);
-    assert!(off.abs() <= 3.0, "row centre {off} px off the list centre");
+    // The stuck day chip (its row: 2.5 inset, 36 tall) covers the list's top: the row is centred
+    // in what it leaves.
+    let free = [list[0], list[1] + STUCK_CHIP, list[2], list[3] - STUCK_CHIP];
+    let off = mid(row) - mid(free);
+    assert!(
+        off.abs() <= 3.0,
+        "row centre {off} px off the centre of the free list"
+    );
     assert!(rect(&rt, "flash").is_some(), "tinted");
 }
 

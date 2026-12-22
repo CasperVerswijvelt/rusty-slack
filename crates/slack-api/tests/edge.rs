@@ -362,3 +362,35 @@ async fn search_people_total_is_unknown_for_a_full_page_with_an_unreadable_user(
     let short = c.search_people("E0EXAMPLE", "bo", 1, 3).await.unwrap();
     assert_eq!(short.total, Some(1));
 }
+
+/// The body carries the token, so a redirect is not followed. It is an error by its status, even
+/// with a body that reads as an answer.
+#[tokio::test]
+async fn edge_redirect_is_an_error() {
+    let other = MockServer::start().await;
+    Mock::given(path("/elsewhere"))
+        .respond_with(ok_json("edge_users_search.json"))
+        .mount(&other)
+        .await;
+    for status in [301, 302, 303, 307, 308] {
+        let server = MockServer::start().await;
+        Mock::given(path("/cache/T0EXAMPLE/users/search"))
+            .respond_with(
+                ResponseTemplate::new(status)
+                    .insert_header("Location", format!("{}/elsewhere", other.uri()))
+                    .set_body_json(json!({"ok": true, "results": [{"id": "U0BOB"}]})),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let err = edge_client(&server)
+            .edge_users_search("T0EXAMPLE", "bo", 25, None)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, Error::Status(s) if s == status),
+            "{status}: {err:?}"
+        );
+    }
+    assert!(other.received_requests().await.unwrap().is_empty());
+}

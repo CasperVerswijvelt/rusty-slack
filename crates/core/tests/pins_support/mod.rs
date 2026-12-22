@@ -18,6 +18,11 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
+mod builders;
+pub use builders::*;
+mod run;
+pub use run::*;
+
 pub const ME: &str = "U0";
 pub const T1: &str = "1700000100.000000";
 pub const T2: &str = "1700000200.000000";
@@ -96,6 +101,16 @@ pub struct Shared {
     /// Each `chat.command`, and what it answers: an error code, else the response text.
     pub command_calls: Mutex<Vec<CommandCall>>,
     pub command_error: Mutex<Option<&'static str>>,
+    /// `users.profile.set` of a status fails.
+    pub status_fail: AtomicBool,
+    /// Each `blocks.actions`.
+    pub presses: Mutex<Vec<slack_api::ButtonPress>>,
+    /// Held: a press waits for its answer.
+    pub press_gate: tokio::sync::Mutex<()>,
+    /// A press fails with this code (`invalid_auth` is a dead session).
+    pub press_error: Mutex<Option<&'static str>>,
+    /// `bots.info` never answers.
+    pub bot_hangs: std::sync::atomic::AtomicBool,
     pub command_response: Mutex<Option<String>>,
     /// The built-ins' calls in order, as words: `me C1 hi`, `presence away`, `dnd 30`,
     /// `dnd off`, `mute C1 true`, `invite C1 U3,U4`, `topic C1 text`.
@@ -126,37 +141,6 @@ pub struct BlockPost {
     pub client_msg_id: String,
     pub thread_ts: Option<String>,
     pub broadcast: bool,
-}
-
-pub fn msg(ts: &str, user: &str, pinned_to: &[&str]) -> Message {
-    Message {
-        ts: ts.into(),
-        user: Some(user.into()),
-        text: format!("text {ts}"),
-        pinned_to: pinned_to.iter().map(|c| c.to_string()).collect(),
-        ..Default::default()
-    }
-}
-
-pub fn pin(message: Message, by: &str, created: i64) -> PinnedItem {
-    PinnedItem {
-        created: Some(created),
-        created_by: Some(by.into()),
-        message,
-    }
-}
-
-pub fn bookmark(id: &str, title: &str, rank: &str, parent: Option<&str>) -> Bookmark {
-    Bookmark {
-        id: id.into(),
-        title: title.into(),
-        link: Some(format!("https://example.com/{id}")),
-        emoji: None,
-        icon_url: None,
-        kind: "link".into(),
-        rank: rank.into(),
-        parent_id: parent.map(Into::into),
-    }
 }
 
 impl Shared {
@@ -652,7 +636,31 @@ impl SlackSource for Fake {
             .lock()
             .unwrap()
             .push((text.into(), emoji.into(), expiration));
+        if self.s.status_fail.load(Ordering::SeqCst) {
+            return Err(slack_api::Error::Slack {
+                code: "internal_error".into(),
+            });
+        }
         Ok(())
+    }
+    async fn bot_info(&self, _: &str) -> slack_api::Result<slack_api::Bot> {
+        if self.s.bot_hangs.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
+        Ok(slack_api::Bot {
+            name: Some("giphy".into()),
+            app_id: Some("A1".into()),
+            image: Some("https://media.example/icon.png".into()),
+        })
+    }
+    async fn press_button(&self, press: &slack_api::ButtonPress) -> slack_api::Result<()> {
+        self.s.presses.lock().unwrap().push(press.clone());
+        drop(self.s.press_gate.lock().await);
+        match *self.s.press_error.lock().unwrap() {
+            Some("invalid_auth") => Err(slack_api::Error::InvalidAuth),
+            Some(code) => Err(slack_api::Error::Slack { code: code.into() }),
+            None => Ok(()),
+        }
     }
     async fn chat_command(
         &self,
@@ -706,92 +714,4 @@ impl Fake {
         }
         Ok(())
     }
-}
-
-pub struct Run {
-    pub core: Core,
-    pub n: Arc<Notify>,
-    gw: UnboundedSender<GatewayEvent>,
-    pub s: Arc<Shared>,
-}
-
-impl Run {
-    pub fn send(&self, cmd: Command) {
-        self.core.send(cmd);
-    }
-
-    pub fn event(&self, e: Event) {
-        self.gw.send(GatewayEvent::Event(e)).unwrap();
-    }
-
-    pub async fn until(&self, pred: impl Fn(&ViewState) -> bool) -> Arc<ViewState> {
-        let wait = async {
-            loop {
-                let v = self.core.view();
-                if pred(&v) {
-                    return v;
-                }
-                self.n.notified().await;
-            }
-        };
-        match tokio::time::timeout(Duration::from_secs(20), wait).await {
-            Ok(v) => v,
-            Err(_) => panic!("no matching publish; last view: {:?}", self.core.view()),
-        }
-    }
-
-    /// Opens `id` and waits for its four messages and their authors' names.
-    pub async fn open(&self, id: &str) -> Arc<ViewState> {
-        self.send(Command::OpenChannel(id.into()));
-        self.until(|v| {
-            v.selected.as_deref() == Some(id)
-                && v.messages.len() == 4
-                && v.messages
-                    .iter()
-                    .all(|m| m.author != "U1" && m.author != "U2")
-        })
-        .await
-    }
-
-    /// Lets queued calls and publishes finish (paused time).
-    pub async fn settle(&self) {
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-}
-
-pub async fn start(s: Shared) -> Run {
-    start_with(s, Store::open_in_memory().unwrap()).await
-}
-
-/// [`start`] on `store`, which keeps what an earlier run left.
-pub async fn start_with(s: Shared, store: Store) -> Run {
-    let (tx, rx) = unbounded_channel();
-    let s = Arc::new(s);
-    let f = Fake {
-        s: s.clone(),
-        realtime: Mutex::new(Some(Realtime::from_channel(rx))),
-    };
-    store
-        .put_workspace(&WorkspaceRecord {
-            team_id: "T1".into(),
-            team_name: "Acme".into(),
-            team_url: "https://acme.slack.com/".into(),
-            self_user_id: ME.into(),
-            icon_url: None,
-        })
-        .unwrap();
-    let n = Arc::new(Notify::new());
-    let notify = n.clone();
-    let core = Core::start_in_runtime(
-        store,
-        f,
-        chrono_tz::UTC,
-        MediaOptions::default(),
-        move || notify.notify_one(),
-    );
-    let run = Run { core, n, gw: tx, s };
-    run.until(|v| v.status == Status::Ready).await;
-    run.gw.send(GatewayEvent::Connected).unwrap();
-    run.settle().await;
-    run
 }
