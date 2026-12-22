@@ -150,6 +150,7 @@ impl<D: Hit, T> Tab<D, T> {
             total: a.total,
             has_more: a.has_more,
             page,
+            partial: false,
         };
     }
 }
@@ -243,6 +244,7 @@ fn start(m: &mut Model, tab: SearchTab, page: u32) -> Option<Load> {
             total: Some(0),
             has_more: false,
             page: 1,
+            partial: false,
         };
         return Some(Load::Show);
     }
@@ -534,6 +536,7 @@ impl SearchState {
                 total: (!c.partial).then_some(rows as u32),
                 has_more: false,
                 page: 1,
+                partial: c.partial,
             },
         }
     }

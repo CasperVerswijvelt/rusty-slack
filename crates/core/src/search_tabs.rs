@@ -56,6 +56,9 @@ pub struct TabState {
     /// The last page loaded, 0 before the first. The next page, and the retry of a failed
     /// one, is `page + 1`.
     pub page: u32,
+    /// Only part of what is searched is known (the channel list failed on a later page), so
+    /// an empty tab proves nothing.
+    pub partial: bool,
 }
 
 impl TabState {
@@ -170,6 +173,7 @@ mod tests {
             total,
             has_more,
             page: 1,
+            partial: false,
         }
     }
 

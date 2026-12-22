@@ -1,5 +1,5 @@
 //! SQLite cache. Disposable: a schema version change drops and recreates everything but the
-//! user-authored `drafts` table.
+//! `drafts`, `downloads` and `scheduled_threads` tables, which need a real migration to change.
 
 mod content;
 mod records;

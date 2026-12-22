@@ -1,10 +1,11 @@
 //! Schema and version. Bump `VERSION` on any change: the cache is disposable and is reset,
-//! all but [`DRAFTS_SQL`].
+//! all but the `drafts`, `downloads` and `scheduled_threads` tables. A change to any of those
+//! three needs a real migration.
 
 pub const VERSION: i32 = 17;
 
-/// The one table a version change keeps: drafts are user-authored (docs/decisions.md). Runs on
-/// every open. Any change to this table needs a real migration, never a drop.
+/// Kept across a version change: drafts are user-authored (docs/decisions.md). Runs on every
+/// open. Any change to this table needs a real migration, never a drop.
 pub const DRAFTS_TABLE: &str = "drafts";
 pub const DRAFTS_SQL: &str = "
 CREATE TABLE IF NOT EXISTS drafts (

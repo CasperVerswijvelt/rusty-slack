@@ -257,7 +257,7 @@ fn label(text: &str, names: &impl NameLookup) -> String {
         .into_iter()
         .map(|s| match s {
             Span::Text { text, .. } => text,
-            Span::Emoji(e) => e.unicode.unwrap_or_else(|| format!(":{}:", e.name)),
+            Span::Emoji(e) => crate::notify::emoji_text(e),
             _ => String::new(),
         })
         .collect()

@@ -46,7 +46,7 @@ pub(crate) async fn bot<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str) -
     Some(info)
 }
 
-/// How long a press waits for `bots.info` before it goes without the app id.
+/// How long a press of a message without an app id waits for `bots.info` before it goes without the app id.
 const BOT_WAIT: Duration = Duration::from_secs(3);
 /// How long the buttons wait for the app's answer after Slack took a press.
 const ANSWER_WAIT: Duration = Duration::from_secs(5);
@@ -75,7 +75,7 @@ fn press<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: u64, rev: u64, button:
             ts: row.rec.ts.clone(),
             attachment_id: *attachment_id,
             bot_id: bot_id.clone(),
-            app_id: None,
+            app_id: row.rec.app_id.clone(),
             team_id,
             action: action.clone(),
             client_token: format!("web-{}", chrono::Utc::now().timestamp_millis()),
@@ -87,8 +87,10 @@ fn press<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: u64, rev: u64, button:
     ctx.publish();
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        let app = tokio::time::timeout(BOT_WAIT, bot(&ctx, &press.bot_id)).await;
-        press.app_id = app.ok().flatten().and_then(|b| b.app_id);
+        if press.app_id.is_none() {
+            let app = tokio::time::timeout(BOT_WAIT, bot(&ctx, &press.bot_id)).await;
+            press.app_id = app.ok().flatten().and_then(|b| b.app_id);
+        }
         let r = ctx.source.press_button(&press).await;
         // Still waiting for the app's answer: the row has not been edited since the press.
         let waiting = {

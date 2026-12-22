@@ -200,7 +200,7 @@ impl Menu {
 
     /// An overflow menu of an app message.
     pub(super) fn is_block_menu(&self) -> bool {
-        self.key == "block-menu"
+        self.key == super::blocks::BLOCK_MENU
     }
 
     /// The open menu belongs to message `ts` of `pane`.

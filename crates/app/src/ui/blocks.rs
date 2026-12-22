@@ -36,6 +36,31 @@ pub(super) struct Owner<'a> {
     pub ts: &'a str,
 }
 
+/// The key of the overflow menu of an app message.
+pub(super) const BLOCK_MENU: &str = "block-menu";
+
+/// The scope of a message's own blocks.
+pub(super) fn message_scope(ts: &str) -> String {
+    format!("m-{ts}")
+}
+
+/// The scope of the blocks of attachment `id` of message `ts`.
+pub(super) fn attachment_scope(ts: &str, id: impl std::fmt::Display) -> String {
+    format!("a-{ts}-{id}")
+}
+
+fn block_key(pane: Pane, scope: &str, i: usize) -> String {
+    format!("block-{}{scope}-{i}", pane.prefix())
+}
+
+fn control_key(block: &str, j: usize) -> String {
+    format!("{block}-control-{j}")
+}
+
+fn accessory_key(block: &str) -> String {
+    format!("{block}-accessory")
+}
+
 /// `scope` keeps the keys of two block lists on one screen apart.
 pub(super) fn blocks(
     s: &State,
@@ -44,11 +69,10 @@ pub(super) fn blocks(
     owner: Owner,
     t: &Theme,
 ) -> Vec<El> {
-    let scope = format!("{}{scope}", owner.pane.prefix());
     list.iter()
         .enumerate()
         .map(|(i, b)| {
-            block(s, b, format!("block-{scope}-{i}"), owner, t)
+            block(s, b, block_key(owner.pane, scope, i), owner, t)
                 .max_w(super::attachments::CARD_MAX_W)
         })
         .collect()
@@ -57,34 +81,25 @@ pub(super) fn blocks(
 /// Whether message `m` of `pane` still draws the overflow control keyed `key`, as the open
 /// menu's anchor.
 pub(super) fn has_overflow(m: &MessageRow, pane: Pane, key: &str) -> bool {
-    let keys = |l: &[BlockRow], scope: String| {
-        let scope = format!("{}{scope}", pane.prefix());
-        let mut found = Vec::new();
-        for (i, b) in l.iter().enumerate() {
-            let block = format!("block-{scope}-{i}");
+    let has = |l: &[BlockRow], scope: String| {
+        l.iter().enumerate().any(|(i, b)| {
+            let block = block_key(pane, &scope, i);
             match b {
-                BlockRow::Actions(c) => found.extend(
-                    c.iter()
-                        .enumerate()
-                        .filter(|(_, c)| is_overflow(c))
-                        .map(|(j, _)| format!("{block}-control-{j}")),
-                ),
+                BlockRow::Actions(c) => c
+                    .iter()
+                    .enumerate()
+                    .any(|(j, c)| is_overflow(c) && control_key(&block, j) == key),
                 BlockRow::Section {
                     accessory: Some(c), ..
-                } if is_overflow(c) => found.push(format!("{block}-accessory")),
-                _ => {}
+                } => is_overflow(c) && accessory_key(&block) == key,
+                _ => false,
             }
-        }
-        found
-    };
-    keys(&m.blocks, format!("m-{}", m.ts))
-        .iter()
-        .any(|k| k == key)
-        || m.attachments.iter().any(|a| {
-            keys(&a.blocks, format!("a-{}-{}", m.ts, a.id))
-                .iter()
-                .any(|k| k == key)
         })
+    };
+    has(&m.blocks, message_scope(&m.ts))
+        || m.attachments
+            .iter()
+            .any(|a| has(&a.blocks, attachment_scope(&m.ts, a.id)))
 }
 
 fn is_overflow(c: &ControlRow) -> bool {
@@ -205,7 +220,7 @@ fn control(c: &ControlRow, key: String, owner: Owner, t: &Theme) -> El {
                 placement: Placement::BottomStart,
                 gap: MENU_GAP,
             };
-            s.open_menu(Menu::new("block-menu", anchor, items).owned_by(pane, &ts));
+            s.open_menu(Menu::new(BLOCK_MENU, anchor, items).owned_by(pane, &ts));
         }),
     )
 }
@@ -250,7 +265,7 @@ fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
             .children(
                 list.iter()
                     .enumerate()
-                    .map(|(i, c)| control(c, format!("{key}-control-{i}"), owner, t)),
+                    .map(|(i, c)| control(c, control_key(&key, i), owner, t)),
             ),
         BlockRow::Header(h) => col().key(key).mt(z(4.8)).children(bold(
             s,
@@ -303,7 +318,7 @@ fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
             match accessory {
                 Some(c) => {
                     // At most half the row, so a long label wraps and the text keeps its width.
-                    let c = control(c, format!("{key}-accessory"), owner, t).max_w_frac(0.5);
+                    let c = control(c, accessory_key(&key), owner, t).max_w_frac(0.5);
                     r.center_y().child(main).child(c)
                 }
                 None => r.items_start().child(main).children(

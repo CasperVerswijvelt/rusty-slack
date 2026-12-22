@@ -228,6 +228,25 @@ async fn press_goes_without_app_id_when_bots_info_hangs() {
     assert_eq!(sent[0].app_id, None);
 }
 
+/// The app id on the message wins over what `bots.info` says (the fake says "A1").
+#[tokio::test(start_paused = true)]
+async fn press_sends_the_app_id_of_the_message() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    let mut message = giphy_preview("one");
+    message.app_id = Some("A9".into());
+    r.event(Event::Message {
+        channel: "C1".into(),
+        message,
+    });
+    r.until(|v| !v.ephemerals.is_empty()).await;
+    press_now(&r, 0);
+    r.settle().await;
+    let sent = r.s.presses.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].app_id.as_deref(), Some("A9"));
+}
+
 #[tokio::test(start_paused = true)]
 async fn failed_press_toasts_and_frees_the_buttons() {
     let r = with_preview().await;

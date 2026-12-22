@@ -211,14 +211,11 @@ fn tab_bar(v: &SearchView, t: &Theme) -> El {
 /// workspace and the query, so another query mounts a fresh list: at the top, its end report new.
 fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
     let st = v.current();
-    let (loaded, partial) = match v.tab {
-        SearchTab::Messages => (!v.tabs.messages.rows.is_empty(), false),
-        SearchTab::Files => (!v.tabs.files.rows.is_empty(), false),
-        SearchTab::Channels => (
-            !v.tabs.channels.rows.is_empty(),
-            st.status == SearchStatus::Done && st.total.is_none(),
-        ),
-        SearchTab::People => (!v.tabs.people.rows.is_empty(), false),
+    let loaded = match v.tab {
+        SearchTab::Messages => !v.tabs.messages.rows.is_empty(),
+        SearchTab::Files => !v.tabs.files.rows.is_empty(),
+        SearchTab::Channels => !v.tabs.channels.rows.is_empty(),
+        SearchTab::People => !v.tabs.people.rows.is_empty(),
     };
     if !loaded {
         return match &st.status {
@@ -227,7 +224,7 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
                 messages::placeholders(t).pt(SEARCH_LOADING_PAD_TOP),
             ),
             // Only part of the channel list is known: an empty answer proves nothing.
-            SearchStatus::Done if partial => (
+            SearchStatus::Done if st.partial => (
                 "partial".into(),
                 empty::message("search-partial", PARTIAL_NOTE, t),
             ),
@@ -261,7 +258,6 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
                 file_row_with(vs.downloads.get(&f.id), vs.can_download, f, t)
             },
             st,
-            false,
             t,
         ),
         SearchTab::Channels => virtual_list(
@@ -270,7 +266,6 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
             |v, i| format!("sr-channel-{}", v.tabs.channels.rows[i].id),
             |_, v, i, t| channel_row(&v.tabs.channels.rows[i], t),
             st,
-            partial,
             t,
         ),
         SearchTab::People => virtual_list(
@@ -279,7 +274,6 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
             |v, i| format!("sr-person-{}", v.tabs.people.rows[i].id),
             |s, v, i, t| person_row(s, &v.tabs.people.rows[i], t),
             st,
-            false,
             t,
         ),
     };
@@ -309,7 +303,6 @@ fn virtual_list(
     key: fn(&SearchView, usize) -> String,
     row: fn(&State, &SearchView, usize, &Theme) -> El,
     st: &TabState,
-    partial: bool,
     t: &Theme,
 ) -> El {
     let t = *t;
@@ -338,7 +331,7 @@ fn virtual_list(
         .pb(LIST_BOTTOM_PAD)
         .child(rows)
         .child(footer(st, &t));
-    if partial {
+    if st.partial {
         list = list.child(partial_note(&t));
     }
     list
