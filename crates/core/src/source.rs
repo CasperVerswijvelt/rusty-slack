@@ -547,6 +547,17 @@ pub trait SlackSource: Send + Sync {
     ) -> impl Future<Output = Result<CommandReply>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
+    /// `bots.info`.
+    fn bot_info(&self, _bot: &str) -> impl Future<Output = Result<slack_api::Bot>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `blocks.actions` (web-only): a button of an ephemeral message.
+    fn press_button(
+        &self,
+        _press: &slack_api::ButtonPress,
+    ) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
     /// The slash command list (`client.appCommands`, else `commands.list`), by name.
     fn app_commands(&self) -> impl Future<Output = Result<Vec<SlashCommand>>> + Send {
         async { Err(slack_api::Error::Unsupported) }

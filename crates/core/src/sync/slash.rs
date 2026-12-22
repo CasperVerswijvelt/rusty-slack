@@ -7,8 +7,9 @@ use crate::compose::{Outgoing, new_client_msg_id};
 use crate::slash::{PlanCtx, PresenceChange, SLACKBOT, SlashAction, command_error, parse, plan};
 use crate::source::SlackSource;
 use crate::status::ClearAfter;
-use slack_api::Presence;
+use slack_api::{Bot, ButtonPress, Presence};
 use std::sync::Arc;
+use tokio::time::Duration;
 
 /// Where a command ran, for its feedback.
 struct Place {
@@ -28,8 +29,102 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
         Command::DismissEphemeral(id) if ctx.model.lock().unwrap().slash.dismiss(id) => {
             ctx.publish();
         }
+        Command::PressEphemeral { id, rev, button } => press(ctx, id, rev, button),
         _ => {}
     }
+}
+
+/// The bot `id`, asked for once.
+pub(crate) async fn bot<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str) -> Option<Bot> {
+    let held = ctx.model.lock().unwrap().slash.bots.get(id).cloned();
+    if held.is_some() {
+        return held;
+    }
+    let info = ctx.source.bot_info(id).await.ok()?;
+    let mut m = ctx.model.lock().unwrap();
+    m.slash.bots.insert(id.into(), info.clone());
+    Some(info)
+}
+
+/// How long a press waits for `bots.info` before it goes without the app id.
+const BOT_WAIT: Duration = Duration::from_secs(3);
+/// How long the buttons wait for the app's answer after Slack took a press.
+const ANSWER_WAIT: Duration = Duration::from_secs(5);
+
+/// `blocks.actions` of one button, as the row was at `rev`. The row's buttons wait until the
+/// app changes or removes the row, or [`ANSWER_WAIT`] passes: a second click sends nothing.
+fn press<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: u64, rev: u64, button: usize) {
+    let mut press = {
+        let mut m = ctx.model.lock().unwrap();
+        let team_id = m.team_key();
+        let Some(row) = m
+            .slash
+            .rows
+            .iter_mut()
+            .find(|r| r.id == id && r.rev == rev && !r.busy)
+        else {
+            return;
+        };
+        let (Some((attachment_id, b)), Some(bot_id)) = (row.buttons.get(button), &row.bot_id)
+        else {
+            return;
+        };
+        let Some(action) = b.action.clone() else {
+            return;
+        };
+        let press = ButtonPress {
+            channel: row.rec.channel.clone(),
+            ts: row.rec.ts.clone(),
+            attachment_id: *attachment_id,
+            bot_id: bot_id.clone(),
+            app_id: None,
+            team_id,
+            action,
+            client_token: format!("web-{}", chrono::Utc::now().timestamp_millis()),
+        };
+        row.busy = true;
+        row.sending = true;
+        press
+    };
+    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let app = tokio::time::timeout(BOT_WAIT, bot(&ctx, &press.bot_id)).await;
+        press.app_id = app.ok().flatten().and_then(|b| b.app_id);
+        let r = ctx.source.press_button(&press).await;
+        // Still waiting for the app's answer: the row has not been edited since the press.
+        let waiting = {
+            let mut m = ctx.model.lock().unwrap();
+            m.slash
+                .rows
+                .iter_mut()
+                .find(|r| r.id == id)
+                .is_some_and(|row| {
+                    row.sending = false;
+                    row.busy = r.is_ok() && row.rev == rev;
+                    row.busy
+                })
+        };
+        match r {
+            Err(e @ slack_api::Error::InvalidAuth) => ctx.write_failed(e, None),
+            Err(_) => ctx.toast("The app didn't respond", None),
+            Ok(()) => ctx.publish(),
+        }
+        if waiting {
+            tokio::time::sleep(ANSWER_WAIT).await;
+            let mut m = ctx.model.lock().unwrap();
+            let freed = m
+                .slash
+                .rows
+                .iter_mut()
+                .find(|r| r.id == id && r.rev == rev)
+                .is_some_and(|row| std::mem::take(&mut row.busy));
+            drop(m);
+            if freed {
+                ctx.publish();
+            }
+        }
+    });
 }
 
 /// Reads the command list at each sync; a failure keeps the list held.
@@ -244,13 +339,16 @@ fn done<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: &Place, r: slack_api::R
 }
 
 fn feedback<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: &Place, text: String) {
-    ctx.model.lock().unwrap().slash.add_row(
-        &at.conversation,
-        at.thread.clone(),
+    let mut m = ctx.model.lock().unwrap();
+    let ts = m.slash.feedback_ts();
+    let message = slack_api::Message {
+        ts,
         text,
-        SLACKBOT.into(),
-        None,
-        true,
-    );
+        thread_ts: at.thread.clone(),
+        username: Some(SLACKBOT.into()),
+        ..Default::default()
+    };
+    m.slash.add(&at.conversation, message, true);
+    drop(m);
     ctx.publish();
 }

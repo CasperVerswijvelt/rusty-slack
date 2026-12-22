@@ -22,7 +22,7 @@ mod scheduled;
 mod sections;
 mod serve;
 mod share;
-mod slash;
+pub(crate) mod slash;
 mod status;
 mod toast;
 mod unfurl;
