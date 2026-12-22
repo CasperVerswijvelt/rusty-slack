@@ -122,7 +122,7 @@ Taken while Casper was away, grouped by area.
 - Phase 3 · Self mentions, `@here`, `@channel` and `@everyone` (`Span::Broadcast`) keep the yellow tint, light fill `#fffae0`; other users' and channel mentions get the link colour at 15% alpha · alt: none · cost: tokens.
 - Phase 3 · The typing line row is always reserved under the composer (channel 19.5 px, thread 18.75 px, so the thread composer's bottom space is not the measured 9.6) and fades out over SHORT · alt: a tighter line that clips nothing · cost: a few px less reply list height.
 - Phase 3 · The title-bar field at rest is the measured translucent pill, placeholder white at 70%; focused it takes the pane colour with dark text (derived); `search_hit` is Slack yellow `#f2c744` at 40% (25% dark), bold; the field already draws at weight 400 · alt: reuse `highlight_yellow` (too pale) · cost: one token.
-- Phase 3 · The rail self avatar has no initial (core has no own name), a plain tile until the image loads; the DM header dot sits left of the title, 9 across, no gutter ring · alt: none · cost: none.
+- Phase 3 · The rail self avatar shows your initial until the image loads; the DM header dot sits left of the title, 9 across, no gutter ring · alt: none · cost: none.
 
 ## Phase 4 defaults
 

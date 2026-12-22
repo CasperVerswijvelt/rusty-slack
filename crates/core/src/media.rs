@@ -15,7 +15,7 @@ use crate::source::SlackSource;
 use crate::sync::Ctx;
 use disk::DiskCache;
 use slack_api::is_html;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -82,6 +82,8 @@ enum Slot {
     Failed {
         at: Instant,
     },
+    /// Bytes that never decode, fetched twice: failed for the rest of the run.
+    Undecodable,
 }
 
 #[derive(Default)]
@@ -90,6 +92,8 @@ struct Slots {
     /// Bytes held by `Ready` slots.
     bytes: usize,
     tick: u64,
+    /// Keys whose bytes the UI could not decode once already.
+    undecodable: HashSet<MediaKey>,
 }
 
 /// Media state shared by the core and the UI thread.
@@ -132,6 +136,7 @@ impl MediaCache {
             }
             Slot::Failed { at } if at.elapsed() < RETRY_AFTER => MediaState::Failed,
             Slot::Failed { .. } => return None,
+            Slot::Undecodable => MediaState::Failed,
         })
     }
 
@@ -163,12 +168,22 @@ impl MediaCache {
     }
 
     /// Records that the UI could not decode the bytes held for `key`: it fails like a fetch.
-    /// The disk copy goes too, else every retry would read the same bytes back.
+    /// The disk copy goes too, else every retry would read the same bytes back. The second
+    /// time it fails for good: the image is not downloaded again (up to [`MEDIA_MAX`]) on
+    /// every retry while it is drawn.
     pub fn decode_failed(&self, key: &MediaKey) {
         if let Some(disk) = &self.disk {
             disk.remove(&key.0);
         }
+        let again = !self.slots.lock().unwrap().undecodable.insert(key.clone());
         self.finish(key, None);
+        if again {
+            self.slots
+                .lock()
+                .unwrap()
+                .map
+                .insert(key.clone(), Slot::Undecodable);
+        }
     }
 
     /// Makes every failed key due a retry now (the link is back) and wakes the UI, which asks

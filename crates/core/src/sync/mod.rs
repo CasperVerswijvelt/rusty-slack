@@ -418,11 +418,6 @@ impl Core {
         self.shared.media.decode_failed(key);
     }
 
-    /// The link is back: failed images are asked for again when drawn.
-    pub fn retry_failed_media(&self) {
-        self.shared.media.retry_failed();
-    }
-
     /// Makes failed media due a retry. For tests.
     #[cfg(feature = "test-support")]
     #[doc(hidden)]

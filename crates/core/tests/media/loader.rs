@@ -286,22 +286,29 @@ async fn undecodable_bytes_are_not_served_from_disk_again() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A reconnect (after sleep, a VPN or network change) makes every failed image due now.
+/// Bytes that never decode are fetched once more, then the key stays failed: no download of
+/// up to 16 MB after every retry while the image is drawn.
 #[tokio::test(start_paused = true)]
-async fn retry_failed_media_makes_failures_due_at_once() {
+async fn undecodable_bytes_are_fetched_once_more_then_stay_failed() {
     let url = "https://avatars.slack-edge.com/a_72.png";
     let f = Fake {
-        media: [png(url, b"ok")].into(),
-        fail_once: Mutex::new(vec![url.to_string()]),
+        media: [png(url, b"not an image")].into(),
         ..Fake::default()
     };
+    let calls = f.calls.clone();
     let run = Run::start(f, MediaOptions::default()).await;
     run.core.send(Command::LoadMedia(key(url)));
-    assert_eq!(run.settled(&key(url)).await, MediaState::Failed);
-    let generation = run.core.media_generation();
-    run.core.retry_failed_media();
-    assert_eq!(run.core.media(&key(url)), None);
-    assert!(run.core.media_generation() > generation, "the UI is woken");
+    run.settled(&key(url)).await;
+    run.core.media_decode_failed(&key(url));
+    tokio::time::sleep(Duration::from_secs(61)).await;
     run.core.send(Command::LoadMedia(key(url)));
-    assert!(matches!(run.settled(&key(url)).await, MediaState::Ready(_)));
+    run.until(|_, _| calls.lock().unwrap().len() == 2).await;
+    run.settled(&key(url)).await;
+    run.core.media_decode_failed(&key(url));
+    // Past the backoff the key is still failed, and asking does not fetch.
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(run.core.media(&key(url)), Some(MediaState::Failed));
+    run.core.send(Command::LoadMedia(key(url)));
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert_eq!(calls.lock().unwrap().len(), 2);
 }

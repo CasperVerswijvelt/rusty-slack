@@ -95,12 +95,15 @@ pub(crate) fn user_record(u: User) -> UserRecord {
 }
 
 /// A reply without picture fields (a members list, a search hit) keeps the `known` pictures.
+/// The old `image_192` stays only while the photo is the same: a new `avatar_url` with no
+/// `image_192` beside it would pair a new small picture with an old large one.
 pub(crate) fn keep_pictures(known: Option<&UserRecord>, new: &mut UserRecord) {
     let Some(known) = known else { return };
+    let same_photo = new.avatar_url.is_none() || new.avatar_url == known.avatar_url;
     if new.avatar_url.is_none() {
         new.avatar_url.clone_from(&known.avatar_url);
     }
-    if new.image_192.is_none() {
+    if new.image_192.is_none() && same_photo {
         new.image_192.clone_from(&known.image_192);
     }
 }
@@ -347,7 +350,12 @@ mod tests {
         let mut newer = rec(Some("https://a/new_72.png"), None);
         keep_pictures(Some(&known), &mut newer);
         assert_eq!(newer.avatar_url.as_deref(), Some("https://a/new_72.png"));
-        assert_eq!(newer.image_192.as_deref(), Some("https://a/192.png"));
+        // The photo changed and the reply has no large one: the old large one is dropped.
+        assert_eq!(newer.image_192, None);
+        // The same small picture keeps the large one.
+        let mut same = rec(Some("https://a/72.png"), None);
+        keep_pictures(Some(&known), &mut same);
+        assert_eq!(same.image_192.as_deref(), Some("https://a/192.png"));
         let mut fresh = rec(None, None);
         keep_pictures(None, &mut fresh);
         assert_eq!(fresh, rec(None, None));

@@ -100,6 +100,32 @@ async fn members_fallback_to_edge_on_enterprise_restricted() {
     assert_eq!(details(&v).member_count, 3);
 }
 
+/// A members reply without pictures (the edge fallback) must not blank a known one: for a
+/// person loaded in memory (Ann, a DM peer) and for one only the cache knows (Cy).
+#[tokio::test(start_paused = true)]
+async fn pictureless_members_reply_keeps_known_pictures() {
+    let cy = "https://avatars.slack-edge.com/cy_72.png";
+    let store = slack_store::Store::open_in_memory().unwrap();
+    store
+        .put_users(&[slack_store::UserRecord {
+            id: "U3".into(),
+            name: "u3".into(),
+            real_name: "Cy Clark".into(),
+            display_name: "Cy".into(),
+            avatar_url: Some(cy.into()),
+            ..Default::default()
+        }])
+        .unwrap();
+    let s = Shared::plain();
+    *s.members_error.lock().unwrap() = Some("enterprise_is_restricted");
+    *s.edge_pages.lock().unwrap() = vec![vec![user("U1"), user("U3")]];
+    let r = start_with(s, store).await;
+    let v = r.members("C2").await;
+    let avatar = |id: &str| rows(&v).into_iter().find(|m| m.user == id).unwrap().avatar;
+    assert_eq!(avatar("U1"), Some(MediaKey(ANN_PICTURE.into())));
+    assert_eq!(avatar("U3"), Some(MediaKey(cy.into())));
+}
+
 #[tokio::test(start_paused = true)]
 async fn member_query_filters() {
     let r = start(Shared::plain()).await;

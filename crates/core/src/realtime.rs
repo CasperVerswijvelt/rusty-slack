@@ -455,10 +455,12 @@ fn merge_user(known: slack_store::UserRecord, event: slack_api::User) -> slack_s
             *old = new;
         }
     };
-    set(
-        &mut u.avatar_url,
-        event.avatar_url.map(crate::sync::drop_token),
-    );
+    // A new small picture without a large one beside it must not keep the old large one.
+    let new_avatar = event.avatar_url.map(crate::sync::drop_token);
+    if new_avatar.is_some() && new_avatar != u.avatar_url && event.image_192.is_none() {
+        u.image_192 = None;
+    }
+    set(&mut u.avatar_url, new_avatar);
     set(&mut u.title, event.title);
     set(&mut u.tz, event.tz);
     set(&mut u.status_text, event.status_text);
@@ -543,6 +545,31 @@ fn on_reaction<S: SlackSource + 'static>(
 
 #[cfg(test)]
 mod tests {
+    /// A photo change that carries only the new `image_72` drops the old `image_192`;
+    /// an event without pictures keeps both.
+    #[test]
+    fn a_changed_small_picture_drops_the_old_large_one() {
+        let known = slack_store::UserRecord {
+            id: "U1".into(),
+            avatar_url: Some("https://a/old_72.png".into()),
+            image_192: Some("https://a/old_192.png".into()),
+            ..Default::default()
+        };
+        let changed = slack_api::User {
+            id: "U1".into(),
+            avatar_url: Some("https://a/new_72.png".into()),
+            ..Default::default()
+        };
+        let u = super::merge_user(known.clone(), changed);
+        assert_eq!(u.avatar_url.as_deref(), Some("https://a/new_72.png"));
+        assert_eq!(u.image_192, None);
+        let bare = slack_api::User {
+            id: "U1".into(),
+            ..Default::default()
+        };
+        assert_eq!(super::merge_user(known.clone(), bare), known);
+    }
+
     use crate::demo;
     use crate::model::{Model, insert_sorted};
     use slack_store::Store;

@@ -314,10 +314,31 @@ impl<S> Ctx<S> {
         Ok(())
     }
 
+    /// Fills missing pictures from what is known: the model, else the cache (one query for
+    /// every user the model lacks).
     fn keep_known_pictures(&self, users: &mut [UserRecord]) {
+        let bare = |u: &UserRecord| u.avatar_url.is_none() || u.image_192.is_none();
         let m = self.model.lock().unwrap();
-        for u in users {
-            super::users::keep_pictures(m.users.get(&u.id), u);
+        let cached: Vec<String> = users
+            .iter()
+            .filter(|u| bare(u) && !m.users.contains_key(&u.id))
+            .map(|u| u.id.clone())
+            .collect();
+        let cached = if cached.is_empty() {
+            Vec::new()
+        } else {
+            self.store
+                .lock()
+                .unwrap()
+                .users(&cached)
+                .unwrap_or_default()
+        };
+        for u in users.iter_mut().filter(|u| bare(u)) {
+            let known = m
+                .users
+                .get(&u.id)
+                .or_else(|| cached.iter().find(|c| c.id == u.id));
+            super::users::keep_pictures(known, u);
         }
     }
 
