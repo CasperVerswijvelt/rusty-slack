@@ -1,5 +1,5 @@
 //! Block Kit content of a message or attachment: header, section (text, fields, image at the
-//! right), context, divider and image. Interactive blocks never reach here (core skips them).
+//! right), context, divider and image. Buttons and menus are not drawn yet.
 
 use super::{
     State,
@@ -17,8 +17,9 @@ const CONTEXT_ICON: f32 = z(12.8);
 pub(super) fn blocks(s: &State, list: &[BlockRow], scope: &str, t: &Theme) -> Vec<El> {
     list.iter()
         .enumerate()
-        .map(|(i, b)| {
-            block(s, b, format!("block-{scope}-{i}"), t).max_w(super::attachments::CARD_MAX_W)
+        .filter_map(|(i, b)| {
+            let b = block(s, b, format!("block-{scope}-{i}"), t)?;
+            Some(b.max_w(super::attachments::CARD_MAX_W))
         })
         .collect()
 }
@@ -45,8 +46,9 @@ fn grid(s: &State, cells: &[Vec<Span>], t: &Theme) -> Vec<El> {
         .collect()
 }
 
-fn block(s: &State, b: &BlockRow, key: String, t: &Theme) -> El {
-    match b {
+fn block(s: &State, b: &BlockRow, key: String, t: &Theme) -> Option<El> {
+    Some(match b {
+        BlockRow::Actions(_) => return None,
         BlockRow::Header(h) => text(h.clone())
             .key(key)
             .font(TextStyle::new(HEADER_FONT, 700.0).lh(z(18.0)))
@@ -86,6 +88,7 @@ fn block(s: &State, b: &BlockRow, key: String, t: &Theme) -> El {
             spans: sp,
             fields,
             image,
+            ..
         } => {
             let main = col()
                 .grow(1.0)
@@ -106,5 +109,5 @@ fn block(s: &State, b: &BlockRow, key: String, t: &Theme) -> El {
                         .map(|k| image_box(s, k, ACCESSORY, ACCESSORY, z(4.8), t)),
                 )
         }
-    }
+    })
 }

@@ -138,6 +138,8 @@ fn open_channel_shows_cache_then_fetched() {
         reply_count: 0,
         subtype: None,
         author_name: None,
+        bot_id: None,
+        app_id: None,
         thread_ts: None,
         latest_reply: None,
         reactions: vec![],

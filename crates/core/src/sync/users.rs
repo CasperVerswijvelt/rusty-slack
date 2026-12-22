@@ -26,7 +26,9 @@ pub(crate) fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<Messa
             edited: m.edited,
             reply_count: m.reply_count,
             subtype: m.subtype,
-            author_name: m.username.or(m.bot_id),
+            author_name: m.username.or_else(|| m.bot_id.clone()),
+            bot_id: m.bot_id,
+            app_id: m.app_id,
             thread_ts: m.thread_ts,
             latest_reply: m.latest_reply,
             reactions: m

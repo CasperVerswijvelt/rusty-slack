@@ -25,7 +25,9 @@ mod value;
 mod views;
 
 pub use attachments::{Attachment, AttachmentField};
-pub use blocks::{Block, BlockImage, BlockText, ContextElement};
+pub use blocks::{
+    Block, BlockImage, BlockText, Confirm, ContextElement, Element, ElementOption, ElementValue,
+};
 pub use channels::{ChannelInfo, ChannelsPage, FileEntry, FilesPage};
 pub use commands::{CommandKind, CommandReply, PostedMessage, SlashCommand, UserGroup};
 pub use details::{ConversationInfo, ConversationNote};
@@ -231,6 +233,8 @@ pub struct Message {
     /// `channel_join`, `bot_message` and so on. `None` for a plain message.
     pub subtype: Option<String>,
     pub bot_id: Option<String>,
+    /// The app that posted the message.
+    pub app_id: Option<String>,
     pub username: Option<String>,
     pub reactions: Vec<Reaction>,
     /// Attached files. Deleted (`mode: tombstone`), hidden (`hidden_by_limit`)
@@ -675,6 +679,10 @@ struct RawMessage {
     #[serde(default)]
     bot_id: Option<String>,
     #[serde(default)]
+    app_id: Option<serde_json::Value>,
+    #[serde(default)]
+    bot_profile: Option<serde_json::Value>,
+    #[serde(default)]
     username: Option<String>,
     #[serde(default, deserialize_with = "nullable")]
     reactions: Vec<Reaction>,
@@ -704,6 +712,12 @@ impl From<RawMessage> for Message {
             latest_reply: raw.latest_reply,
             subtype: raw.subtype,
             bot_id: raw.bot_id,
+            app_id: raw
+                .app_id
+                .as_ref()
+                .and_then(|v| v.as_str())
+                .map(str::to_owned)
+                .or_else(|| str_at(raw.bot_profile.as_ref()?, "app_id")),
             username: raw.username,
             reactions: raw.reactions,
             files: raw.files.map(|files| {

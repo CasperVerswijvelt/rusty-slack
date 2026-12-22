@@ -1,4 +1,5 @@
-//! Plain cache records. No secrets live in any of them.
+//! Plain cache records. No secrets of ours live in any of them; a message's blocks can hold an
+//! app's own (`ElementValue`).
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct WorkspaceRecord {
@@ -72,6 +73,9 @@ pub struct MessageRecord {
     pub subtype: Option<String>,
     /// Bot or integration name, for messages without `user`.
     pub author_name: Option<String>,
+    /// The bot and the app that posted the message.
+    pub bot_id: Option<String>,
+    pub app_id: Option<String>,
     /// Ts of the thread parent; equals `ts` on a parent, `None` outside threads.
     pub thread_ts: Option<String>,
     /// Ts of the newest reply, on a thread parent.

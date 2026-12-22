@@ -3,14 +3,16 @@
 
 use super::{Doc, DocBlock, Inline, Style, normalize};
 
-/// The only schemes a link may have: others (`javascript:`, `file:`, app schemes) are text.
-const LINK_SCHEMES: [&str; 4] = ["http", "https", "mailto", "tel"];
+/// The schemes a control of an app message may open.
+pub(crate) const CONTROL_SCHEMES: [&str; 3] = ["http", "https", "mailto"];
 
-/// Whether `url` starts with an allowed scheme (any case).
+/// Whether `url` starts with a scheme a link may have (any case): those and `tel`. Others
+/// (`javascript:`, `file:`, app schemes) are text.
 pub(crate) fn link_scheme_allowed(url: &str) -> bool {
     url.split_once(':').is_some_and(|(scheme, _)| {
-        LINK_SCHEMES
+        CONTROL_SCHEMES
             .iter()
+            .chain(&["tel"])
             .any(|allowed| scheme.eq_ignore_ascii_case(allowed))
     })
 }

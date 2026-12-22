@@ -248,7 +248,9 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
 ) -> Result<bool, SyncError> {
     // `message_replied` carries a parent without a `files` key: keep the known files.
     // A present list replaces them, also when empty (the last file was deleted).
-    // Attachments and blocks the same way: only a present list replaces the known one.
+    // Attachments and blocks the same way: only a present list replaces the known one. But new
+    // text without blocks also removes the known blocks, as `chat.update` documents; it
+    // documents that the attachments stay.
     let has_files = message.files.is_some();
     let has_attachments = message.attachments.is_some();
     let has_blocks = message.blocks.is_some();
@@ -281,6 +283,12 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
         if new.user.is_some() {
             r.user = new.user.clone();
         }
+        if new.bot_id.is_some() {
+            r.bot_id = new.bot_id.clone();
+        }
+        if new.app_id.is_some() {
+            r.app_id = new.app_id.clone();
+        }
         // Reactions come as their own events; a version without them keeps the known ones.
         if !new.reactions.is_empty() {
             r.reactions = new.reactions.clone();
@@ -295,7 +303,8 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
             r.blocks = new.blocks.clone();
             r.rich_text = new.rich_text.clone();
         } else if !text_same {
-            // New text without blocks: the old blocks no longer say it.
+            // New text without blocks: the old blocks and their controls are gone.
+            r.blocks.clear();
             r.rich_text.clear();
         }
         updated = Some(r.clone());
