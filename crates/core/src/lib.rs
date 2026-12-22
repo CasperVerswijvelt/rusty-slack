@@ -77,7 +77,7 @@ pub use details::{
 pub use drafts::composer_key;
 pub use due::{due_label, remind_options, remind_options_now};
 pub use files::{FileClass, FileItem};
-pub use header::{ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople};
+pub use header::{APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople};
 pub use jump::{
     JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, RECENT_LIMIT, jump_results, recent_items,
 };
@@ -156,6 +156,6 @@ pub use views::{
 };
 pub use window::HighlightPane;
 pub use workspaces::{
-    RailKey, RailPolicy, active_after_remove, count_label, rail_policy, rail_target,
-    signed_in_count, tile_badge,
+    AppDot, RailKey, RailPolicy, active_after_remove, app_dot, count_label, rail_policy,
+    rail_target, signed_in_count, tile_badge,
 };
