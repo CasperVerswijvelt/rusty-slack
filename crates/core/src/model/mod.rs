@@ -43,8 +43,6 @@ pub(crate) struct Model {
     /// The pill names and the (users, channel names) generations they were built for.
     pub pill_names: ((u64, u64, u64), Arc<crate::PillNames>),
     pub selected: Option<String>,
-    /// `stars.list` has been read and applied once this launch.
-    pub starred_done: bool,
     /// Messages of the selected conversation, oldest first.
     pub messages: Messages,
     /// The signed-in user (D28).

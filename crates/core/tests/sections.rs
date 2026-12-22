@@ -774,7 +774,6 @@ async fn starred_come_from_stars_list_when_the_list_has_no_ids() {
     .expect("Starred section appears");
     assert_eq!(ids(&v.sections[0]), ["C2"]);
     assert!(v.sections[0].rows[0].starred);
-    assert!(v.starred_loaded, "the list is applied: a snap may draw");
 }
 
 #[tokio::test]

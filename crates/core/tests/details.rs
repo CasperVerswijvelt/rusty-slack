@@ -268,19 +268,6 @@ async fn renamed_event_updates_sidebar_and_details() {
     assert_eq!(details(&v).title, "#launch");
 }
 
-/// A snap waits on `facts_loaded`: false while the open channel's info is on its way, true once
-/// it is in, and true for a DM that has none.
-#[tokio::test(start_paused = true)]
-async fn facts_loaded_follows_the_open_channels_info() {
-    let r = start(Shared::plain()).await;
-    r.send(Command::OpenChannel("C3".into()));
-    r.until(|v| v.selected.as_deref() == Some("C3")).await;
-    r.until(|v| v.facts_loaded).await;
-    r.send(Command::OpenChannel("D1".into()));
-    let v = r.until(|v| v.selected.as_deref() == Some("D1")).await;
-    assert!(v.facts_loaded);
-}
-
 /// Opens `conversation` in a fresh run with `s` and returns the view.
 async fn facts(s: Shared, conversation: &str) -> std::sync::Arc<ViewState> {
     let r = start(s).await;

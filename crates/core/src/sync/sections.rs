@@ -178,7 +178,6 @@ pub(super) async fn refresh_starred<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) 
             }
         }
     }
-    ctx.model.lock().unwrap().starred_done = true;
     persist(&ctx);
     ctx.publish();
 }

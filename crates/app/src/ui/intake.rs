@@ -423,14 +423,14 @@ impl State {
     }
 
     /// Nothing is waiting on core or the decoder, and the first data and saved set are in
-    /// plus the starred list and the open channel's facts (`--snap` waits for it).
+    /// (`--snap` waits for it).
     pub fn images_settled(&self) -> bool {
         (self.workspaces.is_empty() || self.view.status != Status::Loading)
             && self.workspaces.iter().all(|w| w.media.settled())
-            && self.workspaces.iter().all(|w| {
-                w.view.status != Status::Ready
-                    || (w.view.saved_loaded && w.view.starred_loaded && w.view.facts_loaded)
-            })
+            && self
+                .workspaces
+                .iter()
+                .all(|w| w.view.status != Status::Ready || w.view.saved_loaded)
     }
 
     /// The `LoadMedia` keys the UI sent, in order, since [`State::record_commands`].
