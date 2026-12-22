@@ -23,7 +23,7 @@ pub use gateway::tls_config as gateway_tls_config;
 pub use gateway::{
     Event, Gateway, GatewayConfig, GatewayEvent, GatewaySender, OutFrame, Presence, connect,
 };
-pub use methods::EdgeFilter;
+pub use methods::{EDGE_SEARCH_COUNT, EdgeFilter};
 pub use releases::{Release, Releases};
 pub use types::{
     ActivityEntry, ActivityItem, ActivityKind, ActivityPage, Attachment, AttachmentField, AuthTest,
