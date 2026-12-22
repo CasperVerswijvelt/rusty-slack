@@ -210,25 +210,27 @@ impl State {
         }
     }
 
-    /// The reply composer's field gained or lost the focus.
-    pub(super) fn thread_input_focus_changed(&mut self, focused: bool) {
-        if !focused && self.thread_input_focus {
-            self.thread_blurred = true;
-        }
+    /// The reply composer's field gained or lost the focus, in frame `frame`.
+    pub(super) fn thread_input_focus_changed(&mut self, focused: bool, frame: u64) {
+        self.thread_blurred = (!focused && self.thread_input_focus).then_some(frame);
         self.thread_input_focus = focused;
     }
 
-    /// A key or a press anywhere: a blur that follows is the user's.
-    pub(super) fn user_input(&mut self) {
-        self.thread_blurred = false;
-    }
-
-    /// The thread unmounts (a layout swap, a close). A blur with no input since was the
-    /// unmount's: the memory keeps the focus, by event and not by time, however slow the frames.
-    pub(super) fn thread_unmounted(&mut self) {
-        if std::mem::take(&mut self.thread_blurred) {
-            self.thread_input_focus = true;
+    /// The thread unmounts in frame `frame`. A layout swap (`layout_swapped` saw it, the thread
+    /// still open) unmounts the focused reply composer: its blur in this frame or the one before is
+    /// the swap's, so the memory keeps the focus. A blur from a press, a key or the window, and a
+    /// close, leave none.
+    pub(super) fn thread_unmounted(&mut self, frame: u64) {
+        let swap = std::mem::take(&mut self.layout_swap)
+            && self.view.thread.is_some()
+            && (self.thread_input_focus || self.thread_blurred.is_some_and(|b| frame - b <= 1));
+        self.thread_input_focus = swap;
+        // The field's own memory of the focus brings it back on the next mount: only a swap keeps it.
+        if !swap && let Some(p) = pane_info(&self.view, Pane::Thread) {
+            let id = p.id;
+            self.composer_mut(&id).focused = false;
         }
+        self.thread_blurred = None;
     }
 
     /// `thread_full` may have changed, whatever the cause (a resize, the sidebar, a pane edge, a
@@ -240,6 +242,7 @@ impl State {
             return false;
         }
         self.layout_full = full;
+        self.layout_swap = true;
         self.report_read();
         true
     }

@@ -155,13 +155,9 @@ fn build(
                 }
             })
             .on_edit(edit_access(move |s: &mut State| s.composer_edit(&id)))
-            .on_focus_change(move |s: &mut State, focused: bool, _: &mut Tx| {
+            .on_focus_change(move |s: &mut State, focused: bool, tx: &mut Tx| {
                 if pane == Pane::Thread {
-                    s.thread_input_focus_changed(focused);
-                } else if focused {
-                    // The focus went to the channel: the reply composer's blur was the user's.
-                    s.thread_input_focus_changed(false);
-                    s.user_input();
+                    s.thread_input_focus_changed(focused, tx.frame_id());
                 }
             })
             .on_input_change(move |s: &mut State, tx: &mut Tx| {

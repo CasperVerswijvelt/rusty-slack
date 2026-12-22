@@ -138,9 +138,7 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
         .h_full()
         .fill(t.pane_bg)
         // Whatever has focus, Cmd+. closes the thread pane and the global keys work.
-        .on_any_press(|s: &mut State, _, _, _| s.user_input())
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
-            s.user_input();
             hide_right_sidebar(s, ev) || s.view_key(ev, tx) || global_keys(s, ev, tx)
         })
         .child(

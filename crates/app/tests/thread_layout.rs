@@ -606,9 +606,86 @@ fn the_reply_composer_keeps_focus_on_a_sidebar_toggle() {
 fn the_channel_composer_keeps_focus_across_a_swap() {
     let mut rt = sidebar_decides();
     press(&mut rt, "composer-input");
+    settle(&mut rt);
     assert_eq!(support::focused_key(&rt).as_deref(), Some("composer-input"));
     toggle_sidebar(&mut rt, 1.0 / 60.0);
     assert!(!thread_composer_focused(&rt), "covered");
     toggle_sidebar(&mut rt, 1.0 / 60.0);
     assert!(!thread_composer_focused(&rt), "beside again");
+}
+
+/// A thread open beside the channel, its reply composer focused.
+fn reply_focused() -> Runtime<State> {
+    let mut rt = start((1400.0, 800.0), 0);
+    rt.on_key = Some(ui::on_key);
+    open_thread(&mut rt, "DDEMO1");
+    press(&mut rt, "thread-composer-input");
+    settle(&mut rt);
+    assert!(thread_composer_focused(&rt));
+    rt
+}
+
+/// Narrows the window so the thread covers the channel, and widens it again, with no input
+/// between; then reports whether the reply composer has the focus.
+fn swap_there_and_back(rt: &mut Runtime<State>) -> bool {
+    rt.set_viewport((1000.0, 800.0), 1.0);
+    settle(rt);
+    assert!(!side_by_side(rt), "covered");
+    rt.set_viewport((1400.0, 800.0), 1.0);
+    settle(rt);
+    assert!(side_by_side(rt), "beside again");
+    thread_composer_focused(rt)
+}
+
+/// A press that took the focus away is the user's: a later swap never pulls it back.
+#[test]
+fn a_click_away_from_the_reply_composer_is_not_undone_by_a_swap() {
+    let mut rt = reply_focused();
+    press(&mut rt, "thread-header");
+    settle(&mut rt);
+    assert!(!thread_composer_focused(&rt), "the click moved the focus");
+    assert!(!swap_there_and_back(&mut rt), "focus stays away");
+}
+
+#[test]
+fn tabbing_away_from_the_reply_composer_is_not_undone_by_a_swap() {
+    let mut rt = reply_focused();
+    support::press(&mut rt, Key::Tab, Mods::NONE);
+    settle(&mut rt);
+    assert!(!thread_composer_focused(&rt), "Tab moved the focus");
+    assert!(!swap_there_and_back(&mut rt), "focus stays away");
+}
+
+#[test]
+fn losing_the_window_focus_is_not_undone_by_a_swap() {
+    let mut rt = reply_focused();
+    rt.window_focus(false);
+    settle(&mut rt);
+    rt.window_focus(true);
+    settle(&mut rt);
+    let before = thread_composer_focused(&rt);
+    // Whatever Rune restored on its own stays; a swap adds nothing to it.
+    assert_eq!(swap_there_and_back(&mut rt), before);
+}
+
+/// A thread closed from its composer (the X, Cmd+.) leaves no memory of the focus for the next.
+#[test]
+fn a_closed_thread_leaves_no_focus_for_the_next() {
+    for by_key in [false, true] {
+        let mut rt = reply_focused();
+        if by_key {
+            support::press(&mut rt, Key::Command('.'), Mods::CMD);
+        } else {
+            press(&mut rt, "thread-close");
+        }
+        wait(&mut rt, "the thread closing", |s| {
+            s.view_state().thread.is_none()
+        });
+        settle(&mut rt);
+        open_thread(&mut rt, "DDEMO1");
+        press(&mut rt, "thread-header");
+        settle(&mut rt);
+        assert!(!thread_composer_focused(&rt), "the header has the focus");
+        assert!(!swap_there_and_back(&mut rt), "no stale focus");
+    }
 }

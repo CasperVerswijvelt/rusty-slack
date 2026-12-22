@@ -78,8 +78,10 @@ pub struct WsUi {
     /// Whether the reply composer's field has the focus (reported by the field itself), or lost it
     /// to the thread's unmount.
     pub(super) thread_input_focus: bool,
-    /// The reply composer lost the focus and no key or press came since.
-    pub(super) thread_blurred: bool,
+    /// The frame in which the reply composer lost the focus with no input in it.
+    pub(super) thread_blurred: Option<u64>,
+    /// `thread_full` changed and the thread has not unmounted since.
+    pub(super) layout_swap: bool,
     /// What `thread_full` was when the layout last reported (`layout_swapped`).
     pub(super) layout_full: bool,
     /// The width the card (sidebar, message pane and thread pane) laid out at.
@@ -186,7 +188,8 @@ impl WsUi {
             thread_dismissed: false,
             thread_input_focus: false,
             layout_full: false,
-            thread_blurred: false,
+            thread_blurred: None,
+            layout_swap: false,
             thread_closing: None,
             thread_broadcast: false,
             at_bottom: None,
