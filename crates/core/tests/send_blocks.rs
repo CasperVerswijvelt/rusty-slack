@@ -306,6 +306,21 @@ async fn edit_keeps_unknown_elements() {
     assert_eq!(elements.as_array().unwrap().last().unwrap(), &date);
 }
 
+/// A message with Block Kit blocks beside its text would lose them on a save: it is not edited,
+/// and Up in the composer takes the one before it.
+#[tokio::test(start_paused = true)]
+async fn message_with_other_blocks_is_not_edited() {
+    let s = own_rich(vec![], "plain");
+    s.history.lock().unwrap()[3].blocks =
+        Some(vec![slack_api::Block::Header { text: "Kit".into() }]);
+    let r = start(s).await;
+    let v = r.open("C1").await;
+    let row = v.messages.iter().find(|m| m.ts == T4).unwrap();
+    assert!(row.is_own);
+    assert_eq!(row.edit_doc, None);
+    assert_ne!(v.last_own_ts.as_deref(), Some(T4));
+}
+
 /// Tomorrow 9:00 UTC (the fake runs in UTC).
 fn tomorrow_nine() -> i64 {
     let d = Utc::now().date_naive() + Duration::days(1);
@@ -530,6 +545,7 @@ fn message_record_keeps_rich_text() {
         reply_count: 0,
         subtype: None,
         author_name: None,
+        bot: None,
         thread_ts: None,
         latest_reply: None,
         reactions: vec![],

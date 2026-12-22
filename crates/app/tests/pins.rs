@@ -27,7 +27,7 @@ fn focus_newest(rt: &mut Runtime<State>) -> String {
     press(rt, Key::Command('a'), Mods::CMD);
     press(rt, Key::Backspace, Mods::NONE);
     assert_eq!(rt.state.composer_text(), "");
-    press(rt, Key::Up, Mods::NONE);
+    press(rt, Key::Up, Mods::SHIFT);
     settle(rt);
     rt.state
         .focused_message()

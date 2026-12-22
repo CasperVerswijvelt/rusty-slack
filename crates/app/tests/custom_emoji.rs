@@ -1,7 +1,7 @@
 //! Custom emoji in message text and reaction pills, and the animation pause, headless on demo data
 //! (#design has `:demo-dance:` in text and a reaction on it).
 
-use rune::{Env, ImageCache, Runtime};
+use rune::{Env, ImageCache, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State, theme::z};
 use slack_core::{DemoWorkspace, EmojiRef, MediaKey, Source, Span};
 use std::sync::Arc;
@@ -10,6 +10,10 @@ use std::time::{Duration, Instant};
 const DESIGN: &str = "CDEMODSN";
 
 fn runtime() -> Runtime<State> {
+    runtime_at(1.0)
+}
+
+fn runtime_at(scale: f32) -> Runtime<State> {
     let state = State::new(
         None,
         Some(Source::Demo {
@@ -18,7 +22,7 @@ fn runtime() -> Runtime<State> {
         }),
         chrono_tz::Tz::UTC,
     );
-    let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, scale));
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);
     rt
@@ -325,4 +329,38 @@ fn picker_custom_emoji_cell_draws_image() {
         .find(|e| e.key.as_deref() == Some("emoji-image-pick-demo-dance"))
         .unwrap();
     assert!((cell.rect[2] - z(16.0)).abs() < 0.6 && (cell.rect[3] - z(16.0)).abs() < 0.6);
+}
+
+/// A 64 px emoji (the demo's; a real one is 128) drawn at 22 pt is decoded for the pixels it covers: 44 on a 2x screen, 22 on a
+/// 1x one. Zooming in decodes it again for the bigger draw (a zoom out keeps the sharp one).
+#[test]
+fn custom_emoji_decodes_for_what_is_drawn() {
+    let key = MediaKey("demo:emoji-demo-dance".into());
+    let held = |rt: &Runtime<State>| rt.state.image_held_size(&key).expect("decoded")[0];
+    let mut one = runtime_at(1.0);
+    open_design(&mut one);
+    one.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    settle(&mut one);
+    assert!((22..=23).contains(&held(&one)), "1x holds {}", held(&one));
+
+    let mut rt = runtime_at(2.0);
+    open_design(&mut rt);
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    settle(&mut rt);
+    assert!((44..=45).contains(&held(&rt)), "2x holds {}", held(&rt));
+    for (k, want) in [('=', 48..=50), ('-', 48..=50)] {
+        rt.key(KeyEvent {
+            key: Key::Command(k),
+            mods: Mods::CMD,
+        });
+        rt.frame(1.0 / 60.0);
+        settle(&mut rt);
+        assert!(want.contains(&held(&rt)), "{k}: holds {}", held(&rt));
+    }
+    // The window moves to a 3x screen: 66 px wanted, the demo's 64 px source is all there is,
+    // and is not scaled up.
+    rt.set_viewport((1200.0, 800.0), 3.0);
+    rt.frame(1.0 / 60.0);
+    settle(&mut rt);
+    assert_eq!(held(&rt), 64, "3x");
 }

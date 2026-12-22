@@ -18,6 +18,9 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
+mod builders;
+pub use builders::*;
+
 pub const ME: &str = "U0";
 pub const T1: &str = "1700000100.000000";
 pub const T2: &str = "1700000200.000000";
@@ -96,6 +99,14 @@ pub struct Shared {
     /// Each `chat.command`, and what it answers: an error code, else the response text.
     pub command_calls: Mutex<Vec<CommandCall>>,
     pub command_error: Mutex<Option<&'static str>>,
+    /// Each `blocks.actions`.
+    pub presses: Mutex<Vec<slack_api::ButtonPress>>,
+    /// Held: a press waits for its answer.
+    pub press_gate: tokio::sync::Mutex<()>,
+    /// A press fails with this code (`invalid_auth` is a dead session).
+    pub press_error: Mutex<Option<&'static str>>,
+    /// `bots.info` never answers.
+    pub bot_hangs: std::sync::atomic::AtomicBool,
     pub command_response: Mutex<Option<String>>,
     /// The built-ins' calls in order, as words: `me C1 hi`, `presence away`, `dnd 30`,
     /// `dnd off`, `mute C1 true`, `invite C1 U3,U4`, `topic C1 text`.
@@ -126,37 +137,6 @@ pub struct BlockPost {
     pub client_msg_id: String,
     pub thread_ts: Option<String>,
     pub broadcast: bool,
-}
-
-pub fn msg(ts: &str, user: &str, pinned_to: &[&str]) -> Message {
-    Message {
-        ts: ts.into(),
-        user: Some(user.into()),
-        text: format!("text {ts}"),
-        pinned_to: pinned_to.iter().map(|c| c.to_string()).collect(),
-        ..Default::default()
-    }
-}
-
-pub fn pin(message: Message, by: &str, created: i64) -> PinnedItem {
-    PinnedItem {
-        created: Some(created),
-        created_by: Some(by.into()),
-        message,
-    }
-}
-
-pub fn bookmark(id: &str, title: &str, rank: &str, parent: Option<&str>) -> Bookmark {
-    Bookmark {
-        id: id.into(),
-        title: title.into(),
-        link: Some(format!("https://example.com/{id}")),
-        emoji: None,
-        icon_url: None,
-        kind: "link".into(),
-        rank: rank.into(),
-        parent_id: parent.map(Into::into),
-    }
 }
 
 impl Shared {
@@ -653,6 +633,25 @@ impl SlackSource for Fake {
             .unwrap()
             .push((text.into(), emoji.into(), expiration));
         Ok(())
+    }
+    async fn bot_info(&self, _: &str) -> slack_api::Result<slack_api::Bot> {
+        if self.s.bot_hangs.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
+        Ok(slack_api::Bot {
+            name: Some("giphy".into()),
+            app_id: Some("A1".into()),
+            image: Some("https://media.example/icon.png".into()),
+        })
+    }
+    async fn press_button(&self, press: &slack_api::ButtonPress) -> slack_api::Result<()> {
+        self.s.presses.lock().unwrap().push(press.clone());
+        drop(self.s.press_gate.lock().await);
+        match *self.s.press_error.lock().unwrap() {
+            Some("invalid_auth") => Err(slack_api::Error::InvalidAuth),
+            Some(code) => Err(slack_api::Error::Slack { code: code.into() }),
+            None => Ok(()),
+        }
     }
     async fn chat_command(
         &self,

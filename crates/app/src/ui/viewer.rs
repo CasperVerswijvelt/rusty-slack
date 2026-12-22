@@ -378,15 +378,18 @@ fn header(s: &State, v: &ImageViewer, t: &Theme) -> El {
         .pin(Some(EDGE), Some(EDGE), None, None)
         .gap(HEADER_GAP)
         .center_y()
-        .child(avatar::tile(
-            s,
-            v.avatar.as_ref(),
-            initial(&v.sender),
-            AVATAR,
-            AVATAR_RADIUS,
-            NAME_FONT,
-            (t.badge_text, t.badge_bg),
-        ))
+        .child(match &v.avatar_emoji {
+            Some(e) => avatar::of_emoji(s, e, AVATAR, &v.ts, t),
+            None => avatar::tile(
+                s,
+                v.avatar.as_ref(),
+                initial(&v.sender),
+                AVATAR,
+                AVATAR_RADIUS,
+                NAME_FONT,
+                (t.badge_text, t.badge_bg),
+            ),
+        })
         .child(
             col()
                 .child(

@@ -139,6 +139,14 @@ pub(super) struct Menu {
 }
 
 impl Menu {
+    /// The key of the element the menu hangs from, `None` for a menu at a point.
+    pub(super) fn anchor_key(&self) -> Option<&str> {
+        match &self.anchor {
+            Anchor::Element { key, .. } => Some(key),
+            Anchor::Point(..) => None,
+        }
+    }
+
     /// `key` is the surface's element key.
     pub(super) fn new(key: &str, anchor: Anchor, items: Vec<Item>) -> Menu {
         Menu {

@@ -20,6 +20,7 @@ pub(super) fn slot(s: &State, t: &Theme, composer: Option<&str>) -> El {
             .role("status")
             .label(toast.text.clone())
             .h(TOAST_H)
+            .max_w_full()
             .px(TOAST_PAD_X)
             .gap(TOAST_GAP)
             .radius(TOAST_H / 2.0)
@@ -30,7 +31,9 @@ pub(super) fn slot(s: &State, t: &Theme, composer: Option<&str>) -> El {
             .child(
                 text(toast.text.clone())
                     .font(TextStyle::new(TOAST_FONT, 400.0))
-                    .color(t.toast_text),
+                    .color(t.toast_text)
+                    // The words give way, the action stays.
+                    .truncate(),
             );
         if let Some(undo) = toast.undo.clone() {
             pill = pill.child(clickable(
@@ -51,9 +54,13 @@ pub(super) fn slot(s: &State, t: &Theme, composer: Option<&str>) -> El {
     });
     let slot = row().key("toast").center().children(pill);
     match composer {
+        // As wide as its pill, centred on the composer; the pill may take most of the pane, so a
+        // margin stays on each side and the placement's window clamp never shifts it.
         Some(key) => FloatingPlacement::new(Placement::Top)
             .gap(TOAST_GAP_ABOVE)
-            .apply(slot, key),
-        None => slot.pin(Some(0.0), None, Some(0.0), Some(TOAST_BOTTOM)),
+            .apply(slot.max_w_frac(TOAST_MAX_FRAC), key),
+        None => slot
+            .w_full()
+            .pin(Some(0.0), None, Some(0.0), Some(TOAST_BOTTOM)),
     }
 }

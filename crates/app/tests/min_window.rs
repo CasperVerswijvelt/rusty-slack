@@ -1,5 +1,6 @@
 //! At the smallest window nothing of the chrome (rail, channel header, title bar, composer)
-//! passes the card's right or bottom edge.
+//! passes the card's right or bottom edge. The rail scrolls when it is shorter than its items:
+//! what the scroll clips is not drawn, so the check reads the visible rectangle.
 
 mod support;
 use rune::{Env, Runtime};
@@ -29,11 +30,18 @@ fn chrome_fits_the_minimum_window() {
             chrome
                 && !matches!(e.key.as_deref(), Some("title-bar" | "rail"))
                 && !e.exiting
-                && e.rect[3] > 0.0
-                && (e.rect[0] + e.rect[2] > w - CHROME_FRAME + 0.5
-                    || e.rect[1] + e.rect[3] > h - CHROME_FRAME + 0.5)
+                && e.visible[3] > 0.0
+                // The rail runs to the window's bottom edge, the card stops a frame short.
+                && (e.visible[0] + e.visible[2] > w - CHROME_FRAME + 0.5
+                    || e.visible[1] + e.visible[3]
+                        > h - if e.key.as_deref().is_some_and(|k| k.starts_with("rail")) {
+                            0.0
+                        } else {
+                            CHROME_FRAME
+                        }
+                        + 0.5)
         })
-        .map(|e| (e.key, e.rect))
+        .map(|e| (e.key, e.visible))
         .collect();
     assert!(out.is_empty(), "passes the card edge: {out:#?}");
 }

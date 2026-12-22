@@ -3,7 +3,7 @@
 //! centred: a line never takes its natural width, which ran past a narrow pane.
 
 use super::theme::*;
-use rune::{Color, El, TextStyle, col, text};
+use rune::{Align, Color, El, TextStyle, col, text};
 
 /// Space kept free at each side of the pane.
 const SIDE_PAD: f32 = z(16.0);
@@ -33,6 +33,7 @@ pub(super) fn line(copy: impl Into<String>, font: TextStyle, color: Color) -> El
         .font(font)
         .color(color)
         .wrap()
+        .align(Align::Center)
         .min_w(0.0)
         .max_w(LINE_MAX_W)
 }

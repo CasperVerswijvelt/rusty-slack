@@ -1,7 +1,7 @@
 use slack_core::*;
 use slack_store::{
     AttachmentFieldRecord, AttachmentRecord, BlockImageRecord, BlockRecord, BlockTextRecord,
-    ContextElementRecord, MessageRecord,
+    BotRecord, ContextElementRecord, MessageRecord,
 };
 
 struct Names;
@@ -11,6 +11,12 @@ impl NameLookup for Names {
     }
     fn channel(&self, _: &str) -> Option<String> {
         None
+    }
+    fn is_bot(&self, id: &str) -> bool {
+        id == "B1"
+    }
+    fn avatar(&self, id: &str) -> Option<String> {
+        Some(format!("demo:{id}"))
     }
 }
 
@@ -24,6 +30,7 @@ fn msg(text: &str) -> MessageRecord {
         reply_count: 0,
         subtype: None,
         author_name: None,
+        bot: None,
         thread_ts: None,
         latest_reply: None,
         reactions: vec![],
@@ -41,6 +48,33 @@ fn row(m: &MessageRecord, me: Option<&str>) -> MessageRow {
         ..RowContext::default()
     };
     message_rows(std::slice::from_ref(m), &Names, chrono_tz::UTC, ctx).remove(0)
+}
+
+#[test]
+fn bot_message_has_its_avatar_and_badge() {
+    let sent = |user: Option<&str>, emoji: Option<&str>, image: Option<&str>| {
+        let mut m = msg("hi");
+        m.user = user.map(str::to_string);
+        m.bot = Some(BotRecord {
+            emoji: emoji.map(str::to_string),
+            image: image.map(str::to_string),
+        });
+        row(&m, None)
+    };
+    let r = sent(None, Some(":facepalm:"), Some("demo:img"));
+    assert!(r.app);
+    assert_eq!(r.avatar_emoji.unwrap().name, "facepalm");
+    // An unknown emoji falls back to the image, and no image to the bot user's avatar.
+    let r = sent(None, Some(":nope:"), Some("demo:img"));
+    assert_eq!(
+        (r.avatar_emoji, r.avatar.unwrap().0),
+        (None, "demo:img".into())
+    );
+    let r = sent(Some("B1"), None, None);
+    assert_eq!((r.app, r.avatar.unwrap().0), (true, "demo:B1".into()));
+    // A person's message sent through an app stays the person's.
+    let r = sent(Some("U1"), None, Some("demo:img"));
+    assert_eq!((r.app, r.avatar.unwrap().0), (false, "demo:U1".into()));
 }
 
 fn unfurl() -> AttachmentRecord {
@@ -222,7 +256,7 @@ fn block_kit_section_header_context_divider_image() {
     let mut m = msg("Deploy finished");
     m.blocks = vec![
         BlockRecord::Header {
-            text: "Deploy finished".into(),
+            text: ":x: Deploy *failed*".into(),
         },
         BlockRecord::Section {
             text: Some(mrkdwn("*api-gateway* is live")),
@@ -252,7 +286,12 @@ fn block_kit_section_header_context_divider_image() {
     ];
     let r = row(&m, None);
     assert_eq!(r.blocks.len(), 5);
-    assert!(matches!(&r.blocks[0], BlockRow::Header(t) if t == "Deploy finished"));
+    // Plain text: emoji, but no other markup.
+    let BlockRow::Header(header) = &r.blocks[0] else {
+        panic!("header")
+    };
+    assert!(matches!(&header[0], Span::Emoji(e) if e.name == "x"));
+    assert!(matches!(&header[1], Span::Text { text, .. } if text == " Deploy *failed*"));
     let BlockRow::Section {
         spans,
         fields,

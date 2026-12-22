@@ -511,6 +511,119 @@ async fn chat_command_sends_disp_client_token_and_blocks_args() {
 }
 
 #[tokio::test]
+async fn press_button_sends_the_action_and_its_message() {
+    let server = MockServer::start().await;
+    mount(&server, "blocks.actions", ok_body(r#"{"ok":true}"#)).await;
+    client(&server)
+        .press_button(&slack_api::ButtonPress {
+            channel: "C0GENERAL".into(),
+            ts: "1700000300.000300".into(),
+            attachment_id: 1,
+            bot_id: "B0GIPHY".into(),
+            app_id: Some("A0GIPHY".into()),
+            team_id: "T0".into(),
+            action: slack_api::ElementValue(r#"{"action_id":"post"}"#.into()),
+            client_token: "web-1".into(),
+        })
+        .await
+        .unwrap();
+    let sent = form(&requests(&server, "blocks.actions").await[0]);
+    let get = |k: &str| sent.iter().find(|(n, _)| n == k).unwrap().1.clone();
+    for (k, v) in [
+        ("service_id", "B0GIPHY"),
+        ("app_id", "A0GIPHY"),
+        ("service_team_id", "T0"),
+        ("actions", r#"[{"action_id":"post"}]"#),
+        ("client_token", "web-1"),
+        ("state", r#"{"values":{}}"#),
+    ] {
+        assert_eq!(get(k), v, "{k}");
+    }
+    let container: serde_json::Value = serde_json::from_str(&get("container")).unwrap();
+    assert_eq!(
+        container,
+        serde_json::json!({"type": "message_attachment", "message_ts": "1700000300.000300",
+            "attachment_id": 1, "channel_id": "C0GENERAL", "is_ephemeral": true})
+    );
+}
+
+#[tokio::test]
+async fn bot_info_reads_name_app_and_icon() {
+    let server = MockServer::start().await;
+    let body = r#"{"ok":true,"bot":{"id":"B0GIPHY","name":"giphy","app_id":"A0GIPHY",
+        "icons":{"image_36":"https://a/36.png","image_72":"https://a/72.png"}}}"#;
+    mount(&server, "bots.info", ok_body(body)).await;
+    let bot = client(&server).bot_info("B0GIPHY").await.unwrap();
+    assert_eq!(
+        bot,
+        slack_api::Bot {
+            name: Some("giphy".into()),
+            app_id: Some("A0GIPHY".into()),
+            image: Some("https://a/72.png".into()),
+        }
+    );
+}
+
+/// A press of these must ask first, or open a page: they are kept, but cannot be pressed.
+#[test]
+fn buttons_with_confirm_or_url_are_not_pressable() {
+    let m: slack_api::Message = serde_json::from_value(serde_json::json!({
+        "ts": "1.0", "blocks": [{"type": "actions", "block_id": "b", "elements": [
+            {"type": "button", "action_id": "a", "text": {"type": "plain_text", "text": "A"}},
+            {"type": "button", "action_id": "b", "text": {"type": "plain_text", "text": "B"},
+                "confirm": {}},
+            {"type": "button", "action_id": "c", "text": {"type": "plain_text", "text": "C"},
+                "url": "https://example.com"},
+            {"type": "static_select", "action_id": "d"},
+        ]}],
+    }))
+    .unwrap();
+    let Some([slack_api::Block::Actions(list)]) = m.blocks.as_deref() else {
+        panic!("{:?}", m.blocks)
+    };
+    assert_eq!(
+        list.iter()
+            .map(|b| (b.label.as_str(), b.action.is_some()))
+            .collect::<Vec<_>>(),
+        [
+            ("A", true),
+            ("B", false),
+            ("C", false),
+            ("Open in Slack", false)
+        ]
+    );
+}
+
+/// A button's value can be its app's secret: `Debug` never prints it.
+#[test]
+fn button_debug_hides_its_value() {
+    let m: slack_api::Message = serde_json::from_value(serde_json::json!({
+        "ts": "1.0", "blocks": [{"type": "actions", "block_id": "b", "elements": [
+            {"type": "button", "action_id": "a", "value": "s3cret-value",
+                "text": {"type": "plain_text", "text": "A"}},
+        ]}],
+    }))
+    .unwrap();
+    let Some([slack_api::Block::Actions(list)]) = m.blocks.as_deref() else {
+        panic!("{:?}", m.blocks)
+    };
+    let press = slack_api::ButtonPress {
+        channel: "C".into(),
+        ts: "1.0".into(),
+        attachment_id: 1,
+        bot_id: "B".into(),
+        app_id: None,
+        team_id: "T".into(),
+        action: list[0].action.clone().unwrap(),
+        client_token: "t".into(),
+    };
+    assert!(press.action.0.contains("s3cret-value"));
+    for shown in [format!("{list:?}"), format!("{press:?}")] {
+        assert!(!shown.contains("s3cret-value"), "{shown}");
+    }
+}
+
+#[tokio::test]
 async fn chat_command_blank_args_sends_no_blocks() {
     let server = MockServer::start().await;
     mount(&server, "chat.command", ok_body(r#"{"ok":true}"#)).await;

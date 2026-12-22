@@ -38,14 +38,29 @@ At the window's default 735 wide the pane is 456.5 wide.
 | Workspace tile | 30 wide x 29 tall at x 13.5 to 43.5, y 38.5 to 66.5, radius about 8, 1 ring outline |
 | Item pitch | 54.4 (label to label), items centred on x 28 |
 | Item order | Slackbot, Home, DMs, Activity, Files, To-dos, Agents & tools (the shots; the plan names Home, DMs, Activity, Files, More) |
-| Icon glyph | 14 to 15 wide x 14 to 15 tall, line style, 1.5 stroke |
-| Selected item (Home) | rounded tile 30 x 28 at x 13.5 to 43, y 143 to 170, radius about 8, fill in colour table |
-| Label | centred, cap height 6.5, about 9 pt, regular. Label cap top is 15 below the icon bottom |
+| Icon glyph, selected tile, label | see "Rail glyphs" below (pt at 100% zoom) |
 | Count badge (Activity) | 12 wide x 13 tall circle at x 34.5 to 46.5, y 247.5 to 260, top right of the icon, 8 pt bold digit |
 | Unread dot (Home) | small dot at the tile's top right (size not measured) |
 | Bottom group | "+" add-workspace button centred y 743, mode toggle centred y 785, user avatar 29 x 29 at x 13.5 to 42.5, y 812 to 841, presence dot at its bottom right |
 
 Row y (top of each label cap): 121, 175.5, 230, 284.5, 338.5, 393. The two-line label "Agents & tools" runs 447.5 to 463.
+
+### Rail glyphs (look comparison, one side-by-side shot)
+
+Units: pt at 100% zoom (not the 80% shot units above). Source: one 2000 px shot of our app and Slack side by side. Scale derived from the item pitch (ours 68 pt = 83.5 px, Slack 83.5 px): 1.229 px per pt. Pixel boxes are at a 50% threshold, so each length is good to about 0.5 pt. "Before" is measured on a demo snap of main (2 px per pt). Slack's selected item is a filled glyph; ours before only filled the tile.
+
+| Item | Ours before | Ours new | Slack |
+|---|---|---|---|
+| Glyph box (bounding box, drawn size) | 13.0 to 15.0 | 16.0 to 18.0 (Later 14 wide, an ellipsis 16) | 16.3 to 17.9, mean 17.1 (house 16.9 x 17.3) |
+| Stroke | 1.35 | 1.33 | 1.25 to 1.35 (coverage compared with our old strokes) |
+| Selected glyph | outline | filled, faded in over `SHORT` | filled |
+| Tile | 37.5 x 36.25 | 35 x 35 | 34.6 x 35.0 (raw 35.4 x 35.8 less the edge blur) |
+| Tile radius | 10 | 8 | 7.7 (9.5 px) |
+| Label cap height | 8.5 | 7.5 | 7.3 |
+| Tile bottom to label cap top | 10.5 | 7.0 | 6.5 |
+| Item pitch | 68 | 68 | 68 |
+
+Shapes: Home a house with a round door, DMs two overlapping bubbles, Activity a bell, Files stacked sheets, Later a bookmark. Ours are our own paths in `ui/rail_icons.rs`. More is three dots in both states.
 
 ## Sidebar (x 56.5 to 274.5)
 
@@ -129,7 +144,18 @@ Single-line header message total (avatar top to next avatar top) = 19.5 + 23 = 4
 
 ### Day separator
 
-The shots show only the sticky day pill, not an in-list separator row. The in-list row height is not measurable. Sticky pill: 80 x 24.5 (x 463 to 543, y 106 to 130.5), centred in the pane, fully rounded, fill = pane background, 0.5 to 1 border, bold 12 pt label plus a small chevron. T6 uses the same pill centred on a hairline rule for the in-list separator and a row height of 40 (derived, unmeasured).
+Measured from 2x crops of the official client (3 shots, scale calibrated on the 15 pt message text, about 1.79 px per pt; a 4th shot at about 1.21 px per pt agrees). All in pt.
+
+| Item | Value |
+|---|---|
+| Label | "Today", "Yesterday", else "Thursday, 17 December" (year only when not the current year), bold 13 pt |
+| Pill height | 30.2 to 30.8 (30.5 built), fully rounded, 1 border, fill = pane background |
+| Padding | outer edge to text about 16.8 on the left; with the chevron: text to chevron 8.4, chevron about 5, right pad about 12.9. Width with chevron about 181 for "Thursday, 17 December" (text 138.4) |
+| Sticky position | 5.3 below the rule under the header chrome, centred in the pane, no divider line while stuck |
+| Hand-over | the next day's pill pushes the stuck one up and out, frame by frame with the scroll |
+| Before (ours) | 15 pt bold, about 30 tall, 12 + 1 padding, not sticky |
+
+The chip is a button with a chevron (not in the thread pane, where it stays a label). It opens the Jump to menu, left-aligned under it: "Jump to..." heading, Today, Yesterday, Last week, Last month, The very beginning, a divider, "Jump to a specific date" (a month calendar under the chip: opens on the chip's day, no future days, none before the channel was created when that is known). Each entry goes to the first message on or after that day, or the bottom when there is none.
 
 ### Composer (channel)
 
@@ -240,12 +266,29 @@ Slack's group holds quick reactions, Add reaction, Reply in thread, Forward, Sav
 | Item | Doc | 100% | Status |
 |---|---|---|---|
 | Row while editing | fill #f2c74433 (yellow 20%): over white #fcf4da, over #1a1d21 #453f28 | | Sourced: F `.c-message_kit__background--editing` |
-| Field | the composer: border 0.8 `border_strong`, radius 6.4, fill `pane_bg_raised`, focus ring 0.8 `accent_blue` plus a 4 px (at 100%, 3.2 here) 30% halo. Replaces the body text, margin -3.2 top and 6.4 bottom | radius 8, ring 1, halo 4, margin -4 and 8 | Sourced: F `.c-message_kit__edit { margin-top: -4px; margin-bottom: 8px }`, `.c-wysiwyg_container.p-message_input__input_container_unstyled { border-radius: 8px }`, `.c-wysiwyg_container--input_focused`. Edit uses the same editor as the composer (G `MessageEdit`) |
+| Field | the composer as a box: format strip on top, the field, then a bottom row with Aa and emoji on the left and Cancel and Save inside the box on the right. Plain border `composer_border`, radius 6.4, composer fill. No focus ring, no halo. It replaces the name line and the body text and starts at the avatar's top; sizes are in "Edit box in the message row" below | radius 8, ring none | Sourced: F `.c-wysiwyg_container.p-message_input__input_container_unstyled { border-radius: 8px }`, G `MessageEdit` (the composer's editor). Layout measured, see below |
 | Text | 12 (15), line height 18 (22.5), as the body | | Sourced: F `.c-texty_input_unstyled__container` line height 22.5 |
-| Buttons | Cancel left of Save, right aligned under the field, gap 6.4 (8), each 22.4 tall (28), min width 44.8, padding x 9.6, label 10.4 bold (13), radius 3.2 (4) | 28 tall, min 56, padding 12, 13 px | Size derived: F `.c-button--small` is the size Slack uses for in-line actions. Style sourced below. The label "Save" for the edit buttons is not confirmed (Slack uses "Save Changes" in its settings dialogs, G); D16 keeps "Save" |
+| Buttons | Cancel left of Save inside the box, bottom right, gap 6.4 (8), each 21.6 tall (27 as measured), min width 44.8, label 10.4 bold (13), radius 3.2 (4). Padding x 9.6 as Slack's: with the shipped Lato Bold, "Cancel" is 31 wide (38.85 px) and the button comes out 63 wide as measured | 27 tall, min 56, padding 12, 13 px | Size measured, see below; style sourced below. The label "Save" for the edit buttons is not confirmed (Slack uses "Save Changes" in its settings dialogs, G); D16 keeps "Save" |
 | Cancel | outline: fill `base-pry`, 0.8 border `otl-sec`, text `content-pry` bold; hover fill `base-sec` plus shadow 0 1px 3px #00000019 | | Sourced: F `.c-button--outline` |
 | Save | primary: fill `base-inv-hgl-2` (#007a5a light, #177e56 dark, the `presence_active` token), text white bold; hover overlay `base-inv-hgl-2-hover` | | Sourced: F `.c-button--primary` |
 | Disabled Save | not in D16 (empty save opens the delete confirm) | | |
+
+### Edit box in the message row (measured, dark, official client)
+
+Measured from one screenshot of the official client in dark mode, editing a message with one text line (kept out of git). Unit: pt at the app's 100% (avatar 36 pt, so 1.486 px per pt in the shot); the Doc column is that value over `ZOOM_SCALE` (1.25), what `z()` takes. x runs from the pane's left edge, y from the top of the pale band.
+
+| Item | pt (100%) | Doc | Notes |
+|---|---|---|---|
+| Band | 132.6 tall | 106 | Fill `row_editing`, full pane width. Box top 8.4 below the band top, box bottom 8.4 above its bottom |
+| Avatar | 36 x 36, left edge 15.8 from the pane's left, top level with the box top | 29 | The name and time line is gone: the box starts at the avatar's top |
+| Avatar to box | 7.7 | 6.2 | Box right edge 16.5 from the pane's right |
+| Box | 481 wide (pane 570 less 16 and 16 margins less avatar and gap), 115.7 tall with the strip shown and one line | 92.6 | Border 0.5, radius about 8, composer fill. No halo, no thick ring |
+| Strip | icon centre 19.5 below the box top | 15.6 | As the composer strip |
+| Text line | centre 57.9 below the box top | 46.3 | One line of 22.5 (`EDIT_LINE_H`, the composer field's line in Slack; the message body is 25) with 6.4 above and 5.6 below |
+| Bottom row | centre 95.9 below the box top, 19.8 above its bottom | 76.7 | Left: "+" tile (22 x 22, 6.7 from the box's left), Aa, emoji. Right: Cancel and Save |
+| Cancel | 63 x 27 | 50 x 21.6 | Outline, 8 left of Save |
+| Save | 56 x 27, right edge 6.4 from the box's right, bottom 6.7 above its bottom | 44.8 x 21.6 | Primary green |
+| Cancel and Save gap | 8 | 6.4 | |
 
 ### Delete confirm modal
 
@@ -577,6 +620,7 @@ Numbers are px at 100% zoom, x horizontal, y vertical. At the 80% capture zoom m
 | Active state | a button is active while the caret or selection has that format (fill `ctr-sec` darker, glyph `content-pry`); disabled in a heading for bold always | Derived (state rule Measured: CL `HeadingFormats`; colours Derived) |
 | "Aa" toggle | hides or shows the formatting strip; the field grows or shrinks by the strip's 31 | Measured: CL; the height delta is from the strip row above |
 | Bold, italic, underline, strike | applied as the weights of the message row; markdown typed (`*b*`, `_i_`, `~s~`, `` `c` ``) converts at the closing marker when the opening marker sits at a line start or after whitespace or punctuation | Measured: CL COMPOSER-AUDIT |
+| Typed quote | `>` at a line start makes the line a quote at once and goes away | Measured: Slack desktop on Linux |
 | Inline code | message row's code: monospace 12 (85% of the 15 body), colour #e01e5a light and #e8912d dark, fill #1d1c1d0a, 1 border #1d1c1d21, radius 3, padding 2 3 1 | Measured for dark colour: F `.sk-client-theme--dark .c-mrkdwn__code`; the rest Derived (the base rule is in the unreachable boot sheet) |
 | Code block | field rule: fill #f8f8f8, 1 side and top borders #ddd, radius 4 on the first line, padding 0 8 (8 top on the first line), font 12 / 1.5, margin 4 above, 14 below, tab size 4 | Measured: F `.c-texty_input .ql-editor .ql-code-block` |
 | Quote | padding-left 16, margin 4 0, a 4 wide bar at left 0 (radius 8) in `content-sec` dark, #ddd light; a list in a quote keeps the bar (padding-left 11) | Measured: F `blockquote`, `ql-border-*`; bar width and light colour Derived |
@@ -611,7 +655,7 @@ The bell opens a menu, not a modal. A modal exists only behind its More options.
 |---|---|---|
 | Menu | 300 wide, right aligned under the bell. "Notify you about…", then three radio rows with descriptions: "All new posts", "Just mentions" (description "@you" when @channel is off), "Mute and hide" ("Mute channel" on older builds; toggles muted). The checked row carries a "Customized" tag when its advanced settings differ | Measured: CL `notify_menu.go`, CHANNELS-AUDIT |
 | More options | "Temporarily mute…" with "Until tomorrow" (ends at the day's notification end, 09:00 when unset) and "1 hour"; "Edit default preferences" (opens Preferences > Notifications); "Advanced settings" | Measured: CL `notify_menu.go` |
-| Toast | "#x muted for 1 hour." or "#x muted until tomorrow." with Undo | Measured: CL |
+| Toast | "#x muted for 1 hour." or "#x muted until tomorrow." with Undo (ours puts the outcome first: "Muted for 1 hour: #x") | Measured: CL |
 | Advanced settings modal | 600 wide, no footer, title "Advanced settings", subtitle "Notifications set to all new posts" / "just mentions" / "nothing" / "Notifications are muted"; switches "Desktop notifications" ("You’ll see a banner when new messages come in."), "Mobile notifications", "Badge every new message in your sidebar", "Follow every thread", "Get broadcast messages"; every switch writes at once. The mobile override radios are skipped | Measured: CL `channel_notify_modal.go` |
 
 ### Do Not Disturb

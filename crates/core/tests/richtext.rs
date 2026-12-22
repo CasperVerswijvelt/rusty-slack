@@ -3,7 +3,8 @@
 use serde_json::{Value, json};
 use slack_api::RichTextBlock;
 use slack_core::{
-    Broadcast, CustomEmoji, Doc, DocBlock, Inline, MarkdownConversion, Style, markdown_trigger,
+    Broadcast, CustomEmoji, Doc, DocBlock, Inline, MarkdownConversion, Style, edit_doc,
+    markdown_trigger, quote_trigger,
 };
 
 fn t(text: &str) -> Inline {
@@ -205,6 +206,105 @@ fn doc_to_blocks_mentions_and_broadcast() {
         {"type": "link", "url": "https://example.com"},
     ]))]));
     assert_eq!(blocks_json(&d, &CustomEmoji::default()), expected);
+}
+
+#[test]
+fn doc_to_blocks_links_typed_addresses() {
+    let none = CustomEmoji::default();
+    let link = |url: &str| json!({"type": "link", "url": url});
+    let text = |t: &str| json!({"type": "text", "text": t});
+    for (typed, want) in [
+        ("https://e.com/a_b", json!([link("https://e.com/a_b")])),
+        (
+            "see https://e.com/a, or (HTTP://e.com/b_(c)).",
+            json!([
+                text("see "),
+                link("https://e.com/a"),
+                text(", or ("),
+                link("HTTP://e.com/b_(c)"),
+                text(").")
+            ]),
+        ),
+        (
+            "https:// xhttps://e.com http://$HOST/",
+            json!([text("https:// xhttps://e.com http://$HOST/")]),
+        ),
+        (
+            "‘https://e.com/a’ https://e.com’s docs {https://e.com}",
+            json!([
+                text("‘"),
+                link("https://e.com/a"),
+                text("’ "),
+                link("https://e.com"),
+                text("’s docs {"),
+                link("https://e.com"),
+                text("}")
+            ]),
+        ),
+        (
+            "https://a.com,https://b.com",
+            json!([link("https://a.com"), text(","), link("https://b.com")]),
+        ),
+        (
+            "“https://e.com/a”访问https://e.com。",
+            json!([
+                text("“"),
+                link("https://e.com/a"),
+                text("”访问"),
+                link("https://e.com"),
+                text("。")
+            ]),
+        ),
+    ] {
+        let got = blocks_json(&doc(vec![p(vec![t(typed)])]), &none);
+        assert_eq!(got, rich(json!([section(want)])), "{typed}");
+        // An edit starts with the address as text again: typing in a link keeps its old target.
+        let back = edit_doc(&[got[0].clone()], "");
+        assert_eq!(back, doc(vec![p(vec![t(typed)])]));
+    }
+    // A styled address keeps its style; one in code stays text.
+    let styled = doc(vec![p(vec![
+        st("https://e.com", |s| s.bold = true),
+        t(" "),
+        st("https://e.com", |s| s.code = true),
+    ])]);
+    assert_eq!(
+        blocks_json(&styled, &none),
+        rich(json!([section(json!([
+            {"type": "link", "url": "https://e.com", "style": {"bold": true}},
+            {"type": "text", "text": " "},
+            {"type": "text", "text": "https://e.com", "style": {"code": true}},
+        ]))]))
+    );
+}
+
+#[test]
+fn edit_keeps_links_that_sending_would_change() {
+    let none = CustomEmoji::default();
+    let link = |url: &str, style: Style| Inline::Link {
+        url: url.into(),
+        text: None,
+        style,
+    };
+    let plain = Style::default;
+    let code = Style {
+        code: true,
+        ..Style::default()
+    };
+    for line in [
+        vec![link("https://e.com", plain()), t("’s docs")],
+        vec![t("x"), link("https://e.com", plain())],
+        vec![
+            link("https://a.com", plain()),
+            link("https://b.com", plain()),
+        ],
+        vec![link("https://e.com", code)],
+    ] {
+        let d = doc(vec![p(line)]);
+        let sent = blocks_json(&d, &none);
+        let back = edit_doc(&[sent[0].clone()], "");
+        assert_eq!(blocks_json(&back, &none), sent, "{d:?}");
+    }
 }
 
 #[test]
@@ -587,6 +687,15 @@ fn typed_marker_inside_word_does_not_convert() {
     assert_eq!(markdown_trigger("snake_case_"), None);
     assert_eq!(markdown_trigger("a*b*"), None);
     assert_eq!(markdown_trigger("x~y~"), None);
+}
+
+#[test]
+fn typed_quote_marker_converts_at_line_start() {
+    assert!(quote_trigger(">"));
+    assert!(quote_trigger("line\n>"));
+    for s in ["", "a >", " >", ">>", "> ", ">\n"] {
+        assert!(!quote_trigger(s), "{s:?}");
+    }
 }
 
 #[test]

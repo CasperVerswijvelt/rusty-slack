@@ -25,7 +25,7 @@ fn focus_newest(rt: &mut Runtime<State>) -> String {
     // #general starts with a draft: clear it, Up is the caret's while it has text.
     press(rt, Key::Command('a'), Mods::CMD);
     press(rt, Key::Backspace, Mods::NONE);
-    press(rt, Key::Up, Mods::NONE);
+    press(rt, Key::Up, Mods::SHIFT);
     settle(rt);
     rt.state
         .focused_message()

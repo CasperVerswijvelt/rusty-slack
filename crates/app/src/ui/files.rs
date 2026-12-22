@@ -106,6 +106,10 @@ fn preview(
         .hover_group()
         .w(z(p.display_w as f32))
         .h(z(p.display_h as f32))
+        // Core's size is the largest: in a narrow column the box shrinks at its ratio.
+        .aspect_fit(p.display_w as f32 / p.display_h.max(1) as f32)
+        .max_w(z(p.display_w as f32))
+        .max_h(z(p.display_h as f32))
         // No margin below: the image is the end of the content, so the row's own bottom padding is
         // the whole gap to the hover fill's edge (`docs/reference/messages.md`).
         .mt(z(if after_image { 7.0 } else { 4.0 }))
@@ -269,7 +273,9 @@ fn card(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
         );
     row()
         .key(format!("file-{}", f.id))
-        .w(CARD_W)
+        // CARD_W is the widest: a narrow column gets a narrower card, its button kept whole.
+        .w_full()
+        .max_w(CARD_W)
         .my(CARD_GAP)
         .px(CARD_INSET)
         .py(CARD_INSET)

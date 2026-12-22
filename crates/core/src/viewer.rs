@@ -86,6 +86,8 @@ pub struct ImageViewer {
     pub zoom: Zoom,
     /// The sender's profile image.
     pub avatar: Option<MediaKey>,
+    /// A bot's emoji avatar: see [`crate::MessageRow::avatar_emoji`].
+    pub avatar_emoji: Option<crate::EmojiRef>,
     /// The thread the message is in (its root ts), for View thread.
     pub thread_ts: Option<String>,
     /// The file's page, for Copy link to file.
@@ -125,6 +127,7 @@ impl ImageViewer {
             placeholder: f.preview.as_ref().map(|p| p.key.clone()),
             zoom: Zoom::new(full.natural, max),
             avatar: None,
+            avatar_emoji: None,
             thread_ts: None,
             permalink: f.permalink.clone(),
             date: String::new(),
@@ -156,6 +159,7 @@ impl ImageViewer {
             placeholder: None,
             zoom: Zoom::new(natural, MAX_SCALE),
             avatar: None,
+            avatar_emoji: None,
             thread_ts: None,
             permalink: None,
             date: String::new(),
@@ -166,6 +170,7 @@ impl ImageViewer {
     /// Adds what the message gives: the sender's picture, its thread and its date.
     pub fn from_message(mut self, m: &crate::MessageRow) -> Self {
         self.avatar = m.avatar.clone();
+        self.avatar_emoji = m.avatar_emoji.clone();
         self.thread_ts = m.thread_ts.clone();
         self.date = m.date_label.clone();
         self

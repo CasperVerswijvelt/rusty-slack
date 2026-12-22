@@ -73,6 +73,8 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
     let mut group = row()
         .key(format!("{pre}actions-{ts}"))
         .pin(None, Some(-top), Some(TOOLBAR_RIGHT), None)
+        // Not raised: it stays inside its row, under the composer, the suggestions, menus and
+        // dialogs. The sticky day chip it reaches up into is painted over it (`day_chip`).
         .padding(TOOLBAR_PAD)
         .radius(TOOLBAR_RADIUS)
         .fill(t.popup_bg)
@@ -229,7 +231,9 @@ fn more_menu(s: &State, pane: Pane, ts: &str) -> Menu {
                 .on(move |s: &mut State, _: &mut Tx| s.mark_unread(&channel, &ts)),
         );
     }
-    if s.message_in(pane, ts).is_some_and(|m| m.is_own) {
+    if let Some(m) = s.message_in(pane, ts).filter(|m| m.is_own) {
+        // A message with blocks the editor cannot hold stays whole: its Edit is disabled.
+        let can_edit = m.edit_doc.is_some();
         let edit = {
             let ts = ts.to_string();
             move |s: &mut State, tx: &mut Tx| s.start_edit(pane, &ts, tx)
@@ -243,7 +247,12 @@ fn more_menu(s: &State, pane: Pane, ts: &str) -> Menu {
             }
         };
         items.push(Item::separator());
-        items.push(Item::new("menu-edit", "Edit message").on(edit));
+        let edit_item = Item::new("menu-edit", "Edit message");
+        items.push(if can_edit {
+            edit_item.on(edit)
+        } else {
+            edit_item
+        });
         items.push(
             Item::new("menu-delete", "Delete message")
                 .danger()

@@ -215,6 +215,109 @@ fn edit_field_loads_rich_message() {
     );
 }
 
+/// A mention, an emoji with a skin tone, a code block with its language, an inline and a whole
+/// block this client does not model: editing the last line changes that line and nothing else.
+#[test]
+fn edit_keeps_what_the_user_did_not_touch() {
+    let unknown_block = serde_json::json!({"type": "rich_text_unknown", "n": [1, {"a": 2}]});
+    let unknown_inline = serde_json::json!({"type": "date", "timestamp": 5, "format": "{date}"});
+    let code = DocBlock::Code {
+        text: "let a = 1;\n\n  let b = 2;".into(),
+        border: false,
+        language: Some("rust".into()),
+    };
+    let rest = vec![
+        para(vec![
+            text("hi ", Style::default()),
+            Inline::User("U1".into()),
+            text(" and ", bold()),
+            Inline::Emoji {
+                name: "wave".into(),
+                skin_tone: Some(3),
+            },
+            Inline::Channel("C1".into()),
+            Inline::Other(unknown_inline),
+        ]),
+        code,
+        DocBlock::Other(unknown_block),
+    ];
+    let mut blocks = rest.clone();
+    blocks.push(para(vec![text("end", Style::default())]));
+    let doc = Doc { blocks };
+    let mut rt = launch(state_with_own(&doc), true);
+    press(&mut rt, Key::Up, Mods::CMD);
+    settle(&mut rt);
+    // The field has no place for a code block's language: Save puts it back.
+    let field = rt.state.edit_field_doc().unwrap();
+    assert_eq!(field.with_code_attrs_of(&doc), doc);
+    // Saved unchanged: nothing is sent.
+    rt.click("edit-save");
+    settle(&mut rt);
+    assert!(rt.state.sent_commands().is_empty());
+    // The last line changes; every other block comes back as it was.
+    press(&mut rt, Key::Up, Mods::CMD);
+    settle(&mut rt);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    rt.click("edit-save");
+    settle(&mut rt);
+    let Some(Command::EditDoc { doc: sent, .. }) = rt.state.sent_commands().first() else {
+        panic!("an EditDoc was sent: {:?}", rt.state.sent_commands());
+    };
+    let mut want = rest;
+    want.push(para(vec![text("en", Style::default())]));
+    assert_eq!(sent.blocks, want);
+}
+
+/// Backspace joins the line of an unsupported block into the code line above: Rune drops the pill
+/// and leaves its label. Save is refused (button and Enter) so the label is not sent as text; Cancel
+/// keeps the message.
+#[test]
+fn edit_refuses_to_save_a_dropped_unsupported_pill() {
+    let unknown = serde_json::json!({"type": "rich_text_unknown", "n": 1});
+    let doc = Doc {
+        blocks: vec![DocBlock::code("x"), DocBlock::Other(unknown)],
+    };
+    let mut rt = launch(state_with_own(&doc), true);
+    press(&mut rt, Key::Up, Mods::CMD);
+    settle(&mut rt);
+    assert!(!info(&rt, "edit-save").unwrap().disabled);
+    // The caret is after the pill: Left puts it before, Backspace joins the lines.
+    press(&mut rt, Key::Left, Mods::NONE);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.edit_field_text(), Some("x[unsupported]"));
+    assert!(info(&rt, "edit-save").unwrap().disabled);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    rt.click("edit-save");
+    settle(&mut rt);
+    assert!(rt.state.sent_commands().is_empty());
+    assert!(rt.state.editing().is_some());
+    // Cancel keeps the message as it was. (Undo here brings back the text but not the pill.)
+    rt.click("edit-cancel");
+    settle(&mut rt);
+    assert!(rt.state.editing().is_none());
+    assert!(rt.state.sent_commands().is_empty());
+}
+
+/// A message that really contains the word saves: only a grown count refuses.
+#[test]
+fn edit_saves_a_message_that_says_unsupported() {
+    let doc = Doc {
+        blocks: vec![para(vec![text("it is [unsupported]", Style::default())])],
+    };
+    let mut rt = launch(state_with_own(&doc), true);
+    press(&mut rt, Key::Up, Mods::CMD);
+    settle(&mut rt);
+    type_text(&mut rt, "!");
+    assert!(!info(&rt, "edit-save").unwrap().disabled);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    let Some(Command::EditDoc { doc: sent, .. }) = rt.state.sent_commands().first() else {
+        panic!("an EditDoc was sent: {:?}", rt.state.sent_commands());
+    };
+    assert_eq!(sent.to_mrkdwn(), "it is [unsupported]!");
+}
+
 #[test]
 fn edit_keeps_list_border() {
     let list = |item: &str| DocBlock::List {
@@ -464,6 +567,71 @@ fn typed_star_converts_to_bold() {
 }
 
 #[test]
+fn typed_quote_marker_converts() {
+    let plain = |t: &str| vec![text(t, Style::default())];
+    let mut rt = demo_runtime();
+    // The first key in a field, and the first after a send.
+    for _ in 0..2 {
+        type_text(&mut rt, ">");
+        type_text(&mut rt, "hi");
+        assert_eq!(
+            rt.state.composer_doc().blocks,
+            vec![DocBlock::Quote(plain("hi"))]
+        );
+        select_all(&mut rt);
+        press(&mut rt, Key::Backspace, Mods::NONE);
+        press(&mut rt, Key::Backspace, Mods::NONE);
+        type_text(&mut rt, "sent");
+        press(&mut rt, Key::Enter, Mods::NONE);
+        assert_eq!(rt.state.composer_text(), "");
+    }
+    // A later line converts alone, and `>` inside a quote is text.
+    type_text(&mut rt, "one");
+    press(&mut rt, Key::Enter, Mods::SHIFT);
+    type_text(&mut rt, ">");
+    assert_eq!(
+        rt.state.composer_doc().blocks,
+        vec![para(plain("one")), DocBlock::Quote(vec![])]
+    );
+    type_text(&mut rt, ">");
+    assert_eq!(
+        rt.state.composer_doc().blocks,
+        vec![para(plain("one")), DocBlock::Quote(plain(">"))]
+    );
+}
+
+#[test]
+fn undo_gives_the_typed_quote_marker_back() {
+    let literal = |t: &str| vec![para(vec![text(t, Style::default())])];
+    let mut rt = demo_runtime();
+    type_text(&mut rt, ">");
+    press(&mut rt, Key::Command('z'), Mods::CMD);
+    assert_eq!(rt.state.composer_doc().blocks, literal(">"));
+    // The caret is after it, and typing goes on.
+    type_text(&mut rt, "5");
+    assert_eq!(rt.state.composer_doc().blocks, literal(">5"));
+}
+
+#[test]
+fn quote_marker_typed_over_a_selection_converts() {
+    let mut rt = demo_runtime();
+    type_text(&mut rt, "hello");
+    select_all(&mut rt);
+    type_text(&mut rt, ">");
+    assert_eq!(
+        rt.state.composer_doc().blocks,
+        vec![DocBlock::Quote(vec![])]
+    );
+}
+
+#[test]
+fn pasted_quote_marker_stays() {
+    let mut rt = demo_runtime();
+    paste(&mut rt, ">");
+    assert_eq!(rt.state.composer_text(), ">");
+}
+
+#[test]
 fn enter_continues_list_and_empty_item_leaves() {
     let mut rt = demo_runtime();
     type_text(&mut rt, "one");
@@ -523,7 +691,7 @@ fn tab_indents_list_item() {
 #[test]
 fn apply_markdown_keeps_existing_marks() {
     let mut rt = demo_runtime();
-    type_text(&mut rt, "a *x*");
+    paste(&mut rt, "a *x*");
     press(&mut rt, Key::Home, Mods::NONE);
     press(&mut rt, Key::Right, Mods::SHIFT);
     press(&mut rt, Key::Command('b'), Mods::CMD);
@@ -536,5 +704,22 @@ fn apply_markdown_keeps_existing_marks() {
             text(" ", Style::default()),
             text("x", bold())
         ])]
+    );
+}
+
+/// The edit box has the composer's strip: a button there formats the edit field, not the composer.
+#[test]
+fn edit_box_strip_formats_the_edit_field() {
+    let doc = Doc {
+        blocks: vec![para(vec![text("said", Style::default())])],
+    };
+    let mut rt = launch(state_with_own(&doc), true);
+    press(&mut rt, Key::Up, Mods::CMD);
+    settle(&mut rt);
+    rt.click("edit-format-quote");
+    settle(&mut rt);
+    assert_eq!(
+        rt.state.edit_field_doc().map(|d| d.blocks),
+        Some(vec![DocBlock::Quote(vec![text("said", Style::default())])])
     );
 }

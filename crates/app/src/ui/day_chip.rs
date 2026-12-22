@@ -1,0 +1,143 @@
+//! The day chip of a message list, as Slack draws it. A day's chip sits on a line between two
+//! days and, once it scrolls to the top, stays there until the next day's chip pushes it out:
+//! Rune does that as a sticky header (`virtual_sticky_headers`), frame by frame with the scroll.
+//!
+//! The chip and its line are two elements: the chip is the sticky list row, the line belongs to
+//! the first message of the day and ends at a gap the size of the chip. So only the chip stays
+//! when its day scrolls up, and the line goes with the messages.
+//!
+//! Sizes, measured from 2x shots of the official client against its 15 pt message text
+//! (`docs/reference/slack-ui.md`, "Day separator"): text 13 pt bold, chip 30.5 tall with a 1 pt
+//! border and fully rounded, 16 pt padding either side of the text, 5.3 below the header.
+
+use super::{Pane, State, clickable::clickable, icons, theme::*};
+use chrono::NaiveDate;
+use rune::{Color, El, TextStyle, col, el, icon, row, text};
+
+/// The chip's text size.
+const FONT: f32 = 13.0;
+const CHIP_H: f32 = 30.5;
+/// Padding either side of the text, inside the 1 pt border.
+const PAD_X: f32 = 16.0;
+const BORDER: f32 = 1.0;
+/// The list row of the chip: the chip with 2.75 above and below it.
+const ROW_H: f32 = 36.0;
+/// Where the stuck row sits below the list's top: puts the chip 5.3 under the header.
+const STICK_INSET: f32 = 2.5;
+/// The pill's bottom below the list's top while stuck: a revealed row stops this far down.
+pub(super) const CLEAR_OF_CHIP: f32 = STICK_INSET + ROW_H - (ROW_H - CHIP_H) / 2.0;
+const LINE_GAP: f32 = 8.0;
+/// The chevron icon's box. Its stroke spans half the box (6 to 18 of 24), so the glyph is 5 wide
+/// with 2.5 of empty box either side.
+const CHEVRON: f32 = 10.0;
+const CHEVRON_BEARING: f32 = CHEVRON / 4.0;
+/// Measured: text to the chevron's glyph 8.4, the glyph to the chip's outer edge 12.9. The icon
+/// box brings its own 2.5 either side, so the gap and the padding give that back.
+const CHEVRON_GAP: f32 = 8.4 - CHEVRON_BEARING;
+const PAD_RIGHT_CHEVRON: f32 = 12.9 - CHEVRON_BEARING;
+
+/// `ghost` draws only the room the chip takes (for the line to end at), no chip.
+fn chip(label: &str, t: &Theme, ghost: bool) -> El {
+    let c = row()
+        .h(CHIP_H)
+        .px(PAD_X + BORDER)
+        .center_y()
+        .radius(CHIP_H / 2.0);
+    let ink = if ghost {
+        Color::TRANSPARENT
+    } else {
+        t.text_strong
+    };
+    let c = if ghost {
+        c
+    } else {
+        c.fill(t.pane_bg).border(BORDER, t.divider)
+    };
+    // The ghost only keeps room: nothing for a screen reader to read twice.
+    let c = if ghost { c.a11y_hidden() } else { c };
+    c.child(
+        text(label.to_string())
+            .font(TextStyle::new(FONT, 700.0))
+            .color(ink),
+    )
+}
+
+/// The pill of a chip that opens the jump menu: the label and a chevron, hover, focus, a name.
+fn button(key: String, day: NaiveDate, label: &str, t: &Theme) -> El {
+    let anchor = key.clone();
+    let pill = chip(label, t, false)
+        .key(key)
+        .role("button")
+        .label(format!("{label}, jump to a date"))
+        .gap(CHEVRON_GAP)
+        .pr(PAD_RIGHT_CHEVRON)
+        .child(icon(&icons::CHEVRON_DOWN, CHEVRON).color(t.text_strong));
+    clickable(
+        pill,
+        t.hover_pane,
+        Some(move |s: &mut State| s.open_day_menu(anchor.clone(), day)),
+    )
+}
+
+/// The key of the sticky row of the day that message `ts` of `pane` opens.
+pub(super) fn key(pane: Pane, ts: &str) -> String {
+    format!("{}day-{ts}", pane.prefix())
+}
+
+/// Paint order of a chip row among the list's rows: over every message row and its hover
+/// toolbar, which reaches up into the chip. Only the chip itself takes the pointer.
+const CHIP_ORDER: i16 = 1;
+
+/// The sticky row of a day: only its chip, centred. Its pointer events pass to the messages it
+/// covers while stuck.
+pub(super) fn sticky_row(key: String, label: &str, t: &Theme) -> El {
+    row()
+        .key(key)
+        .w_full()
+        .h(ROW_H)
+        .center()
+        .inert()
+        .sticky_top(STICK_INSET)
+        .paint_order(CHIP_ORDER)
+        .child(chip(label, t, false))
+}
+
+/// The sticky row of a day whose chip opens the jump menu. Only the chip takes the
+/// pointer: the room around it, above and below too, is inert and passes to the messages under
+/// the row.
+pub(super) fn jump_row(key: String, day: NaiveDate, label: &str, t: &Theme) -> El {
+    let pass = || el().grow(1.0).inert();
+    row()
+        .key(key.clone())
+        .w_full()
+        .h(ROW_H)
+        .sticky_top(STICK_INSET)
+        .paint_order(CHIP_ORDER)
+        .child(pass().h_full())
+        .child(
+            col()
+                .h_full()
+                .child(pass().w_full())
+                .child(button(format!("jump-{key}"), day, label, t))
+                .child(pass().w_full()),
+        )
+        .child(pass().h_full())
+}
+
+/// The line of a day, level with its chip: no height of its own, drawn over the chip's row
+/// above the message that opens the day, with a gap where the chip is.
+pub(super) fn line(label: &str, t: &Theme) -> El {
+    let rule = || el().grow(1.0).h(HAIRLINE).fill(t.divider);
+    el().w_full().h(0.0).inert().child(
+        row()
+            .w_full()
+            .h(ROW_H)
+            .pin(Some(0.0), Some(-ROW_H), Some(0.0), None)
+            .px(GUTTER)
+            .gap(LINE_GAP)
+            .center_y()
+            .child(rule())
+            .child(chip(label, t, true))
+            .child(rule()),
+    )
+}

@@ -28,13 +28,13 @@ pub(super) fn emoji(e: &EmojiRef, size: f32, color: Color) -> El {
 
 /// Where a custom emoji's image is: `None` for an unknown one, and for one that failed and has
 /// not loaded since (also while its retry runs): the caller draws `:name:`. `Some(None)` while it
-/// loads, `Some(Some(pixels))` once decoded.
-pub(super) fn custom_pixels(s: &State, e: &EmojiRef) -> Option<Option<Pixels>> {
+/// loads, `Some(Some(pixels))` once decoded, decoded for a draw `size` points square.
+pub(super) fn custom_pixels(s: &State, e: &EmojiRef, size: f32) -> Option<Option<Pixels>> {
     let key = e.custom.as_ref()?;
     if s.image_failed(key) {
         return None;
     }
-    let img = s.image(key);
+    let img = s.image_sized(key, size);
     if img.is_none() && s.image_has_failed(key) {
         return None;
     }
@@ -45,7 +45,7 @@ pub(super) fn custom_pixels(s: &State, e: &EmojiRef) -> Option<Option<Pixels>> {
 /// size until then (landing moves nothing). `None` as `custom_pixels`. `scope` and `at` (the
 /// pill's index) keep the element keys unique.
 pub(super) fn custom(s: &State, e: &EmojiRef, size: f32, scope: &str, at: usize) -> Option<El> {
-    let px = custom_pixels(s, e)?;
+    let px = custom_pixels(s, e, size)?;
     let b = el()
         .size(size, size)
         .role("img")
@@ -112,6 +112,8 @@ fn pill(s: &State, m: &MessageRow, rr: &ReactionRow, t: &Theme, pane: Pane, at: 
             if rr.mine { "you reacted" } else { "react" }
         ))
         .gap(REACTION_GAP)
+        .shrink()
+        .min_w(0.0)
         .child(
             custom(
                 s,
@@ -120,7 +122,7 @@ fn pill(s: &State, m: &MessageRow, rr: &ReactionRow, t: &Theme, pane: Pane, at: 
                 &format!("reaction-{}", m.ts),
                 at,
             )
-            .unwrap_or_else(|| emoji(&rr.emoji, REACTION_EMOJI, count_color)),
+            .unwrap_or_else(|| emoji(&rr.emoji, REACTION_EMOJI, count_color).truncate()),
         )
         .child(
             text(rr.count.to_string())

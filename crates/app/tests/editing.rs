@@ -42,8 +42,26 @@ fn demo_runtime() -> (Runtime<State>, Rows) {
     (rt, rows.unwrap())
 }
 
+/// The modifiers the host reports for its primary key: Cmd is `cmd` and `logo` on macOS, Ctrl is
+/// `cmd` and `ctrl` elsewhere.
+fn host_primary() -> Mods {
+    Mods {
+        logo: cfg!(target_os = "macos"),
+        ctrl: cfg!(not(target_os = "macos")),
+        ..Mods::CMD
+    }
+}
+
 #[test]
-fn cmd_up_in_empty_composer_edits_last_own_message() {
+fn the_hosts_primary_up_edits_last_own_message() {
+    let (mut rt, rows) = demo_runtime();
+    press(&mut rt, Key::Up, host_primary());
+    settle(&mut rt);
+    assert_eq!(rt.state.editing(), Some(rows.own.as_str()));
+}
+
+#[test]
+fn up_in_empty_composer_edits_last_own_message() {
     let (mut rt, rows) = demo_runtime();
     // With text in the composer, the arrows are the caret's.
     type_text(&mut rt, "draft");
@@ -58,7 +76,7 @@ fn cmd_up_in_empty_composer_edits_last_own_message() {
     }
     assert_eq!(rt.state.composer_text(), "");
 
-    press(&mut rt, Key::Up, Mods::CMD);
+    press(&mut rt, Key::Up, Mods::NONE);
     settle(&mut rt);
     assert_eq!(rt.state.editing(), Some(rows.own.as_str()));
     assert_eq!(rt.state.edit_field_text(), Some(OWN_TEXT));
@@ -68,7 +86,21 @@ fn cmd_up_in_empty_composer_edits_last_own_message() {
 }
 
 #[test]
-fn up_in_empty_composer_focuses_newest_message() {
+fn up_with_nothing_to_edit_does_nothing() {
+    let (mut rt, _) = demo_runtime();
+    rt.state.edit_view(|v| v.last_own_ts = None);
+    rt.invalidate();
+    settle(&mut rt);
+    for mods in [Mods::NONE, Mods::CMD] {
+        press(&mut rt, Key::Up, mods);
+        assert_eq!(rt.state.editing(), None);
+        assert_eq!(rt.state.focused_message(), None);
+    }
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+}
+
+#[test]
+fn shift_up_in_empty_composer_focuses_newest_message() {
     let (mut rt, rows) = demo_runtime();
     // Text in the composer: Up is the caret's.
     type_text(&mut rt, "x");
@@ -77,7 +109,7 @@ fn up_in_empty_composer_focuses_newest_message() {
     press(&mut rt, Key::End, Mods::NONE);
     press(&mut rt, Key::Backspace, Mods::NONE);
 
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     settle(&mut rt);
     assert_eq!(rt.state.focused_message(), Some(rows.own.as_str()));
     assert_eq!(rt.state.editing(), None);
@@ -95,10 +127,29 @@ fn up_in_empty_composer_focuses_newest_message() {
     assert!(rt.state.sent_commands().is_empty());
 }
 
+/// E on your own message that cannot be edited here (Block Kit) leaves it focused.
+#[test]
+fn e_on_an_uneditable_own_message_keeps_the_focus() {
+    let (mut rt, rows) = demo_runtime();
+    rt.state.edit_view(|v| {
+        let n = v.messages.len();
+        let own = Arc::make_mut(&mut v.messages[n - 1]);
+        own.edit_text = None;
+        own.edit_doc = None;
+    });
+    rt.invalidate();
+    press(&mut rt, Key::Up, Mods::SHIFT);
+    assert_eq!(rt.state.focused_message(), Some(rows.own.as_str()));
+    press(&mut rt, Key::Text("e".into()), Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.editing(), None);
+    assert_eq!(rt.state.focused_message(), Some(rows.own.as_str()));
+}
+
 #[test]
 fn down_past_newest_returns_to_composer() {
     let (mut rt, rows) = demo_runtime();
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     assert_eq!(rt.state.focused_message(), Some(rows.own.as_str()));
     press(&mut rt, Key::Down, Mods::NONE);
     settle(&mut rt);
@@ -113,7 +164,7 @@ fn down_past_newest_returns_to_composer() {
 fn focused_message_keys_run_actions() {
     // E edits your own message.
     let (mut rt, rows) = demo_runtime();
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     press(&mut rt, Key::Text("e".into()), Mods::NONE);
     settle(&mut rt);
     assert_eq!(rt.state.editing(), Some(rows.own.as_str()));
@@ -122,7 +173,7 @@ fn focused_message_keys_run_actions() {
     // Delete and Backspace ask to delete it.
     for k in [Key::Delete, Key::Backspace] {
         let (mut rt, rows) = demo_runtime();
-        press(&mut rt, Key::Up, Mods::NONE);
+        press(&mut rt, Key::Up, Mods::SHIFT);
         press(&mut rt, k, Mods::NONE);
         settle(&mut rt);
         assert!(has_key(&rt, "delete-confirm"));
@@ -138,7 +189,7 @@ fn focused_message_keys_run_actions() {
 
     // R opens the emoji picker for it.
     let (mut rt, rows) = demo_runtime();
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     press(&mut rt, Key::Text("r".into()), Mods::NONE);
     settle(&mut rt);
     assert!(rt.state.overlay_open());
@@ -147,7 +198,7 @@ fn focused_message_keys_run_actions() {
 
     // T opens its thread.
     let (mut rt, rows) = demo_runtime();
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     press(&mut rt, Key::Text("t".into()), Mods::NONE);
     assert_eq!(
         rt.state.sent_commands(),
@@ -159,7 +210,7 @@ fn focused_message_keys_run_actions() {
 
     // Someone else's message: E and Delete do nothing; R and T still work.
     let (mut rt, rows) = demo_runtime();
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     press(&mut rt, Key::Up, Mods::NONE);
     assert_eq!(rt.state.focused_message(), Some(rows.other.as_str()));
     press(&mut rt, Key::Text("e".into()), Mods::NONE);
@@ -174,7 +225,7 @@ fn focused_message_keys_run_actions() {
 #[test]
 fn focus_cleared_when_message_deleted() {
     let (mut rt, rows) = demo_runtime();
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     assert_eq!(rt.state.focused_message(), Some(rows.own.as_str()));
     // Someone deletes it: the view loses the row.
     let mut v = rt.state.view_state().clone();
@@ -184,6 +235,7 @@ fn focus_cleared_when_message_deleted() {
     rt.invalidate();
     settle(&mut rt);
     assert_eq!(rt.state.focused_message(), None);
+    assert!(info(&rt, "emoji-search").is_none());
     assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
     type_text(&mut rt, "hi");
     assert_eq!(rt.state.composer_text(), "hi");
@@ -192,7 +244,7 @@ fn focus_cleared_when_message_deleted() {
 #[test]
 fn focus_dropped_on_conversation_change() {
     let (mut rt, rows) = demo_runtime();
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     assert_eq!(rt.state.focused_message(), Some(rows.own.as_str()));
     let open = channel(&rt);
     let other = ["CDEMOGEN", "CDEMOENG"]
@@ -465,6 +517,97 @@ fn edit_and_menu_close_when_message_is_deleted() {
     assert_eq!(rt.state.editing(), None);
 }
 
+/// The message goes while the edit box's emoji picker is open: the picker closes with the edit and
+/// the composer has the focus, so typing is not swallowed.
+#[test]
+fn edit_picker_closes_with_a_message_deleted_elsewhere() {
+    let (mut rt, rows) = demo_runtime();
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.editing(), Some(rows.own.as_str()));
+    rt.click("edit-emoji");
+    settle(&mut rt);
+    assert!(has_key(&rt, "emoji-search"));
+    let mut v = rt.state.view_state().clone();
+    v.messages.retain(|m| m.ts != rows.own);
+    v.last_own_ts = None;
+    rt.state.publish_view(Arc::new(v));
+    rt.invalidate();
+    settle(&mut rt);
+    assert_eq!(rt.state.editing(), None);
+    assert!(!rt.state.overlay_open());
+    assert!(rt.state.composer_focused());
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+    type_text(&mut rt, "hi");
+    assert_eq!(rt.state.composer_text(), "hi");
+}
+
+/// The edited message goes while you type in the other pane: the focus and text stay there.
+#[test]
+fn deleted_edit_leaves_the_typing_in_the_thread() {
+    let mut rt = support::demo_runtime_keys();
+    rt.click("CDEMOGEN");
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    settle(&mut rt);
+    let root = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .find(|m| m.reply_count > 0)
+        .expect("a thread root")
+        .ts
+        .clone();
+    rt.click(&format!("replies-{root}"));
+    wait(&mut rt, "the thread", |s| s.view_state().thread.is_some());
+    settle(&mut rt);
+    // Your newest message, edited in the channel.
+    let mut own = String::new();
+    rt.state.edit_view(|v| {
+        let m = Arc::make_mut(v.messages.last_mut().unwrap());
+        m.is_own = true;
+        m.edit_text = Some(OWN_TEXT.into());
+        m.edit_doc = Some(Doc::from_mrkdwn(OWN_TEXT));
+        own = m.ts.clone();
+        v.last_own_ts = Some(own.clone());
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    // The demo channel holds a draft: empty it, so Up edits.
+    rt.click("composer-input");
+    press(&mut rt, Key::Command('a'), Mods::CMD);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.editing(), Some(own.as_str()));
+    // Typing is in the thread reply while the edit stays open.
+    rt.click("thread-composer-input");
+    settle(&mut rt);
+    type_text(&mut rt, "reply");
+    assert_eq!(focused_key(&rt).as_deref(), Some("thread-composer-input"));
+
+    let mut v = rt.state.view_state().clone();
+    v.messages.retain(|m| m.ts != own);
+    v.last_own_ts = None;
+    rt.state.publish_view(Arc::new(v));
+    assert_eq!(rt.state.editing(), None);
+    assert!(
+        !rt.state.composer_focused(),
+        "the channel composer did not take the focus"
+    );
+    rt.invalidate();
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("thread-composer-input"));
+    type_text(&mut rt, "!");
+    assert_eq!(
+        rt.state.thread_composer_doc().to_mrkdwn(),
+        "reply!",
+        "the thread kept the typing"
+    );
+}
+
 /// A conversation opened from outside the window (a notification click) leaves no stale composer
 /// focus behind: Up from the emptied composer then focuses a message.
 #[test]
@@ -484,7 +627,7 @@ fn up_after_notification_switch_focuses_a_message() {
     while !rt.state.composer_text().is_empty() {
         press(&mut rt, Key::Backspace, Mods::NONE);
     }
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     settle(&mut rt);
     assert!(
         rt.state.focused_message().is_some(),

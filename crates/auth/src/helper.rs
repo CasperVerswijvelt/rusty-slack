@@ -18,6 +18,11 @@ pub const EXIT_CANCELLED: i32 = 1;
 pub const EXIT_FAILED: i32 = 2;
 /// The user closed the window after the helper gave up waiting for a token.
 pub const EXIT_GAVE_UP: i32 = 3;
+/// The dynamic loader's exit code when a shared library is missing (the helper never ran). Read
+/// as that on Linux only.
+pub const EXIT_LOADER: i32 = 127;
+/// The sentence for any sign-in failure without a more specific one.
+pub const SIGNIN_FAILED_TEXT: &str = "Couldn't sign in. Try again.";
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct HelperOutput {
@@ -124,8 +129,20 @@ fn exit_error(code: Option<i32>) -> Option<Error> {
         Some(0) => None,
         Some(EXIT_CANCELLED) => Some(Error::Cancelled),
         Some(EXIT_GAVE_UP) => Some(Error::NotFinished),
+        Some(EXIT_LOADER) if cfg!(target_os = "linux") => Some(Error::HelperLibrary),
         Some(c) => Some(Error::HelperFailed(format!("exit code {c}"))),
         None => Some(Error::HelperFailed("stopped by a signal".to_owned())),
+    }
+}
+
+/// The sentence the user sees for a failed sign-in. A missing system library names what to
+/// install; every other failure stays plain and never shows the error's detail.
+pub fn failure_text(e: &Error) -> &'static str {
+    match e {
+        Error::HelperLibrary => {
+            "Sign-in needs WebKitGTK 4.1. Install libwebkit2gtk-4.1-0 (Debian, Ubuntu), webkit2gtk4.1 (Fedora) or webkit2gtk-4.1 (Arch)."
+        }
+        _ => SIGNIN_FAILED_TEXT,
     }
 }
 
@@ -158,5 +175,22 @@ mod tests {
             Some(Error::HelperFailed(_))
         ));
         assert!(matches!(exit_error(None), Some(Error::HelperFailed(_))));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn missing_library_names_what_to_install() {
+        let e = exit_error(Some(EXIT_LOADER)).expect("127 is an error");
+        assert!(matches!(e, Error::HelperLibrary));
+        assert!(failure_text(&e).contains("libwebkit2gtk-4.1-0"));
+        let plain = failure_text(&Error::HelperFailed("exit code 9".into()));
+        assert_eq!(plain, SIGNIN_FAILED_TEXT);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn exit_127_is_a_plain_failure_off_linux() {
+        let e = exit_error(Some(EXIT_LOADER)).expect("127 is an error");
+        assert!(matches!(e, Error::HelperFailed(_)));
     }
 }

@@ -17,8 +17,8 @@ pub(super) use scheduled::ScheduledEdit;
 pub(super) use side::column as side_column;
 
 use super::{
-    Pane, State, avatar, clickable::clickable, empty, icons, messages, modal, pane_info, switcher,
-    theme::*, toast,
+    Pane, State, avatar, clickable::clickable, empty, fit, icons, messages, modal, pane_info,
+    switcher, theme::*, toast,
 };
 use rune::{El, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text};
 use slack_core::{ChannelKind, Command, ViewData, ViewKind, ViewStatus, initial};
@@ -46,7 +46,6 @@ impl State {
     /// Opens view `kind` (`Home`: the channel sidebar and the conversation). Closes the search.
     /// A side list takes the keys: no composer keeps the focus.
     pub(super) fn open_view(&mut self, kind: ViewKind) {
-        self.uncover_thread();
         self.search_closed_by_view();
         self.msg_focus = None;
         self.view_ui = ViewUi::default();
@@ -81,6 +80,11 @@ impl State {
         let kind = |v: &slack_core::ViewState| v.view.as_ref().map(|d| d.kind);
         if kind(next) == kind(&self.view) {
             return;
+        }
+        // A pane view newly shown (opened, or reached by Back or Forward) must not sit under a
+        // covering thread. Side lists replace the sidebar only: they never reach here.
+        if kind(next).is_some_and(|k| !k.is_side_list()) {
+            self.uncover_thread();
         }
         self.msg_focus = None;
         self.view_ui.at_end = false;
@@ -192,25 +196,31 @@ impl State {
     }
 }
 
+/// The title of the pane of view `kind`; `None` for a view without a pane.
+pub(super) fn pane_title(kind: ViewKind) -> Option<&'static str> {
+    Some(match kind {
+        ViewKind::Unreads => "Unread messages",
+        ViewKind::Threads => "Threads",
+        ViewKind::Files => "Files",
+        ViewKind::Scheduled => "Scheduled messages",
+        ViewKind::Home | ViewKind::Dms | ViewKind::Activity(_) | ViewKind::Later => return None,
+    })
+}
+
 /// The pane of the shown view, in place of the message pane; `None` while the conversation shows
-/// (or a view whose pane is not drawn yet). With the pane's title, which names its landmark.
-pub(super) fn pane(s: &State, t: &Theme) -> Option<(El, &'static str)> {
+/// (or a view whose pane is not drawn yet).
+pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
     let data = s.view.view.as_ref()?;
-    let (slug, title, action, (id, body)) = match data.kind {
+    let title = pane_title(data.kind)?;
+    let (slug, action, (id, body)) = match data.kind {
         ViewKind::Unreads => (
             "unreads",
-            "Unread messages",
             unreads::header_action(data, t),
             unreads::body(s, data, t),
         ),
-        ViewKind::Threads => ("threads", "Threads", None, threads::body(s, data, t)),
-        ViewKind::Files => ("files", "Files", None, files::body(data, t)),
-        ViewKind::Scheduled => (
-            "scheduled",
-            "Scheduled messages",
-            None,
-            scheduled::body(s, data, t),
-        ),
+        ViewKind::Threads => ("threads", None, threads::body(s, data, t)),
+        ViewKind::Files => ("files", None, files::body(data, t)),
+        ViewKind::Scheduled => ("scheduled", None, scheduled::body(s, data, t)),
         _ => return None,
     };
     let heading = text(title)
@@ -240,12 +250,11 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<(El, &'static str)> {
         )
         .child(toast::slot(s, t, None));
     // Opening a view swaps instantly, like opening a conversation.
-    Some((
+    Some(
         switcher::instant(format!("view-{slug}"), content)
             .w_full()
             .h_full(),
-        title,
-    ))
+    )
 }
 
 /// A heading in 15 px bold and a 13 px secondary line under it, centred in the pane.
@@ -397,9 +406,7 @@ fn conversation_name(
         ChannelKind::PrivateChannel => title.trim_start_matches('#'),
         _ => title,
     };
-    row()
-        .center_y()
-        .gap(z(6.0))
+    fit::fit(row().center_y().gap(z(6.0)))
         .children(lead)
         .child(name(shown))
 }

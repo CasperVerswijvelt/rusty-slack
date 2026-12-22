@@ -1,8 +1,11 @@
 //! The avatar tile: a person's image, or a label on a tint until the image is decoded.
 
-use super::{State, theme::*};
-use rune::{Color, El, SurfaceFit, TextStyle, el, text};
-use slack_core::{MediaKey, Presence};
+use super::{State, emoji_picker, theme::*};
+use rune::{Color, El, SurfaceFit, TextStyle, el, row, text};
+use slack_core::{EmojiRef, MediaKey, MessageRow, Presence, initial};
+
+/// An emoji avatar's font size against its box: a colour glyph draws wider than its size.
+const EMOJI_AVATAR: f32 = 0.8;
 
 /// A `size` square with `radius`. `key`'s image fills it once decoded; until then (or with no
 /// key) `label` shows in `font` px, bold, as `(ink, fill)`.
@@ -16,13 +19,56 @@ pub(super) fn tile(
     (ink, fill): (Color, Color),
 ) -> El {
     let tile = el().size(size, size).radius(radius);
-    match key.and_then(|k| s.image(k)) {
+    match key.and_then(|k| s.image_sized(k, size)) {
         Some(img) => tile.pixels_fit(img.pixels(), SurfaceFit::Fill),
         None => tile
             .fill(fill)
             .center()
             .child(text(label).font(TextStyle::new(font, 700.0)).color(ink)),
     }
+}
+
+/// The avatar of message `m`: a bot's emoji, else the author's [`tile`].
+pub(super) fn of_message(
+    s: &State,
+    m: &MessageRow,
+    size: f32,
+    radius: f32,
+    font: f32,
+    t: &Theme,
+) -> El {
+    match &m.avatar_emoji {
+        Some(e) => of_emoji(s, e, size, &m.ts, t),
+        None => tile(
+            s,
+            m.avatar.as_ref(),
+            initial(&m.author),
+            size,
+            radius,
+            font,
+            (t.badge_text, t.badge_bg),
+        ),
+    }
+}
+
+/// The emoji avatar of the message `ts`.
+pub(super) fn of_emoji(s: &State, e: &EmojiRef, size: f32, ts: &str, t: &Theme) -> El {
+    el().size(size, size).center().child(emoji_picker::glyph(
+        s,
+        e,
+        size * EMOJI_AVATAR,
+        &format!("avatar-{ts}"),
+        t,
+    ))
+}
+
+/// The "APP" chip after the name of an app or bot.
+pub(super) fn app_badge(t: &Theme) -> El {
+    row().px(4.0).py(1.0).radius(2.0).fill(t.tile_bg).child(
+        text("APP")
+            .font(TextStyle::new(10.0, 700.0).lh(12.5))
+            .color(t.text_secondary),
+    )
 }
 
 /// Where a presence dot sits and what it is drawn against.

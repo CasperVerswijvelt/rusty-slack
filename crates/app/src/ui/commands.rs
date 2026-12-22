@@ -4,11 +4,7 @@ use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::*;
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 18;
-
-/// How soon after the reply composer lost the focus a layout swap still counts as its cause
-/// (seconds of the logical clock): the split unmounts the thread a pass before the swap lands.
-const THREAD_SWAP_BLUR: f64 = 0.1;
+const MODAL_KINDS: usize = 19;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -214,21 +210,47 @@ impl State {
         }
     }
 
-    /// The reply composer's field gained or lost the focus, at logical time `clock`.
-    pub(super) fn thread_input_focus_changed(&mut self, focused: bool, clock: f64) {
-        self.thread_input_focus = (focused, clock);
+    /// The reply composer's field gained or lost the focus, in frame `frame`.
+    pub(super) fn thread_input_focus_changed(&mut self, focused: bool, frame: u64) {
+        self.thread_blurred = (!focused && self.thread_input_focus).then_some(frame);
+        self.thread_input_focus = focused;
     }
 
-    /// The thread is about to mount in another place (a layout swap): remembers whether its reply
-    /// composer has the focus, or lost it just now to the unmount that the swap starts with.
-    pub(super) fn thread_remounts(&mut self, clock: f64) {
-        let (focused, at) = self.thread_input_focus;
-        self.thread_refocus = focused || clock - at < THREAD_SWAP_BLUR;
+    /// The thread unmounts in frame `frame`. A layout swap (`layout_swapped` saw it, the thread
+    /// still open) unmounts the focused reply composer: its blur in this frame or the one before is
+    /// the swap's, so the memory keeps the focus. A blur from a press, a key or the window, and a
+    /// close, leave none.
+    pub(super) fn thread_unmounted(&mut self, frame: u64) {
+        let swap = std::mem::take(&mut self.layout_swap)
+            && self.view.thread.is_some()
+            && (self.thread_input_focus || self.thread_blurred.is_some_and(|b| frame - b <= 1));
+        self.thread_input_focus = swap;
+        // The field's own memory of the focus brings it back on the next mount: only a swap keeps it.
+        if !swap && let Some(p) = pane_info(&self.view, Pane::Thread) {
+            let id = p.id;
+            self.composer_mut(&id).focused = false;
+        }
+        self.thread_blurred = None;
     }
 
-    /// The thread mounted: its reply composer gets the focus back after a swap.
+    /// `thread_full` may have changed, whatever the cause (a resize, the sidebar, a pane edge, a
+    /// thread opening or closing): the one place that follows. Core is told what is really visible.
+    /// True when it changed.
+    pub(super) fn layout_swapped(&mut self) -> bool {
+        let full = self.thread_full();
+        if full == self.layout_full {
+            return false;
+        }
+        self.layout_full = full;
+        self.layout_swap = true;
+        self.report_read();
+        true
+    }
+
+    /// The thread mounted: after a swap its reply composer gets the focus back if it had it. It
+    /// never takes the focus from anything else, as the memory is only of the reply composer.
     pub(super) fn thread_mounted(&mut self, tx: &mut Tx) {
-        if std::mem::take(&mut self.thread_refocus) {
+        if self.thread_input_focus {
             tx.focus(format!("{}composer-input", Pane::Thread.prefix()), true);
         }
     }
@@ -299,6 +321,7 @@ impl State {
             self.browser.is_some(),
             self.ws_menu,
             self.recent_open,
+            self.day_calendar_open(),
             self.details_confirm.is_some(),
         ];
         kinds
@@ -561,6 +584,10 @@ impl State {
     /// Asks `Core` to open a channel; the result arrives through the wake-up.
     pub fn open_channel(&self, id: &str) {
         if let Some(w) = self.ws() {
+            // Only a row core will open: an unknown id is refused, nothing to wait for.
+            if w.view.jump_items().iter().any(|j| j.id == id) {
+                *self.open_requested.borrow_mut() = Some(id.to_string());
+            }
             w.core.send(Command::OpenChannel(id.to_string()));
         }
     }

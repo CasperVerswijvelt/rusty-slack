@@ -152,6 +152,17 @@ pub enum Command {
         ts: String,
         thread_ts: Option<String>,
     },
+    /// The day chip's "Jump to" menu: shows `channel` from the first message at or after the
+    /// start of `target`'s local day (`now` and `tz` say which day that is), no highlight. With
+    /// none, the latest messages; [`JumpTarget::Beginning`] the oldest. Sets
+    /// [`ViewState::day_scroll`] to the row the list scrolls to, once. A load that fails shows
+    /// the error and leaves the rows.
+    JumpToDate {
+        channel: String,
+        target: crate::JumpTarget,
+        now: chrono::DateTime<chrono::Utc>,
+        tz: chrono_tz::Tz,
+    },
     /// The list of the open `channel` reached its end while [`ViewState::has_newer`]: loads
     /// the next newer page, one at a time.
     LoadNewer {
@@ -576,6 +587,14 @@ pub enum Command {
     },
     /// Removes ephemeral row `id` ([`crate::EphemeralRow::id`]).
     DismissEphemeral(u64),
+    /// Presses button `button` of ephemeral row `id` ([`crate::EphemeralRow::buttons`]) as it
+    /// was at `rev` ([`crate::EphemeralRow::rev`]); a press of an older picture is ignored. The
+    /// app answers by changing or removing the row, or with a message.
+    PressEphemeral {
+        id: u64,
+        rev: u64,
+        button: usize,
+    },
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, deletes the refused-share files
     /// left in the strips (once each), then acknowledges the ticket.
     /// Only the core can make a ticket.

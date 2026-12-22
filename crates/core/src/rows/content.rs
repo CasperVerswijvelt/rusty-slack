@@ -3,7 +3,7 @@
 //! through Slack's image proxy unless its host is already allowed (D5).
 
 use crate::media::MediaKey;
-use crate::mrkdwn::{NameLookup, Span, TextStyle, parse_mrkdwn};
+use crate::mrkdwn::{NameLookup, Span, TextStyle, parse_mrkdwn, parse_plain};
 use crate::settings::Rgb;
 use crate::view::{ImagePreview, PREVIEW_MAX};
 use chrono::{Datelike, TimeZone};
@@ -125,7 +125,7 @@ pub enum BlockRow {
         fields: Vec<Vec<Span>>,
         image: Option<MediaKey>,
     },
-    Header(String),
+    Header(Vec<Span>),
     Context(Vec<ContextItem>),
     Divider,
     Image {
@@ -228,7 +228,7 @@ fn text_spans(t: &BlockTextRecord, names: &impl NameLookup) -> Vec<Span> {
     if t.mrkdwn {
         parse_mrkdwn(&t.text, names)
     } else {
-        plain(&t.text)
+        parse_plain(&t.text, names)
     }
 }
 
@@ -268,7 +268,7 @@ pub(crate) fn block_rows(blocks: &[BlockRecord], names: &impl NameLookup) -> Vec
                     image,
                 })
             }
-            BlockRecord::Header { text } => Some(BlockRow::Header(text.clone())),
+            BlockRecord::Header { text } => Some(BlockRow::Header(parse_plain(text, names))),
             BlockRecord::Context { elements } => {
                 let items: Vec<ContextItem> = elements
                     .iter()

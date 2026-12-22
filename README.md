@@ -21,10 +21,10 @@ Demo data, no real account.
 
 ## Features
 
-- **Messaging:** channels and DMs, history that loads as you scroll, live updates, send, edit and delete, threads, reactions with an emoji picker, mrkdwn formatting, drafts per channel and thread
+- **Messaging:** channels and DMs, history that loads as you scroll, a sticky date chip you can open to jump to a day, live updates, send, edit and delete (Up in an empty composer edits your last message), threads, reactions with an emoji picker, mrkdwn formatting, drafts per channel and thread
 - **Navigation:** a rail with Home, DMs, Activity (live badge) and Later, Unreads and Threads views, Starred, custom and Apps sidebar sections, a Create new menu on the rail, your own avatar with presence, Cmd+K quick switcher, back and forward buttons (Cmd+[ and Cmd+], or the mouse buttons) with a Recent list, search with modifiers that jumps to a result in context
 - **Read state:** unread and mention badges, the "New" divider, mark read and unread, mark all read, shortcuts for each, steady across refreshes and reconnects
-- **Media:** images, files, avatars and animated custom emoji
+- **Media:** images, files, avatars and animated custom emoji; app messages show the bot's avatar and an APP badge
 - **Image viewer:** click an inline image and it flies into a viewer panel; click, scroll, pinch or the slider zooms, drag pans, rotate, download and a menu (view thread, open, copy link); Esc closes and it flies back
 - **Downloads:** save a file from its card, then Open it with the default app or show it in Finder; the downloaded state survives a restart
 - **Awareness:** presence dots, typing indicators, system notifications
@@ -36,24 +36,24 @@ Demo data, no real account.
 - **Channel header:** star, topic, member faces and count (opens Members), bell, search in the channel, a menu, and Messages, Files and links, Pins and + tabs; the same for DMs
 - **Sharing:** forward, copy link, quick reactions
 - **Later:** Remind me
-- **Composing:** a rich text composer with a formatting toolbar (bold, italic, underline, strike, code, links, lists, quotes, code blocks), autocomplete for @ people and groups, # channels and : emoji, slash commands (built-ins, and any workspace command through Slack)
+- **Composing:** a rich text composer with a formatting toolbar (bold, italic, underline, strike, code, links, lists, quotes, code blocks), autocomplete for @ people and groups, # channels and : emoji, slash commands (built-ins, and any workspace command through Slack, with the app's preview and buttons when it answers with one, like /giphy), typed web addresses become links
 - **Conversation details:** About, Members, Integrations and Settings tabs, with edits for name, topic, description and members
 - **Notifications:** global and per-channel levels from a bell in the channel header, keywords highlighted, Pause notifications, a notification schedule, all synced with Slack's other clients
 - **Accessibility:** VoiceOver labels and roles, F6 and Shift+F6 between sections, visible focus rings, Increase Contrast
 - **Updates:** a notice when a newer release is published (install is manual)
 - **Speed:** a local cache for an instant start
-- **Platforms:** macOS. Windows and Linux builds exist but are only built in CI, not yet run by hand.
+- **Platforms:** macOS. Windows (zip) and Linux (tar.gz and AppImage, with a tray icon) build and test on CI and were run by hand in a VM, demo data only (see [docs/platforms.md](docs/platforms.md)); neither has had a real Slack session.
 
 ## Coming
 
 - Search tabs for files, people and channels
 - Realtime stars and saved items (#77, #29)
-- Interactive app message buttons and menus
+- Buttons and menus on app messages in channels (only an app's private replies have buttons)
 - Scheduling (#70)
 - Auto-update (#59)
 - Huddles
 - Canvases and lists
-- Verified Windows and Linux builds
+- Windows and Linux with a real Slack session, on real hardware
 
 ## Tech stack
 
@@ -74,7 +74,7 @@ An early MVP, macOS first. Phases 0 to 10 are done. It signs in with Slack's web
 
 ## Install
 
-Download the DMG from a release (none published yet), or build it with `scripts/package` (about 23 MB DMG, 46 MB app). Unsigned builds need the Gatekeeper step on the first open, see [docs/release.md](docs/release.md). Windows and Linux archives exist but are unverified.
+Download the DMG from a release (none published yet), or build it with `scripts/package` (about 23 MB DMG, 46 MB app). Unsigned builds need the Gatekeeper step on the first open, see [docs/release.md](docs/release.md). The Windows and Linux archives were started in a VM (details in [docs/platforms.md](docs/platforms.md)). Each release also carries `RustySlack-<version>-linux-x86_64.AppImage` next to the Linux tar.gz; it needs the host's WebKitGTK 4.1 for sign-in, see [docs/release.md](docs/release.md).
 
 ## Build and run
 
@@ -91,6 +91,8 @@ On Linux (tested on Ubuntu 26.04), install these system packages first (same as 
 sudo apt install pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libdbus-1-dev \
   libxkbcommon-dev libwayland-dev libvulkan1 mesa-vulkan-drivers
 ```
+
+To run it you also need `libxkbcommon-x11-0` (an X11 session fails to start without it), a Secret Service keyring such as GNOME Keyring, and an emoji font (`fonts-noto-color-emoji`; without one emoji draw as boxes). Shortcuts use Ctrl where macOS uses Cmd.
 
 ## Layout
 

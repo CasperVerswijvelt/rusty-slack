@@ -10,7 +10,7 @@ use slack_store::{
 };
 
 /// `u` without Slack's file token when it is a Slack URL.
-fn drop_token(u: String) -> String {
+pub(crate) fn drop_token(u: String) -> String {
     let slack = url::Url::parse(&u)
         .ok()
         .and_then(|p| p.host_str().map(slack_api::is_media_host))
@@ -122,6 +122,7 @@ fn block_record(b: Block) -> BlockRecord {
             width,
             height,
         },
-        Block::Other => BlockRecord::Other,
+        // Buttons are drawn only under ephemeral messages (`slash::Ephemeral`).
+        Block::Actions(_) | Block::Other => BlockRecord::Other,
     }
 }

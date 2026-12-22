@@ -21,7 +21,7 @@ fn focused(saved: bool) -> (Runtime<State>, String) {
     });
     rt.invalidate();
     settle(&mut rt);
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     let ts = rt.state.focused_message().expect("focused").to_string();
     rt.state.record_commands();
     (rt, ts)

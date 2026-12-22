@@ -223,11 +223,7 @@ impl Model {
                     author: author.clone(),
                     avatar: avatar.clone(),
                     spans: parse_mrkdwn(&i.text, &names),
-                    edit_doc: if i.blocks.is_empty() {
-                        crate::Doc::from_mrkdwn(&i.text)
-                    } else {
-                        crate::Doc::from_blocks(&i.blocks)
-                    },
+                    edit_doc: crate::compose::edit_doc_of(&i.blocks, &i.text),
                     when_label: crate::schedule::sentence(crate::schedule::when_label(
                         now, i.post_at, tz,
                     )),

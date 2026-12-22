@@ -1,17 +1,23 @@
 //! Rows only you see: a command's reply or error, or an ephemeral message from an app (slack-ui.md
 //! "Slash command reply (ephemeral)"). They close the message list or the thread, under the last
-//! message. No toolbar, no reactions: only "Dismiss message", which removes the row at once.
+//! message. No toolbar, no reactions: the app's buttons, and
+//! "Dismiss message", which removes the row at once.
 
 use super::{
-    Pane, State,
-    avatar::tile,
+    Pane, State, attachments,
     clickable::clickable,
     icons,
-    inline::{NO_HITS, content},
+    modal::{self, Kind},
+    profile,
     theme::*,
 };
-use rune::{El, TextStyle, col, icon, row, text};
-use slack_core::{Command, EphemeralRow, initial};
+use rune::{El, TextStyle, Tx, col, icon, row, text};
+use slack_core::{Command, EphemeralRow};
+
+/// The key of the list row that holds the ephemeral rows.
+pub(super) fn key(pane: Pane) -> String {
+    format!("{}ephemerals", pane.prefix())
+}
 
 /// The ephemeral rows of the channel list (`thread` is `None`) or of one thread, at the end of it.
 pub(super) fn rows(s: &State, t: &Theme, pane: Pane, thread: Option<&str>) -> El {
@@ -22,7 +28,7 @@ pub(super) fn rows(s: &State, t: &Theme, pane: Pane, thread: Option<&str>) -> El
         .filter(|r| r.thread.as_deref() == thread)
         .collect();
     col()
-        .key(format!("{}ephemerals", pane.prefix()))
+        .key(key(pane))
         .w_full()
         .pb(if own.is_empty() {
             0.0
@@ -34,6 +40,7 @@ pub(super) fn rows(s: &State, t: &Theme, pane: Pane, thread: Option<&str>) -> El
 
 fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
     let id = r.id;
+    let rev = r.rev;
     let pre = pane.prefix();
     let label = row()
         .key(format!("{pre}ephemeral-label-{id}"))
@@ -48,15 +55,6 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
                 .font(TextStyle::new(z(10.4), 400.0))
                 .color(t.text_secondary),
         );
-    let avatar = tile(
-        s,
-        None,
-        initial(&r.from),
-        AVATAR,
-        AVATAR_RADIUS,
-        BODY_FONT,
-        (t.badge_text, t.badge_bg),
-    );
     let dismiss = clickable(
         row()
             .key(format!("{pre}ephemeral-dismiss-{id}"))
@@ -71,37 +69,53 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
         t.hover_pane,
         Some(move |s: &mut State| s.dismiss_ephemeral(id)),
     );
+    let m = &r.message;
+    let buttons = r.buttons.iter().enumerate().map(|(button, b)| {
+        let kind = match (b.primary, b.danger) {
+            (true, _) => Kind::Primary,
+            (_, true) => Kind::Danger,
+            _ => Kind::Outline,
+        };
+        modal::button_opt(
+            &format!("{pre}ephemeral-button-{id}-{button}"),
+            &b.label,
+            kind,
+            modal::SMALL,
+            t,
+            (!r.busy && b.enabled).then_some(move |s: &mut State, _: &mut Tx| {
+                s.command(Command::PressEphemeral { id, rev, button })
+            }),
+        )
+    });
     let body = col()
         .grow(1.0)
         .shrink()
+        .min_w(0.0)
         .child(
             row()
                 .gap(TIMESTAMP_GAP)
                 .center_y()
+                .child(profile::author_name(s, m, pane, t))
                 .child(
-                    text(r.from.clone())
-                        .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
-                        .color(t.text_strong),
-                )
-                .child(
-                    text(r.time_label.clone())
+                    text(m.time_label.clone())
                         .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
                         .color(t.text_tertiary),
                 ),
         )
-        .children(content(
-            s,
-            r.spans.iter().map(|sp| (sp, NO_HITS)),
-            false,
-            false,
-            false,
-            t,
-        ))
+        .children(attachments::spans(s, &m.spans, t))
+        .children(attachments::rich(s, m, t, pane))
+        .children((!r.buttons.is_empty()).then(|| {
+            row()
+                .flex_wrap()
+                .gap(EDIT_BUTTON_GAP)
+                .mb(z(4.8))
+                .children(buttons)
+        }))
         .child(dismiss);
     col()
         .key(format!("{pre}ephemeral-{id}"))
         .w_full()
-        .label(r.a11y_label.clone())
+        .label(m.a11y_label.clone())
         .child(label)
         .child(
             row()
@@ -111,7 +125,7 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
                 .gap(AVATAR_GAP)
                 .pt(z(2.0))
                 .pb(z(6.0))
-                .child(avatar)
+                .child(profile::avatar_lead(s, m, pane, AVATAR, t))
                 .child(body),
         )
 }

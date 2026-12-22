@@ -84,7 +84,7 @@ async fn fetch_history_run<S: SlackSource + 'static>(
 ) -> Result<bool, Duration> {
     let (fetch, req, jumped) = {
         let mut m = ctx.model.lock().unwrap();
-        let jumped = m.jumped(&id);
+        let jumped = m.jumped(&id) || m.jump_loading(&id);
         let req = if jumped {
             m.history_now(&id)
         } else {
