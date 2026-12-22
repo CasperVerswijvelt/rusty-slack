@@ -110,6 +110,12 @@ impl SlackSource for SessionClient {
             .search_messages(api_query, page, SEARCH_PAGE)
             .await
     }
+    async fn search_files(&self, query: &str, page: u32) -> Result<FilePage> {
+        self.client().search_files(query, page).await
+    }
+    async fn search_people(&self, query: &str, page: u32) -> Result<PeoplePage> {
+        self.client().search_people(query, page).await
+    }
     async fn get_media(
         &self,
         url: &str,

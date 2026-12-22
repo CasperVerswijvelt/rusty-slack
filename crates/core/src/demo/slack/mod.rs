@@ -354,6 +354,29 @@ impl SlackSource for DemoSource {
     async fn search(&self, api_query: &str, page: u32) -> slack_api::Result<slack_api::SearchPage> {
         self.search_demo(api_query, page)
     }
+    async fn search_files(&self, query: &str, page: u32) -> slack_api::Result<slack_api::FilePage> {
+        let index = self.index()?;
+        Ok(super::search::files(
+            &index, &self.pins, query, page, self.tz,
+        ))
+    }
+    async fn search_people(
+        &self,
+        query: &str,
+        page: u32,
+    ) -> slack_api::Result<slack_api::PeoplePage> {
+        let people = if page > 1 {
+            Vec::new()
+        } else {
+            self.edge_search(query)
+        };
+        Ok(slack_api::PeoplePage {
+            total: Some(people.len() as u32),
+            page,
+            has_more: false,
+            people,
+        })
+    }
 
     async fn emoji_list(&self) -> slack_api::Result<slack_api::EmojiList> {
         Ok(slack_api::EmojiList {

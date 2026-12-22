@@ -93,6 +93,20 @@ impl SlackSource for Client {
     ) -> impl Future<Output = Result<SearchPage>> + Send {
         Client::search_messages(self, api_query, page, SEARCH_PAGE)
     }
+    fn search_files(
+        &self,
+        query: &str,
+        page: u32,
+    ) -> impl Future<Output = Result<FilePage>> + Send {
+        Client::search_files(self, query, page)
+    }
+    fn search_people(
+        &self,
+        query: &str,
+        page: u32,
+    ) -> impl Future<Output = Result<PeoplePage>> + Send {
+        Client::search_people(self, query, page)
+    }
     fn get_media(
         &self,
         url: &str,
