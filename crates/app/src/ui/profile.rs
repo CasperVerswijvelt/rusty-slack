@@ -148,13 +148,17 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
             text(p.name.clone())
                 .key("profile-name")
                 .font(TextStyle::new(NAME_FONT, 900.0))
-                .color(t.text_strong),
+                .color(t.text_strong)
+                .wrap_anywhere()
+                .w_full(),
         )
         .children(p.title.as_ref().map(|title| {
             text(title.clone())
                 .key("profile-title")
                 .font(TextStyle::new(TEXT_FONT, 400.0))
                 .color(t.text_secondary)
+                .wrap_anywhere()
+                .w_full()
         }));
     if let Some((e, status, until)) = &p.status {
         let line = row()
@@ -170,7 +174,9 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
             .child(
                 text(status.clone())
                     .font(TextStyle::new(TEXT_FONT, 400.0))
-                    .color(t.text_strong),
+                    .color(t.text_strong)
+                    .wrap_anywhere()
+                    .shrink(),
             );
         body = body.child(
             col()
@@ -183,6 +189,8 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
                         .key("profile-status-until")
                         .font(TextStyle::new(TEXT_FONT, 400.0))
                         .color(t.text_secondary)
+                        .wrap_anywhere()
+                        .w_full()
                 })),
         );
     }
@@ -250,7 +258,9 @@ fn info_row(key: &str, lead: El, label: &str, t: &Theme) -> El {
         .child(
             text(label.to_string())
                 .font(TextStyle::new(TEXT_FONT, 400.0))
-                .color(t.text_secondary),
+                .color(t.text_secondary)
+                .wrap_anywhere()
+                .shrink(),
         )
 }
 

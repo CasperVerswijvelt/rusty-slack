@@ -20,6 +20,7 @@ pub(super) fn slot(s: &State, t: &Theme, composer: Option<&str>) -> El {
             .role("status")
             .label(toast.text.clone())
             .h(TOAST_H)
+            .max_w_full()
             .px(TOAST_PAD_X)
             .gap(TOAST_GAP)
             .radius(TOAST_H / 2.0)
@@ -30,7 +31,9 @@ pub(super) fn slot(s: &State, t: &Theme, composer: Option<&str>) -> El {
             .child(
                 text(toast.text.clone())
                     .font(TextStyle::new(TOAST_FONT, 400.0))
-                    .color(t.toast_text),
+                    .color(t.toast_text)
+                    // The words give way, the action stays.
+                    .truncate(),
             );
         if let Some(undo) = toast.undo.clone() {
             pill = pill.child(clickable(
@@ -49,7 +52,7 @@ pub(super) fn slot(s: &State, t: &Theme, composer: Option<&str>) -> El {
         }
         fade_in_out(pill)
     });
-    let slot = row().key("toast").center().children(pill);
+    let slot = row().key("toast").w_full().center().children(pill);
     match composer {
         Some(key) => FloatingPlacement::new(Placement::Top)
             .gap(TOAST_GAP_ABOVE)

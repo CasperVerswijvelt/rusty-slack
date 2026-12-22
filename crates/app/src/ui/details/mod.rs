@@ -221,9 +221,12 @@ fn header(s: &State, d: &DetailsView, t: &Theme) -> El {
     let title = text(d.title.clone())
         .key("details-title")
         .font(TextStyle::new(TITLE_FONT, 900.0).lh(TITLE_LINE))
-        .color(t.text_strong);
+        .color(t.text_strong)
+        .truncate();
     let name = row()
         .w_full()
+        // Stops short of the close button pinned at the top right.
+        .pr(CLOSE + 12.0 - INSET + 8.0)
         .h(TITLE_LINE)
         .center_y()
         .gap(6.0)
@@ -320,6 +323,7 @@ fn dm_header(s: &State, d: &DetailsView, t: &Theme) -> El {
                 .key("details-title")
                 .font(TextStyle::new(TITLE_FONT, 900.0).lh(TITLE_LINE))
                 .color(t.text_strong)
+                .truncate()
                 .mt(DM_AVATAR / 2.0 - TITLE_LINE / 2.0),
         )
         .child(spacer())
