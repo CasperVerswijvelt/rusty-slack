@@ -21,6 +21,7 @@ mod files;
 mod form_modal;
 mod format_strip;
 mod forward;
+mod geometry;
 mod icons;
 mod jump;
 mod keys;
