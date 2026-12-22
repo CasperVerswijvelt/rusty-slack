@@ -484,3 +484,76 @@ fn header_controls_keep_reading_order() {
     };
     assert!(at("header-bell") < at("header-search") && at("header-search") < at("header-kebab"));
 }
+
+fn name_width(rt: &Runtime<State>) -> f32 {
+    support::info(rt, "header-name").expect("name").rect[2]
+}
+
+/// Opens `id` and waits for it.
+fn open_channel(rt: &mut Runtime<State>, id: &str) {
+    rt.click(id);
+    support::wait(rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some(id)
+    });
+    settle(rt);
+}
+
+/// Switching between two titles of the same width keeps the name at its natural width: Rune
+/// reports no layout change then, so the minimum must follow the title without one.
+#[test]
+fn equal_width_titles_settle_at_the_natural_width() {
+    let mut rt = at((1200.0, 800.0), 100);
+    support::wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    open_channel(&mut rt, "CDEMODSN");
+    let design = name_width(&rt);
+    // #random becomes #desing: the same letters, so the same width.
+    open_channel(&mut rt, "CDEMORND");
+    let shift_cmd = Mods {
+        shift: true,
+        ..Mods::CMD
+    };
+    support::press(&mut rt, Key::Command('i'), shift_cmd);
+    support::wait(&mut rt, "the details", |s| {
+        s.view_state().details.as_ref().is_some_and(|d| d.loaded)
+    });
+    rt.click("details-edit-name");
+    rt.frame(1.0 / 60.0);
+    support::press(&mut rt, Key::Command('a'), Mods::CMD);
+    support::type_text(&mut rt, "desing");
+    support::press(&mut rt, Key::Enter, Mods::NONE);
+    support::wait(&mut rt, "the rename", |s| {
+        s.view_state().channel_title == "#desing"
+    });
+    settle(&mut rt);
+    assert!(support::has_key(&rt, "details-modal"), "details open");
+    assert!(!support::has_key(&rt, "form-modal"), "form closed");
+    rt.click("details-close");
+    support::wait(&mut rt, "it closed", |s| s.view_state().details.is_none());
+    settle(&mut rt);
+    assert!(!support::has_key(&rt, "details-modal"), "details closed");
+    open_channel(&mut rt, "CDEMODSN");
+    assert!((name_width(&rt) - design).abs() < 0.5, "design");
+    open_channel(&mut rt, "CDEMORND");
+    let w = name_width(&rt);
+    assert!((w - design).abs() < 0.5, "#desing is {w}, #design {design}");
+    open_channel(&mut rt, "CDEMODSN");
+    assert!((name_width(&rt) - design).abs() < 0.5, "back to #design");
+}
+
+/// At launch the name does not glide from a minimum to its width.
+#[test]
+fn the_name_does_not_move_at_launch() {
+    let mut rt = Runtime::new(demo_state(), ui::view, (1200.0, 800.0), Env::new(true, 1.0));
+    let mut seen = Vec::new();
+    for i in 0..40 {
+        rt.frame(if i == 0 { 0.0 } else { 1.0 / 60.0 });
+        if let Some(e) = support::info(&rt, "header-name") {
+            seen.push(e.rect[2]);
+        }
+    }
+    let last = *seen.last().expect("the header");
+    assert!(
+        seen.iter().all(|w| (w - last).abs() < 0.5),
+        "the name's width over the frames: {seen:?}"
+    );
+}

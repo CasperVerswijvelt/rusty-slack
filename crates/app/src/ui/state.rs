@@ -261,7 +261,7 @@ pub struct State {
     pub(super) updates: Option<UpdateChecker>,
     /// Demo only: draws as if Increase Contrast were on (snaps).
     pub(super) force_contrast: bool,
-    /// The screen area the window minimum was last set for (None inside: unknown); None before the first poll.
+    /// The screen area the window minimum was last set for (None inside: unknown); None until the first sync.
     pub(super) min_screen: Option<Option<(f32, f32)>>,
 }
 

@@ -11,9 +11,6 @@ use std::collections::HashMap;
 #[derive(Default)]
 pub(super) struct Fit {
     widths: HashMap<String, f32>,
-    /// The conversation name's text and its natural width: a name measured while squeezed would
-    /// read as a short one.
-    name: (String, f32),
 }
 
 impl Fit {
@@ -25,16 +22,6 @@ impl Fit {
     pub(super) fn leading(&self, keys: &[&str], gap: f32, avail: f32) -> usize {
         let widths: Vec<f32> = keys.iter().map(|k| self.get(k)).collect();
         slack_core::fit_leading(&widths, gap, avail)
-    }
-
-    pub(super) fn name_width(&self, title: &str) -> Option<f32> {
-        (self.name.0 == title).then_some(self.name.1)
-    }
-
-    pub(super) fn set_name(&mut self, title: &str, w: f32) {
-        if self.name.0 != title || self.name.1 != w {
-            self.name = (title.to_string(), w);
-        }
     }
 }
 

@@ -58,6 +58,7 @@ const TAB_ADD_KEY: &str = "header-tab-add";
 const TITLE_ROW_KEY: &str = "header-title-row";
 const TABS_ROW_KEY: &str = "header-tabs-row";
 const NAME_KEY: &str = "header-name";
+const NATURAL_KEY: &str = "header-name-natural";
 /// What the title row keeps besides the name's minimum and the controls: both paddings, the
 /// lead, three gaps and the topic's margin (the topic itself shrinks to nothing).
 const TITLE_FIXED: f32 = PAD_LEFT + PAD_RIGHT + LEAD + 3.0 * NAME_PAD + TOPIC_GAP;
@@ -118,12 +119,19 @@ fn title_row(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> El {
 /// The controls on the right, in reading order. A pane too narrow for all of them builds only the
 /// last ones that fit (people first to go), never fewer than the menu.
 fn controls(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> El {
-    let mut all: Vec<(&str, El)> = Vec::new();
-    all.extend(people_button(s, h, t).map(|e| ("header-people", e)));
-    all.push(("header-huddle", huddle_button(t)));
-    all.extend(bell_button(v, t).map(|e| (HEADER_BELL, e)));
-    all.push(("header-search", search_button(t)));
-    all.push((KEBAB_KEY, kebab_button(t)));
+    let mut all: Vec<(String, El)> = Vec::new();
+    // The people button's width follows its faces and the digits of its count, and a width is
+    // kept while the button is left out: a key per shape, so another channel's is not borrowed.
+    let people = format!(
+        "header-people-{}-{}",
+        h.faces.len(),
+        h.member_count.to_string().len()
+    );
+    all.extend(people_button(s, h, t).map(|e| (people, e)));
+    all.push(("header-huddle".into(), huddle_button(t)));
+    all.extend(bell_button(v, t).map(|e| (HEADER_BELL.into(), e)));
+    all.push(("header-search".into(), search_button(t)));
+    all.push((KEBAB_KEY.into(), kebab_button(t)));
     let name = match s.fit.get(NAME_KEY) {
         w if w > 0.0 => w.min(NAME_MIN_W),
         _ => NAME_MIN_W,
@@ -134,7 +142,7 @@ fn controls(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> El {
     } else {
         0.0
     };
-    let from_end: Vec<&str> = all.iter().rev().map(|c| c.0).collect();
+    let from_end: Vec<&str> = all.iter().rev().map(|c| c.0.as_str()).collect();
     let shown = s.fit.leading(&from_end, BUTTON_GAP, avail).max(1);
     let skip = all.len() - shown.min(all.len());
     row()
@@ -220,21 +228,24 @@ fn name(s: &State, h: &ChannelHeader, t: &Theme) -> El {
         .color(t.text_strong)
         .truncate();
     // The text's natural width, which the shown one (squeezed in a narrow pane) cannot tell.
-    let own = h.title.clone();
-    let natural = text(h.title.clone())
-        .key("header-name-natural")
-        .font(font)
-        .absolute(0.0, 0.0)
-        .opacity(0.0)
-        .on_layout(move |s: &mut State, r: [f32; 4]| s.fit.set_name(&own, r[2]));
+    let natural = measured(
+        text(h.title.clone())
+            .key("header-name-natural")
+            .font(font)
+            .absolute(0.0, 0.0)
+            .opacity(0.0),
+        NATURAL_KEY,
+    );
     let status = h
         .status
         .as_ref()
         .map(|e| super::reactions::emoji(e, NAME_FONT, t.text_body));
-    let least = s
-        .fit
-        .name_width(&h.title)
-        .map_or(NAME_MIN_W, |w| (w + 2.0 * NAME_PAD).min(NAME_MIN_W));
+    // No minimum until the hidden text has a width: a first frame has none, and a measured one
+    // follows the title on its own (a layout that moves less than half a point is not reported).
+    let least = match s.fit.get(NATURAL_KEY) {
+        w if w > 0.0 => (w + 2.0 * NAME_PAD).min(NAME_MIN_W),
+        _ => 0.0,
+    };
     clickable(
         measured(
             row()
