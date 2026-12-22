@@ -44,6 +44,17 @@ Demo data, no real account.
 - **Speed:** a local cache for an instant start
 - **Platforms:** macOS. Windows and Linux builds exist but are only built in CI, not yet run by hand.
 
+## Coming
+
+- Search tabs for files, people and channels
+- Realtime stars and saved items (#77, #29)
+- Interactive app message buttons and menus
+- Scheduling (#70)
+- Auto-update (#59)
+- Huddles
+- Canvases and lists
+- Verified Windows and Linux builds
+
 ## Tech stack
 
 | | Rusty Slack | Slack desktop |
