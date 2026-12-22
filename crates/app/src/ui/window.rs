@@ -17,7 +17,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Follows the macOS appearance; Rune re-runs the view when it changes.
     let dark = cx.system_dark();
     let contrast = cx.system_increased_contrast() || s.force_contrast;
-    cx.zoom(f32::from(s.settings.zoom_percent) / 100.0);
+    let zoom = f32::from(s.settings.zoom_percent) / 100.0;
+    s.track_scale(cx.env().scale, zoom);
+    cx.zoom(zoom);
     motion::Motion::sync(cx);
     let t = Theme::themed(
         dark,

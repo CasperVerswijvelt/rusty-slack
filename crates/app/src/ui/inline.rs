@@ -208,7 +208,7 @@ pub(super) fn content<'a>(
                 };
                 mention(&mut cur, format!("#{name}"), bg, t)
             }
-            Span::Emoji(e) => match reactions::custom_pixels(s, e) {
+            Span::Emoji(e) => match reactions::custom_pixels(s, e, EMOJI_TEXT_IMAGE) {
                 Some(px) => {
                     let name = format!(":{}:", e.name);
                     let start = cur.text.len();

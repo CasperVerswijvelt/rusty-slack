@@ -298,7 +298,7 @@ fn has(rt: &Runtime<State>, k: &str) -> bool {
 /// A long session on demo data: each cycle opens every sidebar conversation, scrolls #firehose
 /// 10,000 messages back, opens a thread, runs a search and scrolls its results, opens the image
 /// viewer and lets animated emoji play. Prints the footprint, `malloc` live blocks and bytes after
-/// every cycle. `CYCLES` (default 8), `RUSTY_SLACK_DEMO_TICK_MS` (demo event period, default 5000), `HOLD_SECS`
+/// every cycle. `CYCLES` (default 8), `SCALE` (screen scale, default 1), `RUSTY_SLACK_DEMO_TICK_MS` (demo event period, default 5000), `HOLD_SECS`
 /// (pause at the end with the pid printed, for `heap`, `vmmap` and `malloc_history`).
 ///
 /// `cargo test --release -p rusty-slack --test memory_bench long_session -- --ignored --nocapture`
@@ -320,7 +320,11 @@ fn long_session() {
         }),
         chrono_tz::Tz::UTC,
     );
-    let mut rt = Runtime::new(state, ui::view, (1200.0, 2400.0), Env::new(true, 1.0));
+    let scale = std::env::var("SCALE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1.0);
+    let mut rt = Runtime::new(state, ui::view, (1200.0, 2400.0), Env::new(true, scale));
     rt.on_key = Some(ui::on_key);
     rt.frame(0.0);
     rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
@@ -508,6 +512,24 @@ fn image_block_sizes() {
             (b1 as f64 - b0 as f64) / 100.0,
             held[0].decoded_bytes(),
             side as usize * side as usize * 4
+        );
+    }
+    // A 128 x 128 source decoded for a draw of `px` pixels (`load_scaled`, as the app does).
+    for px in [32u32, 44, 64, 88, 128] {
+        let (b0, m0) = live();
+        let mut held = Vec::new();
+        for n in 0..100 {
+            let img = cache.load_scaled(gif_of(128, n), px as f32, 1.0);
+            img.wait().unwrap();
+            img.warm();
+            held.push(img);
+        }
+        let (b1, m1) = live();
+        println!(
+            "128x128 at {px} px: {:.0} bytes and {:.1} blocks per image, decoded_bytes {}",
+            (m1 - m0) * 1048576.0 / 100.0,
+            (b1 as f64 - b0 as f64) / 100.0,
+            held[0].decoded_bytes()
         );
     }
 }

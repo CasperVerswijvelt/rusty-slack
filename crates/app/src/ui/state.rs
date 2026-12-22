@@ -229,6 +229,9 @@ pub struct State {
     /// The `LoadMedia` keys sent, in order, when a test asked for the record (the view builds
     /// from `&State`, so these cannot go through `command`).
     pub(super) media_sent: RefCell<Option<Vec<MediaKey>>>,
+    /// The last view's zoom and the device pixels per view point (screen scale times zoom):
+    /// what a picture drawn at some points needs decoded (`State::image_sized`).
+    pub(super) px_scale: Cell<[f32; 2]>,
     /// The read-position reports (`ViewedLatest`, `ScrolledAway`), kept apart so a test of
     /// something else is not bothered by the list's own reports.
     pub(super) sent_reads: Vec<Command>,
@@ -335,6 +338,7 @@ impl State {
             signin_failed: false,
             sent: None,
             media_sent: RefCell::new(None),
+            px_scale: Cell::new([1.0, 1.0]),
             sent_reads: Vec::new(),
             sent_typing: Vec::new(),
             focus_sent: RefCell::new(None),

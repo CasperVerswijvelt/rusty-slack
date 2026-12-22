@@ -377,9 +377,21 @@ impl State {
         self.refresh();
     }
 
-    /// The decoded image of `key`; asks core for it the first time.
+    /// The decoded image of `key` at its own size; asks core for it the first time.
     pub(super) fn image(&self, key: &MediaKey) -> Option<Image> {
-        self.image_in(self.active, key)
+        self.image_in(self.active, key, 0.0)
+    }
+
+    /// As [`State::image`], decoded for a draw `pt` view points square (see `Media`).
+    pub(super) fn image_sized(&self, key: &MediaKey, pt: f32) -> Option<Image> {
+        self.image_in(self.active, key, pt)
+    }
+
+    /// Called by every run of the view, before it sets its zoom: `env_scale` is the previous
+    /// run's screen scale times its zoom, `zoom` the one this run sets.
+    pub(super) fn track_scale(&self, env_scale: f32, zoom: f32) {
+        let [last, _] = self.px_scale.get();
+        self.px_scale.set([zoom, env_scale / last * zoom]);
     }
 
     /// The decoded image of `key` when it is already decoded; asks for nothing.
@@ -387,11 +399,18 @@ impl State {
         self.workspaces.get(self.active)?.media.loaded(key)
     }
 
-    /// As [`State::image`] for workspace `i`'s images, drawn or not (the rail's icons).
-    pub(super) fn image_in(&self, i: usize, key: &MediaKey) -> Option<Image> {
+    /// As [`State::image_sized`] for workspace `i`'s images, drawn or not (the rail's icons);
+    /// `pt` 0 is the image's own size.
+    pub(super) fn image_in(&self, i: usize, key: &MediaKey, pt: f32) -> Option<Image> {
         let w = self.workspaces.get(i)?;
+        let px = if pt > 0.0 {
+            (pt * self.px_scale.get()[1]).ceil().max(1.0) as u32
+        } else {
+            0
+        };
         w.media.image(
             key,
+            px,
             || w.core.media(key),
             || {
                 w.core.send(Command::LoadMedia(key.clone()));
@@ -450,7 +469,12 @@ impl State {
     /// The decoded size of `key`'s image; `None` while loading, failed or evicted. Asks for it.
     #[cfg(feature = "test-support")]
     pub fn image_size(&self, key: &MediaKey) -> Option<[u32; 2]> {
-        self.image(key)?;
+        self.image(key)?.size()
+    }
+
+    /// The decoded size `key`'s handle holds now; asks for nothing. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn image_held_size(&self, key: &MediaKey) -> Option<[u32; 2]> {
         self.media.size_of(key)
     }
 
@@ -480,8 +504,7 @@ impl State {
             .workspaces
             .iter()
             .position(|w| w.view.team_id == team)?;
-        self.image_in(i, key)?;
-        self.workspaces[i].media.size_of(key)
+        self.image_in(i, key, 0.0)?.size()
     }
 
     /// The view the UI draws.

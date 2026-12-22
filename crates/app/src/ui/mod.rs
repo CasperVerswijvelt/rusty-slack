@@ -75,7 +75,7 @@ use slack_core::{
     Command, Core, Doc, MediaKey, MediaState, MessageRow, RailPolicy, SendState, Settings, Source,
     Status, ThreadView, UpdateChecker, ViewState, composer_key, rail_policy, signed_in_count,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
