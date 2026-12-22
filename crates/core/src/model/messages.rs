@@ -94,7 +94,8 @@ impl Model {
     }
 
     /// Counts reply `ts` on the loaded copies of parent `root`, once: only a reply newer than
-    /// the parent's latest raises its count. Returns the updated parent.
+    /// the parent's latest raises its count. Returns the updated parent, as the cache may
+    /// keep it.
     pub fn reply_added(&mut self, channel: &str, root: &str, ts: &str) -> Option<MessageRecord> {
         let mut parent = None;
         self.update(channel, root, |p| {
@@ -109,7 +110,7 @@ impl Model {
             p.latest_reply = Some(ts.to_string());
             parent = Some(p.clone());
         });
-        parent
+        parent.map(|p| self.pending_edits.cached(p))
     }
 
     /// Hides the pending message the own message `rec` echoes (D33): in its conversation and
@@ -213,6 +214,12 @@ impl Model {
             .chain(thread_rows)
             .flat_map(|rows| rows.iter())
             .find(|m| m.ts == ts)
+    }
+
+    /// [`Model::find`], as the cache may keep it.
+    pub fn find_cached(&self, channel: &str, ts: &str) -> Option<MessageRecord> {
+        let row = self.find(channel, ts).cloned();
+        row.map(|r| self.pending_edits.cached(r))
     }
 
     /// Removes every loaded copy of message `ts`; returns it and whether it was in the

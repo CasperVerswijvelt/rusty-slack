@@ -124,7 +124,7 @@ async fn fetch_history_run<S: SlackSource + 'static>(
             if !current(&m) {
                 return Ok(false);
             }
-            m.arrivals(fetch, &recs)
+            m.pending_edits.cached_all(m.arrivals(fetch, &recs))
         };
         let cached_older = {
             let store = ctx.store.lock().unwrap();
@@ -142,7 +142,8 @@ async fn fetch_history_run<S: SlackSource + 'static>(
         let mut m = ctx.model.lock().unwrap();
         let joined = if !jumped && current(&m) && m.shows_latest(&id) {
             let arrived = m.arrivals(fetch, &recs);
-            m.merge_latest(recs, page.has_more, cached_older, arrived)
+            let joined = m.merge_latest(recs, page.has_more, cached_older, arrived);
+            m.pending_edits.cached_all(joined)
         } else {
             Vec::new()
         };
@@ -338,7 +339,10 @@ async fn fetch_thread_inner<S: SlackSource + 'static>(
         over -= usize::from(drop);
         !drop
     });
-    let arrived = ctx.model.lock().unwrap().arrivals(fetch, &recs);
+    let arrived = {
+        let m = ctx.model.lock().unwrap();
+        m.pending_edits.cached_all(m.arrivals(fetch, &recs))
+    };
     let all: Vec<_> = recs.iter().chain(&arrived).cloned().collect();
     // Every cached reply goes: a capped thread keeps no older replies with a gap before the
     // kept ones.
