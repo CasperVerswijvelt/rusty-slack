@@ -253,6 +253,14 @@ impl SlackSource for Fake {
         limit: u32,
     ) -> slack_api::Result<HistoryPage> {
         if self.range_errors.contains(channel) {
+            // A gated failure waits for its permit, so a test can act while the request is out.
+            if let Some(g) = &self.range_gate {
+                self.range_calls
+                    .lock()
+                    .unwrap()
+                    .push(format!("{channel} fails"));
+                g.acquire().await.unwrap().forget();
+            }
             return Err(slack_api::Error::Slack {
                 code: "internal_error".into(),
             });

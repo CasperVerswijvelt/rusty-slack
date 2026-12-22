@@ -400,9 +400,8 @@ fn stuck_pill(rt: &Runtime<State>) -> Option<(String, [f32; 4])> {
 }
 
 /// The pointer comes onto the stuck chip through the message under it (which builds its
-/// toolbar and hover), at many scroll offsets and two window sizes. Where the toolbar does not
-/// cover the chip the chip takes the click; where it does, a toolbar button takes it (the only
-/// thing above the chip), never the message row.
+/// toolbar and hover), at many scroll offsets and two window sizes. The chip is painted over the
+/// toolbar that reaches up into it, so it always takes the click, never the toolbar or the row.
 #[test]
 fn the_stuck_chip_is_reached_through_the_message_under_it() {
     for size in [ui::theme::MIN_WINDOW, (1200.0, 800.0)] {
@@ -416,7 +415,7 @@ fn the_stuck_chip_is_reached_through_the_message_under_it() {
                 && s.view_state().messages.len() > 20
         });
         settle(&mut rt);
-        let (mut tried, mut chip_clicks, mut bar_clicks) = (0, 0, 0);
+        let mut tried = 0;
         for i in 0..16 {
             scroll_to(&mut rt, 400.0 + i as f32 * 131.0);
             let Some((_, pill)) = stuck_pill(&rt) else {
@@ -426,34 +425,20 @@ fn the_stuck_chip_is_reached_through_the_message_under_it() {
             // On the message just under the chip, long enough for its toolbar to build.
             rt.pointer_move(pill[0] + pill[2] / 2.0, pill[1] + pill[3] + 6.0);
             settle(&mut rt);
-            // The toolbar buttons that meet the chip's middle line, with where they overlap it.
-            let bars: Vec<[f32; 4]> = rt
+            // Where the toolbar reaches into the chip, if it does.
+            let x = rt
                 .elements()
                 .into_iter()
                 .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("actions-")))
                 .map(|e| e.rect)
-                .collect();
-            let covered: Vec<f32> = rt
-                .elements()
-                .into_iter()
-                .filter(|e| e.role == "button" && !e.exiting)
-                .filter(|e| {
-                    bars.iter().any(|b| {
-                        e.rect[0] >= b[0]
-                            && e.rect[0] + e.rect[2] <= b[0] + b[2]
-                            && e.rect[1] >= b[1]
-                            && e.rect[1] + e.rect[3] <= b[1] + b[3]
-                    })
+                .find(|b| {
+                    b[1] <= mid
+                        && mid <= b[1] + b[3]
+                        && b[0] + b[2] > pill[0]
+                        && b[0] < pill[0] + pill[2]
                 })
-                .filter(|e| e.rect[1] <= mid && mid <= e.rect[1] + e.rect[3])
-                .filter(|e| e.rect[0] + e.rect[2] > pill[0] && e.rect[0] < pill[0] + pill[2])
-                .map(|e| {
-                    e.rect[0].max(pill[0]) / 2.0
-                        + (e.rect[0] + e.rect[2]).min(pill[0] + pill[2]) / 2.0
-                })
-                .collect();
-            let x = covered.first().copied().unwrap_or(pill[0] + 6.0);
-            let commands = rt.state.sent_commands().len();
+                .map(|b| b[0].max(pill[0]) / 2.0 + (b[0] + b[2]).min(pill[0] + pill[2]) / 2.0)
+                .unwrap_or(pill[0] + 6.0);
             // Up onto the point in steps, a frame each.
             let mut y = pill[1] + pill[3] + 6.0;
             while y > mid {
@@ -466,29 +451,13 @@ fn the_stuck_chip_is_reached_through_the_message_under_it() {
             rt.pointer_up(x, mid);
             settle(&mut rt);
             tried += 1;
-            if covered.is_empty() {
-                assert!(
-                    has_key(&rt, "day-menu"),
-                    "{size:?} offset {i}: the chip took no click"
-                );
-                chip_clicks += 1;
-            } else {
-                assert!(
-                    !has_key(&rt, "day-menu"),
-                    "{size:?} offset {i}: the chip took the toolbar's click"
-                );
-                assert!(
-                    rt.state.sent_commands().len() > commands || rt.state.overlay_open(),
-                    "{size:?} offset {i}: no toolbar button took the click"
-                );
-                bar_clicks += 1;
-            }
+            assert!(
+                has_key(&rt, "day-menu"),
+                "{size:?} offset {i}: the chip took no click"
+            );
             press(&mut rt, Key::Escape, Mods::NONE);
             settle(&mut rt);
         }
-        println!(
-            "{size:?}: {tried} offsets, {chip_clicks} on the chip, {bar_clicks} on the toolbar"
-        );
         assert!(
             tried >= 8,
             "{size:?}: only {tried} offsets had a stuck chip"

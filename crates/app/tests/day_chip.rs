@@ -6,7 +6,8 @@ use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State, theme::MIN_WINDOW};
 use slack_core::{ListItem, list_items};
 use support::{
-    demo_runtime, demo_runtime_keys, demo_state, has_key, info, press, settle, step, wait,
+    demo_runtime, demo_runtime_keys, demo_state, has_key, info, message_rows, overlap_points,
+    press, settle, step, topmost_in, wait,
 };
 
 const LIST: &str = "message-list";
@@ -307,9 +308,10 @@ fn repeated_up_keeps_the_focused_row_clear_of_the_chip() {
     }
 }
 
-/// The message right under the stuck chip, its toolbar overlapping the chip, takes the click.
+/// The message right under the stuck chip has a toolbar reaching up into the chip: the chip is
+/// painted over it and takes the click.
 #[test]
-fn the_toolbar_of_the_row_under_the_chip_takes_the_clicks() {
+fn the_chip_over_the_toolbar_of_the_row_under_it_takes_the_clicks() {
     let mut rt = Runtime::new(demo_state(), ui::view, MIN_WINDOW, Env::new(true, 1.0));
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);
@@ -368,8 +370,8 @@ fn the_toolbar_of_the_row_under_the_chip_takes_the_clicks() {
     rt.pointer_up(x, y);
     settle(&mut rt);
     assert!(
-        !has_key(&rt, "day-jump-today"),
-        "the chip took the click meant for the toolbar"
+        has_key(&rt, "day-menu"),
+        "the toolbar took the click meant for the chip"
     );
 }
 
@@ -385,4 +387,46 @@ fn a_short_day_from_its_own_line_shows_only_the_inline_chip() {
     // Not displaced: the same place as laid out, at the top of the list.
     assert!(first.rect[1] >= list[1] - 0.5, "{:?}", first.rect);
     assert_eq!(cs.iter().filter(|c| c.key == first.key).count(), 1);
+}
+
+/// With the pointer on a message near the composer, its toolbar (which reaches up past the
+/// row) never takes the composer's top edge: the composer is the topmost element there.
+#[test]
+fn the_toolbar_never_covers_the_composer() {
+    for size in [MIN_WINDOW, (900.0, 700.0)] {
+        let mut rt = Runtime::new(demo_state(), ui::view, size, Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.frame(1.0 / 60.0);
+        rt.state.open_channel("CDEMOFIRE");
+        wait(&mut rt, "messages", |s| {
+            s.view_state().selected.as_deref() == Some("CDEMOFIRE")
+                && s.view_state().messages.len() > 20
+        });
+        settle(&mut rt);
+        let mut checked = 0;
+        for i in 0..130 {
+            scroll_to(&mut rt, 300.0 + i as f32 * 23.0);
+            let composer = rect_of(&rt, "composer").expect("the composer");
+            // A row whose top is within the toolbar's reach above the composer.
+            let Some((ts, row)) = message_rows(&rt)
+                .into_iter()
+                .find(|(_, r)| r[1] < composer[1] && r[1] > composer[1] - 22.0)
+            else {
+                continue;
+            };
+            rt.pointer_move(row[0] + row[2] / 2.0, row[1] + 4.0);
+            settle(&mut rt);
+            let Some(bar) = rect_of(&rt, &format!("actions-{ts}")) else {
+                continue;
+            };
+            for (x, y) in overlap_points(bar, composer) {
+                assert!(
+                    topmost_in(&rt, x, y, "composer"),
+                    "{size:?}: toolbar of {ts} over the composer at ({x}, {y})"
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 0, "{size:?}: no toolbar met the composer");
+    }
 }

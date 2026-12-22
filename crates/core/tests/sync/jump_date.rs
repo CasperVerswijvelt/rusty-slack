@@ -261,3 +261,112 @@ fn a_refetch_during_the_load_does_not_drop_the_jump() {
     assert_eq!(v.day_scroll.as_ref().unwrap().to, Some(ts_at(31)));
     assert_eq!(shown(&v).first(), Some(&6));
 }
+
+/// C1 open and unread, then `count` day jumps in flight one after the other: each one's two
+/// range calls wait at the gate and fail once it lets them through.
+fn failing_jumps(count: usize) -> Failing {
+    use std::sync::Arc;
+    use tokio::sync::Semaphore;
+    let mut f = fake(AuthResult::Ok);
+    f.full.insert("C1".into(), days(300));
+    f.counts = slack_api::Counts {
+        channels: vec![slack_api::ConversationCounts {
+            id: "C1".into(),
+            has_unreads: true,
+            mention_count: 0,
+            latest: Some(ts_at(299)),
+            last_read: Some(ts_at(10)),
+        }],
+        mpims: vec![],
+        ims: vec![],
+        threads: Default::default(),
+    };
+    f.range_errors.insert("C1".into());
+    let gate = Arc::new(Semaphore::new(0));
+    f.range_gate = Some(gate.clone());
+    let (calls, writes) = (f.range_calls.clone(), writes_of(&f));
+    let (core, rx) = ready(f);
+    core.send(Command::OpenChannel("C1".into()));
+    wait_for(&core, &rx, |v| !v.messages.is_empty());
+    for n in 0..count {
+        go(&core, JumpTarget::Day(d(2026, 2, 1 + n as u32)), noon(250));
+        wait_until(|| calls.lock().unwrap().len() == 2 * (n + 1));
+    }
+    Failing {
+        core,
+        rx,
+        gate,
+        writes,
+    }
+}
+
+struct Failing {
+    core: Core,
+    rx: std::sync::mpsc::Receiver<()>,
+    gate: std::sync::Arc<tokio::sync::Semaphore>,
+    writes: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+fn wait_until(what: impl Fn() -> bool) {
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !what() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn send_hi(core: &Core) {
+    core.send(Command::Send {
+        channel: "C1".into(),
+        thread_ts: None,
+        text: "hi".into(),
+        broadcast: false,
+    });
+}
+
+/// A jump changes what the list is only when it succeeds: a message sent while its window
+/// loads joins the rows at once, and is still there when the load fails.
+#[test]
+fn a_message_sent_during_a_failing_jump_shows() {
+    let Failing { core, rx, gate, .. } = failing_jumps(1);
+    send_hi(&core);
+    let v = wait_for(&core, &rx, |v| {
+        v.messages
+            .iter()
+            .any(|r| r.ts == posted_ts(0) && r.send_state == SendState::Sent)
+    });
+    assert!(!v.has_newer);
+    gate.add_permits(2);
+    let v = wait_for(&core, &rx, |v| matches!(v.status, Status::Error(_)));
+    assert!(v.messages.iter().any(|r| r.ts == posted_ts(0)));
+    assert!(!v.has_newer);
+}
+
+/// Two jumps in flight that both fail leave the list as it was: a later message shows and,
+/// seen, is marked read.
+#[test]
+fn two_failing_overlapping_jumps_leave_the_latest_live() {
+    let Failing {
+        core,
+        rx,
+        gate,
+        writes,
+    } = failing_jumps(2);
+    gate.add_permits(4);
+    wait_for(&core, &rx, |v| matches!(v.status, Status::Error(_)));
+    send_hi(&core);
+    let v = wait_for(&core, &rx, |v| {
+        v.messages.iter().any(|r| r.ts == posted_ts(0))
+    });
+    assert!(!v.has_newer);
+    core.send(Command::ViewedLatest {
+        channel: "C1".into(),
+    });
+    wait_until(|| {
+        writes
+            .lock()
+            .unwrap()
+            .contains(&format!("mark C1 {}", posted_ts(0)))
+    });
+}

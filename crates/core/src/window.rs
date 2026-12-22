@@ -47,6 +47,10 @@ pub(crate) struct Window {
     pub newer: bool,
     /// The window or a newer page is loading.
     pub loading: bool,
+    /// The history request of the day jump whose window is loading. `newer` stays as it was
+    /// until the window is there, so arrivals keep joining the rows; a refetch meanwhile keeps
+    /// this request (`Model::jump_loading`).
+    pub jump: Option<u64>,
     /// The jumped-to message: (channel, ts).
     pub highlight: Option<(String, String)>,
     /// The jumped-to reply in the open thread.
@@ -73,6 +77,11 @@ impl Model {
     /// Whether `channel` is open and shows its latest messages, so a new one joins the rows.
     pub fn shows_latest(&self, channel: &str) -> bool {
         self.selected.as_deref() == Some(channel) && !self.window.newer
+    }
+
+    /// The open conversation `channel` waits for the window of a day jump.
+    pub fn jump_loading(&self, channel: &str) -> bool {
+        self.selected.as_deref() == Some(channel) && self.window.jump.is_some()
     }
 
     /// The open conversation `channel` shows a jumped window with newer messages to load.
@@ -248,6 +257,7 @@ async fn window_page<S: SlackSource + 'static>(
     m.window.active = true;
     m.window.newer = newer;
     m.window.loading = false;
+    m.window.jump = None;
     settle_channel(&mut m);
     if let Some(start) = day_start {
         let to = m.first_from(start);
@@ -311,18 +321,15 @@ pub(crate) fn jump_to_date<S: SlackSource + 'static>(
             None => {
                 m.scrolled_away(&channel);
                 m.window.loading = true;
-                // As a message jump: a history refetch meanwhile keeps this request.
-                let was_newer = std::mem::replace(&mut m.window.newer, true);
-                Some((
-                    m.bump_history(&channel),
-                    m.begin_fetch(&channel, None),
-                    was_newer,
-                ))
+                // A history refetch meanwhile keeps this request.
+                let req = m.bump_history(&channel);
+                m.window.jump = Some(req);
+                Some((req, m.begin_fetch(&channel, None)))
             }
         }
     };
     ctx.publish();
-    let Some((req, fetch, was_newer)) = fetch else {
+    let Some((req, fetch)) = fetch else {
         return;
     };
     let ctx = ctx.clone();
@@ -340,11 +347,9 @@ pub(crate) fn jump_to_date<S: SlackSource + 'static>(
             let mut m = ctx.model.lock().unwrap();
             m.end_fetch(fetch);
             if m.history_now(&channel) == req && m.selected.as_deref() == Some(&channel) {
+                // The rows stay as they were when the load failed.
                 m.window.loading = false;
-                // The rows stay as they were.
-                if r.is_err() {
-                    m.window.newer = was_newer;
-                }
+                m.window.jump = None;
             }
         }
         match r {

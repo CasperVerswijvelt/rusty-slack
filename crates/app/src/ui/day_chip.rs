@@ -84,6 +84,10 @@ pub(super) fn key(pane: Pane, ts: &str) -> String {
     format!("{}day-{ts}", pane.prefix())
 }
 
+/// Paint order of a chip row among the list's rows: over every message row and its hover
+/// toolbar, which reaches up into the chip. Only the chip itself takes the pointer.
+const CHIP_ORDER: i16 = 1;
+
 /// The sticky row of a day: only its chip, centred. Its pointer events pass to the messages it
 /// covers while stuck.
 pub(super) fn sticky_row(key: String, label: &str, t: &Theme) -> El {
@@ -94,6 +98,7 @@ pub(super) fn sticky_row(key: String, label: &str, t: &Theme) -> El {
         .center()
         .inert()
         .sticky_top(STICK_INSET)
+        .paint_order(CHIP_ORDER)
         .child(chip(label, t, false))
 }
 
@@ -107,6 +112,7 @@ pub(super) fn jump_row(key: String, day: NaiveDate, label: &str, t: &Theme) -> E
         .w_full()
         .h(ROW_H)
         .sticky_top(STICK_INSET)
+        .paint_order(CHIP_ORDER)
         .child(pass().h_full())
         .child(
             col()

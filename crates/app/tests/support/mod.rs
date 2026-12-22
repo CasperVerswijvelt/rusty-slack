@@ -148,3 +148,45 @@ pub fn channel(rt: &Runtime<State>) -> String {
 pub fn count(rt: &Runtime<State>, f: impl Fn(&Command) -> bool) -> usize {
     rt.state.sent_commands().iter().filter(|c| f(c)).count()
 }
+
+/// The message rows drawn (their key is the ts), as (ts, rect).
+pub fn message_rows(rt: &Runtime<State>) -> Vec<(String, [f32; 4])> {
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| {
+            let k = e.key?;
+            (k.contains('.') && k.chars().all(|c| c.is_ascii_digit() || c == '.'))
+                .then_some((k, e.rect))
+        })
+        .collect()
+}
+
+/// The topmost element at (`x`, `y`), but for the window's frame overlay, is the element keyed
+/// `host` or inside it.
+pub fn topmost_in(rt: &Runtime<State>, x: f32, y: f32, host: &str) -> bool {
+    let Some(h) = info(rt, host) else {
+        return false;
+    };
+    let top = rt
+        .elements_at(x, y)
+        .into_iter()
+        .find(|p| p.key.as_deref() != Some("chrome-border"));
+    top.is_some_and(|p| {
+        let path = p.path.as_str();
+        path == h.path || path.starts_with(&format!("{}/", h.path))
+    })
+}
+
+/// Points over the overlap of two rects, a grid of at most 6 by 6, none when they do not meet.
+pub fn overlap_points(a: [f32; 4], b: [f32; 4]) -> Vec<(f32, f32)> {
+    let (x0, x1) = (a[0].max(b[0]), (a[0] + a[2]).min(b[0] + b[2]));
+    let (y0, y1) = (a[1].max(b[1]), (a[1] + a[3]).min(b[1] + b[3]));
+    if x1 - x0 < 1.0 || y1 - y0 < 1.0 {
+        return Vec::new();
+    }
+    let at = |lo: f32, hi: f32, i: usize| lo + (hi - lo) * (i as f32 + 0.5) / 6.0;
+    (0..6)
+        .flat_map(|i| (0..6).map(move |j| (at(x0, x1, i), at(y0, y1, j))))
+        .collect()
+}

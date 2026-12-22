@@ -1,11 +1,14 @@
 //! The composer autocomplete popover: opening, keys and clicks. Headless, on demo data.
 
 mod support;
-use rune::{Key, Mods, Runtime};
-use rusty_slack::ui::State;
+use rune::{Env, Key, Mods, Runtime};
+use rusty_slack::ui::{self, State, theme::MIN_WINDOW};
 use slack_core::autocomplete::AcKind;
 use slack_core::{Command, Inline};
-use support::{demo_runtime, has_key, press, type_text};
+use support::{
+    demo_runtime, demo_state, has_key, info, message_rows, overlap_points, press, settle, step,
+    topmost_in, type_text, wait,
+};
 
 /// The mention pills (user ids) of the open composer's first paragraph.
 fn users(rt: &Runtime<State>) -> Vec<String> {
@@ -112,4 +115,50 @@ fn click_row_inserts() {
     rt.click("ac-row-1");
     assert_eq!(users(&rt), [second]);
     assert!(rt.state.autocomplete_list().is_none());
+}
+
+/// The hover toolbar of a message under the open suggestion list is below it: the list is the
+/// topmost element wherever the two meet, so its rows take the clicks.
+#[test]
+fn the_toolbar_of_a_message_stays_under_the_suggestions() {
+    for size in [MIN_WINDOW, (900.0, 700.0)] {
+        let mut rt = Runtime::new(demo_state(), ui::view, size, Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.frame(1.0 / 60.0);
+        rt.state.open_channel("CDEMOFIRE");
+        wait(&mut rt, "messages", |s| {
+            s.view_state().selected.as_deref() == Some("CDEMOFIRE")
+                && s.view_state().messages.len() > 20
+        });
+        settle(&mut rt);
+        type_text(&mut rt, "@");
+        settle(&mut rt);
+        let list = info(&rt, "autocomplete").expect("the list").rect;
+        let mut checked = 0;
+        for i in 0..60 {
+            rt.update(|_, tx| tx.scroll_to_y("message-list", 300.0 + i as f32 * 29.0));
+            step(&mut rt, 1.0 / 60.0);
+            step(&mut rt, 1.0 / 60.0);
+            // A row the list covers in height, hovered at its right end, clear of the list.
+            let Some((ts, row)) = message_rows(&rt)
+                .into_iter()
+                .find(|(_, r)| r[1] > list[1] + 4.0 && r[1] < list[1] + list[3] - 30.0)
+            else {
+                continue;
+            };
+            rt.pointer_move(row[0] + row[2] - 4.0, row[1] + 4.0);
+            settle(&mut rt);
+            let Some(bar) = info(&rt, &format!("actions-{ts}")).map(|e| e.rect) else {
+                continue;
+            };
+            for (x, y) in overlap_points(bar, list) {
+                assert!(
+                    topmost_in(&rt, x, y, "autocomplete"),
+                    "{size:?}: toolbar of {ts} over the suggestions at ({x}, {y})"
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 0, "{size:?}: no toolbar met the suggestions");
+    }
 }
