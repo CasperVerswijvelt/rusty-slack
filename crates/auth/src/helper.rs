@@ -12,14 +12,16 @@ use url::Url;
 
 pub const HELPER_NAME: &str = "rusty-slack-signin";
 /// The helper's exit codes besides 0 (signed in, output on stdout).
-/// The dynamic loader's exit code when a shared library is missing (the helper never ran).
-pub const EXIT_LOADER: i32 = 127;
 /// The user closed the window before signing in.
 pub const EXIT_CANCELLED: i32 = 1;
 /// The window or web view could not open, or stdout failed.
 pub const EXIT_FAILED: i32 = 2;
 /// The user closed the window after the helper gave up waiting for a token.
 pub const EXIT_GAVE_UP: i32 = 3;
+/// The dynamic loader's exit code when a shared library is missing (the helper never ran).
+pub const EXIT_LOADER: i32 = 127;
+/// The sentence for any sign-in failure without a more specific one.
+pub const SIGNIN_FAILED_TEXT: &str = "Couldn't sign in. Try again.";
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct HelperOutput {
@@ -139,7 +141,7 @@ pub fn failure_text(e: &Error) -> &'static str {
         Error::HelperLibrary => {
             "Sign-in needs WebKitGTK 4.1. Install libwebkit2gtk-4.1-0 (Debian, Ubuntu), webkit2gtk4.1 (Fedora) or webkit2gtk-4.1 (Arch)."
         }
-        _ => "Couldn't sign in. Try again.",
+        _ => SIGNIN_FAILED_TEXT,
     }
 }
 
@@ -180,6 +182,6 @@ mod tests {
         assert!(matches!(e, Error::HelperLibrary));
         assert!(failure_text(&e).contains("libwebkit2gtk-4.1-0"));
         let plain = failure_text(&Error::HelperFailed("exit code 9".into()));
-        assert_eq!(plain, "Couldn't sign in. Try again.");
+        assert_eq!(plain, SIGNIN_FAILED_TEXT);
     }
 }

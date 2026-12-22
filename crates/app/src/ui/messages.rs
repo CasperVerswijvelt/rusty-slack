@@ -149,11 +149,18 @@ fn banner(
         .fill(fill)
         .role(role)
         .label(msg.to_string())
-        .child(text(msg.to_string()).font(font).color(color));
+        .child(
+            text(msg.to_string())
+                .font(font)
+                .color(color)
+                .wrap()
+                .min_w(0.0)
+                .grow(1.0),
+        );
     let Some((label, action)) = button else {
         return bar;
     };
-    bar.child(spacer()).child(clickable(
+    bar.child(clickable(
         row()
             .key(format!("{key}-retry"))
             .role("button")

@@ -17,8 +17,8 @@ mod signin_flow;
 mod user_agent;
 
 pub use helper::{
-    EXIT_CANCELLED, EXIT_FAILED, EXIT_GAVE_UP, EXIT_LOADER, HelperOutput, HelperTeam, failure_text,
-    helper_path, parse_helper_output, run_signin_helper,
+    EXIT_CANCELLED, EXIT_FAILED, EXIT_GAVE_UP, EXIT_LOADER, HelperOutput, HelperTeam,
+    SIGNIN_FAILED_TEXT, failure_text, helper_path, parse_helper_output, run_signin_helper,
 };
 pub use keychain::{KeychainStore, data_dir};
 pub use local_config::{TeamToken, parse_local_config};

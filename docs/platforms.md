@@ -1,6 +1,6 @@
 # Platforms
 
-macOS is the platform the app is built and checked on. CI (`.github/workflows/ci.yml`) builds and tests on macOS, Windows and Linux with `scripts/gate full`, on push to main, pull requests and workflow_dispatch. Linux was run by hand once, in an Ubuntu 26.04 arm64 VM (see "Linux run"). Nobody has run the app on Windows yet.
+macOS is the platform the app is built and checked on. CI (`.github/workflows/ci.yml`) builds and tests on macOS, Windows and Linux with `scripts/gate full`, on push to main, pull requests and workflow_dispatch. Linux was run by hand once, in an Ubuntu 26.04 arm64 VM (see "Linux run"). The release workflow also smoke-runs the AppImage on `ubuntu-22.04` (demo data, Xvfb). Nobody has run the app on Windows yet.
 
 Status words:
 - verified: run and checked on that platform.
@@ -19,7 +19,7 @@ Status words:
 | Window (X11 and Wayland) | verified | unverified | verified (VM): opens on X11 (Xvfb, openbox) and Wayland (weston); move, resize, the 732x540 minimum and close (exit 0) work. The native title bar sits above the app's own bar (#79) |
 | Input and shortcuts | verified: Cmd | unverified | verified (VM): mouse, typing, send, channel switch, Jump to, a dialog and the image viewer work on both. Shortcuts use Ctrl. Ctrl+1 and Ctrl+0 have no Home and More key (#82) |
 | Fonts, emoji, icons | verified | unverified | verified (VM): Lato and the icons are bundled and draw. Emoji need a system emoji font (`fonts-noto-color-emoji`), else boxes |
-| Release archive (`scripts/package`) | verified: `.dmg` | unverified | verified (VM): the tar.gz unpacks to a clean directory and starts there with both binaries; named `linux-arm64` on ARM. The window class is `rune`, so the `.desktop` entry cannot match it (#80) |
+| Release archive (`scripts/package`) | verified: `.dmg` | unverified | built on CI: the `.AppImage` starts on `ubuntu-22.04` under Xvfb with lavapipe (`scripts/smoke-appimage`: direct, `--appimage-extract-and-run`, path with a space) in the release workflow. verified (VM): the tar.gz unpacks to a clean directory and starts there with both binaries; named `linux-arm64` on ARM. The window class is `rune`, so the `.desktop` entry cannot match it (#80) |
 | UI tests (headless `Runtime`, Rune's CPU painter) | verified | built on CI, all pass | built on CI, all pass |
 | GPU rendering (Rune) | verified | built on CI: the `--snap` render opened a device on `windows-latest` (probe run 50459572405) | built on CI: the `--snap` render opened a device on `ubuntu-latest` with Mesa lavapipe |
 | Snaps (`scripts/run --demo --snap`) | verified locally and on CI (`macos-latest`) | built on CI: renders and the geometry check runs; "message row, with header" measures 54.50 against 53.12 with the runner fonts, so it has its own tolerance (`PLATFORM_TOLERANCE`) | built on CI: passes on `ubuntu-latest` |

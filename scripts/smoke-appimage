@@ -22,10 +22,12 @@ run() { # label command...
     xdpyinfo -display "$display" >/dev/null 2>&1 && break
     sleep 0.25
   done
+  # setsid: the app gets its own process group. With --appimage-extract-and-run the runtime forks
+  # and waits, so only a group kill stops the app itself. TMPDIR keeps its extracted folder in $work.
   DISPLAY=$display RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 \
-    RUSTY_SLACK_NO_UPDATE_CHECK=1 XDG_DATA_HOME="$work/data" \
+    RUSTY_SLACK_NO_UPDATE_CHECK=1 XDG_DATA_HOME="$work/data" TMPDIR="$work" \
     VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
-    "$@" >"$log" 2>&1 &
+    setsid "$@" >"$log" 2>&1 &
   pid=$!
   local up=0
   for _ in $(seq 40); do
@@ -39,10 +41,17 @@ run() { # label command...
   if [ "$up" = 1 ]; then
     sleep 3 # still alive after the first frames
   fi
-  local alive=0
+  local alive=0 bad=0
   kill -0 "$pid" 2>/dev/null && alive=1
-  # The AppImage runtime execs the app, so the child is the app itself; stop it and the X server.
-  kill "$pid" 2>/dev/null || true
+  # Read the log before anything is stopped: stopping Xvfb can make the app log an X error.
+  grep -Eiq 'error|panic|cannot|failed|abort' "$log" && bad=1
+  # Stop the whole group: SIGTERM, then SIGKILL after 5 s. Never waits unbounded.
+  kill -TERM -- "-$pid" 2>/dev/null || true
+  for _ in $(seq 20); do
+    kill -0 -- "-$pid" 2>/dev/null || break
+    sleep 0.25
+  done
+  kill -KILL -- "-$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
   kill "$xvfb" 2>/dev/null || true
   wait "$xvfb" 2>/dev/null || true
@@ -51,7 +60,7 @@ run() { # label command...
     cat "$log" >&2
     exit 1
   fi
-  if grep -Eiq 'error|panic|cannot|failed|abort' "$log"; then
+  if [ "$bad" = 1 ]; then
     echo "smoke ($label): startup output has an error" >&2
     cat "$log" >&2
     exit 1

@@ -335,7 +335,7 @@ impl State {
                 .auto_collapse(false),
             signin: Signin::Idle,
             signin_failed: false,
-            signin_failed_text: signin::FAILED_TEXT,
+            signin_failed_text: slack_auth::SIGNIN_FAILED_TEXT,
             sent: None,
             media_sent: RefCell::new(None),
             sent_reads: Vec::new(),
@@ -408,7 +408,7 @@ impl State {
             (Source::Demo { .. }, _) => PathBuf::new(),
             (_, Ok(d)) => d,
             (_, Err(_)) => {
-                self.signin = Signin::Failed(signin::FAILED_TEXT.to_string());
+                self.signin = Signin::Failed(slack_auth::SIGNIN_FAILED_TEXT.to_string());
                 return;
             }
         };

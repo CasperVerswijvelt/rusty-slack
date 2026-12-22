@@ -18,7 +18,7 @@ Linux archive: `RustySlack-<version>-linux-x86_64.tar.gz` (`-arm64` when built o
 
 ### Linux host needs
 
-The AppImage and the tar.gz are built on Ubuntu 22.04 (GLIBC_MIN_PLACEHOLDER). The host provides:
+The AppImage and the tar.gz are built on Ubuntu 22.04 (needs glibc 2.35 or newer; CI log: 2.35 for rusty-slack, 2.34 for the helper). The host provides:
 
 - glibc, libgcc, libdbus, the Vulkan loader (`libvulkan1`) and a Vulkan driver (a GPU driver or Mesa `mesa-vulkan-drivers`).
 - WebKitGTK 4.1 and GTK 3, for sign-in only (the app itself starts without them): Debian and Ubuntu `libwebkit2gtk-4.1-0`, Fedora `webkit2gtk4.1`, Arch `webkit2gtk-4.1`. Without it the sign-in button says which package to install.
