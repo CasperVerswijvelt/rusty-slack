@@ -359,3 +359,13 @@ async fn undecodable_bytes_are_fetched_once_more_then_stay_failed() {
     tokio::time::sleep(Duration::from_millis(10)).await;
     assert_eq!(calls.lock().unwrap().len(), 2);
 }
+
+/// The rail tile shows an initial until the photo is there (or when there is none).
+#[tokio::test]
+async fn own_initial_is_in_the_view_without_a_picture() {
+    let run = Run::start(Fake::default(), MediaOptions::default()).await;
+    let v = run.core.view();
+    assert_eq!(v.self_avatar, None);
+    // The fake's own name is `u0`.
+    assert_eq!(v.self_initial, "U");
+}

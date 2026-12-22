@@ -293,10 +293,13 @@ impl MediaCache {
 }
 
 /// Every [`RETRY_AFTER`]: forgets the failed images that are due and wakes the UI, which
-/// asks again for those it draws. No wake while nothing failed. Runs until the core is dropped.
+/// asks again for those it draws. No wake while nothing failed. Ends on sign-out.
 pub(crate) async fn retry_ticks<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     loop {
         tokio::time::sleep(RETRY_AFTER).await;
+        if *ctx.stop.borrow() {
+            return;
+        }
         if ctx.media().retry_failed(RETRY_AFTER) {
             ctx.wake();
         }
