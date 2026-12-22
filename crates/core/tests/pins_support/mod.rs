@@ -99,6 +99,8 @@ pub struct Shared {
     /// Each `chat.command`, and what it answers: an error code, else the response text.
     pub command_calls: Mutex<Vec<CommandCall>>,
     pub command_error: Mutex<Option<&'static str>>,
+    /// `users.profile.set` of a status fails.
+    pub status_fail: AtomicBool,
     /// Each `blocks.actions`.
     pub presses: Mutex<Vec<slack_api::ButtonPress>>,
     /// Held: a press waits for its answer.
@@ -632,6 +634,11 @@ impl SlackSource for Fake {
             .lock()
             .unwrap()
             .push((text.into(), emoji.into(), expiration));
+        if self.s.status_fail.load(Ordering::SeqCst) {
+            return Err(slack_api::Error::Slack {
+                code: "internal_error".into(),
+            });
+        }
         Ok(())
     }
     async fn bot_info(&self, _: &str) -> slack_api::Result<slack_api::Bot> {

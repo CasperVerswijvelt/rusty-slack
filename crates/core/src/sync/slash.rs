@@ -10,6 +10,7 @@ use crate::source::SlackSource;
 use crate::status::ClearAfter;
 use slack_api::{Bot, ButtonPress, Presence};
 use std::sync::Arc;
+use tokio::task::JoinHandle;
 use tokio::time::Duration;
 
 /// Where a command ran, for its feedback.
@@ -18,6 +19,20 @@ struct Place {
     thread: Option<String>,
     /// The command as typed.
     disp: String,
+    /// The composer's draft key and the draft's generation as the command was submitted.
+    draft: (String, u64),
+}
+
+impl Place {
+    /// The command worked: its draft goes, unless the composer was edited since. The app
+    /// emptied the composer on submit, so until then the draft is all that is left of the text.
+    fn succeeded<S>(&self, ctx: &Arc<Ctx<S>>) {
+        let (key, generation) = &self.draft;
+        match drafts::sent(ctx, key, *generation) {
+            Ok(()) => ctx.publish(),
+            Err(e) => ctx.fail(e.into()),
+        }
+    }
 }
 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
@@ -176,17 +191,11 @@ fn run<S: SlackSource + 'static>(
         };
         plan(&input, &pctx)
     };
-    // The command left the composer, so its draft goes. A posted one (`/shrug`) keeps it
-    // until Slack has the message, as any send does.
-    if !matches!(action, SlashAction::PostDoc(_)) {
-        let generation = ctx.drafts.lock().unwrap().generation(&key);
-        if let Err(e) = drafts::sent(ctx, &key, generation) {
-            ctx.fail(e.into());
-        }
-    }
     // The earlier feedback is gone, whatever this command shows.
     ctx.publish();
+    let generation = ctx.drafts.lock().unwrap().generation(&key);
     let place = Place {
+        draft: (key, generation),
         conversation,
         thread,
         disp: input.disp,
@@ -209,17 +218,16 @@ fn execute<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, action: Slash
         }
         SlashAction::OpenStatus => {
             ctx.model.lock().unwrap().slash.open_status_seq += 1;
-            ctx.publish();
+            at.succeeded(ctx);
         }
-        SlashAction::ClearStatus => status::handle(ctx, Command::ClearStatus),
-        SlashAction::SetStatus { emoji, text } => status::handle(
-            ctx,
-            Command::SetStatus {
-                text,
-                emoji,
-                clear: ClearAfter::Never,
-            },
-        ),
+        SlashAction::ClearStatus => {
+            let call = status::set(ctx, "", "", ClearAfter::Never);
+            when_taken(c, at, call);
+        }
+        SlashAction::SetStatus { emoji, text } => {
+            let call = status::set(ctx, &text, &emoji, ClearAfter::Never);
+            when_taken(c, at, call);
+        }
         SlashAction::Presence(change) => presence(ctx, at, change),
         SlashAction::DndSnooze(minutes) => {
             let until = crate::saved::now_secs() + i64::from(minutes) * 60;
@@ -230,8 +238,14 @@ fn execute<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, action: Slash
             let call = dnd::end_snooze(ctx);
             tokio::spawn(async move { done(&c, &at, call.await) });
         }
-        SlashAction::Mute { channel, muted } => mute::set_muted(ctx, &channel, muted),
-        SlashAction::Leave(channel) => channels::handle(ctx, Command::Leave { channel }),
+        SlashAction::Mute { channel, muted } => {
+            let call = mute::set_muted(ctx, &channel, muted);
+            when_taken(c, at, Some(call));
+        }
+        SlashAction::Leave(channel) => {
+            let call = channels::leave(ctx, channel);
+            when_taken(c, at, call);
+        }
         SlashAction::Invite { channel, users } => {
             tokio::spawn(async move {
                 let r = c.source.conversation_invite(&channel, &users).await;
@@ -252,6 +266,23 @@ fn execute<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, action: Slash
             tokio::spawn(remote(c, at, command, args));
         }
     }
+}
+
+/// A write that shows its own failure: `call` answers whether Slack took it. `None` when
+/// nothing was sent.
+fn when_taken<S: SlackSource + 'static>(
+    ctx: Arc<Ctx<S>>,
+    at: Place,
+    call: Option<JoinHandle<bool>>,
+) {
+    let Some(call) = call else {
+        return;
+    };
+    tokio::spawn(async move {
+        if call.await.unwrap_or(false) {
+            at.succeeded(&ctx);
+        }
+    });
 }
 
 /// `/away`: shown at once, put back when Slack refuses.
@@ -316,10 +347,12 @@ async fn remote<S: SlackSource + 'static>(
         )
         .await;
     match reply {
-        Ok(reply) => match reply.response.filter(|r| !r.trim().is_empty()) {
-            Some(text) => feedback(&ctx, &at, text),
-            None => ctx.publish(),
-        },
+        Ok(reply) => {
+            at.succeeded(&ctx);
+            if let Some(text) = reply.response.filter(|r| !r.trim().is_empty()) {
+                feedback(&ctx, &at, text);
+            }
+        }
         Err(e) => {
             if matches!(&e, slack_api::Error::Slack { code } if code == "unknown_command") {
                 let name = command.trim_start_matches('/').to_lowercase();
@@ -334,10 +367,10 @@ async fn remote<S: SlackSource + 'static>(
     }
 }
 
-/// A finished call: nothing on success, the error's words otherwise.
+/// A finished call: the draft goes on success, the error's words show otherwise.
 fn done<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: &Place, r: slack_api::Result<()>) {
     let Err(e) = r else {
-        return;
+        return at.succeeded(ctx);
     };
     if matches!(e, slack_api::Error::InvalidAuth) {
         return ctx.write_failed(e, None);
