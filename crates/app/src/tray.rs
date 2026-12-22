@@ -8,7 +8,7 @@ use crate::tray_icon::tray_icon;
 use crate::ui::State;
 use rune::{AppHandle, Tray, TrayEvent, TrayItem, TraySpec};
 use slack_core::{
-    APP_NAME, TRAY_HOST_GRACE, TrayCommand, TrayEntry, TrayGlyph, TrayView, tray_live,
+    APP_NAME, TRAY_HOST_GRACE, TrayCommand, TrayEntry, TrayGlyph, TrayGrace, TrayView, tray_live,
 };
 use std::ffi::OsString;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -56,6 +56,7 @@ struct Shared {
     app: AppHandle<State>,
     /// What the menu shown offers.
     commands: Mutex<Vec<TrayCommand>>,
+    grace: Arc<Mutex<TrayGrace>>,
 }
 
 struct RealTray {
@@ -171,9 +172,9 @@ fn menu(entries: &[TrayEntry]) -> (Vec<TrayItem>, Vec<TrayCommand>) {
 }
 
 /// The grace after the tray went is over: whether the window has to open now, going by the tray and
-/// the window as they are at this moment.
-fn grace_over(s: &mut State, macos: bool, tray: impl FnOnce() -> bool) -> bool {
-    let reopen = s.tray_lost_window(macos, tray());
+/// the window as they are at this moment. `current` is false for a timer a later event voided.
+fn grace_over(s: &mut State, macos: bool, current: bool, tray: impl FnOnce() -> bool) -> bool {
+    let reopen = current && s.tray_lost_window(macos, tray());
     if reopen {
         s.window_reopened();
     }
@@ -208,7 +209,9 @@ impl Shared {
             TrayEvent::HostChanged(shown) => {
                 // Without a tray a closed window has no way back (Windows, Linux).
                 let live = set_tray(|| tray_live(true, Some(shown)));
-                if !live {
+                if live {
+                    lock(&self.grace).returned();
+                } else {
                     self.reopen_after_grace();
                 }
             }
@@ -219,11 +222,14 @@ impl Shared {
     /// Waits off the tray's and the UI's threads, then asks again.
     fn reopen_after_grace(&self) {
         let app = self.app.clone();
+        let grace = self.grace.clone();
+        let ticket = lock(&grace).lost();
         std::thread::spawn(move || {
             std::thread::sleep(TRAY_HOST_GRACE);
             let window = app.clone();
             app.update(move |s, _| {
-                if grace_over(s, cfg!(target_os = "macos"), tray_is_live) {
+                let current = lock(&grace).holds(ticket);
+                if grace_over(s, cfg!(target_os = "macos"), current, tray_is_live) {
                     window.open();
                 }
             });
@@ -298,6 +304,7 @@ pub fn sink_for(
             shared: Arc::new(Shared {
                 app,
                 commands: Mutex::default(),
+                grace: Arc::default(),
             }),
             live: Mutex::new(None),
         }),
@@ -308,7 +315,7 @@ pub fn sink_for(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slack_core::{DockBadge, PauseFor, PauseOption, TrayInput, tray_view};
+    use slack_core::{DockBadge, PauseFor, PauseOption, TrayGrace, TrayInput, tray_view};
     use std::cell::{Cell, RefCell};
 
     #[derive(Default)]
@@ -418,21 +425,36 @@ mod tests {
         // The read is made after the host returned, not when it went.
         let read = || tray.get();
         tray.set(true);
-        assert!(!grace_over(&mut s, false, read));
+        assert!(!grace_over(&mut s, false, true, read));
         assert!(s.is_window_closed());
     }
 
     #[test]
     fn a_host_that_stays_away_reopens_the_window() {
         let (mut s, tray) = closed_without_tray();
-        assert!(grace_over(&mut s, false, || tray.get()));
+        assert!(grace_over(&mut s, false, true, || tray.get()));
         assert!(!s.is_window_closed());
+    }
+
+    #[test]
+    fn a_second_loss_gets_its_own_full_grace() {
+        let (mut s, tray) = closed_without_tray();
+        let mut grace = TrayGrace::default();
+        let first = grace.lost();
+        grace.returned();
+        let second = grace.lost();
+        // The first timer ends while the second loss is still within its grace.
+        let current = grace.holds(first);
+        assert!(!grace_over(&mut s, false, current, || tray.get()));
+        assert!(s.is_window_closed());
+        let current = grace.holds(second);
+        assert!(grace_over(&mut s, false, current, || tray.get()));
     }
 
     #[test]
     fn a_window_the_person_already_reopened_is_left_alone() {
         let (mut s, tray) = closed_without_tray();
         s.window_reopened();
-        assert!(!grace_over(&mut s, false, || tray.get()));
+        assert!(!grace_over(&mut s, false, true, || tray.get()));
     }
 }

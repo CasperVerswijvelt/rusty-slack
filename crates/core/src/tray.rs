@@ -8,6 +8,29 @@ use std::time::Duration;
 /// window is opened.
 pub const TRAY_HOST_GRACE: Duration = Duration::from_secs(5);
 
+/// Which grace timer still counts. Each loss of the tray starts its own full grace; a return or a
+/// newer loss voids the older ones.
+#[derive(Debug, Default)]
+pub struct TrayGrace(u64);
+
+impl TrayGrace {
+    /// The tray went: the ticket for the timer that starts now.
+    pub fn lost(&mut self) -> u64 {
+        self.0 += 1;
+        self.0
+    }
+
+    /// The tray came back.
+    pub fn returned(&mut self) {
+        self.0 += 1;
+    }
+
+    /// Whether the timer holding `ticket` still has a say.
+    pub fn holds(&self, ticket: u64) -> bool {
+        self.0 == ticket
+    }
+}
+
 /// The three looks of the icon (`DockBadge`: nothing, a dot, a mention count).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayGlyph {
