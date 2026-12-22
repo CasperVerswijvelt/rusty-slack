@@ -12,6 +12,8 @@ use slack_core::{
 };
 use std::ffi::OsString;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 /// Where the tray goes. Called on the UI thread, only when what it shows changed; `None` takes
 /// the icon away.
@@ -57,6 +59,9 @@ struct Shared {
     /// What the menu shown offers.
     commands: Mutex<Vec<TrayCommand>>,
     grace: Arc<Mutex<TrayGrace>>,
+    /// [`TRAY_HOST_GRACE`] and the platform, fields so a test can run the events.
+    wait: Duration,
+    macos: bool,
 }
 
 struct RealTray {
@@ -183,7 +188,8 @@ fn grace_over(s: &mut State, macos: bool, current: bool, tray: impl FnOnce() -> 
 
 impl Shared {
     /// Runs on the tray's thread (the main thread on macOS): hands the work to the UI thread.
-    fn on_event(&self, event: TrayEvent) {
+    /// A lost host returns the thread that waits out its grace.
+    fn on_event(&self, event: TrayEvent) -> Option<JoinHandle<()>> {
         match event {
             TrayEvent::Activate { token } => {
                 match token {
@@ -212,28 +218,30 @@ impl Shared {
                 if live {
                     lock(&self.grace).returned();
                 } else {
-                    self.reopen_after_grace();
+                    return Some(self.reopen_after_grace());
                 }
             }
             _ => {}
         }
+        None
     }
 
     /// Waits off the tray's and the UI's threads, then asks again.
-    fn reopen_after_grace(&self) {
+    fn reopen_after_grace(&self) -> JoinHandle<()> {
         let app = self.app.clone();
         let grace = self.grace.clone();
         let ticket = lock(&grace).lost();
+        let (wait, macos) = (self.wait, self.macos);
         std::thread::spawn(move || {
-            std::thread::sleep(TRAY_HOST_GRACE);
+            std::thread::sleep(wait);
             let window = app.clone();
             app.update(move |s, _| {
                 let current = lock(&grace).holds(ticket);
-                if grace_over(s, cfg!(target_os = "macos"), current, tray_is_live) {
+                if grace_over(s, macos, current, tray_is_live) {
                     window.open();
                 }
             });
-        });
+        })
     }
 }
 
@@ -246,9 +254,11 @@ impl RealTray {
             // macOS opens the menu on a click; elsewhere a click opens the window.
             .menu_on_primary_click(cfg!(target_os = "macos"));
         let shared = self.shared.clone();
-        let tray = Tray::new(spec, move |e| shared.on_event(e))
-            .inspect_err(|e| eprintln!("rusty-slack: no tray icon: {e}"))
-            .ok()?;
+        let tray = Tray::new(spec, move |e| {
+            shared.on_event(e);
+        })
+        .inspect_err(|e| eprintln!("rusty-slack: no tray icon: {e}"))
+        .ok()?;
         // The spec holds no count or accessibility label.
         show(
             &tray,
@@ -305,6 +315,8 @@ pub fn sink_for(
                 app,
                 commands: Mutex::default(),
                 grace: Arc::default(),
+                wait: TRAY_HOST_GRACE,
+                macos: cfg!(target_os = "macos"),
             }),
             live: Mutex::new(None),
         }),
@@ -449,6 +461,38 @@ mod tests {
         assert!(s.is_window_closed());
         let current = grace.holds(second);
         assert!(grace_over(&mut s, false, current, || tray.get()));
+    }
+
+    /// The events as the tray sends them, on a headless app: no icon, no window.
+    #[test]
+    fn a_host_that_returned_voids_the_timer_its_loss_started() {
+        let app = rune::App::new(rune::AppSpec::new(
+            "tray",
+            (1200.0, 800.0),
+            || closed_without_tray().0,
+            crate::ui::view,
+        ));
+        let shared = Shared {
+            app: app.handle(),
+            commands: Mutex::default(),
+            grace: Arc::default(),
+            wait: Duration::ZERO,
+            macos: false,
+        };
+        let mut rt = app.headless_runtime((1200.0, 800.0), rune::Env::new(true, 1.0));
+        let lose = || shared.on_event(TrayEvent::HostChanged(false)).unwrap();
+
+        let first = lose();
+        assert!(shared.on_event(TrayEvent::HostChanged(true)).is_none());
+        // The icon goes without a new report, so only the return stops the first timer.
+        set_tray(|| false);
+        first.join().unwrap();
+        rt.frame(0.0);
+        assert!(rt.state.is_window_closed());
+
+        lose().join().unwrap();
+        rt.frame(0.1);
+        assert!(!rt.state.is_window_closed());
     }
 
     #[test]
