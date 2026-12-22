@@ -9,8 +9,27 @@ pub(super) fn status_fades(tx: &Tx) -> bool {
 }
 
 /// A hidden or covered window holds animated emoji and images on their frame; shown, they play.
-pub fn on_visibility(_: &mut State, visible: bool, tx: &mut Tx) {
+/// Showing also sets the window's minimum size for the saved zoom.
+pub fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
     tx.set_animated_images_paused(!visible);
+    if visible {
+        sync_min_size(s, tx);
+    }
+}
+
+/// Sets the window's minimum size for the zoom (`slack_core::min_window`): a zoom step makes the
+/// window grow to it, but never past the primary screen's visible area (Rune gives the app no
+/// per-window screen). Where the cap bites, the layout degrades instead of growing.
+pub(super) fn sync_min_size(s: &State, tx: &mut Tx) {
+    let screen = rune::displays().into_iter().find(|d| d.primary).map(|d| {
+        let (_, (w, h)) = d.work_area();
+        let k = d.scale.max(1.0) as f32;
+        (w as f32 / k, h as f32 / k)
+    });
+    tx.set_window_size_limits(
+        Some(slack_core::min_window(s.settings.zoom_percent, screen)),
+        None,
+    );
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -68,7 +87,13 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
         // Rune's side panes are `region` landmarks of their own (and own the grip). Naming them
         // makes them the F6 stops for the sidebar and the thread.
         .region_labels("Channels and direct messages", "Thread")
-        .main_min_width(theme::MAIN_MIN_W)
+        // A list the rail selected (DMs, Activity, Later) is the sidebar: it gives up room to the
+        // message area last, so choosing it always shows it.
+        .main_min_width(if s.side_kind().is_some() {
+            theme::MAIN_MIN_W * 0.75
+        } else {
+            theme::MAIN_MIN_W
+        })
         .pane_motion(motion::Motion::pane())
         .reduced_motion(motion::Motion::reduced())
         .titlebar(false)

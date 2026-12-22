@@ -1,6 +1,6 @@
 //! Keyboard routing: the focused-message keys, the global keys and `on_key`.
 
-use super::{Pane, State, emoji_picker, pane_info, saving};
+use super::{Pane, State, emoji_picker, pane_info, saving, window};
 use rune::{Key, KeyEvent, Mods, Tx};
 use slack_core::{ActivityFilter, DetailsTab, RailKey, Settings, ViewKind};
 
@@ -176,10 +176,13 @@ pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         s.open_prefs();
     } else if ev.is_command('=') || ev.is_command('+') {
         s.change_settings(Settings::zoom_in);
+        window::sync_min_size(s, tx);
     } else if ev.is_command('-') {
         s.change_settings(Settings::zoom_out);
+        window::sync_min_size(s, tx);
     } else if ev.is_command('0') {
         s.change_settings(Settings::zoom_reset);
+        window::sync_min_size(s, tx);
     } else {
         return false;
     }

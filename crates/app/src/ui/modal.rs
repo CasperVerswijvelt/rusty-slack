@@ -8,7 +8,7 @@ use super::{
     switcher::{dialog_panel, dialog_scrim},
     theme::*,
 };
-use rune::{Color, El, TextStyle, Tx, col, row, spacer, text};
+use rune::{Color, El, ScrollSpec, TextStyle, Tx, col, row, spacer, text};
 
 /// Key of the Delete button: focused on open, so Enter confirms.
 pub(super) const DELETE_KEY: &str = "delete-confirm-delete";
@@ -287,6 +287,7 @@ pub(super) fn scrim(
         .pt(MODAL_TITLE_TOP)
         .pb(MODAL_FOOTER_PAD_Y)
         .gap(f.gap)
+        .scroll(ScrollSpec::default())
         .children(children);
     layer(&f.scrim_key, None, t, surface, close)
 }
@@ -309,8 +310,11 @@ pub(super) fn layer(
         .fill(t.scrim);
     let l = match top {
         // Top-anchored: the panel keeps the 8 px popover edge gap at the bottom.
-        Some(top) => l.items_center().pt(top).pb(8.0),
-        None => l.center(),
+        Some(top) => l.items_center().pt(top).pb(8.0).px(8.0),
+        None => l.center().px(8.0).py(8.0),
     };
+    // A window smaller than the surface shrinks it, 8 px inside the window all round; its own
+    // scroll areas or `scrim`'s scroll take the rest.
+    let surface = surface.max_w_full().max_h_full().min_w(0.0).min_h(0.0);
     dialog_scrim(l.child(dialog_panel(surface.modal(true, close))))
 }

@@ -11,9 +11,8 @@ pub const CHROME_RADIUS: f32 = 12.0;
 pub const CHROME_BORDER: f32 = 1.0;
 /// Frame left showing right of and below the card.
 pub const CHROME_FRAME: f32 = 4.0;
-/// Smallest window in points (width, height), measured: below it the channel header's tab
-/// strip (needs 728 plus the frame) or the rail (533 plus the frame) passes the card edge.
-pub const MIN_WINDOW: (f32, f32) = (732.0, 540.0);
+/// Smallest window in view points (`slack_core::min_window` scales it by the zoom).
+pub const MIN_WINDOW: (f32, f32) = slack_core::MIN_WINDOW;
 /// Icon buttons: padding between the glyph and the hover box edge.
 pub const ICON_BUTTON_PAD: f32 = 7.0;
 
