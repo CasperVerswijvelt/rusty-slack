@@ -4,6 +4,22 @@ Goal: close the gaps with official Slack that Casper meets every day: search bey
 
 Branch: `feat/daily-use`, cut from main at c84c443. Task branches merge into it. Contract: CLAUDE.md, Workflow contract (stage mvp, no PRs, land on main).
 
+## Progress
+
+- [x] 1 live shapes: on feat/daily-use. Files use `search.modules` (`module=files`, page based). People stay on `edge_users_search`, one page, because the tool hides the profile key names.
+- [ ] 3a mockup
+- [ ] 3b mockup
+- [ ] 5 stars and Later: built on `daily/t5`, in review
+- [ ] 6
+- [ ] 2a
+- [ ] 2b
+- [ ] 4 (waits for Casper on 3a)
+- [ ] 7 (waits for Casper on 3b)
+- [ ] 8 live sitting code: built on `daily/t8`, in review. Never built or installed.
+- [ ] 9
+
+Notes for a resuming agent: subagents only have git in their own worktree, so start each with `isolation: "worktree"` and have it cut its branch there. No pre-commit hook is installed in this checkout: run `scripts/gate fast` by hand before each commit, with `~/.cargo/bin` on PATH.
+
 ## Scope
 
 In: the tasks below, plus small fixes in the code they touch.
