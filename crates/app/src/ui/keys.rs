@@ -106,7 +106,7 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         } else {
             RailKey::Next
         };
-        return !s.modal_open() && s.rail_key(key);
+        return !s.modal_open() && s.rail_key(key, tx);
     }
     // Ctrl+1 is Home and Ctrl+0 opens More, not Cmd chords: they go before the Cmd early return.
     // Home changes something only while a view or a side list shows.
@@ -143,7 +143,7 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         _ => None,
     };
     if let Some(n) = number {
-        return !s.modal_open() && s.rail_key(RailKey::Number(n));
+        return !s.modal_open() && s.rail_key(RailKey::Number(n), tx);
     }
     if ev.is_command('f') && !m.shift {
         return s.focus_search(true, MenuOpen::Click, tx);

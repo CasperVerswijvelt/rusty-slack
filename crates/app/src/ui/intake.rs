@@ -25,7 +25,7 @@ impl State {
             self.form = None;
             self.creating = None;
             self.browser = None;
-            self.search_closed_by_view();
+            self.search_closed_by_sign_in();
         }
         if view.selected != self.view.selected {
             self.new_msg = None;

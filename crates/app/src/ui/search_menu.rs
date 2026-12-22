@@ -16,8 +16,7 @@ use super::{
 };
 use rune::{Color, El, Icon, Key, Span, TextStyle, Transition, Tx, col, el, icon, rich, row, text};
 use slack_core::{
-    Command, JumpItem, JumpKind, MenuAction, MenuItem, MenuLead, MenuModifier, MenuOpen, MenuRow,
-    SearchMenu,
+    Command, JumpItem, JumpKind, MenuAction, MenuItem, MenuLead, MenuModifier, MenuRow, SearchMenu,
 };
 use std::time::Duration;
 
@@ -149,12 +148,9 @@ impl State {
                     // Nothing else refocuses the open conversation.
                     self.close_menu(tx);
                 } else {
-                    self.search.live = false;
-                    self.search.field.focused = false;
-                    tx.blur();
-                    self.search.shown.clear();
+                    self.menu_closed();
                     self.search.field.clear();
-                    self.search.open = MenuOpen::Click;
+                    tx.blur();
                 }
                 self.command(Command::OpenChannel(id));
             }
@@ -276,33 +272,28 @@ pub(super) fn panel(s: &State, t: &Theme, window_w: f32, window_h: f32) -> Optio
 }
 
 fn field_row(s: &State, t: &Theme) -> El {
-    // Nothing to clear in an empty field: no button, rather than an invisible one.
-    // Kept in the layout so typing the first letter does not move the field; with nothing to
-    // clear it is invisible and has no action.
-    let empty = s.search.field.text.is_empty();
-    let action = (!empty).then_some(|s: &mut State| {
-        s.set_search_text(String::new());
-        s.search.field.focused = true;
-    });
-    let clear = clickable(
-        row()
-            .key("sm-clear")
-            .role("button")
-            .label("Clear")
-            .px(8.0)
-            .py(4.0)
-            .radius(TILE_RADIUS)
-            .child(
-                text("Clear")
-                    .font(TextStyle::new(FONT_MUTED, 400.0))
-                    .color(t.text_tertiary),
-            )
-            .opacity(if empty { 0.0 } else { 1.0 })
-            .opacity_motion(fade(Motion::SHORT)),
-        t.hover_pane,
-        action,
-    )
-    .focusable(false);
+    // Nothing to clear in an empty field: no button. A plain spacer of the button's size takes
+    // its place, so typing the first letter does not move the field.
+    let label = || {
+        row().px(8.0).py(4.0).radius(TILE_RADIUS).child(
+            text("Clear")
+                .font(TextStyle::new(FONT_MUTED, 400.0))
+                .color(t.text_tertiary),
+        )
+    };
+    let clear = if s.search.field.text.is_empty() {
+        label().role("presentation").opacity(0.0)
+    } else {
+        clickable(
+            label().key("sm-clear").role("button").label("Clear"),
+            t.hover_pane,
+            Some(|s: &mut State| {
+                s.set_search_text(String::new());
+                s.search.field.focused = true;
+            }),
+        )
+        .focusable(false)
+    };
     row()
         .w_full()
         .h(FIELD_H)

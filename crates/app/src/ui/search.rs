@@ -27,9 +27,9 @@ pub(super) struct SearchUi {
     pub(super) sel: Option<usize>,
     /// The pane whose composer last had the focus: it gets it back when the menu closes.
     pub(super) from: Pane,
-    /// The input holds the focus, so a focus loss ends the menu (a close that keeps the text,
-    /// a search run, clears this first).
-    pub(super) live: bool,
+    /// The menu's input is mounted and its menu not ended by us: a focus loss of the input
+    /// inside the window ends it. Set by the input mounting, whichever way the menu opened.
+    live: bool,
     /// The keys of the items the menu showed last, and whether the change to the ones it shows
     /// now keeps the items that stay in their order: only then do they glide.
     pub(super) shown: Vec<String>,
@@ -80,23 +80,55 @@ impl State {
         if !was_open {
             self.search.from = from;
         }
-        self.search.open = open;
         let text = if prefill {
             self.view.search_prefill()
         } else {
             String::new()
         };
+        self.menu_opened(open, text);
+        // The start selection may sit below the fold: in view as the panel opens, no glide.
+        self.menu_show_selected(tx);
+        // The start selection may sit below the fold: in view as the panel opens, no glide.
+        true
+    }
+
+    /// A menu starts: with `text` in the field, a new list for the panel, the focus on the input.
+    /// The other half is [`State::menu_closed`]; the menu is open exactly while the field has the
+    /// focus, so a click on the bar's input opens it too and needs no call here.
+    fn menu_opened(&mut self, open: MenuOpen, text: String) {
+        self.search.open = open;
         self.set_search_text(text);
         // A new menu: its first list comes in with the panel.
         self.search.shown.clear();
         self.raise_menu();
-        true
+    }
+
+    /// The menu is over, whichever way it was opened or closed: mode, selection and list go, and
+    /// so does the text it was editing. An open results page keeps its query in the bar: that
+    /// belongs to the page, not the menu. Returns whether a menu was open. The only place that
+    /// ends one; the callers add the focus (Rune's blur, the composer it came from).
+    pub(super) fn menu_closed(&mut self) -> bool {
+        let was_open = std::mem::take(&mut self.search.live) || self.search.field.focused;
+        self.search.field.focused = false;
+        self.search.sel = None;
+        self.search.shown.clear();
+        self.search.open = MenuOpen::Click;
+        if was_open {
+            match self.view.search.as_ref().map(|page| page.query.clone()) {
+                Some(query) => {
+                    let f = &mut self.search.field;
+                    f.text = query;
+                    f.set_caret(f.text.len());
+                }
+                None => self.search.field.clear(),
+            }
+        }
+        was_open
     }
 
     /// The field takes the focus, which opens the menu.
     fn raise_menu(&mut self) {
         self.search.field.focused = true;
-        self.search.live = true;
     }
 
     /// Replaces the field's text, the caret at its end, and opens the menu.
@@ -123,23 +155,17 @@ impl State {
         self.raise_menu();
     }
 
-    /// The menu is over, whichever way: the mode, selection and text go. One place, so no way
-    /// of closing leaves one of them behind.
-    pub(super) fn reset_search_menu(&mut self) {
-        self.search.live = false;
-        self.search.field.focused = false;
-        self.search.field.clear();
-        self.search.sel = None;
-        self.search.shown.clear();
-        self.search.open = MenuOpen::Click;
-    }
-
     /// Closes the menu (Esc, Cmd+K): the input gives up Rune's focus, and the composer it came
     /// from gets it back, the channel's when that pane is gone.
     pub(super) fn close_menu(&mut self, tx: &mut Tx) {
-        self.reset_search_menu();
+        self.menu_closed();
         self.search.closing = false;
         tx.blur();
+        self.restore_from_pane();
+    }
+
+    /// The composer the menu came from gets the focus back, the channel's when that pane is gone.
+    fn restore_from_pane(&mut self) {
         let from = std::mem::replace(&mut self.search.from, Pane::Channel);
         let pane = if pane_info(&self.view, from).is_some() {
             from
@@ -149,11 +175,12 @@ impl State {
         self.restore_focus(pane);
     }
 
-    /// The menu's input lost the focus. Any other way than a close that is ours (a click
-    /// elsewhere, another window) ends the menu.
-    fn field_focus_lost(&mut self) {
-        if self.search.live {
-            self.reset_search_menu();
+    /// The menu's input lost the focus inside the window (a click elsewhere, a shortcut that
+    /// moved it): the menu is over. A close of ours has ended it already, so it is a no-op then.
+    /// Not called when the window deactivates.
+    fn field_focus_changed(&mut self, focused: bool) {
+        if !focused && self.search.live {
+            self.menu_closed();
         }
     }
 
@@ -206,11 +233,26 @@ impl State {
         }
     }
 
-    /// A view opened: the field gives up its focus and text; core closes the results.
+    /// A view opened: the field gives up its focus and text; core closes the results. The input
+    /// of an open menu still holds Rune's focus: the next key or mount blurs it.
     pub(super) fn search_closed_by_view(&mut self) {
-        self.search.closing = self.search_menu_open();
-        self.reset_search_menu();
+        self.search.closing = self.search_ended();
+    }
+
+    /// The sign-in screen takes over: its input is gone with the panel, so nothing is left to
+    /// blur, and the composer the menu came from gets the focus for the way back.
+    pub(super) fn search_closed_by_sign_in(&mut self) {
+        if self.search_ended() {
+            self.restore_from_pane();
+        }
+    }
+
+    /// The menu and the results are over: no text stays, the paging starts again.
+    fn search_ended(&mut self) -> bool {
+        let was_open = self.menu_closed();
+        self.search.field.clear();
         self.search.paging.reset();
+        was_open
     }
 
     /// Esc with the results open and the field not focused closes them.
@@ -264,7 +306,8 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color, in_menu
         .no_focus_ring()
         .label("Search")
         .on_edit_opt(edit_access_opt(|s: &mut State| Some(&mut s.search.field)))
-        .on_mount(|s: &mut State, tx: &mut Tx| {
+        .on_mount(move |s: &mut State, tx: &mut Tx| {
+            s.search.live |= in_menu;
             if std::mem::take(&mut s.search.closing) {
                 s.search.field.focused = false;
                 tx.blur();
@@ -297,7 +340,9 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color, in_menu
     // Only the menu's input ends the menu when it loses the focus: the bar's input is replaced
     // by it as the menu opens, which reports a loss too.
     if in_menu {
-        input.on_focus_lost(|s: &mut State, _: &mut Tx| s.field_focus_lost())
+        input.on_focus_change(|s: &mut State, focused: bool, _: &mut Tx| {
+            s.field_focus_changed(focused);
+        })
     } else {
         input
     }

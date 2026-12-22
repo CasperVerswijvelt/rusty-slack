@@ -86,7 +86,7 @@ impl State {
         self.picker = None;
         self.msg_focus = None;
         // A search menu open under it has nothing to come back to.
-        self.reset_search_menu();
+        self.menu_closed();
         let thread_focused = pane_info(&self.view, Pane::Thread)
             .is_some_and(|p| self.composers.get(&p.id).is_some_and(|c| c.focused));
         for c in self.composers.values_mut() {

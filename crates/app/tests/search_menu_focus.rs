@@ -4,11 +4,13 @@
 
 mod support;
 use rune::{Env, Key, Mods, Runtime};
+use rusty_slack::ui::theme::MIN_WINDOW;
 use rusty_slack::ui::{self, State};
 use slack_core::{Command, Status, ViewKind};
 use std::sync::Arc;
 use support::{
-    count, demo_runtime_keys, focused_key, has_key, launch, press, settle, type_text, wait,
+    count, demo_runtime_keys, demo_state, focused_key, has_key, launch, press, settle, type_text,
+    wait,
 };
 
 const FRAME: f64 = 1.0 / 60.0;
@@ -348,4 +350,193 @@ fn a_scoped_search_leaves_the_full_query_for_the_next_click() {
     assert_eq!(rt.state.search_text(), full);
     press(&mut rt, Key::Enter, Mods::NONE);
     assert_eq!(searched(&rt, |q| q == full), 2);
+}
+
+fn opened(rt: &Runtime<State>) -> usize {
+    count(rt, |c| matches!(c, Command::OpenChannel(_)))
+}
+
+/// The results page for "launch", the bar showing it.
+fn results_page(rt: &mut Runtime<State>) {
+    rt.click("search-box");
+    rt.frame(FRAME);
+    type_text(rt, "launch");
+    press(rt, Key::Enter, Mods::NONE);
+    wait(rt, "results", |s| s.view_state().search.is_some());
+    settle(rt);
+    assert_eq!(rt.state.search_text(), "launch");
+}
+
+#[test]
+fn leaving_the_app_and_coming_back_keeps_the_menu() {
+    let mut rt = demo_runtime_keys();
+    cmd_k(&mut rt);
+    type_text(&mut rt, "engi");
+    rt.window_focus(false);
+    settle(&mut rt);
+    rt.window_focus(true);
+    settle(&mut rt);
+    assert!(has_key(&rt, "search-menu"));
+    assert_eq!(rt.state.search_text(), "engi");
+    // After Cmd+K, Enter still jumps.
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(opened(&rt), 1);
+    assert_eq!(searched(&rt, |_| true), 0);
+}
+
+#[test]
+fn a_menu_opened_by_a_click_is_reset_when_left() {
+    let mut rt = demo_runtime_keys();
+    rt.click("search-box");
+    rt.frame(FRAME);
+    type_text(&mut rt, "engi");
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Down, Mods::NONE);
+    rt.click("composer-input");
+    settle(&mut rt);
+    assert!(!has_key(&rt, "search-menu"));
+    assert_eq!(rt.state.search_text(), "");
+    rt.click("search-box");
+    rt.frame(FRAME);
+    type_text(&mut rt, "engi");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(opened(&rt), 0, "no stale selection jumps");
+    assert_eq!(searched(&rt, |q| q == "engi"), 1);
+    // Opened on the input itself, then left: the same.
+    let mut rt = demo_runtime_keys();
+    rt.click("search-field");
+    rt.frame(FRAME);
+    type_text(&mut rt, "engi");
+    rt.click("composer-input");
+    settle(&mut rt);
+    assert_eq!(rt.state.search_text(), "");
+}
+
+#[test]
+fn switching_workspace_closes_the_menu_and_leaves_it_closed() {
+    for key in ['a', 't'] {
+        let state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+        let mut rt = launch(state, true);
+        press(&mut rt, Key::Command('2'), Mods::CMD);
+        settle(&mut rt);
+        press(&mut rt, Key::Command(key), CMD_SHIFT);
+        wait(&mut rt, "the view", |s| s.view_state().view.is_some());
+        press(&mut rt, Key::Command('1'), Mods::CMD);
+        settle(&mut rt);
+        cmd_k(&mut rt);
+        type_text(&mut rt, "engi");
+        press(&mut rt, Key::Command('2'), Mods::CMD);
+        settle(&mut rt);
+        assert!(
+            !has_key(&rt, "search-menu"),
+            "{key}: no empty menu in workspace 2"
+        );
+        assert!(!rt.state.search_focused(), "{key}");
+        assert_ne!(focused_key(&rt).as_deref(), Some("search-field"), "{key}");
+    }
+}
+
+#[test]
+fn a_closed_menu_leaves_the_query_of_the_open_results() {
+    // Preferences over the results: Esc closes them, the bar still has the query.
+    let mut rt = demo_runtime_keys();
+    results_page(&mut rt);
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    settle(&mut rt);
+    esc(&mut rt);
+    assert_eq!(rt.state.search_text(), "launch");
+    // The menu over the results, typed in and closed.
+    cmd_k(&mut rt);
+    type_text(&mut rt, "engi");
+    esc(&mut rt);
+    assert_eq!(rt.state.search_text(), "launch");
+    // Another workspace and back.
+    let state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    let mut rt = launch(state, true);
+    results_page(&mut rt);
+    press(&mut rt, Key::Command('2'), Mods::CMD);
+    settle(&mut rt);
+    press(&mut rt, Key::Command('1'), Mods::CMD);
+    settle(&mut rt);
+    assert_eq!(rt.state.search_text(), "launch");
+}
+
+#[test]
+fn an_empty_field_has_no_clear_button() {
+    let mut rt = demo_runtime_keys();
+    cmd_k(&mut rt);
+    assert!(!has_key(&rt, "sm-clear"));
+    type_text(&mut rt, "e");
+    assert!(has_key(&rt, "sm-clear"));
+}
+
+#[test]
+fn a_session_that_expires_under_the_menu_and_recovers_gives_the_composer_the_focus() {
+    let mut rt = demo_runtime_keys();
+    cmd_k(&mut rt);
+    type_text(&mut rt, "engi");
+    let ready = Arc::new(rt.state.view_state().clone());
+    let mut out = rt.state.view_state().clone();
+    out.status = Status::SignedOut { by_user: false };
+    rt.state.publish_view(Arc::new(out));
+    rt.invalidate();
+    settle(&mut rt);
+    rt.state.publish_view(ready);
+    rt.invalidate();
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+}
+
+#[test]
+fn cmd_k_scrolls_a_start_selection_below_the_fold_into_view() {
+    let dir = std::env::temp_dir().join(format!("rs-menu-zoom-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut state = demo_state();
+    state.set_settings_dir(dir);
+    let mut rt = Runtime::new(state, ui::view, MIN_WINDOW, Env::new(true, 1.0));
+    rt.on_key = Some(ui::on_key);
+    rt.frame(0.0);
+    rt.frame(FRAME);
+    for (i, q) in [
+        "launch plan",
+        "from:@Greta deploy",
+        "in:#general release notes",
+    ]
+    .iter()
+    .enumerate()
+    {
+        press(&mut rt, Key::Command('g'), Mods::CMD);
+        type_text(&mut rt, q);
+        press(&mut rt, Key::Enter, Mods::NONE);
+        wait(&mut rt, "kept", |s| s.view_state().searches.len() > i);
+    }
+    esc(&mut rt);
+    for _ in 0..12 {
+        if rt.state.zoom_percent() >= 200 {
+            break;
+        }
+        press(&mut rt, Key::Command('='), Mods::CMD);
+    }
+    assert_eq!(rt.state.zoom_percent(), 200);
+    cmd_k(&mut rt);
+    for _ in 0..3 {
+        rt.frame(FRAME);
+    }
+    let rows = rt.elements();
+    let first = rows
+        .iter()
+        .find(|e| e.key.as_deref().is_some_and(|k| k.starts_with("sm-conv-")))
+        .expect("a conversation row")
+        .rect;
+    let view = rows
+        .iter()
+        .filter(|e| e.clips && e.scroll_axes[1] && !e.exiting && e.rect[3] > 1.0)
+        .filter(|e| first[0] >= e.rect[0] && first[0] <= e.rect[0] + e.rect[2])
+        .min_by(|a, b| a.rect[3].total_cmp(&b.rect[3]))
+        .expect("the list's viewport")
+        .rect;
+    assert!(
+        first[1] >= view[1] - 0.5 && first[1] + first[3] <= view[1] + view[3] + 0.5,
+        "row {first:?} in viewport {view:?}"
+    );
 }
