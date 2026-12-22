@@ -54,6 +54,10 @@ slack-auth = { path = "crates/auth" }
 # `scripts/run` builds the dev profile. Unoptimised Rune made scrolling run at about 30 fps
 # (view remounts and layout took 7 to 20 ms a frame), so dependencies are optimised even in dev.
 # Our own crates stay at opt-level 0 for debuggability and fast rebuilds.
+# Full debug info made each target folder 20 to 57 GB. Line tables keep file and line in backtraces.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.dev.package."*"]
 opt-level = 3
 
