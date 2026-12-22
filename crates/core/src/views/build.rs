@@ -55,6 +55,12 @@ impl Model {
     /// Records an open of `target`, beside the side list shown (D21). An open search page is
     /// itself the current entry, so Back from `target` returns to it.
     pub(crate) fn record(&mut self, target: crate::nav::NavTarget) {
+        // The open conversation again, as a side list already shows it: no step.
+        let open = self.views.shown.is_none()
+            && matches!(&target, crate::nav::NavTarget::Conversation(id) if self.selected.as_ref() == Some(id));
+        if open && self.history.shows(&target, self.views.side) {
+            return;
+        }
         self.history.push_in(target, self.views.side);
     }
 

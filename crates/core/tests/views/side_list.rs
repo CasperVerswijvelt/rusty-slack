@@ -102,3 +102,40 @@ async fn history_restores_side_list() {
     assert_eq!(v.selected.as_deref(), Some("C1"));
     assert!(v.view.is_none());
 }
+
+/// A search over a side list, closed by hand, leaves history at the place shown: no extra entry,
+/// so Back goes to the place before the list and Forward comes back to it.
+#[tokio::test(start_paused = true)]
+async fn closing_a_search_over_a_side_list_adds_no_entry() {
+    for kind in [
+        ViewKind::Dms,
+        ViewKind::Activity(ActivityFilter::All),
+        ViewKind::Later,
+    ] {
+        let r = start().await;
+        r.open("C2").await;
+        r.open("C1").await;
+        r.show_side(kind).await;
+        r.send(Command::Search {
+            query: "x".into(),
+            tab: SearchTab::Messages,
+            page: 1,
+        });
+        r.until(|v| v.search.is_some()).await;
+        r.send(Command::CloseSearch);
+        let v = r.until(|v| v.search.is_none()).await;
+        assert_eq!((side(&v), v.selected.as_deref()), (Some(kind), Some("C1")));
+        assert!(v.can_back && !v.can_forward, "{kind:?}");
+        r.send(Command::Back);
+        let v = r.until(|v| v.side.is_none()).await;
+        assert_eq!(v.selected.as_deref(), Some("C1"), "{kind:?}");
+        assert!(v.can_back && v.can_forward, "{kind:?}");
+        r.send(Command::Back);
+        let v = r.until(|v| v.selected.as_deref() == Some("C2")).await;
+        assert!(!v.can_back, "{kind:?}");
+        r.send(Command::Forward);
+        r.send(Command::Forward);
+        let v = r.until(|v| side(v) == Some(kind)).await;
+        assert!(!v.can_forward, "{kind:?}");
+    }
+}
