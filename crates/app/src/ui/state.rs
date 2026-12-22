@@ -92,6 +92,8 @@ pub struct WsUi {
     pub(super) search: search::SearchUi,
     /// The jump to a message: its flash and the newer page asked.
     pub(super) flash: jump::Flash,
+    /// The scroll after a day jump (the day chip's menu).
+    pub(super) day_jump: day_jump::DayJump,
     /// What the shown view (Unreads, Threads) keeps: focus, folds and paging.
     pub(super) view_ui: views::ViewUi,
     /// The same for the side list (DMs, Activity; D21).
@@ -177,6 +179,7 @@ impl WsUi {
             jump: None,
             search: search::SearchUi::new(),
             flash: jump::Flash::default(),
+            day_jump: day_jump::DayJump::default(),
             view_ui: views::ViewUi::default(),
             side_ui: views::ViewUi::default(),
             shown_more: HashSet::new(),
@@ -254,6 +257,8 @@ pub struct State {
     pub(super) notifier: Arc<dyn Notifier>,
     /// The time zone Remind me times are made in.
     pub(super) tz: chrono_tz::Tz,
+    /// Today in `tz`, as chips word their days: it moves at local midnight (`day_jump.rs`).
+    pub(super) today: chrono::NaiveDate,
     /// The daily release check: `None` in the demo, tests and with the check off.
     pub(super) updates: Option<UpdateChecker>,
     /// Demo only: draws as if Increase Contrast were on (snaps).
@@ -347,6 +352,7 @@ impl State {
             strip_hidden: false,
             notifier: Arc::new(NoopNotifier),
             tz,
+            today: slack_core::today_in(tz),
             updates: None,
             force_contrast: false,
         };

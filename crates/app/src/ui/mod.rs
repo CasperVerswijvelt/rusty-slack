@@ -13,6 +13,7 @@ mod chrome;
 mod clickable;
 mod composer;
 mod day_chip;
+mod day_jump;
 mod details;
 mod edit_flow;
 mod emoji_picker;
@@ -65,6 +66,7 @@ mod workspaces;
 
 use crate::notify::{NoopNotifier, Notifier};
 use crate::startup::RunMode;
+pub use day_jump::poll;
 pub use keys::on_key;
 use keys::{global_keys, hide_right_sidebar};
 use rune::{AppHandle, Cx, El, Image, ImageCache, KeyEvent, TextEdit, Tx, Waker, col, el, row};

@@ -144,3 +144,91 @@ fn older_history_above_moves_the_first_day_header_down() {
     same_day.extend(later.iter().cloned());
     assert_eq!(header_items(&items_of(&same_day)), [0]);
 }
+
+fn at(y: i32, m: u32, day: u32, h: u32) -> chrono::DateTime<Utc> {
+    Utc.with_ymd_and_hms(y, m, day, h, 0, 0).unwrap()
+}
+
+#[test]
+fn jump_targets_name_their_day() {
+    let today = d(2026, 12, 22);
+    assert_eq!(JumpTarget::Today.day(today), Some(today));
+    assert_eq!(JumpTarget::Yesterday.day(today), Some(d(2026, 12, 21)));
+    assert_eq!(JumpTarget::LastWeek.day(today), Some(d(2026, 12, 15)));
+    assert_eq!(JumpTarget::LastMonth.day(today), Some(d(2026, 11, 22)));
+    assert_eq!(
+        JumpTarget::Day(d(2025, 3, 4)).day(today),
+        Some(d(2025, 3, 4))
+    );
+    assert_eq!(JumpTarget::Beginning.day(today), None);
+}
+
+#[test]
+fn last_month_clamps_to_the_months_last_day() {
+    assert_eq!(
+        JumpTarget::LastMonth.day(d(2026, 3, 31)),
+        Some(d(2026, 2, 28))
+    );
+    assert_eq!(
+        JumpTarget::LastMonth.day(d(2028, 3, 30)),
+        Some(d(2028, 2, 29))
+    );
+    assert_eq!(
+        JumpTarget::LastMonth.day(d(2026, 1, 15)),
+        Some(d(2025, 12, 15))
+    );
+    assert_eq!(
+        JumpTarget::LastMonth.day(d(2026, 5, 31)),
+        Some(d(2026, 4, 30))
+    );
+}
+
+#[test]
+fn jump_point_is_the_start_of_the_local_day() {
+    // 23:30 UTC on the 21st is already the 22nd in Amsterdam (UTC+1): its midnight is 23:00 UTC.
+    let tz: chrono_tz::Tz = "Europe/Amsterdam".parse().unwrap();
+    let now = Utc.with_ymd_and_hms(2026, 12, 21, 23, 30, 0).unwrap();
+    let p = jump_point(JumpTarget::Today, now, tz);
+    assert_eq!(p.start, "1797894000.000000"); // 2026-12-21 23:00 UTC
+    assert_eq!(p.anchor, "1797893999.999999");
+    let y = jump_point(JumpTarget::Yesterday, now, tz);
+    assert_eq!(y.start, "1797807600.000000"); // 2026-12-20 23:00 UTC
+}
+
+#[test]
+fn jump_point_survives_a_midnight_that_does_not_exist() {
+    // Santiago skips 00:00 to 01:00 on 2026-09-06: the day starts at 01:00 local.
+    let tz: chrono_tz::Tz = "America/Santiago".parse().unwrap();
+    let p = jump_point(JumpTarget::Day(d(2026, 9, 6)), at(2026, 9, 10, 12), tz);
+    let secs: i64 = p.start.split('.').next().unwrap().parse().unwrap();
+    let first = Utc.timestamp_opt(secs, 0).unwrap();
+    assert_eq!(day_in(first, tz), d(2026, 9, 6));
+    assert_eq!(
+        day_in(first - chrono::Duration::seconds(1), tz),
+        d(2026, 9, 5)
+    );
+}
+
+#[test]
+fn the_beginning_asks_after_a_nonzero_ts() {
+    // Slack reads `oldest=0` as no bound, so the newest page would come back.
+    let p = jump_point(
+        JumpTarget::Beginning,
+        at(2026, 12, 22, 9),
+        chrono_tz::Tz::UTC,
+    );
+    assert_eq!(p.anchor, "0.000001");
+    assert_eq!(p.start, "0.000001");
+}
+
+#[test]
+fn the_next_midnight_is_local() {
+    let tz: chrono_tz::Tz = "Europe/Amsterdam".parse().unwrap();
+    // 23:00 local on the 21st: midnight is an hour on.
+    assert_eq!(
+        next_midnight(at(2026, 12, 21, 22), tz),
+        at(2026, 12, 21, 23)
+    );
+    // Just after midnight the next one is a day on, across the clock change of 29 March.
+    assert_eq!(next_midnight(at(2026, 3, 28, 23), tz), at(2026, 3, 29, 22));
+}

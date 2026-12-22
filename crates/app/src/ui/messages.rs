@@ -260,7 +260,10 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
         .scroll(ScrollSpec {
             stick_bottom: !v.has_newer,
         })
-        .on_mount(|s: &mut State, tx: &mut Tx| s.flash_list_mounted(Pane::Channel, tx))
+        .on_mount(|s: &mut State, tx: &mut Tx| {
+            s.flash_list_mounted(Pane::Channel, tx);
+            s.arm_midnight(tx);
+        })
         // Reports on a change only, and never rebuilds the view.
         .on_at_bottom_if(|s: &mut State, at| {
             s.list_at_bottom(at);
@@ -302,9 +305,9 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
                             ListItem::Message(r) => {
                                 message(s, &s.view_state().messages[r], &t, Pane::Channel)
                             }
-                            ListItem::Day { row, .. } => day_chip::sticky_row(
+                            ListItem::Day { row, .. } => day_chip::jump_row(
                                 day_chip::key(Pane::Channel, &s.view_state().messages[row].ts),
-                                &items[i].chip_label(s.tz).unwrap_or_default(),
+                                &items[i].chip_label(s.today).unwrap_or_default(),
                                 &t,
                             ),
                         }
@@ -365,7 +368,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // The view row's pane only scopes keys it never uses.
     let pane = list.unwrap_or(Pane::Channel);
     let mut c = col().w_full();
-    if let (Some(label), Some(_)) = (m.day_label(s.tz), list) {
+    if let (Some(label), Some(_)) = (m.day_label(s.today), list) {
         c = c.child(day_chip::line(&label, t).key("day-line"));
     }
     if m.new_divider && list.is_some() {

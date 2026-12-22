@@ -1,0 +1,285 @@
+//! The day chip's "Jump to" menu: it opens from the chip (inline or stuck), its entries send
+//! `JumpToDate`, the jump lands the day's chip at the top of the list, the chip in the thread
+//! pane stays a label, and an app left open overnight turns "Today" into "Yesterday".
+//! Headless, on demo data.
+
+mod support;
+use chrono::DateTime;
+use rune::{Key, Mods, Runtime};
+use rusty_slack::ui::{self, State};
+use slack_core::{Command, JumpTarget};
+use std::time::Duration;
+use support::{demo_runtime_keys, has_key, has_text, info, press, settle, step, wait};
+
+const LIST: &str = "message-list";
+
+fn opened() -> Runtime<State> {
+    let mut rt = demo_runtime_keys();
+    rt.poll = Some(ui::poll);
+    rt.state.open_channel("CDEMOFIRE");
+    wait(&mut rt, "messages", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOFIRE")
+            && s.view_state().messages.len() > 20
+    });
+    settle(&mut rt);
+    rt
+}
+
+fn rect(rt: &Runtime<State>, key: &str) -> Option<[f32; 4]> {
+    info(rt, key).map(|e| e.rect)
+}
+
+/// The jump buttons of the chips in the list's view, top first.
+fn chips(rt: &Runtime<State>) -> Vec<(String, [f32; 4])> {
+    let list = rect(rt, LIST).unwrap();
+    let mut v: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| Some((e.key.clone()?, e.rect)))
+        .filter(|(k, r)| {
+            k.starts_with("jump-day-") && r[1] >= list[1] && r[1] + r[3] <= list[1] + list[3]
+        })
+        .collect();
+    v.sort_by(|a, b| a.1[1].total_cmp(&b.1[1]));
+    v
+}
+
+fn jumps(rt: &Runtime<State>) -> Vec<JumpTarget> {
+    rt.state
+        .sent_commands()
+        .iter()
+        .filter_map(|c| match c {
+            Command::JumpToDate { target, .. } => Some(*target),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A press and release at the middle of `r`, as a pointer does (a chip stuck under the header
+/// is found by where it is drawn).
+fn click_in(rt: &mut Runtime<State>, r: [f32; 4]) {
+    let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_down(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+}
+
+fn scroll_to(rt: &mut Runtime<State>, y: f32) {
+    rt.update(|_, tx| tx.scroll_to_y(LIST, y));
+    step(rt, 1.0 / 60.0);
+    step(rt, 1.0 / 60.0);
+}
+
+#[test]
+fn the_chip_opens_the_jump_menu_and_each_entry_sends_its_target() {
+    let entries = [
+        ("day-jump-today", JumpTarget::Today),
+        ("day-jump-yesterday", JumpTarget::Yesterday),
+        ("day-jump-last-week", JumpTarget::LastWeek),
+        ("day-jump-last-month", JumpTarget::LastMonth),
+        ("day-jump-beginning", JumpTarget::Beginning),
+    ];
+    for (key, target) in entries {
+        let mut rt = opened();
+        let (chip, _) = chips(&rt).remove(0);
+        rt.click(&chip);
+        settle(&mut rt);
+        assert!(has_key(&rt, "day-menu"), "the menu opens");
+        assert!(has_text(&rt, "Jump to..."));
+        for (k, _) in entries {
+            assert!(has_key(&rt, k), "{k}");
+        }
+        rt.click(key);
+        assert_eq!(jumps(&rt), [target], "{key}");
+        assert!(!rt.state.menu_open());
+    }
+}
+
+#[test]
+fn the_menu_sits_left_aligned_under_its_chip() {
+    let mut rt = opened();
+    scroll_to(&mut rt, 1500.0);
+    let (_, chip_rect) = chips(&rt).remove(0);
+    click_in(&mut rt, chip_rect);
+    settle(&mut rt);
+    let menu = rect(&rt, "day-menu").expect("the menu");
+    assert!(
+        (menu[0] - chip_rect[0]).abs() < 1.0,
+        "{menu:?} {chip_rect:?}"
+    );
+    assert!(
+        menu[1] >= chip_rect[1] + chip_rect[3],
+        "{menu:?} {chip_rect:?}"
+    );
+}
+
+#[test]
+fn keys_move_through_the_menu_and_escape_closes_it() {
+    let mut rt = opened();
+    let (chip, _) = chips(&rt).remove(0);
+    rt.click(&chip);
+    settle(&mut rt);
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(jumps(&rt), [JumpTarget::Yesterday]);
+
+    let mut rt = opened();
+    let (chip, _) = chips(&rt).remove(0);
+    rt.click(&chip);
+    settle(&mut rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "day-menu"));
+    assert!(jumps(&rt).is_empty());
+}
+
+#[test]
+fn the_chip_is_a_button_with_a_name_and_a_stuck_chip_works_too() {
+    let mut rt = opened();
+    scroll_to(&mut rt, 2000.0);
+    let list = rect(&rt, LIST).unwrap();
+    // The chip stuck under the header.
+    let (chip, r) = chips(&rt)
+        .into_iter()
+        .find(|(_, r)| r[1] <= list[1] + 8.0 && r[1] + r[3] > list[1])
+        .expect("a stuck chip");
+    let e = info(&rt, &chip).unwrap();
+    assert_eq!(e.role, "button");
+    assert!(
+        e.label.as_deref().is_some_and(|l| l.contains("jump")),
+        "{:?}",
+        e.label
+    );
+    click_in(&mut rt, r);
+    settle(&mut rt);
+    assert!(has_key(&rt, "day-menu"), "{r:?}");
+}
+
+#[test]
+fn the_room_beside_a_stuck_chip_still_reaches_the_messages() {
+    let mut rt = opened();
+    scroll_to(&mut rt, 2000.0);
+    let list = rect(&rt, LIST).unwrap();
+    let (_, r) = chips(&rt)
+        .into_iter()
+        .find(|(_, r)| r[1] <= list[1] + 8.0 && r[1] + r[3] > list[1])
+        .expect("a stuck chip");
+    let before = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("actions-")))
+        .count();
+    // Left of the chip, on the message under the row.
+    rt.pointer_move(list[0] + 60.0, r[1] + r[3] / 2.0);
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+    let after = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("actions-")))
+        .count();
+    assert!(after > before, "the message under the row takes the hover");
+}
+
+#[test]
+fn midnight_turns_today_into_yesterday_without_input() {
+    let mut rt = opened();
+    // The demo's newest message is in the past: make its day today on the wall clock.
+    let last: i64 = rt
+        .state
+        .view_state()
+        .messages
+        .last()
+        .and_then(|m| m.ts.split('.').next()?.parse().ok())
+        .unwrap();
+    let day = slack_core::day_in(
+        DateTime::from_timestamp(last, 0).unwrap(),
+        chrono_tz::Tz::UTC,
+    );
+    let noon = day.and_hms_opt(12, 0, 0).unwrap().and_utc();
+    rt.set_wall_time(noon.into());
+    rt.update(|s, tx| {
+        ui::poll(s, 0.0, tx);
+    });
+    settle(&mut rt);
+    assert!(has_text(&rt, "Today"), "the newest day is today");
+    assert!(!has_text(&rt, "Yesterday"));
+    // The clock runs on past midnight; nothing else happens, no input and no polling.
+    rt.advance_wall_time(Duration::from_secs(13 * 3600));
+    step(&mut rt, 1.0 / 60.0);
+    step(&mut rt, 1.0 / 60.0);
+    assert!(!has_text(&rt, "Today"), "Today stays after the day changed");
+    assert!(has_text(&rt, "Yesterday"));
+}
+
+/// Jumps from the first visible chip with menu entry `entry`; returns the row core scrolled to.
+fn jump_with(rt: &mut Runtime<State>, entry: &str) -> Option<String> {
+    // The last chip is an inline one, never the stuck row.
+    let (_, r) = chips(rt).pop().unwrap();
+    click_in(rt, r);
+    settle(rt);
+    let item = rect(rt, entry).unwrap_or_else(|| panic!("{entry} not drawn"));
+    click_in(rt, item);
+    // As the host does when core publishes: the wake-up takes the view and does its scroll.
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while rt.state.view_state().day_scroll.is_none() {
+        assert!(std::time::Instant::now() < deadline, "no day scroll");
+        std::thread::sleep(Duration::from_millis(10));
+        rt.update(|s, tx| s.wake_refresh(tx, false));
+    }
+    rt.invalidate();
+    settle(rt);
+    rt.state
+        .view_state()
+        .day_scroll
+        .as_ref()
+        .unwrap()
+        .to
+        .clone()
+}
+
+#[test]
+fn a_jump_puts_the_chip_at_the_top_with_its_first_message_under_it() {
+    for entry in ["day-jump-beginning", "day-jump-last-month"] {
+        let mut rt = opened();
+        // The demo's newest message is in the past: let its day be today.
+        let last: i64 = rt
+            .state
+            .view_state()
+            .messages
+            .last()
+            .and_then(|m| m.ts.split('.').next()?.parse().ok())
+            .unwrap();
+        rt.set_wall_time(DateTime::from_timestamp(last, 0).unwrap().into());
+        let to = jump_with(&mut rt, entry).expect("a message");
+        let list = rect(&rt, LIST).unwrap();
+        let chip = rect(&rt, &format!("jump-day-{to}")).expect("the day's chip");
+        let message = rect(&rt, &to).expect("its first message");
+        assert!(
+            chip[1] - list[1] < 10.0 && chip[1] >= list[1],
+            "{entry}: chip at the top: {chip:?} in {list:?}"
+        );
+        assert!(
+            message[1] >= chip[1] + chip[3] - 1.0 && message[1] < chip[1] + chip[3] + 8.0,
+            "{entry}: message right under: {message:?} {chip:?}"
+        );
+    }
+}
+
+#[test]
+fn a_jump_to_the_bottom_ends_at_the_latest_message() {
+    let mut rt = opened();
+    scroll_to(&mut rt, 1500.0);
+    // Today (the wall clock) is long after the demo's newest message: nothing on or after it.
+    let to = jump_with(&mut rt, "day-jump-today");
+    assert_eq!(to, None);
+    let last = rt.state.view_state().messages.last().unwrap().ts.clone();
+    let list = rect(&rt, LIST).unwrap();
+    let r = rect(&rt, &last).expect("the newest message is drawn");
+    assert!(r[1] + r[3] <= list[1] + list[3] + 1.0, "{r:?} {list:?}");
+}

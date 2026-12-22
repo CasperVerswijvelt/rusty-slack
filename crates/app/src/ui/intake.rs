@@ -70,6 +70,7 @@ impl State {
         self.track_thread(&view);
         self.drop_stale(&view);
         self.flash_view_taken(&view);
+        self.day_scroll_taken(&view);
         self.keywords_view_taken(&view);
         self.view = view;
         self.track_browser();
@@ -338,6 +339,7 @@ impl State {
         let before = std::mem::discriminant(&self.view.status);
         let modals = self.modal_kinds();
         self.refresh();
+        self.apply_day_scroll(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
         if ((always_swap || swapped) && status_fades(tx)) || self.modal_kinds() != modals {
             tx.animated();

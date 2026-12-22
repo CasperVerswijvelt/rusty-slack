@@ -81,7 +81,7 @@ fn body(s: &State, thread: &ThreadView, t: &Theme) -> El {
         let rows = col().w_full().children(root.into_iter().flat_map(|m| {
             // Nothing scrolls yet, so the day's chip is no sticky row but its line is drawn.
             let chip = m
-                .day_label(s.tz)
+                .day_label(s.today)
                 .map(|label| day_chip::sticky_row(day_chip::key(Pane::Thread, &m.ts), &label, t));
             chip.into_iter()
                 .chain([messages::message(s, m, t, Pane::Thread).key(row_key(&m.ts))])
@@ -155,7 +155,7 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
                             match items[i] {
                                 ListItem::Day { row, .. } => day_chip::sticky_row(
                                     day_chip::key(Pane::Thread, &th.rows[row].ts),
-                                    &items[i].chip_label(s.tz).unwrap_or_default(),
+                                    &items[i].chip_label(s.today).unwrap_or_default(),
                                     &t,
                                 ),
                                 ListItem::Message(r) => {

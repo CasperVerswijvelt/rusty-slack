@@ -21,6 +21,7 @@ fn main() {
     let live = std::env::var_os("RUSTY_SLACK_DEMO_LIVE").is_none_or(|v| v != "0");
     let app = App::new(AppSpec {
         on_key: Some(ui::on_key),
+        poll: Some(ui::poll),
         // Lato (OFL, `assets/fonts/OFL.txt`) is the UI font; glyphs it lacks (emoji, CJK) fall
         // back to Rune's bundled Inter and the system fonts.
         fonts: &[
