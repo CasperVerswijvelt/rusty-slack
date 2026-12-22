@@ -22,7 +22,8 @@ trap 'rm -f "$tmp"' EXIT
 cp "$built" "$tmp"
 chmod 755 "$tmp"
 # Signed and checked before the installed binary is touched.
-if [ "$(uname -s)" = Darwin ] && ! scripts/sign-live-tool "$tmp"; then
+signed=""
+if [ "$(uname -s)" = Darwin ] && ! signed="$(scripts/sign-live-tool "$tmp")"; then
   echo "not installed: signing failed, $dest is as it was" >&2
   exit 1
 fi
@@ -31,9 +32,11 @@ if ! "$tmp" help > /dev/null; then
   exit 1
 fi
 if [ -f "$dest" ] && cmp -s "$tmp" "$dest"; then
-  echo "unchanged: $dest (no new Keychain prompt)"
+  echo "unchanged: $dest (no new Keychain prompt while its approval stands)"
+  [ -z "$signed" ] || echo "$signed"
   exit 0
 fi
 mv -f "$tmp" "$dest"
 echo "installed: $dest ($(wc -c < "$dest" | tr -d ' ') bytes)"
+[ -z "$signed" ] || echo "$signed"
 echo "the next run that reads the session shows one Keychain prompt: choose Always Allow"

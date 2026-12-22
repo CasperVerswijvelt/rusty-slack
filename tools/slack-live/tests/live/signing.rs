@@ -39,7 +39,13 @@ fn only_a_hardened_binary_without_entitlements_passes() {
 
     let out = sign_tool(&[], &tool);
     assert!(out.status.success(), "{out:?}");
-    assert!(sign_tool(&["--check"], &tool).status.success());
+    let checked = sign_tool(&["--check"], &tool);
+    assert!(checked.status.success(), "{checked:?}");
+    // The sitting compares this line between the install and a later check.
+    let cdhash = detail(&tool, "CDHash=").replace("CDHash=", "cdhash: ");
+    for out in [&out, &checked] {
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim_end(), cdhash);
+    }
     assert!(detail(&tool, "flags=").contains("runtime"));
     // Not the temp file's name: that would make every install a changed binary.
     assert_eq!(detail(&tool, "Identifier="), detail(built, "Identifier="));
@@ -67,6 +73,35 @@ fn only_a_hardened_binary_without_entitlements_passes() {
         .unwrap();
     assert!(weak.success());
     refused("entitlements");
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_unsigned_binary_is_refused_with_a_message() {
+    let dir = pace_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    let tool = dir.join("slack-live.new.1");
+    std::fs::copy(env!("CARGO_BIN_EXE_slack-live"), &tool).unwrap();
+    let stripped = Command::new("/usr/bin/codesign")
+        .arg("--remove-signature")
+        .arg(&tool)
+        .status()
+        .unwrap();
+    assert!(stripped.success());
+
+    for (args, why) in [
+        (&[][..], "no signing identifier"),
+        (&["--check"][..], "the signature is not valid"),
+    ] {
+        let out = sign_tool(args, &tool);
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(!out.status.success(), "{args:?}");
+        assert!(
+            err.contains(&format!("sign-live-tool: {why}")),
+            "{args:?}: {err}"
+        );
+    }
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
