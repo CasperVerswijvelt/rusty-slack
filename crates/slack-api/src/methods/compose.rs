@@ -165,7 +165,7 @@ impl Client {
             "is_ephemeral": true,
         })
         .to_string();
-        let actions = format!("[{}]", p.action);
+        let actions = format!("[{}]", p.action.0);
         let mut params = vec![
             ("service_id", p.bot_id.as_str()),
             ("service_team_id", p.team_id.as_str()),

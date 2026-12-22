@@ -184,6 +184,8 @@ pub struct EphemeralRow {
     pub thread: Option<String>,
     /// Drawn as any message.
     pub message: crate::MessageRow,
+    /// Changes with each edit of the message: a press names the one it saw.
+    pub rev: u64,
     /// The app's buttons, in order; [`crate::Command::PressEphemeral`] presses one.
     pub buttons: Vec<EphemeralButton>,
     /// A press is on its way: the buttons wait.
@@ -195,6 +197,9 @@ pub struct EphemeralButton {
     pub label: String,
     pub primary: bool,
     pub danger: bool,
+    /// False for a control we cannot press (a menu, a link, one that asks first): drawn
+    /// disabled, so a choice is never shown in part.
+    pub enabled: bool,
 }
 
 /// An ephemeral message as held; the view makes its [`EphemeralRow`].
@@ -203,9 +208,14 @@ pub(crate) struct Ephemeral {
     pub rec: MessageRecord,
     pub bot_id: Option<String>,
     /// Each button with the id of its attachment. Buttons in the message's own blocks are left
-    /// out: what a press of those sends is not known.
+    /// out: what a press of those sends is not known. None without a bot to press through.
     pub buttons: Vec<(i64, Button)>,
+    /// Bumped by each edit of the message.
+    pub rev: u64,
+    /// The buttons wait: a press is on its way, or Slack took it and the app has not answered.
     pub busy: bool,
+    /// A press call is still out; an edit does not free the buttons then.
+    pub sending: bool,
     /// A command's own reply or error: the next command in the conversation removes it. An
     /// app's ephemeral stays until dismissed.
     feedback: bool,
@@ -229,6 +239,7 @@ impl Ephemeral {
                 _ => None,
             })
             .flatten()
+            .filter(|_| bot_id.is_some())
             .collect();
         let mut rec = crate::sync::records(conversation, vec![m]).pop()?;
         // `records` names a nameless bot by its id; the view asks `bots` instead.
@@ -240,7 +251,9 @@ impl Ephemeral {
             rec,
             bot_id,
             buttons,
+            rev: 0,
             busy: false,
+            sending: false,
             feedback,
         })
     }
@@ -273,6 +286,7 @@ impl Ephemeral {
             conversation: rec.channel,
             thread: rec.thread_ts.filter(|t| *t != rec.ts),
             message,
+            rev: self.rev,
             buttons: self
                 .buttons
                 .iter()
@@ -280,6 +294,7 @@ impl Ephemeral {
                     label: b.label.clone(),
                     primary: b.style.as_deref() == Some("primary"),
                     danger: b.style.as_deref() == Some("danger"),
+                    enabled: b.action.is_some(),
                 })
                 .collect(),
             busy: self.busy,
@@ -331,10 +346,17 @@ impl State {
             return false;
         };
         let old = &self.rows[at];
-        // A press stays on its way: only its answer ends it.
-        let (id, busy) = (old.id, old.busy);
+        // A press call stays on its way: only its answer ends it. An edit ends the wait after
+        // it, and a press of the old picture no longer fits.
+        let (id, sending, rev) = (old.id, old.sending, old.rev + 1);
         if let Some(row) = Ephemeral::new(conversation, m, old.feedback) {
-            self.rows[at] = Ephemeral { id, busy, ..row };
+            self.rows[at] = Ephemeral {
+                id,
+                rev,
+                busy: sending,
+                sending,
+                ..row
+            };
         }
         true
     }
