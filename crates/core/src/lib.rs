@@ -3,6 +3,7 @@
 mod a11y;
 mod activity;
 pub mod autocomplete;
+mod background;
 mod bookmarks;
 mod channels;
 mod compose;
@@ -58,6 +59,7 @@ mod workspaces;
 
 pub use a11y::rail_tile_label;
 pub use activity::{ActivityItem, ActivityKind, ActivityList, Headline};
+pub use background::{CloseAction, DockBadge, close_action, dock_badge};
 pub use bookmarks::{BookmarkAdd, BookmarkIcon, BookmarkRow, split_visible};
 pub use channels::{
     ADD_PEOPLE_LIMIT, AddPersonRow, Browser, BrowserRow, CHANNEL_NAME_MAX, CreateChannelState,

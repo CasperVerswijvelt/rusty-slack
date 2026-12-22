@@ -61,8 +61,10 @@ impl RealNotifier {
             };
             let thread = click.get("thread_ts").map(str::to_string);
             let team = click.get("team_id").map(str::to_string);
+            // Brings the window back when it is closed (the app keeps running), or forward.
+            app.open();
             app.update(move |s, _| {
-                rune_notify::bring_to_front();
+                s.window_reopened();
                 match team {
                     Some(team) => s.notification_clicked_in(&team, &channel, thread.as_deref()),
                     None => s.notification_clicked(&channel, thread.as_deref()),

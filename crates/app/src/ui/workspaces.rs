@@ -57,6 +57,7 @@ impl State {
             }
         };
         self.take_view_at(i, view);
+        self.update_badge();
         i
     }
 
@@ -124,6 +125,7 @@ impl State {
             self.report_read();
         }
         self.save_active_team();
+        self.update_badge();
     }
 
     /// Takes the workspaces off the rail that the policy drops (no saved session while another

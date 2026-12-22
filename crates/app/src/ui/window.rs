@@ -9,8 +9,11 @@ pub(super) fn status_fades(tx: &Tx) -> bool {
 }
 
 /// A hidden or covered window holds animated emoji and images on their frame; shown, they play.
-pub fn on_visibility(_: &mut State, visible: bool, tx: &mut Tx) {
+pub fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
     tx.set_animated_images_paused(!visible);
+    if visible {
+        s.window_reopened();
+    }
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {

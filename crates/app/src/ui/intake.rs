@@ -169,6 +169,9 @@ impl State {
 
     pub(super) fn window_focus(&mut self, focused: bool) {
         self.window_focused = focused;
+        if focused {
+            self.closed = false;
+        }
         self.sync_focus();
         self.report_read();
     }
@@ -354,6 +357,7 @@ impl State {
         }
         self.apply_rail_policy();
         self.post_notifications();
+        self.update_badge();
     }
 
     /// `AppSpec.setup`: a finished decode wakes the app and rebuilds the view, which then draws

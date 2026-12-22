@@ -238,6 +238,15 @@ pub struct State {
     pub(super) focus_sent: RefCell<Option<Vec<(String, bool)>>>,
     /// The window is the active one. Rune reports changes; until it does, it counts as focused.
     pub(super) window_focused: bool,
+    /// The window is closed and the app runs on (see `background`).
+    pub(super) closed: bool,
+    /// Where the app icon badge goes: a no-op until the app installs the real one.
+    pub(super) badge_sink: Arc<dyn crate::badge::BadgeSink>,
+    /// The badge last sent to the sink.
+    pub(super) badge_shown: Option<slack_core::DockBadge>,
+    /// Draft flushes, for tests.
+    #[cfg(feature = "test-support")]
+    pub(super) flushes: std::cell::Cell<u32>,
     /// A hidden workspace is taking a view: it reports no read position.
     pub(super) taking_hidden: bool,
     /// The Cmd+, Preferences, while open.
@@ -339,6 +348,11 @@ impl State {
             sent_typing: Vec::new(),
             focus_sent: RefCell::new(None),
             window_focused: true,
+            closed: false,
+            badge_sink: Arc::new(crate::badge::NoopBadge),
+            badge_shown: None,
+            #[cfg(feature = "test-support")]
+            flushes: std::cell::Cell::new(0),
             taking_hidden: false,
             prefs: None,
             settings: Settings::default(),

@@ -82,11 +82,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use theme::{TITLE_BAR_H, Theme};
 
+mod background;
 mod commands;
 mod inline;
 mod intake;
 mod state;
 mod window;
+pub use background::{on_close, on_close_request, on_quit, on_reopen};
 use state::{Editing, Workspace, downloads_dir};
 pub use state::{State, WsUi, demo_downloads};
 pub use window::{on_visibility, view};

@@ -1,7 +1,7 @@
 //! Rune UI only: draws `slack-core` view data and sends commands.
 
 use rune::{App, AppSpec};
-use rusty_slack::{notify, startup, system_tz, ui};
+use rusty_slack::{badge, notify, startup, system_tz, ui};
 use slack_auth::KeychainStore;
 use slack_core::UpdateChecker;
 
@@ -19,6 +19,8 @@ fn main() {
     let demo = mode.demo;
     // Simulated demo events: on unless "0".
     let live = std::env::var_os("RUSTY_SLACK_DEMO_LIVE").is_none_or(|v| v != "0");
+    // Closing the window keeps the app running (`ui::on_close_request` quits when it must) and
+    // frees the graphics memory until it is brought back.
     let app = App::new(AppSpec {
         on_key: Some(ui::on_key),
         // Lato (OFL, `assets/fonts/OFL.txt`) is the UI font; glyphs it lacks (emoji, CJK) fall
@@ -33,7 +35,14 @@ fn main() {
         setup: Some(|s: &mut ui::State, waker| s.setup(waker)),
         min_size: Some(ui::theme::MIN_WINDOW),
         ..AppSpec::without_init("Rusty Slack", (1200.0, 800.0), ui::view)
-    });
+    })
+    .keep_running()
+    .release_gpu_when_closed()
+    .on_close_request(ui::on_close_request)
+    .on_close(ui::on_close)
+    .on_reopen(ui::on_reopen)
+    .on_window(badge::window_created)
+    .on_window_released(badge::window_released);
     let handle = Some(app.handle());
     // `init` waits on no Keychain or cache: those run on Core's thread. It reads only the small
     // settings file.
@@ -66,6 +75,8 @@ fn main() {
             }));
         }
         state.set_notifier(notifier);
+        // The real badge only in a run a person started (never the demo, a snap or a test).
+        state.set_badge_sink(badge::badge_for(|k| std::env::var_os(k), mode));
         // Only with an account: never on the sign-in screen, in the demo or when turned off.
         if !demo
             && state.has_workspace()
@@ -78,7 +89,7 @@ fn main() {
     .on_visibility(ui::on_visibility)
     // Drafts still waiting out their delay are written before the app exits. Rune skips the
     // cleanup hook on a session end, so `on_quit` flushes too (each wait is bounded by core).
-    .on_quit(|s: &mut ui::State, _| s.flush_drafts())
+    .on_quit(ui::on_quit)
     .on_quit_cleanup(
         ui::motion::Motion::QUIT_CLEANUP,
         |s: &mut ui::State, cleanup, _| {

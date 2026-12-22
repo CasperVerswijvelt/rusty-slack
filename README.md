@@ -40,6 +40,7 @@ Demo data, no real account.
 - **Conversation details:** About, Members, Integrations and Settings tabs, with edits for name, topic, description and members
 - **Notifications:** global and per-channel levels from a bell in the channel header, keywords highlighted, Pause notifications, a notification schedule, all synced with Slack's other clients
 - **Accessibility:** VoiceOver labels and roles, F6 and Shift+F6 between sections, visible focus rings, Increase Contrast
+- **In the background:** closing the window keeps the app running, with notifications and an unread count on the Dock icon; the Dock icon or a notification brings the window back, Cmd+Q quits
 - **Updates:** a notice when a newer release is published (install is manual)
 - **Speed:** a local cache for an instant start
 - **Platforms:** macOS. Windows and Linux builds exist but are only built in CI, not yet run by hand.
