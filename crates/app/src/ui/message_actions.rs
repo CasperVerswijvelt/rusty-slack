@@ -16,7 +16,7 @@ use super::{
     saving::{remind_items, save_item},
     theme::*,
 };
-use rune::{Color, El, Icon, Tx, icon, row};
+use rune::{Color, El, Icon, Transition, Tx, icon, row};
 use rune_kit::Placement;
 use slack_core::{Command, MessageRow};
 use std::time::Duration;
@@ -153,7 +153,15 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
         ("Save for later", &icons::BOOKMARK)
     };
     let ink = if saved { t.danger } else { t.toolbar_glyph };
-    let save = button(format!("{pre}save-{ts}"), label, glyph, ink);
+    // The outline and the filled bookmark fade through each other over SHORT.
+    let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
+    let save = base(format!("{pre}save-{ts}"), label.to_string()).child(
+        icon(glyph, TOOLBAR_GLYPH)
+            .color(ink)
+            .key(if saved { "saved" } else { "unsaved" })
+            .transition(Transition::opacity())
+            .transition_opacity_motion(fade, fade),
+    );
     group = group.child(clickable(
         save,
         t.hover_pane,

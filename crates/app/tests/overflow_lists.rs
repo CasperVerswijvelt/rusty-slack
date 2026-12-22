@@ -201,15 +201,14 @@ fn search_results_keep_their_names_in_the_row() {
     type_text(&mut rt, "the");
     press(&mut rt, Key::Enter, Mods::NONE);
     wait(&mut rt, "results", |s| {
-        s.view_state()
-            .search
-            .as_ref()
-            .is_some_and(|v| v.status == slack_core::SearchStatus::Done && !v.rows.is_empty())
+        s.view_state().search.as_ref().is_some_and(|v| {
+            v.current().status == slack_core::SearchStatus::Done && !v.tabs.messages.rows.is_empty()
+        })
     });
     let name = long();
     rt.state.edit_view(|v| {
         if let Some(s) = &mut v.search {
-            for r in Arc::make_mut(&mut s.rows) {
+            for r in Arc::make_mut(&mut s.tabs.messages.rows) {
                 r.channel_label = format!("#{name}");
                 r.author = name.clone();
             }

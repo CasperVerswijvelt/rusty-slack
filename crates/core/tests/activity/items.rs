@@ -285,3 +285,21 @@ async fn demo_activity_has_all_kinds() {
             .all(|i| i.kind == ActivityKind::Reaction)
     );
 }
+
+/// Search results over the list: an item that is not a thread closes them, and Back returns.
+#[tokio::test(start_paused = true)]
+async fn open_activity_item_over_search_results_closes_them() {
+    let r = start().await;
+    r.activity(ActivityFilter::All, 3).await;
+    r.send(Command::Search {
+        query: "x".into(),
+        tab: SearchTab::Messages,
+        page: 1,
+    });
+    r.until(|v| v.search.is_some()).await;
+    r.send(Command::OpenActivityItem { key: KEY_M.into() });
+    r.until(|v| v.search.is_none() && v.selected.as_deref() == Some("C1"))
+        .await;
+    r.send(Command::Back);
+    r.until(|v| v.search.is_some()).await;
+}

@@ -578,19 +578,17 @@ fn buttons_with_confirm_or_url_are_not_pressable() {
         ]}],
     }))
     .unwrap();
-    let Some([slack_api::Block::Actions(list)]) = m.blocks.as_deref() else {
+    let Some([slack_api::Block::Actions { elements: list, .. }]) = m.blocks.as_deref() else {
         panic!("{:?}", m.blocks)
     };
     assert_eq!(
         list.iter()
-            .map(|b| (b.label.as_str(), b.action.is_some()))
+            .map(|e| match e {
+                slack_api::Element::Button { text, raw, .. } => (text.as_str(), raw.is_some()),
+                _ => ("menu", false),
+            })
             .collect::<Vec<_>>(),
-        [
-            ("A", true),
-            ("B", false),
-            ("C", false),
-            ("Open in Slack", false)
-        ]
+        [("A", true), ("B", false), ("C", false), ("menu", false)]
     );
 }
 
@@ -604,8 +602,11 @@ fn button_debug_hides_its_value() {
         ]}],
     }))
     .unwrap();
-    let Some([slack_api::Block::Actions(list)]) = m.blocks.as_deref() else {
+    let Some([slack_api::Block::Actions { elements: list, .. }]) = m.blocks.as_deref() else {
         panic!("{:?}", m.blocks)
+    };
+    let slack_api::Element::Button { raw: Some(raw), .. } = &list[0] else {
+        panic!("{list:?}")
     };
     let press = slack_api::ButtonPress {
         channel: "C".into(),
@@ -614,7 +615,7 @@ fn button_debug_hides_its_value() {
         bot_id: "B".into(),
         app_id: None,
         team_id: "T".into(),
-        action: list[0].action.clone().unwrap(),
+        action: raw.clone(),
         client_token: "t".into(),
     };
     assert!(press.action.0.contains("s3cret-value"));

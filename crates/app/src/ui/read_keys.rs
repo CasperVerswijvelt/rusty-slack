@@ -66,7 +66,8 @@ impl State {
         match to {
             Some(NavTarget::Conversation(id)) => self.command(Command::OpenChannel(id)),
             Some(NavTarget::View(kind)) => self.open_view(kind),
-            None => {}
+            // The sidebar order never holds the search page.
+            Some(NavTarget::Search) | None => {}
         }
         true
     }
@@ -74,7 +75,12 @@ impl State {
     /// Cmd+J: scrolls the open conversation to its "New" divider, at once and without the jump
     /// highlight (the divider already marks the place). Nothing without one.
     fn scroll_to_divider(&mut self, tx: &mut Tx) -> bool {
-        let Some(channel) = self.view.selected.clone().filter(|_| !self.view_shown()) else {
+        let Some(channel) = self
+            .view
+            .selected
+            .clone()
+            .filter(|_| self.conversation_visible())
+        else {
             return false;
         };
         if let Some(ts) = first_unread_ts(&self.view) {

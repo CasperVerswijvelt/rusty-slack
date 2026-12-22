@@ -13,26 +13,43 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-pub(super) async fn open_channel<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String) {
+/// Shows the cached rows of `id` at once, so the command after this one sees it selected.
+/// False when the cache failed; [`refresh_channel`] then has nothing to do.
+pub(super) fn show_cached<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str) -> bool {
     let cached = (|| -> Result<(), SyncError> {
         // Open again: keep what is loaded and the divider, refetch only. A jumped window
         // goes back to the latest.
         {
             let m = ctx.model.lock().unwrap();
-            if m.selected.as_deref() == Some(id.as_str()) && !m.window.active {
+            if m.selected.as_deref() == Some(id) && !m.window.active {
                 return Ok(());
             }
         }
-        open_latest(&ctx, &id, |m, msgs, older| {
-            m.open(id.clone(), msgs, older);
+        open_latest(ctx, id, |m, msgs, older| {
+            m.open(id.to_owned(), msgs, older);
             // Another conversation closes the thread pane (D38).
             m.thread = None;
         })
     })();
     match cached {
         Ok(()) => ctx.publish(),
-        Err(e) => return ctx.fail(e),
+        Err(e) => {
+            ctx.fail(e);
+            return false;
+        }
     }
+    true
+}
+
+/// Opens `id`: its cached rows, then what Slack has.
+pub(super) async fn open_channel<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String) {
+    if show_cached(&ctx, &id) {
+        refresh_channel(ctx, id).await;
+    }
+}
+
+/// Loads what an opened conversation shows from Slack.
+pub(super) async fn refresh_channel<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String) {
     super::pins::on_open(&ctx, &id);
     super::bookmarks::on_open(&ctx, &id);
     super::details::on_open(&ctx, &id);

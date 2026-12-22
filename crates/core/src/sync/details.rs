@@ -419,15 +419,17 @@ fn set_note<S: SlackSource + 'static>(
     });
 }
 
-/// Puts `name` on the sidebar row of `conversation`; whether it changed.
+/// Puts `name` on the sidebar row of `conversation` and in the loaded channel list; whether
+/// either changed.
 fn apply_rename<S>(ctx: &Ctx<S>, conversation: &str, name: &str) -> Result<bool, SyncError> {
     let convs = {
         let mut m = ctx.model.lock().unwrap();
+        let listed = m.channels.rename(conversation, name);
         let Some(c) = m.convs.iter_mut().find(|c| c.id == conversation) else {
-            return Ok(false);
+            return Ok(listed);
         };
         if c.name == name {
-            return Ok(false);
+            return Ok(listed);
         }
         c.name = name.into();
         m.convs.clone()

@@ -40,6 +40,7 @@ mod schedule;
 mod scheduled;
 mod search;
 mod search_state;
+mod search_tabs;
 mod search_ui;
 mod settings;
 mod slash;
@@ -96,7 +97,9 @@ pub use media::{
 };
 pub use min_window::{MIN_WINDOW, grown_to_min, min_window, screen_points};
 pub use mrkdwn::{EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn};
-pub use nav::{HISTORY_CAP, History, NavDir, NavTarget, first_unread_ts, next_row, next_unread};
+pub use nav::{
+    HISTORY_CAP, History, NavDir, NavTarget, Place, first_unread_ts, next_row, next_unread,
+};
 pub use notify::Notification;
 pub use notify_prefs::{
     BellChoice, ChannelBell, ChannelPrefs, Choice, DayFrom, DayMode, DayRowView, DaySchedule, Days,
@@ -114,7 +117,8 @@ pub use richtext::{
     markdown_trigger, pasted_url, quote_trigger,
 };
 pub use rows::content::{
-    AttachmentKind, AttachmentRow, BlockRow, ContextItem, FieldRow, ForwardCard, IconLabel,
+    AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlKind, ControlOption, ControlPress,
+    ControlRow, ControlStyle, FieldRow, ForwardCard, IconLabel,
 };
 pub use saved::SavedItem;
 pub use schedule::{
@@ -129,13 +133,15 @@ pub use search::{
     DateRange, Filter, LocalMsg, SearchQuery, Term, api_query, highlight, matches_local, parse,
     parse_at,
 };
-pub use search_state::{SearchRow, SearchSpan, SearchStatus, SearchView, search_placeholder};
+pub use search_state::{SearchRow, SearchSpan};
+pub use search_tabs::{
+    SearchStatus, SearchTab, SearchTabs, SearchView, TabState, TabView, search_placeholder,
+};
 pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
 pub use settings::{Rgb, Settings, ThemeId, ZOOM_STEPS};
 pub use slack_api::Presence;
 pub use slash::{
-    DndArg, EphemeralButton, EphemeralRow, SlashInput, dnd_minutes, is_slash_command,
-    parse as parse_slash,
+    DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,
 };
 pub use source::{DemoWorkspace, SlackSource, Source};
 pub use status::{ClearAfter, SelfStatus};

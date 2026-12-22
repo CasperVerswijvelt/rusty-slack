@@ -1,44 +1,31 @@
-//! Search: the field in the title bar, the hint dropdown under it, and the results view that
-//! replaces the message pane. What the hints are and what Cmd+F prefills is `slack_core`; this
+//! Search: the field in the title bar and the hint dropdown under it. The results page is
+//! `search_results.rs`. What the hints are and what Cmd+F prefills is `slack_core`; this
 //! draws them, sends `Command::Search` and keeps the field's text.
 
 use super::{
-    State, avatar,
-    clickable::clickable,
-    fit, icons, messages,
-    motion::Motion,
-    nav_bar,
-    switcher::{appear_now, fade_through},
-    theme::*,
+    State, avatar, clickable::clickable, fit, icons, nav_bar, search_results::Paging,
+    switcher::appear_now, theme::*,
 };
-use crate::ui::empty;
 use rune::{
-    El, GrowthSpec, Key, KeyEvent, Mods, ScrollSpec, Spring, TextEdit, TextStyle, Tx, col,
-    edit_access_opt, el, icon, row, spacer, text, text_input,
+    El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row, text_input,
 };
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::{
-    Command, HINT_LIMIT, HintKind, SearchHint, SearchRow, SearchStatus, SearchView, initial,
-    search_hints, search_placeholder,
+    Command, HINT_LIMIT, HintKind, SearchHint, SearchTab, search_hints, search_placeholder,
 };
-use std::borrow::Cow;
 
 /// Key of the field's text input: focused by Cmd+F and Cmd+G.
 pub(super) const FIELD_KEY: &str = "search-field";
 /// Key of the field's box, which the dropdown hangs under.
 const BOX_KEY: &str = "search-box";
-/// Key of the results list's scroll viewport.
-pub(super) const LIST_KEY: &str = "search-list";
 
 /// What the field keeps, per workspace.
 pub(super) struct SearchUi {
     pub(super) field: TextEdit,
     /// The dropdown was closed by Esc or Enter; the next edit or focus command opens it again.
     dismissed: bool,
-    /// The results list shows its end, as the list last reported it.
-    at_end: bool,
-    /// The page last asked for: one request per page.
-    asked: Option<u32>,
+    /// Where the results list is in its paging, per tab.
+    pub(super) paging: Paging,
 }
 
 impl SearchUi {
@@ -46,8 +33,7 @@ impl SearchUi {
         SearchUi {
             field: TextEdit::default(),
             dismissed: false,
-            at_end: false,
-            asked: None,
+            paging: Paging::default(),
         }
     }
 }
@@ -121,12 +107,21 @@ impl State {
         if self.view.thread.is_some() {
             self.command(Command::CloseThread);
         }
-        self.search.asked = None;
-        self.search.at_end = false;
+        // Enter again on the open search searches again on the tab shown.
+        let tab = self
+            .view
+            .search
+            .as_ref()
+            .map_or(SearchTab::Messages, |v| v.tab);
+        self.search.paging.reset();
         self.search.dismissed = true;
         self.search.field.focused = false;
         self.msg_focus = None;
-        self.command(Command::Search { query, page: 1 });
+        self.command(Command::Search {
+            query,
+            tab,
+            page: 1,
+        });
     }
 
     /// Esc in the field: closes the dropdown, else clears the text, else gives up the focus.
@@ -142,11 +137,23 @@ impl State {
         }
     }
 
+    /// A search page that core brought back (Back, Forward) shows its query in the field, as one
+    /// typed there does.
+    pub(super) fn search_field_follows(&mut self, next: &slack_core::ViewState) {
+        let Some(found) = next.search.as_ref().filter(|_| self.view.search.is_none()) else {
+            return;
+        };
+        if self.search.field.text.trim() != found.query {
+            self.search.field.replace_text(found.query.clone());
+            self.search.field.focused = false;
+        }
+    }
+
     /// A view opened: the field gives up its focus and text; core closes the results.
     pub(super) fn search_closed_by_view(&mut self) {
         self.search.field.focused = false;
         self.search.field.clear();
-        self.search.asked = None;
+        self.search.paging.reset();
     }
 
     /// Esc with the results open and the field not focused closes them.
@@ -159,39 +166,18 @@ impl State {
     }
 
     /// Closes the results (the X, Esc): back to the conversation, its composer focused.
-    fn close_search(&mut self) {
+    pub(super) fn close_search(&mut self) {
         if self.view.search.is_some() {
             self.command(Command::CloseSearch);
         }
-        self.search.asked = None;
+        self.search.paging.reset();
         self.focus_composer(super::Pane::Channel);
-    }
-
-    /// Asks for page `page + 1` of the open search: the next page, or the retry of a failed one.
-    fn search_next(&mut self) {
-        if let Some(v) = &self.view.search {
-            let (query, page) = (v.query.clone(), v.page + 1);
-            self.search.asked = Some(page);
-            self.command(Command::Search { query, page });
-        }
-    }
-
-    /// Asks for the next page when core says the list wants it.
-    pub(super) fn search_page_if_needed(&mut self) {
-        if self
-            .view
-            .search
-            .as_ref()
-            .is_some_and(|v| v.wants_more(self.search.at_end, self.search.asked))
-        {
-            self.search_next();
-        }
     }
 
     /// The view changed: a closed search forgets its paging.
     pub(super) fn search_view_taken(&mut self) {
         if self.view.search.is_none() {
-            self.search.asked = None;
+            self.search.paging.reset();
         }
         self.search_page_if_needed();
     }
@@ -344,231 +330,4 @@ fn hint_row(s: &State, h: SearchHint, t: &Theme) -> El {
         Some(move |s: &mut State| s.pick_hint(&h)),
     )
     .focusable(false)
-}
-
-/// The results view, in place of the message pane; `None` while no search is open.
-pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
-    let v = s.view.search.as_ref()?;
-    let close = clickable(
-        row()
-            .key("search-close")
-            .role("button")
-            .label("Close search")
-            .help("Close search")
-            .size(SEARCH_CLOSE, SEARCH_CLOSE)
-            .radius(SEARCH_CLOSE_RADIUS)
-            .center()
-            .child(icon(&icons::CLOSE, SEARCH_CLOSE_ICON).color(t.text_secondary)),
-        t.hover_pane,
-        Some(|s: &mut State| s.close_search()),
-    );
-    let header = row()
-        .key("search-header")
-        .w_full()
-        .h(CHANNEL_HEADER_H)
-        .center_y()
-        .px(CHANNEL_TITLE_INSET)
-        .gap(SEARCH_HEADER_GAP)
-        .child(
-            text(v.title())
-                .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))
-                .color(t.text_strong)
-                .truncate()
-                .shrink(),
-        )
-        .child(
-            text(v.header_label())
-                .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.text_tertiary),
-        )
-        .child(spacer())
-        .child(close);
-    let (id, content) = body(s, v, t);
-    Some(
-        col()
-            .key("search-pane")
-            .w_full()
-            .h_full()
-            .fill(t.pane_bg)
-            .child(header)
-            .child(el().w_full().h(CHROME_BORDER).fill(t.divider))
-            .child(
-                fade_through(id, content)
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(0.0)
-                    .frame_motion(Motion::size(Motion::MEDIUM)),
-            )
-            .child(super::toast::slot(s, t, None)),
-    )
-}
-
-fn message_line(text_: &'static str, t: &Theme) -> El {
-    empty::message("search-empty", text_, t)
-}
-
-/// The pane's content and its id. The list's id names the workspace and the query, so another
-/// one mounts a fresh list: at the top, its end report new.
-fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
-    if v.rows.is_empty() {
-        return match &v.status {
-            SearchStatus::Loading => ("loading".into(), messages::placeholders(t)),
-            SearchStatus::Done => ("empty".into(), message_line("No results", t)),
-            SearchStatus::Error(msg) => (
-                "error".into(),
-                empty::block("search-error")
-                    .gap(SEARCH_HEADER_GAP)
-                    .child(empty::line(
-                        msg.as_str(),
-                        TextStyle::new(BODY_FONT, 400.0),
-                        t.text_tertiary,
-                    ))
-                    .child(retry_button(t)),
-            ),
-        };
-    }
-    let t = *t;
-    // As the message list: Rune wants a growth stack under a virtual list.
-    let growth = GrowthSpec {
-        spring: Spring::NONE,
-        ..GrowthSpec::default()
-    };
-    let list = col()
-        .w_full()
-        .grow(1.0)
-        .key(LIST_KEY)
-        .scroll(ScrollSpec::default())
-        // Reports on a change only; the next page is asked for when the end shows.
-        .on_at_bottom_if(|s: &mut State, at| {
-            s.search.at_end = at;
-            s.search_page_if_needed();
-            false
-        })
-        .child(
-            col()
-                .key("search-rows")
-                .w_full()
-                .growth(growth)
-                .selection_group(true)
-                .virtual_rows(
-                    v.rows.len(),
-                    SEARCH_ROW_H,
-                    |s: &State, i| match &s.view.search {
-                        Some(v) => Cow::Owned(format!("{}-{}", v.rows[i].channel_id, v.rows[i].ts)),
-                        None => Cow::Borrowed(""),
-                    },
-                    move |s: &State, i| match &s.view.search {
-                        Some(v) => result(s, &v.rows[i], &t),
-                        None => el(),
-                    },
-                ),
-        )
-        .child(footer(v, &t));
-    (format!("results-{}-{}", s.view.team_id, v.query), list)
-}
-
-/// Under the last result: loading more, or the page that failed with a retry.
-fn footer(v: &SearchView, t: &Theme) -> El {
-    let line = row().w_full().h(SEARCH_FOOTER_H).center();
-    match &v.status {
-        SearchStatus::Loading => line.child(
-            text(v.loading_more_label())
-                .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.text_tertiary),
-        ),
-        SearchStatus::Error(msg) => line
-            .gap(SEARCH_HEADER_GAP)
-            .child(
-                text(msg.clone())
-                    .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                    .color(t.text_tertiary),
-            )
-            .child(retry_button(t)),
-        SearchStatus::Done => line,
-    }
-}
-
-fn retry_button(t: &Theme) -> El {
-    clickable(
-        row()
-            .key("search-retry")
-            .role("button")
-            .px(SEARCH_RETRY_PAD_X)
-            .py(SEARCH_RETRY_PAD_Y)
-            .radius(SEARCH_RETRY_RADIUS)
-            .border(SEARCH_RETRY_BORDER, t.border_strong)
-            .child(
-                text("Try again")
-                    .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                    .color(t.text_strong),
-            ),
-        t.hover_pane,
-        Some(|s: &mut State| s.search_next()),
-    )
-}
-
-/// One result (keyed `<channel>-<ts>` by its list): where it was said, then who said it and what, hits in bold on the tint.
-fn result(s: &State, r: &SearchRow, t: &Theme) -> El {
-    let spans = r
-        .spans
-        .iter()
-        .map(|sp| (&sp.span, sp.highlights.as_slice()));
-    let body = col().children(super::inline::content(s, spans, false, true, false, t));
-    let lead = avatar::tile(
-        s,
-        r.avatar.as_ref(),
-        initial(&r.author),
-        AVATAR,
-        AVATAR_RADIUS,
-        BODY_FONT,
-        (t.badge_text, t.badge_bg),
-    );
-    let place = row()
-        .w_full()
-        .gap(SEARCH_PLACE_GAP)
-        .center_y()
-        .child(fit::name(
-            r.channel_label.clone(),
-            TextStyle::new(SECONDARY_FONT, 700.0),
-            t.text_secondary,
-        ))
-        .child(
-            text(r.stamp_label.clone())
-                .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.text_tertiary),
-        );
-    let who = fit::fit(
-        row()
-            .w_full()
-            .gap(TIMESTAMP_GAP)
-            .center_y()
-            .child(fit::name(
-                r.author.clone(),
-                TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H),
-                t.text_strong,
-            )),
-    );
-    let (channel, ts, thread_ts) = (r.channel_id.clone(), r.ts.clone(), r.thread_ts.clone());
-    clickable(
-        col()
-            .w_full()
-            .px(GUTTER)
-            .pt(SEARCH_ROW_PAD_TOP)
-            .pb(SEARCH_ROW_PAD_BOTTOM)
-            .gap(SEARCH_ROW_GAP)
-            .child(place)
-            .child(
-                row()
-                    .w_full()
-                    .items_start()
-                    .gap(AVATAR_GAP)
-                    .child(lead)
-                    .child(col().grow(1.0).shrink().child(who).child(body)),
-            ),
-        t.row_hover,
-        Some(move |s: &mut State| {
-            s.jump_to_message(channel.clone(), ts.clone(), thread_ts.clone())
-        }),
-    )
-    .w_full()
 }

@@ -83,13 +83,15 @@ fn app_buttons_change_and_remove_the_row() {
         !s.view_state().ephemerals.is_empty()
     });
     let before = rt.state.view_state().ephemerals[0].clone();
-    let id = before.id;
-    rt.click(&format!("ephemeral-button-{id}-1"));
+    // Its buttons are drawn once, by the message's own blocks.
+    let ts = before.message.ts.clone();
+    let button = |i: usize| format!("block-a-{ts}-1-1-control-{i}");
+    rt.click(&button(1));
     wait(&mut rt, "another picture", |s| {
         let r = &s.view_state().ephemerals[0];
         r.message.attachments != before.message.attachments && !r.busy
     });
-    rt.click(&format!("ephemeral-button-{id}-2"));
+    rt.click(&button(2));
     wait(&mut rt, "the row to go", |s| {
         s.view_state().ephemerals.is_empty()
     });

@@ -3,7 +3,6 @@
 use super::Command;
 use super::serve::Ctx;
 use super::toast::UNDO_TOAST_FOR;
-use crate::nav::NavTarget;
 use crate::read_state::Next;
 use crate::read_state::Wish;
 use crate::source::SlackSource;
@@ -158,17 +157,4 @@ fn store_convs<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, ids: &[String]) {
         Ok(()) => ctx.publish(),
         Err(e) => ctx.fail(e.into()),
     }
-}
-
-/// [`Command::Back`] (`forward` false) and [`Command::Forward`]: opens the entry without
-/// recording it. A conversation that is gone is skipped. Gives the entry and the side list shown
-/// with it.
-pub(super) fn step<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    forward: bool,
-) -> Option<(NavTarget, Option<crate::views::ViewKind>)> {
-    let mut m = ctx.model.lock().unwrap();
-    let known = m.known_conversations();
-    let target = m.history.step(forward, |t| known.exists(t))?;
-    Some((target, m.history.current_side()))
 }

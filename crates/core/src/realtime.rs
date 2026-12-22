@@ -4,8 +4,8 @@
 use crate::realtime_messages::{on_changed, on_message};
 use crate::source::SlackSource;
 use crate::sync::{
-    Ctx, SyncError, conv_record, fetch_history_or_limit, fetch_thread, refresh_activity_badge,
-    sync_fresh, sync_or_limit, toggle,
+    Ctx, List, SyncError, conv_record, fetch_history_or_limit, fetch_thread,
+    refresh_activity_badge, sync_fresh, sync_or_limit, toggle,
 };
 use crate::{presence, typing};
 use slack_api::{Event, Gateway, GatewayEvent, GatewaySender};
@@ -118,6 +118,7 @@ fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool 
                 m.link_gen
             };
             presence::subscribe(ctx);
+            crate::sync::reread_on_connect(ctx);
             // Images that failed while the link was down are asked for again now.
             ctx.media().retry_failed(std::time::Duration::ZERO);
             tokio::spawn(catch_up(ctx.clone(), link));
@@ -360,10 +361,15 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
                 last_read.as_deref(),
             ))
         }
-        Event::SavedAdded(r) | Event::SavedUpdated(r) => {
-            Ok(crate::sync::on_saved_event(ctx, r, false))
+        // Read again; that publishes.
+        Event::StarsChanged => {
+            crate::sync::reread(ctx, List::Stars);
+            Ok(false)
         }
-        Event::SavedDeleted(r) => Ok(crate::sync::on_saved_event(ctx, r, true)),
+        Event::SavedChanged => {
+            crate::sync::reread(ctx, List::Saved);
+            Ok(false)
+        }
         // Section events go to `realtime_sections`.
         Event::SectionUpserted { .. }
         | Event::SectionDeleted { .. }

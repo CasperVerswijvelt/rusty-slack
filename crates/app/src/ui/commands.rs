@@ -181,6 +181,82 @@ impl State {
         self.view.thread.as_ref().or(self.thread_closing.as_ref())
     }
 
+    /// The open thread does not fit beside the channel at its minimum width: it takes the whole
+    /// message area (the sidebar stays) until it closes. Same sums as the split's own, so the
+    /// split never hides a thread this does not show.
+    pub(super) fn thread_full(&self) -> bool {
+        let sidebar = if self.sidebar.is_open() {
+            self.sidebar.width()
+        } else {
+            0.0
+        };
+        self.view.thread.is_some()
+            && !self.thread_dismissed
+            && self.card_w > 0.0
+            && self.card_w - sidebar - self.thread_pane.width() < theme::CHANNEL_MIN_W
+    }
+
+    /// The open conversation's pane is on screen: no pane view (Unreads, Threads) and no covering
+    /// thread hides it. What is not seen is not read, and the keys of the conversation (Esc,
+    /// Cmd+J) leave it alone.
+    pub(super) fn conversation_visible(&self) -> bool {
+        !self.view_shown() && !self.thread_full()
+    }
+
+    /// A pane (New message, a view, the search results) opens: a thread that covers the message
+    /// area closes, so the pane shows. Beside the pane the thread has no room, as before.
+    pub(super) fn uncover_thread(&mut self) {
+        if self.thread_full() {
+            self.thread_dismissed = true;
+            self.command(Command::CloseThread);
+        }
+    }
+
+    /// The reply composer's field gained or lost the focus, in frame `frame`.
+    pub(super) fn thread_input_focus_changed(&mut self, focused: bool, frame: u64) {
+        self.thread_blurred = (!focused && self.thread_input_focus).then_some(frame);
+        self.thread_input_focus = focused;
+    }
+
+    /// The thread unmounts in frame `frame`. A layout swap (`layout_swapped` saw it, the thread
+    /// still open) unmounts the focused reply composer: its blur in this frame or the one before is
+    /// the swap's, so the memory keeps the focus. A blur from a press, a key or the window, and a
+    /// close, leave none.
+    pub(super) fn thread_unmounted(&mut self, frame: u64) {
+        let swap = std::mem::take(&mut self.layout_swap)
+            && self.view.thread.is_some()
+            && (self.thread_input_focus || self.thread_blurred.is_some_and(|b| frame - b <= 1));
+        self.thread_input_focus = swap;
+        // The field's own memory of the focus brings it back on the next mount: only a swap keeps it.
+        if !swap && let Some(p) = pane_info(&self.view, Pane::Thread) {
+            let id = p.id;
+            self.composer_mut(&id).focused = false;
+        }
+        self.thread_blurred = None;
+    }
+
+    /// `thread_full` may have changed, whatever the cause (a resize, the sidebar, a pane edge, a
+    /// thread opening or closing): the one place that follows. Core is told what is really visible.
+    /// True when it changed.
+    pub(super) fn layout_swapped(&mut self) -> bool {
+        let full = self.thread_full();
+        if full == self.layout_full {
+            return false;
+        }
+        self.layout_full = full;
+        self.layout_swap = true;
+        self.report_read();
+        true
+    }
+
+    /// The thread mounted: after a swap its reply composer gets the focus back if it had it. It
+    /// never takes the focus from anything else, as the memory is only of the reply composer.
+    pub(super) fn thread_mounted(&mut self, tx: &mut Tx) {
+        if self.thread_input_focus {
+            tx.focus(format!("{}composer-input", Pane::Thread.prefix()), true);
+        }
+    }
+
     /// Closes the thread pane (the X, Cmd+.): `Core` drops the thread and the pane follows.
     pub(super) fn close_thread(&mut self) -> bool {
         if self.view.thread.is_none() {

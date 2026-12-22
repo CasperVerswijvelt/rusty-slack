@@ -18,7 +18,10 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 mod pace;
+mod pictures;
 mod policy;
+#[cfg(target_os = "macos")]
+mod signing;
 mod transport;
 
 const TOKEN: &str = "xoxc-1111-2222-live-secret";

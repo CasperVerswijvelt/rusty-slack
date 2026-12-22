@@ -2,6 +2,7 @@
 //! commands (D2, D5). Each write changes model and cache at once, then calls Slack; a failed
 //! call puts back what it changed, unless something newer changed it since, and toasts.
 
+use super::reread::{List, Outcome, trigger};
 use super::{Ctx, SyncError};
 use crate::model::{Model, Names};
 use crate::mrkdwn::NameLookup;
@@ -137,36 +138,42 @@ fn keep_stars(old: Option<&[SectionRecord]>, list: &mut [SectionRecord]) {
     }
 }
 
-/// Reads the starred conversations once per launch with `stars.list`. When every page came,
-/// that set is the truth and replaces the `stars` section (the section list does not carry
-/// stars, and a star removed in another client must go). Any failure keeps the stars we have
-/// and the next sync tries again; so does a read that overlapped a star write of ours.
+/// Reads the starred conversations once per launch; after a read that was not applied the next
+/// sync tries again, and a dropped one is read again soon.
 pub(super) async fn refresh_starred<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     if ctx.starred_fetched.swap(true, Ordering::SeqCst) {
         return;
     }
-    let retry = || ctx.starred_fetched.store(false, Ordering::SeqCst);
-    let seq = ctx.star_seq.load(Ordering::SeqCst);
-    let clean_start = ctx.star_pending.load(Ordering::SeqCst) == 0;
-    let Ok(listed) = starred_from_list(&ctx).await else {
-        return retry();
+    let outcome = read_starred(&ctx).await;
+    if outcome != Outcome::Applied {
+        ctx.starred_fetched.store(false, Ordering::SeqCst);
+    }
+    if outcome == Outcome::Crossed {
+        trigger(&ctx, List::Stars);
+    }
+}
+
+/// Reads `stars.list`. When every page came, that set is the truth and replaces the `stars`
+/// section (the section list does not carry stars, and a star removed in another client must
+/// go). Any failure, and a read that overlapped a write of ours or a section event, keeps the
+/// stars we have.
+pub(super) async fn read_starred<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Outcome {
+    let started = ctx.rereads.stars.start();
+    let Ok(mut starred) = starred_from_list(ctx).await else {
+        return Outcome::Failed;
     };
-    let mut starred = listed;
     starred.sort();
     {
         let mut m = ctx.model.lock().unwrap();
-        let stale = !clean_start
-            || ctx.star_pending.load(Ordering::SeqCst) != 0
-            || ctx.star_seq.load(Ordering::SeqCst) != seq;
         let known: HashSet<String> = m.convs.iter().map(|c| c.id.clone()).collect();
         let Some(list) = m.layout.sections.as_mut() else {
-            return retry();
+            return Outcome::Failed;
         };
         let Some(stars) = builtin(list, STARS).map(str::to_owned) else {
-            return retry();
+            return Outcome::Failed;
         };
-        if stale {
-            return retry();
+        if !ctx.rereads.stars.claim(started) {
+            return Outcome::Crossed;
         }
         starred.retain(|id| known.contains(id));
         if let Some(s) = list.iter_mut().find(|s| s.id == stars) {
@@ -178,8 +185,9 @@ pub(super) async fn refresh_starred<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) 
             }
         }
     }
-    persist(&ctx);
+    persist(ctx);
     ctx.publish();
+    Outcome::Applied
 }
 
 /// The starred conversations from `stars.list`, every page; one failed page fails all. A list
@@ -248,6 +256,14 @@ fn shown_in(list: &[SectionRecord], c: &ConversationRecord, bot: bool) -> Option
         .map(|s| s.id.as_str())
         .or_else(|| default_section(list, c, bot))
         .map(str::to_owned)
+}
+
+/// The conversations the `stars` section lists, sorted.
+pub(crate) fn starred(list: &[SectionRecord]) -> Vec<String> {
+    let stars = list.iter().find(|s| s.kind == STARS);
+    let mut ids = stars.map(|s| s.channel_ids.clone()).unwrap_or_default();
+    ids.sort();
+    ids
 }
 
 /// The sections listing `channel`, in list position.
@@ -464,17 +480,12 @@ fn move_with<S: SlackSource + 'static>(
     persist(ctx);
     ctx.publish();
     let ctx = ctx.clone();
-    if star.is_some() {
-        ctx.star_pending.fetch_add(1, Ordering::SeqCst);
-        ctx.star_seq.fetch_add(1, Ordering::SeqCst);
-    }
+    // Any move can take a channel into or out of the stars.
+    let write = ctx.rereads.stars.write();
     tokio::spawn(async move {
+        let _write = write;
         let (from, before, label) = plan;
         send_move(&ctx, channel, to, from, before, &label, star).await;
-        if star.is_some() {
-            ctx.star_pending.fetch_sub(1, Ordering::SeqCst);
-            ctx.star_seq.fetch_add(1, Ordering::SeqCst);
-        }
     });
 }
 
@@ -576,7 +587,9 @@ pub(crate) fn create<S: SlackSource + 'static>(
     persist(ctx);
     ctx.publish();
     let ctx = ctx.clone();
+    let write = moved.is_some().then(|| ctx.rereads.stars.write());
     tokio::spawn(async move {
+        let _write = write;
         let id = match ctx.source.create_section(&name).await {
             Ok(id) => id,
             Err(e) => {

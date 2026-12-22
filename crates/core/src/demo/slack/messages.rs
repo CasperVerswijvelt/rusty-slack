@@ -21,6 +21,8 @@ impl DemoSource {
             reply_count: 0,
             subtype: (thread_ts.is_some() && reply_broadcast).then(|| BROADCAST.into()),
             author_name: None,
+            bot_id: None,
+            app_id: None,
             bot: None,
             thread_ts: thread_ts.map(Into::into),
             latest_reply: None,

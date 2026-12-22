@@ -1,7 +1,7 @@
 //! The Files view's fetch (D17) and its downloads. Nothing here is cached.
 
 use super::serve::{Ctx, SyncError, user_message};
-use super::users::{fetch_users, file_record};
+use super::users::fetch_users;
 use super::views::after;
 use crate::files::{Entry, FILES_PAGE};
 use crate::source::SlackSource;
@@ -30,17 +30,7 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64) {
         let missing = ctx.known_users(people)?;
         let fetched = fetch_users(&ctx.source, missing).await?;
         ctx.add_users(fetched)?;
-        Ok::<_, SyncError>(
-            page.files
-                .into_iter()
-                .map(|f| Entry {
-                    channel: f.channels.into_iter().chain(f.groups).chain(f.ims).next(),
-                    file: file_record(f.file),
-                    user: f.user,
-                    created: f.created,
-                })
-                .collect::<Vec<_>>(),
-        )
+        Ok::<_, SyncError>(page.files.into_iter().map(Entry::from).collect::<Vec<_>>())
     }
     .await;
     let err = {
@@ -67,8 +57,12 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64) {
 }
 
 /// [`super::Command::DownloadViewFile`]: the file record comes from the loaded Files list
-/// (its file is on no loaded message).
+/// or the open search (its file is on no loaded message).
 pub(super) fn download<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
-    let file = ctx.model.lock().unwrap().views.files.file(&id).cloned();
+    let file = {
+        let m = ctx.model.lock().unwrap();
+        let found = || m.search.as_ref()?.file(&id);
+        m.views.files.file(&id).or_else(found).cloned()
+    };
     crate::media::download_file(ctx, id, file);
 }

@@ -11,7 +11,8 @@ use crate::autocomplete::{AcCommand, CommandSource};
 use crate::mrkdwn::NameLookup;
 use crate::richtext::{Doc, DocBlock, Inline};
 use crate::view::RowContext;
-use slack_api::{Bot, Button, Message, SlashCommand};
+use crate::{BlockRow, ControlPress, ControlRow};
+use slack_api::{Block, Bot, Element, ElementValue, Message, SlashCommand};
 use slack_store::MessageRecord;
 use std::collections::HashMap;
 use tokio::time::{Duration, Instant};
@@ -186,30 +187,20 @@ pub struct EphemeralRow {
     pub message: crate::MessageRow,
     /// Changes with each edit of the message: a press names the one it saw.
     pub rev: u64,
-    /// The app's buttons, in order; [`crate::Command::PressEphemeral`] presses one.
-    pub buttons: Vec<EphemeralButton>,
-    /// A press is on its way: the buttons wait.
+    /// A press is on its way: the buttons wait. Those that can be pressed carry a
+    /// [`crate::ControlPress`] in `message`.
     pub busy: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EphemeralButton {
-    pub label: String,
-    pub primary: bool,
-    pub danger: bool,
-    /// False for a control we cannot press (a menu, a link, one that asks first): drawn
-    /// disabled, so a choice is never shown in part.
-    pub enabled: bool,
 }
 
 /// An ephemeral message as held; the view makes its [`EphemeralRow`].
 pub(crate) struct Ephemeral {
     pub id: u64,
     pub rec: MessageRecord,
-    pub bot_id: Option<String>,
-    /// Each button with the id of its attachment. Buttons in the message's own blocks are left
-    /// out: what a press of those sends is not known. None without a bot to press through.
-    pub buttons: Vec<(i64, Button)>,
+    /// What a press of each control in the attachments' `actions` blocks sends, in order, with
+    /// the id of its attachment. `None` for one we cannot press, and for all without a bot to
+    /// press through. Controls in the message's own blocks are left out: what a press of those
+    /// sends is not known. In memory only.
+    pub presses: Vec<(i64, Option<ElementValue>)>,
     /// Bumped by each edit of the message.
     pub rev: u64,
     /// The buttons wait: a press is on its way, or Slack took it and the app has not answered.
@@ -223,9 +214,9 @@ pub(crate) struct Ephemeral {
 
 impl Ephemeral {
     fn new(conversation: &str, m: Message, feedback: bool) -> Option<Self> {
-        let bot_id = m.bot_id.clone();
+        let has_bot = m.bot_id.is_some();
         let named = m.username.as_deref().is_some_and(|n| !n.is_empty());
-        let buttons = m
+        let presses = m
             .attachments
             .iter()
             .flatten()
@@ -235,11 +226,14 @@ impl Ephemeral {
                 a.blocks.iter().map(move |b| (id, b))
             })
             .filter_map(|(id, b)| match b {
-                slack_api::Block::Actions(list) => Some(list.iter().map(move |b| (id, b.clone()))),
+                Block::Actions { elements, .. } => Some(elements.iter().map(move |e| (id, e))),
                 _ => None,
             })
             .flatten()
-            .filter(|_| bot_id.is_some())
+            .map(|(id, e)| match e {
+                Element::Button { raw, .. } if has_bot => (id, raw.clone()),
+                _ => (id, None),
+            })
             .collect();
         let mut rec = crate::sync::records(conversation, vec![m]).pop()?;
         // `records` names a nameless bot by its id; the view asks `bots` instead.
@@ -249,8 +243,7 @@ impl Ephemeral {
         Some(Self {
             id: 0,
             rec,
-            bot_id,
-            buttons,
+            presses,
             rev: 0,
             busy: false,
             sending: false,
@@ -266,7 +259,7 @@ impl Ephemeral {
         tz: chrono_tz::Tz,
     ) -> EphemeralRow {
         let mut rec = self.rec.clone();
-        let bot = self.bot_id.as_ref().and_then(|b| bots.get(b));
+        let bot = rec.bot_id.as_ref().and_then(|b| bots.get(b));
         let known = rec.user.as_deref().and_then(|u| names.user(u)).is_some();
         if rec.author_name.is_some() || !known {
             rec.user = None;
@@ -280,6 +273,7 @@ impl Ephemeral {
         }
         let mut message =
             crate::view::build_row(&rec, None, names, tz, RowContext::default(), false, None);
+        self.set_presses(&mut message);
         message.a11y_label = format!("Only visible to you. {}", message.a11y_label);
         EphemeralRow {
             id: self.id,
@@ -287,17 +281,33 @@ impl Ephemeral {
             thread: rec.thread_ts.filter(|t| *t != rec.ts),
             message,
             rev: self.rev,
-            buttons: self
-                .buttons
-                .iter()
-                .map(|(_, b)| EphemeralButton {
-                    label: b.label.clone(),
-                    primary: b.style.as_deref() == Some("primary"),
-                    danger: b.style.as_deref() == Some("danger"),
-                    enabled: b.action.is_some(),
-                })
-                .collect(),
             busy: self.busy,
+        }
+    }
+
+    /// Gives the buttons of `message` their press: its controls and `presses` are in one order.
+    fn set_presses(&self, message: &mut crate::MessageRow) {
+        let controls: Vec<&mut ControlRow> = message
+            .attachments
+            .iter_mut()
+            .flat_map(|a| &mut a.blocks)
+            .filter_map(|b| match b {
+                BlockRow::Actions(list) => Some(list),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        // Never press another button than the one shown.
+        if controls.len() != self.presses.len() {
+            return;
+        }
+        for (button, (c, (_, raw))) in controls.into_iter().zip(&self.presses).enumerate() {
+            c.press = raw.as_ref().map(|_| ControlPress {
+                id: self.id,
+                rev: self.rev,
+                button,
+                busy: self.busy,
+            });
         }
     }
 }

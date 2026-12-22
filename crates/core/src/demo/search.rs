@@ -1,12 +1,13 @@
-//! Demo search: `search.messages` answered from the demo's own store with the local matcher.
+//! Demo search: messages and files answered from the demo's own store with the local matcher.
 
+use crate::demo::slack::api_file;
 use crate::demo::{Data, Profile};
 use crate::model::Users;
 use crate::search::{Filter, LocalMsg, SearchQuery, Term, matches_local, parse};
 use crate::search_state::SEARCH_PAGE;
 use crate::view::ts_num;
 use chrono_tz::Tz;
-use slack_api::{SearchMatch, SearchPage};
+use slack_api::{FileEntry, FilePage, SearchMatch, SearchPage};
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, Store};
 use std::collections::HashSet;
 
@@ -91,6 +92,79 @@ pub(crate) fn search(
     }
 }
 
+/// Page `page` of the files in `index` whose name matches the words of `query`, and whose
+/// message its modifiers, newest first. Days are read in `tz`.
+pub(crate) fn files(
+    index: &Index,
+    pins: &HashSet<(String, String)>,
+    query: &str,
+    page: u32,
+    tz: Tz,
+) -> FilePage {
+    let q = by_id(parse(query), &index.users);
+    let mut found = Vec::new();
+    for (c, all) in &index.convs {
+        for m in all {
+            for f in &m.files {
+                let name = f.name.as_deref().unwrap_or("");
+                if matches_local(&q, &local(index, pins, c, m, name), tz) {
+                    found.push((m, f));
+                }
+            }
+        }
+    }
+    found.sort_by_key(|(m, _)| std::cmp::Reverse(ts_num(&m.ts)));
+    let mut seen = HashSet::new();
+    found.retain(|(_, f)| seen.insert(&f.id));
+    let size = SEARCH_PAGE as usize;
+    let from = (page.max(1) - 1) as usize * size;
+    FilePage {
+        total: Some(found.len() as u32),
+        page,
+        has_more: found.len() > from + size,
+        files: found
+            .into_iter()
+            .skip(from)
+            .take(size)
+            .map(|(m, f)| FileEntry {
+                file: api_file(f.clone()),
+                user: m.user.clone(),
+                created: Some(ts_num(&m.ts).0),
+                channels: Vec::new(),
+                groups: Vec::new(),
+                ims: Vec::new(),
+            })
+            .collect(),
+    }
+}
+
+/// `m` of `c` as the matcher sees it, with `text` as its words.
+fn local<'a>(
+    index: &'a Index,
+    pins: &HashSet<(String, String)>,
+    c: &'a ConversationRecord,
+    m: &'a MessageRecord,
+    text: &'a str,
+) -> LocalMsg<'a> {
+    let author = m.user.as_deref().and_then(|u| index.users.get(u));
+    LocalMsg {
+        text,
+        channel_name: &c.name,
+        dm_partner: c
+            .dm_peer
+            .as_deref()
+            .filter(|_| c.kind == ConversationKind::Im),
+        author_name: author.map_or("", |u| u.name.as_str()),
+        author_id: m.user.as_deref().unwrap_or(""),
+        ts: &m.ts,
+        in_thread: m.thread_ts.is_some(),
+        has_reaction: !m.reactions.is_empty(),
+        has_file: !m.files.is_empty(),
+        has_link: m.text.contains("<http"),
+        pinned: pins.contains(&(c.id.clone(), m.ts.clone())),
+    }
+}
+
 /// Every match of `api_query`, newest first.
 fn matching(
     index: &Index,
@@ -120,22 +194,8 @@ fn matching(
             .then(|| c.dm_peer.clone())
             .flatten();
         for m in all {
-            let author = m.user.as_deref().and_then(|u| index.users.get(u));
             let shown = visible_text(&m.text);
-            let local = LocalMsg {
-                text: &shown,
-                channel_name: &c.name,
-                dm_partner: peer.as_deref(),
-                author_name: author.map_or("", |u| u.name.as_str()),
-                author_id: m.user.as_deref().unwrap_or(""),
-                ts: &m.ts,
-                in_thread: m.thread_ts.is_some(),
-                has_reaction: !m.reactions.is_empty(),
-                has_file: !m.files.is_empty(),
-                has_link: m.text.contains("<http"),
-                pinned: pins.contains(&(c.id.clone(), m.ts.clone())),
-            };
-            if !matches_local(&q, &local, tz) {
+            if !matches_local(&q, &local(index, pins, c, m, &shown), tz) {
                 continue;
             }
             found.push(SearchMatch {

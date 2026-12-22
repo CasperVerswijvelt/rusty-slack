@@ -1,4 +1,4 @@
-use slack_api::{EmojiValue, MediaError};
+use slack_api::{EmojiValue, Error, MediaError};
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -479,4 +479,117 @@ async fn download_media_over_cap_without_content_length_fails() {
         "part file removed after the total passed the cap"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn search_files_parses_items_and_sends_params() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/search.modules"))
+        .respond_with(ok_json("search_modules_files.json"))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let page = client(&server)
+        .search_files("report from:<@U1>", 1, 20)
+        .await
+        .unwrap();
+    assert_eq!((page.total, page.page, page.has_more), (Some(22), 1, true));
+    assert_eq!(page.files.len(), 2);
+    let pdf = &page.files[0];
+    assert_eq!(pdf.file.id, "F0FAKE0001");
+    assert_eq!(pdf.file.title.as_deref(), Some("Quarterly report"));
+    assert_eq!(pdf.file.filetype.as_deref(), Some("pdf"));
+    assert_eq!(pdf.file.size, Some(12345));
+    assert!(pdf.file.url_private_download.is_some());
+    assert_eq!(pdf.user.as_deref(), Some("U0FAKE0001"));
+    assert_eq!(pdf.created, Some(1_700_000_000));
+    // A search result does not say where the file was shared.
+    assert!(pdf.channels.is_empty() && pdf.groups.is_empty() && pdf.ims.is_empty());
+
+    let requests = server.received_requests().await.unwrap();
+    let mut form: Vec<(String, String)> = url::form_urlencoded::parse(&requests[0].body)
+        .into_owned()
+        .collect();
+    form.sort();
+    let sent: Vec<(&str, &str)> = form.iter().map(|(k, v)| (&**k, &**v)).collect();
+    assert_eq!(
+        sent,
+        [
+            ("count", "20"),
+            ("module", "files"),
+            ("page", "1"),
+            ("query", "report from:<@U1>"),
+            ("token", TOKEN),
+        ]
+    );
+    assert!(!requests[0].url.as_str().contains(TOKEN));
+}
+
+#[tokio::test]
+async fn search_files_ends_at_the_last_page() {
+    // `n` items (the first without an id, which is dropped) and the rest of the reply.
+    let body = |n: usize, rest: &str| {
+        let items: Vec<String> = (0..n)
+            .map(|i| match i {
+                0 => r#"{"name":"no id"}"#.to_owned(),
+                i => format!(r#"{{"id":"F{i}"}}"#),
+            })
+            .collect();
+        format!(r#"{{"ok":true,"items":[{}]{rest}}}"#, items.join(","))
+    };
+    let paged = r#","pagination":{"page_count":3,"total_count":45}"#;
+    // (page asked for, reply, total, more)
+    let cases = [
+        (2, body(20, paged), Some(45), true),
+        // Slack's page count wins over the number of items.
+        (2, body(7, paged), Some(45), true),
+        (3, body(20, paged), Some(45), false),
+        // Without usable pagination a page short of 20 items is the last; dropped items count.
+        (2, body(20, ""), None, true),
+        (2, body(19, ""), None, false),
+        (1, body(20, r#","pagination":{"other":3}"#), None, true),
+        (1, body(20, r#","pagination":null"#), None, true),
+        // An empty page never promises more.
+        (1, body(0, paged), Some(45), false),
+        (1, r#"{"ok":true}"#.to_owned(), None, false),
+    ];
+    for (n, (page, reply, total, more)) in cases.into_iter().enumerate() {
+        let server = MockServer::start().await;
+        Mock::given(path("/api/search.modules"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(reply, "application/json"))
+            .mount(&server)
+            .await;
+        let got = client(&server).search_files("x", page, 20).await.unwrap();
+        assert_eq!(
+            (got.page, got.total, got.has_more),
+            (page, total, more),
+            "case {n}"
+        );
+        assert!(got.files.iter().all(|f| !f.file.id.is_empty()), "case {n}");
+    }
+}
+
+#[tokio::test]
+async fn search_files_empty_and_error_answers() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/search.modules"))
+        .respond_with(ok_json("search_modules_files_empty.json"))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/api/search.modules"))
+        .respond_with(slack_error("invalid_arguments"))
+        .mount(&server)
+        .await;
+    let c = client(&server);
+
+    let empty = c.search_files("nothing-matches", 1, 20).await.unwrap();
+    assert!(empty.files.is_empty());
+    assert_eq!((empty.total, empty.has_more), (Some(0), false));
+
+    let err = c.search_files("", 1, 20).await.unwrap_err();
+    assert!(matches!(&err, Error::Slack { code, .. } if code == "invalid_arguments"));
+    assert_clean("error", &format!("{err} {err:?}"));
 }

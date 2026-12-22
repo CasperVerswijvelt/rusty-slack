@@ -650,12 +650,64 @@ async fn command_list_merges_builtins_and_apps() {
 
 /// What a row says.
 fn said(r: &EphemeralRow) -> String {
-    r.message
-        .spans
+    words(&r.message.spans)
+}
+
+fn words(spans: &[Span]) -> String {
+    spans
         .iter()
         .map(|s| match s {
             Span::Text { text, .. } => text.as_str(),
             _ => "",
         })
         .collect()
+}
+
+/// Saves `text` as C1's draft, as the composer does, then runs it in `thread`.
+async fn run_drafted(r: &Run, text: &str, thread: Option<&str>) {
+    let key = composer_key("C1", thread);
+    r.send(Command::SaveDraft {
+        key: key.clone(),
+        text: text.into(),
+    });
+    r.until(|v| v.drafts.contains_key(&key)).await;
+    run_in(r, typed(text), thread);
+    r.settle().await;
+}
+
+/// The command left the composer: once it worked, its saved draft (the sidebar's pencil) goes.
+#[tokio::test(start_paused = true)]
+async fn a_successful_command_drops_its_draft() {
+    let r = start(with_apps()).await;
+    r.open("C1").await;
+    for text in ["/giphy cats", "/status in a meeting", "/mute"] {
+        run_drafted(&r, text, None).await;
+        assert!(!r.core.view().drafts.contains_key("C1"), "{text}");
+    }
+}
+
+/// The composer is empty by then, so the draft is all that is left of the text.
+#[tokio::test(start_paused = true)]
+async fn a_command_that_fails_at_slack_keeps_its_draft() {
+    let s = with_apps();
+    *s.command_error.lock().unwrap() = Some("dispatch_failed");
+    s.status_fail.store(true, Ordering::SeqCst);
+    let r = start(s).await;
+    r.open("C1").await;
+    for text in ["/giphy cats", "/status in a meeting"] {
+        run_drafted(&r, text, None).await;
+        let drafts = &r.core.view().drafts;
+        assert_eq!(drafts.get("C1").map(String::as_str), Some(text));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_locally_refused_command_keeps_its_draft() {
+    let r = start(with_apps()).await;
+    r.open("C1").await;
+    let root = r.core.view().messages[0].ts.clone();
+    run_drafted(&r, "/giphy long text", Some(&root)).await;
+    assert!(r.s.command_calls.lock().unwrap().is_empty());
+    let key = composer_key("C1", Some(&root));
+    assert!(r.core.view().drafts.contains_key(&key));
 }

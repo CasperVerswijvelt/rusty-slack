@@ -463,6 +463,32 @@ async fn browse_partial_on_page_failure() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn search_marks_a_channel_list_known_in_part() {
+    let s = Shared::default();
+    *s.pages.lock().unwrap() = vec![
+        Some(ChannelsPage {
+            channels: vec![info("C7", "ops", None, None)],
+            next_cursor: Some("p2".into()),
+        }),
+        None,
+    ];
+    let r = start_with(s).await;
+    r.send(Command::Search {
+        query: "nothing-matches".into(),
+        tab: SearchTab::Channels,
+        page: 1,
+    });
+    let done = |v: &ViewState| {
+        let tabs = v.search.as_ref().map(|s| &s.tabs);
+        tabs.is_some_and(|t| t.channels.state.status == SearchStatus::Done)
+    };
+    let v = r.until(done).await;
+    let state = &v.search.as_ref().unwrap().tabs.channels.state;
+    assert!(state.partial);
+    assert_eq!(state.total, None);
+}
+
+#[tokio::test(start_paused = true)]
 async fn browse_first_page_failure_is_an_error() {
     let r = start().await;
     let v = r.browse("").await;
@@ -486,8 +512,8 @@ async fn join_adds_row_and_opens() {
         .await;
     assert!(v.browser.is_none());
     assert_eq!(*r.s.joins.lock().unwrap(), ["C5"]);
-    // Marked joined in the browser from now on.
-    let v = r.browse("design").await;
+    // Marked joined in the browser from now on, by the name the join answered with.
+    let v = r.browse("joined-c5").await;
     let b = v.browser.as_ref().unwrap();
     assert!(b.rows.iter().any(|r| r.id == "C5" && r.joined));
 }

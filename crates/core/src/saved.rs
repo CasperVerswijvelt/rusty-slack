@@ -100,8 +100,6 @@ pub(crate) struct Saved {
     pub started: bool,
     /// A list load has ended, in success or failure (quiet loads too).
     pub loaded: bool,
-    /// Bumped by every local write or live event: a list fetched across one is stale.
-    pub changes: u64,
     /// Numbers list loads: an answer for an older one is dropped.
     pub seq: u64,
     /// Bodies fetched for items not loaded elsewhere, by (channel, ts).
@@ -132,8 +130,7 @@ impl Saved {
         self.reindex();
     }
 
-    /// Sets `channel`/`ts` to `entry` (`None` removes it); returns the entry before. A change
-    /// counts as a local change.
+    /// Sets `channel`/`ts` to `entry` (`None` removes it); returns the entry before.
     pub fn set(&mut self, channel: &str, ts: &str, entry: Option<Entry>) -> Option<Entry> {
         let at = self
             .entries
@@ -143,7 +140,6 @@ impl Saved {
         if let Some(e) = entry {
             self.entries.push(e);
         }
-        self.changes += 1;
         self.reindex();
         before
     }

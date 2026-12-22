@@ -7,6 +7,7 @@
 use crate::JumpPoint;
 use crate::drafts;
 use crate::model::{Model, Older, insert_sorted};
+use crate::search_state;
 use crate::search_state::mpdm_handles;
 use crate::source::SlackSource;
 use crate::sync::{Ctx, SyncError, authors, fetch_users, open_thread, records};
@@ -124,8 +125,8 @@ fn visiting_record(m: &Model, channel: &str) -> ConversationRecord {
 }
 
 /// `Command::JumpToMessage`: opens `channel` (also one the sidebar lacks) on a window around
-/// `ts`, highlighted. A reply (`thread_ts` set and not `ts`) centres on its parent and opens
-/// the thread with the reply highlighted.
+/// `ts`, highlighted, and closes the search results. A reply (`thread_ts` set and not `ts`)
+/// centres on its parent and opens the thread with the reply highlighted.
 pub(crate) fn jump<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
@@ -146,6 +147,10 @@ pub(crate) fn jump<S: SlackSource + 'static>(
             Some(v) if v.id == channel => Some(v.clone()),
             _ => (!in_sidebar).then(|| visiting_record(&m, &channel)),
         };
+        // Closed once the record has its name from the results; Back returns to them.
+        if m.search.is_some() {
+            search_state::close(&mut m);
+        }
         m.scrolled_away(&channel);
         m.jump_seq += 1;
         m.thread_seq += 1;

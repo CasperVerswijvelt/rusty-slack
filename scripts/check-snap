@@ -349,8 +349,9 @@ def main(paths):
         return float(m.group(1))
 
     inp.update({n: find_chrome(n, rx) for n, rx in CHROME_INPUTS.items()})
-    m = re.search(r"CHANNEL_TEXT_INSET: f32 = z\((\d+(?:\.\d+)?)\)", theme)
-    assert m, "theme.rs has no CHANNEL_TEXT_INSET"
+    geometry = (ROOT / "crates/app/src/ui/geometry.rs").read_text()
+    m = re.search(r"CHANNEL_TEXT_INSET: f32 = z\((\d+(?:\.\d+)?)\)", geometry)
+    assert m, "geometry.rs has no CHANNEL_TEXT_INSET"
     inp["sidebar_inset"] = float(m.group(1))
     expected.update({n: find_chrome(n, rx) for n, rx in CHROME_VALUES})
     # One glyph slot for every row kind.

@@ -52,7 +52,8 @@ enum Wire {
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
     let (change, wire) = match cmd {
         Command::SetMuted { channel, muted } => {
-            return super::mute::set_muted(ctx, &channel, muted);
+            drop(super::mute::set_muted(ctx, &channel, muted));
+            return;
         }
         Command::SetChannelLevel { channel, level } => {
             // Mobile follows desktop unless it was set to something else (`cannot_sync`).

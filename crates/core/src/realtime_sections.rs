@@ -2,21 +2,23 @@
 //! writes come back as events too: applying one again changes nothing.
 
 use crate::source::SlackSource;
-use crate::sync::{Ctx, SORT_PREF, SyncError, insert_section, place, remove_section};
+use crate::sync::{Ctx, SORT_PREF, SyncError, insert_section, place, remove_section, starred};
 use crate::view_sidebar::Sort;
 use slack_api::{Event, SectionKind};
 use slack_store::SectionRecord;
 
 /// Applies a section event; `None` for any other event. Returns whether the view changed.
-/// Without a section list (fallback mode) they wait for the next sync.
+/// Without a section list (fallback mode) they wait for the next sync. One that changes the
+/// stars makes a star read in flight stale.
 pub(crate) fn on_section_event<S: SlackSource + 'static>(
     ctx: &Ctx<S>,
     e: &Event,
 ) -> Option<Result<bool, SyncError>> {
     let changed = {
         let mut m = ctx.model.lock().unwrap();
+        let stars = m.layout.sections.as_deref().map(starred);
         let list = m.layout.sections.as_mut();
-        match (e, list) {
+        let changed = match (e, list) {
             (
                 Event::SectionUpserted { .. }
                 | Event::SectionDeleted { .. }
@@ -56,7 +58,11 @@ pub(crate) fn on_section_event<S: SlackSource + 'static>(
                 s.channel_ids.len() != before
             }
             _ => return None,
+        };
+        if changed && m.layout.sections.as_deref().map(starred) != stars {
+            ctx.rereads.stars.changed();
         }
+        changed
     };
     if !changed {
         return Some(Ok(false));

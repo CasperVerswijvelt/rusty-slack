@@ -1,18 +1,16 @@
 //! Rows only you see: a command's reply or error, or an ephemeral message from an app (slack-ui.md
 //! "Slash command reply (ephemeral)"). They close the message list or the thread, under the last
-//! message. No toolbar, no reactions: the app's buttons, and
+//! message. No toolbar, no reactions: the message with its controls (`blocks.rs`), and
 //! "Dismiss message", which removes the row at once.
 
-use super::{
-    Pane, State, attachments,
-    clickable::clickable,
-    icons,
-    modal::{self, Kind},
-    profile,
-    theme::*,
-};
-use rune::{El, TextStyle, Tx, col, icon, row, text};
+use super::{Pane, State, attachments, clickable::clickable, icons, profile, theme::*};
+use rune::{El, TextStyle, col, icon, row, text};
 use slack_core::{Command, EphemeralRow};
+
+/// The key of the list row that holds the ephemeral rows.
+pub(super) fn key(pane: Pane) -> String {
+    format!("{}ephemerals", pane.prefix())
+}
 
 /// The ephemeral rows of the channel list (`thread` is `None`) or of one thread, at the end of it.
 pub(super) fn rows(s: &State, t: &Theme, pane: Pane, thread: Option<&str>) -> El {
@@ -23,7 +21,7 @@ pub(super) fn rows(s: &State, t: &Theme, pane: Pane, thread: Option<&str>) -> El
         .filter(|r| r.thread.as_deref() == thread)
         .collect();
     col()
-        .key(format!("{}ephemerals", pane.prefix()))
+        .key(key(pane))
         .w_full()
         .pb(if own.is_empty() {
             0.0
@@ -35,7 +33,6 @@ pub(super) fn rows(s: &State, t: &Theme, pane: Pane, thread: Option<&str>) -> El
 
 fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
     let id = r.id;
-    let rev = r.rev;
     let pre = pane.prefix();
     let label = row()
         .key(format!("{pre}ephemeral-label-{id}"))
@@ -65,23 +62,6 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
         Some(move |s: &mut State| s.dismiss_ephemeral(id)),
     );
     let m = &r.message;
-    let buttons = r.buttons.iter().enumerate().map(|(button, b)| {
-        let kind = match (b.primary, b.danger) {
-            (true, _) => Kind::Primary,
-            (_, true) => Kind::Danger,
-            _ => Kind::Outline,
-        };
-        modal::button_opt(
-            &format!("{pre}ephemeral-button-{id}-{button}"),
-            &b.label,
-            kind,
-            modal::SMALL,
-            t,
-            (!r.busy && b.enabled).then_some(move |s: &mut State, _: &mut Tx| {
-                s.command(Command::PressEphemeral { id, rev, button })
-            }),
-        )
-    });
     let body = col()
         .grow(1.0)
         .shrink()
@@ -99,13 +79,6 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
         )
         .children(attachments::spans(s, &m.spans, t))
         .children(attachments::rich(s, m, t, pane))
-        .children((!r.buttons.is_empty()).then(|| {
-            row()
-                .flex_wrap()
-                .gap(EDIT_BUTTON_GAP)
-                .mb(z(4.8))
-                .children(buttons)
-        }))
         .child(dismiss);
     col()
         .key(format!("{pre}ephemeral-{id}"))

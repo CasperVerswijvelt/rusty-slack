@@ -515,6 +515,7 @@ fn group_ids(v: &ViewState) -> Vec<String> {
     groups(v).iter().map(|g| g.channel.clone()).collect()
 }
 
+mod history;
 mod side_list;
 mod switching;
 mod threads_dms;

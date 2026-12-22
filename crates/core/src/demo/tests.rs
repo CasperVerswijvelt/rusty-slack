@@ -23,8 +23,9 @@ fn main_demo_unchanged() {
     // users (all `None`), phase 8 T2b `rich_text` to messages (all empty): the data itself did
     // not change. Phase 8 T11b rewrote one #firehose message so the keyword "release" shows
     // highlighted (intended demo data). The image viewer added `permalink` to files (the demo's
-    // images carry one for Copy link to file). Messages have `bot` (all `None` here).
-    assert_eq!(digest(&all), 1_520_453_206_796_530_922);
+    // images carry one for Copy link to file). Interactive blocks added `bot_id` and `app_id`, and
+    // bot avatars `bot`, to messages (all `None`).
+    assert_eq!(digest(&all), 8_110_968_072_008_429_018);
 }
 
 /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.
@@ -94,7 +95,7 @@ fn links_channel_has_every_kind_with_demo_media() {
         .iter()
         .filter(|m| m.channel == "CDEMOLNK")
         .collect();
-    assert_eq!(msgs.len(), 8);
+    assert_eq!(msgs.len(), 9);
     let attachments: Vec<_> = msgs.iter().flat_map(|m| &m.attachments).collect();
     assert_eq!(attachments.len(), 7);
     assert!(msgs.iter().any(|m| !m.blocks.is_empty()));
@@ -156,6 +157,13 @@ fn links_channel_has_every_kind_with_demo_media() {
     for k in keys {
         assert!(media::generate(&k.0).is_some(), "{}", k.0);
     }
+    // The alert has a live link and a disabled control.
+    let controls = rows.iter().flat_map(|r| &r.blocks).flat_map(|b| match b {
+        BlockRow::Actions(c) => c.as_slice(),
+        _ => &[],
+    });
+    let (live, off): (Vec<_>, Vec<_>) = controls.partition(|c| c.enabled());
+    assert!(!live.is_empty() && !off.is_empty());
     assert!(kinds.contains(&AttachmentKind::Unfurl));
     assert!(kinds.contains(&AttachmentKind::Bot));
     assert!(kinds.contains(&AttachmentKind::Forward));
@@ -344,4 +352,47 @@ async fn demo_dnd_serves_schedule_and_snooze() {
     src.prefs_set_many(&every.to_prefs()).await.unwrap();
     let read = src.users_prefs_get(&slack_api::NOTIFY_PREFS).await.unwrap();
     assert_eq!(DndSchedule::from_prefs(&read), Some(every));
+}
+
+/// Files match by name, newest first, with the message modifiers; people as the edge search.
+#[tokio::test(start_paused = true)]
+async fn demo_searches_files_and_people() {
+    let src = DemoSource::new(&build(), false, chrono_tz::UTC);
+    let first = src.search_files("landscape", 1).await.unwrap();
+    assert_eq!(first.files.len(), 20);
+    assert!(first.has_more);
+    let last = src.search_files("landscape", 2).await.unwrap();
+    assert!(!last.files.is_empty() && !last.has_more);
+    assert_eq!(first.total, Some((20 + last.files.len()) as u32));
+    let all: Vec<_> = first.files.iter().chain(&last.files).collect();
+    assert!(all.windows(2).all(|w| w[0].created >= w[1].created));
+    for f in &all {
+        assert!(f.file.name.as_deref().unwrap().contains("landscape"));
+        // As Slack: a result does not say where it was shared.
+        assert!(f.channels.is_empty());
+    }
+
+    let by_ada = src
+        .search_files("design from:<@UDEMO1>", 1)
+        .await
+        .unwrap()
+        .files;
+    assert!(!by_ada.is_empty());
+    assert!(by_ada.iter().all(|f| f.user.as_deref() == Some("UDEMO1")));
+    let none = src.search_files("nothing-matches", 1).await.unwrap();
+    assert_eq!(
+        (none.files.len(), none.total, none.has_more),
+        (0, Some(0), false)
+    );
+
+    let people = src.search_people("T1", "ada", 1).await.unwrap();
+    assert!(people.people.iter().any(|u| u.id == "UDEMO1"));
+    assert!(!people.has_more);
+    assert!(
+        src.search_people("T1", "ada", 2)
+            .await
+            .unwrap()
+            .people
+            .is_empty()
+    );
 }

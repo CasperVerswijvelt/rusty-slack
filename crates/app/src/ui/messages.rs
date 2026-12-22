@@ -3,7 +3,7 @@
 use super::{
     Pane, State,
     clickable::clickable,
-    day_chip, files, icons,
+    day_chip, ephemeral, files, icons,
     inline::{NO_HITS, content, keyword_ranges},
     message_actions,
     message_parts::{edit_box, failed_line, new_divider},
@@ -14,8 +14,8 @@ use super::{
 };
 use crate::ui::empty;
 use rune::{
-    Color, El, GrowthSpec, Mods, ScrollPos, ScrollSpec, Spring, TextStyle, Tx, col, el, icon, row,
-    spacer, text,
+    Color, El, GrowthSpec, Mods, ScrollPos, ScrollSpec, Spring, TextStyle, Transition, Tx, col, el,
+    icon, row, spacer, text,
 };
 use slack_core::{
     ListItem, MessageRow, SendState, Status, UpdateNotice, ViewState, header_items, list_items,
@@ -258,6 +258,7 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
     // A chip for each day, a sticky row of its own: the list rows are these items.
     let items = Arc::new(list_items(&v.messages));
     let headers = header_items(&items);
+    let (end_pad, clearance) = list_end(s);
     let list = col()
         .w_full()
         .grow(1.0)
@@ -290,19 +291,20 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
             col()
                 .key("rows")
                 .w_full()
-                .pb(COMPOSER_LIST_PAD)
+                .pb(end_pad)
                 .growth(growth)
                 .selection_group(true)
                 .virtual_rows(
-                    items.len(),
+                    items.len() + usize::from(own_reply),
                     MESSAGE_HEADER_H,
                     {
                         let items = items.clone();
-                        move |s: &State, i| match items[i] {
-                            ListItem::Message(r) => {
+                        move |s: &State, i| match items.get(i) {
+                            None => Cow::Owned(ephemeral::key(Pane::Channel)),
+                            Some(&ListItem::Message(r)) => {
                                 Cow::Borrowed(s.view_state().messages[r].ts.as_str())
                             }
-                            ListItem::Day { row, .. } => Cow::Owned(day_chip::key(
+                            Some(&ListItem::Day { row, .. }) => Cow::Owned(day_chip::key(
                                 Pane::Channel,
                                 &s.view_state().messages[row].ts,
                             )),
@@ -310,11 +312,12 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
                     },
                     {
                         let items = items.clone();
-                        move |s: &State, i| match items[i] {
-                            ListItem::Message(r) => {
+                        move |s: &State, i| match items.get(i) {
+                            None => ephemeral::rows(s, &t, Pane::Channel, None),
+                            Some(&ListItem::Message(r)) => {
                                 message(s, &s.view_state().messages[r], &t, Pane::Channel)
                             }
-                            ListItem::Day { day, row } => day_chip::jump_row(
+                            Some(&ListItem::Day { day, row }) => day_chip::jump_row(
                                 day_chip::key(Pane::Channel, &s.view_state().messages[row].ts),
                                 day,
                                 &items[i].chip_label(s.today).unwrap_or_default(),
@@ -325,16 +328,24 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
                 )
                 .virtual_sticky_headers(headers),
         )
-        .child(super::ephemeral::rows(s, &t, Pane::Channel, None))
-        // The end of the list, after the last row of any kind, clears the composer it runs under.
-        .child(composer_clearance());
+        .children(clearance);
     // The swap re-keys its content with this id: the list keeps its own key.
     (LIST_KEY, list)
 }
 
-/// The space at the very end of a list that runs under its composer (`COMPOSER_OVERLAP`).
-pub(super) fn composer_clearance() -> El {
-    el().key("composer-clearance").w_full().h(COMPOSER_OVERLAP)
+/// How a list under its composer ends: the growth stack's bottom padding, and what follows the
+/// stack in the viewport. Rune takes a pinned list's new extent at once when something follows
+/// the stack, which an opening edit box needs to grow upwards (`edit_motion.rs`), and follows the
+/// drawn rows when nothing does, which a saved toggle needs so that no row jumps
+/// (`saved_motion.rs`). So the composer's room (`COMPOSER_OVERLAP`) is an element of its own,
+/// except while a saved toggle is what plays. Anything else that ends a list is a row of it.
+pub(super) fn list_end(s: &State) -> (f32, Option<El>) {
+    if s.saved_glide.is_some() {
+        (COMPOSER_LIST_PAD + COMPOSER_OVERLAP, None)
+    } else {
+        let room = el().key("composer-clearance").w_full().h(COMPOSER_OVERLAP);
+        (COMPOSER_LIST_PAD, Some(room))
+    }
 }
 
 pub(super) fn placeholders(t: &Theme) -> El {
@@ -377,6 +388,9 @@ pub(super) fn view_message(s: &State, m: &MessageRow, t: &Theme) -> El {
 fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // The view row's pane only scopes keys it never uses.
     let pane = list.unwrap_or(Pane::Channel);
+    // Only the row whose saved toggle plays carries the height glide (a view row sits in no
+    // growth stack). A row that changes in a commit that is not animated lands whole.
+    let glide = list.is_some() && s.saved_glide.as_deref() == Some(m.ts.as_str());
     let mut c = col().w_full();
     if let (Some(label), Some(_)) = (m.day_label(s.today), list) {
         c = c.child(day_chip::line(&label, t).key("day-line"));
@@ -395,8 +409,9 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .as_ref()
         .filter(|e| list.is_some() && e.pane == pane && e.ts == m.ts);
     // The edit box opening or closing eases the row's height. Typing in it does not (the field
-    // asks for an instant commit), nor does any other row.
-    if editing.is_some() || (list.is_some() && s.edit_glide.as_deref() == Some(m.ts.as_str())) {
+    // asks for an instant commit). Of the other rows only the last saved one has the glide.
+    let editing_glide = list.is_some() && s.edit_glide.as_deref() == Some(m.ts.as_str());
+    if editing.is_some() || editing_glide || glide {
         c = c.fold_glide(Motion::row_growth());
     }
     let mut text_col = col().w(0.0).grow(1.0).shrink().min_w(0.0);
@@ -490,7 +505,9 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         // A view row sits in a press target that draws the hover.
         backdrop
     };
-    let saved_label = m.saved.then(|| saved_label(m, list, t));
+    // The slot keeps its place so the label fades and the row eases its height on one start and
+    // one curve; a view row has no animated commit, so it just shows or not.
+    let saved_slot = saved_slot(m, list, t, glide);
     let pinned_label = m
         .pinned_by
         .as_ref()
@@ -507,22 +524,21 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // The "Saved for later" label is part of the block: the hover fill and the toolbar start at
     // its top, and a pale band sits behind both.
     let toolbar = list.and_then(|_| message_actions::toolbar(s, m, t, pane));
-    let mut line = col()
+    let mut line = eased(col(), glide)
         .role("article")
         .label(m.a11y_label.clone())
         .w_full()
         .hover_group()
         .hover_motion(fade, fade)
+        .children(saved_band(m, list, t))
         .child(backdrop)
         .children(tint)
         .children(pinned_label)
-        .children(saved_label)
-        .child(message_line)
+        .child(saved_slot)
+        .child(eased(message_line, glide))
         .children(toolbar);
     if m.pinned_by.is_some() {
         line = line.fill(t.pinned_row);
-    } else if m.saved {
-        line = line.fill(t.saved_row);
     }
     // Option-click marks the message unread; a link, reaction or button inside takes its own press.
     if let (Some(pane), SendState::Sent) = (list, m.send_state) {
@@ -551,6 +567,46 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         line = line.opacity(PENDING_OPACITY);
     }
     c.child(line.key("line"))
+}
+
+/// The pale band behind a saved row: always there in a list, it fades in and out.
+fn saved_band(m: &MessageRow, list: Option<Pane>, t: &Theme) -> Option<El> {
+    if m.pinned_by.is_some() {
+        return None;
+    }
+    let band = el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(t.saved_row);
+    Some(match list {
+        Some(_) => band
+            .key("saved-band")
+            .opacity(if m.saved { 1.0 } else { 0.0 })
+            .opacity_motion(Motion::fade(Motion::MEDIUM, Duration::ZERO)),
+        None => band.opacity(if m.saved { 1.0 } else { 0.0 }),
+    })
+}
+
+/// A block whose size eases with the row's saved toggle (only that row's; others land whole).
+fn eased(el: El, glide: bool) -> El {
+    if glide {
+        el.frame_motion(Motion::size(Motion::MEDIUM))
+    } else {
+        el
+    }
+}
+
+/// Where the "Saved for later" line goes: it fades in and out and the row's height eases with it.
+fn saved_slot(m: &MessageRow, list: Option<Pane>, t: &Theme, glide: bool) -> El {
+    let slot = eased(col().key("saved-slot").w_full(), glide);
+    if !m.saved {
+        return slot;
+    }
+    let fade = Motion::fade(Motion::MEDIUM, Duration::ZERO);
+    slot.child(
+        saved_label(m, list, t)
+            .transition(Transition::opacity())
+            .transition_opacity_motion(fade, fade),
+    )
 }
 
 /// Slack's small "Saved for later" line above a saved message: a bookmark and the words, level

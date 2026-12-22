@@ -416,7 +416,7 @@ fn long_session() {
             s.view_state()
                 .search
                 .as_ref()
-                .is_some_and(|v| v.status == slack_core::SearchStatus::Done)
+                .is_some_and(|v| v.current().status == slack_core::SearchStatus::Done)
         });
         for _ in 0..40 {
             rt.wheel(700.0, 400.0, 500.0);

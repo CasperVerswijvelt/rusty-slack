@@ -37,7 +37,15 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                     (k, _) if k.is_side_list() => (NavTarget::View(k), Some(k)),
                     (k, _) => (NavTarget::View(k), m.views.side),
                 };
-                m.history.push_in(target, side);
+                // Home over nothing selected and no list shows nothing new: no step.
+                let idle = kind == ViewKind::Home
+                    && m.selected.is_none()
+                    && m.views.shown.is_none()
+                    && m.views.side.is_none();
+                if !idle {
+                    let place = m.place(target, side);
+                    m.history.push_place(place);
+                }
             }
             show(ctx, kind);
         }
@@ -80,6 +88,9 @@ pub(super) fn show<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, kind: ViewKind) 
     {
         let mut m = ctx.model.lock().unwrap();
         if kind == ViewKind::Home {
+            if m.search.is_some() {
+                search_state::close(&mut m);
+            }
             close(&mut m);
             if m.views.side.take().is_some() {
                 m.views.touch();
