@@ -304,6 +304,8 @@ mod tests {
             reply_count: 0,
             reactions: vec![],
             avatar: None,
+            avatar_emoji: None,
+            app: false,
             files: vec![],
             is_own: false,
             edit_text: None,

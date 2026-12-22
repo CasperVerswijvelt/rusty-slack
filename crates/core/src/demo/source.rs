@@ -350,6 +350,7 @@ impl DemoSource {
             reply_count: 0,
             subtype: thread.filter(|t| t.1).map(|_| BROADCAST.into()),
             author_name: None,
+            bot: None,
             thread_ts: thread.map(|t| t.0.into()),
             latest_reply: None,
             reactions: Vec::new(),

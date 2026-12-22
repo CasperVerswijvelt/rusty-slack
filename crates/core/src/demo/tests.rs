@@ -23,8 +23,8 @@ fn main_demo_unchanged() {
     // users (all `None`), phase 8 T2b `rich_text` to messages (all empty): the data itself did
     // not change. Phase 8 T11b rewrote one #firehose message so the keyword "release" shows
     // highlighted (intended demo data). The image viewer added `permalink` to files (the demo's
-    // images carry one for Copy link to file).
-    assert_eq!(digest(&all), 9_012_586_386_572_309_452);
+    // images carry one for Copy link to file). Messages have `bot` (all `None` here).
+    assert_eq!(digest(&all), 1_520_453_206_796_530_922);
 }
 
 /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.
@@ -103,6 +103,7 @@ fn links_channel_has_every_kind_with_demo_media() {
         let back = crate::sync::records("CDEMOLNK", vec![api]).remove(0);
         assert_eq!(back.attachments, m.attachments);
         assert_eq!(back.blocks, m.blocks);
+        assert_eq!(back.bot, m.bot);
     }
     // Every image key is generated (and so never proxied).
     struct N;

@@ -116,6 +116,10 @@ pub struct MessageRow {
     pub reactions: Vec<ReactionRow>,
     /// The author's profile image.
     pub avatar: Option<MediaKey>,
+    /// The emoji a bot message has for an avatar, drawn in place of `avatar`.
+    pub avatar_emoji: Option<EmojiRef>,
+    /// Sent by an app or bot: the "APP" badge.
+    pub app: bool,
     pub files: Vec<FileRow>,
     /// Written by the signed-in user.
     pub is_own: bool,
@@ -419,6 +423,11 @@ pub(crate) fn build_row(
             .clone()
             .unwrap_or_else(|| "unknown".to_string()),
     };
+    // A person's message sent through an app names the app too: it stays the person's.
+    let bot = m
+        .bot
+        .as_ref()
+        .filter(|_| m.user.as_deref().is_none_or(|u| names.is_bot(u)));
     let saved_entry = ctx
         .saved
         .and_then(|s| s.get(&m.channel))
@@ -466,11 +475,18 @@ pub(crate) fn build_row(
         edited: m.edited,
         reply_count: m.reply_count,
         reactions,
-        avatar: m
-            .user
-            .as_deref()
-            .and_then(|u| names.avatar(u))
-            .map(MediaKey),
+        avatar: bot
+            .and_then(|b| b.image.as_deref())
+            .and_then(crate::rows::content::media_key)
+            .or_else(|| {
+                let user = m.user.as_deref()?;
+                names.avatar(user).map(MediaKey)
+            }),
+        avatar_emoji: bot
+            .and_then(|b| b.emoji.as_deref())
+            .map(|e| emoji_ref_with(e.trim_matches(':'), |base| names.custom_emoji(base)))
+            .filter(|e| e.unicode.is_some() || e.custom.is_some()),
+        app: bot.is_some(),
         files: m.files.iter().map(file_row).collect(),
         is_own: is_own(m, ctx),
         edit_text: own.then(|| edit_text(&m.text)),

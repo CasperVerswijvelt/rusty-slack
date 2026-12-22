@@ -11,8 +11,8 @@ pub use content::{
     ContextElementRecord,
 };
 pub use records::{
-    ConversationKind, ConversationRecord, FileRecord, MessageRecord, ReactionRecord, SectionRecord,
-    ThumbRecord, UserRecord, WorkspaceRecord,
+    BotRecord, ConversationKind, ConversationRecord, FileRecord, MessageRecord, ReactionRecord,
+    SectionRecord, ThumbRecord, UserRecord, WorkspaceRecord,
 };
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
@@ -62,7 +62,7 @@ fn ts_key(ts: &str) -> Result<i64> {
 const TOP_LEVEL: &str = "(thread_ts IS NULL OR thread_ts = ts OR subtype = 'thread_broadcast')";
 
 const MESSAGE_COLS: &str = "channel, ts, user, text, edited, reply_count, subtype, author_name, \
-                            thread_ts, latest_reply, reactions, files, attachments, blocks, pinned_to, rich_text";
+                            thread_ts, latest_reply, reactions, files, attachments, blocks, pinned_to, rich_text, bot";
 
 /// Column `i` read as JSON.
 fn json_col<T: serde::de::DeserializeOwned>(r: &rusqlite::Row, i: usize) -> rusqlite::Result<T> {
@@ -90,6 +90,7 @@ fn message_from_row(r: &rusqlite::Row) -> rusqlite::Result<MessageRecord> {
         blocks: json_col(r, 13)?,
         pinned_to: json_col(r, 14)?,
         rich_text: json_col(r, 15)?,
+        bot: json_col(r, 16)?,
     })
 }
 
@@ -646,8 +647,8 @@ fn insert_messages(
     let mut st = tx.prepare(
         "INSERT OR REPLACE INTO messages
          (channel, ts, ts_key, user, text, edited, reply_count, subtype, author_name,
-          thread_ts, latest_reply, reactions, files, attachments, blocks, pinned_to, rich_text)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+          thread_ts, latest_reply, reactions, files, attachments, blocks, pinned_to, rich_text, bot)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
     )?;
     for (r, key) in m.iter().zip(keys) {
         st.execute(params![
@@ -668,6 +669,7 @@ fn insert_messages(
             serde_json::to_string(&r.blocks)?,
             serde_json::to_string(&r.pinned_to)?,
             serde_json::to_string(&r.rich_text)?,
+            serde_json::to_string(&r.bot)?,
         ])?;
     }
     Ok(())
