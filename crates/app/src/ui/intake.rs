@@ -71,6 +71,7 @@ impl State {
         self.drop_stale(&view);
         self.flash_view_taken(&view);
         self.keywords_view_taken(&view);
+        self.search_field_follows(&view);
         self.view = view;
         self.track_browser();
         self.track_bookmark_add();
@@ -100,18 +101,21 @@ impl State {
         {
             self.focus_composer(pane);
         }
-        // A block menu also closes when its message lost its overflow (an updated message).
-        let overflow_gone = |pane: Pane, ts: &str| {
+        // A block menu also closes when its control left the message (an updated message).
+        let overflow_gone = |pane: Pane, ts: &str, key: &str| {
             pane_info(next, pane).is_some_and(|p| {
                 p.rows
                     .iter()
                     .find(|m| m.ts == ts)
-                    .is_some_and(|m| !super::blocks::has_overflow(m))
+                    .is_some_and(|m| !super::blocks::has_overflow(m, pane, key))
             })
         };
         self.menu.take_if(|m| {
-            m.owner()
-                .is_some_and(|o| gone(o.0, &o.1) || (m.is_block_menu() && overflow_gone(o.0, &o.1)))
+            m.owner().is_some_and(|o| {
+                gone(o.0, &o.1)
+                    || (m.is_block_menu()
+                        && m.anchor_key().is_none_or(|k| overflow_gone(o.0, &o.1, k)))
+            })
         });
         self.picker
             .take_if(|p| p.message().is_some_and(|(pane, ts)| gone(pane, ts)));

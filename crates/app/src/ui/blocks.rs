@@ -51,16 +51,37 @@ pub(super) fn blocks(
         .collect()
 }
 
-/// Whether message `m` still has an overflow menu to open.
-pub(super) fn has_overflow(m: &MessageRow) -> bool {
-    let overflow = |l: &[BlockRow]| {
-        l.iter().any(|b| match b {
-            BlockRow::Actions(c) => c.iter().any(is_overflow),
-            BlockRow::Section { accessory, .. } => accessory.iter().any(is_overflow),
-            _ => false,
-        })
+/// Whether message `m` of `pane` still draws the overflow control keyed `key`, as the open
+/// menu's anchor.
+pub(super) fn has_overflow(m: &MessageRow, pane: Pane, key: &str) -> bool {
+    let keys = |l: &[BlockRow], scope: String| {
+        let scope = format!("{}{scope}", pane.prefix());
+        let mut found = Vec::new();
+        for (i, b) in l.iter().enumerate() {
+            let block = format!("block-{scope}-{i}");
+            match b {
+                BlockRow::Actions(c) => found.extend(
+                    c.iter()
+                        .enumerate()
+                        .filter(|(_, c)| is_overflow(c))
+                        .map(|(j, _)| format!("{block}-control-{j}")),
+                ),
+                BlockRow::Section {
+                    accessory: Some(c), ..
+                } if is_overflow(c) => found.push(format!("{block}-accessory")),
+                _ => {}
+            }
+        }
+        found
     };
-    overflow(&m.blocks) || m.attachments.iter().any(|a| overflow(&a.blocks))
+    keys(&m.blocks, format!("m-{}", m.ts))
+        .iter()
+        .any(|k| k == key)
+        || m.attachments.iter().any(|a| {
+            keys(&a.blocks, format!("a-{}-{}", m.ts, a.id))
+                .iter()
+                .any(|k| k == key)
+        })
 }
 
 fn is_overflow(c: &ControlRow) -> bool {

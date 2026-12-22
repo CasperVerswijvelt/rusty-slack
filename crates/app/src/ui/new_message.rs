@@ -71,7 +71,6 @@ pub(super) fn replaces_pane(cmd: &Command) -> bool {
         Command::OpenChannel(_)
             | Command::OpenView(_)
             | Command::Search { .. }
-            | Command::ReopenSearch
             | Command::JumpToMessage { .. }
             | Command::OpenThreadFromView { .. }
             | Command::OpenSavedItem { .. }

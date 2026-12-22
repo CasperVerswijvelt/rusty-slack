@@ -146,9 +146,6 @@ pub enum Command {
     },
     /// Closes the search; an answer still on its way is dropped.
     CloseSearch,
-    /// Shows the last closed search again, on the tab and with the rows it had (one opened a
-    /// result, for example). Nothing when a search is open or none was closed.
-    ReopenSearch,
     /// Opens `channel` (also one the sidebar lacks) on 25 messages at or before `ts` and 25
     /// after it, and sets [`ViewState::highlight`]. A reply (`thread_ts` set and not `ts`)
     /// centres on its parent and opens the thread, the reply in

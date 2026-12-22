@@ -126,7 +126,7 @@ pub(crate) struct Model {
     pub toast: crate::sync::ToastState,
     /// The open search.
     pub search: Option<SearchState>,
-    /// The last closed search, for [`crate::Command::ReopenSearch`].
+    /// The last closed search, for Back and Forward to the search page.
     pub search_closed: Option<SearchState>,
     /// Numbers search requests: a tab shows only its newest one's answer.
     pub search_seq: u64,

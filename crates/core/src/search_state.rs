@@ -200,6 +200,7 @@ fn begin(m: &mut Model, query: &str, tab: SearchTab, page: u32) -> Option<Load> 
     if query.trim().is_empty() || page == 0 {
         return None;
     }
+    let fresh = m.search.is_none();
     let open = m.search.as_mut().filter(|s| s.query == query);
     if page > 1 {
         let s = open?.state(tab, &m.channels);
@@ -217,6 +218,10 @@ fn begin(m: &mut Model, query: &str, tab: SearchTab, page: u32) -> Option<Load> 
         _ => {
             m.search = Some(SearchState::new(query, tab));
             m.search_closed = None;
+            // A new page is a place in history; a new query in the open one is not.
+            if fresh {
+                m.history.push_search(m.views.side);
+            }
         }
     }
     start(m, tab, 1)
@@ -429,15 +434,19 @@ pub(crate) fn close(m: &mut Model) {
     }
 }
 
-/// [`crate::Command::ReopenSearch`]: the last closed search, on its tab with its rows.
+/// Back or Forward to the search page: the last closed search, on its tab with its rows. The
+/// thread pane closes, as Enter in the field closes it.
 pub(crate) fn reopen<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let load = {
         let mut m = ctx.model.lock().unwrap();
+        m.thread = None;
+        m.window.thread_highlight = None;
         if m.search.is_some() {
-            return;
+            drop(m);
+            return run(ctx, Some(Load::Show));
         }
         let Some(s) = m.search_closed.take() else {
-            return;
+            return ctx.publish();
         };
         let tab = s.tab;
         let idle = s.state(tab, &m.channels).status == SearchStatus::Idle;

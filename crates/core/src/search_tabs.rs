@@ -64,25 +64,6 @@ impl TabState {
         self.total.map(grouped)
     }
 
-    /// "1 result", "1,469 results"; empty until known.
-    pub fn count_label(&self) -> String {
-        match self.total {
-            None => String::new(),
-            Some(1) => "1 result".into(),
-            Some(n) => format!("{} results", grouped(n)),
-        }
-    }
-
-    /// What the header says next to the query: "Searching\u{2026}" before the first page, the count
-    /// once there is one, nothing after a failure.
-    pub fn header_label(&self) -> String {
-        match &self.status {
-            SearchStatus::Loading if self.page == 0 => "Searching\u{2026}".into(),
-            SearchStatus::Error(_) => String::new(),
-            _ => self.count_label(),
-        }
-    }
-
     /// The footer under the last result while a page loads.
     pub fn loading_more_label(&self) -> &'static str {
         "Loading more\u{2026}"
@@ -193,30 +174,12 @@ mod tests {
     }
 
     #[test]
-    fn counts_group_thousands() {
-        let v = |total| done(Some(total), false);
-        assert_eq!(v(1).count_label(), "1 result");
-        assert_eq!(v(42).count_label(), "42 results");
-        assert_eq!(v(1000).count_label(), "1,000 results");
-        assert_eq!(v(1469).count_label(), "1,469 results");
-        assert_eq!(v(1_234_567).count_label(), "1,234,567 results");
-        assert_eq!(v(1469).total_label().as_deref(), Some("1,469"));
-        assert_eq!(done(None, false).count_label(), "");
+    fn total_groups_thousands() {
+        assert_eq!(
+            done(Some(1469), false).total_label().as_deref(),
+            Some("1,469")
+        );
         assert_eq!(done(None, false).total_label(), None);
-    }
-
-    #[test]
-    fn header_says_what_is_going_on() {
-        let mut v = TabState {
-            status: SearchStatus::Loading,
-            ..TabState::default()
-        };
-        assert_eq!(v.header_label(), "Searching\u{2026}");
-        v.page = 1;
-        v.total = Some(40);
-        assert_eq!(v.header_label(), "40 results");
-        v.status = SearchStatus::Error("no".into());
-        assert_eq!(v.header_label(), "");
     }
 
     #[test]

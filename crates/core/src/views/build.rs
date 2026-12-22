@@ -52,14 +52,22 @@ impl Model {
         )
     }
 
-    /// Records an open of `target`, beside the side list shown (D21). Opened from the search
-    /// page, that page is recorded first, so Back returns to it.
+    /// Records an open of `target`, beside the side list shown (D21). An open search page is
+    /// itself the current entry, so Back from `target` returns to it.
     pub(crate) fn record(&mut self, target: crate::nav::NavTarget) {
+        self.history.push_in(target, self.views.side);
+    }
+
+    /// The place the screen shows with no search over it, for history.
+    pub(crate) fn shown_place(
+        &self,
+    ) -> Option<(crate::nav::NavTarget, Option<crate::views::ViewKind>)> {
         let side = self.views.side;
-        if self.search.is_some() {
-            self.history.push_in(crate::nav::NavTarget::Search, side);
+        match (self.views.shown, &self.selected) {
+            (Some(kind), _) => Some((crate::nav::NavTarget::View(kind), side)),
+            (None, Some(id)) => Some((crate::nav::NavTarget::Conversation(id.clone()), side)),
+            (None, None) => None,
         }
-        self.history.push_in(target, side);
     }
 
     /// A message arrived live: a DM's preview follows it.

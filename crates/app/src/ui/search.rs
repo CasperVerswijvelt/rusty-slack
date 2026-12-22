@@ -138,6 +138,18 @@ impl State {
         }
     }
 
+    /// A search page that core brought back (Back, Forward) shows its query in the field, as one
+    /// typed there does.
+    pub(super) fn search_field_follows(&mut self, next: &slack_core::ViewState) {
+        let Some(found) = next.search.as_ref().filter(|_| self.view.search.is_none()) else {
+            return;
+        };
+        if self.search.field.text.trim() != found.query {
+            self.search.field.replace_text(found.query.clone());
+            self.search.field.focused = false;
+        }
+    }
+
     /// A view opened: the field gives up its focus and text; core closes the results.
     pub(super) fn search_closed_by_view(&mut self) {
         self.search.field.focused = false;

@@ -556,9 +556,15 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 return ctx.sign_out().await;
             }
             Command::Search { query, tab, page } => search_state::search(&ctx, query, tab, page),
-            Command::ReopenSearch => search_state::reopen(&ctx),
             Command::CloseSearch => {
-                search_state::close(&mut ctx.model.lock().unwrap());
+                let mut m = ctx.model.lock().unwrap();
+                if m.search.is_some() {
+                    // By hand: history stays at the place then shown.
+                    let shown = m.shown_place();
+                    m.history.close_search(shown);
+                }
+                search_state::close(&mut m);
+                drop(m);
                 ctx.publish();
             }
             Command::JumpToMessage {

@@ -80,6 +80,9 @@ pub(super) fn show<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, kind: ViewKind) 
     {
         let mut m = ctx.model.lock().unwrap();
         if kind == ViewKind::Home {
+            if m.search.is_some() {
+                search_state::close(&mut m);
+            }
             close(&mut m);
             if m.views.side.take().is_some() {
                 m.views.touch();

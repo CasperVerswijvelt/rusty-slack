@@ -588,7 +588,7 @@ async fn reopening_returns_to_the_same_tab_and_rows() {
     r.barrier().await;
     r.s.take();
 
-    r.core.send(Command::ReopenSearch);
+    r.core.send(Command::Back);
     let s = r.found(|_| true).await;
     assert_eq!(s.tab, SearchTab::Files);
     assert_eq!(s.tabs.files, before.tabs.files);
@@ -631,6 +631,89 @@ async fn back_from_a_search_result_reopens_the_search_on_its_tab() {
     r.until(|v| v.search.is_none() && v.selected.as_deref() == Some("C2"))
         .await;
     assert!(r.s.take().is_empty());
+}
+
+/// A new search while another was left behind drops the old entry: Back from the open search
+/// goes to the place before it, Forward reopens it.
+#[tokio::test(start_paused = true)]
+async fn back_from_a_second_search_goes_to_the_place_before_it() {
+    let r = start().await;
+    r.core.send(Command::OpenChannel("C2".into()));
+    r.until(|v| v.selected.as_deref() == Some("C2")).await;
+    r.search("plan", SearchTab::Messages, 1).await;
+    r.core.send(Command::OpenChannel("C1".into()));
+    r.until(|v| v.search.is_none() && v.selected.as_deref() == Some("C1"))
+        .await;
+    r.search("other", SearchTab::Messages, 1).await;
+    // Typing another query in the open search adds nothing.
+    r.search("another", SearchTab::Messages, 1).await;
+    let v = r.core.view();
+    assert!(v.can_back && !v.can_forward);
+
+    r.core.send(Command::Back);
+    let v = r
+        .until(|v| v.search.is_none() && v.selected.as_deref() == Some("C1"))
+        .await;
+    assert!(v.can_back && v.can_forward);
+    r.core.send(Command::Forward);
+    let s = r.found(|s| s.query == "another").await;
+    assert_eq!(s.tab, SearchTab::Messages);
+    r.core.send(Command::Back);
+    r.until(|v| v.search.is_none() && v.selected.as_deref() == Some("C1"))
+        .await;
+    // The old search is gone: Back goes on to C2, never to "plan".
+    r.core.send(Command::Back);
+    let v = r
+        .until(|v| v.search.is_none() && v.selected.as_deref() == Some("C2"))
+        .await;
+    assert!(!v.can_back);
+}
+
+/// A search reopened by Back and closed by hand leaves history at the channel then shown.
+#[tokio::test(start_paused = true)]
+async fn closing_a_reopened_search_keeps_its_channel_reachable() {
+    let r = start().await;
+    r.core.send(Command::OpenChannel("C2".into()));
+    r.until(|v| v.selected.as_deref() == Some("C2")).await;
+    r.search("plan", SearchTab::Messages, 1).await;
+    r.core.send(Command::OpenChannel("C1".into()));
+    r.until(|v| v.search.is_none() && v.selected.as_deref() == Some("C1"))
+        .await;
+    r.core.send(Command::Back);
+    r.found(|_| true).await;
+    r.core.send(Command::CloseSearch);
+    r.until(|v| v.search.is_none() && v.selected.as_deref() == Some("C1"))
+        .await;
+    r.core.send(Command::OpenChannel("C2".into()));
+    r.until(|v| v.selected.as_deref() == Some("C2")).await;
+    r.core.send(Command::Back);
+    let v = r
+        .until(|v| v.search.is_none() && v.selected.as_deref() == Some("C1"))
+        .await;
+    assert!(v.can_forward);
+    r.core.send(Command::Back);
+    let v = r.until(|v| v.selected.as_deref() == Some("C2")).await;
+    assert!(v.search.is_none() && !v.can_back);
+}
+
+/// A view opened in the open search is recorded after it: Back reopens the search (thread
+/// pane closed), Forward shows the view.
+#[tokio::test(start_paused = true)]
+async fn back_from_a_view_opened_in_search_reopens_the_search() {
+    let r = start().await;
+    r.core.send(Command::OpenChannel("C2".into()));
+    r.until(|v| v.selected.as_deref() == Some("C2")).await;
+    r.search("plan", SearchTab::Messages, 1).await;
+    r.core.send(Command::OpenView(ViewKind::Files));
+    r.until(|v| v.search.is_none() && v.view.is_some()).await;
+    r.core.send(Command::Back);
+    let v = r
+        .until(|v| v.search.as_ref().is_some_and(|s| s.query == "plan"))
+        .await;
+    assert!(v.view.is_none() && v.can_back && v.can_forward);
+    r.core.send(Command::Forward);
+    let v = r.until(|v| v.search.is_none() && v.view.is_some()).await;
+    assert!(v.can_back && !v.can_forward);
 }
 
 #[tokio::test(start_paused = true)]

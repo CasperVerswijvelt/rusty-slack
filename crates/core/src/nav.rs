@@ -142,6 +142,33 @@ impl History {
         self.index = self.entries.len() - 1;
     }
 
+    /// Records an opened search page as the current entry. Only the last search can be
+    /// reopened, so an older Search entry is dropped.
+    pub fn push_search(&mut self, side: Option<ViewKind>) {
+        if !self.entries.is_empty() {
+            self.entries.truncate(self.index + 1);
+        }
+        self.entries.retain(|e| e.0 != NavTarget::Search);
+        self.entries.push((NavTarget::Search, side));
+        self.entries.dedup();
+        if self.entries.len() > HISTORY_CAP {
+            self.entries.remove(0);
+        }
+        self.index = self.entries.len() - 1;
+    }
+
+    /// A search page closed by hand: its entry goes, with what follows it, and `shown` (the
+    /// place the screen then shows) becomes the current entry if it is not already.
+    pub fn close_search(&mut self, shown: Option<(NavTarget, Option<ViewKind>)>) {
+        if self.current() == Some(&NavTarget::Search) {
+            self.entries.truncate(self.index);
+            self.index = self.index.saturating_sub(1);
+        }
+        if let Some((target, side)) = shown {
+            self.push_in(target, side);
+        }
+    }
+
     /// The index [`History::step`] moves to: the nearest entry in the direction that `exists`.
     fn reach(&self, forward: bool, exists: impl Fn(&NavTarget) -> bool) -> Option<usize> {
         let found = |i: &usize| exists(&self.entries[*i].0);

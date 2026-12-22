@@ -195,6 +195,14 @@ impl Menu {
         self.key == "block-menu"
     }
 
+    /// The key of the element the menu hangs from.
+    pub(super) fn anchor_key(&self) -> Option<&str> {
+        match &self.anchor {
+            Anchor::Element { key, .. } => Some(key),
+            Anchor::Point(..) => None,
+        }
+    }
+
     /// The open menu belongs to message `ts` of `pane`.
     pub(super) fn is_for(&self, pane: Pane, ts: &str) -> bool {
         self.owner
