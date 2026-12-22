@@ -122,6 +122,7 @@ fn block_record(b: Block) -> BlockRecord {
             width,
             height,
         },
-        Block::Other => BlockRecord::Other,
+        // Buttons are drawn only under ephemeral messages (`slash::Ephemeral`).
+        Block::Actions(_) | Block::Other => BlockRecord::Other,
     }
 }

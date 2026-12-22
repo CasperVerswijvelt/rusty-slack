@@ -26,6 +26,17 @@ pub enum ContextElement {
     Text(BlockText),
 }
 
+/// A button of an `actions` block. One with a `confirm` step or a `url` is not read: a press
+/// must ask first, or open a page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Button {
+    pub label: String,
+    /// `primary` or `danger`.
+    pub style: Option<String>,
+    /// What a press sends back: the element as received with its `block_id`, as JSON.
+    pub action: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Block {
     /// `accessory_image` is set only for an `image` accessory; other accessories are not drawn.
@@ -48,7 +59,9 @@ pub enum Block {
         width: Option<u32>,
         height: Option<u32>,
     },
-    /// Interactive, unknown or unreadable blocks.
+    /// The buttons of an `actions` block; its menus and inputs are left out.
+    Actions(Vec<Button>),
+    /// Other interactive, unknown or unreadable blocks.
     Other,
 }
 
@@ -98,7 +111,28 @@ fn parse_block(v: &Value) -> Option<Block> {
             },
             None => Block::Other,
         },
+        Some("actions") => {
+            let elements = v.get("elements").and_then(Value::as_array);
+            let buttons = elements.into_iter().flatten();
+            match buttons.filter_map(|e| button(e, v)).collect::<Vec<_>>() {
+                none if none.is_empty() => Block::Other,
+                buttons => Block::Actions(buttons),
+            }
+        }
         _ => Block::Other,
+    })
+}
+
+fn button(v: &Value, block: &Value) -> Option<Button> {
+    let plain = v.get("type").and_then(Value::as_str) == Some("button")
+        && v.get("confirm").is_none()
+        && v.get("url").is_none();
+    let mut action = v.as_object().filter(|_| plain)?.clone();
+    action.insert("block_id".into(), str_at(block, "block_id")?.into());
+    Some(Button {
+        label: text_object(v.get("text")?)?.text,
+        style: str_at(v, "style"),
+        action: Value::Object(action).to_string(),
     })
 }
 

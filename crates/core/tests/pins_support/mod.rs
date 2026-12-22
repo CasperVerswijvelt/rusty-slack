@@ -99,6 +99,10 @@ pub struct Shared {
     /// Each `chat.command`, and what it answers: an error code, else the response text.
     pub command_calls: Mutex<Vec<CommandCall>>,
     pub command_error: Mutex<Option<&'static str>>,
+    /// Each `blocks.actions`.
+    pub presses: Mutex<Vec<slack_api::ButtonPress>>,
+    /// Held: a press waits for its answer.
+    pub press_gate: tokio::sync::Mutex<()>,
     pub command_response: Mutex<Option<String>>,
     /// The built-ins' calls in order, as words: `me C1 hi`, `presence away`, `dnd 30`,
     /// `dnd off`, `mute C1 true`, `invite C1 U3,U4`, `topic C1 text`.
@@ -624,6 +628,18 @@ impl SlackSource for Fake {
             .lock()
             .unwrap()
             .push((text.into(), emoji.into(), expiration));
+        Ok(())
+    }
+    async fn bot_info(&self, _: &str) -> slack_api::Result<slack_api::Bot> {
+        Ok(slack_api::Bot {
+            name: Some("giphy".into()),
+            app_id: Some("A1".into()),
+            image: Some("https://media.example/icon.png".into()),
+        })
+    }
+    async fn press_button(&self, press: &slack_api::ButtonPress) -> slack_api::Result<()> {
+        self.s.presses.lock().unwrap().push(press.clone());
+        drop(self.s.press_gate.lock().await);
         Ok(())
     }
     async fn chat_command(
