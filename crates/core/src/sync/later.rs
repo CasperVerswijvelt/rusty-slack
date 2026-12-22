@@ -1,14 +1,15 @@
 //! Saved for later (D7): the saved set after the first sync, the Later view's bodies, the
-//! writes (optimistic, put back with a toast on failure) and live `saved_*` events.
+//! writes (optimistic, put back with a toast on failure) and the rereads.
 
 use super::Command;
+use super::reread::{List, Outcome, trigger};
 use super::serve::{Ctx, SyncError, user_message};
 use super::users::{authors, fetch_users, records};
 use super::views::{after, jump_to};
 use crate::saved::{Entry, new_entry, now_secs};
 use crate::source::SlackSource;
 use crate::views::{ViewKind, ViewStatus};
-use slack_api::{SavedRef, SavedUpdate};
+use slack_api::SavedUpdate;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -88,32 +89,61 @@ pub(super) fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
 
 /// Starts a list load. `quiet`: a failure changes nothing.
 fn begin<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, quiet: bool) {
-    let (seq, changes) = {
+    let seq = {
         let mut m = ctx.model.lock().unwrap();
-        let s = &mut m.views.saved;
-        s.seq += 1;
-        (s.seq, s.changes)
+        m.views.saved.seq += 1;
+        m.views.saved.seq
     };
-    tokio::spawn(load(ctx.clone(), seq, changes, quiet));
+    tokio::spawn(load(ctx.clone(), seq, quiet));
 }
 
-/// Every page of `saved.list` (at most [`SAVED_PAGES`]). An answer that crossed a local write
-/// or live event is stale: dropped, and asked again while none was taken yet.
-async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, changes: u64, quiet: bool) {
-    let r = async {
-        let mut items = Vec::new();
-        let mut cursor: Option<String> = None;
-        for _ in 0..SAVED_PAGES {
-            let page = ctx.source.saved_list(cursor.as_deref()).await?;
-            items.extend(page.items.into_iter().filter_map(Entry::from_api));
-            cursor = page.next_cursor;
-            if cursor.is_none() {
-                break;
-            }
+/// Every page of `saved.list` (at most [`SAVED_PAGES`]).
+async fn fetch<S: SlackSource>(ctx: &Ctx<S>) -> slack_api::Result<Vec<Entry>> {
+    let mut items = Vec::new();
+    let mut cursor: Option<String> = None;
+    for _ in 0..SAVED_PAGES {
+        let page = ctx.source.saved_list(cursor.as_deref()).await?;
+        items.extend(page.items.into_iter().filter_map(Entry::from_api));
+        cursor = page.next_cursor;
+        if cursor.is_none() {
+            break;
         }
-        Ok::<_, SyncError>(items)
     }
-    .await;
+    Ok(items)
+}
+
+/// Another client may have changed the list: Slack's replaces it. A failure keeps the one we
+/// have, quietly.
+pub(super) async fn reread<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Outcome {
+    let started = ctx.rereads.saved.start();
+    let seq = ctx.model.lock().unwrap().views.saved.seq;
+    let Ok(items) = fetch(ctx).await else {
+        return Outcome::Failed;
+    };
+    {
+        let mut m = ctx.model.lock().unwrap();
+        let s = &mut m.views.saved;
+        if s.seq != seq || !ctx.rereads.saved.claim(started) {
+            return Outcome::Crossed;
+        }
+        // An older load still running is dropped.
+        s.seq += 1;
+        s.set_all(items);
+        s.state = ViewStatus::Ready;
+        s.loaded = true;
+        m.views.touch();
+    }
+    fill_bodies(ctx);
+    ctx.publish();
+    Outcome::Applied
+}
+
+/// Loads the list, once our writes in flight reached Slack. An answer that crossed a later one
+/// is stale: dropped, and asked again, at once while no list was taken yet, else by a reread.
+async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, quiet: bool) {
+    ctx.rereads.saved.writes_settled().await;
+    let started = ctx.rereads.saved.start();
+    let r = fetch(&ctx).await.map_err(SyncError::from);
     let (err, again) = {
         let mut m = ctx.model.lock().unwrap();
         let s = &mut m.views.saved;
@@ -122,8 +152,11 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, changes: u64
         }
         let mut again = false;
         let err = match r {
-            Ok(_) if s.changes != changes => {
+            Ok(_) if !ctx.rereads.saved.claim(started) => {
                 again = s.state != ViewStatus::Ready;
+                if !again {
+                    trigger(&ctx, List::Saved);
+                }
                 None
             }
             Ok(items) => {
@@ -266,12 +299,14 @@ fn put<S: SlackSource + 'static>(
             .insert((rec.channel.clone(), rec.ts.clone()), rec);
     }
     let before = m.views.saved.set(channel, ts, entry);
+    // The write starts only after this lock.
+    ctx.rereads.saved.changed();
     m.views.touch();
     before
 }
 
 /// Runs `call` for the write that set the item to `after`; a failure shows `text` and puts
-/// `before` back, unless a later write or live event changed the item since.
+/// `before` back, unless a later write changed the item since.
 fn send<S, F>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
@@ -284,7 +319,9 @@ fn send<S, F>(
     F: Future<Output = slack_api::Result<()>> + Send + 'static,
 {
     let ctx = ctx.clone();
+    let write = ctx.rereads.saved.write();
     tokio::spawn(async move {
+        let _write = write;
         let Err(e) = call.await else { return };
         {
             let mut m = ctx.model.lock().unwrap();
@@ -440,41 +477,6 @@ fn open_item<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: S
             .and_then(|r| r.thread_ts.clone())
     };
     jump_to(ctx, channel, ts, thread_ts);
-}
-
-/// A live `saved_added` or `saved_updated` (`deleted` false) or `saved_deleted`: the item
-/// takes the event's state. Our own echoes change nothing. Returns whether anything changed.
-pub(crate) fn on_event<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    r: SavedRef,
-    deleted: bool,
-) -> bool {
-    let (Some(channel), Some(ts)) = (r.channel, r.ts) else {
-        return false;
-    };
-    let changed = {
-        let mut m = ctx.model.lock().unwrap();
-        let s = &mut m.views.saved;
-        let old = s.entry(&channel, &ts);
-        let want = (!deleted).then(|| Entry {
-            created: old.map_or_else(now_secs, |o| o.created),
-            channel: channel.clone(),
-            ts: ts.clone(),
-            due: r.date_due,
-            completed: r.date_completed,
-        });
-        if old == want.as_ref() {
-            false
-        } else {
-            s.set(&channel, &ts, want);
-            m.views.touch();
-            true
-        }
-    };
-    if changed {
-        fill_bodies(ctx);
-    }
-    changed
 }
 
 #[cfg(test)]

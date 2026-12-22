@@ -162,6 +162,8 @@ pub(crate) fn decorate(
                 reply_count: 0,
                 subtype: broadcast.then(|| BROADCAST.into()),
                 author_name: None,
+                bot_id: None,
+                app_id: None,
                 bot: None,
                 thread_ts: Some(m.ts.clone()),
                 latest_reply: None,

@@ -64,8 +64,21 @@ fn detail(f: &FileItem) -> String {
 }
 
 fn file_row(s: &State, f: &FileItem, t: &Theme) -> El {
-    let state = s.view_state().downloads.get(&f.id);
-    let can = s.view_state().can_download;
+    file_row_with(
+        s.view_state().downloads.get(&f.id),
+        s.view_state().can_download,
+        f,
+        t,
+    )
+}
+
+/// One file row for a given download state. The search results reuse it.
+pub(in crate::ui) fn file_row_with(
+    state: Option<&DownloadState>,
+    can: bool,
+    f: &FileItem,
+    t: &Theme,
+) -> El {
     // What the right edge says: how the download goes, else the type and size.
     let (status, enabled) = match state {
         Some(DownloadState::Running) => ("Downloading".to_string(), false),

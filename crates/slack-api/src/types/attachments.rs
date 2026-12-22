@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::File;
-use super::blocks::{Block, parse_blocks};
+use super::blocks::{Block, parse_blocks, unsupported};
 use super::value::{bool_at, int_at, str_at, ts_at};
 
 /// One `fields[]` entry.
@@ -58,7 +58,8 @@ pub struct Attachment {
     /// The blocks of the first `message_blocks` entry: the source message's content.
     pub message_blocks: Vec<Block>,
     pub files: Vec<File>,
-    /// Blocks inside the attachment (v2 cards).
+    /// Blocks inside the attachment (v2 cards), then its legacy `actions` as unsupported
+    /// elements.
     pub blocks: Vec<Block>,
 }
 
@@ -78,6 +79,15 @@ impl Attachment {
     fn from_value(v: &Value) -> Self {
         let text = |key: &str| str_at(v, key);
         let size = |key: &str| int_at(v, key).and_then(|n| u32::try_from(n).ok());
+        let mut blocks = v.get("blocks").map(parse_blocks).unwrap_or_default();
+        if let Some(actions) = v.get("actions").and_then(Value::as_array)
+            && !actions.is_empty()
+        {
+            blocks.push(Block::Actions {
+                block_id: None,
+                elements: actions.iter().map(unsupported).collect(),
+            });
+        }
         Self {
             id: int_at(v, "id"),
             fallback: text("fallback"),
@@ -131,7 +141,7 @@ impl Attachment {
                 .and_then(Value::as_array)
                 .map(|a| a.iter().filter_map(|f| File::deserialize(f).ok()).collect())
                 .unwrap_or_default(),
-            blocks: v.get("blocks").map(parse_blocks).unwrap_or_default(),
+            blocks,
         }
     }
 }

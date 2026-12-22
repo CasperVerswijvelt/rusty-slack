@@ -14,7 +14,7 @@ mod mrkdwn_in;
 mod mrkdwn_out;
 mod pill_names;
 
-pub(crate) use editing::link_scheme_allowed;
+pub(crate) use editing::{CONTROL_SCHEMES, link_scheme_allowed};
 pub use editing::{link_url, pasted_url};
 pub use markdown_typing::{MarkdownConversion, markdown_trigger, quote_trigger};
 pub use pill_names::PillNames;

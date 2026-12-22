@@ -12,7 +12,8 @@ pub(crate) fn api_message(m: MessageRecord) -> Message {
         thread_ts: m.thread_ts,
         latest_reply: m.latest_reply,
         subtype: m.subtype,
-        bot_id: m.bot.is_some().then(|| "BDEMO1".into()),
+        bot_id: m.bot_id,
+        app_id: m.app_id,
         icons: m
             .bot
             .map_or_else(Default::default, |b| slack_api::MessageIcons {

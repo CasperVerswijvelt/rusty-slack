@@ -132,12 +132,16 @@ pub enum Command {
     /// [`Core::start`] change memory only. Ends in `Status::SignedOut { by_user: true }`; the
     /// core then handles no more commands.
     SignOut,
-    /// Searches messages for `query` as typed (modifiers such as `from:@name` included).
-    /// Page 1 replaces the open search; a later page appends to it, and only follows the last
-    /// loaded page of the same query while [`crate::SearchView::has_more`]. A blank query
-    /// does nothing.
+    /// Searches for `query` as typed (modifiers such as `from:@name` included; Channels and
+    /// People use its plain words only). Page 1 of another query starts every tab over, shows
+    /// `tab` and loads only that one; so does page 1 of the open tab again, except that after
+    /// a failed first page it retries that page alone. Page 1 of another tab of the same query
+    /// shows that tab, which loads the first time only. A later page appends to `tab`, and
+    /// only follows its last loaded one while [`crate::TabState::has_more`]. A blank query does
+    /// nothing.
     Search {
         query: String,
+        tab: crate::SearchTab,
         page: u32,
     },
     /// Closes the search; an answer still on its way is dropped.
@@ -331,7 +335,8 @@ pub enum Command {
         link: String,
         title: Option<String>,
     },
-    /// Files view: downloads file `id` of the loaded list, as [`Command::Download`].
+    /// Downloads file `id` of the loaded Files view or of the open search's files, as
+    /// [`Command::Download`].
     DownloadViewFile {
         id: String,
     },
@@ -341,7 +346,8 @@ pub enum Command {
         query: String,
     },
     CloseBrowser,
-    /// Joins `channel` and opens it, closing the browser. A refusal shows a toast.
+    /// Joins `channel` and opens it, closing the browser; from the search results (no browser
+    /// open) it only joins, and the row shows as joined. A refusal shows a toast.
     Join {
         channel: String,
     },
@@ -587,7 +593,7 @@ pub enum Command {
     },
     /// Removes ephemeral row `id` ([`crate::EphemeralRow::id`]).
     DismissEphemeral(u64),
-    /// Presses button `button` of ephemeral row `id` ([`crate::EphemeralRow::buttons`]) as it
+    /// Presses the button of ephemeral row `id` that carries this [`crate::ControlPress`], as it
     /// was at `rev` ([`crate::EphemeralRow::rev`]); a press of an older picture is ignored. The
     /// app answers by changing or removing the row, or with a message.
     PressEphemeral {

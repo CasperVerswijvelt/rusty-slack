@@ -1,0 +1,577 @@
+//! The search results page, in place of the message pane: a header, four tabs with counts
+//! (Messages, Files, Channels, People) and the shown tab's rows. What each tab holds, its page and
+//! its error are `slack_core::SearchView`; this draws them and sends `Command::Search`. The hint
+//! dropdown under the title field is `search.rs`.
+
+use super::{
+    State, avatar,
+    channel_browser::{PARTIAL_NOTE, channel_info},
+    clickable::clickable,
+    empty, fit, icons, messages,
+    modal::{self, Kind},
+    motion::Motion,
+    profile,
+    switcher::{fade_through, instant},
+    theme::*,
+    views::files::file_row_with,
+};
+use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, col, el, icon, row, spacer, text};
+use slack_core::{
+    BrowserRow, Command, PersonRow, SearchRow, SearchStatus, SearchTab, SearchView, TabState,
+    initial,
+};
+use std::{borrow::Cow, time::Duration};
+
+/// Key of the Messages list's scroll viewport.
+pub(super) const LIST_KEY: &str = "search-list";
+
+/// Where the results list is in its paging: one request per page and tab.
+#[derive(Default)]
+pub(super) struct Paging {
+    /// The shown list reaches its end, as the list last reported it.
+    pub(super) at_end: bool,
+    /// The page last asked for, per tab.
+    asked: [Option<u32>; 4],
+}
+
+impl Paging {
+    pub(super) fn reset(&mut self) {
+        *self = Paging::default();
+    }
+}
+
+fn index(tab: SearchTab) -> usize {
+    SearchTab::ALL.iter().position(|t| *t == tab).unwrap_or(0)
+}
+
+fn name(tab: SearchTab) -> &'static str {
+    match tab {
+        SearchTab::Messages => "Messages",
+        SearchTab::Files => "Files",
+        SearchTab::Channels => "Channels",
+        SearchTab::People => "People",
+    }
+}
+
+impl State {
+    /// A tab was pressed: core shows it, and loads it the first time.
+    fn search_tab(&mut self, tab: SearchTab) {
+        let Some(v) = &self.view.search else { return };
+        if v.tab == tab {
+            return;
+        }
+        let query = v.query.clone();
+        self.search.paging.at_end = false;
+        self.command(Command::Search {
+            query,
+            tab,
+            page: 1,
+        });
+    }
+
+    /// Asks for page `page + 1` of the shown tab: the next page, or the retry of a failed one.
+    pub(super) fn search_next(&mut self) {
+        if let Some(v) = &self.view.search {
+            let (query, tab, page) = (v.query.clone(), v.tab, v.current().page + 1);
+            self.search.paging.asked[index(tab)] = Some(page);
+            self.command(Command::Search { query, tab, page });
+        }
+    }
+
+    /// Asks for the next page when core says the shown list wants it.
+    pub(super) fn search_page_if_needed(&mut self) {
+        let p = &self.search.paging;
+        if self
+            .view
+            .search
+            .as_ref()
+            .is_some_and(|v| v.current().wants_more(p.at_end, p.asked[index(v.tab)]))
+        {
+            self.search_next();
+        }
+    }
+}
+
+/// The results view, in place of the message pane; `None` while no search is open.
+pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
+    let v = s.view.search.as_ref()?;
+    let close = clickable(
+        row()
+            .key("search-close")
+            .role("button")
+            .label("Close search")
+            .help("Close search")
+            .size(SEARCH_CLOSE, SEARCH_CLOSE)
+            .radius(SEARCH_CLOSE_RADIUS)
+            .center()
+            .child(icon(&icons::CLOSE, SEARCH_CLOSE_ICON).color(t.text_secondary)),
+        t.hover_pane,
+        Some(|s: &mut State| s.close_search()),
+    );
+    let header = row()
+        .key("search-header")
+        .w_full()
+        .h(CHANNEL_HEADER_H)
+        .center_y()
+        .px(CHANNEL_TITLE_INSET)
+        .gap(SEARCH_HEADER_GAP)
+        .child(
+            text(v.title())
+                .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))
+                .color(t.text_strong)
+                .truncate()
+                .shrink(),
+        )
+        .child(spacer())
+        .child(close);
+    let (id, content) = body(s, v, t);
+    // Another tab shows at once; a tab going from loading to its rows fades through.
+    let slot = fade_through(id, content)
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .frame_motion(Motion::size(Motion::MEDIUM));
+    let tab_content = instant(
+        format!("search-tab-content-{}", name(v.tab)),
+        col().w_full().h_full().child(slot),
+    )
+    .w_full()
+    .grow(1.0)
+    .min_h(0.0);
+    Some(
+        col()
+            .key("search-pane")
+            .w_full()
+            .h_full()
+            .fill(t.pane_bg)
+            .child(header)
+            .child(tab_bar(v, t))
+            .child(el().w_full().h(CHROME_BORDER).fill(t.divider))
+            .child(tab_content)
+            .child(super::toast::slot(s, t, None)),
+    )
+}
+
+fn tab_bar(v: &SearchView, t: &Theme) -> El {
+    let mut bar = row()
+        .key("search-tabs")
+        .role("tablist")
+        .w_full()
+        .h(SEARCH_TABS_H)
+        .px(SEARCH_TABS_PAD_X)
+        .gap(SEARCH_TABS_GAP);
+    for tab in SearchTab::ALL {
+        let on = tab == v.tab;
+        let ink = if on { t.text_strong } else { t.text_secondary };
+        let mut label = row()
+            .gap(SEARCH_TAB_GAP)
+            .center_y()
+            .px(SEARCH_TAB_PAD)
+            .grow(1.0)
+            .child(
+                text(name(tab))
+                    .font(TextStyle::new(
+                        SEARCH_TAB_FONT,
+                        if on { 700.0 } else { 600.0 },
+                    ))
+                    .color(ink),
+            );
+        if let Some(count) = v.state(tab).total_label() {
+            label = label.child(
+                text(count)
+                    .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                    .color(t.text_tertiary),
+            );
+        }
+        // The underline stays in the tree and fades in and out.
+        let underline = el()
+            .h(SEARCH_TAB_UNDERLINE)
+            .w_full()
+            .fill(t.tab_underline)
+            .opacity(if on { 1.0 } else { 0.0 })
+            .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO));
+        let button = col()
+            .key(format!("search-tab-{}", name(tab)))
+            .role("tab")
+            .label(name(tab))
+            .checked(on)
+            .h(SEARCH_TABS_H)
+            .child(label)
+            .child(underline);
+        bar = bar.child(clickable(
+            button,
+            t.hover_pane,
+            Some(move |s: &mut State| s.search_tab(tab)),
+        ));
+    }
+    bar
+}
+
+/// The shown tab's content and its id: another id fades through. The list's id names the
+/// workspace and the query, so another query mounts a fresh list: at the top, its end report new.
+fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
+    let st = v.current();
+    let loaded = match v.tab {
+        SearchTab::Messages => !v.tabs.messages.rows.is_empty(),
+        SearchTab::Files => !v.tabs.files.rows.is_empty(),
+        SearchTab::Channels => !v.tabs.channels.rows.is_empty(),
+        SearchTab::People => !v.tabs.people.rows.is_empty(),
+    };
+    if !loaded {
+        return match &st.status {
+            SearchStatus::Idle | SearchStatus::Loading => (
+                "loading".into(),
+                messages::placeholders(t).pt(SEARCH_LOADING_PAD_TOP),
+            ),
+            // Only part of the channel list is known: an empty answer proves nothing.
+            SearchStatus::Done if st.partial => (
+                "partial".into(),
+                empty::message("search-partial", PARTIAL_NOTE, t),
+            ),
+            SearchStatus::Done => (
+                "empty".into(),
+                empty::message("search-empty", v.tab.empty_text(), t),
+            ),
+            SearchStatus::Error(msg) => (
+                "error".into(),
+                empty::block("search-error")
+                    .gap(SEARCH_HEADER_GAP)
+                    .child(empty::line(
+                        msg.as_str(),
+                        TextStyle::new(BODY_FONT, 400.0),
+                        t.text_tertiary,
+                    ))
+                    .child(retry_button(t)),
+            ),
+        };
+    }
+    let id = format!("results-{}-{}", s.view.team_id, v.query);
+    let list = match v.tab {
+        SearchTab::Messages => message_list(v, t),
+        SearchTab::Files => virtual_list(
+            v.tab,
+            v.tabs.files.rows.len(),
+            |v, i| format!("sr-file-{}", v.tabs.files.rows[i].id),
+            |s, v, i, t| {
+                let vs = s.view_state();
+                let f = &v.tabs.files.rows[i];
+                file_row_with(vs.downloads.get(&f.id), vs.can_download, f, t)
+            },
+            st,
+            t,
+        ),
+        SearchTab::Channels => virtual_list(
+            v.tab,
+            v.tabs.channels.rows.len(),
+            |v, i| format!("sr-channel-{}", v.tabs.channels.rows[i].id),
+            |_, v, i, t| channel_row(&v.tabs.channels.rows[i], t),
+            st,
+            t,
+        ),
+        SearchTab::People => virtual_list(
+            v.tab,
+            v.tabs.people.rows.len(),
+            |v, i| format!("sr-person-{}", v.tabs.people.rows[i].id),
+            |s, v, i, t| person_row(s, &v.tabs.people.rows[i], t),
+            st,
+            t,
+        ),
+    };
+    (id, list)
+}
+
+/// A scrolling list that reports its end, so the next page is asked for when it shows.
+fn scroller(key: String) -> El {
+    col()
+        .w_full()
+        .grow(1.0)
+        .key(key)
+        .scroll(ScrollSpec::default())
+        // Reports on a change only; the next page is asked for when the end shows.
+        .on_at_bottom_if(|s: &mut State, at| {
+            s.search.paging.at_end = at;
+            s.search_page_if_needed();
+            false
+        })
+}
+
+/// The rows of Files, Channels or People (all `FILE_ROW_H` high), drawn as they scroll into
+/// view, with the footer under the last. `key` and `row` read row `i` of the open search.
+fn virtual_list(
+    tab: SearchTab,
+    len: usize,
+    key: fn(&SearchView, usize) -> String,
+    row: fn(&State, &SearchView, usize, &Theme) -> El,
+    st: &TabState,
+    t: &Theme,
+) -> El {
+    let t = *t;
+    // As the message list: Rune wants a growth stack under a virtual list.
+    let growth = GrowthSpec {
+        spring: Spring::NONE,
+        ..GrowthSpec::default()
+    };
+    let rows = col()
+        .key(format!("search-rows-{}", name(tab).to_lowercase()))
+        .w_full()
+        .growth(growth)
+        .virtual_rows(
+            len,
+            FILE_ROW_H,
+            move |s: &State, i| match &s.view.search {
+                Some(v) => Cow::Owned(key(v, i)),
+                None => Cow::Borrowed(""),
+            },
+            move |s: &State, i| match &s.view.search {
+                Some(v) => row(s, v, i, &t),
+                None => el(),
+            },
+        );
+    let mut list = scroller(format!("search-list-{}", name(tab).to_lowercase()))
+        .pb(LIST_BOTTOM_PAD)
+        .child(rows)
+        .child(footer(st, &t));
+    if st.partial {
+        list = list.child(partial_note(&t));
+    }
+    list
+}
+
+fn partial_note(t: &Theme) -> El {
+    row()
+        .key("search-partial")
+        .w_full()
+        .px(GUTTER)
+        .py(z(10.0))
+        .child(
+            text(PARTIAL_NOTE)
+                .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                .color(t.text_tertiary),
+        )
+}
+
+fn message_list(v: &SearchView, t: &Theme) -> El {
+    let rows = &v.tabs.messages.rows;
+    let t = *t;
+    // As the message list: Rune wants a growth stack under a virtual list.
+    let growth = GrowthSpec {
+        spring: Spring::NONE,
+        ..GrowthSpec::default()
+    };
+    scroller(LIST_KEY.to_string())
+        .child(
+            col()
+                .key("search-rows")
+                .w_full()
+                .growth(growth)
+                .selection_group(true)
+                .virtual_rows(
+                    rows.len(),
+                    SEARCH_ROW_H,
+                    |s: &State, i| match &s.view.search {
+                        Some(v) => {
+                            let r = &v.tabs.messages.rows[i];
+                            Cow::Owned(format!("{}-{}", r.channel_id, r.ts))
+                        }
+                        None => Cow::Borrowed(""),
+                    },
+                    move |s: &State, i| match &s.view.search {
+                        Some(v) => message_result(s, &v.tabs.messages.rows[i], &t),
+                        None => el(),
+                    },
+                ),
+        )
+        .child(footer(v.current(), &t))
+}
+
+/// Under the last result: loading more, or the page that failed with a retry.
+fn footer(v: &TabState, t: &Theme) -> El {
+    let line = row().w_full().h(SEARCH_FOOTER_H).center();
+    match &v.status {
+        SearchStatus::Loading => line.child(
+            text(v.loading_more_label())
+                .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                .color(t.text_tertiary),
+        ),
+        SearchStatus::Error(msg) => line
+            .gap(SEARCH_HEADER_GAP)
+            .child(
+                text(msg.clone())
+                    .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                    .color(t.text_tertiary),
+            )
+            .child(retry_button(t)),
+        SearchStatus::Idle | SearchStatus::Done => line,
+    }
+}
+
+fn retry_button(t: &Theme) -> El {
+    clickable(
+        row()
+            .key("search-retry")
+            .role("button")
+            .px(SEARCH_RETRY_PAD_X)
+            .py(SEARCH_RETRY_PAD_Y)
+            .radius(SEARCH_RETRY_RADIUS)
+            .border(SEARCH_RETRY_BORDER, t.border_strong)
+            .child(
+                text("Try again")
+                    .font(TextStyle::new(SECONDARY_FONT, 600.0))
+                    .color(t.text_strong),
+            ),
+        t.hover_pane,
+        Some(|s: &mut State| s.search_next()),
+    )
+}
+
+/// One message result (keyed `<channel>-<ts>` by its list): where it was said, then who said it
+/// and what, hits in bold on the tint.
+fn message_result(s: &State, r: &SearchRow, t: &Theme) -> El {
+    let spans = r
+        .spans
+        .iter()
+        .map(|sp| (&sp.span, sp.highlights.as_slice()));
+    let body = col().children(super::inline::content(s, spans, false, true, false, t));
+    let lead = avatar::tile(
+        s,
+        r.avatar.as_ref(),
+        initial(&r.author),
+        AVATAR,
+        AVATAR_RADIUS,
+        BODY_FONT,
+        (t.badge_text, t.badge_bg),
+    );
+    let place = row()
+        .w_full()
+        .gap(SEARCH_PLACE_GAP)
+        .center_y()
+        .child(fit::name(
+            r.channel_label.clone(),
+            TextStyle::new(SECONDARY_FONT, 700.0),
+            t.text_secondary,
+        ))
+        .child(
+            text(r.stamp_label.clone())
+                .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                .color(t.text_tertiary),
+        );
+    let who = fit::fit(
+        row()
+            .w_full()
+            .gap(TIMESTAMP_GAP)
+            .center_y()
+            .child(fit::name(
+                r.author.clone(),
+                TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H),
+                t.text_strong,
+            )),
+    );
+    let (channel, ts, thread_ts) = (r.channel_id.clone(), r.ts.clone(), r.thread_ts.clone());
+    clickable(
+        col()
+            .w_full()
+            .px(GUTTER)
+            .pt(SEARCH_ROW_PAD_TOP)
+            .pb(SEARCH_ROW_PAD_BOTTOM)
+            .gap(SEARCH_ROW_GAP)
+            .child(place)
+            .child(
+                row()
+                    .w_full()
+                    .items_start()
+                    .gap(AVATAR_GAP)
+                    .child(lead)
+                    .child(col().grow(1.0).shrink().child(who).child(body)),
+            ),
+        t.row_hover,
+        Some(move |s: &mut State| {
+            s.jump_to_message(channel.clone(), ts.clone(), thread_ts.clone())
+        }),
+    )
+    .w_full()
+}
+
+/// A channel result. One you are in opens on a click. One you are not in has a Join button and
+/// the row does nothing: joining is visible to others, so only the button acts.
+fn channel_row(r: &BrowserRow, t: &Theme) -> El {
+    let line = row()
+        .key(format!("sr-channel-{}", r.id))
+        .w_full()
+        .h(FILE_ROW_H)
+        .px(GUTTER)
+        .gap(z(12.0))
+        .center_y()
+        .child(channel_info(r, t));
+    let id = r.id.clone();
+    if r.joined {
+        return clickable(
+            line.role("button").label(r.name.clone()),
+            t.row_hover,
+            Some(move |s: &mut State| s.open_channel(&id)),
+        )
+        .w_full();
+    }
+    line.child(modal::button(
+        &format!("sr-join-{}", r.id),
+        "Join",
+        Kind::Primary,
+        modal::SMALL,
+        t,
+        move |s: &mut State, _: &mut rune::Tx| {
+            s.command(Command::Join {
+                channel: id.clone(),
+            })
+        },
+    ))
+}
+
+/// A person result: picture, name and title. A click opens the profile beside the row.
+fn person_row(s: &State, p: &PersonRow, t: &Theme) -> El {
+    let lines = col()
+        .w(0.0)
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(z(2.0))
+        .child(fit::name(
+            p.name.clone(),
+            TextStyle::new(BODY_FONT, 700.0),
+            t.text_strong,
+        ))
+        .children((!p.title.is_empty()).then(|| {
+            fit::name(
+                p.title.clone(),
+                TextStyle::new(SECONDARY_FONT, 400.0),
+                t.text_tertiary,
+            )
+        }));
+    let key = format!("sr-person-{}", p.id);
+    let (id, anchor) = (p.id.clone(), key.clone());
+    clickable(
+        profile::track(
+            row()
+                .key(key.clone())
+                .role("button")
+                .label(p.name.clone())
+                .w_full()
+                .h(FILE_ROW_H)
+                .px(GUTTER)
+                .gap(z(12.0))
+                .center_y()
+                .child(avatar::tile(
+                    s,
+                    p.avatar.as_ref(),
+                    initial(&p.name),
+                    FILE_TILE,
+                    FILE_TILE_RADIUS,
+                    BODY_FONT,
+                    (t.badge_text, t.badge_bg),
+                ))
+                .child(lines),
+            s,
+            &key,
+        ),
+        t.row_hover,
+        Some(move |s: &mut State| s.open_profile(&id, anchor.clone())),
+    )
+    .w_full()
+}

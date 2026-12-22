@@ -1,0 +1,183 @@
+//! Rereads of the lists another client can change: the stars and the saved messages (#77).
+//! Live events of unconfirmed shape and reconnects only trigger one. One limiter for both.
+
+use super::serve::Ctx;
+use super::{later, sections};
+use crate::source::SlackSource;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::Notify;
+use tokio::time::Instant;
+
+/// Triggers this close together share one read.
+const JOIN: Duration = Duration::from_secs(2);
+/// The least time between two rereads of one list.
+const EVERY: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum List {
+    Stars,
+    Saved,
+}
+
+/// How a read of a list ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Outcome {
+    Applied,
+    /// The list we have stays; the next trigger tries again.
+    Failed,
+    /// It overlapped a write of ours, a live change or a newer read: dropped, and still owed.
+    Crossed,
+}
+
+#[derive(Default)]
+pub(crate) struct Rereads {
+    pub stars: Arc<Reread>,
+    pub saved: Arc<Reread>,
+    /// The first connect came: launch reads both lists itself.
+    connected: AtomicBool,
+}
+
+impl Rereads {
+    fn of(&self, list: List) -> &Arc<Reread> {
+        match list {
+            List::Stars => &self.stars,
+            List::Saved => &self.saved,
+        }
+    }
+}
+
+/// The rereads of one list, and our writes to it.
+#[derive(Default)]
+pub(crate) struct Reread {
+    state: Mutex<State>,
+    /// The last write in flight ended.
+    settled: Notify,
+}
+
+#[derive(Default)]
+struct State {
+    running: bool,
+    /// A trigger came since the last read began.
+    again: bool,
+    last: Option<Instant>,
+    /// Our writes in flight.
+    writes: usize,
+    /// Moves at every start and end of a write, every change of the list and every applied read.
+    changes: u64,
+}
+
+impl Reread {
+    /// A write of ours starts; it lasts until the guard drops, after any rollback.
+    pub fn write(self: &Arc<Self>) -> Write {
+        let mut s = self.state.lock().unwrap();
+        s.writes += 1;
+        s.changes += 1;
+        Write(self.clone())
+    }
+
+    /// The list changed: a read in flight is stale. Called under the model lock, as
+    /// [`Reread::claim`] is, so none is applied over the change.
+    pub fn changed(&self) {
+        self.state.lock().unwrap().changes += 1;
+    }
+
+    /// Where a read starts, for [`Reread::claim`]; `None` while a write runs.
+    pub fn start(&self) -> Option<u64> {
+        let s = self.state.lock().unwrap();
+        (s.writes == 0).then_some(s.changes)
+    }
+
+    /// Whether the read begun at `started` may be applied: nothing changed since.
+    pub fn claim(&self, started: Option<u64>) -> bool {
+        let mut s = self.state.lock().unwrap();
+        let ok = started == Some(s.changes);
+        s.changes += u64::from(ok);
+        ok
+    }
+
+    /// Waits until no write is in flight. A load and a reread can wait at once.
+    pub async fn writes_settled(&self) {
+        loop {
+            // Made before the check, so a write that ends in between still wakes it.
+            let settled = self.settled.notified();
+            if self.state.lock().unwrap().writes == 0 {
+                return;
+            }
+            settled.await;
+        }
+    }
+}
+
+/// A write in flight ([`Reread::write`]).
+pub(crate) struct Write(Arc<Reread>);
+
+impl Drop for Write {
+    fn drop(&mut self) {
+        let mut s = self.0.state.lock().unwrap();
+        s.writes -= 1;
+        s.changes += 1;
+        if s.writes == 0 {
+            self.0.settled.notify_waiters();
+        }
+    }
+}
+
+/// The gateway connected. After the first time a gap may hide changes: both lists again.
+pub(crate) fn on_connect<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    if ctx.rereads.connected.swap(true, Ordering::SeqCst) {
+        trigger(ctx, List::Stars);
+        trigger(ctx, List::Saved);
+    }
+}
+
+/// `list` may have changed elsewhere: read it again after [`JOIN`], at most once per
+/// [`EVERY`]. A trigger during a read asks for one more. Sign-out cancels it.
+pub(crate) fn trigger<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, list: List) {
+    {
+        let mut s = ctx.rereads.of(list).state.lock().unwrap();
+        s.again = true;
+        if std::mem::replace(&mut s.running, true) {
+            return;
+        }
+    }
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let mut stop = ctx.stop.subscribe();
+        tokio::select! {
+            biased;
+            _ = stop.wait_for(|s| *s) => {}
+            _ = run(&ctx, list) => {}
+        }
+    });
+}
+
+async fn run<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, list: List) {
+    let reread = ctx.rereads.of(list);
+    loop {
+        let at = {
+            let last = reread.state.lock().unwrap().last;
+            let join = Instant::now() + JOIN;
+            last.map_or(join, |l| (l + EVERY).max(join))
+        };
+        tokio::time::sleep_until(at).await;
+        reread.writes_settled().await;
+        {
+            let mut s = reread.state.lock().unwrap();
+            // Triggers until now are in this read.
+            s.again = false;
+            s.last = Some(Instant::now());
+        }
+        let outcome = match list {
+            List::Stars => sections::read_starred(ctx).await,
+            List::Saved => later::reread(ctx).await,
+        };
+        let mut s = reread.state.lock().unwrap();
+        s.again |= outcome == Outcome::Crossed;
+        if !s.again {
+            s.running = false;
+            return;
+        }
+    }
+}

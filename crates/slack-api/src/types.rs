@@ -10,6 +10,7 @@ use url::Url;
 
 mod attachments;
 mod blocks;
+mod bots;
 mod channels;
 mod commands;
 mod details;
@@ -25,18 +26,21 @@ mod value;
 mod views;
 
 pub use attachments::{Attachment, AttachmentField};
-pub use blocks::{Block, BlockImage, BlockText, Button, ContextElement, ElementValue};
-pub use channels::{ChannelInfo, ChannelsPage, FileEntry, FilesPage};
+pub use blocks::{
+    Block, BlockImage, BlockText, Confirm, ContextElement, Element, ElementOption, ElementValue,
+};
+pub use bots::{Bot, ButtonPress, MessageIcons};
+pub use channels::{ChannelInfo, ChannelsPage, FileEntry, FilePage, FilesPage};
 pub use commands::{CommandKind, CommandReply, PostedMessage, SlashCommand, UserGroup};
 pub use details::{ConversationInfo, ConversationNote};
 pub use dnd::{DndInfo, NotifyTarget};
 pub use pins::{Bookmark, PinnedItem, ScheduledMessage};
 pub use prefs::{NOTIFY_PREFS, muted_in_pref};
-pub use profile::User;
+pub use profile::{PeoplePage, User};
 pub use rich_text::{
     BroadcastRange, ListStyle, RichTextBlock, RichTextElement, RichTextInline, TextStyle,
 };
-pub use saved::{SavedItem, SavedPage, SavedRef, SavedUpdate};
+pub use saved::{SavedItem, SavedPage, SavedUpdate};
 pub use sections::{ChannelSection, SectionKind, SectionsPage, StarsPage};
 pub use upload::{CompletedUpload, FilesShare, UploadSlot};
 pub(crate) use value::{int_at, messages_at, next_cursor, str_at, strs_at, ts_at};
@@ -231,6 +235,8 @@ pub struct Message {
     /// `channel_join`, `bot_message` and so on. `None` for a plain message.
     pub subtype: Option<String>,
     pub bot_id: Option<String>,
+    /// The app that posted the message.
+    pub app_id: Option<String>,
     pub username: Option<String>,
     pub icons: MessageIcons,
     pub reactions: Vec<Reaction>,
@@ -253,66 +259,6 @@ pub struct Message {
     pub is_ephemeral: bool,
     /// Ids of the channels the message is pinned to.
     pub pinned_to: Vec<String>,
-}
-
-/// The avatar a bot message shows: `icons` (chosen for the message) before the app's own in
-/// `bot_profile.icons`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct MessageIcons {
-    /// An emoji's `:name:`.
-    pub emoji: Option<String>,
-    /// An image's URL.
-    pub image: Option<String>,
-}
-
-impl MessageIcons {
-    fn read(icons: Option<&serde_json::Value>, profile: Option<&serde_json::Value>) -> Self {
-        let own = profile.and_then(|p| p.get("icons"));
-        Self {
-            emoji: icons.and_then(|v| value::str_at(v, "emoji")),
-            image: icons
-                .and_then(icon_image)
-                .or_else(|| own.and_then(icon_image)),
-        }
-    }
-}
-
-fn icon_image(icons: &serde_json::Value) -> Option<String> {
-    ["image_72", "image_64", "image_48", "image_36"]
-        .iter()
-        .find_map(|k| value::str_at(icons, k))
-}
-
-/// A press of a [`Button`] on an ephemeral message.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ButtonPress {
-    pub channel: String,
-    pub ts: String,
-    pub attachment_id: i64,
-    pub bot_id: String,
-    pub app_id: Option<String>,
-    pub team_id: String,
-    /// [`Button::action`].
-    pub action: ElementValue,
-    pub client_token: String,
-}
-
-/// An app's bot (`bots.info`).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Bot {
-    pub name: Option<String>,
-    pub app_id: Option<String>,
-    pub image: Option<String>,
-}
-
-impl Bot {
-    pub(crate) fn from_value(v: &serde_json::Value) -> Self {
-        Self {
-            name: value::str_at(v, "name"),
-            app_id: value::str_at(v, "app_id"),
-            image: v.get("icons").and_then(icon_image),
-        }
-    }
 }
 
 /// A file attached to a message. All but `id` may be missing; a number of
@@ -736,11 +682,13 @@ struct RawMessage {
     #[serde(default)]
     bot_id: Option<String>,
     #[serde(default)]
+    app_id: Option<serde_json::Value>,
+    #[serde(default)]
+    bot_profile: Option<serde_json::Value>,
+    #[serde(default)]
     username: Option<String>,
     #[serde(default)]
     icons: Option<serde_json::Value>,
-    #[serde(default)]
-    bot_profile: Option<serde_json::Value>,
     #[serde(default, deserialize_with = "nullable")]
     reactions: Vec<Reaction>,
     #[serde(default)]
@@ -769,6 +717,12 @@ impl From<RawMessage> for Message {
             latest_reply: raw.latest_reply,
             subtype: raw.subtype,
             bot_id: raw.bot_id,
+            app_id: raw
+                .app_id
+                .as_ref()
+                .and_then(|v| v.as_str())
+                .map(str::to_owned)
+                .or_else(|| str_at(raw.bot_profile.as_ref()?, "app_id")),
             username: raw.username,
             icons: MessageIcons::read(raw.icons.as_ref(), raw.bot_profile.as_ref()),
             reactions: raw.reactions,

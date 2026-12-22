@@ -1,6 +1,7 @@
 //! Rich message content as cached: link unfurls, bot attachments, forwarded cards and Block
 //! Kit blocks. Plain serialisable copies of what the API crate reads (the store does not
-//! depend on it); one JSON column each. No secrets live in any of them.
+//! depend on it); one JSON column each. The only secret here can be a control's value, which is
+//! the posting app's own: see [`ElementValue`].
 
 use serde::{Deserialize, Serialize};
 
@@ -104,12 +105,74 @@ pub enum ContextElementRecord {
     Text(BlockTextRecord),
 }
 
+/// What an app gets back when a control is used. It can be the app's own secret, so `Debug`
+/// never prints it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ElementValue(pub String);
+
+impl std::fmt::Debug for ElementValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+/// The dialog an app asks for before a control acts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfirmRecord {
+    pub title: Option<String>,
+    pub text: Option<BlockTextRecord>,
+    pub confirm: Option<String>,
+    pub deny: Option<String>,
+    pub style: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ElementOptionRecord {
+    pub text: String,
+    pub value: Option<ElementValue>,
+    pub url: Option<String>,
+}
+
+/// An interactive element of an `actions` block or a section's accessory.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ElementRecord {
+    Button {
+        action_id: Option<String>,
+        text: String,
+        value: Option<ElementValue>,
+        url: Option<String>,
+        /// `primary` or `danger`.
+        style: Option<String>,
+        confirm: Option<Box<ConfirmRecord>>,
+    },
+    StaticSelect {
+        action_id: Option<String>,
+        placeholder: Option<String>,
+        options: Vec<ElementOptionRecord>,
+        initial: Option<ElementOptionRecord>,
+        confirm: Option<Box<ConfirmRecord>>,
+    },
+    Overflow {
+        action_id: Option<String>,
+        options: Vec<ElementOptionRecord>,
+        confirm: Option<Box<ConfirmRecord>>,
+    },
+    Unsupported {
+        label: String,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BlockRecord {
     Section {
         text: Option<BlockTextRecord>,
         fields: Vec<BlockTextRecord>,
         accessory_image: Option<BlockImageRecord>,
+        accessory: Option<ElementRecord>,
+    },
+    Actions {
+        block_id: Option<String>,
+        elements: Vec<ElementRecord>,
     },
     Header {
         text: String,
@@ -125,7 +188,7 @@ pub enum BlockRecord {
         width: Option<u32>,
         height: Option<u32>,
     },
-    /// Interactive, unknown or unreadable: kept so a message with only these is known to have
+    /// Inputs, unknown or unreadable: kept so a message with only these is known to have
     /// blocks, never drawn.
     Other,
 }

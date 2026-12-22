@@ -10,6 +10,7 @@ use slack_live::cli::{BACKSTOP, Command, USAGE, gateway_duration, plan};
 use slack_live::gateway::{self, Recording};
 use slack_live::pace::Pacer;
 use slack_live::policy::{READS, Refusal, SELF_METHODS};
+use slack_live::press::{self, DeviceOwner};
 use slack_live::redact::Redactor;
 use slack_live::runner::{Failure, RUN_DEADLINE, Runner};
 use std::io::Read;
@@ -100,10 +101,18 @@ async fn run() -> ExitCode {
                 .iter()
                 .map(|(m, p)| json!({"method": m, "params": p}))
                 .collect();
-            print(&json!({"call": READS, "self": selfs}));
+            print(&json!({"call": READS, "self": selfs,
+                "press": {"method": press::METHOD, "params": press::PARAMS}}));
             return ExitCode::SUCCESS;
         }
         _ => {}
+    }
+
+    // A press that could not be confirmed is refused before the Keychain is read.
+    if matches!(plan.command, Command::Press(_))
+        && let Err(Refusal(r)) = DeviceOwner::available()
+    {
+        return refuse(r);
     }
 
     let store = match KeychainStore::new() {
@@ -166,7 +175,11 @@ async fn run() -> ExitCode {
     let _ = FINISHED.set(runner.finished_steps());
 
     let (steps, single) = match plan.command {
-        Command::Gateway { seconds, self_only } => {
+        Command::Gateway {
+            seconds,
+            self_only,
+            steps,
+        } => {
             let only_channel = if self_only {
                 match runner.self_dm().await {
                     Ok(id) => Some(id),
@@ -188,13 +201,37 @@ async fn run() -> ExitCode {
                 only_channel,
                 user_agent: SAFARI_USER_AGENT.into(),
             };
-            let out = gateway::record(&session, &rec, &redactor, Some(admitted)).await;
+            let admitted = Some(admitted);
+            let out = if steps.is_empty() {
+                gateway::record(&session, &rec, &redactor, admitted).await
+            } else {
+                gateway::record_with_steps(&session, &rec, &redactor, admitted, &mut runner, &steps)
+                    .await
+            };
             let ok = out["ok"] == true;
             print(&out);
             return if ok {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::FAILURE
+            };
+        }
+        Command::Press(target) => {
+            return match runner.press(&target).await {
+                Ok(reply) => {
+                    print(&reply);
+                    ExitCode::SUCCESS
+                }
+                Err(f) => fail(&f),
+            };
+        }
+        Command::EdgePictures(letter) => {
+            return match runner.edge_pictures(&letter).await {
+                Ok(counts) => {
+                    print(&counts);
+                    ExitCode::SUCCESS
+                }
+                Err(f) => fail(&f),
             };
         }
         Command::Steps { steps, single } => (steps, single),

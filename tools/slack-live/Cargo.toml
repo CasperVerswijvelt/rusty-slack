@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 slack-api.workspace = true
 slack-auth.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 secrecy.workspace = true
 tokio = { workspace = true, features = ["net", "io-std", "io-util"] }
@@ -20,5 +21,13 @@ hex.workspace = true
 tokio-tungstenite.workspace = true
 futures-util.workspace = true
 
+# The system dialog that confirms a press.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "=0.6.5"
+block2 = "=0.6.2"
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSError", "NSString"] }
+objc2-local-authentication = { version = "=0.3.2", default-features = false, features = ["std", "LAContext", "block2"] }
+
 [dev-dependencies]
+slack-api = { workspace = true, features = ["test-support"] }
 wiremock.workspace = true

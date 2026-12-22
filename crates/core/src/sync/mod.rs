@@ -2,6 +2,7 @@
 
 mod ac;
 mod activity;
+mod back;
 mod bookmarks;
 mod channels;
 mod command;
@@ -18,6 +19,7 @@ mod notify;
 mod pins;
 mod profile;
 mod read_marks;
+mod reread;
 mod scheduled;
 mod sections;
 mod serve;
@@ -37,23 +39,24 @@ use crate::drafts::Unsaved;
 use crate::jump::{JumpItem, JumpKind};
 use crate::media::{DownloadState, MediaCache, MediaKey, MediaOptions, MediaState};
 use crate::notify::Notification;
-use crate::search_state::SearchView;
+use crate::search_tabs::SearchView;
 use crate::typing::TypingEntry;
 use crate::view::{ChannelKind, MessageRow, SidebarSection, ThreadView};
 pub(crate) use ac::refresh_groups;
 pub(crate) use activity::refresh_badge as refresh_activity_badge;
 pub(crate) use bookmarks::on_event as on_bookmark_event;
 pub use channels::MPIM_MAX;
+pub(crate) use channels::load_channel_list;
 pub use command::Command;
 pub(crate) use details::{on_archived, on_member, on_note_message, on_renamed};
 pub(crate) use full::{sync, sync_fresh, sync_or_limit};
 pub(crate) use history::{fetch_history_or_limit, fetch_thread, open_thread};
-pub(crate) use later::on_event as on_saved_event;
 pub use launch::team_media_dir;
 pub(crate) use pins::{on_added as on_pin_added, on_removed as on_pin_removed};
+pub(crate) use reread::{List, on_connect as reread_on_connect, trigger as reread};
 pub use scheduled::SCHEDULING_AVAILABLE;
 pub(crate) use sections::{
-    SORT_PREF, insert_section, place, record as section_record, remove_section,
+    SORT_PREF, insert_section, place, record as section_record, remove_section, starred,
 };
 pub(crate) use serve::{Ctx, SyncError};
 pub use share::ForwardTarget;
@@ -67,9 +70,9 @@ pub(crate) use toast::ToastState;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 pub(crate) use unfurl::remove_attachment;
 pub(crate) use uploads::{file_event, local_media};
-#[cfg(test)]
-pub(crate) use users::file_record;
-pub(crate) use users::{authors, conv_record, drop_token, fetch_users, records, user_record};
+pub(crate) use users::{
+    authors, conv_record, drop_token, fetch_users, file_record, records, user_record,
+};
 pub(crate) use writes::toggle;
 
 /// Messages fetched and shown per conversation.

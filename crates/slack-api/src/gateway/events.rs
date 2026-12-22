@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::types::{
-    Conversation, DndInfo, Message, SavedRef, SectionKind, User, conversation_from_event, int_at,
+    Conversation, DndInfo, Message, SectionKind, User, conversation_from_event, int_at,
     str_at as text_at, strs_at, ts_at,
 };
 
@@ -128,11 +128,11 @@ pub enum Event {
         thread_ts: String,
         last_read: Option<String>,
     },
-    /// A message was saved for later (`saved_added`), changed (`saved_updated`) or removed
-    /// (`saved_deleted`). The shape is unconfirmed: fields the event lacks are `None`.
-    SavedAdded(SavedRef),
-    SavedUpdated(SavedRef),
-    SavedDeleted(SavedRef),
+    /// Any `star_*` event: the starred items changed. The shape is unconfirmed, so nothing of
+    /// it is read; the list is fetched again.
+    StarsChanged,
+    /// Any `saved_*` event: the messages saved for later changed. Read like [`Event::StarsChanged`].
+    SavedChanged,
     /// A message was pinned (`pin_added`). `ts` is the message's, when it is one.
     PinAdded {
         channel: String,
@@ -442,9 +442,8 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
             }
         }
         kind if kind.starts_with("subteam_") => Event::SubteamChanged,
-        "saved_added" => Event::SavedAdded(SavedRef::from_event(v)),
-        "saved_updated" => Event::SavedUpdated(SavedRef::from_event(v)),
-        "saved_deleted" => Event::SavedDeleted(SavedRef::from_event(v)),
+        kind if kind.starts_with("star_") => Event::StarsChanged,
+        kind if kind.starts_with("saved_") => Event::SavedChanged,
         _ => Event::Unknown,
     })
 }

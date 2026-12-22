@@ -146,7 +146,8 @@ pub struct MessageRow {
     pub reminder: bool,
     /// Link previews, bot attachments and forwarded cards, in order.
     pub attachments: Vec<AttachmentRow>,
-    /// Block Kit content (bot messages); when it draws, `spans` is empty.
+    /// Block Kit content (bot messages). `spans` is empty when a block has text; controls,
+    /// dividers and untitled images leave the message's text in place.
     pub blocks: Vec<BlockRow>,
     /// Who pinned the message, as the "Pinned by" line says it (filled by pins).
     pub pinned_by: Option<String>,

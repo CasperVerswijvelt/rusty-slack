@@ -1,17 +1,18 @@
 //! Later (D7) and Files (D17): the saved set behind `MessageRow::saved`, the Later view and
-//! its writes with rollback, live `saved_*` events, and the Files view with its download. A
-//! fake source and a channel-fed gateway; paused tokio time, no network.
+//! its writes with rollback, the rereads of stars and saved items, and the Files view with
+//! its download. A fake source and a channel-fed gateway; paused tokio time, no network.
 
 use slack_api::{
-    AuthTest, Conversation, ConversationCounts, ConversationKind as ConvKind, Counts, Event,
-    FileEntry, FilesPage, GatewayEvent, HistoryPage, MediaError, Message, SavedItem as Api,
-    SavedPage, SavedRef, SavedUpdate, Team, ThreadCounts, User, UserBoot,
+    AuthTest, ChannelSection, Conversation, ConversationCounts, ConversationKind as ConvKind,
+    Counts, Event, FileEntry, FilesPage, GatewayEvent, HistoryPage, MediaError, Message,
+    SavedItem as Api, SavedPage, SavedUpdate, SectionKind as ApiSectionKind, SectionsPage,
+    StarsPage, Team, ThreadCounts, User, UserBoot,
 };
 use slack_core::*;
 use slack_store::{Store, WorkspaceRecord};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::Notify;
@@ -31,6 +32,7 @@ enum Write {
     Add(String, String, Option<i64>),
     Update(String, String, SavedUpdate),
     Delete(String, String),
+    Star(String, bool),
 }
 
 /// The `message_ids` of one `messages_list` call: (channel, timestamps).
@@ -42,6 +44,17 @@ struct Shared {
     saved: Mutex<Vec<Api>>,
     writes: Mutex<Vec<Write>>,
     fail_writes: AtomicBool,
+    /// A write waits for `release_write` while set.
+    hold_writes: AtomicBool,
+    release_write: Notify,
+    /// The conversations of `stars.list`, and its reads.
+    stars: Mutex<Vec<String>>,
+    star_reads: AtomicUsize,
+    /// `starred_page` waits for `release_stars` while set.
+    hold_stars: AtomicBool,
+    release_stars: Notify,
+    /// Reads of the whole saved list.
+    saved_reads: AtomicUsize,
     /// `saved_list` waits for `release_list` while set.
     hold_list: AtomicBool,
     release_list: Notify,
@@ -176,8 +189,11 @@ fn file(id: &str, name: &str, size: u64, url: &str, user: &str, at: &str) -> Fil
 
 impl Fake {
     /// Records `w` and applies it to Slack's list, unless writes fail.
-    fn write(&self, w: Write) -> slack_api::Result<()> {
+    async fn write(&self, w: Write) -> slack_api::Result<()> {
         self.s.writes.lock().unwrap().push(w.clone());
+        if self.s.hold_writes.load(Ordering::SeqCst) {
+            self.s.release_write.notified().await;
+        }
         if self.s.fail_writes.load(Ordering::SeqCst) {
             return Err(slack_api::Error::Slack {
                 code: "internal_error".into(),
@@ -187,6 +203,11 @@ impl Fake {
         match w {
             Write::Add(_, ts, due) => list.push(saved(&ts, now(), due, None)),
             Write::Delete(_, ts) => list.retain(|i| i.ts != ts),
+            Write::Star(c, on) => {
+                let mut stars = self.s.stars.lock().unwrap();
+                stars.retain(|s| *s != c);
+                stars.extend(on.then_some(c));
+            }
             Write::Update(_, ts, u) => {
                 for i in list.iter_mut().filter(|i| i.ts == ts) {
                     match u {
@@ -314,7 +335,48 @@ impl SlackSource for Fake {
             .map(|(c, ts)| (c.clone(), ts.iter().filter_map(|t| body(t)).collect()))
             .collect())
     }
+    async fn channel_sections(&self, _: Option<&str>) -> slack_api::Result<SectionsPage> {
+        let sec = |id: &str, kind, next: Option<&str>| ChannelSection {
+            id: id.into(),
+            name: String::new(),
+            kind,
+            emoji: String::new(),
+            next_id: next.map(Into::into),
+            last_updated: None,
+            is_redacted: false,
+            channel_ids: vec![],
+        };
+        Ok(SectionsPage {
+            sections: vec![
+                sec("LST", ApiSectionKind::Stars, Some("LCH")),
+                sec("LCH", ApiSectionKind::Channels, Some("LDM")),
+                sec("LDM", ApiSectionKind::DirectMessages, None),
+            ],
+            next_cursor: None,
+        })
+    }
+    async fn starred_page(&self, _: u32) -> slack_api::Result<StarsPage> {
+        self.s.star_reads.fetch_add(1, Ordering::SeqCst);
+        if self.s.hold_stars.load(Ordering::SeqCst) {
+            self.s.release_stars.notified().await;
+        }
+        if self.s.fail_list.load(Ordering::SeqCst) {
+            return Err(slack_api::Error::Slack {
+                code: "internal_error".into(),
+            });
+        }
+        Ok(StarsPage {
+            channels: self.s.stars.lock().unwrap().clone(),
+            next_page: None,
+        })
+    }
+    async fn set_star(&self, channel: &str, starred: bool) -> slack_api::Result<()> {
+        self.write(Write::Star(channel.into(), starred)).await
+    }
     async fn saved_list(&self, cursor: Option<&str>) -> slack_api::Result<SavedPage> {
+        if cursor.is_none() {
+            self.s.saved_reads.fetch_add(1, Ordering::SeqCst);
+        }
         if self.s.hold_list.load(Ordering::SeqCst) {
             self.s.release_list.notified().await;
         }
@@ -337,7 +399,8 @@ impl SlackSource for Fake {
         })
     }
     async fn saved_add(&self, channel: &str, ts: &str, due: Option<i64>) -> slack_api::Result<Api> {
-        self.write(Write::Add(channel.into(), ts.into(), due))?;
+        self.write(Write::Add(channel.into(), ts.into(), due))
+            .await?;
         Ok(saved(ts, now(), due, None))
     }
     async fn saved_update(
@@ -347,9 +410,10 @@ impl SlackSource for Fake {
         update: SavedUpdate,
     ) -> slack_api::Result<()> {
         self.write(Write::Update(channel.into(), ts.into(), update))
+            .await
     }
     async fn saved_delete(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
-        self.write(Write::Delete(channel.into(), ts.into()))
+        self.write(Write::Delete(channel.into(), ts.into())).await
     }
     async fn files_list(&self, page: u32, count: u32) -> slack_api::Result<FilesPage> {
         self.s.files_calls.lock().unwrap().push((page, count));
@@ -505,4 +569,5 @@ async fn start(items: Vec<Api>) -> Run {
 }
 
 mod files;
+mod rereads;
 mod saved;

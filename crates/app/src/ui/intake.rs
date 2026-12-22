@@ -77,6 +77,7 @@ impl State {
         self.flash_view_taken(&view);
         self.day_scroll_taken(&view);
         self.keywords_view_taken(&view);
+        self.search_field_follows(&view);
         self.view = view;
         self.track_browser();
         self.track_bookmark_add();
@@ -122,8 +123,25 @@ impl State {
         {
             self.focus_composer(pane);
         }
-        self.menu
-            .take_if(|m| m.owner().is_some_and(|o| gone(o.0, &o.1)));
+        // A block menu closes when its control left the rows: with its message, which can be an
+        // ephemeral one, or by an update of it.
+        let overflow_gone = |pane: Pane, ts: &str, key: &str| {
+            let rows = pane_info(next, pane).into_iter().flat_map(|p| p.rows);
+            let rows = rows.map(|m| &**m);
+            let own = next.ephemerals.iter().map(|r| &r.message);
+            !rows
+                .chain(own)
+                .any(|m| m.ts == ts && super::blocks::has_overflow(m, pane, key))
+        };
+        self.menu.take_if(|m| {
+            m.owner().is_some_and(|o| {
+                if m.is_block_menu() {
+                    m.anchor_key().is_none_or(|k| overflow_gone(o.0, &o.1, k))
+                } else {
+                    gone(o.0, &o.1)
+                }
+            })
+        });
         self.picker
             .take_if(|p| p.message().is_some_and(|(pane, ts)| gone(pane, ts)));
         self.confirm_delete.take_if(|c| gone(c.0, &c.2));

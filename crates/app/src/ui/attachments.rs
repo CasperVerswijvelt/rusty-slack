@@ -37,7 +37,9 @@ const CLIP_LINES: usize = 5;
 
 /// What hangs under message `m`: its blocks, then its attachments, in order.
 pub(super) fn rich(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El> {
-    let mut out = super::blocks::blocks(s, &m.blocks, &format!("m-{}", m.ts), t, Some((m, pane)));
+    let owner = super::blocks::Owner { pane, ts: &m.ts };
+    let scope = super::blocks::message_scope(&m.ts);
+    let mut out = super::blocks::blocks(s, &m.blocks, &scope, owner, Some(m), t);
     for a in &m.attachments {
         out.extend(attachment(s, m, a, t, pane));
     }
@@ -442,12 +444,14 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pan
         }
         body = body.children(body_text(s, m, a, t));
         body = body.children(fields(s, &a.fields, t));
+        let owner = super::blocks::Owner { pane, ts: &m.ts };
         body = body.children(super::blocks::blocks(
             s,
             &a.blocks,
-            &format!("a-{id}"),
-            t,
+            &super::blocks::attachment_scope(&m.ts, a.id),
+            owner,
             None,
+            t,
         ));
         if let Some(p) = &a.image {
             body = body.child(preview(s, format!("attachment-image-{id}"), p, t));

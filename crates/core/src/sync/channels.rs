@@ -16,6 +16,7 @@ use slack_api::{ChannelInfo, Conversation, ConversationKind as Kind};
 use slack_store::{ConversationKind, ConversationRecord, UserRecord};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
+use tokio::task::JoinHandle;
 
 /// Channels per `conversations.list` page (D14).
 const BROWSE_PAGE: u32 = 200;
@@ -34,7 +35,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             ctx.publish();
         }
         Command::Join { channel } => join(ctx, channel),
-        Command::Leave { channel } => leave(ctx, channel),
+        Command::Leave { channel } => drop(leave(ctx, channel)),
         Command::CreateChannel { name, private } => create(ctx, name, private),
         Command::CloseCreateChannel => {
             ctx.model.lock().unwrap().channels.create = None;
@@ -74,10 +75,15 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
 /// Shows the browser for `query`; the list loads at the first open of the run (or again
 /// after it failed outright).
 fn browse<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, query: String) {
+    ctx.model.lock().unwrap().channels.query = Some(query);
+    load_channel_list(ctx);
+}
+
+/// Publishes, then loads the team's channels unless they are loaded or loading.
+pub(crate) fn load_channel_list<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let start = {
         let mut m = ctx.model.lock().unwrap();
         let c = &mut m.channels;
-        c.query = Some(query);
         let start = c.list().is_none() && !c.loading;
         if start {
             c.loading = true;
@@ -159,7 +165,8 @@ fn label<S>(ctx: &Ctx<S>, channel: &str) -> String {
     }
 }
 
-/// Joins `channel` and opens it, closing the browser. One already joined just opens.
+/// Joins `channel` and opens it, closing the browser. One already joined just opens. Joined
+/// from the search results, the results stay and its row shows as joined.
 fn join<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
     if ctx
         .model
@@ -173,11 +180,18 @@ fn join<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
         open_recorded(ctx, channel);
         return;
     }
+    let from_search = {
+        let m = ctx.model.lock().unwrap();
+        m.search.is_some() && m.channels.query.is_none()
+    };
     let ctx = ctx.clone();
     tokio::spawn(async move {
         match ctx.source.join(&channel).await {
             Ok(info) => {
                 let id = insert_channel(&ctx, &info);
+                if from_search {
+                    return ctx.publish();
+                }
                 ctx.model.lock().unwrap().channels.query = None;
                 open_recorded(&ctx, id);
             }
@@ -263,16 +277,18 @@ fn neighbour(order: &[NavTarget], channel: &str) -> Option<String> {
 }
 
 /// Leaves `channel` at once: its row goes and, when it was open, the next row opens. Slack is
-/// told after; a refusal puts the row back with a toast.
-fn leave<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
+/// told after; a refusal puts the row back with a toast. The handle answers whether Slack took
+/// it; `None` when nothing was sent.
+pub(super) fn leave<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+) -> Option<JoinHandle<bool>> {
     let order = ctx.shared.view.lock().unwrap().sidebar_order();
     let (rec, at, next) = {
         let mut m = ctx.model.lock().unwrap();
-        let Some(at) = m.convs.iter().position(|c| c.id == channel) else {
-            return;
-        };
+        let at = m.convs.iter().position(|c| c.id == channel)?;
         if m.convs[at].kind != ConversationKind::Channel {
-            return;
+            return None;
         }
         let rec = m.convs[at].clone();
         let open = m.selected.as_deref() == Some(&channel) && m.views.shown.is_none();
@@ -286,9 +302,9 @@ fn leave<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
         open_recorded(ctx, next);
     }
     let ctx = ctx.clone();
-    tokio::spawn(async move {
+    Some(tokio::spawn(async move {
         let Err(e) = ctx.source.leave(&channel).await else {
-            return;
+            return true;
         };
         {
             let mut m = ctx.model.lock().unwrap();
@@ -306,7 +322,8 @@ fn leave<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
             _ => format!("Couldn't leave {name}. Try again."),
         };
         ctx.write_failed(e, Some(&text));
-    });
+        false
+    }))
 }
 
 /// The create modal's error for a refused `conversations.create`.

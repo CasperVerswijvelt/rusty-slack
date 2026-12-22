@@ -153,7 +153,7 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
     let kit = Kit::neutral(dark);
     let full = s.thread_full();
     let pane = new_message::pane(s, t)
-        .or_else(|| search::pane(s, t))
+        .or_else(|| search_results::pane(s, t))
         .or_else(|| views::pane(s, t))
         .unwrap_or_else(|| messages::pane(s, t, composer::view(s, t)));
     let label = s

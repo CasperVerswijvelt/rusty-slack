@@ -2,7 +2,7 @@
 # Builds slack-live in release mode and installs it at a fixed path outside target/, so the
 # Keychain "Always Allow" given to that binary keeps working. Running this is the deliberate
 # rebuild step: a changed binary costs one new Keychain prompt. See docs/live-testing.md.
-# Never reads the Keychain.
+# On macOS it is signed with the hardened runtime (scripts/sign-live-tool). Never reads the Keychain.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -16,14 +16,27 @@ cargo build --release -p slack-live
 built="${CARGO_TARGET_DIR:-target}/release/slack-live"
 
 mkdir -p "$dest_dir"
-if [ -f "$dest" ] && cmp -s "$built" "$dest"; then
-  echo "unchanged: $dest (no new Keychain prompt)"
-  exit 0
-fi
 # A new file then a rename: overwriting a signed binary in place can get it killed on macOS.
 tmp="$dest.new.$$"
+trap 'rm -f "$tmp"' EXIT
 cp "$built" "$tmp"
 chmod 755 "$tmp"
+# Signed and checked before the installed binary is touched.
+signed=""
+if [ "$(uname -s)" = Darwin ] && ! signed="$(scripts/sign-live-tool "$tmp")"; then
+  echo "not installed: signing failed, $dest is as it was" >&2
+  exit 1
+fi
+if ! "$tmp" help > /dev/null; then
+  echo "not installed: the new binary does not start, $dest is as it was" >&2
+  exit 1
+fi
+if [ -f "$dest" ] && cmp -s "$tmp" "$dest"; then
+  echo "unchanged: $dest (no new Keychain prompt while its approval stands)"
+  [ -z "$signed" ] || echo "$signed"
+  exit 0
+fi
 mv -f "$tmp" "$dest"
 echo "installed: $dest ($(wc -c < "$dest" | tr -d ' ') bytes)"
+[ -z "$signed" ] || echo "$signed"
 echo "the next run that reads the session shows one Keychain prompt: choose Always Allow"

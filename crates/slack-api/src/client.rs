@@ -11,7 +11,10 @@ use serde::de::DeserializeOwned;
 use url::{Host, Url};
 
 use crate::error::{Error, MediaError, Result};
-use crate::types::{AuthTest, Counts, EmojiList, HistoryPage, Message, SearchPage, User, UserBoot};
+use crate::types::{
+    AuthTest, Counts, EmojiList, FilePage, HistoryPage, Message, PeoplePage, SearchPage, User,
+    UserBoot,
+};
 
 /// A Slack web session. `Debug` prints `[REDACTED]` for both secrets.
 #[derive(Debug, Clone)]
@@ -230,6 +233,11 @@ impl Client {
         }
     }
 
+    /// Whether [`Self::get_media`] would ask for `url` at all.
+    pub fn may_load_media(&self, url: &str) -> bool {
+        Url::parse(url).is_ok_and(|u| self.media_host_rule(&u).is_ok())
+    }
+
     /// Whether `url` may be fetched, and if so whether it gets the cookie.
     fn media_host_rule(&self, url: &Url) -> Result<bool, MediaError> {
         let scheme_ok = match url.scheme() {
@@ -338,6 +346,45 @@ impl Client {
             ("highlight", "true"),
         ];
         self.call("search.messages", &params).await
+    }
+
+    /// Web-only `search.modules` with `module=files`. `page` counts from 1.
+    pub async fn search_files(&self, query: &str, page: u32, count: u32) -> Result<FilePage> {
+        let (number, per_page) = (page.to_string(), count.to_string());
+        let params = [
+            ("module", "files"),
+            ("query", query),
+            ("count", per_page.as_str()),
+            ("page", number.as_str()),
+        ];
+        let reply = self.call("search.modules", &params).await?;
+        Ok(FilePage::read(&reply, page, count))
+    }
+
+    /// People matching `query`, through [`Self::edge_users_search`] without the deleted ones.
+    /// That call has no paging: a page after the first is empty, without a request.
+    pub async fn search_people(
+        &self,
+        scope_id: &str,
+        query: &str,
+        page: u32,
+        count: u32,
+    ) -> Result<PeoplePage> {
+        if page > 1 {
+            return Ok(PeoplePage {
+                page,
+                ..PeoplePage::default()
+            });
+        }
+        let (mut people, sent) = self.users_search(scope_id, query, count, None).await?;
+        let all = sent < count as usize;
+        people.retain(|u| !u.deleted);
+        Ok(PeoplePage {
+            total: all.then_some(people.len() as u32),
+            page,
+            has_more: false,
+            people,
+        })
     }
 
     /// `conversations.replies`: the thread parent, then its replies oldest first.

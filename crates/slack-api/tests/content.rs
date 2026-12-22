@@ -6,7 +6,7 @@ mod common;
 
 use common::{client, field, fixture, json_field, ok_body, ok_json, requests, slack_error};
 use serde_json::{Value, json};
-use slack_api::{Block, BlockText, ContextElement, HistoryPage, Message, User};
+use slack_api::{Block, BlockText, ContextElement, Element, HistoryPage, Message, User};
 use wiremock::matchers::path;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -78,6 +78,7 @@ fn message_parses_forward_card() {
             }),
             fields: vec![],
             accessory_image: None,
+            accessory: None,
         }]
     );
     // A file without an id is left out.
@@ -138,6 +139,7 @@ fn message_parses_block_kit_sections() {
         text,
         fields,
         accessory_image,
+        ..
     } = &blocks[1]
     else {
         panic!("section")
@@ -149,14 +151,16 @@ fn message_parses_block_kit_sections() {
     let image = accessory_image.as_ref().unwrap();
     assert_eq!(image.url, "https://example.com/a.png");
     assert_eq!(image.alt.as_deref(), Some("logo"));
-    // A button accessory is not drawn.
     let Block::Section {
-        accessory_image, ..
+        accessory_image,
+        accessory,
+        ..
     } = &blocks[2]
     else {
         panic!("section")
     };
     assert!(accessory_image.is_none());
+    assert!(matches!(accessory, Some(Element::Button { text, .. }) if text == "Open"));
     let Block::Context { elements } = &blocks[3] else {
         panic!("context")
     };
@@ -176,14 +180,102 @@ fn message_parses_block_kit_sections() {
     );
 }
 
+/// The labels of an actions block that holds only unsupported elements.
+fn unsupported(b: &Block) -> Vec<&str> {
+    let Block::Actions { elements, .. } = b else {
+        panic!("actions")
+    };
+    elements
+        .iter()
+        .map(|e| match e {
+            Element::Unsupported { label } => label.as_str(),
+            e => panic!("{e:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn message_parses_interactive_elements() {
+    let m = message("1700000070");
+    assert_eq!(m.app_id.as_deref(), Some("A0ALERT"));
+    let blocks = m.blocks.unwrap();
+    let Block::Actions { block_id, elements } = &blocks[0] else {
+        panic!("actions")
+    };
+    assert_eq!(block_id.as_deref(), Some("act"));
+    let Element::Button {
+        action_id,
+        value,
+        style,
+        confirm,
+        url,
+        ..
+    } = &elements[0]
+    else {
+        panic!("button")
+    };
+    assert_eq!(action_id.as_deref(), Some("ack"));
+    assert_eq!(value.as_ref().unwrap().0, "s3cret-button");
+    assert_eq!(style.as_deref(), Some("primary"));
+    assert_eq!(*url, None);
+    let confirm = confirm.as_ref().unwrap();
+    assert_eq!(confirm.title.as_deref(), Some("Sure?"));
+    assert_eq!(confirm.text.as_ref().unwrap().text, "Pages *stop*.");
+    assert_eq!(confirm.deny.as_deref(), Some("No"));
+    // A link button works without an action id.
+    assert!(
+        matches!(&elements[1], Element::Button { action_id: None, url: Some(u), .. }
+        if u == "https://example.com/runbook")
+    );
+    let Element::StaticSelect {
+        options, initial, ..
+    } = &elements[2]
+    else {
+        panic!("select")
+    };
+    // Groups are flattened, an unreadable option is skipped.
+    let texts: Vec<&str> = options.iter().map(|o| o.text.as_str()).collect();
+    assert_eq!(texts, ["High", "Low"]);
+    assert_eq!(initial.as_ref().unwrap().text, "High");
+    assert!(matches!(&elements[3], Element::Overflow { options, .. }
+        if options[0].url.as_deref() == Some("https://example.com/d")));
+}
+
+#[test]
+fn unknown_element_keeps_a_label() {
+    let m = message("1700000070");
+    let blocks = m.blocks.unwrap();
+    assert_eq!(
+        unsupported(&blocks[1]),
+        [
+            "Pick a date",
+            "Users select",
+            "Start",
+            "Button",
+            "Team",
+            "Control"
+        ]
+    );
+    assert_eq!(blocks[2], Block::Other);
+    // Legacy attachment actions come after the attachment's blocks.
+    let a = &m.attachments.unwrap()[0];
+    assert_eq!(unsupported(&a.blocks[0]), ["Approve", "Select"]);
+}
+
+#[test]
+fn debug_never_prints_a_value() {
+    let printed = format!("{:?}", message("1700000070"));
+    assert!(printed.contains("Acknowledge"));
+    assert!(!printed.contains("s3cret"), "{printed}");
+}
+
 #[test]
 fn unknown_block_is_other() {
     let m = message("1700000040");
     let blocks = m.blocks.unwrap();
-    // actions, an image without a url, junk and a section with a bad text: none is dropped
-    // silently from the list, none fails the message. Actions with only a control we cannot
-    // press keep it, disabled.
-    assert!(matches!(&blocks[6], Block::Actions(l) if l.iter().all(|b| b.action.is_none())));
+    // actions with an unreadable button, an image without a url, junk and a section with a bad text: none is dropped
+    // silently from the list, none fails the message.
+    assert_eq!(unsupported(&blocks[6]), ["Button"]);
     assert_eq!(blocks[7], Block::Other);
     assert_eq!(blocks[8], Block::Other);
     assert_eq!(blocks.len(), 10);

@@ -245,7 +245,7 @@ pub fn search_for(rt: &mut Runtime<State>, query: &str) {
         s.view_state()
             .search
             .as_ref()
-            .is_some_and(|v| v.status == slack_core::SearchStatus::Done)
+            .is_some_and(|v| v.current().status == slack_core::SearchStatus::Done)
     });
 }
 
@@ -263,7 +263,9 @@ pub fn result_keys(rt: &Runtime<State>) -> Vec<String> {
         .search
         .as_ref()
         .map(|v| {
-            v.rows
+            v.tabs
+                .messages
+                .rows
                 .iter()
                 .map(|r| format!("{}-{}", r.channel_id, r.ts))
                 .collect()
@@ -351,7 +353,7 @@ pub fn jump_thread(rt: &mut Runtime<State>) {
 pub fn search_error(rt: &mut Runtime<State>) {
     search_for(rt, "zzzqqqxxx");
     rt.state.edit_view(|v| {
-        let s = v.search.as_mut().expect("a search");
+        let s = &mut v.search.as_mut().expect("a search").tabs.messages.state;
         s.status = slack_core::SearchStatus::Error("Couldn't search. Try again.".into());
         s.page = 0;
     });

@@ -130,3 +130,13 @@ fn lenient_i<'de, D: serde::Deserializer<'de>, T: TryFrom<i64>>(
         })
         .and_then(|n| T::try_from(n).ok()))
 }
+
+/// One page of a people search.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PeoplePage {
+    pub people: Vec<User>,
+    /// `None` when the page is full: there may be more than Slack gave.
+    pub total: Option<u32>,
+    pub page: u32,
+    pub has_more: bool,
+}

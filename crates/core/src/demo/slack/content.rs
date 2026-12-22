@@ -8,18 +8,20 @@ impl DemoSource {
         api_query: &str,
         page: u32,
     ) -> slack_api::Result<slack_api::SearchPage> {
-        let cached = self.search_index.lock().unwrap().clone();
-        let index = match cached {
-            Some(index) => index,
-            None => {
-                let index = Arc::new(self.read(|s| super::search::Index::build(s, self.p))?);
-                *self.search_index.lock().unwrap() = Some(index.clone());
-                index
-            }
-        };
+        let index = self.index()?;
         Ok(super::search::search(
             &index, &self.pins, api_query, page, self.tz,
         ))
+    }
+
+    /// The search index, built when a store write dropped it.
+    pub(super) fn index(&self) -> slack_api::Result<Arc<super::search::Index>> {
+        if let Some(index) = self.search_index.lock().unwrap().clone() {
+            return Ok(index);
+        }
+        let index = Arc::new(self.read(|s| super::search::Index::build(s, self.p))?);
+        *self.search_index.lock().unwrap() = Some(index.clone());
+        Ok(index)
     }
 
     pub(super) fn media_bytes(&self, url: &str) -> Result<slack_api::Media, slack_api::MediaError> {

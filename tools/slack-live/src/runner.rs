@@ -3,13 +3,16 @@
 //! test messages, paces calls across processes and redacts the reply.
 
 use crate::pace::Pacer;
-use crate::policy::{self, Ctx, Mode, PREFIX, Refusal, Step, own_message_key};
-use crate::redact::Redactor;
+use crate::pictures::{Letter, counts};
+use crate::policy::{self, Ctx, Mode, PREFIX, Refusal, Step, is_own_draft, own_message_key};
+use crate::press::{self, Approve, Button, CONFIRM_WAIT, DeviceOwner, Target};
+use crate::redact::{Redactor, is_ts};
 use crate::shape::{error_code, shape};
 use serde_json::{Value, json};
-use slack_api::{Client, Error};
+use sha2::{Digest, Sha256};
+use slack_api::{Client, EDGE_SEARCH_COUNT, Error};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Most steps one `run` takes.
 pub const MAX_STEPS: usize = 50;
@@ -67,6 +70,8 @@ pub struct Runner {
     /// Outputs of finished `run` steps, shared with the CLI's watchdog so a hard stop still
     /// prints them.
     finished: Arc<Mutex<Vec<Value>>>,
+    /// Whether [`Runner::press`] ran: once per runner, and the CLI makes one runner.
+    pressed: bool,
 }
 
 impl Runner {
@@ -82,6 +87,7 @@ impl Runner {
             modes: Vec::new(),
             deadline: Instant::now() + RUN_DEADLINE,
             finished: Arc::default(),
+            pressed: false,
         }
     }
 
@@ -163,8 +169,13 @@ impl Runner {
     /// Sets the deadline to `d` from now: `run` starts no step after it and no retry wait
     /// crosses it.
     pub fn with_run_deadline(mut self, d: Duration) -> Self {
-        self.deadline = Instant::now() + d;
+        self.set_run_deadline(d);
         self
+    }
+
+    /// As [`Runner::with_run_deadline`], on a runner in use.
+    pub fn set_run_deadline(&mut self, d: Duration) {
+        self.deadline = Instant::now() + d;
     }
 
     fn failure(&self, e: Error) -> Failure {
@@ -239,6 +250,8 @@ impl Runner {
                 self.check_own_target(&step.method, &pairs, &dm).await?;
                 if step.method == "files.upload" {
                     self.upload(&pairs).await?
+                } else if policy::is_draft_method(&step.method) {
+                    self.draft(&step.method, pairs, &dm).await?
                 } else {
                     self.api(&step.method, &pairs).await?
                 }
@@ -337,31 +350,7 @@ impl Runner {
                 Ok(())
             };
         };
-        let found = |reply: &Value| {
-            reply["messages"]
-                .as_array()
-                .and_then(|a| a.iter().find(|m| m["ts"] == ts.as_str()).cloned())
-        };
-        let window = |ts: &str| {
-            vec![
-                ("channel".to_owned(), dm.to_owned()),
-                ("latest".to_owned(), ts.to_owned()),
-                ("oldest".to_owned(), ts.to_owned()),
-                ("inclusive".to_owned(), "true".to_owned()),
-                ("limit".to_owned(), "1".to_owned()),
-            ]
-        };
-        let history = self.api("conversations.history", &window(&ts)).await?;
-        let mut message = found(&history);
-        if message.is_none() {
-            // A thread reply is not in the history: ask its thread.
-            let mut p = window(&ts);
-            p.push(("ts".into(), ts.clone()));
-            p.retain(|(k, _)| k != "limit");
-            let replies = self.api("conversations.replies", &p).await?;
-            message = found(&replies);
-        }
-        match message {
+        match self.message(dm, &ts).await? {
             Some(m) if is_test_text(&m["text"]) => Ok(()),
             Some(_) => Err(Refusal::new(
                 "that message is not a test message of this tool: only prefixed messages may be changed",
@@ -369,6 +358,163 @@ impl Runner {
             .into()),
             None => Err(Refusal::new("no message with that ts in the self-DM").into()),
         }
+    }
+
+    /// One message of a conversation, from its history or, for a thread reply, its thread.
+    async fn message(&mut self, channel: &str, ts: &str) -> Result<Option<Value>, Failure> {
+        let found = |reply: &Value| {
+            reply["messages"]
+                .as_array()
+                .and_then(|a| a.iter().find(|m| m["ts"] == ts).cloned())
+        };
+        let mut window: Vec<(String, String)> = [
+            ("channel", channel),
+            ("latest", ts),
+            ("oldest", ts),
+            ("inclusive", "true"),
+            ("limit", "1"),
+        ]
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .to_vec();
+        let history = self.api("conversations.history", &window).await?;
+        if let Some(m) = found(&history) {
+            return Ok(Some(m));
+        }
+        // A thread reply is not in the history: ask its thread.
+        window.retain(|(k, _)| k != "limit");
+        window.push(("ts".into(), ts.into()));
+        Ok(found(&self.api("conversations.replies", &window).await?))
+    }
+
+    /// A `drafts.*` request whose form the policy built. A list keeps only the tool's own
+    /// drafts, for the output and for references; an update or delete first finds the draft
+    /// among them and takes its version from there.
+    async fn draft(
+        &mut self,
+        method: &str,
+        mut pairs: Vec<(String, String)>,
+        dm: &str,
+    ) -> Result<Value, Failure> {
+        if method == "drafts.list" {
+            let mut reply = self.api(method, &pairs).await?;
+            let all = match reply["drafts"].take() {
+                Value::Array(a) => a,
+                _ => Vec::new(),
+            };
+            let total = all.len();
+            let own: Vec<Value> = all.into_iter().filter(|d| is_own_draft(d, dm)).collect();
+            return Ok(json!({"ok": true, "other_drafts_hidden": total - own.len(),
+                "has_more": reply["has_more"], "drafts": own}));
+        }
+        if method != "drafts.create" {
+            let own = self.own_draft(&pairs, dm).await?;
+            let now = pairs.iter().any(|(k, _)| k == "client_last_updated_ts");
+            pairs.retain(|(k, _)| k != "client_last_updated_ts");
+            let version = if now {
+                let t = since_epoch();
+                format!("{}.{:06}", t.as_secs(), t.subsec_micros())
+            } else {
+                // Public clients pad the draft's six decimals to seven.
+                format!("{own}0")
+            };
+            pairs.push(("client_last_updated_ts".into(), version));
+        }
+        if method != "drafts.delete" {
+            pairs.push(("client_msg_id".into(), message_id()));
+        }
+        self.api(method, &pairs).await
+    }
+
+    /// The `last_updated_ts` of the draft `pairs` names, refused unless it is the tool's own.
+    async fn own_draft(&mut self, pairs: &[(String, String)], dm: &str) -> Result<String, Failure> {
+        let id = pairs
+            .iter()
+            .find(|(k, _)| k == "draft_id")
+            .map(|(_, v)| v.clone())
+            .ok_or_else(|| Refusal::new("draft_id is required"))?;
+        let list = self.api("drafts.list", &policy::draft_list_form()).await?;
+        list["drafts"]
+            .as_array()
+            .and_then(|a| a.iter().find(|d| d["id"] == id.as_str()))
+            .filter(|d| is_own_draft(d, dm))
+            .and_then(|d| d["last_updated_ts"].as_str())
+            .filter(|t| is_ts(t))
+            .map(String::from)
+            .ok_or_else(|| Refusal::new("that draft is not a test draft of this tool").into())
+    }
+
+    /// Presses one button: fetches the message, asks the owner of this Mac to approve and sends
+    /// `blocks.actions` once if he does. A second call is refused, whatever the first one did.
+    /// Never retried: after a failure the press may still have landed.
+    pub async fn press(&mut self, target: &Target) -> Result<Value, Failure> {
+        self.press_with(target, &mut DeviceOwner).await
+    }
+
+    /// Private, so a caller cannot bring its own approval.
+    async fn press_with(
+        &mut self,
+        target: &Target,
+        approve: &mut dyn Approve,
+    ) -> Result<Value, Failure> {
+        if std::mem::replace(&mut self.pressed, true) {
+            return Err(Refusal::new("one press per process").into());
+        }
+        self.me().await?;
+        let own_team = self
+            .auth
+            .as_ref()
+            .and_then(|a| a["team_id"].as_str())
+            .unwrap_or_default()
+            .to_owned();
+        let message = self
+            .message(&target.channel, &target.ts)
+            .await?
+            .ok_or_else(|| Refusal::new("no message with that ts in that conversation"))?;
+        let button = Button::find(&message, target, &own_team)?;
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        let confirmed = press::confirm(&button, approve, CONFIRM_WAIT.min(left))?;
+        if Instant::now() >= self.deadline {
+            return Err(Failure::Api {
+                error: "run_deadline".into(),
+                retry_after: None,
+            });
+        }
+        let form = button.form(&confirmed, since_epoch().as_millis());
+        let params: Vec<(&str, &str)> =
+            form.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let admitted = self.pacer.admit(self.deadline).await?;
+        let client = self.client.clone().with_max_retry_wait(Duration::ZERO);
+        let sent = client.raw(press::METHOD, &params).await;
+        // `failure` may take the pace lock again: release it first.
+        drop(admitted);
+        let raw = sent.map_err(|e| self.failure(e))?;
+        Ok(self.output(Mode::Read, &raw))
+    }
+
+    /// The composer's own people search for one letter, then `users.info` of the signed-in user
+    /// to compare with, both as [`counts`]. The edge scope and the conversation the search names
+    /// come from `client.userBoot`, as in the app. A failed `users.info` keeps the search counts.
+    pub async fn edge_pictures(&mut self, query: &Letter) -> Result<Value, Failure> {
+        let me = self.me().await?;
+        let boot = self
+            .retrying(|c| async move { c.user_boot().await })
+            .await?;
+        let scope = boot.edge_scope_id();
+        let own_dm = boot.ims.iter().find(|c| c.user.as_ref() == Some(&me));
+        let channel = own_dm.or_else(|| boot.all().next()).map(|c| c.id.as_str());
+        let found = self
+            .retrying(|c| async move {
+                c.edge_users_search_raw(scope, query.as_str(), EDGE_SEARCH_COUNT, channel)
+                    .await
+            })
+            .await?;
+        let client = self.client.clone();
+        let count = |users: &[Value]| counts(users, |url| client.may_load_media(url));
+        let own = match self.api("users.info", &[("user".into(), me)]).await {
+            Ok(reply) => count(std::slice::from_ref(&reply["user"])),
+            Err(f) => f.to_json(),
+        };
+        Ok(json!({"ok": true, "edge_users_search": count(&found), "users_info_me": own}))
     }
 
     fn output(&self, mode: Mode, raw: &Value) -> Value {
@@ -435,6 +581,29 @@ impl Runner {
     }
 }
 
+fn since_epoch() -> Duration {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+}
+
+/// A fresh lower-case UUID v4 for `client_msg_id`. Unique, not secret.
+fn message_id() -> String {
+    let seed = format!("{}-{}", since_epoch().as_nanos(), std::process::id());
+    let mut b = Sha256::digest(seed.as_bytes());
+    b[6] = b[6] & 0x0f | 0x40;
+    b[8] = b[8] & 0x3f | 0x80;
+    let h = hex::encode(&b[..16]);
+    format!(
+        "{}-{}-{}-{}-{}",
+        &h[..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..]
+    )
+}
+
 fn is_test_text(v: &Value) -> bool {
     v.as_str().is_some_and(|t| t.starts_with(PREFIX))
 }
@@ -447,7 +616,10 @@ pub fn api_failure(e: Error) -> Failure {
             ("ratelimited".to_owned(), Some(retry_after.as_secs()))
         }
         Error::Slack { code } => (error_code(&code), None),
-        Error::Http(_) => ("http_error".to_owned(), None),
+        Error::Http(e) => match e.status() {
+            Some(s) => (format!("http_status_{}", s.as_u16()), None),
+            None => ("http_error".to_owned(), None),
+        },
         Error::Decode(_) => ("reply_not_json".to_owned(), None),
         Error::Status(s) => (format!("http_status_{s}"), None),
         Error::Stalled => ("stalled".to_owned(), None),
@@ -455,3 +627,6 @@ pub fn api_failure(e: Error) -> Failure {
     };
     Failure::Api { error, retry_after }
 }
+
+#[cfg(test)]
+mod tests;
