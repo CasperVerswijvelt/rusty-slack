@@ -311,12 +311,18 @@ pub(crate) fn jump_to_date<S: SlackSource + 'static>(
             None => {
                 m.scrolled_away(&channel);
                 m.window.loading = true;
-                Some((m.bump_history(&channel), m.begin_fetch(&channel, None)))
+                // As a message jump: a history refetch meanwhile keeps this request.
+                let was_newer = std::mem::replace(&mut m.window.newer, true);
+                Some((
+                    m.bump_history(&channel),
+                    m.begin_fetch(&channel, None),
+                    was_newer,
+                ))
             }
         }
     };
     ctx.publish();
-    let Some((req, fetch)) = fetch else {
+    let Some((req, fetch, was_newer)) = fetch else {
         return;
     };
     let ctx = ctx.clone();
@@ -335,6 +341,10 @@ pub(crate) fn jump_to_date<S: SlackSource + 'static>(
             m.end_fetch(fetch);
             if m.history_now(&channel) == req && m.selected.as_deref() == Some(&channel) {
                 m.window.loading = false;
+                // The rows stay as they were.
+                if r.is_err() {
+                    m.window.newer = was_newer;
+                }
             }
         }
         match r {

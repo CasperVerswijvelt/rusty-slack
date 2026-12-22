@@ -57,6 +57,8 @@ pub struct Fake {
     pub auth_gate: Option<Arc<Semaphore>>,
     /// When set, `conversation_history` waits for a permit.
     pub history_gate: Option<Arc<Semaphore>>,
+    /// When set, `history_range` waits for a permit, after it is recorded in `range_calls`.
+    pub range_gate: Option<Arc<Semaphore>>,
     /// When set, `user_info` waits for a permit.
     pub user_gate: Option<Arc<Semaphore>>,
     pub user_calls: Arc<Mutex<Vec<String>>>,
@@ -261,6 +263,9 @@ impl SlackSource for Fake {
                 oldest.unwrap_or("-"),
                 latest.unwrap_or("-")
             ));
+            if let Some(g) = &self.range_gate {
+                g.acquire().await.unwrap().forget();
+            }
             return Ok(range_of(all, oldest, latest, inclusive, limit));
         }
         assert!(oldest.is_none() && !inclusive, "older pages only");
@@ -553,6 +558,7 @@ pub fn fake(auth: AuthResult) -> Fake {
         boot_entered: None,
         auth_gate: None,
         history_gate: None,
+        range_gate: None,
         user_gate: None,
         user_calls: Arc::default(),
         in_flight: Arc::default(),

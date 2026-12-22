@@ -3,7 +3,7 @@
 
 use crate::sync_support::*;
 use chrono::{DateTime, TimeZone, Utc};
-use slack_api::Message;
+use slack_api::{HistoryPage, Message};
 use slack_core::*;
 
 /// 2026-01-01 00:00 UTC.
@@ -214,4 +214,50 @@ fn a_day_before_the_channel_existed_goes_to_its_first_message() {
     assert_eq!(shown(&v).first(), Some(&0));
     assert!(!v.has_older && v.has_newer);
     assert!(!matches!(v.status, Status::Error(_)), "{:?}", v.status);
+}
+
+/// A history refetch (launch sync, reconnect) that lands while the jump's window loads must not
+/// replace the window's request: the jump still scrolls and `loading` ends.
+#[test]
+fn a_refetch_during_the_load_does_not_drop_the_jump() {
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+    use tokio::sync::Semaphore;
+    let mut f = fake(AuthResult::Ok);
+    let all = days(300);
+    f.full.insert("C1".into(), all.clone());
+    let range = Arc::new(Semaphore::new(0));
+    f.range_gate = Some(range.clone());
+    let queue = f.history_queue.clone();
+    let done = f.history_done.clone();
+    let calls = f.range_calls.clone();
+    let (core, rx) = ready(f);
+    core.send(Command::OpenChannel("C1".into()));
+    wait_for(&core, &rx, |v| !v.messages.is_empty());
+
+    go(&core, JumpTarget::Day(d(2026, 2, 1)), noon(250));
+    let wait = |what: &dyn Fn() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !what() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    // Both range calls of the window are waiting at the gate.
+    wait(&|| calls.lock().unwrap().len() == 2);
+    queue.lock().unwrap().push_back((
+        Arc::new(Semaphore::new(1)),
+        HistoryPage {
+            messages: all[100..].iter().rev().cloned().collect(),
+            has_more: true,
+            next_cursor: None,
+        },
+    ));
+    core.send(Command::Refresh);
+    wait(&|| done.load(Ordering::SeqCst) >= 1);
+    range.add_permits(2);
+    let v = wait_for(&core, &rx, |v| v.day_scroll.is_some());
+    assert_eq!(v.day_scroll.as_ref().unwrap().to, Some(ts_at(31)));
+    assert_eq!(shown(&v).first(), Some(&6));
 }

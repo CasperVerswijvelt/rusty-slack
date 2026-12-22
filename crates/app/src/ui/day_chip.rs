@@ -11,6 +11,7 @@
 //! border and fully rounded, 16 pt padding either side of the text, 5.3 below the header.
 
 use super::{Pane, State, clickable::clickable, icons, theme::*};
+use chrono::NaiveDate;
 use rune::{Color, El, TextStyle, col, el, icon, row, text};
 
 /// The chip's text size.
@@ -62,7 +63,7 @@ fn chip(label: &str, t: &Theme, ghost: bool) -> El {
 }
 
 /// The pill of a chip that opens the jump menu: the label and a chevron, hover, focus, a name.
-fn button(key: String, label: &str, t: &Theme) -> El {
+fn button(key: String, day: NaiveDate, label: &str, t: &Theme) -> El {
     let anchor = key.clone();
     let pill = chip(label, t, false)
         .key(key)
@@ -74,7 +75,7 @@ fn button(key: String, label: &str, t: &Theme) -> El {
     clickable(
         pill,
         t.hover_pane,
-        Some(move |s: &mut State| s.open_day_menu(anchor.clone())),
+        Some(move |s: &mut State| s.open_day_menu(anchor.clone(), day)),
     )
 }
 
@@ -99,7 +100,7 @@ pub(super) fn sticky_row(key: String, label: &str, t: &Theme) -> El {
 /// The sticky row of a day whose chip opens the jump menu. Only the chip takes the
 /// pointer: the room around it, above and below too, is inert and passes to the messages under
 /// the row.
-pub(super) fn jump_row(key: String, label: &str, t: &Theme) -> El {
+pub(super) fn jump_row(key: String, day: NaiveDate, label: &str, t: &Theme) -> El {
     let pass = || el().grow(1.0).inert();
     row()
         .key(key.clone())
@@ -111,7 +112,7 @@ pub(super) fn jump_row(key: String, label: &str, t: &Theme) -> El {
             col()
                 .h_full()
                 .child(pass().w_full())
-                .child(button(format!("jump-{key}"), label, t))
+                .child(button(format!("jump-{key}"), day, label, t))
                 .child(pass().w_full()),
         )
         .child(pass().h_full())

@@ -307,8 +307,9 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
                             ListItem::Message(r) => {
                                 message(s, &s.view_state().messages[r], &t, Pane::Channel)
                             }
-                            ListItem::Day { row, .. } => day_chip::jump_row(
+                            ListItem::Day { day, row } => day_chip::jump_row(
                                 day_chip::key(Pane::Channel, &s.view_state().messages[row].ts),
+                                day,
                                 &items[i].chip_label(s.today).unwrap_or_default(),
                                 &t,
                             ),
@@ -485,7 +486,6 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // The "Saved for later" label is part of the block: the hover fill and the toolbar start at
     // its top, and a pale band sits behind both.
     let toolbar = list.and_then(|_| message_actions::toolbar(s, m, t, pane));
-    let has_toolbar = toolbar.is_some();
     let mut line = col()
         .role("article")
         .label(m.a11y_label.clone())
@@ -529,10 +529,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     if m.send_state == SendState::Pending {
         line = line.opacity(PENDING_OPACITY);
     }
-    let c = c.child(line.key("line"));
-    // A row with its toolbar built draws over the sticky chip, which the toolbar reaches up
-    // into. Only among the list's rows: menus and dialogs stay over both.
-    if has_toolbar { c.paint_order(1) } else { c }
+    c.child(line.key("line"))
 }
 
 /// Slack's small "Saved for later" line above a saved message: a bookmark and the words, level

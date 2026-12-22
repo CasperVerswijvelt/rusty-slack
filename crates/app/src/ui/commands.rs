@@ -4,7 +4,7 @@ use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::*;
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 18;
+const MODAL_KINDS: usize = 19;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -245,6 +245,7 @@ impl State {
             self.browser.is_some(),
             self.ws_menu,
             self.recent_open,
+            self.day_calendar_open(),
             self.details_confirm.is_some(),
         ];
         kinds

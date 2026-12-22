@@ -356,3 +356,142 @@ fn escape_closes_the_calendar_without_a_jump() {
     assert!(!has_key(&rt, "day-calendar"));
     assert!(jumps(&rt).is_empty());
 }
+
+#[test]
+fn a_conversation_change_closes_the_calendar_and_the_sidebar_still_works() {
+    let (mut rt, _) = calendar_opened();
+    assert!(rt.state.overlay_open(), "the open calendar is an overlay");
+    // A notification click opens another channel under the calendar.
+    rt.state.notification_clicked("CDEMOGEN", None);
+    wait(&mut rt, "the other channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    assert!(!has_key(&rt, "day-calendar"), "the calendar closed");
+    assert!(!rt.state.overlay_open());
+    rt.click("CDEMOANN");
+    wait(&mut rt, "the first sidebar click", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOANN")
+    });
+}
+
+#[test]
+fn a_day_scroll_waiting_for_its_page_is_dropped_when_the_channel_changes() {
+    let mut rt = opened();
+    let mut view = rt.state.view_state().clone();
+    view.day_scroll = Some(slack_core::DayScroll { seq: 9, to: None });
+    rt.state.publish_view(std::sync::Arc::new(view));
+    assert!(rt.state.day_scroll_pending());
+    rt.state.notification_clicked("CDEMOGEN", None);
+    wait(&mut rt, "the other channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    assert!(
+        !rt.state.day_scroll_pending(),
+        "it would scroll the new list"
+    );
+}
+
+/// The stuck chip's pill in the list: its key and rect.
+fn stuck_pill(rt: &Runtime<State>) -> Option<(String, [f32; 4])> {
+    let top = rect(rt, LIST)?[1];
+    chips(rt)
+        .into_iter()
+        .find(|(_, r)| r[1] <= top + 8.0 && r[1] + r[3] > top)
+}
+
+/// The pointer comes onto the stuck chip through the message under it (which builds its
+/// toolbar and hover), at many scroll offsets and two window sizes. Where the toolbar does not
+/// cover the chip the chip takes the click; where it does, a toolbar button takes it (the only
+/// thing above the chip), never the message row.
+#[test]
+fn the_stuck_chip_is_reached_through_the_message_under_it() {
+    for size in [ui::theme::MIN_WINDOW, (1200.0, 800.0)] {
+        let state = support::demo_state();
+        state.open_channel("CDEMOFIRE");
+        let mut rt = Runtime::new(state, ui::view, size, rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.frame(1.0 / 60.0);
+        wait(&mut rt, "messages", |s| {
+            s.view_state().selected.as_deref() == Some("CDEMOFIRE")
+                && s.view_state().messages.len() > 20
+        });
+        settle(&mut rt);
+        let (mut tried, mut chip_clicks, mut bar_clicks) = (0, 0, 0);
+        for i in 0..16 {
+            scroll_to(&mut rt, 400.0 + i as f32 * 131.0);
+            let Some((_, pill)) = stuck_pill(&rt) else {
+                continue;
+            };
+            let mid = pill[1] + pill[3] / 2.0;
+            // On the message just under the chip, long enough for its toolbar to build.
+            rt.pointer_move(pill[0] + pill[2] / 2.0, pill[1] + pill[3] + 6.0);
+            settle(&mut rt);
+            // The toolbar buttons that meet the chip's middle line, with where they overlap it.
+            let bars: Vec<[f32; 4]> = rt
+                .elements()
+                .into_iter()
+                .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("actions-")))
+                .map(|e| e.rect)
+                .collect();
+            let covered: Vec<f32> = rt
+                .elements()
+                .into_iter()
+                .filter(|e| e.role == "button" && !e.exiting)
+                .filter(|e| {
+                    bars.iter().any(|b| {
+                        e.rect[0] >= b[0]
+                            && e.rect[0] + e.rect[2] <= b[0] + b[2]
+                            && e.rect[1] >= b[1]
+                            && e.rect[1] + e.rect[3] <= b[1] + b[3]
+                    })
+                })
+                .filter(|e| e.rect[1] <= mid && mid <= e.rect[1] + e.rect[3])
+                .filter(|e| e.rect[0] + e.rect[2] > pill[0] && e.rect[0] < pill[0] + pill[2])
+                .map(|e| {
+                    e.rect[0].max(pill[0]) / 2.0
+                        + (e.rect[0] + e.rect[2]).min(pill[0] + pill[2]) / 2.0
+                })
+                .collect();
+            let x = covered.first().copied().unwrap_or(pill[0] + 6.0);
+            let commands = rt.state.sent_commands().len();
+            // Up onto the point in steps, a frame each.
+            let mut y = pill[1] + pill[3] + 6.0;
+            while y > mid {
+                y = (y - 3.0).max(mid);
+                rt.pointer_move(x, y);
+                rt.frame(1.0 / 60.0);
+            }
+            rt.pointer_down(x, mid);
+            rt.frame(1.0 / 60.0);
+            rt.pointer_up(x, mid);
+            settle(&mut rt);
+            tried += 1;
+            if covered.is_empty() {
+                assert!(
+                    has_key(&rt, "day-menu"),
+                    "{size:?} offset {i}: the chip took no click"
+                );
+                chip_clicks += 1;
+            } else {
+                assert!(
+                    !has_key(&rt, "day-menu"),
+                    "{size:?} offset {i}: the chip took the toolbar's click"
+                );
+                assert!(
+                    rt.state.sent_commands().len() > commands || rt.state.overlay_open(),
+                    "{size:?} offset {i}: no toolbar button took the click"
+                );
+                bar_clicks += 1;
+            }
+            press(&mut rt, Key::Escape, Mods::NONE);
+            settle(&mut rt);
+        }
+        println!(
+            "{size:?}: {tried} offsets, {chip_clicks} on the chip, {bar_clicks} on the toolbar"
+        );
+        assert!(
+            tried >= 8,
+            "{size:?}: only {tried} offsets had a stuck chip"
+        );
+    }
+}

@@ -73,6 +73,9 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
     let mut group = row()
         .key(format!("{pre}actions-{ts}"))
         .pin(None, Some(-top), Some(TOOLBAR_RIGHT), None)
+        // Over the sticky day chip it reaches up into, which a row cannot be (its text would
+        // cover the chip). Menus and dialogs mount later and stay over it.
+        .raise()
         .padding(TOOLBAR_PAD)
         .radius(TOOLBAR_RADIUS)
         .fill(t.popup_bg)

@@ -33,7 +33,8 @@ pub struct DayJump {
 }
 
 impl State {
-    /// The view changed: a new day scroll waits for the commit that draws its rows.
+    /// The view changed: a new day scroll waits for the commit that draws its rows. One of a
+    /// workspace that is not shown is dropped: it would fire when the workspace comes back.
     pub(super) fn day_scroll_taken(&mut self, next: &ViewState) {
         if let Some(d) = next
             .day_scroll
@@ -41,8 +42,24 @@ impl State {
             .filter(|d| d.seq != self.day_jump.seen)
         {
             self.day_jump.seen = d.seq;
-            self.day_jump.pending = Some(d.to.clone());
+            self.day_jump.pending = (!self.taking_hidden).then(|| d.to.clone());
         }
+    }
+
+    /// Another conversation opened: a scroll still waiting was for the old one.
+    pub(super) fn day_scroll_dropped(&mut self) {
+        self.day_jump.pending = None;
+    }
+
+    /// Whether a day scroll waits for its commit.
+    #[cfg(feature = "test-support")]
+    pub fn day_scroll_pending(&self) -> bool {
+        self.day_jump.pending.is_some()
+    }
+
+    /// Whether the day calendar is open.
+    pub(super) fn day_calendar_open(&self) -> bool {
+        self.day_jump.calendar_at.is_some()
     }
 
     /// Does the scroll the last view asked for. The jumped rows are in this commit, so the chip
@@ -59,8 +76,8 @@ impl State {
         }
     }
 
-    /// Opens the jump menu under the chip keyed `anchor`.
-    pub(super) fn open_day_menu(&mut self, anchor: String) {
+    /// Opens the jump menu under the chip keyed `anchor`, the chip of `day`.
+    pub(super) fn open_day_menu(&mut self, anchor: String, day: NaiveDate) {
         let Some(channel) = self.view.selected.clone() else {
             return;
         };
@@ -85,7 +102,7 @@ impl State {
             Item::separator(),
             Item::new("day-jump-date", "Jump to a specific date").on({
                 let anchor = anchor.clone();
-                move |s: &mut State, tx: &mut Tx| s.open_day_calendar(anchor.clone(), tx)
+                move |s: &mut State, tx: &mut Tx| s.open_day_calendar(anchor.clone(), day, tx)
             }),
         ];
         self.open_menu(
@@ -103,15 +120,14 @@ impl State {
     }
 
     /// Opens the calendar under the chip keyed `anchor`, on the chip's day.
-    fn open_day_calendar(&mut self, anchor: String, tx: &mut Tx) {
-        let day = chip_day(&anchor, self.tz).unwrap_or(self.today);
+    fn open_day_calendar(&mut self, anchor: String, day: NaiveDate, tx: &mut Tx) {
         let day = value(day.min(self.today));
         self.day_jump.calendar = DatePickerState::with_focus(Some(day), day);
         self.day_jump.calendar_at = Some(anchor);
         tx.focus(cell_key(day), true);
     }
 
-    fn close_day_calendar(&mut self) {
+    pub(super) fn close_day_calendar(&mut self) {
         self.day_jump.calendar_at = None;
     }
 
@@ -244,18 +260,6 @@ fn cell_key(d: DateValue) -> String {
         d.month(),
         d.day()
     )
-}
-
-/// The local day of the chip keyed `anchor` (`jump-{pane}day-{ts}`).
-fn chip_day(anchor: &str, tz: chrono_tz::Tz) -> Option<NaiveDate> {
-    let secs: i64 = anchor
-        .rsplit("day-")
-        .next()?
-        .split('.')
-        .next()?
-        .parse()
-        .ok()?;
-    Some(day_in(DateTime::from_timestamp(secs, 0)?, tz))
 }
 
 #[cfg(test)]

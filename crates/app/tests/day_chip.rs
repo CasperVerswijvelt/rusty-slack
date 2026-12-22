@@ -73,9 +73,19 @@ fn chips_hand_over_with_the_scroll_and_never_double() {
     while y < 40000.0 {
         scroll_to(&mut rt, y);
         let cs = chips(&rt);
-        // Coarse in the middle of a day, fine while a hand-over is near.
-        let near = cs.iter().skip(1).any(|c| c.rect[1] - top < 140.0);
-        y += if near { 6.0 } else { 150.0 };
+        // Coarse in the middle of a day, fine while a hand-over is near: the next chip is
+        // within the stuck row's height and the slack where it only touches (about 45).
+        // Further out a step ends at 50, so no hand-over is skipped.
+        let gap = cs
+            .iter()
+            .skip(1)
+            .map(|c| c.rect[1] - top)
+            .fold(f32::MAX, f32::min);
+        y += if gap < 56.0 {
+            6.0
+        } else {
+            (gap - 50.0).clamp(6.0, 150.0).floor()
+        };
         // No two chips for the same day, none on top of another.
         for w in cs.windows(2) {
             assert_ne!(w[0].key, w[1].key);

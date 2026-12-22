@@ -33,6 +33,8 @@ impl State {
             self.editing = None;
             self.menu = None;
             self.picker = None;
+            self.close_day_calendar();
+            self.day_scroll_dropped();
             self.ac.clear();
             self.confirm_delete = None;
             self.pins_open = None;
