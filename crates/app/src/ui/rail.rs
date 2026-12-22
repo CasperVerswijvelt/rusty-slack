@@ -14,8 +14,8 @@ use rune::{
     Color, El, Icon, Image, ScrollSpec, SurfaceFit, TextStyle, Tx, col, el, icon, row, spacer, text,
 };
 use rune_kit::Placement;
-use std::time::Duration;
 use slack_core::{ActivityFilter, Presence, ViewKind, ViewState, count_label, initial, tile_badge};
+use std::time::Duration;
 
 // Rail items, measured against Slack's rail (docs/reference/slack-ui.md, "Rail glyphs"). Real pt,
 // not scaled by `z`: the build zoom already makes our pt match Slack's at 100%.

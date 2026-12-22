@@ -38,9 +38,7 @@ At the window's default 735 wide the pane is 456.5 wide.
 | Workspace tile | 30 wide x 29 tall at x 13.5 to 43.5, y 38.5 to 66.5, radius about 8, 1 ring outline |
 | Item pitch | 54.4 (label to label), items centred on x 28 |
 | Item order | Slackbot, Home, DMs, Activity, Files, To-dos, Agents & tools (the shots; the plan names Home, DMs, Activity, Files, More) |
-| Icon glyph | 14 to 15 wide x 14 to 15 tall, line style, 1.5 stroke |
-| Selected item (Home) | rounded tile 30 x 28 at x 13.5 to 43, y 143 to 170, radius about 8, fill in colour table |
-| Label | centred, cap height 6.5, about 9 pt, regular. Label cap top is 15 below the icon bottom |
+| Icon glyph, selected tile, label | see "Rail glyphs" below (pt at 100% zoom) |
 | Count badge (Activity) | 12 wide x 13 tall circle at x 34.5 to 46.5, y 247.5 to 260, top right of the icon, 8 pt bold digit |
 | Unread dot (Home) | small dot at the tile's top right (size not measured) |
 | Bottom group | "+" add-workspace button centred y 743, mode toggle centred y 785, user avatar 29 x 29 at x 13.5 to 42.5, y 812 to 841, presence dot at its bottom right |

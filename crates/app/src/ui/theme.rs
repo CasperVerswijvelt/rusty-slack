@@ -68,7 +68,7 @@ pub const RAIL_BADGE_H: f32 = z(13.0);
 pub const RAIL_BADGE_FONT: f32 = z(8.0);
 /// Derived: how far the dot and badge reach past the tile's top right corner.
 pub const RAIL_BADGE_OUT: f32 = z(4.0);
-/// The badge of a Home, DMs or Activity item overlaps the icon's top right: its top is 8 px lower than a workspace tile's.
+/// The badge of a Home, DMs or Activity item overlaps the icon's top right: its pin offset from the item tile's top is the measured 6.4 less `RAIL_BADGE_OUT`.
 pub const RAIL_ITEM_BADGE_TOP: f32 = z(6.4) - RAIL_BADGE_OUT;
 
 // Sidebar.
