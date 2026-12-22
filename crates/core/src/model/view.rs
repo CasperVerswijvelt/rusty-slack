@@ -269,6 +269,14 @@ impl Model {
             thread_highlight: self.window.thread_highlight.clone(),
             highlight_seq: self.jump_seq,
             saved_loaded: self.views.saved.loaded,
+            starred_loaded: self.starred_done,
+            facts_loaded: self.selected.as_deref().is_none_or(|id| {
+                self.details.facts.contains_key(id)
+                    || !self
+                        .convs
+                        .iter()
+                        .any(|c| c.id == id && c.kind == ConversationKind::Channel)
+            }),
             toast: self.toast.current.clone(),
             can_back: self.history.can_step(false, |t| known.exists(t)),
             can_forward: self.history.can_step(true, |t| known.exists(t)),

@@ -192,6 +192,10 @@ pub struct ViewState {
     pub highlight_seq: u64,
     /// The saved set load has ended, ready or failed: saved rows are final for the first frame.
     pub saved_loaded: bool,
+    /// The starred list has been read and applied.
+    pub starred_loaded: bool,
+    /// The open channel's facts (topic, member count) are in, or it has none to load.
+    pub facts_loaded: bool,
     /// A short message over the window, such as a failed section write (P1); the core
     /// clears it after its time.
     pub toast: Option<Toast>,

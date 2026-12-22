@@ -252,6 +252,7 @@ mod tests {
     #[test]
     fn cmd_is_the_primary_modifier_on_macos() {
         assert!(primary_on(MAC_CMD, true));
+        assert!(primary_on(Mods::CMD, true), "a scripted Cmd key");
         assert!(!primary_on(Mods::CTRL, true), "Ctrl alone is not Cmd");
         assert!(!primary_on(MAC_CMD.union(Mods::CTRL), true));
     }
