@@ -6,6 +6,10 @@ use super::*;
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
 const MODAL_KINDS: usize = 18;
 
+/// How soon after the reply composer lost the focus a layout swap still counts as its cause
+/// (seconds of the logical clock): the split unmounts the thread a pass before the swap lands.
+const THREAD_SWAP_BLUR: f64 = 0.1;
+
 impl State {
     /// Sends `cmd` to `Core`.
     pub(super) fn command(&mut self, cmd: Command) {
@@ -189,8 +193,44 @@ impl State {
             0.0
         };
         self.view.thread.is_some()
+            && !self.thread_dismissed
             && self.card_w > 0.0
             && self.card_w - sidebar - self.thread_pane.width() < theme::CHANNEL_MIN_W
+    }
+
+    /// The open conversation's pane is on screen: no pane view (Unreads, Threads) and no covering
+    /// thread hides it. What is not seen is not read, and the keys of the conversation (Esc,
+    /// Cmd+J) leave it alone.
+    pub(super) fn conversation_visible(&self) -> bool {
+        !self.view_shown() && !self.thread_full()
+    }
+
+    /// A pane (New message, a view, the search results) opens: a thread that covers the message
+    /// area closes, so the pane shows. Beside the pane the thread has no room, as before.
+    pub(super) fn uncover_thread(&mut self) {
+        if self.thread_full() {
+            self.thread_dismissed = true;
+            self.command(Command::CloseThread);
+        }
+    }
+
+    /// The reply composer's field gained or lost the focus, at logical time `clock`.
+    pub(super) fn thread_input_focus_changed(&mut self, focused: bool, clock: f64) {
+        self.thread_input_focus = (focused, clock);
+    }
+
+    /// The thread is about to mount in another place (a layout swap): remembers whether its reply
+    /// composer has the focus, or lost it just now to the unmount that the swap starts with.
+    pub(super) fn thread_remounts(&mut self, clock: f64) {
+        let (focused, at) = self.thread_input_focus;
+        self.thread_refocus = focused || clock - at < THREAD_SWAP_BLUR;
+    }
+
+    /// The thread mounted: its reply composer gets the focus back after a swap.
+    pub(super) fn thread_mounted(&mut self, tx: &mut Tx) {
+        if std::mem::take(&mut self.thread_refocus) {
+            tx.focus(format!("{}composer-input", Pane::Thread.prefix()), true);
+        }
     }
 
     /// Closes the thread pane (the X, Cmd+.): `Core` drops the thread and the pane follows.

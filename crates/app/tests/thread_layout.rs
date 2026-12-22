@@ -10,9 +10,15 @@ use rusty_slack::ui::{
     self, State,
     theme::{CHANNEL_MIN_W, THREAD_MIN_W},
 };
+use slack_core::{Command, composer_key};
 use std::time::Duration;
 use support::{demo_state, hover, info, settle, step, wait};
 
+const CMD_SHIFT: Mods = Mods {
+    cmd: true,
+    shift: true,
+    ..Mods::NONE
+};
 const LIST: &str = "message-list";
 /// What the two layouts differ in.
 const KEYS: [&str; 4] = ["channel-header", "thread-header", LIST, "thread-main"];
@@ -332,4 +338,147 @@ fn the_channel_keeps_its_place_under_a_thread_that_covered_it() {
         (y_after - y).abs() < 1.0,
         "the row moved from {y} to {y_after}"
     );
+}
+
+/// A narrow window with a thread open over the channel: opened wide, then resized.
+fn narrow_with_thread() -> Runtime<State> {
+    let mut rt = start((1400.0, 800.0), 0);
+    rt.on_key = Some(ui::on_key);
+    open_thread(&mut rt, "DDEMO1");
+    rt.set_viewport((1000.0, 800.0), 1.0);
+    settle(&mut rt);
+    assert!(!side_by_side(&rt), "the thread covers the channel");
+    rt
+}
+
+/// New message, Unreads and Threads show when opened under a covering thread: the thread stops
+/// covering, and the focus lands in what opened.
+#[test]
+fn opening_a_view_under_a_covering_thread_shows_it() {
+    let cases: [(&str, Key, Mods, &str); 3] = [
+        (
+            "new message",
+            Key::Command('n'),
+            Mods::CMD,
+            "new-message-to",
+        ),
+        ("unreads", Key::Command('a'), CMD_SHIFT, "view-header"),
+        ("threads", Key::Command('t'), CMD_SHIFT, "view-header"),
+    ];
+    for (what, key, mods, shown) in cases {
+        let mut rt = narrow_with_thread();
+        support::press(&mut rt, key, mods);
+        wait(&mut rt, "the thread closing", |s| {
+            s.view_state().thread.is_none()
+        });
+        settle(&mut rt);
+        assert!(support::has_key(&rt, shown), "{what}: it shows");
+        assert!(
+            !support::has_key(&rt, "thread-main"),
+            "{what}: no thread over it"
+        );
+        if what == "new message" {
+            assert_eq!(
+                support::focused_key(&rt).as_deref(),
+                Some(shown),
+                "{what}: focus"
+            );
+        } else {
+            assert!(
+                !rt.state.composer_focused(),
+                "{what}: no composer keeps the focus"
+            );
+        }
+    }
+}
+
+/// A channel at its bottom under a covering thread is not seen: a message arriving is not marked
+/// read, Esc in the thread does not mark it, and closing the thread resumes reading.
+#[test]
+fn a_channel_hidden_by_the_thread_is_not_read() {
+    let mut rt = start((1400.0, 800.0), 0);
+    rt.click("DDEMO1");
+    wait(&mut rt, "the dm", |s| {
+        s.view_state().selected.as_deref() == Some("DDEMO1")
+    });
+    settle(&mut rt);
+    let ts = rt.state.view_state().messages.last().unwrap().ts.clone();
+    rt.set_viewport((1000.0, 800.0), 1.0);
+    settle(&mut rt);
+    reply(&mut rt, &ts);
+    settle(&mut rt);
+    assert!(!side_by_side(&rt));
+    let last = |rt: &Runtime<State>| rt.state.sent_reads().last().cloned();
+    assert!(
+        matches!(last(&rt), Some(Command::ScrolledAway { .. })),
+        "covered: not viewing, {:?}",
+        last(&rt)
+    );
+    let n = rt.state.sent_reads().len();
+    // Esc in the reply composer.
+    support::press(&mut rt, Key::Escape, Mods::NONE);
+    assert!(
+        rt.state.sent_reads()[n..]
+            .iter()
+            .all(|c| !matches!(c, Command::MarkRead { .. })),
+        "Esc does not mark the hidden channel: {:?}",
+        &rt.state.sent_reads()[n..]
+    );
+    // Back in the open: reading resumes.
+    press(&mut rt, "thread-close");
+    wait(&mut rt, "the thread closing", |s| {
+        s.view_state().thread.is_none()
+    });
+    settle(&mut rt);
+    assert!(
+        matches!(last(&rt), Some(Command::ViewedLatest { .. })),
+        "visible at its bottom again: {:?}",
+        last(&rt)
+    );
+}
+
+/// Crossing the threshold with the reply composer focused keeps typing going, caret and all.
+#[test]
+fn typing_continues_across_the_threshold() {
+    let mut rt = start((1400.0, 800.0), 0);
+    open_thread(&mut rt, "DDEMO1");
+    support::type_text(&mut rt, "abc");
+    support::press(&mut rt, Key::Left, Mods::NONE);
+    for (w, beside) in [(1000.0, false), (1400.0, true)] {
+        rt.set_viewport((w, 800.0), 1.0);
+        settle(&mut rt);
+        assert_eq!(side_by_side(&rt), beside);
+        support::type_text(&mut rt, if beside { "Y" } else { "X" });
+        support::press(&mut rt, Key::Left, Mods::NONE);
+        support::press(&mut rt, Key::Left, Mods::NONE);
+    }
+    assert_eq!(rt.state.thread_composer_text(), "aYbXc");
+}
+
+/// Cmd+O and Cmd+J with the channel hidden by the thread do not act on the channel: Cmd+O attaches
+/// to the reply composer, Cmd+J does nothing.
+#[test]
+fn channel_keys_leave_the_hidden_channel_alone() {
+    let mut rt = narrow_with_thread();
+    // Focus leaves the reply composer: the default target would be the channel's.
+    press(&mut rt, "thread-header");
+    rt.state.record_commands();
+    support::press(&mut rt, Key::Command('j'), Mods::CMD);
+    assert!(rt.state.sent_commands().is_empty());
+    support::press(&mut rt, Key::Command('o'), Mods::CMD);
+    rt.resolve_file_dialog_files(Some(vec![std::path::PathBuf::from("/no/such/dir/a.pdf")]))
+        .unwrap();
+    rt.frame(1.0 / 60.0);
+    let thread = rt.state.view_state().thread.as_ref().unwrap();
+    let want = composer_key(&thread.channel, Some(&thread.root_ts));
+    let attached: Vec<String> = rt
+        .state
+        .sent_commands()
+        .iter()
+        .filter_map(|c| match c {
+            Command::AttachFiles { key, .. } => Some(key.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(attached, vec![want]);
 }

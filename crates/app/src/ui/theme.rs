@@ -183,9 +183,6 @@ pub const THREAD_SNAP: f32 = 15.0;
 pub const THREAD_KEY_STEP: f32 = 10.0;
 /// The channel pane keeps at least this much before the thread pane steps aside (derived).
 pub const MAIN_MIN_W: f32 = z(256.0);
-/// The channel beside an open thread needs this much (its header and composer: the send button and the tabs fit). With less room
-/// the thread takes the whole message area instead (`State::thread_full`).
-pub const CHANNEL_MIN_W: f32 = z(310.0);
 /// Header: 35.2 tall, padding 12.8, 0.8 rule underneath, "Thread" bold 12, channel label 10.4.
 pub const THREAD_HEADER_H: f32 = z(35.2);
 pub const THREAD_HEADER_PAD_X: f32 = z(12.8);

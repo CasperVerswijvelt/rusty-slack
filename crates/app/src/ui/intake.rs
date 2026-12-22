@@ -117,6 +117,7 @@ impl State {
                 .map(|t| (t.channel.clone(), t.root_ts.clone()))
         };
         if id(next) != id(&self.view) {
+            self.thread_dismissed = false;
             // A picker in the old thread goes with it (its messages: `drop_stale`).
             if self
                 .picker
@@ -144,6 +145,8 @@ impl State {
                 .selected
                 .as_ref()
                 .filter(|c| Some(*c) == self.view.selected.as_ref())
+                // A pane that opened over the closing thread has the focus, not the channel.
+                .filter(|_| next.view.is_none() && next.side.is_none() && self.new_msg.is_none())
             {
                 self.composer_with(channel, next).focused = true;
             }
@@ -271,7 +274,8 @@ impl State {
             .rev()
             .find(|m| m.send_state == SendState::Sent)
             .map(|m| m.ts.clone());
-        let viewing = at && self.window_focused;
+        // Under a covering thread the channel is not seen: it reads as scrolled away.
+        let viewing = at && self.window_focused && self.conversation_visible();
         if viewing && latest.is_none() {
             return;
         }
@@ -298,7 +302,12 @@ impl State {
 
     /// Esc outside a field with text and with nothing open: marks the conversation read.
     pub(super) fn mark_read_on_esc(&mut self) -> bool {
-        let Some(channel) = self.view.selected.clone().filter(|_| !self.view_shown()) else {
+        let Some(channel) = self
+            .view
+            .selected
+            .clone()
+            .filter(|_| self.conversation_visible())
+        else {
             return false;
         };
         if self.typing_text() || self.overlay_open() {
@@ -347,7 +356,7 @@ impl State {
         if let Some((ts, _)) = &saved {
             self.saved_glide = Some(ts.clone());
         }
-        if let Some((_, Some(below))) = &saved {
+        for below in saved.iter().flat_map(|(_, below)| below) {
             // The rows below stay where they are on screen (a list at its bottom stays there):
             // the toggled row grows or shrinks upwards.
             tx.keep_on_screen(below.clone());
@@ -506,19 +515,40 @@ impl State {
     }
 }
 
-/// A row of the open conversation changed its saved state and no row came or went: `Some` with
-/// its ts and the ts of the row after it, if any.
-fn saved_toggled(before: &ViewState, after: &ViewState) -> Option<(String, Option<String>)> {
-    if before.selected != after.selected || before.messages.len() != after.messages.len() {
-        return None;
+/// A row of the open conversation or of its thread changed its saved state and no row came or
+/// went: `Some` with its ts and the keys of the rows after it (one per list), if any.
+fn saved_toggled(before: &ViewState, after: &ViewState) -> Option<(String, Vec<String>)> {
+    let flipped = |a: &Arc<MessageRow>, b: &Arc<MessageRow>| {
+        !Arc::ptr_eq(a, b) && a.ts == b.ts && a.saved != b.saved
+    };
+    let mut found: Option<(String, Vec<String>)> = None;
+    let mut note = |ts: &str, below: Option<String>| {
+        let entry = found.get_or_insert_with(|| (ts.to_string(), Vec::new()));
+        entry.1.extend(below);
+    };
+    if before.selected == after.selected && before.messages.len() == after.messages.len() {
+        let i = before
+            .messages
+            .iter()
+            .zip(&after.messages)
+            .position(|(a, b)| flipped(a, b));
+        if let Some(i) = i {
+            note(
+                &after.messages[i].ts,
+                after.messages.get(i + 1).map(|m| m.ts.clone()),
+            );
+        }
     }
-    let i = before
-        .messages
-        .iter()
-        .zip(&after.messages)
-        .position(|(a, b)| !Arc::ptr_eq(a, b) && a.ts == b.ts && a.saved != b.saved)?;
-    Some((
-        after.messages[i].ts.clone(),
-        after.messages.get(i + 1).map(|m| m.ts.clone()),
-    ))
+    if let (Some(a), Some(b)) = (&before.thread, &after.thread)
+        && a.channel == b.channel
+        && a.root_ts == b.root_ts
+        && a.rows.len() == b.rows.len()
+        && let Some(i) = a.rows.iter().zip(&b.rows).position(|(x, y)| flipped(x, y))
+    {
+        note(
+            &b.rows[i].ts,
+            b.rows.get(i + 1).map(|m| thread::row_key(&m.ts)),
+        );
+    }
+    found
 }

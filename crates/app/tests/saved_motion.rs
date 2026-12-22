@@ -276,3 +276,122 @@ fn toggling_moves_no_row_in_one_frame() {
         );
     }
 }
+
+/// A reply of the open thread, from its rows.
+fn reply_saved(rt: &Runtime<State>, ts: &str) -> bool {
+    let thread = rt.state.view_state().thread.as_ref().expect("a thread");
+    thread.rows.iter().any(|m| m.ts == ts && m.saved)
+}
+
+/// Frames of a reply toggled in a long thread at its bottom: the top of the row above, of the row
+/// below and the reply's height, from the commit to well after it settles.
+fn reply_trace(save: bool) -> Vec<[f32; 3]> {
+    let mut rt = demo_runtime();
+    rt.set_viewport((1400.0, 800.0), 1.0);
+    rt.click("CDEMOGEN");
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    settle(&mut rt);
+    let root = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .max_by_key(|m| m.reply_count)
+        .expect("a thread root")
+        .ts
+        .clone();
+    rt.click(&format!("replies-{root}"));
+    wait(&mut rt, "the thread", |s| {
+        s.view_state()
+            .thread
+            .as_ref()
+            .is_some_and(|t| t.rows.len() > 3)
+    });
+    // A window short enough that the thread's replies overflow and the list rests at its bottom.
+    rt.set_viewport((1400.0, 470.0), 1.0);
+    rt.settle_all();
+    settle(&mut rt);
+    let rows: Vec<String> = rt
+        .state
+        .view_state()
+        .thread
+        .as_ref()
+        .unwrap()
+        .rows
+        .iter()
+        .map(|m| m.ts.clone())
+        .collect();
+    let key = |ts: &str| format!("thread-{ts}");
+    let list = rect(&rt, &format!("thread-list-{root}"));
+    // The second to last reply, wholly in view, with the row above it mounted.
+    let i = rows.len() - 2;
+    let e = rect(&rt, &key(&rows[i]));
+    assert!(
+        e[1] > list[1] && e[1] + e[3] < list[1] + list[3],
+        "the reply shows: {e:?} in {list:?}"
+    );
+    assert!(rows.len() > 3 && info(&rt, &key(&rows[i - 1])).is_some());
+    let (above, ts, below) = (key(&rows[i - 1]), rows[i].clone(), key(&rows[i + 1]));
+    let toggle = |rt: &mut Runtime<State>, want: bool| {
+        hover(rt, &key(&ts));
+        let r = rect(rt, &format!("thread-save-{ts}"));
+        let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while reply_saved(rt, &ts) != want {
+            assert!(Instant::now() < deadline, "core never answered");
+            std::thread::sleep(Duration::from_millis(10));
+            rt.update(|s, tx: &mut Tx| s.wake_refresh(tx, false));
+        }
+    };
+    if !save {
+        toggle(&mut rt, true);
+        rt.settle_all();
+    }
+    toggle(&mut rt, save);
+    let at = |rt: &Runtime<State>| {
+        [
+            rect(rt, &above)[1],
+            rect(rt, &below)[1],
+            rect(rt, &key(&ts))[3],
+        ]
+    };
+    let mut frames = vec![at(&rt)];
+    for _ in 0..30 {
+        step(&mut rt, 1.0 / 60.0);
+        frames.push(at(&rt));
+    }
+    frames
+}
+
+/// A reply saved or unsaved in a long thread at its bottom moves no row in one jump, as in the
+/// channel: the row below keeps its place and the row above eases by the line's height.
+#[test]
+fn toggling_a_reply_moves_no_row_in_one_frame() {
+    for save in [true, false] {
+        let f = reply_trace(save);
+        let (first, last) = (f[0], f[f.len() - 1]);
+        let moved = if save { -SAVED_LABEL_H } else { SAVED_LABEL_H };
+        assert!(
+            (last[0] - first[0] - moved).abs() < 0.5,
+            "save {save}: the row above ends {moved} away: {first:?} to {last:?}"
+        );
+        assert!(
+            f.iter().all(|r| (r[1] - first[1]).abs() < 0.5),
+            "save {save}: the row below stays: {f:?}"
+        );
+        let biggest = f
+            .windows(2)
+            .map(|w| (w[1][0] - w[0][0]).abs())
+            .fold(0.0, f32::max);
+        assert!(
+            biggest < SAVED_LABEL_H * 0.35,
+            "save {save}: the row above jumps {biggest} px in a frame: {f:?}"
+        );
+    }
+}
