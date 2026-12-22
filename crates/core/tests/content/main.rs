@@ -2,4 +2,5 @@
 
 mod fold;
 mod hide;
+mod picture;
 mod rows;
