@@ -31,6 +31,7 @@ fn main() {
         ],
         families: ("Lato, Inter", "ui-monospace"),
         setup: Some(|s: &mut ui::State, waker| s.setup(waker)),
+        min_size: Some(ui::theme::MIN_WINDOW),
         ..AppSpec::without_init("Rusty Slack", (1200.0, 800.0), ui::view)
     });
     let handle = Some(app.handle());
