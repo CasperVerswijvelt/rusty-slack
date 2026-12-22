@@ -15,6 +15,16 @@ impl Doc {
     /// lines into one quote, with `\n` between; lists join as in [`group_lists`]. A standard
     /// emoji carries its `unicode` (with the tone), a custom one only its name.
     pub fn to_blocks(&self, custom: &CustomEmoji) -> Vec<RichTextBlock> {
+        self.blocks_with(custom, true)
+    }
+
+    /// [`Doc::to_blocks`] without turning typed web addresses into links: slash command
+    /// arguments go as typed.
+    pub fn to_blocks_verbatim(&self, custom: &CustomEmoji) -> Vec<RichTextBlock> {
+        self.blocks_with(custom, false)
+    }
+
+    fn blocks_with(&self, custom: &CustomEmoji, links: bool) -> Vec<RichTextBlock> {
         let mut parts: Vec<Part> = Vec::new();
         for out in group_lists(self.trimmed()) {
             match out {
@@ -31,7 +41,7 @@ impl Doc {
                         .items
                         .into_iter()
                         .map(|item| RichTextElement::Section {
-                            elements: inlines_out(item, custom),
+                            elements: inlines_out(item, custom, links),
                         })
                         .collect(),
                 })),
@@ -68,10 +78,10 @@ impl Doc {
             .into_iter()
             .map(|part| match part {
                 Part::Section(i) => RichTextElement::Section {
-                    elements: inlines_out(&i, custom),
+                    elements: inlines_out(&i, custom, links),
                 },
                 Part::Quote(i) => RichTextElement::Quote {
-                    elements: inlines_out(&i, custom),
+                    elements: inlines_out(&i, custom, links),
                 },
                 Part::Done(e) => e,
             })
@@ -176,16 +186,22 @@ fn other_block(element: &RichTextElement) -> DocBlock {
     DocBlock::Other(serde_json::to_value(element).unwrap_or_default())
 }
 
-fn inlines_out(inlines: &[Inline], custom: &CustomEmoji) -> Vec<RichTextInline> {
+fn inlines_out(inlines: &[Inline], custom: &CustomEmoji, links: bool) -> Vec<RichTextInline> {
     normalize(inlines.iter().cloned())
         .iter()
-        .flat_map(typed_links)
+        .flat_map(|i| {
+            if links {
+                typed_links(i)
+            } else {
+                vec![i.clone()]
+            }
+        })
         .map(|i| inline_out(&i, custom))
         .collect()
 }
 
 /// The web addresses in a run of text as links: Slack finds none in blocks. Code keeps its text.
-fn typed_links(inline: &Inline) -> Vec<Inline> {
+pub(super) fn typed_links(inline: &Inline) -> Vec<Inline> {
     let Inline::Text { text, style } = inline else {
         return vec![inline.clone()];
     };

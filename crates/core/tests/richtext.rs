@@ -230,6 +230,22 @@ fn doc_to_blocks_links_typed_addresses() {
             json!([text("https:// xhttps://e.com http://$HOST/")]),
         ),
         (
+            "‘https://e.com/a’ https://e.com’s docs {https://e.com}",
+            json!([
+                text("‘"),
+                link("https://e.com/a"),
+                text("’ "),
+                link("https://e.com"),
+                text("’s docs {"),
+                link("https://e.com"),
+                text("}")
+            ]),
+        ),
+        (
+            "https://a.com,https://b.com",
+            json!([link("https://a.com"), text(","), link("https://b.com")]),
+        ),
+        (
             "“https://e.com/a”访问https://e.com。",
             json!([
                 text("“"),
@@ -260,6 +276,35 @@ fn doc_to_blocks_links_typed_addresses() {
             {"type": "text", "text": "https://e.com", "style": {"code": true}},
         ]))]))
     );
+}
+
+#[test]
+fn edit_keeps_links_that_sending_would_change() {
+    let none = CustomEmoji::default();
+    let link = |url: &str, style: Style| Inline::Link {
+        url: url.into(),
+        text: None,
+        style,
+    };
+    let plain = Style::default;
+    let code = Style {
+        code: true,
+        ..Style::default()
+    };
+    for line in [
+        vec![link("https://e.com", plain()), t("’s docs")],
+        vec![t("x"), link("https://e.com", plain())],
+        vec![
+            link("https://a.com", plain()),
+            link("https://b.com", plain()),
+        ],
+        vec![link("https://e.com", code)],
+    ] {
+        let d = doc(vec![p(line)]);
+        let sent = blocks_json(&d, &none);
+        let back = edit_doc(&[sent[0].clone()], "");
+        assert_eq!(blocks_json(&back, &none), sent, "{d:?}");
+    }
 }
 
 #[test]
