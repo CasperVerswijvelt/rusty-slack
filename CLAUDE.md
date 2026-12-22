@@ -32,6 +32,7 @@ Run: `scripts/run` builds the app and the sign-in helper and starts the app. `sc
 - Host CLI: gh
 - Fast gate: `scripts/gate fast`
 - Full gate: `scripts/gate full`
+- CI covers Linux and Windows. macOS is gated by `scripts/gate full` on Casper's Mac before each landing, also for outside PRs: read their diff first, since building runs their build scripts and tests on that Mac.
 - Gate hooks: pre-commit runs `scripts/gate fast`; installed by `scripts/install-hooks`
 - Base branch: main
 - Merge policy: no PRs during the MVP. After the review passes (A- or better) the agent merges the phase branch into main and pushes main

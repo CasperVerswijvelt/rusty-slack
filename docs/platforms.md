@@ -1,6 +1,6 @@
 # Platforms
 
-macOS is the platform the app is built and checked on. CI (`.github/workflows/ci.yml`) builds and tests on macOS, Windows and Linux with `scripts/gate full`, on push to main, pull requests and workflow_dispatch. Linux was run by hand once, in an Ubuntu 26.04 arm64 VM (see "Linux run"). Windows was run by hand once, in a Windows 11 arm64 VM (see "Windows run"). The release workflow also smoke-runs the AppImage on `ubuntu-22.04` (demo data, Xvfb).
+macOS is the platform the app is built and checked on. CI (`.github/workflows/ci.yml`) builds and tests on Windows and Linux with `scripts/gate full`, on push to main, pull requests and workflow_dispatch. macOS runs in CI only by manual switch (`-f macos=true`); `scripts/gate full` on a Mac gates it. Linux was run by hand once, in an Ubuntu 26.04 arm64 VM (see "Linux run"). Windows was run by hand once, in a Windows 11 arm64 VM (see "Windows run"). The release workflow also smoke-runs the AppImage on `ubuntu-22.04` (demo data, Xvfb).
 
 Status words:
 - verified: run and checked on that platform.
@@ -32,7 +32,7 @@ Any other OS fails to build `slack-auth` on purpose: keyring would fall back to 
 
 ## CI
 
-One job per OS runs `scripts/gate full` (fmt, clippy, `cargo test --workspace`). Linux installs GTK 3, WebKitGTK 4.1, libsoup 3, libdbus, xkbcommon, Wayland and the Vulkan loader with Mesa first. The demo snap step and its geometry check run on all three. Hosted runners need no real GPU: Linux uses Mesa lavapipe, and all three OSes rendered in the probe (run 50459572405). On Windows the runner's fonts measure "message row, with header" at 54.50 against 53.12, so that check allows 1.58 px there and every other check 1.0 (`PLATFORM_TOLERANCE` in `scripts/check-snap`).
+One job per OS (Linux and Windows; macOS only by manual switch) runs `scripts/gate full` (fmt, clippy, `cargo test --workspace`). Linux installs GTK 3, WebKitGTK 4.1, libsoup 3, libdbus, xkbcommon, Wayland and the Vulkan loader with Mesa first. The demo snap step and its geometry check run on every job. Hosted runners need no real GPU: Linux uses Mesa lavapipe, and all three OSes, macOS included, rendered in the probe (run 50459572405). On Windows the runner's fonts measure "message row, with header" at 54.50 against 53.12, so that check allows 1.58 px there and every other check 1.0 (`PLATFORM_TOLERANCE` in `scripts/check-snap`).
 
 The check finds the composer box by its border colour (the same along the top and bottom edge, either theme) and takes the list bottom from it. The continuation pitch is the span over the count of the last author's lines (the "You" block: no header, no saved label), not a vote over all line pitches: on the Linux and Windows dark snaps code pills and mention chips moved some line tops by 3 to 4 px, and the vote then picked 34.00. The format strip is measured as well: icon pitch from the ink centres inside the groups 5, 3, 4, and strip height as twice the icon centre line below the box edge (the dark strip has the same fill as the input, so it has no edge). All six runner snaps pass both.
 
