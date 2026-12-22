@@ -1,13 +1,24 @@
 //! Block Kit content of a message or attachment: header, section (text, fields, image at the
-//! right), context, divider and image. Buttons and menus are not drawn yet.
+//! right), context, divider and image, and the controls of an app message. A link button and an
+//! overflow with a link option are live; every other control draws disabled with a tooltip, and
+//! nothing is ever sent to the app.
 
 use super::{
     State,
     attachments::{image_box, preview, spans},
+    clickable::{DISABLED, clickable},
+    icons,
+    menu::{Anchor, Item, Menu},
+    modal::SMALL,
     theme::*,
+    tooltip::tip,
 };
-use rune::{El, TextStyle, col, el, row, text};
-use slack_core::{BlockRow, ContextItem, Span};
+use rune::{Color, El, TextStyle, Tx, col, el, icon, row, text};
+use rune_kit::Placement;
+use slack_core::{BlockRow, ContextItem, ControlKind, ControlRow, ControlStyle, Span};
+
+/// The tooltip of a control that does nothing yet.
+const NOT_YET: &str = "Not supported yet. Open in Slack to use it.";
 
 const HEADER_FONT: f32 = z(14.4);
 const ACCESSORY: f32 = z(64.0);
@@ -17,11 +28,116 @@ const CONTEXT_ICON: f32 = z(12.8);
 pub(super) fn blocks(s: &State, list: &[BlockRow], scope: &str, t: &Theme) -> Vec<El> {
     list.iter()
         .enumerate()
-        .filter_map(|(i, b)| {
-            let b = block(s, b, format!("block-{scope}-{i}"), t)?;
-            Some(b.max_w(super::attachments::CARD_MAX_W))
+        .map(|(i, b)| {
+            block(s, b, format!("block-{scope}-{i}"), t).max_w(super::attachments::CARD_MAX_W)
         })
         .collect()
+}
+
+/// One button, select or overflow. Live ones (a link) open through the opener; the rest are
+/// dimmed, with the tooltip and no press.
+fn control(c: &ControlRow, key: String, t: &Theme) -> El {
+    let live = c.enabled();
+    let (fill, color, hover) = match c.style {
+        ControlStyle::Default => (t.pane_bg, t.text_strong, t.hover_pane),
+        ControlStyle::Primary => (t.primary_bg, Color::WHITE, t.hover_send),
+        ControlStyle::Danger => (t.danger, Color::WHITE, t.hover_send),
+    };
+    let base = row().key(key.clone()).role("button").radius(SMALL.radius);
+    let b = match &c.kind {
+        ControlKind::Overflow(_) => base
+            .label(c.label.clone())
+            .size(SMALL.h, SMALL.h)
+            .fill(t.pane_bg)
+            .border(CONTROL_BORDER, t.composer_border)
+            .center()
+            .child(icon(&icons::MORE, CONTROL_MORE_GLYPH).color(t.text_secondary)),
+        ControlKind::Select => base
+            .min_h(SMALL.h)
+            .px(SMALL.pad_x)
+            .fill(t.pane_bg)
+            .border(CONTROL_BORDER, t.composer_border)
+            .center_y()
+            .gap(CONTROL_GAP)
+            .shrink()
+            .child(
+                text(c.label.clone())
+                    .font(TextStyle::new(SMALL.font, 400.0))
+                    .color(t.text_strong)
+                    .wrap()
+                    .min_w(0.0)
+                    .shrink(),
+            )
+            .child(icon(&icons::CHEVRON_DOWN, CONTROL_CHEVRON).color(t.text_secondary)),
+        ControlKind::Button | ControlKind::Unsupported => {
+            let b = base
+                .min_h(SMALL.h)
+                .min_w(SMALL.min_w)
+                .px(SMALL.pad_x)
+                .py(CONTROL_PAD_Y)
+                .fill(fill)
+                .center()
+                .shrink()
+                .child(
+                    text(c.label.clone())
+                        .font(TextStyle::new(SMALL.font, 700.0).lh(SMALL.font * 1.3))
+                        .color(color)
+                        .wrap()
+                        .min_w(0.0)
+                        .shrink(),
+                );
+            if c.style == ControlStyle::Default {
+                b.border(CONTROL_BORDER, t.composer_border)
+            } else {
+                b
+            }
+        }
+    };
+    if !live {
+        return tip(
+            clickable(b, hover, DISABLED).opacity(CONTROL_DISABLED_OPACITY),
+            NOT_YET,
+            "",
+        );
+    }
+    if let Some(link) = c.link.clone() {
+        return clickable(
+            b,
+            hover,
+            Some(move |_: &mut State, tx: &mut Tx| {
+                let _ = tx.open_url(&link);
+            }),
+        );
+    }
+    let ControlKind::Overflow(options) = &c.kind else {
+        return b;
+    };
+    let options = options.clone();
+    clickable(
+        b,
+        hover,
+        Some(move |s: &mut State, _: &mut Tx| {
+            let items = options
+                .iter()
+                .enumerate()
+                .map(|(i, o)| {
+                    let item = Item::new(format!("{key}-option-{i}"), o.label.clone());
+                    match o.link.clone() {
+                        Some(url) => item.on(move |_, tx| {
+                            let _ = tx.open_url(&url);
+                        }),
+                        None => item,
+                    }
+                })
+                .collect();
+            let anchor = Anchor::Element {
+                key: key.clone(),
+                placement: Placement::BottomStart,
+                gap: MENU_GAP,
+            };
+            s.open_menu(Menu::new("block-menu", anchor, items));
+        }),
+    )
 }
 
 /// Two columns: pairs of `cells` side by side.
@@ -46,9 +162,20 @@ fn grid(s: &State, cells: &[Vec<Span>], t: &Theme) -> Vec<El> {
         .collect()
 }
 
-fn block(s: &State, b: &BlockRow, key: String, t: &Theme) -> Option<El> {
-    Some(match b {
-        BlockRow::Actions(_) => return None,
+fn block(s: &State, b: &BlockRow, key: String, t: &Theme) -> El {
+    match b {
+        BlockRow::Actions(list) => row()
+            .key(key.clone())
+            .w_full()
+            .flex_wrap()
+            .gap(CONTROL_GAP)
+            .items_center()
+            .mt(CONTROL_ROW_GAP)
+            .children(
+                list.iter()
+                    .enumerate()
+                    .map(|(i, c)| control(c, format!("{key}-control-{i}"), t)),
+            ),
         BlockRow::Header(h) => text(h.clone())
             .key(key)
             .font(TextStyle::new(HEADER_FONT, 700.0).lh(z(18.0)))
@@ -88,7 +215,7 @@ fn block(s: &State, b: &BlockRow, key: String, t: &Theme) -> Option<El> {
             spans: sp,
             fields,
             image,
-            ..
+            accessory,
         } => {
             let main = col()
                 .grow(1.0)
@@ -97,17 +224,19 @@ fn block(s: &State, b: &BlockRow, key: String, t: &Theme) -> Option<El> {
                 .gap(z(3.2))
                 .children(spans(s, sp, t))
                 .children(grid(s, fields, t));
-            row()
-                .key(key)
-                .w_full()
-                .gap(z(9.6))
-                .items_start()
-                .child(main)
-                .children(
+            let r = row().key(key.clone()).w_full().gap(z(9.6));
+            match accessory {
+                Some(c) => {
+                    r.center_y()
+                        .child(main)
+                        .child(control(c, format!("{key}-accessory"), t))
+                }
+                None => r.items_start().child(main).children(
                     image
                         .as_ref()
                         .map(|k| image_box(s, k, ACCESSORY, ACCESSORY, z(4.8), t)),
-                )
+                ),
+            }
         }
-    })
+    }
 }

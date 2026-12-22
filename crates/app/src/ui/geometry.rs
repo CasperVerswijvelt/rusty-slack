@@ -509,3 +509,14 @@ pub const RAIL_PAUSED_BADGE: f32 = z(12.0);
 pub const RAIL_SELF_BOTTOM: f32 = z(14.0);
 /// The DM header's dot.
 pub const HEADER_DOT: f32 = z(9.0);
+
+// Controls of app messages (blocks.rs): buttons, selects and overflow menus (mockup 3b).
+pub const CONTROL_GAP: f32 = z(6.4);
+/// Space above a row of controls.
+pub const CONTROL_ROW_GAP: f32 = z(6.4);
+pub const CONTROL_BORDER: f32 = z(0.8);
+pub const CONTROL_PAD_Y: f32 = z(2.4);
+pub const CONTROL_CHEVRON: f32 = z(9.6);
+pub const CONTROL_MORE_GLYPH: f32 = z(12.0);
+/// Dimmer than [`DISABLED_OPACITY`], so a disabled control reads as off next to a live link.
+pub const CONTROL_DISABLED_OPACITY: f32 = 0.5;
