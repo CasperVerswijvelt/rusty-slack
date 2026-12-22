@@ -7,7 +7,7 @@ use super::{
     State, avatar,
     channel_browser::{PARTIAL_NOTE, channel_info},
     clickable::clickable,
-    empty, icons, messages,
+    empty, fit, icons, messages,
     modal::{self, Kind},
     motion::Motion,
     profile,
@@ -449,25 +449,29 @@ fn message_result(s: &State, r: &SearchRow, t: &Theme) -> El {
         (t.badge_text, t.badge_bg),
     );
     let place = row()
-        .min_w(0.0)
+        .w_full()
         .gap(SEARCH_PLACE_GAP)
         .center_y()
-        .child(
-            text(r.channel_label.clone())
-                .font(TextStyle::new(SECONDARY_FONT, 700.0))
-                .color(t.text_secondary)
-                .truncate(),
-        )
+        .child(fit::name(
+            r.channel_label.clone(),
+            TextStyle::new(SECONDARY_FONT, 700.0),
+            t.text_secondary,
+        ))
         .child(
             text(r.stamp_label.clone())
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_tertiary),
         );
-    let who = row().min_w(0.0).gap(TIMESTAMP_GAP).center_y().child(
-        text(r.author.clone())
-            .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
-            .color(t.text_strong)
-            .truncate(),
+    let who = fit::fit(
+        row()
+            .w_full()
+            .gap(TIMESTAMP_GAP)
+            .center_y()
+            .child(fit::name(
+                r.author.clone(),
+                TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H),
+                t.text_strong,
+            )),
     );
     let (channel, ts, thread_ts) = (r.channel_id.clone(), r.ts.clone(), r.thread_ts.clone());
     clickable(
@@ -535,17 +539,17 @@ fn person_row(s: &State, p: &PersonRow, t: &Theme) -> El {
         .grow(1.0)
         .min_w(0.0)
         .gap(z(2.0))
-        .child(
-            text(p.name.clone())
-                .font(TextStyle::new(BODY_FONT, 700.0))
-                .color(t.text_strong)
-                .truncate(),
-        )
+        .child(fit::name(
+            p.name.clone(),
+            TextStyle::new(BODY_FONT, 700.0),
+            t.text_strong,
+        ))
         .children((!p.title.is_empty()).then(|| {
-            text(p.title.clone())
-                .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.text_tertiary)
-                .truncate()
+            fit::name(
+                p.title.clone(),
+                TextStyle::new(SECONDARY_FONT, 400.0),
+                t.text_tertiary,
+            )
         }));
     let key = format!("sr-person-{}", p.id);
     let (id, anchor) = (p.id.clone(), key.clone());
