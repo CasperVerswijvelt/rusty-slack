@@ -120,6 +120,7 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
         .w_full()
         .grow(1.0)
         .key(list_key(root))
+        .scroll_margin(day_chip::CLEAR_OF_CHIP)
         .scroll(ScrollSpec::stick_bottom())
         .on_mount(|s: &mut State, tx: &mut Tx| s.flash_list_mounted(Pane::Thread, tx))
         .child(

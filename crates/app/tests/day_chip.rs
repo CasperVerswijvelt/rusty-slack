@@ -2,10 +2,12 @@
 //! two chips of one day never show. Headless, on demo data.
 
 mod support;
-use rune::Runtime;
-use rusty_slack::ui::State;
+use rune::{Env, Key, Mods, Runtime};
+use rusty_slack::ui::{self, State, theme::MIN_WINDOW};
 use slack_core::{ListItem, list_items};
-use support::{demo_runtime, settle, step, wait};
+use support::{
+    demo_runtime, demo_runtime_keys, demo_state, has_key, info, press, settle, step, wait,
+};
 
 const LIST: &str = "message-list";
 
@@ -135,51 +137,230 @@ fn chips_hand_over_with_the_scroll_and_never_double() {
     );
 }
 
-#[test]
-fn the_stuck_chip_is_the_day_of_the_top_message() {
-    let mut rt = opened();
-    let list = rect_of(&rt, LIST).expect("the list");
-    let top = list[1];
-    let v = rt.state.view_state().clone();
-    let items = list_items(&v.messages);
-    // The day item key each message belongs to.
-    let mut day_of = std::collections::HashMap::new();
-    let mut current = String::new();
-    for it in &items {
+/// Message key (without the pane prefix) to its day: the chip row key and the words it says.
+type DayOf = std::collections::HashMap<String, (String, String)>;
+
+fn days_of(rows: &[std::sync::Arc<slack_core::MessageRow>], today: chrono::NaiveDate) -> DayOf {
+    let mut day_of = DayOf::new();
+    let mut current = (String::new(), String::new());
+    for it in &list_items(rows) {
         match it {
-            ListItem::Day { row, .. } => current = format!("day-{}", v.messages[*row].ts),
+            ListItem::Day { row, .. } => {
+                current = (
+                    format!("day-{}", rows[*row].ts),
+                    it.chip_label(today).unwrap_or_default(),
+                )
+            }
             ListItem::Message(r) => {
-                day_of.insert(v.messages[*r].ts.clone(), current.clone());
+                day_of.insert(rows[*r].ts.clone(), current.clone());
             }
         }
     }
-    let mut y = 0.0;
-    let mut checked = 0;
-    while y < 3000.0 {
+    day_of
+}
+
+/// The chip stuck under the header of `els` and the day of the first message that shows below
+/// it must agree, in key and in the words drawn. False when no chip is stuck.
+fn check_stuck(els: &[rune::ElementInfo], top: f32, day_of: &DayOf, pane: &str) -> bool {
+    let chip_prefix = format!("{pane}day-");
+    let stuck = els
+        .iter()
+        .filter(|e| {
+            e.key
+                .as_deref()
+                .is_some_and(|k| k.starts_with(&chip_prefix) && k != "day-line")
+        })
+        .filter(|e| e.rect[1] <= top + 8.0 && e.rect[1] + e.rect[3] > top)
+        .max_by(|a, b| a.rect[1].total_cmp(&b.rect[1]));
+    // The message the line below the chip falls on (none while a chip row is there).
+    let first = els
+        .iter()
+        .filter_map(|e| {
+            let key = e.key.as_deref()?.strip_prefix(pane)?;
+            Some((e.rect, day_of.get(key)?))
+        })
+        .find(|(r, _)| r[1] <= top + 40.0 && r[1] + r[3] > top + 40.0);
+    let (Some((_, (key, label))), Some(stuck)) = (first, stuck) else {
+        return false;
+    };
+    assert_eq!(stuck.key.as_deref(), Some(format!("{pane}{key}").as_str()));
+    let r = stuck.rect;
+    let drawn = els.iter().any(|e| {
+        e.text.as_deref() == Some(label.as_str())
+            && e.rect[1] >= r[1]
+            && e.rect[1] + e.rect[3] <= r[1] + r[3] + 0.5
+    });
+    assert!(drawn, "chip {:?} does not say {label:?}", stuck.key);
+    true
+}
+
+fn utc_today() -> chrono::NaiveDate {
+    slack_core::today_in(chrono_tz::Tz::UTC)
+}
+
+#[test]
+fn the_stuck_chip_is_the_day_of_the_top_message() {
+    let mut rt = opened();
+    let top = rect_of(&rt, LIST).expect("the list")[1];
+    let day_of = days_of(&rt.state.view_state().messages, utc_today());
+    let (mut y, mut checked) = (0.0, 0);
+    // All of the loaded history, so a day handed over wrongly anywhere shows.
+    while y < 40000.0 {
         scroll_to(&mut rt, y);
-        y += 25.0;
+        y += 53.0;
         let els: Vec<_> = rt.elements().into_iter().filter(|e| !e.exiting).collect();
-        let cs = chips_of(&els);
-        // The first message whose row reaches into the list.
-        let first = els
-            .iter()
-            .filter_map(|e| {
-                let day = day_of.get(e.key.as_deref()?)?;
-                Some((e.rect, day))
-            })
-            .filter(|(r, _)| r[1] + r[3] > top + 40.0)
-            .min_by(|a, b| a.0[1].total_cmp(&b.0[1]));
-        let (Some((_, day)), Some(stuck)) = (
-            first,
-            cs.iter()
-                .find(|c| c.rect[1] <= top + 8.0 && c.rect[1] + c.rect[3] > top),
-        ) else {
-            continue;
-        };
-        assert_eq!(&stuck.key, day, "at {y}");
-        checked += 1;
+        checked += usize::from(check_stuck(&els, top, &day_of, ""));
     }
-    assert!(checked > 20, "{checked}");
+    assert!(checked > 40, "{checked}");
+}
+
+#[test]
+fn the_thread_chip_names_the_day_of_its_rows() {
+    let mut rt = demo_runtime_keys();
+    rt.click("CDEMOGEN");
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    settle(&mut rt);
+    let root = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .find(|m| m.reply_count > 0)
+        .expect("a thread root")
+        .ts
+        .clone();
+    rt.click(&format!("replies-{root}"));
+    wait(&mut rt, "the thread", |s| {
+        s.view_state()
+            .thread
+            .as_ref()
+            .is_some_and(|t| t.rows.len() > 1)
+    });
+    settle(&mut rt);
+    let rows = rt.state.view_state().thread.as_ref().unwrap().rows.clone();
+    let day_of = days_of(&rows, utc_today());
+    let els: Vec<_> = rt.elements().into_iter().filter(|e| !e.exiting).collect();
+    let top = els
+        .iter()
+        .find(|e| e.key.as_deref() == Some("thread-rows"))
+        .expect("the thread list")
+        .rect[1];
+    assert!(
+        check_stuck(&els, top, &day_of, "thread-"),
+        "no chip under the thread header"
+    );
+    // A thread chip is a label, not the jump button.
+    assert!(!els.iter().any(|e| {
+        e.key
+            .as_deref()
+            .is_some_and(|k| k.starts_with("jump-thread-"))
+    }));
+}
+
+/// Room a chip row leaves between its pill and its own bottom edge.
+const ROW_BELOW_PILL: f32 = 2.75;
+
+#[test]
+fn repeated_up_keeps_the_focused_row_clear_of_the_chip() {
+    let mut rt = demo_runtime_keys();
+    rt.state.open_channel("CDEMOFIRE");
+    wait(&mut rt, "messages", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOFIRE")
+            && s.view_state().messages.len() > 20
+    });
+    settle(&mut rt);
+    let top = rect_of(&rt, LIST).expect("the list")[1];
+    // Up in the empty composer focuses the newest message, then each Up the one before.
+    press(&mut rt, Key::Up, Mods::NONE);
+    for n in 0..60 {
+        let ts = rt
+            .state
+            .focused_message()
+            .expect("a focused message")
+            .to_string();
+        settle(&mut rt);
+        let r = rect_of(&rt, &ts).unwrap_or_else(|| panic!("focused row {ts} not drawn at {n}"));
+        // Every chip row above the row: its pill must end before the row starts.
+        let cover = chips(&rt)
+            .iter()
+            .filter(|c| c.rect[1] <= r[1])
+            .map(|c| c.rect[1] + c.rect[3] - ROW_BELOW_PILL)
+            .fold(top, f32::max);
+        assert!(
+            r[1] >= cover - 0.5,
+            "focused row {ts} under a chip at step {n}: top {} vs chip bottom {cover}",
+            r[1]
+        );
+        press(&mut rt, Key::Up, Mods::NONE);
+    }
+}
+
+/// The message right under the stuck chip, its toolbar overlapping the chip, takes the click.
+#[test]
+fn the_toolbar_of_the_row_under_the_chip_takes_the_clicks() {
+    let mut rt = Runtime::new(demo_state(), ui::view, MIN_WINDOW, Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
+    rt.state.open_channel("CDEMOFIRE");
+    wait(&mut rt, "messages", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOFIRE")
+            && s.view_state().messages.len() > 20
+    });
+    settle(&mut rt);
+    let top = rect_of(&rt, LIST).expect("the list")[1];
+    let is_ts = |k: &str| k.chars().all(|c| c.is_ascii_digit() || c == '.') && k.contains('.');
+    let mut found = None;
+    let mut y = 300.0;
+    while found.is_none() && y < 3000.0 {
+        scroll_to(&mut rt, y);
+        y += 7.0;
+        found = rt
+            .elements()
+            .into_iter()
+            .filter(|e| !e.exiting)
+            .filter_map(|e| Some((e.key.filter(|k| is_ts(k))?, e.rect)))
+            .find(|(_, r)| r[1] >= top + 34.0 && r[1] <= top + 46.0 && r[3] > 20.0);
+    }
+    let (ts, row) = found.expect("a message right under the chip");
+    rt.pointer_move(row[0] + row[2] / 2.0, row[1] + row[3] / 2.0);
+    settle(&mut rt);
+    let pill = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .find(|e| {
+            e.key.as_deref().is_some_and(|k| k.starts_with("jump-day-")) && e.rect[1] < top + 40.0
+        })
+        .expect("the stuck chip")
+        .rect;
+    let bar = info(&rt, &format!("actions-{ts}"))
+        .expect("the toolbar")
+        .rect;
+    let (x0, x1) = (
+        pill[0].max(bar[0]),
+        (pill[0] + pill[2]).min(bar[0] + bar[2]),
+    );
+    let (y0, y1) = (
+        pill[1].max(bar[1]),
+        (pill[1] + pill[3]).min(bar[1] + bar[3]),
+    );
+    assert!(
+        x1 > x0 && y1 > y0,
+        "toolbar {bar:?} and chip {pill:?} do not overlap"
+    );
+    let (x, y) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_down(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert!(
+        !has_key(&rt, "day-jump-today"),
+        "the chip took the click meant for the toolbar"
+    );
 }
 
 #[test]

@@ -255,6 +255,8 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
         .w_full()
         .grow(1.0)
         .key(LIST_KEY)
+        // A row revealed by the keyboard stops below the stuck chip, not under it.
+        .scroll_margin(day_chip::CLEAR_OF_CHIP)
         // A jumped window with newer messages does not stick to its end: the pages loaded
         // there land below the reader without moving the view.
         .scroll(ScrollSpec {
@@ -482,6 +484,8 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .child(text_col);
     // The "Saved for later" label is part of the block: the hover fill and the toolbar start at
     // its top, and a pale band sits behind both.
+    let toolbar = list.and_then(|_| message_actions::toolbar(s, m, t, pane));
+    let has_toolbar = toolbar.is_some();
     let mut line = col()
         .role("article")
         .label(m.a11y_label.clone())
@@ -493,7 +497,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .children(pinned_label)
         .children(saved_label)
         .child(message_line)
-        .children(list.and_then(|_| message_actions::toolbar(s, m, t, pane)));
+        .children(toolbar);
     if m.pinned_by.is_some() {
         line = line.fill(t.pinned_row);
     } else if m.saved {
@@ -525,7 +529,10 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     if m.send_state == SendState::Pending {
         line = line.opacity(PENDING_OPACITY);
     }
-    c.child(line.key("line"))
+    let c = c.child(line.key("line"));
+    // A row with its toolbar built draws over the sticky chip, which the toolbar reaches up
+    // into. Only among the list's rows: menus and dialogs stay over both.
+    if has_toolbar { c.paint_order(1) } else { c }
 }
 
 /// Slack's small "Saved for later" line above a saved message: a bookmark and the words, level

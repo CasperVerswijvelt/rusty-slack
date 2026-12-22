@@ -11,7 +11,7 @@ use super::{
     theme::*,
 };
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
-use rune::{El, Tx, WakeKey, col};
+use rune::{El, Tx, WakeKey, Weekday, col};
 use rune_kit::{DatePicker, DatePickerState, DateValue, FloatingPlacement, Kit, Placement};
 use slack_core::{Command, JumpTarget, ViewState, day_in, next_midnight};
 
@@ -160,6 +160,7 @@ pub(super) fn calendar(s: &State, t: &Theme, dark: bool) -> Option<El> {
     let at = s.day_jump.calendar_at.as_deref()?;
     let today = value(s.today);
     let mut picker = DatePicker::new(&s.day_jump.calendar)
+        .first_day_of_week(first_weekday(system_locale().as_deref()))
         .key("day-calendar")
         .label("Jump to a date")
         .today(today)
@@ -189,6 +190,23 @@ pub(super) fn calendar(s: &State, t: &Theme, dark: bool) -> Option<El> {
             .gap(CAL_GAP)
             .apply(surface, at),
     ))
+}
+
+/// The locale tag of the process environment, as POSIX ranks it. Empty on a macOS app started
+/// from the Finder: the calendar then starts on Monday.
+fn system_locale() -> Option<String> {
+    ["LC_ALL", "LC_TIME", "LANG"]
+        .into_iter()
+        .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
+}
+
+/// The calendar's first column: the weekday the locale's region starts its week on, Monday when
+/// there is no locale or no region in it (only a region known to start on Sunday, Saturday or
+/// another day moves it).
+fn first_weekday(locale: Option<&str>) -> Weekday {
+    locale
+        .and_then(Weekday::try_first_day_from_locale)
+        .unwrap_or(Weekday::Monday)
 }
 
 /// The calendar's colours from the app's theme (the kit's own are Rune's neutral ones).
@@ -238,4 +256,18 @@ fn chip_day(anchor: &str, tz: chrono_tz::Tz) -> Option<NaiveDate> {
         .parse()
         .ok()?;
     Some(day_in(DateTime::from_timestamp(secs, 0)?, tz))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_week_starts_on_monday_unless_the_region_says_otherwise() {
+        assert_eq!(first_weekday(Some("nl_BE.UTF-8")), Weekday::Monday);
+        assert_eq!(first_weekday(Some("en_US.UTF-8")), Weekday::Sunday);
+        assert_eq!(first_weekday(Some("C")), Weekday::Monday);
+        assert_eq!(first_weekday(Some("")), Weekday::Monday);
+        assert_eq!(first_weekday(None), Weekday::Monday);
+    }
 }

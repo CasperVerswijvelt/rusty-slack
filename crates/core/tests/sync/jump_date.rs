@@ -202,3 +202,16 @@ fn a_failed_load_keeps_the_rows_and_shows_the_error() {
     assert_eq!(v.day_scroll, None);
     assert!(!v.has_newer);
 }
+
+#[test]
+fn a_day_before_the_channel_existed_goes_to_its_first_message() {
+    let (core, rx, _) = opened(300);
+    // The calendar has no lower bound until the creation date is known: 2025-06-01 is months
+    // before the first message.
+    go(&core, JumpTarget::Day(d(2025, 6, 1)), noon(250));
+    let v = wait_for(&core, &rx, |v| v.day_scroll.is_some());
+    assert_eq!(v.day_scroll.as_ref().unwrap().to, Some(ts_at(0)));
+    assert_eq!(shown(&v).first(), Some(&0));
+    assert!(!v.has_older && v.has_newer);
+    assert!(!matches!(v.status, Status::Error(_)), "{:?}", v.status);
+}

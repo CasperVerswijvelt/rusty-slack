@@ -23,11 +23,17 @@ const BORDER: f32 = 1.0;
 const ROW_H: f32 = 36.0;
 /// Where the stuck row sits below the list's top: puts the chip 5.3 under the header.
 const STICK_INSET: f32 = 2.5;
+/// The pill's bottom below the list's top while stuck: a revealed row stops this far down.
+pub(super) const CLEAR_OF_CHIP: f32 = STICK_INSET + ROW_H - (ROW_H - CHIP_H) / 2.0;
 const LINE_GAP: f32 = 8.0;
-/// The chevron of a chip that opens the jump menu, and the gap before it. The chip is that much
-/// wider: the right padding gives the chevron's room back.
+/// The chevron icon's box. Its stroke spans half the box (6 to 18 of 24), so the glyph is 5 wide
+/// with 2.5 of empty box either side.
 const CHEVRON: f32 = 10.0;
-const CHEVRON_GAP: f32 = 6.0;
+const CHEVRON_BEARING: f32 = CHEVRON / 4.0;
+/// Measured: text to the chevron's glyph 8.4, the glyph to the chip's outer edge 12.9. The icon
+/// box brings its own 2.5 either side, so the gap and the padding give that back.
+const CHEVRON_GAP: f32 = 8.4 - CHEVRON_BEARING;
+const PAD_RIGHT_CHEVRON: f32 = 12.9 - CHEVRON_BEARING;
 
 /// `ghost` draws only the room the chip takes (for the line to end at), no chip.
 fn chip(label: &str, t: &Theme, ghost: bool) -> El {
@@ -46,6 +52,8 @@ fn chip(label: &str, t: &Theme, ghost: bool) -> El {
     } else {
         c.fill(t.pane_bg).border(BORDER, t.divider)
     };
+    // The ghost only keeps room: nothing for a screen reader to read twice.
+    let c = if ghost { c.a11y_hidden() } else { c };
     c.child(
         text(label.to_string())
             .font(TextStyle::new(FONT, 700.0))
@@ -61,7 +69,7 @@ fn button(key: String, label: &str, t: &Theme) -> El {
         .role("button")
         .label(format!("{label}, jump to a date"))
         .gap(CHEVRON_GAP)
-        .pr(PAD_X + BORDER - CHEVRON_GAP)
+        .pr(PAD_RIGHT_CHEVRON)
         .child(icon(&icons::CHEVRON_DOWN, CHEVRON).color(t.text_strong));
     clickable(
         pill,
