@@ -262,6 +262,17 @@ pub fn api_query(q: &SearchQuery, resolve_user: &dyn Fn(&str) -> Option<String>)
     parts.join(" ")
 }
 
+/// The words and phrases `q` looks for, without modifiers and negated terms: the query of a
+/// search that has no operators.
+pub(crate) fn plain_words(q: &SearchQuery) -> String {
+    let words = q.terms.iter().filter_map(|t| match t {
+        Term::Word { text, negate } | Term::Phrase { text, negate } => {
+            (!negate).then_some(text.as_str())
+        }
+    });
+    words.collect::<Vec<_>>().join(" ")
+}
+
 /// `text` without Slack's highlight markers, and the byte ranges they enclosed.
 pub fn highlight(text: &str) -> (String, Vec<Range<usize>>) {
     let mut out = String::with_capacity(text.len());

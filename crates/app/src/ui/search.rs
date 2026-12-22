@@ -18,8 +18,8 @@ use rune::{
 };
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::{
-    Command, HINT_LIMIT, HintKind, SearchHint, SearchRow, SearchStatus, SearchView, initial,
-    search_hints, search_placeholder,
+    Command, HINT_LIMIT, HintKind, SearchHint, SearchRow, SearchStatus, SearchTab, SearchView,
+    TabState, initial, search_hints, search_placeholder,
 };
 use std::borrow::Cow;
 
@@ -126,7 +126,11 @@ impl State {
         self.search.dismissed = true;
         self.search.field.focused = false;
         self.msg_focus = None;
-        self.command(Command::Search { query, page: 1 });
+        self.command(Command::Search {
+            query,
+            tab: SearchTab::Messages,
+            page: 1,
+        });
     }
 
     /// Esc in the field: closes the dropdown, else clears the text, else gives up the focus.
@@ -170,20 +174,19 @@ impl State {
     /// Asks for page `page + 1` of the open search: the next page, or the retry of a failed one.
     fn search_next(&mut self) {
         if let Some(v) = &self.view.search {
-            let (query, page) = (v.query.clone(), v.page + 1);
+            let (query, page) = (v.query.clone(), v.current().page + 1);
+            let tab = v.tab;
             self.search.asked = Some(page);
-            self.command(Command::Search { query, page });
+            self.command(Command::Search { query, tab, page });
         }
     }
 
     /// Asks for the next page when core says the list wants it.
     pub(super) fn search_page_if_needed(&mut self) {
-        if self
-            .view
-            .search
-            .as_ref()
-            .is_some_and(|v| v.wants_more(self.search.at_end, self.search.asked))
-        {
+        if self.view.search.as_ref().is_some_and(|v| {
+            v.current()
+                .wants_more(self.search.at_end, self.search.asked)
+        }) {
             self.search_next();
         }
     }
@@ -368,7 +371,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
                 .shrink(),
         )
         .child(
-            text(v.header_label())
+            text(v.current().header_label())
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_tertiary),
         )
@@ -401,9 +404,12 @@ fn message_line(text_: &'static str, t: &Theme) -> El {
 /// The pane's content and its id. The list's id names the workspace and the query, so another
 /// one mounts a fresh list: at the top, its end report new.
 fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
-    if v.rows.is_empty() {
-        return match &v.status {
-            SearchStatus::Loading => ("loading".into(), messages::placeholders(t)),
+    let rows = &v.tabs.messages.rows;
+    if rows.is_empty() {
+        return match &v.current().status {
+            SearchStatus::Idle | SearchStatus::Loading => {
+                ("loading".into(), messages::placeholders(t))
+            }
             SearchStatus::Done => ("empty".into(), message_line("No results", t)),
             SearchStatus::Error(msg) => (
                 "error".into(),
@@ -442,24 +448,27 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
                 .growth(growth)
                 .selection_group(true)
                 .virtual_rows(
-                    v.rows.len(),
+                    rows.len(),
                     SEARCH_ROW_H,
                     |s: &State, i| match &s.view.search {
-                        Some(v) => Cow::Owned(format!("{}-{}", v.rows[i].channel_id, v.rows[i].ts)),
+                        Some(v) => {
+                            let r = &v.tabs.messages.rows[i];
+                            Cow::Owned(format!("{}-{}", r.channel_id, r.ts))
+                        }
                         None => Cow::Borrowed(""),
                     },
                     move |s: &State, i| match &s.view.search {
-                        Some(v) => result(s, &v.rows[i], &t),
+                        Some(v) => result(s, &v.tabs.messages.rows[i], &t),
                         None => el(),
                     },
                 ),
         )
-        .child(footer(v, &t));
+        .child(footer(v.current(), &t));
     (format!("results-{}-{}", s.view.team_id, v.query), list)
 }
 
 /// Under the last result: loading more, or the page that failed with a retry.
-fn footer(v: &SearchView, t: &Theme) -> El {
+fn footer(v: &TabState, t: &Theme) -> El {
     let line = row().w_full().h(SEARCH_FOOTER_H).center();
     match &v.status {
         SearchStatus::Loading => line.child(
@@ -475,7 +484,7 @@ fn footer(v: &SearchView, t: &Theme) -> El {
                     .color(t.text_tertiary),
             )
             .child(retry_button(t)),
-        SearchStatus::Done => line,
+        SearchStatus::Idle | SearchStatus::Done => line,
     }
 }
 

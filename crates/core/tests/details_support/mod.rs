@@ -6,9 +6,9 @@
 #![allow(dead_code)]
 
 use slack_api::{
-    AuthTest, Conversation, ConversationCounts, ConversationInfo, ConversationKind as ConvKind,
-    ConversationNote, Counts, EdgeFilter, Event, GatewayEvent, HistoryPage, Message, Team,
-    ThreadCounts, User, UserBoot,
+    AuthTest, ChannelInfo, ChannelsPage, Conversation, ConversationCounts, ConversationInfo,
+    ConversationKind as ConvKind, ConversationNote, Counts, EdgeFilter, Event, GatewayEvent,
+    HistoryPage, Message, Team, ThreadCounts, User, UserBoot,
 };
 use slack_core::*;
 use slack_store::{Store, WorkspaceRecord};
@@ -324,6 +324,23 @@ impl SlackSource for Fake {
     }
     async fn conversation_kick(&self, channel: &str, user: &str) -> slack_api::Result<()> {
         self.write(format!("kick {channel} {user}")).await
+    }
+    /// The team's channel list: C2 alone.
+    async fn conversations_list(&self, _: Option<&str>, _: u32) -> slack_api::Result<ChannelsPage> {
+        Ok(ChannelsPage {
+            channels: vec![ChannelInfo {
+                id: "C2".into(),
+                name: "project".into(),
+                is_private: false,
+                is_archived: false,
+                is_member: true,
+                num_members: None,
+                topic: None,
+                purpose: None,
+                created: None,
+            }],
+            next_cursor: None,
+        })
     }
     async fn conversation_rename(&self, channel: &str, name: &str) -> slack_api::Result<String> {
         self.write(format!("rename {channel} {name}")).await?;

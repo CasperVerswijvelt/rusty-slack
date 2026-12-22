@@ -1,4 +1,4 @@
-//! Channel browsing (`conversations.list`, `join`, `create`) and `files.list`.
+//! Channel browsing (`conversations.list`, `join`, `create`), `files.list` and file search.
 //! Every field but the id is optional on the wire.
 
 use serde::Deserialize;
@@ -70,7 +70,8 @@ impl From<Value> for ChannelsPage {
     }
 }
 
-/// A file from `files.list`: the file itself and where it was shared.
+/// A file from `files.list` or a file search: the file itself and where it was shared (empty
+/// lists from a search, which does not say).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileEntry {
     pub file: File,
@@ -119,4 +120,38 @@ fn file_entry(v: &Value) -> Option<FileEntry> {
         groups: strs_at(v, "groups"),
         ims: strs_at(v, "ims"),
     })
+}
+
+/// One page of `search.modules` files. Files without an id are dropped.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FilePage {
+    pub files: Vec<FileEntry>,
+    /// `None` when Slack did not say.
+    pub total: Option<u32>,
+    pub page: u32,
+    pub has_more: bool,
+}
+
+impl FilePage {
+    /// Reads the reply for page `page` of `count` files. The `pagination` key names are
+    /// inferred (docs/reference/search-modules.md): without a page count, a page of fewer
+    /// than `count` items is the last.
+    pub(crate) fn read(v: &Value, page: u32, count: u32) -> Self {
+        let items = v
+            .get("items")
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice);
+        let paging = v.get("pagination").unwrap_or(&Value::Null);
+        let num = |key: &str| int_at(paging, key).and_then(|n| u32::try_from(n).ok());
+        let more = match num("page_count") {
+            Some(pages) => page < pages,
+            None => items.len() >= count as usize,
+        };
+        Self {
+            files: items.iter().filter_map(file_entry).collect(),
+            total: num("total_count"),
+            page,
+            has_more: more && !items.is_empty(),
+        }
+    }
 }

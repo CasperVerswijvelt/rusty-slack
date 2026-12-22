@@ -359,7 +359,7 @@ pub(crate) fn block_rows(blocks: &[BlockRecord], names: &impl NameLookup) -> Vec
                 height,
             } => Some(BlockRow::Image {
                 preview: preview(url, *width, *height)?,
-                title: title.clone(),
+                title: title.as_deref().map(|t| label(t, names)),
                 alt: alt.clone(),
             }),
             BlockRecord::Other => None,

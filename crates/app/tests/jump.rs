@@ -42,12 +42,20 @@ fn search_for(rt: &mut Runtime<State>, query: &str) {
         s.view_state()
             .search
             .as_ref()
-            .is_some_and(|v| v.status == SearchStatus::Done)
+            .is_some_and(|v| v.current().status == SearchStatus::Done)
     });
 }
 
 fn results(rt: &Runtime<State>) -> Vec<SearchRow> {
-    rt.state.view_state().search.as_ref().unwrap().rows.to_vec()
+    rt.state
+        .view_state()
+        .search
+        .as_ref()
+        .unwrap()
+        .tabs
+        .messages
+        .rows
+        .to_vec()
 }
 
 fn rect(rt: &Runtime<State>, key: &str) -> Option<[f32; 4]> {

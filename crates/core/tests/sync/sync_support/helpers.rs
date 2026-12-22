@@ -238,6 +238,7 @@ pub fn search_page(
 pub fn search(core: &Core, query: &str, page: u32) {
     core.send(Command::Search {
         query: query.into(),
+        tab: SearchTab::Messages,
         page,
     });
 }
@@ -245,7 +246,7 @@ pub fn search(core: &Core, query: &str, page: u32) {
 pub fn search_done(v: &ViewState, query: &str) -> bool {
     v.search
         .as_ref()
-        .is_some_and(|s| s.query == query && s.status != SearchStatus::Loading)
+        .is_some_and(|s| s.query == query && s.current().status != SearchStatus::Loading)
 }
 
 pub fn ready(f: Fake) -> (Core, Receiver<()>) {

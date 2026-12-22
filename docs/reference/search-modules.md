@@ -2,8 +2,8 @@
 
 Probed 2026-12-22 through the installed `slack-live` tool: reads only, `call` with `--shape`
 and one redacted reply per module, 9 calls. No values are recorded here. Fixtures with fake
-values: `crates/slack-api/tests/fixtures/search_modules_*.json`. In them the `pagination`
-key names, the people `profile` keys and the image fields are illustrative, not recorded.
+values, files only: `crates/slack-api/tests/fixtures/search_modules_files*.json`. In them the
+`pagination` key names and the image fields are illustrative, not recorded.
 
 `search.modules` is web-only. The tool allowlists it, but not `search.modules.people` or
 `search.files`, so those are "unprobed".
