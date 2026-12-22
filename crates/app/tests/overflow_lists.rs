@@ -324,6 +324,50 @@ fn view_headings_keep_mark_as_read() {
             mark[0] - (r[0] + r[2])
         );
     }
+    // More than 20 unread: the note truncates before the name shrinks. A short name shows whole,
+    // a long one keeps a readable minimum, for a channel and a DM.
+    let name_width = |rt: &Runtime<State>, title: &str| {
+        let w: Vec<_> = shown(rt)
+            .into_iter()
+            .filter(|e| e.text.as_deref() == Some(title))
+            .map(|e| e.rect[2])
+            .collect();
+        assert!(!w.is_empty(), "{title} is not shown");
+        w.into_iter().fold(f32::MAX, f32::min)
+    };
+    let set = |rt: &mut Runtime<State>, title: &str, more: bool| {
+        let title = title.to_string();
+        rt.state.edit_view(|v| {
+            if let Some(d) = v.view.as_mut()
+                && let ViewBody::Unreads(g) = &mut Arc::make_mut(d).body
+            {
+                for (i, g) in g.iter_mut().enumerate() {
+                    g.kind = if i % 2 == 0 {
+                        slack_core::ChannelKind::Channel
+                    } else {
+                        slack_core::ChannelKind::Im
+                    };
+                    g.title = title.clone();
+                    g.more = more;
+                    g.mentions = 12;
+                }
+            }
+        });
+        frames(rt);
+    };
+    set(&mut rt, "#random", false);
+    let whole = name_width(&rt, "#random");
+    set(&mut rt, "#random", true);
+    assert!(
+        (name_width(&rt, "#random") - whole).abs() < 0.5,
+        "the note squeezes #random"
+    );
+    set(&mut rt, &name, true);
+    assert!(
+        name_width(&rt, &name) >= 80.0,
+        "the note squeezes a long name to {} px",
+        name_width(&rt, &name)
+    );
 }
 
 #[test]

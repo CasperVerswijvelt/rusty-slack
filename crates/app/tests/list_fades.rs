@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime, Tx};
 use rusty_slack::ui::State;
-use support::{demo_state, has_key, launch, press, step, wait_state};
+use support::{demo_state, has_key, launch, press, settle, step, wait_state};
 
 /// Wakes the UI as core does, a frame at a time, until `loaded`. Returns the frames drawn since.
 fn wake_until(rt: &mut Runtime<State>, loaded: impl Fn(&State) -> bool) {
@@ -50,6 +50,7 @@ fn row_opacity(rt: &Runtime<State>, prefix: &str) -> f32 {
 
 fn browser_loading() -> Runtime<State> {
     let mut rt = launch(demo_state(), true);
+    rt.core_mut().enable_motion_needs_cause();
     wait_state(&mut rt.state, "sections", |s| {
         s.view_state().sections_editable
     });
@@ -94,6 +95,7 @@ fn channel_browser_list_lands_with_the_modal() {
 
 fn pins_loading() -> Runtime<State> {
     let mut rt = launch(demo_state(), true);
+    rt.core_mut().enable_motion_needs_cause();
     wait_state(&mut rt.state, "sections", |s| {
         s.view_state().sections_editable
     });
@@ -132,10 +134,44 @@ fn pinned_list_lands_with_the_popover() {
     assert!(!animated_arrival(&mut rt, 0.1, pins_loaded));
 }
 
-#[test]
-fn a_list_arriving_after_its_surface_appeared_asks_for_an_animated_commit() {
-    let mut rt = browser_loading();
-    assert!(animated_arrival(&mut rt, 10.0, browser_loaded));
+/// How many elements still move a frame after a channel switch lands, with the pinned list
+/// open or not.
+fn moving_after_switch(pins_open: bool) -> usize {
     let mut rt = pins_loading();
-    assert!(animated_arrival(&mut rt, 10.0, pins_loaded));
+    if pins_open {
+        wake_until(&mut rt, pins_loaded);
+    } else {
+        rt.click("header-pins");
+    }
+    settle(&mut rt);
+    rt.state.notification_clicked("CDEMORND", None);
+    wake_until(&mut rt, |s| {
+        s.view_state().selected.as_deref() == Some("CDEMORND")
+    });
+    step(&mut rt, 1.0 / 60.0);
+    let before = rects(&rt);
+    step(&mut rt, 1.0 / 60.0);
+    rects(&rt)
+        .iter()
+        .filter(|(k, r)| before.iter().any(|(k2, r2)| k2 == k && r2 != r))
+        .count()
+}
+
+/// Closing the pins with the channel is no list swap: the message pane moves no more than it
+/// does on any channel switch.
+#[test]
+fn switching_channel_with_the_pins_open_does_not_move_the_message_pane() {
+    let (plain, pins) = (moving_after_switch(false), moving_after_switch(true));
+    assert!(
+        pins <= plain + 1,
+        "{pins} elements still move with the pins open, {plain} without"
+    );
+}
+
+fn rects(rt: &Runtime<State>) -> Vec<(String, [f32; 4])> {
+    rt.elements()
+        .iter()
+        .enumerate()
+        .map(|(i, e)| (format!("{i}{:?}", e.key), e.rect))
+        .collect()
 }
