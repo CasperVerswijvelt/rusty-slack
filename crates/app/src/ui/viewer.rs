@@ -6,7 +6,7 @@
 //!
 //! The image flies between its place in the chat and its place here (`El::matched`,
 //! `Motion::VIEWER`) while the scrim fades; with the chat image gone from the tree (scrolled
-//! away), closing is the fade alone. A click on the image toggles fit and 100%, scroll and pinch
+//! away), closing is the fade alone. A click on the image toggles fit and a zoom in (`Zoom::toggle_at`), scroll and pinch
 //! zoom around the pointer, a drag pans. Esc, Close or a press on the scrim closes it and the
 //! focus returns to the image it was opened from.
 

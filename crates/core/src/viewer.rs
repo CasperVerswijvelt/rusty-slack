@@ -342,13 +342,15 @@ impl Zoom {
         self.zoom_at(s * factor, anchor, avail);
     }
 
-    /// A click at `local` (px from the drawn image's top-left): fit goes to 100% there, any
-    /// zoom goes back to fit.
+    /// A click at `local` (px from the drawn image's top-left): fit goes there to the larger of
+    /// 100% and twice the fit (so an image near its full size still zooms), within the limit;
+    /// any zoom goes back to fit.
     pub fn toggle_at(&mut self, local: (f32, f32), avail: (f32, f32)) {
         if self.is_fit(avail) {
             let (tx, ty) = self.turned(local, avail);
             let (ox, oy) = self.offset(avail);
-            self.zoom_at(1.0, (ox + tx, oy + ty), avail);
+            let target = (2.0 * self.fit(avail)).max(1.0);
+            self.zoom_at(target, (ox + tx, oy + ty), avail);
         } else {
             self.reset();
         }
