@@ -2,7 +2,7 @@
 //! writes (optimistic, put back with a toast on failure) and the rereads.
 
 use super::Command;
-use super::reread::Outcome;
+use super::reread::{List, Outcome, trigger};
 use super::serve::{Ctx, SyncError, user_message};
 use super::users::{authors, fetch_users, records};
 use super::views::{after, jump_to};
@@ -89,13 +89,12 @@ pub(super) fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
 
 /// Starts a list load. `quiet`: a failure changes nothing.
 fn begin<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, quiet: bool) {
-    let (seq, changes) = {
+    let seq = {
         let mut m = ctx.model.lock().unwrap();
-        let s = &mut m.views.saved;
-        s.seq += 1;
-        (s.seq, s.changes)
+        m.views.saved.seq += 1;
+        m.views.saved.seq
     };
-    tokio::spawn(load(ctx.clone(), seq, changes, quiet));
+    tokio::spawn(load(ctx.clone(), seq, quiet));
 }
 
 /// Every page of `saved.list` (at most [`SAVED_PAGES`]).
@@ -139,9 +138,11 @@ pub(super) async fn reread<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Outco
     Outcome::Applied
 }
 
-/// Loads the list. An answer that crossed a local write is stale: dropped, and asked again
-/// while none was taken yet.
-async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, changes: u64, quiet: bool) {
+/// Loads the list, once our writes in flight reached Slack. An answer that crossed a later one
+/// is stale: dropped, and asked again, at once while no list was taken yet, else by a reread.
+async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, quiet: bool) {
+    ctx.rereads.saved.writes_settled().await;
+    let started = ctx.rereads.saved.start();
     let r = fetch(&ctx).await.map_err(SyncError::from);
     let (err, again) = {
         let mut m = ctx.model.lock().unwrap();
@@ -151,8 +152,11 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, changes: u64
         }
         let mut again = false;
         let err = match r {
-            Ok(_) if s.changes != changes => {
+            Ok(_) if !ctx.rereads.saved.claim(started) => {
                 again = s.state != ViewStatus::Ready;
+                if !again {
+                    trigger(&ctx, List::Saved);
+                }
                 None
             }
             Ok(items) => {
@@ -294,6 +298,8 @@ fn put<S: SlackSource + 'static>(
             .insert((rec.channel.clone(), rec.ts.clone()), rec);
     }
     let before = m.views.saved.set(channel, ts, entry);
+    // The write starts only after this lock.
+    ctx.rereads.saved.changed();
     m.views.touch();
     before
 }

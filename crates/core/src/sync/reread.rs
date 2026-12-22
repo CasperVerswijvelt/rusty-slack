@@ -27,12 +27,12 @@ pub(super) enum Outcome {
     Applied,
     /// The list we have stays; the next trigger tries again.
     Failed,
-    /// It overlapped a write of ours or a newer read: dropped, and still owed.
+    /// It overlapped a write of ours, a live change or a newer read: dropped, and still owed.
     Crossed,
 }
 
 #[derive(Default)]
-pub(super) struct Rereads {
+pub(crate) struct Rereads {
     pub stars: Arc<Reread>,
     pub saved: Arc<Reread>,
     /// The first connect came: launch reads both lists itself.
@@ -50,7 +50,7 @@ impl Rereads {
 
 /// The rereads of one list, and our writes to it.
 #[derive(Default)]
-pub(super) struct Reread {
+pub(crate) struct Reread {
     state: Mutex<State>,
     /// The last write in flight ended.
     settled: Notify,
@@ -64,7 +64,7 @@ struct State {
     last: Option<Instant>,
     /// Our writes in flight.
     writes: usize,
-    /// Moves at every start and end of a write and at every applied read.
+    /// Moves at every start and end of a write, every change of the list and every applied read.
     changes: u64,
 }
 
@@ -75,6 +75,12 @@ impl Reread {
         s.writes += 1;
         s.changes += 1;
         Write(self.clone())
+    }
+
+    /// The list changed: a read in flight is stale. Called under the model lock, as
+    /// [`Reread::claim`] is, so none is applied over the change.
+    pub fn changed(&self) {
+        self.state.lock().unwrap().changes += 1;
     }
 
     /// Where a read starts, for [`Reread::claim`]; `None` while a write runs.
@@ -91,15 +97,21 @@ impl Reread {
         ok
     }
 
-    async fn writes_settled(&self) {
-        while self.state.lock().unwrap().writes > 0 {
-            self.settled.notified().await;
+    /// Waits until no write is in flight. A load and a reread can wait at once.
+    pub async fn writes_settled(&self) {
+        loop {
+            // Made before the check, so a write that ends in between still wakes it.
+            let settled = self.settled.notified();
+            if self.state.lock().unwrap().writes == 0 {
+                return;
+            }
+            settled.await;
         }
     }
 }
 
 /// A write in flight ([`Reread::write`]).
-pub(super) struct Write(Arc<Reread>);
+pub(crate) struct Write(Arc<Reread>);
 
 impl Drop for Write {
     fn drop(&mut self) {
@@ -107,7 +119,7 @@ impl Drop for Write {
         s.writes -= 1;
         s.changes += 1;
         if s.writes == 0 {
-            self.0.settled.notify_one();
+            self.0.settled.notify_waiters();
         }
     }
 }

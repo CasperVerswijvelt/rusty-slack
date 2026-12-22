@@ -141,6 +141,69 @@ async fn crossed_reread_runs_again_after_the_write() {
     }
 }
 
+fn section_event(moved_in: bool) -> Event {
+    let (section, channels) = ("LST".into(), vec!["C1".into()]);
+    match moved_in {
+        true => Event::SectionChannelsUpserted { section, channels },
+        false => Event::SectionChannelsRemoved { section, channels },
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn section_event_drops_the_star_reread_it_crosses() {
+    for moved_in in [false, true] {
+        let (old, new): (&[&str], &[&str]) = match moved_in {
+            true => (&[], &["C1"]),
+            false => (&["C1"], &[]),
+        };
+        let s = Shared::default();
+        *s.stars.lock().unwrap() = old.iter().map(|s| s.to_string()).collect();
+        let r = start_with(s, MediaOptions::default()).await;
+        assert_eq!(r.starred(), old);
+        r.s.hold_stars.store(true, Ordering::SeqCst);
+        r.event(Event::StarsChanged);
+        secs(3).await;
+        assert_eq!(r.star_reads(), 2);
+
+        r.event(section_event(moved_in));
+        r.settle().await;
+        r.s.hold_stars.store(false, Ordering::SeqCst);
+        r.s.release_stars.notify_one();
+        r.settle().await;
+        assert_eq!(r.starred(), new, "the crossed answer is dropped");
+
+        // Read again, a minute after the dropped one.
+        r.set_stars(&["D1"]);
+        secs(50).await;
+        assert_eq!(r.star_reads(), 2);
+        secs(15).await;
+        assert_eq!((r.star_reads(), r.starred()), (3, vec!["D1".into()]));
+
+        // With no read out, a section event asks for none.
+        r.event(section_event(true));
+        r.event(section_event(false));
+        secs(200).await;
+        assert_eq!(r.star_reads(), 3);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn section_event_across_the_launch_read_owes_a_reread() {
+    let s = Shared::default();
+    s.hold_stars.store(true, Ordering::SeqCst);
+    let r = start_with(s, MediaOptions::default()).await;
+    r.event(section_event(true));
+    r.settle().await;
+    r.s.hold_stars.store(false, Ordering::SeqCst);
+    r.s.release_stars.notify_one();
+    r.settle().await;
+    assert_eq!((r.star_reads(), r.starred()), (1, vec!["C1".into()]));
+    r.set_stars(&["C1", "D1"]);
+    secs(200).await;
+    assert_eq!(r.star_reads(), 2);
+    assert_eq!(r.starred(), ["C1", "D1"]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn rereads_are_limited_with_a_trailing_one() {
     let r = start(vec![]).await;

@@ -2,7 +2,7 @@
 //! commands (D2, D5). Each write changes model and cache at once, then calls Slack; a failed
 //! call puts back what it changed, unless something newer changed it since, and toasts.
 
-use super::reread::Outcome;
+use super::reread::{List, Outcome, trigger};
 use super::{Ctx, SyncError};
 use crate::model::{Model, Names};
 use crate::mrkdwn::NameLookup;
@@ -139,19 +139,24 @@ fn keep_stars(old: Option<&[SectionRecord]>, list: &mut [SectionRecord]) {
 }
 
 /// Reads the starred conversations once per launch; after a read that was not applied the next
-/// sync tries again.
+/// sync tries again, and a dropped one is read again soon.
 pub(super) async fn refresh_starred<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     if ctx.starred_fetched.swap(true, Ordering::SeqCst) {
         return;
     }
-    if read_starred(&ctx).await != Outcome::Applied {
+    let outcome = read_starred(&ctx).await;
+    if outcome != Outcome::Applied {
         ctx.starred_fetched.store(false, Ordering::SeqCst);
+    }
+    if outcome == Outcome::Crossed {
+        trigger(&ctx, List::Stars);
     }
 }
 
 /// Reads `stars.list`. When every page came, that set is the truth and replaces the `stars`
 /// section (the section list does not carry stars, and a star removed in another client must
-/// go). Any failure, and a read that overlapped a write of ours, keeps the stars we have.
+/// go). Any failure, and a read that overlapped a write of ours or a section event, keeps the
+/// stars we have.
 pub(super) async fn read_starred<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Outcome {
     let started = ctx.rereads.stars.start();
     let Ok(mut starred) = starred_from_list(ctx).await else {
@@ -251,6 +256,14 @@ fn shown_in(list: &[SectionRecord], c: &ConversationRecord, bot: bool) -> Option
         .map(|s| s.id.as_str())
         .or_else(|| default_section(list, c, bot))
         .map(str::to_owned)
+}
+
+/// The conversations the `stars` section lists, sorted.
+pub(crate) fn starred(list: &[SectionRecord]) -> Vec<String> {
+    let stars = list.iter().find(|s| s.kind == STARS);
+    let mut ids = stars.map(|s| s.channel_ids.clone()).unwrap_or_default();
+    ids.sort();
+    ids
 }
 
 /// The sections listing `channel`, in list position.

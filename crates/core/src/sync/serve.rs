@@ -101,7 +101,7 @@ pub(crate) struct Ctx<S> {
     /// The starred conversations were read this launch.
     pub(super) starred_fetched: AtomicBool,
     /// Rereads of the stars and the saved messages, and our writes to them.
-    pub(super) rereads: reread::Rereads,
+    pub(crate) rereads: reread::Rereads,
     /// Set on sign-out: the realtime stream stops.
     pub stop: watch::Sender<bool>,
     /// The cache is in memory (its file could not be opened) and that was not shown yet.

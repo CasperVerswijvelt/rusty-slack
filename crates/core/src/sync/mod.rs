@@ -53,7 +53,7 @@ pub(crate) use pins::{on_added as on_pin_added, on_removed as on_pin_removed};
 pub(crate) use reread::{List, on_connect as reread_on_connect, trigger as reread};
 pub use scheduled::SCHEDULING_AVAILABLE;
 pub(crate) use sections::{
-    SORT_PREF, insert_section, place, record as section_record, remove_section,
+    SORT_PREF, insert_section, place, record as section_record, remove_section, starred,
 };
 pub(crate) use serve::{Ctx, SyncError};
 pub use share::ForwardTarget;
