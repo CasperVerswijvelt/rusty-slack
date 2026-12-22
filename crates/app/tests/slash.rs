@@ -130,3 +130,22 @@ fn ephemeral_reply_ends_above_the_composer() {
         composer.rect[1]
     );
 }
+
+/// Dismiss takes the row's room with it: nothing holds the list up while the row fades out.
+#[test]
+fn dismissing_the_reply_leaves_no_gap() {
+    let mut rt = demo_runtime();
+    run_poll(&mut rt);
+    wait(&mut rt, "the reply", |s| {
+        !s.view_state().ephemerals.is_empty()
+    });
+    settle(&mut rt);
+    let last = rt.state.view_state().messages.last().unwrap().ts.clone();
+    let id = rt.state.view_state().ephemerals[0].id;
+    rt.click(&format!("ephemeral-dismiss-{id}"));
+    rt.frame(1.0 / 60.0);
+    let at_once = support::info(&rt, &last).expect("the last message").rect;
+    settle(&mut rt);
+    let settled = support::info(&rt, &last).expect("the last message").rect;
+    assert_eq!(at_once, settled);
+}
