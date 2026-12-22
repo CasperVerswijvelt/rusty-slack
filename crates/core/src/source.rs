@@ -3,10 +3,11 @@
 use crate::realtime::Realtime;
 use slack_api::{
     ActivityEntry, ActivityPage, AuthTest, Bookmark, ChannelInfo, ChannelsPage, CommandReply,
-    CompletedUpload, ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, FilesPage,
-    FilesShare, HistoryPage, Media, MediaError, Message, NotifyTarget, PinnedItem, PostedMessage,
-    Result, RichTextBlock, SavedItem, SavedPage, SavedUpdate, ScheduledMessage, SearchPage,
-    SectionsPage, SlashCommand, StarsPage, ThreadsView, UploadSlot, User, UserBoot, UserGroup,
+    CompletedUpload, ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, FilePage, FilesPage,
+    FilesShare, HistoryPage, Media, MediaError, Message, NotifyTarget, PeoplePage, PinnedItem,
+    PostedMessage, Result, RichTextBlock, SavedItem, SavedPage, SavedUpdate, ScheduledMessage,
+    SearchPage, SectionsPage, SlashCommand, StarsPage, ThreadsView, UploadSlot, User, UserBoot,
+    UserGroup,
 };
 use slack_auth::StoredSession;
 use std::collections::HashMap;
@@ -82,6 +83,25 @@ pub trait SlackSource: Send + Sync {
     /// [`crate::search_state::SEARCH_PAGE`] per page, matched terms between U+E000 and U+E001.
     fn search(&self, api_query: &str, page: u32)
     -> impl Future<Output = Result<SearchPage>> + Send;
+    /// Page `page` (from 1) of the files matching `query`, which takes the message modifiers.
+    /// The results do not say where a file was shared.
+    fn search_files(
+        &self,
+        _query: &str,
+        _page: u32,
+    ) -> impl Future<Output = Result<FilePage>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// The people matching `query` (plain words), bots included, deleted people not. Only page
+    /// 1 has any. `scope_id` is [`UserBoot::edge_scope_id`].
+    fn search_people(
+        &self,
+        _scope_id: &str,
+        _query: &str,
+        _page: u32,
+    ) -> impl Future<Output = Result<PeoplePage>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
     /// An image or file, at most `max_bytes` long. The default has none.
     fn get_media(
         &self,

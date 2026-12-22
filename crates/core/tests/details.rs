@@ -268,6 +268,41 @@ async fn renamed_event_updates_sidebar_and_details() {
     assert_eq!(details(&v).title, "#launch");
 }
 
+/// Our own rename and a live one both reach the loaded channel list.
+#[tokio::test(start_paused = true)]
+async fn a_renamed_channel_is_found_by_its_new_name_only() {
+    let r = start(Shared::plain()).await;
+    // The names the Channels tab finds for `query`.
+    let find = async |query: &str| -> Vec<String> {
+        r.core.send(Command::Search {
+            query: query.into(),
+            tab: SearchTab::Channels,
+            page: 1,
+        });
+        let done = |s: &SearchView| s.query == query && s.current().status == SearchStatus::Done;
+        let v = r.until(|v| v.search.as_ref().is_some_and(done)).await;
+        let rows = &v.search.as_ref().unwrap().tabs.channels.rows;
+        rows.iter().map(|c| c.name.clone()).collect()
+    };
+    assert_eq!(find("project").await, ["project"]);
+
+    r.core.send(Command::Rename {
+        conversation: "C2".into(),
+        name: "launch".into(),
+    });
+    r.settle().await;
+    assert_eq!(find("launch").await, ["launch"]);
+    assert!(find("project").await.is_empty());
+
+    r.event(Event::ChannelRenamed {
+        channel: "C2".into(),
+        name: "orbit".into(),
+    });
+    r.settle().await;
+    assert_eq!(find("orbit").await, ["orbit"]);
+    assert!(find("launch").await.is_empty());
+}
+
 /// Opens `conversation` in a fresh run with `s` and returns the view.
 async fn facts(s: Shared, conversation: &str) -> std::sync::Arc<ViewState> {
     let r = start(s).await;

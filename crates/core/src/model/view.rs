@@ -162,32 +162,26 @@ impl Model {
                 name: names.user(&t.user).unwrap_or_else(|| "Someone".into()),
             })
             .collect();
-        let search_key = (
-            self.users.generation,
-            self.channel_names.1,
-            self.emoji_gen,
-            self.self_id.clone(),
-        );
-        let search = self
-            .search
-            .as_mut()
-            .map(|s| s.view(&names, &self.convs, search_key, tz));
+        let search = self.search.as_mut().map(|s| {
+            s.view(&crate::search_state::Parts {
+                names: &names,
+                convs: &self.convs,
+                users: &self.users,
+                presence: &self.presence,
+                channels: &self.channels,
+                channel_names: self.channel_names.1,
+                emoji: self.emoji_gen,
+                presence_gen: self.presence_gen,
+                me: self.self_id.as_deref(),
+                tz,
+            })
+        });
         let known = self.known_conversations();
         let me = self.self_id.as_deref();
-        let joined: HashSet<&str> = self
-            .convs
-            .iter()
-            .filter(|c| c.kind == ConversationKind::Channel)
-            .map(|c| c.id.as_str())
-            .collect();
-        let browser = self.channels.browser_view(&joined);
-        let person = |u: &slack_store::UserRecord| crate::channels::PersonRow {
-            id: u.id.clone(),
-            name: crate::channels::person_name(u).to_string(),
-            real_name: u.real_name.clone(),
-            avatar: u.avatar_url.clone().map(MediaKey),
-            presence: self.presence.get(&u.id).copied(),
-        };
+        let joined = crate::channels::joined_names(&self.convs);
+        let browser = self.channels.browser_view(&joined, self.channel_names.1);
+        let person =
+            |u: &UserRecord| crate::channels::person_row(u, self.presence.get(&u.id).copied());
         let people = self.channels.people.iter().map(person).collect();
         let add_people = self
             .channels

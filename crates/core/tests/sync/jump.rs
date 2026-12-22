@@ -585,7 +585,7 @@ fn demo_jump_works() {
     let (core, rx) = demo_core(DemoWorkspace::Main);
     search(&core, "deploy", 1);
     let v = wait_for(&core, &rx, |v| search_done(v, "deploy"));
-    let rows = v.search.as_ref().unwrap().rows.clone();
+    let rows = v.search.as_ref().unwrap().tabs.messages.rows.clone();
     let firehose = v.selected.clone().unwrap();
     let hit = rows
         .iter()
