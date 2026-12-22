@@ -10,7 +10,7 @@ use rune::{
     Color, El, Icon, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row,
     text, text_input,
 };
-use slack_core::{Command, MenuOpen, SearchHint, SearchTab, search_placeholder};
+use slack_core::{Command, MenuOpen, SearchHint, SearchTab, Status, search_placeholder};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -41,7 +41,7 @@ pub(super) struct SearchUi {
     /// does, as the closing panel's still holds Rune's focus.
     closing: bool,
     /// The menu was open when sign-in took over this workspace: one that takes its place on the
-    /// rail must not keep the input's focus.
+    /// rail must not keep the input's focus. Forgotten once the session is back.
     pub(super) lost_menu: bool,
     /// Where the results list is in its paging, per tab.
     pub(super) paging: Paging,
@@ -239,6 +239,14 @@ impl State {
         self.close_menu(tx);
     }
 
+    /// A field of the conversation is marked focused: a composer, the reply field, an inline
+    /// edit or New message.
+    fn field_marked(&self) -> bool {
+        self.composers.values().any(|c| c.focused)
+            || self.editing.as_ref().is_some_and(|e| e.edit.focused)
+            || self.new_msg.as_ref().is_some_and(|n| n.focused())
+    }
+
     /// The menu closed where no handler could blur the input of its closing panel.
     pub(super) fn blur_if_search_closed(&mut self, tx: &mut Tx) {
         if std::mem::take(&mut self.search.closing) {
@@ -295,8 +303,15 @@ impl State {
         self.focus_composer(super::Pane::Channel);
     }
 
-    /// The view changed: a closed search forgets its paging.
+    /// The view changed: a closed search forgets its paging, a session that is back the menu it
+    /// lost to the sign-in screen.
     pub(super) fn search_view_taken(&mut self) {
+        if !matches!(
+            self.view.status,
+            Status::SignedOut { .. } | Status::NoSession
+        ) {
+            self.search.lost_menu = false;
+        }
         if self.view.search.is_none() {
             self.search.paging.reset();
         }
@@ -369,15 +384,21 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color, in_menu
 
 /// Draws nothing. It mounts anew whenever another workspace's field takes the bar, which is the
 /// one place with a transaction after a switch that had none (a notification, a sign-in, a
-/// sign-out): the input need not mount then. Ahead of the field, to run first. A composer that
-/// shows is still marked focused, so a blur would leave it without Rune's focus: it is asked for.
+/// sign-out): the input need not mount then. Ahead of the field, to run first. Unmarking the
+/// field is enough to hand Rune's focus to the one the workspace has marked focused; a blur
+/// would unmark that one instead. With none marked the channel composer gets it.
 fn workspace_mark(s: &State) -> El {
     col()
         .key(format!("search-workspace-{}", s.search.id))
         .on_mount(|s: &mut State, tx: &mut Tx| {
-            if s.search.closing {
-                s.blur_if_search_closed(tx);
+            if std::mem::take(&mut s.search.closing) {
+                s.search.field.focused = false;
                 let drawn = !s.view_shown() && s.view.search.is_none();
+                // The dialog or the marked field has the focus.
+                if s.modal_open() || (drawn && s.field_marked()) {
+                    return;
+                }
+                tx.blur();
                 // A request for a composer that is not there would replace the blur.
                 if drawn && pane_info(&s.view, Pane::Channel).is_some() {
                     tx.focus(COMPOSER_KEY, false);
