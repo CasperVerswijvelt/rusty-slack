@@ -23,6 +23,9 @@ impl State {
     /// typed, else `doc`.
     fn open_edit(&mut self, pane: Pane, ts: &str, doc: Doc, focused: bool) {
         let kept = self.kept_edit(ts);
+        let channel = self.view.selected.as_ref();
+        let confirmed =
+            kept.is_none() && channel.is_some_and(|c| !self.view.edit_unconfirmed(c, ts));
         let source = kept.unwrap_or_else(|| doc.clone());
         let mut edit = edit_from_doc(&source, &self.view.pill_names);
         edit.focused = focused;
@@ -31,6 +34,7 @@ impl State {
         self.editing = Some(Editing {
             pane,
             ts: ts.to_string(),
+            untouched: confirmed.then(|| doc_from_edit(&edit)),
             source,
             strays: stray_labels(&edit),
             edit,
@@ -158,10 +162,13 @@ impl State {
             return;
         }
         let ts = e.ts.clone();
-        // Nothing to send: the row says this already, and Slack has confirmed what it says.
+        // Nothing to send: the box is as it opened on confirmed text (the row may say an
+        // edit from elsewhere by now), or the row says this and Slack has confirmed it.
+        let untouched = e.untouched.as_ref() == Some(&doc);
         let row = self.message_in(pane, &ts).and_then(|m| m.edit_doc.as_ref());
-        let unchanged = !self.view.edit_unconfirmed(&channel, &ts)
-            && row.is_some_and(|d| self.as_held(d) == doc);
+        let unchanged = untouched
+            || !self.view.edit_unconfirmed(&channel, &ts)
+                && row.is_some_and(|d| self.as_held(d) == doc);
         if !unchanged {
             let doc = doc.with_code_attrs_of(&e.source);
             self.saved_edit_panes.insert(ts.clone(), pane);

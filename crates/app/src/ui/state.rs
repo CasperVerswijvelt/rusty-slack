@@ -362,6 +362,9 @@ impl DerefMut for State {
 pub(super) struct Editing {
     pub(super) pane: Pane,
     pub(super) ts: String,
+    /// The text the box opened with, if Slack had confirmed it: left like that, Enter sends
+    /// nothing.
+    pub(super) untouched: Option<Doc>,
     /// The message's document as Slack sent it: code blocks get their border and language back.
     pub(super) source: Doc,
     pub(super) edit: TextEdit,

@@ -154,15 +154,11 @@ fn the_same_message_reopened_before_the_refusal_can_still_save() {
     let (mut rt, [_, ts]) = runtime();
     edit_and_save(&mut rt);
     // The row shows the new text while the save runs, and is edited again.
-    publish(&mut rt, |v| {
-        let row = v.messages.iter_mut().find(|m| m.ts == ts).unwrap();
-        Arc::make_mut(row).edit_doc = Some(Doc::from_mrkdwn(TYPED));
-    });
+    publish(&mut rt, |v| show(v, &ts, TYPED, true));
     press(&mut rt, Key::Up, Mods::NONE);
     settle(&mut rt);
     publish(&mut rt, |v| {
-        let row = v.messages.iter_mut().find(|m| m.ts == ts).unwrap();
-        Arc::make_mut(row).edit_doc = Some(Doc::from_mrkdwn(OLD));
+        show(v, &ts, OLD, false);
         failure(v, &ts, 1);
     });
     let before = saved(&rt).len();
@@ -190,6 +186,22 @@ fn an_enter_on_a_text_still_on_its_way_sends_it() {
     press(&mut rt, Key::Enter, Mods::NONE);
     settle(&mut rt);
     assert_eq!(saved(&rt).last(), Some(&Doc::from_mrkdwn(TYPED)));
+}
+
+/// An edit from another device while the box is open: leaving the box as it was keeps it.
+#[test]
+fn an_enter_on_an_untouched_box_keeps_an_edit_from_elsewhere() {
+    let (mut rt, [_, ts]) = runtime();
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    publish(&mut rt, |v| show(v, &ts, "from my phone", false));
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(saved(&rt), []);
+    assert_eq!(rt.state.editing(), None);
+    let rows = &rt.state.view_state().messages;
+    let row = rows.iter().find(|m| m.ts == ts).unwrap();
+    assert_eq!(row.edit_doc, Some(Doc::from_mrkdwn("from my phone")));
 }
 
 /// Two saves refused, the later first; then the first one's text is typed again.
@@ -345,6 +357,7 @@ fn a_refusal_in_a_hidden_workspace_leaves_the_open_box_able_to_save() {
         row.edit_doc = Some(Doc::from_mrkdwn(TYPED));
         ts = row.ts.clone();
         v.last_own_ts = Some(ts.clone());
+        v.unconfirmed_edits = Arc::new(vec![(channel.clone(), ts.clone())]);
     });
     state.record_commands();
     let mut rt = launch(state, true);
@@ -354,6 +367,7 @@ fn a_refusal_in_a_hidden_workspace_leaves_the_open_box_able_to_save() {
     let mut refused = rt.state.view_state().clone();
     let row = refused.messages.iter_mut().find(|m| m.ts == ts).unwrap();
     Arc::make_mut(row).edit_doc = Some(Doc::from_mrkdwn(OLD));
+    refused.unconfirmed_edits = Arc::default();
     failure(&mut refused, &ts, 1);
     rt.state.notification_clicked_in(&teams[1], "CNWLGEN", None);
     rt.state.publish_view_in(&teams[0], Arc::new(refused));
