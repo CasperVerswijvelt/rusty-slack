@@ -94,6 +94,17 @@ pub(crate) fn user_record(u: User) -> UserRecord {
     }
 }
 
+/// A reply without picture fields (a members list, a search hit) keeps the `known` pictures.
+pub(crate) fn keep_pictures(known: Option<&UserRecord>, new: &mut UserRecord) {
+    let Some(known) = known else { return };
+    if new.avatar_url.is_none() {
+        new.avatar_url.clone_from(&known.avatar_url);
+    }
+    if new.image_192.is_none() {
+        new.image_192.clone_from(&known.image_192);
+    }
+}
+
 /// A media URL without Slack's `t` file token query parameter: fetching sends the `d`
 /// cookie, and a token must never reach SQLite or a cache key.
 pub(crate) fn drop_token(url: String) -> String {
@@ -316,5 +327,29 @@ mod tests {
         assert_eq!(drop_token("demo:image-wide".into()), "demo:image-wide");
         let plain = "https://files.slack.com/a.png?x=1&y=%20";
         assert_eq!(drop_token(plain.into()), plain);
+    }
+
+    /// A reply without picture fields (a members list, a search hit) must not blank a known
+    /// picture: the author would show an initial until the next full refetch.
+    #[test]
+    fn a_record_without_pictures_keeps_the_known_ones() {
+        let rec = |a: Option<&str>, i: Option<&str>| UserRecord {
+            id: "U1".into(),
+            avatar_url: a.map(Into::into),
+            image_192: i.map(Into::into),
+            ..UserRecord::default()
+        };
+        let known = rec(Some("https://a/72.png"), Some("https://a/192.png"));
+        let mut bare = rec(None, None);
+        keep_pictures(Some(&known), &mut bare);
+        assert_eq!(bare, known);
+        // A new picture wins; an unknown user stays as it is.
+        let mut newer = rec(Some("https://a/new_72.png"), None);
+        keep_pictures(Some(&known), &mut newer);
+        assert_eq!(newer.avatar_url.as_deref(), Some("https://a/new_72.png"));
+        assert_eq!(newer.image_192.as_deref(), Some("https://a/192.png"));
+        let mut fresh = rec(None, None);
+        keep_pictures(None, &mut fresh);
+        assert_eq!(fresh, rec(None, None));
     }
 }

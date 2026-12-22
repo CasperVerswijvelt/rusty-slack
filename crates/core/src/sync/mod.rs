@@ -175,6 +175,8 @@ pub struct ViewState {
     pub self_presence: Option<Presence>,
     /// Your avatar, for the rail.
     pub self_avatar: Option<MediaKey>,
+    /// The letter the rail tile shows until the avatar is there.
+    pub self_initial: String,
     /// The open direct message's person is active or away (the header dot).
     pub selected_presence: Option<Presence>,
     /// Who is typing, in every conversation; [`ViewState::typing_line`] words it.
@@ -414,6 +416,11 @@ impl Core {
     /// again only after the retry interval, like a failed fetch.
     pub fn media_decode_failed(&self, key: &MediaKey) {
         self.shared.media.decode_failed(key);
+    }
+
+    /// The link is back: failed images are asked for again when drawn.
+    pub fn retry_failed_media(&self) {
+        self.shared.media.retry_failed();
     }
 
     /// Makes failed media due a retry. For tests.

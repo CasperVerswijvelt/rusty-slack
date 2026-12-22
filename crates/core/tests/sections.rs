@@ -738,6 +738,15 @@ async fn own_avatar_comes_from_users_info_when_boot_has_none() {
     );
 }
 
+/// The rail tile shows an initial until the photo is there (or when there is none).
+#[tokio::test]
+async fn own_initial_is_in_the_view_without_a_picture() {
+    let (_core, v) = ready(store(), Fake::default()).await;
+    assert_eq!(v.self_avatar, None);
+    // The fake's own name is `u0`.
+    assert_eq!(v.self_initial, "U");
+}
+
 fn real_pages() -> HashMap<String, SectionsPage> {
     // As seen live: every section comes back without channel ids.
     HashMap::from([(

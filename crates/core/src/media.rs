@@ -163,8 +163,25 @@ impl MediaCache {
     }
 
     /// Records that the UI could not decode the bytes held for `key`: it fails like a fetch.
+    /// The disk copy goes too, else every retry would read the same bytes back.
     pub fn decode_failed(&self, key: &MediaKey) {
+        if let Some(disk) = &self.disk {
+            disk.remove(&key.0);
+        }
         self.finish(key, None);
+    }
+
+    /// Makes every failed key due a retry now (the link is back) and wakes the UI, which asks
+    /// again for the keys it draws.
+    pub fn retry_failed(&self) {
+        let mut s = self.slots.lock().unwrap();
+        let before = s.map.len();
+        s.map.retain(|_, v| !matches!(v, Slot::Failed { .. }));
+        let any = s.map.len() != before;
+        drop(s);
+        if any {
+            self.generation.fetch_add(1, Ordering::SeqCst);
+        }
     }
 
     /// Makes every failure due a retry (tests).

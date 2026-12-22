@@ -260,3 +260,48 @@ async fn ask_survives_unrelated_generation_move() {
     run.settled(&key(b)).await;
     assert_eq!(calls.lock().unwrap().len(), 2);
 }
+
+/// Bytes the UI could not decode must not come back from the disk cache on the retry: the
+/// key would stay a placeholder for good, restarts included.
+#[tokio::test(start_paused = true)]
+async fn undecodable_bytes_are_not_served_from_disk_again() {
+    let dir = temp_dir("undecodable");
+    let url = "https://avatars.slack-edge.com/a_72.png";
+    let f = Fake {
+        media: [png(url, b"not an image")].into(),
+        ..Fake::default()
+    };
+    let calls = f.calls.clone();
+    let opts = MediaOptions {
+        cache_dir: Some(dir.clone()),
+        ..MediaOptions::default()
+    };
+    let run = Run::start(f, opts).await;
+    run.core.send(Command::LoadMedia(key(url)));
+    assert!(matches!(run.settled(&key(url)).await, MediaState::Ready(_)));
+    run.core.media_decode_failed(&key(url));
+    tokio::time::sleep(Duration::from_secs(61)).await;
+    run.core.send(Command::LoadMedia(key(url)));
+    run.until(|_, _| calls.lock().unwrap().len() == 2).await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A reconnect (after sleep, a VPN or network change) makes every failed image due now.
+#[tokio::test(start_paused = true)]
+async fn retry_failed_media_makes_failures_due_at_once() {
+    let url = "https://avatars.slack-edge.com/a_72.png";
+    let f = Fake {
+        media: [png(url, b"ok")].into(),
+        fail_once: Mutex::new(vec![url.to_string()]),
+        ..Fake::default()
+    };
+    let run = Run::start(f, MediaOptions::default()).await;
+    run.core.send(Command::LoadMedia(key(url)));
+    assert_eq!(run.settled(&key(url)).await, MediaState::Failed);
+    let generation = run.core.media_generation();
+    run.core.retry_failed_media();
+    assert_eq!(run.core.media(&key(url)), None);
+    assert!(run.core.media_generation() > generation, "the UI is woken");
+    run.core.send(Command::LoadMedia(key(url)));
+    assert!(matches!(run.settled(&key(url)).await, MediaState::Ready(_)));
+}

@@ -301,7 +301,8 @@ impl<S> Ctx<S> {
         }
     }
 
-    pub fn add_users(&self, users: Vec<UserRecord>) -> Result<(), SyncError> {
+    pub fn add_users(&self, mut users: Vec<UserRecord>) -> Result<(), SyncError> {
+        self.keep_known_pictures(&mut users);
         self.store.lock().unwrap().put_users(&users)?;
         self.user_refresh.fresh(users.iter().map(|u| &u.id));
         let mut m = self.model.lock().unwrap();
@@ -313,8 +314,16 @@ impl<S> Ctx<S> {
         Ok(())
     }
 
+    fn keep_known_pictures(&self, users: &mut [UserRecord]) {
+        let m = self.model.lock().unwrap();
+        for u in users {
+            super::users::keep_pictures(m.users.get(&u.id), u);
+        }
+    }
+
     /// Stores those of `users` that differ from the model; returns whether any did.
-    pub fn update_users(&self, users: Vec<UserRecord>) -> Result<bool, SyncError> {
+    pub fn update_users(&self, mut users: Vec<UserRecord>) -> Result<bool, SyncError> {
+        self.keep_known_pictures(&mut users);
         let changed: Vec<UserRecord> = {
             let m = self.model.lock().unwrap();
             users
