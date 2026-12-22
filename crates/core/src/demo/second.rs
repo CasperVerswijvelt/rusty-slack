@@ -8,6 +8,9 @@ use chrono::{TimeZone, Utc};
 use slack_store::{ConversationKind, ConversationRecord, FileRecord, MessageRecord, ThumbRecord};
 use std::time::Duration;
 
+#[path = "second_talk.rs"]
+mod talk;
+
 const SELF: &str = "UNWL0";
 const GENERAL: &str = "CNWLGEN";
 const LAB: &str = "CNWLLAB";
@@ -63,7 +66,7 @@ pub(crate) const SECOND: Profile = Profile {
     threads: GENERAL,
     draft: None,
     muted: &[LAB],
-    pins: &[(GENERAL, 2)],
+    pins: &[(GENERAL, 12)],
 };
 
 /// `count` messages a day for [`DAYS`] days, oldest first.
@@ -117,8 +120,8 @@ pub(crate) fn build() -> Data {
 
     // (conversation, messages a day, authors, seed, minutes before `end`)
     let plan: Vec<(ConversationRecord, usize, Vec<&str>, u64, i64)> = vec![
-        (conv(GENERAL, "general", Channel), 12, all.clone(), 1, 20),
-        (lab, 8, all.clone(), 2, 45),
+        (conv(GENERAL, "general", Channel), 12, all.clone(), 1, 90),
+        (lab, 8, all.clone(), 2, 12),
         (releases, 5, all.clone(), 3, 10),
         (conv("CNWLSUP", "support", Channel), 6, all.clone(), 4, 180),
         (conv(HARDWARE, "hardware", Channel), 6, all.clone(), 5, 300),
@@ -141,23 +144,11 @@ pub(crate) fn build() -> Data {
                 top[n - 4]
                     .files
                     .push(file("FNWL1F", "Board rev C.pdf", "application/pdf", "pdf"));
-                top[n - 2].files.push(FileRecord {
-                    thumbs: vec![ThumbRecord {
-                        size: 720,
-                        url: "demo:image-landscape".into(),
-                        w: Some(720),
-                        h: Some(540),
-                    }],
-                    original_w: Some(720),
-                    original_h: Some(540),
-                    url_private: Some("demo:image-landscape".into()),
-                    url_private_download: Some("demo:image-landscape".into()),
-                    ..file("FNWL2I", "bench-setup.png", "image/png", "png")
-                });
             }
             _ => {}
         }
-        let replies = decorate(&SECOND, &mut top, &authors, seed, 0, None);
+        let mut replies = decorate(&SECOND, &mut top, &authors, seed, 0, None);
+        talk::append(&c.id, &mut top, &mut replies, end);
         let back = if c.id == RELEASES { 2 } else { 3 };
         place(&mut c, &top, &replies, back, SELF);
         all_msgs.extend(top);
