@@ -49,6 +49,7 @@ mod richtext_edit;
 mod saving;
 mod schedule_modal;
 mod search;
+mod search_results;
 mod section_menus;
 mod sidebar;
 mod signin;

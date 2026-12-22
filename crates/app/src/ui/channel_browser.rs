@@ -365,7 +365,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
                     .px(PAD)
                     .py(z(10.0))
                     .child(
-                        text("Showing part of the channel list. Some channels may be missing.")
+                        text(PARTIAL_NOTE)
                             .font(TextStyle::new(META_FONT, 400.0))
                             .color(t.text_tertiary),
                     ),
@@ -379,6 +379,10 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         |s| s.close_browser(),
     ))
 }
+
+/// What the browser (and the Channels tab of a search) says when only part of the list loaded.
+pub(super) const PARTIAL_NOTE: &str =
+    "Showing part of the channel list. Some channels may be missing.";
 
 /// A channel's name line and its meta line (joined mark, members, topic). The search results
 /// reuse it.

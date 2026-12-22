@@ -520,3 +520,17 @@ pub const CONTROL_CHEVRON: f32 = z(9.6);
 pub const CONTROL_MORE_GLYPH: f32 = z(12.0);
 /// Dimmer than [`DISABLED_OPACITY`], so a disabled control reads as off next to a live link.
 pub const CONTROL_DISABLED_OPACITY: f32 = 0.5;
+
+// The search results page (search_results.rs): its tab bar. Mockup 3a's own numbers in px, not
+// scaled by z() and not measured from Slack.
+pub const SEARCH_TABS_H: f32 = 41.0;
+pub const SEARCH_TABS_GAP: f32 = 4.0;
+/// Between the pane edge and the first tab's own padding.
+pub const SEARCH_TABS_PAD_X: f32 = CHANNEL_TITLE_INSET - SEARCH_TAB_PAD + 4.0;
+pub const SEARCH_TAB_PAD: f32 = 10.0;
+/// Between a tab's name and its count.
+pub const SEARCH_TAB_GAP: f32 = 5.0;
+pub const SEARCH_TAB_FONT: f32 = 14.5;
+pub const SEARCH_TAB_UNDERLINE: f32 = 2.0;
+/// Space above the loading placeholders.
+pub const SEARCH_LOADING_PAD_TOP: f32 = z(8.0);
