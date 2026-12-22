@@ -7,15 +7,15 @@ Branch: `feat/daily-use`, cut from main at c84c443. Task branches merge into it.
 ## Progress
 
 - [x] 1 live shapes: on feat/daily-use. Files use `search.modules` (`module=files`, page based). People stay on `edge_users_search`, one page, because the tool hides the profile key names.
-- [ ] 3a mockup
-- [ ] 3b mockup
-- [ ] 5 stars and Later: built on `daily/t5`, in review
-- [ ] 6
-- [ ] 2a
+- [x] 3a mockup: throwaway local branch `daily/mock-3a` (dc8319a), images in /private/tmp/claude-501/-Users-casperverswijvelt-Developer-rusty-slack--claude-worktrees-bridge-cse-01Weuj8SqkTBFEGMs43WcWBn/ed6c4dd9-3f6e-5b38-90b8-ff5eb3c1ec77/scratchpad/daily-use-3a. Waits for Casper's verdict.
+- [x] 3b mockup: throwaway local branch `daily/mock-3b` (b6b7815), images in /private/tmp/claude-501/-Users-casperverswijvelt-Developer-rusty-slack--claude-worktrees-bridge-cse-01Weuj8SqkTBFEGMs43WcWBn/ed6c4dd9-3f6e-5b38-90b8-ff5eb3c1ec77/scratchpad/daily-use-3b. Waits for Casper's verdict.
+- [ ] 5 stars and Later: built on `daily/t5`, review round 1 B, fix wave running
+- [ ] 6: built on `daily/t6` (stacked on t5), in review
+- [ ] 2a: running on `daily/t2` (stacked on t6)
 - [ ] 2b
 - [ ] 4 (waits for Casper on 3a)
 - [ ] 7 (waits for Casper on 3b)
-- [ ] 8 live sitting code: built on `daily/t8`, in review. Never built or installed.
+- [ ] 8 live sitting code: built on `daily/t8`, review round 1 D (an agent could fake the press confirmation), fix wave running: macOS LocalAuthentication replaces the typed phrase. Never built or installed.
 - [ ] 9
 
 Notes for a resuming agent: subagents only have git in their own worktree, so start each with `isolation: "worktree"` and have it cut its branch there. No pre-commit hook is installed in this checkout: run `scripts/gate fast` by hand before each commit, with `~/.cargo/bin` on PATH.
