@@ -4,7 +4,7 @@
 //! nothing is ever sent to the app.
 
 use super::{
-    State,
+    Pane, State,
     attachments::{image_box, preview, spans},
     clickable::{DISABLED, clickable},
     icons,
@@ -15,7 +15,7 @@ use super::{
 };
 use rune::{Color, El, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::Placement;
-use slack_core::{BlockRow, ContextItem, ControlKind, ControlRow, ControlStyle, Span};
+use slack_core::{BlockRow, ContextItem, ControlKind, ControlRow, ControlStyle, MessageRow, Span};
 
 /// The tooltip of a control that does nothing yet.
 const NOT_YET: &str = "Not supported yet. Open in Slack to use it.";
@@ -24,19 +24,52 @@ const HEADER_FONT: f32 = z(14.4);
 const ACCESSORY: f32 = z(64.0);
 const CONTEXT_ICON: f32 = z(12.8);
 
+/// The message a block list belongs to: its pane and ts. They are in the control keys, so the
+/// copy of a message in the channel and in the thread pane do not share one, and an open menu
+/// closes with its message.
+#[derive(Clone, Copy)]
+pub(super) struct Owner<'a> {
+    pub pane: Pane,
+    pub ts: &'a str,
+}
+
 /// `scope` keeps the keys of two block lists on one screen apart.
-pub(super) fn blocks(s: &State, list: &[BlockRow], scope: &str, t: &Theme) -> Vec<El> {
+pub(super) fn blocks(
+    s: &State,
+    list: &[BlockRow],
+    scope: &str,
+    owner: Owner,
+    t: &Theme,
+) -> Vec<El> {
+    let scope = format!("{}{scope}", owner.pane.prefix());
     list.iter()
         .enumerate()
         .map(|(i, b)| {
-            block(s, b, format!("block-{scope}-{i}"), t).max_w(super::attachments::CARD_MAX_W)
+            block(s, b, format!("block-{scope}-{i}"), owner, t)
+                .max_w(super::attachments::CARD_MAX_W)
         })
         .collect()
 }
 
+/// Whether message `m` still has an overflow menu to open.
+pub(super) fn has_overflow(m: &MessageRow) -> bool {
+    let overflow = |l: &[BlockRow]| {
+        l.iter().any(|b| match b {
+            BlockRow::Actions(c) => c.iter().any(is_overflow),
+            BlockRow::Section { accessory, .. } => accessory.iter().any(is_overflow),
+            _ => false,
+        })
+    };
+    overflow(&m.blocks) || m.attachments.iter().any(|a| overflow(&a.blocks))
+}
+
+fn is_overflow(c: &ControlRow) -> bool {
+    matches!(c.kind, ControlKind::Overflow(_))
+}
+
 /// One button, select or overflow. Live ones (a link) open through the opener; the rest are
 /// dimmed, with the tooltip and no press.
-fn control(c: &ControlRow, key: String, t: &Theme) -> El {
+fn control(c: &ControlRow, key: String, owner: Owner, t: &Theme) -> El {
     let live = c.enabled();
     let (fill, color, hover) = match c.style {
         ControlStyle::Default => (t.pane_bg, t.text_strong, t.hover_pane),
@@ -55,6 +88,7 @@ fn control(c: &ControlRow, key: String, t: &Theme) -> El {
         ControlKind::Select => base
             .min_h(SMALL.h)
             .px(SMALL.pad_x)
+            .py(CONTROL_PAD_Y)
             .fill(t.pane_bg)
             .border(CONTROL_BORDER, t.composer_border)
             .center_y()
@@ -113,6 +147,7 @@ fn control(c: &ControlRow, key: String, t: &Theme) -> El {
         return b;
     };
     let options = options.clone();
+    let (pane, ts) = (owner.pane, owner.ts.to_string());
     clickable(
         b,
         hover,
@@ -126,7 +161,7 @@ fn control(c: &ControlRow, key: String, t: &Theme) -> El {
                         Some(url) => item.on(move |_, tx| {
                             let _ = tx.open_url(&url);
                         }),
-                        None => item,
+                        None => item.tip(NOT_YET),
                     }
                 })
                 .collect();
@@ -135,7 +170,7 @@ fn control(c: &ControlRow, key: String, t: &Theme) -> El {
                 placement: Placement::BottomStart,
                 gap: MENU_GAP,
             };
-            s.open_menu(Menu::new("block-menu", anchor, items));
+            s.open_menu(Menu::new("block-menu", anchor, items).owned_by(pane, &ts));
         }),
     )
 }
@@ -162,7 +197,7 @@ fn grid(s: &State, cells: &[Vec<Span>], t: &Theme) -> Vec<El> {
         .collect()
 }
 
-fn block(s: &State, b: &BlockRow, key: String, t: &Theme) -> El {
+fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
     match b {
         BlockRow::Actions(list) => row()
             .key(key.clone())
@@ -174,7 +209,7 @@ fn block(s: &State, b: &BlockRow, key: String, t: &Theme) -> El {
             .children(
                 list.iter()
                     .enumerate()
-                    .map(|(i, c)| control(c, format!("{key}-control-{i}"), t)),
+                    .map(|(i, c)| control(c, format!("{key}-control-{i}"), owner, t)),
             ),
         BlockRow::Header(h) => text(h.clone())
             .key(key)
@@ -227,9 +262,9 @@ fn block(s: &State, b: &BlockRow, key: String, t: &Theme) -> El {
             let r = row().key(key.clone()).w_full().gap(z(9.6));
             match accessory {
                 Some(c) => {
-                    r.center_y()
-                        .child(main)
-                        .child(control(c, format!("{key}-accessory"), t))
+                    // At most half the row, so a long label wraps and the text keeps its width.
+                    let c = control(c, format!("{key}-accessory"), owner, t).max_w_frac(0.5);
+                    r.center_y().child(main).child(c)
                 }
                 None => r.items_start().child(main).children(
                     image
