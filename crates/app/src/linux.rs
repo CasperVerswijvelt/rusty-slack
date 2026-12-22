@@ -55,6 +55,14 @@ pub fn set_tray_dot(tray: &Tray, dot: AppDot) {
     }
 }
 
+/// Gives notifications the app's name, and its desktop entry, which the icon comes from.
+pub fn name_notifications() {
+    let identity = rune_notify::Identity::new(DESKTOP_ID, APP_NAME);
+    if let Err(e) = rune_notify::register(&identity) {
+        eprintln!("rusty-slack: notifications: {e}");
+    }
+}
+
 /// The tray icon: a click opens the window, its menu opens or quits.
 pub fn tray(app: AppHandle<State>) -> Option<Tray> {
     let build = || {

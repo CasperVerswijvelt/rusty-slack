@@ -62,6 +62,8 @@ impl RealNotifier {
         {
             eprintln!("rusty-slack: notification registration failed: {e}");
         }
+        #[cfg(target_os = "linux")]
+        crate::linux::name_notifications();
         rune_notify::on_click(move |click| {
             let Some(channel) = click.get("channel").map(str::to_string) else {
                 return;
