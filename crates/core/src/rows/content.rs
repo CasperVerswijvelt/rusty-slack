@@ -3,7 +3,8 @@
 //! through Slack's image proxy unless its host is already allowed (D5).
 
 use crate::media::MediaKey;
-use crate::mrkdwn::{NameLookup, Span, TextStyle, parse_mrkdwn};
+use crate::mrkdwn::{NameLookup, Span, emoji_spans, parse_mrkdwn};
+use crate::richtext::CONTROL_SCHEMES;
 use crate::settings::Rgb;
 use crate::view::{ImagePreview, PREVIEW_MAX};
 use chrono::{Datelike, TimeZone};
@@ -228,15 +229,20 @@ fn text_spans(t: &BlockTextRecord, names: &impl NameLookup) -> Vec<Span> {
     if t.mrkdwn {
         parse_mrkdwn(&t.text, names)
     } else {
-        plain(&t.text)
+        emoji_spans(&t.text, names)
     }
 }
 
-fn plain(text: &str) -> Vec<Span> {
-    vec![Span::Text {
-        text: text.to_string(),
-        style: TextStyle::default(),
-    }]
+/// `text` as one string with its standard emoji; a custom one, which is an image, stays `:name:`.
+fn label(text: &str, names: &impl NameLookup) -> String {
+    emoji_spans(text, names)
+        .into_iter()
+        .map(|s| match s {
+            Span::Text { text, .. } => text,
+            Span::Emoji(e) => e.unicode.unwrap_or_else(|| format!(":{}:", e.name)),
+            _ => String::new(),
+        })
+        .collect()
 }
 
 fn non_empty(s: &Option<String>) -> Option<&str> {
@@ -251,13 +257,15 @@ fn accessory(i: &BlockImageRecord) -> Option<MediaKey> {
 /// start something on this machine.
 fn link_target(url: &str) -> Option<String> {
     let parsed = url::Url::parse(url).ok()?;
-    matches!(parsed.scheme(), "https" | "http" | "mailto").then(|| parsed.into())
+    CONTROL_SCHEMES
+        .contains(&parsed.scheme())
+        .then(|| parsed.into())
 }
 
-fn control(e: &ElementRecord) -> ControlRow {
+fn control(e: &ElementRecord, names: &impl NameLookup) -> ControlRow {
     let link = |url: &Option<String>| url.as_deref().and_then(link_target);
-    let row = |label: &str, kind| ControlRow {
-        label: label.to_string(),
+    let row = |text: &str, kind| ControlRow {
+        label: label(text, names),
         kind,
         style: ControlStyle::Default,
         link: None,
@@ -288,7 +296,7 @@ fn control(e: &ElementRecord) -> ControlRow {
         ),
         ElementRecord::Overflow { options, .. } => {
             let item = |o: &ElementOptionRecord| ControlOption {
-                label: o.text.clone(),
+                label: label(&o.text, names),
                 link: link(&o.url),
             };
             row(
@@ -296,7 +304,7 @@ fn control(e: &ElementRecord) -> ControlRow {
                 ControlKind::Overflow(options.iter().map(item).collect()),
             )
         }
-        ElementRecord::Unsupported { label } => row(label, ControlKind::Unsupported),
+        ElementRecord::Unsupported { label: text } => row(text, ControlKind::Unsupported),
     }
 }
 
@@ -320,13 +328,13 @@ pub(crate) fn block_rows(blocks: &[BlockRecord], names: &impl NameLookup) -> Vec
                     spans: spans.unwrap_or_default(),
                     fields,
                     image,
-                    accessory: element.as_ref().map(control),
+                    accessory: element.as_ref().map(|e| control(e, names)),
                 })
             }
-            BlockRecord::Actions { elements, .. } => {
-                Some(BlockRow::Actions(elements.iter().map(control).collect()))
-            }
-            BlockRecord::Header { text } => Some(BlockRow::Header(text.clone())),
+            BlockRecord::Actions { elements, .. } => Some(BlockRow::Actions(
+                elements.iter().map(|e| control(e, names)).collect(),
+            )),
+            BlockRecord::Header { text } => Some(BlockRow::Header(label(text, names))),
             BlockRecord::Context { elements } => {
                 let items: Vec<ContextItem> = elements
                     .iter()
@@ -501,7 +509,7 @@ fn attachment_row(
     (has_content(&row) || !row.blocks.is_empty()).then_some(row)
 }
 
-/// Whether the attachment shows anything besides controls.
+/// Whether the attachment shows anything besides controls and dividers.
 fn has_content(row: &AttachmentRow) -> bool {
     !row.pretext.is_empty()
         || row.service.is_some()
@@ -513,7 +521,15 @@ fn has_content(row: &AttachmentRow) -> bool {
         || row.thumb.is_some()
         || row.footer.is_some()
         || row.forward.is_some()
-        || !row.blocks.iter().all(|b| matches!(b, BlockRow::Actions(_)))
+        || row.blocks.iter().any(|b| {
+            let image = matches!(
+                b,
+                BlockRow::Image { .. }
+                    | BlockRow::Context(_)
+                    | BlockRow::Section { image: Some(_), .. }
+            );
+            image || has_text(b)
+        })
 }
 
 /// Whether a block says something in words, so it stands in for the message's text.
@@ -559,7 +575,7 @@ pub(crate) fn body_spans(
             .filter_map(|a| non_empty(&a.fallback))
             .collect();
         if !fallback.is_empty() {
-            return plain(&fallback.join("\n"));
+            return emoji_spans(&fallback.join("\n"), names);
         }
     }
     parse_mrkdwn(&m.text, names)

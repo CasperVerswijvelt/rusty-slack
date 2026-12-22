@@ -12,6 +12,9 @@ impl NameLookup for Names {
     fn channel(&self, _: &str) -> Option<String> {
         None
     }
+    fn custom_emoji(&self, name: &str) -> Option<CustomTarget> {
+        (name == "shipit").then(|| CustomTarget::Image(MediaKey("demo:shipit".into())))
+    }
 }
 
 fn msg(text: &str) -> MessageRecord {
@@ -396,6 +399,72 @@ fn link_button_carries_its_target() {
 }
 
 #[test]
+fn emoji_codes_resolve_in_labels_and_plain_text() {
+    let option = |text: &str| ElementOptionRecord {
+        text: text.into(),
+        value: None,
+        url: None,
+    };
+    let select = |initial| ElementRecord::StaticSelect {
+        action_id: None,
+        placeholder: Some(":eyes: Pick".into()),
+        options: vec![],
+        initial,
+        confirm: None,
+    };
+    let c = controls(vec![
+        button(":white_check_mark: Approve", None),
+        button(":+1::skin-tone-2: at 10:30:00", None),
+        // A label is a string: a custom emoji, an image, stays its code.
+        button(":shipit: Ship", None),
+        select(None),
+        select(Some(option(":fire: High"))),
+        ElementRecord::Overflow {
+            action_id: None,
+            options: vec![option(":wave: Hi")],
+            confirm: None,
+        },
+    ]);
+    let labels: Vec<&str> = c.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(
+        labels[..5],
+        [
+            "\u{2705} Approve",
+            "\u{1f44d}\u{1f3fb} at 10:30:00",
+            ":shipit: Ship",
+            "\u{1f440} Pick",
+            "\u{1f525} High",
+        ]
+    );
+    assert!(matches!(&c[5].kind, ControlKind::Overflow(o) if o[0].label == "\u{1f44b} Hi"));
+
+    let mut m = msg("");
+    m.blocks = vec![
+        BlockRecord::Header {
+            text: ":fire: Alert".into(),
+        },
+        BlockRecord::Section {
+            text: Some(BlockTextRecord {
+                text: "*raw* :shipit:".into(),
+                mrkdwn: false,
+            }),
+            fields: vec![],
+            accessory_image: None,
+            accessory: None,
+        },
+    ];
+    let r = row(&m, None);
+    assert_eq!(r.blocks[0], BlockRow::Header("\u{1f525} Alert".into()));
+    let BlockRow::Section { spans, .. } = &r.blocks[1] else {
+        panic!("section")
+    };
+    assert!(
+        matches!(&spans[..], [Span::Text { text, .. }, Span::Emoji(e)]
+        if text == "*raw* " && e.custom.is_some())
+    );
+}
+
+#[test]
 fn unsafe_link_scheme_is_refused() {
     for url in [
         "javascript:alert(1)",
@@ -438,16 +507,25 @@ fn message_with_only_actions_shows_fallback_text() {
     let r = row(&m, None);
     assert_eq!(r.blocks.len(), 1);
     assert!(says(&r, "Approve the deploy?"));
-    // An attachment with only buttons says nothing itself.
+    // An attachment with only buttons and a rule says nothing itself.
     let mut m = msg("");
     m.attachments = vec![AttachmentRecord {
         fallback: Some("Approve build 412".into()),
-        blocks: vec![actions(vec![button("Approve", None)])],
+        blocks: vec![BlockRecord::Divider, actions(vec![button("Approve", None)])],
         ..AttachmentRecord::default()
     }];
     let r = row(&m, None);
     assert_eq!(r.attachments.len(), 1);
     assert!(says(&r, "Approve build 412"));
+    // A picture is content: no fallback beside it.
+    m.attachments[0].blocks.push(BlockRecord::Image {
+        url: "https://example.com/graph.png".into(),
+        alt: None,
+        title: None,
+        width: None,
+        height: None,
+    });
+    assert!(row(&m, None).spans.is_empty());
     // No text either: the attachment's fallback.
     let mut m = msg("");
     m.attachments = vec![AttachmentRecord {

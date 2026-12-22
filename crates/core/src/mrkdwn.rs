@@ -148,6 +148,36 @@ pub fn parse_mrkdwn(text: &str, names: &impl NameLookup) -> Vec<Span> {
     out.spans
 }
 
+/// `text` with only its emoji codes read, for Slack's `plain_text`.
+pub(crate) fn emoji_spans(text: &str, names: &impl NameLookup) -> Vec<Span> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut spans = Vec::new();
+    let mut buf = String::new();
+    let flush = |buf: &mut String, spans: &mut Vec<Span>| {
+        if !buf.is_empty() {
+            spans.push(Span::Text {
+                text: std::mem::take(buf),
+                style: TextStyle::default(),
+            });
+        }
+    };
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == ':'
+            && let Some((span, len)) = emoji(&chars[i..], names)
+        {
+            flush(&mut buf, &mut spans);
+            spans.push(span);
+            i += len;
+        } else {
+            buf.push(chars[i]);
+            i += 1;
+        }
+    }
+    flush(&mut buf, &mut spans);
+    spans
+}
+
 #[derive(Default)]
 struct Out {
     spans: Vec<Span>,
