@@ -51,6 +51,9 @@ fn main() {
         if let Some(id) = std::env::var("RUSTY_SLACK_DEMO_OPEN").ok().filter(|_| demo) {
             state.open_channel(&id);
         }
+        if let Some(q) = std::env::var("RS_MOCK_3A_Q").ok().filter(|_| demo) {
+            state.mock_run_search(&q);
+        }
         // Demo only (snaps): `RUSTY_SLACK_FORCE_CONTRAST=1` draws with Increase Contrast on.
         if demo && std::env::var_os("RUSTY_SLACK_FORCE_CONTRAST").is_some_and(|v| v == "1") {
             state.force_increased_contrast();

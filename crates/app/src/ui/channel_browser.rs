@@ -380,7 +380,8 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
     ))
 }
 
-fn channel_row(i: usize, r: &BrowserRow, selected: bool, t: &Theme) -> El {
+/// A channel's name line and its meta line (joined mark, members, topic).
+pub(super) fn channel_info(r: &BrowserRow, t: &Theme) -> El {
     let glyph = if r.private {
         icon(&icons::LOCK, 14.0).color(t.text_strong)
     } else {
@@ -428,6 +429,11 @@ fn channel_row(i: usize, r: &BrowserRow, selected: bool, t: &Theme) -> El {
     if r.joined || !meta.is_empty() {
         info = info.child(second);
     }
+    info
+}
+
+fn channel_row(i: usize, r: &BrowserRow, selected: bool, t: &Theme) -> El {
+    let info = channel_info(r, t);
     let id = r.id.clone();
     let button = if r.joined {
         let id = id.clone();

@@ -196,6 +196,12 @@ impl State {
         self.search_page_if_needed();
     }
 
+    /// Mockup only: runs a search as if typed.
+    pub fn mock_run_search(&mut self, q: &str) {
+        self.set_search_text(q.to_string());
+        self.run_search();
+    }
+
     /// The text in the search field. For tests.
     #[cfg(feature = "test-support")]
     pub fn search_text(&self) -> &str {
@@ -340,6 +346,9 @@ fn hint_row(s: &State, h: SearchHint, t: &Theme) -> El {
 /// The results view, in place of the message pane; `None` while no search is open.
 pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
     let v = s.view.search.as_ref()?;
+    if let Some(p) = super::search_mock::pane(s, v, t) {
+        return Some(p);
+    }
     let close = clickable(
         row()
             .key("search-close")
@@ -394,7 +403,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
     )
 }
 
-fn message_line(text_: &'static str, t: &Theme) -> El {
+pub(super) fn message_line(text_: &'static str, t: &Theme) -> El {
     empty::message("search-empty", text_, t)
 }
 
@@ -479,7 +488,7 @@ fn footer(v: &SearchView, t: &Theme) -> El {
     }
 }
 
-fn retry_button(t: &Theme) -> El {
+pub(super) fn retry_button(t: &Theme) -> El {
     clickable(
         row()
             .key("search-retry")
@@ -499,7 +508,7 @@ fn retry_button(t: &Theme) -> El {
 }
 
 /// One result (keyed `<channel>-<ts>` by its list): where it was said, then who said it and what, hits in bold on the tint.
-fn result(s: &State, r: &SearchRow, t: &Theme) -> El {
+pub(super) fn result(s: &State, r: &SearchRow, t: &Theme) -> El {
     let spans = r
         .spans
         .iter()
@@ -515,22 +524,25 @@ fn result(s: &State, r: &SearchRow, t: &Theme) -> El {
         (t.badge_text, t.badge_bg),
     );
     let place = row()
+        .min_w(0.0)
         .gap(SEARCH_PLACE_GAP)
         .center_y()
         .child(
             text(r.channel_label.clone())
                 .font(TextStyle::new(SECONDARY_FONT, 700.0))
-                .color(t.text_secondary),
+                .color(t.text_secondary)
+                .truncate(),
         )
         .child(
             text(r.stamp_label.clone())
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_tertiary),
         );
-    let who = row().gap(TIMESTAMP_GAP).center_y().child(
+    let who = row().min_w(0.0).gap(TIMESTAMP_GAP).center_y().child(
         text(r.author.clone())
             .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
-            .color(t.text_strong),
+            .color(t.text_strong)
+            .truncate(),
     );
     let (channel, ts, thread_ts) = (r.channel_id.clone(), r.ts.clone(), r.thread_ts.clone());
     clickable(
