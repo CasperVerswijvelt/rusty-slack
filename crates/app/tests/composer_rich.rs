@@ -215,6 +215,59 @@ fn edit_field_loads_rich_message() {
     );
 }
 
+/// A mention, an emoji with a skin tone, a code block with its language, an inline and a whole
+/// block this client does not model: editing the last line changes that line and nothing else.
+#[test]
+fn edit_keeps_what_the_user_did_not_touch() {
+    let unknown_block = serde_json::json!({"type": "rich_text_unknown", "n": [1, {"a": 2}]});
+    let unknown_inline = serde_json::json!({"type": "date", "timestamp": 5, "format": "{date}"});
+    let code = DocBlock::Code {
+        text: "let a = 1;\n\n  let b = 2;".into(),
+        border: false,
+        language: Some("rust".into()),
+    };
+    let rest = vec![
+        para(vec![
+            text("hi ", Style::default()),
+            Inline::User("U1".into()),
+            text(" and ", bold()),
+            Inline::Emoji {
+                name: "wave".into(),
+                skin_tone: Some(3),
+            },
+            Inline::Channel("C1".into()),
+            Inline::Other(unknown_inline),
+        ]),
+        code,
+        DocBlock::Other(unknown_block),
+    ];
+    let mut blocks = rest.clone();
+    blocks.push(para(vec![text("end", Style::default())]));
+    let doc = Doc { blocks };
+    let mut rt = launch(state_with_own(&doc), true);
+    press(&mut rt, Key::Up, Mods::CMD);
+    settle(&mut rt);
+    // The field has no place for a code block's language: Save puts it back.
+    let field = rt.state.edit_field_doc().unwrap();
+    assert_eq!(field.with_code_attrs_of(&doc), doc);
+    // Saved unchanged: nothing is sent.
+    rt.click("edit-save");
+    settle(&mut rt);
+    assert!(rt.state.sent_commands().is_empty());
+    // The last line changes; every other block comes back as it was.
+    press(&mut rt, Key::Up, Mods::CMD);
+    settle(&mut rt);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    rt.click("edit-save");
+    settle(&mut rt);
+    let Some(Command::EditDoc { doc: sent, .. }) = rt.state.sent_commands().first() else {
+        panic!("an EditDoc was sent: {:?}", rt.state.sent_commands());
+    };
+    let mut want = rest;
+    want.push(para(vec![text("en", Style::default())]));
+    assert_eq!(sent.blocks, want);
+}
+
 #[test]
 fn edit_keeps_list_border() {
     let list = |item: &str| DocBlock::List {

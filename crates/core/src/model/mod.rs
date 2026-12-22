@@ -279,7 +279,7 @@ fn editable(m: &MessageRecord) -> bool {
         m.subtype.as_deref(),
         None | Some("thread_broadcast" | "file_share" | "me_message")
     );
-    plain && !(m.text.trim().is_empty() && m.rich_text.is_empty())
+    plain && m.blocks.is_empty() && !(m.text.trim().is_empty() && m.rich_text.is_empty())
 }
 
 #[cfg(test)]

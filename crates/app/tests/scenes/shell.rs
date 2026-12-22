@@ -111,6 +111,36 @@ pub fn thread_resized(rt: &mut Runtime<State>) {
     rt.pointer_up(x - 140.0, y);
 }
 
+/// The thread dragged to its narrowest, the edit box open on a reply of yours.
+pub fn thread_edit(rt: &mut Runtime<State>) {
+    thread_open(rt);
+    let (x, y) = center(rt, "inspector-grip");
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + 600.0, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(x + 600.0, y);
+    rt.state.edit_view(|v| {
+        let t = v.thread.as_mut().unwrap();
+        let m = std::sync::Arc::make_mut(t.rows.last_mut().unwrap());
+        m.is_own = true;
+        m.show_header = true;
+        m.edit_doc = Some(Doc::from_mrkdwn(
+            "Thanks, I will look at this after lunch and send a longer answer.",
+        ));
+        t.last_own_ts = Some(m.ts.clone());
+    });
+    rt.invalidate();
+    rt.click("thread-composer-input");
+    rt.key(KeyEvent {
+        key: Key::Up,
+        mods: Mods::NONE,
+    });
+    for _ in 0..40 {
+        rt.frame(0.05);
+    }
+}
+
 /// An image and a PDF dropped on #general (the demo core takes them at once); the PDF's strip row
 /// is then shown mid-upload, which the headless core never is.
 pub fn upload_strip(rt: &mut Runtime<State>) {
