@@ -142,22 +142,28 @@ async fn the_cache_never_takes_text_slack_did_not() {
 
 /// [`opened`] on a cache file, to read what it holds.
 async fn opened_on_disk(name: &str) -> (Run, PathBuf) {
+    on_disk(name, own("before")).await
+}
+
+/// [`opened_on_disk`] with `t4` as your message.
+async fn on_disk(name: &str, t4: Message) -> (Run, PathBuf) {
     let file = format!("slack-core-{name}-{}.sqlite", std::process::id());
     let path = std::env::temp_dir().join(file);
     let _ = std::fs::remove_file(&path);
     let s = Shared::plain();
-    s.history.lock().unwrap()[3] = own("before");
+    s.history.lock().unwrap()[3] = t4;
     let r = start_with(s, Store::open(&path).unwrap()).await;
     r.open("C1").await;
     (r, path)
 }
 
 fn cached(path: &Path) -> Option<String> {
+    cached_at(path, T4)
+}
+
+fn cached_at(path: &Path, ts: &str) -> Option<String> {
     let store = Store::open(path).unwrap();
-    let rows = store
-        .messages_before("C1", "1800000000.000000", 10)
-        .unwrap();
-    rows.into_iter().find(|m| m.ts == T4).map(|m| m.text)
+    store.message("C1", ts).unwrap().map(|m| m.text)
 }
 
 /// A reaction of yours and one from Slack, during an edit: neither caches its text.
@@ -232,4 +238,149 @@ async fn a_message_is_unconfirmed_while_its_edit_is_on_its_way() {
     assert!(r.core.view().edit_unconfirmed("C1", T4));
     answer(&r, one, true).await;
     assert!(!r.core.view().edit_unconfirmed("C1", T4));
+}
+
+const T5: &str = "1700000500.000000";
+
+// Built a handful of times in one test.
+#[allow(clippy::large_enum_variant)]
+enum Step {
+    Command(Command),
+    Event(Event),
+}
+
+/// Other writes of the row during an edit: none caches its text.
+#[tokio::test(start_paused = true)]
+async fn writes_during_an_edit_keep_its_text_out_of_the_cache() {
+    let channel = || "C1".to_string();
+    let ts = || Some(T4.to_string());
+    let pinned = || Event::PinAdded {
+        channel: channel(),
+        ts: ts(),
+        created_by: Some("U1".into()),
+    };
+    let reply = Message {
+        ts: T5.into(),
+        thread_ts: ts(),
+        user: Some("U1".into()),
+        text: "reply".into(),
+        ..Default::default()
+    };
+    // `message_replied` may carry the parent without its text.
+    let parent = Message {
+        reply_count: 1,
+        ..own("")
+    };
+    let toggle_pin = Command::TogglePin {
+        channel: channel(),
+        ts: T4.into(),
+    };
+    let hide = Command::HideUnfurl {
+        channel: channel(),
+        ts: T4.into(),
+        attachment_id: 1,
+    };
+    let unpinned = Event::PinRemoved {
+        channel: channel(),
+        ts: ts(),
+        has_pins: Some(false),
+    };
+    let replied = Event::Message {
+        channel: channel(),
+        message: reply,
+    };
+    let changed = Event::MessageChanged {
+        channel: channel(),
+        message: parent,
+    };
+    let cases = [
+        ("pin", vec![Step::Command(toggle_pin)]),
+        ("pin-added", vec![Step::Event(pinned())]),
+        (
+            "pin-removed",
+            vec![Step::Event(pinned()), Step::Event(unpinned)],
+        ),
+        ("hide-preview", vec![Step::Command(hide)]),
+        ("new-reply", vec![Step::Event(replied)]),
+        ("parent-changed", vec![Step::Event(changed)]),
+    ];
+    let mut leaked = Vec::new();
+    for (name, steps) in cases {
+        let preview = slack_api::Attachment {
+            id: Some(1),
+            from_url: Some("https://example.com/a".into()),
+            ..Default::default()
+        };
+        let t4 = Message {
+            attachments: Some(vec![preview]),
+            ..own("before")
+        };
+        let (r, path) = on_disk(name, t4).await;
+        let _one = edit(&r, "one").await;
+        for step in steps {
+            match step {
+                Step::Command(c) => r.send(c),
+                Step::Event(e) => r.event(e),
+            }
+            r.settle().await;
+        }
+        if cached(&path) != said("before") {
+            leaked.push(name);
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+    assert_eq!(leaked, Vec::<&str>::new());
+}
+
+/// A message that arrived during a refetch is stored with the page: without the text of an
+/// edit still on its way, in a conversation and in a thread.
+#[tokio::test(start_paused = true)]
+async fn a_refetch_keeps_the_text_of_an_edit_out_of_the_cache() {
+    let thread = Command::OpenThread {
+        channel: "C1".into(),
+        ts: T4.into(),
+    };
+    let conversation = Command::OpenChannel("C1".into());
+    let cases = [
+        ("refetch", conversation, None),
+        ("thread-refetch", thread, Some(T4.to_string())),
+    ];
+    let mut leaked = Vec::new();
+    for (name, open, thread_ts) in cases {
+        let (r, path) = opened_on_disk(name).await;
+        if thread_ts.is_none() {
+            r.send(Command::OpenChannel("C2".into()));
+            r.settle().await;
+        }
+        let (release, gate) = channel();
+        r.s.history_gates.lock().unwrap().push_back(gate);
+        r.send(open);
+        r.settle().await;
+        let message = Message {
+            ts: T5.into(),
+            thread_ts,
+            ..own("before")
+        };
+        r.event(Event::Message {
+            channel: "C1".into(),
+            message,
+        });
+        r.settle().await;
+        let (answer, gate) = channel();
+        r.s.update_gates.lock().unwrap().push_back(gate);
+        r.send(Command::EditDoc {
+            conversation: "C1".into(),
+            ts: T5.into(),
+            doc: Doc::from_mrkdwn("one"),
+        });
+        r.settle().await;
+        release.send(true).unwrap();
+        r.settle().await;
+        if cached_at(&path, T5) != said("before") {
+            leaked.push(name);
+        }
+        drop(answer);
+        let _ = std::fs::remove_file(&path);
+    }
+    assert_eq!(leaked, Vec::<&str>::new());
 }

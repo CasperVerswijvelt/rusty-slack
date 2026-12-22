@@ -56,7 +56,7 @@ pub(super) fn hide<S: SlackSource + 'static>(
     let Some((url, before, after)) = done else {
         return;
     };
-    let rec = ctx.model.lock().unwrap().find(&channel, &ts).cloned();
+    let rec = ctx.model.lock().unwrap().find_cached(&channel, &ts);
     ctx.store_message(rec);
     let ctx = ctx.clone();
     tokio::spawn(async move {
@@ -81,12 +81,15 @@ pub(super) fn hide<S: SlackSource + 'static>(
             return;
         };
         let mut restored = None;
-        ctx.model.lock().unwrap().update(&channel, &ts, |r| {
+        let mut m = ctx.model.lock().unwrap();
+        m.update(&channel, &ts, |r| {
             if r.attachments == after {
                 r.attachments = before.clone();
                 restored = Some(r.clone());
             }
         });
+        let restored = restored.map(|r| m.pending_edits.cached(r));
+        drop(m);
         ctx.store_message(restored);
         ctx.write_failed(e, Some("Couldn't remove the preview."));
     });

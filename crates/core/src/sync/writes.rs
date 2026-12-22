@@ -238,8 +238,7 @@ pub(super) fn toggle_reaction<S: SlackSource + 'static>(
         let mut m = ctx.model.lock().unwrap();
         match r {
             Ok(()) => {
-                let rec = m.find(&channel, &ts).cloned();
-                let rec = rec.map(|r| m.pending_edits.cached(r));
+                let rec = m.find_cached(&channel, &ts);
                 drop(m);
                 ctx.store_message(rec);
             }

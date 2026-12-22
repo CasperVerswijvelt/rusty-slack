@@ -317,6 +317,7 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
         }
         updated = Some(r.clone());
     });
+    let updated = updated.map(|r| m.pending_edits.cached(r));
     drop(m);
     let Some(rec) = updated else {
         return Ok(false);
