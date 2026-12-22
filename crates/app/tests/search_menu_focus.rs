@@ -531,7 +531,8 @@ fn cmd_k_scrolls_a_start_selection_below_the_fold_into_view() {
     let view = rows
         .iter()
         .filter(|e| e.clips && e.scroll_axes[1] && !e.exiting && e.rect[3] > 1.0)
-        .filter(|e| first[0] >= e.rect[0] && first[0] <= e.rect[0] + e.rect[2])
+        // The whole row's width: the rail scrolls too, under the menu's left edge.
+        .filter(|e| first[0] >= e.rect[0] && first[0] + first[2] <= e.rect[0] + e.rect[2])
         .min_by(|a, b| a.rect[3].total_cmp(&b.rect[3]))
         .expect("the list's viewport")
         .rect;
