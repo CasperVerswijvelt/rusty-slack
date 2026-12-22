@@ -1,5 +1,6 @@
 //! The UI state: types, construction and launch.
 
+use super::edit_flow::Return;
 use super::*;
 
 /// One signed-in workspace: its `Core` and everything the UI keeps for it.
@@ -157,6 +158,10 @@ pub struct WsUi {
     pub(super) details_confirm: Option<details::Confirm>,
     /// The conversation `details_confirm` was asked for: it ends when the details move on.
     pub(super) details_confirm_for: Option<String>,
+    /// The field the details were opened from.
+    pub(super) details_back: Return,
+    /// The details were closed here and core still shows them.
+    pub(super) details_closing: bool,
     /// Leave was chosen outside the details modal for this private channel: its confirm is asked
     /// once that channel's details show.
     pub(super) leave_pending: Option<String>,
@@ -244,6 +249,8 @@ impl WsUi {
             list_opened: 0.0,
             details_confirm: None,
             details_confirm_for: None,
+            details_back: Return::Composer(Pane::Channel),
+            details_closing: false,
             leave_pending: None,
             rename_wait: None,
             member_search: TextEdit::default(),

@@ -6,6 +6,14 @@ use super::{Editing, Pane, State, emoji_picker::Target, modal, pane_info};
 use rune::{TextEdit, Tx};
 use slack_core::{Command, Doc};
 
+/// The field a dialog or the search menu was opened from, to give the focus back on close.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Return {
+    Composer(Pane),
+    /// The open message edit's box.
+    Edit,
+}
+
 impl State {
     /// Edits message `ts` of `pane` in place if it is yours and sent. Brings its row into view.
     pub(super) fn start_edit(&mut self, pane: Pane, ts: &str, tx: &mut Tx) {
@@ -194,18 +202,18 @@ impl State {
     }
 
     /// Starts a top-level modal (Cmd+K, Cmd+,): `None` over another modal or the sign-in screen.
-    /// Otherwise closes the menu and picker, drops the composer focus and returns the pane that
+    /// Otherwise closes the menu and picker, drops the field focus and returns the field that
     /// had it, to give it back on close.
-    pub(super) fn begin_modal(&mut self) -> Option<Pane> {
+    pub(super) fn begin_modal(&mut self) -> Option<Return> {
         self.begin_modal_unless(self.modal_open())
     }
 
     /// As [`State::begin_modal`], but the details modal may be open: the edit forms stack on it.
-    pub(super) fn begin_stacked_modal(&mut self) -> Option<Pane> {
+    pub(super) fn begin_stacked_modal(&mut self) -> Option<Return> {
         self.begin_modal_unless(self.stacked_modal_open())
     }
 
-    fn begin_modal_unless(&mut self, blocked: bool) -> Option<Pane> {
+    fn begin_modal_unless(&mut self, blocked: bool) -> Option<Return> {
         if self.shows_signin() || blocked {
             return None;
         }
@@ -222,24 +230,42 @@ impl State {
         if let Some(n) = &mut self.new_msg {
             n.blur();
         }
-        Some(if thread_focused {
-            Pane::Thread
+        let editor = self.editing.as_mut().map(|e| &mut e.edit.focused);
+        Some(if editor.is_some_and(std::mem::take) {
+            Return::Edit
+        } else if thread_focused {
+            Return::Composer(Pane::Thread)
         } else {
-            Pane::Channel
+            Return::Composer(Pane::Channel)
         })
     }
 
-    /// A modal closed: the composer it came from gets the focus back, unless a pane view covers
-    /// the conversation (its composer is hidden) or another modal is still open below it.
-    pub(super) fn restore_focus(&mut self, pane: Pane) {
-        self.restore_focus_unless(pane, self.modal_open());
+    /// A modal closed: the field it came from gets the focus back, unless a pane view covers
+    /// the conversation (its fields are hidden) or another modal is still open below it.
+    pub(super) fn restore_focus(&mut self, to: Return) {
+        self.restore_focus_unless(to, self.modal_open());
     }
 
     /// As [`State::restore_focus`] with the caller stating whether a modal is still open.
-    pub(super) fn restore_focus_unless(&mut self, pane: Pane, modal: bool) {
-        if !modal && !self.view_shown() {
-            self.focus_composer(pane);
+    pub(super) fn restore_focus_unless(&mut self, to: Return, modal: bool) {
+        if modal || self.view_shown() {
+            return;
         }
+        let covered = self.thread_full();
+        let pane = match to {
+            Return::Composer(pane) => pane,
+            Return::Edit => {
+                let shown = |e: &&mut Editing| !(covered && e.pane == Pane::Channel);
+                if let Some(e) = self.editing.as_mut().filter(shown) {
+                    e.edit.focused = true;
+                    self.msg_focus = None;
+                    return;
+                }
+                // The edit is gone or hidden: the channel's composer, or the covering thread's.
+                if covered { Pane::Thread } else { Pane::Channel }
+            }
+        };
+        self.focus_composer(pane);
     }
 
     /// The composer of `pane` is in use: its text field has the focus, the focus is on

@@ -1,0 +1,178 @@
+//! A dialog or the search menu closed over an open message edit: the focus returns to the edit
+//! box. Headless, on demo data.
+
+mod support;
+use rune::{Key, Mods, Runtime};
+use rusty_slack::ui::State;
+use support::{demo_runtime_keys, focused_key, has_key, press, settle, type_text, wait};
+
+const CMD_SHIFT: Mods = Mods {
+    cmd: true,
+    shift: true,
+    ..Mods::NONE
+};
+const EDIT: Option<&str> = Some("edit-input");
+
+/// Sends a message and edits it in place: the focus is in the edit box.
+fn editing() -> Runtime<State> {
+    let mut rt = demo_runtime_keys();
+    open_channel(&mut rt);
+    edit_own(&mut rt);
+    rt
+}
+
+fn edit_text(rt: &Runtime<State>) -> &str {
+    rt.state.edit_field_text().unwrap_or_default()
+}
+
+fn open_channel(rt: &mut Runtime<State>) {
+    rt.click("CDEMOGEN");
+    wait(rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    settle(rt);
+}
+
+/// The rows of the open thread, else of the channel.
+fn rows(s: &State) -> &[std::sync::Arc<slack_core::MessageRow>] {
+    let v = s.view_state();
+    v.thread.as_ref().map_or(&v.messages, |t| &t.rows)
+}
+
+/// Sends a message from the focused composer and edits it.
+fn edit_own(rt: &mut Runtime<State>) {
+    wait(rt, "messages", |s| !s.view_state().messages.is_empty());
+    type_text(rt, "mine");
+    press(rt, Key::Enter, Mods::NONE);
+    wait(rt, "it", |s| {
+        (rows(s).last())
+            .and_then(|m| m.edit_doc.as_ref())
+            .is_some_and(|d| d.to_draft().ends_with("mine"))
+    });
+    press(rt, Key::Up, Mods::CMD);
+    settle(rt);
+    assert_eq!(focused_key(rt).as_deref(), EDIT);
+    assert!(edit_text(rt).ends_with("mine"));
+}
+
+fn open_thread(rt: &mut Runtime<State>) {
+    open_channel(rt);
+    let root = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .find(|m| m.reply_count > 0)
+        .expect("a thread root")
+        .ts
+        .clone();
+    rt.click(&format!("replies-{root}"));
+    wait(rt, "the thread", |s| s.view_state().thread.is_some());
+    settle(rt);
+}
+
+fn esc(rt: &mut Runtime<State>) {
+    press(rt, Key::Escape, Mods::NONE);
+    settle(rt);
+}
+
+/// The search menu, preferences, set status, the channel browser and the channel details.
+const DIALOGS: [(char, Mods, &str); 5] = [
+    ('k', Mods::CMD, "search-menu"),
+    (',', Mods::CMD, "prefs"),
+    ('y', CMD_SHIFT, "status"),
+    ('l', CMD_SHIFT, "browser"),
+    ('i', CMD_SHIFT, "details"),
+];
+
+fn open_and_close(rt: &mut Runtime<State>, key: char, mods: Mods, what: &str) {
+    press(rt, Key::Command(key), mods);
+    settle(rt);
+    assert_ne!(focused_key(rt).as_deref(), EDIT, "{what} opened");
+    if what == "details" {
+        wait(rt, "the details", |s| s.view_state().details.is_some());
+    }
+    esc(rt);
+    if what == "details" {
+        wait(rt, "no details", |s| s.view_state().details.is_none());
+    }
+}
+
+#[test]
+fn closing_a_dialog_returns_to_the_edit_box() {
+    for (key, mods, what) in DIALOGS {
+        let mut rt = editing();
+        open_and_close(&mut rt, key, mods, what);
+        assert_eq!(focused_key(&rt).as_deref(), EDIT, "{what}");
+        assert!(!rt.state.composer_focused(), "{what}");
+        type_text(&mut rt, "!");
+        assert!(edit_text(&rt).ends_with("mine!"), "{what}");
+        assert_eq!(rt.state.composer_text(), "", "{what}");
+    }
+}
+
+#[test]
+fn closing_a_dialog_returns_to_an_edit_in_the_thread() {
+    for (key, mods, what) in DIALOGS {
+        let mut rt = demo_runtime_keys();
+        open_thread(&mut rt);
+        edit_own(&mut rt);
+        open_and_close(&mut rt, key, mods, what);
+        assert_eq!(focused_key(&rt).as_deref(), EDIT, "{what}");
+    }
+}
+
+#[test]
+fn a_click_on_the_search_bar_returns_to_the_edit_box_too() {
+    let mut rt = editing();
+    rt.click("search-box");
+    settle(&mut rt);
+    assert!(has_key(&rt, "search-menu"));
+    esc(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), EDIT);
+}
+
+#[test]
+fn an_edit_that_is_gone_falls_back_to_the_channel_composer() {
+    for (key, mods, what) in DIALOGS {
+        let mut rt = demo_runtime_keys();
+        open_thread(&mut rt);
+        edit_own(&mut rt);
+        press(&mut rt, Key::Command(key), mods);
+        settle(&mut rt);
+        if what == "details" {
+            wait(&mut rt, "the details", |s| s.view_state().details.is_some());
+        }
+        // The edited reply is deleted elsewhere under the dialog.
+        let mut view = rt.state.view_state().clone();
+        view.thread.as_mut().expect("the thread").rows.pop();
+        rt.state.publish_view(std::sync::Arc::new(view));
+        assert_eq!(rt.state.editing(), None, "{what}");
+        rt.invalidate();
+        settle(&mut rt);
+        esc(&mut rt);
+        if what == "details" {
+            wait(&mut rt, "no details", |s| s.view_state().details.is_none());
+        }
+        assert_eq!(
+            focused_key(&rt).as_deref(),
+            Some("composer-input"),
+            "{what}"
+        );
+    }
+}
+
+#[test]
+fn closing_the_details_returns_to_the_composer_they_were_opened_from() {
+    for (thread, composer) in [(false, "composer-input"), (true, "thread-composer-input")] {
+        let mut rt = demo_runtime_keys();
+        if thread {
+            open_thread(&mut rt);
+        } else {
+            open_channel(&mut rt);
+        }
+        assert_eq!(focused_key(&rt).as_deref(), Some(composer));
+        open_and_close(&mut rt, 'i', CMD_SHIFT, "details");
+        assert_eq!(focused_key(&rt).as_deref(), Some(composer), "{thread}");
+    }
+}

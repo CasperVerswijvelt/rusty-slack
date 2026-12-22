@@ -2,6 +2,7 @@
 //! `search_results.rs`. What Cmd+F prefills is `slack_core`; this draws the field, sends
 //! `Command::Search` and keeps the field's text.
 
+use super::edit_flow::Return;
 use super::{
     Pane, State, icons, motion::Motion, nav_bar, pane_info, search_menu, search_results::Paging,
     theme::*,
@@ -29,7 +30,7 @@ pub(super) struct SearchUi {
     /// The row the user chose with the arrows or the pointer; `None`: core's start selection.
     pub(super) sel: Option<usize>,
     /// The pane whose composer last had the focus: it gets it back when the menu closes.
-    pub(super) from: Pane,
+    pub(super) from: Return,
     /// The menu's input is mounted and its menu not ended by us: a focus loss of the input
     /// inside the window ends it. Set by the input mounting, whichever way the menu opened.
     live: bool,
@@ -63,7 +64,7 @@ impl SearchUi {
             field: single_line(),
             open: MenuOpen::Click,
             sel: None,
-            from: Pane::Channel,
+            from: Return::Composer(Pane::Channel),
             live: false,
             shown: Vec::new(),
             glide: true,
@@ -169,7 +170,7 @@ impl State {
         self.raise_menu();
     }
 
-    /// Closes the menu (Esc, Cmd+K): the input gives up Rune's focus, and the composer it came
+    /// Closes the menu (Esc, Cmd+K): the input gives up Rune's focus, and the field it came
     /// from gets it back, the channel's when that pane is gone.
     pub(super) fn close_menu(&mut self, tx: &mut Tx) {
         self.menu_closed();
@@ -178,15 +179,16 @@ impl State {
         self.restore_from_pane();
     }
 
-    /// The composer the menu came from gets the focus back, the channel's when that pane is gone.
+    /// The field the menu came from gets the focus back, the channel's composer when it is gone.
     fn restore_from_pane(&mut self) {
-        let from = std::mem::replace(&mut self.search.from, Pane::Channel);
-        let pane = if pane_info(&self.view, from).is_some() {
-            from
-        } else {
-            Pane::Channel
-        };
-        self.restore_focus(pane);
+        let channel = Return::Composer(Pane::Channel);
+        let mut from = std::mem::replace(&mut self.search.from, channel);
+        if let Return::Composer(pane) = from
+            && pane_info(&self.view, pane).is_none()
+        {
+            from = channel;
+        }
+        self.restore_focus(from);
     }
 
     /// The menu's input lost the focus inside the window (a click elsewhere, a shortcut that
@@ -201,7 +203,8 @@ impl State {
     /// A composer is being edited: its pane gets the focus back when a menu opened later closes.
     pub(super) fn composer_pane_focused(&mut self, id: &str) {
         let thread = pane_info(&self.view, Pane::Thread).is_some_and(|p| p.id == id);
-        self.search.from = if thread { Pane::Thread } else { Pane::Channel };
+        let pane = if thread { Pane::Thread } else { Pane::Channel };
+        self.search.from = Return::Composer(pane);
     }
 
     /// Enter in the field: searches for its text, replacing the message pane (and closing the

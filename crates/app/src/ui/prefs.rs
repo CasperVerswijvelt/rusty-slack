@@ -4,7 +4,8 @@
 //! Sizes are derived (`slack-ui.md`, "Preferences modal"). It shows at once and fades out over
 //! `Motion::SHORT`, like every modal.
 
-use super::{Pane, State, clickable::clickable, icons, modal, switcher::fade_through, theme::*};
+use super::edit_flow::Return;
+use super::{State, clickable::clickable, icons, modal, switcher::fade_through, theme::*};
 use rune::{
     Color, El, Key, KeyEvent, Mods, ScrollSpec, TextEdit, TextStyle, Tx, col, edit_access_opt, el,
     icon, row, spacer, text, text_input,
@@ -75,7 +76,7 @@ pub(super) struct Prefs {
     /// Scroll the Notifications pane to the schedule once it is on screen (one shot).
     show_schedule: bool,
     /// The pane whose composer had focus when it opened: it gets the focus back.
-    from: Pane,
+    from: Return,
 }
 
 impl State {

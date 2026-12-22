@@ -85,9 +85,6 @@ impl State {
         if self.begin_modal().is_none() {
             return;
         }
-        if let Some(e) = &mut self.editing {
-            e.edit.focused = false;
-        }
         self.link_dialog = Some(dialog);
         tx.focus(if focus_text { TEXT_KEY } else { URL_KEY }, true);
     }

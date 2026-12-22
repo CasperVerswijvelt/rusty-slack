@@ -6,8 +6,9 @@
 //! Core owns what is open: a query makes the browser, a join closes it (`ViewState.browser` goes
 //! `None`), and this module follows (`track_browser`).
 
+use super::edit_flow::Return;
 use super::{
-    Pane, State,
+    State,
     clickable::clickable,
     empty,
     form_modal::{self, Spec},
@@ -61,7 +62,7 @@ pub(super) struct BrowserUi {
     query: TextEdit,
     selected: usize,
     /// The pane whose composer had the focus: it gets it back on close.
-    from: Pane,
+    from: Return,
     /// Core has published the browser at least once: from then on a `None` means it closed.
     seen: bool,
 }
