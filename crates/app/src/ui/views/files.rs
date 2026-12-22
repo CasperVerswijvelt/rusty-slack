@@ -2,7 +2,12 @@
 //! thumbnails), the name, who shared it and where, and the size. A click downloads it; the row says how that goes.
 
 use super::{State, error_line, loading, message_line, not_ready};
-use crate::ui::{clickable::clickable, icons, theme::*};
+use crate::ui::{
+    clickable::clickable,
+    files::{REVEAL_LABEL, card_button},
+    icons,
+    theme::*,
+};
 use rune::{Color, El, GrowthSpec, Spring, TextStyle, col, el, icon, row, spacer, text};
 use slack_core::{Command, DownloadState, FileClass, FileItem, ViewData, ViewKind, ViewStatus};
 use std::borrow::Cow;
@@ -64,7 +69,7 @@ fn file_row(s: &State, f: &FileItem, t: &Theme) -> El {
     // What the right edge says: how the download goes, else the type and size.
     let (status, enabled) = match state {
         Some(DownloadState::Running) => ("Downloading".to_string(), false),
-        Some(DownloadState::Done) => ("Downloaded".to_string(), false),
+        Some(DownloadState::Done) => (String::new(), false),
         Some(DownloadState::Failed) => ("Failed, click to retry".to_string(), can),
         None => (
             [&f.kind_label, &f.size_label]
@@ -110,25 +115,50 @@ fn file_row(s: &State, f: &FileItem, t: &Theme) -> El {
                 .truncate(),
         );
     let id = f.id.clone();
+    let base = row()
+        .key(format!("file-row-{}", f.id))
+        .w_full()
+        .h(FILE_ROW_H)
+        .px(GUTTER)
+        .gap(z(12.0))
+        .center_y()
+        .child(tile)
+        .child(lines)
+        .child(spacer());
+    // A finished download offers Open and Show in the file manager, like the card.
+    if matches!(state, Some(DownloadState::Done)) {
+        let open = |reveal| {
+            can.then(|| {
+                let file_id = f.id.clone();
+                move |s: &mut State| {
+                    s.command(Command::OpenDownload {
+                        file_id: file_id.clone(),
+                        reveal,
+                    })
+                }
+            })
+        };
+        return base
+            .child(card_button(
+                format!("open-{}", f.id),
+                "Open",
+                t,
+                open(false),
+            ))
+            .child(card_button(
+                format!("reveal-{}", f.id),
+                REVEAL_LABEL,
+                t,
+                open(true),
+            ));
+    }
     clickable(
-        row()
-            .key(format!("file-row-{}", f.id))
-            .role("button")
-            .label(f.name.clone())
-            .w_full()
-            .h(FILE_ROW_H)
-            .px(GUTTER)
-            .gap(z(12.0))
-            .center_y()
-            .child(tile)
-            .child(lines)
-            .child(spacer())
-            .child(
-                text(status)
-                    .key(format!("file-status-{}", f.id))
-                    .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                    .color(t.text_tertiary),
-            ),
+        base.role("button").label(f.name.clone()).child(
+            text(status)
+                .key(format!("file-status-{}", f.id))
+                .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                .color(t.text_tertiary),
+        ),
         t.row_hover,
         enabled.then_some(move |s: &mut State| {
             s.command(Command::DownloadViewFile { id: id.clone() })

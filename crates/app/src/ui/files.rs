@@ -308,13 +308,13 @@ fn download_button(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane
 }
 
 #[cfg(target_os = "macos")]
-const REVEAL_LABEL: &str = "Show in Finder";
+pub(crate) const REVEAL_LABEL: &str = "Show in Finder";
 #[cfg(windows)]
-const REVEAL_LABEL: &str = "Show in Explorer";
+pub(crate) const REVEAL_LABEL: &str = "Show in Explorer";
 #[cfg(not(any(target_os = "macos", windows)))]
-const REVEAL_LABEL: &str = "Show in folder";
+pub(crate) const REVEAL_LABEL: &str = "Show in folder";
 
-fn card_button<M>(
+pub(crate) fn card_button<M>(
     key: String,
     label: &str,
     t: &Theme,
