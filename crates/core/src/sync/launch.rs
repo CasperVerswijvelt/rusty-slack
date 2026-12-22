@@ -1,7 +1,9 @@
 //! Starting a core: the launch variants, session and store plumbing, and sign-out cleanup.
 
 use super::sections::SORT_PREF;
-use super::serve::{Ctx, run, serve};
+#[cfg(feature = "test-support")]
+use super::serve::serve;
+use super::serve::{Ctx, run};
 use super::users::{authors, peers};
 use super::{Command, Core, FlushTicket, KEYCHAIN_UNREADABLE, Shared, Status, ViewState};
 use crate::autocomplete::AcPerson;
