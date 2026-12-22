@@ -94,6 +94,8 @@ pub(crate) struct Model {
     pub recents: Vec<String>,
     /// Searches typed, newest first, at most [`slack_store::MAX_SEARCHES`].
     pub searches: Vec<String>,
+    /// See [`crate::autocomplete::AcData::cached_names`]. Read once, with the cache.
+    pub cached_names: Arc<HashSet<String>>,
     /// The window lost focus (the app says so with `Command::WindowFocus`).
     pub unfocused: bool,
     /// When the demo's live events last notified.

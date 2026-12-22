@@ -144,8 +144,9 @@ fn token_end(text: &str, start: usize) -> usize {
 }
 
 /// Whether the word the caret (byte `caret`) is in is a filter whose value is complete: `me`
-/// after `from:`, a `has:` value, or the whole name of a sidebar entry (`items`) or of a user
-/// or channel the cache holds (`known`). It needs no completion, so Enter can search.
+/// after `from:`, a `has:` value, or the whole name of a sidebar entry (`items`), of a loaded
+/// user or channel, or of any user the disk cache held at launch (`known`). It needs no
+/// completion, so Enter can search.
 pub(crate) fn names_in_full(text: &str, caret: usize, items: &[JumpItem], known: &AcData) -> bool {
     let start = last_token_start(&text[..caret]);
     let word = &text[start..token_end(text, start).max(caret)];
@@ -170,7 +171,8 @@ pub(crate) fn names_in_full(text: &str, caret: usize, items: &[JumpItem], known:
         mark != Some('#')
             && (listed(true)
                 || known.people.iter().any(named)
-                || known.former_people.iter().any(named))
+                || known.former_people.iter().any(named)
+                || known.cached_names.contains(&value))
     };
     let channel =
         || mark != Some('@') && (listed(false) || known.channels.iter().any(|c| is(&c.name)));

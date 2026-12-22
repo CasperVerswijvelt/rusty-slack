@@ -110,6 +110,7 @@ impl Model {
         let data = AcData {
             people,
             former_people,
+            cached_names: self.cached_names.clone(),
             groups: self
                 .groups
                 .iter()

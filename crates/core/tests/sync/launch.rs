@@ -523,3 +523,52 @@ fn sign_out_in_demo_touches_nothing_on_disk() {
     drop(core);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// After a restart only the people the sidebar needs are loaded. A full name of anyone else in
+/// the cache must still search on Enter, not complete to a longer name that starts with it.
+#[test]
+fn a_name_only_the_cache_holds_searches_on_enter() {
+    let dir = temp_dir("cached-name");
+    let cache = Store::open(&dir.join("cache-T1.sqlite")).unwrap();
+    let user = |id: &str, name: &str| slack_store::UserRecord {
+        id: id.into(),
+        name: name.to_lowercase(),
+        real_name: name.into(),
+        display_name: name.into(),
+        ..Default::default()
+    };
+    cache
+        .put_users(&[user("U1", "Bobby"), user("U2", "Bob")])
+        .unwrap();
+    cache
+        .put_conversations(&[ConversationRecord {
+            id: "D1".into(),
+            name: String::new(),
+            kind: ConversationKind::Im,
+            is_private: true,
+            unread: false,
+            mentions: 0,
+            latest_ts: None,
+            dm_peer: Some("U1".into()),
+            mpim_members: vec![],
+            last_read: None,
+        }])
+        .unwrap();
+    drop(cache);
+
+    let sessions = ScriptedSessions {
+        teams: vec!["T1".into()],
+        loads: Mutex::new(vec![Ok(vec![])]),
+        gate: None,
+        calls: Arc::default(),
+        deleted: Arc::default(),
+    };
+    let (core, rx) = launch(&dir, sessions);
+    let v = wait_for(&core, &rx, |v| !v.jump_items().is_empty());
+    let text = "from:@Bob";
+    let menu = v.search_menu(text, text.len(), MenuOpen::Shortcut);
+    let selected = menu.rows().nth(menu.selected).expect("a row");
+    assert_eq!(selected.action, MenuAction::Search(text.into()));
+    drop(core);
+    let _ = std::fs::remove_dir_all(&dir);
+}
