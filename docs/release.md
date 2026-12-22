@@ -12,14 +12,14 @@ Unsigned builds (no Developer ID yet) are blocked by Gatekeeper on the first ope
 
 Windows: `RustySlack-<version>-windows-x86_64.zip` holds `rusty-slack.exe`, `rusty-slack-signin.exe`, the README and the license. Unzip it anywhere and run `rusty-slack.exe`. It is unsigned, so SmartScreen may warn. It needs the WebView2 runtime (preinstalled on current Windows).
 
-Linux: `RustySlack-<version>-linux-x86_64.tar.gz` holds both binaries, a `.desktop` file, a 512 px icon, the README and the license. It needs WebKitGTK 4.1 and a Secret Service keyring (GNOME Keyring or KWallet).
+Linux: `RustySlack-<version>-linux-x86_64.tar.gz` (`-arm64` when built on ARM) holds both binaries, a `.desktop` file, a 512 px icon, the README and the license. It needs WebKitGTK 4.1, a Secret Service keyring (GNOME Keyring or KWallet), `libxkbcommon-x11-0` on an X11 session and an emoji font such as `fonts-noto-color-emoji`.
 
 ## Build locally
 
 `scripts/package` builds the release binaries and packages them for the current OS into `target/package`:
 
 - macOS: `Rusty Slack.app` and `RustySlack-<version>-macos-<arch>.dmg`. On 2026-12-20 the app was 46 MB and the DMG 24,218,406 bytes (about 23 MB).
-- Linux: `RustySlack-<version>-linux-x86_64.tar.gz`.
+- Linux: `RustySlack-<version>-linux-<arch>.tar.gz` (`x86_64` or `arm64`).
 - Windows (Git Bash): `RustySlack-<version>-windows-x86_64.zip`.
 
 It never opens the app. macOS builds are ad-hoc signed unless the signing variables below are set.

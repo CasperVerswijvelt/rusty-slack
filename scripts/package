@@ -67,7 +67,11 @@ case "$(uname -s)" in
     cp packaging/linux/rusty-slack.desktop "$dir/"
     cp crates/app/assets/icon-512.png "$dir/rusty-slack.png"
     cp README.md LICENSE "$dir/"
-    artifact="$out/RustySlack-$version-linux-x86_64.tar.gz"
+    case "$(uname -m)" in
+      arm64 | aarch64) arch=arm64 ;;
+      *) arch=x86_64 ;;
+    esac
+    artifact="$out/RustySlack-$version-linux-$arch.tar.gz"
     tar -C "$out" -czf "$artifact" "$name"
     rm -rf "$dir"
     ;;
