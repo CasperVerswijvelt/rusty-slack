@@ -29,7 +29,7 @@ const CARD_BOTTOM: f32 = z(6.4);
 const SMALL_ICON: f32 = z(12.8);
 const AVATAR_ICON: f32 = z(16.0);
 const THUMB: f32 = z(64.0);
-const IMAGE_RADIUS: f32 = z(6.4);
+pub(super) const IMAGE_RADIUS: f32 = z(6.4);
 const HIDE_BUTTON: f32 = z(19.2);
 const HIDE_GLYPH: f32 = z(11.0);
 /// A long text shows this many lines until "Show more".
@@ -37,7 +37,7 @@ const CLIP_LINES: usize = 5;
 
 /// What hangs under message `m`: its blocks, then its attachments, in order.
 pub(super) fn rich(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El> {
-    let mut out = super::blocks::blocks(s, &m.blocks, &format!("m-{}", m.ts), t);
+    let mut out = super::blocks::blocks(s, &m.blocks, &format!("m-{}", m.ts), t, Some((m, pane)));
     for a in &m.attachments {
         out.extend(attachment(s, m, a, t, pane));
     }
@@ -400,6 +400,16 @@ pub(super) fn forward_preview(s: &State, m: &MessageRow, place: &str, t: &Theme)
 
 fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pane) -> Vec<El> {
     let id = format!("{}-{}", m.ts, a.id);
+    if let Some(p) = &a.picture {
+        return vec![super::picture::picture(
+            s,
+            m,
+            pane,
+            &format!("a{}", a.id),
+            p,
+            t,
+        )];
+    }
     let mut out = Vec::new();
     if !a.pretext.is_empty() {
         out.push(col().mt(z(6.4)).children(spans(s, &a.pretext, t)));
@@ -427,7 +437,13 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pan
         }
         body = body.children(body_text(s, m, a, t));
         body = body.children(fields(s, &a.fields, t));
-        body = body.children(super::blocks::blocks(s, &a.blocks, &format!("a-{id}"), t));
+        body = body.children(super::blocks::blocks(
+            s,
+            &a.blocks,
+            &format!("a-{id}"),
+            t,
+            None,
+        ));
         if let Some(p) = &a.image {
             body = body.child(preview(s, format!("attachment-image-{id}"), p, t));
         }

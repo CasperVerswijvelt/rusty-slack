@@ -36,6 +36,7 @@ mod nav_bar;
 mod new_message;
 mod notify_menu;
 mod pending_files;
+mod picture;
 mod pins;
 mod prefs;
 mod profile;

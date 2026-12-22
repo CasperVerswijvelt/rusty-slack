@@ -444,6 +444,26 @@ Numbers are px at 100% zoom, x horizontal, y vertical. At the 80% capture zoom m
 | Pretext gap | 8 above the card | Measured: F `.c-message_attachment__pretext + .c-message_attachment` |
 | Author row, title, footer | icon 16 then name 15 bold; title 15 bold link colour; footer 13 `content-sec`, icon 16 | Derived (message row type scale) |
 
+### Picture preview (GIF picker and picture-only attachments)
+
+Measured from one shot of ours next to Slack's, the same GIF, scaled by the avatar (61 px in the shot, 29 doc units, so 2.10 shot px per unit). Numbers only; derived values say so.
+
+| Item | Shot px | Doc units | Status |
+|---|---|---|---|
+| Slack image box | 339 x 253 (border to border) | 161 x 120 | Measured |
+| Our image box before | 423 x 318 | 201 x 151 | Measured |
+| Slack to ours, both sides | 0.80 | 0.80 | Measured; matches the 80% zoom of the doc |
+| Slack card | no bar, no card | | Measured |
+| Our bar before | 6 wide, x 122 to 128 | 2.9 | Measured |
+| Title | regular, muted grey (about 154 of 255 on dark), x 1475 = the name's x, cap height 15 | cap 7.1 | Measured |
+| Caret | solid triangle pointing down, 10.5 wide x 6 tall, starts 22 right of the title's end | 5.0 x 2.9, gap 10.5 | Measured |
+| Title baseline to image top | 20 | 9.5 | Measured |
+| Avatar bottom to image top | 25 | 11.9 | Measured |
+
+Size rule (derived, we have no raw message of Slack's picker): the image is drawn at its reported px size times 0.8 doc units per px (reported size at 100% zoom, 1 px = 1 px), contained in 288 units (360 px at 100%) and never enlarged. Our old code drew the reported px as units, which is why ours was 1.25 times Slack's: the shot fits a reported size of 200 x 150 (ours 201 x 151 units, Slack 161 x 120 units). An unsized image keeps the fixed 288 x 160 box and does not open in the viewer.
+
+Fold: the caret folds the image and keeps the title; the caret turns 90 degrees folded. Click on the image opens the viewer.
+
 ### Profile popover
 
 | Item | 100% | Status |

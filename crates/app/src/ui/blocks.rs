@@ -2,23 +2,38 @@
 //! right), context, divider and image. Interactive blocks never reach here (core skips them).
 
 use super::{
-    State,
+    Pane, State,
     attachments::{image_box, preview, spans},
     theme::*,
 };
 use rune::{El, TextStyle, col, el, row, text};
-use slack_core::{BlockRow, ContextItem, Span};
+use slack_core::{BlockRow, ContextItem, MessageRow, Span};
 
 const HEADER_FONT: f32 = z(14.4);
 const ACCESSORY: f32 = z(64.0);
 const CONTEXT_ICON: f32 = z(12.8);
 
 /// `scope` keeps the keys of two block lists on one screen apart.
-pub(super) fn blocks(s: &State, list: &[BlockRow], scope: &str, t: &Theme) -> Vec<El> {
+/// `message` is the message and pane of a top-level list, whose image blocks open in the viewer.
+pub(super) fn blocks(
+    s: &State,
+    list: &[BlockRow],
+    scope: &str,
+    t: &Theme,
+    message: Option<(&MessageRow, Pane)>,
+) -> Vec<El> {
     list.iter()
         .enumerate()
         .map(|(i, b)| {
-            block(s, b, format!("block-{scope}-{i}"), t).max_w(super::attachments::CARD_MAX_W)
+            let key = format!("block-{scope}-{i}");
+            let picture = message.zip(b.picture());
+            let e = match picture {
+                Some(((m, pane), p)) => {
+                    super::picture::picture(s, m, pane, &format!("b{i}"), &p, t)
+                }
+                None => block(s, b, key, t),
+            };
+            e.max_w(super::attachments::CARD_MAX_W)
         })
         .collect()
 }

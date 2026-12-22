@@ -1,0 +1,152 @@
+//! A picture-only attachment or image block, drawn like Slack: no card, the title in muted
+//! text with a caret that folds the picture away, then the image. Core decides what is picture-only
+//! and the size (`slack_core::Picture`); sizes in `slack-ui.md` "Picture preview". The image opens in
+//! the viewer; folded, it leaves the tree, so a GIF stops animating.
+
+use super::{
+    Pane, State, attachments::IMAGE_RADIUS, clickable::clickable, icons, motion::Motion, theme::*,
+};
+use rune::{Color, El, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
+use slack_core::{ImageViewer, MessageRow, Picture, SendState};
+
+const CARET_BOX: f32 = z(16.0);
+const CARET_GLYPH: f32 = z(9.0);
+const TITLE_GAP: f32 = z(4.0);
+/// Space above the title row and below the image.
+const TOP: f32 = z(3.2);
+const BOTTOM: f32 = z(4.0);
+
+/// The title and its caret, which fold the image. Public to the other pictures of the app (uploaded
+/// image files draw the same line with the file's name).
+pub(super) fn title_row(
+    s: &State,
+    fold: &str,
+    key: &str,
+    title: &str,
+    link_url: Option<&str>,
+    t: &Theme,
+) -> El {
+    let folded = s.is_folded(fold);
+    let label = if folded {
+        "Expand image"
+    } else {
+        "Collapse image"
+    };
+    let label_text = text(title.to_string())
+        .font(TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
+        .color(t.text_tertiary)
+        .wrap_anywhere()
+        .shrink();
+    let name = match link_url {
+        Some(url) => {
+            let url = url.to_string();
+            clickable(
+                row()
+                    .key(format!("title-{key}"))
+                    .role("button")
+                    .radius(z(3.0))
+                    .child(label_text),
+                t.hover_pane,
+                Some(move |_: &mut State, tx: &mut Tx| {
+                    let _ = tx.open_url(url.as_str());
+                }),
+            )
+        }
+        None => label_text.key(format!("title-{key}")),
+    };
+    let fold = fold.to_string();
+    let caret = clickable(
+        row()
+            .key(format!("fold-{key}"))
+            .role("button")
+            .label(label)
+            .help(label)
+            .expanded(!folded)
+            .size(CARET_BOX, CARET_BOX)
+            .radius(z(3.0))
+            .center()
+            .child(
+                icon(&icons::CARET_DOWN, CARET_GLYPH)
+                    .color(t.text_tertiary)
+                    .rotate(if folded {
+                        -std::f32::consts::FRAC_PI_2
+                    } else {
+                        0.0
+                    })
+                    .rotate_motion(Motion::size(Motion::SHORT)),
+            ),
+        t.hover_pane,
+        Some(move |s: &mut State| s.toggle_fold(&fold)),
+    );
+    row()
+        .key(format!("picture-title-{key}"))
+        .gap(TITLE_GAP)
+        .center_y()
+        .child(name)
+        .child(caret)
+}
+
+/// The picture `id` of message `m` (`a<attachment id>` or `b<block index>`).
+pub(super) fn picture(
+    s: &State,
+    m: &MessageRow,
+    pane: Pane,
+    id: &str,
+    p: &Picture,
+    t: &Theme,
+) -> El {
+    let key = format!("pic-{}-{id}", m.ts);
+    let fold = format!("{}|{id}", m.ts);
+    let mut c = col().key(format!("picture-{key}")).mt(TOP).mb(BOTTOM);
+    let foldable = p.title.is_some();
+    if let Some(title) = &p.title {
+        c = c.child(title_row(s, &fold, &key, title, p.link.as_deref(), t));
+    }
+    if foldable && s.is_folded(&fold) {
+        return c;
+    }
+    c.child(image(s, m, pane, &key, p, t))
+}
+
+fn image(s: &State, m: &MessageRow, pane: Pane, key: &str, p: &Picture, t: &Theme) -> El {
+    // A thread whose rows are still loading has no channel of its own: the open one is it.
+    let channel = s.pane_channel(pane).or(s.view_state().selected.as_deref());
+    let sent = m.send_state == SendState::Sent;
+    let viewer = ImageViewer::for_picture(channel, &m.ts, &m.author, sent, key, p)
+        .map(|v| v.from_message(m));
+    let name = p.title.as_deref().or(p.alt.as_deref()).unwrap_or("image");
+    let b = el()
+        .key(format!("preview-open-{key}"))
+        .role("button")
+        .label(format!("Open {name}"))
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(IMAGE_RADIUS);
+    // Its own element: while the viewer shows this image it leaves the tree, so the viewer's
+    // image flies out of its place (and back into it on close).
+    let picture = el()
+        .key(format!("preview-image-{key}"))
+        .matched(super::viewer::matched_id(pane, key))
+        .matched_motion(Motion::viewer_flight())
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(IMAGE_RADIUS);
+    let picture = match s.image(&p.preview.key) {
+        Some(img) => picture.pixels_fit(img.pixels(), SurfaceFit::Fill),
+        None => picture.fill(t.pane_bg_raised),
+    };
+    let b = if s.viewer_shows(pane, key) {
+        b
+    } else {
+        b.child(picture)
+    };
+    let b = b.child(
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .radius(IMAGE_RADIUS)
+            .border(1.0, t.preview_edge),
+    );
+    let open = viewer.map(|v| move |s: &mut State, tx: &mut Tx| s.open_viewer(v.clone(), pane, tx));
+    el().key(format!("preview-{key}"))
+        .w(z(p.preview.display_w as f32))
+        .h(z(p.preview.display_h as f32))
+        .mt(z(4.0))
+        .child(clickable(b, Color::TRANSPARENT, open))
+}

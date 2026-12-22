@@ -102,7 +102,7 @@ pub use richtext::{
     markdown_trigger, pasted_url,
 };
 pub use rows::content::{
-    AttachmentKind, AttachmentRow, BlockRow, ContextItem, FieldRow, ForwardCard, IconLabel,
+    AttachmentKind, AttachmentRow, BlockRow, ContextItem, FieldRow, ForwardCard, IconLabel, Picture,
 };
 pub use saved::SavedItem;
 pub use schedule::{

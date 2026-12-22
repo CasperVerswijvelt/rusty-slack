@@ -322,6 +322,12 @@ pub static STAR_FILLED: Icon = Icon {
     view: 24.0,
     body: r#"<path d="m12 3.5 2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.4 9.8l6-.8z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>"#,
 };
+/// The small solid triangle after a picture's title: the fold caret, pointing down.
+pub static CARET_DOWN: Icon = Icon {
+    name: "rs-caret-down",
+    view: 24.0,
+    body: r#"<path d="M4 8h16l-8 9z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>"#,
+};
 /// The bookmark of a saved message: solid.
 pub static BOOKMARK_FILLED: Icon = Icon {
     name: "rs-bookmark-filled",

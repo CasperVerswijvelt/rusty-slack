@@ -103,6 +103,8 @@ pub struct WsUi {
     pub(super) side_ui: views::ViewUi,
     /// Attachments whose long text is expanded: `(message ts, attachment id)`.
     pub(super) shown_more: HashSet<(String, i64)>,
+    /// Folded pictures, as `ts|picture id`: kept while the app runs, shared by channel and thread.
+    pub(super) folded: HashSet<String>,
     /// The pane a file drag hovers: its "Upload to" tint shows.
     pub(super) drop_hover: Option<Pane>,
     /// The `seq` of the last composer restore applied (`ViewState::composer_restore`).
@@ -187,6 +189,7 @@ impl WsUi {
             view_ui: views::ViewUi::default(),
             side_ui: views::ViewUi::default(),
             shown_more: HashSet::new(),
+            folded: HashSet::new(),
             drop_hover: None,
             restored: None,
             status_modal: None,
@@ -307,6 +310,18 @@ impl State {
         let k = (ts.to_string(), id);
         if !self.shown_more.remove(&k) {
             self.shown_more.insert(k);
+        }
+    }
+
+    /// Whether the picture `key` (`ts|id`) is folded away.
+    pub(super) fn is_folded(&self, key: &str) -> bool {
+        self.folded.contains(key)
+    }
+
+    /// Folds the picture `key` away, or brings it back.
+    pub(super) fn toggle_fold(&mut self, key: &str) {
+        if !self.folded.remove(key) {
+            self.folded.insert(key.to_string());
         }
     }
 

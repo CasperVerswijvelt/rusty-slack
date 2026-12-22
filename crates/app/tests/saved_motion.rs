@@ -87,7 +87,12 @@ fn open_general_at(scrolled: bool) -> (Runtime<State>, String, String, String) {
         .collect();
     let i = rows.len() / 2;
     let at = all.iter().position(|t| *t == rows[i]).unwrap();
-    (rt, rows[i].clone(), all[at - 1].clone(), all[at + 1].clone())
+    (
+        rt,
+        rows[i].clone(),
+        all[at - 1].clone(),
+        all[at + 1].clone(),
+    )
 }
 
 /// Presses the toolbar's save button of `ts` and lets core answer in wake-up commits.
@@ -262,7 +267,12 @@ fn toggling_moves_no_row_in_one_frame() {
             biggest < SAVED_LABEL_H * 0.35,
             "{what}: the row above jumps {biggest} px in a frame: {f:?}"
         );
-        let mid = f.iter().filter(|r| (r[0] - first[0]).abs() > 1.0 && (r[0] - last[0]).abs() > 1.0);
-        assert!(mid.count() >= 4, "{what}: the row above eases over frames: {f:?}");
+        let mid = f
+            .iter()
+            .filter(|r| (r[0] - first[0]).abs() > 1.0 && (r[0] - last[0]).abs() > 1.0);
+        assert!(
+            mid.count() >= 4,
+            "{what}: the row above eases over frames: {f:?}"
+        );
     }
 }

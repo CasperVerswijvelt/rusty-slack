@@ -4,12 +4,12 @@
 //! keeps its place under a thread that covered it.
 
 mod support;
+use rune::Tx;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{
     self, State,
     theme::{CHANNEL_MIN_W, THREAD_MIN_W},
 };
-use rune::Tx;
 use std::time::Duration;
 use support::{demo_state, hover, info, settle, step, wait};
 
@@ -103,7 +103,11 @@ fn assert_at_once(rt: &mut Runtime<State>, what: &str) {
     let first = marks(rt);
     settle(rt);
     let last = marks(rt);
-    assert_eq!(first.len(), last.len(), "{what}: {first:?} against {last:?}");
+    assert_eq!(
+        first.len(),
+        last.len(),
+        "{what}: {first:?} against {last:?}"
+    );
     for (a, b) in first.iter().zip(&last) {
         let same = a.0 == b.0
             && a.1.iter().zip(&b.1).all(|(x, y)| (x - y).abs() < 0.5)
@@ -120,7 +124,12 @@ fn resizing_across_the_threshold_swaps_at_once() {
     let mut rt = start((1400.0, 800.0), 0);
     open_thread(&mut rt, "DDEMO1");
     assert!(side_by_side(&rt));
-    for (w, beside) in [(1000.0, false), (1400.0, true), (1000.0, false), (1400.0, true)] {
+    for (w, beside) in [
+        (1000.0, false),
+        (1400.0, true),
+        (1000.0, false),
+        (1400.0, true),
+    ] {
         rt.set_viewport((w, 800.0), 1.0);
         assert_at_once(&mut rt, &format!("resized to {w}"));
         assert_eq!(side_by_side(&rt), beside, "{w} wide");
@@ -129,10 +138,7 @@ fn resizing_across_the_threshold_swaps_at_once() {
 
 /// Frames from now until `done` holds and for a second more, as core's answers wake the view: what
 /// `KEYS` are in each.
-fn play(
-    rt: &mut Runtime<State>,
-    done: impl Fn(&State) -> bool,
-) -> Vec<Marks> {
+fn play(rt: &mut Runtime<State>, done: impl Fn(&State) -> bool) -> Vec<Marks> {
     let mut frames = Vec::new();
     let mut after = 0;
     for _ in 0..600 {
@@ -322,5 +328,8 @@ fn the_channel_keeps_its_place_under_a_thread_that_covered_it() {
         "scrolled to {offset} before, {after} after"
     );
     let y_after = info(&rt, &ts).expect("the message still shows").rect[1];
-    assert!((y_after - y).abs() < 1.0, "the row moved from {y} to {y_after}");
+    assert!(
+        (y_after - y).abs() < 1.0,
+        "the row moved from {y} to {y_after}"
+    );
 }

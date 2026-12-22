@@ -56,7 +56,9 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
     let mut main = col().key("main-slot").w_full().h_full().fill(t.pane_bg);
     let label = if full {
         main = main.child(pane.hidden(true)).child(
-            switcher::fade_through("thread-main", thread::view(s, t)).w_full().h_full(),
+            switcher::fade_through("thread-main", thread::view(s, t))
+                .w_full()
+                .h_full(),
         );
         "Thread".to_string()
     } else {

@@ -2,7 +2,7 @@
 //! and pan. The UI only draws the numbers this module gives.
 
 use crate::view::INLINE;
-use crate::{FileRow, MediaKey};
+use crate::{FileRow, MediaKey, Picture};
 use slack_store::FileRecord;
 
 /// The most an original may weigh to be decoded for the viewer when Slack gave no thumbnail.
@@ -92,6 +92,8 @@ pub struct ImageViewer {
     pub permalink: Option<String>,
     /// The message's date, for a subtitle past [`ago_label`]'s reach.
     pub date: String,
+    /// A Slack file can be downloaded; a picture from a link or a block cannot.
+    pub downloadable: bool,
 }
 
 impl ImageViewer {
@@ -126,6 +128,38 @@ impl ImageViewer {
             thread_ts: None,
             permalink: f.permalink.clone(),
             date: String::new(),
+            downloadable: true,
+        })
+    }
+
+    /// The viewer for a picture of the message `ts` (an image from an attachment or a block,
+    /// named `id` in the message). `None` when it cannot open: no channel, the message is not
+    /// sent yet, or Slack reported no size to measure the zoom by.
+    pub fn for_picture(
+        channel: Option<&str>,
+        ts: &str,
+        sender: &str,
+        sent: bool,
+        id: &str,
+        p: &Picture,
+    ) -> Option<Self> {
+        let natural = p.natural.filter(|_| sent)?;
+        Some(ImageViewer {
+            channel: channel?.to_string(),
+            ts: ts.to_string(),
+            file_id: id.to_string(),
+            sender: sender.to_string(),
+            name: p.title.clone().unwrap_or_else(|| "Image".into()),
+            key: p.preview.key.clone(),
+            loaded: natural,
+            original: None,
+            placeholder: None,
+            zoom: Zoom::new(natural, MAX_SCALE),
+            avatar: None,
+            thread_ts: None,
+            permalink: None,
+            date: String::new(),
+            downloadable: false,
         })
     }
 

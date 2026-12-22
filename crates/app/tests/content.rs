@@ -5,8 +5,8 @@ mod support;
 use rune::Runtime;
 use rusty_slack::ui::State;
 use slack_core::{
-    AttachmentKind, AttachmentRow, Command, ForwardCard, IconLabel, ImagePreview, MediaKey, Span,
-    TextStyle,
+    AttachmentKind, AttachmentRow, Command, ForwardCard, IconLabel, ImagePreview, MediaKey,
+    Picture, Span, TextStyle,
 };
 use std::sync::Arc;
 use support::{channel, demo_state, has_text, hover, info, launch, settle};
@@ -39,6 +39,7 @@ fn card(id: i64, kind: AttachmentKind) -> AttachmentRow {
         can_hide: false,
         forward: None,
         blocks: Vec::new(),
+        picture: None,
     }
 }
 
@@ -134,4 +135,65 @@ fn forward_card_view_message_jumps() {
             thread_ts: None
         }]
     );
+}
+
+/// A GIF-picker style attachment: a title and an image at 160 x 120 design units.
+fn gif(id: i64) -> AttachmentRow {
+    let mut a = card(id, AttachmentKind::Bot);
+    a.service = None;
+    a.title = None;
+    a.image = None;
+    a.picture = Some(Picture {
+        preview: ImagePreview {
+            key: MediaKey("demo:image-wide".into()),
+            display_w: 160,
+            display_h: 120,
+        },
+        natural: Some((200, 150)),
+        title: Some("GIF".into()),
+        link: None,
+        alt: None,
+    });
+    a
+}
+
+#[test]
+fn a_picture_has_no_bar_and_its_caret_folds_the_image_and_back() {
+    let (mut rt, ts) = runtime(vec![vec![gif(1)]]);
+    let image = format!("preview-pic-{}-a1", ts[0]);
+    let caret = format!("fold-pic-{}-a1", ts[0]);
+    assert!(has_text(&rt, "GIF"));
+    assert!(info(&rt, &format!("bar-{}-1", ts[0])).is_none(), "no bar");
+    let img = info(&rt, &image).expect("image");
+    assert_eq!((img.rect[2].round(), img.rect[3].round()), (200.0, 150.0));
+    assert_eq!(
+        info(&rt, &caret).unwrap().label.as_deref(),
+        Some("Collapse image")
+    );
+
+    rt.click(&caret);
+    settle(&mut rt);
+    assert!(info(&rt, &image).is_none(), "folded");
+    assert_eq!(
+        info(&rt, &caret).unwrap().label.as_deref(),
+        Some("Expand image")
+    );
+    assert!(has_text(&rt, "GIF"), "the title stays");
+
+    rt.click(&caret);
+    settle(&mut rt);
+    assert!(info(&rt, &image).is_some(), "back");
+}
+
+#[test]
+fn a_picture_opens_the_viewer_which_cannot_download_it() {
+    let (mut rt, ts) = runtime(vec![vec![gif(1)]]);
+    rt.click(&format!("preview-open-pic-{}-a1", ts[0]));
+    settle(&mut rt);
+    assert_eq!(
+        rt.state.viewer_file(),
+        Some(format!("pic-{}-a1", ts[0]).as_str())
+    );
+    let download = info(&rt, "viewer-download").expect("download button");
+    assert!(download.disabled, "no file to download");
 }
