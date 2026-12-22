@@ -86,6 +86,7 @@ impl State {
         if self.shows_signin() || self.modal_open() {
             return;
         }
+        self.uncover_thread();
         if self.new_msg.is_none() {
             self.menu = None;
             self.picker = None;

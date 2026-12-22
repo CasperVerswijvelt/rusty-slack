@@ -18,7 +18,13 @@ pub(super) fn list_key(root: &str) -> String {
 /// The pane's content. It stays while the pane closes (the thread that just closed is drawn),
 /// and is empty until the first thread opens.
 pub(super) fn view(s: &State, t: &Theme) -> El {
-    let pane = col().key(scope_key()).w_full().h_full().fill(t.pane_bg);
+    // Mounting in the other place (beside the channel, over it) keeps the reply composer's focus.
+    let pane = col()
+        .key(scope_key())
+        .w_full()
+        .h_full()
+        .fill(t.pane_bg)
+        .on_mount(|s: &mut State, tx: &mut Tx| s.thread_mounted(tx));
     let Some(thread) = s.thread_shown() else {
         return pane;
     };
@@ -112,39 +118,45 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
         .key(list_key(root))
         .scroll(ScrollSpec::stick_bottom())
         .on_mount(|s: &mut State, tx: &mut Tx| s.flash_list_mounted(Pane::Thread, tx))
+        // One column holds everything, so the growth stack has no sibling in the viewport: with
+        // one, a reply saved at the list's bottom jumps the rows above (as in the channel's list).
         .child(
             col()
-                .key("thread-rows")
                 .w_full()
-                .pb(COMPOSER_LIST_PAD)
-                .growth(growth)
-                .selection_group(true)
-                .virtual_rows(
-                    count,
-                    MESSAGE_HEADER_H,
-                    |s: &State, i| match s.thread_shown() {
-                        Some(th) => Cow::Owned(row_key(&th.rows[i].ts)),
-                        None => Cow::Borrowed(""),
-                    },
-                    move |s: &State, i| {
-                        let Some(th) = s.thread_shown() else {
-                            return el();
-                        };
-                        let row = messages::message(s, &th.rows[i], &t, Pane::Thread);
-                        // The count of replies sits between the root and them.
-                        if i == 0 && th.rows.len() > 1 {
-                            col()
-                                .w_full()
-                                .child(row)
-                                .child(separator(th.rows.len() as u32 - 1, &t))
-                        } else {
-                            row
-                        }
-                    },
-                ),
+                .child(
+                    col()
+                        .key("thread-rows")
+                        .w_full()
+                        .pb(COMPOSER_LIST_PAD)
+                        .growth(growth)
+                        .selection_group(true)
+                        .virtual_rows(
+                            count,
+                            MESSAGE_HEADER_H,
+                            |s: &State, i| match s.thread_shown() {
+                                Some(th) => Cow::Owned(row_key(&th.rows[i].ts)),
+                                None => Cow::Borrowed(""),
+                            },
+                            move |s: &State, i| {
+                                let Some(th) = s.thread_shown() else {
+                                    return el();
+                                };
+                                let row = messages::message(s, &th.rows[i], &t, Pane::Thread);
+                                // The count of replies sits between the root and them.
+                                if i == 0 && th.rows.len() > 1 {
+                                    col()
+                                        .w_full()
+                                        .child(row)
+                                        .child(separator(th.rows.len() as u32 - 1, &t))
+                                } else {
+                                    row
+                                }
+                            },
+                        ),
+                )
+                .child(super::ephemeral::rows(s, &t, Pane::Thread, Some(root)))
+                .child(messages::composer_clearance()),
         )
-        .child(super::ephemeral::rows(s, &t, Pane::Thread, Some(root)))
-        .child(messages::composer_clearance())
 }
 
 /// "N replies" and a rule, under the root.

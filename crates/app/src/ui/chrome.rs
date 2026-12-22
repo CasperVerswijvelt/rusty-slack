@@ -1,7 +1,7 @@
 //! Window chrome, tooltip and composer-margin lengths (`docs/reference/chrome.md`), re-exported
 //! by `theme`.
 
-use super::theme::GUTTER;
+use super::theme::{GUTTER, z};
 
 // Window chrome (`docs/reference/chrome.md`): the sidebar and the message area are one card on the
 // frame, with a 1 px border and rounded outer corners; panes inside it are split by 1 px rules.
@@ -47,3 +47,8 @@ pub const TYPING_FONT: f32 = 12.0;
 /// there under the box, before the `COMPOSER_MARGIN` below it, so the box does not move when a
 /// line shows or goes.
 pub const TYPING_ROW_H: f32 = TYPING_FONT * 1.25;
+
+/// The channel beside an open thread needs this much (its header and composer: the send button
+/// and the tabs fit). With less room the thread takes the whole message area instead
+/// (`State::thread_full`).
+pub const CHANNEL_MIN_W: f32 = z(310.0);

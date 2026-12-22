@@ -56,7 +56,9 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
     let mut main = col().key("main-slot").w_full().h_full().fill(t.pane_bg);
     let label = if full {
         main = main.child(pane.hidden(true)).child(
-            switcher::fade_through("thread-main", thread::view(s, t)).w_full().h_full(),
+            switcher::fade_through("thread-main", thread::view(s, t))
+                .w_full()
+                .h_full(),
         );
         "Thread".to_string()
     } else {
@@ -101,7 +103,13 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
         // A resize crossing the thread's threshold swaps the layouts in the commit this report
         // causes: live resizing never animates.
         .on_layout_tx(|s: &mut State, r: [f32; 4], tx: &mut Tx| {
+            let full = s.thread_full();
             s.card_w = r[2];
+            if s.thread_full() != full {
+                s.thread_remounts(tx.clock());
+                // It may now cover the channel, or leave it in the open.
+                s.report_read();
+            }
             tx.instant();
         })
         .grow(1.0)

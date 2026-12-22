@@ -155,6 +155,11 @@ fn build(
                 }
             })
             .on_edit(edit_access(move |s: &mut State| s.composer_edit(&id)))
+            .on_focus_change(move |s: &mut State, focused: bool, tx: &mut Tx| {
+                if pane == Pane::Thread {
+                    s.thread_input_focus_changed(focused, tx.clock());
+                }
+            })
             .on_input_change(move |s: &mut State, tx: &mut Tx| {
                 s.typed_markdown(&Field::Composer(draft_key.clone()));
                 s.draft_edited(&draft_key);

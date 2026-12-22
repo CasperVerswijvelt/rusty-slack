@@ -72,6 +72,14 @@ pub struct WsUi {
     /// The row whose saved toggle is easing its height. Only it glides: rows that arrive or
     /// load land whole.
     pub(super) saved_glide: Option<String>,
+    /// A pane opened over the covering thread and its close is on the way: the thread no longer
+    /// covers, so the pane shows (and takes the focus) in this very frame.
+    pub(super) thread_dismissed: bool,
+    /// The thread's layout swapped with its reply composer focused: it takes the focus on mounting.
+    pub(super) thread_refocus: bool,
+    /// Whether the reply composer's field has the focus, and when that last changed (reported by
+    /// the field itself).
+    pub(super) thread_input_focus: (bool, f64),
     /// The width the card (sidebar, message pane and thread pane) laid out at.
     pub(super) card_w: f32,
     /// The thread that just closed, drawn while the pane closes.
@@ -173,6 +181,9 @@ impl WsUi {
                 .collapsed(),
             card_w: 0.0,
             saved_glide: None,
+            thread_dismissed: false,
+            thread_refocus: false,
+            thread_input_focus: (false, f64::NEG_INFINITY),
             thread_closing: None,
             thread_broadcast: false,
             at_bottom: None,

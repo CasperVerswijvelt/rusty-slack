@@ -117,8 +117,8 @@ impl Motion {
 
     /// How a message row's height eases when it changes in an animated commit (a message saved
     /// or unsaved): a spring with no bounce that settles over `MEDIUM`. Instant under Reduce
-    /// Motion. A commit no input caused, such as opening a channel or loading history, lands
-    /// at once whatever this is.
+    /// Motion. Only the row that was saved or unsaved carries it (`messages.rs`); a commit that
+    /// is not animated, such as opening a channel or loading history, lands at once.
     pub fn row_growth() -> Spring {
         if Self::reduced() {
             Spring::NONE

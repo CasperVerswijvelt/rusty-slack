@@ -343,11 +343,11 @@ pub(super) fn view_message(s: &State, m: &MessageRow, t: &Theme) -> El {
 fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // The view row's pane only scopes keys it never uses.
     let pane = list.unwrap_or(Pane::Channel);
-    // Only the row whose saved toggle plays glides its height (a view row sits in no growth
-    // stack); any other row lands whole.
+    // Only the row whose saved toggle plays carries the height glide (a view row sits in no
+    // growth stack). A row that changes in a commit that is not animated lands whole.
     let glide = list.is_some() && s.saved_glide.as_deref() == Some(m.ts.as_str());
     let mut c = col().w_full();
-    if list.is_some() {
+    if glide {
         c = c.fold_glide(Motion::row_growth());
     }
     if let (Some(day), Some(_)) = (&m.day_separator, list) {
