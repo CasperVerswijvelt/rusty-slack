@@ -208,29 +208,27 @@ fn build(
     // The typing line lives in the gap under the box: its row is always there.
     let line = match pane {
         Pane::Channel if new => None,
-        Pane::Channel => v.selected.as_deref().and_then(|c| v.typing_marked(c, None)),
+        Pane::Channel => v.selected.as_deref().and_then(|c| v.typing_line(c, None)),
         Pane::Thread => s
             .thread_shown()
-            .and_then(|t| v.typing_marked(&t.channel, Some(&t.root_ts))),
+            .and_then(|t| v.typing_line(&t.channel, Some(&t.root_ts))),
     };
     let outer = match pane {
         Pane::Channel => col()
             .w_full()
             .px(COMPOSER_MARGIN)
-            .pb(COMPOSER_MARGIN)
             .child(scheduled_note(
                 if new { 0 } else { v.scheduled_in_channel },
                 t,
             ))
             .child(boxed)
-            .child(typing_row(pre, line, TYPING_ROW_H, t)),
+            .child(typing_row(pre, line, TYPING_ROW_H + COMPOSER_MARGIN, t)),
         Pane::Thread => col()
             .w_full()
             .px(COMPOSER_MARGIN)
             .pt(THREAD_COMPOSER_MARGIN_TOP)
-            .pb(COMPOSER_MARGIN)
             .child(boxed)
-            .child(typing_row(pre, line, TYPING_ROW_H, t)),
+            .child(typing_row(pre, line, TYPING_ROW_H + COMPOSER_MARGIN, t)),
     };
     // Another conversation brings its own composer, whole, with no swap.
     let which = match pane {
@@ -301,25 +299,20 @@ fn scheduled_note(count: usize, t: &Theme) -> El {
         .children(note)
 }
 
-/// The fixed row under the box, `h` tall (the margin comes after it): "Ana is typing…" in the
-/// secondary colour, centred vertically, left aligned with the composer text. The line shows at
-/// once and fades out over `SHORT`.
-fn typing_row(
-    pre: &str,
-    line: Option<(String, Vec<std::ops::Range<usize>>)>,
-    h: f32,
-    t: &Theme,
-) -> El {
+/// The fixed row under the box, `h` tall, reaching the pane's bottom edge: "Ana is typing…" in
+/// regular weight and the secondary colour, its cap top to baseline centred vertically in the
+/// row, left aligned with the composer text. The line shows at once and fades out over `SHORT`.
+fn typing_row(pre: &str, line: Option<String>, h: f32, t: &Theme) -> El {
     row()
         .key(format!("{pre}typing-row"))
         .w_full()
         .h(h)
         .px(COMPOSER_INSET)
+        .pt(TYPING_CAP_NUDGE)
         .center_y()
-        .children(line.map(|(l, names)| {
-            let spans = names.into_iter().map(|r| Span::new(r.start, r.end).bold());
+        .children(line.map(|l| {
             appear_now(
-                rich(l, spans.collect::<Vec<_>>())
+                rich(l, Vec::<Span>::new())
                     .key(format!("{pre}typing-line"))
                     .font(TextStyle::new(TYPING_FONT, 400.0))
                     .color(t.text_secondary)
@@ -585,7 +578,9 @@ fn bottom_row(
     row()
         .w_full()
         .h(COMPOSER_BOTTOM_H)
-        .px(COMPOSER_INSET)
+        // The "+" sits as far from the left border as from the bottom one (Casper's choice).
+        .pl(COMPOSER_PLUS_GAP)
+        .pr(COMPOSER_INSET)
         .gap(COMPOSER_BUTTON_GAP)
         .center_y()
         .child(plus_button(pane, new, glyph(&icons::PLUS), t))

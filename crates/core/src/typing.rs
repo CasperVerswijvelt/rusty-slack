@@ -37,43 +37,18 @@ impl ViewState {
     /// The line under the composer of `channel` (and thread `thread_ts`): "Ana is typing…",
     /// "Ana and Bo are typing…", "Several people are typing…"; `None` when nobody is.
     pub fn typing_line(&self, channel: &str, thread_ts: Option<&str>) -> Option<String> {
-        self.typing_marked(channel, thread_ts).map(|(line, _)| line)
-    }
-
-    /// The typing line with the byte ranges of the names in it, which the UI draws bold.
-    pub fn typing_marked(
-        &self,
-        channel: &str,
-        thread_ts: Option<&str>,
-    ) -> Option<(String, Vec<std::ops::Range<usize>>)> {
         let names: Vec<&str> = self
             .typing
             .iter()
             .filter(|t| t.channel == channel && t.thread_ts.as_deref() == thread_ts)
             .map(|t| t.name.as_str())
             .collect();
-        let (mut line, mut marks) = (String::new(), Vec::new());
-        let mut push = |s: &str, bold: bool| {
-            if bold {
-                marks.push(line.len()..line.len() + s.len());
-            }
-            line.push_str(s);
-        };
         match names.as_slice() {
-            [] => return None,
-            [a] => {
-                push(a, true);
-                push(" is typing…", false);
-            }
-            [a, b] => {
-                push(a, true);
-                push(" and ", false);
-                push(b, true);
-                push(" are typing…", false);
-            }
-            _ => push("Several people are typing…", false),
+            [] => None,
+            [a] => Some(format!("{a} is typing…")),
+            [a, b] => Some(format!("{a} and {b} are typing…")),
+            _ => Some("Several people are typing…".to_string()),
         }
-        Some((line, marks))
     }
 }
 
