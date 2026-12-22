@@ -78,28 +78,6 @@ pub enum SavedUpdate {
     Due(Option<i64>),
 }
 
-/// The item a `saved_*` gateway event names. Slack's shape is unconfirmed, so every field
-/// may be missing and the fields may sit at the top level or inside `item`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SavedRef {
-    pub channel: Option<String>,
-    pub ts: Option<String>,
-    pub date_due: Option<i64>,
-    pub date_completed: Option<i64>,
-}
-
-impl SavedRef {
-    pub(crate) fn from_event(v: &Value) -> Self {
-        let item = v.get("item").filter(|i| i.is_object()).unwrap_or(v);
-        Self {
-            channel: str_at(item, "item_id"),
-            ts: ts_at(item, "ts"),
-            date_due: positive(item, "date_due"),
-            date_completed: positive(item, "date_completed"),
-        }
-    }
-}
-
 /// A time at `key`; 0 and missing are `None`.
 fn positive(v: &Value, key: &str) -> Option<i64> {
     int_at(v, key).filter(|n| *n > 0)

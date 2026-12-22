@@ -1,5 +1,5 @@
 use serde_json::json;
-use slack_api::{Event, SavedRef, SectionKind};
+use slack_api::{Event, SectionKind};
 
 use crate::support::*;
 
@@ -99,56 +99,24 @@ async fn section_deleted_parses() {
     );
 }
 
+/// The shapes are unconfirmed: every name of a family says only that its list changed.
 #[tokio::test]
-async fn saved_added_parses() {
+async fn star_and_saved_events_carry_no_data() {
     let (_server, mut gateway, mut conn) = connected().await;
-    // Fields at the top level, then inside `item`; a zero due date is none.
-    conn.send(json!({"type": "saved_added", "item_id": "C1", "ts": "1.2", "date_due": 0}))
-        .await;
-    conn.send(
-        json!({"type": "saved_updated", "item": {"item_id": "C1", "ts": "1.2",
-        "date_due": 1800000000, "date_completed": 1700000000}}),
-    )
-    .await;
-    conn.send(json!({"type": "saved_added"})).await;
-    let saved = |channel: Option<&str>, due, done| SavedRef {
-        channel: channel.map(Into::into),
-        ts: channel.map(|_| "1.2".into()),
-        date_due: due,
-        date_completed: done,
-    };
-    assert_eq!(
-        next_event(&mut gateway).await,
-        Event::SavedAdded(saved(Some("C1"), None, None))
-    );
-    assert_eq!(
-        next_event(&mut gateway).await,
-        Event::SavedUpdated(saved(Some("C1"), Some(1800000000), Some(1700000000)))
-    );
-    // A bare event still arrives, so the client can refetch.
-    assert_eq!(
-        next_event(&mut gateway).await,
-        Event::SavedAdded(saved(None, None, None))
-    );
-}
-
-#[tokio::test]
-async fn saved_deleted_parses() {
-    let (_server, mut gateway, mut conn) = connected().await;
-    conn.send(
-        json!({"type": "saved_deleted", "item_id": "D1", "item_type": "message",
-        "ts": "3.4"}),
-    )
-    .await;
-    assert_eq!(
-        next_event(&mut gateway).await,
-        Event::SavedDeleted(SavedRef {
-            channel: Some("D1".into()),
-            ts: Some("3.4".into()),
-            date_due: None,
-            date_completed: None,
-        })
-    );
+    for (kind, want) in [
+        ("star_added", Event::StarsChanged),
+        ("star_removed", Event::StarsChanged),
+        ("saved_added", Event::SavedChanged),
+        ("saved_updated", Event::SavedChanged),
+        ("saved_deleted", Event::SavedChanged),
+        ("saved_clear", Event::SavedChanged),
+    ] {
+        conn.send(json!({"type": kind})).await;
+        assert_eq!(next_event(&mut gateway).await, want);
+        conn.send(json!({"type": kind, "item": {"item_id": "C1", "ts": "1.2"}, "ts": 7}))
+            .await;
+        assert_eq!(next_event(&mut gateway).await, want);
+    }
 }
 
 #[tokio::test]
