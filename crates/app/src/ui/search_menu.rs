@@ -256,7 +256,8 @@ pub(super) fn panel(s: &State, t: &Theme, window_w: f32, window_h: f32) -> Optio
         .max_h((window_h - TOP - 8.0).max(ROW_H))
         .frame_motion(ease())
         .child(backdrop)
-        .child(field_row(s, t))
+        // The field is the search landmark while the menu holds it, as the bar is at rest.
+        .child(field_row(s, t).role("search").label("Search"))
         .child(el().w_full().h(LINE).fill(t.row_hover))
         .child(bounds::scrolling(list).frame_motion(ease()))
         .child(footer(t).frame_motion(ease()));
