@@ -6,17 +6,24 @@ Branch: `feat/daily-use`, cut from main at c84c443. Task branches merge into it.
 
 ## Progress
 
-- [x] 1 live shapes: on feat/daily-use. Files use `search.modules` (`module=files`, page based). People stay on `edge_users_search`, one page, because the tool hides the profile key names.
-- [x] 3a mockup: throwaway local branch `daily/mock-3a` (dc8319a), images in /private/tmp/claude-501/-Users-casperverswijvelt-Developer-rusty-slack--claude-worktrees-bridge-cse-01Weuj8SqkTBFEGMs43WcWBn/ed6c4dd9-3f6e-5b38-90b8-ff5eb3c1ec77/scratchpad/daily-use-3a. Waits for Casper's verdict.
-- [x] 3b mockup: throwaway local branch `daily/mock-3b` (b6b7815), images in /private/tmp/claude-501/-Users-casperverswijvelt-Developer-rusty-slack--claude-worktrees-bridge-cse-01Weuj8SqkTBFEGMs43WcWBn/ed6c4dd9-3f6e-5b38-90b8-ff5eb3c1ec77/scratchpad/daily-use-3b. Waits for Casper's verdict.
-- [ ] 5 stars and Later: built on `daily/t5`, review round 1 B, fix wave running
-- [ ] 6: built on `daily/t6` (stacked on t5), in review
-- [ ] 2a: running on `daily/t2` (stacked on t6)
-- [ ] 2b
-- [ ] 4 (waits for Casper on 3a)
-- [ ] 7 (waits for Casper on 3b)
-- [ ] 8 live sitting code: built on `daily/t8`, review round 1 D (an agent could fake the press confirmation), fix wave running: macOS LocalAuthentication replaces the typed phrase. Never built or installed.
+- [x] 1 live shapes: merged here. Files use `search.modules` (`module=files`). People stay on `edge_users_search`, one page, because the tool hides the profile key names.
+- [x] 3a mockup: **approved by Casper as is, 2026-12-22**. Throwaway local branch `daily/mock-3a` (dc8319a), images in /private/tmp/claude-501/-Users-casperverswijvelt-Developer-rusty-slack--claude-worktrees-bridge-cse-01Weuj8SqkTBFEGMs43WcWBn/ed6c4dd9-3f6e-5b38-90b8-ff5eb3c1ec77/scratchpad/daily-use-3a. Its splits `file_row_with` and `channel_info` are the start of task 4.
+- [x] 3b mockup: **approved by Casper as is, 2026-12-22**. Throwaway local branch `daily/mock-3b` (b6b7815), images in /private/tmp/claude-501/-Users-casperverswijvelt-Developer-rusty-slack--claude-worktrees-bridge-cse-01Weuj8SqkTBFEGMs43WcWBn/ed6c4dd9-3f6e-5b38-90b8-ff5eb3c1ec77/scratchpad/daily-use-3b. Disabled controls use opacity 0.5 there, not the shared 0.67.
+- [x] 5 stars and Later: merged here, review A after round 2.
+- [x] 8 live sitting code: merged here, review A after round 2. Never built or installed by an agent. The step list is in docs/live-testing.md, "The sitting with Casper". The sitting is agreed for 2026-12-22 and starts only with him.
+- [ ] 6: `daily/t6` plus fix wave `daily/t6-fix` (6d572fb, 1091 tests and fast gate green). Round 1 B (3 majors, all fixed). Next: round 2, one verifier on `daily/t6..daily/t6-fix`, then merge here. Leftover: image block titles show raw emoji codes, one line with the `label` helper in rows/content.rs. Task 7 must land with it: until then a card with only actions draws empty.
+- [ ] 2a: `daily/t2` (6925701, stacked on t6). Review A-. Minors to fix in the wave after 2b's review: the client keeps its own edge scope beside `Model.edge_scope` (take `scope_id` as a parameter like its sibling calls); `SEARCH_COUNT` repeats core's `SEARCH_PAGE`; people `total` is wrong when a user does not parse; the two people fixtures are unused, delete them.
+- [ ] 2b: `daily/t2b` (5ba4487, stacked on t2, tests and fast gate green). Not reviewed yet.
+- [ ] 4 (approved, after 2b's review). Long names use `ui/fit.rs` if overflow-lists is on main by then. 2b adds `Command::ReopenSearch`, which nothing sends yet: task 4 picks the trigger (Back after opening a result).
+- [ ] 7 (approved, after 6 and task 4's theme split)
 - [ ] 9
+
+Also open:
+- Rebase on main before task 4 when these are in: overflow-lists (search.rs, sidebar, views, ui/fit.rs), overflow-dialogs, small-window (window.rs, files.rs, attachments.rs), saved-motion, date-chip, rail-icons, platform-windows.
+- When the search work lands, add to docs/decisions.md, in the my-decision-log format, a line that supersedes "Search goes through the documented search.messages only" (2026-12-19): Casper approved file, channel and people tabs through search.modules. `daily/t2` already added the line on the tabs. Update docs/review-later.md:64 (it still says no tabs).
+- Unprobed: whether `from:`, `in:` and dates work in `search.modules` for files.
+- `mrkdwn_unmatched_backtick_and_angle_linear` is timing dependent and failed once under load.
+- Decision before the sitting: sign slack-live with the hardened runtime in scripts/install-live-tool, so an injected library cannot fake the approval. Untested. Doing it later costs another Keychain prompt.
 
 Notes for a resuming agent: subagents only have git in their own worktree, so start each with `isolation: "worktree"` and have it cut its branch there. No pre-commit hook is installed in this checkout: run `scripts/gate fast` by hand before each commit, with `~/.cargo/bin` on PATH.
 
