@@ -107,6 +107,31 @@ fn downloads_survive_schema_bump() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// The server's list does not say which thread a scheduled message replies in: a reset keeps it.
+#[test]
+fn scheduled_threads_survive_schema_bump() {
+    let path = std::env::temp_dir().join(format!(
+        "slack-store-scheduled-{}.sqlite",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&path);
+    {
+        let s = Store::open(&path).unwrap();
+        s.put_scheduled_thread("Q1", "C1", "1.000001").unwrap();
+    }
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        c.pragma_update(None, "user_version", 9999).unwrap();
+    }
+    let s = Store::open(&path).unwrap();
+    assert_eq!(
+        s.scheduled_thread("Q1").unwrap().as_deref(),
+        Some("1.000001")
+    );
+    drop(s);
+    let _ = std::fs::remove_file(&path);
+}
+
 /// Drafts are user-authored: a schema version change drops the cache but keeps them.
 #[test]
 fn drafts_survive_schema_bump() {

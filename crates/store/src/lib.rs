@@ -162,10 +162,14 @@ impl Store {
                 .query_map([], |r| r.get(0))?
                 .collect::<std::result::Result<_, _>>()?;
             let tx = conn.unchecked_transaction()?;
-            for t in tables
-                .iter()
-                .filter(|t| *t != schema::DRAFTS_TABLE && *t != schema::DOWNLOADS_TABLE)
-            {
+            for t in tables.iter().filter(|t| {
+                ![
+                    schema::DRAFTS_TABLE,
+                    schema::DOWNLOADS_TABLE,
+                    schema::SCHEDULED_THREADS_TABLE,
+                ]
+                .contains(&t.as_str())
+            }) {
                 tx.execute_batch(&format!("DROP TABLE \"{t}\""))?;
             }
             tx.execute_batch(schema::SQL)?;
@@ -174,6 +178,7 @@ impl Store {
         }
         conn.execute_batch(schema::DRAFTS_SQL)?;
         conn.execute_batch(schema::DOWNLOADS_SQL)?;
+        conn.execute_batch(schema::SCHEDULED_THREADS_SQL)?;
         Ok(Store { conn })
     }
 

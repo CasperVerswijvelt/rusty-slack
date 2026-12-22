@@ -24,6 +24,17 @@ CREATE TABLE IF NOT EXISTS downloads (
 );
 ";
 
+/// Which thread a scheduled message replies in: the server's list does not say, so a reset
+/// would show a scheduled reply as a channel message. Created on every open; the sync prunes it.
+pub const SCHEDULED_THREADS_TABLE: &str = "scheduled_threads";
+pub const SCHEDULED_THREADS_SQL: &str = "
+CREATE TABLE IF NOT EXISTS scheduled_threads (
+    id TEXT PRIMARY KEY,
+    channel TEXT NOT NULL,
+    thread_ts TEXT NOT NULL
+);
+";
+
 pub const SQL: &str = "
 CREATE TABLE workspace (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -114,11 +125,6 @@ CREATE TABLE prefs (
 );
 CREATE TABLE collapsed (
     section_id TEXT PRIMARY KEY
-);
-CREATE TABLE scheduled_threads (
-    id TEXT PRIMARY KEY,
-    channel TEXT NOT NULL,
-    thread_ts TEXT NOT NULL
 );
 CREATE INDEX messages_order ON messages (channel, ts_key);
 ";
