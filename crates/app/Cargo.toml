@@ -20,6 +20,7 @@ slack-core.workspace = true
 slack-auth.workspace = true
 tokio.workspace = true
 directories.workspace = true
+chrono.workspace = true
 chrono-tz.workspace = true
 serde_json.workspace = true
 
@@ -27,6 +28,7 @@ serde_json.workspace = true
 secrecy.workspace = true
 url.workspace = true
 gif.workspace = true
+procwatch.workspace = true
 # `Tx::requested().animated()`: what a wake-up commit asked for.
 rune = { workspace = true, features = ["test-support"] }
 slack-core = { workspace = true, features = ["test-support"] }

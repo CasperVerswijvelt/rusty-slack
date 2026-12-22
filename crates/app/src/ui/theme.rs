@@ -45,10 +45,6 @@ pub const RAIL_TILE_W: f32 = z(30.0);
 pub const RAIL_TILE_H: f32 = z(29.0);
 /// "Workspace rail", Workspace tile: radius about 8.
 pub const RAIL_TILE_RADIUS: f32 = z(8.0);
-/// Rail glyph box and how far the icon sits above its centred place: its bottom edge is 19 px above
-/// the label's cap top (critique, 100% zoom shot pixels; not scaled).
-pub const RAIL_ICON: f32 = 18.0;
-pub const RAIL_ICON_LIFT: f32 = 6.0;
 /// "Workspace rail", Item pitch: 54.4.
 pub const RAIL_ITEM_PITCH: f32 = z(54.4);
 /// "Workspace rail", Label: about 9 pt.
@@ -72,7 +68,7 @@ pub const RAIL_BADGE_H: f32 = z(13.0);
 pub const RAIL_BADGE_FONT: f32 = z(8.0);
 /// Derived: how far the dot and badge reach past the tile's top right corner.
 pub const RAIL_BADGE_OUT: f32 = z(4.0);
-/// The badge of a Home, DMs or Activity item overlaps the icon's top right: its top is 8 px lower than a workspace tile's.
+/// The badge of a Home, DMs or Activity item overlaps the icon's top right: its pin offset from the item tile's top is the measured 6.4 less `RAIL_BADGE_OUT`.
 pub const RAIL_ITEM_BADGE_TOP: f32 = z(6.4) - RAIL_BADGE_OUT;
 
 // Sidebar.
@@ -157,8 +153,6 @@ pub const TIMESTAMP_GAP: f32 = z(6.5);
 pub const SECONDARY_FONT: f32 = z(10.5);
 /// "Message pane, Message list", Header message: avatar top to next avatar top, 42.5 for one line.
 pub const MESSAGE_HEADER_H: f32 = z(46.5);
-/// "Message pane, Day separator": in-list row height 40 (derived, unmeasured).
-pub const DAY_SEPARATOR_H: f32 = z(40.0);
 /// "New" divider ("\"New\" divider"): row 19.2 tall with 6.4 above and below; line 0.8 thick;
 /// label 9.6 bold, padding 1.6 3.2 3.2, radius 3.2, 6.4 from the pane's right edge.
 pub const NEW_DIVIDER_H: f32 = z(19.2);
@@ -274,22 +268,20 @@ pub const TOOLBAR_RIGHT: f32 = z(13.6);
 /// Group ring 0.8.
 pub const TOOLBAR_RING: f32 = z(0.8);
 
-// Inline edit ("Inline edit field and buttons").
-/// Field radius 6.4.
+// Inline edit ("Edit box in the message row"): the composer's parts in a box that starts at the
+// avatar's top, inside a band.
 pub const EDIT_RADIUS: f32 = z(6.4);
-/// The field replaces the body: 3.2 above it and 6.4 below.
-pub const EDIT_MARGIN_TOP: f32 = -z(3.2);
-/// The same margin under a row with no header line, where the field has fill above it instead:
-/// the row's own top padding (3.15) is the 4 px of fill.
-pub const EDIT_MARGIN_TOP_CONTINUATION: f32 = 0.0;
-/// Halo around the focused edit field: 3.2 wide, starting outside the 0.8 ring.
-pub const EDIT_HALO: f32 = z(3.2);
-pub const EDIT_MARGIN_BOTTOM: f32 = z(6.4);
-/// Field padding (as the composer input).
-pub const EDIT_PAD_X: f32 = z(9.6);
-pub const EDIT_PAD_Y: f32 = z(6.4);
-/// Cancel and Save: 22.4 tall, at least 44.8 wide, padding 9.6, label 10.4, radius 3.2, gap 6.4.
-pub const EDIT_BUTTON_H: f32 = z(22.4);
+/// The band above and below the box (8.4 at 100%).
+pub const EDIT_BAND_PAD: f32 = z(6.7);
+/// The bottom row's inset: "+" and Aa 5.4 from the left, Save 5.1 from the right.
+pub const EDIT_BOTTOM_PAD_L: f32 = z(5.4);
+pub const EDIT_BOTTOM_PAD_R: f32 = z(5.1);
+/// The field's line (22.5 at 100%) and the gap under it (5.6), as measured.
+pub const EDIT_LINE_H: f32 = z(18.0);
+pub const EDIT_INPUT_PAD_B: f32 = z(5.6);
+/// Cancel and Save: 21.6 tall, at least 44.8 wide, padding 9.6, label 10.4 (Lato Bold "Cancel"
+/// is 31 wide, so the button is Slack's 63 px), radius 3.2, gap 6.4.
+pub const EDIT_BUTTON_H: f32 = z(21.6);
 pub const EDIT_BUTTON_MIN_W: f32 = z(44.8);
 pub const EDIT_BUTTON_PAD_X: f32 = z(9.6);
 pub const EDIT_BUTTON_FONT: f32 = z(10.4);
@@ -335,6 +327,8 @@ pub const TOAST_FONT: f32 = z(12.0);
 pub const TOAST_GAP: f32 = z(14.0);
 /// Gap between the pill's bottom and the composer's top.
 pub const TOAST_GAP_ABOVE: f32 = 12.0;
+/// The most of the pane's width a toast takes, leaving a margin on each side.
+pub const TOAST_MAX_FRAC: f32 = 0.9;
 /// Distance from the pane's bottom edge when there is no composer.
 pub const TOAST_BOTTOM: f32 = z(104.0);
 

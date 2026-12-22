@@ -96,6 +96,7 @@ fn note(label: &str, t: &Theme) -> El {
     text(label.to_string())
         .font(TextStyle::new(FONT - 1.0, 400.0))
         .color(t.text_tertiary)
+        .wrap()
 }
 
 fn body_text(label: &str, t: &Theme) -> El {
@@ -295,7 +296,9 @@ fn schedule_section(v: &ScheduleView, t: &Theme) -> El {
         ))
         .child(
             row()
+                .w_full()
                 .gap(12.0)
+                .flex_wrap()
                 .center_y()
                 .child(body_text("Allow notifications", t))
                 .child(days),
@@ -314,7 +317,9 @@ fn schedule_section(v: &ScheduleView, t: &Theme) -> El {
         c = c.child(
             row()
                 .key("notif-times")
+                .w_full()
                 .gap(12.0)
+                .flex_wrap()
                 .center_y()
                 .child(body_text("from", t))
                 .child(time_select("notif-from", &h.from, t, |sc, at| sc.end = at))
@@ -366,8 +371,10 @@ fn day_row(i: usize, day: &DayRowView, t: &Theme) -> El {
     };
     let mut r = row()
         .key(key.clone())
-        .h(DAY_ROW_H)
+        .w_full()
+        .min_h(DAY_ROW_H)
         .gap(12.0)
+        .flex_wrap()
         .center_y()
         .child(el().w(DAY_W).child(body_text(day.name, t)))
         .child(from);

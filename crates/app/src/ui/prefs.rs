@@ -6,8 +6,8 @@
 
 use super::{Pane, State, clickable::clickable, icons, modal, switcher::fade_through, theme::*};
 use rune::{
-    Color, El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row,
-    spacer, text, text_input,
+    Color, El, Key, KeyEvent, Mods, ScrollSpec, TextEdit, TextStyle, Tx, col, edit_access_opt, el,
+    icon, row, spacer, text, text_input,
 };
 use slack_core::{CUSTOM_SWATCHES, PRESETS, Rgb, Settings, ThemeId, effective_theme, palette};
 
@@ -255,13 +255,16 @@ fn themes(s: &State, p: &Prefs, t: &Theme, dark: bool) -> El {
         .px(PAD)
         .py(PAD)
         .gap(12.0)
+        .scroll(ScrollSpec::default())
         .child(heading(t, "Themes"))
-        .children(PRESETS.chunks(4).map(|ids| {
+        // The tiles wrap to the width the section has: four across at the full size.
+        .child(
             row()
                 .w_full()
                 .gap(TILE_GAP)
-                .children(ids.iter().map(|&id| tile(s, t, dark, id)))
-        }))
+                .flex_wrap()
+                .children(PRESETS.iter().map(|&id| tile(s, t, dark, id))),
+        )
         .child(el().h(8.0))
         .child(heading(t, "Custom sidebar colour"))
         .child(custom(s, p, t))
@@ -356,7 +359,9 @@ fn custom(s: &State, p: &Prefs, t: &Theme) -> El {
         .focus_visible_within_ring(z(0.8), 0.0, t.accent_blue)
         .child(field);
     let swatches = row()
+        .w_full()
         .gap(SWATCH_GAP)
+        .flex_wrap()
         .children(CUSTOM_SWATCHES.iter().map(|&c| {
             let on = chosen == Some(c);
             clickable(

@@ -1,13 +1,9 @@
-//! Whether closing the window leaves the app running, and the app's identity.
+//! Whether closing the window leaves the app running.
 
 use crate::notify::real_allowed;
 use crate::startup::RunMode;
 use std::ffi::OsString;
 use std::sync::atomic::{AtomicBool, Ordering};
-
-/// The app id every platform uses: the macOS bundle id, the Windows AppUserModelID, the tray id
-/// and the single-instance lock (and, on Linux, the id for the window class and desktop file).
-pub const APP_ID: &str = "be.verswijvelt.rusty-slack";
 
 /// The tray icon is on screen right now (the tray sink keeps it true). Windows and Linux have no
 /// Dock: without a tray there is no way back to a closed window, so closing quits there.

@@ -1,6 +1,7 @@
 //! Helpers shared by the headless UI tests (`mod support;`).
 #![allow(dead_code)]
 
+use rune::text::TextSystem;
 use rune::{Env, Key, KeyEvent, Mods, PresentedOutcome, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{Command, DemoWorkspace, Doc, DocBlock, Inline, Source, Style};
@@ -109,6 +110,29 @@ pub fn launch(state: State, on_key: bool) -> Runtime<State> {
     rt
 }
 
+/// As [`launch`] with the app's own fonts (Lato first, as `main.rs` sets them), so text measures
+/// as it does in the window.
+pub fn launch_lato(state: State, on_key: bool) -> Runtime<State> {
+    let mut text = TextSystem::default();
+    text.set_respect_user_font_smoothing(false);
+    for font in [
+        &include_bytes!("../../assets/fonts/Lato-Regular.ttf")[..],
+        &include_bytes!("../../assets/fonts/Lato-Bold.ttf")[..],
+        &include_bytes!("../../assets/fonts/Lato-Italic.ttf")[..],
+        &include_bytes!("../../assets/fonts/Lato-BoldItalic.ttf")[..],
+    ] {
+        text.add_font_bytes(font);
+    }
+    text.set_families("Lato, Inter", "ui-monospace");
+    let mut rt = Runtime::with_text(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0), text);
+    if on_key {
+        rt.on_key = Some(ui::on_key);
+    }
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
+    rt
+}
+
 pub fn demo_runtime() -> Runtime<State> {
     launch(demo_state(), false)
 }
@@ -147,4 +171,46 @@ pub fn channel(rt: &Runtime<State>) -> String {
 /// How many recorded sent commands match `f`.
 pub fn count(rt: &Runtime<State>, f: impl Fn(&Command) -> bool) -> usize {
     rt.state.sent_commands().iter().filter(|c| f(c)).count()
+}
+
+/// The message rows drawn (their key is the ts), as (ts, rect).
+pub fn message_rows(rt: &Runtime<State>) -> Vec<(String, [f32; 4])> {
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| {
+            let k = e.key?;
+            (k.contains('.') && k.chars().all(|c| c.is_ascii_digit() || c == '.'))
+                .then_some((k, e.rect))
+        })
+        .collect()
+}
+
+/// The topmost element at (`x`, `y`), but for the window's frame overlay, is the element keyed
+/// `host` or inside it.
+pub fn topmost_in(rt: &Runtime<State>, x: f32, y: f32, host: &str) -> bool {
+    let Some(h) = info(rt, host) else {
+        return false;
+    };
+    let top = rt
+        .elements_at(x, y)
+        .into_iter()
+        .find(|p| p.key.as_deref() != Some("chrome-border"));
+    top.is_some_and(|p| {
+        let path = p.path.as_str();
+        path == h.path || path.starts_with(&format!("{}/", h.path))
+    })
+}
+
+/// Points over the overlap of two rects, a grid of at most 6 by 6, none when they do not meet.
+pub fn overlap_points(a: [f32; 4], b: [f32; 4]) -> Vec<(f32, f32)> {
+    let (x0, x1) = (a[0].max(b[0]), (a[0] + a[2]).min(b[0] + b[2]));
+    let (y0, y1) = (a[1].max(b[1]), (a[1] + a[3]).min(b[1] + b[3]));
+    if x1 - x0 < 1.0 || y1 - y0 < 1.0 {
+        return Vec::new();
+    }
+    let at = |lo: f32, hi: f32, i: usize| lo + (hi - lo) * (i as f32 + 0.5) / 6.0;
+    (0..6)
+        .flat_map(|i| (0..6).map(move |j| (at(x0, x1, i), at(y0, y1, j))))
+        .collect()
 }

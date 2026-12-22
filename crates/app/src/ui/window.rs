@@ -8,11 +8,97 @@ pub(super) fn status_fades(tx: &Tx) -> bool {
     tx.clock() >= motion::Motion::MEDIUM.as_secs_f64()
 }
 
+thread_local! {
+    /// The native window, for its screen and size (Rune hands it to `on_window` only).
+    static WINDOW: std::cell::RefCell<Option<rune::WindowHandle>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Keeps the native window (each time it is created).
+pub fn on_window(w: &rune::WindowHandle) {
+    WINDOW.with(|c| *c.borrow_mut() = Some(w.clone()));
+}
+
 /// A hidden or covered window holds animated emoji and images on their frame; shown, they play.
+/// Showing also sets the window's minimum size for the saved zoom.
 pub fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
     tx.set_animated_images_paused(!visible);
     if visible {
         s.window_reopened();
+        sync_min_size(s, tx);
+    }
+}
+
+/// `on_visibility` hears only changes after the first frame, so the first placement (delivered
+/// once after the window shows) sets the minimum for the saved zoom; a move to another screen
+/// sets it again. Rune calls this on move, resize and scale only, never every frame.
+pub fn on_placement(s: &mut State, p: rune::WindowPlacement, tx: &mut Tx) -> bool {
+    let screen = p
+        .work_area
+        .map(|(_, size)| slack_core::screen_points(size, p.scale));
+    if s.min_screen != Some(screen) {
+        sync_min_size(s, tx);
+    }
+    false
+}
+
+/// The visible area (width, height in points) of the screen the window is on; the primary
+/// screen's before the window has one.
+fn window_screen() -> Option<(f32, f32)> {
+    let own = WINDOW.with(|c| c.borrow().as_ref().and_then(rune::WindowHandle::display));
+    let d = own.or_else(|| rune::displays().into_iter().find(|d| d.primary))?;
+    Some(slack_core::screen_points(d.work_area().1, d.scale))
+}
+
+/// Sets the window's minimum size for the zoom (`slack_core::min_window`), never past the visible
+/// area of the window's own screen, and grows the window to it when it is smaller. Where the cap
+/// bites, the layout degrades instead of growing. The growth is one resize that Rune clamps to the
+/// screen; a full-screen, zoomed or minimized window is left alone (Rune's resize does not skip
+/// them). Rune reports no tiled state, so a tiled window may be resized.
+pub(super) fn sync_min_size(s: &mut State, tx: &mut Tx) {
+    let screen = window_screen();
+    s.min_screen = Some(screen);
+    let min = slack_core::min_window(s.settings.zoom_percent, screen);
+    tx.set_window_size_limits(Some(min), None);
+    let placement = WINDOW.with(|c| c.borrow().as_ref().and_then(|w| w.placement()));
+    if let Some(p) = placement.filter(|p| !p.full_screen && !p.maximized && !p.minimized) {
+        let k = p.scale.max(1.0) as f32;
+        let current = (p.content_size.0 as f32 / k, p.content_size.1 as f32 / k);
+        if let Some(to) = slack_core::grown_to_min(current, min) {
+            tx.resize_window_instant(to);
+        }
+    }
+}
+
+/// `AppSpec.poll`: runs at every frame and after every handler, so the title follows whatever changed the
+/// main pane, and the day chips follow the date (true when the day moved).
+pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    let title = s.title();
+    if title != s.window_title {
+        tx.set_title(title.clone());
+        s.window_title = title;
+    }
+    super::day_jump::poll(s, clock, tx)
+}
+
+impl State {
+    /// What the main pane shows in place of the conversation, in the order `main_window` picks.
+    fn pane_name(&self) -> Option<&'static str> {
+        let v = self.view_state();
+        if self.new_msg.is_some() {
+            Some("New message")
+        } else if v.search.is_some() {
+            Some("Search results")
+        } else {
+            v.view.as_ref().and_then(|d| views::pane_title(d.kind))
+        }
+    }
+
+    /// The window title.
+    fn title(&self) -> String {
+        if self.shows_signin() {
+            return slack_core::APP_NAME.to_string();
+        }
+        self.view_state().window_title(self.pane_name())
     }
 }
 
@@ -20,7 +106,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Follows the macOS appearance; Rune re-runs the view when it changes.
     let dark = cx.system_dark();
     let contrast = cx.system_increased_contrast() || s.force_contrast;
-    cx.zoom(f32::from(s.settings.zoom_percent) / 100.0);
+    let zoom = f32::from(s.settings.zoom_percent) / 100.0;
+    s.track_scale(cx.env().scale, zoom);
+    cx.zoom(zoom);
     motion::Motion::sync(cx);
     let t = Theme::themed(
         dark,
@@ -32,26 +120,25 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         cx.focus_ring(3.0, 2.0, t.link);
     }
     cx.help_look(tooltip::look(dark, &t));
-    if s.shows_signin() {
-        return signin::screen(s, &t);
-    }
-    // Read only while the viewer is open: a resize rebuilds the view only then.
-    let size = s.viewer.is_some().then(|| cx.window_size());
-    main_window(s, &t, dark, cx.window_height(), size)
+    let window = if s.shows_signin() {
+        signin::screen(s, &t)
+    } else {
+        // Read only while the viewer is open: a resize rebuilds the view only then.
+        let size = s.viewer.is_some().then(|| cx.window_size());
+        main_window(s, &t, dark, cx.window_height(), size)
+    };
+    window.on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
 }
 
 fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f32, f32)>) -> El {
     let kit = Kit::neutral(dark);
-    let (main, main_label) = if let Some(p) = new_message::pane(s, t) {
-        (p, "New message".to_string())
-    } else if let Some(p) = search::pane(s, t) {
-        (p, "Search results".to_string())
-    } else if let Some((p, title)) = views::pane(s, t) {
-        (p, title.to_string())
-    } else {
-        let label = s.view_state().pane_label.clone();
-        (messages::pane(s, t, composer::view(s, t)), label)
-    };
+    let main = new_message::pane(s, t)
+        .or_else(|| search::pane(s, t))
+        .or_else(|| views::pane(s, t))
+        .unwrap_or_else(|| messages::pane(s, t, composer::view(s, t)));
+    let main_label = s
+        .pane_name()
+        .map_or_else(|| s.view_state().pane_label.clone(), str::to_string);
     // F6 cycles the landmarks in tree order: search, rail, sidebar, messages, composer, thread.
     let main = main.role("main").label(main_label);
     let split = SplitView::new(main)
@@ -71,7 +158,13 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
         // Rune's side panes are `region` landmarks of their own (and own the grip). Naming them
         // makes them the F6 stops for the sidebar and the thread.
         .region_labels("Channels and direct messages", "Thread")
-        .main_min_width(theme::MAIN_MIN_W)
+        // A list the rail selected (DMs, Activity, Later) is the sidebar: it gives up room to the
+        // message area last, so choosing it always shows it.
+        .main_min_width(if s.side_kind().is_some() {
+            theme::MAIN_MIN_W * 0.75
+        } else {
+            theme::MAIN_MIN_W
+        })
         .pane_motion(motion::Motion::pane())
         .reduced_motion(motion::Motion::reduced())
         .titlebar(false)
@@ -143,9 +236,10 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
             .chain(add_people::view(s, t))
             .chain(size.and_then(|size| viewer::view(s, t, size)))
             .chain(menu::view(s, t))
+            .chain(day_jump::calendar(s, t, dark))
             .chain(emoji_picker::popover(s, t))
             .chain(autocomplete::popover(s, t))
-            .chain(profile::popover(s, t))
+            .chain(profile::popover(s, t, window_h))
             .chain(pins::popover(s, t))
             .chain(modal::delete_confirm(s, t))
             .chain(modal::delete_section_confirm(s, t))
@@ -162,7 +256,6 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
             .chain(channel_browser::view(s, t, window_h))
             .chain(prefs::modal(s, t, dark)),
     )
-    .on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
 }
 
 #[derive(Clone, Copy)]
@@ -189,6 +282,19 @@ fn edge_rule(content: El, edge: Edge, t: &Theme) -> El {
 mod tests {
     use super::*;
     use rune::{Env, Runtime};
+
+    /// The sign-in screen hears the focus too: a window reopened there starts unfocused.
+    #[test]
+    fn signin_screen_tracks_the_window_focus() {
+        let mut state = State::new(None, None, chrono_tz::Tz::UTC);
+        state.window_focus(false);
+        let mut rt = Runtime::new(state, view, (800.0, 600.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        assert!(rt.state.shows_signin());
+        rt.window_focus(true);
+        rt.frame(0.1);
+        assert!(rt.state.window_focused);
+    }
 
     /// A status change fades only once the window has been up for `Motion::MEDIUM`.
     #[test]

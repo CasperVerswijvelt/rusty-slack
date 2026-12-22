@@ -204,7 +204,7 @@ fn thread_pane_resize_clamps() {
 }
 
 #[test]
-fn cmd_up_in_empty_reply_composer_edits_last_own_reply() {
+fn up_in_empty_reply_composer_edits_last_own_reply() {
     let mut rt = demo_runtime_keys();
     open_thread(&mut rt);
     let mut own = String::new();
@@ -220,8 +220,8 @@ fn cmd_up_in_empty_reply_composer_edits_last_own_reply() {
     rt.invalidate();
     settle(&mut rt);
 
-    // Plain Up focuses a reply instead.
-    press(&mut rt, Key::Up, Mods::CMD);
+    // Plain Up edits it, as Cmd+Up does.
+    press(&mut rt, Key::Up, Mods::NONE);
     settle(&mut rt);
     assert_eq!(rt.state.editing(), Some(own.as_str()));
     assert_eq!(rt.state.edit_field_text(), Some("my reply"));
@@ -266,7 +266,7 @@ fn composer_emoji_button_inserts_in_the_reply() {
 }
 
 #[test]
-fn thread_up_focuses_newest_reply() {
+fn thread_shift_up_focuses_newest_reply() {
     let mut rt = demo_runtime_keys();
     open_thread(&mut rt);
     let (mut own, mut other) = (String::new(), String::new());
@@ -286,7 +286,7 @@ fn thread_up_focuses_newest_reply() {
     rt.invalidate();
     settle(&mut rt);
 
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     settle(&mut rt);
     assert_eq!(rt.state.focused_message(), Some(own.as_str()));
     assert_eq!(rt.state.editing(), None);
@@ -302,19 +302,19 @@ fn thread_up_focuses_newest_reply() {
     assert_eq!(rt.state.editing(), Some(own.as_str()));
     press(&mut rt, Key::Escape, Mods::NONE);
     // Delete asks, R opens the picker for the reply, Down past the newest returns to the composer.
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     assert_eq!(rt.state.focused_message(), Some(own.as_str()));
     press(&mut rt, Key::Text("r".into()), Mods::NONE);
     settle(&mut rt);
     assert_eq!(rt.state.picker_message(), Some(own.as_str()));
     press(&mut rt, Key::Escape, Mods::NONE);
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     press(&mut rt, Key::Backspace, Mods::NONE);
     settle(&mut rt);
     assert!(info(&rt, "delete-confirm").is_some());
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     press(&mut rt, Key::Down, Mods::NONE);
     settle(&mut rt);
     assert_eq!(rt.state.focused_message(), None);
@@ -330,7 +330,7 @@ fn thread_up_focuses_newest_reply() {
 fn focus_dropped_when_the_thread_changes() {
     let mut rt = demo_runtime_keys();
     open_thread(&mut rt);
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     assert!(rt.state.focused_message().is_some());
     press(&mut rt, Key::Command('.'), Mods::CMD);
     wait(&mut rt, "the thread to close", |s| {
@@ -361,7 +361,8 @@ fn focused_reply_is_scrolled_into_view() {
     rt.invalidate();
     settle(&mut rt);
     let n = rt.state.view_state().thread.as_ref().unwrap().rows.len();
-    for _ in 0..n {
+    press(&mut rt, Key::Up, Mods::SHIFT);
+    for _ in 1..n {
         press(&mut rt, Key::Up, Mods::NONE);
     }
     settle(&mut rt);

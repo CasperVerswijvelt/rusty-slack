@@ -108,7 +108,8 @@ pub struct MessageRow {
     pub time_label: String,
     /// "Nov 14th, 2023": the forward modal's "Posted in #channel | date" line.
     pub date_label: String,
-    pub day_separator: Option<String>,
+    /// The local day this message opens: the first of its day in the list, else `None`.
+    pub day: Option<chrono::NaiveDate>,
     pub show_header: bool,
     pub spans: Vec<Span>,
     pub edited: bool,
@@ -116,6 +117,10 @@ pub struct MessageRow {
     pub reactions: Vec<ReactionRow>,
     /// The author's profile image.
     pub avatar: Option<MediaKey>,
+    /// The emoji a bot message has for an avatar, drawn in place of `avatar`.
+    pub avatar_emoji: Option<EmojiRef>,
+    /// Sent by an app or bot: the "APP" badge.
+    pub app: bool,
     pub files: Vec<FileRow>,
     /// Written by the signed-in user.
     pub is_own: bool,
@@ -419,6 +424,11 @@ pub(crate) fn build_row(
             .clone()
             .unwrap_or_else(|| "unknown".to_string()),
     };
+    // A person's message sent through an app names the app too: it stays the person's.
+    let bot = m
+        .bot
+        .as_ref()
+        .filter(|_| m.user.as_deref().is_none_or(|u| names.is_bot(u)));
     let saved_entry = ctx
         .saved
         .and_then(|s| s.get(&m.channel))
@@ -460,21 +470,30 @@ pub(crate) fn build_row(
         author,
         time_label,
         date_label: crate::search_state::day_label(&local, Some(chrono::Utc::now().year())),
-        day_separator: new_day.then(|| local.format("%A, %B %-d, %Y").to_string()),
+        day: new_day.then_some(date),
         show_header: new_day || !same_author,
         spans,
         edited: m.edited,
         reply_count: m.reply_count,
         reactions,
-        avatar: m
-            .user
-            .as_deref()
-            .and_then(|u| names.avatar(u))
-            .map(MediaKey),
+        avatar: bot
+            .and_then(|b| b.image.as_deref())
+            .and_then(crate::rows::content::media_key)
+            .or_else(|| {
+                let user = m.user.as_deref()?;
+                names.avatar(user).map(MediaKey)
+            }),
+        avatar_emoji: bot
+            .and_then(|b| b.emoji.as_deref())
+            .map(|e| emoji_ref_with(e.trim_matches(':'), |base| names.custom_emoji(base)))
+            .filter(|e| e.unicode.is_some() || e.custom.is_some()),
+        app: bot.is_some(),
         files: m.files.iter().map(file_row).collect(),
         is_own: is_own(m, ctx),
         edit_text: own.then(|| edit_text(&m.text)),
-        edit_doc: own.then(|| edit_doc(&m.rich_text, &m.text)),
+        // Block Kit blocks beside the text (not `rich_text`) have no place in the editor, and a
+        // save would drop them: such a message is not edited.
+        edit_doc: (own && m.blocks.is_empty()).then(|| edit_doc(&m.rich_text, &m.text)),
         broadcast: m.subtype.as_deref() == Some("thread_broadcast"),
         thread_ts: m.thread_ts.clone(),
         new_divider,

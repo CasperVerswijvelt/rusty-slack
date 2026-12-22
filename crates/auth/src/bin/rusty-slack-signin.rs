@@ -6,6 +6,9 @@
 //! every sign-in starts clean. The decisions (leaving Slack's desktop handoff
 //! page, the boot data fallback, giving up) live in `slack_auth::SigninFlow`.
 
+// A release build on Windows is a GUI program (no console window); the piped stdout still works.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use serde::Deserialize;
 use slack_auth::{
     Action, CLIENT_URL, EXIT_CANCELLED, EXIT_FAILED, EXIT_GAVE_UP, PageKind, SAFARI_USER_AGENT,

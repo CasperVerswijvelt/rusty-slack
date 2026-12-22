@@ -4,7 +4,7 @@ use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::*;
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 18;
+const MODAL_KINDS: usize = 19;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -248,6 +248,7 @@ impl State {
             self.browser.is_some(),
             self.ws_menu,
             self.recent_open,
+            self.day_calendar_open(),
             self.details_confirm.is_some(),
         ];
         kinds
@@ -510,6 +511,10 @@ impl State {
     /// Asks `Core` to open a channel; the result arrives through the wake-up.
     pub fn open_channel(&self, id: &str) {
         if let Some(w) = self.ws() {
+            // Only a row core will open: an unknown id is refused, nothing to wait for.
+            if w.view.jump_items().iter().any(|j| j.id == id) {
+                *self.open_requested.borrow_mut() = Some(id.to_string());
+            }
             w.core.send(Command::OpenChannel(id.to_string()));
         }
     }

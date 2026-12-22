@@ -3,7 +3,7 @@
 //! `Motion::TOOLTIP_DELAY` and fades out over `Motion::SHORT` (`docs/motion.md`).
 
 use super::{motion::Motion, theme::*};
-use rune::{El, HelpKey, HelpLook, Shadow, TextStyle};
+use rune::{Chord, El, HelpKey, HelpLook, KeyPlatform, Shadow, TextStyle};
 
 /// The look of every tooltip in the window. Set it on every run of the view.
 pub(super) fn look(dark: bool, t: &Theme) -> HelpLook {
@@ -39,13 +39,67 @@ pub(super) fn look(dark: bool, t: &Theme) -> HelpLook {
         }])
 }
 
-/// `e` with a tooltip: `label`, and the shortcut as keycaps (`"⌘N"` is two caps, `"⇧⌘K"` three:
-/// one per character).
+/// `e` with a tooltip: `label`, and the shortcut as keycaps. Shortcuts are written with macOS
+/// symbols (`"⌘N"` is two caps, `"⇧⌘K"` three: one per character); see [`keycaps`].
 pub(super) fn tip(e: El, label: impl Into<String>, keys: &str) -> El {
     let e = e.help(label);
     if keys.is_empty() {
         e
     } else {
-        e.help_keys(keys.chars().map(|c| HelpKey::text(c.to_string())))
+        e.help_keys(keycaps(keys).into_iter().map(HelpKey::text))
+    }
+}
+
+/// The keycaps of a shortcut written with macOS symbols, as this platform names them: the
+/// symbols on macOS, `Ctrl`, `Alt` and `Shift` (in that order) elsewhere.
+pub(super) fn keycaps(spec: &str) -> Vec<String> {
+    keycaps_on(spec, KeyPlatform::current())
+}
+
+/// `keycaps` joined as the platform writes a label: `⌘B` on macOS, `Ctrl+B` elsewhere.
+pub(super) fn chord_label(spec: &str) -> String {
+    let caps = keycaps(spec);
+    caps.join(if KeyPlatform::current() == KeyPlatform::Mac {
+        ""
+    } else {
+        "+"
+    })
+}
+
+fn keycaps_on(spec: &str, platform: KeyPlatform) -> Vec<String> {
+    let symbols = || spec.chars().map(String::from).collect();
+    if platform == KeyPlatform::Mac {
+        return symbols();
+    }
+    let (mut chord, mut key) = (String::new(), String::new());
+    for c in spec.chars() {
+        match c {
+            '⌘' => chord.push_str("mod+"),
+            '⇧' => chord.push_str("shift+"),
+            '⌥' => chord.push_str("alt+"),
+            c => key.push(c),
+        }
+    }
+    chord.push_str(&key);
+    chord
+        .parse::<Chord>()
+        .map_or_else(|_| symbols(), |c| c.keycaps_on(platform))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn symbols_become_words_off_macos() {
+        let on = |s, p| keycaps_on(s, p);
+        assert_eq!(on("⌘N", KeyPlatform::Linux), ["Ctrl", "N"]);
+        assert_eq!(on("⇧⌘I", KeyPlatform::Linux), ["Ctrl", "Shift", "I"]);
+        assert_eq!(
+            on("⌘⌥⇧C", KeyPlatform::Windows),
+            ["Ctrl", "Alt", "Shift", "C"]
+        );
+        assert_eq!(on("⌘⇧7", KeyPlatform::Linux), ["Ctrl", "Shift", "7"]);
+        assert_eq!(on("⇧⌘I", KeyPlatform::Mac), ["⇧", "⌘", "I"]);
     }
 }

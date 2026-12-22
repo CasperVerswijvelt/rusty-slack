@@ -1,5 +1,8 @@
 //! Rune UI only: draws `slack-core` view data and sends commands.
 
+// A release build on Windows is a GUI program: without this it opens a console window.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use rune::{App, AppSpec};
 use rusty_slack::{badge, lifecycle, notify, startup, system_tz, tray, ui};
 use slack_auth::KeychainStore;
@@ -17,11 +20,13 @@ fn main() {
         }
     };
     let demo = mode.demo;
+    #[cfg(target_os = "linux")]
+    rusty_slack::linux::identify(mode);
     // Simulated demo events: on unless "0".
     let live = std::env::var_os("RUSTY_SLACK_DEMO_LIVE").is_none_or(|v| v != "0");
     // A second launch shows the running app instead (never in a demo, a snap or a test).
     if lifecycle::real_shell_allowed(|k| std::env::var_os(k), mode)
-        && !rune::single_instance(lifecycle::APP_ID)
+        && !rune::single_instance(rusty_slack::APP_ID)
     {
         return;
     }
@@ -29,6 +34,7 @@ fn main() {
     // frees the graphics memory until it is brought back.
     let app = App::new(AppSpec {
         on_key: Some(ui::on_key),
+        poll: Some(ui::poll),
         // Lato (OFL, `assets/fonts/OFL.txt`) is the UI font; glyphs it lacks (emoji, CJK) fall
         // back to Rune's bundled Inter and the system fonts.
         fonts: &[
@@ -40,14 +46,17 @@ fn main() {
         families: ("Lato, Inter", "ui-monospace"),
         setup: Some(|s: &mut ui::State, waker| s.setup(waker)),
         min_size: Some(ui::theme::MIN_WINDOW),
-        ..AppSpec::without_init("Rusty Slack", (1200.0, 800.0), ui::view)
+        ..AppSpec::without_init(slack_core::APP_NAME, (1200.0, 800.0), ui::view)
     })
     .keep_running()
     .release_gpu_when_closed()
     .on_close_request(ui::on_close_request)
     .on_close(ui::on_close)
     .on_reopen(ui::on_reopen)
-    .on_window(badge::window_created)
+    .on_window(|w| {
+        ui::on_window(w);
+        badge::window_created(w);
+    })
     .on_window_released(badge::window_released);
     let handle = Some(app.handle());
     // A status item is made on the main thread once AppKit runs: here, not in `init`.
@@ -98,6 +107,7 @@ fn main() {
         state
     })
     .on_visibility(ui::on_visibility)
+    .on_placement(ui::on_placement)
     // Drafts still waiting out their delay are written before the app exits. Rune skips the
     // cleanup hook on a session end, so `on_quit` flushes too (each wait is bounded by core).
     .on_quit(ui::on_quit)
@@ -108,9 +118,10 @@ fn main() {
             cleanup.finish();
         },
     )
-    // `--snap` waits for the visible avatars and previews, and the saved set in each Ready workspace.
+    // `--snap` waits for the visible avatars and previews, the saved set and the loads the shell
+    // draws from. At the limit rune says on stderr that the settle timed out.
     .settle_ready(ui::motion::Motion::SNAP_SETTLE, |s: &ui::State| {
-        s.images_settled()
+        s.shell_settled()
     })
     .run();
 }

@@ -6,6 +6,7 @@ use super::{
     Pane, State,
     clickable::{DISABLED, clickable},
     emoji_picker::Target,
+    fit::measured,
     format_strip::{self, Field},
     icons,
     motion::Motion,
@@ -16,7 +17,7 @@ use super::{
 };
 use rune::{
     ClipboardContent, El, HasPopup, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx,
-    auto_grow, col, edit_access, edit_access_opt, el, icon, rich, row, spacer, text, text_input,
+    auto_grow, col, edit_access, edit_access_opt, el, icon, rich, row, text, text_input,
 };
 use slack_core::{ViewKind, composer_key};
 use std::time::Duration;
@@ -103,6 +104,8 @@ fn build(
         .color(t.text_body)
         .placeholder(placeholder, t.text_tertiary)
         .no_focus_ring()
+        // A word with no break in it wraps at the edge too.
+        .wrap_anywhere()
         .label(label);
     let field = format_strip::rich_look(field, t);
     let field = if new {
@@ -111,7 +114,7 @@ fn build(
                 s.paste_rich(&Field::New, c)
             })
             .on_input_change(|s: &mut State, tx: &mut Tx| {
-                s.typed_markdown(&Field::New);
+                s.typed_markdown(&Field::New, tx);
                 s.ac_changed(NEW_KEY, Pane::Channel, true, tx);
             })
             .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
@@ -134,8 +137,8 @@ fn build(
             .on_input_paste(move |s: &mut State, c: &ClipboardContent, _: &mut Tx| {
                 s.paste_files(pane, c) || s.paste_rich(&Field::Composer(paste_key.clone()), c)
             })
-            // Up in an empty composer focuses the newest message and Cmd+Up edits yours. Esc keeps
-            // the focus; in an empty composer it marks the conversation read.
+            // Up (or Cmd+Up) in an empty composer edits your newest message and Shift+Up focuses the
+            // newest one. Esc keeps the focus; in an empty composer it marks the conversation read.
             .on_key_preview(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
                 if s.ac_key(&ac_key, ev, tx) {
                     return true;
@@ -149,14 +152,16 @@ fn build(
                 }
                 let empty = s.composers.get(&key).is_none_or(|e| e.text.is_empty());
                 match (ev.key == Key::Up, ev.mods) {
-                    (true, Mods::NONE) => empty && s.focus_newest_message(pane, tx),
-                    (true, Mods::CMD) => empty && s.edit_last_own(pane, tx),
+                    (true, Mods::SHIFT) => empty && s.focus_newest_message(pane, tx),
+                    (true, m) if m == Mods::NONE || (super::keys::primary(m) && !m.shift) => {
+                        empty && s.edit_last_own(pane, tx)
+                    }
                     _ => false,
                 }
             })
             .on_edit(edit_access(move |s: &mut State| s.composer_edit(&id)))
             .on_input_change(move |s: &mut State, tx: &mut Tx| {
-                s.typed_markdown(&Field::Composer(draft_key.clone()));
+                s.typed_markdown(&Field::Composer(draft_key.clone()), tx);
                 s.draft_edited(&draft_key);
                 s.typing_edited(pane, &draft_key);
                 s.ac_changed(&ac_change, pane, false, tx);
@@ -183,17 +188,20 @@ fn build(
         .border(HAIRLINE, t.composer_border)
         .fill(t.composer_fill)
         .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+        .on_focus_within_change(move |s: &mut State, within, _: &mut Tx| {
+            s.composer_within_changed(pane, within)
+        })
         // The box and the blocks around it ease on the one curve, so the bottom edge stays put
         // while the top rises (mixed springs let it sink).
         .frame_motion(Motion::size(Motion::MEDIUM))
-        .child(strip_slot(s, t, pane, &key_of_strip, new, edit))
+        .child(strip_slot(s, t, pane, &field_of(&key_of_strip, new), edit))
         .child(input)
         .child(pending_files::strip(s, t, pre, &key_of_strip))
         .children(
             also_send.map(|(label, target)| also_send_row(s.thread_broadcast, label, target, t)),
         )
         .child(bottom_row(
-            t,
+            (s, t),
             !s.strip_hidden,
             can_send,
             can_schedule,
@@ -204,29 +212,27 @@ fn build(
     // The typing line lives in the gap under the box: its row is always there.
     let line = match pane {
         Pane::Channel if new => None,
-        Pane::Channel => v.selected.as_deref().and_then(|c| v.typing_marked(c, None)),
+        Pane::Channel => v.selected.as_deref().and_then(|c| v.typing_line(c, None)),
         Pane::Thread => s
             .thread_shown()
-            .and_then(|t| v.typing_marked(&t.channel, Some(&t.root_ts))),
+            .and_then(|t| v.typing_line(&t.channel, Some(&t.root_ts))),
     };
     let outer = match pane {
         Pane::Channel => col()
             .w_full()
             .px(COMPOSER_MARGIN)
-            .pb(COMPOSER_MARGIN)
             .child(scheduled_note(
                 if new { 0 } else { v.scheduled_in_channel },
                 t,
             ))
             .child(boxed)
-            .child(typing_row(pre, line, TYPING_ROW_H, t)),
+            .child(typing_row(pre, line, TYPING_ROW_H + COMPOSER_MARGIN, t)),
         Pane::Thread => col()
             .w_full()
             .px(COMPOSER_MARGIN)
             .pt(THREAD_COMPOSER_MARGIN_TOP)
-            .pb(COMPOSER_MARGIN)
             .child(boxed)
-            .child(typing_row(pre, line, TYPING_ROW_H, t)),
+            .child(typing_row(pre, line, TYPING_ROW_H + COMPOSER_MARGIN, t)),
     };
     // Another conversation brings its own composer, whole, with no swap.
     let which = match pane {
@@ -249,15 +255,30 @@ fn build(
     .mt(-under)
 }
 
+/// The field of composer `id`.
+fn field_of(id: &str, new: bool) -> Field {
+    if new {
+        Field::New
+    } else {
+        Field::Composer(id.to_string())
+    }
+}
+
 /// The strip's slot: it grows from nothing and back over `Motion::MEDIUM` when Aa shows or hides
 /// the strip.
-fn strip_slot(s: &State, t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit) -> El {
+pub(super) fn strip_slot(s: &State, t: &Theme, pane: Pane, field: &Field, edit: &TextEdit) -> El {
     col()
-        .key(format!("{}strip-slot", pane.prefix()))
+        .key(format!("{}strip-slot", format_strip::scope(pane, field)))
         .w_full()
         .frame_motion(Motion::size(Motion::MEDIUM))
         .clip_soft(0.0)
-        .children((!s.strip_hidden).then(|| format_strip::strip(t, pane, id, new, edit)))
+        .children((!s.strip_hidden).then(|| {
+            let active = match field {
+                Field::Edit | Field::Scheduled => s.edit_active(pane, field, edit),
+                _ => s.composer_active(pane, edit),
+            };
+            format_strip::strip(s, t, pane, field, edit, active)
+        }))
 }
 
 /// "N scheduled messages · See all" above the box (D23): its slot grows from nothing and back over
@@ -297,25 +318,20 @@ fn scheduled_note(count: usize, t: &Theme) -> El {
         .children(note)
 }
 
-/// The fixed row under the box, `h` tall (the margin comes after it): "Ana is typing…" in the
-/// secondary colour, centred vertically, left aligned with the composer text. The line shows at
-/// once and fades out over `SHORT`.
-fn typing_row(
-    pre: &str,
-    line: Option<(String, Vec<std::ops::Range<usize>>)>,
-    h: f32,
-    t: &Theme,
-) -> El {
+/// The fixed row under the box, `h` tall, reaching the pane's bottom edge: "Ana is typing…" in
+/// regular weight and the secondary colour, its cap top to baseline centred vertically in the
+/// row, left aligned with the composer text. The line shows at once and fades out over `SHORT`.
+fn typing_row(pre: &str, line: Option<String>, h: f32, t: &Theme) -> El {
     row()
         .key(format!("{pre}typing-row"))
         .w_full()
         .h(h)
         .px(COMPOSER_INSET)
+        .pt(TYPING_CAP_NUDGE)
         .center_y()
-        .children(line.map(|(l, names)| {
-            let spans = names.into_iter().map(|r| Span::new(r.start, r.end).bold());
+        .children(line.map(|l| {
             appear_now(
-                rich(l, spans.collect::<Vec<_>>())
+                rich(l, Vec::<Span>::new())
                     .key(format!("{pre}typing-line"))
                     .font(TextStyle::new(TYPING_FONT, 400.0))
                     .color(t.text_secondary)
@@ -361,8 +377,10 @@ fn also_send_row(checked: bool, label: &str, target: Option<&str>, t: &Theme) ->
             .child(
                 rich(full, bold.into_iter().collect())
                     .font(TextStyle::new(CHECKBOX_LABEL_FONT, 400.0))
-                    .color(t.text_secondary),
-            ),
+                    .color(t.text_secondary)
+                    .truncate(),
+            )
+            .max_w_full(),
         t.hover_pane,
         // The focus goes back to the reply field, so Enter still sends. Files go along (#54).
         Some(|s: &mut State| {
@@ -450,8 +468,7 @@ fn plus_button(pane: Pane, new: bool, content: El, t: &Theme) -> El {
 }
 
 /// The emoji button: opens the picker, which inserts `:name:` at the caret.
-fn emoji_button(pane: Pane, new: bool, content: El, t: &Theme) -> El {
-    let key = format!("{}composer-emoji", pane.prefix());
+pub(super) fn emoji_button(key: String, target: Option<Target>, content: El, t: &Theme) -> El {
     let anchor = key.clone();
     let button = row()
         .key(key)
@@ -463,16 +480,14 @@ fn emoji_button(pane: Pane, new: bool, content: El, t: &Theme) -> El {
         .radius(COMPOSER_BUTTON_RADIUS)
         .center()
         .child(content);
-    // The picker inserts into a conversation's composer: not for the new message one.
-    if new {
+    // The picker inserts into a conversation's composer or an edit box: not the new message one.
+    let Some(target) = target else {
         return clickable(button, t.hover_pane, DISABLED);
-    }
+    };
     clickable(
         button,
         t.hover_pane,
-        Some(move |s: &mut State, tx: &mut Tx| {
-            s.open_picker(Target::Composer(pane), anchor.clone(), tx)
-        }),
+        Some(move |s: &mut State, tx: &mut Tx| s.open_picker(target.clone(), anchor.clone(), tx)),
     )
 }
 
@@ -480,6 +495,7 @@ fn emoji_button(pane: Pane, new: bool, content: El, t: &Theme) -> El {
 fn send_block(send: El, options: El, can_send: bool, pre: &str, t: &Theme) -> El {
     let block = row()
         .key(format!("{pre}composer-send-tile"))
+        .shrink_by(0.0)
         .center_y()
         .radius(COMPOSER_BUTTON_RADIUS);
     if !can_send {
@@ -493,7 +509,7 @@ fn send_block(send: El, options: El, can_send: bool, pre: &str, t: &Theme) -> El
 }
 
 /// Aa: shows or hides the formatting strip.
-fn aa_button(pane: Pane, strip_shown: bool, t: &Theme) -> El {
+pub(super) fn aa_button(key: String, pane: Pane, field: Field, strip_shown: bool, t: &Theme) -> El {
     let label = if strip_shown {
         "Hide formatting"
     } else {
@@ -501,7 +517,7 @@ fn aa_button(pane: Pane, strip_shown: bool, t: &Theme) -> El {
     };
     clickable(
         row()
-            .key(format!("{}composer-aa", pane.prefix()))
+            .key(key)
             .role("button")
             .label(label)
             .help(label)
@@ -514,12 +530,12 @@ fn aa_button(pane: Pane, strip_shown: bool, t: &Theme) -> El {
                     .color(t.text_secondary),
             ),
         t.hover_pane,
-        Some(move |s: &mut State| s.toggle_strip(pane)),
+        Some(move |s: &mut State| s.toggle_strip(pane, &field)),
     )
 }
 
 fn bottom_row(
-    t: &Theme,
+    (s, t): (&State, &Theme),
     strip_shown: bool,
     can_send: bool,
     can_schedule: bool,
@@ -527,6 +543,7 @@ fn bottom_row(
     field_empty: bool,
     (pane, id, new): (Pane, &str, bool),
 ) -> El {
+    let fit = &s.fit;
     let pre = pane.prefix();
     let glyph = |i: &'static Icon| icon(i, COMPOSER_GLYPH * 1.4).color(t.text_secondary);
     // Slack's split send button: one green block holding the send glyph and the chevron, a thin
@@ -576,39 +593,49 @@ fn bottom_row(
         (can_schedule && slack_core::SCHEDULING_AVAILABLE)
             .then_some(move |s: &mut State| s.open_schedule_menu(pane)),
     );
-    row()
-        .w_full()
-        .h(COMPOSER_BOTTOM_H)
-        .px(COMPOSER_INSET)
-        .gap(COMPOSER_BUTTON_GAP)
-        .center_y()
-        .child(plus_button(pane, new, glyph(&icons::PLUS), t))
-        .child(aa_button(pane, strip_shown, t))
-        .child(emoji_button(pane, new, glyph(&icons::EMOJI), t))
-        .child(insert_button(
-            "mention",
-            "Mention someone",
-            '@',
-            true,
-            (pane, id, new),
-            glyph(&icons::MENTION),
-            t,
-        ))
-        .child(separator(t))
-        .child(disabled_button(
-            format!("{pre}composer-video"),
-            "Record video clip",
-            glyph(&icons::VIDEO),
-            t,
-        ))
-        .child(disabled_button(
-            format!("{pre}composer-mic"),
-            "Record audio clip",
-            glyph(&icons::MIC),
-            t,
-        ))
-        .child(separator(t))
-        .child(insert_button(
+    // A composer too narrow for all the groups builds only those that fit, from the left: the
+    // clips, then the shortcut, go first; never Send. The first group always shows.
+    let group = || row().gap(COMPOSER_BUTTON_GAP).center_y();
+    let groups = [
+        group()
+            .child(plus_button(pane, new, glyph(&icons::PLUS), t))
+            .child(aa_button(
+                format!("{pre}composer-aa"),
+                pane,
+                field_of(id, new),
+                strip_shown,
+                t,
+            ))
+            .child(emoji_button(
+                format!("{pre}composer-emoji"),
+                (!new).then_some(Target::Composer(pane)),
+                glyph(&icons::EMOJI),
+                t,
+            ))
+            .child(insert_button(
+                "mention",
+                "Mention someone",
+                '@',
+                true,
+                (pane, id, new),
+                glyph(&icons::MENTION),
+                t,
+            )),
+        group()
+            .child(separator(t))
+            .child(disabled_button(
+                format!("{pre}composer-video"),
+                "Record video clip",
+                glyph(&icons::VIDEO),
+                t,
+            ))
+            .child(disabled_button(
+                format!("{pre}composer-mic"),
+                "Record audio clip",
+                glyph(&icons::MIC),
+                t,
+            )),
+        group().child(separator(t)).child(insert_button(
             "slash",
             "Shortcuts",
             '/',
@@ -616,7 +643,37 @@ fn bottom_row(
             (pane, id, new),
             glyph(&icons::SLASH),
             t,
-        ))
-        .child(spacer())
+        )),
+    ];
+    let keys = [1, 2, 3].map(|i| format!("{pre}composer-group-{i}"));
+    let row_key = format!("{pre}composer-buttons");
+    let shown = fit
+        .leading(
+            &keys.each_ref().map(String::as_str),
+            COMPOSER_BUTTON_GAP,
+            fit.get(&row_key),
+        )
+        .max(1);
+    let buttons = measured(row(), row_key)
+        .grow(1.0)
+        .min_w(0.0)
+        .h(COMPOSER_BUTTON)
+        .gap(COMPOSER_BUTTON_GAP)
+        .children(
+            groups
+                .into_iter()
+                .zip(keys)
+                .take(shown)
+                .map(|(g, k)| measured(g, k)),
+        );
+    row()
+        .w_full()
+        .h(COMPOSER_BOTTOM_H)
+        // The "+" sits as far from the left border as from the bottom one (Casper's choice).
+        .pl(COMPOSER_PLUS_GAP)
+        .pr(COMPOSER_INSET)
+        .gap(COMPOSER_BUTTON_GAP)
+        .center_y()
+        .child(buttons)
         .child(send_block(send, options, can_send, pre, t))
 }

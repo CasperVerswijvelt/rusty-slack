@@ -24,7 +24,7 @@ use crate::views::ViewKind;
 use crate::{typing, window};
 use chrono_tz::Tz;
 use slack_api::{GatewaySender, OutFrame};
-use slack_store::{MessageRecord, Store, UserRecord};
+use slack_store::{MessageRecord, Store};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -116,6 +116,37 @@ pub(crate) struct Ctx<S> {
     pub user_refresh: UserRefresh,
     /// A user changed: the status timer ([`super::status::watch_expiry`]) looks again.
     pub(super) status_wake: tokio::sync::Notify,
+}
+
+/// One load the window draws from, in flight: counted in [`Core::pending_loads`] until
+/// dropped, however the load ends. Counting publishes nothing.
+pub(super) struct Pending<S: SlackSource + 'static>(Arc<Ctx<S>>);
+
+impl<S: SlackSource + 'static> Drop for Pending<S> {
+    fn drop(&mut self) {
+        self.0.shared.pending_loads.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl<S: SlackSource + 'static> Ctx<S> {
+    /// Counts a load that is about to start. Taken before the task is spawned, so a view
+    /// published in between already shows it.
+    pub(super) fn pending(self: &Arc<Self>) -> Pending<S> {
+        self.shared.pending_loads.fetch_add(1, Ordering::SeqCst);
+        Pending(self.clone())
+    }
+
+    /// Spawns `load`, counted until it ends or is dropped.
+    pub(super) fn spawn_pending(
+        self: &Arc<Self>,
+        load: impl std::future::Future<Output = ()> + Send + 'static,
+    ) {
+        let pending = self.pending();
+        tokio::spawn(async move {
+            load.await;
+            drop(pending);
+        });
+    }
 }
 
 impl<S> Ctx<S> {
@@ -300,32 +331,6 @@ impl<S> Ctx<S> {
             Err(e) => self.fail(e.into()),
         }
     }
-
-    pub fn add_users(&self, users: Vec<UserRecord>) -> Result<(), SyncError> {
-        self.store.lock().unwrap().put_users(&users)?;
-        self.user_refresh.fresh(users.iter().map(|u| &u.id));
-        let mut m = self.model.lock().unwrap();
-        for u in users {
-            m.users.insert(u.id.clone(), u);
-        }
-        drop(m);
-        self.status_wake.notify_one();
-        Ok(())
-    }
-
-    /// Stores those of `users` that differ from the model; returns whether any did.
-    pub fn update_users(&self, users: Vec<UserRecord>) -> Result<bool, SyncError> {
-        let changed: Vec<UserRecord> = {
-            let m = self.model.lock().unwrap();
-            users
-                .into_iter()
-                .filter(|u| m.users.get(&u.id) != Some(u))
-                .collect()
-        };
-        let any = !changed.is_empty();
-        self.add_users(changed)?;
-        Ok(any)
-    }
 }
 
 pub(super) fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, rx: UnboundedReceiver<Command>) {
@@ -349,6 +354,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
     }
     tokio::spawn(user_refresh::run(ctx.clone()));
     tokio::spawn(later::minute_ticks(ctx.clone()));
+    tokio::spawn(crate::media::retry_ticks(ctx.clone()));
     tokio::spawn(status::watch_expiry(ctx.clone()));
     tokio::spawn(sync(ctx.clone(), false));
     while let Some(cmd) = rx.recv().await {
@@ -387,7 +393,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::UncompleteSaved { .. }
             | Command::OpenSavedItem { .. } => later::handle(&ctx, cmd),
             Command::SetStatus { .. } | Command::ClearStatus => status::handle(&ctx, cmd),
-            Command::RunSlash { .. } | Command::DismissEphemeral(_) => slash::handle(&ctx, cmd),
+            Command::RunSlash { .. }
+            | Command::DismissEphemeral(_)
+            | Command::PressEphemeral { .. } => slash::handle(&ctx, cmd),
             Command::OpenProfile { .. } | Command::CloseProfile => profile::handle(&ctx, cmd),
             Command::TogglePin { .. } | Command::LoadPins { .. } => pins::handle(&ctx, cmd),
             Command::AddBookmark { .. } => bookmarks::handle(&ctx, cmd),
@@ -563,6 +571,12 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 ts,
                 thread_ts,
             } => views::jump_to(&ctx, channel, ts, thread_ts),
+            Command::JumpToDate {
+                channel,
+                target,
+                now,
+                tz,
+            } => window::jump_to_date(&ctx, channel, crate::jump_point(target, now, tz)),
             Command::LoadNewer { channel } => window::load_newer(&ctx, channel),
             Command::CreateSection { name, with_channel } => {
                 sections::create(&ctx, name, with_channel)
@@ -717,7 +731,7 @@ fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
         ctx.publish();
     }
     drafts::opened(ctx, &id);
-    tokio::spawn(open_channel(ctx.clone(), id));
+    ctx.spawn_pending(open_channel(ctx.clone(), id));
 }
 
 /// Asks the source for live events once the team is known, unless signed out.

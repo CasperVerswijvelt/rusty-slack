@@ -55,14 +55,24 @@ struct RealNotifier {
 impl RealNotifier {
     /// Routes clicks to the UI thread: bring the window forward, open the conversation.
     fn new(app: AppHandle<State>) -> Self {
+        // Windows posts no toast for a process without an AppUserModelID.
+        #[cfg(windows)]
+        if let Err(e) =
+            rune_notify::register(&rune_notify::Identity::new(crate::APP_ID, "Rusty Slack"))
+        {
+            eprintln!("rusty-slack: notification registration failed: {e}");
+        }
+        #[cfg(target_os = "linux")]
+        crate::linux::name_notifications();
         rune_notify::on_click(move |click| {
             let Some(channel) = click.get("channel").map(str::to_string) else {
                 return;
             };
             let thread = click.get("thread_ts").map(str::to_string);
             let team = click.get("team_id").map(str::to_string);
-            // Brings the window back when it is closed (the app keeps running), or forward.
-            app.open();
+            // Brings the window back when it is closed (the app keeps running), or forward. The
+            // token is Linux's leave to take the focus; an empty one opens without.
+            app.activate(click.activation_token().unwrap_or_default());
             app.update(move |s, _| {
                 s.window_reopened();
                 match team {

@@ -1,12 +1,13 @@
 //! The tray (menu bar) icon. The real sink exists only in a run a person started with an account:
 //! never in the demo, a snap, a test or under Claude Code. What it shows is `slack_core::TrayView`.
 
-use crate::lifecycle::{APP_ID, real_shell_allowed, set_tray};
+use crate::APP_ID;
+use crate::lifecycle::{real_shell_allowed, set_tray};
 use crate::startup::RunMode;
 use crate::tray_icon::tray_icon;
 use crate::ui::State;
 use rune::{AppHandle, Tray, TrayEvent, TrayItem, TraySpec};
-use slack_core::{TrayCommand, TrayEntry, TrayView, tray_live};
+use slack_core::{APP_NAME, TrayCommand, TrayEntry, TrayView, tray_live};
 use std::ffi::OsString;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -139,13 +140,15 @@ impl RealTray {
     fn create(&self, view: &TrayView) -> Option<Live> {
         let (items, cmds) = menu(&view.entries);
         *lock(&self.shared.commands) = cmds;
-        let spec = TraySpec::new(APP_ID, "Rusty Slack", tray_icon(view.glyph))
+        let spec = TraySpec::new(APP_ID, APP_NAME, tray_icon(view.glyph))
             .tooltip(&view.tooltip)
             .menu(items)
             // macOS opens the menu on a click; elsewhere a click opens the window.
             .menu_on_primary_click(cfg!(target_os = "macos"));
         let shared = self.shared.clone();
-        let tray = Tray::new(spec, move |e| shared.on_event(e)).ok()?;
+        let tray = Tray::new(spec, move |e| shared.on_event(e))
+            .inspect_err(|e| eprintln!("rusty-slack: no tray icon: {e}"))
+            .ok()?;
         set_tray(tray_live(true, tray.host_shown()));
         Some(Live {
             tray,

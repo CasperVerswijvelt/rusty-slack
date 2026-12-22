@@ -15,6 +15,7 @@ use super::{
     menu::{Anchor, Item, Menu},
     modal::{self, Kind},
     motion::Motion,
+    switcher::fade_through,
     theme::*,
 };
 use rune::{
@@ -39,6 +40,8 @@ const MAX_H: f32 = 720.0;
 const LIST_PAD_B: f32 = 12.0;
 const ROW_H: f32 = 56.0;
 const PAD: f32 = 20.0;
+/// A row's tint reaches this far past its content, which lines up with the title and the field.
+const ROW_INSET: f32 = z(6.0);
 const FIELD_H: f32 = 36.0;
 const ROW_FONT: f32 = 15.0;
 const META_FONT: f32 = 12.5;
@@ -76,6 +79,7 @@ impl State {
             from,
             seen: false,
         });
+        self.list_opened = tx.clock();
         self.command(Command::BrowseChannels {
             query: String::new(),
         });
@@ -110,6 +114,18 @@ impl State {
         if let Some(b) = &mut self.browser {
             b.selected = i;
         }
+    }
+
+    /// What the list shows: another id fades through. Loading until the first answer.
+    pub(super) fn browser_list_id(&self) -> Option<&'static str> {
+        self.browser.as_ref()?;
+        let rows = self.browser_rows();
+        Some(match self.view.browser.as_deref() {
+            Some(v) if v.error.is_some() => "error",
+            Some(v) if rows.is_empty() && !v.loading => "empty",
+            Some(_) if !rows.is_empty() => "rows",
+            _ => "loading",
+        })
     }
 
     fn browser_rows(&self) -> &[BrowserRow] {
@@ -332,7 +348,17 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::default())
-        .child(col().w_full().pb(LIST_PAD_B).child(list));
+        .child(
+            fade_through(
+                s.browser_list_id().unwrap_or("loading"),
+                col()
+                    .w_full()
+                    .px(PAD - ROW_INSET)
+                    .pb(LIST_PAD_B)
+                    .child(list),
+            )
+            .w_full(),
+        );
     let mut surface = col()
         .key("channel-browser")
         .role("dialog")
@@ -470,7 +496,7 @@ fn channel_row(i: usize, r: &BrowserRow, selected: bool, t: &Theme) -> El {
         .label(r.name.clone())
         .w_full()
         .h(ROW_H)
-        .px(PAD - z(6.0))
+        .px(ROW_INSET)
         .gap(z(12.0))
         .radius(MODAL_BUTTON_RADIUS)
         .center_y()
@@ -501,7 +527,7 @@ fn placeholders(t: &Theme) -> El {
         .key("browser-loading")
         .w_full()
         .children((0..PLACEHOLDER_ROWS).map(|i| {
-            row().w_full().h(ROW_H).px(PAD - z(6.0)).center_y().child(
+            row().w_full().h(ROW_H).px(ROW_INSET).center_y().child(
                 col()
                     .gap(z(8.0))
                     .child(

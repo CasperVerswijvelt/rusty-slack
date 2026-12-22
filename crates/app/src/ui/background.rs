@@ -47,6 +47,8 @@ impl State {
     /// notifies like any other.
     pub fn window_closed(&mut self) {
         self.closed = true;
+        // A new window gets the zoomed minimum size again (`on_placement`).
+        self.min_screen = None;
         self.window_focus(false);
     }
 

@@ -1,5 +1,6 @@
 //! Workspace and rail management: adding, switching and removing workspaces, sign-out.
 
+use super::theme::{RAIL_SELF_SIZE, RAIL_TILE_H, RAIL_TILE_W};
 use super::{Signin, State, Workspace, WsUi, downloads_dir, modal, rail};
 use rune::Tx;
 use slack_auth::SessionStore;
@@ -199,7 +200,12 @@ impl State {
     /// Your avatar and presence at the bottom of the rail.
     pub(super) fn self_tile(&self) -> rail::SelfTile {
         rail::SelfTile {
-            avatar: self.view.self_avatar.as_ref().and_then(|k| self.image(k)),
+            avatar: self
+                .view
+                .self_avatar
+                .as_ref()
+                .and_then(|k| self.image_sized(k, RAIL_SELF_SIZE)),
+            initial: self.view.self_initial.clone(),
             presence: self.view.self_presence,
             paused: self.view.dnd_badge,
         }
@@ -210,7 +216,10 @@ impl State {
         (0..self.workspaces.len())
             .map(|i| {
                 let v = &self.workspaces[i].view;
-                let icon = v.workspace_icon.as_ref().and_then(|k| self.image_in(i, k));
+                let icon = v
+                    .workspace_icon
+                    .as_ref()
+                    .and_then(|k| self.image_in(i, k, RAIL_TILE_W.max(RAIL_TILE_H)));
                 rail::TileData::new(v, icon, i == self.active)
             })
             .collect()

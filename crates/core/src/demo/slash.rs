@@ -1,7 +1,9 @@
-//! Demo slash commands: two app commands and a short fake reply for `chat.command`. The
+//! Demo slash commands: two app commands and a short fake reply for `chat.command`,
+//! or for `/giphy` a preview with buttons. The
 //! built-ins' calls are answered in `slack/mod.rs` (nothing leaves the process).
 
-use slack_api::{CommandKind, CommandReply, SlashCommand};
+use serde_json::json;
+use slack_api::{Bot, ButtonPress, CommandKind, CommandReply, Event, Message, SlashCommand};
 
 fn app(name: &str, app: &str, desc: &str, usage: &str) -> SlashCommand {
     SlashCommand {
@@ -33,11 +35,66 @@ pub(super) fn commands() -> Vec<SlashCommand> {
 pub(super) fn reply(command: &str) -> CommandReply {
     let response = match command.trim_start_matches('/') {
         "poll" => "Polly is not connected in the demo, so no poll was created.".to_string(),
-        "giphy" => "Giphy is not connected in the demo.".to_string(),
         "remind" => "Okay, I will remind you. (Demo: nothing is scheduled.)".to_string(),
         other => format!("The demo does not run /{other}."),
     };
     CommandReply {
         response: Some(response),
     }
+}
+
+/// `/giphy`'s ephemeral preview, in the shape Giphy sends.
+pub(super) fn giphy(channel: &str, ts: &str, thread_ts: Option<&str>) -> Event {
+    Event::Message {
+        channel: channel.into(),
+        message: preview(ts, thread_ts, "landscape", 720, 540),
+    }
+}
+
+pub(super) fn giphy_bot() -> Bot {
+    Bot {
+        name: Some("giphy".into()),
+        app_id: None,
+        image: Some("demo:avatar-9".into()),
+    }
+}
+
+/// Shuffle changes the preview, Send and Cancel remove it. Nothing is posted.
+pub(super) fn giphy_pressed(p: &ButtonPress) -> Event {
+    let channel = p.channel.clone();
+    // As Giphy does, a button's value names the thread.
+    let action: serde_json::Value = serde_json::from_str(&p.action.0).unwrap_or_default();
+    if action["action_id"] == "shuffle" {
+        Event::MessageChanged {
+            channel,
+            message: preview(&p.ts, action["value"].as_str(), "square", 600, 600),
+        }
+    } else {
+        Event::MessageDeleted {
+            channel,
+            ts: p.ts.clone(),
+        }
+    }
+}
+
+fn preview(ts: &str, thread_ts: Option<&str>, image: &str, w: u32, h: u32) -> Message {
+    let button = |id: &str, label: &str, style: Option<&str>| {
+        json!({"type": "button", "action_id": id, "style": style, "value": thread_ts,
+            "text": {"type": "plain_text", "text": label, "emoji": true}})
+    };
+    serde_json::from_value(json!({
+        "type": "message", "subtype": "bot_message", "text": "", "bot_id": "BDEMOGIPHY",
+        "ts": ts, "thread_ts": thread_ts, "is_ephemeral": true,
+        "attachments": [{"id": 1, "blocks": [
+            {"type": "image", "image_url": format!("demo:image-{image}"), "alt_text": "whiplash",
+                "title": {"type": "plain_text", "text": "whiplash"},
+                "image_width": w, "image_height": h},
+            {"type": "actions", "block_id": "giphy:ephemeral_preview", "elements": [
+                button("post", "Send", Some("primary")),
+                button("shuffle", "Shuffle", None),
+                button("cancel", "Cancel", None),
+            ]},
+        ]}],
+    }))
+    .expect("the demo preview reads as a message")
 }

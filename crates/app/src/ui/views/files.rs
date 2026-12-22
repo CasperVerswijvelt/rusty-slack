@@ -8,7 +8,7 @@ use crate::ui::{
     icons,
     theme::*,
 };
-use rune::{Color, El, GrowthSpec, Spring, TextStyle, col, el, icon, row, spacer, text};
+use rune::{Color, El, GrowthSpec, Spring, TextStyle, col, el, icon, row, text};
 use slack_core::{Command, DownloadState, FileClass, FileItem, ViewData, ViewKind, ViewStatus};
 use std::borrow::Cow;
 
@@ -123,8 +123,7 @@ fn file_row(s: &State, f: &FileItem, t: &Theme) -> El {
         .gap(z(12.0))
         .center_y()
         .child(tile)
-        .child(lines)
-        .child(spacer());
+        .child(lines);
     // A finished download offers Open and Show in the file manager, like the card.
     if matches!(state, Some(DownloadState::Done)) {
         let open = |reveal| {

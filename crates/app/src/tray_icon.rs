@@ -1,6 +1,7 @@
-//! The tray glyph: a speech bubble with two lines of text, our own shape. An unread conversation
-//! adds a dot at the top right, mentions a larger one. Drawn here (alpha mask, supersampled), so
-//! macOS and Windows can tint it as a template image.
+//! The tray icon. macOS draws our glyph, a speech bubble with two lines of text: an unread
+//! conversation adds a dot at the top right, mentions a larger one. Drawn here (alpha mask,
+//! supersampled), so the system tints it as a template image. Windows and Linux show the app icon
+//! in colour, with the dot `scripts/make-icon` puts on it.
 
 use rune::TrayIcon;
 use slack_core::TrayGlyph;
@@ -11,6 +12,9 @@ const GRID: f32 = 22.0;
 const SS: u32 = 4;
 /// Clear space between the dot and the bubble, in points.
 const GAP: f32 = 1.5;
+const ICON: &[u8] = include_bytes!("../assets/icon-512.png");
+const ICON_UNREAD: &[u8] = include_bytes!("../assets/tray-unread.png");
+const ICON_MENTIONS: &[u8] = include_bytes!("../assets/tray-mentions.png");
 
 fn in_round_rect(x: f32, y: f32, (x0, y0, x1, y1): (f32, f32, f32, f32), r: f32) -> bool {
     if x < x0 || x > x1 || y < y0 || y > y1 {
@@ -72,26 +76,31 @@ pub fn pixels(glyph: TrayGlyph, px: u32, rgb: [u8; 3]) -> Vec<u8> {
     out
 }
 
-/// The icon: 22 pt with a 2x bitmap (macOS), more sizes for the tray hosts that pick one
-/// (Windows by DPI, Linux by panel). A template image where the system tints it (macOS, Windows);
-/// elsewhere mid-grey, which reads on a light and a dark panel.
+/// The macOS icon: 22 pt with a 2x bitmap, a template image.
+fn template_icon(glyph: TrayGlyph) -> TrayIcon {
+    let make = |px| TrayIcon::rgba(px, px, pixels(glyph, px, [0; 3]));
+    make(22).with_representation(make(44)).template(true)
+}
+
+/// The Windows and Linux icon, in the sizes their tray hosts pick from (DPI, panel height).
+fn colour_icon(glyph: TrayGlyph) -> TrayIcon {
+    let png = match glyph {
+        TrayGlyph::Plain => ICON,
+        TrayGlyph::Unread => ICON_UNREAD,
+        TrayGlyph::Mentions => ICON_MENTIONS,
+    };
+    let make = |px| TrayIcon::from_png_resized(png, px).expect("embedded PNG");
+    [22, 32, 44, 64]
+        .into_iter()
+        .fold(make(16), |icon, px| icon.with_representation(make(px)))
+}
+
 pub fn tray_icon(glyph: TrayGlyph) -> TrayIcon {
-    let rgb = if cfg!(target_os = "linux") {
-        [0x90; 3]
+    if cfg!(target_os = "macos") {
+        template_icon(glyph)
     } else {
-        [0xff; 3]
-    };
-    let sizes: &[u32] = if cfg!(target_os = "macos") {
-        &[22, 44]
-    } else {
-        &[16, 22, 32, 44]
-    };
-    let make = |px| TrayIcon::rgba(px, px, pixels(glyph, px, rgb));
-    let mut icon = make(sizes[0]);
-    for &px in &sizes[1..] {
-        icon = icon.with_representation(make(px));
+        colour_icon(glyph)
     }
-    icon.template(true)
 }
 
 #[cfg(test)]
@@ -117,5 +126,13 @@ mod tests {
         // A mention dot is bigger than the unread dot.
         let sum = |x: &[u8]| x.iter().map(|&v| v as u32).sum::<u32>();
         assert!(sum(&c) != sum(&b));
+    }
+
+    /// Only Windows and Linux use these; a bad asset would panic there.
+    #[test]
+    fn the_colour_icons_decode() {
+        for g in [TrayGlyph::Plain, TrayGlyph::Unread, TrayGlyph::Mentions] {
+            colour_icon(g);
+        }
     }
 }
