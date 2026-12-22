@@ -27,10 +27,13 @@ pub fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
     }
 }
 
-/// `on_visibility` hears only changes after the first frame, so the first poll sets the minimum
-/// for the saved zoom; a poll that finds the window on another screen sets it again.
-pub fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
-    let screen = window_screen();
+/// `on_visibility` hears only changes after the first frame, so the first placement (delivered
+/// once after the window shows) sets the minimum for the saved zoom; a move to another screen
+/// sets it again. Rune calls this on move, resize and scale only, never every frame.
+pub fn on_placement(s: &mut State, p: rune::WindowPlacement, tx: &mut Tx) -> bool {
+    let screen = p
+        .work_area
+        .map(|(_, size)| slack_core::screen_points(size, p.scale));
     if s.min_screen != Some(screen) {
         sync_min_size(s, tx);
     }

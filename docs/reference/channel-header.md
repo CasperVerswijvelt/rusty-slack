@@ -43,10 +43,15 @@ button to the pane edge: 13.
 
 ## Narrow pane
 
-Not from the shot: the right-hand controls keep their size. The topic shrinks first and ends in an
-ellipsis before the member count; at very narrow widths it is gone, and only then does the name
-truncate (also with an ellipsis). Pinned by `scripts/check-header-snap --narrow` on a 900 wide
-window.
+Not from the shot. The topic gives way first: it shrinks faster than the name, ends in an ellipsis
+before the controls, and at very narrow widths is gone. The name then keeps the less of 112 and its
+own width (a short name is never padded).
+After that the controls on the right go whole, never cut: the member stack first, then huddle, bell
+and search; the menu always stays. A control that does not fit is not built, so it is not in the
+Tab order. Reading order is unchanged at every size. The same holds for the tabs row: from the right,
+"+" and Pins are left out when they do not fit, and the menu then lists "Pins" and "Add a bookmark"
+(the Pins popover hangs from the menu button, inside the pane). Pinned by
+`scripts/check-header-snap --narrow` on a 900 wide window and `tests/small_window.rs`.
 
 ## Tabs row
 

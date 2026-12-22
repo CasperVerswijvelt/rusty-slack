@@ -6,6 +6,7 @@ use super::{
     Pane, State,
     clickable::{DISABLED, clickable},
     emoji_picker::Target,
+    fit::measured,
     format_strip::{self, Field},
     icons,
     motion::Motion,
@@ -193,7 +194,7 @@ fn build(
             also_send.map(|(label, target)| also_send_row(s.thread_broadcast, label, target, t)),
         )
         .child(bottom_row(
-            t,
+            (s, t),
             !s.strip_hidden,
             can_send,
             can_schedule,
@@ -257,7 +258,7 @@ fn strip_slot(s: &State, t: &Theme, pane: Pane, id: &str, new: bool, edit: &Text
         .w_full()
         .frame_motion(Motion::size(Motion::MEDIUM))
         .clip_soft(0.0)
-        .children((!s.strip_hidden).then(|| format_strip::strip(t, pane, id, new, edit)))
+        .children((!s.strip_hidden).then(|| format_strip::strip(s, t, pane, id, new, edit)))
 }
 
 /// "N scheduled messages · See all" above the box (D23): its slot grows from nothing and back over
@@ -520,7 +521,7 @@ fn aa_button(pane: Pane, strip_shown: bool, t: &Theme) -> El {
 }
 
 fn bottom_row(
-    t: &Theme,
+    (s, t): (&State, &Theme),
     strip_shown: bool,
     can_send: bool,
     can_schedule: bool,
@@ -528,6 +529,7 @@ fn bottom_row(
     field_empty: bool,
     (pane, id, new): (Pane, &str, bool),
 ) -> El {
+    let fit = &s.fit;
     let pre = pane.prefix();
     let glyph = |i: &'static Icon| icon(i, COMPOSER_GLYPH * 1.4).color(t.text_secondary);
     // Slack's split send button: one green block holding the send glyph and the chevron, a thin
@@ -577,48 +579,38 @@ fn bottom_row(
         (can_schedule && slack_core::SCHEDULING_AVAILABLE)
             .then_some(move |s: &mut State| s.open_schedule_menu(pane)),
     );
-    // The buttons wrap onto a second line that the clip hides: a composer too narrow for all of
-    // them drops whole groups from the right (the clips, then the shortcut), never Send.
+    // A composer too narrow for all the groups builds only those that fit, from the left: the
+    // clips, then the shortcut, go first; never Send. The first group always shows.
     let group = || row().gap(COMPOSER_BUTTON_GAP).center_y();
-    let buttons = row()
-        .grow(1.0)
-        .min_w(0.0)
-        .h(COMPOSER_BUTTON)
-        .gap(COMPOSER_BUTTON_GAP)
-        .flex_wrap()
-        .clip_soft(0.0)
-        .child(
-            group()
-                .child(plus_button(pane, new, glyph(&icons::PLUS), t))
-                .child(aa_button(pane, strip_shown, t))
-                .child(emoji_button(pane, new, glyph(&icons::EMOJI), t))
-                .child(insert_button(
-                    "mention",
-                    "Mention someone",
-                    '@',
-                    true,
-                    (pane, id, new),
-                    glyph(&icons::MENTION),
-                    t,
-                )),
-        )
-        .child(
-            group()
-                .child(separator(t))
-                .child(disabled_button(
-                    format!("{pre}composer-video"),
-                    "Record video clip",
-                    glyph(&icons::VIDEO),
-                    t,
-                ))
-                .child(disabled_button(
-                    format!("{pre}composer-mic"),
-                    "Record audio clip",
-                    glyph(&icons::MIC),
-                    t,
-                )),
-        )
-        .child(group().child(separator(t)).child(insert_button(
+    let groups = [
+        group()
+            .child(plus_button(pane, new, glyph(&icons::PLUS), t))
+            .child(aa_button(pane, strip_shown, t))
+            .child(emoji_button(pane, new, glyph(&icons::EMOJI), t))
+            .child(insert_button(
+                "mention",
+                "Mention someone",
+                '@',
+                true,
+                (pane, id, new),
+                glyph(&icons::MENTION),
+                t,
+            )),
+        group()
+            .child(separator(t))
+            .child(disabled_button(
+                format!("{pre}composer-video"),
+                "Record video clip",
+                glyph(&icons::VIDEO),
+                t,
+            ))
+            .child(disabled_button(
+                format!("{pre}composer-mic"),
+                "Record audio clip",
+                glyph(&icons::MIC),
+                t,
+            )),
+        group().child(separator(t)).child(insert_button(
             "slash",
             "Shortcuts",
             '/',
@@ -626,7 +618,29 @@ fn bottom_row(
             (pane, id, new),
             glyph(&icons::SLASH),
             t,
-        )));
+        )),
+    ];
+    let keys = [1, 2, 3].map(|i| format!("{pre}composer-group-{i}"));
+    let row_key = format!("{pre}composer-buttons");
+    let shown = fit
+        .leading(
+            &keys.each_ref().map(String::as_str),
+            COMPOSER_BUTTON_GAP,
+            fit.get(&row_key),
+        )
+        .max(1);
+    let buttons = measured(row(), row_key)
+        .grow(1.0)
+        .min_w(0.0)
+        .h(COMPOSER_BUTTON)
+        .gap(COMPOSER_BUTTON_GAP)
+        .children(
+            groups
+                .into_iter()
+                .zip(keys)
+                .take(shown)
+                .map(|(g, k)| measured(g, k)),
+        );
     row()
         .w_full()
         .h(COMPOSER_BOTTOM_H)

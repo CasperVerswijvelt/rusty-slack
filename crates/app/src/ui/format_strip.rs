@@ -6,6 +6,7 @@ use super::{
     Pane, State,
     clickable::{DISABLED, clickable},
     composer::separator,
+    fit::measured,
     icons,
     motion::Motion,
     richtext_edit::{doc_from_edit, edit_from_doc},
@@ -129,20 +130,20 @@ static STRIP: [&[Slot]; 3] = [
 
 /// The strip of the composer `id` of `pane`, drawn from `edit`'s active marks and block. `new`
 /// is the New message composer.
-pub(super) fn strip(t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit) -> El {
+pub(super) fn strip(s: &State, t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit) -> El {
     let pre = pane.prefix();
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
-    // The icons wrap onto lines below the strip when the box is narrow, and the strip clips
-    // them: whole icons only. A separator travels with the icon after it.
-    let mut r = row()
-        .key(format!("{pre}strip"))
+    // A narrow box builds only the icons that fit, from the left. A separator travels with the
+    // icon after it.
+    let mut items: Vec<(String, El)> = Vec::new();
+    let row_key = format!("{pre}strip");
+    let r = measured(row(), row_key.clone())
+        .key(row_key.clone())
         .w_full()
         .h(COMPOSER_STRIP_H)
         .pl(COMPOSER_STRIP_PAD_L)
         .pr(COMPOSER_INSET)
-        .flex_wrap()
         .items_start()
-        .clip_soft(0.0)
         // Muted until the composer has the focus, then back to full over `SHORT`.
         .opacity(if edit.focused {
             1.0
@@ -151,7 +152,7 @@ pub(super) fn strip(t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit)
         })
         .opacity_motion(fade);
     for (i, group) in STRIP.iter().enumerate() {
-        r = r.children(
+        items.extend(
             group
                 .iter()
                 .enumerate()
@@ -203,17 +204,22 @@ pub(super) fn strip(t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit)
                         None => clickable(b, t.hover_pane, DISABLED),
                     };
                     let lead = (i > 0 && j == 0).then(|| separator(t));
-                    row()
+                    let item = row()
                         .h(COMPOSER_STRIP_H)
                         .center_y()
                         .gap(COMPOSER_STRIP_GAP)
                         .pr(COMPOSER_STRIP_GAP)
                         .children(lead)
-                        .child(b)
+                        .child(b);
+                    (format!("{pre}strip-item-{name}"), item)
                 }),
         );
     }
-    r
+    let room = s.fit.get(&row_key) - COMPOSER_STRIP_PAD_L - COMPOSER_INSET;
+    let avail = if room > 0.0 { room } else { 0.0 };
+    let keys: Vec<&str> = items.iter().map(|(k, _)| k.as_str()).collect();
+    let shown = s.fit.leading(&keys, 0.0, avail);
+    r.children(items.into_iter().take(shown).map(|(k, e)| measured(e, k)))
 }
 
 /// Which rich field a shortcut or a button acts on.

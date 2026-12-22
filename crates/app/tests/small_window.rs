@@ -243,31 +243,82 @@ fn assert_header_and_composer_fit(rt: &Runtime<State>, what: &str) {
             composer.rect
         );
     }
+    // The name keeps 112 or its own width, whichever is less: a short one is never squeezed.
     let name = support::info(rt, "header-name").expect("header name");
+    let natural = support::info(rt, "header-name-natural")
+        .expect("measure")
+        .rect[2]
+        + 12.0;
     assert!(
-        name.rect[2] >= 112.0 - 0.5,
-        "{what}: the name is {} wide",
+        name.rect[2] >= natural.min(112.0) - 0.5,
+        "{what}: the name is {} wide of {natural}",
         name.rect[2]
     );
+    // A control that does not fit is not built: each one that exists is whole.
+    let composer = ["plus", "aa", "emoji", "mention", "video", "mic", "slash"]
+        .map(|n| format!("composer-{n}"));
     for k in [
         "header-tab-messages",
         "header-tab-files",
-        "header-tab-pins",
+        "header-pins",
         "header-tab-add",
         "header-people",
+        "header-huddle",
+        "header-bell",
         "header-search",
-        "header-kebab",
-    ] {
+    ]
+    .into_iter()
+    .chain(composer.iter().map(String::as_str))
+    {
         let Some(e) = support::info(rt, k) else {
             continue;
         };
-        let (shown, r, v) = (e.visible[2] * e.visible[3] > 0.5, e.rect, e.visible);
+        let (v, r) = (e.visible, e.rect);
         assert!(
-            !shown || ((v[2] - r[2]).abs() < 0.5 && (v[3] - r[3]).abs() < 0.5),
-            "{what}: {k} is cut: {v:?} of {r:?}"
+            (v[2] - r[2]).abs() < 0.5 && (v[3] - r[3]).abs() < 0.5 && v[2] * v[3] > 0.5,
+            "{what}: {k} is built but cut or hidden: {v:?} of {r:?}"
         );
     }
+    for k in [
+        "header-name",
+        "header-kebab",
+        "header-search",
+        "header-tab-messages",
+    ] {
+        assert!(support::has_key(rt, k), "{what}: no {k}");
+    }
     assert!(whole("header-kebab").0, "{what}: the header menu is hidden");
+    // The narrow header keeps reading order and the Tab order is the tree order.
+    let order: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter_map(|e| e.key)
+        .filter(|k| {
+            [
+                "header-people",
+                "header-huddle",
+                "header-bell",
+                "header-search",
+                "header-kebab",
+            ]
+            .contains(&k.as_str())
+        })
+        .collect();
+    let want = [
+        "header-people",
+        "header-huddle",
+        "header-bell",
+        "header-search",
+        "header-kebab",
+    ];
+    let sorted: Vec<_> = want
+        .iter()
+        .filter(|k| order.iter().any(|o| o == *k))
+        .collect();
+    assert!(
+        order.iter().zip(&sorted).all(|(a, b)| a == *b),
+        "{what}: header controls out of order: {order:?}"
+    );
 }
 
 /// #general with its thread open.
@@ -335,4 +386,101 @@ fn the_rail_pins_its_last_tiles() {
             e.rect
         );
     }
+}
+
+/// Pins and "Add a bookmark" are always reachable: a tab that does not fit moves into the
+/// header menu, and the Pins popover then hangs from the menu button inside the pane.
+fn assert_pins_and_add_reachable(rt: &mut Runtime<State>, what: &str) {
+    assert_header_and_composer_fit(rt, what);
+    let pane = support::info(rt, "channel-header").expect("header").rect;
+    if !support::has_key(rt, "header-pins") {
+        rt.click("header-kebab");
+        settle(rt);
+        assert!(
+            support::has_key(rt, "header-menu-pins"),
+            "{what}: no Pins in the menu"
+        );
+        rt.click("header-menu-pins");
+        settle(rt);
+        let p = support::info(rt, "pins-popover")
+            .unwrap_or_else(|| panic!("{what}: no popover"))
+            .rect;
+        assert!(
+            p[0] >= pane[0] - 0.5 && p[0] + p[2] <= pane[0] + pane[2] + 0.5,
+            "{what}: the popover {p:?} leaves the pane {pane:?}"
+        );
+        support::press(rt, Key::Escape, Mods::NONE);
+        settle(rt);
+    }
+    if !support::has_key(rt, "header-tab-add") {
+        rt.click("header-kebab");
+        settle(rt);
+        assert!(
+            support::has_key(rt, "header-add-bookmark"),
+            "{what}: no Add a bookmark in the menu"
+        );
+        rt.click("header-add-bookmark");
+        settle(rt);
+        assert!(
+            support::has_key(rt, "form-close"),
+            "{what}: the form did not open"
+        );
+    }
+}
+
+#[test]
+fn pins_and_add_a_bookmark_stay_reachable() {
+    let mut rt = at((1280.0, 775.0), 200);
+    rt.click("rail-tile-DMs");
+    support::wait(&mut rt, "the DMs", |s| {
+        s.view_state()
+            .side
+            .as_ref()
+            .is_some_and(|d| !d.dms().is_empty())
+    });
+    settle(&mut rt);
+    assert_pins_and_add_reachable(&mut rt, "1280x775 at 200% with DMs");
+    let mut rt = at((732.0, 540.0), 100);
+    let (x, y) = rt.find("sidebar-grip").expect("sidebar grip");
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + 2000.0, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(x + 2000.0, y);
+    settle(&mut rt);
+    assert_pins_and_add_reachable(&mut rt, "732x540 with the widest sidebar");
+}
+
+/// At the default size the header is main's: a short name is not padded, so the topic sits
+/// name width plus 18 (name gap 6, topic gap 12) from the name's left edge.
+#[test]
+fn a_short_name_is_not_padded() {
+    for (id, topic) in [("CDEMODSN", true), ("CDEMOGEN", true)] {
+        let mut rt = at((1200.0, 800.0), 100);
+        rt.click(id);
+        support::wait(&mut rt, "the channel", |s| {
+            s.view_state().selected.as_deref() == Some(id)
+        });
+        settle(&mut rt);
+        let name = support::info(&rt, "header-name").expect("name").rect;
+        assert!(name[2] < 112.0, "{id}: the name is padded to {}", name[2]);
+        if topic && let Some(t) = support::info(&rt, "header-topic") {
+            let gap = t.rect[0] - (name[0] + name[2]);
+            assert!((gap - 18.0).abs() < 0.5, "{id}: topic {gap} from the name");
+        }
+    }
+}
+
+/// The header controls come in reading order at every size (people, huddle, bell, search, menu).
+#[test]
+fn header_controls_keep_reading_order() {
+    let rt = at((1200.0, 800.0), 100);
+    assert_header_and_composer_fit(&rt, "1200x800");
+    let keys: Vec<_> = rt.elements().into_iter().filter_map(|e| e.key).collect();
+    let at = |k: &str| {
+        keys.iter()
+            .position(|x| x == k)
+            .unwrap_or_else(|| panic!("no {k}"))
+    };
+    assert!(at("header-bell") < at("header-search") && at("header-search") < at("header-kebab"));
 }

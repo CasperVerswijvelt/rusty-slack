@@ -135,6 +135,8 @@ pub struct WsUi {
     pub(super) bookmark_wait: Option<u64>,
     /// Measured chip widths of the bookmarks bar, for its "More" split.
     pub(super) bookmark_bar: bookmarks::Measured,
+    /// Widths layout reported of the controls that are left out when they do not fit.
+    pub(super) fit: fit::Fit,
 }
 
 impl WsUi {
@@ -198,6 +200,7 @@ impl WsUi {
             add_people: None,
             bookmark_wait: None,
             bookmark_bar: bookmarks::Measured::default(),
+            fit: fit::Fit::default(),
         }
     }
 }

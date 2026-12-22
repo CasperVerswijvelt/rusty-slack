@@ -18,6 +18,7 @@ mod emoji_picker;
 mod empty;
 mod ephemeral;
 mod files;
+mod fit;
 mod form_modal;
 mod format_strip;
 mod forward;
@@ -89,7 +90,7 @@ mod state;
 mod window;
 use state::{Editing, Workspace, downloads_dir};
 pub use state::{State, WsUi, demo_downloads};
-pub use window::{on_visibility, on_window, poll, view};
+pub use window::{on_placement, on_visibility, on_window, view};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Signin {
