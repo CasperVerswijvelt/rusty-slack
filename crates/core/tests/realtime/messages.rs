@@ -301,6 +301,67 @@ async fn message_changed_updates_row() {
     assert_eq!(texts(&v.messages), ["one, edited", "two"]);
 }
 
+/// An app message's `Approve` control goes with an edit: new blocks replace it, an empty list or
+/// new text without blocks removes it, and a partial parent with the same text keeps it.
+#[tokio::test(start_paused = true)]
+async fn edit_replaces_or_removes_controls() {
+    let actions = |label: &str| slack_api::Block::Actions {
+        block_id: None,
+        elements: vec![slack_api::Element::Button {
+            action_id: None,
+            text: label.into(),
+            value: None,
+            url: None,
+            style: None,
+            confirm: None,
+        }],
+    };
+    let labels = |v: &ViewState| -> Vec<String> {
+        let blocks = v.messages[0].blocks.iter();
+        blocks
+            .flat_map(|b| match b {
+                BlockRow::Actions(c) => c.iter().map(|c| c.label.clone()).collect(),
+                _ => Vec::new(),
+            })
+            .collect()
+    };
+    let changed = |text: &str, blocks: Option<Vec<slack_api::Block>>, replies: u32| {
+        let mut m = msg(A, "U1", text);
+        m.blocks = blocks;
+        m.reply_count = replies;
+        Event::MessageChanged {
+            channel: "C1".into(),
+            message: m,
+        }
+    };
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.event(changed("Deploy?", Some(vec![actions("Approve")]), 1));
+    let v = r.until(|v| v.messages[0].reply_count == 1).await;
+    assert_eq!(labels(&v), ["Approve"]);
+
+    // The same text without a `blocks` key, as `message_replied` sends a parent.
+    r.event(changed("Deploy?", None, 2));
+    let v = r.until(|v| v.messages[0].reply_count == 2).await;
+    assert_eq!(labels(&v), ["Approve"]);
+
+    r.event(changed("Deploying", Some(vec![actions("Cancel")]), 3));
+    let v = r.until(|v| v.messages[0].reply_count == 3).await;
+    assert_eq!(labels(&v), ["Cancel"]);
+
+    r.event(changed("Approved by ann", None, 4));
+    let v = r.until(|v| v.messages[0].reply_count == 4).await;
+    assert!(v.messages[0].blocks.is_empty());
+
+    r.event(changed("Again?", Some(vec![actions("Approve")]), 5));
+    let v = r.until(|v| v.messages[0].reply_count == 5).await;
+    assert_eq!(labels(&v), ["Approve"]);
+    r.event(changed("Again?", Some(Vec::new()), 6));
+    let v = r.until(|v| v.messages[0].reply_count == 6).await;
+    assert!(v.messages[0].blocks.is_empty());
+}
+
 /// A store-backed core with message `A` in C1 holding one file `F1`.
 async fn with_file(tag: &str) -> (Run, std::path::PathBuf) {
     let path = std::env::temp_dir().join(format!(

@@ -146,10 +146,12 @@ Message `attachments[]` (doc legacy attachments; extra fields CL `internal/slack
 
 Block Kit `blocks[]` (doc, docs.slack.dev/reference/block-kit/blocks). Render:
 - `rich_text` (what the composer sends; already handled in earlier phases).
-- `section`: `text` (mrkdwn or plain_text, max 3000), `fields[]` (max 10, 2000 each, two columns), `accessory` (render `image`: `image_url`, `alt_text`; other accessories ignore).
+- `section`: `text` (mrkdwn or plain_text, max 3000), `fields[]` (max 10, 2000 each, two columns), `accessory` (render `image`: `image_url`, `alt_text`; an interactive element as in `actions`).
 - `context`: `elements[]` max 10, image elements (`image_url`, `alt_text`) and text objects, one line.
 - `divider`: a rule. `header`: `text` plain_text, max 150, large bold. `image`: `image_url` (or `slack_file`), `alt_text`, optional `title` plain_text, `image_width`/`image_height` when present.
-- Ignore: `actions`, `input`, `file`, `video`, `table`, `call`; show `fallback`/`text` instead when nothing else renders.
+- `actions`: `elements[]`. `button` (`text`, `url`, `value`, `style` `primary` or `danger`, `confirm`), `static_select` (`placeholder`, `options[]`, `initial_option`) and `overflow` (`options[]`, each with an optional `url`) become controls; any other element is a disabled control with a label. Only `https`, `http` and `mailto` links are live, nothing is sent to the app. Controls never replace the message's `text`.
+- An update with `text` and no `blocks` removes the old blocks; one without `attachments` keeps the old attachments (doc, docs.slack.dev/reference/methods/chat.update).
+- Ignore: `input`, `file`, `video`, `table`, `call`; show `fallback`/`text` instead when nothing else renders.
 
 Hide an unfurl on your own message: `chat.deleteAttachment` (web-only, `cap`-grade from ES and SLK, not re-captured)
 - Params: `channel`, `ts`, `attachment` (the attachment's `id`, integer), `_x_reason=delete-single-attachment`. Own messages only. Response `{ok}` or `{ok:false,error}` (e.g. `cant_delete_message`). Slack then sends `message_changed` with the attachment gone.
