@@ -1,5 +1,5 @@
 //! Rows of rich message content: link unfurls, bot attachments, forwarded cards and Block Kit
-//! blocks. Interactive blocks (actions, inputs, buttons) are skipped (D7); every image goes
+//! blocks. Of the interactive controls only links work, the rest is disabled; every image goes
 //! through Slack's image proxy unless its host is already allowed (D5).
 
 use crate::media::MediaKey;
@@ -9,7 +9,7 @@ use crate::view::{ImagePreview, PREVIEW_MAX};
 use chrono::{Datelike, TimeZone};
 use slack_store::{
     AttachmentRecord, BlockImageRecord, BlockRecord, BlockTextRecord, ContextElementRecord,
-    MessageRecord,
+    ElementOptionRecord, ElementRecord, MessageRecord,
 };
 
 /// The box of an image with no reported size, in the same design units as [`PREVIEW_MAX`]
@@ -99,14 +99,60 @@ pub enum ContextItem {
     Text(Vec<Span>),
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ControlStyle {
+    #[default]
+    Default,
+    Primary,
+    Danger,
+}
+
+/// An entry of an overflow menu; disabled without a `link`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ControlOption {
+    pub label: String,
+    pub link: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ControlKind {
+    Button,
+    Select,
+    Overflow(Vec<ControlOption>),
+    /// Drawn as a disabled button.
+    Unsupported,
+}
+
+/// A button or menu of an app message.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ControlRow {
+    /// A select's current choice, else its placeholder. For an overflow, which draws an icon,
+    /// its accessibility label.
+    pub label: String,
+    pub kind: ControlKind,
+    pub style: ControlStyle,
+    /// The `https`, `http` or `mailto` URL a press opens.
+    pub link: Option<String>,
+}
+
+impl ControlRow {
+    /// Whether a press does something: it opens a link, or a menu that has one.
+    pub fn enabled(&self) -> bool {
+        self.link.is_some()
+            || matches!(&self.kind, ControlKind::Overflow(o) if o.iter().any(|o| o.link.is_some()))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum BlockRow {
-    /// `image` is the small picture at the right.
+    /// `image` is the small picture at the right, `accessory` a control there.
     Section {
         spans: Vec<Span>,
         fields: Vec<Vec<Span>>,
         image: Option<MediaKey>,
+        accessory: Option<ControlRow>,
     },
+    Actions(Vec<ControlRow>),
     Header(String),
     Context(Vec<ContextItem>),
     Divider,
@@ -201,6 +247,59 @@ fn accessory(i: &BlockImageRecord) -> Option<MediaKey> {
     media_key(&i.url)
 }
 
+/// The URL a control opens, as parsed. Only web and mail links are live: any other scheme could
+/// start something on this machine.
+fn link_target(url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url).ok()?;
+    matches!(parsed.scheme(), "https" | "http" | "mailto").then(|| parsed.into())
+}
+
+fn control(e: &ElementRecord) -> ControlRow {
+    let link = |url: &Option<String>| url.as_deref().and_then(link_target);
+    let row = |label: &str, kind| ControlRow {
+        label: label.to_string(),
+        kind,
+        style: ControlStyle::Default,
+        link: None,
+    };
+    match e {
+        ElementRecord::Button {
+            text, url, style, ..
+        } => ControlRow {
+            style: match style.as_deref() {
+                Some("primary") => ControlStyle::Primary,
+                Some("danger") => ControlStyle::Danger,
+                _ => ControlStyle::Default,
+            },
+            link: link(url),
+            ..row(text, ControlKind::Button)
+        },
+        ElementRecord::StaticSelect {
+            placeholder,
+            initial,
+            ..
+        } => row(
+            initial
+                .as_ref()
+                .map(|o| o.text.as_str())
+                .or(placeholder.as_deref())
+                .unwrap_or("Choose an option"),
+            ControlKind::Select,
+        ),
+        ElementRecord::Overflow { options, .. } => {
+            let item = |o: &ElementOptionRecord| ControlOption {
+                label: o.text.clone(),
+                link: link(&o.url),
+            };
+            row(
+                "More actions",
+                ControlKind::Overflow(options.iter().map(item).collect()),
+            )
+        }
+        ElementRecord::Unsupported { label } => row(label, ControlKind::Unsupported),
+    }
+}
+
 pub(crate) fn block_rows(blocks: &[BlockRecord], names: &impl NameLookup) -> Vec<BlockRow> {
     blocks
         .iter()
@@ -209,18 +308,23 @@ pub(crate) fn block_rows(blocks: &[BlockRecord], names: &impl NameLookup) -> Vec
                 text,
                 fields,
                 accessory_image,
+                accessory: element,
             } => {
                 let spans = text.as_ref().map(|t| text_spans(t, names));
                 let fields: Vec<Vec<Span>> = fields.iter().map(|f| text_spans(f, names)).collect();
                 let image = accessory_image.as_ref().and_then(accessory);
-                if spans.is_none() && fields.is_empty() && image.is_none() {
+                if spans.is_none() && fields.is_empty() && image.is_none() && element.is_none() {
                     return None;
                 }
                 Some(BlockRow::Section {
                     spans: spans.unwrap_or_default(),
                     fields,
                     image,
+                    accessory: element.as_ref().map(control),
                 })
+            }
+            BlockRecord::Actions { elements, .. } => {
+                Some(BlockRow::Actions(elements.iter().map(control).collect()))
             }
             BlockRecord::Header { text } => Some(BlockRow::Header(text.clone())),
             BlockRecord::Context { elements } => {
@@ -394,7 +498,12 @@ fn attachment_row(
         forward: (kind == AttachmentKind::Forward).then(|| forward_card(a, names, tz)),
         blocks: block_rows(&a.blocks, names),
     };
-    let drawn = !row.pretext.is_empty()
+    (has_content(&row) || !row.blocks.is_empty()).then_some(row)
+}
+
+/// Whether the attachment shows anything besides controls.
+fn has_content(row: &AttachmentRow) -> bool {
+    !row.pretext.is_empty()
         || row.service.is_some()
         || row.author.is_some()
         || row.title.is_some()
@@ -404,8 +513,18 @@ fn attachment_row(
         || row.thumb.is_some()
         || row.footer.is_some()
         || row.forward.is_some()
-        || !row.blocks.is_empty();
-    drawn.then_some(row)
+        || !row.blocks.iter().all(|b| matches!(b, BlockRow::Actions(_)))
+}
+
+/// Whether a block says something in words, so it stands in for the message's text.
+fn has_text(b: &BlockRow) -> bool {
+    match b {
+        BlockRow::Section { spans, fields, .. } => !spans.is_empty() || !fields.is_empty(),
+        BlockRow::Header(_) => true,
+        BlockRow::Context(items) => items.iter().any(|i| matches!(i, ContextItem::Text(_))),
+        BlockRow::Image { title, .. } => title.is_some(),
+        BlockRow::Actions(_) | BlockRow::Divider => false,
+    }
 }
 
 pub(crate) fn attachment_rows(
@@ -422,18 +541,18 @@ pub(crate) fn attachment_rows(
 }
 
 /// What a message with attachments or blocks shows as its text: the message's own text,
-/// except that drawn blocks replace it (it is only their notification text). A message with
-/// nothing else to show falls back to its attachments' `fallback` text.
+/// except that blocks with text replace it (it is only their notification text). A message with
+/// nothing else to show but controls falls back to its attachments' `fallback` text.
 pub(crate) fn body_spans(
     m: &MessageRecord,
     blocks: &[BlockRow],
     attachments: &[AttachmentRow],
     names: &impl NameLookup,
 ) -> Vec<Span> {
-    if !blocks.is_empty() {
+    if blocks.iter().any(has_text) {
         return Vec::new();
     }
-    if m.text.trim().is_empty() && attachments.is_empty() && m.files.is_empty() {
+    if m.text.trim().is_empty() && !attachments.iter().any(has_content) && m.files.is_empty() {
         let fallback: Vec<&str> = m
             .attachments
             .iter()

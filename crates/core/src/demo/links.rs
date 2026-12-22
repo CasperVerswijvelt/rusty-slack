@@ -1,15 +1,19 @@
 //! #links (phase 7): one message of each kind of rich content, so the demo shows every one:
-//! website, video and code-host unfurls, a bot attachment, a Block Kit bot message, a
-//! forwarded message and your own message with a link preview you can hide. Added after
+//! website, video and code-host unfurls, a bot attachment, a Block Kit bot message, an
+//! alert with buttons and menus, a forwarded message and your own message with a link preview you can hide. Added after
 //! `demo::build`, so the pinned main demo (and #firehose's first view) stay as they are. Every
 //! image is a generated `demo:` key.
 
 use crate::demo::{Data, MAIN, conv, place};
 use chrono::TimeZone;
-use slack_api::{Attachment, AttachmentField, Block, BlockImage, BlockText, ContextElement};
+use slack_api::{
+    Attachment, AttachmentField, Block, BlockImage, BlockText, Confirm, ContextElement, Element,
+    ElementOption,
+};
 use slack_store::{
     AttachmentFieldRecord, AttachmentRecord, BlockImageRecord, BlockRecord, BlockTextRecord,
-    ContextElementRecord, ConversationKind, MessageRecord,
+    ConfirmRecord, ContextElementRecord, ConversationKind, ElementOptionRecord, ElementRecord,
+    ElementValue, MessageRecord,
 };
 
 pub(crate) const LINKS: &str = "CDEMOLNK";
@@ -37,13 +41,15 @@ fn field(title: &str, value: &str, short: bool) -> AttachmentFieldRecord {
 fn message(i: usize, user: &str, body: &str, end: i64) -> MessageRecord {
     MessageRecord {
         channel: LINKS.into(),
-        ts: format!("{}.000100", end - (7 - i as i64) * 420),
+        ts: format!("{}.000100", end - (8 - i as i64) * 420),
         user: Some(user.into()),
         text: body.into(),
         edited: false,
         reply_count: 0,
         subtype: None,
         author_name: None,
+        bot_id: None,
+        app_id: None,
         thread_ts: None,
         latest_reply: None,
         reactions: Vec::new(),
@@ -55,7 +61,7 @@ fn message(i: usize, user: &str, body: &str, end: i64) -> MessageRecord {
     }
 }
 
-/// The seven messages, oldest first.
+/// The messages, oldest first.
 pub(crate) fn links_messages(end: i64) -> Vec<MessageRecord> {
     let blog = "https://example.com/blog/release-2-4";
     let mut out = Vec::new();
@@ -160,6 +166,7 @@ pub(crate) fn links_messages(end: i64) -> Vec<MessageRecord> {
                 url: "demo:image-square".into(),
                 alt: some("Service graph"),
             }),
+            accessory: None,
         },
         BlockRecord::Context {
             elements: vec![
@@ -175,13 +182,14 @@ pub(crate) fn links_messages(end: i64) -> Vec<MessageRecord> {
             text: Some(text("Latency stayed flat during the rollout.")),
             fields: vec![],
             accessory_image: None,
+            accessory: None,
         },
-        // The button is not drawn (D7).
         BlockRecord::Other,
     ];
     out.push(m);
+    out.push(alert(end));
 
-    let mut m = message(5, "UDEMO4", "", end);
+    let mut m = message(6, "UDEMO4", "", end);
     m.attachments = vec![AttachmentRecord {
         id: Some(1),
         is_share: true,
@@ -200,6 +208,7 @@ pub(crate) fn links_messages(end: i64) -> Vec<MessageRecord> {
             )),
             fields: vec![],
             accessory_image: None,
+            accessory: None,
         }],
         ..AttachmentRecord::default()
     }];
@@ -207,7 +216,7 @@ pub(crate) fn links_messages(end: i64) -> Vec<MessageRecord> {
 
     // Yours, with a preview the X can remove.
     let mut m = message(
-        6,
+        7,
         MAIN.self_id(),
         &format!("Reading <{blog}> before standup"),
         end,
@@ -229,7 +238,7 @@ pub(crate) fn links_messages(end: i64) -> Vec<MessageRecord> {
     out.push(m);
 
     // Nothing in it can break at a space: long URLs, one long word, code, a long title.
-    let mut m = message(7, "UDEMO1", LONG_RUNS, end);
+    let mut m = message(8, "UDEMO1", LONG_RUNS, end);
     m.attachments = vec![AttachmentRecord {
         id: Some(1),
         color: some("2da44e"),
@@ -240,6 +249,87 @@ pub(crate) fn links_messages(end: i64) -> Vec<MessageRecord> {
     }];
     out.push(m);
     out
+}
+
+/// An alert as a monitoring app posts it: links that work, controls that do not.
+fn alert(end: i64) -> MessageRecord {
+    let button = |label: &str, url: Option<&str>, style: Option<&str>| ElementRecord::Button {
+        action_id: Some(label.to_lowercase()),
+        text: label.into(),
+        value: Some(ElementValue("demo".into())),
+        url: url.map(str::to_string),
+        style: style.map(str::to_string),
+        confirm: None,
+    };
+    let option = |label: &str, url: Option<&str>| ElementOptionRecord {
+        text: label.into(),
+        value: Some(ElementValue(label.to_lowercase())),
+        url: url.map(str::to_string),
+    };
+    let mut m = message(5, BOT, "Firing: api-gateway p95 latency above 800 ms", end);
+    m.bot_id = some("BDEMO16");
+    m.app_id = some("ADEMO16");
+    m.blocks = vec![
+        BlockRecord::Header {
+            text: "Firing: api-gateway latency".into(),
+        },
+        BlockRecord::Section {
+            text: Some(text(
+                "p95 is *1.2 s* in eu-west, above 800 ms for 10 minutes.",
+            )),
+            fields: vec![text("*Severity*\nhigh"), text("*On call*\n<@UDEMO2>")],
+            accessory_image: None,
+            accessory: Some(button(
+                "View graph",
+                Some("https://grafana.example.com/d/latency"),
+                None,
+            )),
+        },
+        BlockRecord::Actions {
+            block_id: some("alert"),
+            elements: vec![
+                button(
+                    "Open runbook",
+                    Some("https://runbooks.example.com/latency"),
+                    Some("primary"),
+                ),
+                button("Acknowledge", None, None),
+                ElementRecord::Button {
+                    action_id: some("silence"),
+                    text: "Silence".into(),
+                    value: Some(ElementValue("demo".into())),
+                    url: None,
+                    style: some("danger"),
+                    confirm: Some(Box::new(ConfirmRecord {
+                        title: some("Silence this alert?"),
+                        text: Some(text("Nobody is paged for *1 hour*.")),
+                        confirm: some("Silence"),
+                        deny: some("Cancel"),
+                        style: some("danger"),
+                    })),
+                },
+                ElementRecord::StaticSelect {
+                    action_id: some("assign"),
+                    placeholder: some("Assign to"),
+                    options: vec![option("Platform", None), option("Payments", None)],
+                    initial: None,
+                    confirm: None,
+                },
+                ElementRecord::Unsupported {
+                    label: "Pick a date".into(),
+                },
+                ElementRecord::Overflow {
+                    action_id: some("more"),
+                    options: vec![
+                        option("Alert rule", Some("https://grafana.example.com/alerting/7")),
+                        option("Mute channel", None),
+                    ],
+                    confirm: None,
+                },
+            ],
+        },
+    ];
+    m
 }
 
 /// A message of long unbreakable runs: wraps anywhere, never widens the column (`wrap_overflow`).
@@ -321,6 +411,67 @@ fn api_text(t: BlockTextRecord) -> BlockText {
     }
 }
 
+fn api_option(o: ElementOptionRecord) -> ElementOption {
+    ElementOption {
+        text: o.text,
+        value: o.value.map(|v| slack_api::ElementValue(v.0)),
+        url: o.url,
+    }
+}
+
+fn api_confirm(c: ConfirmRecord) -> Confirm {
+    Confirm {
+        title: c.title,
+        text: c.text.map(api_text),
+        confirm: c.confirm,
+        deny: c.deny,
+        style: c.style,
+    }
+}
+
+fn api_element(e: ElementRecord) -> Element {
+    match e {
+        ElementRecord::Button {
+            action_id,
+            text,
+            value,
+            url,
+            style,
+            confirm,
+        } => Element::Button {
+            action_id,
+            text,
+            value: value.map(|v| slack_api::ElementValue(v.0)),
+            url,
+            style,
+            confirm: confirm.map(|c| Box::new(api_confirm(*c))),
+        },
+        ElementRecord::StaticSelect {
+            action_id,
+            placeholder,
+            options,
+            initial,
+            confirm,
+        } => Element::StaticSelect {
+            action_id,
+            placeholder,
+            options: options.into_iter().map(api_option).collect(),
+            initial: initial.map(api_option),
+            confirm: confirm.map(|c| Box::new(api_confirm(*c))),
+        },
+        ElementRecord::Overflow {
+            action_id,
+            options,
+            confirm,
+        } => Element::Overflow {
+            action_id,
+            options: options.into_iter().map(api_option).collect(),
+            confirm: confirm.map(|c| Box::new(api_confirm(*c))),
+        },
+        ElementRecord::Unsupported { label } => Element::Unsupported { label },
+    }
+}
+
 pub(crate) fn api_blocks(list: Vec<BlockRecord>) -> Vec<Block> {
     list.into_iter()
         .map(|b| match b {
@@ -328,6 +479,7 @@ pub(crate) fn api_blocks(list: Vec<BlockRecord>) -> Vec<Block> {
                 text,
                 fields,
                 accessory_image,
+                accessory,
             } => Block::Section {
                 text: text.map(api_text),
                 fields: fields.into_iter().map(api_text).collect(),
@@ -335,6 +487,11 @@ pub(crate) fn api_blocks(list: Vec<BlockRecord>) -> Vec<Block> {
                     url: i.url,
                     alt: i.alt,
                 }),
+                accessory: accessory.map(api_element),
+            },
+            BlockRecord::Actions { block_id, elements } => Block::Actions {
+                block_id,
+                elements: elements.into_iter().map(api_element).collect(),
             },
             BlockRecord::Header { text } => Block::Header { text },
             BlockRecord::Context { elements } => Block::Context {

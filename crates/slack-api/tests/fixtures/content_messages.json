@@ -120,6 +120,43 @@
       "ts": "1700000060.000100",
       "text": "plain",
       "attachments": null
+    },
+    {
+      "type": "message",
+      "bot_id": "B0BOT",
+      "bot_profile": {"app_id": "A0ALERT"},
+      "ts": "1700000070.000100",
+      "text": "fallback text",
+      "blocks": [
+        {"type": "actions", "block_id": "act", "elements": [
+          {"type": "button", "action_id": "ack", "text": {"type": "plain_text", "text": "Acknowledge"},
+           "value": "s3cret-button", "style": "primary",
+           "confirm": {"title": {"type": "plain_text", "text": "Sure?"}, "text": {"type": "mrkdwn", "text": "Pages *stop*."},
+                       "confirm": {"type": "plain_text", "text": "Yes"}, "deny": {"type": "plain_text", "text": "No"}}},
+          {"type": "button", "text": {"type": "plain_text", "text": "Runbook"}, "url": "https://example.com/runbook"},
+          {"type": "static_select", "action_id": "sev", "placeholder": {"type": "plain_text", "text": "Severity"},
+           "initial_option": {"text": {"type": "plain_text", "text": "High"}, "value": "s3cret-initial"},
+           "option_groups": [
+             {"options": [{"text": {"type": "plain_text", "text": "High"}, "value": "s3cret-select"}]},
+             {"options": [{"text": {"type": "plain_text", "text": "Low"}, "value": "low"}, 5]}
+           ]},
+          {"type": "overflow", "action_id": "more", "options": [
+            {"text": {"type": "plain_text", "text": "Dashboard"}, "value": "s3cret-overflow", "url": "https://example.com/d"}]}
+        ]},
+        {"type": "actions", "elements": [
+          {"type": "datepicker", "placeholder": {"type": "plain_text", "text": "Pick a date"}},
+          {"type": "users_select"},
+          {"type": "workflow_button", "text": {"type": "plain_text", "text": "Start"}},
+          {"type": "button", "text": 7, "value": "s3cret-malformed"},
+          {"type": "static_select", "placeholder": {"type": "plain_text", "text": "Team"}, "options": "nope"},
+          "junk"
+        ]},
+        {"type": "actions", "elements": 7}
+      ],
+      "attachments": [{"id": 1, "text": "legacy", "actions": [
+        {"type": "button", "name": "a", "text": "Approve", "value": "s3cret-legacy"},
+        {"type": "select", "name": "pick_one"}
+      ]}]
     }
   ]
 }

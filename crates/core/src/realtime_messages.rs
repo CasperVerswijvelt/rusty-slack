@@ -281,6 +281,12 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
         if new.user.is_some() {
             r.user = new.user.clone();
         }
+        if new.bot_id.is_some() {
+            r.bot_id = new.bot_id.clone();
+        }
+        if new.app_id.is_some() {
+            r.app_id = new.app_id.clone();
+        }
         // Reactions come as their own events; a version without them keeps the known ones.
         if !new.reactions.is_empty() {
             r.reactions = new.reactions.clone();

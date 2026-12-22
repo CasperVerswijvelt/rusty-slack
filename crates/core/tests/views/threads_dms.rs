@@ -101,6 +101,8 @@ async fn dms_view_newest_first_with_preview() {
                 reply_count: 0,
                 subtype: None,
                 author_name: None,
+                bot_id: None,
+                app_id: None,
                 thread_ts: None,
                 latest_reply: None,
                 reactions: vec![],
