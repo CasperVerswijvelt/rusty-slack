@@ -272,18 +272,6 @@ pub(super) fn shortcut(ev: &KeyEvent) -> Option<Shortcut> {
     })
 }
 
-impl Field {
-    /// A name for the field in per-field maps.
-    pub(super) fn key(&self) -> String {
-        match self {
-            Field::Composer(id) => id.clone(),
-            Field::New => "new-message".into(),
-            Field::Edit => "edit".into(),
-            Field::Scheduled => "scheduled-edit".into(),
-        }
-    }
-}
-
 impl State {
     pub(super) fn field_mut(&mut self, field: &Field) -> Option<&mut TextEdit> {
         match field {
