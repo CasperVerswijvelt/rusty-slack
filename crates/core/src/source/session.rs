@@ -438,6 +438,12 @@ impl SlackSource for SessionClient {
             .chat_command(channel, command, disp, args, thread_ts, client_token)
             .await
     }
+    async fn bot_info(&self, bot: &str) -> Result<slack_api::Bot> {
+        self.client().bot_info(bot).await
+    }
+    async fn press_button(&self, press: &slack_api::ButtonPress) -> Result<()> {
+        self.client().press_button(press).await
+    }
     async fn app_commands(&self) -> Result<Vec<SlashCommand>> {
         self.client().app_commands().await
     }

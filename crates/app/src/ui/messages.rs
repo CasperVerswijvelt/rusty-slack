@@ -3,10 +3,10 @@
 use super::{
     Pane, State,
     clickable::clickable,
-    files, icons,
+    day_chip, files, icons,
     inline::{NO_HITS, content, keyword_ranges},
     message_actions,
-    message_parts::{day_separator, edit_box, failed_line, new_divider},
+    message_parts::{edit_box, failed_line, new_divider},
     motion::Motion,
     profile, reactions,
     switcher::{fade_through, fade_through_slot, instant},
@@ -17,8 +17,12 @@ use rune::{
     Color, El, GrowthSpec, Mods, ScrollPos, ScrollSpec, Spring, TextStyle, Tx, col, el, icon, row,
     spacer, text,
 };
-use slack_core::{MessageRow, SendState, Status, UpdateNotice, ViewState, reply_label};
+use slack_core::{
+    ListItem, MessageRow, SendState, Status, UpdateNotice, ViewState, header_items, list_items,
+    reply_label,
+};
 use std::borrow::Cow;
+use std::sync::Arc;
 use std::time::Duration;
 
 const PLACEHOLDER_ROWS: usize = 8;
@@ -251,16 +255,24 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
         spring: Spring::NONE,
         ..GrowthSpec::default()
     };
+    // A chip for each day, a sticky row of its own: the list rows are these items.
+    let items = Arc::new(list_items(&v.messages));
+    let headers = header_items(&items);
     let list = col()
         .w_full()
         .grow(1.0)
         .key(LIST_KEY)
+        // A row revealed by the keyboard stops below the stuck chip, not under it.
+        .scroll_margin(day_chip::CLEAR_OF_CHIP)
         // A jumped window with newer messages does not stick to its end: the pages loaded
         // there land below the reader without moving the view.
         .scroll(ScrollSpec {
             stick_bottom: !v.has_newer,
         })
-        .on_mount(|s: &mut State, tx: &mut Tx| s.flash_list_mounted(Pane::Channel, tx))
+        .on_mount(|s: &mut State, tx: &mut Tx| {
+            s.flash_list_mounted(Pane::Channel, tx);
+            s.arm_midnight(tx);
+        })
         // Reports on a change only, and never rebuilds the view.
         .on_at_bottom_if(|s: &mut State, at| {
             s.list_at_bottom(at);
@@ -282,11 +294,36 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
                 .growth(growth)
                 .selection_group(true)
                 .virtual_rows(
-                    v.messages.len(),
+                    items.len(),
                     MESSAGE_HEADER_H,
-                    |s: &State, i| Cow::Borrowed(s.view_state().messages[i].ts.as_str()),
-                    move |s: &State, i| message(s, &s.view_state().messages[i], &t, Pane::Channel),
-                ),
+                    {
+                        let items = items.clone();
+                        move |s: &State, i| match items[i] {
+                            ListItem::Message(r) => {
+                                Cow::Borrowed(s.view_state().messages[r].ts.as_str())
+                            }
+                            ListItem::Day { row, .. } => Cow::Owned(day_chip::key(
+                                Pane::Channel,
+                                &s.view_state().messages[row].ts,
+                            )),
+                        }
+                    },
+                    {
+                        let items = items.clone();
+                        move |s: &State, i| match items[i] {
+                            ListItem::Message(r) => {
+                                message(s, &s.view_state().messages[r], &t, Pane::Channel)
+                            }
+                            ListItem::Day { day, row } => day_chip::jump_row(
+                                day_chip::key(Pane::Channel, &s.view_state().messages[row].ts),
+                                day,
+                                &items[i].chip_label(s.today).unwrap_or_default(),
+                                &t,
+                            ),
+                        }
+                    },
+                )
+                .virtual_sticky_headers(headers),
         )
         .child(super::ephemeral::rows(s, &t, Pane::Channel, None))
         // The end of the list, after the last row of any kind, clears the composer it runs under.
@@ -341,8 +378,8 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // The view row's pane only scopes keys it never uses.
     let pane = list.unwrap_or(Pane::Channel);
     let mut c = col().w_full();
-    if let (Some(day), Some(_)) = (&m.day_separator, list) {
-        c = c.child(day_separator(day, t).key("day-separator"));
+    if let (Some(label), Some(_)) = (m.day_label(s.today), list) {
+        c = c.child(day_chip::line(&label, t).key("day-line"));
     }
     if m.new_divider && list.is_some() {
         c = c.child(new_divider(t).key("new-divider-row"));
@@ -469,6 +506,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .child(text_col);
     // The "Saved for later" label is part of the block: the hover fill and the toolbar start at
     // its top, and a pale band sits behind both.
+    let toolbar = list.and_then(|_| message_actions::toolbar(s, m, t, pane));
     let mut line = col()
         .role("article")
         .label(m.a11y_label.clone())
@@ -480,7 +518,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .children(pinned_label)
         .children(saved_label)
         .child(message_line)
-        .children(list.and_then(|_| message_actions::toolbar(s, m, t, pane)));
+        .children(toolbar);
     if m.pinned_by.is_some() {
         line = line.fill(t.pinned_row);
     } else if m.saved {

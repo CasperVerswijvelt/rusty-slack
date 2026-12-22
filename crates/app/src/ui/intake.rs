@@ -35,6 +35,8 @@ impl State {
             self.edit_glide = None;
             self.menu = None;
             self.picker = None;
+            self.close_day_calendar();
+            self.day_scroll_dropped();
             self.ac.clear();
             self.confirm_delete = None;
             self.pins_open = None;
@@ -72,6 +74,7 @@ impl State {
         self.track_thread(&view);
         self.drop_stale(&view);
         self.flash_view_taken(&view);
+        self.day_scroll_taken(&view);
         self.keywords_view_taken(&view);
         self.view = view;
         self.track_browser();
@@ -356,6 +359,7 @@ impl State {
         let modals = self.modal_kinds();
         let lists = (self.browser_list_id(), self.pins_list_id());
         self.refresh();
+        self.apply_day_scroll(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
         // The channel browser and the pinned list fade from loading to content, unless that
         // lands while the surface is still appearing. A surface opening or closing is no swap:
@@ -381,6 +385,19 @@ impl State {
         }
         self.apply_rail_policy();
         self.post_notifications();
+        #[cfg(target_os = "linux")]
+        self.sync_tray_dot();
+    }
+
+    /// The tray icon's dot follows the unreads of every workspace.
+    #[cfg(target_os = "linux")]
+    pub(super) fn sync_tray_dot(&mut self) {
+        let Some(tray) = &self.tray else { return };
+        let dot = slack_core::app_dot(self.workspaces.iter().map(|w| w.view.rail_badge()));
+        if dot != self.tray_dot {
+            crate::linux::set_tray_dot(tray, dot);
+            self.tray_dot = dot;
+        }
     }
 
     /// `AppSpec.setup`: a finished decode wakes the app and rebuilds the view, which then draws

@@ -47,12 +47,13 @@ fn grid(s: &State, cells: &[Vec<Span>], t: &Theme) -> Vec<El> {
 
 fn block(s: &State, b: &BlockRow, key: String, t: &Theme) -> El {
     match b {
-        BlockRow::Header(h) => text(h.clone())
+        BlockRow::Header(h) => col()
             .key(key)
-            .font(TextStyle::new(HEADER_FONT, 700.0).lh(z(18.0)))
-            .color(t.text_strong)
-            .wrap_anywhere()
-            .mt(z(4.8)),
+            .mt(z(4.8))
+            .children(spans(s, h, t).into_iter().map(|e| {
+                e.font(TextStyle::new(HEADER_FONT, 700.0).lh(z(18.0)))
+                    .color(t.text_strong)
+            })),
         BlockRow::Divider => el().key(key).w_full().h(1.0).my(z(4.8)).fill(t.divider),
         BlockRow::Image {
             preview: p, title, ..

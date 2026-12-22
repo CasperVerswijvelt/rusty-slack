@@ -11,8 +11,6 @@ const INTRO: &str = "Bring the tools you need into this channel to pull reports,
 const ICON: f32 = 36.0;
 const ICON_RADIUS: f32 = 8.0;
 const ROW_PAD: f32 = 12.0;
-const BADGE_FONT: f32 = 10.0;
-const BADGE_LINE: f32 = 12.5;
 
 pub(super) fn body(s: &State, d: &DetailsView, t: &Theme) -> El {
     let intro = col()
@@ -91,11 +89,6 @@ fn app(s: &State, at: usize, a: &AppRow, t: &Theme) -> El {
         SECONDARY_FONT,
         (t.badge_text, t.badge_bg),
     );
-    let badge = row().px(4.0).py(1.0).radius(2.0).fill(t.tile_bg).child(
-        text("APP")
-            .font(TextStyle::new(BADGE_FONT, 700.0).lh(BADGE_LINE))
-            .color(t.text_secondary),
-    );
     let name = fit::fit(row().gap(6.0).center_y())
         .child(
             text(a.name.clone())
@@ -103,7 +96,7 @@ fn app(s: &State, at: usize, a: &AppRow, t: &Theme) -> El {
                 .color(t.text_strong)
                 .truncate(),
         )
-        .child(badge);
+        .child(avatar::app_badge(t));
     let mut lines = fit::fit(col().gap(0.0)).child(name);
     if !a.tagline.is_empty() {
         lines = lines.child(

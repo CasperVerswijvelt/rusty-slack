@@ -114,20 +114,21 @@ pub(super) fn on_message<S: SlackSource + 'static>(
 
 /// A message only you see (an app's reply): an ephemeral row, never a stored message, an unread
 /// or a notification (D7).
-fn on_ephemeral<S>(ctx: &Ctx<S>, channel: &str, message: slack_api::Message) -> bool {
-    let mut m = ctx.model.lock().unwrap();
-    let who = message
-        .user
-        .as_deref()
-        .and_then(|u| Names::new(&m.users, &m.convs, &m.emoji, m.self_id.as_deref()).user(u));
-    let from = message
-        .username
-        .filter(|n| !n.is_empty())
-        .or(who)
-        .unwrap_or_else(|| crate::slash::SLACKBOT.into());
-    let thread = message.thread_ts.filter(|t| *t != message.ts);
-    m.slash
-        .add_row(channel, thread, message.text, from, Some(message.ts), false);
+fn on_ephemeral<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: &str,
+    message: slack_api::Message,
+) -> bool {
+    let bot = message.bot_id.clone();
+    ctx.model.lock().unwrap().slash.add(channel, message, false);
+    if let Some(bot) = bot {
+        let ctx = ctx.clone();
+        // Its name and icon; without an answer the row stays as the message names it.
+        tokio::spawn(async move {
+            crate::sync::slash::bot(&ctx, &bot).await;
+            ctx.publish();
+        });
+    }
     true
 }
 
@@ -246,6 +247,9 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
     channel: &str,
     message: slack_api::Message,
 ) -> Result<bool, SyncError> {
+    if message.is_ephemeral {
+        return Ok(ctx.model.lock().unwrap().slash.change(channel, message));
+    }
     // `message_replied` carries a parent without a `files` key: keep the known files.
     // A present list replaces them, also when empty (the last file was deleted).
     // Attachments and blocks the same way: only a present list replaces the known one.

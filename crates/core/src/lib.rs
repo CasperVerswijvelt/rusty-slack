@@ -7,6 +7,7 @@ mod bookmarks;
 mod channels;
 mod compose;
 mod custom_emoji;
+mod day_chip;
 mod demo;
 mod details;
 mod drafts;
@@ -69,6 +70,10 @@ pub use compose::{
     EmojiGroup, edit_changed, edit_doc, edit_text, emoji_groups, encode_outgoing, search_emoji,
 };
 pub use custom_emoji::{CustomEmoji, CustomTarget};
+pub use day_chip::{
+    JumpPoint, JumpTarget, ListItem, day_chip_label, day_in, header_items, jump_point, list_items,
+    next_midnight, today_in,
+};
 #[cfg(feature = "test-support")]
 pub use demo::set_latency as set_demo_latency;
 pub use details::{
@@ -78,7 +83,7 @@ pub use details::{
 pub use drafts::composer_key;
 pub use due::{due_label, remind_options, remind_options_now};
 pub use files::{FileClass, FileItem};
-pub use header::{ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, fit_leading};
+pub use header::{APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, fit_leading};
 pub use jump::{
     JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, RECENT_LIMIT, jump_results, recent_items,
 };
@@ -126,7 +131,8 @@ pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
 pub use settings::{Rgb, Settings, ThemeId, ZOOM_STEPS};
 pub use slack_api::Presence;
 pub use slash::{
-    DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,
+    DndArg, EphemeralButton, EphemeralRow, SlashInput, dnd_minutes, is_slash_command,
+    parse as parse_slash,
 };
 pub use source::{DemoWorkspace, SlackSource, Source};
 pub use status::{ClearAfter, SelfStatus};
@@ -156,8 +162,8 @@ pub use views::{
     ActivityFilter, DmRow, ThreadItem, ThreadList, TopItem, UnreadGroup, ViewBody, ViewData,
     ViewKind, ViewStatus,
 };
-pub use window::HighlightPane;
+pub use window::{DayScroll, HighlightPane};
 pub use workspaces::{
-    RailKey, RailPolicy, active_after_remove, count_label, rail_policy, rail_target,
-    signed_in_count, tile_badge,
+    AppDot, RailKey, RailPolicy, active_after_remove, app_dot, count_label, rail_policy,
+    rail_target, signed_in_count, tile_badge,
 };

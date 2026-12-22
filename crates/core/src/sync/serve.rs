@@ -393,7 +393,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::UncompleteSaved { .. }
             | Command::OpenSavedItem { .. } => later::handle(&ctx, cmd),
             Command::SetStatus { .. } | Command::ClearStatus => status::handle(&ctx, cmd),
-            Command::RunSlash { .. } | Command::DismissEphemeral(_) => slash::handle(&ctx, cmd),
+            Command::RunSlash { .. }
+            | Command::DismissEphemeral(_)
+            | Command::PressEphemeral { .. } => slash::handle(&ctx, cmd),
             Command::OpenProfile { .. } | Command::CloseProfile => profile::handle(&ctx, cmd),
             Command::TogglePin { .. } | Command::LoadPins { .. } => pins::handle(&ctx, cmd),
             Command::AddBookmark { .. } => bookmarks::handle(&ctx, cmd),
@@ -569,6 +571,12 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 ts,
                 thread_ts,
             } => views::jump_to(&ctx, channel, ts, thread_ts),
+            Command::JumpToDate {
+                channel,
+                target,
+                now,
+                tz,
+            } => window::jump_to_date(&ctx, channel, crate::jump_point(target, now, tz)),
             Command::LoadNewer { channel } => window::load_newer(&ctx, channel),
             Command::CreateSection { name, with_channel } => {
                 sections::create(&ctx, name, with_channel)

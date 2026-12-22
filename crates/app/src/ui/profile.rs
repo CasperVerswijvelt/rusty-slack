@@ -77,15 +77,7 @@ fn track(e: El, s: &State, key: &str) -> El {
 
 /// The avatar of a message row; a press opens the author's profile.
 pub(super) fn avatar_lead(s: &State, m: &MessageRow, pane: Pane, size: f32, t: &Theme) -> El {
-    let tile = avatar::tile(
-        s,
-        m.avatar.as_ref(),
-        initial(&m.author),
-        size,
-        AVATAR_RADIUS,
-        BODY_FONT,
-        (t.badge_text, t.badge_bg),
-    );
+    let tile = avatar::of_message(s, m, size, AVATAR_RADIUS, BODY_FONT, t);
     let Some(id) = m.author_id.clone() else {
         return tile;
     };
@@ -132,6 +124,7 @@ pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, t: &Theme) -> E
                 .as_ref()
                 .map(|e| status_chip(s, e, author_key("author-status", pane, &m.ts), t)),
         )
+        .children(m.app.then(|| avatar::app_badge(t)))
 }
 
 /// The popover beside the element that opened it, while a profile is open.

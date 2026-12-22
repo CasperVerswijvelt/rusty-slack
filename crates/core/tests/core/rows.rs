@@ -24,7 +24,7 @@ fn rows_group_same_author_within_five_minutes() {
 }
 
 #[test]
-fn rows_insert_day_separator_on_local_date_change() {
+fn rows_open_a_day_on_local_date_change() {
     // Brussels switches to summer time on 2026-03-29 at 01:00 UTC.
     let msgs = [
         msg(utc(2026, 3, 29, 0, 10), Some("U1"), "a"), // 01:10 CET, Mar 29
@@ -38,14 +38,14 @@ fn rows_insert_day_separator_on_local_date_change() {
         chrono_tz::Europe::Brussels,
         RowContext::default(),
     );
-    let seps: Vec<_> = rows.iter().map(|r| r.day_separator.as_deref()).collect();
+    let seps: Vec<_> = rows.iter().map(|r| r.day).collect();
     assert_eq!(
         seps,
         [
-            Some("Sunday, March 29, 2026"),
+            chrono::NaiveDate::from_ymd_opt(2026, 3, 29),
             None,
             None,
-            Some("Monday, March 30, 2026")
+            chrono::NaiveDate::from_ymd_opt(2026, 3, 30)
         ]
     );
     assert_eq!(rows[2].time_label, "23:30");
@@ -63,7 +63,7 @@ fn message_neighbours_skip_non_messages() {
         msg(utc(2026, 3, 30, 10, 2), Some("U1"), "d"),
     ];
     let mut rows = rows_for(&msgs, Some(&msgs[0].ts));
-    assert!(rows[1].day_separator.is_some() && rows[1].new_divider);
+    assert!(rows[1].day.is_some() && rows[1].new_divider);
     rows[2].send_state = SendState::Pending;
     rows[3].send_state = SendState::Failed;
     let ts: Vec<_> = rows.iter().map(|r| r.ts.clone()).collect();

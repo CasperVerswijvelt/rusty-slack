@@ -68,11 +68,6 @@ pub(crate) struct MessageFlags {
     pub failed: bool,
 }
 
-/// "Only visible to you. Slackbot, 10:42, Shipping today": an ephemeral row.
-pub(crate) fn ephemeral_label(from: &str, time: &str, spans: &[Span]) -> String {
-    format!("Only visible to you. {from}, {time}, {}", spans_text(spans))
-}
-
 /// "Ana, 10:42, Shipping today. edited. 2 files. 2 reactions. 3 replies. saved for later.
 /// failed to send". The text is cut at 300 characters.
 pub(crate) fn message_label(
@@ -171,18 +166,6 @@ mod tests {
         assert_eq!(
             message_label("ann", "10:42", &[], &[], 0, &flags),
             "ann, 10:42. 1 file. saved for later. failed to send"
-        );
-    }
-
-    #[test]
-    fn ephemeral_label_says_only_you_see_it() {
-        let spans = [Span::Text {
-            text: "Unknown command".into(),
-            style: Default::default(),
-        }];
-        assert_eq!(
-            ephemeral_label("Slackbot", "10:42", &spans),
-            "Only visible to you. Slackbot, 10:42, Unknown command"
         );
     }
 }

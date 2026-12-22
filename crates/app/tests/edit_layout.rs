@@ -35,7 +35,7 @@ fn own_last_channel_row(rt: &mut Runtime<State>) -> String {
         let m = Arc::make_mut(v.messages.last_mut().unwrap());
         m.is_own = true;
         m.show_header = true;
-        m.day_separator = None;
+        m.day = None;
         m.new_divider = false;
         m.reactions.clear();
         m.edit_doc = Some(Doc::from_mrkdwn("one line of text"));

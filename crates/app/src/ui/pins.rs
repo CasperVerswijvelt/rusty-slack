@@ -12,7 +12,7 @@ use super::{
 };
 use rune::{El, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::FloatingPlacement;
-use slack_core::{Command, MessageRow, PinsStatus, initial};
+use slack_core::{Command, MessageRow, PinsStatus};
 
 /// Pixels at 100% (slack-ui.md "Pinned list popover").
 const WIDTH: f32 = 400.0;
@@ -186,14 +186,13 @@ fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> E
                     .h(ROW_HEADER_H)
                     .gap(8.0)
                     .center_y()
-                    .child(avatar::tile(
+                    .child(avatar::of_message(
                         s,
-                        m.avatar.as_ref(),
-                        initial(&m.author),
+                        m,
                         ROW_AVATAR,
                         AVATAR_RADIUS,
                         TIME_FONT,
-                        (t.badge_text, t.badge_bg),
+                        t,
                     ))
                     .child(fit::name(
                         m.author.clone(),

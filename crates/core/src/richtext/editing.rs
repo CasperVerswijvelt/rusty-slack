@@ -1,7 +1,9 @@
 //! Decisions the composer's field leans on: what a link address is, whether a paste is a link,
 //! and Cmd+Shift+F (the field's plain text read as markdown, marks and mentions kept).
 
+use super::blocks::typed_links;
 use super::{Doc, DocBlock, Inline, Style, normalize};
+use std::ops::Range;
 
 /// The only schemes a link may have: others (`javascript:`, `file:`, app schemes) are text.
 const LINK_SCHEMES: [&str; 4] = ["http", "https", "mailto", "tel"];
@@ -50,7 +52,95 @@ pub fn pasted_url(text: &str) -> Option<String> {
         .flatten()
 }
 
+/// The first `http` or `https` address in `text` that starts a word. Punctuation after it is
+/// the sentence's, as is a closing bracket it did not open. A `,` before another address ends it.
+pub(super) fn find_url(text: &str) -> Option<Range<usize>> {
+    let lower = text.to_ascii_lowercase();
+    lower.match_indices("http").find_map(|(start, _)| {
+        let scheme = ["https://", "http://"]
+            .into_iter()
+            .find(|p| lower[start..].starts_with(p))?;
+        let host = text[start + scheme.len()..].chars().next()?;
+        if text[..start].ends_with(|c: char| c.is_ascii_alphanumeric()) || !host.is_alphanumeric() {
+            return None;
+        }
+        let rest = &text[start..];
+        // Offsets agree: lowercasing ASCII keeps byte positions.
+        let end = lower[start..]
+            .find(|c: char| c.is_whitespace() || "<>\"|“”‘’„«»…、。，；：！？（）「」".contains(c))
+            .into_iter()
+            .chain(lower[start..].find(",http://"))
+            .chain(lower[start..].find(",https://"))
+            .min();
+        let mut url = &rest[..end.unwrap_or(rest.len())];
+        // Per bracket kind: how many it opened and how many it closed, counted once.
+        let mut open_close = ['(', '[', '{'].map(|o| {
+            let c = match o {
+                '(' => ')',
+                '[' => ']',
+                _ => '}',
+            };
+            (url.matches(o).count(), url.matches(c).count())
+        });
+        while let Some(last) = url.chars().next_back() {
+            let drop = match last {
+                ')' | ']' | '}' => {
+                    let k = match last {
+                        ')' => 0,
+                        ']' => 1,
+                        _ => 2,
+                    };
+                    let (open, close) = &mut open_close[k];
+                    let unopened = *open < *close;
+                    if unopened {
+                        *close -= 1;
+                    }
+                    unopened
+                }
+                _ => ".,;:!?'*~`".contains(last),
+            };
+            if !drop {
+                break;
+            }
+            url = &url[..url.len() - last.len_utf8()];
+        }
+        Some(start..start + url.len())
+    })
+}
+
 impl Doc {
+    /// The document as an edit field starts with it: a bare address that sending links anyway is
+    /// plain text, because typing in or after a link changes its label and not where it goes.
+    pub fn for_editing(mut self) -> Doc {
+        let open = |line: &mut Vec<Inline>| {
+            let original = normalize(line.drain(..));
+            let converted = normalize(original.iter().cloned().map(|i| match i {
+                Inline::Link {
+                    url,
+                    text: None,
+                    style,
+                } if find_url(&url) == Some(0..url.len()) => Inline::Text { text: url, style },
+                i => i,
+            }));
+            // Sending must read the converted line back as the original: next to other text or
+            // in code, an address is no longer found whole, so the link stays.
+            let sent = normalize(converted.iter().flat_map(typed_links));
+            *line = if sent == original {
+                converted
+            } else {
+                original
+            };
+        };
+        for b in &mut self.blocks {
+            match b {
+                DocBlock::Paragraph(line) | DocBlock::Quote(line) => open(line),
+                DocBlock::List { items, .. } => items.iter_mut().for_each(open),
+                DocBlock::Code { .. } | DocBlock::Other(_) => {}
+            }
+        }
+        self
+    }
+
     /// The edit field holds code blocks and lists without their attributes: each code block whose
     /// text is unchanged from `source` (in order) gets its quote border and language back, and
     /// the n-th list of one style and indent gets the border and numbering offset of the n-th

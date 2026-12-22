@@ -44,6 +44,7 @@ fn message(i: usize, user: &str, body: &str, end: i64) -> MessageRecord {
         reply_count: 0,
         subtype: None,
         author_name: None,
+        bot: None,
         thread_ts: None,
         latest_reply: None,
         reactions: Vec::new(),
@@ -144,9 +145,13 @@ pub(crate) fn links_messages(end: i64) -> Vec<MessageRecord> {
     out.push(m);
 
     let mut m = message(4, BOT, "Deploy finished for api-gateway", end);
+    m.bot = Some(slack_store::BotRecord {
+        emoji: some(":rocket:"),
+        image: None,
+    });
     m.blocks = vec![
         BlockRecord::Header {
-            text: "Deploy finished".into(),
+            text: ":white_check_mark: Deploy finished".into(),
         },
         BlockRecord::Section {
             text: Some(text("*api-gateway* is live in production.")),

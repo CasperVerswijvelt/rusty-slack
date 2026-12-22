@@ -20,10 +20,15 @@ fn main() {
         }
     };
     let demo = mode.demo;
+    #[cfg(target_os = "linux")]
+    if !rusty_slack::linux::start(mode) {
+        return;
+    }
     // Simulated demo events: on unless "0".
     let live = std::env::var_os("RUSTY_SLACK_DEMO_LIVE").is_none_or(|v| v != "0");
     let app = App::new(AppSpec {
         on_key: Some(ui::on_key),
+        poll: Some(ui::poll),
         // Lato (OFL, `assets/fonts/OFL.txt`) is the UI font; glyphs it lacks (emoji, CJK) fall
         // back to Rune's bundled Inter and the system fonts.
         fonts: &[
@@ -35,15 +40,20 @@ fn main() {
         families: ("Lato, Inter", "ui-monospace"),
         setup: Some(|s: &mut ui::State, waker| s.setup(waker)),
         min_size: Some(ui::theme::MIN_WINDOW),
-        ..AppSpec::without_init("Rusty Slack", (1200.0, 800.0), ui::view)
+        ..AppSpec::without_init(slack_core::APP_NAME, (1200.0, 800.0), ui::view)
     });
     let handle = Some(app.handle());
     // `init` waits on no Keychain or cache: those run on Core's thread. It reads only the small
-    // settings file.
+    // settings file, and on Linux registers the tray icon on the session bus.
     app.init(move || {
         let tz = system_tz();
         // The only place the real notifier can be built (never in tests or under Claude Code).
         let notifier = notify::notifier_for(|k| std::env::var_os(k), mode, handle.clone());
+        #[cfg(target_os = "linux")]
+        let tray = handle
+            .clone()
+            .filter(|_| !mode.headless)
+            .and_then(rusty_slack::linux::tray);
         let mut state = match KeychainStore::new() {
             _ if demo => ui::State::demo(handle, live, tz, ui::demo_downloads(mode)),
             Ok(store) => ui::State::launch(handle, store.data_dir().to_path_buf(), store, tz),
@@ -69,6 +79,8 @@ fn main() {
             }));
         }
         state.set_notifier(notifier);
+        #[cfg(target_os = "linux")]
+        state.set_tray(tray);
         // Only with an account: never on the sign-in screen, in the demo or when turned off.
         if !demo
             && state.has_workspace()
@@ -81,6 +93,7 @@ fn main() {
     .on_visibility(ui::on_visibility)
     .on_window(ui::on_window)
     .on_placement(ui::on_placement)
+    .on_close_request(ui::on_close_request)
     // Drafts still waiting out their delay are written before the app exits. Rune skips the
     // cleanup hook on a session end, so `on_quit` flushes too (each wait is bounded by core).
     .on_quit(|s: &mut ui::State, _| s.flush_drafts())

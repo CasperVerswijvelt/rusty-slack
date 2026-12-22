@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: scripts/make-icon. Rasterizes crates/app/assets/icon.svg (tools/make-icon, resvg) into
 # crates/app/assets/AppIcon.icns via iconutil (macOS only) and crates/app/assets/icon-512.png
-# (the Linux icon). Both are committed.
+# (the Linux icon), and the Linux tray icons with a dot. All are committed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -11,5 +11,7 @@ trap 'rm -rf "$work"' EXIT
 
 cargo run -q -p make-icon -- "$assets/icon.svg" "$work/AppIcon.iconset"
 cargo run -q -p make-icon -- "$assets/icon.svg" "$assets/icon-512.png"
+cargo run -q -p make-icon -- "$assets/icon.svg" "$assets/tray-unread.png" "#00d8f8"
+cargo run -q -p make-icon -- "$assets/icon.svg" "$assets/tray-mentions.png" "#f22d78"
 iconutil -c icns "$work/AppIcon.iconset" -o "$assets/AppIcon.icns"
-echo "wrote $assets/AppIcon.icns and $assets/icon-512.png"
+echo "wrote $assets/AppIcon.icns, $assets/icon-512.png and $assets/tray-*.png"

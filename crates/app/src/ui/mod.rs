@@ -12,6 +12,8 @@ mod channel_header;
 mod chrome;
 mod clickable;
 mod composer;
+mod day_chip;
+mod day_jump;
 mod details;
 mod edit_flow;
 mod emoji_picker;
@@ -68,7 +70,10 @@ use crate::notify::{NoopNotifier, Notifier};
 use crate::startup::RunMode;
 pub use keys::on_key;
 use keys::{global_keys, hide_right_sidebar};
-use rune::{AppHandle, Cx, El, Image, ImageCache, KeyEvent, TextEdit, Tx, Waker, col, el, row};
+use rune::{
+    AppHandle, CloseResponse, Cx, El, Image, ImageCache, KeyEvent, TextEdit, Tx, Waker, col, el,
+    row,
+};
 use rune_kit::Kit;
 use rune_kit::root;
 use rune_kit::shell::{PaneState, SplitView};
@@ -91,7 +96,7 @@ mod state;
 mod window;
 use state::{Editing, Workspace, downloads_dir};
 pub use state::{State, WsUi, demo_downloads};
-pub use window::{on_placement, on_visibility, on_window, view};
+pub use window::{on_close_request, on_placement, on_visibility, on_window, poll, view};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Signin {

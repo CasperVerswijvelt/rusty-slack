@@ -7,8 +7,8 @@ use crate::source::SlackSource;
 use crate::view::ts_num;
 use slack_api::{ConversationCounts, Counts, User, UserBoot};
 use slack_store::{
-    ConversationKind, ConversationRecord, FileRecord, MessageRecord, ReactionRecord, ThumbRecord,
-    UserRecord,
+    BotRecord, ConversationKind, ConversationRecord, FileRecord, MessageRecord, ReactionRecord,
+    ThumbRecord, UserRecord,
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -26,6 +26,10 @@ pub(crate) fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<Messa
             edited: m.edited,
             reply_count: m.reply_count,
             subtype: m.subtype,
+            bot: m.bot_id.is_some().then_some(BotRecord {
+                emoji: m.icons.emoji,
+                image: m.icons.image.map(super::content_records::drop_token),
+            }),
             author_name: m.username.or(m.bot_id),
             thread_ts: m.thread_ts,
             latest_reply: m.latest_reply,

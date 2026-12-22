@@ -19,6 +19,7 @@ fn rec(ts: &str, user: &str, text: &str) -> MessageRecord {
         blocks: Vec::new(),
         pinned_to: Vec::new(),
         rich_text: Vec::new(),
+        bot: None,
     }
 }
 

@@ -12,7 +12,13 @@ pub(crate) fn api_message(m: MessageRecord) -> Message {
         thread_ts: m.thread_ts,
         latest_reply: m.latest_reply,
         subtype: m.subtype,
-        bot_id: None,
+        bot_id: m.bot.is_some().then(|| "BDEMO1".into()),
+        icons: m
+            .bot
+            .map_or_else(Default::default, |b| slack_api::MessageIcons {
+                emoji: b.emoji,
+                image: b.image,
+            }),
         username: m.author_name,
         reactions: m
             .reactions
