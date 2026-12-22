@@ -345,10 +345,12 @@ impl State {
         let Some(at) = self.find(conversation, &m.ts) else {
             return false;
         };
-        let old = &self.rows[at];
+        // A press of the old picture no longer fits, even when the edit cannot be read.
+        let old = &mut self.rows[at];
+        old.rev += 1;
         // A press call stays on its way: only its answer ends it. An edit ends the wait after
-        // it, and a press of the old picture no longer fits.
-        let (id, sending, rev) = (old.id, old.sending, old.rev + 1);
+        // it.
+        let (id, sending, rev) = (old.id, old.sending, old.rev);
         if let Some(row) = Ephemeral::new(conversation, m, old.feedback) {
             self.rows[at] = Ephemeral {
                 id,

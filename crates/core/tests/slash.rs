@@ -689,6 +689,8 @@ async fn app_ephemeral_shows_its_content_and_buttons() {
     let v = r.until(|v| title(&v.ephemerals[0]) == "two").await;
     assert_eq!((v.ephemerals.len(), v.ephemerals[0].id), (1, row.id));
     assert!(v.ephemerals[0].busy);
+    // An edit makes a press of the old picture stale.
+    assert!(v.ephemerals[0].rev > row.rev);
     r.send(again());
     r.settle().await;
     drop(gate);
