@@ -100,7 +100,7 @@ pub(crate) struct Saved {
     pub started: bool,
     /// A list load has ended, in success or failure (quiet loads too).
     pub loaded: bool,
-    /// Bumped by every local write or live event: a list fetched across one is stale.
+    /// Bumped by every local write: a list fetched across one is stale.
     pub changes: u64,
     /// Numbers list loads: an answer for an older one is dropped.
     pub seq: u64,

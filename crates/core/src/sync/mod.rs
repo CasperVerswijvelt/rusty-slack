@@ -18,6 +18,7 @@ mod notify;
 mod pins;
 mod profile;
 mod read_marks;
+mod reread;
 mod scheduled;
 mod sections;
 mod serve;
@@ -47,9 +48,9 @@ pub use command::Command;
 pub(crate) use details::{on_archived, on_member, on_note_message, on_renamed};
 pub(crate) use full::{sync, sync_fresh, sync_or_limit};
 pub(crate) use history::{fetch_history_or_limit, fetch_thread, open_thread};
-pub(crate) use later::on_event as on_saved_event;
 pub use launch::team_media_dir;
 pub(crate) use pins::{on_added as on_pin_added, on_removed as on_pin_removed};
+pub(crate) use reread::{List, on_connect as reread_on_connect, trigger as reread};
 pub use scheduled::SCHEDULING_AVAILABLE;
 pub(crate) use sections::{
     SORT_PREF, insert_section, place, record as section_record, remove_section,

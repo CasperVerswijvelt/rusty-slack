@@ -1,3 +1,4 @@
+use super::rereads::{JOIN, MINUTE};
 use super::*;
 
 #[tokio::test(start_paused = true)]
@@ -229,30 +230,34 @@ async fn complete_removes_and_undo_restores() {
 async fn saved_event_from_other_device_updates_row() {
     let r = start(vec![]).await;
     r.open_general().await;
-    let item = |done: Option<i64>| SavedRef {
-        channel: Some("C1".into()),
-        ts: Some(T1.into()),
-        date_due: None,
-        date_completed: done,
-    };
-    r.event(Event::SavedAdded(item(None)));
-    r.until(|v| row_saved(v, T1) == Some(true)).await;
-    // Slack has it now: opening Later lists it.
     r.s.saved.lock().unwrap().push(saved(T1, now(), None, None));
-    // Our own echo changes nothing.
-    r.event(Event::SavedAdded(item(None)));
-    r.settle().await;
-    assert_eq!(row_saved(&r.core.view(), T1), Some(true));
+    r.event(Event::SavedChanged);
+    r.until(|v| row_saved(v, T1) == Some(true)).await;
     r.later(1).await;
-    r.event(Event::SavedUpdated(item(Some(now()))));
-    r.until(|v| later_ts(v).is_empty()).await;
-    r.event(Event::SavedUpdated(item(None)));
-    r.until(|v| later_ts(v) == [T1]).await;
-    r.event(Event::SavedDeleted(item(None)));
-    r.until(|v| later_ts(v).is_empty()).await;
-    r.send(Command::OpenView(ViewKind::Home));
-    r.until(|v| row_saved(v, T1) == Some(false)).await;
+    // Completed elsewhere, while Later shows.
+    r.s.saved.lock().unwrap()[0].date_completed = Some(now());
+    r.event(Event::SavedChanged);
+    tokio::time::sleep(MINUTE).await;
+    let v = r.core.view();
+    assert!(later_ts(&v).is_empty());
+    assert_eq!(row_saved(&v, T1), Some(false));
     assert!(r.writes().is_empty());
+}
+
+/// The event carries nothing, so a partial one cannot clear a reminder.
+#[tokio::test(start_paused = true)]
+async fn saved_event_only_triggers_a_reread() {
+    let due = Some(now() + 3600);
+    let r = start(vec![saved(T1, 10, due, None)]).await;
+    r.later(1).await;
+    let reads = r.saved_reads();
+    r.event(Event::SavedChanged);
+    r.settle().await;
+    assert_eq!(later(&r.core.view()).unwrap()[0].due, due);
+    assert_eq!(r.saved_reads(), reads);
+    tokio::time::sleep(JOIN).await;
+    assert_eq!(r.saved_reads(), reads + 1);
+    assert_eq!(later(&r.core.view()).unwrap()[0].due, due);
 }
 
 #[tokio::test(start_paused = true)]
