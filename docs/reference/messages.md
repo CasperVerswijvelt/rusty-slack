@@ -55,6 +55,20 @@ is dim in both (it is disabled with an empty box). So only the strip is built mu
 | Strip icons, unfocused, share of the focused strength | 0.32 ((83 - 33) / (190 - 33)) |
 | Change | a fade from muted to full when the composer gets the focus, over `Motion::SHORT` |
 
+## Plus button gaps
+
+Casper's choice, not a measurement of official Slack. Measured on a focused demo snap from the
+filled square of the "+" button to the inside of the box border (`scripts/check-message-snap`
+asserts left equals bottom within 0.5).
+
+| Item | Value |
+|---|---|
+| "+" tile to the box's inner left edge | 5.5 (was 13) |
+| "+" tile to the box's inner bottom edge | 5.5 (unchanged) |
+
+The rest of the bottom row moves left with the tile. The text field, the strip and the send
+block stay.
+
 ## Typing line
 
 No shot shows it. Not measured: the text is 12 px (as in `chrome.md`) and the line has its own

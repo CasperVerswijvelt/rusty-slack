@@ -579,7 +579,9 @@ fn bottom_row(
     row()
         .w_full()
         .h(COMPOSER_BOTTOM_H)
-        .px(COMPOSER_INSET)
+        // The "+" sits as far from the left border as from the bottom one (Casper's choice).
+        .pl((COMPOSER_BOTTOM_H - COMPOSER_PLUS_H) / 2.0)
+        .pr(COMPOSER_INSET)
         .gap(COMPOSER_BUTTON_GAP)
         .center_y()
         .child(plus_button(pane, new, glyph(&icons::PLUS), t))
