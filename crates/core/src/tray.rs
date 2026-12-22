@@ -137,14 +137,19 @@ pub fn tray_setting_label(macos: bool) -> &'static str {
 }
 
 /// Whether the tray icon really is on screen: made, and no host reported it hidden (a desktop
-/// without a tray, Explorer not running).
+/// without a tray, Explorer not running) or has yet to report it shown.
 pub fn tray_live(created: bool, host_shown: Option<bool>) -> bool {
-    created && host_shown != Some(false)
+    created && host_shown == Some(true)
 }
 
 /// A closed window can be brought back: the Dock icon on macOS, a live tray icon elsewhere.
 pub fn can_reopen(macos: bool, tray_live: bool) -> bool {
     macos || tray_live
+}
+
+/// The window is closed and nothing can bring it back any more: the app must open it itself.
+pub fn must_reopen(macos: bool, tray_live: bool, window_closed: bool) -> bool {
+    window_closed && !can_reopen(macos, tray_live)
 }
 
 #[cfg(test)]
@@ -293,14 +298,22 @@ mod tests {
 
     #[test]
     fn closing_keeps_running_only_while_the_tray_really_exists() {
-        // A tray that was made but whose host hides it does not count; an unresolved host does.
-        assert!(tray_live(true, None));
+        // A tray that was made but whose host hides it, or has not answered yet, does not count.
+        assert!(!tray_live(true, None));
         assert!(tray_live(true, Some(true)));
         assert!(!tray_live(true, Some(false)));
         assert!(!tray_live(false, None));
         assert!(can_reopen(true, false));
         assert!(can_reopen(false, true));
         assert!(!can_reopen(false, false));
+    }
+
+    #[test]
+    fn a_closed_window_comes_back_when_nothing_else_can_bring_it() {
+        assert!(must_reopen(false, false, true));
+        assert!(!must_reopen(false, true, true));
+        assert!(!must_reopen(false, false, false));
+        assert!(!must_reopen(true, false, true));
     }
 
     #[test]

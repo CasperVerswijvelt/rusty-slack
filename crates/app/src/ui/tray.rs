@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::tray::TraySink;
-use slack_core::{Status, TrayCommand, TrayInput, TrayView, tray_view};
+use slack_core::{Status, TrayCommand, TrayInput, TrayView, must_reopen, tray_view};
 
 impl State {
     /// What the tray shows now; `None` before the shell is up (`tray_ready`) or when the person
@@ -21,6 +21,11 @@ impl State {
             snoozed: v.dnd_menu.paused_until_label.is_some(),
             pause_options: &v.dnd_menu.options,
         }))
+    }
+
+    /// Whether the tray's going leaves a closed window nothing can bring back.
+    pub fn tray_lost_window(&self, macos: bool, tray_live: bool) -> bool {
+        must_reopen(macos, tray_live, self.closed)
     }
 
     /// Puts the tray on screen, updates it or takes it away, when what it shows changed.

@@ -146,7 +146,7 @@ pub use sync::team_media_dir;
 pub use sync::{Command, Core, ForwardTarget, RailBadge, Status, Toast, ViewState};
 pub use theme::{CUSTOM_SWATCHES, PRESETS, Palette, effective_theme, palette};
 pub use tray::{
-    TrayCommand, TrayEntry, TrayGlyph, TrayInput, TrayView, can_reopen, tray_live,
+    TrayCommand, TrayEntry, TrayGlyph, TrayInput, TrayView, can_reopen, must_reopen, tray_live,
     tray_setting_label, tray_view,
 };
 pub use typing::TypingEntry;

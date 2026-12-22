@@ -52,11 +52,11 @@ impl State {
         self.window_focus(false);
     }
 
-    /// The window is back (Dock icon, notification, tray): focused again until Rune says otherwise.
+    /// The window is back (Dock icon, notification, tray). It counts as unfocused until Rune
+    /// reports focus (`window_focus`): a new window may open behind others, and nothing in it is
+    /// read unseen.
     pub fn window_reopened(&mut self) {
-        if self.closed {
-            self.window_focus(true);
-        }
+        self.closed = false;
     }
 
     /// Whether the window is closed with the app still running.

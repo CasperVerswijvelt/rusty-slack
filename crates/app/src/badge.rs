@@ -56,6 +56,10 @@ thread_local! {
 
 /// `App::on_window`: a native window exists, its button gets the badge.
 pub fn window_created(window: &WindowHandle) {
+    // macOS badges the app only: Rune falls back to the window badges once that is cleared.
+    if cfg!(target_os = "macos") {
+        return;
+    }
     WINDOW.with(|w| *w.borrow_mut() = Some(window.clone()));
     SHOWN.with(|b| apply_to_window(*b.borrow()));
 }
@@ -98,47 +102,11 @@ impl BadgeSink for RealBadge {
     }
 }
 
-/// Clears the badge for good (quit): the Dock keeps an app-wide label until told otherwise.
-pub fn clear() {
-    RealBadge.set(DockBadge::None);
-}
-
-/// Whether this run may touch the real badge: [`real_shell_allowed`].
-pub fn real_badge_allowed(env: impl Fn(&str) -> Option<OsString>, mode: RunMode) -> bool {
-    real_shell_allowed(env, mode)
-}
-
-/// The sink for this run: real only when [`real_badge_allowed`], otherwise a no-op.
+/// The sink for this run: real only when [`real_shell_allowed`], otherwise a no-op.
 pub fn badge_for(env: impl Fn(&str) -> Option<OsString>, mode: RunMode) -> Arc<dyn BadgeSink> {
-    if real_badge_allowed(env, mode) {
+    if real_shell_allowed(env, mode) {
         Arc::new(RealBadge)
     } else {
         Arc::new(NoopBadge)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn badge_is_never_real_in_demo_snap_or_claude_code() {
-        let env = |set: &'static [&'static str]| {
-            move |k: &str| set.contains(&k).then(|| OsString::from("1"))
-        };
-        let run = RunMode {
-            demo: false,
-            headless: false,
-        };
-        assert!(real_badge_allowed(env(&[]), run));
-        assert!(!real_badge_allowed(env(&["CLAUDECODE"]), run));
-        assert!(!real_badge_allowed(env(&[]), RunMode { demo: true, ..run }));
-        assert!(!real_badge_allowed(
-            env(&[]),
-            RunMode {
-                headless: true,
-                ..run
-            }
-        ));
     }
 }

@@ -50,6 +50,16 @@ fn turning_the_setting_off_removes_the_tray_and_on_brings_it_back() {
     assert_eq!(tray.history().len(), 3);
 }
 
+#[test]
+fn a_tray_that_goes_away_reopens_only_a_closed_window() {
+    let (mut s, _) = demo();
+    assert!(!s.tray_lost_window(false, false), "the window is open");
+    s.window_closed();
+    assert!(s.tray_lost_window(false, false));
+    assert!(!s.tray_lost_window(false, true), "the tray is back");
+    assert!(!s.tray_lost_window(true, false), "macOS has the Dock");
+}
+
 /// Writes the icon bitmaps for the preview sheet: `TRAY_PREVIEW_DIR=<dir> cargo test -- --ignored`.
 #[test]
 #[ignore]

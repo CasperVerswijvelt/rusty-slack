@@ -7,7 +7,7 @@ use crate::startup::RunMode;
 use crate::tray_icon::tray_icon;
 use crate::ui::State;
 use rune::{AppHandle, Tray, TrayEvent, TrayItem, TraySpec};
-use slack_core::{APP_NAME, TrayCommand, TrayEntry, TrayView, tray_live};
+use slack_core::{APP_NAME, TrayCommand, TrayEntry, TrayGlyph, TrayView, tray_live};
 use std::ffi::OsString;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -52,7 +52,7 @@ struct Live {
 /// What the tray's event callback needs.
 struct Shared {
     app: AppHandle<State>,
-    /// The command behind each menu id of the menu shown (the id is the index).
+    /// What the menu shown offers.
     commands: Mutex<Vec<TrayCommand>>,
 }
 
@@ -65,12 +65,78 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The menu for Rune, and the command of each id in it.
+/// The setters of a tray icon, so tests can watch them.
+trait Parts {
+    fn icon(&self, glyph: TrayGlyph);
+    fn title(&self, title: String);
+    fn tooltip(&self, tooltip: &str);
+    fn accessibility_label(&self, label: &str);
+    fn menu(&self, items: Vec<TrayItem>);
+}
+
+impl Parts for Tray {
+    fn icon(&self, glyph: TrayGlyph) {
+        let _ = self.set_icon(tray_icon(glyph));
+    }
+    fn title(&self, title: String) {
+        self.set_title(title);
+    }
+    fn tooltip(&self, tooltip: &str) {
+        self.set_tooltip(tooltip);
+    }
+    fn accessibility_label(&self, label: &str) {
+        self.set_accessibility_label(label);
+    }
+    fn menu(&self, items: Vec<TrayItem>) {
+        self.set_menu(items);
+    }
+}
+
+/// Puts `view` on the icon: what differs from `shown`, or all of it on a new icon. `offered`
+/// follows the menu. Only the menu bar has room for the count (`macos`).
+fn show(
+    parts: &impl Parts,
+    offered: &Mutex<Vec<TrayCommand>>,
+    shown: Option<&TrayView>,
+    view: &TrayView,
+    macos: bool,
+) {
+    if shown.is_none_or(|s| s.glyph != view.glyph) {
+        parts.icon(view.glyph);
+    }
+    if macos && shown.is_none_or(|s| s.count != view.count) {
+        parts.title(view.count.clone().unwrap_or_default());
+    }
+    if shown.is_none_or(|s| s.tooltip != view.tooltip) {
+        parts.tooltip(&view.tooltip);
+        parts.accessibility_label(&view.tooltip);
+    }
+    if shown.is_none_or(|s| s.entries != view.entries) {
+        let (items, cmds) = menu(&view.entries);
+        *lock(offered) = cmds;
+        parts.menu(items);
+    }
+}
+
+/// A command's menu id. A menu still open while the entries change sends the same id for the same
+/// command.
+fn menu_id(cmd: TrayCommand) -> String {
+    format!("{cmd:?}")
+}
+
+/// The command behind a clicked id, if the menu still offers it.
+fn picked(offered: &[TrayCommand], id: &str) -> Option<TrayCommand> {
+    offered.iter().copied().find(|&c| menu_id(c) == id)
+}
+
+/// The menu for Rune, and the commands it offers (the enabled ones).
 fn menu(entries: &[TrayEntry]) -> (Vec<TrayItem>, Vec<TrayCommand>) {
     let mut cmds = Vec::new();
-    let mut id = |cmd| {
-        cmds.push(cmd);
-        (cmds.len() - 1).to_string()
+    let mut id = |cmd, enabled: bool| {
+        if enabled {
+            cmds.push(cmd);
+        }
+        menu_id(cmd)
     };
     let items = entries
         .iter()
@@ -80,7 +146,7 @@ fn menu(entries: &[TrayEntry]) -> (Vec<TrayItem>, Vec<TrayCommand>) {
                 label,
                 enabled,
             } => TrayItem::Action {
-                id: id(*cmd),
+                id: id(*cmd, *enabled),
                 label: label.clone(),
                 enabled: *enabled,
             },
@@ -93,7 +159,7 @@ fn menu(entries: &[TrayEntry]) -> (Vec<TrayItem>, Vec<TrayCommand>) {
                 enabled: *enabled,
                 items: items
                     .iter()
-                    .map(|(cmd, label)| TrayItem::action(id(*cmd), label.clone()))
+                    .map(|(cmd, label)| TrayItem::action(id(*cmd, *enabled), label.clone()))
                     .collect(),
             },
             TrayEntry::Separator => TrayItem::Separator,
@@ -114,10 +180,7 @@ impl Shared {
                 self.app.update(|s, _| s.window_reopened());
             }
             TrayEvent::Menu(id) => {
-                let cmd = id
-                    .parse::<usize>()
-                    .ok()
-                    .and_then(|i| lock(&self.commands).get(i).copied());
+                let cmd = picked(&lock(&self.commands), &id);
                 match cmd {
                     Some(TrayCommand::Quit) => self.app.quit(),
                     Some(cmd) => {
@@ -130,7 +193,17 @@ impl Shared {
                 }
             }
             // The host that draws the icon came or went (Linux without a tray, Explorer).
-            TrayEvent::HostChanged(shown) => set_tray(tray_live(true, Some(shown))),
+            TrayEvent::HostChanged(shown) => {
+                let live = set_tray(|| tray_live(true, Some(shown)));
+                let app = self.app.clone();
+                // Without a tray a closed window has no way back (Windows, Linux).
+                self.app.update(move |s, _| {
+                    if s.tray_lost_window(cfg!(target_os = "macos"), live) {
+                        app.open();
+                        s.window_reopened();
+                    }
+                });
+            }
             _ => {}
         }
     }
@@ -138,8 +211,7 @@ impl Shared {
 
 impl RealTray {
     fn create(&self, view: &TrayView) -> Option<Live> {
-        let (items, cmds) = menu(&view.entries);
-        *lock(&self.shared.commands) = cmds;
+        let (items, _) = menu(&view.entries);
         let spec = TraySpec::new(APP_ID, APP_NAME, tray_icon(view.glyph))
             .tooltip(&view.tooltip)
             .menu(items)
@@ -149,7 +221,15 @@ impl RealTray {
         let tray = Tray::new(spec, move |e| shared.on_event(e))
             .inspect_err(|e| eprintln!("rusty-slack: no tray icon: {e}"))
             .ok()?;
-        set_tray(tray_live(true, tray.host_shown()));
+        // The spec holds no count or accessibility label.
+        show(
+            &tray,
+            &self.shared.commands,
+            None,
+            view,
+            cfg!(target_os = "macos"),
+        );
+        set_tray(|| tray_live(true, tray.host_shown()));
         Some(Live {
             tray,
             shown: view.clone(),
@@ -163,32 +243,23 @@ impl TraySink for RealTray {
         let Some(view) = view else {
             // Dropping the `Tray` takes the icon away.
             *live = None;
-            set_tray(false);
+            set_tray(|| false);
             return;
         };
         let Some(l) = live.as_mut() else {
             *live = self.create(view);
             if live.is_none() {
-                set_tray(false);
+                set_tray(|| false);
             }
             return;
         };
-        let shown = &l.shown;
-        if view.glyph != shown.glyph {
-            let _ = l.tray.set_icon(tray_icon(view.glyph));
-        }
-        if cfg!(target_os = "macos") && view.count != shown.count {
-            l.tray.set_title(view.count.clone().unwrap_or_default());
-        }
-        if view.tooltip != shown.tooltip {
-            l.tray.set_tooltip(&view.tooltip);
-            l.tray.set_accessibility_label(&view.tooltip);
-        }
-        if view.entries != shown.entries {
-            let (items, cmds) = menu(&view.entries);
-            *lock(&self.shared.commands) = cmds;
-            l.tray.set_menu(items);
-        }
+        show(
+            &l.tray,
+            &self.shared.commands,
+            Some(&l.shown),
+            view,
+            cfg!(target_os = "macos"),
+        );
         l.shown = view.clone();
     }
 }
@@ -209,5 +280,106 @@ pub fn sink_for(
             live: Mutex::new(None),
         }),
         _ => Arc::new(NoopTray),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slack_core::{DockBadge, PauseFor, PauseOption, TrayInput, tray_view};
+    use std::cell::RefCell;
+
+    #[derive(Default)]
+    struct Fake(RefCell<Vec<String>>);
+
+    impl Fake {
+        fn note(&self, s: String) {
+            self.0.borrow_mut().push(s);
+        }
+    }
+
+    impl Parts for Fake {
+        fn icon(&self, g: TrayGlyph) {
+            self.note(format!("icon {g:?}"));
+        }
+        fn title(&self, t: String) {
+            self.note(format!("title {t}"));
+        }
+        fn tooltip(&self, t: &str) {
+            self.note(format!("tooltip {t}"));
+        }
+        fn accessibility_label(&self, t: &str) {
+            self.note(format!("label {t}"));
+        }
+        fn menu(&self, _: Vec<TrayItem>) {
+            self.note("menu".into());
+        }
+    }
+
+    fn view(badge: DockBadge, snoozed: bool) -> TrayView {
+        let options = [30, 60].map(|m| PauseOption {
+            label: format!("{m} minutes"),
+            kind: Some(PauseFor::Minutes(m)),
+        });
+        tray_view(&TrayInput {
+            signed_in: true,
+            connected: true,
+            badge,
+            held: false,
+            snoozed,
+            pause_options: &options,
+        })
+    }
+
+    #[test]
+    fn a_new_icon_shows_the_count_and_label_already_there() {
+        let fake = Fake::default();
+        let offered = Mutex::default();
+        show(
+            &fake,
+            &offered,
+            None,
+            &view(DockBadge::Count(3), false),
+            true,
+        );
+        let got = fake.0.into_inner();
+        for want in [
+            "icon Mentions",
+            "title 3",
+            "label Rusty Slack: 3 unread mentions and direct messages",
+            "tooltip Rusty Slack: 3 unread mentions and direct messages",
+            "menu",
+        ] {
+            assert!(got.iter().any(|g| g == want), "{want} in {got:?}");
+        }
+    }
+
+    fn id_of(entries: &[TrayEntry], want: TrayCommand) -> String {
+        let (items, _) = menu(entries);
+        let at = entries
+            .iter()
+            .position(|e| matches!(e, TrayEntry::Item { cmd, .. } if *cmd == want))
+            .unwrap();
+        match &items[at] {
+            TrayItem::Action { id, .. } => id.clone(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_open_menus_ids_keep_their_meaning_when_the_entries_change() {
+        let before = view(DockBadge::None, false);
+        let (_, now) = menu(&view(DockBadge::None, true).entries);
+        let status = id_of(&before.entries, TrayCommand::SetStatus);
+        assert_eq!(picked(&now, &status), Some(TrayCommand::SetStatus));
+        let quit = id_of(&before.entries, TrayCommand::Quit);
+        assert_eq!(picked(&now, &quit), Some(TrayCommand::Quit));
+        // Signed out: what is gone does nothing.
+        let (_, out) = menu(&[TrayEntry::Item {
+            cmd: TrayCommand::Quit,
+            label: "Quit".into(),
+            enabled: true,
+        }]);
+        assert_eq!(picked(&out, &status), None);
     }
 }

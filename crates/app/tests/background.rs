@@ -134,12 +134,15 @@ fn a_message_in_the_open_channel_notifies_while_closed() {
     for _ in 0..40 {
         s.demo_tick();
     }
-    while notes.posted().is_empty() {
-        assert!(std::time::Instant::now() < deadline, "nothing notified");
+    while !notes.posted().iter().any(|n| n.channel == open) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "nothing from {open}: {:?}",
+            notes.posted()
+        );
         std::thread::sleep(std::time::Duration::from_millis(10));
         s.refresh();
     }
-    assert!(!open.is_empty());
 }
 
 #[test]
@@ -171,11 +174,22 @@ fn reopening_restores_the_view() {
 }
 
 #[test]
-fn reopening_focuses_only_the_active_workspace() {
-    let (mut s, _) = demo();
-    s.window_closed();
-    s.window_reopened();
-    let sent = s.focus_sent();
+fn reopening_focuses_only_the_active_workspace_once_the_shell_says_so() {
+    let (s, _) = demo();
+    let mut rt = rune::Runtime::new(s, ui::view, (1200.0, 800.0), rune::Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.window_focus(true);
+    rt.state.window_closed();
+    // The next window's runtime starts unfocused too.
+    rt.window_focus(false);
+    rt.state.window_reopened();
+    // It may open unfocused (Wayland): nothing is read until the shell reports focus.
+    assert!(!rt.state.is_window_closed());
+    let sent = rt.state.focus_sent();
+    assert!(!sent.iter().any(|(_, shown)| *shown), "{sent:?}");
+    rt.window_focus(true);
+    rt.frame(0.1);
+    let sent = rt.state.focus_sent();
     let tail: Vec<_> = sent.iter().rev().take(2).collect();
     assert!(tail.contains(&&("TDEMO".to_string(), true)), "{sent:?}");
     assert!(tail.contains(&&("TDEMO2".to_string(), false)), "{sent:?}");
