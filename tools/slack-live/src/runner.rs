@@ -3,13 +3,15 @@
 //! test messages, paces calls across processes and redacts the reply.
 
 use crate::pace::Pacer;
-use crate::policy::{self, Ctx, Mode, PREFIX, Refusal, Step, own_message_key};
-use crate::redact::Redactor;
+use crate::policy::{self, Ctx, Mode, PREFIX, Refusal, Step, is_own_draft, own_message_key};
+use crate::press::{self, Approve, Button, CONFIRM_WAIT, DeviceOwner, Target};
+use crate::redact::{Redactor, is_ts};
 use crate::shape::{error_code, shape};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use slack_api::{Client, Error};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Most steps one `run` takes.
 pub const MAX_STEPS: usize = 50;
@@ -67,6 +69,8 @@ pub struct Runner {
     /// Outputs of finished `run` steps, shared with the CLI's watchdog so a hard stop still
     /// prints them.
     finished: Arc<Mutex<Vec<Value>>>,
+    /// Whether [`Runner::press`] ran: once per runner, and the CLI makes one runner.
+    pressed: bool,
 }
 
 impl Runner {
@@ -82,6 +86,7 @@ impl Runner {
             modes: Vec::new(),
             deadline: Instant::now() + RUN_DEADLINE,
             finished: Arc::default(),
+            pressed: false,
         }
     }
 
@@ -163,8 +168,13 @@ impl Runner {
     /// Sets the deadline to `d` from now: `run` starts no step after it and no retry wait
     /// crosses it.
     pub fn with_run_deadline(mut self, d: Duration) -> Self {
-        self.deadline = Instant::now() + d;
+        self.set_run_deadline(d);
         self
+    }
+
+    /// As [`Runner::with_run_deadline`], on a runner in use.
+    pub fn set_run_deadline(&mut self, d: Duration) {
+        self.deadline = Instant::now() + d;
     }
 
     fn failure(&self, e: Error) -> Failure {
@@ -239,6 +249,8 @@ impl Runner {
                 self.check_own_target(&step.method, &pairs, &dm).await?;
                 if step.method == "files.upload" {
                     self.upload(&pairs).await?
+                } else if policy::is_draft_method(&step.method) {
+                    self.draft(&step.method, pairs, &dm).await?
                 } else {
                     self.api(&step.method, &pairs).await?
                 }
@@ -337,31 +349,7 @@ impl Runner {
                 Ok(())
             };
         };
-        let found = |reply: &Value| {
-            reply["messages"]
-                .as_array()
-                .and_then(|a| a.iter().find(|m| m["ts"] == ts.as_str()).cloned())
-        };
-        let window = |ts: &str| {
-            vec![
-                ("channel".to_owned(), dm.to_owned()),
-                ("latest".to_owned(), ts.to_owned()),
-                ("oldest".to_owned(), ts.to_owned()),
-                ("inclusive".to_owned(), "true".to_owned()),
-                ("limit".to_owned(), "1".to_owned()),
-            ]
-        };
-        let history = self.api("conversations.history", &window(&ts)).await?;
-        let mut message = found(&history);
-        if message.is_none() {
-            // A thread reply is not in the history: ask its thread.
-            let mut p = window(&ts);
-            p.push(("ts".into(), ts.clone()));
-            p.retain(|(k, _)| k != "limit");
-            let replies = self.api("conversations.replies", &p).await?;
-            message = found(&replies);
-        }
-        match message {
+        match self.message(dm, &ts).await? {
             Some(m) if is_test_text(&m["text"]) => Ok(()),
             Some(_) => Err(Refusal::new(
                 "that message is not a test message of this tool: only prefixed messages may be changed",
@@ -369,6 +357,137 @@ impl Runner {
             .into()),
             None => Err(Refusal::new("no message with that ts in the self-DM").into()),
         }
+    }
+
+    /// One message of a conversation, from its history or, for a thread reply, its thread.
+    async fn message(&mut self, channel: &str, ts: &str) -> Result<Option<Value>, Failure> {
+        let found = |reply: &Value| {
+            reply["messages"]
+                .as_array()
+                .and_then(|a| a.iter().find(|m| m["ts"] == ts).cloned())
+        };
+        let mut window: Vec<(String, String)> = [
+            ("channel", channel),
+            ("latest", ts),
+            ("oldest", ts),
+            ("inclusive", "true"),
+            ("limit", "1"),
+        ]
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .to_vec();
+        let history = self.api("conversations.history", &window).await?;
+        if let Some(m) = found(&history) {
+            return Ok(Some(m));
+        }
+        // A thread reply is not in the history: ask its thread.
+        window.retain(|(k, _)| k != "limit");
+        window.push(("ts".into(), ts.into()));
+        Ok(found(&self.api("conversations.replies", &window).await?))
+    }
+
+    /// A `drafts.*` request whose form the policy built. A list keeps only the tool's own
+    /// drafts, for the output and for references; an update or delete first finds the draft
+    /// among them and takes its version from there.
+    async fn draft(
+        &mut self,
+        method: &str,
+        mut pairs: Vec<(String, String)>,
+        dm: &str,
+    ) -> Result<Value, Failure> {
+        if method == "drafts.list" {
+            let mut reply = self.api(method, &pairs).await?;
+            let all = match reply["drafts"].take() {
+                Value::Array(a) => a,
+                _ => Vec::new(),
+            };
+            let total = all.len();
+            let own: Vec<Value> = all.into_iter().filter(|d| is_own_draft(d, dm)).collect();
+            return Ok(json!({"ok": true, "other_drafts_hidden": total - own.len(),
+                "has_more": reply["has_more"], "drafts": own}));
+        }
+        if method != "drafts.create" {
+            let own = self.own_draft(&pairs, dm).await?;
+            let now = pairs.iter().any(|(k, _)| k == "client_last_updated_ts");
+            pairs.retain(|(k, _)| k != "client_last_updated_ts");
+            let version = if now {
+                let t = since_epoch();
+                format!("{}.{:06}", t.as_secs(), t.subsec_micros())
+            } else {
+                // Public clients pad the draft's six decimals to seven.
+                format!("{own}0")
+            };
+            pairs.push(("client_last_updated_ts".into(), version));
+        }
+        if method != "drafts.delete" {
+            pairs.push(("client_msg_id".into(), message_id()));
+        }
+        self.api(method, &pairs).await
+    }
+
+    /// The `last_updated_ts` of the draft `pairs` names, refused unless it is the tool's own.
+    async fn own_draft(&mut self, pairs: &[(String, String)], dm: &str) -> Result<String, Failure> {
+        let id = pairs
+            .iter()
+            .find(|(k, _)| k == "draft_id")
+            .map(|(_, v)| v.clone())
+            .ok_or_else(|| Refusal::new("draft_id is required"))?;
+        let list = self.api("drafts.list", &policy::draft_list_form()).await?;
+        list["drafts"]
+            .as_array()
+            .and_then(|a| a.iter().find(|d| d["id"] == id.as_str()))
+            .filter(|d| is_own_draft(d, dm))
+            .and_then(|d| d["last_updated_ts"].as_str())
+            .filter(|t| is_ts(t))
+            .map(String::from)
+            .ok_or_else(|| Refusal::new("that draft is not a test draft of this tool").into())
+    }
+
+    /// Presses one button: fetches the message, asks the owner of this Mac to approve and sends
+    /// `blocks.actions` once if he does. A second call is refused, whatever the first one did.
+    /// Never retried: after a failure the press may still have landed.
+    pub async fn press(&mut self, target: &Target) -> Result<Value, Failure> {
+        self.press_with(target, &mut DeviceOwner).await
+    }
+
+    /// Private, so a caller cannot bring its own approval.
+    async fn press_with(
+        &mut self,
+        target: &Target,
+        approve: &mut dyn Approve,
+    ) -> Result<Value, Failure> {
+        if std::mem::replace(&mut self.pressed, true) {
+            return Err(Refusal::new("one press per process").into());
+        }
+        self.me().await?;
+        let own_team = self
+            .auth
+            .as_ref()
+            .and_then(|a| a["team_id"].as_str())
+            .unwrap_or_default()
+            .to_owned();
+        let message = self
+            .message(&target.channel, &target.ts)
+            .await?
+            .ok_or_else(|| Refusal::new("no message with that ts in that conversation"))?;
+        let button = Button::find(&message, target, &own_team)?;
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        let confirmed = press::confirm(&button, approve, CONFIRM_WAIT.min(left))?;
+        if Instant::now() >= self.deadline {
+            return Err(Failure::Api {
+                error: "run_deadline".into(),
+                retry_after: None,
+            });
+        }
+        let form = button.form(&confirmed, since_epoch().as_millis());
+        let params: Vec<(&str, &str)> =
+            form.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let admitted = self.pacer.admit(self.deadline).await?;
+        let client = self.client.clone().with_max_retry_wait(Duration::ZERO);
+        let sent = client.raw(press::METHOD, &params).await;
+        // `failure` may take the pace lock again: release it first.
+        drop(admitted);
+        let raw = sent.map_err(|e| self.failure(e))?;
+        Ok(self.output(Mode::Read, &raw))
     }
 
     fn output(&self, mode: Mode, raw: &Value) -> Value {
@@ -435,6 +554,29 @@ impl Runner {
     }
 }
 
+fn since_epoch() -> Duration {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+}
+
+/// A fresh lower-case UUID v4 for `client_msg_id`. Unique, not secret.
+fn message_id() -> String {
+    let seed = format!("{}-{}", since_epoch().as_nanos(), std::process::id());
+    let mut b = Sha256::digest(seed.as_bytes());
+    b[6] = b[6] & 0x0f | 0x40;
+    b[8] = b[8] & 0x3f | 0x80;
+    let h = hex::encode(&b[..16]);
+    format!(
+        "{}-{}-{}-{}-{}",
+        &h[..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..]
+    )
+}
+
 fn is_test_text(v: &Value) -> bool {
     v.as_str().is_some_and(|t| t.starts_with(PREFIX))
 }
@@ -454,4 +596,239 @@ pub fn api_failure(e: Error) -> Failure {
         Error::Unsupported => ("unsupported".to_owned(), None),
     };
     Failure::Api { error, retry_after }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::press::tests::{TS, app_message, says, target};
+    use slack_api::Session;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use wiremock::matchers::path;
+    use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+
+    const DM: &str = "D0SELF1234";
+
+    async fn mount(s: &MockServer, method: &str, status: u16, reply: Value) {
+        Mock::given(path(format!("/api/{method}")))
+            .respond_with(ResponseTemplate::new(status).set_body_json(reply))
+            .mount(s)
+            .await;
+    }
+
+    async fn server() -> MockServer {
+        let s = MockServer::start().await;
+        let auth = json!({"ok": true, "user_id": "U0ME123456", "team_id": "T0TEAM1234"});
+        mount(&s, "auth.test", 200, auth).await;
+        let open = json!({"ok": true, "channel": {"id": DM}});
+        mount(&s, "conversations.open", 200, open).await;
+        s
+    }
+
+    fn runner(s: &MockServer) -> Runner {
+        static SEQ: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "slack-live-unit-{}-{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::SeqCst)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let base = format!("{}/api/", s.uri()).parse().unwrap();
+        // The default retry wait: a press must not use it.
+        let client = Client::new(Session::new("xoxc-test", "xoxd-test"), base, "test/1.0");
+        Runner::new(
+            client,
+            Redactor::new(b"salt"),
+            Pacer::new(dir).with_gap(Duration::ZERO),
+        )
+    }
+
+    async fn sent(s: &MockServer, method: &str) -> Vec<Request> {
+        let all = s.received_requests().await.unwrap();
+        let p = format!("/api/{method}");
+        all.into_iter().filter(|r| r.url.path() == p).collect()
+    }
+
+    fn field(r: &Request, key: &str) -> Option<String> {
+        url::form_urlencoded::parse(&r.body)
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.into_owned())
+    }
+
+    fn refused<T: std::fmt::Debug>(r: Result<T, Failure>) -> String {
+        match r {
+            Err(Failure::Refused(r)) => r.0,
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    }
+
+    async fn press_server(status: u16, reply: Value) -> MockServer {
+        let s = server().await;
+        let history = json!({"ok": true, "messages": [app_message()]});
+        mount(&s, "conversations.history", 200, history).await;
+        mount(&s, "blocks.actions", status, reply).await;
+        s
+    }
+
+    #[tokio::test]
+    async fn a_press_without_the_approval_sends_nothing() {
+        let s = press_server(200, json!({"ok": true})).await;
+        let mut r = runner(&s);
+        refused(r.press_with(&target(2), &mut says(false)).await);
+        // The refused try was this process's one press.
+        let mut yes = says(true);
+        assert!(refused(r.press_with(&target(2), &mut yes).await).contains("one press"));
+        assert!(yes.asked.is_empty());
+
+        // The dialog never outlasts the run, and an approval after the deadline is too late.
+        struct Slow(Duration);
+        impl Approve for Slow {
+            fn approve(&mut self, _: &str, wait: Duration) -> Result<(), Refusal> {
+                self.0 = wait;
+                std::thread::sleep(wait + Duration::from_millis(50));
+                Ok(())
+            }
+        }
+        let mut late = runner(&s).with_run_deadline(Duration::from_secs(1));
+        let mut slow = Slow(Duration::MAX);
+        assert!(late.press_with(&target(2), &mut slow).await.is_err());
+        assert!(slow.0 <= Duration::from_secs(1), "{:?}", slow.0);
+        assert!(sent(&s, "blocks.actions").await.is_empty());
+    }
+
+    /// `press`, the only way in for the CLI, asks the system (a refusing stand-in here).
+    #[tokio::test]
+    async fn the_public_press_asks_the_system_dialog() {
+        let s = press_server(200, json!({"ok": true})).await;
+        let r = refused(runner(&s).press(&target(2)).await);
+        assert!(r.starts_with("system dialog, 60s: press a button"), "{r}");
+        assert!(sent(&s, "blocks.actions").await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_confirmed_press_is_sent_once_with_redacted_output() {
+        let reply = json!({"ok": true, "note": "secret-value", "id": "C0PUBLIC12"});
+        let s = press_server(200, reply).await;
+        let mut r = runner(&s);
+        let mut yes = says(true);
+        let out = r
+            .press_with(&target(2), &mut yes)
+            .await
+            .unwrap()
+            .to_string();
+        assert!(
+            !out.contains("secret") && !out.contains("C0PUBLIC12"),
+            "{out}"
+        );
+        refused(r.press_with(&target(2), &mut yes).await);
+        let calls = sent(&s, "blocks.actions").await;
+        assert_eq!(calls.len(), 1);
+        assert!(field(&calls[0], "container").unwrap().contains(TS));
+    }
+
+    #[tokio::test]
+    async fn a_failed_press_is_never_retried() {
+        let limited = Mock::given(path("/api/blocks.actions"))
+            .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "1"));
+        let s = server().await;
+        let history = json!({"ok": true, "messages": [app_message()]});
+        mount(&s, "conversations.history", 200, history).await;
+        limited.mount(&s).await;
+        let broken = press_server(500, json!({})).await;
+        for s in [s, broken] {
+            let out = runner(&s).press_with(&target(2), &mut says(true)).await;
+            assert!(matches!(out, Err(Failure::Api { .. })), "{out:?}");
+            assert_eq!(sent(&s, "blocks.actions").await.len(), 1);
+        }
+    }
+
+    fn draft(id: &str, channel: &str, text: &str) -> Value {
+        json!({"id": id, "last_updated_ts": "1700000000.000100", "is_sent": false,
+            "is_deleted": false, "destinations": [{"channel_id": channel}],
+            "blocks": [{"type": "rich_text", "elements": [{"type": "rich_text_section",
+                "elements": [{"type": "text", "text": text}]}]}]})
+    }
+
+    async fn draft_server() -> MockServer {
+        let s = server().await;
+        let drafts = json!({"ok": true, "has_more": false, "files": [{"name": "private.pdf"}],
+            "drafts": [
+                draft("Dr0NOTE1234", DM, "my own plan"),
+                draft("Dr0OTHER123", "C0OTHER123", "[rusty-slack test] elsewhere"),
+                draft("Dr0TEST1234", DM, "[rusty-slack test] later")]});
+        mount(&s, "drafts.list", 200, drafts).await;
+        for m in ["drafts.create", "drafts.update", "drafts.delete"] {
+            mount(&s, m, 200, json!({"ok": true})).await;
+        }
+        s
+    }
+
+    fn step(method: &str, params: Value) -> Step {
+        Step {
+            mode: Mode::SelfDm,
+            method: method.into(),
+            params,
+        }
+    }
+
+    #[tokio::test]
+    async fn only_the_tools_own_drafts_are_changed_or_listed() {
+        let s = draft_server().await;
+        let mut r = runner(&s);
+        let update = |id: &str| {
+            step(
+                "drafts.update",
+                json!({"draft_id": id, "destinations": [{"channel_id": "self"}],
+                    "text": "moved", "date_scheduled": 1900000000}),
+            )
+        };
+        let delete = |id: &str| step("drafts.delete", json!({"draft_id": id}));
+        for id in ["Dr0NOTE1234", "Dr0OTHER123", "Dr0GONE1234"] {
+            for st in [update(id), delete(id)] {
+                assert!(
+                    refused(r.step(&st).await).contains("not a test draft"),
+                    "{id}"
+                );
+            }
+        }
+        assert!(sent(&s, "drafts.update").await.is_empty());
+        assert!(sent(&s, "drafts.delete").await.is_empty());
+
+        r.step(&update("Dr0TEST1234")).await.unwrap();
+        r.step(&delete("Dr0TEST1234")).await.unwrap();
+        let now = json!({"draft_id": "Dr0TEST1234", "client_last_updated_ts": "now"});
+        r.step(&step("drafts.delete", now)).await.unwrap();
+        let version = |r: &Request| field(r, "client_last_updated_ts").unwrap();
+        let updates = sent(&s, "drafts.update").await;
+        assert_eq!(version(&updates[0]), "1700000000.0001000");
+        assert!(field(&updates[0], "client_msg_id").is_some());
+        let deletes = sent(&s, "drafts.delete").await;
+        assert_eq!(version(&deletes[0]), "1700000000.0001000");
+        assert!(is_ts(&version(&deletes[1])) && version(&deletes[1]) != "1700000000.000100");
+
+        let out = r.step(&step("drafts.list", json!({}))).await.unwrap();
+        assert_eq!(out["drafts"].as_array().unwrap().len(), 1);
+        assert_eq!(out["other_drafts_hidden"], 2);
+        assert!(out.get("files").is_none());
+        // References see the filtered list too.
+        let last = r.replies.last().unwrap().to_string();
+        assert!(!last.contains("my own plan") && !last.contains("elsewhere"));
+    }
+
+    #[tokio::test]
+    async fn a_scheduled_draft_is_addressed_to_the_self_dm() {
+        let s = draft_server().await;
+        let p = json!({"destinations": [{"channel_id": "self"}], "text": "later",
+            "date_scheduled": 1900000000});
+        runner(&s).step(&step("drafts.create", p)).await.unwrap();
+        let c = &sent(&s, "drafts.create").await[0];
+        assert_eq!(
+            field(c, "destinations").unwrap(),
+            format!(r#"[{{"channel_id":"{DM}"}}]"#)
+        );
+        assert_eq!(field(c, "is_from_composer").as_deref(), Some("true"));
+        let id = field(c, "client_msg_id").unwrap();
+        assert_eq!(id.len(), 36);
+        assert_eq!(&id[14..15], "4");
+    }
 }
