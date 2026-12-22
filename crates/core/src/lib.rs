@@ -45,6 +45,7 @@ mod source;
 pub mod status;
 mod sync;
 mod theme;
+mod tray;
 mod typing;
 mod tz;
 mod update;
@@ -134,6 +135,10 @@ pub use sync::SCHEDULING_AVAILABLE;
 pub use sync::team_media_dir;
 pub use sync::{Command, Core, ForwardTarget, RailBadge, Status, Toast, ViewState};
 pub use theme::{CUSTOM_SWATCHES, PRESETS, Palette, effective_theme, palette};
+pub use tray::{
+    TrayCommand, TrayEntry, TrayGlyph, TrayInput, TrayView, can_reopen, tray_live,
+    tray_setting_label, tray_view,
+};
 pub use typing::TypingEntry;
 pub use tz::{system_tz, tz_from};
 #[cfg(feature = "test-support")]

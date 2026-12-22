@@ -1,7 +1,7 @@
 //! Rune UI only: draws `slack-core` view data and sends commands.
 
 use rune::{App, AppSpec};
-use rusty_slack::{badge, notify, startup, system_tz, ui};
+use rusty_slack::{badge, lifecycle, notify, startup, system_tz, tray, ui};
 use slack_auth::KeychainStore;
 use slack_core::UpdateChecker;
 
@@ -19,6 +19,12 @@ fn main() {
     let demo = mode.demo;
     // Simulated demo events: on unless "0".
     let live = std::env::var_os("RUSTY_SLACK_DEMO_LIVE").is_none_or(|v| v != "0");
+    // A second launch shows the running app instead (never in a demo, a snap or a test).
+    if lifecycle::real_shell_allowed(|k| std::env::var_os(k), mode)
+        && !rune::single_instance(lifecycle::APP_ID)
+    {
+        return;
+    }
     // Closing the window keeps the app running (`ui::on_close_request` quits when it must) and
     // frees the graphics memory until it is brought back.
     let app = App::new(AppSpec {
@@ -44,10 +50,14 @@ fn main() {
     .on_window(badge::window_created)
     .on_window_released(badge::window_released);
     let handle = Some(app.handle());
+    // A status item is made on the main thread once AppKit runs: here, not in `init`.
+    let ready = app.handle();
+    let app = app.on_ready(move |_| ready.update(|s: &mut ui::State, _| s.tray_ready()));
     // `init` waits on no Keychain or cache: those run on Core's thread. It reads only the small
     // settings file.
     app.init(move || {
         let tz = system_tz();
+        let tray_handle = handle.clone();
         // The only place the real notifier can be built (never in tests or under Claude Code).
         let notifier = notify::notifier_for(|k| std::env::var_os(k), mode, handle.clone());
         let mut state = match KeychainStore::new() {
@@ -77,6 +87,7 @@ fn main() {
         state.set_notifier(notifier);
         // The real badge only in a run a person started (never the demo, a snap or a test).
         state.set_badge_sink(badge::badge_for(|k| std::env::var_os(k), mode));
+        state.set_tray_sink(tray::sink_for(|k| std::env::var_os(k), mode, tray_handle));
         // Only with an account: never on the sign-in screen, in the demo or when turned off.
         if !demo
             && state.has_workspace()

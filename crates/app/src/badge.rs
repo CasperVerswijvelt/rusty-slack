@@ -1,7 +1,7 @@
 //! The app icon badge (Dock, taskbar button, launcher icon). The real sink exists only in a run a
 //! person started with an account: never in the demo, a snap, a test or under Claude Code.
 
-use crate::notify::real_allowed;
+use crate::lifecycle::real_shell_allowed;
 use crate::startup::RunMode;
 use rune::taskbar::{AppBadge, set_badge};
 use rune::{Taskbar, WindowHandle};
@@ -103,9 +103,9 @@ pub fn clear() {
     RealBadge.set(DockBadge::None);
 }
 
-/// Whether this run may touch the real badge: [`real_allowed`], and never the demo.
+/// Whether this run may touch the real badge: [`real_shell_allowed`].
 pub fn real_badge_allowed(env: impl Fn(&str) -> Option<OsString>, mode: RunMode) -> bool {
-    !mode.demo && real_allowed(env, mode)
+    real_shell_allowed(env, mode)
 }
 
 /// The sink for this run: real only when [`real_badge_allowed`], otherwise a no-op.

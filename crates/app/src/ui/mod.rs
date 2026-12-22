@@ -87,6 +87,7 @@ mod commands;
 mod inline;
 mod intake;
 mod state;
+mod tray;
 mod window;
 pub use background::{on_close, on_close_request, on_quit, on_reopen};
 use state::{Editing, Workspace, downloads_dir};

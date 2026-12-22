@@ -242,3 +242,20 @@ fn closing_prefs_saves_keywords() {
         })
     );
 }
+
+#[test]
+fn general_switch_turns_the_tray_icon_off_and_on() {
+    let mut rt = demo_runtime_keys();
+    let tray = rusty_slack::tray::RecordingTray::default();
+    rt.state.set_tray_sink(std::sync::Arc::new(tray.clone()));
+    rt.state.tray_ready();
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    rt.click("prefs-nav-general");
+    settle(&mut rt);
+    rt.click("prefs-tray-icon");
+    settle(&mut rt);
+    assert_eq!(tray.history().last(), Some(&None));
+    rt.click("prefs-tray-icon");
+    settle(&mut rt);
+    assert!(tray.history().last().unwrap().is_some());
+}

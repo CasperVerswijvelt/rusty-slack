@@ -244,6 +244,10 @@ pub struct State {
     pub(super) badge_sink: Arc<dyn crate::badge::BadgeSink>,
     /// The badge last sent to the sink.
     pub(super) badge_shown: Option<slack_core::DockBadge>,
+    /// Where the tray icon goes, whether the shell is up for it, and what it shows now.
+    pub(super) tray_sink: Arc<dyn crate::tray::TraySink>,
+    pub(super) tray_ready: bool,
+    pub(super) tray_shown: Option<slack_core::TrayView>,
     /// Draft flushes, for tests.
     #[cfg(feature = "test-support")]
     pub(super) flushes: std::cell::Cell<u32>,
@@ -351,6 +355,9 @@ impl State {
             closed: false,
             badge_sink: Arc::new(crate::badge::NoopBadge),
             badge_shown: None,
+            tray_sink: Arc::new(crate::tray::NoopTray),
+            tray_ready: false,
+            tray_shown: None,
             #[cfg(feature = "test-support")]
             flushes: std::cell::Cell::new(0),
             taking_hidden: false,

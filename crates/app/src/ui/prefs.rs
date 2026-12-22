@@ -1,5 +1,5 @@
-//! The Cmd+, Preferences modal (ruling 14): a left nav with "Themes" and "Notifications" (its own
-//! file). Which colours a theme has is `slack_core::palette`; this draws the choices, applies a
+//! The Cmd+, Preferences modal (ruling 14): a left nav with "Themes", "Notifications" and "General"
+//! (each pane after Themes in its own file). Which colours a theme has is `slack_core::palette`; this draws the choices, applies a
 //! pick at once and saves it.
 //! Sizes are derived (`slack-ui.md`, "Preferences modal"). It shows at once and fades out over
 //! `Motion::SHORT`, like every modal.
@@ -11,6 +11,7 @@ use rune::{
 };
 use slack_core::{CUSTOM_SWATCHES, PRESETS, Rgb, Settings, ThemeId, effective_theme, palette};
 
+mod general;
 mod notifications;
 
 /// Key of the custom colour field.
@@ -39,15 +40,17 @@ const FONT: f32 = 13.0;
 pub(super) enum Tab {
     Themes,
     Notifications,
+    General,
 }
 
 impl Tab {
-    const ALL: [Tab; 2] = [Tab::Themes, Tab::Notifications];
+    const ALL: [Tab; 3] = [Tab::Themes, Tab::Notifications, Tab::General];
 
     fn label(self) -> &'static str {
         match self {
             Tab::Themes => "Themes",
             Tab::Notifications => "Notifications",
+            Tab::General => "General",
         }
     }
 
@@ -55,6 +58,7 @@ impl Tab {
         match self {
             Tab::Themes => "prefs-nav-themes",
             Tab::Notifications => "prefs-nav-notifications",
+            Tab::General => "prefs-nav-general",
         }
     }
 }
@@ -190,6 +194,7 @@ pub(super) fn modal(s: &State, t: &Theme, dark: bool) -> Option<El> {
     let body = match p.tab {
         Tab::Themes => fade_through("prefs-themes", themes(s, p, t, dark)),
         Tab::Notifications => fade_through("prefs-notifications", notifications::pane(s, p, t)),
+        Tab::General => fade_through("prefs-general", general::pane(s, p, t)),
     };
     // The slot is as tall as the modal, so a long section scrolls inside it.
     let body = body.grow(1.0).h_full().min_w(0.0).min_h(0.0);

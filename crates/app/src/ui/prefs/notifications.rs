@@ -3,7 +3,7 @@
 //! each control shows comes from core's `NotifyPane`; a pick sends its command, and a refused
 //! write is reverted and toasted by core.
 
-use super::{FIELD_H, FONT, PAD, Prefs, heading};
+use super::{FIELD_H, FONT, PAD, Prefs, general::switch_row, heading};
 use crate::ui::{
     State,
     clickable::clickable,
@@ -33,8 +33,6 @@ const TIME_W: f32 = 110.0;
 const DAY_W: f32 = 120.0;
 const DAY_ROW_H: f32 = 36.0;
 const DAY_GAP: f32 = 16.0;
-const SWITCH_W: f32 = 36.0;
-const SWITCH_H: f32 = 20.0;
 const MENU_MAX_H: f32 = 260.0;
 
 const LEVELS: [(Level, &str); 3] = [
@@ -392,26 +390,6 @@ fn day_row(i: usize, day: &DayRowView, t: &Theme) -> El {
 /// The pane below the schedule: scrolling it into view shows the whole schedule above it
 /// (`scroll_to` is the one shot of "Set a notification schedule").
 fn sound_section(muted: bool, scroll_to: bool, t: &Theme) -> El {
-    let knob = el()
-        .size(SWITCH_H - 4.0, SWITCH_H - 4.0)
-        .radius(SWITCH_H / 2.0 - 2.0)
-        .fill(Color::WHITE);
-    let mut track = row()
-        .w(SWITCH_W)
-        .h(SWITCH_H)
-        .px(2.0)
-        .radius(SWITCH_H / 2.0)
-        .center_y()
-        .fill(if muted {
-            t.accent_blue
-        } else {
-            t.checkbox_border
-        });
-    track = if muted {
-        track.child(spacer()).child(knob)
-    } else {
-        track.child(knob).child(spacer())
-    };
     let mut c = section("Sound & appearance", t).key(SOUND_KEY);
     if scroll_to {
         c = c.on_layout_tx(|s: &mut State, _: [f32; 4], tx: &mut Tx| {
@@ -422,21 +400,11 @@ fn sound_section(muted: bool, scroll_to: bool, t: &Theme) -> El {
             }
         });
     }
-    c.child(clickable(
-        row()
-            .key("notif-mute-sounds")
-            .role("switch")
-            .label("Mute all sounds from Slack")
-            .checked(muted)
-            .w_full()
-            .h(ROW_H)
-            .px(8.0)
-            .gap(12.0)
-            .center_y()
-            .radius(6.0)
-            .child(track)
-            .child(body_text("Mute all sounds from Slack", t)),
-        t.hover_pane,
-        Some(move |s: &mut State| s.command(Command::SetMuteSounds(!muted))),
+    c.child(switch_row(
+        "notif-mute-sounds",
+        "Mute all sounds from Slack",
+        muted,
+        move |s: &mut State| s.command(Command::SetMuteSounds(!muted)),
+        t,
     ))
 }

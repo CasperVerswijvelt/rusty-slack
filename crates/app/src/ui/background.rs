@@ -79,6 +79,8 @@ impl State {
             self.badge_shown = Some(badge);
             self.badge_sink.set(badge);
         }
+        // The tray shows the same numbers, and moves with the same view changes.
+        self.update_tray();
     }
 
     /// Takes the badge off (quit).
