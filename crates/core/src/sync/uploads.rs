@@ -308,6 +308,29 @@ fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, local_id: u64)
     advance(ctx, key);
 }
 
+/// On quit: deletes, best effort and within `wait`, every file still in a strip whose share
+/// Slack refused (see [`remove`]), so none stays behind as a private file.
+pub(super) async fn delete_orphans<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, wait: Duration) {
+    let ids: Vec<String> = {
+        let m = ctx.model.lock().unwrap();
+        m.uploads
+            .composers
+            .values()
+            .flat_map(|c| &c.files)
+            .filter(|f| f.share_refused && !f.maybe_shared)
+            .filter_map(|f| f.completed.as_ref().map(|d| d.id.clone()))
+            .collect()
+    };
+    let mut set = tokio::task::JoinSet::new();
+    for id in ids {
+        let ctx = ctx.clone();
+        set.spawn(async move {
+            let _ = ctx.source.delete_file(&id).await;
+        });
+    }
+    let _ = tokio::time::timeout(wait, async { while set.join_next().await.is_some() {} }).await;
+}
+
 /// [`Command::Send`]: false when composer `key` of `channel` has no pending files (a text
 /// send). Else the send waits for the uploads, then posts once.
 pub(super) fn send<S: SlackSource + 'static>(

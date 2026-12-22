@@ -533,6 +533,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::SaveDraft { key, text } => drafts::save(&ctx, key, text),
             Command::FlushDrafts(FlushTicket(ticket)) => {
                 drafts::flush(&ctx);
+                uploads::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
                 ctx.shared.flushed(ticket);
             }
             Command::Download {

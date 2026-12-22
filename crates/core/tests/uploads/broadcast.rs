@@ -155,6 +155,23 @@ async fn removing_completed_unshared_file_deletes_it() {
     assert_eq!(*deleted.lock().unwrap(), ["F1"], "the private orphan goes");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn quitting_deletes_refused_share_files_left_in_a_strip() {
+    let f = Fake::default();
+    f.fail_share.store(1, Ordering::SeqCst);
+    let deleted = f.deleted.clone();
+    let (run, _key) = uploaded_in_thread("quit-orphan", f).await;
+    run.send_with(Some(ROOT), "never mind", true);
+    run.until(|v| v.composer_restore.is_some()).await;
+    assert!(deleted.lock().unwrap().is_empty());
+    tokio::task::block_in_place(|| run.core.flush_drafts());
+    assert_eq!(
+        *deleted.lock().unwrap(),
+        ["F1"],
+        "the private orphan goes on quit"
+    );
+}
+
 #[tokio::test]
 async fn removing_file_after_lost_share_reply_deletes_nothing() {
     let f = Fake {
