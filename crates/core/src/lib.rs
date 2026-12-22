@@ -94,7 +94,9 @@ pub use media::{
 };
 pub use min_window::{MIN_WINDOW, grown_to_min, min_window, screen_points};
 pub use mrkdwn::{EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn};
-pub use nav::{HISTORY_CAP, History, NavDir, NavTarget, first_unread_ts, next_row, next_unread};
+pub use nav::{
+    HISTORY_CAP, History, NavDir, NavTarget, Place, first_unread_ts, next_row, next_unread,
+};
 pub use notify::Notification;
 pub use notify_prefs::{
     BellChoice, ChannelBell, ChannelPrefs, Choice, DayFrom, DayMode, DayRowView, DaySchedule, Days,

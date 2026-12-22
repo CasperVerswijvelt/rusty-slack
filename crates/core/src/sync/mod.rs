@@ -2,6 +2,7 @@
 
 mod ac;
 mod activity;
+mod back;
 mod bookmarks;
 mod channels;
 mod command;

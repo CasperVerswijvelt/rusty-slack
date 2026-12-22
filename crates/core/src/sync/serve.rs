@@ -6,7 +6,7 @@ use super::launch::Forget;
 use super::writes::{delete, edit, mark, mark_after_delay, now_ts, post, toggle_reaction};
 use super::{Command, FlushTicket, Shared, Status};
 use super::{
-    ac, activity, bookmarks, channels, details, dnd, files, later, notify, pins, profile,
+    ac, activity, back, bookmarks, channels, details, dnd, files, later, notify, pins, profile,
     read_marks, reread, scheduled, sections, share, slash, status, unfurl, uploads, views,
 };
 use crate::compose::{Outgoing, new_client_msg_id};
@@ -20,7 +20,6 @@ use crate::realtime;
 use crate::search_state;
 use crate::source::SlackSource;
 use crate::user_refresh::{self, UserRefresh};
-use crate::views::ViewKind;
 use crate::{typing, window};
 use chrono_tz::Tz;
 use slack_api::{GatewaySender, OutFrame};
@@ -359,27 +358,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::OpenChannel(id) => {
                 open_recorded(&ctx, id);
             }
-            Command::Back | Command::Forward => {
-                match read_marks::step(&ctx, cmd == Command::Forward) {
-                    Some((NavTarget::Conversation(id), side)) if ctx.has_conversation(&id) => {
-                        views::restore_side(&ctx, side);
-                        open(&ctx, id)
-                    }
-                    Some((NavTarget::View(kind), side)) => {
-                        // A pane view comes back over the side list it covered.
-                        if !kind.is_side_list() && kind != ViewKind::Home {
-                            views::restore_side(&ctx, side);
-                        }
-                        views::show(&ctx, kind)
-                    }
-                    Some((NavTarget::Search, side)) => {
-                        views::restore_side(&ctx, side);
-                        views::close(&mut ctx.model.lock().unwrap());
-                        search_state::reopen(&ctx)
-                    }
-                    _ => ctx.publish(),
-                }
-            }
+            Command::Back | Command::Forward => back::step(&ctx, cmd == Command::Forward),
             Command::OpenView(_)
             | Command::MarkGroupRead { .. }
             | Command::LoadMoreThreads
@@ -569,7 +548,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 if m.search.is_some() {
                     // By hand: history stays at the place then shown.
                     let shown = m.shown_place();
-                    m.history.close_search(shown);
+                    m.history.close_search(Some(shown));
                 }
                 search_state::close(&mut m);
                 drop(m);
@@ -730,6 +709,12 @@ pub(super) fn open_thread_pane<S: SlackSource + 'static>(
 
 /// Opens conversation `id`, leaving the search results and any pane view. A side list stays.
 fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
+    uncover(ctx, &id);
+    ctx.spawn_pending(open_channel(ctx.clone(), id));
+}
+
+/// Closes what covers conversation `id` as it opens: a pane view and the search.
+pub(super) fn uncover<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str) {
     let search = {
         let mut m = ctx.model.lock().unwrap();
         views::close(&mut m);
@@ -739,8 +724,7 @@ fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
         search_state::close(&mut ctx.model.lock().unwrap());
         ctx.publish();
     }
-    drafts::opened(ctx, &id);
-    ctx.spawn_pending(open_channel(ctx.clone(), id));
+    drafts::opened(ctx, id);
 }
 
 /// Asks the source for live events once the team is known, unless signed out.

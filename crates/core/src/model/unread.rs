@@ -114,6 +114,15 @@ impl Model {
         }
     }
 
+    /// No conversation is shown any more.
+    pub(crate) fn deselect(&mut self) {
+        self.selected = None;
+        self.messages.clear();
+        self.divider_cursor = None;
+        self.older = Older::default();
+        self.window = Window::default();
+    }
+
     /// Removes a conversation the user left; when open, nothing is selected any more.
     /// Returns whether it was there.
     pub fn left(&mut self, channel: &str) -> bool {
@@ -121,11 +130,7 @@ impl Model {
         self.convs.retain(|c| c.id != channel);
         self.details.close_for(channel);
         if self.selected.as_deref() == Some(channel) {
-            self.selected = None;
-            self.messages.clear();
-            self.divider_cursor = None;
-            self.older = Older::default();
-            self.window = Window::default();
+            self.deselect();
         }
         if self.thread.as_ref().is_some_and(|t| t.channel == channel) {
             self.thread = None;

@@ -43,7 +43,8 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                     && m.views.shown.is_none()
                     && m.views.side.is_none();
                 if !idle {
-                    m.history.push_in(target, side);
+                    let place = m.place(target, side);
+                    m.history.push_place(place);
                 }
             }
             show(ctx, kind);

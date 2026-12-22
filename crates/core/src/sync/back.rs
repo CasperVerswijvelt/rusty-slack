@@ -1,0 +1,77 @@
+//! [`super::Command::Back`] and [`super::Command::Forward`] (D15).
+
+use super::history::{refresh_channel, show_cached};
+use super::serve::{Ctx, uncover};
+use super::views;
+use crate::nav::{NavTarget, Place};
+use crate::search_state;
+use crate::source::SlackSource;
+use crate::views::ViewKind;
+use std::sync::Arc;
+
+/// Opens the previous (`forward` false) or next entry without recording it. Entries that are
+/// gone or already show are skipped.
+pub(super) fn step<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, forward: bool) {
+    let place = {
+        let mut m = ctx.model.lock().unwrap();
+        let known = m.known_conversations();
+        // The model answers while its history steps.
+        let mut history = std::mem::take(&mut m.history);
+        let place = history.step(forward, |p| m.reaches(&known, p));
+        m.history = history;
+        place
+    };
+    match place {
+        Some(place) => restore(ctx, place),
+        None => ctx.publish(),
+    }
+}
+
+/// Opens `id` with its cached rows selected before the next command, so a repeated Back
+/// compares with what this one shows.
+fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
+    uncover(ctx, &id);
+    if show_cached(ctx, &id) {
+        ctx.spawn_pending(refresh_channel(ctx.clone(), id));
+    }
+}
+
+/// Shows the history entry `place` without recording it.
+fn restore<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, place: Place) {
+    let side = place.side;
+    let list = place.is_list();
+    match place.target {
+        NavTarget::Conversation(id) if ctx.has_conversation(&id) => {
+            views::restore_side(ctx, side);
+            open(ctx, id)
+        }
+        NavTarget::View(ViewKind::Home) => {
+            ctx.model.lock().unwrap().deselect();
+            views::show(ctx, ViewKind::Home)
+        }
+        NavTarget::View(kind) if list => {
+            // A conversation that is gone leaves the one selected now.
+            match place.beside {
+                Some(id) if ctx.has_conversation(&id) => {
+                    if ctx.model.lock().unwrap().selected.as_ref() != Some(&id) {
+                        open(ctx, id);
+                    }
+                }
+                Some(_) => {}
+                None => ctx.model.lock().unwrap().deselect(),
+            }
+            views::show(ctx, kind)
+        }
+        NavTarget::View(kind) => {
+            // A pane view comes back over the side list it covered.
+            views::restore_side(ctx, side);
+            views::show(ctx, kind)
+        }
+        NavTarget::Search => {
+            views::restore_side(ctx, side);
+            views::close(&mut ctx.model.lock().unwrap());
+            search_state::reopen(ctx)
+        }
+        NavTarget::Conversation(_) => ctx.publish(),
+    }
+}

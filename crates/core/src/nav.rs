@@ -110,32 +110,80 @@ pub fn first_unread_ts(view: &ViewState) -> Option<String> {
         .map(|r| r.ts.clone())
 }
 
-/// Places opened, oldest first, and the one shown (D15). Each place keeps the side list shown
-/// with it (D21).
+/// One entry of the history: what was opened, the side list shown with it (D21), and for the
+/// entry of a side list itself the conversation shown beside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub target: NavTarget,
+    pub side: Option<ViewKind>,
+    /// Set only when [`Place::is_list`].
+    pub beside: Option<String>,
+}
+
+impl Place {
+    pub fn new(target: NavTarget, side: Option<ViewKind>) -> Self {
+        Self {
+            target,
+            side,
+            beside: None,
+        }
+    }
+
+    /// Whether this is a side list itself, not something opened on it.
+    pub fn is_list(&self) -> bool {
+        matches!(self.target, NavTarget::View(k) if k.is_side_list() && self.side == Some(k))
+    }
+
+    /// The conversation this place shows, `Some(None)` for none; `None` when a view or the
+    /// search page covers it.
+    fn conversation(&self) -> Option<Option<&str>> {
+        match &self.target {
+            NavTarget::Conversation(id) => Some(Some(id)),
+            NavTarget::View(ViewKind::Home) => Some(None),
+            _ if self.is_list() => Some(self.beside.as_deref()),
+            _ => None,
+        }
+    }
+
+    /// Whether both places look the same on screen: a step between them would show nothing new.
+    pub fn looks_like(&self, other: &Place) -> bool {
+        self.side == other.side
+            && match (self.conversation(), other.conversation()) {
+                (Some(a), Some(b)) => a == b,
+                (None, None) => self.target == other.target,
+                _ => false,
+            }
+    }
+}
+
+/// Places opened, oldest first, and the one shown (D15).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct History {
-    entries: Vec<(NavTarget, Option<ViewKind>)>,
+    entries: Vec<Place>,
     index: usize,
 }
 
 impl History {
-    /// [`History::push_in`] with the channel sidebar.
+    /// [`History::push_place`] with the channel sidebar.
     pub fn push(&mut self, target: NavTarget) {
-        self.push_in(target, None);
+        self.push_place(Place::new(target, None));
     }
 
-    /// Records an open that is not a back or forward step, shown beside side list `side`:
-    /// drops the entries after the current one, keeps at most [`HISTORY_CAP`]. The current
-    /// entry again changes nothing.
-    pub fn push_in(&mut self, target: NavTarget, side: Option<ViewKind>) {
-        let entry = (target, side);
-        if self.entries.get(self.index) == Some(&entry) {
+    /// Records an open that is not a back or forward step: drops the entries after the current
+    /// one, keeps at most [`HISTORY_CAP`]. A place that looks like the current entry changes
+    /// nothing.
+    pub fn push_place(&mut self, place: Place) {
+        if self
+            .entries
+            .get(self.index)
+            .is_some_and(|e| e.looks_like(&place))
+        {
             return;
         }
         if !self.entries.is_empty() {
             self.entries.truncate(self.index + 1);
         }
-        self.entries.push(entry);
+        self.entries.push(place);
         if self.entries.len() > HISTORY_CAP {
             self.entries.remove(0);
         }
@@ -148,9 +196,9 @@ impl History {
         if !self.entries.is_empty() {
             self.entries.truncate(self.index + 1);
         }
-        self.entries.retain(|e| e.0 != NavTarget::Search);
-        self.entries.push((NavTarget::Search, side));
-        self.entries.dedup();
+        self.entries.retain(|e| e.target != NavTarget::Search);
+        self.entries.push(Place::new(NavTarget::Search, side));
+        self.entries.dedup_by(|a, b| a.looks_like(b));
         if self.entries.len() > HISTORY_CAP {
             self.entries.remove(0);
         }
@@ -158,33 +206,20 @@ impl History {
     }
 
     /// A search page closed by hand: its entry goes, with what follows it, and `shown` (the
-    /// place the screen then shows) becomes the current entry if it is not already.
-    pub fn close_search(&mut self, shown: Option<(NavTarget, Option<ViewKind>)>) {
+    /// place the screen then shows) becomes the current entry if it does not look like it.
+    pub fn close_search(&mut self, shown: Option<Place>) {
         if self.current() == Some(&NavTarget::Search) {
             self.entries.truncate(self.index);
             self.index = self.index.saturating_sub(1);
         }
-        if let Some((target, side)) = shown
-            && !self.shows(&target, side)
-        {
-            self.push_in(target, side);
+        if let Some(place) = shown {
+            self.push_place(place);
         }
     }
 
-    /// Whether the current entry already is the place `target` beside `side`. A side list
-    /// entry shows the open conversation beside the list, so it is that conversation there.
-    pub fn shows(&self, target: &NavTarget, side: Option<ViewKind>) -> bool {
-        let Some((t, s)) = self.entries.get(self.index) else {
-            return false;
-        };
-        let list = matches!(t, NavTarget::View(k) if k.is_side_list() && *s == Some(*k));
-        (t == target && *s == side)
-            || (list && matches!(target, NavTarget::Conversation(_)) && *s == side)
-    }
-
-    /// The index [`History::step`] moves to: the nearest entry in the direction that `exists`.
-    fn reach(&self, forward: bool, exists: impl Fn(&NavTarget) -> bool) -> Option<usize> {
-        let found = |i: &usize| exists(&self.entries[*i].0);
+    /// The index [`History::step`] moves to: the nearest `reachable` entry in the direction.
+    fn reach(&self, forward: bool, reachable: impl Fn(&Place) -> bool) -> Option<usize> {
+        let found = |i: &usize| reachable(&self.entries[*i]);
         if forward {
             (self.index + 1..self.entries.len()).find(found)
         } else {
@@ -192,30 +227,21 @@ impl History {
         }
     }
 
-    /// Steps to the nearest entry that `exists` (a left channel is skipped); the entry to open.
-    /// With none in that direction nothing moves.
-    pub fn step(
-        &mut self,
-        forward: bool,
-        exists: impl Fn(&NavTarget) -> bool,
-    ) -> Option<NavTarget> {
-        self.index = self.reach(forward, exists)?;
-        self.current().cloned()
+    /// Steps to the nearest `reachable` entry (a left channel is not, nor is what already
+    /// shows); the entry to open. With none in that direction nothing moves.
+    pub fn step(&mut self, forward: bool, reachable: impl Fn(&Place) -> bool) -> Option<Place> {
+        self.index = self.reach(forward, reachable)?;
+        self.entries.get(self.index).cloned()
     }
 
     /// Whether [`History::step`] would move.
-    pub fn can_step(&self, forward: bool, exists: impl Fn(&NavTarget) -> bool) -> bool {
-        self.reach(forward, exists).is_some()
+    pub fn can_step(&self, forward: bool, reachable: impl Fn(&Place) -> bool) -> bool {
+        self.reach(forward, reachable).is_some()
     }
 
-    /// The entry shown.
+    /// What the entry shown opened.
     pub fn current(&self) -> Option<&NavTarget> {
-        self.entries.get(self.index).map(|e| &e.0)
-    }
-
-    /// The side list shown with the current entry; `None` for the channel sidebar.
-    pub fn current_side(&self) -> Option<ViewKind> {
-        self.entries.get(self.index).and_then(|e| e.1)
+        self.entries.get(self.index).map(|e| &e.target)
     }
 
     pub fn len(&self) -> usize {
@@ -235,6 +261,19 @@ mod tests {
 
     fn conv(id: &str) -> NavTarget {
         NavTarget::Conversation(id.into())
+    }
+
+    /// Back or Forward with the entries whose target `exists`.
+    fn go(
+        h: &mut History,
+        forward: bool,
+        exists: impl Fn(&NavTarget) -> bool,
+    ) -> Option<NavTarget> {
+        h.step(forward, |p| exists(&p.target)).map(|p| p.target)
+    }
+
+    fn can(h: &History, forward: bool, exists: impl Fn(&NavTarget) -> bool) -> bool {
+        h.can_step(forward, |p| exists(&p.target))
     }
 
     fn row(id: &str, unread: bool, mentions: u32, hidden: bool) -> ChannelRow {
@@ -330,23 +369,23 @@ mod tests {
     fn history_back_forward_truncates_on_push() {
         let mut h = History::default();
         let any = |_: &NavTarget| true;
-        assert!(!h.can_step(false, any) && !h.can_step(true, any));
+        assert!(!can(&h, false, any) && !can(&h, true, any));
         for id in ["A", "B", "C"] {
             h.push(conv(id));
         }
         // The same place again is not a new entry.
         h.push(conv("C"));
         assert_eq!(h.len(), 3);
-        assert_eq!(h.step(false, any), Some(conv("B")));
-        assert_eq!(h.step(false, any), Some(conv("A")));
-        assert_eq!(h.step(false, any), None);
-        assert_eq!(h.step(true, any), Some(conv("B")));
-        assert!(h.can_step(false, any) && h.can_step(true, any));
+        assert_eq!(go(&mut h, false, any), Some(conv("B")));
+        assert_eq!(go(&mut h, false, any), Some(conv("A")));
+        assert_eq!(go(&mut h, false, any), None);
+        assert_eq!(go(&mut h, true, any), Some(conv("B")));
+        assert!(can(&h, false, any) && can(&h, true, any));
         h.push(conv("D"));
-        assert!(!h.can_step(true, any));
+        assert!(!can(&h, true, any));
         assert_eq!(h.len(), 3);
-        assert_eq!(h.step(false, any), Some(conv("B")));
-        assert_eq!(h.step(false, any), Some(conv("A")));
+        assert_eq!(go(&mut h, false, any), Some(conv("B")));
+        assert_eq!(go(&mut h, false, any), Some(conv("A")));
     }
 
     #[test]
@@ -356,19 +395,19 @@ mod tests {
             h.push(conv(id));
         }
         let exists = |t: &NavTarget| *t != conv("B") && *t != conv("C");
-        assert!(h.can_step(false, exists));
-        assert_eq!(h.step(false, exists), Some(conv("A")));
-        assert!(!h.can_step(false, exists));
-        assert_eq!(h.step(false, exists), None);
+        assert!(can(&h, false, exists));
+        assert_eq!(go(&mut h, false, exists), Some(conv("A")));
+        assert!(!can(&h, false, exists));
+        assert_eq!(go(&mut h, false, exists), None);
         assert_eq!(h.current(), Some(&conv("A")));
-        assert_eq!(h.step(true, exists), Some(conv("D")));
+        assert_eq!(go(&mut h, true, exists), Some(conv("D")));
         // Nothing reachable ahead: stays.
         let none = |_: &NavTarget| false;
-        assert_eq!(h.step(false, none), None);
+        assert_eq!(go(&mut h, false, none), None);
         assert_eq!(h.current(), Some(&conv("D")));
         // Views never go away.
         h.push(NavTarget::View(ViewKind::Later));
-        assert_eq!(h.step(false, exists), Some(conv("D")));
+        assert_eq!(go(&mut h, false, exists), Some(conv("D")));
     }
 
     #[test]
@@ -381,7 +420,7 @@ mod tests {
         assert_eq!(h.current(), Some(&conv("C59")));
         let any = |_: &NavTarget| true;
         let mut oldest = None;
-        while let Some(t) = h.step(false, any) {
+        while let Some(t) = go(&mut h, false, any) {
             oldest = Some(t);
         }
         assert_eq!(oldest, Some(conv("C10")));
