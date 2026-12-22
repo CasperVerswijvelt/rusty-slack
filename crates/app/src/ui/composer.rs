@@ -93,7 +93,6 @@ fn build(
     };
 
     let key = id.clone();
-    let within_key = id.clone();
     let key_of_strip = id.clone();
     let draft_key = id.clone();
     let paste_key = id.clone();
@@ -185,7 +184,7 @@ fn build(
         .fill(t.composer_fill)
         .focus_within_ring(z(0.8), 0.0, t.accent_blue)
         .on_focus_within_change(move |s: &mut State, within, _: &mut Tx| {
-            s.composer_within_changed(pane, &within_key, within)
+            s.composer_within_changed(pane, within)
         })
         // The box and the blocks around it ease on the one curve, so the bottom edge stays put
         // while the top rises (mixed springs let it sink).
@@ -262,7 +261,7 @@ fn strip_slot(s: &State, t: &Theme, pane: Pane, id: &str, new: bool, edit: &Text
         .frame_motion(Motion::size(Motion::MEDIUM))
         .clip_soft(0.0)
         .children((!s.strip_hidden).then(|| {
-            let active = s.composer_active(pane, id, edit);
+            let active = s.composer_active(pane, edit);
             format_strip::strip(t, pane, id, new, edit, active)
         }))
 }

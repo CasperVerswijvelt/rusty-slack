@@ -43,7 +43,7 @@ pub struct WsUi {
     /// The composer the focus is inside of (its box, any control in it), kept by the box's
     /// focus-within change: a click on one of its controls moves the focus off the text field
     /// for a moment, but not out of the box.
-    pub(super) composer_within: Option<(Pane, String)>,
+    pub(super) composer_within: Option<Pane>,
     /// The emoji picker, while one is open.
     pub(super) picker: Option<emoji_picker::Picker>,
     /// The open popover menu (a message's More menu, later the row menus).

@@ -113,16 +113,13 @@ impl State {
         }
     }
 
-    /// The composer `id` of `pane` is in use: its text field has the focus, the focus is on
+    /// The composer of `pane` is in use: its text field has the focus, the focus is on
     /// another control inside its box, or a popup it opened (emoji picker, attach or schedule
     /// menu) is open. The one rule for every control that dims while the composer is not in use.
-    pub(super) fn composer_active(&self, pane: Pane, id: &str, edit: &TextEdit) -> bool {
+    pub(super) fn composer_active(&self, pane: Pane, edit: &TextEdit) -> bool {
         let prefix = format!("{}composer-", pane.prefix());
         edit.focused
-            || self
-                .composer_within
-                .as_ref()
-                .is_some_and(|(p, i)| *p == pane && i == id)
+            || self.composer_within == Some(pane)
             || self
                 .picker
                 .as_ref()
@@ -134,11 +131,13 @@ impl State {
                 .is_some_and(|k| k.starts_with(&prefix))
     }
 
-    /// The focus entered or left the box of composer `id` of `pane`.
-    pub(super) fn composer_within_changed(&mut self, pane: Pane, id: &str, within: bool) {
+    /// The focus entered or left the composer box of `pane`. Keyed by pane, not composer: the box
+    /// keeps its node path when the channel or thread changes, so a keyboard switch fires no event
+    /// and a per-composer id would go stale.
+    pub(super) fn composer_within_changed(&mut self, pane: Pane, within: bool) {
         if within {
-            self.composer_within = Some((pane, id.to_string()));
-        } else if self.composer_within == Some((pane, id.to_string())) {
+            self.composer_within = Some(pane);
+        } else if self.composer_within == Some(pane) {
             self.composer_within = None;
         }
     }
