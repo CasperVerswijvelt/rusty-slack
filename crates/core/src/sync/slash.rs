@@ -290,7 +290,7 @@ async fn remote<S: SlackSource + 'static>(
 ) {
     let blocks = {
         let m = ctx.model.lock().unwrap();
-        (!args.is_empty()).then(|| args.to_blocks(&m.emoji))
+        (!args.is_empty()).then(|| args.to_blocks_verbatim(&m.emoji))
     };
     // A fresh UUID per run: a modal the app opens is matched to it.
     let token = new_client_msg_id();

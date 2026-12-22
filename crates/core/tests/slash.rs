@@ -295,6 +295,19 @@ async fn dnd_unknown_form_goes_remote() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn command_arguments_keep_addresses_as_text() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    run(&r, typed("/dnd until https://e.com/a"));
+    r.settle().await;
+    let sent = r.s.command_calls.lock().unwrap().clone();
+    let want = typed("until https://e.com/a").to_blocks_verbatim(&CustomEmoji::default());
+    assert_eq!(sent[0].args, Some(want));
+    let json = serde_json::to_string(&sent[0].args).unwrap();
+    assert!(!json.contains("\"link\""), "{json}");
+}
+
+#[tokio::test(start_paused = true)]
 async fn mute_toggles_channel() {
     let r = start(Shared::plain()).await;
     r.open("C1").await;
