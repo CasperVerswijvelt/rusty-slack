@@ -27,12 +27,13 @@ pub use methods::EdgeFilter;
 pub use releases::{Release, Releases};
 pub use types::{
     ActivityEntry, ActivityItem, ActivityKind, ActivityPage, Attachment, AttachmentField, AuthTest,
-    Block, BlockImage, BlockText, Bookmark, BroadcastRange, ChannelInfo, ChannelSection,
-    ChannelsPage, CommandKind, CommandReply, CompletedUpload, ContextElement, Conversation,
-    ConversationCounts, ConversationInfo, ConversationKind, ConversationNote, Counts, DndInfo,
-    EmojiList, EmojiValue, File, FileEntry, FilesPage, FilesShare, HistoryPage, ListStyle, Message,
-    MessageIcons, NOTIFY_PREFS, NotifyTarget, PinnedItem, PostedMessage, Reaction, RichTextBlock,
-    RichTextElement, RichTextInline, SavedItem, SavedPage, SavedRef, SavedUpdate, ScheduledMessage,
-    SearchMatch, SearchPage, SectionKind, SectionsPage, SlashCommand, StarsPage, Team, TextStyle,
-    ThreadCounts, ThreadSummary, ThreadsView, UploadSlot, User, UserBoot, UserGroup, muted_in_pref,
+    Block, BlockImage, BlockText, Bookmark, Bot, BroadcastRange, Button, ButtonPress, ChannelInfo,
+    ChannelSection, ChannelsPage, CommandKind, CommandReply, CompletedUpload, ContextElement,
+    Conversation, ConversationCounts, ConversationInfo, ConversationKind, ConversationNote, Counts,
+    DndInfo, EmojiList, EmojiValue, File, FileEntry, FilesPage, FilesShare, HistoryPage, ListStyle,
+    Message, MessageIcons, NOTIFY_PREFS, NotifyTarget, PinnedItem, PostedMessage, Reaction,
+    RichTextBlock, RichTextElement, RichTextInline, SavedItem, SavedPage, SavedRef, SavedUpdate,
+    ScheduledMessage, SearchMatch, SearchPage, SectionKind, SectionsPage, SlashCommand, StarsPage,
+    Team, TextStyle, ThreadCounts, ThreadSummary, ThreadsView, UploadSlot, User, UserBoot,
+    UserGroup, muted_in_pref,
 };

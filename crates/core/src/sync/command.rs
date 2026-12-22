@@ -576,6 +576,12 @@ pub enum Command {
     },
     /// Removes ephemeral row `id` ([`crate::EphemeralRow::id`]).
     DismissEphemeral(u64),
+    /// Presses button `button` of ephemeral row `id` ([`crate::EphemeralRow::buttons`]). The app
+    /// answers by changing or removing the row, or with a message.
+    PressEphemeral {
+        id: u64,
+        button: usize,
+    },
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, deletes the refused-share files
     /// left in the strips (once each), then acknowledges the ticket.
     /// Only the core can make a ticket.

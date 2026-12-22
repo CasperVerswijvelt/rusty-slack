@@ -122,7 +122,8 @@ pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
 pub use settings::{Rgb, Settings, ThemeId, ZOOM_STEPS};
 pub use slack_api::Presence;
 pub use slash::{
-    DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,
+    DndArg, EphemeralButton, EphemeralRow, SlashInput, dnd_minutes, is_slash_command,
+    parse as parse_slash,
 };
 pub use source::{DemoWorkspace, SlackSource, Source};
 pub use status::{ClearAfter, SelfStatus};

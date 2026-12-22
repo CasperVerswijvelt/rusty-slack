@@ -329,14 +329,25 @@ impl SlackSource for DemoSource {
     }
     async fn chat_command(
         &self,
-        _: &str,
+        channel: &str,
         command: &str,
         _: &str,
         _: Option<&[slack_api::RichTextBlock]>,
-        _: Option<&str>,
+        thread_ts: Option<&str>,
         _: &str,
     ) -> slack_api::Result<slack_api::CommandReply> {
+        if command.trim_start_matches('/') == "giphy" {
+            self.emit(super::slash::giphy(channel, &self.next_ts(), thread_ts));
+            return Ok(Default::default());
+        }
         Ok(super::slash::reply(command))
+    }
+    async fn bot_info(&self, _: &str) -> slack_api::Result<slack_api::Bot> {
+        Ok(super::slash::giphy_bot())
+    }
+    async fn press_button(&self, press: &slack_api::ButtonPress) -> slack_api::Result<()> {
+        self.emit(super::slash::giphy_pressed(press));
+        Ok(())
     }
     async fn chat_share_message(
         &self,

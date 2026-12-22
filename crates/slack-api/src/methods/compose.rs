@@ -7,8 +7,8 @@ use serde_json::Value;
 use crate::client::Client;
 use crate::error::{Error, Result};
 use crate::types::{
-    CommandReply, Message, PostedMessage, RichTextBlock, ScheduledMessage, SlashCommand, UserGroup,
-    str_at,
+    Bot, ButtonPress, CommandReply, Message, PostedMessage, RichTextBlock, ScheduledMessage,
+    SlashCommand, UserGroup, str_at,
 };
 
 impl Client {
@@ -144,6 +144,40 @@ impl Client {
             other => other?,
         };
         Ok(SlashCommand::list_from(&body))
+    }
+
+    /// `bots.info`: the name, app and icon behind a message's `bot_id`.
+    pub async fn bot_info(&self, bot: &str) -> Result<Bot> {
+        let body: Value = self.call("bots.info", &[("bot", bot)]).await?;
+        body.get("bot")
+            .map(Bot::from_value)
+            .ok_or_else(|| missing("bot"))
+    }
+
+    /// `blocks.actions` (web-only): presses a button in an attachment of an ephemeral message.
+    /// The app answers over the gateway: an edited, deleted or new message.
+    pub async fn press_button(&self, p: &ButtonPress) -> Result<()> {
+        let container = serde_json::json!({
+            "type": "message_attachment",
+            "message_ts": p.ts,
+            "attachment_id": p.attachment_id,
+            "channel_id": p.channel,
+            "is_ephemeral": true,
+        })
+        .to_string();
+        let actions = format!("[{}]", p.action);
+        let mut params = vec![
+            ("service_id", p.bot_id.as_str()),
+            ("service_team_id", p.team_id.as_str()),
+            ("actions", actions.as_str()),
+            ("container", container.as_str()),
+            ("client_token", p.client_token.as_str()),
+            ("state", r#"{"values":{}}"#),
+        ];
+        if let Some(app) = &p.app_id {
+            params.push(("app_id", app));
+        }
+        self.call_ok("blocks.actions", &params).await
     }
 
     /// `usergroups.list` of enabled groups with their counts, and their members when

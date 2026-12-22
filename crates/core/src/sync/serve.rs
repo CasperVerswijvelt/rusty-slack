@@ -387,7 +387,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::UncompleteSaved { .. }
             | Command::OpenSavedItem { .. } => later::handle(&ctx, cmd),
             Command::SetStatus { .. } | Command::ClearStatus => status::handle(&ctx, cmd),
-            Command::RunSlash { .. } | Command::DismissEphemeral(_) => slash::handle(&ctx, cmd),
+            Command::RunSlash { .. }
+            | Command::DismissEphemeral(_)
+            | Command::PressEphemeral { .. } => slash::handle(&ctx, cmd),
             Command::OpenProfile { .. } | Command::CloseProfile => profile::handle(&ctx, cmd),
             Command::TogglePin { .. } | Command::LoadPins { .. } => pins::handle(&ctx, cmd),
             Command::AddBookmark { .. } => bookmarks::handle(&ctx, cmd),
