@@ -3,11 +3,13 @@
 
 use crate::model::{Model, Names};
 use crate::mrkdwn::NameLookup;
+use crate::sync::file_record;
 use crate::view::{file_row, title};
 use crate::view_sidebar::channel_row;
 use crate::views::ViewStatus;
 use chrono::TimeZone;
-use slack_store::FileRecord;
+use slack_api::FileEntry;
+use slack_store::{ConversationRecord, FileRecord};
 
 /// Files the view loads: the first page of `files.list`.
 pub(crate) const FILES_PAGE: u32 = 50;
@@ -48,7 +50,7 @@ pub(crate) fn file_class(filetype: Option<&str>, mimetype: Option<&str>) -> File
     }
 }
 
-/// One file of the Files view, ready to draw.
+/// One file of the Files view or a search, ready to draw.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FileItem {
     /// [`crate::Command::DownloadViewFile`] names it by this.
@@ -92,6 +94,17 @@ impl Files {
     }
 }
 
+impl From<FileEntry> for Entry {
+    fn from(f: FileEntry) -> Entry {
+        Entry {
+            channel: f.channels.into_iter().chain(f.groups).chain(f.ims).next(),
+            file: file_record(f.file),
+            user: f.user,
+            created: f.created,
+        }
+    }
+}
+
 impl Model {
     pub(crate) fn file_rows(&self, tz: chrono_tz::Tz) -> Vec<FileItem> {
         let names = Names::new(
@@ -100,41 +113,49 @@ impl Model {
             &self.emoji,
             self.self_id.as_deref(),
         );
-        self.views
-            .files
-            .entries
-            .iter()
-            .map(|e| {
-                let row = file_row(&e.file);
-                let title = e.channel.as_deref().map_or_else(String::new, |id| {
-                    match self.convs.iter().find(|c| c.id == id) {
-                        Some(c) => title(&channel_row(c, &names)),
-                        None => names
-                            .channel(id)
-                            .map_or_else(String::new, |n| format!("#{n}")),
-                    }
-                });
-                let date_label = e
-                    .created
-                    .and_then(|t| tz.timestamp_opt(t, 0).single())
-                    .map_or_else(String::new, |t| crate::search_state::stamp(&t));
-                FileItem {
-                    id: e.file.id.clone(),
-                    name: row.name,
-                    kind_label: row.kind_label,
-                    class: file_class(e.file.filetype.as_deref(), e.file.mimetype.as_deref()),
-                    size_label: row.size_label,
-                    sharer: e
-                        .user
-                        .as_deref()
-                        .and_then(|u| names.user(u))
-                        .unwrap_or_default(),
-                    title,
-                    date_label,
-                }
-            })
-            .collect()
+        file_items(&self.views.files.entries, &names, &self.convs, tz)
     }
+}
+
+/// The rows of `entries`, in the Files view and in search results.
+pub(crate) fn file_items(
+    entries: &[Entry],
+    names: &Names,
+    convs: &[ConversationRecord],
+    tz: chrono_tz::Tz,
+) -> Vec<FileItem> {
+    entries
+        .iter()
+        .map(|e| {
+            let row = file_row(&e.file);
+            let title = e.channel.as_deref().map_or_else(String::new, |id| {
+                match convs.iter().find(|c| c.id == id) {
+                    Some(c) => title(&channel_row(c, names)),
+                    None => names
+                        .channel(id)
+                        .map_or_else(String::new, |n| format!("#{n}")),
+                }
+            });
+            let date_label = e
+                .created
+                .and_then(|t| tz.timestamp_opt(t, 0).single())
+                .map_or_else(String::new, |t| crate::search_state::stamp(&t));
+            FileItem {
+                id: e.file.id.clone(),
+                name: row.name,
+                kind_label: row.kind_label,
+                class: file_class(e.file.filetype.as_deref(), e.file.mimetype.as_deref()),
+                size_label: row.size_label,
+                sharer: e
+                    .user
+                    .as_deref()
+                    .and_then(|u| names.user(u))
+                    .unwrap_or_default(),
+                title,
+                date_label,
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

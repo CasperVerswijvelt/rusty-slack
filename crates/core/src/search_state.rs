@@ -1,15 +1,18 @@
-//! Message search: the open search, its pages, and result rows ready to draw.
+//! The open search: its tabs, their pages, and result rows ready to draw.
 
+use crate::channels::{BrowserRow, Channels, PersonRow, browser_rows, joined_names, person_row};
+use crate::files::{Entry, FileItem, file_items};
 use crate::media::MediaKey;
-use crate::model::{Model, Names};
+use crate::model::{Model, Names, Users};
 use crate::mrkdwn::{NameLookup, Span, parse_mrkdwn};
+use crate::search_tabs::{SearchStatus, SearchTab, SearchTabs, SearchView, TabState, TabView};
 use crate::source::SlackSource;
-use crate::sync::{Ctx, SyncError, fetch_users};
+use crate::sync::{Ctx, SyncError, fetch_users, load_channel_list, user_record};
 use crate::view::{conversation_name, ts_num};
 use chrono::TimeZone;
-use slack_api::{SearchMatch, SearchPage};
-use slack_store::{ConversationKind, ConversationRecord};
-use std::collections::{BTreeSet, HashSet};
+use slack_api::{ChannelInfo, Presence, SearchMatch};
+use slack_store::{ConversationKind, ConversationRecord, FileRecord, UserRecord};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -17,86 +20,6 @@ use std::sync::Arc;
 pub(crate) const SEARCH_PAGE: u32 = 20;
 /// Shown when a search fails.
 const SEARCH_ERROR: &str = "Couldn't search. Try again.";
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SearchStatus {
-    Loading,
-    Done,
-    /// Plain words for the user.
-    Error(String),
-}
-
-/// The open search.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SearchView {
-    /// As typed.
-    pub query: String,
-    pub status: SearchStatus,
-    /// Matches on Slack, all pages.
-    pub total: u32,
-    /// Another page exists: [`crate::Command::Search`] with the next page appends it.
-    pub has_more: bool,
-    /// The last page loaded, 0 before the first. The next page, and the retry of a failed
-    /// one, is `page + 1`.
-    pub page: u32,
-    /// Loaded results, page order. Shared until they change.
-    pub rows: Arc<Vec<SearchRow>>,
-}
-
-impl SearchView {
-    /// "1 result", "1,469 results".
-    pub fn count_label(&self) -> String {
-        match self.total {
-            1 => "1 result".into(),
-            n => format!("{} results", grouped(n)),
-        }
-    }
-
-    /// What the header says next to the query: "Searching…" before the first page, the count
-    /// once there is one, nothing after a failure.
-    pub fn header_label(&self) -> String {
-        match &self.status {
-            SearchStatus::Loading if self.page == 0 => "Searching\u{2026}".into(),
-            SearchStatus::Error(_) => String::new(),
-            _ => self.count_label(),
-        }
-    }
-
-    /// The header title: `Search results for "query"`.
-    pub fn title(&self) -> String {
-        format!("Search results for \"{}\"", self.query)
-    }
-
-    /// The footer under the last result while a page loads.
-    pub fn loading_more_label(&self) -> &'static str {
-        "Loading more\u{2026}"
-    }
-
-    /// The list shows its end (`at_end`) with more results out there and the next page not
-    /// asked for yet (`asked`, the page last asked for): ask for it. A failed page is not
-    /// asked again here; the retry button does.
-    pub fn wants_more(&self, at_end: bool, asked: Option<u32>) -> bool {
-        at_end && self.status == SearchStatus::Done && self.has_more && asked != Some(self.page + 1)
-    }
-}
-
-/// The title bar field's placeholder: "Search Acme", or "Search" without a workspace name.
-pub fn search_placeholder(workspace: &str) -> String {
-    format!("Search {workspace}").trim_end().to_owned()
-}
-
-/// `n` with thousands separated by commas (en-US).
-fn grouped(n: u32) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
 
 /// "Dec 14th": the day with its ordinal. With `current_year`, the year follows ("Dec 14th,
 /// 2024") when `t` is in another one.
@@ -152,61 +75,188 @@ pub struct SearchSpan {
     pub highlights: Vec<Range<usize>>,
 }
 
-/// What result rows are built from: generations of the matches, users, channel names, emoji,
-/// and the signed-in user.
-type RowsKey = (u64, u64, u64, u64, Option<String>);
+/// What rows read besides their data: generations of what names them, and the signed-in user.
+type RowsKey = (u64, u64, u64, Option<String>);
 
-/// What rows read besides the matches: generations of users, channel names and emoji, and
-/// the signed-in user.
-pub(crate) type NamesKey = (u64, u64, u64, Option<String>);
-
-/// The search in the model: raw matches, rows built from them on publish.
-pub(crate) struct SearchState {
-    query: String,
-    /// The request whose answer this search waits for.
-    seq: u64,
-    status: SearchStatus,
-    total: u32,
-    has_more: bool,
-    /// The last page loaded; 0 before the first.
-    page: u32,
-    matches: Vec<SearchMatch>,
-    /// Bumped when `matches` change.
-    matches_gen: u64,
-    /// Rows and what they were built from.
-    rows: Option<(RowsKey, Arc<Vec<SearchRow>>)>,
+/// A loaded result: its identity, so one that comes again on a later page is dropped.
+trait Hit {
+    fn key(&self) -> (String, String);
 }
 
-/// Starts request `page` of `query` in `m`: page 1 replaces the search, a later page needs the
-/// same query, not loading, with more to load. A failed page keeps the last loaded one, so
-/// asking again retries it. Returns the request's sequence number, else `None`.
-fn begin(m: &mut Model, query: &str, page: u32) -> Option<u64> {
+impl Hit for SearchMatch {
+    fn key(&self) -> (String, String) {
+        (self.channel_id.clone(), self.ts.clone())
+    }
+}
+
+impl Hit for Entry {
+    fn key(&self) -> (String, String) {
+        (self.file.id.clone(), String::new())
+    }
+}
+
+impl Hit for UserRecord {
+    fn key(&self) -> (String, String) {
+        (self.id.clone(), String::new())
+    }
+}
+
+/// One tab in the model: raw results, rows built from them on publish.
+struct Tab<D, T> {
+    /// The request whose answer this tab waits for; 0 for none.
+    seq: u64,
+    state: TabState,
+    data: Vec<D>,
+    /// Rows and what they were built from; `None` once `data` changed.
+    rows: Option<(RowsKey, Arc<Vec<T>>)>,
+}
+
+impl<D, T> Default for Tab<D, T> {
+    fn default() -> Self {
+        Tab {
+            seq: 0,
+            state: TabState::default(),
+            data: Vec::new(),
+            rows: None,
+        }
+    }
+}
+
+impl<D, T> Tab<D, T> {
+    /// The rows; built again only when `data` or `key` changed.
+    fn rows(&mut self, key: RowsKey, build: impl FnOnce(&[D]) -> Vec<T>) -> Arc<Vec<T>> {
+        match &self.rows {
+            Some((k, rows)) if *k == key => rows.clone(),
+            _ => {
+                let rows = Arc::new(build(&self.data));
+                self.rows = Some((key, rows.clone()));
+                rows
+            }
+        }
+    }
+}
+
+impl<D: Hit, T> Tab<D, T> {
+    fn answered(&mut self, a: Answer<D>, page: u32) {
+        if page == 1 {
+            self.data.clear();
+        }
+        let mut seen: HashSet<_> = self.data.iter().map(Hit::key).collect();
+        self.data
+            .extend(a.data.into_iter().filter(|d| seen.insert(d.key())));
+        self.rows = None;
+        self.state = TabState {
+            status: SearchStatus::Done,
+            total: a.total,
+            has_more: a.has_more,
+            page,
+        };
+    }
+}
+
+/// A page of results.
+struct Answer<D> {
+    data: Vec<D>,
+    total: Option<u32>,
+    has_more: bool,
+    /// People its rows name.
+    people: BTreeSet<String>,
+}
+
+/// The search in the model.
+pub(crate) struct SearchState {
+    query: String,
+    /// The query without its modifiers, for channels and people.
+    words: String,
+    tab: SearchTab,
+    messages: Tab<SearchMatch, SearchRow>,
+    files: Tab<Entry, FileItem>,
+    /// Rows come from the channel list and the sidebar's channels, so this holds no results;
+    /// its state only says whether the tab was opened ([`SearchState::channel_state`]).
+    channels: Tab<(), BrowserRow>,
+    people: Tab<UserRecord, PersonRow>,
+}
+
+/// What a command leaves to do once the model changed.
+enum Load {
+    /// Only show the new state.
+    Show,
+    /// Load the team's channel list, unless it is loaded or loading.
+    List,
+    Fetch {
+        tab: SearchTab,
+        seq: u64,
+        page: u32,
+        /// As sent to Slack.
+        query: String,
+    },
+}
+
+/// [`crate::Command::Search`] in `m`; `None` when there is nothing to do. Page 1 of another
+/// query, or of the open tab again, starts every tab over. Page 1 of another tab shows that
+/// tab, which loads when it never did. A failed page keeps the last loaded one, so asking for
+/// the page after it retries.
+fn begin(m: &mut Model, query: &str, tab: SearchTab, page: u32) -> Option<Load> {
     if query.trim().is_empty() || page == 0 {
         return None;
     }
-    m.search_seq += 1;
-    let seq = m.search_seq;
-    if page == 1 {
-        m.search = Some(SearchState {
-            query: query.into(),
-            seq,
-            status: SearchStatus::Loading,
-            total: 0,
-            has_more: false,
-            page: 0,
-            matches: Vec::new(),
-            matches_gen: 0,
-            rows: None,
-        });
-        return Some(seq);
+    let open = m.search.as_mut().filter(|s| s.query == query);
+    if page > 1 {
+        let s = open?.state(tab, &m.channels);
+        let next = s.status != SearchStatus::Loading && s.has_more && page == s.page + 1;
+        return if next { start(m, tab, page) } else { None };
     }
+    match open {
+        Some(s) if s.tab != tab => {
+            s.tab = tab;
+            if s.state(tab, &m.channels).status != SearchStatus::Idle {
+                return Some(Load::Show);
+            }
+        }
+        Some(s) if s.state(tab, &m.channels).first_failed() => {}
+        _ => {
+            m.search = Some(SearchState::new(query, tab));
+            m.search_closed = None;
+        }
+    }
+    start(m, tab, 1)
+}
+
+/// Marks page `page` of `tab` as loading.
+fn start(m: &mut Model, tab: SearchTab, page: u32) -> Option<Load> {
     let s = m.search.as_mut()?;
-    if s.query != query || s.status == SearchStatus::Loading || !s.has_more || page != s.page + 1 {
-        return None;
+    let by_words = matches!(tab, SearchTab::Channels | SearchTab::People);
+    let query = if by_words {
+        s.words.clone()
+    } else {
+        s.query.clone()
+    };
+    let (seq, state) = s.slot(tab);
+    if by_words && query.is_empty() {
+        *state = TabState {
+            status: SearchStatus::Done,
+            total: Some(0),
+            has_more: false,
+            page: 1,
+        };
+        return Some(Load::Show);
     }
-    s.seq = seq;
-    s.status = SearchStatus::Loading;
-    Some(seq)
+    state.status = SearchStatus::Loading;
+    if tab == SearchTab::Channels {
+        return Some(Load::List);
+    }
+    m.search_seq += 1;
+    *seq = m.search_seq;
+    Some(Load::Fetch {
+        tab,
+        seq: m.search_seq,
+        page,
+        query: if by_words {
+            query
+        } else {
+            api_query(m, &query)
+        },
+    })
 }
 
 /// Keeps `query` among the recent searches. Cache: a failed write is dropped. The text is
@@ -226,49 +276,120 @@ fn api_query(m: &Model, query: &str) -> String {
     crate::search::api_query(&q, &|name| m.users.find_by_name(name))
 }
 
-/// [`crate::Command::Search`]: publishes the loading state, then the answer of the newest
+/// [`crate::Command::Search`]: publishes the loading state, then the answer of the tab's newest
 /// request only, then again once unknown authors and DM people are fetched.
-pub(crate) fn search<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, query: String, page: u32) {
-    let (seq, api) = {
-        let mut m = ctx.model.lock().unwrap();
-        let Some(seq) = begin(&mut m, &query, page) else {
-            return;
-        };
-        (seq, api_query(&m, &query))
-    };
-    if page == 1 {
+pub(crate) fn search<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    query: String,
+    tab: SearchTab,
+    page: u32,
+) {
+    let load = begin(&mut ctx.model.lock().unwrap(), &query, tab, page);
+    if page == 1 && load.is_some() {
         remember(ctx, &query);
     }
-    ctx.publish();
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
-        let r = ctx.source.search(&api, page).await;
-        let users = {
-            let mut m = ctx.model.lock().unwrap();
-            let Some(s) = m.search.as_mut().filter(|s| s.seq == seq) else {
-                return;
-            };
-            match r {
-                Ok(p) => {
-                    let users = people(&p.matches);
-                    s.answered(p, page);
-                    users
-                }
-                Err(e) => {
-                    s.status = SearchStatus::Error(SEARCH_ERROR.into());
-                    drop(m);
-                    if matches!(e, slack_api::Error::InvalidAuth) {
-                        return ctx.fail(e.into());
-                    }
-                    return ctx.publish();
-                }
-            }
-        };
-        ctx.publish();
-        if let Err(e) = resolve(&ctx, users).await {
-            ctx.fail(e);
+    run(ctx, load);
+}
+
+fn run<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, load: Option<Load>) {
+    match load {
+        None => {}
+        Some(Load::Show) => ctx.publish(),
+        Some(Load::List) => load_channel_list(ctx),
+        Some(Load::Fetch {
+            tab,
+            seq,
+            page,
+            query,
+        }) => {
+            ctx.publish();
+            tokio::spawn(fetch(ctx.clone(), tab, seq, page, query));
         }
-    });
+    }
+}
+
+async fn fetch<S: SlackSource + 'static>(
+    ctx: Arc<Ctx<S>>,
+    tab: SearchTab,
+    seq: u64,
+    page: u32,
+    query: String,
+) {
+    match tab {
+        SearchTab::Messages => {
+            let r = ctx.source.search(&query, page).await.map(|p| Answer {
+                people: people(&p.matches),
+                total: Some(p.total),
+                has_more: page < p.pages,
+                data: p.matches,
+            });
+            finish(&ctx, |s| &mut s.messages, seq, page, r).await;
+        }
+        SearchTab::Files => {
+            let r = ctx.source.search_files(&query, page).await.map(|p| Answer {
+                people: p.files.iter().filter_map(|f| f.user.clone()).collect(),
+                total: p.total,
+                has_more: p.has_more,
+                data: p.files.into_iter().map(Entry::from).collect(),
+            });
+            finish(&ctx, |s| &mut s.files, seq, page, r).await;
+        }
+        SearchTab::People => {
+            let scope = ctx.model.lock().unwrap().edge_scope.clone();
+            let r = match scope {
+                Some(scope) => ctx.source.search_people(&scope, &query, page).await,
+                None => Err(slack_api::Error::Unsupported),
+            };
+            let r = r.map(|p| {
+                let found: Vec<UserRecord> = p.people.into_iter().map(user_record).collect();
+                // Known from now on, as the composer's people search does; a cache that cannot
+                // be written only loses them.
+                let _ = ctx.update_users(found.clone());
+                Answer {
+                    people: BTreeSet::new(),
+                    total: p.total,
+                    has_more: p.has_more,
+                    data: found,
+                }
+            });
+            finish(&ctx, |s| &mut s.people, seq, page, r).await;
+        }
+        // Loads through the channel list.
+        SearchTab::Channels => {}
+    }
+}
+
+/// Keeps the answer to request `seq` in its tab, unless the tab waits for another one or the
+/// search is gone.
+async fn finish<S: SlackSource + 'static, D: Hit, T>(
+    ctx: &Arc<Ctx<S>>,
+    tab: impl FnOnce(&mut SearchState) -> &mut Tab<D, T>,
+    seq: u64,
+    page: u32,
+    r: slack_api::Result<Answer<D>>,
+) {
+    let done = {
+        let mut m = ctx.model.lock().unwrap();
+        let Some(t) = m.search.as_mut().map(tab).filter(|t| t.seq == seq) else {
+            return;
+        };
+        r.map(|mut a| {
+            let people = std::mem::take(&mut a.people);
+            t.answered(a, page);
+            people
+        })
+        .inspect_err(|_| t.state.status = SearchStatus::Error(SEARCH_ERROR.into()))
+    };
+    match done {
+        Err(e @ slack_api::Error::InvalidAuth) => ctx.fail(e.into()),
+        Err(_) => ctx.publish(),
+        Ok(people) => {
+            ctx.publish();
+            if let Err(e) = resolve(ctx, people).await {
+                ctx.fail(e);
+            }
+        }
+    }
 }
 
 /// Fetches the people among `ids` not known yet, then publishes when any arrived.
@@ -276,6 +397,9 @@ async fn resolve<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     ids: BTreeSet<String>,
 ) -> Result<(), SyncError> {
+    if ids.is_empty() {
+        return Ok(());
+    }
     let missing = ctx.known_users(ids)?;
     if missing.is_empty() {
         // Users loaded from the cache may have changed the rows.
@@ -299,71 +423,210 @@ fn people(matches: &[SearchMatch]) -> BTreeSet<String> {
         .collect()
 }
 
-/// [`crate::Command::CloseSearch`]: an answer still on its way is dropped.
+/// [`crate::Command::CloseSearch`], and what opening a conversation or view does: an answer
+/// still on its way is dropped. The search is kept for [`reopen`].
 pub(crate) fn close(m: &mut Model) {
-    m.search = None;
-    m.search_seq += 1;
+    if let Some(mut s) = m.search.take() {
+        for tab in SearchTab::ALL {
+            let (seq, state) = s.slot(tab);
+            *seq = 0;
+            // The channel list goes on loading without the search.
+            if state.status == SearchStatus::Loading && tab != SearchTab::Channels {
+                state.status = match state.page {
+                    0 => SearchStatus::Idle,
+                    _ => SearchStatus::Done,
+                };
+            }
+        }
+        m.search_closed = Some(s);
+    }
+}
+
+/// [`crate::Command::ReopenSearch`]: the last closed search, on its tab with its rows.
+pub(crate) fn reopen<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let load = {
+        let mut m = ctx.model.lock().unwrap();
+        if m.search.is_some() {
+            return;
+        }
+        let Some(s) = m.search_closed.take() else {
+            return;
+        };
+        let tab = s.tab;
+        let idle = s.state(tab, &m.channels).status == SearchStatus::Idle;
+        m.search = Some(s);
+        if idle {
+            start(&mut m, tab, 1)
+        } else {
+            Some(Load::Show)
+        }
+    };
+    run(ctx, load);
+}
+
+/// What the rows of the tabs are built from.
+pub(crate) struct Parts<'a> {
+    pub names: &'a Names<'a>,
+    pub convs: &'a [ConversationRecord],
+    pub users: &'a Users,
+    pub presence: &'a HashMap<String, Presence>,
+    pub channels: &'a Channels,
+    /// Generations: channel names (also bumped by a join or leave), emoji, presence.
+    pub channel_names: u64,
+    pub emoji: u64,
+    pub presence_gen: u64,
+    pub me: Option<&'a str>,
+    pub tz: chrono_tz::Tz,
 }
 
 impl SearchState {
+    fn new(query: &str, tab: SearchTab) -> SearchState {
+        SearchState {
+            query: query.into(),
+            words: crate::search::plain_words(&crate::search::parse(query)),
+            tab,
+            messages: Tab::default(),
+            files: Tab::default(),
+            channels: Tab::default(),
+            people: Tab::default(),
+        }
+    }
+
     /// A loaded match in conversation `channel`.
     pub fn match_in(&self, channel: &str) -> Option<&SearchMatch> {
-        self.matches.iter().find(|m| m.channel_id == channel)
+        self.messages.data.iter().find(|m| m.channel_id == channel)
     }
 
-    fn answered(&mut self, p: SearchPage, page: u32) {
-        if page == 1 {
-            self.matches.clear();
+    /// The record of file `id` among the loaded results.
+    pub fn file(&self, id: &str) -> Option<&FileRecord> {
+        let mut files = self.files.data.iter().map(|e| &e.file);
+        files.find(|f| f.id == id)
+    }
+
+    fn slot(&mut self, tab: SearchTab) -> (&mut u64, &mut TabState) {
+        match tab {
+            SearchTab::Messages => (&mut self.messages.seq, &mut self.messages.state),
+            SearchTab::Files => (&mut self.files.seq, &mut self.files.state),
+            SearchTab::Channels => (&mut self.channels.seq, &mut self.channels.state),
+            SearchTab::People => (&mut self.people.seq, &mut self.people.state),
         }
-        let seen: HashSet<(String, String)> = self
-            .matches
-            .iter()
-            .map(|m| (m.channel_id.clone(), m.ts.clone()))
-            .collect();
-        self.matches.extend(
-            p.matches
-                .into_iter()
-                .filter(|m| !seen.contains(&(m.channel_id.clone(), m.ts.clone()))),
-        );
-        self.page = page;
-        self.total = p.total;
-        self.has_more = page < p.pages;
-        self.status = SearchStatus::Done;
-        self.matches_gen += 1;
     }
 
-    /// The view; rows build again only when their matches or `names_key` changed.
-    pub fn view(
-        &mut self,
-        names: &Names,
-        convs: &[ConversationRecord],
-        names_key: NamesKey,
-        tz: chrono_tz::Tz,
-    ) -> SearchView {
-        let (users, channels, emoji, me) = names_key;
-        let key = (self.matches_gen, users, channels, emoji, me);
-        let rows = match &self.rows {
-            Some((k, rows)) if *k == key => rows.clone(),
-            _ => {
-                let rows: Arc<Vec<SearchRow>> = Arc::new(
-                    self.matches
-                        .iter()
-                        .map(|m| row(m, names, convs, tz))
-                        .collect(),
-                );
-                self.rows = Some((key, rows.clone()));
-                rows
-            }
-        };
+    fn state(&self, tab: SearchTab, channels: &Channels) -> TabState {
+        match tab {
+            SearchTab::Messages => self.messages.state.clone(),
+            SearchTab::Files => self.files.state.clone(),
+            SearchTab::Channels => self.channel_state(channels, 0),
+            SearchTab::People => self.people.state.clone(),
+        }
+    }
+
+    /// The Channels tab with `rows` rows: once opened it follows the channel list's load.
+    fn channel_state(&self, c: &Channels, rows: usize) -> TabState {
+        if self.channels.state.status != SearchStatus::Loading {
+            return self.channels.state.clone();
+        }
+        match &c.error {
+            _ if c.loading => self.channels.state.clone(),
+            Some(e) => TabState {
+                status: SearchStatus::Error(e.clone()),
+                ..TabState::default()
+            },
+            None => TabState {
+                status: SearchStatus::Done,
+                // Part of the team's channels: how many match is not known.
+                total: (!c.partial).then_some(rows as u32),
+                has_more: false,
+                page: 1,
+            },
+        }
+    }
+
+    /// The view; each tab's rows build again only when what they show changed.
+    pub fn view(&mut self, p: &Parts) -> SearchView {
+        let users = p.users.generation;
+        let me = || p.me.map(Into::into);
+        let messages = self
+            .messages
+            .rows((users, p.channel_names, p.emoji, me()), |d| {
+                d.iter().map(|m| row(m, p.names, p.convs, p.tz)).collect()
+            });
+        let files = self
+            .files
+            .rows((users, p.channel_names, p.emoji, me()), |d| {
+                file_items(d, p.names, p.convs, p.tz)
+            });
+        let people = self.people.rows((users, p.presence_gen, 0, None), |d| {
+            let row = |u: &UserRecord| {
+                // The loaded user is the newest.
+                let u = p.users.get(&u.id).unwrap_or(u);
+                person_row(u, p.presence.get(&u.id).copied())
+            };
+            d.iter().map(row).collect()
+        });
+        let opened = self.channels.state.status == SearchStatus::Loading;
+        let words = &self.words;
+        let channels = self.channels.rows(
+            (
+                p.channels.generation(),
+                p.channel_names,
+                opened.into(),
+                None,
+            ),
+            |_| match opened {
+                true => channel_rows(p.channels.list().unwrap_or_default(), p.convs, words),
+                false => Vec::new(),
+            },
+        );
         SearchView {
             query: self.query.clone(),
-            status: self.status.clone(),
-            total: self.total,
-            has_more: self.has_more,
-            page: self.page,
-            rows,
+            tab: self.tab,
+            tabs: SearchTabs {
+                messages: TabView {
+                    state: self.messages.state.clone(),
+                    rows: messages,
+                },
+                files: TabView {
+                    state: self.files.state.clone(),
+                    rows: files,
+                },
+                channels: TabView {
+                    state: self.channel_state(p.channels, channels.len()),
+                    rows: channels,
+                },
+                people: TabView {
+                    state: self.people.state.clone(),
+                    rows: people,
+                },
+            },
         }
     }
+}
+
+/// The channels matching `words` as the channel browser lists them: the team's public ones and
+/// those of the sidebar, private ones included.
+fn channel_rows(
+    list: &[ChannelInfo],
+    convs: &[ConversationRecord],
+    words: &str,
+) -> Vec<BrowserRow> {
+    let mine = convs.iter().filter(|c| c.kind == ConversationKind::Channel);
+    let listed: HashSet<&str> = list.iter().map(|c| c.id.as_str()).collect();
+    let cached: Vec<ChannelInfo> = mine
+        .filter(|c| !listed.contains(c.id.as_str()))
+        .map(|c| ChannelInfo {
+            id: c.id.clone(),
+            name: c.name.clone(),
+            is_private: c.is_private,
+            is_archived: false,
+            is_member: true,
+            num_members: None,
+            topic: None,
+            purpose: None,
+            created: None,
+        })
+        .collect();
+    browser_rows(list.iter().chain(&cached), words, &joined_names(convs))
 }
 
 fn row(
@@ -514,79 +777,6 @@ mod tests {
         assert_eq!(s[3].highlights, one(0, 6));
         assert!(matches!(&s[5].span, Span::UserMention { name, .. } if name == "Ann"));
         assert!(s[5].highlights.is_empty());
-    }
-
-    #[test]
-    fn counts_group_thousands() {
-        let v = |total| SearchView {
-            query: String::new(),
-            status: SearchStatus::Done,
-            total,
-            has_more: false,
-            page: 1,
-            rows: Arc::default(),
-        };
-        assert_eq!(v(1).count_label(), "1 result");
-        assert_eq!(v(42).count_label(), "42 results");
-        assert_eq!(v(1000).count_label(), "1,000 results");
-        assert_eq!(v(1469).count_label(), "1,469 results");
-        assert_eq!(v(1_234_567).count_label(), "1,234,567 results");
-    }
-
-    #[test]
-    fn header_says_what_is_going_on() {
-        let mut v = SearchView {
-            query: "x".into(),
-            status: SearchStatus::Loading,
-            total: 0,
-            has_more: false,
-            page: 0,
-            rows: Arc::default(),
-        };
-        assert_eq!(v.header_label(), "Searching\u{2026}");
-        v.page = 1;
-        v.total = 40;
-        assert_eq!(v.header_label(), "40 results");
-        v.status = SearchStatus::Error("no".into());
-        assert_eq!(v.header_label(), "");
-    }
-
-    #[test]
-    fn wants_more_asks_once_at_the_end() {
-        let mut v = SearchView {
-            query: "x".into(),
-            status: SearchStatus::Done,
-            total: 40,
-            has_more: true,
-            page: 1,
-            rows: Arc::default(),
-        };
-        assert!(v.wants_more(true, None));
-        assert!(!v.wants_more(false, None), "not at the end");
-        assert!(!v.wants_more(true, Some(2)), "page 2 already asked");
-        assert!(v.wants_more(true, Some(1)));
-        v.status = SearchStatus::Loading;
-        assert!(!v.wants_more(true, None));
-        v.status = SearchStatus::Error("no".into());
-        assert!(!v.wants_more(true, Some(1)), "retry is the button's");
-        v.status = SearchStatus::Done;
-        v.has_more = false;
-        assert!(!v.wants_more(true, None));
-    }
-
-    #[test]
-    fn title_and_placeholder() {
-        let v = SearchView {
-            query: "in:#dev ship".into(),
-            status: SearchStatus::Done,
-            total: 0,
-            has_more: false,
-            page: 1,
-            rows: Arc::default(),
-        };
-        assert_eq!(v.title(), "Search results for \"in:#dev ship\"");
-        assert_eq!(search_placeholder("Acme"), "Search Acme");
-        assert_eq!(search_placeholder(""), "Search");
     }
 
     #[test]

@@ -5,8 +5,8 @@ mod support;
 use rune::Runtime;
 use rusty_slack::ui::State;
 use slack_core::{
-    AttachmentKind, AttachmentRow, Command, ForwardCard, IconLabel, ImagePreview, MediaKey, Span,
-    TextStyle,
+    AttachmentKind, AttachmentRow, BlockRow, Command, ControlKind, ControlRow, ControlStyle,
+    ForwardCard, IconLabel, ImagePreview, MediaKey, Span, TextStyle,
 };
 use std::sync::Arc;
 use support::{channel, demo_state, has_text, hover, info, launch, settle};
@@ -134,4 +134,35 @@ fn forward_card_view_message_jumps() {
             thread_ts: None
         }]
     );
+}
+
+fn button(label: &str, link: Option<&str>) -> ControlRow {
+    ControlRow {
+        label: label.into(),
+        kind: ControlKind::Button,
+        style: ControlStyle::Default,
+        link: link.map(str::to_string),
+    }
+}
+
+#[test]
+fn link_button_opens_and_a_disabled_one_does_nothing() {
+    let mut state = demo_state();
+    let mut ts = String::new();
+    state.edit_view(|v| {
+        let m = Arc::make_mut(v.messages.last_mut().unwrap());
+        m.blocks = vec![BlockRow::Actions(vec![
+            button("Open runbook", Some("https://example.com/runbook")),
+            button("Acknowledge", None),
+        ])];
+        ts = m.ts.clone();
+    });
+    let mut rt = launch(state, false);
+    settle(&mut rt);
+    rt.click(&format!("block-m-{ts}-0-control-1"));
+    assert!(rt.take_url_requests().is_empty());
+    assert!(rt.state.sent_commands().is_empty());
+    rt.click(&format!("block-m-{ts}-0-control-0"));
+    assert_eq!(rt.take_url_requests(), ["https://example.com/runbook"]);
+    assert!(rt.state.sent_commands().is_empty());
 }

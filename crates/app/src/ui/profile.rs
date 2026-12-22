@@ -36,7 +36,7 @@ pub(super) fn status_chip(s: &State, e: &EmojiRef, key: String, t: &Theme) -> El
 
 impl State {
     /// A press on an author's name or avatar: the popover opens beside element `anchor`.
-    fn open_profile(&mut self, user_id: &str, anchor: String) {
+    pub(super) fn open_profile(&mut self, user_id: &str, anchor: String) {
         self.profile_anchor = Some(anchor);
         self.profile_anchor_rect = None;
         self.command(Command::OpenProfile {
@@ -64,7 +64,7 @@ fn author_key(what: &str, pane: Pane, ts: &str) -> String {
 
 /// While `key` is the opener of the open profile, it reports where it sits, so the card can be
 /// placed against that rect.
-fn track(e: El, s: &State, key: &str) -> El {
+pub(super) fn track(e: El, s: &State, key: &str) -> El {
     if s.profile_anchor.as_deref() == Some(key) {
         e.on_layout(|s: &mut State, r: [f32; 4]| s.profile_anchor_rect = Some(r))
     } else {

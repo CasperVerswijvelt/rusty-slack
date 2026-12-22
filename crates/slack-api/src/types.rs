@@ -28,7 +28,7 @@ pub use attachments::{Attachment, AttachmentField};
 pub use blocks::{
     Block, BlockImage, BlockText, Confirm, ContextElement, Element, ElementOption, ElementValue,
 };
-pub use channels::{ChannelInfo, ChannelsPage, FileEntry, FilesPage};
+pub use channels::{ChannelInfo, ChannelsPage, FileEntry, FilePage, FilesPage};
 pub use commands::{CommandKind, CommandReply, PostedMessage, SlashCommand, UserGroup};
 pub use details::{ConversationInfo, ConversationNote};
 pub use dnd::{DndInfo, NotifyTarget};
@@ -350,6 +350,16 @@ pub struct SearchPage {
     pub page: u32,
     pub pages: u32,
     pub matches: Vec<SearchMatch>,
+}
+
+/// One page of a people search.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PeoplePage {
+    pub people: Vec<User>,
+    /// `None` when the page is full: there may be more than Slack gave.
+    pub total: Option<u32>,
+    pub page: u32,
+    pub has_more: bool,
 }
 
 /// One `search.messages` match. Matches without a channel id or ts are dropped.

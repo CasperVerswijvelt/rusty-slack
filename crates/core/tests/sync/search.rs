@@ -55,12 +55,12 @@ fn search_rows_resolve_channel_author_and_highlights() {
 
     search(&core, "deploy", 1);
     let v = wait_for(&core, &rx, |v| {
-        search_done(v, "deploy") && v.search.as_ref().unwrap().rows[0].author == "Zed"
+        search_done(v, "deploy") && v.search.as_ref().unwrap().tabs.messages.rows[0].author == "Zed"
     });
     assert!(calls.lock().unwrap().contains(&"U7".to_string()));
-    let s = v.search.as_ref().unwrap();
-    assert_eq!(s.status, SearchStatus::Done);
-    assert_eq!((s.total, s.has_more), (4, false));
+    let s = &v.search.as_ref().unwrap().tabs.messages;
+    assert_eq!(s.state.status, SearchStatus::Done);
+    assert_eq!((s.state.total, s.state.has_more), (Some(4), false));
     let r = &s.rows[0];
     assert_eq!(r.channel_id, "C1");
     assert_eq!(r.channel_label, "#general");
@@ -125,8 +125,8 @@ fn newer_search_wins_over_older() {
     // The old answer was handled by now.
     settle_quiet(&core, &rx);
     let v = core.view();
-    let s = v.search.as_ref().unwrap();
-    assert_eq!(s.query, "new");
+    let s = &v.search.as_ref().unwrap().tabs.messages;
+    assert_eq!(v.search.as_ref().unwrap().query, "new");
     assert_eq!(s.rows.len(), 1);
     assert_eq!(s.rows[0].ts, "2.000100");
 }
@@ -138,9 +138,9 @@ fn search_error_is_plain_words() {
     let (core, rx) = ready(f);
     search(&core, "deploy", 1);
     let v = wait_for(&core, &rx, |v| search_done(v, "deploy"));
-    let s = v.search.as_ref().unwrap();
+    let s = &v.search.as_ref().unwrap().tabs.messages;
     assert_eq!(
-        s.status,
+        s.state.status,
         SearchStatus::Error("Couldn't search. Try again.".into())
     );
     assert!(s.rows.is_empty());
@@ -165,15 +165,18 @@ fn search_pages_append() {
 
     search(&core, "x", 1);
     let v = wait_for(&core, &rx, |v| search_done(v, "x"));
-    let s = v.search.as_ref().unwrap();
-    assert_eq!((s.rows.len(), s.total, s.has_more), (20, 25, true));
+    let s = &v.search.as_ref().unwrap().tabs.messages;
+    assert_eq!(
+        (s.rows.len(), s.state.total, s.state.has_more),
+        (20, Some(25), true)
+    );
 
     search(&core, "x", 2);
     let v = wait_for(&core, &rx, |v| {
-        search_done(v, "x") && v.search.as_ref().unwrap().rows.len() == 25
+        search_done(v, "x") && v.search.as_ref().unwrap().tabs.messages.rows.len() == 25
     });
-    let s = v.search.as_ref().unwrap();
-    assert!(!s.has_more);
+    let s = &v.search.as_ref().unwrap().tabs.messages;
+    assert!(!s.state.has_more);
     let ts: Vec<_> = s.rows.iter().map(|r| r.ts.clone()).collect();
     let want: Vec<_> = (0..25).map(|i| format!("{}.000100", 2000 - i)).collect();
     assert_eq!(ts, want);
@@ -211,19 +214,19 @@ fn failed_search_page_retries() {
     let v = wait_for(&core, &rx, |v| {
         v.search
             .as_ref()
-            .is_some_and(|s| matches!(s.status, SearchStatus::Error(_)))
+            .is_some_and(|s| matches!(s.current().status, SearchStatus::Error(_)))
     });
-    let s = v.search.as_ref().unwrap();
-    assert_eq!((s.rows.len(), s.has_more), (20, true));
+    let s = &v.search.as_ref().unwrap().tabs.messages;
+    assert_eq!((s.rows.len(), s.state.has_more), (20, true));
 
     // The next page request asks for page 2 again.
     search(&core, "x", 2);
     let v = wait_for(&core, &rx, |v| {
-        v.search
-            .as_ref()
-            .is_some_and(|s| s.status == SearchStatus::Done && s.rows.len() == 25)
+        v.search.as_ref().is_some_and(|s| {
+            s.current().status == SearchStatus::Done && s.tabs.messages.rows.len() == 25
+        })
     });
-    assert!(!v.search.as_ref().unwrap().has_more);
+    assert!(!v.search.as_ref().unwrap().current().has_more);
     assert_eq!(*calls.lock().unwrap(), ["x|1", "x|2", "x|2"]);
 }
 
@@ -236,7 +239,7 @@ fn search_from_name_resolves_to_user_id() {
     wait_for(&core, &rx, |v| {
         v.search
             .as_ref()
-            .is_some_and(|s| s.status == SearchStatus::Done)
+            .is_some_and(|s| s.current().status == SearchStatus::Done)
     });
     assert_eq!(
         *calls.lock().unwrap(),

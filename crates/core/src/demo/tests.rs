@@ -352,3 +352,46 @@ async fn demo_dnd_serves_schedule_and_snooze() {
     let read = src.users_prefs_get(&slack_api::NOTIFY_PREFS).await.unwrap();
     assert_eq!(DndSchedule::from_prefs(&read), Some(every));
 }
+
+/// Files match by name, newest first, with the message modifiers; people as the edge search.
+#[tokio::test(start_paused = true)]
+async fn demo_searches_files_and_people() {
+    let src = DemoSource::new(&build(), false, chrono_tz::UTC);
+    let first = src.search_files("landscape", 1).await.unwrap();
+    assert_eq!(first.files.len(), 20);
+    assert!(first.has_more);
+    let last = src.search_files("landscape", 2).await.unwrap();
+    assert!(!last.files.is_empty() && !last.has_more);
+    assert_eq!(first.total, Some((20 + last.files.len()) as u32));
+    let all: Vec<_> = first.files.iter().chain(&last.files).collect();
+    assert!(all.windows(2).all(|w| w[0].created >= w[1].created));
+    for f in &all {
+        assert!(f.file.name.as_deref().unwrap().contains("landscape"));
+        // As Slack: a result does not say where it was shared.
+        assert!(f.channels.is_empty());
+    }
+
+    let by_ada = src
+        .search_files("design from:<@UDEMO1>", 1)
+        .await
+        .unwrap()
+        .files;
+    assert!(!by_ada.is_empty());
+    assert!(by_ada.iter().all(|f| f.user.as_deref() == Some("UDEMO1")));
+    let none = src.search_files("nothing-matches", 1).await.unwrap();
+    assert_eq!(
+        (none.files.len(), none.total, none.has_more),
+        (0, Some(0), false)
+    );
+
+    let people = src.search_people("T1", "ada", 1).await.unwrap();
+    assert!(people.people.iter().any(|u| u.id == "UDEMO1"));
+    assert!(!people.has_more);
+    assert!(
+        src.search_people("T1", "ada", 2)
+            .await
+            .unwrap()
+            .people
+            .is_empty()
+    );
+}

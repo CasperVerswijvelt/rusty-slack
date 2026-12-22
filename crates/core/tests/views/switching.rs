@@ -6,6 +6,7 @@ async fn open_view_and_home_restores_conversation() {
     r.open("C1").await;
     r.send(Command::Search {
         query: "x".into(),
+        tab: SearchTab::Messages,
         page: 1,
     });
     r.until(|v| v.search.is_some()).await;

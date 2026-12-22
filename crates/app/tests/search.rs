@@ -34,21 +34,24 @@ fn searches(rt: &Runtime<State>) -> Vec<(String, u32)> {
         .sent_commands()
         .iter()
         .filter_map(|c| match c {
-            Command::Search { query, page } => Some((query.clone(), *page)),
+            Command::Search { query, page, .. } => Some((query.clone(), *page)),
             _ => None,
         })
         .collect()
 }
 
 fn rows(s: &State) -> usize {
-    s.view_state().search.as_ref().map_or(0, |v| v.rows.len())
+    s.view_state()
+        .search
+        .as_ref()
+        .map_or(0, |v| v.tabs.messages.rows.len())
 }
 
 fn done(s: &State) -> bool {
     s.view_state()
         .search
         .as_ref()
-        .is_some_and(|v| v.status == SearchStatus::Done)
+        .is_some_and(|v| v.current().status == SearchStatus::Done)
 }
 
 /// Cmd+G, the query typed, Enter, and the first page in.
@@ -83,7 +86,16 @@ fn enter_runs_search_and_shows_results() {
     assert_eq!(searches(&rt), [("the".to_string(), 1)]);
     wait(&mut rt, "results", done);
     assert!(has_key(&rt, "search-pane"));
-    let first = rt.state.view_state().search.as_ref().unwrap().rows[0].clone();
+    let first = rt
+        .state
+        .view_state()
+        .search
+        .as_ref()
+        .unwrap()
+        .tabs
+        .messages
+        .rows[0]
+        .clone();
     assert!(has_key(&rt, &format!("{}-{}", first.channel_id, first.ts)));
     assert!(!has_key(&rt, "search-dropdown"), "dropdown closed");
     assert!(rows(&rt.state) > 0);
@@ -101,7 +113,7 @@ fn no_results_and_error_states() {
     };
     assert!(found(&rt, "No results"));
     rt.state.edit_view(|v| {
-        let v = v.search.as_mut().unwrap();
+        let v = &mut v.search.as_mut().unwrap().tabs.messages.state;
         v.status = SearchStatus::Error("Couldn't search. Try again.".into());
         // A failed first page: nothing loaded.
         v.page = 0;
@@ -140,7 +152,15 @@ fn results_page_appends_on_scroll_end() {
     search_for(&mut rt, "the");
     let first = rows(&rt.state);
     assert_eq!(first, 20, "a full page");
-    assert!(rt.state.view_state().search.as_ref().unwrap().has_more);
+    assert!(
+        rt.state
+            .view_state()
+            .search
+            .as_ref()
+            .unwrap()
+            .current()
+            .has_more
+    );
     for _ in 0..200 {
         rt.wheel(600.0, 400.0, -600.0);
         rt.frame(1.0 / 60.0);

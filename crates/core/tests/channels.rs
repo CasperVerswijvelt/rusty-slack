@@ -486,8 +486,8 @@ async fn join_adds_row_and_opens() {
         .await;
     assert!(v.browser.is_none());
     assert_eq!(*r.s.joins.lock().unwrap(), ["C5"]);
-    // Marked joined in the browser from now on.
-    let v = r.browse("design").await;
+    // Marked joined in the browser from now on, by the name the join answered with.
+    let v = r.browse("joined-c5").await;
     let b = v.browser.as_ref().unwrap();
     assert!(b.rows.iter().any(|r| r.id == "C5" && r.joined));
 }

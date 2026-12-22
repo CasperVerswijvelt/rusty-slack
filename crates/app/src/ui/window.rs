@@ -41,7 +41,7 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
     let kit = Kit::neutral(dark);
     let (main, main_label) = if let Some(p) = new_message::pane(s, t) {
         (p, "New message".to_string())
-    } else if let Some(p) = search::pane(s, t) {
+    } else if let Some(p) = search_results::pane(s, t) {
         (p, "Search results".to_string())
     } else if let Some((p, title)) = views::pane(s, t) {
         (p, title.to_string())
