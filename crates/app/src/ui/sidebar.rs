@@ -3,7 +3,7 @@
 
 use super::{
     State, avatar, channel_browser::ADD_CHANNELS_KEY, clickable::clickable, icons, motion::Motion,
-    profile, theme::*,
+    profile, theme::*, tooltip,
 };
 use rune::{
     Color, El, Mods, ScrollSpec, TextStyle, Transition, Tx, col, el, icon, row, spacer, text,
@@ -81,7 +81,7 @@ pub(super) fn compose_button(t: &Theme) -> El {
             .role("button")
             .label("New message")
             .help("New message")
-            .help_keys(["⌘", "N"])
+            .help_keys(tooltip::keycaps("⌘N"))
             .size(
                 COMPOSE_ICON_SIZE + 2.0 * ICON_BUTTON_PAD,
                 COMPOSE_ICON_SIZE + 2.0 * ICON_BUTTON_PAD,
