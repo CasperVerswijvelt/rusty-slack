@@ -157,7 +157,7 @@ fn control(c: &ControlRow, key: String, owner: Owner, t: &Theme) -> El {
                 text(c.label.clone())
                     .font(TextStyle::new(SMALL.font, 400.0))
                     .color(t.text_strong)
-                    .wrap()
+                    .wrap_anywhere()
                     .min_w(0.0)
                     .shrink(),
             )
@@ -175,7 +175,7 @@ fn control(c: &ControlRow, key: String, owner: Owner, t: &Theme) -> El {
                     text(c.label.clone())
                         .font(TextStyle::new(SMALL.font, 700.0).lh(SMALL.font * 1.3))
                         .color(color)
-                        .wrap()
+                        .wrap_anywhere()
                         .min_w(0.0)
                         .shrink(),
                 );
