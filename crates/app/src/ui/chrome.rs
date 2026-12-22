@@ -1,7 +1,7 @@
 //! Window chrome, tooltip and composer-margin lengths (`docs/reference/chrome.md`), re-exported
 //! by `theme`.
 
-use super::theme::GUTTER;
+use super::theme::{COMPOSER_BOTTOM_H, COMPOSER_PLUS_H, GUTTER};
 
 // Window chrome (`docs/reference/chrome.md`): the sidebar and the message area are one card on the
 // frame, with a 1 px border and rounded outer corners; panes inside it are split by 1 px rules.
@@ -50,3 +50,5 @@ pub const TYPING_ROW_H: f32 = TYPING_FONT * 1.25;
 /// Top padding (twice the shift) that moves the line down so its cap top to baseline, not the
 /// line box, is centred: the caps sit 0.38 above the line box's centre (measured on a snap).
 pub const TYPING_CAP_NUDGE: f32 = 0.76;
+/// The composer "+" tile's gap to the bottom border, also used as its gap to the left border.
+pub const COMPOSER_PLUS_GAP: f32 = (COMPOSER_BOTTOM_H - COMPOSER_PLUS_H) / 2.0;
