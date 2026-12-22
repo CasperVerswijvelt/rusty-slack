@@ -24,7 +24,7 @@ impl NameLookup for Names {
     }
 }
 
-fn msg(text: &str) -> MessageRecord {
+pub(super) fn msg(text: &str) -> MessageRecord {
     MessageRecord {
         channel: "C1".into(),
         ts: "1700000000.000100".into(),
@@ -48,7 +48,7 @@ fn msg(text: &str) -> MessageRecord {
     }
 }
 
-fn row(m: &MessageRecord, me: Option<&str>) -> MessageRow {
+pub(super) fn row(m: &MessageRecord, me: Option<&str>) -> MessageRow {
     let ctx = RowContext {
         self_id: me,
         ..RowContext::default()
@@ -156,7 +156,8 @@ fn small_images_are_not_upscaled_and_unsized_get_a_fixed_box() {
         let p = r.attachments[i].image.as_ref().unwrap();
         (p.display_w, p.display_h)
     };
-    assert_eq!(size(0), (100, 50));
+    // Slack shows the reported px at 100%, which is 0.8 design units each.
+    assert_eq!(size(0), (80, 40));
     assert_eq!(size(1), (288, 160));
 }
 
@@ -325,6 +326,8 @@ fn block_kit_section_header_context_divider_image() {
         matches!(title.as_deref(), Some([Span::Emoji(e), Span::Text { text, .. }])
         if e.name == "zap" && text == " Latency")
     );
+    let picture = r.blocks[4].picture().expect("picture");
+    assert_eq!(&picture.title, title);
     // Drawn blocks replace the notification text.
     assert!(r.spans.is_empty());
 }

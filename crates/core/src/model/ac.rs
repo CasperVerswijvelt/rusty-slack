@@ -34,11 +34,13 @@ struct PeopleKey {
     members: u64,
 }
 
+type People = Arc<Vec<AcPerson>>;
+
 #[derive(Default)]
 pub(crate) struct AcCache {
     key: Option<AcKey>,
     data: Arc<AcData>,
-    people: Option<(PeopleKey, Arc<Vec<AcPerson>>)>,
+    people: Option<(PeopleKey, People, People)>,
 }
 
 impl Model {
@@ -84,28 +86,31 @@ impl Model {
             messages,
             members: self.details.members_gen,
         };
-        let people = match &self.ac_cache.people {
-            Some((k, p)) if *k == people_key => p.clone(),
+        let (people, former_people) = match &self.ac_cache.people {
+            Some((k, p, f)) if *k == people_key => (p.clone(), f.clone()),
             _ => {
-                let mut people: Vec<AcPerson> = self
-                    .users
-                    .values()
-                    .filter(|u| !u.deleted)
-                    .map(|u| {
-                        let member = members.as_ref().is_some_and(|m| m.contains(&u.id));
-                        AcPerson::from_record(u, member)
-                    })
-                    .collect();
+                let (mut people, mut former) = (Vec::new(), Vec::new());
+                for u in self.users.values() {
+                    let member = members.as_ref().is_some_and(|m| m.contains(&u.id));
+                    let person = AcPerson::from_record(u, member);
+                    if u.deleted {
+                        former.push(person);
+                    } else {
+                        people.push(person);
+                    }
+                }
                 people.sort_by(|a, b| {
                     (a.name.to_lowercase(), &a.id).cmp(&(b.name.to_lowercase(), &b.id))
                 });
-                let people = Arc::new(people);
-                self.ac_cache.people = Some((people_key, people.clone()));
-                people
+                let (people, former) = (Arc::new(people), Arc::new(former));
+                self.ac_cache.people = Some((people_key, people.clone(), former.clone()));
+                (people, former)
             }
         };
         let data = AcData {
             people,
+            former_people,
+            cached_names: self.cached_names.clone(),
             groups: self
                 .groups
                 .iter()

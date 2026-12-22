@@ -41,7 +41,7 @@ fn field(title: &str, value: &str, short: bool) -> AttachmentFieldRecord {
 fn message(i: usize, user: &str, body: &str, end: i64) -> MessageRecord {
     MessageRecord {
         channel: LINKS.into(),
-        ts: format!("{}.000100", end - (8 - i as i64) * 420),
+        ts: format!("{}.000100", end - (9 - i as i64) * 420),
         user: Some(user.into()),
         text: body.into(),
         edited: false,
@@ -251,6 +251,18 @@ pub(crate) fn links_messages(end: i64) -> Vec<MessageRecord> {
         title: some(LONG_TITLE),
         title_link: some("https://ci.example.com/builds/413"),
         text: some("An attachment whose title has no space."),
+        ..AttachmentRecord::default()
+    }];
+    out.push(m);
+
+    // A GIF from a picker: only a title and an animated image, no card.
+    let mut m = message(9, "UDEMO2", "", end);
+    m.attachments = vec![AttachmentRecord {
+        id: Some(1),
+        title: some("rolling ball"),
+        image_url: some("demo:image-gif"),
+        image_width: Some(200),
+        image_height: Some(150),
         ..AttachmentRecord::default()
     }];
     out.push(m);

@@ -16,6 +16,7 @@ mod due;
 mod emoji_alias;
 mod files;
 mod header;
+mod image_fold;
 mod jump;
 mod media;
 mod min_window;
@@ -39,6 +40,7 @@ mod saved;
 mod schedule;
 mod scheduled;
 mod search;
+mod search_menu;
 mod search_state;
 mod search_tabs;
 mod search_ui;
@@ -88,6 +90,7 @@ pub use drafts::composer_key;
 pub use due::{due_label, remind_options, remind_options_now};
 pub use files::{FileClass, FileItem};
 pub use header::{APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, fit_leading};
+pub use image_fold::{FILES_FOLD_ID, ImageFold, image_fold};
 pub use jump::{
     JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, RECENT_LIMIT, jump_results, recent_items,
 };
@@ -118,7 +121,7 @@ pub use richtext::{
 };
 pub use rows::content::{
     AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlKind, ControlOption, ControlPress,
-    ControlRow, ControlStyle, FieldRow, ForwardCard, IconLabel,
+    ControlRow, ControlStyle, FieldRow, ForwardCard, IconLabel, Picture,
 };
 pub use saved::SavedItem;
 pub use schedule::{
@@ -132,6 +135,9 @@ pub use scheduled::{
 pub use search::{
     DateRange, Filter, LocalMsg, SearchQuery, Term, api_query, highlight, matches_local, parse,
     parse_at,
+};
+pub use search_menu::{
+    MenuAction, MenuItem, MenuLead, MenuModifier, MenuOpen, MenuRow, SearchMenu, search_menu,
 };
 pub use search_state::{SearchRow, SearchSpan};
 pub use search_tabs::{

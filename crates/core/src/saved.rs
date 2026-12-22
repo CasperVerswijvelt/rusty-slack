@@ -100,6 +100,8 @@ pub(crate) struct Saved {
     pub started: bool,
     /// A list load has ended, in success or failure (quiet loads too).
     pub loaded: bool,
+    /// Slack's list was taken at least once.
+    pub arrived: bool,
     /// Numbers list loads: an answer for an older one is dropped.
     pub seq: u64,
     /// Bodies fetched for items not loaded elsewhere, by (channel, ts).

@@ -19,6 +19,7 @@ use slack_core::{
     BlockRow, Command, ContextItem, ControlKind, ControlPress, ControlRow, ControlStyle,
     MessageRow, Span,
 };
+use std::collections::HashMap;
 
 /// The tooltip of a control that does nothing yet.
 const NOT_YET: &str = "Not supported yet. Open in Slack to use it.";
@@ -62,18 +63,37 @@ fn accessory_key(block: &str) -> String {
 }
 
 /// `scope` keeps the keys of two block lists on one screen apart.
+/// `message` is the message of a top-level list, whose image blocks open in the viewer.
 pub(super) fn blocks(
     s: &State,
     list: &[BlockRow],
     scope: &str,
     owner: Owner,
+    message: Option<&MessageRow>,
     t: &Theme,
 ) -> Vec<El> {
+    // A picture is named by its URL (and how many of the same came before), not its place, so
+    // its fold survives blocks coming and going around it.
+    let mut seen: HashMap<String, usize> = HashMap::new();
     list.iter()
         .enumerate()
         .map(|(i, b)| {
-            block(s, b, block_key(owner.pane, scope, i), owner, t)
-                .max_w(super::attachments::CARD_MAX_W)
+            let key = block_key(owner.pane, scope, i);
+            let e = match message.zip(b.picture()) {
+                Some((m, p)) => {
+                    let url = p.preview.key.0.clone();
+                    let n = seen.entry(url.clone()).or_default();
+                    let id = if *n == 0 {
+                        format!("b{url}")
+                    } else {
+                        format!("b{url}#{n}")
+                    };
+                    *n += 1;
+                    super::picture::picture(s, m, owner.pane, &id, &p, None, t)
+                }
+                None => block(s, b, key, owner, t),
+            };
+            e.max_w(super::attachments::CARD_MAX_W)
         })
         .collect()
 }

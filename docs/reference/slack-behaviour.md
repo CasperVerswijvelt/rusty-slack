@@ -31,7 +31,7 @@ Source: `https://slack.com/help/articles/201374536-Slack-keyboard-shortcuts` and
 
 | Action | Shortcut |
 |---|---|
-| Jump to a conversation (quick switcher) | Cmd K |
+| Jump to a conversation (search menu) | Cmd K |
 | Jump to the most recent unread message in a conversation** | Cmd J |
 | Previous or next unread channel or DM | Option Shift Up, Option Shift Down |
 | Previous or next channel or DM in the sidebar | Option Up, Option Down |
@@ -49,6 +49,8 @@ Source: `https://slack.com/help/articles/201374536-Slack-keyboard-shortcuts` and
 | Open the Unreads view | Cmd Shift A |
 | Switch workspace | Cmd [number] (number shown on hover in the rail), Ctrl Tab, Ctrl Shift Tab |
 | Expand or collapse the workspace switcher | Cmd Shift S |
+
+Search menu (Cmd K): Enter opens the selected conversation, but once the text holds a filter (`from:`, `in:`, `has:`, `before:`, `after:` with a value) Enter searches the text instead.
 
 Phase 5 choices where Slack documents nothing (details in `docs/review-later.md`): section collapse is local to the app and not synced; Option+Up/Down walk the visible sidebar rows, top items first, collapsed rows skipped, and Option+Shift+Up/Down only unread ones, without wrapping (D16); history keeps 50 entries per workspace (D15).
 

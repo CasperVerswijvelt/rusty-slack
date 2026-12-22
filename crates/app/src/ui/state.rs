@@ -97,8 +97,8 @@ pub struct WsUi {
     pub(super) thread_broadcast: bool,
     /// Whether the message list shows its bottom, as the list last reported it.
     pub(super) at_bottom: Option<bool>,
-    /// The same for the thread's reply list.
-    pub(super) thread_at_bottom: Option<bool>,
+    /// The same for each thread's reply list, by root (`State::thread_at_bottom`).
+    pub(super) thread_bottoms: HashMap<String, bool>,
     /// What the open conversation was last told: `Some(ts)` for viewing the latest, `None` for
     /// away from it. Each is sent on a change only.
     pub(super) reported: Option<(String, Option<String>)>,
@@ -110,8 +110,6 @@ pub struct WsUi {
     pub(super) media: media::Media,
     /// The New message pane (Cmd+N), while open.
     pub(super) new_msg: Option<new_message::NewMessage>,
-    /// The Cmd+K switcher, while open.
-    pub(super) jump: Option<quick_switcher::Jump>,
     /// The title bar search field and the paging of its results.
     pub(super) search: search::SearchUi,
     /// The jump to a message: its flash and the newer page asked.
@@ -124,6 +122,8 @@ pub struct WsUi {
     pub(super) side_ui: views::ViewUi,
     /// Attachments whose long text is expanded: `(message ts, attachment id)`.
     pub(super) shown_more: HashSet<(String, i64)>,
+    /// Folded pictures, as `ts|picture id`: kept while the app runs, shared by channel and thread.
+    pub(super) folded: HashSet<String>,
     /// The pane a file drag hovers: its "Upload to" tint shows.
     pub(super) drop_hover: Option<Pane>,
     /// The `seq` of the last composer restore applied (`ViewState::composer_restore`).
@@ -209,19 +209,19 @@ impl WsUi {
             edit_glide: None,
             thread_broadcast: false,
             at_bottom: None,
-            thread_at_bottom: None,
+            thread_bottoms: HashMap::new(),
             reported: None,
             near_top: false,
             older_asked: None,
             media: media::Media::new(cache),
             new_msg: None,
-            jump: None,
             search: search::SearchUi::new(),
             flash: jump::Flash::default(),
             day_jump: day_jump::DayJump::default(),
             view_ui: views::ViewUi::default(),
             side_ui: views::ViewUi::default(),
             shown_more: HashSet::new(),
+            folded: HashSet::new(),
             drop_hover: None,
             restored: None,
             status_modal: None,
@@ -374,6 +374,54 @@ impl State {
         let k = (ts.to_string(), id);
         if !self.shown_more.remove(&k) {
             self.shown_more.insert(k);
+        }
+    }
+
+    /// Whether the picture `key` (`ts|id`) is folded away.
+    pub(super) fn is_folded(&self, key: &str) -> bool {
+        self.folded.contains(key)
+    }
+
+    /// As `at_bottom`, for the shown thread's list (`None` until it reports: a fresh list sits
+    /// at its bottom).
+    pub(super) fn thread_at_bottom(&self) -> Option<bool> {
+        let root = &self.thread_shown()?.root_ts;
+        self.thread_bottoms.get(root).copied()
+    }
+
+    /// Folds the picture `key` away, or brings it back. The row eases its height. The title row
+    /// stays under the pointer (the rows below move), except in a list at its bottom, where the
+    /// bottom stays: the row below holds, and with none the list's end does.
+    pub(super) fn toggle_fold(&mut self, key: &str, pane: Pane, tx: &mut Tx) {
+        if !self.folded.remove(key) {
+            self.folded.insert(key.to_string());
+        }
+        let ts = key.split('|').next().unwrap_or_default();
+        // Only this row glides, as a saved toggle's does.
+        self.saved_glide = Some(ts.to_string());
+        let (pinned, own) = match pane {
+            Pane::Channel => (self.at_bottom != Some(false), ts.to_string()),
+            Pane::Thread => (
+                self.thread_at_bottom() != Some(false),
+                super::thread::row_key(ts),
+            ),
+        };
+        let keep = if pinned {
+            match pane {
+                Pane::Channel => {
+                    let mut rows = self.view.messages.iter().skip_while(|m| m.ts != ts);
+                    rows.nth(1).map(|m| m.ts.clone())
+                }
+                Pane::Thread => self.thread_shown().and_then(|th| {
+                    let mut rows = th.rows.iter().skip_while(|m| m.ts != ts);
+                    rows.nth(1).map(|m| super::thread::row_key(&m.ts))
+                }),
+            }
+        } else {
+            Some(own)
+        };
+        if let Some(keep) = keep {
+            tx.keep_on_screen(keep);
         }
     }
 

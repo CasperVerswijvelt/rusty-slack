@@ -175,6 +175,8 @@ pub struct ViewState {
     pub pill_names: Arc<crate::PillNames>,
     /// Conversations by when they were last opened, most recent first.
     pub recents: Vec<String>,
+    /// Searches typed in this workspace, newest first (private: never log them).
+    pub searches: Vec<String>,
     /// Your presence; `None` until Slack says.
     pub self_presence: Option<Presence>,
     /// Your avatar, for the rail.
@@ -203,6 +205,9 @@ pub struct ViewState {
     pub channel_created: Option<i64>,
     /// The saved set load has ended, ready or failed: saved rows are final for the first frame.
     pub saved_loaded: bool,
+    /// Slack's saved list is in (a failed load sets only `saved_loaded`): the publish that turns
+    /// this on marks rows saved that nobody just toggled.
+    pub saved_arrived: bool,
     /// A short message over the window, such as a failed section write (P1); the core
     /// clears it after its time.
     pub toast: Option<Toast>,
@@ -333,6 +338,9 @@ pub(crate) fn jump_items_of(sections: &[SidebarSection]) -> Vec<JumpItem> {
             tile: r.tile_label(),
             unread: r.unread,
             presence: r.presence,
+            real_name: r.real_name.clone(),
+            members: r.member_count,
+            last_message: r.last_message.clone(),
         })
         .collect()
 }

@@ -5,7 +5,7 @@ mod support;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{
     self, State,
-    theme::{CHROME_FRAME, RAIL_TILE_H},
+    theme::{CHROME_FRAME, RAIL_TILE_H, THREAD_MIN_W, THREAD_W},
 };
 use support::{demo_state, settle};
 
@@ -573,4 +573,74 @@ fn the_name_does_not_move_at_launch() {
         seen.iter().all(|w| (w - last).abs() < 0.5),
         "the name's width over the frames: {seen:?}"
     );
+}
+
+/// A 480 x 360 GIF with a long linked title, in a thread at its default and its minimum width:
+/// the image shrinks at its ratio, the title wraps, and the caret and "Remove preview" stay
+/// inside the pane.
+#[test]
+fn a_wide_picture_and_a_long_title_fit_the_thread() {
+    let mut rt = at((1200.0, 800.0), 100);
+    // #links ends with a GIF: its attachment, grown, goes on a reply.
+    open_channel(&mut rt, "CDEMOLNK");
+    let last = rt.state.view_state().messages.last().expect("the GIF");
+    let mut gif = last.attachments[0].clone();
+    gif.can_hide = true;
+    let p = gif.picture.as_mut().expect("a picture");
+    (p.preview.display_w, p.preview.display_h) = (288, 216);
+    p.title = Some(vec![slack_core::Span::Text {
+        text: "A very long title of an animated picture ".repeat(4),
+        style: Default::default(),
+    }]);
+    p.link = Some("https://example.com/gif".into());
+    let id = gif.id;
+    open_thread(&mut rt);
+    let mut ts = String::new();
+    rt.state.edit_view(|v| {
+        let m = std::sync::Arc::make_mut(&mut v.thread.as_mut().unwrap().rows[1]);
+        m.attachments = vec![gif];
+        ts = m.ts.clone();
+    });
+    rt.invalidate();
+    settle(&mut rt);
+
+    for width in [THREAD_W, THREAD_MIN_W] {
+        if width < THREAD_W {
+            let (x, y) = rt.find("inspector-grip").expect("thread grip");
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.pointer_move(x + 2000.0, y);
+            rt.frame(1.0 / 60.0);
+            rt.pointer_up(x + 2000.0, y);
+            settle(&mut rt);
+        }
+        let get = |k: String| {
+            support::info(&rt, &k)
+                .unwrap_or_else(|| panic!("at {width}: no {k}"))
+                .rect
+        };
+        let pane = get("inspector-pane".into());
+        assert!((pane[2] - width).abs() < 1.5, "{width}: pane {pane:?}");
+        for k in [
+            format!("preview-pic-{ts}-a{id}"),
+            format!("hide-unfurl-{ts}-{id}"),
+            format!("title-pic-{ts}-a{id}"),
+            format!("fold-pic-{ts}-a{id}"),
+        ] {
+            let r = get(k.clone());
+            assert!(
+                r[0] >= pane[0] - 0.5 && r[0] + r[2] <= pane[0] + pane[2] + 0.5,
+                "at {width}: {k} {r:?} leaves the pane {pane:?}"
+            );
+        }
+        let image = get(format!("preview-pic-{ts}-a{id}"));
+        assert!(
+            (image[2] / image[3] - 4.0 / 3.0).abs() < 0.02,
+            "at {width}: the ratio of {image:?}"
+        );
+        assert!(
+            get(format!("title-pic-{ts}-a{id}"))[3] > 30.0,
+            "at {width}: the title does not wrap"
+        );
+    }
 }

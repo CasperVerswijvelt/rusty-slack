@@ -487,6 +487,28 @@ Numbers are px at 100% zoom, x horizontal, y vertical. At the 80% capture zoom m
 | Pretext gap | 8 above the card | Measured: F `.c-message_attachment__pretext + .c-message_attachment` |
 | Author row, title, footer | icon 16 then name 15 bold; title 15 bold link colour; footer 13 `content-sec`, icon 16 | Derived (message row type scale) |
 
+### Picture preview (GIF picker and picture-only attachments)
+
+Measured from one shot of ours next to Slack's, the same GIF, scaled by the avatar (61 px in the shot, 29 doc units, so 2.10 shot px per unit). Numbers only; derived values say so.
+
+| Item | Shot px | Doc units | Status |
+|---|---|---|---|
+| Slack image box | 339 x 253 (border to border) | 161 x 120 | Measured |
+| Our image box before | 423 x 318 | 201 x 151 | Measured |
+| Slack to ours, both sides | 0.80 | 0.80 | Measured; matches the 80% zoom of the doc |
+| Slack card | no bar, no card | | Measured |
+| Our bar before | 6 wide, x 122 to 128 | 2.9 | Measured |
+| Title | regular, muted grey (about 154 of 255 on dark), x 1475 = the name's x, cap height 15 | cap 7.1 | Measured |
+| Caret | solid triangle pointing down, 10.5 wide x 6 tall, starts 22 right of the title's end | 5.0 x 2.9, gap 10.5 | Measured |
+| Title baseline to image top | 20 | 9.5 | Measured |
+| Avatar bottom to image top | 25 | 11.9 | Measured |
+
+Size rule (derived, we have no raw message of Slack's picker): the image is drawn at its reported px size times 0.8 doc units per px (reported size at 100% zoom, 1 px = 1 px), contained in 288 units (360 px at 100%) and never enlarged. Our old code drew the reported px as units, which is why ours was 1.25 times Slack's: the shot fits a reported size of 200 x 150 (ours 201 x 151 units, Slack 161 x 120 units). An unsized image keeps the fixed 288 x 160 box and does not open in the viewer.
+
+Fold: the caret folds the image and keeps the title; the caret turns 90 degrees folded. Click on the image opens the viewer.
+
+Uploaded image files draw the same line: the file's name in muted text and the caret above the image, which the caret folds. Several image files in one message: nothing documented for Slack, so one line "N images" with one caret folds all of them (our choice). A file card (PDF, zip) has no title line.
+
 ### Profile popover
 
 | Item | 100% | Status |
@@ -656,3 +678,37 @@ Order in Slack: Messaging defaults and About notifications, How to notify you (D
 |---|---|---|
 | Label | above the message: "Only visible to you" with an eye glyph, 13, `content-sec` (#1d1c1db3), margin-bottom -4 | Measured: F `.c-message_kit__labels__label`, CL MESSAGES-AUDIT |
 | Row | a normal message row from the app or Slackbot, with the label over it; no reactions, hover toolbar limited; an inline "Dismiss message" link at the end | Derived (dismiss from memory) |
+
+## Search menu (measured)
+
+The panel that opens from the title bar search field while typing. Measured from one Retina screenshot of the official client (dark; the shot is kept out of git, it holds real names). Unlike the sections above, every value here is **pt at 100% zoom**, the unit `theme.rs` and the mockup (`ui/search_menu.rs`) use. Axes: x from the panel's left edge, y from the panel's top edge, unless named otherwise. Tolerance about 1 px of the shot, which is 0.8 pt.
+
+Scale: the shot shows 1 pt = 1.2235 px. Three anchors the doc or the app already has agree on it: the rail's item pitch (68 pt at 100% = 54.4 x 1.25 above, 83.2 px in the shot, 1.2235), the sidebar row pitch (28.125 pt = 22.5 x 1.25, 34.4 px, 1.223) and our own title field next to it in the same shot (`TITLE_SEARCH_W` 370 pt, 453 px, 1.224). The rail's selected Home tile measures 43.5 x 44 px, which is 35.6 x 36 pt (the doc has 30 x 28 at 80% zoom, 37.5 x 35 at 100%). The prompt's "34.6 pt" tile is not in this doc and does not fit the pitches (it would give 1.27), so it was not used.
+
+| Item | px in shot | pt | Notes |
+|---|---|---|---|
+| Panel width | 817 (x 1090 to 1907) | 668 | 1.8 x the title field (370). Centred on the window (panel centre x 1498.5, window centre about 1499), not on the field |
+| Panel height | 902 with 12 results | content, 737 here | Field, rows, footer; capped by the window |
+| Panel top | about 2 | 2 | Overlaps the title bar: the field is in the panel |
+| Corner radius | about 12 | 10 | Read from the bottom corners (the top ones sit under the window edge) |
+| Field row | 65 (y 2 to 67) | 53 | Includes the 1 px divider under it |
+| Field magnifier | 21 x 22 at x 27 | 18, 22 from the edge | Field text starts at x 70 px = 57 pt, same size as the rows (cap 14 px) |
+| Field right side | "Clear" text, then a filter icon | | Clear is 13 pt muted. The filter icon is not built |
+| Gap field divider to first row | 10.5 | 8.6 | |
+| Row pitch | 49.0 | 40.0 | All rows, one line each, no gaps between them |
+| Selected row | 49 tall, full panel width | 40, inset 0, radius 0 | Fill about 4% lighter than the panel (dark 34,38,41 on 28,29,33). "Enter" hint on the right: text ends 23 px = 19 pt from the panel edge, on a chip |
+| Icon cell | avatar x 21 to 50, 29.3 square | 24 square at x 17 | Rounded about 4 pt. Icon centre at x 29 pt |
+| Magnifier and lines glyph in a row | 20 | 16 | |
+| `#` and lock | 29 tile, 4 pt radius, fill slightly lighter than the panel | 24 tile | Glyph about 16 |
+| Group DM mark | 24 cell: avatar about 15, count tile about 16 at its bottom right | | Count is the number of people besides you |
+| Presence dot | about 12 | 10, bottom right of the avatar | Ring where the panel colour shows |
+| Text start | x 65 | 53 | 12 pt after the icon cell |
+| Font | cap height 14 (names), 12 (muted) | 15 and 13 (cap 11.4 and 9.8 pt; Lato cap is 0.7165 em, so 15.9 and 13.7, so 15 to 16 and 13 to 14) | Regular weight; only matched letters bold. Names near white, real name, date and hints muted grey. Real name after a middle dot, 13 |
+| Side padding | 21 (icon), 23 (right hint) | 17 inside the row (icon cell left edge) | |
+| Section divider | 20 between rows (1 line) | 16.4: 8, line, 8 | One divider after the "Show results" rows; the people, channels and group DMs follow without another |
+| Last row to footer line | 14.5 | 12 | |
+| Footer | 56 (y 847 to 903) | 45 | 1 px line on top. Two key caps (up, down) 25 px = 20 pt square, 4 apart, radius 4, then "Select" 13 muted. "Give feedback" on the right, in the link colour (not built) |
+| Rows in the shot | 2 "Show results", Ask Slackbot, divider, 12 conversations | | Order: people, channel, group DMs, private channels. Matched letters bold, also inside words |
+| Row copy | "Show results for: x" (x bold), "Show results in this channel for: x" | | The first row is selected on open |
+
+Not built: Ask Slackbot (Slack AI is out of scope), Give feedback, the filter icon.

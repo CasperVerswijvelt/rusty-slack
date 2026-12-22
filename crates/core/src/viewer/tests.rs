@@ -134,6 +134,43 @@ fn a_click_toggles_between_fit_and_100_percent_at_the_point() {
 }
 
 #[test]
+fn a_click_goes_to_the_larger_of_100_percent_and_twice_the_fit_within_the_limit() {
+    let click = |natural: (u32, u32), max: f32| {
+        let mut z = Zoom::new(natural, max);
+        z.toggle_at((0.0, 0.0), AVAIL);
+        z.scale(AVAIL)
+    };
+    // A large photo: fit 0.5, 100% is larger than twice that.
+    assert_eq!(click((2000, 1000), MAX_SCALE), 1.0);
+    // Fits at 80%: twice is 160%.
+    assert_eq!(click((1250, 600), MAX_SCALE), 1.6);
+    // A small image shows at its size and goes to twice that.
+    assert_eq!(click((300, 200), MAX_SCALE), 2.0);
+    // Only a smaller image is loaded: the limit wins.
+    assert_eq!(click((2000, 1000), 0.75), 0.75);
+    assert_eq!(click((300, 200), 1.5), 1.5);
+    // A click when zoomed goes back to fit.
+    let mut z = Zoom::new((300, 200), MAX_SCALE);
+    z.toggle_at((0.0, 0.0), AVAIL);
+    z.toggle_at((0.0, 0.0), AVAIL);
+    assert!(z.is_fit(AVAIL));
+}
+
+#[test]
+fn an_enlarged_small_image_zooms_by_the_buttons_and_the_slider() {
+    let mut z = Zoom::new((300, 200), MAX_SCALE);
+    z.toggle_at((0.0, 0.0), AVAIL);
+    z.step(1, AVAIL);
+    assert_eq!(z.scale(AVAIL), 2.5);
+    z.zoom_to_fraction(1.0, AVAIL);
+    assert_eq!(z.scale(AVAIL), 4.0);
+    z.zoom_to_fraction(0.0, AVAIL);
+    assert!(z.is_fit(AVAIL));
+    z.step(-1, AVAIL);
+    assert!(z.is_fit(AVAIL));
+}
+
+#[test]
 fn the_buttons_step_around_the_centre_and_fit_resets() {
     let mut v = viewer_of(NAT);
     v.zoom.step(1, AVAIL);

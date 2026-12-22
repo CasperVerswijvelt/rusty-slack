@@ -6,7 +6,7 @@
 //!
 //! The image flies between its place in the chat and its place here (`El::matched`,
 //! `Motion::VIEWER`) while the scrim fades; with the chat image gone from the tree (scrolled
-//! away), closing is the fade alone. A click on the image toggles fit and 100%, scroll and pinch
+//! away), closing is the fade alone. A click on the image toggles fit and a zoom in (`Zoom::toggle_at`), scroll and pinch
 //! zoom around the pointer, a drag pans. Esc, Close or a press on the scrim closes it and the
 //! focus returns to the image it was opened from.
 
@@ -494,6 +494,8 @@ fn controls(v: &ImageViewer, room: (f32, f32)) -> El {
 /// Download and the menu, bottom right.
 fn actions(s: &State, v: &ImageViewer) -> El {
     let (label, glyph, action) = download_parts(s, &v.channel, &v.ts, &v.file_id);
+    // A picture from a link or a block has no file: Download would only fail.
+    let action = action.filter(|_| v.downloadable);
     let viewer = v.clone();
     row()
         .key("viewer-actions")

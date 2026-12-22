@@ -59,6 +59,6 @@ the download button sits next to `...`.
 
 ## Behaviour (not pixels)
 
-Click on the image toggles fit and 100% at the click point. Scroll and pinch zoom around the
+Click on the image toggles fit and the larger of 100% and twice the fit (within the zoom limit) at the click point, so an image near its full size still zooms (our rule, `Zoom::toggle_at`). Scroll and pinch zoom around the
 pointer, a drag pans, the zoom clamps at 400%. The header and both control groups fade out when
 the pointer is not over the viewer. Math in `slack_core::viewer`.

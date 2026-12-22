@@ -129,6 +129,7 @@ pub(super) async fn reread<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Outco
         // An older load still running is dropped.
         s.seq += 1;
         s.set_all(items);
+        s.arrived = true;
         s.state = ViewStatus::Ready;
         s.loaded = true;
         m.views.touch();
@@ -161,6 +162,7 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, quiet: bool)
             }
             Ok(items) => {
                 s.set_all(items);
+                s.arrived = true;
                 s.state = ViewStatus::Ready;
                 None
             }

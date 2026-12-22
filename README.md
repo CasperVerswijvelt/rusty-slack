@@ -22,7 +22,7 @@ Demo data, no real account.
 ## Features
 
 - **Messaging:** channels and DMs, history that loads as you scroll, a sticky date chip you can open to jump to a day, live updates, send, edit and delete (Up in an empty composer edits your last message), threads, reactions with an emoji picker, mrkdwn formatting, drafts per channel and thread
-- **Navigation:** a rail with Home, DMs, Activity (live badge) and Later, Unreads and Threads views, Starred, custom and Apps sidebar sections, a Create new menu on the rail, your own avatar with presence, Cmd+K quick switcher, back and forward buttons (Cmd+[ and Cmd+], or the mouse buttons) with a Recent list, search with Messages, Files, Channels and People tabs, modifiers for messages and files, and jumping to a result in context
+- **Navigation:** a rail with Home, DMs, Activity (live badge) and Later, Unreads and Threads views, Starred, custom and Apps sidebar sections, a Create new menu on the rail, your own avatar with presence, Cmd+K search menu (jump to a conversation, complete filters, recent searches), back and forward buttons (Cmd+[ and Cmd+], or the mouse buttons) with a Recent list, search with Messages, Files, Channels and People tabs, modifiers for messages and files, and jumping to a result in context
 - **Read state:** unread and mention badges, the "New" divider, mark read and unread, mark all read, shortcuts for each, steady across refreshes and reconnects
 - **Media:** images, files, avatars and animated custom emoji; app messages show the bot's avatar and an APP badge
 - **App message controls:** links work; apart from buttons on app messages only you can see, the other controls are drawn disabled

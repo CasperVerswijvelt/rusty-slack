@@ -348,3 +348,16 @@ async fn open_saved_item_jumps() {
     assert!(later(&v).is_some());
     assert_eq!(row_saved(&v, T2), Some(true));
 }
+
+/// A first load that fails ends the load, but the list has not arrived.
+#[tokio::test(start_paused = true)]
+async fn failed_first_load_is_not_the_lists_arrival() {
+    let s = Shared::default();
+    s.fail_list.store(true, Ordering::SeqCst);
+    let r = start_with(s, MediaOptions::default()).await;
+    r.until(|v| v.saved_loaded).await;
+    assert!(!r.core.view().saved_arrived);
+    r.s.fail_list.store(false, Ordering::SeqCst);
+    r.send(Command::OpenView(ViewKind::Later));
+    r.until(|v| v.saved_arrived).await;
+}

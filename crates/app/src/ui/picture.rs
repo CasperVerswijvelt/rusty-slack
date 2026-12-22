@@ -1,0 +1,206 @@
+//! A picture-only attachment or image block, drawn like Slack: no card, the title in muted
+//! text with a caret that folds the picture away, then the image. Core decides what is picture-only
+//! and the size (`slack_core::Picture`); sizes in `slack-ui.md` "Picture preview". The image opens in
+//! the viewer; folded, it leaves the tree, so a GIF stops animating.
+
+use super::{
+    Pane, State, attachments::IMAGE_RADIUS, clickable::clickable, icons, motion::Motion, theme::*,
+};
+use rune::{Color, El, IntoPressHandler, SurfaceFit, TextStyle, Tx, col, el, icon, row};
+use slack_core::{ImageViewer, MessageRow, Picture, SendState, Span};
+
+const CARET_BOX: f32 = z(16.0);
+/// The triangle is 5.0 x 2.9 units (`slack-ui.md`, "Picture preview"): its path fills 2/3 of this.
+const CARET_GLYPH: f32 = z(7.0);
+/// Puts the triangle's left edge 10.5 units after the title's end.
+const TITLE_GAP: f32 = z(5.0);
+/// Space above the title row and below the image.
+const TOP: f32 = z(3.2);
+const BOTTOM: f32 = z(4.0);
+
+/// The title and its caret, which fold the image. Public to the other pictures of the app (uploaded
+/// image files draw the same line with the file's name).
+pub(super) fn title_row(
+    s: &State,
+    pane: Pane,
+    fold: &str,
+    key: &str,
+    (title, plain): (&[Span], &str),
+    link_url: Option<&str>,
+    t: &Theme,
+) -> El {
+    let folded = s.is_folded(fold);
+    let label = format!("{} {plain}", if folded { "Expand" } else { "Collapse" });
+    // Not selectable: a press on a linked title opens it.
+    let label_text =
+        col()
+            .shrink()
+            .min_w(0.0)
+            .children(super::attachments::spans(s, title, t).into_iter().map(|e| {
+                e.font(TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
+                    .color(t.text_tertiary)
+                    .selectable(false)
+            }));
+    let name = match link_url {
+        Some(url) => {
+            let url = url.to_string();
+            clickable(
+                row()
+                    .key(format!("title-{key}"))
+                    .role("button")
+                    .radius(z(3.0))
+                    // A long title wraps and leaves the caret its room.
+                    .shrink()
+                    .min_w(0.0)
+                    .child(label_text),
+                t.hover_pane,
+                Some(move |_: &mut State, tx: &mut Tx| {
+                    let _ = tx.open_url(url.as_str());
+                }),
+            )
+        }
+        None => label_text.key(format!("title-{key}")),
+    };
+    let fold = fold.to_string();
+    let caret = clickable(
+        row()
+            .key(format!("fold-{key}"))
+            .role("button")
+            .label(label.clone())
+            .help(label)
+            .expanded(!folded)
+            .size(CARET_BOX, CARET_BOX)
+            .radius(z(3.0))
+            .center()
+            .child(
+                icon(&icons::CARET_DOWN, CARET_GLYPH)
+                    .color(t.text_tertiary)
+                    .rotate(if folded {
+                        -std::f32::consts::FRAC_PI_2
+                    } else {
+                        0.0
+                    })
+                    .rotate_motion(Motion::size(Motion::SHORT)),
+            ),
+        t.hover_pane,
+        Some(move |s: &mut State, tx: &mut Tx| s.toggle_fold(&fold, pane, tx)),
+    );
+    row()
+        .key(format!("picture-title-{key}"))
+        .gap(TITLE_GAP)
+        .center_y()
+        .child(name)
+        .child(caret)
+}
+
+/// The title line above a message's uploaded image files (`fold`: the message's ts and
+/// `slack_core::FILES_FOLD_ID`; several files are titled "N images"). It sits at the message's
+/// text, like a picture's.
+pub(super) fn file_title(s: &State, pane: Pane, fold: &str, title: &str, t: &Theme) -> El {
+    let drawn = [Span::Text {
+        text: title.to_string(),
+        style: Default::default(),
+    }];
+    let mut c = col().mt(TOP);
+    if s.is_folded(fold) {
+        c = c.mb(BOTTOM);
+    }
+    c.child(title_row(
+        s,
+        pane,
+        fold,
+        &format!("file-{}", fold.replace('|', "-")),
+        (&drawn, title),
+        None,
+        t,
+    ))
+}
+
+/// The picture `id` of message `m` (`a<attachment id>`, or `b<url>` for an image block). `hide`
+/// is the id of the attachment the sender can remove: its X shows on the picture while hovered.
+pub(super) fn picture(
+    s: &State,
+    m: &MessageRow,
+    pane: Pane,
+    id: &str,
+    p: &Picture,
+    hide: Option<i64>,
+    t: &Theme,
+) -> El {
+    let key = format!("pic-{}-{id}", m.ts);
+    let fold = format!("{}|{id}", m.ts);
+    let mut c = col().key(format!("picture-{key}")).mt(TOP).mb(BOTTOM);
+    let foldable = p.title.is_some();
+    if let Some((title, plain)) = p.title.as_deref().zip(p.title_text()) {
+        let link = p.link.as_deref();
+        c = c.child(title_row(s, pane, &fold, &key, (title, &plain), link, t));
+    }
+    if foldable && s.is_folded(&fold) {
+        return c;
+    }
+    c.child(image(s, m, pane, &key, p, hide, t))
+}
+
+fn image(
+    s: &State,
+    m: &MessageRow,
+    pane: Pane,
+    key: &str,
+    p: &Picture,
+    hide: Option<i64>,
+    t: &Theme,
+) -> El {
+    // A thread whose rows are still loading has no channel of its own: the open one is it.
+    let channel = s.pane_channel(pane).or(s.view_state().selected.as_deref());
+    let sent = m.send_state == SendState::Sent;
+    let viewer = ImageViewer::for_picture(channel, &m.ts, &m.author, sent, key, p)
+        .map(|v| v.from_message(m));
+    let name = p.title_text().or_else(|| p.alt.clone());
+    let name = name.as_deref().unwrap_or("image");
+    let b = el()
+        .key(format!("preview-open-{key}"))
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(IMAGE_RADIUS);
+    // Its own element: while the viewer shows this image it leaves the tree, so the viewer's
+    // image flies out of its place (and back into it on close).
+    let picture = el()
+        .key(format!("preview-image-{key}"))
+        .matched(super::viewer::matched_id(pane, key))
+        .matched_motion(Motion::viewer_flight())
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(IMAGE_RADIUS);
+    let picture = match s.image(&p.preview.key) {
+        Some(img) => picture.pixels_fit(img.pixels(), SurfaceFit::Fill),
+        None => picture.fill(t.pane_bg_raised),
+    };
+    let b = if s.viewer_shows(pane, key) {
+        b
+    } else {
+        b.child(picture)
+    };
+    let b = b.child(
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .radius(IMAGE_RADIUS)
+            .border(1.0, t.preview_edge),
+    );
+    let open = viewer.map(|v| move |s: &mut State, tx: &mut Tx| s.open_viewer(v.clone(), pane, tx));
+    super::attachments::fitted(el(), &p.preview)
+        .key(format!("preview-{key}"))
+        .hover_group()
+        .mt(z(4.0))
+        .child(openable(b, format!("Open {name}"), open))
+        .children(hide.map(|id| super::attachments::hide_button(m, id, t, pane)))
+}
+
+/// The image box as a button that opens the viewer. With no viewer to open (no size reported,
+/// not sent yet) it is just the image: a disabled button would dim it.
+pub(super) fn openable<M>(b: El, label: String, open: Option<impl IntoPressHandler<M>>) -> El {
+    match open {
+        Some(open) => clickable(
+            b.role("button").label(label),
+            Color::TRANSPARENT,
+            Some(open),
+        ),
+        None => b,
+    }
+}

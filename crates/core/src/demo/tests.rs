@@ -95,9 +95,9 @@ fn links_channel_has_every_kind_with_demo_media() {
         .iter()
         .filter(|m| m.channel == "CDEMOLNK")
         .collect();
-    assert_eq!(msgs.len(), 9);
+    assert_eq!(msgs.len(), 10);
     let attachments: Vec<_> = msgs.iter().flat_map(|m| &m.attachments).collect();
-    assert_eq!(attachments.len(), 7);
+    assert_eq!(attachments.len(), 8);
     assert!(msgs.iter().any(|m| !m.blocks.is_empty()));
     for m in &msgs {
         let api = api_message((*m).clone());
@@ -168,6 +168,34 @@ fn links_channel_has_every_kind_with_demo_media() {
     assert!(kinds.contains(&AttachmentKind::Bot));
     assert!(kinds.contains(&AttachmentKind::Forward));
     assert_eq!(hideable, 1, "one unfurl of yours");
+    let pictures: Vec<_> = rows
+        .iter()
+        .flat_map(|r| &r.attachments)
+        .filter_map(|a| a.picture.as_ref())
+        .collect();
+    assert_eq!(
+        pictures.len(),
+        1,
+        "the GIF is the one picture-only attachment"
+    );
+    assert_eq!(pictures[0].title_text().as_deref(), Some("rolling ball"));
+    assert_eq!(pictures[0].natural, Some((200, 150)));
+}
+
+/// The demo GIF is a real animation: several frames, the size its attachment reports.
+#[test]
+fn demo_gif_is_animated() {
+    let (bytes, mime) = media::generate("demo:image-gif").unwrap();
+    assert_eq!(mime, "image/gif");
+    let mut dec = gif::DecodeOptions::new()
+        .read_info(std::io::Cursor::new(bytes))
+        .unwrap();
+    assert_eq!((dec.width(), dec.height()), (200, 150));
+    let mut frames = 0;
+    while dec.read_next_frame().unwrap().is_some() {
+        frames += 1;
+    }
+    assert_eq!(frames, 12);
 }
 
 /// A demo forward lands in the destination as a forward card with the note.

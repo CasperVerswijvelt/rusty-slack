@@ -29,7 +29,7 @@ const CARD_BOTTOM: f32 = z(6.4);
 const SMALL_ICON: f32 = z(12.8);
 const AVATAR_ICON: f32 = z(16.0);
 const THUMB: f32 = z(64.0);
-const IMAGE_RADIUS: f32 = z(6.4);
+pub(super) const IMAGE_RADIUS: f32 = z(6.4);
 const HIDE_BUTTON: f32 = z(19.2);
 const HIDE_GLYPH: f32 = z(11.0);
 /// A long text shows this many lines until "Show more".
@@ -38,8 +38,8 @@ const CLIP_LINES: usize = 5;
 /// What hangs under message `m`: its blocks, then its attachments, in order.
 pub(super) fn rich(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El> {
     let owner = super::blocks::Owner { pane, ts: &m.ts };
-    let mut out =
-        super::blocks::blocks(s, &m.blocks, &super::blocks::message_scope(&m.ts), owner, t);
+    let scope = super::blocks::message_scope(&m.ts);
+    let mut out = super::blocks::blocks(s, &m.blocks, &scope, owner, Some(m), t);
     for a in &m.attachments {
         out.extend(attachment(s, m, a, t, pane));
     }
@@ -71,28 +71,28 @@ pub(super) fn image_box(s: &State, key: &MediaKey, w: f32, h: f32, radius: f32, 
     }
 }
 
+/// Sizes `e` as the image `p`. Core's size is the largest: in a narrow column the box shrinks at
+/// its ratio.
+pub(super) fn fitted(e: El, p: &ImagePreview) -> El {
+    let (w, h) = (p.display_w as f32, p.display_h as f32);
+    e.size(z(w), z(h))
+        .aspect_fit(w / h.max(1.0))
+        .max_w(z(w))
+        .max_h(z(h))
+}
+
 /// A preview image in the box core reserved for it.
 pub(super) fn preview(s: &State, key: String, p: &ImagePreview, t: &Theme) -> El {
-    image_box(
-        s,
-        &p.key,
-        z(p.display_w as f32),
-        z(p.display_h as f32),
-        IMAGE_RADIUS,
-        t,
-    )
-    // Core's size is the largest: in a narrow column the image shrinks at its ratio.
-    .aspect_fit(p.display_w as f32 / p.display_h.max(1) as f32)
-    .max_w(z(p.display_w as f32))
-    .max_h(z(p.display_h as f32))
-    .key(key)
-    .mt(z(3.2))
-    // Over the image, so the edge shows on a dark one too.
-    .child(
-        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .radius(IMAGE_RADIUS)
-            .border(1.0, t.preview_edge),
-    )
+    let (w, h) = (z(p.display_w as f32), z(p.display_h as f32));
+    fitted(image_box(s, &p.key, w, h, IMAGE_RADIUS, t), p)
+        .key(key)
+        .mt(z(3.2))
+        // Over the image, so the edge shows on a dark one too.
+        .child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(IMAGE_RADIUS)
+                .border(1.0, t.preview_edge),
+        )
 }
 
 /// A link: bold link colour, opens `url` in the browser.
@@ -227,12 +227,12 @@ fn footer(s: &State, a: &AttachmentRow, t: &Theme) -> Option<El> {
 }
 
 /// The X at the card's top right: shown by the card's hover, sends `HideUnfurl`.
-fn hide_button(m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pane) -> El {
-    let (ts, id) = (m.ts.clone(), a.id);
+pub(super) fn hide_button(m: &MessageRow, id: i64, t: &Theme, pane: Pane) -> El {
+    let ts = m.ts.clone();
     let fade_in = Motion::fade(Motion::SHORT, Duration::ZERO);
     clickable(
         row()
-            .key(format!("hide-unfurl-{}-{}", m.ts, a.id))
+            .key(format!("hide-unfurl-{}-{id}", m.ts))
             .role("button")
             .label("Remove preview")
             .help("Remove preview")
@@ -406,6 +406,17 @@ pub(super) fn forward_preview(s: &State, m: &MessageRow, place: &str, t: &Theme)
 
 fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pane) -> Vec<El> {
     let id = format!("{}-{}", m.ts, a.id);
+    if let Some(p) = &a.picture {
+        return vec![super::picture::picture(
+            s,
+            m,
+            pane,
+            &format!("a{}", a.id),
+            p,
+            a.can_hide.then_some(a.id),
+            t,
+        )];
+    }
     let mut out = Vec::new();
     if !a.pretext.is_empty() {
         out.push(col().mt(z(6.4)).children(spans(s, &a.pretext, t)));
@@ -439,6 +450,7 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pan
             &a.blocks,
             &super::blocks::attachment_scope(&m.ts, a.id),
             owner,
+            None,
             t,
         ));
         if let Some(p) = &a.image {
@@ -474,7 +486,7 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pan
                 })),
         );
     if a.can_hide {
-        card = card.child(hide_button(m, a, t, pane));
+        card = card.child(hide_button(m, a.id, t, pane));
     }
     out.push(card);
     out

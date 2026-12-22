@@ -17,6 +17,9 @@ use slack_store::{
 /// The box of an image with no reported size, in the same design units as [`PREVIEW_MAX`]
 /// (360 x 200 px at 100% zoom).
 const UNSIZED: (u32, u32) = (PREVIEW_MAX, 160);
+/// Design units per reported image px: the design is at 80% of Slack's 100% (reference shot,
+/// `docs/reference/slack-ui.md` "Picture preview"), so an image shows at its reported size.
+const UNITS_PER_PX: f64 = 0.8;
 /// Longer than this many characters or lines, an attachment's text is [`AttachmentRow::text_long`].
 const LONG_CHARS: usize = 700;
 const LONG_LINES: usize = 5;
@@ -93,6 +96,29 @@ pub struct AttachmentRow {
     pub forward: Option<ForwardCard>,
     /// Block Kit inside the attachment (v2 cards).
     pub blocks: Vec<BlockRow>,
+    /// Set when the attachment is only a title and an image: Slack draws it with no card.
+    pub picture: Option<Picture>,
+}
+
+/// A picture-only attachment or image block: an optional title (the link it opens) and an
+/// image. The title carries the fold caret.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Picture {
+    pub preview: ImagePreview,
+    /// The size Slack reported, in px: what the viewer's 100% is. `None` without one, and then
+    /// the image does not open in the viewer.
+    pub natural: Option<(u32, u32)>,
+    /// As drawn, so a custom emoji is its image; [`Picture::title_text`] for labels.
+    pub title: Option<Vec<Span>>,
+    pub link: Option<String>,
+    pub alt: Option<String>,
+}
+
+impl Picture {
+    /// The title in one line, for labels and the viewer.
+    pub fn title_text(&self) -> Option<String> {
+        self.title.as_deref().map(crate::saved::plain_line)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -177,9 +203,31 @@ pub enum BlockRow {
     Divider,
     Image {
         preview: ImagePreview,
+        natural: Option<(u32, u32)>,
         title: Option<Vec<Span>>,
         alt: Option<String>,
     },
+}
+
+impl BlockRow {
+    /// An image block as a [`Picture`].
+    pub fn picture(&self) -> Option<Picture> {
+        match self {
+            BlockRow::Image {
+                preview,
+                natural,
+                title,
+                alt,
+            } => Some(Picture {
+                preview: preview.clone(),
+                natural: *natural,
+                title: title.clone(),
+                link: None,
+                alt: alt.clone(),
+            }),
+            _ => None,
+        }
+    }
 }
 
 /// The media key of an image URL an author supplied (attachments, blocks, bookmarks). Only
@@ -224,11 +272,17 @@ fn slack_host(host: &str) -> bool {
         .any(|d| host == *d || host.strip_suffix(d).is_some_and(|s| s.ends_with('.')))
 }
 
-/// The image fit inside the preview square, never upscaled; a fixed box without a size.
+/// The reported size when both sides are there.
+fn sized(w: Option<u32>, h: Option<u32>) -> Option<(u32, u32)> {
+    w.zip(h).filter(|(w, h)| *w > 0 && *h > 0)
+}
+
+/// The image at its reported size ([`UNITS_PER_PX`]), fit inside the preview square, never
+/// upscaled; a fixed box without a size.
 fn preview(url: &str, w: Option<u32>, h: Option<u32>) -> Option<ImagePreview> {
-    let (display_w, display_h) = match (w, h) {
-        (Some(w), Some(h)) if w > 0 && h > 0 => {
-            let scale = (PREVIEW_MAX as f64 / w.max(h) as f64).min(1.0);
+    let (display_w, display_h) = match sized(w, h) {
+        Some((w, h)) => {
+            let scale = (PREVIEW_MAX as f64 / w.max(h) as f64).min(UNITS_PER_PX);
             (
                 ((w as f64 * scale).round() as u32).max(1),
                 ((h as f64 * scale).round() as u32).max(1),
@@ -378,6 +432,7 @@ pub(crate) fn block_rows(blocks: &[BlockRecord], names: &impl NameLookup) -> Vec
                 height,
             } => Some(BlockRow::Image {
                 preview: preview(url, *width, *height)?,
+                natural: sized(*width, *height),
                 title: title.as_deref().map(|t| parse_plain(t, names)),
                 alt: alt.clone(),
             }),
@@ -524,7 +579,10 @@ fn attachment_row(
         can_hide: own && a.id.is_some() && a.from_url.is_some() && !a.is_share,
         forward: (kind == AttachmentKind::Forward).then(|| forward_card(a, names, tz)),
         blocks: block_rows(&a.blocks, names),
+        picture: None,
     };
+    let picture = picture_of(&row, a);
+    let row = AttachmentRow { picture, ..row };
     (has_content(&row) || !row.blocks.is_empty()).then_some(row)
 }
 
@@ -559,6 +617,54 @@ fn has_text(b: &BlockRow) -> bool {
         BlockRow::Context(items) => items.iter().any(|i| matches!(i, ContextItem::Text(_))),
         BlockRow::Image { title, .. } => title.is_some(),
         BlockRow::Actions(_) | BlockRow::Divider => false,
+    }
+}
+
+/// The picture of an attachment that is only a title and an image (`image_url`, or `blocks`
+/// holding one image block): no text, fields, author, service, colour, pretext, thumbnail,
+/// footer or time. Anything more keeps its card. One you can hide stays a picture: the row's
+/// `can_hide` puts the X on it.
+fn picture_of(row: &AttachmentRow, a: &AttachmentRecord) -> Option<Picture> {
+    let plain = row.kind != AttachmentKind::Forward
+        && row.forward.is_none()
+        && row.bar_color.is_none()
+        && row.pretext.is_empty()
+        && row.service.is_none()
+        && row.author.is_none()
+        && row.text.is_empty()
+        && row.fields.is_empty()
+        && row.thumb.is_none()
+        && row.footer.is_none()
+        && row.time_label.is_none();
+    if !plain {
+        return None;
+    }
+    let (title, link) = row.title.clone().unzip();
+    let link = link.flatten();
+    // An attachment's title is plain: one run.
+    let title = title.map(|text| {
+        vec![Span::Text {
+            text,
+            style: Default::default(),
+        }]
+    });
+    match (&row.image, row.blocks.as_slice()) {
+        (Some(preview), []) => Some(Picture {
+            preview: preview.clone(),
+            natural: sized(a.image_width, a.image_height),
+            title,
+            link,
+            alt: None,
+        }),
+        (None, [block @ BlockRow::Image { .. }]) => {
+            let mut p = block.picture()?;
+            if title.is_some() {
+                p.title = title;
+                p.link = link;
+            }
+            Some(p)
+        }
+        _ => None,
     }
 }
 

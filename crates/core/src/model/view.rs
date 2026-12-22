@@ -43,8 +43,17 @@ impl Model {
             .filter(|c| c.kind == ConversationKind::Im)
             .filter_map(|c| Some((c.id.as_str(), c.dm_peer.as_deref()?)))
             .collect();
+        let latest: HashMap<&str, &str> = self
+            .convs
+            .iter()
+            .filter(|c| c.kind == ConversationKind::Mpim)
+            .filter_map(|c| Some((c.id.as_str(), c.latest_ts.as_deref()?)))
+            .collect();
         for s in &mut sections {
             for r in &mut s.rows {
+                r.last_message = latest.get(r.id.as_str()).map_or_else(String::new, |ts| {
+                    crate::view_sidebar::short_day(Some(ts), tz)
+                });
                 r.has_draft = self.drafts.contains_key(&composer_key(&r.id, None));
                 r.muted = self.is_muted(&r.id);
                 // Muted: only mentions draw attention.
@@ -244,6 +253,7 @@ impl Model {
             drafts: self.drafts.clone(),
             pill_names: self.pill_names.1.clone(),
             recents: self.recents.clone(),
+            searches: self.searches.clone(),
             self_presence: me.and_then(|me| self.presence.get(me)).copied(),
             self_initial: crate::view::initial(
                 me.and_then(|me| self.users.get(me))
@@ -270,6 +280,7 @@ impl Model {
                 .and_then(|c| self.details.facts.get(c))
                 .and_then(|f| f.created),
             saved_loaded: self.views.saved.loaded,
+            saved_arrived: self.views.saved.arrived,
             toast: self.toast.current.clone(),
             can_back: self.history.can_step(false, |p| self.reaches(&known, p)),
             can_forward: self.history.can_step(true, |p| self.reaches(&known, p)),

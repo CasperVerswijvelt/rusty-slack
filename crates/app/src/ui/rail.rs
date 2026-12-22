@@ -384,7 +384,7 @@ fn workspace_tile(i: usize, tile: &TileData, active: bool, t: &Theme) -> El {
     clickable(
         outer,
         t.hover_rail,
-        Some(move |s: &mut State| s.tile_pressed(i)),
+        Some(move |s: &mut State, tx: &mut Tx| s.tile_pressed(i, tx)),
     )
 }
 

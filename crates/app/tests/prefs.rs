@@ -23,10 +23,10 @@ fn cmd_comma_opens_prefs() {
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);
     assert!(!has_key(&rt, "prefs"), "Esc closed it");
-    // A modal over it: Cmd+K does not open the switcher behind it.
+    // A modal over it: Cmd+K does not open the search menu behind it.
     press(&mut rt, Key::Command(','), Mods::CMD);
     press(&mut rt, Key::Command('k'), Mods::CMD);
-    assert!(!has_key(&rt, "quick-switcher"));
+    assert!(!has_key(&rt, "search-menu"));
 }
 
 #[test]

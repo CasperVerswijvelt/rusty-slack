@@ -2,7 +2,7 @@
 //! and pan. The UI only draws the numbers this module gives.
 
 use crate::view::INLINE;
-use crate::{FileRow, MediaKey};
+use crate::{FileRow, MediaKey, Picture};
 use slack_store::FileRecord;
 
 /// The most an original may weigh to be decoded for the viewer when Slack gave no thumbnail.
@@ -94,6 +94,8 @@ pub struct ImageViewer {
     pub permalink: Option<String>,
     /// The message's date, for a subtitle past [`ago_label`]'s reach.
     pub date: String,
+    /// A Slack file can be downloaded; a picture from a link or a block cannot.
+    pub downloadable: bool,
 }
 
 impl ImageViewer {
@@ -129,6 +131,39 @@ impl ImageViewer {
             thread_ts: None,
             permalink: f.permalink.clone(),
             date: String::new(),
+            downloadable: true,
+        })
+    }
+
+    /// The viewer for a picture of the message `ts` (an image from an attachment or a block,
+    /// named `id` in the message). `None` when it cannot open: no channel, the message is not
+    /// sent yet, or Slack reported no size to measure the zoom by.
+    pub fn for_picture(
+        channel: Option<&str>,
+        ts: &str,
+        sender: &str,
+        sent: bool,
+        id: &str,
+        p: &Picture,
+    ) -> Option<Self> {
+        let natural = p.natural.filter(|_| sent)?;
+        Some(ImageViewer {
+            channel: channel?.to_string(),
+            ts: ts.to_string(),
+            file_id: id.to_string(),
+            sender: sender.to_string(),
+            name: p.title_text().unwrap_or_else(|| "Image".into()),
+            key: p.preview.key.clone(),
+            loaded: natural,
+            original: None,
+            placeholder: None,
+            zoom: Zoom::new(natural, MAX_SCALE),
+            avatar: None,
+            avatar_emoji: None,
+            thread_ts: None,
+            permalink: None,
+            date: String::new(),
+            downloadable: false,
         })
     }
 
@@ -346,13 +381,15 @@ impl Zoom {
         self.zoom_at(s * factor, anchor, avail);
     }
 
-    /// A click at `local` (px from the drawn image's top-left): fit goes to 100% there, any
-    /// zoom goes back to fit.
+    /// A click at `local` (px from the drawn image's top-left): fit goes there to the larger of
+    /// 100% and twice the fit (so an image near its full size still zooms), within the limit;
+    /// any zoom goes back to fit.
     pub fn toggle_at(&mut self, local: (f32, f32), avail: (f32, f32)) {
         if self.is_fit(avail) {
             let (tx, ty) = self.turned(local, avail);
             let (ox, oy) = self.offset(avail);
-            self.zoom_at(1.0, (ox + tx, oy + ty), avail);
+            let target = (2.0 * self.fit(avail)).max(1.0);
+            self.zoom_at(target, (ox + tx, oy + ty), avail);
         } else {
             self.reset();
         }

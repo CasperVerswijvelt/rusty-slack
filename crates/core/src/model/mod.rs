@@ -92,6 +92,10 @@ pub(crate) struct Model {
     pub drafts: Arc<HashMap<String, String>>,
     /// Opened conversations, most recent first.
     pub recents: Vec<String>,
+    /// Searches typed, newest first, at most [`slack_store::MAX_SEARCHES`].
+    pub searches: Vec<String>,
+    /// See [`crate::autocomplete::AcData::cached_names`]. Read once, with the cache.
+    pub cached_names: Arc<HashSet<String>>,
     /// The window lost focus (the app says so with `Command::WindowFocus`).
     pub unfocused: bool,
     /// When the demo's live events last notified.
@@ -500,6 +504,9 @@ impl NameLookup for Names<'_> {
     }
     fn channel(&self, id: &str) -> Option<String> {
         self.channels.get(id).map(|s| s.to_string())
+    }
+    fn real_name(&self, id: &str) -> Option<String> {
+        Some(self.users.get(id)?.real_name.clone()).filter(|s| !s.is_empty())
     }
     fn avatar(&self, id: &str) -> Option<String> {
         self.users.get(id)?.avatar_url.clone()

@@ -2,7 +2,7 @@
 
 use super::{Pane, State, emoji_picker, pane_info, saving, window};
 use rune::{Key, KeyEvent, Mods, Tx};
-use slack_core::{ActivityFilter, DetailsTab, RailKey, Settings, ViewKind};
+use slack_core::{ActivityFilter, DetailsTab, MenuOpen, RailKey, Settings, ViewKind};
 
 impl State {
     /// A key while a message has the focus. Keys that do not apply do nothing.
@@ -97,8 +97,14 @@ pub(super) fn hide_right_sidebar(s: &mut State, ev: &KeyEvent) -> bool {
     ev.is_command('.') && primary(m) && !m.shift && s.close_thread()
 }
 
-/// Keys that work whatever has focus: Cmd+K opens the switcher, Cmd+, the Preferences, Cmd = / + / - / 0 zoom.
+/// Keys that work whatever has focus: Cmd+K opens the search menu, Cmd+, the Preferences, Cmd = / + / - / 0 zoom.
 pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let handled = global_keys_inner(s, ev, tx);
+    s.blur_if_search_closed(tx);
+    handled
+}
+
+fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let m = ev.mods;
     if s.menu_key(ev, tx) {
         return true;
@@ -110,7 +116,7 @@ pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         } else {
             RailKey::Next
         };
-        return !s.modal_open() && s.rail_key(key);
+        return !s.modal_open() && s.rail_key(key, tx);
     }
     // Ctrl+1 is Home and Ctrl+0 opens More, not Cmd chords: they go before the Cmd early return.
     // Home changes something only while a view or a side list shows.
@@ -147,14 +153,14 @@ pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         _ => None,
     };
     if let Some(n) = number {
-        return !s.modal_open() && s.rail_key(RailKey::Number(n));
+        return !s.modal_open() && s.rail_key(RailKey::Number(n), tx);
     }
     if ev.is_command('f') && !m.shift {
-        return s.focus_search(true);
+        return s.focus_search(true, MenuOpen::Click, tx);
     } else if ev.is_command('g') && !m.shift {
-        return s.focus_search(false);
+        return s.focus_search(false, MenuOpen::Click, tx);
     } else if ev.is_command('k') && !m.shift {
-        s.open_switcher(tx);
+        return s.focus_search(false, MenuOpen::Shortcut, tx);
     } else if ev.is_command('n') && !m.shift {
         if s.modal_open() {
             return false;

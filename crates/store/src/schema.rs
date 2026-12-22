@@ -2,7 +2,7 @@
 //! all but the `drafts`, `downloads` and `scheduled_threads` tables. A change to any of those
 //! three needs a real migration.
 
-pub const VERSION: i32 = 17;
+pub const VERSION: i32 = 18;
 
 /// Kept across a version change: drafts are user-authored (docs/decisions.md). Runs on every
 /// open. Any change to this table needs a real migration, never a drop.
@@ -106,6 +106,10 @@ CREATE TABLE muted (
 CREATE TABLE recents (
     channel TEXT PRIMARY KEY,
     opened_at INTEGER NOT NULL
+);
+CREATE TABLE searches (
+    text TEXT PRIMARY KEY,
+    searched_at INTEGER NOT NULL
 );
 CREATE TABLE sections (
     id TEXT PRIMARY KEY,

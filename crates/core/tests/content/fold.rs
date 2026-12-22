@@ -1,0 +1,58 @@
+//! The title line over a message's uploaded images.
+
+use slack_core::{FileRow, ImagePreview, MediaKey, image_fold};
+
+fn file(name: &str, image: bool) -> FileRow {
+    FileRow {
+        id: format!("F{name}"),
+        name: name.into(),
+        size_label: String::new(),
+        kind_label: String::new(),
+        info: String::new(),
+        preview: image.then(|| ImagePreview {
+            key: MediaKey(format!("u:{name}")),
+            display_w: 100,
+            display_h: 80,
+        }),
+        full: None,
+        permalink: None,
+    }
+}
+
+#[test]
+fn no_image_no_line() {
+    assert!(image_fold(&[]).is_none());
+    assert!(image_fold(&[file("a.pdf", false)]).is_none());
+}
+
+#[test]
+fn one_image_is_titled_with_its_name() {
+    let f = image_fold(&[file("cat.png", true)]).unwrap();
+    assert_eq!((f.title.as_str(), f.first), ("cat.png", 0));
+}
+
+#[test]
+fn several_images_are_counted_as_images() {
+    let f = image_fold(&[
+        file("a.png", true),
+        file("b.png", true),
+        file("c.png", true),
+    ])
+    .unwrap();
+    assert_eq!(f.title, "3 images");
+}
+
+#[test]
+fn only_images_are_counted_and_the_line_sits_over_the_first() {
+    let files = [
+        file("a.pdf", false),
+        file("b.png", true),
+        file("c.zip", false),
+        file("d.png", true),
+    ];
+    let f = image_fold(&files).unwrap();
+    assert_eq!((f.title.as_str(), f.first), ("2 images", 1));
+    // One image among other files keeps its own name.
+    let f = image_fold(&files[..3]).unwrap();
+    assert_eq!((f.title.as_str(), f.first), ("b.png", 1));
+}

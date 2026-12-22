@@ -1,7 +1,8 @@
 //! Demo media generated in code (no files, no network): avatars `demo:avatar-<n>`, team icons
 //! `demo:team-<team id>`, images
-//! `demo:image-<landscape|wide|portrait|square>` (4:3, 16:9, 3:4, 1:1) and custom emoji
-//! `demo:emoji-demo-dance` (animated GIF, 8 frames) and `demo:emoji-demo-ship`, and the files
+//! `demo:image-<landscape|wide|portrait|square>` (4:3, 16:9, 3:4, 1:1) and `demo:image-gif`
+//! (200 x 150, animated), custom emoji `demo:emoji-demo-dance` (animated GIF, 8 frames) and
+//! `demo:emoji-demo-ship`, and the files
 //! `demo:file-<name>.pdf|zip` (a tiny valid PDF, an empty zip) so a demo download saves something.
 
 use std::borrow::Cow;
@@ -30,6 +31,10 @@ pub(crate) fn generate(key: &str) -> Option<(Vec<u8>, &'static str)> {
     }
     if let Some(team) = name.strip_prefix("team-") {
         return Some((team_icon(team), "image/png"));
+    }
+    // The picture-only GIF of #links: 200 x 150, 12 frames, looping.
+    if name == "image-gif" {
+        return Some((bouncer(), "image/gif"));
     }
     if let Some(img) = name.strip_prefix("image-") {
         let (w, h, seed) = match img {
@@ -208,6 +213,51 @@ fn dance() -> Vec<u8> {
                 delay: 8,
                 dispose: gif::DisposalMethod::Background,
                 transparent: Some(0),
+                buffer: Cow::Owned(buf),
+                ..gif::Frame::default()
+            };
+            enc.write_frame(&frame).expect("gif frame");
+        }
+    }
+    out
+}
+
+/// A ball rolling across a striped floor: the demo's GIF (200 x 150, 12 frames, looping).
+fn bouncer() -> Vec<u8> {
+    let palette = [
+        0x1f, 0x3a, 0x5f, // sky
+        0x2b, 0x4f, 0x7e, // floor
+        0xf2, 0xc1, 0x4e, // ball
+        0xc2, 0x78, 0x1c, // ball shade
+    ];
+    let (w, h) = (200i32, 150i32);
+    let mut out = Vec::new();
+    {
+        let mut enc =
+            gif::Encoder::new(&mut out, w as u16, h as u16, &palette).expect("gif header");
+        enc.set_repeat(gif::Repeat::Infinite).expect("gif loop");
+        for f in 0..12 {
+            let t = f as f32 / 12.0;
+            let cx = 30.0 + 140.0 * (0.5 - 0.5 * (t * std::f32::consts::TAU).cos());
+            let cy = 112.0 - 60.0 * (t * std::f32::consts::TAU * 2.0).sin().abs();
+            let mut buf = vec![0u8; (w * h) as usize];
+            for y in 0..h {
+                for x in 0..w {
+                    let (xf, yf) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let i = (y * w + x) as usize;
+                    if y >= 124 && (x / 20) % 2 == 0 {
+                        buf[i] = 1;
+                    }
+                    let d = (xf - cx).powi(2) + (yf - cy).powi(2);
+                    if d <= 22.0 * 22.0 {
+                        buf[i] = if xf - cx + (yf - cy) > 14.0 { 3 } else { 2 };
+                    }
+                }
+            }
+            let frame = gif::Frame {
+                width: w as u16,
+                height: h as u16,
+                delay: 6,
                 buffer: Cow::Owned(buf),
                 ..gif::Frame::default()
             };

@@ -1,0 +1,74 @@
+//! The picture scenes: a GIF message (title, caret, image) open and folded, an uploaded image
+//! with its file name and caret, and the GIF in the viewer after one click zoom.
+
+use super::{open_channel, wait};
+use rune::{ImageCache, Runtime};
+use rusty_slack::ui::State;
+use std::sync::Arc;
+
+/// Draws until every preview and avatar asked for is decoded, then lets the motion finish.
+fn settle(rt: &mut Runtime<State>) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        rt.state.refresh();
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        if rt.state.images_settled() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out: the images {:?} {:?}",
+            rt.state.image_counts(),
+            rt.state.view_state().selected
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    frames(rt);
+}
+
+fn frames(rt: &mut Runtime<State>) {
+    for _ in 0..40 {
+        rt.frame(0.05);
+    }
+}
+
+fn gif_ts(rt: &Runtime<State>) -> String {
+    rt.state.view_state().messages.last().unwrap().ts.clone()
+}
+
+/// The GIF of #links, the last message.
+pub fn gif(rt: &mut Runtime<State>) {
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    open_channel(rt, "CDEMOLNK");
+    settle(rt);
+}
+
+/// As [`gif`], folded by its caret.
+pub fn folded(rt: &mut Runtime<State>) {
+    gif(rt);
+    let ts = gif_ts(rt);
+    rt.click(&format!("fold-pic-{ts}-a1"));
+    frames(rt);
+}
+
+/// An uploaded image of #design with its name and caret, the list scrolled a little up.
+pub fn upload(rt: &mut Runtime<State>) {
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    open_channel(rt, "CDEMODSN");
+    settle(rt);
+    let to = rt.scroll_max_f64("message-list").unwrap().1 as f32 - 120.0;
+    rt.update(|_, tx| tx.scroll_to_instant("message-list", 0.0, to));
+    settle(rt);
+}
+
+/// The GIF open in the viewer, one click on it (zoom to the larger of 100% and twice the fit).
+pub fn viewer(rt: &mut Runtime<State>) {
+    gif(rt);
+    let ts = gif_ts(rt);
+    rt.click(&format!("preview-pic-{ts}-a1"));
+    wait(rt, "the viewer", |s| s.viewer_file().is_some());
+    frames(rt);
+    rt.click("viewer-image");
+    frames(rt);
+}
