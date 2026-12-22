@@ -112,6 +112,8 @@ fn pill(s: &State, m: &MessageRow, rr: &ReactionRow, t: &Theme, pane: Pane, at: 
             if rr.mine { "you reacted" } else { "react" }
         ))
         .gap(REACTION_GAP)
+        .shrink()
+        .min_w(0.0)
         .child(
             custom(
                 s,
@@ -120,7 +122,7 @@ fn pill(s: &State, m: &MessageRow, rr: &ReactionRow, t: &Theme, pane: Pane, at: 
                 &format!("reaction-{}", m.ts),
                 at,
             )
-            .unwrap_or_else(|| emoji(&rr.emoji, REACTION_EMOJI, count_color)),
+            .unwrap_or_else(|| emoji(&rr.emoji, REACTION_EMOJI, count_color).truncate()),
         )
         .child(
             text(rr.count.to_string())

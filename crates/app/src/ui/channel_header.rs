@@ -384,7 +384,7 @@ fn tabs_row(s: &State, t: &Theme) -> El {
                 "Pins",
                 &icons::PIN,
                 false,
-                Some(|s: &mut State| s.toggle_pins_popover()),
+                Some(|s: &mut State, tx: &mut Tx| s.toggle_pins_popover(tx)),
                 t,
             );
             if pins_open {

@@ -1,5 +1,6 @@
 //! Taking the views `Core` publishes: focus, wake-ups, images and notifications.
 
+use super::motion::Motion;
 use super::window::status_fades;
 use super::*;
 
@@ -337,9 +338,17 @@ impl State {
     pub fn wake_refresh(&mut self, tx: &mut Tx, always_swap: bool) {
         let before = std::mem::discriminant(&self.view.status);
         let modals = self.modal_kinds();
+        let lists = (self.browser_list_id(), self.pins_list_id());
         self.refresh();
         let swapped = std::mem::discriminant(&self.view.status) != before;
-        if ((always_swap || swapped) && status_fades(tx)) || self.modal_kinds() != modals {
+        // The channel browser and the pinned list fade from loading to content, unless that
+        // lands while the surface is still appearing.
+        let list_swapped = lists != (self.browser_list_id(), self.pins_list_id())
+            && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
+        if ((always_swap || swapped) && status_fades(tx))
+            || self.modal_kinds() != modals
+            || list_swapped
+        {
             tx.animated();
         }
     }

@@ -3,7 +3,7 @@
 //! the "Add an App" button renders disabled.
 
 use super::{SMALL_FONT, SMALL_LINE, TEXT_FONT, TEXT_LINE, link};
-use crate::ui::{State, avatar, clickable::clickable, modal, theme::*};
+use crate::ui::{State, avatar, clickable::clickable, fit, modal, theme::*};
 use rune::{El, TextStyle, col, el, row, text};
 use slack_core::{AppRow, Command, DetailsTab, DetailsView, Loadable, initial};
 
@@ -96,9 +96,7 @@ fn app(s: &State, at: usize, a: &AppRow, t: &Theme) -> El {
             .font(TextStyle::new(BADGE_FONT, 700.0).lh(BADGE_LINE))
             .color(t.text_secondary),
     );
-    let name = row()
-        .gap(6.0)
-        .center_y()
+    let name = fit::fit(row().gap(6.0).center_y())
         .child(
             text(a.name.clone())
                 .font(TextStyle::new(TEXT_FONT, 700.0).lh(TEXT_LINE))
@@ -106,7 +104,7 @@ fn app(s: &State, at: usize, a: &AppRow, t: &Theme) -> El {
                 .truncate(),
         )
         .child(badge);
-    let mut lines = col().gap(0.0).child(name);
+    let mut lines = fit::fit(col().gap(0.0)).child(name);
     if !a.tagline.is_empty() {
         lines = lines.child(
             text(a.tagline.clone())

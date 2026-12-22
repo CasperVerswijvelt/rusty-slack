@@ -5,7 +5,7 @@
 use super::{
     State, avatar,
     clickable::clickable,
-    icons, messages,
+    fit, icons, messages,
     motion::Motion,
     nav_bar,
     switcher::{appear_now, fade_through},
@@ -221,6 +221,7 @@ pub(super) fn title_field(s: &State, t: &Theme) -> El {
     let placeholder = search_placeholder(&s.view.workspace_name);
     let field = text_input(&s.search.field, TextStyle::new(SIDEBAR_FONT, 400.0))
         .key(FIELD_KEY)
+        .single_line()
         .grow(1.0)
         .color(ink)
         .placeholder(&placeholder, hint)
@@ -315,17 +316,17 @@ fn hint_row(s: &State, h: SearchHint, t: &Theme) -> El {
             (t.badge_text, t.badge_bg),
         ));
     }
-    line = line.child(
-        text(h.label.clone())
-            .font(TextStyle::new(SIDEBAR_FONT, 700.0))
-            .color(t.text_strong),
-    );
+    line = line.child(fit::name(
+        h.label.clone(),
+        TextStyle::new(SIDEBAR_FONT, 700.0),
+        t.text_strong,
+    ));
     if !h.detail.is_empty() {
-        line = line.child(
-            text(h.detail.clone())
-                .font(TextStyle::new(SIDEBAR_FONT, 400.0))
-                .color(t.text_tertiary),
-        );
+        line = line.child(fit::name(
+            h.detail.clone(),
+            TextStyle::new(SIDEBAR_FONT, 400.0),
+            t.text_tertiary,
+        ));
     }
     // Not focusable: a press must not take the focus from the field, which would close the
     // dropdown before the press lands.
@@ -515,22 +516,29 @@ fn result(s: &State, r: &SearchRow, t: &Theme) -> El {
         (t.badge_text, t.badge_bg),
     );
     let place = row()
+        .w_full()
         .gap(SEARCH_PLACE_GAP)
         .center_y()
-        .child(
-            text(r.channel_label.clone())
-                .font(TextStyle::new(SECONDARY_FONT, 700.0))
-                .color(t.text_secondary),
-        )
+        .child(fit::name(
+            r.channel_label.clone(),
+            TextStyle::new(SECONDARY_FONT, 700.0),
+            t.text_secondary,
+        ))
         .child(
             text(r.stamp_label.clone())
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_tertiary),
         );
-    let who = row().gap(TIMESTAMP_GAP).center_y().child(
-        text(r.author.clone())
-            .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
-            .color(t.text_strong),
+    let who = fit::fit(
+        row()
+            .w_full()
+            .gap(TIMESTAMP_GAP)
+            .center_y()
+            .child(fit::name(
+                r.author.clone(),
+                TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H),
+                t.text_strong,
+            )),
     );
     let (channel, ts, thread_ts) = (r.channel_id.clone(), r.ts.clone(), r.thread_ts.clone());
     clickable(

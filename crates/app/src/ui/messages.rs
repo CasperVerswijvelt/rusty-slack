@@ -350,6 +350,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         text_col = text_col.child(
             row()
                 .mt(-NAME_LIFT)
+                .w_full()
                 .gap(TIMESTAMP_GAP)
                 .center_y()
                 .child(profile::author_name(s, m, pane, t))
