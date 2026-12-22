@@ -226,8 +226,6 @@ impl State {
                 edit.insert(&t);
             }
         }
-        let len = edit.text.len();
-        self.typed_len.insert(field.key(), len);
         if !new {
             self.draft_edited(id);
         }

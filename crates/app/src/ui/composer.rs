@@ -111,7 +111,7 @@ fn build(
                 s.paste_rich(&Field::New, c)
             })
             .on_input_change(|s: &mut State, tx: &mut Tx| {
-                s.typed_markdown(&Field::New);
+                s.typed_markdown(&Field::New, tx);
                 s.ac_changed(NEW_KEY, Pane::Channel, true, tx);
             })
             .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
@@ -158,7 +158,7 @@ fn build(
             })
             .on_edit(edit_access(move |s: &mut State| s.composer_edit(&id)))
             .on_input_change(move |s: &mut State, tx: &mut Tx| {
-                s.typed_markdown(&Field::Composer(draft_key.clone()));
+                s.typed_markdown(&Field::Composer(draft_key.clone()), tx);
                 s.draft_edited(&draft_key);
                 s.typing_edited(pane, &draft_key);
                 s.ac_changed(&ac_change, pane, false, tx);
