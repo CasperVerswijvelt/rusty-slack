@@ -104,6 +104,7 @@ fn mrkdwn(t: &str) -> BlockTextRecord {
     BlockTextRecord {
         text: t.into(),
         mrkdwn: true,
+        emoji: true,
     }
 }
 
@@ -493,6 +494,7 @@ fn emoji_codes_resolve_in_labels_and_plain_text() {
             text: Some(BlockTextRecord {
                 text: "*raw* :shipit:".into(),
                 mrkdwn: false,
+                emoji: true,
             }),
             fields: vec![],
             accessory_image: None,

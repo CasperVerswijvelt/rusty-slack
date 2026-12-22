@@ -4,7 +4,7 @@
 //! through Slack's image proxy unless its host is already allowed (D5).
 
 use crate::media::MediaKey;
-use crate::mrkdwn::{NameLookup, Span, parse_mrkdwn, parse_plain};
+use crate::mrkdwn::{NameLookup, Span, parse_literal, parse_mrkdwn, parse_plain};
 use crate::richtext::CONTROL_SCHEMES;
 use crate::settings::Rgb;
 use crate::view::{ImagePreview, PREVIEW_MAX};
@@ -301,13 +301,22 @@ fn text_spans(t: &BlockTextRecord, names: &impl NameLookup) -> Vec<Span> {
     if t.mrkdwn {
         parse_mrkdwn(&t.text, names)
     } else {
+        plain_spans(t, names)
+    }
+}
+
+/// A `plain_text`, its `:name:` codes left alone when it says so.
+fn plain_spans(t: &BlockTextRecord, names: &impl NameLookup) -> Vec<Span> {
+    if t.emoji {
         parse_plain(&t.text, names)
+    } else {
+        parse_literal(&t.text)
     }
 }
 
 /// `text` as one string with its standard emoji; a custom one, which is an image, stays `:name:`.
-fn label(text: &str, names: &impl NameLookup) -> String {
-    parse_plain(text, names)
+fn label(text: &BlockTextRecord, names: &impl NameLookup) -> String {
+    plain_spans(text, names)
         .into_iter()
         .map(|s| match s {
             Span::Text { text, .. } => text,
@@ -336,7 +345,7 @@ fn link_target(url: &str) -> Option<String> {
 
 fn control(e: &ElementRecord, names: &impl NameLookup) -> ControlRow {
     let link = |url: &Option<String>| url.as_deref().and_then(link_target);
-    let row = |text: &str, kind| ControlRow {
+    let row = |text: &BlockTextRecord, kind| ControlRow {
         label: label(text, names),
         kind,
         style: ControlStyle::Default,
@@ -362,9 +371,9 @@ fn control(e: &ElementRecord, names: &impl NameLookup) -> ControlRow {
         } => row(
             initial
                 .as_ref()
-                .map(|o| o.text.as_str())
-                .or(placeholder.as_deref())
-                .unwrap_or("Choose an option"),
+                .map(|o| &o.text)
+                .or(placeholder.as_ref())
+                .unwrap_or(&"Choose an option".into()),
             ControlKind::Select,
         ),
         ElementRecord::Overflow { options, .. } => {
@@ -373,7 +382,7 @@ fn control(e: &ElementRecord, names: &impl NameLookup) -> ControlRow {
                 link: link(&o.url),
             };
             row(
-                "More actions",
+                &"More actions".into(),
                 ControlKind::Overflow(options.iter().map(item).collect()),
             )
         }
@@ -407,7 +416,7 @@ pub(crate) fn block_rows(blocks: &[BlockRecord], names: &impl NameLookup) -> Vec
             BlockRecord::Actions { elements, .. } => Some(BlockRow::Actions(
                 elements.iter().map(|e| control(e, names)).collect(),
             )),
-            BlockRecord::Header { text } => Some(BlockRow::Header(parse_plain(text, names))),
+            BlockRecord::Header { text } => Some(BlockRow::Header(plain_spans(text, names))),
             BlockRecord::Context { elements } => {
                 let items: Vec<ContextItem> = elements
                     .iter()
@@ -433,7 +442,7 @@ pub(crate) fn block_rows(blocks: &[BlockRecord], names: &impl NameLookup) -> Vec
             } => Some(BlockRow::Image {
                 preview: preview(url, *width, *height)?,
                 natural: sized(*width, *height),
-                title: title.as_deref().map(|t| parse_plain(t, names)),
+                title: title.as_ref().map(|t| plain_spans(t, names)),
                 alt: alt.clone(),
             }),
             BlockRecord::Other => None,
@@ -466,7 +475,7 @@ fn forward_spans(a: &AttachmentRecord, names: &impl NameLookup) -> Vec<Span> {
     for b in &a.message_blocks {
         match b {
             BlockRecord::Section { text: Some(t), .. } => parts.push(t.text.clone()),
-            BlockRecord::Header { text } => parts.push(format!("*{text}*")),
+            BlockRecord::Header { text } => parts.push(format!("*{}*", text.text)),
             _ => {}
         }
     }

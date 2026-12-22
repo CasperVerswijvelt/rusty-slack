@@ -2,7 +2,7 @@
 //! all but the `drafts`, `downloads` and `scheduled_threads` tables. A change to any of those
 //! three needs a real migration.
 
-pub const VERSION: i32 = 18;
+pub const VERSION: i32 = 19;
 
 /// Kept across a version change: drafts are user-authored (docs/decisions.md). Runs on every
 /// open. Any change to this table needs a real migration, never a drop.

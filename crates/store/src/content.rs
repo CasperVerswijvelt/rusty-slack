@@ -90,6 +90,25 @@ pub struct BlockTextRecord {
     pub text: String,
     #[serde(default)]
     pub mrkdwn: bool,
+    /// False on a `plain_text` that wants its `:name:` codes left as text.
+    pub emoji: bool,
+}
+
+/// A `plain_text` of `text`, as one built in code or sent as a bare string.
+impl From<String> for BlockTextRecord {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            mrkdwn: false,
+            emoji: true,
+        }
+    }
+}
+
+impl From<&str> for BlockTextRecord {
+    fn from(text: &str) -> Self {
+        text.to_string().into()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,7 +147,7 @@ pub struct ConfirmRecord {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ElementOptionRecord {
-    pub text: String,
+    pub text: BlockTextRecord,
     pub value: Option<ElementValue>,
     pub url: Option<String>,
 }
@@ -138,7 +157,7 @@ pub struct ElementOptionRecord {
 pub enum ElementRecord {
     Button {
         action_id: Option<String>,
-        text: String,
+        text: BlockTextRecord,
         value: Option<ElementValue>,
         url: Option<String>,
         /// `primary` or `danger`.
@@ -147,7 +166,7 @@ pub enum ElementRecord {
     },
     StaticSelect {
         action_id: Option<String>,
-        placeholder: Option<String>,
+        placeholder: Option<BlockTextRecord>,
         options: Vec<ElementOptionRecord>,
         initial: Option<ElementOptionRecord>,
         confirm: Option<Box<ConfirmRecord>>,
@@ -158,7 +177,7 @@ pub enum ElementRecord {
         confirm: Option<Box<ConfirmRecord>>,
     },
     Unsupported {
-        label: String,
+        label: BlockTextRecord,
     },
 }
 
@@ -175,7 +194,7 @@ pub enum BlockRecord {
         elements: Vec<ElementRecord>,
     },
     Header {
-        text: String,
+        text: BlockTextRecord,
     },
     Context {
         elements: Vec<ContextElementRecord>,
@@ -184,7 +203,7 @@ pub enum BlockRecord {
     Image {
         url: String,
         alt: Option<String>,
-        title: Option<String>,
+        title: Option<BlockTextRecord>,
         width: Option<u32>,
         height: Option<u32>,
     },

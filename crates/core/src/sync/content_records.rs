@@ -76,6 +76,7 @@ fn text(t: BlockText) -> BlockTextRecord {
     BlockTextRecord {
         text: t.text,
         mrkdwn: t.mrkdwn,
+        emoji: t.emoji,
     }
 }
 
@@ -88,7 +89,7 @@ fn image(i: BlockImage) -> BlockImageRecord {
 
 fn option(o: ElementOption) -> ElementOptionRecord {
     ElementOptionRecord {
-        text: o.text,
+        text: text(o.text),
         value: o.value.map(|v| ElementValue(v.0)),
         url: o.url.map(drop_token),
     }
@@ -117,7 +118,7 @@ fn element_record(e: Element) -> ElementRecord {
             raw: _,
         } => ElementRecord::Button {
             action_id,
-            text,
+            text: self::text(text),
             value: value.map(|v| ElementValue(v.0)),
             url: url.map(drop_token),
             style,
@@ -131,7 +132,7 @@ fn element_record(e: Element) -> ElementRecord {
             confirm,
         } => ElementRecord::StaticSelect {
             action_id,
-            placeholder,
+            placeholder: placeholder.map(text),
             options: options.into_iter().map(option).collect(),
             initial: initial.map(option),
             confirm: confirm.map(|c| Box::new(confirm_record(*c))),
@@ -145,7 +146,7 @@ fn element_record(e: Element) -> ElementRecord {
             options: options.into_iter().map(option).collect(),
             confirm: confirm.map(|c| Box::new(confirm_record(*c))),
         },
-        Element::Unsupported { label } => ElementRecord::Unsupported { label },
+        Element::Unsupported { label } => ElementRecord::Unsupported { label: text(label) },
     }
 }
 
@@ -166,7 +167,7 @@ fn block_record(b: Block) -> BlockRecord {
             block_id,
             elements: elements.into_iter().map(element_record).collect(),
         },
-        Block::Header { text } => BlockRecord::Header { text },
+        Block::Header { text: t } => BlockRecord::Header { text: text(t) },
         Block::Context { elements } => BlockRecord::Context {
             elements: elements
                 .into_iter()
@@ -189,7 +190,7 @@ fn block_record(b: Block) -> BlockRecord {
         } => BlockRecord::Image {
             url: drop_token(url),
             alt,
-            title,
+            title: title.map(text),
             width,
             height,
         },

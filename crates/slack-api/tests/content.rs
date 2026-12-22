@@ -74,7 +74,8 @@ fn message_parses_forward_card() {
         vec![Block::Section {
             text: Some(BlockText {
                 text: "original *words*".into(),
-                mrkdwn: true
+                mrkdwn: true,
+                emoji: true
             }),
             fields: vec![],
             accessory_image: None,
@@ -160,7 +161,7 @@ fn message_parses_block_kit_sections() {
         panic!("section")
     };
     assert!(accessory_image.is_none());
-    assert!(matches!(accessory, Some(Element::Button { text, .. }) if text == "Open"));
+    assert!(matches!(accessory, Some(Element::Button { text, .. }) if text.text == "Open"));
     let Block::Context { elements } = &blocks[3] else {
         panic!("context")
     };
@@ -188,7 +189,7 @@ fn unsupported(b: &Block) -> Vec<&str> {
     elements
         .iter()
         .map(|e| match e {
-            Element::Unsupported { label } => label.as_str(),
+            Element::Unsupported { label } => label.text.as_str(),
             e => panic!("{e:?}"),
         })
         .collect()
@@ -234,9 +235,9 @@ fn message_parses_interactive_elements() {
         panic!("select")
     };
     // Groups are flattened, an unreadable option is skipped.
-    let texts: Vec<&str> = options.iter().map(|o| o.text.as_str()).collect();
+    let texts: Vec<&str> = options.iter().map(|o| o.text.text.as_str()).collect();
     assert_eq!(texts, ["High", "Low"]);
-    assert_eq!(initial.as_ref().unwrap().text, "High");
+    assert_eq!(initial.as_ref().unwrap().text.text, "High");
     assert!(matches!(&elements[3], Element::Overflow { options, .. }
         if options[0].url.as_deref() == Some("https://example.com/d")));
 }
