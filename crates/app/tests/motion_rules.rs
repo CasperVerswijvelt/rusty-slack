@@ -176,6 +176,7 @@ const OWN_MODAL: &[&str] = &[
     "menu.rs",
     "profile.rs",
     "pins.rs",
+    "day_jump.rs",
     "emoji_picker.rs",
     "workspace_menu.rs",
     "nav_bar.rs",

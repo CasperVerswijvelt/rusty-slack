@@ -108,7 +108,8 @@ pub struct MessageRow {
     pub time_label: String,
     /// "Nov 14th, 2023": the forward modal's "Posted in #channel | date" line.
     pub date_label: String,
-    pub day_separator: Option<String>,
+    /// The local day this message opens: the first of its day in the list, else `None`.
+    pub day: Option<chrono::NaiveDate>,
     pub show_header: bool,
     pub spans: Vec<Span>,
     pub edited: bool,
@@ -469,7 +470,7 @@ pub(crate) fn build_row(
         author,
         time_label,
         date_label: crate::search_state::day_label(&local, Some(chrono::Utc::now().year())),
-        day_separator: new_day.then(|| local.format("%A, %B %-d, %Y").to_string()),
+        day: new_day.then_some(date),
         show_header: new_day || !same_author,
         spans,
         edited: m.edited,

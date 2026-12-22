@@ -28,6 +28,7 @@ fn main() {
     let live = std::env::var_os("RUSTY_SLACK_DEMO_LIVE").is_none_or(|v| v != "0");
     let app = App::new(AppSpec {
         on_key: Some(ui::on_key),
+        poll: Some(ui::poll),
         // Lato (OFL, `assets/fonts/OFL.txt`) is the UI font; glyphs it lacks (emoji, CJK) fall
         // back to Rune's bundled Inter and the system fonts.
         fonts: &[
@@ -37,7 +38,6 @@ fn main() {
             include_bytes!("../assets/fonts/Lato-BoldItalic.ttf"),
         ],
         families: ("Lato, Inter", "ui-monospace"),
-        poll: Some(ui::poll),
         setup: Some(|s: &mut ui::State, waker| s.setup(waker)),
         min_size: Some(ui::theme::MIN_WINDOW),
         ..AppSpec::without_init(slack_core::APP_NAME, (1200.0, 800.0), ui::view)

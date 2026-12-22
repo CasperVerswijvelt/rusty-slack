@@ -34,6 +34,8 @@ impl State {
             self.editing = None;
             self.menu = None;
             self.picker = None;
+            self.close_day_calendar();
+            self.day_scroll_dropped();
             self.ac.clear();
             self.confirm_delete = None;
             self.pins_open = None;
@@ -71,6 +73,7 @@ impl State {
         self.track_thread(&view);
         self.drop_stale(&view);
         self.flash_view_taken(&view);
+        self.day_scroll_taken(&view);
         self.keywords_view_taken(&view);
         self.view = view;
         self.track_browser();
@@ -340,6 +343,7 @@ impl State {
         let modals = self.modal_kinds();
         let lists = (self.browser_list_id(), self.pins_list_id());
         self.refresh();
+        self.apply_day_scroll(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
         // The channel browser and the pinned list fade from loading to content, unless that
         // lands while the surface is still appearing. A surface opening or closing is no swap:

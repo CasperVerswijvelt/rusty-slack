@@ -12,6 +12,8 @@ mod channel_header;
 mod chrome;
 mod clickable;
 mod composer;
+mod day_chip;
+mod day_jump;
 mod details;
 mod edit_flow;
 mod emoji_picker;

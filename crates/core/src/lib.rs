@@ -7,6 +7,7 @@ mod bookmarks;
 mod channels;
 mod compose;
 mod custom_emoji;
+mod day_chip;
 mod demo;
 mod details;
 mod drafts;
@@ -68,6 +69,10 @@ pub use compose::{
     EmojiGroup, edit_changed, edit_doc, edit_text, emoji_groups, encode_outgoing, search_emoji,
 };
 pub use custom_emoji::{CustomEmoji, CustomTarget};
+pub use day_chip::{
+    JumpPoint, JumpTarget, ListItem, day_chip_label, day_in, header_items, jump_point, list_items,
+    next_midnight, today_in,
+};
 #[cfg(feature = "test-support")]
 pub use demo::set_latency as set_demo_latency;
 pub use details::{
@@ -155,7 +160,7 @@ pub use views::{
     ActivityFilter, DmRow, ThreadItem, ThreadList, TopItem, UnreadGroup, ViewBody, ViewData,
     ViewKind, ViewStatus,
 };
-pub use window::HighlightPane;
+pub use window::{DayScroll, HighlightPane};
 pub use workspaces::{
     AppDot, RailKey, RailPolicy, active_after_remove, app_dot, count_label, rail_policy,
     rail_target, signed_in_count, tile_badge,

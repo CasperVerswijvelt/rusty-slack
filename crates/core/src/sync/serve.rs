@@ -571,6 +571,12 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 ts,
                 thread_ts,
             } => views::jump_to(&ctx, channel, ts, thread_ts),
+            Command::JumpToDate {
+                channel,
+                target,
+                now,
+                tz,
+            } => window::jump_to_date(&ctx, channel, crate::jump_point(target, now, tz)),
             Command::LoadNewer { channel } => window::load_newer(&ctx, channel),
             Command::CreateSection { name, with_channel } => {
                 sections::create(&ctx, name, with_channel)

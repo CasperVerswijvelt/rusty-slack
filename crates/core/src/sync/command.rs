@@ -152,6 +152,17 @@ pub enum Command {
         ts: String,
         thread_ts: Option<String>,
     },
+    /// The day chip's "Jump to" menu: shows `channel` from the first message at or after the
+    /// start of `target`'s local day (`now` and `tz` say which day that is), no highlight. With
+    /// none, the latest messages; [`JumpTarget::Beginning`] the oldest. Sets
+    /// [`ViewState::day_scroll`] to the row the list scrolls to, once. A load that fails shows
+    /// the error and leaves the rows.
+    JumpToDate {
+        channel: String,
+        target: crate::JumpTarget,
+        now: chrono::DateTime<chrono::Utc>,
+        tz: chrono_tz::Tz,
+    },
     /// The list of the open `channel` reached its end while [`ViewState::has_newer`]: loads
     /// the next newer page, one at a time.
     LoadNewer {

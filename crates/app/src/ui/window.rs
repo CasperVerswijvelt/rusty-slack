@@ -14,14 +14,14 @@ pub fn on_visibility(_: &mut State, visible: bool, tx: &mut Tx) {
 }
 
 /// `AppSpec.poll`: runs at every frame and after every handler, so the title follows whatever changed the
-/// main pane. Nothing the view draws changes.
-pub fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
+/// main pane, and the day chips follow the date (true when the day moved).
+pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let title = s.title();
     if title != s.window_title {
         tx.set_title(title.clone());
         s.window_title = title;
     }
-    false
+    super::day_jump::poll(s, clock, tx)
 }
 
 /// The window's close button: with the tray icon on screen the app keeps running there,
@@ -194,6 +194,7 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
             .chain(add_people::view(s, t))
             .chain(size.and_then(|size| viewer::view(s, t, size)))
             .chain(menu::view(s, t))
+            .chain(day_jump::calendar(s, t, dark))
             .chain(emoji_picker::popover(s, t))
             .chain(autocomplete::popover(s, t))
             .chain(profile::popover(s, t, window_h))
