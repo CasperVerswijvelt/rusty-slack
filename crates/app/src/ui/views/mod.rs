@@ -191,25 +191,31 @@ impl State {
     }
 }
 
+/// The title of the pane of view `kind`; `None` for a view without a pane.
+pub(super) fn pane_title(kind: ViewKind) -> Option<&'static str> {
+    Some(match kind {
+        ViewKind::Unreads => "Unread messages",
+        ViewKind::Threads => "Threads",
+        ViewKind::Files => "Files",
+        ViewKind::Scheduled => "Scheduled messages",
+        ViewKind::Home | ViewKind::Dms | ViewKind::Activity(_) | ViewKind::Later => return None,
+    })
+}
+
 /// The pane of the shown view, in place of the message pane; `None` while the conversation shows
-/// (or a view whose pane is not drawn yet). With the pane's title, which names its landmark.
-pub(super) fn pane(s: &State, t: &Theme) -> Option<(El, &'static str)> {
+/// (or a view whose pane is not drawn yet).
+pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
     let data = s.view.view.as_ref()?;
-    let (slug, title, action, (id, body)) = match data.kind {
+    let title = pane_title(data.kind)?;
+    let (slug, action, (id, body)) = match data.kind {
         ViewKind::Unreads => (
             "unreads",
-            "Unread messages",
             unreads::header_action(data, t),
             unreads::body(s, data, t),
         ),
-        ViewKind::Threads => ("threads", "Threads", None, threads::body(s, data, t)),
-        ViewKind::Files => ("files", "Files", None, files::body(data, t)),
-        ViewKind::Scheduled => (
-            "scheduled",
-            "Scheduled messages",
-            None,
-            scheduled::body(s, data, t),
-        ),
+        ViewKind::Threads => ("threads", None, threads::body(s, data, t)),
+        ViewKind::Files => ("files", None, files::body(data, t)),
+        ViewKind::Scheduled => ("scheduled", None, scheduled::body(s, data, t)),
         _ => return None,
     };
     let heading = text(title)
@@ -239,12 +245,11 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<(El, &'static str)> {
         )
         .child(toast::slot(s, t, None));
     // Opening a view swaps instantly, like opening a conversation.
-    Some((
+    Some(
         switcher::instant(format!("view-{slug}"), content)
             .w_full()
             .h_full(),
-        title,
-    ))
+    )
 }
 
 /// A heading in 15 px bold and a 13 px secondary line under it, centred in the pane.

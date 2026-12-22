@@ -91,6 +91,7 @@ async fn download_finds_stored_message() {
             author_name: None,
             bot_id: None,
             app_id: None,
+            bot: None,
             thread_ts: None,
             latest_reply: None,
             reactions: vec![],

@@ -1,9 +1,10 @@
 //! Rows of rich message content: link unfurls, bot attachments, forwarded cards and Block Kit
-//! blocks. Of the interactive controls only links work, the rest is disabled; every image goes
+//! blocks. Of the interactive controls only links work, and the buttons of an app's ephemeral
+//! message (`slash::Ephemeral`); the rest is disabled. Every image goes
 //! through Slack's image proxy unless its host is already allowed (D5).
 
 use crate::media::MediaKey;
-use crate::mrkdwn::{NameLookup, Span, emoji_spans, parse_mrkdwn};
+use crate::mrkdwn::{NameLookup, Span, parse_mrkdwn, parse_plain};
 use crate::richtext::CONTROL_SCHEMES;
 use crate::settings::Rgb;
 use crate::view::{ImagePreview, PREVIEW_MAX};
@@ -134,12 +135,29 @@ pub struct ControlRow {
     pub style: ControlStyle,
     /// The `https`, `http` or `mailto` URL a press opens.
     pub link: Option<String>,
+    /// Set only on a button of an ephemeral message: a press goes to the app.
+    pub press: Option<ControlPress>,
+}
+
+/// What [`crate::Command::PressEphemeral`] needs to press a button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ControlPress {
+    /// [`crate::EphemeralRow::id`].
+    pub id: u64,
+    /// [`crate::EphemeralRow::rev`].
+    pub rev: u64,
+    /// Its place among the controls of the message's attachments.
+    pub button: usize,
+    /// A press is on its way: the button waits.
+    pub busy: bool,
 }
 
 impl ControlRow {
-    /// Whether a press does something: it opens a link, or a menu that has one.
+    /// Whether a press does something: it goes to the app, or opens a link or a menu that has
+    /// one.
     pub fn enabled(&self) -> bool {
         self.link.is_some()
+            || self.press.is_some_and(|p| !p.busy)
             || matches!(&self.kind, ControlKind::Overflow(o) if o.iter().any(|o| o.link.is_some()))
     }
 }
@@ -154,12 +172,12 @@ pub enum BlockRow {
         accessory: Option<ControlRow>,
     },
     Actions(Vec<ControlRow>),
-    Header(String),
+    Header(Vec<Span>),
     Context(Vec<ContextItem>),
     Divider,
     Image {
         preview: ImagePreview,
-        title: Option<String>,
+        title: Option<Vec<Span>>,
         alt: Option<String>,
     },
 }
@@ -229,13 +247,13 @@ fn text_spans(t: &BlockTextRecord, names: &impl NameLookup) -> Vec<Span> {
     if t.mrkdwn {
         parse_mrkdwn(&t.text, names)
     } else {
-        emoji_spans(&t.text, names)
+        parse_plain(&t.text, names)
     }
 }
 
 /// `text` as one string with its standard emoji; a custom one, which is an image, stays `:name:`.
 fn label(text: &str, names: &impl NameLookup) -> String {
-    emoji_spans(text, names)
+    parse_plain(text, names)
         .into_iter()
         .map(|s| match s {
             Span::Text { text, .. } => text,
@@ -269,6 +287,7 @@ fn control(e: &ElementRecord, names: &impl NameLookup) -> ControlRow {
         kind,
         style: ControlStyle::Default,
         link: None,
+        press: None,
     };
     match e {
         ElementRecord::Button {
@@ -334,7 +353,7 @@ pub(crate) fn block_rows(blocks: &[BlockRecord], names: &impl NameLookup) -> Vec
             BlockRecord::Actions { elements, .. } => Some(BlockRow::Actions(
                 elements.iter().map(|e| control(e, names)).collect(),
             )),
-            BlockRecord::Header { text } => Some(BlockRow::Header(label(text, names))),
+            BlockRecord::Header { text } => Some(BlockRow::Header(parse_plain(text, names))),
             BlockRecord::Context { elements } => {
                 let items: Vec<ContextItem> = elements
                     .iter()
@@ -359,7 +378,7 @@ pub(crate) fn block_rows(blocks: &[BlockRecord], names: &impl NameLookup) -> Vec
                 height,
             } => Some(BlockRow::Image {
                 preview: preview(url, *width, *height)?,
-                title: title.as_deref().map(|t| label(t, names)),
+                title: title.as_deref().map(|t| parse_plain(t, names)),
                 alt: alt.clone(),
             }),
             BlockRecord::Other => None,
@@ -575,7 +594,7 @@ pub(crate) fn body_spans(
             .filter_map(|a| non_empty(&a.fallback))
             .collect();
         if !fallback.is_empty() {
-            return emoji_spans(&fallback.join("\n"), names);
+            return parse_plain(&fallback.join("\n"), names);
         }
     }
     parse_mrkdwn(&m.text, names)

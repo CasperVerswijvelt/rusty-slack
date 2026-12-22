@@ -70,6 +70,10 @@ Sent when a button or menu in an app message is used.
 - `confirm` on an element is shown by the client before the call, and is not sent (SL).
 - Reply: `{"ok":true}`. The result arrives over the gateway: `message_changed`, `message_deleted` or a `view_*` event (SL, SLKM).
 
+## What the app sends
+
+Only a button in an attachment of an app's ephemeral message, the captured form: `actions` is the element as received plus its `block_id`, `app_id` comes from `bots.info` and is left out without an answer, `service_team_id` is the signed-in team. A button with `confirm` or `url` is not sent. Every other control stays disabled.
+
 ## What slack-live sends
 
 - `drafts.*`: the tables above. Text becomes one `rich_text` block, `is_from_composer` is `true`, `file_ids` is `[]`.

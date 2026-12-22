@@ -34,6 +34,8 @@ impl State {
             self.editing = None;
             self.menu = None;
             self.picker = None;
+            self.close_day_calendar();
+            self.day_scroll_dropped();
             self.ac.clear();
             self.confirm_delete = None;
             self.pins_open = None;
@@ -71,6 +73,7 @@ impl State {
         self.track_thread(&view);
         self.drop_stale(&view);
         self.flash_view_taken(&view);
+        self.day_scroll_taken(&view);
         self.keywords_view_taken(&view);
         self.search_field_follows(&view);
         self.view = view;
@@ -102,20 +105,23 @@ impl State {
         {
             self.focus_composer(pane);
         }
-        // A block menu also closes when its control left the message (an updated message).
+        // A block menu closes when its control left the rows: with its message, which can be an
+        // ephemeral one, or by an update of it.
         let overflow_gone = |pane: Pane, ts: &str, key: &str| {
-            pane_info(next, pane).is_some_and(|p| {
-                p.rows
-                    .iter()
-                    .find(|m| m.ts == ts)
-                    .is_some_and(|m| !super::blocks::has_overflow(m, pane, key))
-            })
+            let rows = pane_info(next, pane).into_iter().flat_map(|p| p.rows);
+            let rows = rows.map(|m| &**m);
+            let own = next.ephemerals.iter().map(|r| &r.message);
+            !rows
+                .chain(own)
+                .any(|m| m.ts == ts && super::blocks::has_overflow(m, pane, key))
         };
         self.menu.take_if(|m| {
             m.owner().is_some_and(|o| {
-                gone(o.0, &o.1)
-                    || (m.is_block_menu()
-                        && m.anchor_key().is_none_or(|k| overflow_gone(o.0, &o.1, k)))
+                if m.is_block_menu() {
+                    m.anchor_key().is_none_or(|k| overflow_gone(o.0, &o.1, k))
+                } else {
+                    gone(o.0, &o.1)
+                }
             })
         });
         self.picker
@@ -355,6 +361,7 @@ impl State {
         let modals = self.modal_kinds();
         let lists = (self.browser_list_id(), self.pins_list_id());
         self.refresh();
+        self.apply_day_scroll(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
         // The channel browser and the pinned list fade from loading to content, unless that
         // lands while the surface is still appearing. A surface opening or closing is no swap:
@@ -380,6 +387,19 @@ impl State {
         }
         self.apply_rail_policy();
         self.post_notifications();
+        #[cfg(target_os = "linux")]
+        self.sync_tray_dot();
+    }
+
+    /// The tray icon's dot follows the unreads of every workspace.
+    #[cfg(target_os = "linux")]
+    pub(super) fn sync_tray_dot(&mut self) {
+        let Some(tray) = &self.tray else { return };
+        let dot = slack_core::app_dot(self.workspaces.iter().map(|w| w.view.rail_badge()));
+        if dot != self.tray_dot {
+            crate::linux::set_tray_dot(tray, dot);
+            self.tray_dot = dot;
+        }
     }
 
     /// `AppSpec.setup`: a finished decode wakes the app and rebuilds the view, which then draws

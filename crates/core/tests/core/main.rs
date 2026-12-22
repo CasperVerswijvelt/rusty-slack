@@ -54,6 +54,7 @@ fn msg(ts: i64, user: Option<&str>, text: &str) -> MessageRecord {
         author_name: None,
         bot_id: None,
         app_id: None,
+        bot: None,
         thread_ts: None,
         latest_reply: None,
         reactions: vec![],
@@ -181,6 +182,7 @@ impl NameLookup for Me {
 }
 
 mod a11y;
+mod day_chip;
 mod editing;
 mod emoji;
 mod files;

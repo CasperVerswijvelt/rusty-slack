@@ -6,7 +6,7 @@ use rune::Runtime;
 use rusty_slack::ui::State;
 use slack_core::{
     AttachmentKind, AttachmentRow, BlockRow, Command, ControlKind, ControlOption, ControlRow,
-    ControlStyle, ForwardCard, IconLabel, ImagePreview, MediaKey, Span, TextStyle,
+    ControlStyle, EphemeralRow, ForwardCard, IconLabel, ImagePreview, MediaKey, Span, TextStyle,
 };
 use std::sync::Arc;
 use support::{channel, demo_state, has_text, hover, info, launch, settle, wait};
@@ -142,6 +142,7 @@ fn button(label: &str, link: Option<&str>) -> ControlRow {
         kind: ControlKind::Button,
         style: ControlStyle::Default,
         link: link.map(str::to_string),
+        press: None,
     }
 }
 
@@ -176,6 +177,7 @@ fn overflow() -> BlockRow {
         }]),
         style: ControlStyle::Default,
         link: None,
+        press: None,
     }])
 }
 
@@ -255,4 +257,32 @@ fn overflow_menu_closes_with_its_message_or_controls() {
             "menu left open (message dropped: {drop_message})"
         );
     }
+}
+
+/// An app's ephemeral message is not one of the pane's rows, but its menu belongs to it.
+#[test]
+fn overflow_menu_of_an_ephemeral_stays_until_the_row_goes() {
+    let mut rt = launch(demo_state(), false);
+    settle(&mut rt);
+    let mut v = rt.state.view_state().clone();
+    let mut message = (**v.messages.last().unwrap()).clone();
+    message.ts = "1900000000.000100".into();
+    message.blocks = vec![overflow()];
+    v.ephemerals = vec![EphemeralRow {
+        id: 1,
+        conversation: v.selected.clone().unwrap(),
+        thread: None,
+        message,
+        rev: 0,
+        busy: false,
+    }];
+    rt.state.publish_view(Arc::new(v.clone()));
+    rt.invalidate();
+    settle(&mut rt);
+    rt.click("block-m-1900000000.000100-0-control-0");
+    rt.state.publish_view(Arc::new(v.clone()));
+    assert!(rt.state.menu_open());
+    v.ephemerals.clear();
+    rt.state.publish_view(Arc::new(v));
+    assert!(!rt.state.menu_open());
 }

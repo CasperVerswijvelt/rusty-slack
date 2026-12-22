@@ -23,7 +23,7 @@ mod scheduled;
 mod sections;
 mod serve;
 mod share;
-mod slash;
+pub(crate) mod slash;
 mod status;
 mod toast;
 mod unfurl;
@@ -195,6 +195,11 @@ pub struct ViewState {
     pub thread_highlight: Option<String>,
     /// Counts jumps: a new value means a new flash, also for the same message.
     pub highlight_seq: u64,
+    /// Where the list scrolls to after a day jump ([`Command::JumpToDate`]); a new `seq` is a
+    /// new scroll. Cleared when a conversation opens.
+    pub day_scroll: Option<crate::window::DayScroll>,
+    /// When the open conversation was created, in unix seconds, once its facts are read.
+    pub channel_created: Option<i64>,
     /// The saved set load has ended, ready or failed: saved rows are final for the first frame.
     pub saved_loaded: bool,
     /// A short message over the window, such as a failed section write (P1); the core

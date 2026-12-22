@@ -62,6 +62,15 @@ pub struct UserRecord {
     pub image_192: Option<String>,
 }
 
+/// The avatar a bot message carries; the emoji wins.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BotRecord {
+    /// An emoji's `:name:`.
+    pub emoji: Option<String>,
+    /// An image's URL.
+    pub image: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct MessageRecord {
     pub channel: String,
@@ -76,6 +85,8 @@ pub struct MessageRecord {
     /// The bot and the app that posted the message.
     pub bot_id: Option<String>,
     pub app_id: Option<String>,
+    /// Set on a message an app or bot sent.
+    pub bot: Option<BotRecord>,
     /// Ts of the thread parent; equals `ts` on a parent, `None` outside threads.
     pub thread_ts: Option<String>,
     /// Ts of the newest reply, on a thread parent.

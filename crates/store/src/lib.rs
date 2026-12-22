@@ -11,8 +11,8 @@ pub use content::{
     ConfirmRecord, ContextElementRecord, ElementOptionRecord, ElementRecord, ElementValue,
 };
 pub use records::{
-    ConversationKind, ConversationRecord, FileRecord, MessageRecord, ReactionRecord, SectionRecord,
-    ThumbRecord, UserRecord, WorkspaceRecord,
+    BotRecord, ConversationKind, ConversationRecord, FileRecord, MessageRecord, ReactionRecord,
+    SectionRecord, ThumbRecord, UserRecord, WorkspaceRecord,
 };
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
@@ -63,7 +63,7 @@ const TOP_LEVEL: &str = "(thread_ts IS NULL OR thread_ts = ts OR subtype = 'thre
 
 const MESSAGE_COLS: &str = "channel, ts, user, text, edited, reply_count, subtype, author_name, \
                             thread_ts, latest_reply, reactions, files, attachments, blocks, pinned_to, rich_text, \
-                            bot_id, app_id";
+                            bot, bot_id, app_id";
 
 /// Column `i` read as JSON.
 fn json_col<T: serde::de::DeserializeOwned>(r: &rusqlite::Row, i: usize) -> rusqlite::Result<T> {
@@ -91,8 +91,9 @@ fn message_from_row(r: &rusqlite::Row) -> rusqlite::Result<MessageRecord> {
         blocks: json_col(r, 13)?,
         pinned_to: json_col(r, 14)?,
         rich_text: json_col(r, 15)?,
-        bot_id: r.get(16)?,
-        app_id: r.get(17)?,
+        bot: json_col(r, 16)?,
+        bot_id: r.get(17)?,
+        app_id: r.get(18)?,
     })
 }
 
@@ -655,8 +656,8 @@ fn insert_messages(
         "INSERT OR REPLACE INTO messages
          (channel, ts, ts_key, user, text, edited, reply_count, subtype, author_name,
           thread_ts, latest_reply, reactions, files, attachments, blocks, pinned_to, rich_text,
-          bot_id, app_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+          bot, bot_id, app_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
     )?;
     for (r, key) in m.iter().zip(keys) {
         st.execute(params![
@@ -677,6 +678,7 @@ fn insert_messages(
             serde_json::to_string(&r.blocks)?,
             serde_json::to_string(&r.pinned_to)?,
             serde_json::to_string(&r.rich_text)?,
+            serde_json::to_string(&r.bot)?,
             r.bot_id,
             r.app_id,
         ])?;

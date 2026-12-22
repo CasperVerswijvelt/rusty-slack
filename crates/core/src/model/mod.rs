@@ -132,6 +132,8 @@ pub(crate) struct Model {
     pub search_seq: u64,
     /// Numbers jumps: a second jump to the same message starts its flash again.
     pub jump_seq: u64,
+    /// Numbers day jumps: each one scrolls, also to the same row.
+    pub day_seq: u64,
     /// Numbers thread opens: a fetch that ends after a newer open leaves the highlight alone.
     pub thread_seq: u64,
     /// History requests by conversation, bumped on open, refresh and jump: an answer to an

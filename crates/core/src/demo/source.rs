@@ -277,6 +277,13 @@ impl DemoSource {
         }
     }
 
+    /// Sends `event` over the "gateway".
+    pub(super) fn emit(&self, event: Event) {
+        if let Some(tx) = &self.sim.lock().unwrap().tx {
+            let _ = tx.send(GatewayEvent::Event(event));
+        }
+    }
+
     /// Live only, [`TYPING_LEAD`] before a tick: when that tick writes a message in the open
     /// conversation, its author starts typing there now.
     pub(super) fn typing_ahead(&self, open: Option<&str>) {
@@ -352,6 +359,7 @@ impl DemoSource {
             author_name: None,
             bot_id: None,
             app_id: None,
+            bot: None,
             thread_ts: thread.map(|t| t.0.into()),
             latest_reply: None,
             reactions: Vec::new(),

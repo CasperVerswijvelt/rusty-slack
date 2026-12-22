@@ -14,6 +14,12 @@ pub(crate) fn api_message(m: MessageRecord) -> Message {
         subtype: m.subtype,
         bot_id: m.bot_id,
         app_id: m.app_id,
+        icons: m
+            .bot
+            .map_or_else(Default::default, |b| slack_api::MessageIcons {
+                emoji: b.emoji,
+                image: b.image,
+            }),
         username: m.author_name,
         reactions: m
             .reactions

@@ -75,6 +75,29 @@ fn dismiss_removes_reply() {
 }
 
 #[test]
+fn app_buttons_change_and_remove_the_row() {
+    let mut rt = demo_runtime();
+    type_text(&mut rt, "/giphy whiplash");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "the preview", |s| {
+        !s.view_state().ephemerals.is_empty()
+    });
+    let before = rt.state.view_state().ephemerals[0].clone();
+    // Its buttons are drawn once, by the message's own blocks.
+    let ts = before.message.ts.clone();
+    let button = |i: usize| format!("block-a-{ts}-1-1-control-{i}");
+    rt.click(&button(1));
+    wait(&mut rt, "another picture", |s| {
+        let r = &s.view_state().ephemerals[0];
+        r.message.attachments != before.message.attachments && !r.busy
+    });
+    rt.click(&button(2));
+    wait(&mut rt, "the row to go", |s| {
+        s.view_state().ephemerals.is_empty()
+    });
+}
+
+#[test]
 fn status_command_opens_status_modal() {
     let mut rt = demo_runtime();
     assert!(rt.state.status_modal_fields().is_none());

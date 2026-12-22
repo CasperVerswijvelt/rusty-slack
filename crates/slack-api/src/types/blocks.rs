@@ -67,6 +67,10 @@ pub enum Element {
         /// `primary` or `danger`.
         style: Option<String>,
         confirm: Option<Box<Confirm>>,
+        /// What a press sends back: the element as received with its `block_id`, as JSON.
+        /// `None` for a button we cannot press: one that asks first or opens a link, or one
+        /// outside an `actions` block. Never stored.
+        raw: Option<ElementValue>,
     },
     StaticSelect {
         action_id: Option<String>,
@@ -147,7 +151,7 @@ fn parse_block(v: &Value) -> Option<Block> {
         Some("actions") => match v.get("elements").and_then(Value::as_array) {
             Some(a) if !a.is_empty() => Block::Actions {
                 block_id: str_at(v, "block_id"),
-                elements: a.iter().map(element).collect(),
+                elements: a.iter().map(|e| action_element(e, v)).collect(),
             },
             _ => Block::Other,
         },
@@ -191,6 +195,21 @@ fn element(v: &Value) -> Element {
     known_element(v).unwrap_or_else(|| unsupported(v))
 }
 
+/// An element of the `actions` block `block`: a button there keeps what a press sends.
+fn action_element(v: &Value, block: &Value) -> Element {
+    let mut e = element(v);
+    if let Element::Button { raw, .. } = &mut e
+        && v.get("confirm").is_none()
+        && v.get("url").is_none()
+        && let Some(mut o) = v.as_object().cloned()
+        && let Some(block_id) = str_at(block, "block_id")
+    {
+        o.insert("block_id".into(), block_id.into());
+        *raw = Some(ElementValue(Value::Object(o).to_string()));
+    }
+    e
+}
+
 /// `None` for a type not handled here, or one without what it needs.
 fn known_element(v: &Value) -> Option<Element> {
     let action_id = str_at(v, "action_id");
@@ -203,6 +222,7 @@ fn known_element(v: &Value) -> Option<Element> {
             url: str_at(v, "url"),
             style: str_at(v, "style"),
             confirm,
+            raw: None,
         },
         "static_select" => Element::StaticSelect {
             action_id,

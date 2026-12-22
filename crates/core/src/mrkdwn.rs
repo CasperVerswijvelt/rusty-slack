@@ -148,36 +148,6 @@ pub fn parse_mrkdwn(text: &str, names: &impl NameLookup) -> Vec<Span> {
     out.spans
 }
 
-/// `text` with only its emoji codes read, for Slack's `plain_text`.
-pub(crate) fn emoji_spans(text: &str, names: &impl NameLookup) -> Vec<Span> {
-    let chars: Vec<char> = text.chars().collect();
-    let mut spans = Vec::new();
-    let mut buf = String::new();
-    let flush = |buf: &mut String, spans: &mut Vec<Span>| {
-        if !buf.is_empty() {
-            spans.push(Span::Text {
-                text: std::mem::take(buf),
-                style: TextStyle::default(),
-            });
-        }
-    };
-    let mut i = 0;
-    while i < chars.len() {
-        if chars[i] == ':'
-            && let Some((span, len)) = emoji(&chars[i..], names)
-        {
-            flush(&mut buf, &mut spans);
-            spans.push(span);
-            i += len;
-        } else {
-            buf.push(chars[i]);
-            i += 1;
-        }
-    }
-    flush(&mut buf, &mut spans);
-    spans
-}
-
 #[derive(Default)]
 struct Out {
     spans: Vec<Span>,
@@ -420,6 +390,26 @@ fn token(inner: &str, names: &impl NameLookup) -> Option<Span> {
         return Some(Span::Link { url, text });
     }
     None
+}
+
+/// A Block Kit `plain_text`: no markup but `:name:` emoji.
+pub(crate) fn parse_plain(text: &str, names: &impl NameLookup) -> Vec<Span> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = Out::default();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == ':'
+            && let Some((span, len)) = emoji(&chars[i..], names)
+        {
+            out.push(span);
+            i += len;
+        } else {
+            out.text(chars[i].encode_utf8(&mut [0; 4]), TextStyle::default());
+            i += 1;
+        }
+    }
+    out.flush(TextStyle::default());
+    out.spans
 }
 
 fn emoji(rest: &[char], names: &impl NameLookup) -> Option<(Span, usize)> {

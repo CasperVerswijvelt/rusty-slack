@@ -73,6 +73,8 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
     let mut group = row()
         .key(format!("{pre}actions-{ts}"))
         .pin(None, Some(-top), Some(TOOLBAR_RIGHT), None)
+        // Not raised: it stays inside its row, under the composer, the suggestions, menus and
+        // dialogs. The sticky day chip it reaches up into is painted over it (`day_chip`).
         .padding(TOOLBAR_PAD)
         .radius(TOOLBAR_RADIUS)
         .fill(t.popup_bg)

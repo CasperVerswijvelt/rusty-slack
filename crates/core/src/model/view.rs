@@ -210,17 +210,11 @@ impl Model {
             .map(|n| crate::mrkdwn::emoji_ref_with(n, |c| self.emoji.resolve(c)))
             .collect();
         let ephemerals = self
-            .selected
-            .as_deref()
-            .map(|c| self.slash.rows_in(c))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|mut r| {
-                r.spans = crate::parse_mrkdwn(&r.text, &names);
-                r.time_label = crate::view::clock_label(&r.ts, tz);
-                r.a11y_label = crate::a11y::ephemeral_label(&r.from, &r.time_label, &r.spans);
-                r
-            })
+            .slash
+            .rows
+            .iter()
+            .filter(|r| self.selected.as_ref() == Some(&r.rec.channel))
+            .map(|r| r.row(&self.slash.bots, &names, tz))
             .collect();
         ViewState {
             status: self.status.clone(),
@@ -266,6 +260,12 @@ impl Model {
             highlight: self.window.highlight.clone(),
             thread_highlight: self.window.thread_highlight.clone(),
             highlight_seq: self.jump_seq,
+            day_scroll: self.window.scroll.clone(),
+            channel_created: self
+                .selected
+                .as_deref()
+                .and_then(|c| self.details.facts.get(c))
+                .and_then(|f| f.created),
             saved_loaded: self.views.saved.loaded,
             toast: self.toast.current.clone(),
             can_back: self.history.can_step(false, |t| known.exists(t)),

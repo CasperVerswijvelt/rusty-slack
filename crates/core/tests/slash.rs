@@ -1,9 +1,12 @@
 //! Slash commands (phase 8 T6, D6, D7): parsing, the built-ins, `chat.command`, replies shown
 //! as ephemeral rows, against the shared fake source with paused tokio time. No network.
 
+#[path = "slash/app_ephemerals.rs"]
+mod app_ephemerals;
 mod pins_support;
 
 use pins_support::*;
+use serde_json::json;
 use slack_api::{CommandKind, Event, Message, SlashCommand};
 use slack_core::*;
 use std::sync::atomic::Ordering;
@@ -125,7 +128,7 @@ async fn me_uses_me_message() {
     // Without text it shows the usage instead of calling.
     run(&r, typed("/me"));
     let v = r.until(|v| !v.ephemerals.is_empty()).await;
-    assert!(v.ephemerals[0].text.contains("/me"), "{:?}", v.ephemerals);
+    assert!(said(&v.ephemerals[0]).contains("/me"), "{:?}", v.ephemerals);
     assert_eq!(calls(&r).len(), 1);
 }
 
@@ -294,6 +297,19 @@ async fn dnd_unknown_form_goes_remote() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn command_arguments_keep_addresses_as_text() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    run(&r, typed("/dnd until https://e.com/a"));
+    r.settle().await;
+    let sent = r.s.command_calls.lock().unwrap().clone();
+    let want = typed("until https://e.com/a").to_blocks_verbatim(&CustomEmoji::default());
+    assert_eq!(sent[0].args, Some(want));
+    let json = serde_json::to_string(&sent[0].args).unwrap();
+    assert!(!json.contains("\"link\""), "{json}");
+}
+
+#[tokio::test(start_paused = true)]
 async fn mute_toggles_channel() {
     let r = start(Shared::plain()).await;
     r.open("C1").await;
@@ -337,7 +353,7 @@ async fn invite_uses_pill_ids() {
     // A typed name is not a person: an error row, no call.
     run(&r, typed("/invite @bob"));
     let v = r.until(|v| !v.ephemerals.is_empty()).await;
-    assert!(v.ephemerals[0].text.contains("/invite"));
+    assert!(said(&v.ephemerals[0]).contains("/invite"));
     assert_eq!(calls(&r).len(), 1);
 }
 
@@ -403,12 +419,12 @@ async fn ephemeral_row_has_time_label() {
     run(&r, typed("/poll lunch?"));
     let v = r.until(|v| !v.ephemerals.is_empty()).await;
     let row = &v.ephemerals[0];
-    let b = row.time_label.as_bytes();
-    assert!(row.ts.contains('.'), "{}", row.ts);
+    let b = row.message.time_label.as_bytes();
+    assert!(row.message.ts.contains('.'), "{}", row.message.ts);
     assert!(
         b.len() == 5 && b[2] == b':' && b.iter().filter(|c| c.is_ascii_digit()).count() == 4,
         "{}",
-        row.time_label
+        row.message.time_label
     );
 }
 
@@ -421,10 +437,10 @@ async fn remote_reply_shows_ephemeral() {
     run(&r, typed("/poll lunch?"));
     let v = r.until(|v| !v.ephemerals.is_empty()).await;
     let row = &v.ephemerals[0];
-    assert_eq!(row.text, "Poll created");
+    assert_eq!(said(row), "Poll created");
     assert_eq!(row.conversation, "C1");
     assert_eq!(row.thread, None);
-    assert_eq!(row.from, "Slackbot");
+    assert_eq!(row.message.author, "Slackbot");
     // In a thread the row belongs to the thread.
     run_in(&r, typed("/poll again"), Some(T1));
     let v = r
@@ -454,10 +470,10 @@ async fn error_codes_map_to_copy() {
         *r.s.command_error.lock().unwrap() = Some(code);
         run(&r, typed("/poll x"));
         let v = r
-            .until(|v| v.ephemerals.first().is_some_and(|e| e.text.contains(want)))
+            .until(|v| v.ephemerals.first().is_some_and(|e| said(e).contains(want)))
             .await;
         assert_eq!(v.ephemerals.len(), 1, "{code}");
-        assert!(v.ephemerals[0].text.contains("/poll"), "{code}");
+        assert!(said(&v.ephemerals[0]).contains("/poll"), "{code}");
     }
     // `silence_error` shows nothing, and the earlier feedback is gone.
     *r.s.command_error.lock().unwrap() = Some("silence_error");
@@ -482,7 +498,7 @@ async fn unknown_within_30s_fails_locally() {
     assert_eq!(r.s.command_calls.lock().unwrap().len(), 1);
     let v = r.core.view();
     assert_eq!(v.ephemerals.len(), 1);
-    assert!(v.ephemerals[0].text.contains("not a valid command"));
+    assert!(said(&v.ephemerals[0]).contains("not a valid command"));
     // Another name is asked.
     run(&r, typed("/other"));
     r.settle().await;
@@ -503,7 +519,7 @@ async fn not_runnable_in_thread_fails_locally() {
     run_in(&r, typed("/giphy cats"), Some(T1));
     let v = r.until(|v| !v.ephemerals.is_empty()).await;
     assert!(
-        v.ephemerals[0].text.contains("threads"),
+        said(&v.ephemerals[0]).contains("threads"),
         "{:?}",
         v.ephemerals
     );
@@ -540,9 +556,9 @@ async fn next_command_replaces_feedback() {
     *r.s.command_response.lock().unwrap() = Some("two".into());
     run(&r, typed("/poll b"));
     let v = r
-        .until(|v| v.ephemerals.iter().any(|e| e.text == "two"))
+        .until(|v| v.ephemerals.iter().any(|e| said(e) == "two"))
         .await;
-    let texts: Vec<_> = v.ephemerals.iter().map(|e| e.text.as_str()).collect();
+    let texts: Vec<_> = v.ephemerals.iter().map(said).collect();
     assert_eq!(texts, ["kept", "two"]);
     assert_ne!(v.ephemerals[1].id, first);
 }
@@ -579,8 +595,8 @@ async fn gateway_ephemeral_message_shows_row() {
     });
     let v = r.until(|v| !v.ephemerals.is_empty()).await;
     let row = &v.ephemerals[0];
-    assert_eq!(row.text, "Only you can see this");
-    assert_eq!(row.from, "Pollbot");
+    assert_eq!(said(row), "Only you can see this");
+    assert_eq!(row.message.author, "Pollbot");
     assert_eq!(row.conversation, "C1");
     // Not a message: not in the list, not in the cache.
     assert_eq!(v.messages.len(), 4);
@@ -630,4 +646,19 @@ async fn command_list_merges_builtins_and_apps() {
     assert_eq!(poll.description, "poll description");
     assert!(all.iter().any(|c| c.name == "giphy"));
     assert_eq!(all.iter().filter(|c| c.name == "status").count(), 1);
+}
+
+/// What a row says.
+fn said(r: &EphemeralRow) -> String {
+    words(&r.message.spans)
+}
+
+fn words(spans: &[Span]) -> String {
+    spans
+        .iter()
+        .map(|s| match s {
+            Span::Text { text, .. } => text.as_str(),
+            _ => "",
+        })
+        .collect()
 }

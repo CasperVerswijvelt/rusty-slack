@@ -10,6 +10,7 @@ use url::Url;
 
 mod attachments;
 mod blocks;
+mod bots;
 mod channels;
 mod commands;
 mod details;
@@ -28,13 +29,14 @@ pub use attachments::{Attachment, AttachmentField};
 pub use blocks::{
     Block, BlockImage, BlockText, Confirm, ContextElement, Element, ElementOption, ElementValue,
 };
+pub use bots::{Bot, ButtonPress, MessageIcons};
 pub use channels::{ChannelInfo, ChannelsPage, FileEntry, FilePage, FilesPage};
 pub use commands::{CommandKind, CommandReply, PostedMessage, SlashCommand, UserGroup};
 pub use details::{ConversationInfo, ConversationNote};
 pub use dnd::{DndInfo, NotifyTarget};
 pub use pins::{Bookmark, PinnedItem, ScheduledMessage};
 pub use prefs::{NOTIFY_PREFS, muted_in_pref};
-pub use profile::User;
+pub use profile::{PeoplePage, User};
 pub use rich_text::{
     BroadcastRange, ListStyle, RichTextBlock, RichTextElement, RichTextInline, TextStyle,
 };
@@ -236,6 +238,7 @@ pub struct Message {
     /// The app that posted the message.
     pub app_id: Option<String>,
     pub username: Option<String>,
+    pub icons: MessageIcons,
     pub reactions: Vec<Reaction>,
     /// Attached files. Deleted (`mode: tombstone`), hidden (`hidden_by_limit`)
     /// and id-less entries are left out. `None` when the payload has no `files` key
@@ -350,16 +353,6 @@ pub struct SearchPage {
     pub page: u32,
     pub pages: u32,
     pub matches: Vec<SearchMatch>,
-}
-
-/// One page of a people search.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PeoplePage {
-    pub people: Vec<User>,
-    /// `None` when the page is full: there may be more than Slack gave.
-    pub total: Option<u32>,
-    pub page: u32,
-    pub has_more: bool,
 }
 
 /// One `search.messages` match. Matches without a channel id or ts are dropped.
@@ -694,6 +687,8 @@ struct RawMessage {
     bot_profile: Option<serde_json::Value>,
     #[serde(default)]
     username: Option<String>,
+    #[serde(default)]
+    icons: Option<serde_json::Value>,
     #[serde(default, deserialize_with = "nullable")]
     reactions: Vec<Reaction>,
     #[serde(default)]
@@ -729,6 +724,7 @@ impl From<RawMessage> for Message {
                 .map(str::to_owned)
                 .or_else(|| str_at(raw.bot_profile.as_ref()?, "app_id")),
             username: raw.username,
+            icons: MessageIcons::read(raw.icons.as_ref(), raw.bot_profile.as_ref()),
             reactions: raw.reactions,
             files: raw.files.map(|files| {
                 files

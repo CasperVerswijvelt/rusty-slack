@@ -476,6 +476,15 @@ impl SlackSource for Client {
     ) -> impl Future<Output = Result<CommandReply>> + Send {
         Client::chat_command(self, channel, command, disp, args, thread_ts, client_token)
     }
+    fn bot_info(&self, bot: &str) -> impl Future<Output = Result<slack_api::Bot>> + Send {
+        Client::bot_info(self, bot)
+    }
+    fn press_button(
+        &self,
+        press: &slack_api::ButtonPress,
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::press_button(self, press)
+    }
     fn app_commands(&self) -> impl Future<Output = Result<Vec<SlashCommand>>> + Send {
         Client::app_commands(self)
     }

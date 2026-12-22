@@ -133,8 +133,6 @@ pub const TIMESTAMP_GAP: f32 = z(6.5);
 pub const SECONDARY_FONT: f32 = z(10.5);
 /// "Message pane, Message list", Header message: avatar top to next avatar top, 42.5 for one line.
 pub const MESSAGE_HEADER_H: f32 = z(46.5);
-/// "Message pane, Day separator": in-list row height 40 (derived, unmeasured).
-pub const DAY_SEPARATOR_H: f32 = z(40.0);
 /// "New" divider ("\"New\" divider"): row 19.2 tall with 6.4 above and below; line 0.8 thick;
 /// label 9.6 bold, padding 1.6 3.2 3.2, radius 3.2, 6.4 from the pane's right edge.
 pub const NEW_DIVIDER_H: f32 = z(19.2);

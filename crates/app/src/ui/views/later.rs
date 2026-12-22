@@ -17,7 +17,7 @@ use crate::ui::{
 };
 use rune::{El, GrowthSpec, Spring, TextStyle, col, el, row, text};
 use rune_kit::Placement;
-use slack_core::{Command, SavedItem, ViewData, ViewKind, initial};
+use slack_core::{Command, SavedItem, ViewData, ViewKind};
 use std::borrow::Cow;
 use std::time::Duration;
 
@@ -109,15 +109,7 @@ fn item(s: &State, i: &SavedItem, t: &Theme) -> El {
         );
     }
     if let Some(m) = &i.message {
-        let face = avatar::tile(
-            s,
-            m.avatar.as_ref(),
-            initial(&m.author),
-            LATER_AVATAR,
-            LATER_AVATAR / 4.0,
-            z(8.0),
-            (t.badge_text, t.badge_bg),
-        );
+        let face = avatar::of_message(s, m, LATER_AVATAR, LATER_AVATAR / 4.0, z(8.0), t);
         let words = col()
             .w(0.0)
             .grow(1.0)

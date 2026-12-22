@@ -31,7 +31,7 @@ Notes for a resuming agent: subagents only have git in their own worktree, so st
 
 In: the tasks below, plus small fixes in the code they touch.
 
-Out: sending a press to an app (follow-up plan after the live sitting, see task 9), scheduled messages (#70), auto-update (#59), huddles, canvases, lists, Slack AI, app modals (`views.*`), Windows and Linux runs (own branches), lowering the memory cap (waits for Casper's readings on beta 2).
+Out: sending a press from a normal app message (follow-up plan after the live sitting, see task 9), scheduled messages (#70), auto-update (#59), huddles, canvases, lists, Slack AI, app modals (`views.*`), Windows and Linux runs (own branches), lowering the memory cap (waits for Casper's readings on beta 2).
 
 ## Rulings and defaults
 
@@ -43,7 +43,7 @@ Out: sending a press to an app (follow-up plan after the live sitting, see task 
 - Person result: opens the profile, anchored to the row. Its Message button starts the DM.
 - Channels filter the cached and listed channels locally, no server search. Known gap: channels past the first 2,000 listed.
 - An unconfirmed event shape is never used as data. Every `star_*` and `saved_*` event only triggers a reread of the list.
-- `blocks.actions` is an undocumented web call, and a press can change something in another system. This plan sends none. Links work; every other control draws disabled with a tooltip ("Not supported yet. Open in Slack to use it."). Sending is built once a payload is confirmed live with Casper present.
+- `blocks.actions` is an undocumented web call, and a press can change something in another system. The app sends a press only for buttons of an app's ephemeral message (#91). In other messages links work and every other control draws disabled with a tooltip ("Not supported yet. Open in Slack to use it."). Sending there is built once a payload is confirmed live with Casper present.
 - Small details not listed: the implementer takes a default and lists it in the report. Stop only for a product decision.
 
 ## Tasks

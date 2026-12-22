@@ -209,8 +209,9 @@ def measure(path, scale, zoom, inp, doc):
     full = max(set(heights), key=lambda h: (heights.count(h), h))
     runs = [r for r in runs if abs(r[1] - full) <= 0.5]
     assert len(runs) >= 2, "found %d avatars" % len(runs)
-    # Header row: the smallest avatar top to avatar top pitch is a one-line message.
-    header = min(b[0] - a[0] for a, b in zip(runs, runs[1:]))
+    # Header row: the smallest pitch between avatar centres is a one-line message. Centres, so
+    # an avatar the sticky day chip trims at the top cannot skew it.
+    header = min((b[0] + b[1] / 2) - (a[0] + a[1] / 2) for a, b in zip(runs, runs[1:]))
     # The composer box: its border is one colour along the top and the bottom edge (accent when
     # focused, grey otherwise, either theme). From the window bottom up, the first row that is
     # not the pane colour is the bottom edge; the same colour one box height higher is the top.

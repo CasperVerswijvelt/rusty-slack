@@ -4,7 +4,7 @@
 use crate::media::MediaKey;
 use crate::model::Model;
 use crate::sync::ViewState;
-use crate::view::{ChannelKind, initial};
+use crate::view::{ChannelKind, ChannelRow, initial};
 use slack_api::Presence;
 use slack_store::{ConversationKind, UserRecord};
 
@@ -103,18 +103,49 @@ fn face(id: &str, u: &UserRecord) -> HeaderFace {
     }
 }
 
+/// The app's display name.
+pub const APP_NAME: &str = "Rusty Slack";
+
 impl ViewState {
+    /// The window's title, as Slack's: "dev (Channel) - Acme - Rusty Slack". `pane` names what
+    /// shows in place of the conversation. Parts that are not known are left out.
+    pub fn window_title(&self, pane: Option<&str>) -> String {
+        let shown = match pane {
+            Some(p) => p.to_string(),
+            None if self.channel_title.is_empty() => String::new(),
+            None if self.open_kind().is_channel() => {
+                let name = self.channel_title.trim_start_matches('#');
+                format!("{name} (Channel)")
+            }
+            None => format!("{} (DM)", self.channel_title),
+        };
+        [shown.as_str(), &self.workspace_name, APP_NAME]
+            .into_iter()
+            .filter(|p| !p.is_empty())
+            .collect::<Vec<_>>()
+            .join(" - ")
+    }
+
+    /// The sidebar row of the open conversation.
+    fn open_row(&self) -> Option<&ChannelRow> {
+        let id = self.selected.as_deref()?;
+        self.sections
+            .iter()
+            .find_map(|s| s.rows.iter().find(|r| r.id == id))
+    }
+
+    /// The kind of the open conversation.
+    fn open_kind(&self) -> ChannelKind {
+        self.selected_kind
+            .or_else(|| self.open_row().map(|r| r.kind))
+            .unwrap_or(ChannelKind::Channel)
+    }
+
     /// The header of the open conversation; `None` when none is open.
     pub fn header(&self) -> Option<ChannelHeader> {
         let id = self.selected.as_deref()?;
-        let found = self
-            .sections
-            .iter()
-            .find_map(|s| s.rows.iter().find(|r| r.id == id));
-        let kind = self
-            .selected_kind
-            .or(found.map(|r| r.kind))
-            .unwrap_or(ChannelKind::Channel);
+        let found = self.open_row();
+        let kind = self.open_kind();
         let channel = kind.is_channel();
         let dm = kind == ChannelKind::Im;
         Some(ChannelHeader {
@@ -151,7 +182,7 @@ impl ViewState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::view::{ChannelRow, SidebarSection};
+    use crate::view::SidebarSection;
     use crate::view_sidebar::SectionKind;
 
     fn row(id: &str, name: &str, kind: ChannelKind) -> ChannelRow {
@@ -195,6 +226,21 @@ mod tests {
             },
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn window_title_names_pane_workspace_and_app() {
+        let mut v = view(Vec::new(), "C1");
+        v.workspace_name = "Acme".into();
+        assert_eq!(v.window_title(None), "dev (Channel) - Acme - Rusty Slack");
+        assert_eq!(
+            v.window_title(Some("Threads")),
+            "Threads - Acme - Rusty Slack"
+        );
+        v.channel_title = "Ann".into();
+        v.selected_kind = Some(ChannelKind::Im);
+        assert_eq!(v.window_title(None), "Ann (DM) - Acme - Rusty Slack");
+        assert_eq!(ViewState::default().window_title(None), "Rusty Slack");
     }
 
     #[test]

@@ -50,6 +50,7 @@ fn message(i: usize, user: &str, body: &str, end: i64) -> MessageRecord {
         author_name: None,
         bot_id: None,
         app_id: None,
+        bot: None,
         thread_ts: None,
         latest_reply: None,
         reactions: Vec::new(),
@@ -150,9 +151,14 @@ pub(crate) fn links_messages(end: i64) -> Vec<MessageRecord> {
     out.push(m);
 
     let mut m = message(4, BOT, "Deploy finished for api-gateway", end);
+    m.bot_id = some("BDEMO1");
+    m.bot = Some(slack_store::BotRecord {
+        emoji: some(":rocket:"),
+        image: None,
+    });
     m.blocks = vec![
         BlockRecord::Header {
-            text: "Deploy finished".into(),
+            text: ":white_check_mark: Deploy finished".into(),
         },
         BlockRecord::Section {
             text: Some(text("*api-gateway* is live in production.")),
@@ -267,6 +273,7 @@ fn alert(end: i64) -> MessageRecord {
         url: url.map(str::to_string),
     };
     let mut m = message(5, BOT, "Firing: api-gateway p95 latency above 800 ms", end);
+    m.bot = Some(slack_store::BotRecord::default());
     m.bot_id = some("BDEMO16");
     m.app_id = some("ADEMO16");
     m.blocks = vec![
@@ -445,6 +452,7 @@ fn api_element(e: ElementRecord) -> Element {
             url,
             style,
             confirm: confirm.map(|c| Box::new(api_confirm(*c))),
+            raw: None,
         },
         ElementRecord::StaticSelect {
             action_id,

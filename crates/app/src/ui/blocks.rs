@@ -1,7 +1,7 @@
 //! Block Kit content of a message or attachment: header, section (text, fields, image at the
-//! right), context, divider and image, and the controls of an app message. A link button and an
-//! overflow with a link option are live; every other control draws disabled with a tooltip, and
-//! nothing is ever sent to the app.
+//! right), context, divider and image, and the controls of an app message. A link button, an
+//! overflow with a link option and a button of an app's ephemeral message are live; every other
+//! control draws disabled with a tooltip and sends nothing.
 
 use super::{
     Pane, State,
@@ -15,7 +15,10 @@ use super::{
 };
 use rune::{Color, El, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::Placement;
-use slack_core::{BlockRow, ContextItem, ControlKind, ControlRow, ControlStyle, MessageRow, Span};
+use slack_core::{
+    BlockRow, Command, ContextItem, ControlKind, ControlPress, ControlRow, ControlStyle,
+    MessageRow, Span,
+};
 
 /// The tooltip of a control that does nothing yet.
 const NOT_YET: &str = "Not supported yet. Open in Slack to use it.";
@@ -88,8 +91,8 @@ fn is_overflow(c: &ControlRow) -> bool {
     matches!(c.kind, ControlKind::Overflow(_))
 }
 
-/// One button, select or overflow. Live ones (a link) open through the opener; the rest are
-/// dimmed, with the tooltip and no press.
+/// One button, select or overflow. A link opens through the opener, a press goes to the app; the
+/// rest are dimmed, with the tooltip and no press. A button that waits for its app is dimmed too.
 fn control(c: &ControlRow, key: String, owner: Owner, t: &Theme) -> El {
     let live = c.enabled();
     let (fill, color, hover) = match c.style {
@@ -149,11 +152,22 @@ fn control(c: &ControlRow, key: String, owner: Owner, t: &Theme) -> El {
         }
     };
     if !live {
-        return tip(
-            clickable(b, hover, DISABLED).opacity(CONTROL_DISABLED_OPACITY),
-            NOT_YET,
-            "",
-        );
+        let b = clickable(b, hover, DISABLED).opacity(CONTROL_DISABLED_OPACITY);
+        return match c.press {
+            Some(_) => b,
+            None => tip(b, NOT_YET, ""),
+        };
+    }
+    if let Some(ControlPress {
+        id, rev, button, ..
+    }) = c.press
+    {
+        return clickable(
+            b,
+            hover,
+            Some(move |s: &mut State| s.command(Command::PressEphemeral { id, rev, button })),
+        )
+        .press_on_return();
     }
     if let Some(link) = c.link.clone() {
         return clickable(
@@ -218,6 +232,12 @@ fn grid(s: &State, cells: &[Vec<Span>], t: &Theme) -> Vec<El> {
         .collect()
 }
 
+/// A header or a title: `list` in `font` and the strong text colour.
+fn bold(s: &State, list: &[Span], font: TextStyle, t: &Theme) -> Vec<El> {
+    let lines = spans(s, list, t).into_iter();
+    lines.map(|e| e.font(font).color(t.text_strong)).collect()
+}
+
 fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
     match b {
         BlockRow::Actions(list) => row()
@@ -232,24 +252,23 @@ fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
                     .enumerate()
                     .map(|(i, c)| control(c, format!("{key}-control-{i}"), owner, t)),
             ),
-        BlockRow::Header(h) => text(h.clone())
-            .key(key)
-            .font(TextStyle::new(HEADER_FONT, 700.0).lh(z(18.0)))
-            .color(t.text_strong)
-            .wrap_anywhere()
-            .mt(z(4.8)),
+        BlockRow::Header(h) => col().key(key).mt(z(4.8)).children(bold(
+            s,
+            h,
+            TextStyle::new(HEADER_FONT, 700.0).lh(z(18.0)),
+            t,
+        )),
         BlockRow::Divider => el().key(key).w_full().h(1.0).my(z(4.8)).fill(t.divider),
         BlockRow::Image {
             preview: p, title, ..
         } => col()
             .key(key.clone())
             .gap(z(3.2))
-            .children(title.as_ref().map(|title| {
-                text(title.clone())
-                    .font(TextStyle::new(BODY_FONT, 700.0))
-                    .color(t.text_strong)
-                    .wrap_anywhere()
-            }))
+            .children(
+                title
+                    .iter()
+                    .flat_map(|title| bold(s, title, TextStyle::new(BODY_FONT, 700.0), t)),
+            )
             .child(preview(s, format!("{key}-image"), p, t)),
         BlockRow::Context(items) => {
             let mut r = row().key(key).gap(z(6.4)).center_y().w_full().min_w(0.0);

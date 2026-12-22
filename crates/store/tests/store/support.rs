@@ -14,6 +14,7 @@ pub(crate) fn msg(ts: &str, text: &str) -> MessageRecord {
         author_name: None,
         bot_id: None,
         app_id: None,
+        bot: None,
         thread_ts: None,
         latest_reply: None,
         reactions: vec![],

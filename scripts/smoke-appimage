@@ -40,7 +40,8 @@ run() { # label command...
   local up=0
   for _ in $(seq 40); do
     kill -0 "$pid" 2>/dev/null || break
-    if xwininfo -display "$display" -root -tree | grep -q '"Rusty Slack"'; then
+    # The title is "<view> - <workspace> - Rusty Slack", so match its end.
+    if xwininfo -display "$display" -root -tree | grep -q 'Rusty Slack"'; then
       up=1
       break
     fi
@@ -49,10 +50,12 @@ run() { # label command...
   if [ "$up" = 1 ]; then
     sleep 3 # still alive after the first frames
   fi
-  local alive=0 bad=0
+  local alive=0 bad=0 rest
   kill -0 "$pid" 2>/dev/null && alive=1
   # Read the log before anything is stopped: stopping Xvfb can make the app log an X error.
-  grep -Eiq 'error|panic|cannot|failed|abort' "$log" && bad=1
+  # The runner has no session bus, so the app logs "no tray icon: <why>": expected, the rest counts.
+  rest=$(grep -v '^rusty-slack: no tray icon: ' "$log" || true)
+  grep -Eiq 'error|panic|cannot|failed|abort' <<<"$rest" && bad=1
   # Stop the whole group: SIGTERM, then SIGKILL after 5 s. Never waits unbounded.
   kill -TERM -- "-$pid" 2>/dev/null || true
   for _ in $(seq 20); do

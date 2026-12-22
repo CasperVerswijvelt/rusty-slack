@@ -23,6 +23,7 @@ impl DemoSource {
             author_name: None,
             bot_id: None,
             app_id: None,
+            bot: None,
             thread_ts: thread_ts.map(Into::into),
             latest_reply: None,
             reactions: Vec::new(),
