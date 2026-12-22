@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Usage: scripts/sign-live-tool [--check] <binary>. macOS only.
+# Signs a slack-live binary in place, ad-hoc, with the hardened runtime and no entitlements, then
+# checks the result (--check: only checks). The runtime makes macOS ignore DYLD_INSERT_LIBRARIES
+# and refuse foreign libraries and debuggers, so other code cannot fake the approval of a press.
+# Installs nothing and never reads the Keychain.
+set -euo pipefail
+
+die() {
+  echo "sign-live-tool: $1: $bin" >&2
+  exit 1
+}
+
+check_only=""
+if [ "${1:-}" = "--check" ]; then
+  check_only=1
+  shift
+fi
+bin="${1:?usage: scripts/sign-live-tool [--check] <binary>}"
+
+if [ -z "$check_only" ]; then
+  # Kept by hand: codesign would use the file name, and ignores --preserve-metadata on a binary
+  # that only the linker signed.
+  id="$(/usr/bin/codesign -d --verbose=4 "$bin" 2>&1 | sed -n 's/^Identifier=//p')"
+  [ -n "$id" ] || die "no signing identifier"
+  /usr/bin/codesign --force --options runtime --identifier "$id" --sign - "$bin"
+fi
+
+/usr/bin/codesign --verify --strict "$bin" || die "the signature is not valid"
+details="$(/usr/bin/codesign -d --verbose=4 "$bin" 2>&1)" || die "the signature cannot be read"
+[[ "$details" =~ flags=0x[0-9a-f]+\(([a-z-]+,)*runtime[,\)] ]] || die "not signed with the hardened runtime"
+entitlements="$(/usr/bin/codesign -d --entitlements - --xml "$bin" 2>/dev/null)" || die "the entitlements cannot be read"
+# None at all: every entitlement that matters here (get-task-allow, disable-library-validation,
+# allow-dyld-environment-variables) weakens the runtime.
+[ -z "$entitlements" ] || die "signed with entitlements, expected none"

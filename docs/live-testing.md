@@ -152,8 +152,13 @@ Tests use temp directories, never the real cache.
 macOS ties "Always Allow" to the exact binary. So the tool is built once and installed at the fixed
 path above by `scripts/install-live-tool`; agents never rebuild it casually and never run it from
 `target/`. After an install that changed the binary, the first run that reads the session shows
-one Keychain prompt per workspace item, and Casper clicks Always Allow. Installing an unchanged
-binary changes nothing.
+one Keychain prompt, and Casper clicks Always Allow. Each other workspace (`--team N`) prompts once
+too, when first used. Installing an unchanged binary changes nothing.
+
+The install signs the binary with the hardened runtime and no entitlements
+(`scripts/sign-live-tool`), so macOS ignores `DYLD_INSERT_LIBRARIES` and refuses debuggers: other
+code cannot get into the tool to fake the approval of a press. It installs nothing when that check
+fails.
 
 Rebuild only when the tool itself must change (a new allowlisted method, a redaction fix). New
 tests need no rebuild: they are new `call`, `self` or `run` invocations.
@@ -165,37 +170,115 @@ requests, `help` and `methods` never read the Keychain and never call Slack.
 ## The sitting with Casper
 
 One rebuild and one Keychain prompt for everything that waits: `stars.list`, #29, #77, #72, #70
-and one press. Needs this code reviewed and merged. The payloads are unconfirmed
-(docs/reference/drafts-and-actions.md): record there what each step shows.
+and one press. About 15 minutes. The payloads are unconfirmed
+(docs/reference/drafts-and-actions.md).
 
-The agent runs steps 1 to 3 and 5 to 7 in its shell, with `live` set as under Usage in every command.
-Casper runs 4 and 8 in his own Terminal window, because the agent cannot talk to him while a command
-of its own runs. The agent gives him the block to paste and ends its turn. The redacted output goes
-to a file in `/tmp`, which the agent reads once he says it is done, and then deletes.
+The agent runs steps 1 to 4, 6 and 7 in its shell. Every command there needs `live` set as under
+Usage, because the shell forgets it between calls. Casper runs 5 and 8 in his own Terminal window,
+because the agent cannot talk to him while a command of its own runs. The agent gives him the block
+to paste and ends its turn. The redacted output goes to a file in `/tmp`, which the agent reads once
+he says it is done.
 
-1. **Rebuild and install.** `scripts/install-live-tool`
-   - Look for: `installed: ...`, or `unchanged: ...` when this same build was installed before (step 2
-     may then show no prompt). Either way `"$live" methods` must list `stars.list` and `press`. If it
-     does not, the checkout is old: stop.
-   - Casper: nothing yet.
-2. **Keychain.** `"$live" call auth.test`
-   - Look for: `"ok": true`.
-   - Casper: click Always Allow, once per workspace. After that no step may prompt again.
-3. **stars.list.** `"$live" call stars.list '{"page": 1, "count": 100}'`
-   - Look for: `items[]` with `type` and `channel`, and `paging`.
-   - Casper: have at least one starred conversation.
-4. **Star events (#29, #77).** The tool cannot star, so Casper does it during the recording.
-   - Casper: have the official Slack app open, then paste this in Terminal:
+**Before he sits down**, the agent:
+
+- works in a checkout of main with this code reviewed and merged. `scripts/sign-live-tool` exists
+  there. If not, the checkout is old: stop.
+- runs `cargo build --release -p slack-live` in it, so step 1 takes seconds. This installs nothing.
+- makes sure no other agent runs `slack-live` until the sitting is over.
+
+**Casper has ready:** rusty-slack signed in, the official Slack app and a Terminal window open, at
+least one starred conversation, no unsent draft in his self-DM, and an app message for step 8. All of
+it in the workspace he signed in to first: every step uses that one.
+
+**When a step fails**, unless the step says otherwise: note the error code and go on with the next
+step. `rate_limited_until` or `ratelimited`: wait a minute and rerun. `daily_budget_spent`: stop, and
+go on after 00:00 UTC. A Keychain prompt after step 1: Casper clicks Always Allow, and the agent
+notes it. Never rebuild during the sitting.
+
+1. **Install and Keychain (agent, 2 min).** Casper sits at the Mac before this starts.
+
+   ```sh
+   scripts/install-live-tool
+   ```
+
+   - Expect: `installed: ...`. `unchanged: ...` means this build was installed before, and there may
+     be no prompt.
+   - `not installed: ...` or a build error: the old tool is still in place. Stop, the sitting is off.
+   - Then `"$live" methods` must list `stars.list` and `press`. If not, stop.
+
+   ```sh
+   "$live" call auth.test
+   ```
+
+   - Casper: a Keychain prompt names `slack-live`. He types his login password and clicks **Always
+     Allow**, not Allow.
+   - Expect: `"ok": true`. Run it once more: `"ok": true` again, without a prompt.
+   - `backstop_timeout`: nobody answered within 170 seconds. Rerun. `keychain_read_failed`: he
+     denied it. Rerun if that was a mistake, else stop.
+2. **stars.list (agent, 1 min).** `"$live" call stars.list '{"page": 1, "count": 100}'`
+   - Expect: `items[]` with `type` and `channel`, and `paging`.
+3. **Schedule, move and delete a draft (#70, agent, 2 min).**
+
+   ```sh
+   at=$(( $(date +%s) + 86400 ))
+   "$live" run '[
+     {"self": "drafts.create", "params": {"destinations": [{"channel_id": "self"}], "text": "scheduled", "date_scheduled": '$at'}},
+     {"self": "drafts.list"},
+     {"self": "drafts.update", "params": {"draft_id": "$0/draft/id", "destinations": [{"channel_id": "self"}], "text": "moved", "date_scheduled": '$(( at + 3600 ))'}},
+     {"self": "drafts.delete", "params": {"draft_id": "$0/draft/id"}},
+     {"self": "drafts.list"}]'
+   ```
+
+   - Expect: one draft in the first list, none in the last.
+   - Step 0 fails with `attached_draft_exists`: the self-DM already has a draft. Run the delete block
+     below, then rerun. If its list shows no `drafts`, the draft is Casper's own: he clears it.
+   - Step 0 fails with another error: nothing is scheduled. Skip step 4.
+   - `draft_has_conflict`: the draft is still scheduled. Run this, which takes the id from the list:
 
      ```sh
-     "$HOME/Library/Application Support/rusty-slack/bin/slack-live" gateway --seconds 60 > /tmp/slack-live-stars.json
+     at=$(( $(date +%s) + 90000 ))
+     "$live" run '[
+       {"self": "drafts.list"},
+       {"self": "drafts.update", "params": {"draft_id": "$0/drafts/0/id", "destinations": [{"channel_id": "self"}], "text": "moved", "date_scheduled": '$at', "client_last_updated_ts": "now"}},
+       {"self": "drafts.delete", "params": {"draft_id": "$0/drafts/0/id", "client_last_updated_ts": "now"}},
+       {"self": "drafts.list"}]'
      ```
 
-     Wait about 10 seconds, star one conversation in Slack, then unstar it. When the prompt is back,
-     tell the agent.
-   - Look for, in the file: `star_added` and `star_removed` in `counts`, and where the channel sits
-     in `events`. With `"ok": true` and neither, the gateway does not send them: note that on #77.
-5. **Saved events and own writes (#29, #72).** Casper: nothing.
+   - Any other error after step 0: the draft may still be scheduled. Run the delete block, once per
+     draft in its list:
+
+     ```sh
+     "$live" run '[
+       {"self": "drafts.list"},
+       {"self": "drafts.delete", "params": {"draft_id": "$0/drafts/0/id"}}]'
+     ```
+
+   - Casper, before step 4: Drafts & sent in Slack shows no `[rusty-slack test]` item. If it does, he
+     deletes it there, else it is sent to his self-DM a day later.
+4. **Schedule one that arrives (#70, agent, 1 min).** It is due in 7 minutes, during steps 5 and 6.
+
+   ```sh
+   at=$(( $(date +%s) + 420 ))
+   date -r $at +%H:%M:%S
+   "$live" run '[
+     {"self": "drafts.create", "params": {"destinations": [{"channel_id": "self"}], "text": "scheduled", "date_scheduled": '$at'}}]'
+   ```
+
+   - Expect: `"ok": true`. The agent tells Casper the printed time, gives him the block of step 5 and
+     ends its turn.
+   - Casper: looks whether it shows under Scheduled in Drafts & sent, and says so. He leaves it alone.
+5. **Star events (#29, #77, Casper, 2 min).** The tool cannot star, so he does it during a recording.
+
+   ```sh
+   "$HOME/Library/Application Support/rusty-slack/bin/slack-live" gateway --seconds 60 > /tmp/slack-live-stars.json
+   ```
+
+   - Casper: pastes that in Terminal, waits 10 seconds, stars one conversation in Slack, waits a few
+     seconds, and unstars it. After a minute the shell prompt is back: he tells the agent.
+   - Expect, in the file: `star_added` and `star_removed` in `counts`, and where the channel sits in
+     `events`. `"ok": true` with neither: the gateway does not send them. Note that on #77.
+   - `connect_failed` or `connect_timeout`: once more.
+6. **Saved events and own writes (#29, #72, agent, 2 min).** Casper: nothing.
 
    ```sh
    "$live" gateway --seconds 90 --steps '[
@@ -210,67 +293,35 @@ to a file in `/tmp`, which the agent reads once he says it is done, and then del
      {"self": "chat.delete", "params": {"channel": "self", "ts": "$0/ts"}}]'
    ```
 
-   - Look for: every step `"ok": true`, and `saved_added`, `saved_updated`, `saved_deleted`,
+   - Expect: every step `"ok": true`, and `saved_added`, `saved_updated`, `saved_deleted`,
      `reaction_added`, `reaction_removed`, `message/message_changed`, `message/message_deleted` and
-     `im_marked` in `counts`. A failed step stops the rest: rerun without it, and delete the post
-     (`self conversations.history`, then `self chat.delete`).
-     `not_started` means nothing was sent: rerun as it is.
-6. **Schedule, move and delete a draft (#70).**
+     `im_marked` in `counts`. A missing one is a finding: note it.
+   - `not_started`: nothing was sent. Rerun as it is.
+   - A failed step stops the rest and leaves the post. Find its `ts` with
+     `"$live" self conversations.history '{"channel": "self", "limit": 3}'`, then remove it. If
+     `saved.add` had worked and `saved.delete` had not, run the first line too:
+
+     ```sh
+     "$live" self saved.delete '{"item_type": "message", "item_id": "self", "ts": "<ts>"}'
+     "$live" self chat.delete '{"channel": "self", "ts": "<ts>"}'
+     ```
+
+     Rerun once without the failed step.
+7. **Did it arrive (#70, agent, 1 min).** Not before the time from step 4: if it is early, the agent
+   ends its turn and Casper says when it is past.
 
    ```sh
-   at=$(( $(date +%s) + 86400 ))
-   "$live" run '[
-     {"self": "drafts.create", "params": {"destinations": [{"channel_id": "self"}], "text": "scheduled", "date_scheduled": '$at'}},
-     {"self": "drafts.list"},
-     {"self": "drafts.update", "params": {"draft_id": "$0/draft/id", "destinations": [{"channel_id": "self"}], "text": "moved", "date_scheduled": '$(( at + 3600 ))'}},
-     {"self": "drafts.delete", "params": {"draft_id": "$0/draft/id"}},
-     {"self": "drafts.list"}]'
+   "$live" self conversations.history '{"channel": "self", "limit": 3}'
    ```
 
-   - Look for: one draft in the first list, none in the last.
-   - `attached_draft_exists`: the self-DM already has a draft. It can be a test draft left by an
-     earlier run: `"$live" self drafts.list` shows those in `drafts`, and only counts the others.
-     Delete the first one with the block below, once per draft, then rerun. If `drafts` is empty it is
-     Casper's own: he clears it, then rerun.
-
-     ```sh
-     "$live" run '[
-       {"self": "drafts.list"},
-       {"self": "drafts.delete", "params": {"draft_id": "$0/drafts/0/id"}}]'
-     ```
-
-   - `draft_has_conflict`: the draft is still scheduled. Rerun from the update on. The list is now step
-     0, so the update and the delete both take the id from it:
-
-     ```sh
-     at=$(( $(date +%s) + 90000 ))
-     "$live" run '[
-       {"self": "drafts.list"},
-       {"self": "drafts.update", "params": {"draft_id": "$0/drafts/0/id", "destinations": [{"channel_id": "self"}], "text": "moved", "date_scheduled": '$at', "client_last_updated_ts": "now"}},
-       {"self": "drafts.delete", "params": {"draft_id": "$0/drafts/0/id", "client_last_updated_ts": "now"}},
-       {"self": "drafts.list"}]'
-     ```
-
-   - Casper: before the next step, check that Drafts & sent shows no `[rusty-slack test]` item, and
-     delete one there if it does. Otherwise it is sent a day later, in his self-DM.
-7. **A scheduled message arrives (#70).** Two turns, because the agent cannot wait that long.
-   - First turn: schedule it, tell Casper the time it is due, and end the turn.
-
-     ```sh
-     at=$(( $(date +%s) + 420 ))
-     "$live" run '[
-       {"self": "drafts.create", "params": {"destinations": [{"channel_id": "self"}], "text": "scheduled", "date_scheduled": '$at'}}]'
-     ```
-
-   - Casper: look whether it shows under Scheduled in Slack. After the due time, say so and whether
-     the message arrived.
-   - Second turn, on his word: `"$live" self conversations.history '{"channel": "self", "limit": 3}'`
-   - Look for: the message, text `[rusty-slack test] scheduled`. Then `self chat.delete` with its `ts`.
-8. **The one press.** Casper picks an app message whose button is harmless to press, and copies its
-   link. `.../archives/C0123ABCD/p1700000001000100` is channel `C0123ABCD` and ts
-   `1700000001.000100` (a dot before the last six digits).
-   - Casper, in Terminal, with his own target filled in. It starts a recording, waits 10 seconds for
-     it to connect, then asks for the press:
+   - Expect: a message `[rusty-slack test] scheduled`. Delete it with its `ts`, as in step 6.
+   - Not there two minutes after the time: note that, and run the delete block of step 3.
+8. **The one press (Casper, 4 min).** Last, because it can change something outside Slack. He picks an
+   app message with a button that is harmless to press, and copies its link.
+   `.../archives/C0123ABCD/p1700000001000100` is channel `C0123ABCD` and ts `1700000001.000100`: a dot
+   before the last six digits, and nothing from a `?` on. `button` counts from 1.
+   - Casper, in Terminal, with his own target filled in. It starts a recording, waits 10 seconds for it
+     to connect, then asks for the press:
 
      ```sh
      live="$HOME/Library/Application Support/rusty-slack/bin/slack-live"
@@ -280,12 +331,19 @@ to a file in `/tmp`, which the agent reads once he says it is done, and then del
      wait
      ```
 
-     The dialog comes up a few seconds after that and stays for 60 seconds. He compares the button's
-     number and style with the message in Slack, then approves or cancels. When the prompt is back,
-     about two minutes after the start, he tells the agent and says what changed in Slack.
-   - Look for: `"ok": true` in the press file, then `message/message_changed` or a `view_*` event in
-     the events file.
-   - On an error: do not press again. Note the code. Another try is Casper's decision.
+   - The dialog comes up a few seconds later and stays for 60 seconds. He compares the button's number
+     and style with the message in Slack, then approves with Touch ID or cancels. About two minutes
+     after the start the shell prompt is back: he tells the agent, and says what changed in Slack.
+   - Expect: `"ok": true` in the press file, then `message/message_changed` or a `view_*` event in the
+     events file.
+   - `"refused"`: nothing was sent. If he cancelled, or the message does not fit (its buttons sit in an
+     attachment, for example), he may run it again with another message or skip it.
+   - `"error"`: it may have landed. Do not press again. Note the code and what he sees in Slack.
+     Another try is his decision.
+
+**After it (agent).** Record in docs/reference/drafts-and-actions.md what each step showed, with the
+date, note the outcome on #29, #70, #72 and #77, and delete the three files:
+`rm -f /tmp/slack-live-stars.json /tmp/slack-live-press-events.json /tmp/slack-live-press.json`
 
 Not in this rebuild, still open on #72: `client_msg_id` on `chat.postMessage`, the raw upload
 methods, `files.share` and deleting files.
