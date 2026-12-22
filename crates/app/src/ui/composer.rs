@@ -103,6 +103,8 @@ fn build(
         .color(t.text_body)
         .placeholder(placeholder, t.text_tertiary)
         .no_focus_ring()
+        // A word with no break in it wraps at the edge too.
+        .wrap_anywhere()
         .label(label);
     let field = format_strip::rich_look(field, t);
     let field = if new {
@@ -363,8 +365,10 @@ fn also_send_row(checked: bool, label: &str, target: Option<&str>, t: &Theme) ->
             .child(
                 rich(full, bold.into_iter().collect())
                     .font(TextStyle::new(CHECKBOX_LABEL_FONT, 400.0))
-                    .color(t.text_secondary),
-            ),
+                    .color(t.text_secondary)
+                    .truncate(),
+            )
+            .max_w_full(),
         t.hover_pane,
         // The focus goes back to the reply field, so Enter still sends. Files go along (#54).
         Some(|s: &mut State| {

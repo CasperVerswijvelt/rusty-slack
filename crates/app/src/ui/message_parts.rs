@@ -62,6 +62,7 @@ pub(super) fn edit_frame(edit: &TextEdit, spec: EditSpec, t: &Theme) -> El {
         .key(format!("{prefix}-input"))
         .color(t.text_body)
         .no_focus_ring()
+        .wrap_anywhere()
         .label(label);
     let (paste, typed, keys) = (f.clone(), f.clone(), f);
     let field = super::format_strip::rich_look(field, t)

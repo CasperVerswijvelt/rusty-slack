@@ -142,7 +142,7 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
             .chain(menu::view(s, t))
             .chain(emoji_picker::popover(s, t))
             .chain(autocomplete::popover(s, t))
-            .chain(profile::popover(s, t))
+            .chain(profile::popover(s, t, window_h))
             .chain(pins::popover(s, t))
             .chain(modal::delete_confirm(s, t))
             .chain(modal::delete_section_confirm(s, t))
