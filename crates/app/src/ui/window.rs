@@ -41,6 +41,8 @@ pub fn on_close_request(s: &mut State, _: &mut Tx) -> CloseResponse {
 impl State {
     pub fn set_tray(&mut self, tray: Option<rune::Tray>) {
         self.tray = tray;
+        #[cfg(target_os = "linux")]
+        self.sync_tray_dot();
     }
 
     /// What the main pane shows in place of the conversation, in the order `main_window` picks.

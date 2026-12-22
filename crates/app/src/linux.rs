@@ -2,12 +2,15 @@
 
 use crate::startup::RunMode;
 use crate::ui::State;
-use rune::{AppHandle, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
-use slack_core::APP_NAME;
+use rune::{AppHandle, Tray, TrayError, TrayEvent, TrayIcon, TrayItem, TraySpec};
+use slack_core::{APP_NAME, AppDot};
 
 /// The name of `packaging/linux/rusty-slack.desktop`, which compositors look up by this id.
 const DESKTOP_ID: &str = "rusty-slack";
 const ICON: &[u8] = include_bytes!("../assets/icon-512.png");
+/// The tray icon with a dot, drawn by `scripts/make-icon` in the colours of Slack's.
+const ICON_UNREAD: &[u8] = include_bytes!("../assets/tray-unread.png");
+const ICON_MENTIONS: &[u8] = include_bytes!("../assets/tray-mentions.png");
 /// The tray icon's sizes in px: a panel at 100% and at 200% scale.
 const TRAY_SIZES: [u32; 2] = [32, 64];
 
@@ -36,13 +39,27 @@ pub fn open_window(app: &AppHandle<State>, token: Option<String>) {
     app.activate(token.unwrap_or_default());
 }
 
+fn tray_icon(dot: AppDot) -> Result<TrayIcon, TrayError> {
+    let png = match dot {
+        AppDot::None => ICON,
+        AppDot::Unread => ICON_UNREAD,
+        AppDot::Mentions => ICON_MENTIONS,
+    };
+    Ok(TrayIcon::from_png_resized(png, TRAY_SIZES[0])?
+        .with_representation(TrayIcon::from_png_resized(png, TRAY_SIZES[1])?))
+}
+
+pub fn set_tray_dot(tray: &Tray, dot: AppDot) {
+    if let Err(e) = tray_icon(dot).and_then(|icon| tray.set_icon(icon)) {
+        eprintln!("rusty-slack: tray icon: {e}");
+    }
+}
+
 /// The tray icon: a click opens the window, its menu opens or quits.
 pub fn tray(app: AppHandle<State>) -> Option<Tray> {
     let build = || {
-        let icon = TrayIcon::from_png_resized(ICON, TRAY_SIZES[0])?
-            .with_representation(TrayIcon::from_png_resized(ICON, TRAY_SIZES[1])?);
         let item = |id: &str, label: &str| TrayItem::action(id, label);
-        let spec = TraySpec::new(DESKTOP_ID, APP_NAME, icon)
+        let spec = TraySpec::new(DESKTOP_ID, APP_NAME, tray_icon(AppDot::None)?)
             .tooltip(APP_NAME)
             .menu(vec![
                 item("open", "Open Rusty Slack"),

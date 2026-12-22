@@ -154,6 +154,6 @@ pub use views::{
 };
 pub use window::HighlightPane;
 pub use workspaces::{
-    RailKey, RailPolicy, active_after_remove, count_label, rail_policy, rail_target,
-    signed_in_count, tile_badge,
+    AppDot, RailKey, RailPolicy, active_after_remove, app_dot, count_label, rail_policy,
+    rail_target, signed_in_count, tile_badge,
 };

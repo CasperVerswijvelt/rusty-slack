@@ -256,6 +256,9 @@ pub struct State {
     pub(super) notifier: Arc<dyn Notifier>,
     /// The Linux tray icon; `None` elsewhere, in headless runs and tests.
     pub(super) tray: Option<rune::Tray>,
+    /// The dot the tray icon shows.
+    #[cfg(target_os = "linux")]
+    pub(super) tray_dot: slack_core::AppDot,
     /// The window title last set.
     pub(super) window_title: String,
     /// The time zone Remind me times are made in.
@@ -354,6 +357,8 @@ impl State {
             strip_hidden: false,
             notifier: Arc::new(NoopNotifier),
             tray: None,
+            #[cfg(target_os = "linux")]
+            tray_dot: slack_core::AppDot::None,
             window_title: String::new(),
             tz,
             updates: None,

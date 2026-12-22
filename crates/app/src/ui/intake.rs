@@ -354,6 +354,19 @@ impl State {
         }
         self.apply_rail_policy();
         self.post_notifications();
+        #[cfg(target_os = "linux")]
+        self.sync_tray_dot();
+    }
+
+    /// The tray icon's dot follows the unreads of every workspace.
+    #[cfg(target_os = "linux")]
+    pub(super) fn sync_tray_dot(&mut self) {
+        let Some(tray) = &self.tray else { return };
+        let dot = slack_core::app_dot(self.workspaces.iter().map(|w| w.view.rail_badge()));
+        if dot != self.tray_dot {
+            crate::linux::set_tray_dot(tray, dot);
+            self.tray_dot = dot;
+        }
     }
 
     /// `AppSpec.setup`: a finished decode wakes the app and rebuilds the view, which then draws
