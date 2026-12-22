@@ -96,14 +96,15 @@ async fn picture_fields_are_counted_and_nothing_else_is_printed() {
         u["is_bot"] = json!(true);
         u
     };
-    let n = |users, profile, i48, i72, i192, hash, deleted, bots| {
+    let n = |users, profile, i48, i72, i192, hash, no_avatar, no_avatar_hash, deleted, bots| {
         json!({"users": users, "with_profile": profile, "with_image_48": i48,
             "with_image_72": i72, "with_image_192": i192, "with_avatar_hash": hash,
             "refused_image_48": 0, "refused_image_72": 0, "refused_image_192": 0,
+            "no_avatar": no_avatar, "no_avatar_with_hash": no_avatar_hash,
             "deleted": deleted, "bots": bots})
     };
     for (results, expected) in [
-        (json!([full(1), full(2)]), n(2, 2, 2, 2, 2, 2, 0, 0)),
+        (json!([full(1), full(2)]), n(2, 2, 2, 2, 2, 2, 0, 0, 0, 0)),
         (
             json!([
                 full(1),
@@ -111,16 +112,27 @@ async fn picture_fields_are_counted_and_nothing_else_is_printed() {
                 gone,
                 bot
             ]),
-            n(4, 3, 1, 2, 1, 2, 1, 1),
+            n(4, 3, 1, 2, 1, 2, 1, 0, 1, 1),
         ),
         (
             json!([
                 user(1, json!({"real_name": "Zelda Invented"})),
                 user(2, json!({}))
             ]),
-            n(2, 2, 0, 0, 0, 0, 0, 0),
+            n(2, 2, 0, 0, 0, 0, 2, 0, 0, 0),
         ),
-        (json!([]), n(0, 0, 0, 0, 0, 0, 0, 0)),
+        // No avatar as the app reads it: `image_48` is enough, and an entry it cannot read is
+        // never stored.
+        (
+            json!([
+                user(1, json!({"image_48": "https://avatars.slack-edge.com/1", "avatar_hash": "0a1b2c"})),
+                user(2, json!({"image_48": "", "image_72": "", "avatar_hash": "0a1b2c"})),
+                user(3, json!({"image_192": "https://avatars.slack-edge.com/3", "avatar_hash": ""})),
+                {"id": 7, "profile": {"avatar_hash": "0a1b2c"}}
+            ]),
+            n(4, 4, 1, 0, 1, 3, 2, 1, 0, 0),
+        ),
+        (json!([]), n(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)),
     ] {
         let s = edge_server(ok(json!({"ok": true, "results": results}))).await;
         let p = pacer();
@@ -131,13 +143,35 @@ async fn picture_fields_are_counted_and_nothing_else_is_printed() {
         assert_eq!(
             out,
             json!({"ok": true, "edge_users_search": expected,
-                "users_info_me": n(1, 1, 1, 1, 1, 1, 0, 0)})
+                "users_info_me": n(1, 1, 1, 1, 1, 1, 0, 0, 0, 0)})
         );
         assert_clean(&out.to_string());
         // auth.test, client.userBoot, the search and users.info: all paced and budgeted.
         assert_eq!(p.count_today(), 4);
         assert_eq!(s.received_requests().await.unwrap().len(), 4);
     }
+}
+
+/// `users.info` gets the same two counts, so a hash without a URL shows there too.
+#[tokio::test]
+async fn the_signed_in_user_without_an_avatar_is_counted() {
+    let s = edge_server(ok(json!({"ok": true, "results": [full(1)]}))).await;
+    Mock::given(path("/api/users.info"))
+        .respond_with(ok(
+            json!({"ok": true, "user": user(0, json!({"avatar_hash": "0a1b2c"}))}),
+        ))
+        .with_priority(1)
+        .mount(&s)
+        .await;
+    let out = edge_runner(&s, pacer())
+        .edge_pictures(&letter())
+        .await
+        .unwrap();
+    for (part, count) in [("edge_users_search", 0), ("users_info_me", 1)] {
+        assert_eq!(out[part]["no_avatar"], count, "{part}");
+        assert_eq!(out[part]["no_avatar_with_hash"], count, "{part}");
+    }
+    assert_clean(&out.to_string());
 }
 
 /// The app's own media rule decides, per size; the host never prints.

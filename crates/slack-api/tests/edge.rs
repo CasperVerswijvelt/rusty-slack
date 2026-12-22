@@ -296,3 +296,35 @@ async fn edge_rate_limit_beyond_the_cap_is_not_retried() {
         "{err:?}"
     );
 }
+
+/// The body carries the token, so a redirect is not followed. It is an error by its status, even
+/// with a body that reads as an answer.
+#[tokio::test]
+async fn edge_redirect_is_an_error() {
+    let other = MockServer::start().await;
+    Mock::given(path("/elsewhere"))
+        .respond_with(ok_json("edge_users_search.json"))
+        .mount(&other)
+        .await;
+    for status in [301, 302, 303, 307, 308] {
+        let server = MockServer::start().await;
+        Mock::given(path("/cache/T0EXAMPLE/users/search"))
+            .respond_with(
+                ResponseTemplate::new(status)
+                    .insert_header("Location", format!("{}/elsewhere", other.uri()))
+                    .set_body_json(json!({"ok": true, "results": [{"id": "U0BOB"}]})),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let err = edge_client(&server)
+            .edge_users_search("T0EXAMPLE", "bo", 25, None)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, Error::Status(s) if s == status),
+            "{status}: {err:?}"
+        );
+    }
+    assert!(other.received_requests().await.unwrap().is_empty());
+}

@@ -76,17 +76,23 @@ letter, then `users.info` for the signed-in user, and prints counts only. It is 
 the tool makes. It takes four calls of the budget (`auth.test` and `client.userBoot` come first).
 
 - `with_image_*` and `with_avatar_hash` count non-empty fields in `profile`.
-- All `with_image_*` at 0 in `edge_users_search` but 1 in `users_info_me`: the search leaves
-  pictures out, so its records must not overwrite stored ones.
-- `with_image_*` equal to `users`: the search sends pictures, look for another cause. In between:
-  only some people have them. 0 with `with_avatar_hash` above 0: a picture exists but its URL is
-  not sent.
+- `no_avatar` counts the people who are not deleted and have neither `image_72` nor `image_48`: the
+  app stores them without an avatar, over any it had. `no_avatar_with_hash` counts those of them
+  with an `avatar_hash`: Slack has a hash but sent no URL. That does not prove a picture exists.
 - `refused_image_*` counts the URLs the app would never request (its media host rule in
-  `slack-api`). Above 0: those people have a picture the app cannot show, whatever is stored.
-  `image_72`, then `image_48`, is the avatar in lists; `image_192` is the profile. The tool does not
-  download pictures, so a URL that is allowed but fails to load does not show here.
-- `users` at 0 says nothing: try another letter. 0 in `users_info_me` too: no picture is set there,
-  so there is nothing to compare with.
+  `slack-api`). `image_72`, then `image_48`, is the avatar in lists; `image_192` is the profile. The
+  tool does not download pictures.
+
+| Outcome | Proves | Does not prove |
+|---|---|---|
+| Search: every `with_image_*` 0, `users` above 0. `users_info_me`: `with_image_72` 1 | This search sent no URLs, so in the app it erases the stored avatars of the people it finds | That it is the only cause |
+| Search: `with_image_72` equals `users` | This search erases no avatar: look for another cause | That another search or another call erases none |
+| Search: some `with_image_*` between 0 and `users` | Nothing on its own: inconclusive. Each person in `no_avatar` loses a stored avatar, if the app had one | That those people have no picture |
+| `refused_image_*` above 0 | Those URLs cannot load in the app, whatever is stored | That the other URLs load |
+| Every `refused_image_*` 0, some `with_image_*` above 0 | The first URL of each picture passes the host rule | That it loads: a redirect to a refused host or a failed download does not show here |
+
+- `users` at 0 says nothing: try another letter. Every `with_image_*` at 0 in `users_info_me`
+  too: there is nothing to compare with.
 - A failure is a code (`http_status_403`, `not_allowed`). A failed `users.info` shows its code in
   `users_info_me` and keeps the search counts.
 
