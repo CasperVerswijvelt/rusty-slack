@@ -192,7 +192,7 @@ binary's cdhash, the hash macOS knows it by.
 What the signing does not cover:
 
 - An approval of an ad-hoc signed binary is tied to its cdhash, and a new install does not withdraw
-  older ones. An older approved build, unhardened, could still read the session without a prompt,
+  older ones. An older approved build (or `slack-probe`), unhardened, could still read the session without a prompt,
   until its entry is removed (step 1 of the sitting).
 - The rusty-slack app uses the same Keychain item, and its local builds are unhardened.
 - The installed path is writable by the same user, so the binary can be swapped. Only a new Keychain
@@ -211,18 +211,50 @@ One rebuild and one Keychain prompt for everything that waits: `stars.list`, #29
 the picture check and one press. About 17 minutes. The payloads are unconfirmed
 (docs/reference/drafts-and-actions.md).
 
-Casper does step 1 in Keychain Access. The agent runs steps 2 to 6, 8 and 9 in its shell. Every
-command there needs `live` set as under Usage, because the shell forgets it between calls. Casper runs
-7 and 10 in his own Terminal window, because the agent cannot talk to him while a command of its own
-runs. The agent gives him the block to paste and ends its turn. The redacted output goes to a file in
-`/tmp`, which the agent reads once he says it is done.
+Casper does step 1 in Keychain Access, and 7 and 10 in his own Terminal window, because the agent cannot
+talk to him while a command of its own runs. The agent runs the other steps. The output of 7 and 10 is
+redacted and goes to files in `/tmp`, which the agent reads once he says it is done.
 
-**Before he sits down**, the agent:
+**The agent's checklist.** For the session Casper talks to, not a subagent. The details of each step are
+below: read them all first. "Ask" means: send the message and end the turn. "Stop" means: the sitting is
+over, tell him why. Run every command from the root of the checkout, with a timeout of 180 seconds, and
+set `live` in it as under Usage, because the shell forgets it between calls.
 
-- works in a checkout of main with this code reviewed and merged. `scripts/sign-live-tool` exists
-  there. If not, the checkout is old: stop.
-- runs `cargo build --release -p slack-live` in it, so step 2 takes seconds. This installs nothing.
-- makes sure no other agent runs `slack-live` until the sitting is over.
+Before he sits down:
+
+- [ ] The checkout is the one named to you as reviewed and built. `scripts/sign-live-tool` exists there
+      and `git status` shows no changed code. If not, stop.
+- [ ] No other agent runs `slack-live` until the sitting is over.
+- [ ] Build, so step 2 takes seconds, and note the cdhash the installed tool will have. This installs
+      nothing:
+
+      ```sh
+      export PATH="$HOME/.cargo/bin:$PATH"
+      cargo build --release -p slack-live
+      cp target/release/slack-live /tmp/slack-live-check
+      scripts/sign-live-tool /tmp/slack-live-check
+      scripts/sign-live-tool --check /tmp/slack-live-check
+      rm -f /tmp/slack-live-check
+      ```
+
+With him:
+
+- [ ] Ask whether he has everything under "Casper has ready", and for the name of his workspace.
+- [ ] Step 1: give him the clicks. Ask him to say when it is done.
+- [ ] Step 2: install, compare the cdhash, run `methods`. Ask him to be ready for the prompt and to
+      click **Always Allow**. Then run `auth.test` twice.
+- [ ] Steps 3, 4 and 5: run them in a row, note the results. Ask whether Drafts & sent is clean.
+- [ ] Step 6: run it. Give him the printed time, the look under Scheduled and the block of step 7. Ask
+      him to say when both are done.
+- [ ] Step 7: read the file. Step 8: run it.
+- [ ] Step 9: when the time of step 6 has passed. Delete the message.
+- [ ] Step 10: give him the block and how to fill it in. Ask him to say when it is done, then read both
+      files.
+- [ ] "After it", at the end of this section.
+
+**Calls and time.** Without reruns the sitting makes 56 of the day's 500 calls: 4, 2, 4, 9, 3, 2, 20, 7 and
+5 in steps 2 to 10. Other runs of the same UTC day count too. The pace adds at most 0.35 s per call, so
+the 20 calls of step 8 fit easily in its 90 seconds. The minutes in the steps add up to 17.
 
 **Casper has ready:** rusty-slack signed in, the official Slack app and a Terminal window open, at
 least one starred conversation, no unsent draft in his self-DM, and an app message for step 10. Every
@@ -233,10 +265,18 @@ it.
 step. `rate_limited_until` or `ratelimited`: wait a minute and rerun. `daily_budget_spent`: stop, and
 go on after 00:00 UTC. Never rebuild during the sitting.
 
-**A Keychain prompt after step 2** means the binary may have been swapped. Casper clicks **Deny** and
-says so, and the agent stops the sitting. It then runs `scripts/sign-live-tool --check "$live"` and
-compares the `cdhash:` line with the one noted in step 2. It reports both to Casper. A failed check or
-another cdhash: this is not the binary that was installed.
+**A second Keychain prompt.** One is expected, at the first `auth.test` of step 2 (or its rerun, when
+nobody answered or he denied it by mistake). At any later one Casper clicks **Deny** and says so. The agent runs nothing else on the session. It asks which button he clicked
+at the first prompt, runs `scripts/sign-live-tool --check "$live"` and compares the `cdhash:` line with the
+one noted in step 2.
+
+- He clicked **Allow**, the check passes and the cdhash is the same: not a swap. Allow covers one read
+  only, so the next run had to ask again. Run `"$live" call auth.test` again, he clicks **Always Allow**,
+  and once more: no prompt. Then go on. This second try happens once.
+- The check fails or the cdhash differs: this is not the binary that was installed. Stop, whatever he
+  clicked, and give him both hashes.
+- The cdhash is the same but he clicked **Always Allow**, is not sure, or the second try prompts again:
+  unexplained. Stop, and tell him so.
 
 1. **Remove the old approvals (Casper, 1 min).** About 30 seconds of clicks.
    - Press Cmd-Space, type `Keychain Access`, press Return. If macOS offers the Passwords app instead,
@@ -246,19 +286,21 @@ another cdhash: this is not the binary that was installed.
    - Double-click the item named `rusty-slack` whose Account is the workspace's id (starts with `T`).
      Leave its password hidden.
    - Click the **Access Control** tab. Under **Always allow access by these applications:** select a
-     `slack-live` entry and click **-**. Repeat until no `slack-live` is left. Leave every other entry,
-     such as the app's own `rusty-slack`.
+     `slack-live` or `slack-probe` entry (the older tool it replaced) and click **-**. Repeat until
+     neither is left. Leave every other entry: the app's own, such as `rusty-slack`, stay.
    - Click **Save Changes**, type the login password if asked, and close the window.
-   - No `slack-live` there: nothing to remove. He cannot find the item, or macOS refuses: the agent
+   - Neither is there: nothing to remove. He cannot find the item, or macOS refuses: the agent
      notes that older builds may still be approved, and goes on.
 2. **Install and Keychain (agent, 2 min).** Casper sits at the Mac before this starts.
 
    ```sh
-   scripts/install-live-tool
+   PATH="$HOME/.cargo/bin:$PATH" scripts/install-live-tool
    ```
 
-   - Expect: `installed: ...` and `cdhash: ...`. The agent notes the cdhash. `unchanged: ...` means
-     this build was installed before. If step 1 did not remove its approval, there is no prompt.
+   - Expect: `installed: ...` and `cdhash: ...`, the same cdhash as noted before he sat down. Another
+     one: stop, before anything reads the session.
+   - `unchanged: ...` means this build was installed before. If step 1 did not remove its approval,
+     there is no prompt.
    - `not installed: ...` or a build error: the old tool is still in place. Stop, the sitting is off.
    - Then `"$live" methods` must list `stars.list` and `press`. If not, stop.
 
@@ -269,10 +311,11 @@ another cdhash: this is not the binary that was installed.
    - Casper: a Keychain prompt names `slack-live`. He types his login password and clicks **Always
      Allow**, not Allow.
    - Expect: `"ok": true`. Run it once more: `"ok": true` again, without a prompt.
+     If it prompts: "A second Keychain prompt", above.
    - The right workspace: `team` is `str(<n>)`, and `n` must be the number of characters in the name
-     of Casper's workspace. He says the name. If it differs, stop.
+     of Casper's workspace. If it differs, stop.
    - `backstop_timeout`: nobody answered within 170 seconds. Rerun. `keychain_read_failed`: he
-     denied it. Rerun if that was a mistake, else stop.
+     denied the first prompt. Rerun if that was a mistake, else stop.
 3. **stars.list (agent, 1 min).** `"$live" call stars.list '{"page": 1, "count": 100}'`
    - Expect: `items[]` with `type` and `channel`, and `paging`.
 4. **The picture check (agent, 1 min).** `"$live" edge-pictures a`, once, for the letter `a` only.
@@ -318,10 +361,10 @@ another cdhash: this is not the binary that was installed.
 
    - Casper, before step 6: Drafts & sent in Slack shows no `[rusty-slack test]` item. If it does, he
      deletes it there, else it is sent to his self-DM a day later.
-6. **Schedule one that arrives (#70, agent, 1 min).** It is due in 7 minutes, during steps 7 and 8.
+6. **Schedule one that arrives (#70, agent, 1 min).** It is due in 5 minutes, around the end of step 8.
 
    ```sh
-   at=$(( $(date +%s) + 420 ))
+   at=$(( $(date +%s) + 300 ))
    date -r $at +%H:%M:%S
    "$live" run '[
      {"self": "drafts.create", "params": {"destinations": [{"channel_id": "self"}], "text": "scheduled", "date_scheduled": '$at'}}]'
@@ -411,7 +454,8 @@ another cdhash: this is not the binary that was installed.
       Another try is his decision.
 
 **After it (agent).** Record in docs/reference/drafts-and-actions.md what each step showed, with the
-date, note the outcome on #29, #70, #72 and #77, and delete the three files:
+date, note the outcome on #29, #70, #72 and #77, tell Casper which rows of the table in "The picture check"
+the counts of step 4 match, and delete the three files:
 `rm -f /tmp/slack-live-stars.json /tmp/slack-live-press-events.json /tmp/slack-live-press.json`
 
 Not in this rebuild, still open on #72: `client_msg_id` on `chat.postMessage`, the raw upload
