@@ -3,7 +3,7 @@
 
 mod support;
 use rune::{Key, Mods, Runtime};
-use rusty_slack::ui::State;
+use rusty_slack::ui::{self, State};
 use support::{demo_runtime_keys, focused_key, has_key, press, settle, type_text, wait};
 
 const CMD_SHIFT: Mods = Mods {
@@ -174,5 +174,50 @@ fn closing_the_details_returns_to_the_composer_they_were_opened_from() {
         assert_eq!(focused_key(&rt).as_deref(), Some(composer));
         open_and_close(&mut rt, 'i', CMD_SHIFT, "details");
         assert_eq!(focused_key(&rt).as_deref(), Some(composer), "{thread}");
+    }
+}
+
+/// New message hides the edit box: a dialog over it gives the focus back to its body.
+#[test]
+fn closing_a_dialog_over_new_message_returns_to_its_body_not_the_hidden_edit() {
+    for what in ["search-menu", "prefs", "search-box"] {
+        let mut rt = editing();
+        let before = edit_text(&rt).to_string();
+        press(&mut rt, Key::Command('n'), Mods::CMD);
+        settle(&mut rt);
+        match what {
+            "search-menu" => press(&mut rt, Key::Command('k'), Mods::CMD),
+            "prefs" => press(&mut rt, Key::Command(','), Mods::CMD),
+            _ => rt.click(what),
+        }
+        settle(&mut rt);
+        esc(&mut rt);
+        assert_eq!(
+            focused_key(&rt).as_deref(),
+            Some("composer-input"),
+            "{what}"
+        );
+        type_text(&mut rt, "hello");
+        assert_eq!(edit_text(&rt), before, "{what}");
+        esc(&mut rt);
+        assert!(!has_key(&rt, "new-message-to"), "{what}");
+    }
+}
+
+/// The edited row scrolled out of view is brought back with the focus.
+#[test]
+fn closing_a_dialog_brings_a_scrolled_away_edit_back_into_view() {
+    for (key, mods, what) in DIALOGS {
+        let mut rt = editing();
+        rt.poll = Some(ui::poll);
+        for _ in 0..5 {
+            rt.wheel(600.0, 400.0, 2000.0);
+            settle(&mut rt);
+        }
+        assert!(!has_key(&rt, "edit-input"), "{what} scrolled away");
+        open_and_close(&mut rt, key, mods, what);
+        assert_eq!(focused_key(&rt).as_deref(), EDIT, "{what}");
+        type_text(&mut rt, "!");
+        assert!(edit_text(&rt).ends_with("mine!"), "{what}");
     }
 }

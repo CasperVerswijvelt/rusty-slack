@@ -29,7 +29,7 @@ pub(super) struct SearchUi {
     pub(super) open: MenuOpen,
     /// The row the user chose with the arrows or the pointer; `None`: core's start selection.
     pub(super) sel: Option<usize>,
-    /// The pane whose composer last had the focus: it gets it back when the menu closes.
+    /// The field that last had the focus: it gets it back when the menu closes.
     pub(super) from: Return,
     /// The menu's input is mounted and its menu not ended by us: a focus loss of the input
     /// inside the window ends it. Set by the input mounting, whichever way the menu opened.

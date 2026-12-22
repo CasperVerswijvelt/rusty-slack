@@ -75,7 +75,7 @@ pub(super) struct Form {
     error: Option<String>,
     busy: bool,
     submit: Submit,
-    /// The pane whose composer had the focus: it gets it back on close.
+    /// The field that had the focus: it gets it back on close.
     from: Return,
 }
 

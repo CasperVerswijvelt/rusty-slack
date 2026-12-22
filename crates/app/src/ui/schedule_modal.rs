@@ -62,7 +62,7 @@ pub(super) struct ScheduleModal {
     /// "Other date...": the date field is the typed text input, not the select.
     typing: bool,
     time: (u32, u32),
-    /// The pane whose composer had the focus: it gets it back on close.
+    /// The field that had the focus: it gets it back on close.
     from: Return,
 }
 

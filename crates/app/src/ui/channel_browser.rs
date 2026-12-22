@@ -61,7 +61,7 @@ pub(super) struct CreateWatch {
 pub(super) struct BrowserUi {
     query: TextEdit,
     selected: usize,
-    /// The pane whose composer had the focus: it gets it back on close.
+    /// The field that had the focus: it gets it back on close.
     from: Return,
     /// Core has published the browser at least once: from then on a `None` means it closed.
     seen: bool,

@@ -45,7 +45,7 @@ pub(super) struct Forward {
     /// The highlighted row of the dropdown.
     selected: usize,
     note: TextEdit,
-    /// The pane whose composer had the focus: it gets it back on close.
+    /// The field that had the focus: it gets it back on close.
     from: Return,
 }
 

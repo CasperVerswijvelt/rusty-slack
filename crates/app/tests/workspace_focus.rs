@@ -13,17 +13,18 @@ fn cmd(rt: &mut Runtime<State>, key: char) {
     settle(rt);
 }
 
-/// Two demo workspaces, the first one with a thread open in a window `width` wide.
-fn with_thread(width: f32) -> Runtime<State> {
+/// Two demo workspaces in a window `width` wide.
+fn demo(width: f32) -> Runtime<State> {
     let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
     state.record_commands();
     let mut rt = launch(state, true);
     rt.set_viewport((width, 800.0), 1.0);
     settle(&mut rt);
-    rt.click("CDEMOGEN");
-    wait(&mut rt, "the channel", |s| {
-        s.view_state().selected.as_deref() == Some("CDEMOGEN")
-    });
+    rt
+}
+
+/// Opens the newest thread of the shown channel.
+fn open_thread(rt: &mut Runtime<State>) {
     let root = rt
         .state
         .view_state()
@@ -35,7 +36,17 @@ fn with_thread(width: f32) -> Runtime<State> {
         .ts
         .clone();
     rt.click(&format!("replies-{root}"));
-    wait(&mut rt, "the thread", |s| s.view_state().thread.is_some());
+    wait(rt, "the thread", |s| s.view_state().thread.is_some());
+}
+
+/// [`demo`] with a thread of the first workspace open.
+fn with_thread(width: f32) -> Runtime<State> {
+    let mut rt = demo(width);
+    rt.click("CDEMOGEN");
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    open_thread(&mut rt);
     assert_eq!(focused_key(&rt).as_deref(), Some(THREAD));
     rt
 }
@@ -67,4 +78,26 @@ fn switching_workspace_and_back_does_not_pull_focus_into_the_reply_field() {
         cmd(&mut rt, '1');
         assert_ne!(focused_key(&rt).as_deref(), Some(THREAD), "{width}");
     }
+}
+
+/// The window's width holds for every workspace: a thread opened in one just switched to covers
+/// the channel at once and its reply field gets the focus.
+#[test]
+fn a_thread_opened_right_after_a_switch_covers_the_channel_and_takes_focus() {
+    let mut rt = demo(1000.0);
+    cmd(&mut rt, '2');
+    open_thread(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some(THREAD));
+}
+
+#[test]
+fn narrowing_in_another_workspace_keeps_the_reply_field_focused() {
+    let mut rt = with_thread(1400.0);
+    cmd(&mut rt, '2');
+    rt.set_viewport((1000.0, 800.0), 1.0);
+    settle(&mut rt);
+    cmd(&mut rt, '1');
+    assert_eq!(focused_key(&rt).as_deref(), Some(THREAD));
+    type_text(&mut rt, "on it");
+    assert_eq!(rt.state.thread_composer_text(), "on it");
 }

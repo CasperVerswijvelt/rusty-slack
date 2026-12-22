@@ -35,7 +35,7 @@ pub(super) struct StatusModal {
     clear: ClearAfter,
     /// The label of the end the status has now ([`ClearAfter::At`]), listed first in the select.
     keep: Option<(ClearAfter, String)>,
-    /// The pane whose composer had the focus: it gets it back on close.
+    /// The field that had the focus: it gets it back on close.
     from: Return,
 }
 

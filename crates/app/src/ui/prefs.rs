@@ -75,7 +75,7 @@ pub(super) struct Prefs {
     error: bool,
     /// Scroll the Notifications pane to the schedule once it is on screen (one shot).
     show_schedule: bool,
-    /// The pane whose composer had focus when it opened: it gets the focus back.
+    /// The field that had the focus when it opened: it gets the focus back.
     from: Return,
 }
 

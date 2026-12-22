@@ -113,7 +113,7 @@ impl State {
         }
     }
 
-    /// Brings a refused edit that reopened with the focus into view.
+    /// Brings an edit box that got the focus back unasked into view.
     pub(super) fn apply_edit_reveal(&mut self, tx: &mut Tx) {
         if let Some((pane, ts)) = self.edit_reveal.take() {
             self.reveal_edit(pane, &ts, tx);
@@ -243,21 +243,20 @@ impl State {
     /// A modal closed: the field it came from gets the focus back, unless a pane view covers
     /// the conversation (its fields are hidden) or another modal is still open below it.
     pub(super) fn restore_focus(&mut self, to: Return) {
-        self.restore_focus_unless(to, self.modal_open());
-    }
-
-    /// As [`State::restore_focus`] with the caller stating whether a modal is still open.
-    pub(super) fn restore_focus_unless(&mut self, to: Return, modal: bool) {
-        if modal || self.view_shown() {
+        if self.modal_open() || self.view_shown() {
             return;
         }
         let covered = self.thread_full();
         let pane = match to {
             Return::Composer(pane) => pane,
             Return::Edit => {
-                let shown = |e: &&mut Editing| !(covered && e.pane == Pane::Channel);
+                let behind = covered || self.new_msg.is_some();
+                let shown = |e: &&mut Editing| !(behind && e.pane == Pane::Channel);
                 if let Some(e) = self.editing.as_mut().filter(shown) {
                     e.edit.focused = true;
+                    // Scrolled out of view, the box is not drawn and cannot take the focus.
+                    let row = (e.pane, e.ts.clone());
+                    self.edit_reveal = Some(row);
                     self.msg_focus = None;
                     return;
                 }

@@ -35,7 +35,8 @@ pub struct WsUi {
     pub(super) saved_edit_panes: HashMap<String, Pane>,
     /// The `seq` of the newest refused edit taken (`ViewState::failed_edits`).
     pub(super) failed_edit_seen: u64,
-    /// A refused edit just reopened with the focus: its row is to be brought into view.
+    /// An edit box just got the focus unasked (a refused edit reopened, a dialog closed): its row
+    /// is to be brought into view.
     pub(super) edit_reveal: Option<(Pane, String)>,
     /// The row whose edit box just closed: it eases its height back (the open one always does).
     pub(super) edit_glide: Option<String>,
@@ -96,8 +97,6 @@ pub struct WsUi {
     pub(super) layout_swap: bool,
     /// What `thread_full` was when the layout last reported (`layout_swapped`).
     pub(super) layout_full: bool,
-    /// The width the card (sidebar, message pane and thread pane) laid out at.
-    pub(super) card_w: f32,
     /// The thread that just closed, drawn while the pane closes.
     pub(super) thread_closing: Option<ThreadView>,
     /// The "Also send" checkbox of the reply composer.
@@ -212,7 +211,6 @@ impl WsUi {
                 .range(theme::THREAD_MIN_W, theme::THREAD_MAX_W)
                 .auto_collapse(false)
                 .collapsed(),
-            card_w: 0.0,
             saved_glide: None,
             thread_dismissed: false,
             thread_input_focus: false,
@@ -281,6 +279,9 @@ pub struct State {
     /// `None` in headless tests: nothing wakes the UI, the test refreshes by hand.
     pub(super) app: Option<AppHandle<State>>,
     pub(super) sidebar: PaneState,
+    /// The width the card (sidebar, message pane and thread pane) laid out at: the window's, so
+    /// one for every workspace.
+    pub(super) card_w: f32,
     pub(super) signin: Signin,
     /// A helper run from the main view failed or was cancelled: a banner says so until dismissed.
     pub(super) signin_failed: bool,
@@ -467,6 +468,7 @@ impl State {
             confirm_sign_out: None,
             app,
             // Dragging stops at the minimum: a sidebar dragged shut had no way back.
+            card_w: 0.0,
             sidebar: PaneState::new(theme::SIDEBAR_W)
                 .range(theme::SIDEBAR_MIN_W, theme::SIDEBAR_MAX_W)
                 .auto_collapse(false),
