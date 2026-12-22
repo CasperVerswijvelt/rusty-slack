@@ -70,11 +70,11 @@ impl RealNotifier {
             };
             let thread = click.get("thread_ts").map(str::to_string);
             let team = click.get("team_id").map(str::to_string);
-            // `bring_to_front` does nothing on Linux, and the window may be closed to the tray.
-            #[cfg(target_os = "linux")]
-            crate::linux::open_window(&app, click.activation_token().map(str::to_string));
+            // Brings the window back when it is closed (the app keeps running), or forward. The
+            // token is Linux's leave to take the focus; an empty one opens without.
+            app.activate(click.activation_token().unwrap_or_default());
             app.update(move |s, _| {
-                rune_notify::bring_to_front();
+                s.window_reopened();
                 match team {
                     Some(team) => s.notification_clicked_in(&team, &channel, thread.as_deref()),
                     None => s.notification_clicked(&channel, thread.as_deref()),

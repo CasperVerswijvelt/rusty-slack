@@ -4,6 +4,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      macos:
+        description: Also run on macOS
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,13 +22,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-            skip_snap: "0"
-          - os: ubuntu-latest
-            skip_snap: "0"
-          - os: windows-latest
-            skip_snap: "0"
+        # macOS is off: GitHub has no arm64 runner for this repo, so scripts/gate full runs on
+        # the maintainer's Mac instead. A manual run can add it (the `macos` input). To turn it
+        # back on for every run, keep only the first list here.
+        os: ${{ fromJSON(inputs.macos && '["macos-latest", "ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
+        skip_snap: ["0"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:

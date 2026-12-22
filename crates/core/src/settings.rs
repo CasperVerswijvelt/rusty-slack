@@ -1,4 +1,4 @@
-//! App settings: zoom, theme, custom sidebar colour and the active workspace, in `<data dir>/settings.json`. No secrets.
+//! App settings: zoom, theme, custom sidebar colour, the active workspace and the tray icon, in `<data dir>/settings.json`. No secrets.
 
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -41,6 +41,8 @@ pub struct Settings {
     pub custom_sidebar: Option<Rgb>,
     /// The team id of the workspace shown last.
     pub active_team: Option<String>,
+    /// The tray (menu bar) icon is shown.
+    pub tray_icon: bool,
 }
 
 impl Default for Settings {
@@ -50,6 +52,7 @@ impl Default for Settings {
             theme: ThemeId::default(),
             custom_sidebar: None,
             active_team: None,
+            tray_icon: true,
         }
     }
 }
@@ -75,6 +78,9 @@ impl Settings {
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.custom_sidebar),
             active_team: field("active_team").and_then(|v| v.as_str().map(str::to_owned)),
+            tray_icon: field("tray_icon")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.tray_icon),
         };
         s.zoom_percent = s
             .zoom_percent
@@ -134,6 +140,7 @@ mod tests {
             theme: ThemeId::MoodIndigo,
             custom_sidebar: Some(Rgb(1, 2, 3)),
             active_team: None,
+            tray_icon: false,
         };
         s.save(&d).unwrap();
         assert_eq!(Settings::load(&d), s);
@@ -154,6 +161,16 @@ mod tests {
         assert_eq!(Settings::load(&d).active_team, None);
         std::fs::write(d.join("settings.json"), r#"{"active_team":7}"#).unwrap();
         assert_eq!(Settings::load(&d).active_team, None);
+    }
+
+    #[test]
+    fn tray_icon_is_on_unless_saved_off() {
+        let d = dir("tray");
+        assert!(Settings::load(&d).tray_icon);
+        std::fs::write(d.join("settings.json"), r#"{"tray_icon":false}"#).unwrap();
+        assert!(!Settings::load(&d).tray_icon);
+        std::fs::write(d.join("settings.json"), r#"{"tray_icon":"no"}"#).unwrap();
+        assert!(Settings::load(&d).tray_icon);
     }
 
     #[test]

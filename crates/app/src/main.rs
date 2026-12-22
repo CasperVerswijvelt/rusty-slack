@@ -4,7 +4,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use rune::{App, AppSpec};
-use rusty_slack::{notify, startup, system_tz, ui};
+use rusty_slack::{badge, lifecycle, notify, startup, system_tz, tray, ui};
 use slack_auth::KeychainStore;
 use slack_core::UpdateChecker;
 
@@ -21,11 +21,17 @@ fn main() {
     };
     let demo = mode.demo;
     #[cfg(target_os = "linux")]
-    if !rusty_slack::linux::start(mode) {
-        return;
-    }
+    rusty_slack::linux::identify(mode);
     // Simulated demo events: on unless "0".
     let live = std::env::var_os("RUSTY_SLACK_DEMO_LIVE").is_none_or(|v| v != "0");
+    // A second launch shows the running app instead (never in a demo, a snap or a test).
+    if lifecycle::real_shell_allowed(|k| std::env::var_os(k), mode)
+        && !rune::single_instance(rusty_slack::APP_ID)
+    {
+        return;
+    }
+    // Closing the window keeps the app running (`ui::on_close_request` quits when it must) and
+    // frees the graphics memory until it is brought back.
     let app = App::new(AppSpec {
         on_key: Some(ui::on_key),
         poll: Some(ui::poll),
@@ -41,19 +47,28 @@ fn main() {
         setup: Some(|s: &mut ui::State, waker| s.setup(waker)),
         min_size: Some(ui::theme::MIN_WINDOW),
         ..AppSpec::without_init(slack_core::APP_NAME, (1200.0, 800.0), ui::view)
-    });
+    })
+    .keep_running()
+    .release_gpu_when_closed()
+    .on_close_request(ui::on_close_request)
+    .on_close(ui::on_close)
+    .on_reopen(ui::on_reopen)
+    .on_window(|w| {
+        ui::on_window(w);
+        badge::window_created(w);
+    })
+    .on_window_released(badge::window_released);
     let handle = Some(app.handle());
+    // A status item is made on the main thread once AppKit runs: here, not in `init`.
+    let ready = app.handle();
+    let app = app.on_ready(move |_| ready.update(|s: &mut ui::State, _| s.tray_ready()));
     // `init` waits on no Keychain or cache: those run on Core's thread. It reads only the small
-    // settings file, and on Linux registers the tray icon on the session bus.
+    // settings file.
     app.init(move || {
         let tz = system_tz();
+        let tray_handle = handle.clone();
         // The only place the real notifier can be built (never in tests or under Claude Code).
         let notifier = notify::notifier_for(|k| std::env::var_os(k), mode, handle.clone());
-        #[cfg(target_os = "linux")]
-        let tray = handle
-            .clone()
-            .filter(|_| !mode.headless)
-            .and_then(rusty_slack::linux::tray);
         let mut state = match KeychainStore::new() {
             _ if demo => ui::State::demo(handle, live, tz, ui::demo_downloads(mode)),
             Ok(store) => ui::State::launch(handle, store.data_dir().to_path_buf(), store, tz),
@@ -79,8 +94,9 @@ fn main() {
             }));
         }
         state.set_notifier(notifier);
-        #[cfg(target_os = "linux")]
-        state.set_tray(tray);
+        // The real badge only in a run a person started (never the demo, a snap or a test).
+        state.set_badge_sink(badge::badge_for(|k| std::env::var_os(k), mode));
+        state.set_tray_sink(tray::sink_for(|k| std::env::var_os(k), mode, tray_handle));
         // Only with an account: never on the sign-in screen, in the demo or when turned off.
         if !demo
             && state.has_workspace()
@@ -91,12 +107,10 @@ fn main() {
         state
     })
     .on_visibility(ui::on_visibility)
-    .on_window(ui::on_window)
     .on_placement(ui::on_placement)
-    .on_close_request(ui::on_close_request)
     // Drafts still waiting out their delay are written before the app exits. Rune skips the
     // cleanup hook on a session end, so `on_quit` flushes too (each wait is bounded by core).
-    .on_quit(|s: &mut ui::State, _| s.flush_drafts())
+    .on_quit(ui::on_quit)
     .on_quit_cleanup(
         ui::motion::Motion::QUIT_CLEANUP,
         |s: &mut ui::State, cleanup, _| {

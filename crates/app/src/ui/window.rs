@@ -23,6 +23,7 @@ pub fn on_window(w: &rune::WindowHandle) {
 pub fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
     tx.set_animated_images_paused(!visible);
     if visible {
+        s.window_reopened();
         sync_min_size(s, tx);
     }
 }
@@ -79,27 +80,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     super::day_jump::poll(s, clock, tx)
 }
 
-/// The window's close button: with the tray icon on screen the app keeps running there,
-/// otherwise nothing could bring the window back and closing quits.
-pub fn on_close_request(s: &mut State, _: &mut Tx) -> CloseResponse {
-    let in_tray = s.tray.as_ref().and_then(rune::Tray::host_shown) == Some(true);
-    let Some(app) = s.app.clone().filter(|_| in_tray) else {
-        return CloseResponse::Close;
-    };
-    app.hide();
-    // Hiding reports no focus loss: without this the open conversation still counts as being
-    // read, and does not notify.
-    s.window_focus(false);
-    CloseResponse::Defer
-}
-
 impl State {
-    pub fn set_tray(&mut self, tray: Option<rune::Tray>) {
-        self.tray = tray;
-        #[cfg(target_os = "linux")]
-        self.sync_tray_dot();
-    }
-
     /// What the main pane shows in place of the conversation, in the order `main_window` picks.
     fn pane_name(&self) -> Option<&'static str> {
         let v = self.view_state();
@@ -349,15 +330,7 @@ mod tests {
     use super::*;
     use rune::{Env, Runtime};
 
-    /// Without a tray icon nothing could bring a hidden window back.
-    #[test]
-    fn closing_without_a_tray_closes() {
-        let state = State::new(None, None, chrono_tz::Tz::UTC);
-        let mut rt = Runtime::new(state, view, (800.0, 600.0), Env::new(true, 1.0));
-        rt.update(|s, tx| assert_eq!(on_close_request(s, tx), CloseResponse::Close));
-    }
-
-    /// The sign-in screen hears the focus too: a window closed to the tray there starts unfocused.
+    /// The sign-in screen hears the focus too: a window reopened there starts unfocused.
     #[test]
     fn signin_screen_tracks_the_window_focus() {
         let mut state = State::new(None, None, chrono_tz::Tz::UTC);

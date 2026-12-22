@@ -73,10 +73,7 @@ use crate::notify::{NoopNotifier, Notifier};
 use crate::startup::RunMode;
 pub use keys::on_key;
 use keys::{global_keys, hide_right_sidebar};
-use rune::{
-    AppHandle, CloseResponse, Cx, El, Image, ImageCache, KeyEvent, TextEdit, Tx, Waker, col, el,
-    row,
-};
+use rune::{AppHandle, Cx, El, Image, ImageCache, KeyEvent, TextEdit, Tx, Waker, col, el, row};
 use rune_kit::Kit;
 use rune_kit::root;
 use rune_kit::shell::{PaneState, SplitView};
@@ -92,14 +89,17 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use theme::{TITLE_BAR_H, Theme};
 
+mod background;
 mod commands;
 mod inline;
 mod intake;
 mod state;
+mod tray;
 mod window;
+pub use background::{on_close, on_close_request, on_quit, on_reopen};
 use state::{Editing, Workspace, downloads_dir};
 pub use state::{State, WsUi, demo_downloads};
-pub use window::{on_close_request, on_placement, on_visibility, on_window, poll, view};
+pub use window::{on_placement, on_visibility, on_window, poll, view};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Signin {

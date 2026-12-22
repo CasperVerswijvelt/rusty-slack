@@ -98,6 +98,8 @@ impl State {
 
     /// Writes the drafts still waiting out their delay (quit).
     pub fn flush_drafts(&self) {
+        #[cfg(feature = "test-support")]
+        self.flushes.set(self.flushes.get() + 1);
         for w in &self.workspaces {
             w.core.flush_drafts();
         }
@@ -289,6 +291,7 @@ impl State {
     #[cfg(feature = "test-support")]
     pub fn publish_view(&mut self, view: Arc<ViewState>) {
         self.take_view(view);
+        self.update_badge();
     }
 
     /// Whether a menu or modal of the app is open (D36): Esc belongs to it, not to the list.

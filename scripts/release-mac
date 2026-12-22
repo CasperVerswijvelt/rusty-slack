@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Usage: scripts/release-mac <tag> [--dry-run]. macOS only, from a clean checkout exactly at <tag>,
+# the same tag as on origin, with the workspace version of <tag>.
+# Builds the DMG (scripts/package), adds it to the draft release that release.yml made for the tag and
+# rewrites SHA256SUMS from the release's Linux and Windows files and the DMG. Then publishes a vX.Y.Z-beta.N as a prerelease;
+# vX.Y.Z stays a draft.
+# --dry-run keeps the checkout checks, then prints the steps: no build, no gh call.
+# Signing env vars: see scripts/package. No `set -x`: secrets stay out of the log.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+die() {
+  echo "scripts/release-mac: $*" >&2
+  exit 1
+}
+usage() {
+  echo "usage: scripts/release-mac <tag> [--dry-run]" >&2
+  exit 2
+}
+
+tag=''
+dry=0
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) dry=1 ;;
+    -*) usage ;;
+    *) [ -z "$tag" ] || usage; tag="$arg" ;;
+  esac
+done
+[ -n "$tag" ] || usage
+[[ "$tag" == v* ]] || die "not a release tag: $tag"
+
+[ "$(uname -s)" = Darwin ] || die "the DMG can only be built on macOS"
+commit=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || die "no local tag $tag (git fetch --tags)"
+[ "$(git rev-parse HEAD)" = "$commit" ] || die "HEAD is not at $tag (git checkout $tag)"
+changes=$(git status --porcelain)
+[ -z "$changes" ] || die "the checkout is not clean"
+# An annotated tag has a ^{} line naming its commit; a lightweight tag only the plain ref.
+remote=$(git ls-remote origin "refs/tags/$tag^{}") || die "cannot read the tags on origin"
+[ -n "$remote" ] || remote=$(git ls-remote origin "refs/tags/$tag") || die "cannot read the tags on origin"
+[ -n "$remote" ] || die "$tag is not on origin"
+[ "${remote%%[[:space:]]*}" = "$commit" ] || die "$tag on origin is not at HEAD (git fetch --tags --force)"
+
+version=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' Cargo.toml | head -1)
+tag_version=${tag#v}
+[ "${tag_version%-beta.*}" = "$version" ] || die "$tag does not match the version in Cargo.toml ($version)"
+case "$(uname -m)" in
+  arm64 | aarch64) arch=arm64 ;;
+  *) arch=x86_64 ;;
+esac
+name="RustySlack-$version-macos-$arch.dmg"
+dmg="${CARGO_TARGET_DIR:-target}/package/$name"
+
+# A call that changes something: printed instead on a dry run.
+run() {
+  if [ "$dry" = 1 ]; then
+    printf '+'
+    printf ' %q' "$@"
+    printf '\n'
+  else
+    "$@"
+  fi
+}
+
+# The files release.yml uploads.
+built=(
+  "RustySlack-$version-linux-x86_64.tar.gz"
+  "RustySlack-$version-linux-x86_64.AppImage"
+  "RustySlack-$version-windows-x86_64.zip"
+)
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/assets"
+
+# Checked before the build, so a missing or wrong draft fails early.
+view_draft=(gh release view "$tag" --json isDraft --jq .isDraft)
+view_assets=(gh release view "$tag" --json assets --jq '.assets[].name')
+# Only what is summed: a failed upload can leave any other asset behind, empty.
+download=(gh release download "$tag" --dir "$tmp/assets" --pattern SHA256SUMS)
+for file in "${built[@]}"; do
+  download+=(--pattern "$file")
+done
+if [ "$dry" = 1 ]; then
+  run "${view_draft[@]}"
+  run "${view_assets[@]}"
+  run "${download[@]}"
+else
+  draft=$("${view_draft[@]}") || die "no release for $tag: wait for release.yml to create the draft"
+  [ "$draft" = true ] || die "the release for $tag is already published"
+  assets=$("${view_assets[@]}")
+  for want in "${built[@]}"; do
+    grep -qxF -- "$want" <<< "$assets" || die "the draft for $tag lacks $want"
+  done
+  "${download[@]}"
+  # SHA256SUMS can be missing or empty: --clobber deletes the old file before it uploads the new one.
+  if [ -f "$tmp/assets/SHA256SUMS" ]; then
+    mv "$tmp/assets/SHA256SUMS" "$tmp/old-sums"
+  fi
+  if [ -s "$tmp/old-sums" ]; then
+    for file in "${built[@]}"; do
+      want=$(awk -v name="$file" '$2 == name { print $1 }' "$tmp/old-sums")
+      sum=$(shasum -a 256 "$tmp/assets/$file" | cut -d' ' -f1)
+      [ "$sum" = "$want" ] || die "$file does not match SHA256SUMS on the draft"
+    done
+  fi
+fi
+
+run scripts/package
+[ "$dry" = 1 ] || [ -f "$dmg" ] || die "scripts/package did not make $dmg"
+
+if [ "$dry" = 1 ]; then
+  echo "+ write $tmp/SHA256SUMS from the downloaded files and $name"
+else
+  # Replaces a DMG from an earlier run.
+  cp "$dmg" "$tmp/assets/$name"
+  (cd "$tmp/assets" && shasum -a 256 -- *) > "$tmp/SHA256SUMS"
+fi
+run gh release upload "$tag" "$dmg" --clobber
+run gh release upload "$tag" "$tmp/SHA256SUMS" --clobber
+
+if [[ "$tag" == v*-beta.* ]]; then
+  run gh release edit "$tag" --draft=false --prerelease
+else
+  echo "$tag stays a draft: check it, then publish it (docs/release.md)."
+fi

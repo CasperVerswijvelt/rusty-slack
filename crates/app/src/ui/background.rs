@@ -1,0 +1,106 @@
+//! The app outliving its window: the close and quit hooks, the app icon badge, and what a closed
+//! window means for focus (so a closed window notifies and reads nothing).
+
+use super::*;
+use crate::badge::BadgeSink;
+use rune::CloseResponse;
+use slack_core::{CloseAction, DockBadge, close_action, dock_badge};
+
+/// The close button (Cmd+W, the native close): the app keeps running when it can be brought back
+/// and there is an account; otherwise it quits. A close is never refused.
+pub fn on_close_request(s: &mut State, tx: &mut Tx) -> CloseResponse {
+    if s.close_requested(crate::lifecycle::can_reopen()) == CloseAction::Quit {
+        tx.quit();
+    }
+    CloseResponse::Close
+}
+
+/// The window closed (also on the way to a quit): drafts are written, and the core hears nobody
+/// looks any more.
+pub fn on_close(s: &mut State, tx: &mut Tx) {
+    s.flush_drafts();
+    s.window_closed();
+    tx.set_animated_images_paused(true);
+}
+
+/// The app quits (Cmd+Q, the app or Dock menu, logout, shutdown): drafts are written and the
+/// badge goes. Never blocks the quit.
+pub fn on_quit(s: &mut State, _: &mut Tx) {
+    s.flush_drafts();
+    s.clear_badge();
+}
+
+/// The Dock icon was clicked (or the app launched again) while it runs: the window comes back
+/// through Rune's default, which this only prepares for.
+pub fn on_reopen(s: &mut State, _has_visible_window: bool, _: &mut Tx) -> bool {
+    s.window_reopened();
+    false
+}
+
+impl State {
+    /// What closing does now. The sign-in screen has nothing to keep running.
+    pub fn close_requested(&self, can_reopen: bool) -> CloseAction {
+        close_action(self.has_workspace() && !self.shows_signin(), can_reopen)
+    }
+
+    /// The window closed: it shows nothing, so no message is viewed and the open conversation
+    /// notifies like any other.
+    pub fn window_closed(&mut self) {
+        self.closed = true;
+        // A new window gets the zoomed minimum size again (`on_placement`).
+        self.min_screen = None;
+        self.window_focus(false);
+    }
+
+    /// The window is back (Dock icon, notification, tray). It counts as unfocused until Rune
+    /// reports focus (`window_focus`): a new window may open behind others, and nothing in it is
+    /// read unseen.
+    pub fn window_reopened(&mut self) {
+        self.closed = false;
+    }
+
+    /// Whether the window is closed with the app still running.
+    pub fn is_window_closed(&self) -> bool {
+        self.closed
+    }
+
+    /// The app icon badge now: mentions and unread direct messages over every signed-in
+    /// workspace, the open one included.
+    pub fn dock_badge(&self) -> DockBadge {
+        dock_badge(
+            self.workspaces
+                .iter()
+                .map(|w| (w.view.rail_badge(), &w.view.status)),
+        )
+    }
+
+    /// Sets the badge when it changed.
+    pub fn update_badge(&mut self) {
+        let badge = self.dock_badge();
+        if self.badge_shown != Some(badge) {
+            self.badge_shown = Some(badge);
+            self.badge_sink.set(badge);
+        }
+        // The tray shows the same numbers, and moves with the same view changes.
+        self.update_tray();
+    }
+
+    /// Takes the badge off (quit).
+    pub fn clear_badge(&mut self) {
+        self.badge_shown = Some(DockBadge::None);
+        self.badge_sink.set(DockBadge::None);
+    }
+
+    /// Where the badge goes from now on: a no-op until the app installs the real one.
+    pub fn set_badge_sink(&mut self, sink: Arc<dyn BadgeSink>) {
+        self.badge_sink = sink;
+        self.badge_shown = None;
+        self.update_badge();
+    }
+
+    /// How many times the drafts were flushed. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn flush_count(&self) -> u32 {
+        self.flushes.get()
+    }
+}

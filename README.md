@@ -23,7 +23,7 @@ Downloads are on the [releases page](https://github.com/CasperVerswijvelt/rusty-
 
 - **macOS (Apple silicon):** open the DMG and drag Rusty Slack to Applications. Gatekeeper blocks the first start: open the app once, then choose Open Anyway under System Settings, Privacy & Security. On macOS 14 and earlier, right-click the app and choose Open.
 - **Windows (x86_64):** unzip and run `rusty-slack.exe`. SmartScreen may warn. It needs the WebView2 runtime, which current Windows includes.
-- **Linux (x86_64):** unpack the tar.gz and run `rusty-slack`, or, from the next release, make the AppImage executable and run it. Both need [some system libraries](docs/release.md#linux-host-needs).
+- **Linux (x86_64):** unpack the tar.gz and run `rusty-slack`, or make the AppImage executable and run it. Both need [some system libraries](docs/release.md#linux-host-needs).
 
 More detail is in [docs/release.md](docs/release.md) and [docs/platforms.md](docs/platforms.md).
 
@@ -46,7 +46,7 @@ Cmd+K opens a menu to jump to a conversation, complete filters such as `in:` and
 
 ### Pictures, GIFs and files
 
-Images and GIFs show in the conversation, can be folded away, and open in a viewer with zoom and rotate. Upload files with Cmd+O, drag and drop or paste, and download the files others send. Links get previews that you can hide.
+Images and GIFs show in the conversation, can be folded away, and open in a viewer with zoom and rotate. Upload files with Cmd+O, drag and drop or paste, and download the files others send. Links get previews, and you can hide the ones on your own messages.
 
 <p align="center">
   <picture>
@@ -57,7 +57,7 @@ Images and GIFs show in the conversation, can be folded away, and open in a view
 
 ### Notifications and tray
 
-System notifications follow your global and per-channel levels, keywords, pause and schedule, which stay in sync with other Slack clients. Closing the window leaves the app running, with a tray icon (in the menu bar on macOS) that shows unread messages and mentions. The Dock or taskbar icon shows a count.
+System notifications follow your global and per-channel levels, keywords, pause and schedule, which stay in sync with other Slack clients. Closing the window leaves the app running, with a tray icon (in the menu bar on macOS) that shows unread messages and mentions, pauses notifications and quits the app. The Dock icon shows a count, and so does the taskbar button while the window is open. The Dock icon, the tray or a notification brings the window back. Preferences has a switch for the tray icon. On Windows and Linux, closing the window quits when the tray icon is off or the desktop cannot show it.
 
 ### Workspaces
 

@@ -290,6 +290,19 @@ pub struct State {
     pub(super) focus_sent: RefCell<Option<Vec<(String, bool)>>>,
     /// The window is the active one. Rune reports changes; until it does, it counts as focused.
     pub(super) window_focused: bool,
+    /// The window is closed and the app runs on (see `background`).
+    pub(super) closed: bool,
+    /// Where the app icon badge goes: a no-op until the app installs the real one.
+    pub(super) badge_sink: Arc<dyn crate::badge::BadgeSink>,
+    /// The badge last sent to the sink.
+    pub(super) badge_shown: Option<slack_core::DockBadge>,
+    /// Where the tray icon goes, whether the shell is up for it, and what it shows now.
+    pub(super) tray_sink: Arc<dyn crate::tray::TraySink>,
+    pub(super) tray_ready: bool,
+    pub(super) tray_shown: Option<slack_core::TrayView>,
+    /// Draft flushes, for tests.
+    #[cfg(feature = "test-support")]
+    pub(super) flushes: std::cell::Cell<u32>,
     /// A hidden workspace is taking a view: it reports no read position.
     pub(super) taking_hidden: bool,
     /// The Cmd+, Preferences, while open.
@@ -304,11 +317,6 @@ pub struct State {
     pub(super) strip_hidden: bool,
     /// Where `Core`'s notifications go: a no-op until the app installs the real one.
     pub(super) notifier: Arc<dyn Notifier>,
-    /// The Linux tray icon; `None` elsewhere, in headless runs and tests.
-    pub(super) tray: Option<rune::Tray>,
-    /// The dot the tray icon shows.
-    #[cfg(target_os = "linux")]
-    pub(super) tray_dot: slack_core::AppDot,
     /// The window title last set.
     pub(super) window_title: String,
     /// The time zone Remind me times are made in.
@@ -456,6 +464,14 @@ impl State {
             sent_typing: Vec::new(),
             focus_sent: RefCell::new(None),
             window_focused: true,
+            closed: false,
+            badge_sink: Arc::new(crate::badge::NoopBadge),
+            badge_shown: None,
+            tray_sink: Arc::new(crate::tray::NoopTray),
+            tray_ready: false,
+            tray_shown: None,
+            #[cfg(feature = "test-support")]
+            flushes: std::cell::Cell::new(0),
             taking_hidden: false,
             prefs: None,
             settings: Settings::default(),
@@ -463,9 +479,6 @@ impl State {
             sent_drafts: Vec::new(),
             strip_hidden: false,
             notifier: Arc::new(NoopNotifier),
-            tray: None,
-            #[cfg(target_os = "linux")]
-            tray_dot: slack_core::AppDot::None,
             window_title: String::new(),
             tz,
             today: slack_core::today_in(tz),

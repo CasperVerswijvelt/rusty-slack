@@ -3,6 +3,7 @@
 mod a11y;
 mod activity;
 pub mod autocomplete;
+mod background;
 mod bookmarks;
 mod channels;
 mod compose;
@@ -49,6 +50,7 @@ mod source;
 pub mod status;
 mod sync;
 mod theme;
+mod tray;
 mod typing;
 mod tz;
 mod update;
@@ -63,6 +65,7 @@ mod workspaces;
 
 pub use a11y::rail_tile_label;
 pub use activity::{ActivityItem, ActivityKind, ActivityList, Headline};
+pub use background::{CloseAction, DockBadge, close_action, dock_badge};
 pub use bookmarks::{BookmarkAdd, BookmarkIcon, BookmarkRow, split_visible};
 pub use channels::{
     ADD_PEOPLE_LIMIT, AddPersonRow, Browser, BrowserRow, CHANNEL_NAME_MAX, CreateChannelState,
@@ -154,6 +157,10 @@ pub use sync::SCHEDULING_AVAILABLE;
 pub use sync::team_media_dir;
 pub use sync::{Command, Core, ForwardTarget, RailBadge, Status, Toast, ViewState};
 pub use theme::{CUSTOM_SWATCHES, PRESETS, Palette, effective_theme, palette};
+pub use tray::{
+    TRAY_HOST_GRACE, TrayCommand, TrayEntry, TrayGlyph, TrayGrace, TrayInput, TrayView, can_reopen,
+    must_reopen, tray_live, tray_setting_label, tray_view,
+};
 pub use typing::TypingEntry;
 pub use tz::{system_tz, tz_from};
 #[cfg(feature = "test-support")]
@@ -176,6 +183,6 @@ pub use views::{
 };
 pub use window::{DayScroll, HighlightPane};
 pub use workspaces::{
-    AppDot, RailKey, RailPolicy, active_after_remove, app_dot, count_label, rail_policy,
-    rail_target, signed_in_count, tile_badge,
+    RailKey, RailPolicy, active_after_remove, count_label, rail_policy, rail_target,
+    signed_in_count, tile_badge,
 };

@@ -32,6 +32,7 @@ Run: `scripts/run` builds the app and the sign-in helper and starts the app. `sc
 - Host CLI: gh
 - Fast gate: `scripts/gate fast`
 - Full gate: `scripts/gate full`
+- CI covers Linux and Windows. macOS is gated by `scripts/gate full` on Casper's Mac before each landing, also for outside PRs: read their diff first, since building runs their build scripts and tests on that Mac.
 - Gate hooks: pre-commit runs `scripts/gate fast`; installed by `scripts/install-hooks`
 - Base branch: main
 - Merge policy: no PRs during the MVP. After the review passes (A- or better) the agent merges the phase branch into main and pushes main
@@ -44,4 +45,4 @@ Run: `scripts/run` builds the app and the sign-in helper and starts the app. `sc
 - Review pitfalls: Rune imported outside `crates/app`; logic in `app` instead of `slack-core`; a token or cookie in a log, error message, panic, test fixture or SQLite; a test that hits the network; an unpinned git dependency
 - Lasting choices: use of Slack web-only API methods and the realtime gateway; session and Keychain format
 - Casper's live check happens once per phase, at phase close. Agents verify fix rounds and everything else themselves (tests, demo snaps, scripted reference checks, logs, and the session probe within its granted terms); never ask Casper to re-check a fix.
-- The README's features and Coming list are updated in each phase's close step, so it always matches main.
+- The README's features and "What is missing" list are updated in each phase's close step, so it always matches main.
