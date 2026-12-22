@@ -524,6 +524,72 @@ fn edit_picker_closes_with_a_message_deleted_elsewhere() {
     assert_eq!(rt.state.composer_text(), "hi");
 }
 
+/// The edited message goes while you type in the other pane: the focus and text stay there.
+#[test]
+fn deleted_edit_leaves_the_typing_in_the_thread() {
+    let mut rt = support::demo_runtime_keys();
+    rt.click("CDEMOGEN");
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    settle(&mut rt);
+    let root = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .find(|m| m.reply_count > 0)
+        .expect("a thread root")
+        .ts
+        .clone();
+    rt.click(&format!("replies-{root}"));
+    wait(&mut rt, "the thread", |s| s.view_state().thread.is_some());
+    settle(&mut rt);
+    // Your newest message, edited in the channel.
+    let mut own = String::new();
+    rt.state.edit_view(|v| {
+        let m = Arc::make_mut(v.messages.last_mut().unwrap());
+        m.is_own = true;
+        m.edit_text = Some(OWN_TEXT.into());
+        m.edit_doc = Some(Doc::from_mrkdwn(OWN_TEXT));
+        own = m.ts.clone();
+        v.last_own_ts = Some(own.clone());
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    // The demo channel holds a draft: empty it, so Up edits.
+    rt.click("composer-input");
+    press(&mut rt, Key::Command('a'), Mods::CMD);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.editing(), Some(own.as_str()));
+    // Typing is in the thread reply while the edit stays open.
+    rt.click("thread-composer-input");
+    settle(&mut rt);
+    type_text(&mut rt, "reply");
+    assert_eq!(focused_key(&rt).as_deref(), Some("thread-composer-input"));
+
+    let mut v = rt.state.view_state().clone();
+    v.messages.retain(|m| m.ts != own);
+    v.last_own_ts = None;
+    rt.state.publish_view(Arc::new(v));
+    assert_eq!(rt.state.editing(), None);
+    assert!(
+        !rt.state.composer_focused(),
+        "the channel composer did not take the focus"
+    );
+    rt.invalidate();
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("thread-composer-input"));
+    type_text(&mut rt, "!");
+    assert_eq!(
+        rt.state.thread_composer_doc().to_mrkdwn(),
+        "reply!",
+        "the thread kept the typing"
+    );
+}
+
 /// A conversation opened from outside the window (a notification click) leaves no stale composer
 /// focus behind: Up from the emptied composer then focuses a message.
 #[test]

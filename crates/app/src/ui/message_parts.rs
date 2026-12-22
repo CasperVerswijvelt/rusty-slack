@@ -8,6 +8,7 @@ use super::{
     format_strip::Field,
     icons,
     modal::{self, Kind},
+    richtext_edit::lost_pill,
     theme::*,
 };
 use rune::{
@@ -28,7 +29,8 @@ pub(super) fn edit_box(s: &State, e: &Editing, t: &Theme) -> El {
         access: |s| s.editing.as_mut().map(|e| &mut e.edit),
         cancel: State::cancel_edit,
         save: State::save_edit,
-        can_save: true,
+        can_save: !lost_pill(&e.edit, e.strays),
+        lost_pill: lost_pill(&e.edit, e.strays),
     };
     edit_frame(s, &e.edit, spec, t)
 }
@@ -45,7 +47,13 @@ pub(super) struct EditSpec {
     pub save: fn(&mut State, &mut Tx),
     /// False: Save renders disabled (blank, or saving).
     pub can_save: bool,
+    /// Rune dropped an unsupported element's pill: Save says why it waits.
+    pub lost_pill: bool,
 }
+
+/// Why Save waits after an unsupported element was dropped.
+const LOST_PILL_HELP: &str =
+    "An element that cannot be edited here was removed. Cancel to keep the message as it was.";
 
 /// A rich edit box as the composer is built: strip, field, then a bottom row with Aa and emoji on
 /// the left and Cancel and Save on the right. The field grows to the composer's line limit, then
@@ -60,6 +68,7 @@ pub(super) fn edit_frame(s: &State, edit: &TextEdit, spec: EditSpec, t: &Theme) 
         cancel,
         save,
         can_save,
+        lost_pill,
     } = spec;
     let field = text_input(edit, TextStyle::new(BODY_FONT, 400.0).lh(EDIT_LINE_H))
         .key(format!("{prefix}-input"))
@@ -133,14 +142,17 @@ pub(super) fn edit_frame(s: &State, edit: &TextEdit, spec: EditSpec, t: &Theme) 
             t,
             move |s: &mut State, _| cancel(s),
         ))
-        .child(modal::button_opt(
-            &format!("{prefix}-save"),
-            "Save",
-            Kind::Primary,
-            modal::SMALL,
-            t,
-            can_save.then_some(move |s: &mut State, tx: &mut Tx| save(s, tx)),
-        ));
+        .child({
+            let b = modal::button_opt(
+                &format!("{prefix}-save"),
+                "Save",
+                Kind::Primary,
+                modal::SMALL,
+                t,
+                can_save.then_some(move |s: &mut State, tx: &mut Tx| save(s, tx)),
+            );
+            if lost_pill { b.help(LOST_PILL_HELP) } else { b }
+        });
     let bottom = row()
         .w_full()
         .h(COMPOSER_BOTTOM_H)

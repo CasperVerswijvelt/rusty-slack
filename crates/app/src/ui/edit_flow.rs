@@ -1,6 +1,6 @@
 //! The edit, delete and modal flow.
 
-use super::richtext_edit::{doc_from_edit, edit_from_doc};
+use super::richtext_edit::{doc_from_edit, edit_from_doc, lost_pill, stray_labels};
 use super::{Editing, Pane, State, modal, pane_info};
 use rune::Tx;
 use slack_core::Command;
@@ -22,6 +22,7 @@ impl State {
             // As the field holds it, so a save with no change compares equal.
             original: doc_from_edit(&edit),
             source: doc,
+            strays: stray_labels(&edit),
             edit,
         });
         self.reveal_edit(pane, ts, tx);
@@ -59,11 +60,15 @@ impl State {
     }
 
     /// Enter or Save in the edit field. Blank text asks to delete the message (D16); text that
-    /// did not change sends nothing.
+    /// did not change sends nothing; a dropped unsupported pill refuses the save.
     pub(super) fn save_edit(&mut self, tx: &mut Tx) {
         let (Some(channel), Some(e)) = (self.view.selected.clone(), &self.editing) else {
             return;
         };
+        // Enter bypasses the disabled button.
+        if lost_pill(&e.edit, e.strays) {
+            return;
+        }
         let pane = e.pane;
         let doc = doc_from_edit(&e.edit);
         if doc.is_empty() {

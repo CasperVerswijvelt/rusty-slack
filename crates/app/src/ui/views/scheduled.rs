@@ -16,7 +16,7 @@ use crate::ui::{
     message_parts::{EditSpec, edit_frame},
     modal,
     motion::Motion,
-    richtext_edit::{doc_from_edit, edit_from_doc},
+    richtext_edit::{doc_from_edit, edit_from_doc, lost_pill, stray_labels},
     theme::*,
 };
 use rune::{El, TextEdit, TextStyle, Tx, col, row, text};
@@ -38,6 +38,8 @@ pub(in crate::ui) struct ScheduledEdit {
     original: Doc,
     /// As Slack sent it: code blocks get their border and language back.
     source: Doc,
+    /// `[unsupported]` labels the field held on open: see `Editing::strays`.
+    strays: usize,
     /// Saving: the core's edit `seq` shown when Save was pressed; core tells how a newer one went.
     saving: Option<u64>,
 }
@@ -250,7 +252,10 @@ fn edit_box(s: &State, e: &ScheduledEdit, t: &Theme) -> El {
         access: |s| s.scheduled_edit.as_mut().map(|e| &mut e.edit),
         cancel: State::cancel_scheduled_edit,
         save: State::save_scheduled_edit,
-        can_save: e.saving.is_none() && !doc_from_edit(&e.edit).is_empty(),
+        can_save: e.saving.is_none()
+            && !lost_pill(&e.edit, e.strays)
+            && !doc_from_edit(&e.edit).is_empty(),
+        lost_pill: lost_pill(&e.edit, e.strays),
     };
     edit_frame(s, &e.edit, spec, t).mt(z(4.0))
 }
@@ -292,6 +297,7 @@ impl State {
             // As the field holds it, so a save with no change compares equal.
             original: doc_from_edit(&edit),
             source: doc,
+            strays: stray_labels(&edit),
             edit,
             saving: None,
         });
@@ -304,6 +310,10 @@ impl State {
         let Some(e) = self.scheduled_edit.as_mut().filter(|e| e.saving.is_none()) else {
             return;
         };
+        // Enter bypasses the disabled button.
+        if lost_pill(&e.edit, e.strays) {
+            return;
+        }
         let doc = doc_from_edit(&e.edit);
         if doc.is_empty() {
             return;

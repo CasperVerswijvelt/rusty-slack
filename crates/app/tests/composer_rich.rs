@@ -268,6 +268,56 @@ fn edit_keeps_what_the_user_did_not_touch() {
     assert_eq!(sent.blocks, want);
 }
 
+/// Backspace joins the line of an unsupported block into the code line above: Rune drops the pill
+/// and leaves its label. Save is refused (button and Enter) so the label is not sent as text; Cancel
+/// keeps the message.
+#[test]
+fn edit_refuses_to_save_a_dropped_unsupported_pill() {
+    let unknown = serde_json::json!({"type": "rich_text_unknown", "n": 1});
+    let doc = Doc {
+        blocks: vec![DocBlock::code("x"), DocBlock::Other(unknown)],
+    };
+    let mut rt = launch(state_with_own(&doc), true);
+    press(&mut rt, Key::Up, Mods::CMD);
+    settle(&mut rt);
+    assert!(!info(&rt, "edit-save").unwrap().disabled);
+    // The caret is after the pill: Left puts it before, Backspace joins the lines.
+    press(&mut rt, Key::Left, Mods::NONE);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.edit_field_text(), Some("x[unsupported]"));
+    assert!(info(&rt, "edit-save").unwrap().disabled);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    rt.click("edit-save");
+    settle(&mut rt);
+    assert!(rt.state.sent_commands().is_empty());
+    assert!(rt.state.editing().is_some());
+    // Cancel keeps the message as it was. (Undo here brings back the text but not the pill.)
+    rt.click("edit-cancel");
+    settle(&mut rt);
+    assert!(rt.state.editing().is_none());
+    assert!(rt.state.sent_commands().is_empty());
+}
+
+/// A message that really contains the word saves: only a grown count refuses.
+#[test]
+fn edit_saves_a_message_that_says_unsupported() {
+    let doc = Doc {
+        blocks: vec![para(vec![text("it is [unsupported]", Style::default())])],
+    };
+    let mut rt = launch(state_with_own(&doc), true);
+    press(&mut rt, Key::Up, Mods::CMD);
+    settle(&mut rt);
+    type_text(&mut rt, "!");
+    assert!(!info(&rt, "edit-save").unwrap().disabled);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    let Some(Command::EditDoc { doc: sent, .. }) = rt.state.sent_commands().first() else {
+        panic!("an EditDoc was sent: {:?}", rt.state.sent_commands());
+    };
+    assert_eq!(sent.to_mrkdwn(), "it is [unsupported]!");
+}
+
 #[test]
 fn edit_keeps_list_border() {
     let list = |item: &str| DocBlock::List {
