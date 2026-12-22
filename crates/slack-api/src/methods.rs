@@ -10,4 +10,4 @@ mod notify;
 mod sections;
 mod views;
 
-pub use edge::EdgeFilter;
+pub use edge::{EDGE_SEARCH_COUNT, EdgeFilter};

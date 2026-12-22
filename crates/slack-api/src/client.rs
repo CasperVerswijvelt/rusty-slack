@@ -230,6 +230,11 @@ impl Client {
         }
     }
 
+    /// Whether [`Self::get_media`] would ask for `url` at all.
+    pub fn may_load_media(&self, url: &str) -> bool {
+        Url::parse(url).is_ok_and(|u| self.media_host_rule(&u).is_ok())
+    }
+
     /// Whether `url` may be fetched, and if so whether it gets the cookie.
     fn media_host_rule(&self, url: &Url) -> Result<bool, MediaError> {
         let scheme_ok = match url.scheme() {

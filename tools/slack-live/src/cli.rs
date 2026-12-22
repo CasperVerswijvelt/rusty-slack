@@ -1,6 +1,7 @@
 //! Command line parsing and the full check of a request, run before the session is read: a
 //! request [`plan`] refuses never reads the Keychain and never calls Slack.
 
+use crate::pictures::Letter;
 use crate::policy::{Ctx, Refusal, Step, check_recording_steps, prepare};
 use crate::press::Target;
 use crate::runner::MAX_STEPS;
@@ -33,6 +34,7 @@ pub const USAGE: &str = "usage: slack-live [--team N] [--shape] [--items N] <com
           [--steps steps|-]       and run these self steps (no drafts) during the recording
   press <target>                  press ONE button, {\"channel\", \"ts\", \"button\": 1..}; asks
                                   Casper for Touch ID or his password, never retried
+  edge-pictures <letter>          counts of picture fields in the composer's people search
   methods                         print the allowlists (no Keychain)
 params and steps are JSON, from the argument or stdin (\"-\"). \"self\" and \"me\" stand for
 the self-DM and your user id; \"$N/json/pointer\" takes a value from step N's raw reply.";
@@ -54,6 +56,8 @@ pub enum Command {
     },
     /// One `blocks.actions` press, confirmed in the macOS dialog.
     Press(Target),
+    /// Counts of picture fields in one edge people search.
+    EdgePictures(Letter),
 }
 
 #[derive(Debug)]
@@ -126,6 +130,10 @@ pub fn plan(
         "press" => match rest.as_slice() {
             [_, target] => Command::Press(Target::parse(&strict::parse(target)?)?),
             _ => return Err(Refusal::new("press needs one target")),
+        },
+        "edge-pictures" => match rest.as_slice() {
+            [_, letter] => Command::EdgePictures(Letter::parse(letter)?),
+            _ => return Err(Refusal::new("edge-pictures needs one letter")),
         },
         "gateway" => match seconds {
             Some(s) if (1..=MAX_SECONDS).contains(&s) => {
@@ -322,6 +330,40 @@ mod tests {
             args(&["call", "blocks.actions", target]),
             args(&["self", "blocks.actions", target]),
             args(&["run", r#"[{"press": {"button": 1}}]"#]),
+        ] {
+            assert!(plan(&a, no_stdin).is_err(), "{a:?}");
+        }
+    }
+
+    #[test]
+    fn edge_pictures_takes_exactly_one_letter() {
+        for ok in ["a", "Z"] {
+            let p = plan(&args(&["edge-pictures", ok]), no_stdin).unwrap();
+            assert!(matches!(p.command, Command::EdgePictures(ref l) if l.as_str() == ok));
+        }
+        for bad in [
+            "",
+            "ab",
+            "1",
+            "-",
+            " ",
+            "a ",
+            "\u{e9}",
+            "*",
+            "$0/x",
+            r#"{"query":"a"}"#,
+        ] {
+            let r = plan(&args(&["edge-pictures", bad]), no_stdin).unwrap_err();
+            assert_eq!(r.0, "edge-pictures needs exactly one letter a-z", "{bad}");
+        }
+        for a in [
+            args(&["edge-pictures"]),
+            args(&["edge-pictures", "a", "b"]),
+            // No other way to the edge API.
+            args(&["call", "users/search", r#"{"query": "a"}"#]),
+            args(&["call", "users/list"]),
+            args(&["self", "users/search"]),
+            args(&["run", r#"[{"edge-pictures": "a"}]"#]),
         ] {
             assert!(plan(&a, no_stdin).is_err(), "{a:?}");
         }

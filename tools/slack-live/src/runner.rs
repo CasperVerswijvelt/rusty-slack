@@ -3,13 +3,14 @@
 //! test messages, paces calls across processes and redacts the reply.
 
 use crate::pace::Pacer;
+use crate::pictures::{Letter, counts};
 use crate::policy::{self, Ctx, Mode, PREFIX, Refusal, Step, is_own_draft, own_message_key};
 use crate::press::{self, Approve, Button, CONFIRM_WAIT, DeviceOwner, Target};
 use crate::redact::{Redactor, is_ts};
 use crate::shape::{error_code, shape};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use slack_api::{Client, Error};
+use slack_api::{Client, EDGE_SEARCH_COUNT, Error};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -490,6 +491,32 @@ impl Runner {
         Ok(self.output(Mode::Read, &raw))
     }
 
+    /// The composer's own people search for one letter, then `users.info` of the signed-in user
+    /// to compare with, both as [`counts`]. The edge scope and the conversation the search names
+    /// come from `client.userBoot`, as in the app. A failed `users.info` keeps the search counts.
+    pub async fn edge_pictures(&mut self, query: &Letter) -> Result<Value, Failure> {
+        let me = self.me().await?;
+        let boot = self
+            .retrying(|c| async move { c.user_boot().await })
+            .await?;
+        let scope = boot.edge_scope_id();
+        let own_dm = boot.ims.iter().find(|c| c.user.as_ref() == Some(&me));
+        let channel = own_dm.or_else(|| boot.all().next()).map(|c| c.id.as_str());
+        let found = self
+            .retrying(|c| async move {
+                c.edge_users_search_raw(scope, query.as_str(), EDGE_SEARCH_COUNT, channel)
+                    .await
+            })
+            .await?;
+        let client = self.client.clone();
+        let count = |users: &[Value]| counts(users, |url| client.may_load_media(url));
+        let own = match self.api("users.info", &[("user".into(), me)]).await {
+            Ok(reply) => count(std::slice::from_ref(&reply["user"])),
+            Err(f) => f.to_json(),
+        };
+        Ok(json!({"ok": true, "edge_users_search": count(&found), "users_info_me": own}))
+    }
+
     fn output(&self, mode: Mode, raw: &Value) -> Value {
         if self.shape {
             return json!(shape(raw).lines().collect::<Vec<_>>());
@@ -589,7 +616,10 @@ pub fn api_failure(e: Error) -> Failure {
             ("ratelimited".to_owned(), Some(retry_after.as_secs()))
         }
         Error::Slack { code } => (error_code(&code), None),
-        Error::Http(_) => ("http_error".to_owned(), None),
+        Error::Http(e) => match e.status() {
+            Some(s) => (format!("http_status_{}", s.as_u16()), None),
+            None => ("http_error".to_owned(), None),
+        },
         Error::Decode(_) => ("reply_not_json".to_owned(), None),
         Error::Status(s) => (format!("http_status_{s}"), None),
         Error::Stalled => ("stalled".to_owned(), None),

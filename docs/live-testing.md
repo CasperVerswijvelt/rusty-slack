@@ -43,6 +43,7 @@ confirm (see "The press").
   no step ran: step 0 gives `"error": "not_started"` and nothing was sent. `--self-only` can hide
   `saved_*` and `star_*` events, whose channel sits elsewhere: leave it off for those.
 - `press <target>`: one button press, below.
+- `edge-pictures <letter>`: does the people search behind `@` send pictures? See "The picture check".
 - `run [steps]`: up to 50 steps in one process, so later steps can use values from earlier replies
   without the caller seeing them.
 
@@ -67,6 +68,33 @@ web client makes for a button. It can change something in another system, so:
 - One press per process, never retried, not even after a rate limit. After any error but
   `refused`, look in Slack before anything else: the press may have landed.
 - A dialog Casper did not start himself: he cancels it.
+
+## The picture check
+
+`"$live" edge-pictures a` sends the app's own edge `users/search` (same request, 25 people) for one
+letter, then `users.info` for the signed-in user, and prints counts only. It is the only edge call
+the tool makes. It takes four calls of the budget (`auth.test` and `client.userBoot` come first).
+
+- `with_image_*` and `with_avatar_hash` count non-empty fields in `profile`.
+- `no_avatar` counts the people who are not deleted and have neither `image_72` nor `image_48`: the
+  app stores them without an avatar, over any it had. `no_avatar_with_hash` counts those of them
+  with an `avatar_hash`: Slack has a hash but sent no URL. That does not prove a picture exists.
+- `refused_image_*` counts the URLs the app would never request (its media host rule in
+  `slack-api`). `image_72`, then `image_48`, is the avatar in lists; `image_192` is the profile. The
+  tool does not download pictures.
+
+| Outcome | Proves | Does not prove |
+|---|---|---|
+| Search: every `with_image_*` 0, `users` above 0. `users_info_me`: `with_image_72` 1 | This search sent no URLs, so in the app it erases the stored avatars of the people it finds | That it is the only cause |
+| Search: `with_image_72` equals `users` | This search erases no avatar: look for another cause | That another search or another call erases none |
+| Search: some `with_image_*` between 0 and `users` | Nothing on its own: inconclusive. Each person in `no_avatar` loses a stored avatar, if the app had one | That those people have no picture |
+| `refused_image_*` above 0 | Those URLs cannot load in the app, whatever is stored | That the other URLs load |
+| Every `refused_image_*` 0, some `with_image_*` above 0 | The first URL of each picture passes the host rule | That it loads: a redirect to a refused host or a failed download does not show here |
+
+- `users` at 0 says nothing: try another letter. Every `with_image_*` at 0 in `users_info_me`
+  too: there is nothing to compare with.
+- A failure is a code (`http_status_403`, `not_allowed`). A failed `users.info` shows its code in
+  `users_info_me` and keeps the search counts.
 
 ## Output
 
