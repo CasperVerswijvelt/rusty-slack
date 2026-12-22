@@ -168,7 +168,7 @@ fn a_picture_has_no_bar_and_its_caret_folds_the_image_and_back() {
     assert_eq!((img.rect[2].round(), img.rect[3].round()), (200.0, 150.0));
     assert_eq!(
         info(&rt, &caret).unwrap().label.as_deref(),
-        Some("Collapse image")
+        Some("Collapse GIF")
     );
 
     rt.click(&caret);
@@ -176,7 +176,7 @@ fn a_picture_has_no_bar_and_its_caret_folds_the_image_and_back() {
     assert!(info(&rt, &image).is_none(), "folded");
     assert_eq!(
         info(&rt, &caret).unwrap().label.as_deref(),
-        Some("Expand image")
+        Some("Expand GIF")
     );
     assert!(has_text(&rt, "GIF"), "the title stays");
 
@@ -303,6 +303,10 @@ fn uploaded_images_stay_folded_when_another_image_joins() {
     settle(&mut rt);
     assert!(keys(&rt, "preview-F").is_empty(), "still folded");
     assert!(has_text(&rt, "2 images"));
+    assert_eq!(
+        info(&rt, &caret[0]).unwrap().label.as_deref(),
+        Some("Expand 2 images")
+    );
 }
 
 #[test]

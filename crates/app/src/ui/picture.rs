@@ -30,11 +30,7 @@ pub(super) fn title_row(
     t: &Theme,
 ) -> El {
     let folded = s.is_folded(fold);
-    let label = if folded {
-        "Expand image"
-    } else {
-        "Collapse image"
-    };
+    let label = format!("{} {title}", if folded { "Expand" } else { "Collapse" });
     let label_text = text(title.to_string())
         .font(TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
         .color(t.text_tertiary)
@@ -62,7 +58,7 @@ pub(super) fn title_row(
         row()
             .key(format!("fold-{key}"))
             .role("button")
-            .label(label)
+            .label(label.clone())
             .help(label)
             .expanded(!folded)
             .size(CARET_BOX, CARET_BOX)

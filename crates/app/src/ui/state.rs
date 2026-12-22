@@ -345,7 +345,7 @@ impl State {
         let (pinned, own) = match pane {
             Pane::Channel => (self.at_bottom != Some(false), ts.to_string()),
             Pane::Thread => (
-                true || self.thread_at_bottom != Some(false),
+                self.thread_at_bottom != Some(false),
                 super::thread::row_key(ts),
             ),
         };

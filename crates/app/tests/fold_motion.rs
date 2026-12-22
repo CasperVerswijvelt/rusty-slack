@@ -143,9 +143,10 @@ fn big_image(id: &str) -> FileRow {
     }
 }
 
-/// #general's thread with an image on its first two replies, scrolled to its top or bottom:
+/// #general's thread with an image on its root and first two replies, scrolled up (into its
+/// middle, the first reply's caret near the top) or to its bottom:
 /// [row key of the folded reply, the row above and below it, its caret].
-fn thread_images(rt: &mut Runtime<State>, top: bool) -> (String, String, String, String) {
+fn thread_images(rt: &mut Runtime<State>, up: bool) -> (String, String, String, String) {
     rt.click("CDEMOGEN");
     wait(rt, "the channel", |s| {
         s.view_state().selected.as_deref() == Some("CDEMOGEN")
@@ -165,31 +166,34 @@ fn thread_images(rt: &mut Runtime<State>, top: bool) -> (String, String, String,
     settle(rt);
     rt.state.edit_view(|v| {
         let rows = &mut v.thread.as_mut().unwrap().rows;
-        for (i, id) in [(1, "FA"), (2, "FB")] {
+        for (i, id) in [(0, "FR"), (1, "FA"), (2, "FB")] {
             Arc::make_mut(&mut rows[i]).files = vec![big_image(id)];
         }
     });
     rt.invalidate();
     settle(rt);
     let list = format!("thread-list-{root}");
-    let to = if top {
-        0.0
-    } else {
-        rt.scroll_max_f64(&list).unwrap().1 as f32
-    };
-    rt.update(|_, tx| tx.scroll_to_instant(list.as_str(), 0.0, to));
-    rt.settle_all();
-    settle(rt);
     let rows = rt.state.view_state().thread.as_ref().unwrap().rows.clone();
     let key = |i: usize| format!("thread-{}", rows[i].ts);
-    // Scrolled to the top the first image's caret is the one in view, at the bottom the second's.
-    let i = if top { 1 } else { 2 };
-    (
-        key(i),
-        key(i - 1),
-        key(i + 1),
-        format!("fold-file-{}-files", rows[i].ts),
-    )
+    let caret = |i: usize| format!("fold-file-{}-files", rows[i].ts);
+    let max = rt.scroll_max_f64(&list).unwrap().1 as f32;
+    let scroll = |rt: &mut Runtime<State>, to: f32| {
+        rt.update(|_, tx| tx.scroll_to_instant(list.as_str(), 0.0, to));
+        rt.settle_all();
+        settle(rt);
+    };
+    // Not to the very top: there the offset cannot go lower, which hides a list that moves.
+    let i = if up {
+        scroll(rt, 0.0);
+        let to = rect(rt, &caret(1))[1] - rect(rt, &list)[1] - 40.0;
+        assert!(to > 250.0 && to < max - 250.0, "mid-thread: {to} of {max}");
+        scroll(rt, to);
+        1
+    } else {
+        scroll(rt, max);
+        2
+    };
+    (key(i), key(i - 1), key(i + 1), caret(i))
 }
 
 fn assert_instant(f: &[[f32; 5]], h0: f32, what: &str) {
