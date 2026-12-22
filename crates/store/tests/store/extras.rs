@@ -232,6 +232,7 @@ fn attachments_survive_cache_round_trip() {
                 url: "https://example.com/a.png".into(),
                 alt: None,
             }),
+            accessory: None,
         },
         BlockRecord::Context {
             elements: vec![ContextElementRecord::Image {
@@ -250,6 +251,71 @@ fn attachments_survive_cache_round_trip() {
     s.put_messages("C1", std::slice::from_ref(&m)).unwrap();
     assert_eq!(s.message("C1", "1.000001").unwrap().unwrap(), m);
     assert_eq!(s.latest_messages("C1", 10).unwrap(), vec![m]);
+}
+
+#[test]
+fn actions_block_round_trips_through_the_store() {
+    let option = |text: &str| ElementOptionRecord {
+        text: text.into(),
+        value: Some(ElementValue("s3cret".into())),
+        url: Some("https://example.com/o".into()),
+    };
+    let confirm = Some(Box::new(ConfirmRecord {
+        title: Some("Sure?".into()),
+        text: Some(BlockTextRecord {
+            text: "Pages *stop*".into(),
+            mrkdwn: true,
+        }),
+        confirm: Some("Yes".into()),
+        deny: Some("No".into()),
+        style: Some("danger".into()),
+    }));
+    let button = ElementRecord::Button {
+        action_id: Some("ack".into()),
+        text: "Acknowledge".into(),
+        value: Some(ElementValue("s3cret".into())),
+        url: Some("https://example.com/b".into()),
+        style: Some("primary".into()),
+        confirm: confirm.clone(),
+    };
+    let mut m = msg("1.000001", "alert");
+    m.bot_id = Some("B1".into());
+    m.app_id = Some("A1".into());
+    m.blocks = vec![
+        BlockRecord::Section {
+            text: None,
+            fields: vec![],
+            accessory_image: None,
+            accessory: Some(button.clone()),
+        },
+        BlockRecord::Actions {
+            block_id: Some("act".into()),
+            elements: vec![
+                button,
+                ElementRecord::StaticSelect {
+                    action_id: Some("sev".into()),
+                    placeholder: Some("Severity".into()),
+                    options: vec![option("High"), option("Low")],
+                    initial: Some(option("High")),
+                    confirm: confirm.clone(),
+                },
+                ElementRecord::Overflow {
+                    action_id: None,
+                    options: vec![option("Dashboard")],
+                    confirm,
+                },
+                ElementRecord::Unsupported {
+                    label: "Pick a date".into(),
+                },
+            ],
+        },
+    ];
+    let s = Store::open_in_memory().unwrap();
+    s.put_messages("C1", std::slice::from_ref(&m)).unwrap();
+    let got = s.message("C1", "1.000001").unwrap().unwrap();
+    assert_eq!(got, m);
+    // The value is stored, and never printed.
+    assert!(!format!("{got:?}").contains("s3cret"));
 }
 
 #[test]

@@ -530,6 +530,8 @@ fn message_record_keeps_rich_text() {
         reply_count: 0,
         subtype: None,
         author_name: None,
+        bot_id: None,
+        app_id: None,
         thread_ts: None,
         latest_reply: None,
         reactions: vec![],

@@ -23,8 +23,9 @@ fn main_demo_unchanged() {
     // users (all `None`), phase 8 T2b `rich_text` to messages (all empty): the data itself did
     // not change. Phase 8 T11b rewrote one #firehose message so the keyword "release" shows
     // highlighted (intended demo data). The image viewer added `permalink` to files (the demo's
-    // images carry one for Copy link to file).
-    assert_eq!(digest(&all), 9_012_586_386_572_309_452);
+    // images carry one for Copy link to file). Interactive blocks added `bot_id` and `app_id` to
+    // messages (all `None`).
+    assert_eq!(digest(&all), 6_047_538_662_730_975_624);
 }
 
 /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.
@@ -94,7 +95,7 @@ fn links_channel_has_every_kind_with_demo_media() {
         .iter()
         .filter(|m| m.channel == "CDEMOLNK")
         .collect();
-    assert_eq!(msgs.len(), 8);
+    assert_eq!(msgs.len(), 9);
     let attachments: Vec<_> = msgs.iter().flat_map(|m| &m.attachments).collect();
     assert_eq!(attachments.len(), 7);
     assert!(msgs.iter().any(|m| !m.blocks.is_empty()));
@@ -155,6 +156,13 @@ fn links_channel_has_every_kind_with_demo_media() {
     for k in keys {
         assert!(media::generate(&k.0).is_some(), "{}", k.0);
     }
+    // The alert has a live link and a disabled control.
+    let controls = rows.iter().flat_map(|r| &r.blocks).flat_map(|b| match b {
+        BlockRow::Actions(c) => c.as_slice(),
+        _ => &[],
+    });
+    let (live, off): (Vec<_>, Vec<_>) = controls.partition(|c| c.enabled());
+    assert!(!live.is_empty() && !off.is_empty());
     assert!(kinds.contains(&AttachmentKind::Unfurl));
     assert!(kinds.contains(&AttachmentKind::Bot));
     assert!(kinds.contains(&AttachmentKind::Forward));
