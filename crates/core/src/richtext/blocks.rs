@@ -1,6 +1,7 @@
 //! The document to and from Slack `rich_text` blocks, as the web client writes them
 //! (docs/reference/slack-web-api.md, "Sending rich text").
 
+use super::editing::find_url;
 use super::{Broadcast, Doc, DocBlock, Inline, Out, Style, group_lists, normalize, split_lines};
 use crate::custom_emoji::CustomEmoji;
 use crate::mrkdwn::standard;
@@ -178,8 +179,40 @@ fn other_block(element: &RichTextElement) -> DocBlock {
 fn inlines_out(inlines: &[Inline], custom: &CustomEmoji) -> Vec<RichTextInline> {
     normalize(inlines.iter().cloned())
         .iter()
-        .map(|i| inline_out(i, custom))
+        .flat_map(typed_links)
+        .map(|i| inline_out(&i, custom))
         .collect()
+}
+
+/// The web addresses in a run of text as links: Slack finds none in blocks. Code keeps its text.
+fn typed_links(inline: &Inline) -> Vec<Inline> {
+    let Inline::Text { text, style } = inline else {
+        return vec![inline.clone()];
+    };
+    if style.code {
+        return vec![inline.clone()];
+    }
+    let run = |t: &str| Inline::Text {
+        text: t.into(),
+        style: *style,
+    };
+    let mut out = Vec::new();
+    let mut rest = text.as_str();
+    while let Some(at) = find_url(rest) {
+        if at.start > 0 {
+            out.push(run(&rest[..at.start]));
+        }
+        out.push(Inline::Link {
+            url: rest[at.clone()].into(),
+            text: None,
+            style: *style,
+        });
+        rest = &rest[at.end..];
+    }
+    if !rest.is_empty() {
+        out.push(run(rest));
+    }
+    out
 }
 
 fn style_out(s: Style) -> TextStyle {

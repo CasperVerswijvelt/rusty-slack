@@ -91,12 +91,17 @@ pub(crate) fn rich_blocks(values: &[Value]) -> Vec<RichTextBlock> {
 /// What an edit of a message starts with: its `rich_text` blocks (cache JSON) when it has
 /// any, else its mrkdwn `text`.
 pub fn edit_doc(rich_text: &[Value], text: &str) -> Doc {
-    let blocks = rich_blocks(rich_text);
+    edit_doc_of(&rich_blocks(rich_text), text)
+}
+
+/// [`edit_doc`] of blocks already read.
+pub(crate) fn edit_doc_of(blocks: &[RichTextBlock], text: &str) -> Doc {
     if blocks.is_empty() {
         Doc::from_mrkdwn(text)
     } else {
-        Doc::from_blocks(&blocks)
+        Doc::from_blocks(blocks)
     }
+    .for_editing()
 }
 
 /// The text to send for what the user typed: trimmed, with `&`, `<` and `>` escaped outside

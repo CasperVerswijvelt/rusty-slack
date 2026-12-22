@@ -3,8 +3,8 @@
 use serde_json::{Value, json};
 use slack_api::RichTextBlock;
 use slack_core::{
-    Broadcast, CustomEmoji, Doc, DocBlock, Inline, MarkdownConversion, Style, markdown_trigger,
-    quote_trigger,
+    Broadcast, CustomEmoji, Doc, DocBlock, Inline, MarkdownConversion, Style, edit_doc,
+    markdown_trigger, quote_trigger,
 };
 
 fn t(text: &str) -> Inline {
@@ -206,6 +206,60 @@ fn doc_to_blocks_mentions_and_broadcast() {
         {"type": "link", "url": "https://example.com"},
     ]))]));
     assert_eq!(blocks_json(&d, &CustomEmoji::default()), expected);
+}
+
+#[test]
+fn doc_to_blocks_links_typed_addresses() {
+    let none = CustomEmoji::default();
+    let link = |url: &str| json!({"type": "link", "url": url});
+    let text = |t: &str| json!({"type": "text", "text": t});
+    for (typed, want) in [
+        ("https://e.com/a_b", json!([link("https://e.com/a_b")])),
+        (
+            "see https://e.com/a, or (HTTP://e.com/b_(c)).",
+            json!([
+                text("see "),
+                link("https://e.com/a"),
+                text(", or ("),
+                link("HTTP://e.com/b_(c)"),
+                text(").")
+            ]),
+        ),
+        (
+            "https:// xhttps://e.com http://$HOST/",
+            json!([text("https:// xhttps://e.com http://$HOST/")]),
+        ),
+        (
+            "“https://e.com/a”访问https://e.com。",
+            json!([
+                text("“"),
+                link("https://e.com/a"),
+                text("”访问"),
+                link("https://e.com"),
+                text("。")
+            ]),
+        ),
+    ] {
+        let got = blocks_json(&doc(vec![p(vec![t(typed)])]), &none);
+        assert_eq!(got, rich(json!([section(want)])), "{typed}");
+        // An edit starts with the address as text again: typing in a link keeps its old target.
+        let back = edit_doc(&[got[0].clone()], "");
+        assert_eq!(back, doc(vec![p(vec![t(typed)])]));
+    }
+    // A styled address keeps its style; one in code stays text.
+    let styled = doc(vec![p(vec![
+        st("https://e.com", |s| s.bold = true),
+        t(" "),
+        st("https://e.com", |s| s.code = true),
+    ])]);
+    assert_eq!(
+        blocks_json(&styled, &none),
+        rich(json!([section(json!([
+            {"type": "link", "url": "https://e.com", "style": {"bold": true}},
+            {"type": "text", "text": " "},
+            {"type": "text", "text": "https://e.com", "style": {"code": true}},
+        ]))]))
+    );
 }
 
 #[test]
