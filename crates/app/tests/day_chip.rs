@@ -283,8 +283,8 @@ fn repeated_up_keeps_the_focused_row_clear_of_the_chip() {
     });
     settle(&mut rt);
     let top = rect_of(&rt, LIST).expect("the list")[1];
-    // Up in the empty composer focuses the newest message, then each Up the one before.
-    press(&mut rt, Key::Up, Mods::NONE);
+    // Shift+Up in the empty composer focuses the newest message, then each Up the one before.
+    press(&mut rt, Key::Up, Mods::SHIFT);
     for n in 0..60 {
         let ts = rt
             .state
