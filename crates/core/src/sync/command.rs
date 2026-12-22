@@ -55,6 +55,11 @@ pub enum Command {
         ts: String,
         doc: Doc,
     },
+    /// Forgets what was typed in a refused edit of message `ts` ([`ViewState::failed_edits`]).
+    DropFailedEdit {
+        channel: String,
+        ts: String,
+    },
     Delete {
         channel: String,
         ts: String,

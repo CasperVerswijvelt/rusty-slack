@@ -499,6 +499,14 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 ts,
                 doc,
             } => edit(&ctx, conversation, ts, Outgoing::Doc(doc)),
+            Command::DropFailedEdit { channel, ts } => {
+                ctx.model
+                    .lock()
+                    .unwrap()
+                    .failed_edits
+                    .drop_kept(&channel, &ts);
+                ctx.publish();
+            }
             Command::Delete { channel, ts } => delete(&ctx, channel, ts),
             Command::HideUnfurl {
                 channel,

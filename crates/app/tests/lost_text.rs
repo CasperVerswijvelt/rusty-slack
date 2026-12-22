@@ -1,0 +1,207 @@
+//! #93: a refused edit comes back with what was typed, without taking the focus from where the
+//! user moved on to. Headless, on demo data, with the views the core
+//! would publish.
+
+mod support;
+use rune::{Key, Mods, Runtime};
+use rusty_slack::ui::State;
+use slack_core::{Command, Doc, FailedEdit, ViewState};
+use std::sync::Arc;
+use support::{demo_state, focused_key, launch, press, settle, type_text};
+
+const OLD: &str = "my old words";
+const TYPED: &str = "my *new* words";
+
+/// The demo with its last two channel messages made yours; returns their ts, newest last.
+fn runtime() -> (Runtime<State>, [String; 2]) {
+    let mut state = demo_state();
+    let mut own = Vec::new();
+    state.edit_view(|v| {
+        let n = v.messages.len();
+        for row in &mut v.messages[n - 2..] {
+            let row = Arc::make_mut(row);
+            row.is_own = true;
+            row.edit_text = Some(OLD.into());
+            row.edit_doc = Some(Doc::from_mrkdwn(OLD));
+            own.push(row.ts.clone());
+        }
+        v.last_own_ts = own.last().cloned();
+    });
+    (launch(state, true), own.try_into().unwrap())
+}
+
+fn publish(rt: &mut Runtime<State>, edit: impl FnOnce(&mut ViewState)) {
+    let mut v = rt.state.view_state().clone();
+    edit(&mut v);
+    rt.state.publish_view(Arc::new(v));
+    rt.invalidate();
+    settle(rt);
+}
+
+fn failure(v: &mut ViewState, ts: &str, seq: u64) {
+    v.failed_edits = Arc::new(vec![FailedEdit {
+        channel: v.selected.clone().unwrap(),
+        ts: ts.into(),
+        doc: Doc::from_mrkdwn(TYPED),
+        seq,
+    }]);
+}
+
+fn fail(rt: &mut Runtime<State>, ts: &str) {
+    publish(rt, |v| failure(v, ts, 1));
+}
+
+/// Up in the empty composer, then a new text saved.
+fn edit_and_save(rt: &mut Runtime<State>) {
+    press(rt, Key::Up, Mods::NONE);
+    press(rt, Key::Text("!".into()), Mods::NONE);
+    press(rt, Key::Enter, Mods::NONE);
+    settle(rt);
+    assert_eq!(rt.state.editing(), None);
+}
+
+fn saved(rt: &Runtime<State>) -> Vec<Doc> {
+    let docs = rt.state.sent_commands().iter().filter_map(|c| match c {
+        Command::EditDoc { doc, .. } => Some(doc.clone()),
+        _ => None,
+    });
+    docs.collect()
+}
+
+fn dropped(rt: &Runtime<State>, ts: &str) -> bool {
+    let sent = rt.state.sent_commands();
+    sent.iter()
+        .any(|c| matches!(c, Command::DropFailedEdit { ts: t, .. } if t == ts))
+}
+
+#[test]
+fn a_refused_edit_reopens_with_the_typed_text() {
+    let (mut rt, [_, ts]) = runtime();
+    edit_and_save(&mut rt);
+    fail(&mut rt, &ts);
+    assert_eq!(rt.state.editing(), Some(ts.as_str()));
+    assert_eq!(rt.state.edit_field_doc(), Some(Doc::from_mrkdwn(TYPED)));
+    assert_eq!(focused_key(&rt).as_deref(), Some("edit-input"));
+    // Saving as it is retries: it differs from the message.
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(saved(&rt).last(), Some(&Doc::from_mrkdwn(TYPED)));
+}
+
+#[test]
+fn with_text_in_the_composer_it_reopens_without_the_focus() {
+    let (mut rt, [_, ts]) = runtime();
+    edit_and_save(&mut rt);
+    type_text(&mut rt, "next");
+    fail(&mut rt, &ts);
+    assert_eq!(rt.state.editing(), Some(ts.as_str()));
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+    press(&mut rt, Key::Text("!".into()), Mods::NONE);
+    assert_eq!(rt.state.composer_text(), "next!");
+}
+
+#[test]
+fn another_open_edit_stays_and_the_text_waits() {
+    let (mut rt, [other, ts]) = runtime();
+    edit_and_save(&mut rt);
+    press(&mut rt, Key::Up, Mods::SHIFT);
+    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Text("e".into()), Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.editing(), Some(other.as_str()));
+    let typing = rt.state.edit_field_doc();
+    fail(&mut rt, &ts);
+    assert_eq!(rt.state.editing(), Some(other.as_str()));
+    assert_eq!(rt.state.edit_field_doc(), typing);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(!dropped(&rt, &ts));
+    // Editing that message again shows what was typed; cancelling lets it go.
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.edit_field_doc(), Some(Doc::from_mrkdwn(TYPED)));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert!(dropped(&rt, &ts));
+}
+
+#[test]
+fn in_another_channel_nothing_opens_and_the_text_waits() {
+    let (mut rt, [_, ts]) = runtime();
+    edit_and_save(&mut rt);
+    let home = rt.state.view_state().clone();
+    publish(&mut rt, |v| {
+        v.failed_edits = Arc::new(vec![FailedEdit {
+            channel: v.selected.clone().unwrap(),
+            ts: ts.clone(),
+            doc: Doc::from_mrkdwn(TYPED),
+            seq: 1,
+        }]);
+        v.selected = Some("CDEMOELSE".into());
+    });
+    assert_eq!(rt.state.editing(), None);
+    // Back again: still closed, the focus stays in the composer.
+    publish(&mut rt, |v| {
+        *v = home.clone();
+        failure(v, &ts, 1);
+    });
+    assert_eq!(rt.state.editing(), None);
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.edit_field_doc(), Some(Doc::from_mrkdwn(TYPED)));
+}
+
+#[test]
+fn the_same_message_reopened_before_the_refusal_can_still_save() {
+    let (mut rt, [_, ts]) = runtime();
+    edit_and_save(&mut rt);
+    // The row shows the new text while the save runs, and is edited again.
+    publish(&mut rt, |v| {
+        let row = v.messages.iter_mut().find(|m| m.ts == ts).unwrap();
+        Arc::make_mut(row).edit_doc = Some(Doc::from_mrkdwn(TYPED));
+    });
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    publish(&mut rt, |v| {
+        let row = v.messages.iter_mut().find(|m| m.ts == ts).unwrap();
+        Arc::make_mut(row).edit_doc = Some(Doc::from_mrkdwn(OLD));
+        failure(v, &ts, 1);
+    });
+    let before = saved(&rt).len();
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(saved(&rt).len(), before + 1);
+    assert_eq!(saved(&rt).last(), Some(&Doc::from_mrkdwn(TYPED)));
+}
+
+#[test]
+fn a_refused_thread_edit_reopens_in_the_thread() {
+    let mut rt = support::demo_runtime_keys();
+    rt.click("CDEMOGEN");
+    support::wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    settle(&mut rt);
+    let rows = rt.state.view_state().messages.clone();
+    let root = rows.iter().find(|m| m.reply_count > 0).unwrap().ts.clone();
+    rt.click(&format!("replies-{root}"));
+    support::wait(&mut rt, "the thread", |s| s.view_state().thread.is_some());
+    settle(&mut rt);
+    let mut ts = String::new();
+    publish(&mut rt, |v| {
+        let thread = v.thread.as_mut().unwrap();
+        let row = Arc::make_mut(thread.rows.last_mut().unwrap());
+        row.is_own = true;
+        row.edit_text = Some(OLD.into());
+        row.edit_doc = Some(Doc::from_mrkdwn(OLD));
+        ts = row.ts.clone();
+        thread.last_own_ts = Some(ts.clone());
+    });
+    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Text("!".into()), Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    fail(&mut rt, &ts);
+    assert_eq!(rt.state.editing(), Some(ts.as_str()));
+    assert_eq!(focused_key(&rt).as_deref(), Some("edit-input"));
+    // In the thread pane, over its reply composer.
+    let x = |k: &str| support::info(&rt, k).expect("drawn").rect[0];
+    assert!(x("edit-input") >= x("thread-composer"));
+}

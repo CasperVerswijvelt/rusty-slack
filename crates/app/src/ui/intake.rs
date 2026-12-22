@@ -79,6 +79,7 @@ impl State {
         self.keywords_view_taken(&view);
         self.search_field_follows(&view);
         self.view = view;
+        self.take_failed_edits();
         self.track_browser();
         self.track_bookmark_add();
         self.track_scheduled_edit();
@@ -393,6 +394,7 @@ impl State {
         let before_view = self.view.clone();
         self.refresh();
         self.apply_day_scroll(tx);
+        self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
         // The channel browser and the pinned list fade from loading to content, unless that
         // lands while the surface is still appearing. A surface opening or closing is no swap:

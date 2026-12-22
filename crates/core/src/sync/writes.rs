@@ -107,7 +107,8 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
     }
 }
 
-/// Shows the new text at once; stores it once Slack confirms, puts the old text back if not.
+/// Shows the new text at once; stores it once Slack confirms, puts the old text back if not
+/// and keeps what was typed ([`crate::failed_edits`]).
 /// A document goes as `rich_text` blocks (D1), its mrkdwn shown meanwhile.
 pub(super) fn edit<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
@@ -121,13 +122,19 @@ pub(super) fn edit<S: SlackSource + 'static>(
     let emoji = ctx.model.lock().unwrap().emoji.clone();
     let blocks = out.doc().map(|d| d.to_blocks(&emoji));
     let rich = blocks.as_deref().map(rich_values).unwrap_or_default();
+    let typed = out.doc().cloned();
+    let typed = typed.unwrap_or_else(|| crate::Doc::from_mrkdwn(&text));
     let mut before = None;
-    ctx.model.lock().unwrap().update(&channel, &ts, |m| {
-        before = Some((m.text.clone(), m.edited, m.rich_text.clone()));
-        m.text = text.clone();
-        m.edited = true;
-        m.rich_text = rich.clone();
-    });
+    let id = {
+        let mut m = ctx.model.lock().unwrap();
+        m.update(&channel, &ts, |m| {
+            before = Some((m.text.clone(), m.edited, m.rich_text.clone()));
+            m.text = text.clone();
+            m.edited = true;
+            m.rich_text = rich.clone();
+        });
+        m.failed_edits.sending(&channel, &ts)
+    };
     let Some((old_text, old_edited, old_rich)) = before else {
         return;
     };
@@ -153,6 +160,7 @@ pub(super) fn edit<S: SlackSource + 'static>(
                         r.rich_text = old_rich.clone();
                     }
                 });
+                m.failed_edits.failed(&channel, &ts, id, typed);
                 drop(m);
                 ctx.fail(e.into());
             }

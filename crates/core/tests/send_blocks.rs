@@ -624,3 +624,60 @@ async fn demo_sends_edits_and_schedules_docs() {
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     assert!(core.view().composer_cleared.is_some());
 }
+
+/// Sends an edit of T4 that Slack refuses and waits for the old text to come back.
+async fn refused_edit(r: &Run, doc: Doc) -> std::sync::Arc<ViewState> {
+    r.s.update_fail.store(true, Ordering::SeqCst);
+    let calls = r.s.block_updates.lock().unwrap().len();
+    r.send(Command::EditDoc {
+        conversation: "C1".into(),
+        ts: T4.into(),
+        doc,
+    });
+    r.until(|_| r.s.block_updates.lock().unwrap().len() == calls + 1)
+        .await;
+    r.until(|v| v.failed_edit("C1", T4).is_some()).await
+}
+
+/// #93: what was typed is kept, and the row shows its old text again.
+#[tokio::test(start_paused = true)]
+async fn a_refused_edit_keeps_what_was_typed() {
+    let r = start(own_rich(vec![], "before")).await;
+    r.open("C1").await;
+    let typed = para(vec![bold("typed")]);
+    let v = refused_edit(&r, typed.clone()).await;
+    assert_eq!(v.failed_edit("C1", T4).unwrap().doc, typed);
+    let row = v.messages.iter().find(|m| m.ts == T4).unwrap();
+    assert_eq!(row.edit_text.as_deref(), Some("before"));
+    // A second refusal is a new one.
+    let first = v.failed_edit("C1", T4).unwrap().seq;
+    r.send(Command::EditDoc {
+        conversation: "C1".into(),
+        ts: T4.into(),
+        doc: hello(),
+    });
+    let v = r
+        .until(|v| v.failed_edit("C1", T4).is_some_and(|f| f.seq != first))
+        .await;
+    assert_eq!(v.failed_edit("C1", T4).unwrap().doc, hello());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_kept_edit_goes_when_dropped_or_saved_again() {
+    let r = start(own_rich(vec![], "before")).await;
+    r.open("C1").await;
+    refused_edit(&r, hello()).await;
+    r.send(Command::DropFailedEdit {
+        channel: "C1".into(),
+        ts: T4.into(),
+    });
+    r.until(|v| v.failed_edit("C1", T4).is_none()).await;
+    refused_edit(&r, hello()).await;
+    r.s.update_fail.store(false, Ordering::SeqCst);
+    r.send(Command::EditDoc {
+        conversation: "C1".into(),
+        ts: T4.into(),
+        doc: hello(),
+    });
+    r.until(|v| v.failed_edit("C1", T4).is_none()).await;
+}

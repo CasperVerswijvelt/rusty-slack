@@ -4,7 +4,7 @@ use super::format_strip::Field;
 use super::richtext_edit::{doc_from_edit, edit_from_doc, lost_pill, stray_labels};
 use super::{Editing, Pane, State, emoji_picker::Target, modal, pane_info};
 use rune::{TextEdit, Tx};
-use slack_core::Command;
+use slack_core::{Command, Doc};
 
 impl State {
     /// Edits message `ts` of `pane` in place if it is yours and sent. Brings its row into view.
@@ -15,20 +15,98 @@ impl State {
         };
         self.menu = None;
         self.msg_focus = None;
-        let mut edit = edit_from_doc(&doc, &self.view.pill_names);
-        edit.focused = true;
+        self.open_edit(pane, ts, doc, true);
+        self.reveal_edit(pane, ts, tx);
+    }
+
+    /// The edit box of message `ts`, whose document is `doc`: with what a refused edit of it
+    /// typed, else `doc`.
+    fn open_edit(&mut self, pane: Pane, ts: &str, doc: Doc, focused: bool) {
+        let kept = self.kept_edit(ts);
+        let source = kept.unwrap_or_else(|| doc.clone());
+        let mut edit = edit_from_doc(&source, &self.view.pill_names);
+        edit.focused = focused;
         // The list ends as an edit box needs it (`messages::list_end`).
         self.saved_glide = None;
         self.editing = Some(Editing {
             pane,
             ts: ts.to_string(),
             // As the field holds it, so a save with no change compares equal.
-            original: doc_from_edit(&edit),
-            source: doc,
+            original: self.as_held(&doc),
+            source,
             strays: stray_labels(&edit),
             edit,
         });
-        self.reveal_edit(pane, ts, tx);
+    }
+
+    /// `doc` as an edit field holds it.
+    fn as_held(&self, doc: &Doc) -> Doc {
+        doc_from_edit(&edit_from_doc(doc, &self.view.pill_names))
+    }
+
+    fn kept_edit(&self, ts: &str) -> Option<Doc> {
+        let channel = self.view.selected.as_ref()?;
+        Some(self.view.failed_edit(channel, ts)?.doc.clone())
+    }
+
+    /// The user is done with what a refused edit of `ts` typed: core forgets it.
+    fn drop_kept_edit(&mut self, ts: &str) {
+        if self.kept_edit(ts).is_some()
+            && let Some(channel) = self.view.selected.clone()
+        {
+            let ts = ts.to_string();
+            self.command(Command::DropFailedEdit { channel, ts });
+        }
+    }
+
+    /// Edits newly refused (#93). The one of a message still on screen reopens its box,
+    /// unless another edit is open; it takes the focus only from an empty composer it was
+    /// left in. Anything else waits for the next edit of its message.
+    pub(super) fn take_failed_edits(&mut self) {
+        let view = self.view.clone();
+        let seen = self.failed_edit_seen;
+        for f in view.failed_edits.iter().filter(|f| f.seq > seen) {
+            self.failed_edit_seen = self.failed_edit_seen.max(f.seq);
+            if view.selected.as_ref() != Some(&f.channel) || self.taking_hidden {
+                continue;
+            }
+            let pane = self.saved_edit_panes.get(&f.ts).copied();
+            let pane = pane.unwrap_or(Pane::Channel);
+            let Some(doc) = self
+                .message_in(pane, &f.ts)
+                .and_then(|m| m.edit_doc.clone())
+            else {
+                continue;
+            };
+            // Edited again before the answer: the box keeps what it holds, and saving it
+            // now differs from the message, which is back to its old text.
+            let original = self.as_held(&doc);
+            if let Some(e) = self.editing.as_mut().filter(|e| e.ts == f.ts) {
+                e.original = original;
+                continue;
+            }
+            let covered = self.view_shown() || (pane == Pane::Channel && self.thread_full());
+            if self.editing.is_some() || self.confirm_delete.is_some() || covered {
+                continue;
+            }
+            let composer = pane_info(&view, pane).map(|p| p.id);
+            let idle = composer.as_ref().is_some_and(|id| {
+                (self.composers.get(id)).is_some_and(|c| c.focused && c.text.is_empty())
+            }) && !self.overlay_open()
+                && self.new_msg.is_none();
+            if idle && let Some(id) = &composer {
+                self.composer_mut(id).focused = false;
+                self.edit_reveal = Some((pane, f.ts.clone()));
+            }
+            self.open_edit(pane, &f.ts, doc, idle);
+        }
+    }
+
+    /// Brings a refused edit that reopened with the focus into view.
+    pub(super) fn apply_edit_reveal(&mut self, tx: &mut Tx) {
+        if let Some((pane, ts)) = self.edit_reveal.take() {
+            self.reveal_edit(pane, &ts, tx);
+        }
     }
 
     /// Brings the row being edited fully into view. A list at its bottom stays pinned, so the
@@ -83,11 +161,14 @@ impl State {
         let ts = e.ts.clone();
         if doc != e.original {
             let doc = doc.with_code_attrs_of(&e.source);
+            self.saved_edit_panes.insert(ts.clone(), pane);
             self.command(Command::EditDoc {
                 conversation: channel,
                 ts,
                 doc,
             });
+        } else {
+            self.drop_kept_edit(&ts);
         }
         self.close_edit();
         self.focus_composer(pane);
@@ -95,6 +176,9 @@ impl State {
 
     pub(super) fn cancel_edit(&mut self) {
         let pane = self.editing.as_ref().map_or(Pane::Channel, |e| e.pane);
+        if let Some(ts) = self.editing.as_ref().map(|e| e.ts.clone()) {
+            self.drop_kept_edit(&ts);
+        }
         self.close_edit();
         self.focus_composer(pane);
     }

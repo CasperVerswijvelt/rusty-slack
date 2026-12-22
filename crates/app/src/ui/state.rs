@@ -30,6 +30,12 @@ pub struct WsUi {
     pub(super) composers: HashMap<String, TextEdit>,
     /// The message being edited in place (D16).
     pub(super) editing: Option<Editing>,
+    /// The pane each saved edit came from, by ts: a refused one reopens there.
+    pub(super) saved_edit_panes: HashMap<String, Pane>,
+    /// The `seq` of the newest refused edit taken (`ViewState::failed_edits`).
+    pub(super) failed_edit_seen: u64,
+    /// A refused edit just reopened with the focus: its row is to be brought into view.
+    pub(super) edit_reveal: Option<(Pane, String)>,
     /// The row whose edit box just closed: it eases its height back (the open one always does).
     pub(super) edit_glide: Option<String>,
     /// The message with keyboard focus: `(pane, composer id of the pane's conversation, ts)`.
@@ -174,6 +180,9 @@ impl WsUi {
             view: Arc::new(ViewState::default()),
             composers: HashMap::new(),
             editing: None,
+            saved_edit_panes: HashMap::new(),
+            failed_edit_seen: 0,
+            edit_reveal: None,
             msg_focus: None,
             hover_msg: None,
             hover_prev: None,

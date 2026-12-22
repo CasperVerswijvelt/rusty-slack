@@ -240,6 +240,8 @@ pub struct ViewState {
     /// The last send with files that failed: put its text back into that composer once per
     /// new `seq`.
     pub composer_restore: Option<crate::uploads::ComposerRestore>,
+    /// The edits Slack refused, with what was typed: an edit of such a message starts from it.
+    pub failed_edits: Arc<Vec<crate::failed_edits::FailedEdit>>,
     /// Your status while it has an emoji or text and has not ended (workspace menu).
     pub self_status: Option<crate::status::SelfStatus>,
     /// The open profile popover. Built at each publish, so its local time follows the clock
@@ -305,6 +307,12 @@ pub struct RailBadge {
 }
 
 impl ViewState {
+    /// What was typed in the refused edit of message `ts`, if one is kept.
+    pub fn failed_edit(&self, channel: &str, ts: &str) -> Option<&crate::failed_edits::FailedEdit> {
+        let mut kept = self.failed_edits.iter();
+        kept.find(|f| f.channel == channel && f.ts == ts)
+    }
+
     pub fn rail_badge(&self) -> RailBadge {
         let rows = self.sections.iter().flat_map(|s| &s.rows);
         RailBadge {
