@@ -1,8 +1,8 @@
 //! The smallest window for a zoom level.
 
 /// Smallest window in view points (width, height) at any zoom, measured: below it the channel
-/// header's tab strip (needs 728 plus the frame) or the rail (533 plus the frame) passes the
-/// card edge.
+/// header's tab strip needs more than the card has (728 plus the frame). The rail needs 533 plus
+/// the frame; shorter, it scrolls (its create and avatar tiles stay pinned at the bottom).
 pub const MIN_WINDOW: (f32, f32) = (732.0, 540.0);
 
 /// The smallest window in window points at `zoom_percent`: [`MIN_WINDOW`] scaled by the zoom, so
@@ -16,6 +16,20 @@ pub fn min_window(zoom_percent: u16, screen: Option<(f32, f32)>) -> (f32, f32) {
         Some((sw, sh)) => (w.min(sw), h.min(sh)),
         None => (w, h),
     }
+}
+
+/// A screen's visible area in view-independent points, from the physical `work_area` size and
+/// the display `scale` (physical pixels per point).
+pub fn screen_points(work_area: (u32, u32), scale: f64) -> (f32, f32) {
+    let k = scale.max(1.0) as f32;
+    (work_area.0 as f32 / k, work_area.1 as f32 / k)
+}
+
+/// The size to resize a window of `current` size to so it is at least `min`, or None when it
+/// already is. Never smaller than `current`: zooming out leaves the window alone.
+pub fn grown_to_min(current: (f32, f32), min: (f32, f32)) -> Option<(f32, f32)> {
+    let to = (current.0.max(min.0), current.1.max(min.1));
+    (to != current).then_some(to)
 }
 
 #[cfg(test)]
@@ -36,5 +50,24 @@ mod tests {
         assert_eq!(min_window(200, laptop), (1440.0, 875.0));
         assert_eq!(min_window(150, laptop), (1098.0, 810.0));
         assert_eq!(min_window(100, Some((600.0, 900.0))), (600.0, 540.0));
+    }
+
+    #[test]
+    fn grows_never_shrinks() {
+        assert_eq!(
+            grown_to_min((732.0, 540.0), (1098.0, 810.0)),
+            Some((1098.0, 810.0))
+        );
+        assert_eq!(
+            grown_to_min((1200.0, 600.0), (1098.0, 810.0)),
+            Some((1200.0, 810.0))
+        );
+        assert_eq!(grown_to_min((1200.0, 800.0), (732.0, 540.0)), None);
+    }
+
+    #[test]
+    fn screen_points_divide_by_the_scale() {
+        assert_eq!(screen_points((2880, 1750), 2.0), (1440.0, 875.0));
+        assert_eq!(screen_points((1920, 1080), 0.5), (1920.0, 1080.0));
     }
 }

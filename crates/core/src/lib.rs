@@ -84,7 +84,7 @@ pub use media::{
     DEFAULT_CACHE_CAP, DEFAULT_MEMORY_CAP, DownloadState, MediaKey, MediaOptions, MediaState,
     OpenAction, Opener,
 };
-pub use min_window::{MIN_WINDOW, min_window};
+pub use min_window::{MIN_WINDOW, grown_to_min, min_window, screen_points};
 pub use mrkdwn::{EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn};
 pub use nav::{HISTORY_CAP, History, NavDir, NavTarget, first_unread_ts, next_row, next_unread};
 pub use notify::Notification;

@@ -258,6 +258,8 @@ pub struct State {
     pub(super) updates: Option<UpdateChecker>,
     /// Demo only: draws as if Increase Contrast were on (snaps).
     pub(super) force_contrast: bool,
+    /// The screen area the window minimum was last set for (None inside: unknown); None before the first poll.
+    pub(super) min_screen: Option<Option<(f32, f32)>>,
 }
 
 impl Deref for State {
@@ -349,6 +351,7 @@ impl State {
             tz,
             updates: None,
             force_contrast: false,
+            min_screen: None,
         };
         if let Some(source) = source {
             s.start_core(source, tz, downloads);

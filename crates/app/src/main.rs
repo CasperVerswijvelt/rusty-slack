@@ -30,6 +30,7 @@ fn main() {
             include_bytes!("../assets/fonts/Lato-BoldItalic.ttf"),
         ],
         families: ("Lato, Inter", "ui-monospace"),
+        poll: Some(ui::poll),
         setup: Some(|s: &mut ui::State, waker| s.setup(waker)),
         min_size: Some(ui::theme::MIN_WINDOW),
         ..AppSpec::without_init("Rusty Slack", (1200.0, 800.0), ui::view)
@@ -76,6 +77,7 @@ fn main() {
         state
     })
     .on_visibility(ui::on_visibility)
+    .on_window(ui::on_window)
     // Drafts still waiting out their delay are written before the app exits. Rune skips the
     // cleanup hook on a session end, so `on_quit` flushes too (each wait is bounded by core).
     .on_quit(|s: &mut ui::State, _| s.flush_drafts())

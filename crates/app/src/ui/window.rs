@@ -8,6 +8,16 @@ pub(super) fn status_fades(tx: &Tx) -> bool {
     tx.clock() >= motion::Motion::MEDIUM.as_secs_f64()
 }
 
+thread_local! {
+    /// The native window, for its screen and size (Rune hands it to `on_window` only).
+    static WINDOW: std::cell::RefCell<Option<rune::WindowHandle>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Keeps the native window (each time it is created).
+pub fn on_window(w: &rune::WindowHandle) {
+    WINDOW.with(|c| *c.borrow_mut() = Some(w.clone()));
+}
+
 /// A hidden or covered window holds animated emoji and images on their frame; shown, they play.
 /// Showing also sets the window's minimum size for the saved zoom.
 pub fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
@@ -17,19 +27,42 @@ pub fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
     }
 }
 
-/// Sets the window's minimum size for the zoom (`slack_core::min_window`): a zoom step makes the
-/// window grow to it, but never past the primary screen's visible area (Rune gives the app no
-/// per-window screen). Where the cap bites, the layout degrades instead of growing.
-pub(super) fn sync_min_size(s: &State, tx: &mut Tx) {
-    let screen = rune::displays().into_iter().find(|d| d.primary).map(|d| {
-        let (_, (w, h)) = d.work_area();
-        let k = d.scale.max(1.0) as f32;
-        (w as f32 / k, h as f32 / k)
-    });
-    tx.set_window_size_limits(
-        Some(slack_core::min_window(s.settings.zoom_percent, screen)),
-        None,
-    );
+/// `on_visibility` hears only changes after the first frame, so the first poll sets the minimum
+/// for the saved zoom; a poll that finds the window on another screen sets it again.
+pub fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
+    let screen = window_screen();
+    if s.min_screen != Some(screen) {
+        sync_min_size(s, tx);
+    }
+    false
+}
+
+/// The visible area (width, height in points) of the screen the window is on; the primary
+/// screen's before the window has one.
+fn window_screen() -> Option<(f32, f32)> {
+    let own = WINDOW.with(|c| c.borrow().as_ref().and_then(rune::WindowHandle::display));
+    let d = own.or_else(|| rune::displays().into_iter().find(|d| d.primary))?;
+    Some(slack_core::screen_points(d.work_area().1, d.scale))
+}
+
+/// Sets the window's minimum size for the zoom (`slack_core::min_window`), never past the visible
+/// area of the window's own screen, and grows the window to it when it is smaller. Where the cap
+/// bites, the layout degrades instead of growing. The growth is one resize that Rune clamps to the
+/// screen; a full-screen, zoomed or minimized window is left alone (Rune's resize does not skip
+/// them). Rune reports no tiled state, so a tiled window may be resized.
+pub(super) fn sync_min_size(s: &mut State, tx: &mut Tx) {
+    let screen = window_screen();
+    s.min_screen = Some(screen);
+    let min = slack_core::min_window(s.settings.zoom_percent, screen);
+    tx.set_window_size_limits(Some(min), None);
+    let placement = WINDOW.with(|c| c.borrow().as_ref().and_then(|w| w.placement()));
+    if let Some(p) = placement.filter(|p| !p.full_screen && !p.maximized && !p.minimized) {
+        let k = p.scale.max(1.0) as f32;
+        let current = (p.content_size.0 as f32 / k, p.content_size.1 as f32 / k);
+        if let Some(to) = slack_core::grown_to_min(current, min) {
+            tx.resize_window_instant(to);
+        }
+    }
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {

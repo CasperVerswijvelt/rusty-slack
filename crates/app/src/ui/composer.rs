@@ -16,7 +16,7 @@ use super::{
 };
 use rune::{
     ClipboardContent, El, HasPopup, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx,
-    auto_grow, col, edit_access, edit_access_opt, el, icon, rich, row, spacer, text, text_input,
+    auto_grow, col, edit_access, edit_access_opt, el, icon, rich, row, text, text_input,
 };
 use slack_core::{ViewKind, composer_key};
 use std::time::Duration;
@@ -480,6 +480,7 @@ fn emoji_button(pane: Pane, new: bool, content: El, t: &Theme) -> El {
 fn send_block(send: El, options: El, can_send: bool, pre: &str, t: &Theme) -> El {
     let block = row()
         .key(format!("{pre}composer-send-tile"))
+        .shrink_by(0.0)
         .center_y()
         .radius(COMPOSER_BUTTON_RADIUS);
     if !can_send {
@@ -576,39 +577,48 @@ fn bottom_row(
         (can_schedule && slack_core::SCHEDULING_AVAILABLE)
             .then_some(move |s: &mut State| s.open_schedule_menu(pane)),
     );
-    row()
-        .w_full()
-        .h(COMPOSER_BOTTOM_H)
-        .px(COMPOSER_INSET)
+    // The buttons wrap onto a second line that the clip hides: a composer too narrow for all of
+    // them drops whole groups from the right (the clips, then the shortcut), never Send.
+    let group = || row().gap(COMPOSER_BUTTON_GAP).center_y();
+    let buttons = row()
+        .grow(1.0)
+        .min_w(0.0)
+        .h(COMPOSER_BUTTON)
         .gap(COMPOSER_BUTTON_GAP)
-        .center_y()
-        .child(plus_button(pane, new, glyph(&icons::PLUS), t))
-        .child(aa_button(pane, strip_shown, t))
-        .child(emoji_button(pane, new, glyph(&icons::EMOJI), t))
-        .child(insert_button(
-            "mention",
-            "Mention someone",
-            '@',
-            true,
-            (pane, id, new),
-            glyph(&icons::MENTION),
-            t,
-        ))
-        .child(separator(t))
-        .child(disabled_button(
-            format!("{pre}composer-video"),
-            "Record video clip",
-            glyph(&icons::VIDEO),
-            t,
-        ))
-        .child(disabled_button(
-            format!("{pre}composer-mic"),
-            "Record audio clip",
-            glyph(&icons::MIC),
-            t,
-        ))
-        .child(separator(t))
-        .child(insert_button(
+        .flex_wrap()
+        .clip_soft(0.0)
+        .child(
+            group()
+                .child(plus_button(pane, new, glyph(&icons::PLUS), t))
+                .child(aa_button(pane, strip_shown, t))
+                .child(emoji_button(pane, new, glyph(&icons::EMOJI), t))
+                .child(insert_button(
+                    "mention",
+                    "Mention someone",
+                    '@',
+                    true,
+                    (pane, id, new),
+                    glyph(&icons::MENTION),
+                    t,
+                )),
+        )
+        .child(
+            group()
+                .child(separator(t))
+                .child(disabled_button(
+                    format!("{pre}composer-video"),
+                    "Record video clip",
+                    glyph(&icons::VIDEO),
+                    t,
+                ))
+                .child(disabled_button(
+                    format!("{pre}composer-mic"),
+                    "Record audio clip",
+                    glyph(&icons::MIC),
+                    t,
+                )),
+        )
+        .child(group().child(separator(t)).child(insert_button(
             "slash",
             "Shortcuts",
             '/',
@@ -616,7 +626,13 @@ fn bottom_row(
             (pane, id, new),
             glyph(&icons::SLASH),
             t,
-        ))
-        .child(spacer())
+        )));
+    row()
+        .w_full()
+        .h(COMPOSER_BOTTOM_H)
+        .px(COMPOSER_INSET)
+        .gap(COMPOSER_BUTTON_GAP)
+        .center_y()
+        .child(buttons)
         .child(send_block(send, options, can_send, pre, t))
 }

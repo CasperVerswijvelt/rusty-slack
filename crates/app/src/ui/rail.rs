@@ -90,13 +90,13 @@ pub(super) fn view(
         stack = stack.child(fixed(workspace_tile(i, tile, i == active, t)));
     }
     stack = stack.child(fixed(add_tile(can_add, t)));
-    col()
-        .key("rail")
-        .role("navigation")
-        .label("Workspaces")
-        .w(RAIL_W)
-        .h_full()
-        .fill(t.frame)
+    // Everything above the create and avatar tiles scrolls when the rail is short; the two tiles
+    // stay pinned at the bottom.
+    let scrolling = col()
+        .key("rail-scroll")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
         .items_start()
         .scroll(ScrollSpec::default())
         .child(stack)
@@ -159,7 +159,16 @@ pub(super) fn view(
             .opens_menu()
             .view(t),
         )
-        .child(spacer())
+        .child(spacer());
+    col()
+        .key("rail")
+        .role("navigation")
+        .label("Workspaces")
+        .w(RAIL_W)
+        .h_full()
+        .fill(t.frame)
+        .items_start()
+        .child(scrolling)
         .child(fixed(create_tile(t)))
         .child(fixed(self_tile(me, t)))
 }

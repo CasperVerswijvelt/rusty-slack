@@ -13,7 +13,7 @@ use super::{
     section_menus::leave_item,
     theme::*,
 };
-use rune::{El, Icon, IntoPressHandler, TextStyle, Tx, col, el, icon, row, text};
+use rune::{El, Icon, IntoPressHandler, TextStyle, Tx, col, el, icon, row, row_reverse, text};
 use rune_kit::Placement;
 use slack_core::{BellChoice, ChannelHeader, Command, DetailsTab, ViewState};
 
@@ -33,6 +33,10 @@ const TOPIC_FONT: f32 = 14.0;
 const TOPIC_GAP: f32 = 12.0;
 /// How much faster the topic shrinks than the name when the pane narrows.
 const TOPIC_SHRINK: f32 = 50.0;
+/// The least the name keeps when the pane narrows (about "#firehose"); the controls give way after.
+const NAME_MIN_W: f32 = 112.0;
+/// The controls shrink after the name has reached `NAME_MIN_W`, not with it.
+const CONTROLS_SHRINK: f32 = 0.05;
 const BUTTON: f32 = 32.0;
 const BUTTON_GAP: f32 = 6.0;
 const GLYPH: f32 = 20.0;
@@ -103,15 +107,22 @@ fn title_row(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> El {
                 .ml(TOPIC_GAP)
                 .children(topic),
         )
+        // A narrow pane drops the controls from the left (people first) behind the clip, never
+        // the menu at the right: a reversed row that wraps onto a hidden second line.
         .child(
-            row()
+            row_reverse()
+                .shrink_by(CONTROLS_SHRINK)
+                .min_w(0.0)
+                .h(BUTTON)
                 .gap(BUTTON_GAP)
                 .center_y()
-                .children(people_button(s, h, t))
-                .child(huddle_button(t))
-                .children(bell_button(v, t))
+                .flex_wrap()
+                .clip_soft(0.0)
+                .child(kebab_button(t))
                 .child(search_button(t))
-                .child(kebab_button(t)),
+                .children(bell_button(v, t))
+                .child(huddle_button(t))
+                .children(people_button(s, h, t)),
         )
 }
 
@@ -203,6 +214,7 @@ fn name(h: &ChannelHeader, t: &Theme) -> El {
             .px(NAME_PAD)
             .py(3.0)
             .shrink()
+            .min_w(NAME_MIN_W)
             .radius(MODAL_BUTTON_RADIUS)
             .center_y()
             .child(title)
@@ -356,11 +368,14 @@ fn kebab_button(t: &Theme) -> El {
 
 fn tabs_row(s: &State, t: &Theme) -> El {
     let pins_open = s.pins_open.is_some();
+    // A narrow pane drops whole tabs from the right: they wrap onto a second line the clip hides.
     row()
         .w_full()
         .h(TABS_ROW_H)
         .pl(TAB_LEFT)
         .gap(TAB_GAP)
+        .flex_wrap()
+        .clip_soft(0.0)
         .child(tab(
             "header-tab-messages",
             "Messages",

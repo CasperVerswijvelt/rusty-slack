@@ -263,10 +263,11 @@ pub(super) fn title_bar_content(s: &State, t: &Theme) -> [El; 4] {
             "title-drag",
             TITLE_SEARCH_X - NAV_X - 3.0 * NAV_BTN - 2.0 * z(2.0),
         ),
-        // A window narrower than the field shrinks it, never past the window.
+        // A window narrower than the field shrinks it, leaving the frame's width at the right.
         col()
             .w(TITLE_SEARCH_W)
             .pt(TITLE_SEARCH_TOP)
+            .mr(CHROME_FRAME)
             .shrink()
             .min_w(0.0)
             .child(title_field(s, t)),
