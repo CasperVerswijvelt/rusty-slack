@@ -100,8 +100,19 @@ impl State {
         {
             self.focus_composer(pane);
         }
-        self.menu
-            .take_if(|m| m.owner().is_some_and(|o| gone(o.0, &o.1)));
+        // A block menu also closes when its message lost its overflow (an updated message).
+        let overflow_gone = |pane: Pane, ts: &str| {
+            pane_info(next, pane).is_some_and(|p| {
+                p.rows
+                    .iter()
+                    .find(|m| m.ts == ts)
+                    .is_some_and(|m| !super::blocks::has_overflow(m))
+            })
+        };
+        self.menu.take_if(|m| {
+            m.owner()
+                .is_some_and(|o| gone(o.0, &o.1) || (m.is_block_menu() && overflow_gone(o.0, &o.1)))
+        });
         self.picker
             .take_if(|p| p.message().is_some_and(|(pane, ts)| gone(pane, ts)));
         self.confirm_delete.take_if(|c| gone(c.0, &c.2));
