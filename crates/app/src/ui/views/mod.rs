@@ -6,7 +6,7 @@
 
 mod activity;
 mod dms;
-mod files;
+pub(super) mod files;
 mod later;
 mod scheduled;
 mod side;
