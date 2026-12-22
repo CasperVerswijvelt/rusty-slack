@@ -43,11 +43,12 @@ fn in_upright(x: f32, y: f32, cx: f32) -> bool {
 
 /// Whether the glyph covers the point `(x, y)` of the grid (y down).
 fn covers(glyph: TrayGlyph, x: f32, y: f32) -> bool {
-    // The dot's centre and radius, and the radius cut clear around it.
+    // The dot's centre and radius, and the radius cut clear around it. The dot stays a grid unit
+    // (half a point) inside the canvas.
     let dot = match glyph {
         TrayGlyph::Plain => None,
         TrayGlyph::Unread => Some(((35.0, 7.0), 6.0, 9.0)),
-        TrayGlyph::Mentions => Some(((34.0, 7.5), 8.5, 12.0)),
+        TrayGlyph::Mentions => Some(((35.0, 9.0), 8.0, 11.5)),
     };
     if let Some((c, r, cut)) = dot
         && in_disc(x, y, c, cut)
@@ -151,6 +152,20 @@ mod tests {
         // Between the bars, and where a dot would be.
         assert_eq!(at(&a, 21, 25), 0);
         assert_eq!(at(&a, 39, 4), 0);
+    }
+
+    /// Nothing reaches the canvas edge, so no dot is cut off flat: half a point stays clear.
+    #[test]
+    fn every_state_keeps_the_outermost_pixels_clear() {
+        for g in [TrayGlyph::Plain, TrayGlyph::Unread, TrayGlyph::Mentions] {
+            let a = alpha(g);
+            for x in 0..44 {
+                assert_eq!((at(&a, x, 0), at(&a, x, 45)), (0, 0), "{g:?} column {x}");
+            }
+            for y in 0..46 {
+                assert_eq!((at(&a, 0, y), at(&a, 43, y)), (0, 0), "{g:?} row {y}");
+            }
+        }
     }
 
     #[test]
