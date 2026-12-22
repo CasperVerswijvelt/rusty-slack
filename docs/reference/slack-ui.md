@@ -464,6 +464,8 @@ Size rule (derived, we have no raw message of Slack's picker): the image is draw
 
 Fold: the caret folds the image and keeps the title; the caret turns 90 degrees folded. Click on the image opens the viewer.
 
+Uploaded image files draw the same line: the file's name in muted text and the caret above the image, which the caret folds. Several image files in one message: nothing documented for Slack, so one line "N files" with one caret folds all of them (our choice). A file card (PDF, zip) has no title line.
+
 ### Profile popover
 
 | Item | 100% | Status |

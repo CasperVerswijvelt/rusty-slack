@@ -26,21 +26,42 @@ const CARD_ICON: f32 = z(18.0);
 /// Space above and below a card.
 const CARD_GAP: f32 = z(8.0);
 
-/// The files of `m`, one element each, in order.
+/// The files of `m`, in order. The image files share a title line with a caret that folds them:
+/// the file's name for one, "N files" for several, above the first (Slack documents nothing for
+/// several; one line is the choice).
 pub(super) fn files(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El> {
-    m.files
-        .iter()
-        .enumerate()
-        .map(|(i, f)| match &f.preview {
-            // The gap after an image is the next item's extra top margin, so the last image
-            // ends the content.
+    let images: Vec<&FileRow> = m.files.iter().filter(|f| f.preview.is_some()).collect();
+    let (id, title) = match images.as_slice() {
+        [] => (String::new(), String::new()),
+        [f] => (format!("f{}", f.id), f.name.clone()),
+        many => ("files".to_string(), format!("{} files", many.len())),
+    };
+    let fold = format!("{}|{id}", m.ts);
+    let folded = !images.is_empty() && s.is_folded(&fold);
+    let mut out = Vec::new();
+    let mut titled = false;
+    let mut after_image = false;
+    for f in &m.files {
+        match &f.preview {
             Some(p) => {
-                let after = i > 0 && m.files[i - 1].preview.is_some();
-                preview(s, m, f, p, t, pane, after)
+                if !titled {
+                    out.push(super::picture::file_title(s, pane, &fold, &title, t));
+                    titled = true;
+                }
+                // The gap after an image is the next item's extra top margin, so the last image
+                // ends the content.
+                if !folded {
+                    out.push(preview(s, m, f, p, t, pane, after_image));
+                    after_image = true;
+                }
             }
-            None => card(s, m, f, t, pane),
-        })
-        .collect()
+            None => {
+                after_image = false;
+                out.push(card(s, m, f, t, pane));
+            }
+        }
+    }
+    out
 }
 
 /// The final size from the first frame: an empty rounded box until the image is decoded.

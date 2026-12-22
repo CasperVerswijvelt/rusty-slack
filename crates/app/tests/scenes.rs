@@ -24,6 +24,8 @@ mod messaging;
 mod new_message;
 #[path = "scenes/notify.rs"]
 mod notify;
+#[path = "scenes/pictures.rs"]
+mod pictures;
 #[path = "scenes/pins.rs"]
 mod pins;
 #[path = "scenes/profile.rs"]
@@ -135,6 +137,10 @@ const SCENES: &[(&str, Scene)] = &[
     ("profile", profile::profile),
     ("status-modal", profile::status),
     ("names-status", profile::names),
+    ("picture-gif", pictures::gif),
+    ("picture-gif-folded", pictures::folded),
+    ("picture-upload", pictures::upload),
+    ("picture-viewer", pictures::viewer),
     ("t10-channel", pins::channel),
     ("t10-pins", pins::list),
     ("t10-add", pins::add),
@@ -177,6 +183,7 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
+    "picture-viewer",
     "t12-forward-dropdown",
     "t12-forward",
     "t14-menu",

@@ -10,8 +10,10 @@ use rune::{Color, El, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
 use slack_core::{ImageViewer, MessageRow, Picture, SendState};
 
 const CARET_BOX: f32 = z(16.0);
-const CARET_GLYPH: f32 = z(9.0);
-const TITLE_GAP: f32 = z(4.0);
+/// The triangle is 5.0 x 2.9 units (`slack-ui.md`, "Picture preview"): its path fills 2/3 of this.
+const CARET_GLYPH: f32 = z(7.0);
+/// Puts the triangle's left edge 10.5 units after the title's end.
+const TITLE_GAP: f32 = z(5.0);
 /// Space above the title row and below the image.
 const TOP: f32 = z(3.2);
 const BOTTOM: f32 = z(4.0);
@@ -20,6 +22,7 @@ const BOTTOM: f32 = z(4.0);
 /// image files draw the same line with the file's name).
 pub(super) fn title_row(
     s: &State,
+    pane: Pane,
     fold: &str,
     key: &str,
     title: &str,
@@ -76,7 +79,7 @@ pub(super) fn title_row(
                     .rotate_motion(Motion::size(Motion::SHORT)),
             ),
         t.hover_pane,
-        Some(move |s: &mut State| s.toggle_fold(&fold)),
+        Some(move |s: &mut State, tx: &mut Tx| s.toggle_fold(&fold, pane, tx)),
     );
     row()
         .key(format!("picture-title-{key}"))
@@ -84,6 +87,24 @@ pub(super) fn title_row(
         .center_y()
         .child(name)
         .child(caret)
+}
+
+/// The title line above a message's uploaded image files (`id`: `f<file id>`, or `files` for
+/// several, whose title is "N files"). It sits at the message's text, like a picture's.
+pub(super) fn file_title(s: &State, pane: Pane, fold: &str, title: &str, t: &Theme) -> El {
+    let mut c = col().mt(TOP);
+    if s.is_folded(fold) {
+        c = c.mb(BOTTOM);
+    }
+    c.child(title_row(
+        s,
+        pane,
+        fold,
+        &format!("file-{}", fold.replace('|', "-")),
+        title,
+        None,
+        t,
+    ))
 }
 
 /// The picture `id` of message `m` (`a<attachment id>` or `b<block index>`).
@@ -100,7 +121,7 @@ pub(super) fn picture(
     let mut c = col().key(format!("picture-{key}")).mt(TOP).mb(BOTTOM);
     let foldable = p.title.is_some();
     if let Some(title) = &p.title {
-        c = c.child(title_row(s, &fold, &key, title, p.link.as_deref(), t));
+        c = c.child(title_row(s, pane, &fold, &key, title, p.link.as_deref(), t));
     }
     if foldable && s.is_folded(&fold) {
         return c;

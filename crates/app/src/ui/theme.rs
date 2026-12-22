@@ -134,14 +134,12 @@ pub const GUTTER: f32 = z(12.5);
 pub const EPHEMERAL_END_GAP: f32 = z(8.0);
 /// Space under the last row of a list with no composer under it.
 pub const LIST_BOTTOM_PAD: f32 = z(21.0);
-/// "Message pane, Message list", Avatar: 29 x 29.
+/// "Message pane, Message list", Avatar: 29 x 29, corner radius about 6.
 pub const AVATAR: f32 = z(29.0);
-/// "Message pane, Message list", Avatar: corner radius about 6.
 pub const AVATAR_RADIUS: f32 = z(6.0);
 /// "Message pane, Message list", Avatar to text gap: 6.5.
 pub const AVATAR_GAP: f32 = z(6.5);
-/// Body text: 15 at 100% (`docs/reference/chrome.md`, "Message text", measured against the
-/// official client: the old 13 at the 80% shots read about a pixel too big).
+/// Body text: 15 at 100% (`docs/reference/chrome.md`, "Message text", measured: the old 13 was too big).
 pub const BODY_FONT: f32 = 15.0;
 /// Body text: line height 25 at 100% (official, same section).
 pub const BODY_LINE_H: f32 = 25.0;
@@ -159,8 +157,7 @@ pub const SECONDARY_FONT: f32 = z(10.5);
 pub const MESSAGE_HEADER_H: f32 = z(46.5);
 /// "Message pane, Day separator": in-list row height 40 (derived, unmeasured).
 pub const DAY_SEPARATOR_H: f32 = z(40.0);
-/// "New" divider ("\"New\" divider"): row 19.2 tall with 6.4 above and below; line 0.8 thick;
-/// label 9.6 bold, padding 1.6 3.2 3.2, radius 3.2, 6.4 from the pane's right edge.
+/// "New" divider: row 19.2 tall, 6.4 above and below; line 0.8; label 9.6 bold, padding 1.6 3.2 3.2.
 pub const NEW_DIVIDER_H: f32 = z(19.2);
 pub const NEW_DIVIDER_MARGIN: f32 = z(6.4);
 pub const NEW_DIVIDER_LINE: f32 = z(0.8);

@@ -318,10 +318,25 @@ impl State {
         self.folded.contains(key)
     }
 
-    /// Folds the picture `key` away, or brings it back.
-    pub(super) fn toggle_fold(&mut self, key: &str) {
+    /// Folds the picture `key` away, or brings it back. The row eases its height; the row below
+    /// stays where it is on screen (a list at its bottom stays there).
+    pub(super) fn toggle_fold(&mut self, key: &str, pane: Pane, tx: &mut Tx) {
         if !self.folded.remove(key) {
             self.folded.insert(key.to_string());
+        }
+        let ts = key.split('|').next().unwrap_or_default();
+        let below = match pane {
+            Pane::Channel => {
+                let mut rows = self.view.messages.iter().skip_while(|m| m.ts != ts);
+                rows.nth(1).map(|m| m.ts.clone())
+            }
+            Pane::Thread => self.thread_shown().and_then(|th| {
+                let mut rows = th.rows.iter().skip_while(|m| m.ts != ts);
+                rows.nth(1).map(|m| super::thread::row_key(&m.ts))
+            }),
+        };
+        if let Some(below) = below {
+            tx.keep_on_screen(below);
         }
     }
 
