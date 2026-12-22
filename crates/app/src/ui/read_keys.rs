@@ -66,7 +66,8 @@ impl State {
         match to {
             Some(NavTarget::Conversation(id)) => self.command(Command::OpenChannel(id)),
             Some(NavTarget::View(kind)) => self.open_view(kind),
-            None => {}
+            // The sidebar order never holds the search page.
+            Some(NavTarget::Search) | None => {}
         }
         true
     }

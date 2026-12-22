@@ -15,7 +15,7 @@ use slack_store::{ConversationKind, MessageRecord};
 use std::sync::Arc;
 
 /// Ids of the conversations that exist.
-pub(crate) struct Known(std::collections::HashSet<String>);
+pub(crate) struct Known(std::collections::HashSet<String>, bool);
 
 impl Known {
     /// Whether `t` can still be opened: a view always, a conversation while it exists.
@@ -23,6 +23,7 @@ impl Known {
         match t {
             crate::nav::NavTarget::Conversation(id) => self.0.contains(id),
             crate::nav::NavTarget::View(_) => true,
+            crate::nav::NavTarget::Search => self.1,
         }
     }
 }
@@ -46,12 +47,18 @@ impl Model {
                 .map(|c| c.id.clone())
                 .chain(visiting)
                 .collect(),
+            // A search page exists while one is open or was closed last.
+            self.search.is_some() || self.search_closed.is_some(),
         )
     }
 
-    /// Records an open of `target`, beside the side list shown (D21).
+    /// Records an open of `target`, beside the side list shown (D21). Opened from the search
+    /// page, that page is recorded first, so Back returns to it.
     pub(crate) fn record(&mut self, target: crate::nav::NavTarget) {
         let side = self.views.side;
+        if self.search.is_some() {
+            self.history.push_in(crate::nav::NavTarget::Search, side);
+        }
         self.history.push_in(target, side);
     }
 

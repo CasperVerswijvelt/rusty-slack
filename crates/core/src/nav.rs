@@ -8,6 +8,8 @@ use crate::views::{ViewBody, ViewData, ViewKind};
 pub enum NavTarget {
     Conversation(String),
     View(ViewKind),
+    /// The search results page: Back from a result lands here and reopens the last search.
+    Search,
 }
 
 /// Up or down the sidebar.
@@ -79,6 +81,7 @@ pub fn next_unread(
             .flat_map(|s| &s.rows)
             .any(|r| r.id == *id && (r.unread || r.mentions > 0)),
         NavTarget::View(kind) => view.top_items.iter().any(|i| i.kind == *kind && i.bold),
+        NavTarget::Search => false,
     };
     step(order, current, dir, unread)
 }

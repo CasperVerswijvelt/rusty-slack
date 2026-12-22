@@ -2,7 +2,7 @@
 
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, DemoWorkspace, SearchStatus, Source};
+use slack_core::{Command, DemoWorkspace, SearchStatus, SearchTab, Source};
 
 mod support;
 use support::{focused_key, has_key, press, settle, type_text, wait};
@@ -111,7 +111,7 @@ fn no_results_and_error_states() {
             .into_iter()
             .any(|e| e.text.as_deref() == Some(t))
     };
-    assert!(found(&rt, "No results"));
+    assert!(found(&rt, "No messages found"));
     rt.state.edit_view(|v| {
         let v = &mut v.search.as_mut().unwrap().tabs.messages.state;
         v.status = SearchStatus::Error("Couldn't search. Try again.".into());
@@ -260,4 +260,46 @@ fn results_over_a_focused_message_take_its_keys() {
     press(&mut rt, Key::Backspace, Mods::NONE);
     settle(&mut rt);
     assert!(!has_key(&rt, "delete-confirm"));
+}
+
+fn tab_is(s: &State, tab: SearchTab) -> bool {
+    s.view_state()
+        .search
+        .as_ref()
+        .is_some_and(|v| v.tab == tab && v.current().status == SearchStatus::Done)
+}
+
+/// Search, open each tab, open a result, and Back lands on the same tab with its rows.
+#[test]
+fn back_from_a_result_returns_to_its_tab() {
+    let mut rt = runtime();
+    search_for(&mut rt, "eng");
+    for (tab, name) in [
+        (SearchTab::Files, "Files"),
+        (SearchTab::People, "People"),
+        (SearchTab::Channels, "Channels"),
+    ] {
+        rt.click(&format!("search-tab-{name}"));
+        wait(&mut rt, name, |s| tab_is(s, tab));
+    }
+    let v = rt.state.view_state().search.clone().unwrap();
+    let rows = v.tabs.channels.rows.len();
+    let channel = v
+        .tabs
+        .channels
+        .rows
+        .iter()
+        .find(|r| r.joined)
+        .expect("a joined channel result")
+        .id
+        .clone();
+    rt.click(&format!("sr-channel-{channel}"));
+    wait(&mut rt, "channel open", |s| {
+        s.view_state().search.is_none() && s.view_state().selected.as_deref() == Some(&channel)
+    });
+    rt.click("nav-back");
+    wait(&mut rt, "search back", |s| tab_is(s, SearchTab::Channels));
+    let v = rt.state.view_state().search.clone().unwrap();
+    assert_eq!(v.tabs.channels.rows.len(), rows);
+    assert!(has_key(&rt, &format!("sr-channel-{channel}")));
 }

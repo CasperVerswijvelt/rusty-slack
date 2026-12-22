@@ -366,6 +366,11 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                         }
                         views::show(&ctx, kind)
                     }
+                    Some((NavTarget::Search, side)) => {
+                        views::restore_side(&ctx, side);
+                        views::close(&mut ctx.model.lock().unwrap());
+                        search_state::reopen(&ctx)
+                    }
                     _ => ctx.publish(),
                 }
             }

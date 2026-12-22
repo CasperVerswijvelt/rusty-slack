@@ -601,6 +601,50 @@ async fn reopening_returns_to_the_same_tab_and_rows() {
     assert_eq!(s.tabs.people.rows.len(), 1);
 }
 
+/// Back after a result opened from the search returns to the search on its tab; Forward goes
+/// on to the result. A result opened with no search open leaves Back as it was.
+#[tokio::test(start_paused = true)]
+async fn back_from_a_search_result_reopens_the_search_on_its_tab() {
+    let r = start().await;
+    r.core.send(Command::OpenChannel("C2".into()));
+    r.until(|v| v.selected.as_deref() == Some("C2")).await;
+    r.search("plan", SearchTab::Messages, 1).await;
+    let before = r.search("plan", SearchTab::Files, 1).await;
+    r.core.send(Command::OpenChannel("C1".into()));
+    r.until(|v| v.search.is_none() && v.selected.as_deref() == Some("C1"))
+        .await;
+    r.s.take();
+
+    r.core.send(Command::Back);
+    let s = r.found(|_| true).await;
+    assert_eq!(s.tab, SearchTab::Files);
+    assert_eq!(s.tabs.files, before.tabs.files);
+    assert!(r.s.take().is_empty(), "nothing loads again");
+
+    r.core.send(Command::Forward);
+    r.until(|v| v.search.is_none() && v.selected.as_deref() == Some("C1"))
+        .await;
+    // Back twice: the search, then the channel before it.
+    r.core.send(Command::Back);
+    r.found(|s| s.tab == SearchTab::Files).await;
+    r.core.send(Command::Back);
+    r.until(|v| v.search.is_none() && v.selected.as_deref() == Some("C2"))
+        .await;
+    assert!(r.s.take().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn back_without_a_search_goes_to_the_previous_conversation() {
+    let r = start().await;
+    r.core.send(Command::OpenChannel("C2".into()));
+    r.until(|v| v.selected.as_deref() == Some("C2")).await;
+    r.core.send(Command::OpenChannel("C1".into()));
+    r.until(|v| v.selected.as_deref() == Some("C1")).await;
+    r.core.send(Command::Back);
+    let v = r.until(|v| v.selected.as_deref() == Some("C2")).await;
+    assert!(v.search.is_none());
+}
+
 /// The names the channel browser lists for `query`, once its list is loaded.
 async fn browse(r: &Run, query: &str) -> Vec<String> {
     r.core.send(Command::BrowseChannels {

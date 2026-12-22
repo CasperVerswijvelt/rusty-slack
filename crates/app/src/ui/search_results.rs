@@ -233,7 +233,7 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
             ),
             SearchStatus::Done => (
                 "empty".into(),
-                empty::message("search-empty", "No results", t),
+                empty::message("search-empty", v.tab.empty_text(), t),
             ),
             SearchStatus::Error(msg) => (
                 "error".into(),

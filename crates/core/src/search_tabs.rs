@@ -22,6 +22,16 @@ impl SearchTab {
         SearchTab::Channels,
         SearchTab::People,
     ];
+
+    /// What an answer with no rows says on this tab.
+    pub fn empty_text(self) -> &'static str {
+        match self {
+            SearchTab::Messages => "No messages found",
+            SearchTab::Files => "No files found",
+            SearchTab::Channels => "No channels found",
+            SearchTab::People => "No people found",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -223,6 +233,20 @@ mod tests {
         v.status = SearchStatus::Done;
         v.has_more = false;
         assert!(!v.wants_more(true, None));
+    }
+
+    #[test]
+    fn each_tab_has_its_own_empty_text() {
+        let texts: Vec<_> = SearchTab::ALL.iter().map(|t| t.empty_text()).collect();
+        assert_eq!(
+            texts,
+            [
+                "No messages found",
+                "No files found",
+                "No channels found",
+                "No people found"
+            ]
+        );
     }
 
     #[test]
