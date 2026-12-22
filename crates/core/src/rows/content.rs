@@ -468,25 +468,38 @@ fn date_label(ts: &str, tz: chrono_tz::Tz) -> Option<String> {
     ))
 }
 
-/// The text of a forwarded message: its section and header blocks when there are any, else
-/// the attachment's plain `text`.
+/// The text of a forwarded message: its section and header blocks when there are any, each
+/// read as its own kind of text and on its own line, else the attachment's plain `text`.
 fn forward_spans(a: &AttachmentRecord, names: &impl NameLookup) -> Vec<Span> {
-    let mut parts: Vec<String> = Vec::new();
+    let mut out: Vec<Span> = Vec::new();
     for b in &a.message_blocks {
-        match b {
-            BlockRecord::Section { text: Some(t), .. } => parts.push(t.text.clone()),
-            BlockRecord::Header { text } => parts.push(format!("*{}*", text.text)),
-            _ => {}
+        let spans = match b {
+            BlockRecord::Section { text: Some(t), .. } => text_spans(t, names),
+            BlockRecord::Header { text } => bold(plain_spans(text, names)),
+            _ => continue,
+        };
+        if !out.is_empty() {
+            out.extend(parse_literal("\n"));
         }
+        out.extend(spans);
     }
-    if parts.is_empty() {
+    if out.is_empty() {
         return a
             .text
             .as_deref()
             .map(|t| parse_mrkdwn(t, names))
             .unwrap_or_default();
     }
-    parse_mrkdwn(&parts.join("\n"), names)
+    out
+}
+
+fn bold(mut spans: Vec<Span>) -> Vec<Span> {
+    for s in &mut spans {
+        if let Span::Text { style, .. } = s {
+            style.bold = true;
+        }
+    }
+    spans
 }
 
 fn forward_card(a: &AttachmentRecord, names: &impl NameLookup, tz: chrono_tz::Tz) -> ForwardCard {
