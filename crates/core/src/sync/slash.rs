@@ -21,6 +21,8 @@ struct Place {
     disp: String,
     /// The composer's draft key and the draft's generation as the command was submitted.
     draft: (String, u64),
+    /// The command with its formatting.
+    doc: crate::Doc,
 }
 
 impl Place {
@@ -32,6 +34,13 @@ impl Place {
             Ok(()) => ctx.publish(),
             Err(e) => ctx.fail(e.into()),
         }
+    }
+
+    /// The command did not work: its text goes back to its composer. The caller publishes.
+    fn failed<S>(&self, ctx: &Arc<Ctx<S>>) {
+        let mut m = ctx.model.lock().unwrap();
+        let out = Outgoing::Doc(self.doc.clone());
+        m.uploads.restore(&self.draft.0, out);
     }
 }
 
@@ -199,6 +208,7 @@ fn run<S: SlackSource + 'static>(
         conversation,
         thread,
         disp: input.disp,
+        doc: doc.clone(),
     };
     execute(ctx, place, action);
 }
@@ -206,7 +216,10 @@ fn run<S: SlackSource + 'static>(
 fn execute<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, action: SlashAction) {
     let c = ctx.clone();
     match action {
-        SlashAction::Error(text) => feedback(ctx, &at, text),
+        SlashAction::Error(text) => {
+            at.failed(ctx);
+            feedback(ctx, &at, text);
+        }
         SlashAction::Me(text) => {
             tokio::spawn(async move {
                 let r = c.source.me_message(&at.conversation, &text).await;
@@ -276,11 +289,15 @@ fn when_taken<S: SlackSource + 'static>(
     call: Option<JoinHandle<bool>>,
 ) {
     let Some(call) = call else {
-        return;
+        at.failed(&ctx);
+        return ctx.publish();
     };
     tokio::spawn(async move {
         if call.await.unwrap_or(false) {
             at.succeeded(&ctx);
+        } else {
+            at.failed(&ctx);
+            ctx.publish();
         }
     });
 }
@@ -372,6 +389,7 @@ fn done<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: &Place, r: slack_api::R
     let Err(e) = r else {
         return at.succeeded(ctx);
     };
+    at.failed(ctx);
     if matches!(e, slack_api::Error::InvalidAuth) {
         return ctx.write_failed(e, None);
     }

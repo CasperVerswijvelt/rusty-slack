@@ -1,11 +1,11 @@
 //! #93: a refused edit comes back with what was typed, without taking the focus from where the
-//! user moved on to. Headless, on demo data, with the views the core
-//! would publish.
+//! user moved on to. #111: a failed command's text comes back to its composer. Headless, on
+//! demo data, with the views the core would publish.
 
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, Doc, FailedEdit, ViewState};
+use slack_core::{Command, ComposerRestore, Doc, FailedEdit, ViewState, composer_key};
 use std::sync::Arc;
 use support::{demo_state, focused_key, launch, press, settle, type_text};
 
@@ -204,4 +204,33 @@ fn a_refused_thread_edit_reopens_in_the_thread() {
     // In the thread pane, over its reply composer.
     let x = |k: &str| support::info(&rt, k).expect("drawn").rect[0];
     assert!(x("edit-input") >= x("thread-composer"));
+}
+
+fn restore(key: &str, seq: u64) -> ComposerRestore {
+    ComposerRestore {
+        key: key.into(),
+        text: "/giphy cats".into(),
+        doc: Some(Doc::from_mrkdwn("/giphy *cats*")),
+        seq,
+    }
+}
+
+#[test]
+fn a_restore_for_a_hidden_workspace_is_in_its_composer() {
+    // Both demo workspaces.
+    let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    support::wait_state(&mut state, "the demo", |s| {
+        s.view_state().selected.is_some()
+    });
+    let (teams, _) = state.workspace_teams();
+    let mut first = state.view_state().clone();
+    first.drafts = Arc::default();
+    let channel = first.selected.clone().unwrap();
+    state.notification_clicked_in(&teams[1], "CNWLGEN", None);
+    first.composer_restore = Some(restore(&composer_key(&channel, None), 1));
+    state.publish_view_in(&teams[0], Arc::new(first));
+    let other = state.composer_text().to_string();
+    assert!(!other.contains("/giphy"), "{other}");
+    state.notification_clicked_in(&teams[0], &channel, None);
+    assert_eq!(state.composer_doc(), Doc::from_mrkdwn("/giphy *cats*"));
 }

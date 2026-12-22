@@ -539,6 +539,14 @@ impl State {
         self.sent.as_deref().unwrap_or_default()
     }
 
+    /// As [`State::publish_view`] for workspace `team`, drawn or not.
+    #[cfg(feature = "test-support")]
+    pub fn publish_view_in(&mut self, team: &str, view: Arc<ViewState>) {
+        if let Some(i) = self.workspaces.iter().position(|w| w.view.team_id == team) {
+            self.take_view_at(i, view);
+        }
+    }
+
     /// Changes the view in place, until the next publish. Tests and scene snaps use it to show
     /// a state `Core` cannot be made to produce on demand (a failed send).
     #[cfg(feature = "test-support")]

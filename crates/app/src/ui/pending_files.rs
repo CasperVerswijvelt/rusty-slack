@@ -189,7 +189,8 @@ impl State {
         }
     }
 
-    /// Puts the text of a failed send back into its composer, once per `seq`, after what is
+    /// Puts the text of a failed send or slash command back into its composer, once per
+    /// `seq`, after what is
     /// there ([`merge_restore`]); the composer's own state is the app's.
     pub(super) fn apply_restore(&mut self, view: &ViewState) {
         let Some(r) = &view.composer_restore else {

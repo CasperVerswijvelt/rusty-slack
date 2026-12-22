@@ -4,6 +4,8 @@
 #[path = "slash/app_ephemerals.rs"]
 mod app_ephemerals;
 mod pins_support;
+#[path = "slash/restore.rs"]
+mod restore;
 
 use pins_support::*;
 use serde_json::json;
