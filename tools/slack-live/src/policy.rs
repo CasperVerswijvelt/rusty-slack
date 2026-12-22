@@ -3,6 +3,7 @@
 //! every posted text prefixed. [`prepare`] is pure: the CLI runs it with placeholder ids before
 //! the session is read, so a refused request never reads the Keychain or calls Slack.
 
+use crate::strict;
 use serde_json::{Value, json};
 
 /// Starts every text the tool posts, and marks the self-DM text a reply may show.
@@ -38,6 +39,7 @@ pub const READS: &[&str] = &[
     "saved.list",
     "search.messages",
     "search.modules",
+    "stars.list",
     "subscriptions.thread.getView",
     "team.info",
     "usergroups.list",
@@ -48,6 +50,9 @@ pub const READS: &[&str] = &[
     "users.prefs.get",
     "users.profile.get",
 ];
+
+/// Reads that take only these parameters. The other reads take any: their reply is redacted.
+const READ_PARAMS: &[(&str, &[&str])] = &[("stars.list", &["count", "page", "limit", "cursor"])];
 
 /// Methods for `self` and the only parameters each may take. `files.upload` is the tool's own
 /// upload flow (`files.getUploadURLExternal`, the POST, `files.completeUploadExternal`). No
@@ -115,6 +120,19 @@ pub const SELF_METHODS: &[(&str, &[&str])] = &[
             "cursor",
         ],
     ),
+    ("drafts.create", &["destinations", "text", "date_scheduled"]),
+    ("drafts.delete", &["draft_id", "client_last_updated_ts"]),
+    ("drafts.list", &[]),
+    (
+        "drafts.update",
+        &[
+            "draft_id",
+            "destinations",
+            "text",
+            "date_scheduled",
+            "client_last_updated_ts",
+        ],
+    ),
     (
         "files.upload",
         &[
@@ -174,7 +192,8 @@ pub const USER_KEYS: [&str; 2] = ["user", "users"];
 const TEXT_KEYS: [&str; 3] = ["text", "initial_comment", "title"];
 /// The only parameters a `self` step may fill from an earlier reply: ids and timestamps, never
 /// text, so no read content can be copied into the self-DM and read back unredacted.
-pub const SELF_REF_KEYS: [&str; 9] = [
+pub const SELF_REF_KEYS: [&str; 10] = [
+    "draft_id",
     "ts",
     "thread_ts",
     "timestamp",
@@ -329,6 +348,15 @@ pub fn prepare(step: &Step, ctx: &Ctx) -> Result<Vec<(String, String)>, Refusal>
     let Value::Object(map) = &mut params else {
         return Err(Refusal::new("params must be a JSON object"));
     };
+    if step.mode == Mode::Read
+        && let Some((_, allowed)) = READ_PARAMS.iter().find(|(m, _)| *m == step.method)
+        && let Some(k) = map.keys().find(|k| !allowed.contains(&k.as_str()))
+    {
+        return Err(Refusal::new(format!(
+            "parameter {k} is not allowed for {}",
+            step.method
+        )));
+    }
     if step.mode == Mode::SelfDm {
         let allowed = self_params(&step.method).unwrap_or(&[]);
         if let Some(k) = map.keys().find(|k| !allowed.contains(&k.as_str())) {
@@ -336,6 +364,10 @@ pub fn prepare(step: &Step, ctx: &Ctx) -> Result<Vec<(String, String)>, Refusal>
                 "parameter {k} is not allowed for self {}",
                 step.method
             )));
+        }
+        // Drafts name the self-DM inside a JSON parameter and have their own guard.
+        if is_draft_method(&step.method) {
+            return prepare_draft(step, map, ctx);
         }
         if POSTS_TEXT.contains(&step.method.as_str()) {
             map.entry("text").or_insert_with(|| json!(""));
@@ -361,6 +393,135 @@ pub fn prepare(step: &Step, ctx: &Ctx) -> Result<Vec<(String, String)>, Refusal>
         guard_self(&step.method, &mut pairs, ctx.self_dm)?;
     }
     Ok(pairs)
+}
+
+/// The `drafts.*` family: a scheduled message is a draft with a send time.
+pub fn is_draft_method(method: &str) -> bool {
+    method.starts_with("drafts.")
+}
+
+/// Checks a `drafts.*` request and builds its form. The destination must be exactly the
+/// self-DM, the text becomes one prefixed rich_text block, and a send time is required (no
+/// unscheduled drafts). The runner adds the message id and, for a draft it verified as its
+/// own, the draft's version. Shapes: docs/reference/drafts-and-actions.md.
+fn prepare_draft(
+    step: &Step,
+    map: &serde_json::Map<String, Value>,
+    ctx: &Ctx,
+) -> Result<Vec<(String, String)>, Refusal> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    if step.method == "drafts.list" {
+        return Ok(vec![
+            ("is_active".into(), "true".into()),
+            ("limit".into(), "100".into()),
+        ]);
+    }
+    for (k, v) in map {
+        let resolved = reference(step.mode, k, v, ctx)?;
+        match k.as_str() {
+            "draft_id" => {
+                let id = resolved
+                    .or_else(|| v.as_str().map(String::from))
+                    .filter(|id| ref_value_ok(id))
+                    .ok_or_else(|| Refusal::new("draft_id must be a draft id"))?;
+                out.push((k.clone(), id));
+            }
+            "destinations" => {
+                only_self_dm(v, ctx.self_dm)?;
+                let v = json!([{"channel_id": ctx.self_dm}]);
+                out.push((k.clone(), v.to_string()));
+            }
+            "text" => {
+                let text = v
+                    .as_str()
+                    .ok_or_else(|| Refusal::new("text must be a string"))?;
+                if foreign_ids(text).any(|id| id != ctx.self_dm) {
+                    return Err(Refusal::new(
+                        "text mentions a conversation, file or workspace other than the self-DM",
+                    ));
+                }
+                let blocks = json!([{"type": "rich_text", "elements": [{"type": "rich_text_section",
+                    "elements": [{"type": "text", "text": prefixed(text)}]}]}]);
+                out.push(("blocks".into(), blocks.to_string()));
+            }
+            "date_scheduled" => {
+                let at = v
+                    .as_u64()
+                    .filter(|t| (1_000_000_000..10_000_000_000).contains(t))
+                    .ok_or_else(|| Refusal::new("date_scheduled must be a time in unix seconds"))?;
+                out.push((k.clone(), at.to_string()));
+            }
+            // Only the escape hatch for an unconfirmed detail; the runner fills in the time.
+            "client_last_updated_ts" if v == "now" => out.push((k.clone(), "now".into())),
+            _ => {
+                return Err(Refusal::new(format!(
+                    "{k} can only be \"now\", or left out"
+                )));
+            }
+        }
+    }
+    let required: &[&str] = match step.method.as_str() {
+        "drafts.create" => &["destinations", "blocks", "date_scheduled"],
+        "drafts.update" => &["draft_id", "destinations", "blocks", "date_scheduled"],
+        _ => &["draft_id"],
+    };
+    if let Some(k) = required.iter().find(|k| !out.iter().any(|(o, _)| o == *k)) {
+        let k = if *k == "blocks" { "text" } else { k };
+        return Err(Refusal::new(format!("{k} is required")));
+    }
+    if step.method != "drafts.delete" {
+        out.push(("file_ids".into(), "[]".into()));
+        out.push(("is_from_composer".into(), "true".into()));
+    }
+    Ok(out)
+}
+
+/// Refuses `destinations` (JSON, or a string holding it) unless it is exactly
+/// `[{"channel_id": <self-DM>}]`: no second entry, no other key, no repeated key.
+fn only_self_dm(v: &Value, self_dm: &str) -> Result<(), Refusal> {
+    let parsed = match v {
+        Value::String(s) => strict::parse(s)?,
+        other => other.clone(),
+    };
+    if parsed == json!([{"channel_id": "self"}]) || parsed == json!([{"channel_id": self_dm}]) {
+        return Ok(());
+    }
+    Err(Refusal::new(
+        "destinations must be exactly [{\"channel_id\": \"self\"}]",
+    ))
+}
+
+/// Whether a draft from `drafts.list` is the tool's own: live, addressed to the self-DM alone
+/// (not a thread) and starting with [`PREFIX`].
+pub fn is_own_draft(d: &Value, self_dm: &str) -> bool {
+    let to_self_dm = d["destinations"].as_array().is_some_and(|a| {
+        a.len() == 1
+            && a[0]["channel_id"] == self_dm
+            && a[0]
+                .as_object()
+                .is_some_and(|m| m.keys().all(|k| k == "channel_id" || k == "user_ids"))
+    });
+    to_self_dm
+        && d["is_sent"] != true
+        && d["is_deleted"] != true
+        && d.pointer("/blocks/0/elements/0/elements/0/text")
+            .and_then(Value::as_str)
+            .is_some_and(|t| t.starts_with(PREFIX))
+}
+
+/// Refuses steps a gateway recording may not run beside it: anything but `self` steps, and
+/// `drafts.*`.
+pub fn check_recording_steps(steps: &[Step]) -> Result<(), Refusal> {
+    match steps
+        .iter()
+        .find(|s| s.mode != Mode::SelfDm || is_draft_method(&s.method))
+    {
+        Some(s) => Err(Refusal::new(format!(
+            "{} cannot run during a recording: only self steps, without drafts",
+            s.method
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// A `"$N/json/pointer"` value, from the raw reply of an earlier step N. In `self` mode only id
@@ -518,7 +679,7 @@ pub fn prefixed(text: &str) -> String {
 
 /// Blocks with a prefix line always first.
 fn prefixed_blocks(raw: &str) -> Result<String, Refusal> {
-    let Ok(Value::Array(mut blocks)) = serde_json::from_str::<Value>(raw) else {
+    let Ok(Value::Array(mut blocks)) = strict::parse(raw) else {
         return Err(Refusal::new("blocks must be a JSON array"));
     };
     blocks.insert(
@@ -759,5 +920,167 @@ mod tests {
             params: json!({"channel": "self", "ts": "$0/x"}),
         };
         assert!(prepare(&read, &Ctx::placeholder(&[Mode::SelfDm])).is_ok());
+    }
+
+    fn step(mode: Mode, method: &str, params: Value) -> Step {
+        Step {
+            mode,
+            method: method.into(),
+            params,
+        }
+    }
+
+    #[test]
+    fn stars_list_is_a_read_with_its_own_parameters() {
+        let check = |p: Value| prepare(&step(Mode::Read, "stars.list", p), &ctx(&[]));
+        assert!(check(json!({"page": 1, "count": 100})).is_ok());
+        assert!(check(json!({"user": "U0OTHER123"})).is_err());
+        for m in ["stars.add", "stars.remove"] {
+            assert!(check_method(Mode::Read, m).is_err());
+            assert!(check_method(Mode::SelfDm, m).is_err());
+        }
+    }
+
+    #[test]
+    fn a_press_is_never_a_step() {
+        for mode in [Mode::Read, Mode::SelfDm] {
+            assert!(check_method(mode, crate::press::METHOD).is_err());
+        }
+        for v in [
+            json!({"press": "blocks.actions", "params": {}}),
+            json!({"call": "auth.test", "press": {}}),
+        ] {
+            assert!(Step::parse(&v).is_err(), "{v}");
+        }
+    }
+
+    fn draft(destinations: Value) -> Value {
+        json!({"destinations": destinations, "text": "later", "date_scheduled": 1900000000})
+    }
+
+    #[test]
+    fn a_draft_goes_to_exactly_the_self_dm() {
+        let other = "C0OTHER123";
+        for d in [
+            json!("self"),
+            json!([]),
+            json!({"channel_id": "self"}),
+            json!([{"channel_id": other}]),
+            json!([{"channel_id": "self"}, {"channel_id": other}]),
+            json!([{"channel_id": "self"}, {"channel_id": "self"}]),
+            json!([{"channel_id": "self", "thread_ts": "1700000000.000100"}]),
+            json!([{"channel_id": "self", "user_ids": ["U0OTHER123"]}]),
+            json!([{"user_ids": ["U0OTHER123"]}]),
+            json!([{"channel_id": ["self", other]}]),
+            json!([{"channel_id": "$0/channel"}]),
+            json!("$0/draft/destinations"),
+            // As JSON text, a repeated key among them.
+            json!(r#"[{"channel_id": "C0OTHER123"}]"#),
+            json!(r#"[{"channel_id": "C0OTHER123", "channel_id": "self"}]"#),
+            json!(r#"[{"channel_id": "self"}] x"#),
+        ] {
+            for m in ["drafts.create", "drafts.update"] {
+                let mut p = draft(d.clone());
+                if m == "drafts.update" {
+                    p["draft_id"] = json!("Dr0ABC12345");
+                }
+                let s = step(Mode::SelfDm, m, p);
+                assert!(prepare(&s, &ctx(&SELFS[..1])).is_err(), "{m} {d}");
+            }
+        }
+        for d in [
+            json!([{"channel_id": "self"}]),
+            json!([{"channel_id": DM}]),
+            json!(r#"[{"channel_id": "self"}]"#),
+        ] {
+            let p = prep("drafts.create", draft(d)).unwrap();
+            assert_eq!(get(&p, "destinations"), r#"[{"channel_id":"D0SELFDM01"}]"#);
+            assert!(get(&p, "blocks").contains("[rusty-slack test] later"));
+            assert_eq!(get(&p, "date_scheduled"), "1900000000");
+            assert_eq!(p.len(), 5);
+        }
+    }
+
+    #[test]
+    fn a_draft_takes_only_what_a_scheduled_message_needs() {
+        let base = || draft(json!([{"channel_id": "self"}]));
+        for (k, v) in [
+            ("blocks", json!([])),
+            ("file_ids", json!(["F0ABC12345"])),
+            ("channel", json!("self")),
+            ("attachments", json!([])),
+            ("is_from_composer", json!(false)),
+            ("client_last_updated_ts", json!("now")),
+            ("text", json!("see <#C0OTHER123>")),
+            ("text", json!({"text": "x"})),
+            ("text", json!("$0/draft/id")),
+            ("date_scheduled", json!(0)),
+            ("date_scheduled", json!("tomorrow")),
+        ] {
+            let mut p = base();
+            p[k] = v.clone();
+            let s = step(Mode::SelfDm, "drafts.create", p);
+            assert!(prepare(&s, &ctx(&SELFS[..1])).is_err(), "{k} {v}");
+        }
+        for k in ["destinations", "text", "date_scheduled"] {
+            let mut p = base();
+            p.as_object_mut().unwrap().remove(k);
+            assert!(prep("drafts.create", p).unwrap_err().0.contains(k));
+        }
+        assert!(prep("drafts.list", json!({"limit": 1})).is_err());
+        assert!(prep("drafts.delete", json!({})).is_err());
+        let delete = |ts: Value| {
+            prep(
+                "drafts.delete",
+                json!({"draft_id": "Dr0ABC12345", "client_last_updated_ts": ts}),
+            )
+        };
+        assert!(delete(json!("now")).is_ok());
+        assert!(delete(json!("1700000000.0000000")).is_err());
+        assert!(prep("drafts.send", json!({})).is_err());
+        for m in ["drafts.create", "drafts.list", "drafts.delete"] {
+            assert!(check_method(Mode::Read, m).is_err());
+        }
+    }
+
+    #[test]
+    fn only_a_live_prefixed_draft_to_the_self_dm_is_own() {
+        let own = json!({"destinations": [{"channel_id": DM, "user_ids": ["U0ME123456"]}],
+            "is_sent": false, "is_deleted": false, "blocks": [{"type": "rich_text", "elements": [
+                {"type": "rich_text_section", "elements": [
+                    {"type": "text", "text": "[rusty-slack test] x"}]}]}]});
+        assert!(is_own_draft(&own, DM));
+        for (at, v) in [
+            ("/destinations/0/channel_id", json!("C0OTHER123")),
+            ("/destinations", json!([])),
+            (
+                "/destinations",
+                json!([{"channel_id": DM}, {"channel_id": "C0OTHER123"}]),
+            ),
+            (
+                "/destinations/0",
+                json!({"channel_id": DM, "thread_ts": "1700000000.000100"}),
+            ),
+            ("/is_sent", json!(true)),
+            ("/is_deleted", json!(true)),
+            ("/blocks/0/elements/0/elements/0/text", json!("my own note")),
+            ("/blocks", json!([])),
+        ] {
+            let mut d = own.clone();
+            *d.pointer_mut(at).unwrap() = v.clone();
+            assert!(!is_own_draft(&d, DM), "{at} {v}");
+        }
+    }
+
+    #[test]
+    fn a_recording_runs_only_self_steps_without_drafts() {
+        let post = step(Mode::SelfDm, "chat.postMessage", json!({}));
+        assert!(check_recording_steps(std::slice::from_ref(&post)).is_ok());
+        for s in [
+            step(Mode::Read, "conversations.history", json!({})),
+            step(Mode::SelfDm, "drafts.create", json!({})),
+        ] {
+            assert!(check_recording_steps(&[post.clone(), s]).is_err());
+        }
     }
 }

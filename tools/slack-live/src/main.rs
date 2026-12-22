@@ -10,6 +10,7 @@ use slack_live::cli::{BACKSTOP, Command, USAGE, gateway_duration, plan};
 use slack_live::gateway::{self, Recording};
 use slack_live::pace::Pacer;
 use slack_live::policy::{READS, Refusal, SELF_METHODS};
+use slack_live::press::{self, Tty};
 use slack_live::redact::Redactor;
 use slack_live::runner::{Failure, RUN_DEADLINE, Runner};
 use std::io::Read;
@@ -100,10 +101,20 @@ async fn run() -> ExitCode {
                 .iter()
                 .map(|(m, p)| json!({"method": m, "params": p}))
                 .collect();
-            print(&json!({"call": READS, "self": selfs}));
+            print(&json!({"call": READS, "self": selfs,
+                "press": {"method": press::METHOD, "params": press::PARAMS}}));
             return ExitCode::SUCCESS;
         }
         _ => {}
+    }
+
+    // A press needs Casper's terminal before anything else, the Keychain included.
+    let mut tty = None;
+    if matches!(plan.command, Command::Press(_)) {
+        match Tty::open() {
+            Ok(t) => tty = Some(t),
+            Err(Refusal(r)) => return refuse(r),
+        }
     }
 
     let store = match KeychainStore::new() {
@@ -166,7 +177,11 @@ async fn run() -> ExitCode {
     let _ = FINISHED.set(runner.finished_steps());
 
     let (steps, single) = match plan.command {
-        Command::Gateway { seconds, self_only } => {
+        Command::Gateway {
+            seconds,
+            self_only,
+            steps,
+        } => {
             let only_channel = if self_only {
                 match runner.self_dm().await {
                     Ok(id) => Some(id),
@@ -188,13 +203,31 @@ async fn run() -> ExitCode {
                 only_channel,
                 user_agent: SAFARI_USER_AGENT.into(),
             };
-            let out = gateway::record(&session, &rec, &redactor, Some(admitted)).await;
+            let admitted = Some(admitted);
+            let out = if steps.is_empty() {
+                gateway::record(&session, &rec, &redactor, admitted).await
+            } else {
+                gateway::record_with_steps(&session, &rec, &redactor, admitted, &mut runner, &steps)
+                    .await
+            };
             let ok = out["ok"] == true;
             print(&out);
             return if ok {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::FAILURE
+            };
+        }
+        Command::Press(target) => {
+            let Some(tty) = &mut tty else {
+                return refuse("a press needs a terminal to confirm at");
+            };
+            return match runner.press(&target, tty).await {
+                Ok(reply) => {
+                    print(&reply);
+                    ExitCode::SUCCESS
+                }
+                Err(f) => fail(&f),
             };
         }
         Command::Steps { steps, single } => (steps, single),

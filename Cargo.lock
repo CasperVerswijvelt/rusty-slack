@@ -4286,6 +4286,7 @@ dependencies = [
  "futures-util",
  "hex",
  "secrecy",
+ "serde",
  "serde_json",
  "sha2",
  "slack-api",

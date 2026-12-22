@@ -1,8 +1,10 @@
 //! Command line parsing and the full check of a request, run before the session is read: a
 //! request [`plan`] refuses never reads the Keychain and never calls Slack.
 
-use crate::policy::{Ctx, Refusal, Step, prepare};
+use crate::policy::{Ctx, Refusal, Step, check_recording_steps, prepare};
+use crate::press::Target;
 use crate::runner::MAX_STEPS;
+use crate::strict;
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -28,6 +30,9 @@ pub const USAGE: &str = "usage: slack-live [--team N] [--shape] [--items N] <com
   self <method> [params|-]        write or read in your self-DM (\"channel\": \"self\")
   run [steps|-]                   up to 50 steps [{\"call\"|\"self\": method, \"params\": {...}}]
   gateway --seconds N [--self-only]  record realtime event shapes (N up to 150), sends only pings
+          [--steps steps|-]       and run these self steps (no drafts) during the recording
+  press <target>                  press ONE button, {\"channel\", \"ts\", \"button\": 1..}; asks
+                                  Casper to type a phrase at his terminal, never retried
   methods                         print the allowlists (no Keychain)
 params and steps are JSON, from the argument or stdin (\"-\"). \"self\" and \"me\" stand for
 the self-DM and your user id; \"$N/json/pointer\" takes a value from step N's raw reply.";
@@ -44,7 +49,11 @@ pub enum Command {
     Gateway {
         seconds: u64,
         self_only: bool,
+        /// `self` steps to run while recording.
+        steps: Vec<Step>,
     },
+    /// One `blocks.actions` press, confirmed at the terminal.
+    Press(Target),
 }
 
 #[derive(Debug)]
@@ -66,6 +75,7 @@ pub fn plan(
     let mut items = DEFAULT_ITEMS;
     let mut seconds = None;
     let mut self_only = false;
+    let mut during = None;
     let mut rest = Vec::new();
     let mut it = args.iter();
     while let Some(arg) = it.next() {
@@ -80,11 +90,18 @@ pub fn plan(
             "--seconds" => seconds = Some(number("--seconds")?),
             "--shape" => shape = true,
             "--self-only" => self_only = true,
+            "--steps" => {
+                let steps = it.next().cloned();
+                during = Some(steps.ok_or_else(|| Refusal::new("--steps needs steps"))?);
+            }
             "-h" | "--help" => rest.push("help".to_owned()),
             _ => rest.push(arg.clone()),
         }
     }
     let cmd = rest.first().map(String::as_str).unwrap_or("help");
+    if during.is_some() && cmd != "gateway" {
+        return Err(Refusal::new("--steps goes with gateway"));
+    }
     let command = match cmd {
         "help" => Command::Help,
         "methods" => Command::Methods,
@@ -100,23 +117,29 @@ pub fn plan(
             }
         }
         "run" => {
-            let Value::Array(raw) = json_input(rest.get(1), true, stdin)? else {
-                return Err(Refusal::new("steps must be a JSON array"));
-            };
-            if raw.len() > MAX_STEPS {
-                return Err(Refusal::new(format!("run takes at most {MAX_STEPS} steps")));
-            }
-            let steps = raw.iter().map(Step::parse).collect::<Result<_, _>>()?;
+            let steps = parse_steps(json_input(rest.get(1), true, stdin)?)?;
             Command::Steps {
                 steps,
                 single: false,
             }
         }
+        "press" => match rest.as_slice() {
+            [_, target] => Command::Press(Target::parse(&strict::parse(target)?)?),
+            _ => return Err(Refusal::new("press needs one target")),
+        },
         "gateway" => match seconds {
-            Some(s) if (1..=MAX_SECONDS).contains(&s) => Command::Gateway {
-                seconds: s,
-                self_only,
-            },
+            Some(s) if (1..=MAX_SECONDS).contains(&s) => {
+                let steps = match &during {
+                    Some(_) => parse_steps(json_input(during.as_ref(), false, stdin)?)?,
+                    None => Vec::new(),
+                };
+                check_recording_steps(&steps)?;
+                Command::Gateway {
+                    seconds: s,
+                    self_only,
+                    steps,
+                }
+            }
             _ => {
                 return Err(Refusal::new(format!(
                     "gateway needs --seconds 1 to {MAX_SECONDS}"
@@ -129,7 +152,7 @@ pub fn plan(
             )));
         }
     };
-    if let Command::Steps { steps, .. } = &command {
+    if let Command::Steps { steps, .. } | Command::Gateway { steps, .. } = &command {
         let modes: Vec<_> = steps.iter().map(|s| s.mode).collect();
         for (i, step) in steps.iter().enumerate() {
             prepare(step, &Ctx::placeholder(&modes[..i]))
@@ -144,6 +167,16 @@ pub fn plan(
     })
 }
 
+fn parse_steps(v: Value) -> Result<Vec<Step>, Refusal> {
+    let Value::Array(raw) = v else {
+        return Err(Refusal::new("steps must be a JSON array"));
+    };
+    if raw.len() > MAX_STEPS {
+        return Err(Refusal::new(format!("run takes at most {MAX_STEPS} steps")));
+    }
+    raw.iter().map(Step::parse).collect()
+}
+
 /// JSON from `arg`, or from stdin when it is `-` (or missing and `stdin_default`).
 fn json_input(
     arg: Option<&String>,
@@ -156,7 +189,7 @@ fn json_input(
         None if stdin_default => stdin()?,
         None => return Ok(json!({})),
     };
-    serde_json::from_str(&raw).map_err(|e| Refusal::new(format!("input is not JSON: {e}")))
+    strict::parse(&raw)
 }
 
 #[cfg(test)]
@@ -241,6 +274,57 @@ mod tests {
         assert!(
             matches!(p.command, Command::Steps { ref steps, single: false } if steps.len() == 2)
         );
+    }
+
+    #[test]
+    fn recording_steps_get_the_same_checks_as_run() {
+        let with = |steps: &str| args(&["gateway", "--seconds", "60", "--steps", steps]);
+        let post = r#"{"self": "chat.postMessage", "params": {"channel": "self", "text": "a"}}"#;
+        let react = r#"{"self": "reactions.add", "params": {"channel": "self", "name": "eyes", "timestamp": "$0/ts"}}"#;
+        let p = plan(&with(&format!("[{post}, {react}]")), no_stdin).unwrap();
+        assert!(matches!(p.command, Command::Gateway { ref steps, .. } if steps.len() == 2));
+        for steps in [
+            r#"{}"#.to_owned(),
+            react.to_owned(),
+            format!("[{react}]"),
+            r#"[{"call": "auth.test"}]"#.to_owned(),
+            r#"[{"self": "drafts.list"}]"#.to_owned(),
+            r#"[{"self": "blocks.actions"}]"#.to_owned(),
+            r#"[{"self": "chat.postMessage", "params": {"channel": "C0OTHER123", "text": "x"}}]"#
+                .to_owned(),
+            r#"[{"self": "chat.postMessage", "params": {"channel": "C0OTHER123", "channel": "self"}}]"#
+                .to_owned(),
+            json!(vec![json!({"self": "pins.list", "params": {"channel": "self"}}); MAX_STEPS + 1])
+                .to_string(),
+        ] {
+            assert!(plan(&with(&steps), no_stdin).is_err(), "{steps}");
+        }
+        assert!(plan(&args(&["run", "[]", "--steps", "[]"]), no_stdin).is_err());
+        assert!(plan(&args(&["gateway", "--seconds", "60", "--steps"]), no_stdin).is_err());
+    }
+
+    #[test]
+    fn a_press_is_its_own_command_without_a_way_to_confirm() {
+        let target = r#"{"channel": "C0PUBLIC12", "ts": "1700000001.000100", "button": 1}"#;
+        let p = plan(&args(&["press", target]), no_stdin).unwrap();
+        assert!(matches!(p.command, Command::Press(ref t) if t.button == 1));
+        for a in [
+            args(&["press"]),
+            // `no_stdin` panics if a press ever reads stdin.
+            args(&["press", "-"]),
+            args(&["press", target, "press button 1 of 1"]),
+            args(&["press", target, "--yes"]),
+            args(&["press", target, target]),
+            args(&[
+                "press",
+                r#"{"channel": "C0OTHER123", "channel": "C0PUBLIC12", "ts": "1700000001.000100", "button": 1}"#,
+            ]),
+            args(&["call", "blocks.actions", target]),
+            args(&["self", "blocks.actions", target]),
+            args(&["run", r#"[{"press": {"button": 1}}]"#]),
+        ] {
+            assert!(plan(&a, no_stdin).is_err(), "{a:?}");
+        }
     }
 
     #[test]
