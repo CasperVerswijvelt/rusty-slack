@@ -1,6 +1,6 @@
 //! The open search: its tabs, their pages, and result rows ready to draw.
 
-use crate::channels::{BrowserRow, Channels, PersonRow, browser_rows, person_row};
+use crate::channels::{BrowserRow, Channels, PersonRow, browser_rows, joined_names, person_row};
 use crate::files::{Entry, FileItem, file_items};
 use crate::media::MediaKey;
 use crate::model::{Model, Names, Users};
@@ -597,10 +597,9 @@ fn channel_rows(
     convs: &[ConversationRecord],
     words: &str,
 ) -> Vec<BrowserRow> {
-    let mine = || convs.iter().filter(|c| c.kind == ConversationKind::Channel);
-    let joined: HashSet<&str> = mine().map(|c| c.id.as_str()).collect();
+    let mine = convs.iter().filter(|c| c.kind == ConversationKind::Channel);
     let listed: HashSet<&str> = list.iter().map(|c| c.id.as_str()).collect();
-    let cached: Vec<ChannelInfo> = mine()
+    let cached: Vec<ChannelInfo> = mine
         .filter(|c| !listed.contains(c.id.as_str()))
         .map(|c| ChannelInfo {
             id: c.id.clone(),
@@ -614,7 +613,7 @@ fn channel_rows(
             created: None,
         })
         .collect();
-    browser_rows(list.iter().chain(&cached), words, &joined)
+    browser_rows(list.iter().chain(&cached), words, &joined_names(convs))
 }
 
 fn row(

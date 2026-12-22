@@ -178,13 +178,8 @@ impl Model {
         });
         let known = self.known_conversations();
         let me = self.self_id.as_deref();
-        let joined: HashSet<&str> = self
-            .convs
-            .iter()
-            .filter(|c| c.kind == ConversationKind::Channel)
-            .map(|c| c.id.as_str())
-            .collect();
-        let browser = self.channels.browser_view(&joined);
+        let joined = crate::channels::joined_names(&self.convs);
+        let browser = self.channels.browser_view(&joined, self.channel_names.1);
         let person =
             |u: &UserRecord| crate::channels::person_row(u, self.presence.get(&u.id).copied());
         let people = self.channels.people.iter().map(person).collect();

@@ -24,6 +24,8 @@ struct Shared {
     /// Calls that wait for a permit.
     gates: Mutex<HashMap<String, Arc<Semaphore>>>,
     downloads: Mutex<Vec<String>>,
+    /// What the boot calls C1; "general" when unset, as the channel list always does.
+    c1_name: Mutex<Option<String>>,
 }
 
 impl Shared {
@@ -122,6 +124,7 @@ impl SlackSource for Fake {
         })
     }
     async fn user_boot(&self) -> slack_api::Result<UserBoot> {
+        let c1 = self.0.c1_name.lock().unwrap().clone();
         Ok(UserBoot {
             self_user: user("U0", "Me"),
             team: Team {
@@ -132,7 +135,7 @@ impl SlackSource for Fake {
                 icon: None,
             },
             channels: vec![
-                conv("C1", "general", false),
+                conv("C1", c1.as_deref().unwrap_or("general"), false),
                 conv("C2", "plan-secret", true),
             ],
             ims: vec![],
@@ -351,7 +354,11 @@ async fn start() -> Run {
 }
 
 async fn start_with(media: MediaOptions) -> Run {
-    let s = Arc::new(Shared::default());
+    start_shared(media, Shared::default()).await
+}
+
+async fn start_shared(media: MediaOptions, s: Shared) -> Run {
+    let s = Arc::new(s);
     let n = Arc::new(Notify::new());
     let notify = n.clone();
     let core = Core::start_in_runtime(
@@ -592,4 +599,53 @@ async fn reopening_returns_to_the_same_tab_and_rows() {
     gate.add_permits(1);
     let s = r.search("plan", SearchTab::People, 1).await;
     assert_eq!(s.tabs.people.rows.len(), 1);
+}
+
+/// The names the channel browser lists for `query`, once its list is loaded.
+async fn browse(r: &Run, query: &str) -> Vec<String> {
+    r.core.send(Command::BrowseChannels {
+        query: query.into(),
+    });
+    let done = |b: &Browser| b.query == query && !b.loading;
+    let v = r
+        .until(|v| v.browser.as_ref().is_some_and(|b| done(b)))
+        .await;
+    let rows = &v.browser.as_ref().unwrap().rows;
+    rows.iter().map(|c| c.name.clone()).collect()
+}
+
+/// The list answers with the name from before a rename that the sidebar already has.
+#[tokio::test(start_paused = true)]
+async fn a_joined_channel_goes_by_its_sidebar_name_over_the_lists() {
+    let s = Shared::default();
+    *s.c1_name.lock().unwrap() = Some("lobby".into());
+    let r = start_shared(MediaOptions::default(), s).await;
+    let s = r.search("lobby", SearchTab::Channels, 1).await;
+    assert_eq!(channel_rows(&s), [("lobby", true)]);
+    assert_eq!(s.tabs.channels.rows[0].members, "3 members", "of the list");
+    let s = r.search("general", SearchTab::Channels, 1).await;
+    assert!(channel_rows(&s).is_empty());
+
+    assert_eq!(browse(&r, "lobby").await, ["lobby"]);
+    assert!(browse(&r, "general").await.is_empty());
+}
+
+/// A rename missed while offline: only the next full sync brings it.
+#[tokio::test(start_paused = true)]
+async fn a_full_sync_with_a_new_name_rebuilds_the_open_rows() {
+    let r = start().await;
+    let s = r.search("l", SearchTab::Channels, 1).await;
+    assert!(channel_rows(&s).contains(&("general", true)));
+    assert!(browse(&r, "l").await.contains(&"general".to_string()));
+
+    *r.s.c1_name.lock().unwrap() = Some("lobby".into());
+    r.core.send(Command::Refresh);
+    let s = r
+        .found(|s| channel_rows(s).contains(&("lobby", true)))
+        .await;
+    assert!(!channel_rows(&s).contains(&("general", true)));
+    let v = r.core.view();
+    let rows = &v.browser.as_ref().unwrap().rows;
+    let c1 = rows.iter().find(|c| c.id == "C1").unwrap();
+    assert_eq!(c1.name, "lobby");
 }
