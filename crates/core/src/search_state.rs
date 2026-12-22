@@ -209,6 +209,16 @@ fn begin(m: &mut Model, query: &str, page: u32) -> Option<u64> {
     Some(seq)
 }
 
+/// Keeps `query` among the recent searches. Cache: a failed write is dropped. The text is
+/// private: never logged.
+fn remember<S>(ctx: &Ctx<S>, query: &str) {
+    let store = ctx.store.lock().unwrap();
+    let _ = store.touch_search(query, crate::saved::now_secs() * 1000);
+    let list = store.searches().unwrap_or_default();
+    drop(store);
+    ctx.model.lock().unwrap().searches = list;
+}
+
 /// The query for Slack: `from:@name` and `in:@name` become user ids when a known user has
 /// that handle, display name or real name.
 fn api_query(m: &Model, query: &str) -> String {
@@ -226,6 +236,9 @@ pub(crate) fn search<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, query: String,
         };
         (seq, api_query(&m, &query))
     };
+    if page == 1 {
+        remember(ctx, &query);
+    }
     ctx.publish();
     let ctx = ctx.clone();
     tokio::spawn(async move {

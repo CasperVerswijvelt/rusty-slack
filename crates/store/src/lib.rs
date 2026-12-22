@@ -35,6 +35,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 /// Most recently opened conversations kept.
 pub const MAX_RECENTS: usize = 50;
+/// Searches kept per workspace.
+pub const MAX_SEARCHES: usize = 10;
 
 pub struct Store {
     conn: Connection,
@@ -418,6 +420,34 @@ impl Store {
         let mut st = self
             .conn
             .prepare("SELECT channel FROM recents ORDER BY opened_at DESC, rowid DESC")?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Records a search typed at `at` (milliseconds): the same text moves to the top, a blank
+    /// one is not kept, and the newest [`MAX_SEARCHES`] stay. The text is private: never log it.
+    pub fn touch_search(&self, text: &str, at: i64) -> Result<()> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Ok(());
+        }
+        self.conn.execute(
+            "INSERT OR REPLACE INTO searches (text, searched_at) VALUES (?1, ?2)",
+            params![text, at],
+        )?;
+        self.conn.execute(
+            "DELETE FROM searches WHERE text NOT IN
+             (SELECT text FROM searches ORDER BY searched_at DESC, rowid DESC LIMIT ?1)",
+            params![MAX_SEARCHES as i64],
+        )?;
+        Ok(())
+    }
+
+    /// Kept searches, newest first; the later touch wins a tie.
+    pub fn searches(&self) -> Result<Vec<String>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT text FROM searches ORDER BY searched_at DESC, rowid DESC")?;
         let rows = st.query_map([], |r| r.get(0))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }

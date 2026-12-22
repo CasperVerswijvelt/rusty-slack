@@ -144,6 +144,35 @@ fn launch_sign_out_while_keychain_unreadable_forgets_team() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Recent searches live in the team's cache file: signing out deletes them with it.
+#[test]
+fn launch_sign_out_removes_recent_searches() {
+    let dir = temp_dir("sign-out-searches");
+    cache_with(&dir, "T1", "C1", "general");
+    let path = dir.join("cache-T1.sqlite");
+    Store::open(&path)
+        .unwrap()
+        .touch_search("launch", 1)
+        .unwrap();
+    let sessions = ScriptedSessions {
+        teams: vec!["T1".into()],
+        loads: Mutex::new(vec![Err(slack_auth::Error::Keychain("denied".into()))]),
+        gate: None,
+        calls: Arc::default(),
+        deleted: Arc::default(),
+    };
+    let (core, rx) = launch(&dir, sessions);
+    let v = wait_for(&core, &rx, |v| matches!(v.status, Status::Error(_)));
+    assert_eq!(v.searches, ["launch"], "restored from the cache");
+    core.send(Command::SignOut);
+    wait_for(&core, &rx, |v| {
+        v.status == Status::SignedOut { by_user: true }
+    });
+    assert!(!path.exists(), "the cache file, searches included, is gone");
+    drop(core);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn cache_with(dir: &std::path::Path, team: &str, id: &str, name: &str) {
     let cache = Store::open(&dir.join(format!("cache-{team}.sqlite"))).unwrap();
     cache

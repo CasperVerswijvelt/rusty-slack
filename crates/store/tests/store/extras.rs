@@ -340,3 +340,38 @@ fn scheduled_threads_persist_and_prune() {
     drop(s);
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn searches_newest_first_repeat_moves_up_blank_skipped_cap_ten() {
+    let s = Store::open_in_memory().unwrap();
+    s.touch_search("a", 1).unwrap();
+    s.touch_search("b", 2).unwrap();
+    s.touch_search("  ", 3).unwrap();
+    s.touch_search("a", 4).unwrap();
+    assert_eq!(s.searches().unwrap(), ["a", "b"]);
+    // The same instant: the later touch is first.
+    s.touch_search("c", 4).unwrap();
+    assert_eq!(s.searches().unwrap(), ["c", "a", "b"]);
+    for i in 0..slack_store::MAX_SEARCHES as i64 + 3 {
+        s.touch_search(&format!("q{i}"), 10 + i).unwrap();
+    }
+    let all = s.searches().unwrap();
+    assert_eq!(all.len(), slack_store::MAX_SEARCHES);
+    assert_eq!(all[0], format!("q{}", slack_store::MAX_SEARCHES + 2));
+    assert!(!all.contains(&"a".to_string()), "the oldest go");
+}
+
+#[test]
+fn searches_are_per_cache_file_and_survive_reopening() {
+    let dir = std::env::temp_dir().join(format!("slack-store-searches-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (a, b) = (dir.join("cache-T1.sqlite"), dir.join("cache-T2.sqlite"));
+    let s = Store::open(&a).unwrap();
+    s.touch_search("launch", 1).unwrap();
+    drop(s);
+    Store::open(&b).unwrap().touch_search("other", 2).unwrap();
+    assert_eq!(Store::open(&a).unwrap().searches().unwrap(), ["launch"]);
+    assert_eq!(Store::open(&b).unwrap().searches().unwrap(), ["other"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

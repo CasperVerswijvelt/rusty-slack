@@ -211,6 +211,8 @@ mod tests {
             a11y_label: String::new(),
             status: None,
             general: false,
+            real_name: String::new(),
+            last_message: String::new(),
         }
     }
 

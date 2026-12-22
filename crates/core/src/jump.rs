@@ -40,6 +40,12 @@ pub struct JumpItem {
     pub unread: bool,
     /// A direct message's person is active or away.
     pub presence: Option<Presence>,
+    /// A person's real name, beside the display name `label`; empty for the rest.
+    pub real_name: String,
+    /// A group's people, you included; 0 for the rest.
+    pub members: u32,
+    /// A group's last message day, short ("17 Apr"); empty for the rest or without one.
+    pub last_message: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -181,6 +187,9 @@ mod tests {
             tile: String::new(),
             unread: false,
             presence: None,
+            real_name: String::new(),
+            members: 0,
+            last_message: String::new(),
         }
     }
 

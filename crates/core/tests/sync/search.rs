@@ -275,3 +275,14 @@ fn open_channel_closes_search() {
     core.send(Command::OpenChannel("C1".into()));
     wait_for(&core, &rx, |v| v.search.is_none());
 }
+
+#[test]
+fn searches_are_kept_newest_first_without_blanks_or_later_pages() {
+    let (core, rx) = ready(fake(AuthResult::Ok));
+    for q in ["alpha", "beta", "  ", "alpha"] {
+        search(&core, q, 1);
+    }
+    search(&core, "beta", 2);
+    let v = wait_for(&core, &rx, |v| v.searches == ["alpha", "beta"]);
+    assert_eq!(v.searches, ["alpha", "beta"]);
+}

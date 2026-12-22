@@ -52,14 +52,7 @@ impl ViewState {
             return String::new();
         };
         let item = self.jump_items().into_iter().find(|i| i.id == id);
-        match item {
-            Some(i) => match i.kind {
-                JumpKind::Channel | JumpKind::PrivateChannel => format!("in:#{} ", i.label),
-                JumpKind::Dm => format!("in:@{} ", quoted(&i.label)),
-                JumpKind::GroupDm => String::new(),
-            },
-            None => String::new(),
-        }
+        item.map_or_else(String::new, |i| prefill_of(&i))
     }
 
     /// The list of a jumped window shows its end (`at_end`) with newer messages on Slack: the
@@ -70,6 +63,15 @@ impl ViewState {
             return None;
         }
         Some((self.selected.clone()?, last.to_owned()))
+    }
+}
+
+/// The `in:` filter that scopes a search to `item`; empty for a group DM.
+pub(crate) fn prefill_of(item: &JumpItem) -> String {
+    match item.kind {
+        JumpKind::Channel | JumpKind::PrivateChannel => format!("in:#{} ", item.label),
+        JumpKind::Dm => format!("in:@{} ", quoted(&item.label)),
+        JumpKind::GroupDm => String::new(),
     }
 }
 
@@ -265,6 +267,8 @@ mod tests {
             a11y_label: String::new(),
             status: None,
             general: false,
+            real_name: String::new(),
+            last_message: String::new(),
         }
     }
 
