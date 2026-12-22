@@ -30,11 +30,7 @@ pub(super) fn rows(s: &State, t: &Theme, pane: Pane, thread: Option<&str>) -> El
     col()
         .key(key(pane))
         .w_full()
-        .pb(if own.is_empty() {
-            0.0
-        } else {
-            EPHEMERAL_END_GAP
-        })
+        .pb(EPHEMERAL_END_GAP)
         .children(own.into_iter().map(|r| line(s, r, pane, t)))
 }
 

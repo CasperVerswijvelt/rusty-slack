@@ -200,6 +200,9 @@ pub struct ViewState {
     pub channel_created: Option<i64>,
     /// The saved set load has ended, ready or failed: saved rows are final for the first frame.
     pub saved_loaded: bool,
+    /// Slack's saved list is in (a failed load sets only `saved_loaded`): the publish that turns
+    /// this on marks rows saved that nobody just toggled.
+    pub saved_arrived: bool,
     /// A short message over the window, such as a failed section write (P1); the core
     /// clears it after its time.
     pub toast: Option<Toast>,

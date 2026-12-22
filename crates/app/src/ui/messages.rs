@@ -338,7 +338,8 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
 /// the stack, which an opening edit box needs to grow upwards (`edit_motion.rs`), and follows the
 /// drawn rows when nothing does, which a saved toggle needs so that no row jumps
 /// (`saved_motion.rs`). So the composer's room (`COMPOSER_OVERLAP`) is an element of its own,
-/// except while a saved toggle or a fold is what plays. Anything else that ends a list is a row of it.
+/// except from a saved toggle or a fold until an edit box opens or closes or another conversation
+/// opens. Anything else that ends a list is a row of it.
 pub(super) fn list_end(s: &State) -> (f32, Option<El>) {
     if s.saved_glide.is_some() {
         (COMPOSER_LIST_PAD + COMPOSER_OVERLAP, None)

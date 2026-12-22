@@ -606,9 +606,9 @@ fn list_swap(before: Option<&str>, after: Option<&str>) -> bool {
 
 /// A row of the open conversation or of its thread changed its saved state and no row came or
 /// went: `Some` with its ts and the keys of the rows after it (one per list), if any. Rows that
-/// turn saved because the saved list only now loaded were not toggled.
+/// turn saved as the saved list arrives were not toggled.
 fn saved_toggled(before: &ViewState, after: &ViewState) -> Option<(String, Vec<String>)> {
-    if !before.saved_loaded {
+    if before.saved_arrived != after.saved_arrived {
         return None;
     }
     let flipped = |a: &Arc<MessageRow>, b: &Arc<MessageRow>| {
@@ -644,4 +644,53 @@ fn saved_toggled(before: &ViewState, after: &ViewState) -> Option<(String, Vec<S
         );
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slack_core::{DemoWorkspace, Source};
+
+    /// The demo's open conversation, and the same with its first row's saved state flipped.
+    fn toggled() -> (ViewState, ViewState) {
+        let source = Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        };
+        let mut state = State::new(None, Some(source), chrono_tz::Tz::UTC);
+        let started = std::time::Instant::now();
+        while state.view_state().messages.is_empty() {
+            assert!(started.elapsed().as_secs() < 20, "no demo messages");
+            std::thread::yield_now();
+            state.refresh();
+        }
+        let before = state.view_state().clone();
+        let mut after = before.clone();
+        let row = Arc::make_mut(&mut after.messages[0]);
+        row.saved = !row.saved;
+        (before, after)
+    }
+
+    /// Whether the toggle eases, with the saved list's (load ended, arrived) before and after.
+    fn eases(was: (bool, bool), is: (bool, bool)) -> bool {
+        let (mut before, mut after) = toggled();
+        (before.saved_loaded, before.saved_arrived) = was;
+        (after.saved_loaded, after.saved_arrived) = is;
+        saved_toggled(&before, &after).is_some()
+    }
+
+    #[test]
+    fn a_save_before_the_saved_list_has_loaded_eases() {
+        assert!(eases((false, false), (false, false)));
+    }
+
+    #[test]
+    fn the_saved_list_arriving_lands_at_once() {
+        assert!(!eases((false, false), (true, true)));
+    }
+
+    #[test]
+    fn the_saved_list_arriving_after_a_failed_load_lands_at_once() {
+        assert!(!eases((true, false), (true, true)));
+    }
 }

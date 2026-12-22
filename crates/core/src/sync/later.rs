@@ -128,6 +128,7 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, changes: u64
             }
             Ok(items) => {
                 s.set_all(items);
+                s.arrived = true;
                 s.state = ViewStatus::Ready;
                 None
             }

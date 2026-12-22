@@ -276,6 +276,7 @@ impl Model {
                 .and_then(|c| self.details.facts.get(c))
                 .and_then(|f| f.created),
             saved_loaded: self.views.saved.loaded,
+            saved_arrived: self.views.saved.arrived,
             toast: self.toast.current.clone(),
             can_back: self.history.can_step(false, |t| known.exists(t)),
             can_forward: self.history.can_step(true, |t| known.exists(t)),
