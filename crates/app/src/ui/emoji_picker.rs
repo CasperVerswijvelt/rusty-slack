@@ -364,7 +364,7 @@ pub(super) fn glyph(s: &State, e: &EmojiRef, size: f32, scope: &str, t: &Theme) 
         return reactions::emoji(e, size, t.text_body);
     }
     let b = el().size(size, size);
-    match reactions::custom_pixels(s, e).flatten() {
+    match reactions::custom_pixels(s, e, size).flatten() {
         Some(px) => b
             .key(format!("emoji-image-{scope}-{}", e.name))
             .role("img")

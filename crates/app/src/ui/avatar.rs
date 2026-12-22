@@ -16,7 +16,7 @@ pub(super) fn tile(
     (ink, fill): (Color, Color),
 ) -> El {
     let tile = el().size(size, size).radius(radius);
-    match key.and_then(|k| s.image(k)) {
+    match key.and_then(|k| s.image_sized(k, size)) {
         Some(img) => tile.pixels_fit(img.pixels(), SurfaceFit::Fill),
         None => tile
             .fill(fill)

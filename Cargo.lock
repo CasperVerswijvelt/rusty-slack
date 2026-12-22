@@ -3932,6 +3932,7 @@ dependencies = [
  "chrono-tz",
  "directories",
  "gif",
+ "procwatch",
  "rune",
  "rune-kit",
  "rune-notify",
