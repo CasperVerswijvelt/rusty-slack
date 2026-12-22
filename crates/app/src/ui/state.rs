@@ -132,8 +132,8 @@ pub struct WsUi {
     pub(super) folded: HashSet<String>,
     /// The pane a file drag hovers: its "Upload to" tint shows.
     pub(super) drop_hover: Option<Pane>,
-    /// The `seq` of the last composer restore applied (`ViewState::composer_restore`).
-    pub(super) restored: Option<u64>,
+    /// The `seq` of the newest composer restore applied (`ViewState::composer_restores`).
+    pub(super) restored: u64,
     /// The set-status modal (Cmd+Shift+Y), while open.
     pub(super) status_modal: Option<status_modal::StatusModal>,
     /// The last `ViewState::open_status_seq` seen: a new value opens the status modal once.
@@ -232,7 +232,7 @@ impl WsUi {
             shown_more: HashSet::new(),
             folded: HashSet::new(),
             drop_hover: None,
-            restored: None,
+            restored: 0,
             status_modal: None,
             status_seq: 0,
             schedule_modal: None,

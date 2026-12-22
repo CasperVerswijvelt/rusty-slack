@@ -23,7 +23,7 @@ pub enum Command {
     /// in that thread, `broadcast` also posting it to the conversation. When the composer has
     /// pending files, they go with the text as one message once uploaded (no local row; the
     /// strip shows sending; `broadcast` is ignored, D3); a failure hands the text back through
-    /// [`ViewState::composer_restore`] and keeps the files.
+    /// [`ViewState::composer_restores`] and keeps the files.
     Send {
         channel: String,
         thread_ts: Option<String>,
@@ -34,7 +34,7 @@ pub enum Command {
     /// new `client_msg_id` and no text; the pending row shows its mrkdwn, its echo is matched
     /// by that id first, and [`Command::RetrySend`] sends the same blocks with the same id.
     /// With pending files it goes as their `initial_comment` (the mrkdwn); a failure hands the
-    /// document back through [`ViewState::composer_restore`]. An empty document is ignored.
+    /// document back through [`ViewState::composer_restores`]. An empty document is ignored.
     SendDoc {
         conversation: String,
         thread: Option<String>,
@@ -514,7 +514,7 @@ pub enum Command {
         id: String,
     },
     /// Deletes scheduled message `id`, then posts its text now. A failed post puts the text
-    /// into that conversation's composer ([`ViewState::composer_restore`]) with a toast.
+    /// into that conversation's composer ([`ViewState::composer_restores`]) with a toast.
     SendScheduledNow {
         channel: String,
         id: String,

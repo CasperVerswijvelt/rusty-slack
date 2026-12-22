@@ -441,7 +441,7 @@ async fn send_now_posts_before_deleting() {
     assert!(writes(&r).is_empty());
     assert_eq!(r.s.posts.lock().unwrap().len(), 1);
     assert_eq!(v.scheduled_count, 1);
-    assert_eq!(v.composer_restore, None);
+    assert!(v.composer_restores.is_empty());
     // A good post sends the scheduled text, then deletes.
     r.s.post_ok.store(true, Ordering::SeqCst);
     r.send(Command::SendScheduledNow {

@@ -5,6 +5,7 @@ use super::serve::Ctx;
 use super::users::records;
 use crate::compose::{Outgoing, rich_values};
 use crate::drafts::{self, composer_key};
+use crate::pending_edits::Content;
 use crate::source::SlackSource;
 use slack_store::ReactionRecord;
 use std::sync::Arc;
@@ -107,8 +108,8 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
     }
 }
 
-/// Shows the new text at once; stores it once Slack confirms, puts the old text back if not
-/// and keeps what was typed ([`crate::failed_edits`]).
+/// Shows the new text at once; stores it once Slack confirms, puts the last confirmed text
+/// back if not ([`crate::pending_edits`]) and keeps what was typed ([`crate::failed_edits`]).
 /// A document goes as `rich_text` blocks (D1), its mrkdwn shown meanwhile.
 pub(super) fn edit<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
@@ -128,14 +129,21 @@ pub(super) fn edit<S: SlackSource + 'static>(
     let id = {
         let mut m = ctx.model.lock().unwrap();
         m.update(&channel, &ts, |m| {
-            before = Some((m.text.clone(), m.edited, m.rich_text.clone()));
+            before = Some(Content::of(m));
             m.text = text.clone();
             m.edited = true;
             m.rich_text = rich.clone();
         });
-        m.failed_edits.sending(&channel, &ts)
+        let id = m.failed_edits.sending(&channel, &ts);
+        if let Some(before) = before.take() {
+            let new = Content::new(text.clone(), true, rich);
+            m.pending_edits.sending(&channel, &ts, id, before, new);
+            Some(id)
+        } else {
+            None
+        }
     };
-    let Some((old_text, old_edited, old_rich)) = before else {
+    let Some(id) = id else {
         return;
     };
     ctx.publish();
@@ -146,24 +154,18 @@ pub(super) fn edit<S: SlackSource + 'static>(
             None => ctx.source.update_message(&channel, &ts, &text).await,
         };
         let mut m = ctx.model.lock().unwrap();
-        match r {
-            Ok(()) => {
-                let rec = m.find(&channel, &ts).cloned();
-                drop(m);
-                ctx.store_message(rec);
-            }
-            Err(e) => {
-                m.update(&channel, &ts, |r| {
-                    if r.text == text && r.rich_text == rich {
-                        r.text = old_text.clone();
-                        r.edited = old_edited;
-                        r.rich_text = old_rich.clone();
-                    }
-                });
-                m.failed_edits.failed(&channel, &ts, id, typed);
-                drop(m);
-                ctx.fail(e.into());
-            }
+        let answer = m.pending_edits.answered(&channel, &ts, id, r.is_ok());
+        let rec = answer.and_then(|a| {
+            m.update(&channel, &ts, |row| a.apply(row));
+            m.find(&channel, &ts).cloned().map(|row| a.cached(row))
+        });
+        if r.is_err() {
+            m.failed_edits.failed(&channel, &ts, id, typed);
+        }
+        drop(m);
+        ctx.store_message(rec);
+        if let Err(e) = r {
+            ctx.fail(e.into());
         }
     });
 }

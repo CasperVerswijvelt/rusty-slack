@@ -462,8 +462,8 @@ async fn failed_send_restores_doc() {
     r.open("C1").await;
     attach(&r).await;
     r.send(send_doc(hello()));
-    let v = r.until(|v| v.composer_restore.is_some()).await;
-    let back = v.composer_restore.clone().unwrap();
+    let v = r.until(|v| !v.composer_restores.is_empty()).await;
+    let back = v.composer_restores.last().unwrap().clone();
     assert_eq!(back.key, "C1");
     assert_eq!(back.doc, Some(hello()));
     assert_eq!(back.text, hello().to_draft());

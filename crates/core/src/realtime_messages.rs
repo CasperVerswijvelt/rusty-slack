@@ -262,7 +262,11 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
         return Ok(false);
     };
     let mut updated: Option<MessageRecord> = None;
-    ctx.model.lock().unwrap().update(channel, &new.ts, |r| {
+    let mut m = ctx.model.lock().unwrap();
+    let rich = has_blocks.then_some(new.rich_text.as_slice());
+    m.pending_edits
+        .received(channel, &new.ts, &new.text, new.edited, rich);
+    m.update(channel, &new.ts, |r| {
         // An unfurl arriving after the post changes attachments or blocks, not the text: not
         // an edit, and an earlier "edited" stays.
         let text_same = new.text.is_empty() || new.text == r.text;
@@ -313,6 +317,7 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
         }
         updated = Some(r.clone());
     });
+    drop(m);
     let Some(rec) = updated else {
         return Ok(false);
     };

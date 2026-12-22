@@ -2,6 +2,7 @@
 //! message is edited again. In memory only.
 
 use crate::Doc;
+use crate::seq_list::SeqList;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -18,7 +19,7 @@ pub struct FailedEdit {
 
 #[derive(Default)]
 pub(crate) struct FailedEdits {
-    list: Arc<Vec<FailedEdit>>,
+    list: SeqList<FailedEdit>,
     /// The newest edit sent of each message: an earlier one's refusal is out of date.
     sent: HashMap<(String, String), u64>,
     next: u64,
@@ -38,23 +39,21 @@ impl FailedEdits {
         if self.sent.get(&(channel.into(), ts.into())) != Some(&id) {
             return;
         }
-        Arc::make_mut(&mut self.list).push(FailedEdit {
+        self.list.push(|seq| FailedEdit {
             channel: channel.into(),
             ts: ts.into(),
             doc,
-            seq: id,
+            seq,
         });
     }
 
     /// Forgets what was kept of the message.
     pub fn drop_kept(&mut self, channel: &str, ts: &str) {
-        if self.list.iter().any(|f| f.channel == channel && f.ts == ts) {
-            Arc::make_mut(&mut self.list).retain(|f| f.channel != channel || f.ts != ts);
-        }
+        self.list.retain(|f| f.channel != channel || f.ts != ts);
     }
 
     pub fn list(&self) -> Arc<Vec<FailedEdit>> {
-        self.list.clone()
+        self.list.list()
     }
 }
 
@@ -74,5 +73,16 @@ mod tests {
         // Another message's edit leaves it.
         edits.sending("C1", "2");
         assert_eq!(edits.list().len(), 1);
+    }
+
+    #[test]
+    fn a_later_refusal_has_a_larger_seq_whenever_it_was_sent() {
+        let mut edits = FailedEdits::default();
+        let first = edits.sending("C1", "1");
+        let second = edits.sending("C1", "2");
+        edits.failed("C1", "2", second, Doc::from_mrkdwn("two"));
+        edits.failed("C1", "1", first, Doc::from_mrkdwn("one"));
+        let list = edits.list();
+        assert!(list[1].seq > list[0].seq);
     }
 }

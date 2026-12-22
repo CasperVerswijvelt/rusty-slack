@@ -193,8 +193,8 @@ async fn failed_upload_blocks_send_until_removed_or_retried() {
     // Send is refused: nothing completes, the text goes back to the composer.
     run.send(None, "blocked");
     run.until(|v| {
-        v.composer_restore
-            .as_ref()
+        v.composer_restores
+            .last()
             .is_some_and(|r| r.key == "C1" && r.text == "blocked")
     })
     .await;
@@ -246,9 +246,9 @@ async fn failed_complete_restores_text_and_keeps_files() {
     run.until(|v| uploaded_all(&v.pending_files.get("C1").cloned(), 1))
         .await;
     run.send(None, "keep me");
-    run.until(|v| v.composer_restore.is_some()).await;
+    run.until(|v| !v.composer_restores.is_empty()).await;
     let v = run.core.view();
-    let r = v.composer_restore.clone().unwrap();
+    let r = v.composer_restores.last().unwrap().clone();
     assert_eq!((r.key.as_str(), r.text.as_str()), ("C1", "keep me"));
     let s = &v.pending_files["C1"];
     assert_eq!(s.files.len(), 1, "the files stay");
@@ -258,8 +258,8 @@ async fn failed_complete_restores_text_and_keeps_files() {
     // A second failure is a new signal.
     run.send(None, "again");
     run.until(|v| {
-        v.composer_restore
-            .as_ref()
+        v.composer_restores
+            .last()
             .is_some_and(|x| x.seq > r.seq && x.text == "again")
     })
     .await;

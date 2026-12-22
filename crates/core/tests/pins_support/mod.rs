@@ -83,6 +83,10 @@ pub struct Shared {
     /// (channel, ts, blocks) of each `chat.update` of blocks; `update_fail` refuses them.
     pub block_updates: Mutex<Vec<(String, String, Vec<RichTextBlock>)>>,
     pub update_fail: AtomicBool,
+    /// One per coming `chat.update` of blocks: it waits for its verdict, `false` refuses it.
+    pub update_gates: Mutex<std::collections::VecDeque<tokio::sync::oneshot::Receiver<bool>>>,
+    /// `auth.test` fails: the sync never learns who is signed in.
+    pub auth_fail: AtomicBool,
     /// (channel, blocks, thread) of each `chat.scheduleMessage` of blocks, answered without
     /// text as Slack may.
     pub sched_blocks: Mutex<Vec<SchedBlocks>>,
@@ -210,6 +214,9 @@ fn refused() -> slack_api::Error {
 
 impl SlackSource for Fake {
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
+        if self.s.auth_fail.load(Ordering::SeqCst) {
+            return Err(refused());
+        }
         Ok(AuthTest {
             user_id: ME.into(),
             team_id: "T1".into(),
@@ -348,7 +355,12 @@ impl SlackSource for Fake {
             .lock()
             .unwrap()
             .push((channel.into(), ts.into(), blocks.to_vec()));
-        if self.s.update_fail.load(Ordering::SeqCst) {
+        let gate = self.s.update_gates.lock().unwrap().pop_front();
+        let taken = match gate {
+            Some(gate) => gate.await.unwrap_or(false),
+            None => !self.s.update_fail.load(Ordering::SeqCst),
+        };
+        if !taken {
             return Err(refused());
         }
         Ok(())

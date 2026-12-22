@@ -158,6 +158,8 @@ pub(crate) struct Model {
     pub uploads: crate::uploads::Uploads,
     /// Edits Slack refused.
     pub failed_edits: crate::failed_edits::FailedEdits,
+    /// Edits on their way.
+    pub pending_edits: crate::pending_edits::PendingEdits,
     /// The user whose profile popover is open.
     pub profile: Option<String>,
     /// Conversation facts and the open details modal (T8).

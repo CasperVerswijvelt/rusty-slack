@@ -305,11 +305,12 @@ fn when_taken<S: SlackSource + 'static>(
 /// `/away`: shown at once, put back when Slack refuses.
 fn presence<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, change: PresenceChange) {
     let away = change == PresenceChange::Away;
+    let Some(me) = ctx.model.lock().unwrap().self_id.clone() else {
+        at.failed(ctx);
+        return ctx.publish();
+    };
     let (me, prev) = {
         let mut m = ctx.model.lock().unwrap();
-        let Some(me) = m.self_id.clone() else {
-            return;
-        };
         let prev = m.presence.get(&me).copied();
         crate::presence::set_self(
             &mut m,

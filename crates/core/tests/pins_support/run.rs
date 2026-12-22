@@ -57,6 +57,45 @@ pub async fn start(s: Shared) -> Run {
     start_with(s, Store::open_in_memory().unwrap()).await
 }
 
+/// A core on a cache that does not say who is signed in, and a `auth.test` that fails: it
+/// knows C1 only.
+pub async fn start_unknown_self(s: Shared) -> Run {
+    s.auth_fail.store(true, Ordering::SeqCst);
+    let (tx, rx) = unbounded_channel();
+    let s = Arc::new(s);
+    let f = Fake {
+        s: s.clone(),
+        realtime: Mutex::new(Some(Realtime::from_channel(rx))),
+    };
+    let store = Store::open_in_memory().unwrap();
+    store
+        .replace_conversations(&[slack_store::ConversationRecord {
+            id: "C1".into(),
+            name: "general".into(),
+            kind: slack_store::ConversationKind::Channel,
+            is_private: false,
+            unread: false,
+            mentions: 0,
+            latest_ts: None,
+            dm_peer: None,
+            mpim_members: Vec::new(),
+            last_read: None,
+        }])
+        .unwrap();
+    let n = Arc::new(Notify::new());
+    let notify = n.clone();
+    let core = Core::start_in_runtime(
+        store,
+        f,
+        chrono_tz::UTC,
+        MediaOptions::default(),
+        move || notify.notify_one(),
+    );
+    let run = Run { core, n, gw: tx, s };
+    run.settle().await;
+    run
+}
+
 /// [`start`] on `store`, which keeps what an earlier run left.
 pub async fn start_with(s: Shared, store: Store) -> Run {
     let (tx, rx) = unbounded_channel();

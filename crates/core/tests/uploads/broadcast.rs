@@ -70,9 +70,9 @@ async fn failed_share_restores_text_and_keeps_files() {
     let (completed, shared) = (f.completed.clone(), f.shared.clone());
     let (run, key) = uploaded_in_thread("share-fail", f).await;
     run.send_with(Some(ROOT), "keep me", true);
-    run.until(|v| v.composer_restore.is_some()).await;
+    run.until(|v| !v.composer_restores.is_empty()).await;
     let v = run.core.view();
-    let r = v.composer_restore.clone().unwrap();
+    let r = v.composer_restores.last().unwrap().clone();
     assert_eq!((r.key.as_str(), r.text.as_str()), (key.as_str(), "keep me"));
     let s = &v.pending_files[&key];
     assert_eq!(s.files.len(), 1, "the files stay");
@@ -89,7 +89,7 @@ async fn share_retry_does_not_complete_twice() {
     let (completed, shared) = (f.completed.clone(), f.shared.clone());
     let (run, key) = uploaded_in_thread("share-retry", f).await;
     run.send_with(Some(ROOT), "again", true);
-    run.until(|v| v.composer_restore.is_some()).await;
+    run.until(|v| !v.composer_restores.is_empty()).await;
     run.send_with(Some(ROOT), "again", true);
     run.until(|v| !v.pending_files.contains_key(&key)).await;
     assert_eq!(completed.lock().unwrap().len(), 1, "completed once");
@@ -112,7 +112,7 @@ async fn share_retry_reuses_client_msg_id() {
     let shared = f.shared.clone();
     let (run, key) = uploaded_in_thread("share-retry-id", f).await;
     run.send_with(Some(ROOT), "once", true);
-    run.until(|v| v.composer_restore.is_some()).await;
+    run.until(|v| !v.composer_restores.is_empty()).await;
     run.send_with(Some(ROOT), "once", true);
     run.until(|v| !v.pending_files.contains_key(&key)).await;
     let shares = shared.lock().unwrap().clone();
@@ -128,9 +128,9 @@ async fn remove_after_failed_share(name: &str, f: Fake, sends: u64) {
     let mut seen = 0;
     for _ in 0..sends {
         run.send_with(Some(ROOT), "never mind", true);
-        run.until(|v| v.composer_restore.as_ref().is_some_and(|r| r.seq > seen))
+        run.until(|v| v.composer_restores.last().is_some_and(|r| r.seq > seen))
             .await;
-        seen = run.core.view().composer_restore.as_ref().unwrap().seq;
+        seen = run.core.view().composer_restores.last().unwrap().seq;
     }
     let local_id = run.core.view().pending_files[&key].files[0].local_id;
     run.core.send(Command::RemovePending {
@@ -162,7 +162,7 @@ async fn quitting_deletes_refused_share_files_left_in_a_strip() {
     let deleted = f.deleted.clone();
     let (run, _key) = uploaded_in_thread("quit-orphan", f).await;
     run.send_with(Some(ROOT), "never mind", true);
-    run.until(|v| v.composer_restore.is_some()).await;
+    run.until(|v| !v.composer_restores.is_empty()).await;
     assert!(deleted.lock().unwrap().is_empty());
     // Quit flushes twice (on_quit and its cleanup): the file goes once.
     tokio::task::block_in_place(|| run.core.flush_drafts());
@@ -181,7 +181,7 @@ async fn signing_out_deletes_refused_share_files_left_in_a_strip() {
     let deleted = f.deleted.clone();
     let (run, _key) = uploaded_in_thread("signout-orphan", f).await;
     run.send_with(Some(ROOT), "never mind", true);
-    run.until(|v| v.composer_restore.is_some()).await;
+    run.until(|v| !v.composer_restores.is_empty()).await;
     run.core.send(Command::SignOut);
     for _ in 0..100 {
         if !deleted.lock().unwrap().is_empty() {

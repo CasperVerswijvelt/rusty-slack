@@ -189,27 +189,34 @@ impl State {
         }
     }
 
-    /// Puts the text of a failed send or slash command back into its composer, once per
-    /// `seq`, after what is
-    /// there ([`merge_restore`]); the composer's own state is the app's.
+    /// Puts the text of each failed send or slash command back into its composer, once per
+    /// `seq`, after what is there ([`merge_restore_doc`]). The caret stays where it was in
+    /// what was typed; the composer's own state is the app's.
     pub(super) fn apply_restore(&mut self, view: &ViewState) {
-        let Some(r) = &view.composer_restore else {
-            return;
-        };
-        if self.restored == Some(r.seq) {
-            return;
+        let mut back: Vec<(&str, Doc)> = Vec::new();
+        for r in view.composer_restores.iter() {
+            if r.seq <= self.restored {
+                continue;
+            }
+            self.restored = r.seq;
+            let doc = r.doc.clone().unwrap_or_else(|| Doc::from_draft(&r.text));
+            match back.iter_mut().find(|(key, _)| *key == r.key) {
+                Some((_, all)) => *all = merge_restore_doc(all, &doc),
+                None => back.push((&r.key, doc)),
+            }
         }
-        self.restored = Some(r.seq);
-        // A composer not opened yet starts from its stored draft.
-        let e = self.composer_with(&r.key, view);
-        let focused = e.focused;
-        let restored = r.doc.clone().unwrap_or_else(|| Doc::from_draft(&r.text));
-        *e = edit_from_doc(
-            &merge_restore_doc(&doc_from_edit(e), &restored),
-            &view.pill_names,
-        );
-        e.focused = focused;
-        self.draft_edited(&r.key);
+        for (key, restored) in back {
+            // A composer not opened yet starts from its stored draft.
+            let e = self.composer_with(key, view);
+            let (focused, anchor, focus) = (e.focused, e.anchor, e.focus);
+            let own = doc_from_edit(e);
+            *e = edit_from_doc(&merge_restore_doc(&own, &restored), &view.pill_names);
+            e.focused = focused;
+            if !own.is_empty() {
+                e.set_selection(anchor, focus);
+            }
+            self.draft_edited(key);
+        }
     }
 }
 

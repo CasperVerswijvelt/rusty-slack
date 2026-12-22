@@ -67,7 +67,7 @@ impl State {
         let seen = self.failed_edit_seen;
         for f in view.failed_edits.iter().filter(|f| f.seq > seen) {
             self.failed_edit_seen = self.failed_edit_seen.max(f.seq);
-            if view.selected.as_ref() != Some(&f.channel) || self.taking_hidden {
+            if view.selected.as_ref() != Some(&f.channel) {
                 continue;
             }
             let pane = self.saved_edit_panes.get(&f.ts).copied();
@@ -83,6 +83,10 @@ impl State {
             let original = self.as_held(&doc);
             if let Some(e) = self.editing.as_mut().filter(|e| e.ts == f.ts) {
                 e.original = original;
+                continue;
+            }
+            // A hidden workspace opens nothing.
+            if self.taking_hidden {
                 continue;
             }
             let covered = self.view_shown() || (pane == Pane::Channel && self.thread_full());

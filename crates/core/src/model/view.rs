@@ -293,7 +293,7 @@ impl Model {
             people,
             add_people,
             pending_files: self.uploads.view(),
-            composer_restore: self.uploads.restore.clone(),
+            composer_restores: self.uploads.restores.list(),
             failed_edits: self.failed_edits.list(),
             self_status: me.and_then(|me| self.users.get(me)).and_then(|u| {
                 crate::status::self_status(u, crate::saved::now_secs(), tz, |n| {

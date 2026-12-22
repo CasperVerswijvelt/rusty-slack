@@ -5,6 +5,7 @@ use crate::compose::Outgoing;
 use crate::files::{FileClass, file_class};
 use crate::media::MediaKey;
 use crate::richtext::{Doc, DocBlock};
+use crate::seq_list::SeqList;
 use crate::view::{kind_label, size_label};
 use slack_store::FileRecord;
 use std::collections::HashMap;
@@ -63,7 +64,8 @@ pub struct PendingStrip {
     pub can_send_files: bool,
 }
 
-/// A send with files failed after the composer was cleared: its text goes back.
+/// A send with files or a slash command failed after the composer was cleared: its text goes
+/// back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ComposerRestore {
     /// The composer ([`crate::composer_key`]).
@@ -72,7 +74,7 @@ pub struct ComposerRestore {
     pub text: String,
     /// The document of a [`crate::Command::SendDoc`]; `None` for typed text.
     pub doc: Option<Doc>,
-    /// A new value is a new restore, also with the same text.
+    /// Larger than every earlier restore's: a new value is a new restore.
     pub seq: u64,
 }
 
@@ -196,7 +198,7 @@ impl Composer {
 pub(crate) struct Uploads {
     pub composers: HashMap<String, Composer>,
     next_id: u64,
-    pub restore: Option<ComposerRestore>,
+    pub restores: SeqList<ComposerRestore>,
     view: Arc<HashMap<String, PendingStrip>>,
 }
 
@@ -216,8 +218,7 @@ impl Uploads {
 
     /// Hands what was sent back to composer `key`.
     pub fn restore(&mut self, key: &str, out: Outgoing) {
-        let seq = self.restore.as_ref().map_or(1, |r| r.seq + 1);
-        self.restore = Some(ComposerRestore {
+        self.restores.push(|seq| ComposerRestore {
             key: key.to_string(),
             text: out.typed(),
             doc: out.doc().cloned(),

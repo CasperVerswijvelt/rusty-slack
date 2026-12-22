@@ -4,12 +4,10 @@ use super::*;
 
 /// Runs `doc` in `thread` and waits for its text to come back.
 async fn restored(r: &Run, doc: Doc, thread: Option<&str>) {
-    let seen = r.core.view().composer_restore.as_ref().map_or(0, |c| c.seq);
+    let seen = r.core.view().composer_restores.len();
     run_in(r, doc.clone(), thread);
-    let v = r
-        .until(|v| v.composer_restore.as_ref().is_some_and(|c| c.seq > seen))
-        .await;
-    let c = v.composer_restore.clone().unwrap();
+    let v = r.until(|v| v.composer_restores.len() > seen).await;
+    let c = v.composer_restores.last().unwrap().clone();
     assert_eq!(c.key, composer_key("C1", thread));
     assert_eq!(c.doc, Some(doc));
 }
@@ -52,6 +50,47 @@ async fn a_successful_command_stays_gone() {
     for text in ["/giphy cats", "/status in a meeting", "/mute"] {
         run(&r, typed(text));
         r.settle().await;
-        assert_eq!(r.core.view().composer_restore, None, "{text}");
+        assert!(r.core.view().composer_restores.is_empty(), "{text}");
     }
+}
+
+/// Two failures before the app looks again: both are still there, in the order sent.
+#[tokio::test(start_paused = true)]
+async fn every_failed_command_is_listed() {
+    let s = with_apps();
+    *s.command_error.lock().unwrap() = Some("dispatch_failed");
+    let r = start(s).await;
+    r.open("C1").await;
+    let root = r.core.view().messages[0].ts.clone();
+    let root = Some(root.as_str());
+    let sent = [
+        ("/giphy one", None),
+        ("/poll two", root),
+        ("/giphy three", None),
+    ];
+    for (text, thread) in sent {
+        run_in(&r, typed(text), thread);
+    }
+    let v = r.until(|v| v.composer_restores.len() == 3).await;
+    let back = |i: usize| {
+        (
+            v.composer_restores[i].key.clone(),
+            v.composer_restores[i].doc.clone(),
+        )
+    };
+    for (i, (text, thread)) in sent.into_iter().enumerate() {
+        assert_eq!(
+            back(i),
+            (composer_key("C1", thread), Some(typed(text))),
+            "{text}"
+        );
+    }
+    assert!(v.composer_restores.windows(2).all(|w| w[0].seq < w[1].seq));
+}
+
+#[tokio::test(start_paused = true)]
+async fn away_before_self_is_known_comes_back() {
+    let r = start_unknown_self(with_apps()).await;
+    restored(&r, typed("/away"), None).await;
+    assert!(calls(&r).is_empty());
 }

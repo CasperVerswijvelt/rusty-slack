@@ -237,9 +237,9 @@ pub struct ViewState {
     /// Pending files by [`composer_key`]; a composer without any has no entry. The same `Arc`
     /// until a strip changes.
     pub pending_files: Arc<HashMap<String, crate::uploads::PendingStrip>>,
-    /// The last send with files or slash command that failed: put its text back into that
-    /// composer once per new `seq`.
-    pub composer_restore: Option<crate::uploads::ComposerRestore>,
+    /// The sends with files and slash commands that failed, oldest first: put each one's
+    /// text back into its composer once, by `seq`.
+    pub composer_restores: Arc<Vec<crate::uploads::ComposerRestore>>,
     /// The edits Slack refused, with what was typed: an edit of such a message starts from it.
     pub failed_edits: Arc<Vec<crate::failed_edits::FailedEdit>>,
     /// Your status while it has an emoji or text and has not ended (workspace menu).
