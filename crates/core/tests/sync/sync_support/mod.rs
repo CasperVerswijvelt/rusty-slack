@@ -75,6 +75,8 @@ pub struct Fake {
     pub replies_started: Arc<AtomicUsize>,
     /// Pages `replies` answers with before `threads`, in call order after the gate.
     pub replies_once: Arc<Mutex<std::collections::VecDeque<HistoryPage>>>,
+    /// When set, `replies` fails with this Slack error code.
+    pub replies_error: Option<String>,
     /// Write calls as "method args", recorded before `write_gate`.
     pub writes: Arc<Mutex<Vec<String>>>,
     /// Write methods that fail with a Slack error.
@@ -324,6 +326,9 @@ impl SlackSource for Fake {
             .lock()
             .unwrap()
             .push(format!("{channel} {ts} {}", cursor.unwrap_or("-")));
+        if let Some(code) = &self.replies_error {
+            return Err(slack_api::Error::Slack { code: code.clone() });
+        }
         let n: usize = cursor.map_or(0, |c| c.trim_start_matches('p').parse().unwrap());
         if self.endless_threads {
             let parent = api_msg(ts, "U1", "parent");
@@ -563,6 +568,7 @@ pub fn fake(auth: AuthResult) -> Fake {
         replies_gate: None,
         replies_started: Arc::default(),
         replies_once: Arc::default(),
+        replies_error: None,
         writes: Arc::default(),
         write_errors: Arc::default(),
         write_gate: None,

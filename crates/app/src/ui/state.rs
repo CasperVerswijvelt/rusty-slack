@@ -69,6 +69,8 @@ pub struct WsUi {
     pub(super) scheduled_edit: Option<views::ScheduledEdit>,
     /// The thread pane: right of the channel, opens with the thread and closes with it.
     pub(super) thread_pane: PaneState,
+    /// The width the card (sidebar, message pane and thread pane) laid out at.
+    pub(super) card_w: f32,
     /// The thread that just closed, drawn while the pane closes.
     pub(super) thread_closing: Option<ThreadView>,
     /// The "Also send" checkbox of the reply composer.
@@ -166,6 +168,7 @@ impl WsUi {
                 .range(theme::THREAD_MIN_W, theme::THREAD_MAX_W)
                 .auto_collapse(false)
                 .collapsed(),
+            card_w: 0.0,
             thread_closing: None,
             thread_broadcast: false,
             at_bottom: None,

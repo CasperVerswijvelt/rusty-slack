@@ -39,7 +39,17 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f32, f32)>) -> El {
     let kit = Kit::neutral(dark);
-    let (main, main_label) = if let Some(p) = new_message::pane(s, t) {
+    let full = s.thread_full();
+    let (main, main_label) = if full {
+        // No room beside the channel: the thread takes the message area, its close button
+        // brings the channel back.
+        (
+            switcher::fade_through("thread-main", thread::view(s, t))
+                .w_full()
+                .h_full(),
+            "Thread".to_string(),
+        )
+    } else if let Some(p) = new_message::pane(s, t) {
         (p, "New message".to_string())
     } else if let Some(p) = search::pane(s, t) {
         (p, "Search results".to_string())
@@ -51,18 +61,21 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
     };
     // F6 cycles the landmarks in tree order: search, rail, sidebar, messages, composer, thread.
     let main = main.role("main").label(main_label);
-    let split = SplitView::new(main)
-        .sidebar(
-            &s.sidebar,
-            |s: &mut State| &mut s.sidebar,
-            edge_rule(sidebar::view(s, t), Edge::Right, t),
-        )
-        .inspector(
-            &s.thread_pane,
-            |s: &mut State| &mut s.thread_pane,
-            edge_rule(thread::view(s, t), Edge::Left, t),
-        )
-        .on_inspector_width_change(|s: &mut State, w| s.thread_width_changed(w))
+    let mut split = SplitView::new(main).sidebar(
+        &s.sidebar,
+        |s: &mut State| &mut s.sidebar,
+        edge_rule(sidebar::view(s, t), Edge::Right, t),
+    );
+    if !full {
+        split = split
+            .inspector(
+                &s.thread_pane,
+                |s: &mut State| &mut s.thread_pane,
+                edge_rule(thread::view(s, t), Edge::Left, t),
+            )
+            .on_inspector_width_change(|s: &mut State, w| s.thread_width_changed(w));
+    }
+    let split = split
         .grip_step(theme::THREAD_KEY_STEP, theme::THREAD_KEY_STEP * 4.0)
         .grip_tab_stop(true)
         // Rune's side panes are `region` landmarks of their own (and own the grip). Naming them
@@ -81,6 +94,7 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
     // where it meets the frame (`docs/reference/chrome.md`). The border is drawn over the panes.
     let card = el()
         .key("chrome-card")
+        .on_layout(|s: &mut State, r: [f32; 4]| s.card_w = r[2])
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)

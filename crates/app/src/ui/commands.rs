@@ -179,6 +179,20 @@ impl State {
         self.view.thread.as_ref().or(self.thread_closing.as_ref())
     }
 
+    /// The open thread does not fit beside the channel at its minimum width: it takes the whole
+    /// message area (the sidebar stays) until it closes. Same sums as the split's own, so the
+    /// split never hides a thread this does not show.
+    pub(super) fn thread_full(&self) -> bool {
+        let sidebar = if self.sidebar.is_open() {
+            self.sidebar.width()
+        } else {
+            0.0
+        };
+        self.view.thread.is_some()
+            && self.card_w > 0.0
+            && self.card_w - sidebar - self.thread_pane.width() < theme::CHANNEL_MIN_W
+    }
+
     /// Closes the thread pane (the X, Cmd+.): `Core` drops the thread and the pane follows.
     pub(super) fn close_thread(&mut self) -> bool {
         if self.view.thread.is_none() {
