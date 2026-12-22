@@ -1,12 +1,15 @@
 //! The menu under the search field: rows ready to draw, each with its action and the row that
 //! starts selected. The jump window's matcher ranks the conversations ([`jump_results`]).
 
-use crate::jump::{JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, jump_results};
-use crate::search_ui::{HintKind, SearchHint, prefill_of, search_hints};
+use crate::jump::{JUMP_LIMIT, JumpItem, JumpKind, jump_results};
+use crate::search_ui::{HintKind, SearchHint, has_filter, prefill_of, search_hints, word_at_caret};
 use crate::sync::ViewState;
 
 /// Recent searches the empty field shows.
 pub const SHOWN_SEARCHES: usize = 3;
+/// Recent conversations the empty field shows: with the searches and the modifiers the whole
+/// menu fits a 800 pt window.
+pub const SHOWN_CONVERSATIONS: usize = 4;
 
 /// How the menu opened: Cmd+K preselects a conversation, a click on the bar the first row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,7 +142,7 @@ pub fn search_menu(
                 action: MenuAction::Search(q.clone()),
             })
         }));
-        let convs = jump_results("", items, recents, JUMP_RECENTS);
+        let convs = jump_results("", items, recents, SHOWN_CONVERSATIONS);
         if !convs.is_empty() {
             out.push(MenuItem::Heading("Recent conversations"));
         }
@@ -158,7 +161,7 @@ pub fn search_menu(
         return finish(out, best, open);
     }
     let caret = text.floor_char_boundary(caret.min(text.len()));
-    let token = text[..caret].rsplit(' ').next().unwrap_or("");
+    let token = word_at_caret(text, caret);
     if let Some((_, value)) = token.split_once(':') {
         let hints = search_hints(text, caret, items);
         if !hints.is_empty() {
@@ -197,7 +200,10 @@ pub fn search_menu(
     let q = if text.contains(':') { token } else { query };
     if !q.trim().is_empty() {
         let ranked = jump_results(q, items, recents, JUMP_LIMIT);
-        best = ranked.first().map(|r| r.item.id.clone());
+        // With a filter in the text Enter searches, as the text says what is wanted.
+        if !has_filter(text) {
+            best = ranked.first().map(|r| r.item.id.clone());
+        }
         // The jump window's rows, grouped: people, channels, groups. Rank order inside.
         let group = |k: JumpKind| match k {
             JumpKind::Dm => 0,
@@ -265,6 +271,11 @@ fn conv_row(item: JumpItem, hits: Vec<usize>) -> MenuRow {
         JumpKind::GroupDm => item.last_message.clone(),
         _ => String::new(),
     };
+    let tail = if tail == item.label {
+        String::new()
+    } else {
+        tail
+    };
     MenuRow {
         key: format!("conv-{}", item.id),
         pre: String::new(),
@@ -316,7 +327,14 @@ fn hint_row(h: SearchHint, value: &str, items: &[JumpItem]) -> MenuRow {
         _ => Vec::new(),
     };
     let (lead, tail) = match found {
-        Some(i) => (MenuLead::Conversation(i.clone()), i.real_name.clone()),
+        Some(i) => {
+            let real = if i.real_name == i.label {
+                String::new()
+            } else {
+                i.real_name.clone()
+            };
+            (MenuLead::Conversation(i.clone()), real)
+        }
         None => {
             let name = h.label.trim_start_matches('-');
             let m = match name.split(':').next().unwrap_or("") {
@@ -623,5 +641,82 @@ mod tests {
         // A completion's letters are chars too.
         let m = menu_with(&items, &[], None, "from:\u{dc}n", MenuOpen::Click);
         assert_eq!(m.rows().next().unwrap().hits, [7, 8]);
+    }
+
+    #[test]
+    fn the_empty_menu_lists_four_recent_conversations() {
+        let many: Vec<JumpItem> = (0..12)
+            .map(|i| item(&format!("C{i}"), &format!("team-{i:02}"), JumpKind::Channel))
+            .collect();
+        let recents: Vec<String> = (0..12).map(|i| format!("C{i}")).collect();
+        let seen: Vec<String> = ["a", "b", "c"].iter().map(|s| s.to_string()).collect();
+        let m = search_menu(&many, &recents, &seen, None, "", 0, MenuOpen::Click);
+        let opens = m
+            .rows()
+            .filter(|r| matches!(r.action, MenuAction::Open(_)))
+            .count();
+        assert_eq!(opens, 4);
+        // Three searches, four conversations, five modifiers: the rows the mockup shows.
+        assert_eq!(m.rows().count(), 3 + 4 + 5);
+    }
+
+    #[test]
+    fn a_name_equal_to_the_real_name_shows_once() {
+        let items = vec![
+            person("D1", "Ada", "Ada"),
+            person("D2", "Greta", "Greta Lindqvist"),
+        ];
+        let m = menu_with(&items, &[], None, "", MenuOpen::Click);
+        let ada = m.rows().find(|r| r.label == "Ada").unwrap();
+        assert_eq!(ada.tail, "");
+        let greta = m.rows().find(|r| r.label == "Greta").unwrap();
+        assert_eq!(greta.tail, "Greta Lindqvist");
+        let m = menu_with(&items, &[], None, "from:ad", MenuOpen::Click);
+        let ada = m.rows().find(|r| r.label == "Ada").unwrap();
+        assert_eq!(ada.tail, "");
+    }
+
+    #[test]
+    fn a_filter_in_the_text_makes_enter_search_not_jump() {
+        // Without a filter the shortcut preselects the best conversation.
+        let m = menu("gr", MenuOpen::Shortcut);
+        assert!(matches!(
+            m.rows().nth(m.selected).unwrap().action,
+            MenuAction::Open(_)
+        ));
+        for text in [
+            "from:@Greta gr",
+            "in:#growth gr",
+            "has:link gr",
+            "-from:@Greta gr",
+        ] {
+            let m = menu(text, MenuOpen::Shortcut);
+            assert_eq!(m.selected, 0, "{text}");
+            assert_eq!(
+                m.rows().next().unwrap().action,
+                MenuAction::Search(text.into()),
+                "{text}"
+            );
+        }
+        // A bare modifier is no filter yet.
+        let m = menu("from: gr", MenuOpen::Shortcut);
+        assert!(matches!(
+            m.rows().nth(m.selected).unwrap().action,
+            MenuAction::Open(_)
+        ));
+    }
+
+    #[test]
+    fn a_quoted_name_stays_one_word_for_the_hints() {
+        let mut items = world();
+        items.push(person("D3", "Grace Hopper", "Grace Hopper"));
+        let text = "from:@\"Grace H";
+        let m = search_menu(&items, &[], &[], None, text, text.len(), MenuOpen::Click);
+        let first = m.rows().next().unwrap();
+        assert_eq!(first.label, "Grace Hopper");
+        let MenuAction::Complete(h) = &first.action else {
+            panic!("{first:?}")
+        };
+        assert_eq!(h.insert, "from:@\"Grace Hopper\" ");
     }
 }

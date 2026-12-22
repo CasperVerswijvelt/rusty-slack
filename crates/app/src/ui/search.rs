@@ -3,7 +3,8 @@
 //! draws them, sends `Command::Search` and keeps the field's text.
 
 use super::{
-    Pane, State, icons, motion::Motion, nav_bar, search_menu, search_results::Paging, theme::*,
+    Pane, State, icons, motion::Motion, nav_bar, pane_info, search_menu, search_results::Paging,
+    theme::*,
 };
 use rune::{
     Color, El, Icon, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row,
@@ -24,8 +25,11 @@ pub(super) struct SearchUi {
     pub(super) open: MenuOpen,
     /// The row the user chose with the arrows or the pointer; `None`: core's start selection.
     pub(super) sel: Option<usize>,
-    /// The pane whose composer had the focus when the menu opened: it gets it back.
+    /// The pane whose composer last had the focus: it gets it back when the menu closes.
     pub(super) from: Pane,
+    /// The input holds the focus, so a focus loss ends the menu (a close that keeps the text,
+    /// a search run, clears this first).
+    pub(super) live: bool,
     /// The keys of the items the menu showed last, and whether the change to the ones it shows
     /// now keeps the items that stay in their order: only then do they glide.
     pub(super) shown: Vec<String>,
@@ -37,13 +41,21 @@ pub(super) struct SearchUi {
     pub(super) paging: Paging,
 }
 
+/// The field's edit: one line, so a paste cannot add a line break to the query.
+fn single_line() -> TextEdit {
+    let mut edit = TextEdit::default();
+    edit.set_single_line(true);
+    edit
+}
+
 impl SearchUi {
     pub(super) fn new() -> SearchUi {
         SearchUi {
-            field: TextEdit::default(),
+            field: single_line(),
             open: MenuOpen::Click,
             sel: None,
             from: Pane::Channel,
+            live: false,
             shown: Vec::new(),
             glide: true,
             closing: false,
@@ -56,15 +68,16 @@ impl State {
     /// Cmd+F (`prefill`: `in:#channel ` for the open conversation), Cmd+G (empty) and Cmd+K (empty,
     /// `MenuOpen::Shortcut`): opens the menu with the field focused. Cmd+K on the open menu closes
     /// it. Not over a modal or the sign-in screen.
-    pub(super) fn focus_search(&mut self, prefill: bool, open: MenuOpen) -> bool {
+    pub(super) fn focus_search(&mut self, prefill: bool, open: MenuOpen, tx: &mut Tx) -> bool {
         if open == MenuOpen::Shortcut && self.search_menu_open() {
-            self.close_menu();
+            self.close_menu(tx);
             return true;
         }
+        let was_open = self.search_menu_open();
         let Some(from) = self.begin_modal() else {
             return false;
         };
-        if !self.search_menu_open() {
+        if !was_open {
             self.search.from = from;
         }
         self.search.open = open;
@@ -76,12 +89,18 @@ impl State {
         self.set_search_text(text);
         // A new menu: its first list comes in with the panel.
         self.search.shown.clear();
-        self.search.field.focused = true;
+        self.raise_menu();
         true
     }
 
+    /// The field takes the focus, which opens the menu.
+    fn raise_menu(&mut self) {
+        self.search.field.focused = true;
+        self.search.live = true;
+    }
+
     /// Replaces the field's text, the caret at its end, and opens the menu.
-    fn set_search_text(&mut self, text: String) {
+    pub(super) fn set_search_text(&mut self, text: String) {
         let f = &mut self.search.field;
         f.text = text;
         f.set_caret(f.text.len());
@@ -93,7 +112,7 @@ impl State {
     /// A click on the input itself opens it the same way (the mode is `Click` unless a shortcut
     /// set it).
     fn bar_pressed(&mut self) {
-        self.search.field.focused = true;
+        self.raise_menu();
     }
 
     /// A hint was picked: its text goes into the field, the caret after the hint, and the
@@ -101,17 +120,47 @@ impl State {
     pub(super) fn pick_hint(&mut self, h: &SearchHint) {
         self.set_search_text(h.insert.clone());
         self.search.field.set_caret(h.caret);
-        self.search.field.focused = true;
+        self.raise_menu();
     }
 
-    /// Closes the menu (Esc, Cmd+K): the text goes, and the focus returns to where it was.
-    pub(super) fn close_menu(&mut self) {
+    /// The menu is over, whichever way: the mode, selection and text go. One place, so no way
+    /// of closing leaves one of them behind.
+    pub(super) fn reset_search_menu(&mut self) {
+        self.search.live = false;
         self.search.field.focused = false;
         self.search.field.clear();
         self.search.sel = None;
         self.search.shown.clear();
         self.search.open = MenuOpen::Click;
-        self.restore_focus(self.search.from);
+    }
+
+    /// Closes the menu (Esc, Cmd+K): the input gives up Rune's focus, and the composer it came
+    /// from gets it back, the channel's when that pane is gone.
+    pub(super) fn close_menu(&mut self, tx: &mut Tx) {
+        self.reset_search_menu();
+        self.search.closing = false;
+        tx.blur();
+        let from = std::mem::replace(&mut self.search.from, Pane::Channel);
+        let pane = if pane_info(&self.view, from).is_some() {
+            from
+        } else {
+            Pane::Channel
+        };
+        self.restore_focus(pane);
+    }
+
+    /// The menu's input lost the focus. Any other way than a close that is ours (a click
+    /// elsewhere, another window) ends the menu.
+    fn field_focus_lost(&mut self) {
+        if self.search.live {
+            self.reset_search_menu();
+        }
+    }
+
+    /// A composer is being edited: its pane gets the focus back when a menu opened later closes.
+    pub(super) fn composer_pane_focused(&mut self, id: &str) {
+        let thread = pane_info(&self.view, Pane::Thread).is_some_and(|p| p.id == id);
+        self.search.from = if thread { Pane::Thread } else { Pane::Channel };
     }
 
     /// Enter in the field: searches for its text, replacing the message pane (and closing the
@@ -131,8 +180,9 @@ impl State {
             .as_ref()
             .map_or(SearchTab::Messages, |v| v.tab);
         self.search.paging.reset();
+        // The text stays in the bar; the input of the closing panel still holds Rune's focus.
+        self.search.live = false;
         self.search.field.focused = false;
-        // The input of the closing panel still holds Rune's focus.
         tx.blur();
         self.search.shown.clear();
         self.search.open = MenuOpen::Click;
@@ -145,8 +195,8 @@ impl State {
     }
 
     /// Esc in the field closes the menu.
-    fn field_esc(&mut self) {
-        self.close_menu();
+    fn field_esc(&mut self, tx: &mut Tx) {
+        self.close_menu(tx);
     }
 
     /// A key closed the menu where no handler could blur the input of its closing panel.
@@ -159,8 +209,7 @@ impl State {
     /// A view opened: the field gives up its focus and text; core closes the results.
     pub(super) fn search_closed_by_view(&mut self) {
         self.search.closing = self.search_menu_open();
-        self.search.field.focused = false;
-        self.search.field.clear();
+        self.reset_search_menu();
         self.search.paging.reset();
     }
 
@@ -205,9 +254,9 @@ impl State {
 
 /// The text input of the search field: one element with one key. At rest it sits in the title
 /// bar's pill; while the menu is open it is the first row of the menu's panel.
-pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color) -> El {
+pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color, in_menu: bool) -> El {
     let placeholder = search_placeholder(&s.view.workspace_name);
-    text_input(&s.search.field, TextStyle::new(font, 400.0))
+    let input = text_input(&s.search.field, TextStyle::new(font, 400.0))
         .key(FIELD_KEY)
         .grow(1.0)
         .color(ink)
@@ -240,11 +289,18 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color) -> El {
             }
             let esc = ev.key == Key::Escape;
             if esc {
-                s.field_esc();
+                s.field_esc(tx);
             }
             esc
         })
-        .on_submit(|s: &mut State, tx: &mut Tx| s.menu_enter(tx))
+        .on_submit(|s: &mut State, tx: &mut Tx| s.menu_enter(tx));
+    // Only the menu's input ends the menu when it loses the focus: the bar's input is replaced
+    // by it as the menu opens, which reports a loss too.
+    if in_menu {
+        input.on_focus_lost(|s: &mut State, _: &mut Tx| s.field_focus_lost())
+    } else {
+        input
+    }
 }
 
 /// The command key: Lato has no glyph for it, and a fallback font costs the first frame a second.
@@ -287,9 +343,10 @@ pub(super) fn title_field(s: &State, t: &Theme) -> El {
         text(s.search.field.text.clone())
             .font(TextStyle::new(SIDEBAR_FONT, 400.0))
             .color(ink)
+            .truncate()
             .grow(1.0)
     } else {
-        field_input(s, SIDEBAR_FONT, ink, hint)
+        field_input(s, SIDEBAR_FONT, ink, hint, false)
     };
     let shortcut = shortcut_hint(hint, focused);
     row()

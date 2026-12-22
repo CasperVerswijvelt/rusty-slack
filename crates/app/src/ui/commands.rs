@@ -52,6 +52,7 @@ impl State {
     pub(super) fn composer_edit(&mut self, id: &str) -> &mut TextEdit {
         if self.composers.get(id).is_some_and(|c| c.focused) {
             self.msg_focus = None;
+            self.composer_pane_focused(id);
         }
         self.composer_mut(id)
     }

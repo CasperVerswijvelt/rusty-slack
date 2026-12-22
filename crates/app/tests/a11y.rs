@@ -136,6 +136,77 @@ fn every_focusable_node_has_a_name() {
     assert!(unnamed.is_empty(), "unnamed focusable nodes: {unnamed:#?}");
 }
 
+#[test]
+fn dialog_traps_and_returns_focus() {
+    let mut rt = demo_runtime_keys();
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    assert!(has_key(&rt, "prefs"));
+    let modal = |rt: &Runtime<State>| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("prefs"))
+            .expect("the dialog")
+    };
+    for shift in [false, true] {
+        for _ in 0..12 {
+            let mods = if shift { Mods::SHIFT } else { Mods::NONE };
+            press(&mut rt, Key::Tab, mods);
+            let all = rt.elements();
+            let focus = all
+                .iter()
+                .find(|e| e.focused)
+                .expect("focus stays on something");
+            assert!(
+                inside(focus, &modal(&rt)),
+                "Tab left the dialog for {:?}",
+                focus.key
+            );
+        }
+    }
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "prefs"));
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+}
+
+#[test]
+fn sidebar_rows_are_named_and_selected() {
+    let mut rt = demo_runtime_keys();
+    rt.click("CDEMOGEN");
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    settle(&mut rt);
+    let row = info(&rt, "CDEMOGEN").expect("the open channel's row");
+    let name = row.accessible_name.expect("the row has a name");
+    assert!(name.starts_with("general"), "{name}");
+    // `a11y_selected` goes to AccessKit only: `ElementInfo` has no field to read it back.
+    let other = rt
+        .state
+        .view_state()
+        .sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .find(|r| r.id != "CDEMOGEN" && !r.collapsed_hidden)
+        .expect("another row")
+        .id
+        .clone();
+    let other = info(&rt, &other).expect("its element");
+    assert!(other.accessible_name.is_some_and(|n| !n.is_empty()));
+    let header = rt
+        .elements()
+        .into_iter()
+        .find(|e| {
+            e.key
+                .as_deref()
+                .is_some_and(|k| k.starts_with("section-header-"))
+        })
+        .expect("a section header");
+    assert_eq!(header.role, "button");
+    assert_eq!(header.expanded, Some(true));
+}
+
 fn role_and_label(rt: &Runtime<State>, key: &str) -> (&'static str, Option<String>) {
     let e = info(rt, key).unwrap_or_else(|| panic!("{key} is not on screen"));
     (e.role, e.label)

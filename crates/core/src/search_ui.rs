@@ -98,6 +98,37 @@ fn last_token_start(text: &str) -> usize {
     start
 }
 
+/// The word the caret (byte `caret`) is in, up to the caret.
+pub(crate) fn word_at_caret(text: &str, caret: usize) -> &str {
+    &text[last_token_start(&text[..caret])..caret]
+}
+
+/// Whether `text` holds a filter with a value: a word like `from:@Ann`, `-in:#general` or
+/// `has:link`. Quoted names count as one word.
+pub(crate) fn has_filter(text: &str) -> bool {
+    let mut at = 0;
+    while at < text.len() {
+        let rest = &text[at..];
+        let start = at + (rest.len() - rest.trim_start().len());
+        if start >= text.len() {
+            break;
+        }
+        let end = token_end(text, start);
+        let word = &text[start..end];
+        if let Some((name, value)) = word.split_once(':') {
+            let name = name.strip_prefix('-').unwrap_or(name).to_lowercase();
+            let known = MODIFIERS
+                .iter()
+                .any(|(m, _)| m.trim_end_matches(':') == name);
+            if known && !value.trim_matches('"').is_empty() {
+                return true;
+            }
+        }
+        at = end.max(start + 1);
+    }
+    false
+}
+
 /// Where the word of `text` that starts at `start` ends: before the next space outside quotes.
 fn token_end(text: &str, start: usize) -> usize {
     let mut open = false;

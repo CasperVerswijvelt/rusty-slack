@@ -73,6 +73,8 @@ impl State {
                 self.command(Command::ScrolledAway { channel });
             }
         }
+        // The menu is the old workspace's: it does not wait for the way back.
+        self.reset_search_menu();
         self.active = i;
         self.ws_menu = false;
         self.recent_open = false;

@@ -14,9 +14,7 @@ use super::{
     switcher::{dialog_backdrop, fade_in_out},
     theme::{PRESENCE_DOT_LARGE, TITLE_SEARCH_W, TITLE_SEARCH_X, Theme, z},
 };
-use rune::{
-    Color, El, Icon, Key, Span, TextStyle, Transition, Tx, col, el, icon, rich, row, spacer, text,
-};
+use rune::{Color, El, Icon, Key, Span, TextStyle, Transition, Tx, col, el, icon, rich, row, text};
 use slack_core::{
     Command, JumpItem, JumpKind, MenuAction, MenuItem, MenuLead, MenuModifier, MenuOpen, MenuRow,
     SearchMenu,
@@ -143,14 +141,15 @@ impl State {
     fn menu_act(&mut self, action: MenuAction, tx: &mut Tx) {
         match action {
             MenuAction::Search(q) | MenuAction::SearchInConversation(q) => {
-                self.search.field.text = q;
+                self.set_search_text(q);
                 self.run_search(tx);
             }
             MenuAction::Open(id) => {
                 if self.view.selected.as_deref() == Some(id.as_str()) {
                     // Nothing else refocuses the open conversation.
-                    self.close_menu();
+                    self.close_menu(tx);
                 } else {
+                    self.search.live = false;
                     self.search.field.focused = false;
                     tx.blur();
                     self.search.shown.clear();
@@ -277,6 +276,14 @@ pub(super) fn panel(s: &State, t: &Theme, window_w: f32, window_h: f32) -> Optio
 }
 
 fn field_row(s: &State, t: &Theme) -> El {
+    // Nothing to clear in an empty field: no button, rather than an invisible one.
+    // Kept in the layout so typing the first letter does not move the field; with nothing to
+    // clear it is invisible and has no action.
+    let empty = s.search.field.text.is_empty();
+    let action = (!empty).then_some(|s: &mut State| {
+        s.set_search_text(String::new());
+        s.search.field.focused = true;
+    });
     let clear = clickable(
         row()
             .key("sm-clear")
@@ -290,18 +297,10 @@ fn field_row(s: &State, t: &Theme) -> El {
                     .font(TextStyle::new(FONT_MUTED, 400.0))
                     .color(t.text_tertiary),
             )
-            .opacity(if s.search.field.text.is_empty() {
-                0.0
-            } else {
-                1.0
-            })
+            .opacity(if empty { 0.0 } else { 1.0 })
             .opacity_motion(fade(Motion::SHORT)),
         t.hover_pane,
-        Some(|s: &mut State| {
-            s.search.field.clear();
-            s.search.sel = None;
-            s.search.field.focused = true;
-        }),
+        action,
     )
     .focusable(false);
     row()
@@ -311,7 +310,13 @@ fn field_row(s: &State, t: &Theme) -> El {
         .gap(FIELD_GAP)
         .center_y()
         .child(icon(&icons::SEARCH, FIELD_ICON).color(t.text_secondary))
-        .child(search::field_input(s, FONT, t.text_strong, t.text_tertiary))
+        .child(search::field_input(
+            s,
+            FONT,
+            t.text_strong,
+            t.text_tertiary,
+            true,
+        ))
         .child(clear)
 }
 
@@ -506,6 +511,7 @@ fn row_el(
         row()
             .key(format!("sm-{}", r.key))
             .role("option")
+            .a11y_selected(selected)
             .label(r.label.clone())
             .w_full()
             .h(ROW_H)
@@ -515,7 +521,6 @@ fn row_el(
             .child(tint)
             .child(lead_el(s, t, &r.key, &r.lead))
             .child(content)
-            .child(spacer().w(0.0))
             .child(chip),
         glides,
     )

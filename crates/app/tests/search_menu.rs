@@ -340,3 +340,34 @@ fn menu_matches_slack() {
     let list = rect(&rt, "sm-list");
     near("field row", list[1] - panel[1], 53.0, 1.3);
 }
+
+/// A label takes the row's free space up to the Enter chip: nothing else shares it, so a long
+/// one is not cut short while space is left.
+#[test]
+fn a_long_label_reaches_the_enter_chip() {
+    let mut rt = demo_runtime_keys();
+    rt.click("search-box");
+    type_text(
+        &mut rt,
+        "the launch announcement plan for the quarterly review of everything we shipped so far",
+    );
+    settle(&mut rt);
+    let chip = chips(&rt);
+    assert_eq!(chip.len(), 1);
+    let label = rt
+        .elements()
+        .into_iter()
+        .find(|e| {
+            e.text
+                .as_deref()
+                .is_some_and(|t| t.starts_with("Show results for: the launch"))
+        })
+        .expect("the first row's label")
+        .rect;
+    // The row's gap and at most a glyph that did not fit; a spacer would leave hundreds.
+    let gap = chip[0][0] - (label[0] + label[2]);
+    assert!(
+        (0.0..=26.0).contains(&gap),
+        "{gap} pt between the label and the chip: {label:?} {chip:?}"
+    );
+}

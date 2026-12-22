@@ -146,11 +146,11 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return !s.modal_open() && s.rail_key(RailKey::Number(n));
     }
     if ev.is_command('f') && !m.shift {
-        return s.focus_search(true, MenuOpen::Click);
+        return s.focus_search(true, MenuOpen::Click, tx);
     } else if ev.is_command('g') && !m.shift {
-        return s.focus_search(false, MenuOpen::Click);
+        return s.focus_search(false, MenuOpen::Click, tx);
     } else if ev.is_command('k') && !m.shift {
-        return s.focus_search(false, MenuOpen::Shortcut);
+        return s.focus_search(false, MenuOpen::Shortcut, tx);
     } else if ev.is_command('n') && !m.shift {
         if s.modal_open() {
             return false;

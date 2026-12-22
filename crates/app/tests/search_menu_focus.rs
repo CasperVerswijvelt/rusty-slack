@@ -1,0 +1,351 @@
+//! The search menu's focus and state: where the focus goes when it closes, what a closed menu
+//! forgets, and the cases the Jump window's tests held (modals, sign-in, session expiry).
+//! Headless, on demo data.
+
+mod support;
+use rune::{Env, Key, Mods, Runtime};
+use rusty_slack::ui::{self, State};
+use slack_core::{Command, Status, ViewKind};
+use std::sync::Arc;
+use support::{
+    count, demo_runtime_keys, focused_key, has_key, launch, press, settle, type_text, wait,
+};
+
+const FRAME: f64 = 1.0 / 60.0;
+const CMD_SHIFT: Mods = Mods {
+    cmd: true,
+    shift: true,
+    ..Mods::NONE
+};
+
+fn cmd_k(rt: &mut Runtime<State>) {
+    press(rt, Key::Command('k'), Mods::CMD);
+}
+
+fn esc(rt: &mut Runtime<State>) {
+    press(rt, Key::Escape, Mods::NONE);
+    settle(rt);
+}
+
+/// What Space would act on: the focused element is a button.
+fn focus_on_a_button(rt: &Runtime<State>) -> bool {
+    rt.elements()
+        .iter()
+        .any(|e| e.focused && e.role == "button")
+}
+
+fn open_thread(rt: &mut Runtime<State>) {
+    rt.click("CDEMOGEN");
+    wait(rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    let root = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .find(|m| m.reply_count > 0)
+        .expect("a thread root")
+        .ts
+        .clone();
+    rt.click(&format!("replies-{root}"));
+    wait(rt, "the thread", |s| s.view_state().thread.is_some());
+    settle(rt);
+    assert_eq!(focused_key(rt).as_deref(), Some("thread-composer-input"));
+}
+
+fn close_thread_in_view(rt: &mut Runtime<State>) {
+    rt.state.edit_view(|v| v.thread = None);
+    rt.invalidate();
+    settle(rt);
+}
+
+fn searched(rt: &Runtime<State>, f: impl Fn(&str) -> bool) -> usize {
+    count(
+        rt,
+        |c| matches!(c, Command::Search { query, .. } if f(query)),
+    )
+}
+
+/// The runtime on a view pane (`Cmd+Shift+A` Unreads, `Cmd+Shift+T` Threads).
+fn over_view(key: char) -> Runtime<State> {
+    let mut rt = demo_runtime_keys();
+    press(&mut rt, Key::Command(key), CMD_SHIFT);
+    wait(&mut rt, "the view", |s| s.view_state().view.is_some());
+    rt
+}
+
+#[test]
+fn esc_returns_to_the_thread_composer_it_came_from() {
+    let mut rt = demo_runtime_keys();
+    open_thread(&mut rt);
+    cmd_k(&mut rt);
+    esc(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("thread-composer-input"));
+}
+
+#[test]
+fn a_click_on_the_bar_remembers_the_pane_too() {
+    let mut rt = demo_runtime_keys();
+    open_thread(&mut rt);
+    rt.click("search-box");
+    rt.frame(FRAME);
+    assert!(has_key(&rt, "search-menu"));
+    esc(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("thread-composer-input"));
+}
+
+#[test]
+fn a_gone_thread_falls_back_to_the_channel_composer() {
+    let mut rt = demo_runtime_keys();
+    open_thread(&mut rt);
+    cmd_k(&mut rt);
+    esc(&mut rt);
+    close_thread_in_view(&mut rt);
+    // The channel's draft, then the bar: nothing stale sends the focus to the closed thread.
+    type_text(&mut rt, "half a draft");
+    rt.click("search-box");
+    rt.frame(FRAME);
+    esc(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+    assert!(!focus_on_a_button(&rt));
+    // Cmd+K from the thread, the thread closes under the open menu, Esc.
+    let mut rt = demo_runtime_keys();
+    open_thread(&mut rt);
+    cmd_k(&mut rt);
+    close_thread_in_view(&mut rt);
+    esc(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+    assert!(!focus_on_a_button(&rt));
+}
+
+#[test]
+fn closing_over_a_view_leaves_no_button_focused_and_esc_closes_at_once() {
+    for key in ['a', 't'] {
+        for close in [Key::Escape, Key::Command('k')] {
+            let mut rt = over_view(key);
+            cmd_k(&mut rt);
+            assert!(has_key(&rt, "search-menu"), "{key}");
+            assert_eq!(focused_key(&rt).as_deref(), Some("search-field"), "{key}");
+            let mods = if close == Key::Escape {
+                Mods::NONE
+            } else {
+                Mods::CMD
+            };
+            press(&mut rt, close.clone(), mods);
+            settle(&mut rt);
+            assert!(!has_key(&rt, "search-menu"), "{key} {close:?}: first press");
+            assert!(!focus_on_a_button(&rt), "{key} {close:?}");
+        }
+    }
+}
+
+#[test]
+fn a_menu_opened_over_results_closes_with_the_first_esc() {
+    let mut rt = demo_runtime_keys();
+    rt.click("search-box");
+    type_text(&mut rt, "launch");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "results", |s| s.view_state().search.is_some());
+    cmd_k(&mut rt);
+    assert!(has_key(&rt, "search-menu"));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "search-menu"));
+    assert!(!focus_on_a_button(&rt));
+}
+
+#[test]
+fn running_a_row_over_a_view_leaves_no_button_focused() {
+    let mut rt = over_view('a');
+    cmd_k(&mut rt);
+    type_text(&mut rt, "engi");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOENG")
+    });
+    assert!(!has_key(&rt, "search-menu"));
+    assert!(!focus_on_a_button(&rt));
+}
+
+#[test]
+fn a_view_opening_blurs_the_input() {
+    let mut rt = demo_runtime_keys();
+    cmd_k(&mut rt);
+    type_text(&mut rt, "gr");
+    press(&mut rt, Key::Command('a'), CMD_SHIFT);
+    wait(&mut rt, "unreads", |s| {
+        s.view_state()
+            .view
+            .as_ref()
+            .is_some_and(|d| d.kind == ViewKind::Unreads)
+    });
+    assert!(!has_key(&rt, "search-menu"));
+    assert!(!focus_on_a_button(&rt));
+    assert_ne!(focused_key(&rt).as_deref(), Some("search-field"));
+}
+
+#[test]
+fn losing_the_focus_another_way_resets_the_menu() {
+    let mut rt = demo_runtime_keys();
+    cmd_k(&mut rt);
+    type_text(&mut rt, "engi");
+    rt.click("composer-input");
+    rt.frame(FRAME);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "search-menu"));
+    assert_eq!(rt.state.search_text(), "");
+    // The next click on the bar is a plain one: Enter searches, it does not jump.
+    rt.click("search-box");
+    rt.frame(FRAME);
+    type_text(&mut rt, "engi");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(searched(&rt, |q| q == "engi"), 1);
+}
+
+#[test]
+fn preferences_close_the_menu_behind_them() {
+    let mut rt = demo_runtime_keys();
+    cmd_k(&mut rt);
+    type_text(&mut rt, "gr");
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    settle(&mut rt);
+    assert!(has_key(&rt, "prefs"));
+    assert!(!has_key(&rt, "search-menu"), "no menu behind Preferences");
+    assert_eq!(rt.state.search_text(), "");
+    assert!(!rt.state.search_focused());
+}
+
+#[test]
+fn switching_workspace_and_back_does_not_reopen_the_menu() {
+    let state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    let mut rt = launch(state, true);
+    cmd_k(&mut rt);
+    type_text(&mut rt, "engi");
+    press(&mut rt, Key::Command('2'), Mods::CMD);
+    // Rune's focus left the input: the first workspace's menu is over.
+    settle(&mut rt);
+    press(&mut rt, Key::Command('1'), Mods::CMD);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "search-menu"));
+    assert_eq!(rt.state.search_text(), "");
+}
+
+#[test]
+fn signing_out_and_in_again_does_not_bring_the_menu_back() {
+    let mut rt = demo_runtime_keys();
+    cmd_k(&mut rt);
+    type_text(&mut rt, "engi");
+    let ready = Arc::new(rt.state.view_state().clone());
+    let mut out = rt.state.view_state().clone();
+    out.status = Status::SignedOut { by_user: false };
+    rt.state.publish_view(Arc::new(out));
+    assert!(!rt.state.search_focused(), "closed when sign-in takes over");
+    rt.invalidate();
+    settle(&mut rt);
+    rt.state.publish_view(ready);
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(!has_key(&rt, "search-menu"));
+    assert_eq!(rt.state.search_text(), "");
+}
+
+#[test]
+fn cmd_k_works_with_nothing_focused() {
+    let mut rt = demo_runtime_keys();
+    rt.click("title-drag");
+    rt.frame(FRAME);
+    assert_eq!(focused_key(&rt), None, "nothing has focus");
+    cmd_k(&mut rt);
+    assert!(has_key(&rt, "search-menu"));
+    esc(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+    rt.click("title-drag");
+    press(&mut rt, Key::Command('='), Mods::CMD);
+    assert_eq!(rt.state.zoom_percent(), 110);
+}
+
+#[test]
+fn jumping_to_the_open_conversation_refocuses_its_composer() {
+    let mut rt = demo_runtime_keys();
+    let open = rt.state.view_state().selected.clone().expect("open");
+    cmd_k(&mut rt);
+    let row = format!("sm-conv-{open}");
+    assert!(has_key(&rt, &row), "the open conversation is listed");
+    rt.click(&row);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "search-menu"));
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+}
+
+#[test]
+fn cmd_k_is_ignored_while_the_delete_confirm_is_open() {
+    let mut rt = demo_runtime_keys();
+    let mut ts = String::new();
+    rt.state.edit_view(|v| {
+        let m = Arc::make_mut(v.messages.last_mut().expect("a message"));
+        m.is_own = true;
+        ts = m.ts.clone();
+    });
+    rt.invalidate();
+    rt.frame(FRAME);
+    rt.frame(FRAME);
+    let r = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(ts.as_str()))
+        .expect("row")
+        .rect;
+    rt.pointer_move(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    rt.frame(FRAME);
+    rt.click(&format!("more-{ts}"));
+    rt.click("menu-delete");
+    rt.frame(FRAME);
+    assert!(has_key(&rt, "delete-confirm"), "the confirm is open");
+    cmd_k(&mut rt);
+    assert!(!has_key(&rt, "search-menu"));
+    assert!(has_key(&rt, "delete-confirm"));
+}
+
+#[test]
+fn cmd_k_is_ignored_on_sign_in() {
+    let state = State::new(None, None, chrono_tz::Tz::UTC);
+    let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
+    rt.on_key = Some(ui::on_key);
+    rt.frame(0.0);
+    rt.frame(FRAME);
+    cmd_k(&mut rt);
+    assert!(!rt.state.search_focused(), "no menu on sign-in");
+    assert!(!has_key(&rt, "search-menu"));
+}
+
+#[test]
+fn text_with_a_filter_searches_on_enter_after_cmd_k() {
+    let mut rt = demo_runtime_keys();
+    cmd_k(&mut rt);
+    type_text(&mut rt, "in:#general eng");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(searched(&rt, |q| q == "in:#general eng"), 1);
+}
+
+#[test]
+fn a_scoped_search_leaves_the_full_query_for_the_next_click() {
+    let mut rt = demo_runtime_keys();
+    cmd_k(&mut rt);
+    type_text(&mut rt, "launch");
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    let full = rt.state.search_text().to_string();
+    assert!(
+        full.starts_with("in:") && full.ends_with("launch"),
+        "{full}"
+    );
+    wait(&mut rt, "results", |s| s.view_state().search.is_some());
+    rt.click("search-box");
+    rt.frame(FRAME);
+    assert_eq!(rt.state.search_text(), full);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(searched(&rt, |q| q == full), 2);
+}
