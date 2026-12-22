@@ -42,7 +42,7 @@ Demo data, no real account.
 - **Accessibility:** VoiceOver labels and roles, F6 and Shift+F6 between sections, visible focus rings, Increase Contrast
 - **Updates:** a notice when a newer release is published (install is manual)
 - **Speed:** a local cache for an instant start
-- **Platforms:** macOS. Linux was run by hand in a VM and Windows in a VM, demo data only (see [docs/platforms.md](docs/platforms.md)); neither has had a real Slack session.
+- **Platforms:** macOS. Windows (zip) and Linux (tar.gz and AppImage) build and test on CI and were run by hand in a VM, demo data only (see [docs/platforms.md](docs/platforms.md)); neither has had a real Slack session.
 
 ## Coming
 
@@ -53,7 +53,7 @@ Demo data, no real account.
 - Auto-update (#59)
 - Huddles
 - Canvases and lists
-- Verified Windows and Linux builds
+- Windows and Linux with a real Slack session, on real hardware
 
 ## Tech stack
 
