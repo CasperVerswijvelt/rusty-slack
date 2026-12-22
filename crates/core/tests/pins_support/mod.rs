@@ -85,6 +85,8 @@ pub struct Shared {
     pub update_fail: AtomicBool,
     /// One per coming `chat.update` of blocks: it waits for its verdict, `false` refuses it.
     pub update_gates: Mutex<std::collections::VecDeque<tokio::sync::oneshot::Receiver<bool>>>,
+    /// The same for each coming `chat.delete`.
+    pub delete_gates: Mutex<std::collections::VecDeque<tokio::sync::oneshot::Receiver<bool>>>,
     /// `auth.test` fails: the sync never learns who is signed in.
     pub auth_fail: AtomicBool,
     /// (channel, blocks, thread) of each `chat.scheduleMessage` of blocks, answered without
@@ -471,6 +473,12 @@ impl SlackSource for Fake {
         Ok(())
     }
     async fn delete_message(&self, _: &str, _: &str) -> slack_api::Result<()> {
+        let gate = self.s.delete_gates.lock().unwrap().pop_front();
+        if let Some(gate) = gate
+            && !gate.await.unwrap_or(false)
+        {
+            return Err(refused());
+        }
         Ok(())
     }
     async fn mark(&self, _: &str, _: &str) -> slack_api::Result<()> {

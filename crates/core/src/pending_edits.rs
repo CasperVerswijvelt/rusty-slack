@@ -4,6 +4,7 @@
 use serde_json::Value;
 use slack_store::MessageRecord;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// What an edit changes of a message.
 #[derive(Clone)]
@@ -43,6 +44,8 @@ struct Message {
     /// What an edit or an answer last put on the row.
     shown: Content,
     pending: Vec<(u64, Content)>,
+    /// A delete of it is on its way: its row is gone, the answers are still needed.
+    deleting: bool,
 }
 
 impl Message {
@@ -90,6 +93,7 @@ impl PendingEdits {
             newest: 0,
             shown: before,
             pending: Vec::new(),
+            deleting: false,
         });
         m.newest = id;
         m.shown = new.clone();
@@ -118,6 +122,50 @@ impl PendingEdits {
         m.as_of = m.newest;
     }
 
+    /// (channel, ts) of the messages with an edit on its way.
+    pub fn list(&self) -> Arc<Vec<(String, String)>> {
+        Arc::new(self.0.keys().cloned().collect())
+    }
+
+    /// `row` as the cache may keep it: without the text of an edit still on its way.
+    pub fn cached(&self, mut row: MessageRecord) -> MessageRecord {
+        let key = (row.channel.clone(), row.ts.clone());
+        if let Some(m) = self.0.get(&key).filter(|m| m.shown.is(&row)) {
+            m.confirmed.put(&mut row);
+        }
+        row
+    }
+
+    /// The message's row is gone until its delete is answered.
+    pub fn deleting(&mut self, channel: &str, ts: &str) {
+        if let Some(m) = self.0.get_mut(&(channel.into(), ts.into())) {
+            m.deleting = true;
+        }
+    }
+
+    /// The delete is answered. Refused, `row` comes back: it takes what it should say now,
+    /// and the confirmed row for the cache is returned.
+    pub fn delete_answered(
+        &mut self,
+        row: &mut MessageRecord,
+        refused: bool,
+    ) -> Option<MessageRecord> {
+        let key = (row.channel.clone(), row.ts.clone());
+        let m = self.0.get_mut(&key)?;
+        m.deleting = false;
+        let stored = refused.then(|| {
+            m.shown = m.current().clone();
+            m.shown.put(row);
+            let mut stored = row.clone();
+            m.confirmed.put(&mut stored);
+            stored
+        });
+        if !refused || m.pending.is_empty() {
+            self.0.remove(&key);
+        }
+        stored
+    }
+
     /// Slack took (`ok`) or refused edit `id`.
     pub fn answered(&mut self, channel: &str, ts: &str, id: u64, ok: bool) -> Option<Answer> {
         let key = (channel.to_string(), ts.to_string());
@@ -135,7 +183,7 @@ impl PendingEdits {
             now: m.shown.clone(),
             confirmed: m.confirmed.clone(),
         };
-        if m.pending.is_empty() {
+        if m.pending.is_empty() && !m.deleting {
             self.0.remove(&key);
         }
         Some(answer)

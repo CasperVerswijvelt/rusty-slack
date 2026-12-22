@@ -171,6 +171,99 @@ fn the_same_message_reopened_before_the_refusal_can_still_save() {
     assert_eq!(saved(&rt).last(), Some(&Doc::from_mrkdwn(TYPED)));
 }
 
+/// The row of `ts` shows `text`; `pending` while an edit of it is on its way.
+fn show(v: &mut ViewState, ts: &str, text: &str, pending: bool) {
+    let channel = v.selected.clone().unwrap();
+    let row = v.messages.iter_mut().find(|m| m.ts == ts).unwrap();
+    Arc::make_mut(row).edit_doc = Some(Doc::from_mrkdwn(text));
+    let edit = (channel, ts.to_string());
+    v.unconfirmed_edits = Arc::new(pending.then_some(edit).into_iter().collect());
+}
+
+/// The row may still say what Slack has not taken: Enter on it unchanged sends it.
+#[test]
+fn an_enter_on_a_text_still_on_its_way_sends_it() {
+    let (mut rt, [_, ts]) = runtime();
+    edit_and_save(&mut rt);
+    publish(&mut rt, |v| show(v, &ts, TYPED, true));
+    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(saved(&rt).last(), Some(&Doc::from_mrkdwn(TYPED)));
+}
+
+/// Two saves refused, the later first; then the first one's text is typed again.
+#[test]
+fn after_two_refusals_the_first_text_typed_again_is_sent() {
+    let first = format!("{TYPED}!");
+    let (mut rt, [_, ts]) = runtime();
+    edit_and_save(&mut rt);
+    publish(&mut rt, |v| show(v, &ts, &first, true));
+    edit_and_save(&mut rt);
+    publish(&mut rt, |v| {
+        show(v, &ts, &first, true);
+        failure(v, &ts, 1);
+    });
+    assert_eq!(rt.state.editing(), Some(ts.as_str()));
+    publish(&mut rt, |v| show(v, &ts, OLD, false));
+    press(&mut rt, Key::Text("!".into()), Mods::NONE);
+    let before = saved(&rt).len();
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(saved(&rt).len(), before + 1);
+    assert_eq!(saved(&rt).last(), Some(&Doc::from_mrkdwn(&first)));
+}
+
+/// A thread root saved in the thread, then edited in the channel before the refusal.
+#[test]
+fn a_root_edited_in_the_channel_before_its_refusal_can_still_save() {
+    let mut rt = support::demo_runtime_keys();
+    rt.click("CDEMOGEN");
+    support::wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    settle(&mut rt);
+    let rows = rt.state.view_state().messages.clone();
+    let root = rows.iter().find(|m| m.reply_count > 0).unwrap().ts.clone();
+    rt.click(&format!("replies-{root}"));
+    support::wait(&mut rt, "the thread", |s| s.view_state().thread.is_some());
+    settle(&mut rt);
+    rt.state.record_commands();
+    let own = |row: &mut Arc<slack_core::MessageRow>| {
+        let row = Arc::make_mut(row);
+        row.is_own = true;
+        row.edit_text = Some(OLD.into());
+        row.edit_doc = Some(Doc::from_mrkdwn(OLD));
+    };
+    publish(&mut rt, |v| {
+        own(v.messages.iter_mut().find(|m| m.ts == root).unwrap());
+        v.last_own_ts = Some(root.clone());
+        let thread = v.thread.as_mut().unwrap();
+        own(thread.rows.iter_mut().find(|m| m.ts == root).unwrap());
+        thread.last_own_ts = Some(root.clone());
+    });
+    edit_and_save(&mut rt);
+    publish(&mut rt, |v| {
+        v.thread = None;
+        show(v, &root, TYPED, true);
+    });
+    rt.click("composer-input");
+    settle(&mut rt);
+    // The demo's draft goes: Up edits from an empty composer only.
+    press(&mut rt, Key::Text("a".into()), Mods::CMD);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.editing(), Some(root.as_str()));
+    publish(&mut rt, |v| {
+        show(v, &root, OLD, false);
+        failure(v, &root, 1);
+    });
+    let before = saved(&rt).len();
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(saved(&rt).len(), before + 1);
+    assert_eq!(saved(&rt).last(), Some(&Doc::from_mrkdwn(TYPED)));
+}
+
 #[test]
 fn a_refused_thread_edit_reopens_in_the_thread() {
     let mut rt = support::demo_runtime_keys();

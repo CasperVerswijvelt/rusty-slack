@@ -31,8 +31,6 @@ impl State {
         self.editing = Some(Editing {
             pane,
             ts: ts.to_string(),
-            // As the field holds it, so a save with no change compares equal.
-            original: self.as_held(&doc),
             source,
             strays: stray_labels(&edit),
             edit,
@@ -70,6 +68,10 @@ impl State {
             if view.selected.as_ref() != Some(&f.channel) {
                 continue;
             }
+            // Edited again before the answer: the box keeps what it holds.
+            if self.editing.as_ref().is_some_and(|e| e.ts == f.ts) {
+                continue;
+            }
             let pane = self.saved_edit_panes.get(&f.ts).copied();
             let pane = pane.unwrap_or(Pane::Channel);
             let Some(doc) = self
@@ -78,13 +80,6 @@ impl State {
             else {
                 continue;
             };
-            // Edited again before the answer: the box keeps what it holds, and saving it
-            // now differs from the message, which is back to its old text.
-            let original = self.as_held(&doc);
-            if let Some(e) = self.editing.as_mut().filter(|e| e.ts == f.ts) {
-                e.original = original;
-                continue;
-            }
             // A hidden workspace opens nothing.
             if self.taking_hidden {
                 continue;
@@ -163,7 +158,11 @@ impl State {
             return;
         }
         let ts = e.ts.clone();
-        if doc != e.original {
+        // Nothing to send: the row says this already, and Slack has confirmed what it says.
+        let row = self.message_in(pane, &ts).and_then(|m| m.edit_doc.as_ref());
+        let unchanged = !self.view.edit_unconfirmed(&channel, &ts)
+            && row.is_some_and(|d| self.as_held(d) == doc);
+        if !unchanged {
             let doc = doc.with_code_attrs_of(&e.source);
             self.saved_edit_panes.insert(ts.clone(), pane);
             self.command(Command::EditDoc {

@@ -242,6 +242,9 @@ pub struct ViewState {
     pub composer_restores: Arc<Vec<crate::uploads::ComposerRestore>>,
     /// The edits Slack refused, with what was typed: an edit of such a message starts from it.
     pub failed_edits: Arc<Vec<crate::failed_edits::FailedEdit>>,
+    /// (channel, ts) of the messages with an edit Slack has not answered: their rows may
+    /// say what it has not taken.
+    pub unconfirmed_edits: Arc<Vec<(String, String)>>,
     /// Your status while it has an emoji or text and has not ended (workspace menu).
     pub self_status: Option<crate::status::SelfStatus>,
     /// The open profile popover. Built at each publish, so its local time follows the clock
@@ -311,6 +314,12 @@ impl ViewState {
     pub fn failed_edit(&self, channel: &str, ts: &str) -> Option<&crate::failed_edits::FailedEdit> {
         let mut kept = self.failed_edits.iter();
         kept.find(|f| f.channel == channel && f.ts == ts)
+    }
+
+    /// Whether an edit of message `ts` is still on its way.
+    pub fn edit_unconfirmed(&self, channel: &str, ts: &str) -> bool {
+        let mut pending = self.unconfirmed_edits.iter();
+        pending.any(|(c, t)| c == channel && t == ts)
     }
 
     pub fn rail_badge(&self) -> RailBadge {

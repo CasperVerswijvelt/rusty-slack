@@ -163,33 +163,44 @@ pub(super) fn edit<S: SlackSource + 'static>(
             m.failed_edits.failed(&channel, &ts, id, typed);
         }
         drop(m);
-        ctx.store_message(rec);
+        // The error goes out with the reverted row, not after it.
         if let Err(e) = r {
             ctx.fail(e.into());
         }
+        ctx.store_message(rec);
     });
 }
 
 /// Hides the message at once; deletes it from the store once Slack confirms (D33), puts it
 /// back if not.
 pub(super) fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String) {
-    let Some((rec, in_channel, in_thread)) = ctx.model.lock().unwrap().remove(&channel, &ts) else {
+    let removed = {
+        let mut m = ctx.model.lock().unwrap();
+        m.pending_edits.deleting(&channel, &ts);
+        m.remove(&channel, &ts)
+    };
+    let Some((mut rec, in_channel, in_thread)) = removed else {
         return;
     };
     ctx.publish();
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        match ctx.source.delete_message(&channel, &ts).await {
-            Ok(()) => match ctx.store.lock().unwrap().delete_message(&channel, &ts) {
-                Ok(()) => ctx.publish(),
-                Err(e) => ctx.fail(e.into()),
-            },
+        let r = ctx.source.delete_message(&channel, &ts).await;
+        let mut m = ctx.model.lock().unwrap();
+        let stored = m.pending_edits.delete_answered(&mut rec, r.is_err());
+        match r {
+            Ok(()) => {
+                drop(m);
+                match ctx.store.lock().unwrap().delete_message(&channel, &ts) {
+                    Ok(()) => ctx.publish(),
+                    Err(e) => ctx.fail(e.into()),
+                }
+            }
             Err(e) => {
-                ctx.model
-                    .lock()
-                    .unwrap()
-                    .restore(rec, in_channel, in_thread);
+                m.restore(rec, in_channel, in_thread);
+                drop(m);
                 ctx.fail(e.into());
+                ctx.store_message(stored);
             }
         }
     });
@@ -228,6 +239,7 @@ pub(super) fn toggle_reaction<S: SlackSource + 'static>(
         match r {
             Ok(()) => {
                 let rec = m.find(&channel, &ts).cloned();
+                let rec = rec.map(|r| m.pending_edits.cached(r));
                 drop(m);
                 ctx.store_message(rec);
             }

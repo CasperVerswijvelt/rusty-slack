@@ -540,6 +540,7 @@ fn on_reaction<S: SlackSource + 'static>(
         to_me = add && !own && me.is_some() && r.user == me;
         updated = Some(r.clone());
     });
+    let updated = updated.map(|r| m.pending_edits.cached(r));
     drop(m);
     // Someone reacted to your message: a new Activity item (#32).
     if to_me {
