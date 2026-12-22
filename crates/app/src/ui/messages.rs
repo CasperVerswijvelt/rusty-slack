@@ -3,7 +3,7 @@
 use super::{
     Pane, State,
     clickable::clickable,
-    day_chip, files, icons,
+    day_chip, ephemeral, files, icons,
     inline::{NO_HITS, content, keyword_ranges},
     message_actions,
     message_parts::{edit_box, failed_line, new_divider},
@@ -258,6 +258,7 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
     // A chip for each day, a sticky row of its own: the list rows are these items.
     let items = Arc::new(list_items(&v.messages));
     let headers = header_items(&items);
+    let (end_pad, clearance) = list_end(s);
     let list = col()
         .w_full()
         .grow(1.0)
@@ -286,66 +287,65 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
             s.list_at_end(pos.max[1] > 0.0 && pos.offset[1] >= pos.max[1] - LOAD_NEWER_DISTANCE);
             tx.live_only();
         })
-        // One column holds everything, so the growth stack has no sibling in the viewport: with
-        // one, Rune's pinned-end motion takes a shrinking row's new extent whole and the rows
-        // above jump (`saved_motion.rs`).
         .child(
             col()
+                .key("rows")
                 .w_full()
-                .child(
-                    col()
-                        .key("rows")
-                        .w_full()
-                        .pb(COMPOSER_LIST_PAD)
-                        .growth(growth)
-                        .selection_group(true)
-                        .virtual_rows(
-                            items.len(),
-                            MESSAGE_HEADER_H,
-                            {
-                                let items = items.clone();
-                                move |s: &State, i| match items[i] {
-                                    ListItem::Message(r) => {
-                                        Cow::Borrowed(s.view_state().messages[r].ts.as_str())
-                                    }
-                                    ListItem::Day { row, .. } => Cow::Owned(day_chip::key(
-                                        Pane::Channel,
-                                        &s.view_state().messages[row].ts,
-                                    )),
-                                }
-                            },
-                            {
-                                let items = items.clone();
-                                move |s: &State, i| match items[i] {
-                                    ListItem::Message(r) => {
-                                        message(s, &s.view_state().messages[r], &t, Pane::Channel)
-                                    }
-                                    ListItem::Day { day, row } => day_chip::jump_row(
-                                        day_chip::key(
-                                            Pane::Channel,
-                                            &s.view_state().messages[row].ts,
-                                        ),
-                                        day,
-                                        &items[i].chip_label(s.today).unwrap_or_default(),
-                                        &t,
-                                    ),
-                                }
-                            },
-                        )
-                        .virtual_sticky_headers(headers),
+                .pb(end_pad)
+                .growth(growth)
+                .selection_group(true)
+                .virtual_rows(
+                    items.len() + usize::from(own_reply),
+                    MESSAGE_HEADER_H,
+                    {
+                        let items = items.clone();
+                        move |s: &State, i| match items.get(i) {
+                            None => Cow::Owned(ephemeral::key(Pane::Channel)),
+                            Some(&ListItem::Message(r)) => {
+                                Cow::Borrowed(s.view_state().messages[r].ts.as_str())
+                            }
+                            Some(&ListItem::Day { row, .. }) => Cow::Owned(day_chip::key(
+                                Pane::Channel,
+                                &s.view_state().messages[row].ts,
+                            )),
+                        }
+                    },
+                    {
+                        let items = items.clone();
+                        move |s: &State, i| match items.get(i) {
+                            None => ephemeral::rows(s, &t, Pane::Channel, None),
+                            Some(&ListItem::Message(r)) => {
+                                message(s, &s.view_state().messages[r], &t, Pane::Channel)
+                            }
+                            Some(&ListItem::Day { day, row }) => day_chip::jump_row(
+                                day_chip::key(Pane::Channel, &s.view_state().messages[row].ts),
+                                day,
+                                &items[i].chip_label(s.today).unwrap_or_default(),
+                                &t,
+                            ),
+                        }
+                    },
                 )
-                .child(super::ephemeral::rows(s, &t, Pane::Channel, None))
-                // The end of the list, after the last row of any kind, clears the composer it
-                // runs under.
-                .child(composer_clearance()),
-        );
+                .virtual_sticky_headers(headers),
+        )
+        .children(clearance);
     // The swap re-keys its content with this id: the list keeps its own key.
     (LIST_KEY, list)
 }
 
-/// The space at the very end of a list that runs under its composer (`COMPOSER_OVERLAP`).
-pub(super) fn composer_clearance() -> El {
-    el().key("composer-clearance").w_full().h(COMPOSER_OVERLAP)
+/// How a list under its composer ends: the growth stack's bottom padding, and what follows the
+/// stack in the viewport. Rune takes a pinned list's new extent at once when something follows
+/// the stack, which an opening edit box needs to grow upwards (`edit_motion.rs`), and follows the
+/// drawn rows when nothing does, which a saved toggle needs so that no row jumps
+/// (`saved_motion.rs`). So the composer's room (`COMPOSER_OVERLAP`) is an element of its own,
+/// except while a saved toggle is what plays. Anything else that ends a list is a row of it.
+pub(super) fn list_end(s: &State) -> (f32, Option<El>) {
+    if s.saved_glide.is_some() {
+        (COMPOSER_LIST_PAD + COMPOSER_OVERLAP, None)
+    } else {
+        let room = el().key("composer-clearance").w_full().h(COMPOSER_OVERLAP);
+        (COMPOSER_LIST_PAD, Some(room))
+    }
 }
 
 pub(super) fn placeholders(t: &Theme) -> El {
@@ -409,7 +409,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .as_ref()
         .filter(|e| list.is_some() && e.pane == pane && e.ts == m.ts);
     // The edit box opening or closing eases the row's height. Typing in it does not (the field
-    // asks for an instant commit), nor does any other row.
+    // asks for an instant commit). Of the other rows only the last saved one has the glide.
     let editing_glide = list.is_some() && s.edit_glide.as_deref() == Some(m.ts.as_str());
     if editing.is_some() || editing_glide || glide {
         c = c.fold_glide(Motion::row_growth());

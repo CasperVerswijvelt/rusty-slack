@@ -342,16 +342,33 @@ fn open_thread(rt: &mut Runtime<State>) {
     settle(rt);
 }
 
-/// With a thread open in a 1100 wide window the main composer and the thread's keep their Send.
+/// With a thread beside the channel both composers keep their Send. At 1100 wide the channel would
+/// be narrower than it needs, so the thread covers it (docs/motion.md) and keeps its own.
 #[test]
 fn send_stays_in_the_composer_with_a_thread_open() {
-    let mut rt = at((1100.0, 800.0), 100);
+    let mut rt = at((1200.0, 800.0), 100);
     open_thread(&mut rt);
+    for key in ["composer", "thread-composer"] {
+        assert!(support::has_key(&rt, key), "no {key}");
+    }
+    assert_header_and_composer_fit(&rt, "1200x800 at 100% with a thread");
+
+    rt.set_viewport((1100.0, 800.0), 1.0);
+    settle(&mut rt);
+    // The covered channel stays mounted, hidden: the thread is drawn in the main area instead.
     assert!(
-        support::has_key(&rt, "thread-composer"),
-        "no thread composer"
+        support::has_key(&rt, "thread-main"),
+        "the thread covers the channel"
     );
-    assert_header_and_composer_fit(&rt, "1100x800 at 100% with a thread");
+    let composer = support::info(&rt, "thread-composer").expect("thread composer");
+    let send = support::info(&rt, "thread-composer-send-tile").expect("thread Send");
+    assert!(
+        (send.visible[2] - send.rect[2]).abs() < 0.5
+            && send.rect[0] + send.rect[2] <= composer.rect[0] + composer.rect[2] + 0.5,
+        "thread Send cut: {:?} of {:?}",
+        send.visible,
+        send.rect
+    );
 }
 
 /// The sidebar at its largest in the smallest window: the message area still fits its header

@@ -14,6 +14,11 @@ use super::{
 use rune::{El, TextStyle, Tx, col, icon, row, text};
 use slack_core::{Command, EphemeralRow};
 
+/// The key of the list row that holds the ephemeral rows.
+pub(super) fn key(pane: Pane) -> String {
+    format!("{}ephemerals", pane.prefix())
+}
+
 /// The ephemeral rows of the channel list (`thread` is `None`) or of one thread, at the end of it.
 pub(super) fn rows(s: &State, t: &Theme, pane: Pane, thread: Option<&str>) -> El {
     let own: Vec<_> = s
@@ -23,7 +28,7 @@ pub(super) fn rows(s: &State, t: &Theme, pane: Pane, thread: Option<&str>) -> El
         .filter(|r| r.thread.as_deref() == thread)
         .collect();
     col()
-        .key(format!("{}ephemerals", pane.prefix()))
+        .key(key(pane))
         .w_full()
         .pb(if own.is_empty() {
             0.0

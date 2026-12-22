@@ -3,11 +3,12 @@
 //! height.
 
 mod support;
-use rune::{Key, Mods, Runtime};
+use rune::{Key, Mods, Runtime, Tx};
 use rusty_slack::ui::State;
 use slack_core::{Doc, EmojiRef, ReactionRow};
 use std::sync::Arc;
-use support::{demo_state, info, launch, press, settle, step, type_text};
+use std::time::{Duration, Instant};
+use support::{demo_state, hover, info, launch, press, settle, step, type_text, wait};
 
 const OWN_TEXT: &str = "my words & more";
 
@@ -152,4 +153,59 @@ fn typing_a_line_grows_the_box_at_once_and_stays_pinned() {
         "no easing while typing: {after} then {end}"
     );
     clear_of_composer(&rt, &rows);
+}
+
+/// A saved toggle changes how the list ends; an edit box opened after one still grows upwards.
+#[test]
+fn a_box_opened_after_a_save_stays_above_the_composer() {
+    let mut rt = launch(demo_state(), true);
+    rt.click("CDEMOGEN");
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+            && s.view_state().last_own_ts.is_some()
+    });
+    rt.settle_all();
+    settle(&mut rt);
+    let view = rt.state.view_state();
+    let own = view.last_own_ts.clone().expect("an own message");
+    let other = view
+        .messages
+        .iter()
+        .rev()
+        .find(|m| m.ts != own && !m.saved)
+        .expect("another message")
+        .ts
+        .clone();
+    hover(&mut rt, &other);
+    rt.click(&format!("save-{other}"));
+    // Core answers in a wake-up commit, as in the app: that is what eases the saved row.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .any(|m| m.ts == other && m.saved)
+    {
+        assert!(Instant::now() < deadline, "core never answered");
+        std::thread::sleep(Duration::from_millis(10));
+        rt.update(|s, tx: &mut Tx| s.wake_refresh(tx, false));
+    }
+    rt.settle_all();
+    settle(&mut rt);
+    hover(&mut rt, &own);
+    rt.click(&format!("more-{own}"));
+    settle(&mut rt);
+    rt.click("menu-edit");
+    rt.frame(1.0 / 60.0);
+    // Every frame of the opening: the box's end (its Save) never goes behind the composer.
+    for n in 0..8 {
+        let save = rect(&rt, "edit-save");
+        let composer = rect(&rt, "composer")[1];
+        assert!(
+            save[1] + save[3] <= composer + 0.5,
+            "frame {n}: Save {save:?} behind the composer at {composer}"
+        );
+        step(&mut rt, 0.03);
+    }
 }
