@@ -45,10 +45,6 @@ pub const RAIL_TILE_W: f32 = z(30.0);
 pub const RAIL_TILE_H: f32 = z(29.0);
 /// "Workspace rail", Workspace tile: radius about 8.
 pub const RAIL_TILE_RADIUS: f32 = z(8.0);
-/// Rail glyph box and how far the icon sits above its centred place: its bottom edge is 19 px above
-/// the label's cap top (critique, 100% zoom shot pixels; not scaled).
-pub const RAIL_ICON: f32 = 18.0;
-pub const RAIL_ICON_LIFT: f32 = 6.0;
 /// "Workspace rail", Item pitch: 54.4.
 pub const RAIL_ITEM_PITCH: f32 = z(54.4);
 /// "Workspace rail", Label: about 9 pt.

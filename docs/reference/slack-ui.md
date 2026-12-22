@@ -47,6 +47,23 @@ At the window's default 735 wide the pane is 456.5 wide.
 
 Row y (top of each label cap): 121, 175.5, 230, 284.5, 338.5, 393. The two-line label "Agents & tools" runs 447.5 to 463.
 
+### Rail glyphs (look comparison, one side-by-side shot)
+
+Units: pt at 100% zoom (not the 80% shot units above). Source: one 2000 px shot of our app and Slack side by side. Scale derived from the item pitch (ours 68 pt = 83.5 px, Slack 83.5 px): 1.229 px per pt. Pixel boxes are at a 50% threshold, so each length is good to about 0.5 pt. "Before" is measured on a demo snap of main (2 px per pt). Slack's selected item is a filled glyph; ours before only filled the tile.
+
+| Item | Ours before | Ours new | Slack |
+|---|---|---|---|
+| Glyph box (bounding box, drawn size) | 13.0 to 15.0 | 16.0 to 18.0 (Later 14 wide, an ellipsis 16) | 16.3 to 17.9, mean 17.1 (house 16.9 x 17.3) |
+| Stroke | 1.35 | 1.33 | 1.25 to 1.35 (coverage compared with our old strokes) |
+| Selected glyph | outline | filled, faded in over `SHORT` | filled |
+| Tile | 37.5 x 36.25 | 35 x 35 | 34.6 x 35.0 (raw 35.4 x 35.8 less the edge blur) |
+| Tile radius | 10 | 8 | 7.7 (9.5 px) |
+| Label cap height | 8.5 | 7.5 | 7.3 |
+| Tile bottom to label cap top | 10.5 | 7.0 | 6.5 |
+| Item pitch | 68 | 68 | 68 |
+
+Shapes: Home a house with a round door, DMs two overlapping bubbles, Activity a bell, Files stacked sheets, Later a bookmark. Ours are our own paths in `ui/rail_icons.rs`. More is three dots in both states.
+
 ## Sidebar (x 56.5 to 274.5)
 
 ### Sidebar resize limits

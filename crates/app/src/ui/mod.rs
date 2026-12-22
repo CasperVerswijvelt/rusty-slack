@@ -41,6 +41,7 @@ mod prefs;
 mod profile;
 mod quick_switcher;
 mod rail;
+mod rail_icons;
 mod reactions;
 mod read_keys;
 mod rich_input;
