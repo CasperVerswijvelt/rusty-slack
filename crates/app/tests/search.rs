@@ -80,7 +80,7 @@ fn cmd_f_prefills_in_channel() {
 fn enter_runs_search_and_shows_results() {
     let mut rt = runtime();
     cmd(&mut rt, 'g');
-    assert!(has_key(&rt, "search-dropdown"), "hints on focus");
+    assert!(has_key(&rt, "search-menu"), "menu on focus");
     type_text(&mut rt, "the");
     press(&mut rt, Key::Enter, Mods::NONE);
     assert_eq!(searches(&rt), [("the".to_string(), 1)]);
@@ -97,7 +97,7 @@ fn enter_runs_search_and_shows_results() {
         .rows[0]
         .clone();
     assert!(has_key(&rt, &format!("{}-{}", first.channel_id, first.ts)));
-    assert!(!has_key(&rt, "search-dropdown"), "dropdown closed");
+    assert!(!has_key(&rt, "search-menu"), "menu closed");
     assert!(rows(&rt.state) > 0);
 }
 
@@ -130,8 +130,8 @@ fn no_results_and_error_states() {
 fn modifier_hint_inserts_prefix() {
     let mut rt = runtime();
     cmd(&mut rt, 'g');
-    assert!(has_key(&rt, "search-hint-from:"));
-    rt.click("search-hint-from:");
+    assert!(has_key(&rt, "sm-hint-from:"));
+    rt.click("sm-hint-from:");
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.search_text(), "from:");
     assert!(rt.state.search_focused(), "the field keeps the focus");
@@ -141,7 +141,7 @@ fn modifier_hint_inserts_prefix() {
         rt.elements().into_iter().any(|e| e
             .key
             .as_deref()
-            .is_some_and(|k| k.starts_with("search-hint-from:@"))),
+            .is_some_and(|k| k.starts_with("sm-hint-from:@"))),
         "people offered after from:"
     );
 }
@@ -213,20 +213,17 @@ fn esc_closes_results() {
 }
 
 #[test]
-fn esc_in_field_closes_dropdown_then_clears_then_leaves() {
+fn esc_in_field_closes_the_menu_and_gives_the_focus_back() {
     let mut rt = runtime();
     cmd(&mut rt, 'g');
     type_text(&mut rt, "fr");
-    assert!(has_key(&rt, "search-dropdown"));
+    assert!(has_key(&rt, "search-menu"));
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);
-    assert!(!has_key(&rt, "search-dropdown"));
-    assert_eq!(rt.state.search_text(), "fr");
-    press(&mut rt, Key::Escape, Mods::NONE);
+    assert!(!has_key(&rt, "search-menu"));
     assert_eq!(rt.state.search_text(), "");
-    assert!(rt.state.search_focused());
-    press(&mut rt, Key::Escape, Mods::NONE);
     assert!(!rt.state.search_focused());
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
 }
 
 #[test]

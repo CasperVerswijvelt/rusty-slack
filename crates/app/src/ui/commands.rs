@@ -4,7 +4,7 @@ use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::*;
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 18;
+const MODAL_KINDS: usize = 17;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -229,7 +229,6 @@ impl State {
     pub(super) fn modal_kinds(&self) -> u32 {
         let kinds: [bool; MODAL_KINDS] = [
             self.view.details.is_some(),
-            self.jump.is_some(),
             self.prefs.is_some(),
             self.confirm_delete.is_some(),
             self.confirm_section.is_some(),

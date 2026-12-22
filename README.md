@@ -22,7 +22,7 @@ Demo data, no real account.
 ## Features
 
 - **Messaging:** channels and DMs, history that loads as you scroll, live updates, send, edit and delete, threads, reactions with an emoji picker, mrkdwn formatting, drafts per channel and thread
-- **Navigation:** a rail with Home, DMs, Activity (live badge) and Later, Unreads and Threads views, Starred, custom and Apps sidebar sections, a Create new menu on the rail, your own avatar with presence, Cmd+K quick switcher, back and forward buttons (Cmd+[ and Cmd+], or the mouse buttons) with a Recent list, search with modifiers that jumps to a result in context
+- **Navigation:** a rail with Home, DMs, Activity (live badge) and Later, Unreads and Threads views, Starred, custom and Apps sidebar sections, a Create new menu on the rail, your own avatar with presence, Cmd+K search menu (jump to a conversation, complete filters, recent searches), back and forward buttons (Cmd+[ and Cmd+], or the mouse buttons) with a Recent list, search with modifiers that jumps to a result in context
 - **Read state:** unread and mention badges, the "New" divider, mark read and unread, mark all read, shortcuts for each, steady across refreshes and reconnects
 - **Media:** images, files, avatars and animated custom emoji
 - **Image viewer:** click an inline image and it flies into a viewer panel; click, scroll, pinch or the slider zooms, drag pans, rotate, download and a menu (view thread, open, copy link); Esc closes and it flies back

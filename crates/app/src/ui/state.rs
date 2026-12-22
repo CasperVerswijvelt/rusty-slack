@@ -86,8 +86,6 @@ pub struct WsUi {
     pub(super) media: media::Media,
     /// The New message pane (Cmd+N), while open.
     pub(super) new_msg: Option<new_message::NewMessage>,
-    /// The Cmd+K switcher, while open.
-    pub(super) jump: Option<quick_switcher::Jump>,
     /// The title bar search field and the paging of its results.
     pub(super) search: search::SearchUi,
     /// The jump to a message: its flash and the newer page asked.
@@ -174,7 +172,6 @@ impl WsUi {
             older_asked: None,
             media: media::Media::new(cache),
             new_msg: None,
-            jump: None,
             search: search::SearchUi::new(),
             flash: jump::Flash::default(),
             view_ui: views::ViewUi::default(),

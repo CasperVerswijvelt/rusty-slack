@@ -331,7 +331,7 @@ fn search_button(t: &Theme) -> El {
         "Search in conversation",
         &icons::SEARCH,
         Some(|s: &mut State| {
-            s.focus_search(true);
+            s.focus_search(true, slack_core::MenuOpen::Click);
         }),
         t,
     )

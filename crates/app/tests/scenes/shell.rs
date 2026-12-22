@@ -256,13 +256,13 @@ pub fn cmd(rt: &mut Runtime<State>, c: char) {
     rt.frame(1.0 / 60.0);
 }
 
-/// Cmd+K with "e" typed: matches highlighted, the first row selected.
+/// Cmd+K with "en" typed: matches highlighted, the best conversation selected.
 pub fn switcher_query(rt: &mut Runtime<State>) {
     cmd(rt, 'k');
     type_text(rt, "en");
 }
 
-/// Cmd+K, nothing typed: the recents (or the sidebar order).
+/// Cmd+K, nothing typed: recent searches, recent conversations and the filters.
 pub fn switcher_recents(rt: &mut Runtime<State>) {
     open_channel(rt, "CDEMOENG");
     cmd(rt, 'k');

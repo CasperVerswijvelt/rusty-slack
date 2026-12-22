@@ -3,17 +3,14 @@
 //! draws them, sends `Command::Search` and keeps the field's text.
 
 use super::{
-    State, avatar, clickable::clickable, icons, nav_bar, search_results::Paging,
-    switcher::appear_now, theme::*,
+    Pane, State, icons, motion::Motion, nav_bar, search_menu, search_results::Paging, theme::*,
 };
 use rune::{
-    El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row, text,
+    Color, El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row, text,
     text_input,
 };
-use rune_kit::{FloatingPlacement, Placement};
-use slack_core::{
-    Command, HINT_LIMIT, HintKind, SearchHint, SearchTab, search_hints, search_placeholder,
-};
+use slack_core::{Command, MenuOpen, SearchHint, SearchTab, search_placeholder};
+use std::time::Duration;
 
 /// Key of the field's text input: focused by Cmd+F and Cmd+G.
 pub(super) const FIELD_KEY: &str = "search-field";
@@ -23,8 +20,16 @@ const BOX_KEY: &str = "search-box";
 /// What the field keeps, per workspace.
 pub(super) struct SearchUi {
     pub(super) field: TextEdit,
-    /// The dropdown was closed by Esc or Enter; the next edit or focus command opens it again.
-    dismissed: bool,
+    /// How the menu opened: Cmd+K preselects a conversation, a click the first row.
+    pub(super) open: MenuOpen,
+    /// The row the user chose with the arrows or the pointer; `None`: core's start selection.
+    pub(super) sel: Option<usize>,
+    /// The pane whose composer had the focus when the menu opened: it gets it back.
+    pub(super) from: Pane,
+    /// The keys of the items the menu showed last, and whether the change to the ones it shows
+    /// now keeps the items that stay in their order: only then do they glide.
+    pub(super) shown: Vec<String>,
+    pub(super) glide: bool,
     /// Where the results list is in its paging, per tab.
     pub(super) paging: Paging,
 }
@@ -33,25 +38,32 @@ impl SearchUi {
     pub(super) fn new() -> SearchUi {
         SearchUi {
             field: TextEdit::default(),
-            dismissed: false,
+            open: MenuOpen::Click,
+            sel: None,
+            from: Pane::Channel,
+            shown: Vec::new(),
+            glide: true,
             paging: Paging::default(),
         }
     }
 }
 
 impl State {
-    /// Cmd+F (`prefill`: `in:#channel ` for the open conversation) and Cmd+G (empty): focuses the
-    /// field. Not over a modal or the sign-in screen.
-    pub(super) fn focus_search(&mut self, prefill: bool) -> bool {
-        if self.shows_signin() || self.modal_open() {
+    /// Cmd+F (`prefill`: `in:#channel ` for the open conversation), Cmd+G (empty) and Cmd+K (empty,
+    /// `MenuOpen::Shortcut`): opens the menu with the field focused. Cmd+K on the open menu closes
+    /// it. Not over a modal or the sign-in screen.
+    pub(super) fn focus_search(&mut self, prefill: bool, open: MenuOpen) -> bool {
+        if open == MenuOpen::Shortcut && self.search_menu_open() {
+            self.close_menu();
+            return true;
+        }
+        let Some(from) = self.begin_modal() else {
             return false;
+        };
+        if !self.search_menu_open() {
+            self.search.from = from;
         }
-        self.menu = None;
-        self.picker = None;
-        self.msg_focus = None;
-        for c in self.composers.values_mut() {
-            c.focused = false;
-        }
+        self.search.open = open;
         let text = if prefill {
             self.view.search_prefill()
         } else {
@@ -62,45 +74,42 @@ impl State {
         true
     }
 
-    /// Replaces the field's text, the caret at its end, and opens the dropdown.
+    /// Replaces the field's text, the caret at its end, and opens the menu.
     fn set_search_text(&mut self, text: String) {
         let f = &mut self.search.field;
         f.text = text;
         f.set_caret(f.text.len());
-        self.search.dismissed = false;
+        self.search.sel = None;
+        self.menu_changed();
     }
 
-    /// The hints for the word at the field's caret.
-    fn hints(&self) -> Vec<SearchHint> {
-        let f = &self.search.field;
-        search_hints(&f.text, f.range().1, &self.view.jump_items())
+    /// The bar was clicked outside its input: the input takes the focus, which opens the menu.
+    /// A click on the input itself opens it the same way (the mode is `Click` unless a shortcut
+    /// set it).
+    fn bar_pressed(&mut self) {
+        self.search.field.focused = true;
     }
 
     /// A hint was picked: its text goes into the field, the caret after the hint, and the
     /// field keeps the focus.
-    fn pick_hint(&mut self, h: &SearchHint) {
+    pub(super) fn pick_hint(&mut self, h: &SearchHint) {
         self.set_search_text(h.insert.clone());
         self.search.field.set_caret(h.caret);
         self.search.field.focused = true;
     }
 
-    /// The hints the dropdown shows: none while the field lacks focus or it was dismissed.
-    fn open_hints(&self) -> Vec<SearchHint> {
-        if self.search.field.focused && !self.search.dismissed {
-            self.hints()
-        } else {
-            Vec::new()
-        }
-    }
-
-    /// The dropdown shows while the field has focus, unless dismissed, and has hints.
-    fn dropdown_open(&self) -> bool {
-        !self.open_hints().is_empty()
+    /// Closes the menu (Esc, Cmd+K): the text goes, and the focus returns to where it was.
+    pub(super) fn close_menu(&mut self) {
+        self.search.field.focused = false;
+        self.search.field.clear();
+        self.search.sel = None;
+        self.search.open = MenuOpen::Click;
+        self.restore_focus(self.search.from);
     }
 
     /// Enter in the field: searches for its text, replacing the message pane (and closing the
     /// thread). The field gives up its focus, so Esc closes the results.
-    fn run_search(&mut self) {
+    pub(super) fn run_search(&mut self, tx: &mut Tx) {
         let query = self.search.field.text.trim().to_string();
         if query.is_empty() {
             return;
@@ -115,8 +124,10 @@ impl State {
             .as_ref()
             .map_or(SearchTab::Messages, |v| v.tab);
         self.search.paging.reset();
-        self.search.dismissed = true;
         self.search.field.focused = false;
+        // The input of the closing panel still holds Rune's focus.
+        tx.blur();
+        self.search.open = MenuOpen::Click;
         self.msg_focus = None;
         self.command(Command::Search {
             query,
@@ -125,17 +136,9 @@ impl State {
         });
     }
 
-    /// Esc in the field: closes the dropdown, else clears the text, else gives up the focus.
+    /// Esc in the field closes the menu.
     fn field_esc(&mut self) {
-        if self.dropdown_open() {
-            self.search.dismissed = true;
-        } else if !self.search.field.text.is_empty() {
-            // The dropdown stays closed until the next edit.
-            self.search.field.clear();
-        } else {
-            self.search.field.focused = false;
-            self.focus_composer(super::Pane::Channel);
-        }
+        self.close_menu();
     }
 
     /// A view opened: the field gives up its focus and text; core closes the results.
@@ -184,17 +187,11 @@ impl State {
     }
 }
 
-/// The field with its magnifier, in the title bar. At rest it is the frame's translucent pill;
-/// focused it turns the pane colour, as Slack's.
-pub(super) fn title_field(s: &State, t: &Theme) -> El {
-    let focused = s.search.field.focused;
-    let (fill, ink, hint) = if focused {
-        (t.pane_bg, t.text_body, t.text_tertiary)
-    } else {
-        (t.title_search_bg, t.title_search_text, t.title_search_hint)
-    };
+/// The text input of the search field: one element with one key. At rest it sits in the title
+/// bar's pill; while the menu is open it is the first row of the menu's panel.
+pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color) -> El {
     let placeholder = search_placeholder(&s.view.workspace_name);
-    let field = text_input(&s.search.field, TextStyle::new(SIDEBAR_FONT, 400.0))
+    text_input(&s.search.field, TextStyle::new(font, 400.0))
         .key(FIELD_KEY)
         .grow(1.0)
         .color(ink)
@@ -202,15 +199,65 @@ pub(super) fn title_field(s: &State, t: &Theme) -> El {
         .no_focus_ring()
         .label("Search")
         .on_edit_opt(edit_access_opt(|s: &mut State| Some(&mut s.search.field)))
-        .on_input_change(|s: &mut State, _: &mut Tx| s.search.dismissed = false)
-        .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
-            let esc = ev.key == Key::Escape && ev.mods == Mods::NONE;
+        .on_input_change(|s: &mut State, tx: &mut Tx| {
+            tx.animated();
+            s.search.sel = None;
+            s.menu_changed();
+            s.menu_show_selected(tx);
+        })
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            if ev.mods != Mods::NONE {
+                return false;
+            }
+            if let Some(down) = search_menu::is_arrow(&ev.key) {
+                if s.search_menu_open() {
+                    s.menu_move(down, tx);
+                    return true;
+                }
+                return false;
+            }
+            let esc = ev.key == Key::Escape;
             if esc {
                 s.field_esc();
             }
             esc
         })
-        .on_submit(|s: &mut State, _: &mut Tx| s.run_search());
+        .on_submit(|s: &mut State, tx: &mut Tx| s.menu_enter(tx))
+}
+
+/// The shortcut the bar shows at its right end.
+const SHORTCUT_HINT: &str = if cfg!(target_os = "macos") {
+    "\u{2318}K"
+} else {
+    "Ctrl K"
+};
+
+/// The field with its magnifier, in the title bar. At rest it is the frame's translucent pill;
+/// focused it turns the pane colour, as Slack's. While the menu is open the panel holds the
+/// input and the pill only mirrors its text under the panel.
+pub(super) fn title_field(s: &State, t: &Theme) -> El {
+    let focused = s.search.field.focused;
+    let (fill, ink, hint) = if focused {
+        (t.pane_bg, t.text_body, t.text_tertiary)
+    } else {
+        (t.title_search_bg, t.title_search_text, t.title_search_hint)
+    };
+    let field = if s.search_menu_open() {
+        text(s.search.field.text.clone())
+            .font(TextStyle::new(SIDEBAR_FONT, 400.0))
+            .color(ink)
+            .grow(1.0)
+    } else {
+        field_input(s, SIDEBAR_FONT, ink, hint)
+    };
+    // Muted, regular weight, inside the bar's padding. It fades out as the menu opens and is not
+    // read out: the bar's own name says what it is.
+    let shortcut = text(SHORTCUT_HINT)
+        .role("presentation")
+        .font(TextStyle::new(SIDEBAR_FONT, 400.0))
+        .color(hint)
+        .opacity(if focused { 0.0 } else { 1.0 })
+        .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO));
     row()
         .key(BOX_KEY)
         .role("search")
@@ -223,8 +270,10 @@ pub(super) fn title_field(s: &State, t: &Theme) -> El {
         .px(TITLE_SEARCH_PAD)
         .gap(SEARCH_FIELD_GAP)
         .center_y()
+        .on_press(|s: &mut State| s.bar_pressed())
         .child(icon(&icons::SEARCH, TITLE_SEARCH_ICON).color(hint))
         .child(field)
+        .child(shortcut)
 }
 
 /// The title bar's content: drag stretches around the history buttons, and the field at its
@@ -239,75 +288,4 @@ pub(super) fn title_bar_content(s: &State, t: &Theme) -> [El; 4] {
         ),
         col().pt(TITLE_SEARCH_TOP).child(title_field(s, t)),
     ]
-}
-
-/// The hint dropdown under the field, while it is open.
-pub(super) fn dropdown(s: &State, t: &Theme) -> Option<El> {
-    let hints = s.open_hints();
-    if hints.is_empty() {
-        return None;
-    }
-    let mut surface = col()
-        .key("search-dropdown")
-        .role("listbox")
-        .label("Search hints")
-        .w(TITLE_SEARCH_W)
-        .padding(MENU_PAD)
-        .radius(SEARCH_DROPDOWN_RADIUS)
-        .fill(t.popup_bg)
-        .border(TOOLBAR_RING, t.popup_ring)
-        .shadow(6.0, 18.0, t.modal_shadow);
-    for h in hints.into_iter().take(HINT_LIMIT) {
-        surface = surface.child(hint_row(s, h, t));
-    }
-    let placed = FloatingPlacement::new(Placement::BottomStart)
-        .gap(SEARCH_DROPDOWN_GAP)
-        .apply(surface, BOX_KEY);
-    Some(appear_now(placed))
-}
-
-fn hint_row(s: &State, h: SearchHint, t: &Theme) -> El {
-    let key = format!("search-hint-{}", h.label);
-    let label = h.label.clone();
-    let mut line = row()
-        .key(key)
-        .role("option")
-        .label(label)
-        .w_full()
-        .h(MENU_ITEM_H)
-        .px(MENU_ITEM_PAD_X)
-        .gap(SEARCH_HINT_GAP)
-        .radius(MENU_ITEM_RADIUS)
-        .center_y();
-    if h.kind == HintKind::Person {
-        line = line.child(avatar::tile(
-            s,
-            h.avatar.as_ref(),
-            h.tile.clone(),
-            SEARCH_HINT_AVATAR,
-            SEARCH_HINT_AVATAR_RADIUS,
-            SECONDARY_FONT,
-            (t.badge_text, t.badge_bg),
-        ));
-    }
-    line = line.child(
-        text(h.label.clone())
-            .font(TextStyle::new(SIDEBAR_FONT, 700.0))
-            .color(t.text_strong),
-    );
-    if !h.detail.is_empty() {
-        line = line.child(
-            text(h.detail.clone())
-                .font(TextStyle::new(SIDEBAR_FONT, 400.0))
-                .color(t.text_tertiary),
-        );
-    }
-    // Not focusable: a press must not take the focus from the field, which would close the
-    // dropdown before the press lands.
-    clickable(
-        line,
-        t.hover_pane,
-        Some(move |s: &mut State| s.pick_hint(&h)),
-    )
-    .focusable(false)
 }

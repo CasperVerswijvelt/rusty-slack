@@ -31,7 +31,7 @@ Source: `https://slack.com/help/articles/201374536-Slack-keyboard-shortcuts` and
 
 | Action | Shortcut |
 |---|---|
-| Jump to a conversation (quick switcher) | Cmd K |
+| Jump to a conversation (search menu) | Cmd K |
 | Jump to the most recent unread message in a conversation** | Cmd J |
 | Previous or next unread channel or DM | Option Shift Up, Option Shift Down |
 | Previous or next channel or DM in the sidebar | Option Up, Option Down |

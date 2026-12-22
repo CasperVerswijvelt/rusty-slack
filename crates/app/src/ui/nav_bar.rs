@@ -7,7 +7,7 @@ use super::{
     State, bounds,
     clickable::clickable,
     icons,
-    quick_switcher::{GLYPH, item_glyph},
+    search_menu::{GLYPH, item_glyph},
     switcher::appear_now,
     theme::*,
 };

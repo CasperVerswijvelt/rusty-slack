@@ -21,7 +21,6 @@ impl State {
     pub(super) fn take_view(&mut self, view: Arc<ViewState>) {
         // The sign-in screen takes over: nothing of the old workspace stays open behind it.
         if matches!(view.status, Status::SignedOut { .. } | Status::NoSession) {
-            self.jump = None;
             self.prefs = None;
             self.form = None;
             self.creating = None;
@@ -216,7 +215,6 @@ impl State {
     /// A notification was clicked: open its conversation, and its thread when it has one. The
     /// caller brings the window forward.
     pub fn notification_clicked(&mut self, channel: &str, thread_ts: Option<&str>) {
-        self.jump = None;
         self.command(Command::OpenChannel(channel.to_string()));
         if let Some(ts) = thread_ts {
             self.command(Command::OpenThread {
