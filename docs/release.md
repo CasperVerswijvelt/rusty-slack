@@ -38,12 +38,15 @@ It never opens the app. macOS builds are ad-hoc signed unless the signing variab
 
 ## Cut a release
 
+GitHub builds Linux and Windows. The macOS DMG is built on a Mac, because GitHub has no macOS arm64 runner for this repo.
+
 1. Bump the workspace `version` in `Cargo.toml` and commit on main.
 2. Tag `vX.Y.Z` and push the tag.
-3. `.github/workflows/release.yml` builds all three platforms and creates a draft GitHub release with generated notes.
-4. Check the draft and its files, then publish it. The draft also holds `SHA256SUMS`: check downloads with `shasum -a 256 -c SHA256SUMS` in their folder.
+3. `.github/workflows/release.yml` builds Linux and Windows and creates a draft GitHub release with generated notes and `SHA256SUMS`. Wait for it to finish.
+4. On a Mac, in a clean checkout of the tag (`git checkout vX.Y.Z`), run `scripts/release-mac vX.Y.Z`. It runs `scripts/package`, uploads the DMG to the draft and adds it to `SHA256SUMS`. It refuses another OS, a dirty or different checkout, a release that is not a draft, and a draft that lacks a Linux or Windows file. `--dry-run` keeps the checkout checks, then only prints what it would run.
+5. Check the draft and its files, then publish it. Check downloads with `shasum -a 256 -c SHA256SUMS` in their folder.
 
-The workflow can also be run by hand (`workflow_dispatch`, `gh workflow run release.yml --ref <branch>`) to build the artifacts without a release: the release job only runs for a `v*` tag. On Linux the job also runs `scripts/smoke-appimage` on the built AppImage: demo data under Xvfb with Mesa lavapipe, started directly, with `--appimage-extract-and-run` and from a path with a space; each must open a window, stay up and log no error.
+The workflow can also be run by hand (`workflow_dispatch`, `gh workflow run release.yml --ref <branch>`) to build the artifacts without a release: the release job only runs for a `v*` tag. Add `-f macos=true` to build macOS too (`ci.yml` takes the same input). On Linux the job also runs `scripts/smoke-appimage` on the built AppImage: demo data under Xvfb with Mesa lavapipe, started directly, with `--appimage-extract-and-run` and from a path with a space; each must open a window, stay up and log no error.
 
 ## Beta builds
 
@@ -51,14 +54,15 @@ Test builds go out as GitHub prereleases.
 
 1. Bump the workspace `version` in `Cargo.toml` (for example `0.3.0`) and commit.
 2. Tag `vX.Y.Z-beta.N` (for example `v0.3.0-beta.1`) on main and push the tag. The DMG and the app show the plain version (`0.3.0`): only the tag tells beta N from the final release.
-3. The workflow builds all three platforms and publishes a prerelease at once, no draft, with the same files and `SHA256SUMS`.
-4. Download it from the repo's Releases page (prereleases are marked "Pre-release").
+3. The workflow builds Linux and Windows into a draft prerelease with `SHA256SUMS`.
+4. Run `scripts/release-mac vX.Y.Z-beta.N` as in step 4 above. It adds the DMG and publishes the prerelease.
+5. Download it from the repo's Releases page (prereleases are marked "Pre-release").
 
-Signing and notarization apply as soon as the six secrets below are set; until then the DMG is ad-hoc signed. The in-app update notice only looks at `releases/latest`, which never returns a prerelease, and ignores tags with a suffix, so stable users are never pointed at a beta.
+A DMG from `scripts/release-mac` is signed and notarized when the variables under "Signing and notarization setup" are set, ad-hoc signed otherwise. The in-app update notice only looks at `releases/latest`, which never returns a prerelease, and ignores tags with a suffix, so stable users are never pointed at a beta.
 
 ## Signing and notarization setup
 
-Needed once, for signed and notarized macOS builds. Without the secrets the workflow still succeeds and ships an ad-hoc signed DMG.
+Needed once, for signed and notarized macOS builds. `scripts/release-mac` uses the local variables at the end of this section; the repo secrets apply when the workflow builds macOS. Without them the DMG is ad-hoc signed.
 
 1. Join the Apple Developer Program.
 2. Create a Developer ID Application certificate in Xcode (Settings, Accounts, Manage Certificates) or at developer.apple.com.

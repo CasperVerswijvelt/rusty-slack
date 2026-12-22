@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Usage: scripts/release-mac <tag> [--dry-run]. macOS only, from a clean checkout exactly at <tag>.
+# Builds the DMG (scripts/package) and adds it and its SHA256SUMS line to the draft release that
+# release.yml made for the tag. Then publishes a vX.Y.Z-beta.N as a prerelease; vX.Y.Z stays a draft.
+# --dry-run keeps the checkout checks, then prints the steps: no build, no gh call.
+# Signing env vars: see scripts/package. No `set -x`: secrets stay out of the log.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+die() {
+  echo "scripts/release-mac: $*" >&2
+  exit 1
+}
+usage() {
+  echo "usage: scripts/release-mac <tag> [--dry-run]" >&2
+  exit 2
+}
+
+tag=''
+dry=0
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) dry=1 ;;
+    -*) usage ;;
+    *) [ -z "$tag" ] || usage; tag="$arg" ;;
+  esac
+done
+[ -n "$tag" ] || usage
+[[ "$tag" == v* ]] || die "not a release tag: $tag"
+
+[ "$(uname -s)" = Darwin ] || die "the DMG can only be built on macOS"
+commit=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || die "no local tag $tag (git fetch --tags)"
+[ "$(git rev-parse HEAD)" = "$commit" ] || die "HEAD is not at $tag (git checkout $tag)"
+changes=$(git status --porcelain)
+[ -z "$changes" ] || die "the checkout is not clean"
+
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+case "$(uname -m)" in
+  arm64 | aarch64) arch=arm64 ;;
+  *) arch=x86_64 ;;
+esac
+name="RustySlack-$version-macos-$arch.dmg"
+dmg="${CARGO_TARGET_DIR:-target}/package/$name"
+
+# A call that changes something: printed instead on a dry run.
+run() {
+  if [ "$dry" = 1 ]; then
+    printf '+'
+    printf ' %q' "$@"
+    printf '\n'
+  else
+    "$@"
+  fi
+}
+
+# Checked before the build, so a missing draft fails in seconds.
+view_draft=(gh release view "$tag" --json isDraft --jq .isDraft)
+view_assets=(gh release view "$tag" --json assets --jq '.assets[].name')
+if [ "$dry" = 1 ]; then
+  run "${view_draft[@]}"
+  run "${view_assets[@]}"
+else
+  draft=$("${view_draft[@]}") || die "no release for $tag: wait for release.yml to create the draft"
+  [ "$draft" = true ] || die "the release for $tag is already published"
+  assets=$("${view_assets[@]}")
+  for want in \
+    "RustySlack-$version-linux-x86_64.tar.gz" \
+    "RustySlack-$version-linux-x86_64.AppImage" \
+    "RustySlack-$version-windows-x86_64.zip" \
+    SHA256SUMS; do
+    grep -qxF -- "$want" <<< "$assets" || die "the draft for $tag lacks $want"
+  done
+fi
+
+run scripts/package
+[ "$dry" = 1 ] || [ -f "$dmg" ] || die "scripts/package did not make $dmg"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+run gh release download "$tag" --pattern SHA256SUMS --dir "$tmp"
+if [ "$dry" = 1 ]; then
+  echo "+ add the line for $name to $tmp/SHA256SUMS"
+else
+  sum=$(shasum -a 256 "$dmg" | cut -d' ' -f1)
+  # Drops an older line for the DMG, so a rerun does not list it twice.
+  awk -v name="$name" '$2 != name' "$tmp/SHA256SUMS" > "$tmp/sums"
+  echo "$sum  $name" >> "$tmp/sums"
+  mv "$tmp/sums" "$tmp/SHA256SUMS"
+fi
+run gh release upload "$tag" "$dmg" --clobber
+run gh release upload "$tag" "$tmp/SHA256SUMS" --clobber
+
+if [[ "$tag" == v*-beta.* ]]; then
+  run gh release edit "$tag" --draft=false --prerelease
+else
+  echo "$tag stays a draft: check it, then publish it (docs/release.md)."
+fi

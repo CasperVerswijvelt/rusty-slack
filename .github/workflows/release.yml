@@ -3,6 +3,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      macos:
+        description: Also build macOS
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,7 +22,10 @@ jobs:
       fail-fast: false
       matrix:
         # Linux builds on the oldest hosted image: its glibc sets the oldest distro the binaries run on.
-        os: [macos-latest, ubuntu-22.04, windows-latest]
+        # macOS is off: GitHub has no arm64 runner for this repo, so scripts/release-mac adds the
+        # DMG from a Mac (docs/release.md). A manual run can add it (the `macos` input). To turn it
+        # back on for every run, keep only the first list here.
+        os: ${{ fromJSON(inputs.macos && '["macos-latest", "ubuntu-22.04", "windows-latest"]' || '["ubuntu-22.04", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
@@ -102,10 +110,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          # vX.Y.Z-beta.N is published at once as a prerelease; vX.Y.Z stays a draft.
+          # Always a draft: scripts/release-mac adds the DMG, then publishes a vX.Y.Z-beta.N.
+          mode=(--draft)
           if [[ "$GITHUB_REF_NAME" == v*-beta.* ]]; then
-            mode=(--prerelease)
-          else
-            mode=(--draft)
+            mode+=(--prerelease)
           fi
           gh release create "$GITHUB_REF_NAME" "${mode[@]}" --generate-notes dist/RustySlack-* dist/SHA256SUMS
