@@ -28,6 +28,7 @@ mod status;
 mod toast;
 mod unfurl;
 mod uploads;
+mod user_store;
 mod users;
 mod views;
 mod writes;
@@ -61,7 +62,7 @@ pub use share::ForwardTarget;
 pub(crate) use share::targets as forward_targets;
 use slack_api::Presence;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 pub use toast::Toast;
 pub(crate) use toast::ToastState;
@@ -177,6 +178,8 @@ pub struct ViewState {
     pub self_presence: Option<Presence>,
     /// Your avatar, for the rail.
     pub self_avatar: Option<MediaKey>,
+    /// The letter the rail tile shows until the avatar is there.
+    pub self_initial: String,
     /// The open direct message's person is active or away (the header dot).
     pub selected_presence: Option<Presence>,
     /// Who is typing, in every conversation; [`ViewState::typing_line`] words it.
@@ -342,6 +345,9 @@ struct Shared {
     /// [`Command::SignOut`] ran: every later publish keeps that status, and no draft is
     /// written to the team's cache any more. Set while holding [`Unsaved::lock_disk`].
     signed_out: AtomicBool,
+    /// Loads the shell draws from that have not ended (see [`Core::pending_loads`]). Not part
+    /// of the view: counting one publishes nothing.
+    pending_loads: AtomicU32,
 }
 
 impl Shared {
@@ -397,8 +403,17 @@ impl Core {
             notifications: Mutex::default(),
             unsaved: Unsaved::default(),
             signed_out: AtomicBool::new(false),
+            pending_loads: AtomicU32::new(0),
         });
         (Core { shared, tx }, rx)
+    }
+
+    /// How many loads the shell draws from have not ended: the channel facts, pins and
+    /// bookmarks of the open conversation, the stars, the scheduled and Activity counts and
+    /// the open itself. A load that fails ends too. Zero once everything asked for arrived or
+    /// failed (`--snap --settle` waits for it). Read without a publish.
+    pub fn pending_loads(&self) -> u32 {
+        self.shared.pending_loads.load(Ordering::SeqCst)
     }
 
     /// The latest published state. Cheap: clones an `Arc`.
@@ -416,6 +431,11 @@ impl Core {
     /// again only after the retry interval, like a failed fetch.
     pub fn media_decode_failed(&self, key: &MediaKey) {
         self.shared.media.decode_failed(key);
+    }
+
+    /// The UI decoded the bytes of `key`: a decode failure before it no longer counts.
+    pub fn media_decoded(&self, key: &MediaKey) {
+        self.shared.media.decoded(key);
     }
 
     /// Makes failed media due a retry. For tests.

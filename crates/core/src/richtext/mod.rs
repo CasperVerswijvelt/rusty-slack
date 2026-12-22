@@ -16,7 +16,7 @@ mod pill_names;
 
 pub(crate) use editing::{CONTROL_SCHEMES, link_scheme_allowed};
 pub use editing::{link_url, pasted_url};
-pub use markdown_typing::{MarkdownConversion, markdown_trigger};
+pub use markdown_typing::{MarkdownConversion, markdown_trigger, quote_trigger};
 pub use pill_names::PillNames;
 
 use serde_json::Value;

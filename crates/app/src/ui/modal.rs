@@ -209,13 +209,19 @@ fn body_text(line: &'static str, t: &Theme) -> El {
     text(line)
         .font(TextStyle::new(MODAL_BODY_FONT, 400.0).lh(MODAL_BODY_LINE_H))
         .color(t.text_strong)
+        .wrap()
+        .w_full()
+        .min_w(0.0)
 }
 
 /// A confirm over a scrim: Cancel and one action. Esc and a press outside cancel.
 pub(super) fn dialog(d: Dialog, t: &Theme, cancel: fn(&mut State), ok: fn(&mut State)) -> El {
     let title = text(d.title.clone())
         .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
-        .color(t.text_strong);
+        .color(t.text_strong)
+        .wrap_anywhere()
+        .w_full()
+        .min_w(0.0);
     let footer = row()
         .w_full()
         .gap(MODAL_BUTTON_GAP)

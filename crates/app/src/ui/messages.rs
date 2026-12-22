@@ -48,7 +48,7 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
             banner(
                 "banner-signin",
                 "alert",
-                super::signin::FAILED_TEXT,
+                s.signin_failed_text,
                 t.danger,
                 t.sidebar_selected_text,
                 Some(("Dismiss", |s: &mut State| s.signin_failed = false)),
@@ -149,11 +149,18 @@ fn banner(
         .fill(fill)
         .role(role)
         .label(msg.to_string())
-        .child(text(msg.to_string()).font(font).color(color));
+        .child(
+            text(msg.to_string())
+                .font(font)
+                .color(color)
+                .wrap()
+                .min_w(0.0)
+                .grow(1.0),
+        );
     let Some((label, action)) = button else {
         return bar;
     };
-    bar.child(spacer()).child(clickable(
+    bar.child(clickable(
         row()
             .key(format!("{key}-retry"))
             .role("button")
@@ -350,6 +357,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         text_col = text_col.child(
             row()
                 .mt(-NAME_LIFT)
+                .w_full()
                 .gap(TIMESTAMP_GAP)
                 .center_y()
                 .child(profile::author_name(s, m, pane, t))

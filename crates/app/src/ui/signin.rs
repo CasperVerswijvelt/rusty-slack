@@ -9,7 +9,7 @@ use super::{
 };
 use rune::{El, TextStyle, Tx, col, row, text};
 use slack_auth::{
-    Error, KeychainStore, SessionStore, StoredSession, helper_path, run_signin_helper,
+    Error, KeychainStore, SessionStore, StoredSession, failure_text, helper_path, run_signin_helper,
 };
 use slack_core::Status;
 
@@ -44,11 +44,12 @@ impl State {
         let cancelled = matches!(e, Error::Cancelled);
         self.signin = match cancelled {
             true => Signin::Cancelled,
-            false => Signin::Failed(FAILED_TEXT.to_string()),
+            false => Signin::Failed(failure_text(e).to_string()),
         };
         if !self.shows_signin() {
             self.signin = Signin::Idle;
             self.signin_failed = !cancelled;
+            self.signin_failed_text = failure_text(e);
         }
     }
 
@@ -74,9 +75,6 @@ impl State {
         }
     }
 }
-
-/// The sentence for a failed sign-in, on the sign-in screen and in the banner.
-pub(super) const FAILED_TEXT: &str = "Couldn't sign in. Try again.";
 
 /// Saves every session and returns the team ids, the first one the helper listed first. Errors
 /// never contain a token or cookie.
@@ -143,7 +141,12 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
     let note = fade_through_slot(note.map(|(id, msg, color, role)| {
         (
             id.to_string(),
-            text(msg).role(role).pt(z(12.0)).color(color),
+            text(msg)
+                .role(role)
+                .wrap()
+                .min_w(0.0)
+                .pt(z(12.0))
+                .color(color),
         )
     }));
     col()
@@ -179,6 +182,7 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
 mod tests {
     use super::*;
     use rune::{Env, Runtime};
+    use slack_auth::SIGNIN_FAILED_TEXT;
 
     /// Label opacities relative to the button's own (it dims while waiting), and the button width.
     struct Sample {
@@ -263,6 +267,79 @@ mod tests {
         assert!(!s.signin_failed);
     }
 
+    /// A missing WebKitGTK names the package on the sign-in screen and in the banner.
+    #[test]
+    fn missing_library_shows_what_to_install() {
+        let shown = |rt: &Runtime<State>| {
+            rt.elements().iter().any(|e| {
+                e.text
+                    .as_deref()
+                    .is_some_and(|x| x.contains("libwebkit2gtk-4.1-0"))
+            })
+        };
+        for state in [
+            State::new(None, None, chrono_tz::Tz::UTC),
+            State::demo(None, false, chrono_tz::Tz::UTC, None),
+        ] {
+            let mut state = state;
+            state.end_signin(&Error::HelperLibrary);
+            let mut rt = Runtime::new(
+                state,
+                super::super::view,
+                (800.0, 600.0),
+                Env::new(true, 1.0),
+            );
+            rt.frame(0.0);
+            rt.frame(0.5);
+            assert!(shown(&rt));
+        }
+    }
+
+    /// The long missing-library text wraps at the minimum window width: the text and Dismiss stay
+    /// inside the window on the sign-in screen and in the banner.
+    #[test]
+    fn long_failure_text_fits_the_minimum_window() {
+        const W: f32 = 732.0;
+        for state in [
+            State::new(None, None, chrono_tz::Tz::UTC),
+            State::demo(None, false, chrono_tz::Tz::UTC, None),
+        ] {
+            let mut state = state;
+            state.end_signin(&Error::HelperLibrary);
+            let banner = state.signin_failed;
+            let mut rt = Runtime::new(state, super::super::view, (W, 540.0), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.frame(0.5);
+            let els = rt.elements();
+            let inside = |r: [f32; 4], what: &str| {
+                assert!(
+                    r[0] >= -0.5 && r[0] + r[2] <= W + 0.5,
+                    "{what} inside the window (banner={banner}): {r:?}"
+                );
+            };
+            let msg = els
+                .iter()
+                .find(|e| {
+                    e.text
+                        .as_deref()
+                        .is_some_and(|x| x.contains("libwebkit2gtk-4.1-0"))
+                })
+                .expect("text")
+                .rect;
+            inside(msg, "text");
+            if banner {
+                let b = els
+                    .iter()
+                    .find(|e| e.key.as_deref() == Some("banner-signin-retry"))
+                    .expect("Dismiss")
+                    .rect;
+                inside(b, "Dismiss");
+                assert!(b[2] > 40.0, "Dismiss keeps its width: {b:?}");
+                assert!(msg[0] + msg[2] <= b[0] + 0.5, "text ends before Dismiss");
+            }
+        }
+    }
+
     /// A failed sign-in says the plain text on screen, never the error's detail.
     #[test]
     fn signin_failure_shows_plain_text() {
@@ -290,7 +367,7 @@ mod tests {
             State::demo(None, false, chrono_tz::Tz::UTC, None),
         ] {
             let rt = run(state);
-            assert!(shown(&rt, FAILED_TEXT), "the plain text shows");
+            assert!(shown(&rt, SIGNIN_FAILED_TEXT), "the plain text shows");
             assert!(!shown(&rt, detail), "the detail never does");
         }
     }

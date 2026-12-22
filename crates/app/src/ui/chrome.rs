@@ -1,7 +1,7 @@
 //! Window chrome, tooltip and composer-margin lengths (`docs/reference/chrome.md`), re-exported
 //! by `theme`.
 
-use super::theme::GUTTER;
+use super::theme::{COMPOSER_BOTTOM_H, COMPOSER_PLUS_H, GUTTER};
 
 // Window chrome (`docs/reference/chrome.md`): the sidebar and the message area are one card on the
 // frame, with a 1 px border and rounded outer corners; panes inside it are split by 1 px rules.
@@ -41,9 +41,14 @@ pub const COMPOSER_STRIP_MUTED: f32 = 0.32;
 pub const COMPOSER_LIST_PAD: f32 = 16.0;
 
 // Typing line.
-/// 12 at 100%, the sender names bold (official, `chrome.md`).
+/// 12 at 100% (official, `chrome.md`), regular weight throughout (Casper's choice).
 pub const TYPING_FONT: f32 = 12.0;
 /// The typing row: one line box of `TYPING_FONT` at Rune's default 1.25 line height, always
 /// there under the box, before the `COMPOSER_MARGIN` below it, so the box does not move when a
 /// line shows or goes.
 pub const TYPING_ROW_H: f32 = TYPING_FONT * 1.25;
+/// Top padding (twice the shift) that moves the line down so its cap top to baseline, not the
+/// line box, is centred: the caps sit 0.38 above the line box's centre (measured on a snap).
+pub const TYPING_CAP_NUDGE: f32 = 0.76;
+/// The composer "+" tile's gap to the bottom border, also used as its gap to the left border.
+pub const COMPOSER_PLUS_GAP: f32 = (COMPOSER_BOTTOM_H - COMPOSER_PLUS_H) / 2.0;

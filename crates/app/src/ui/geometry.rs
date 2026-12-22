@@ -25,10 +25,6 @@ pub const RAIL_TILE_W: f32 = z(30.0);
 pub const RAIL_TILE_H: f32 = z(29.0);
 /// "Workspace rail", Workspace tile: radius about 8.
 pub const RAIL_TILE_RADIUS: f32 = z(8.0);
-/// Rail glyph box and how far the icon sits above its centred place: its bottom edge is 19 px above
-/// the label's cap top (critique, 100% zoom shot pixels; not scaled).
-pub const RAIL_ICON: f32 = 18.0;
-pub const RAIL_ICON_LIFT: f32 = 6.0;
 /// "Workspace rail", Item pitch: 54.4.
 pub const RAIL_ITEM_PITCH: f32 = z(54.4);
 /// "Workspace rail", Label: about 9 pt.
@@ -52,7 +48,7 @@ pub const RAIL_BADGE_H: f32 = z(13.0);
 pub const RAIL_BADGE_FONT: f32 = z(8.0);
 /// Derived: how far the dot and badge reach past the tile's top right corner.
 pub const RAIL_BADGE_OUT: f32 = z(4.0);
-/// The badge of a Home, DMs or Activity item overlaps the icon's top right: its top is 8 px lower than a workspace tile's.
+/// The badge of a Home, DMs or Activity item overlaps the icon's top right: its pin offset from the item tile's top is the measured 6.4 less `RAIL_BADGE_OUT`.
 pub const RAIL_ITEM_BADGE_TOP: f32 = z(6.4) - RAIL_BADGE_OUT;
 
 // Sidebar.
@@ -315,6 +311,8 @@ pub const TOAST_FONT: f32 = z(12.0);
 pub const TOAST_GAP: f32 = z(14.0);
 /// Gap between the pill's bottom and the composer's top.
 pub const TOAST_GAP_ABOVE: f32 = 12.0;
+/// The most of the pane's width a toast takes, leaving a margin on each side.
+pub const TOAST_MAX_FRAC: f32 = 0.9;
 /// Distance from the pane's bottom edge when there is no composer.
 pub const TOAST_BOTTOM: f32 = z(104.0);
 

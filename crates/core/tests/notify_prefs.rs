@@ -569,7 +569,11 @@ async fn temp_mute_toasts_with_undo_and_bell_offers_rows() {
     });
     let v = r.until(|v| v.toast.is_some()).await;
     let toast = v.toast.clone().unwrap();
-    assert!(toast.text.ends_with(" muted for 1 hour."), "{}", toast.text);
+    assert!(
+        toast.text.starts_with("Muted for 1 hour: "),
+        "{}",
+        toast.text
+    );
     assert_eq!(
         toast.undo,
         Some(Command::TempMute {

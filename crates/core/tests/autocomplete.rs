@@ -686,6 +686,61 @@ async fn people_search_asks_the_edge_and_caches_the_people() {
     assert!(v.autocomplete.people.iter().any(|p| p.name == "Dee Remote"));
 }
 
+/// A people search reply without pictures must not blank a known one: for a person loaded in
+/// memory (U9, from an earlier search) and for one only the cache knows (U8).
+#[tokio::test(start_paused = true)]
+async fn pictureless_search_reply_keeps_known_pictures() {
+    let pic = |id: &str| format!("https://avatars.slack-edge.com/{id}_72.png");
+    let with = |id: &str, name: &str| User {
+        avatar_url: Some(pic(id)),
+        ..edge_user(id, name)
+    };
+    let store = slack_store::Store::open_in_memory().unwrap();
+    store
+        .put_users(&[slack_store::UserRecord {
+            id: "U8".into(),
+            name: "eve".into(),
+            real_name: "Eve Cached".into(),
+            avatar_url: Some(pic("U8")),
+            ..Default::default()
+        }])
+        .unwrap();
+    let s = Shared::plain();
+    *s.edge_users.lock().unwrap() = Some(vec![with("U9", "Dee Remote")]);
+    let r = start_with(s, store).await;
+    r.open("C1").await;
+    let search = |seq: u64, query: &str| slack_core::Command::AutocompleteSearch {
+        composer: "C1".into(),
+        seq,
+        query: query.into(),
+        channel: Some("C1".into()),
+    };
+    r.send(search(1, "dee"));
+    r.until(|v| v.autocomplete_search.as_ref().is_some_and(|a| a.seq == 1))
+        .await;
+    *r.s.edge_users.lock().unwrap() = Some(vec![
+        edge_user("U9", "Dee Remote"),
+        edge_user("U8", "Eve Cached"),
+    ]);
+    r.send(search(2, "e"));
+    r.until(|v| v.autocomplete_search.as_ref().is_some_and(|a| a.seq == 2))
+        .await;
+    let v = r
+        .until(|v| v.autocomplete.people.iter().any(|p| p.id == "U8"))
+        .await;
+    let avatar = |id: &str| {
+        v.autocomplete
+            .people
+            .iter()
+            .find(|p| p.id == id)
+            .unwrap()
+            .avatar
+            .clone()
+    };
+    assert_eq!(avatar("U9"), Some(MediaKey(pic("U9"))));
+    assert_eq!(avatar("U8"), Some(MediaKey(pic("U8"))));
+}
+
 #[tokio::test(start_paused = true)]
 async fn people_search_error_answers_failed() {
     // The fake has no edge: the call is unsupported.

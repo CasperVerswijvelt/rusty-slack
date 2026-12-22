@@ -15,7 +15,7 @@ use crate::source::SlackSource;
 use crate::sync::Ctx;
 use disk::DiskCache;
 use slack_api::is_html;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -29,8 +29,10 @@ pub const DEFAULT_CACHE_CAP: u64 = 300 * 1024 * 1024;
 pub const DEFAULT_MEMORY_CAP: usize = 64 * 1024 * 1024;
 /// Media fetches in flight at once.
 const FETCHES: usize = 6;
-/// A failed key is fetched again only after this long.
+/// A failed key is fetched again only after this long; each further failure doubles it.
 pub const RETRY_AFTER: Duration = Duration::from_secs(60);
+/// The longest wait between fetches of a key that keeps failing.
+const RETRY_MAX: Duration = Duration::from_secs(30 * 60);
 /// Largest image accepted.
 pub(crate) const MEDIA_MAX: usize = 16 * 1024 * 1024;
 
@@ -79,9 +81,13 @@ enum Slot {
         bytes: Arc<[u8]>,
         used: u64,
     },
+    /// Due a retry `delay` after `at`.
     Failed {
         at: Instant,
+        delay: Duration,
     },
+    /// Bytes that never decode, fetched twice: failed for the rest of the run.
+    Undecodable,
 }
 
 #[derive(Default)]
@@ -90,6 +96,10 @@ struct Slots {
     /// Bytes held by `Ready` slots.
     bytes: usize,
     tick: u64,
+    /// Keys whose bytes the UI could not decode once already.
+    undecodable: HashSet<MediaKey>,
+    /// The wait after the last failure of keys that keep failing; gone on success.
+    delays: HashMap<MediaKey, Duration>,
 }
 
 /// Media state shared by the core and the UI thread.
@@ -119,7 +129,7 @@ impl MediaCache {
     }
 
     /// The state of `key`, `None` when never asked for, dropped from memory, or failed longer
-    /// than [`RETRY_AFTER`] ago (it may be asked for again).
+    /// than its retry wait ago (it may be asked for again).
     pub fn get(&self, key: &MediaKey) -> Option<MediaState> {
         let mut s = self.slots.lock().unwrap();
         s.tick += 1;
@@ -130,8 +140,9 @@ impl MediaCache {
                 *used = tick;
                 MediaState::Ready(bytes.clone())
             }
-            Slot::Failed { at } if at.elapsed() < RETRY_AFTER => MediaState::Failed,
+            Slot::Failed { at, delay } if at.elapsed() < *delay => MediaState::Failed,
             Slot::Failed { .. } => return None,
+            Slot::Undecodable => MediaState::Failed,
         })
     }
 
@@ -147,13 +158,13 @@ impl MediaCache {
         }
     }
 
-    /// Marks `key` loading; false when it is loading, ready, or failed less than
-    /// [`RETRY_AFTER`] ago.
+    /// Marks `key` loading; false when it is loading, ready, or failed less than its retry
+    /// wait ago.
     pub(crate) fn begin(&self, key: &MediaKey) -> bool {
         let mut s = self.slots.lock().unwrap();
         let idle = match s.map.get(key) {
             None => true,
-            Some(Slot::Failed { at }) => at.elapsed() >= RETRY_AFTER,
+            Some(Slot::Failed { at, delay }) => at.elapsed() >= *delay,
             Some(_) => false,
         };
         if idle {
@@ -163,18 +174,66 @@ impl MediaCache {
     }
 
     /// Records that the UI could not decode the bytes held for `key`: it fails like a fetch.
+    /// The disk copy goes too, else every retry would read the same bytes back. The second
+    /// time it fails for good: the image is not downloaded again (up to [`MEDIA_MAX`]) on
+    /// every retry while it is drawn.
     pub fn decode_failed(&self, key: &MediaKey) {
+        if let Some(disk) = &self.disk {
+            disk.remove(&key.0);
+        }
+        let again = !self.slots.lock().unwrap().undecodable.insert(key.clone());
         self.finish(key, None);
+        if again {
+            self.slots
+                .lock()
+                .unwrap()
+                .map
+                .insert(key.clone(), Slot::Undecodable);
+        }
+    }
+
+    /// The UI decoded the bytes of `key`: its decode strike is gone.
+    pub fn decoded(&self, key: &MediaKey) {
+        self.slots.lock().unwrap().undecodable.remove(key);
+    }
+
+    /// Forgets the failed keys that are due, so the UI asks again for those it draws; true
+    /// when it dropped any (the caller wakes the UI). A zero `min_age` (the link is back) drops
+    /// every failed key and resets the backoff; otherwise a key goes once it failed `min_age`
+    /// and its own wait ago.
+    pub fn retry_failed(&self, min_age: Duration) -> bool {
+        let mut s = self.slots.lock().unwrap();
+        let before = s.map.len();
+        s.map.retain(|_, v| match v {
+            Slot::Failed { at, delay } => {
+                let due = if min_age.is_zero() {
+                    Duration::ZERO
+                } else {
+                    min_age.max(*delay)
+                };
+                at.elapsed() < due
+            }
+            _ => true,
+        });
+        let any = s.map.len() != before;
+        if min_age.is_zero() {
+            s.delays.clear();
+        }
+        drop(s);
+        if any {
+            self.generation.fetch_add(1, Ordering::SeqCst);
+        }
+        any
     }
 
     /// Makes every failure due a retry (tests).
     #[cfg(feature = "test-support")]
     pub fn expire_failures(&self) {
         let old = Instant::now()
-            .checked_sub(RETRY_AFTER * 2)
+            .checked_sub(RETRY_MAX * 2)
             .expect("clock is past the retry interval");
         for slot in self.slots.lock().unwrap().map.values_mut() {
-            if let Slot::Failed { at } = slot {
+            if let Slot::Failed { at, .. } = slot {
                 *at = old;
             }
         }
@@ -187,13 +246,24 @@ impl MediaCache {
         s.tick += 1;
         let slot = match bytes {
             Some(bytes) => {
+                s.delays.remove(key);
                 s.bytes += bytes.len();
                 Slot::Ready {
                     bytes,
                     used: s.tick,
                 }
             }
-            None => Slot::Failed { at: Instant::now() },
+            None => {
+                let delay = s
+                    .delays
+                    .get(key)
+                    .map_or(RETRY_AFTER, |d| (*d * 2).min(RETRY_MAX));
+                s.delays.insert(key.clone(), delay);
+                Slot::Failed {
+                    at: Instant::now(),
+                    delay,
+                }
+            }
         };
         if let Some(Slot::Ready { bytes, .. }) = s.map.insert(key.clone(), slot) {
             s.bytes -= bytes.len();
@@ -219,6 +289,20 @@ impl MediaCache {
         }
         drop(s);
         self.generation.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// Every [`RETRY_AFTER`]: forgets the failed images that are due and wakes the UI, which
+/// asks again for those it draws. No wake while nothing failed. Ends on sign-out.
+pub(crate) async fn retry_ticks<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+    loop {
+        tokio::time::sleep(RETRY_AFTER).await;
+        if *ctx.stop.borrow() {
+            return;
+        }
+        if ctx.media().retry_failed(RETRY_AFTER) {
+            ctx.wake();
+        }
     }
 }
 
@@ -300,6 +384,48 @@ mod tests {
         assert!(ready(&c, "big"));
         assert!(!ready(&c, "a") && !ready(&c, "c"));
         assert_eq!(c.slots.lock().unwrap().bytes, 300);
+    }
+
+    fn fail(c: &MediaCache, key: &MediaKey) {
+        assert!(c.begin(key));
+        c.finish(key, None);
+    }
+
+    /// A key that keeps failing waits twice as long each time, up to the cap; success and a
+    /// reconnect start it over.
+    #[tokio::test(start_paused = true)]
+    async fn failures_back_off_until_success_or_reconnect() {
+        let c = cache(1000);
+        let k = MediaKey("a".into());
+        let wait = |c: &MediaCache, secs: u64| match c.slots.lock().unwrap().map.get(&k) {
+            Some(Slot::Failed { delay, .. }) => assert_eq!(*delay, Duration::from_secs(secs)),
+            _ => panic!("not failed"),
+        };
+        fail(&c, &k);
+        wait(&c, 60);
+        tokio::time::advance(RETRY_AFTER).await;
+        assert!(c.retry_failed(RETRY_AFTER));
+        fail(&c, &k);
+        wait(&c, 120);
+        // The timer's minimum age is not enough while the key's own wait runs.
+        tokio::time::advance(RETRY_AFTER).await;
+        assert!(!c.retry_failed(RETRY_AFTER));
+        tokio::time::advance(RETRY_AFTER).await;
+        assert!(c.retry_failed(RETRY_AFTER));
+        for _ in 0..8 {
+            c.finish(&k, None);
+        }
+        wait(&c, 30 * 60);
+        // A reconnect drops it at once and resets the wait.
+        assert!(c.retry_failed(Duration::ZERO));
+        fail(&c, &k);
+        wait(&c, 60);
+        // A success resets it too.
+        assert!(c.retry_failed(Duration::ZERO));
+        assert!(c.begin(&k));
+        c.finish(&k, Some(vec![0].into()));
+        c.finish(&k, None);
+        wait(&c, 60);
     }
 
     #[test]

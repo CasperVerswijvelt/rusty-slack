@@ -37,7 +37,7 @@ pub(super) fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, filter: Activit
         }
         f.seq
     };
-    tokio::spawn(load(ctx.clone(), filter, seq, None, false));
+    ctx.spawn_pending(load(ctx.clone(), filter, seq, None, false));
 }
 
 /// Once per run, after a sync: page 1 of All in the background, for the badge. A failure
@@ -53,7 +53,7 @@ pub(super) fn after_sync<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
         f.seq += 1;
         f.seq
     };
-    tokio::spawn(load(ctx.clone(), ActivityFilter::All, seq, None, true));
+    ctx.spawn_pending(load(ctx.clone(), ActivityFilter::All, seq, None, true));
 }
 
 /// A live event may have changed the Activity feed (#32): page 1 of All again for the badge.

@@ -226,8 +226,6 @@ impl State {
                 edit.insert(&t);
             }
         }
-        let len = edit.text.len();
-        self.typed_len.insert(field.key(), len);
         if !new {
             self.draft_edited(id);
         }
@@ -507,7 +505,7 @@ fn lead_icon(s: &State, t: &Theme, r: &AcRow, selected: bool, ink: rune::Color) 
             ),
             (None, Some(key)) => {
                 let b = el().size(GLYPH, GLYPH).role("img").label(r.primary.clone());
-                match s.image(key) {
+                match s.image_sized(key, GLYPH) {
                     Some(img) => b
                         .key(format!("ac-emoji-image-{}", r.key))
                         .pixels_fit(img.pixels(), SurfaceFit::Fit),

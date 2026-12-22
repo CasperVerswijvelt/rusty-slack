@@ -69,6 +69,8 @@ pub use compose::{
     EmojiGroup, edit_changed, edit_doc, edit_text, emoji_groups, encode_outgoing, search_emoji,
 };
 pub use custom_emoji::{CustomEmoji, CustomTarget};
+#[cfg(feature = "test-support")]
+pub use demo::set_latency as set_demo_latency;
 pub use details::{
     AppRow, DetailsTab, DetailsView, DmPeer, Loadable, MemberRow, normalize_rename_name,
     validate_rename_name,
@@ -100,7 +102,7 @@ pub use read_state::ts_before;
 pub use realtime::Realtime;
 pub use richtext::{
     Broadcast, Doc, DocBlock, Inline, MarkdownConversion, PillNames, Style, link_url,
-    markdown_trigger, pasted_url,
+    markdown_trigger, pasted_url, quote_trigger,
 };
 pub use rows::content::{
     AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlKind, ControlOption, ControlRow,

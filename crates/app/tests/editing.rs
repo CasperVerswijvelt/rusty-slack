@@ -42,6 +42,24 @@ fn demo_runtime() -> (Runtime<State>, Rows) {
     (rt, rows.unwrap())
 }
 
+/// The modifiers the host reports for its primary key: Cmd is `cmd` and `logo` on macOS, Ctrl is
+/// `cmd` and `ctrl` elsewhere.
+fn host_primary() -> Mods {
+    Mods {
+        logo: cfg!(target_os = "macos"),
+        ctrl: cfg!(not(target_os = "macos")),
+        ..Mods::CMD
+    }
+}
+
+#[test]
+fn the_hosts_primary_up_edits_last_own_message() {
+    let (mut rt, rows) = demo_runtime();
+    press(&mut rt, Key::Up, host_primary());
+    settle(&mut rt);
+    assert_eq!(rt.state.editing(), Some(rows.own.as_str()));
+}
+
 #[test]
 fn cmd_up_in_empty_composer_edits_last_own_message() {
     let (mut rt, rows) = demo_runtime();

@@ -106,7 +106,7 @@ fn begin<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, quiet: bool) {
         m.scheduled.seq += 1;
         m.scheduled.seq
     };
-    tokio::spawn(load(ctx.clone(), seq, quiet));
+    ctx.spawn_pending(load(ctx.clone(), seq, quiet));
 }
 
 /// Every page of the list. An answer older than a local change is dropped.

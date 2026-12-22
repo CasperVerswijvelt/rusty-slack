@@ -115,12 +115,12 @@ pub(super) fn on_open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str
 }
 
 fn spawn_info<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
+    let task = ctx.clone();
+    ctx.spawn_pending(async move {
         if let Err(e @ SyncError::Api(slack_api::Error::InvalidAuth)) =
-            fetch_info(&ctx, &channel).await
+            fetch_info(&task, &channel).await
         {
-            ctx.fail(e);
+            task.fail(e);
         }
     });
 }
@@ -302,7 +302,7 @@ async fn show_members<S: SlackSource + 'static>(
         Found::Users(users) => {
             let records: Vec<_> = users.into_iter().map(user_record).collect();
             let ids = records.iter().map(|u| u.id.clone()).collect();
-            ctx.add_users(records)?;
+            ctx.add_listed_users(records)?;
             ids
         }
     };

@@ -17,7 +17,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Follows the macOS appearance; Rune re-runs the view when it changes.
     let dark = cx.system_dark();
     let contrast = cx.system_increased_contrast() || s.force_contrast;
-    cx.zoom(f32::from(s.settings.zoom_percent) / 100.0);
+    let zoom = f32::from(s.settings.zoom_percent) / 100.0;
+    s.track_scale(cx.env().scale, zoom);
+    cx.zoom(zoom);
     motion::Motion::sync(cx);
     let t = Theme::themed(
         dark,
@@ -142,7 +144,7 @@ fn main_window(s: &State, t: &Theme, dark: bool, window_h: f32, size: Option<(f3
             .chain(menu::view(s, t))
             .chain(emoji_picker::popover(s, t))
             .chain(autocomplete::popover(s, t))
-            .chain(profile::popover(s, t))
+            .chain(profile::popover(s, t, window_h))
             .chain(pins::popover(s, t))
             .chain(modal::delete_confirm(s, t))
             .chain(modal::delete_section_confirm(s, t))

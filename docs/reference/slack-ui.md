@@ -38,14 +38,29 @@ At the window's default 735 wide the pane is 456.5 wide.
 | Workspace tile | 30 wide x 29 tall at x 13.5 to 43.5, y 38.5 to 66.5, radius about 8, 1 ring outline |
 | Item pitch | 54.4 (label to label), items centred on x 28 |
 | Item order | Slackbot, Home, DMs, Activity, Files, To-dos, Agents & tools (the shots; the plan names Home, DMs, Activity, Files, More) |
-| Icon glyph | 14 to 15 wide x 14 to 15 tall, line style, 1.5 stroke |
-| Selected item (Home) | rounded tile 30 x 28 at x 13.5 to 43, y 143 to 170, radius about 8, fill in colour table |
-| Label | centred, cap height 6.5, about 9 pt, regular. Label cap top is 15 below the icon bottom |
+| Icon glyph, selected tile, label | see "Rail glyphs" below (pt at 100% zoom) |
 | Count badge (Activity) | 12 wide x 13 tall circle at x 34.5 to 46.5, y 247.5 to 260, top right of the icon, 8 pt bold digit |
 | Unread dot (Home) | small dot at the tile's top right (size not measured) |
 | Bottom group | "+" add-workspace button centred y 743, mode toggle centred y 785, user avatar 29 x 29 at x 13.5 to 42.5, y 812 to 841, presence dot at its bottom right |
 
 Row y (top of each label cap): 121, 175.5, 230, 284.5, 338.5, 393. The two-line label "Agents & tools" runs 447.5 to 463.
+
+### Rail glyphs (look comparison, one side-by-side shot)
+
+Units: pt at 100% zoom (not the 80% shot units above). Source: one 2000 px shot of our app and Slack side by side. Scale derived from the item pitch (ours 68 pt = 83.5 px, Slack 83.5 px): 1.229 px per pt. Pixel boxes are at a 50% threshold, so each length is good to about 0.5 pt. "Before" is measured on a demo snap of main (2 px per pt). Slack's selected item is a filled glyph; ours before only filled the tile.
+
+| Item | Ours before | Ours new | Slack |
+|---|---|---|---|
+| Glyph box (bounding box, drawn size) | 13.0 to 15.0 | 16.0 to 18.0 (Later 14 wide, an ellipsis 16) | 16.3 to 17.9, mean 17.1 (house 16.9 x 17.3) |
+| Stroke | 1.35 | 1.33 | 1.25 to 1.35 (coverage compared with our old strokes) |
+| Selected glyph | outline | filled, faded in over `SHORT` | filled |
+| Tile | 37.5 x 36.25 | 35 x 35 | 34.6 x 35.0 (raw 35.4 x 35.8 less the edge blur) |
+| Tile radius | 10 | 8 | 7.7 (9.5 px) |
+| Label cap height | 8.5 | 7.5 | 7.3 |
+| Tile bottom to label cap top | 10.5 | 7.0 | 6.5 |
+| Item pitch | 68 | 68 | 68 |
+
+Shapes: Home a house with a round door, DMs two overlapping bubbles, Activity a bell, Files stacked sheets, Later a bookmark. Ours are our own paths in `ui/rail_icons.rs`. More is three dots in both states.
 
 ## Sidebar (x 56.5 to 274.5)
 
@@ -555,6 +570,7 @@ Numbers are px at 100% zoom, x horizontal, y vertical. At the 80% capture zoom m
 | Active state | a button is active while the caret or selection has that format (fill `ctr-sec` darker, glyph `content-pry`); disabled in a heading for bold always | Derived (state rule Measured: CL `HeadingFormats`; colours Derived) |
 | "Aa" toggle | hides or shows the formatting strip; the field grows or shrinks by the strip's 31 | Measured: CL; the height delta is from the strip row above |
 | Bold, italic, underline, strike | applied as the weights of the message row; markdown typed (`*b*`, `_i_`, `~s~`, `` `c` ``) converts at the closing marker when the opening marker sits at a line start or after whitespace or punctuation | Measured: CL COMPOSER-AUDIT |
+| Typed quote | `>` at a line start makes the line a quote at once and goes away | Measured: Slack desktop on Linux |
 | Inline code | message row's code: monospace 12 (85% of the 15 body), colour #e01e5a light and #e8912d dark, fill #1d1c1d0a, 1 border #1d1c1d21, radius 3, padding 2 3 1 | Measured for dark colour: F `.sk-client-theme--dark .c-mrkdwn__code`; the rest Derived (the base rule is in the unreachable boot sheet) |
 | Code block | field rule: fill #f8f8f8, 1 side and top borders #ddd, radius 4 on the first line, padding 0 8 (8 top on the first line), font 12 / 1.5, margin 4 above, 14 below, tab size 4 | Measured: F `.c-texty_input .ql-editor .ql-code-block` |
 | Quote | padding-left 16, margin 4 0, a 4 wide bar at left 0 (radius 8) in `content-sec` dark, #ddd light; a list in a quote keeps the bar (padding-left 11) | Measured: F `blockquote`, `ql-border-*`; bar width and light colour Derived |
@@ -589,7 +605,7 @@ The bell opens a menu, not a modal. A modal exists only behind its More options.
 |---|---|---|
 | Menu | 300 wide, right aligned under the bell. "Notify you about…", then three radio rows with descriptions: "All new posts", "Just mentions" (description "@you" when @channel is off), "Mute and hide" ("Mute channel" on older builds; toggles muted). The checked row carries a "Customized" tag when its advanced settings differ | Measured: CL `notify_menu.go`, CHANNELS-AUDIT |
 | More options | "Temporarily mute…" with "Until tomorrow" (ends at the day's notification end, 09:00 when unset) and "1 hour"; "Edit default preferences" (opens Preferences > Notifications); "Advanced settings" | Measured: CL `notify_menu.go` |
-| Toast | "#x muted for 1 hour." or "#x muted until tomorrow." with Undo | Measured: CL |
+| Toast | "#x muted for 1 hour." or "#x muted until tomorrow." with Undo (ours puts the outcome first: "Muted for 1 hour: #x") | Measured: CL |
 | Advanced settings modal | 600 wide, no footer, title "Advanced settings", subtitle "Notifications set to all new posts" / "just mentions" / "nothing" / "Notifications are muted"; switches "Desktop notifications" ("You’ll see a banner when new messages come in."), "Mobile notifications", "Badge every new message in your sidebar", "Follow every thread", "Get broadcast messages"; every switch writes at once. The mobile override radios are skipped | Measured: CL `channel_notify_modal.go` |
 
 ### Do Not Disturb

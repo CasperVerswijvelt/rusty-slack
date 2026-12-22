@@ -5,7 +5,8 @@
 //! sends. The pane closes on send, on Esc, and when anything else opens.
 
 use super::{
-    State, avatar, clickable::clickable, composer, empty, icons, switcher::appear_now, theme::*,
+    State, avatar, clickable::clickable, composer, empty, fit, icons, switcher::appear_now,
+    theme::*,
 };
 use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, text,
@@ -467,11 +468,11 @@ fn person_row(s: &State, p: &PersonRow, selected: bool, t: &Theme) -> El {
             dot,
             t,
         ))
-        .child(
-            text(p.name.clone())
-                .font(TextStyle::new(SIDEBAR_FONT, 700.0))
-                .color(t.text_strong),
-        );
+        .child(fit::name(
+            p.name.clone(),
+            TextStyle::new(SIDEBAR_FONT, 700.0),
+            t.text_strong,
+        ));
     if !p.real_name.is_empty() && p.real_name != p.name {
         line = line.child(
             text(p.real_name.clone())

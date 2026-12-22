@@ -40,6 +40,10 @@ pub struct WsUi {
     pub(super) hover_prev: Option<(Pane, String)>,
     /// The autocomplete lists, one per composer that had a trigger.
     pub(super) ac: HashMap<String, autocomplete::AcUi>,
+    /// The composer the focus is inside of (its box, any control in it), kept by the box's
+    /// focus-within change: a click on one of its controls moves the focus off the text field
+    /// for a moment, but not out of the box.
+    pub(super) composer_within: Option<Pane>,
     /// The emoji picker, while one is open.
     pub(super) picker: Option<emoji_picker::Picker>,
     /// The open popover menu (a message's More menu, later the row menus).
@@ -52,9 +56,6 @@ pub struct WsUi {
     pub(super) viewer_pane: Pane,
     /// The link dialog (Cmd+Shift+U), while open.
     pub(super) link_dialog: Option<link_dialog::LinkDialog>,
-    /// The text length of each rich field after its last edit: a conversion of typed markdown
-    /// needs the edit to be one typed character.
-    pub(super) typed_len: HashMap<String, usize>,
     /// Set while the open form is the create channel one.
     pub(super) creating: Option<channel_browser::CreateWatch>,
     /// The channel browser, while open.
@@ -118,6 +119,9 @@ pub struct WsUi {
     pub(super) forward: Option<forward::Forward>,
     /// The channel whose pinned list popover is open.
     pub(super) pins_open: Option<String>,
+    /// The clock when the channel browser or the pinned list last opened: its list fades from
+    /// loading to content only once that surface has finished appearing.
+    pub(super) list_opened: f64,
     /// The details modal's leave or archive confirm, while one is asked.
     pub(super) details_confirm: Option<details::Confirm>,
     /// The conversation `details_confirm` was asked for: it ends when the details move on.
@@ -147,13 +151,13 @@ impl WsUi {
             hover_msg: None,
             hover_prev: None,
             ac: HashMap::new(),
+            composer_within: None,
             picker: None,
             menu: None,
             form: None,
             viewer: None,
             viewer_pane: Pane::Channel,
             link_dialog: None,
-            typed_len: HashMap::new(),
             creating: None,
             browser: None,
             confirm_delete: None,
@@ -190,6 +194,7 @@ impl WsUi {
             profile_anchor_rect: None,
             forward: None,
             pins_open: None,
+            list_opened: 0.0,
             details_confirm: None,
             details_confirm_for: None,
             leave_pending: None,
@@ -224,11 +229,19 @@ pub struct State {
     pub(super) signin: Signin,
     /// A helper run from the main view failed or was cancelled: a banner says so until dismissed.
     pub(super) signin_failed: bool,
+    /// What that banner says.
+    pub(super) signin_failed_text: &'static str,
     /// Every command sent to `Core`, when a test asked for the record.
     pub(super) sent: Option<Vec<Command>>,
     /// The `LoadMedia` keys sent, in order, when a test asked for the record (the view builds
     /// from `&State`, so these cannot go through `command`).
     pub(super) media_sent: RefCell<Option<Vec<MediaKey>>>,
+    /// The channel [`State::open_channel`] asked core for last, until core shows it: a core
+    /// that has not read the command yet has not counted its loads.
+    pub(super) open_requested: RefCell<Option<String>>,
+    /// The last view's zoom and the device pixels per view point (screen scale times zoom):
+    /// what a picture drawn at some points needs decoded (`State::image_sized`).
+    pub(super) px_scale: Cell<[f32; 2]>,
     /// The read-position reports (`ViewedLatest`, `ScrolledAway`), kept apart so a test of
     /// something else is not bothered by the list's own reports.
     pub(super) sent_reads: Vec<Command>,
@@ -333,8 +346,11 @@ impl State {
                 .auto_collapse(false),
             signin: Signin::Idle,
             signin_failed: false,
+            signin_failed_text: slack_auth::SIGNIN_FAILED_TEXT,
             sent: None,
             media_sent: RefCell::new(None),
+            open_requested: RefCell::new(None),
+            px_scale: Cell::new([1.0, 1.0]),
             sent_reads: Vec::new(),
             sent_typing: Vec::new(),
             focus_sent: RefCell::new(None),
@@ -405,7 +421,7 @@ impl State {
             (Source::Demo { .. }, _) => PathBuf::new(),
             (_, Ok(d)) => d,
             (_, Err(_)) => {
-                self.signin = Signin::Failed(signin::FAILED_TEXT.to_string());
+                self.signin = Signin::Failed(slack_auth::SIGNIN_FAILED_TEXT.to_string());
                 return;
             }
         };

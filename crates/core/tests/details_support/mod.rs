@@ -20,6 +20,7 @@ use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 pub const ME: &str = "U0";
+pub const ANN_PICTURE: &str = "https://avatars.slack-edge.com/ann_72.png";
 
 #[derive(Default)]
 pub struct Shared {
@@ -52,6 +53,9 @@ pub struct Shared {
     pub release: Notify,
     /// You are a workspace admin.
     pub admin: AtomicBool,
+    /// `conversations.info` waits for `release_info` while set.
+    pub hold_info: AtomicBool,
+    pub release_info: Notify,
 }
 
 pub fn user(id: &str) -> User {
@@ -251,7 +255,10 @@ impl SlackSource for Fake {
     }
     async fn user_info(&self, id: &str) -> slack_api::Result<User> {
         self.s.user_calls.lock().unwrap().push(id.into());
-        Ok(user(id))
+        let mut u = user(id);
+        // Ann has a picture here; the edge replies carry none.
+        u.avatar_url = (id == "U1").then(|| ANN_PICTURE.into());
+        Ok(u)
     }
     async fn history_range(
         &self,
@@ -301,6 +308,9 @@ impl SlackSource for Fake {
     }
     async fn conversation_info(&self, channel: &str) -> slack_api::Result<ConversationInfo> {
         self.s.info_calls.fetch_add(1, Ordering::SeqCst);
+        if self.s.hold_info.load(Ordering::SeqCst) {
+            self.s.release_info.notified().await;
+        }
         let found = self.s.infos.lock().unwrap().get(channel).cloned();
         found.ok_or_else(|| slack("channel_not_found"))
     }
@@ -418,6 +428,8 @@ pub struct Run {
     pub n: Arc<Notify>,
     gw: UnboundedSender<GatewayEvent>,
     pub s: Arc<Shared>,
+    /// How often core said the view changed.
+    pub changes: Arc<AtomicUsize>,
 }
 
 impl Run {
@@ -470,6 +482,13 @@ impl Run {
         .await
     }
 
+    /// Waits until no load the shell draws from is in flight (a count that publishes nothing).
+    pub async fn idle(&self) {
+        while self.core.pending_loads() > 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
     /// Lets queued calls and publishes finish (paused time).
     pub async fn settle(&self) {
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -488,13 +507,17 @@ pub fn names(v: &ViewState) -> Vec<String> {
 }
 
 pub async fn start(s: Shared) -> Run {
+    start_with(s, Store::open_in_memory().unwrap()).await
+}
+
+/// [`start`] on `store`, which keeps what an earlier run left.
+pub async fn start_with(s: Shared, store: Store) -> Run {
     let (tx, rx) = unbounded_channel();
     let s = Arc::new(s);
     let f = Fake {
         s: s.clone(),
         realtime: Mutex::new(Some(Realtime::from_channel(rx))),
     };
-    let store = Store::open_in_memory().unwrap();
     store
         .put_workspace(&WorkspaceRecord {
             team_id: "T1".into(),
@@ -506,14 +529,25 @@ pub async fn start(s: Shared) -> Run {
         .unwrap();
     let n = Arc::new(Notify::new());
     let notify = n.clone();
+    let changes = Arc::new(AtomicUsize::new(0));
+    let counted = changes.clone();
     let core = Core::start_in_runtime(
         store,
         f,
         chrono_tz::UTC,
         MediaOptions::default(),
-        move || notify.notify_one(),
+        move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+            notify.notify_one()
+        },
     );
-    let run = Run { core, n, gw: tx, s };
+    let run = Run {
+        core,
+        n,
+        gw: tx,
+        s,
+        changes,
+    };
     run.until(|v| v.status == Status::Ready).await;
     run.gw.send(GatewayEvent::Connected).unwrap();
     run.settle().await;

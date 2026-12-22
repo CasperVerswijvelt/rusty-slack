@@ -36,11 +36,6 @@ line_icon!(
 );
 line_icon!(DMS, "rs-dms", r#"<path d="M4 4h16v12H9l-5 4z"/>"#);
 line_icon!(
-    ACTIVITY,
-    "rs-activity",
-    r#"<path d="M6 17v-6a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/>"#
-);
-line_icon!(
     FILES,
     "rs-files",
     r#"<path d="M6 3h8l5 5v13H6zM14 3v5h5"/>"#

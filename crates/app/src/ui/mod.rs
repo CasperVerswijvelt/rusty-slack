@@ -18,6 +18,7 @@ mod emoji_picker;
 mod empty;
 mod ephemeral;
 mod files;
+mod fit;
 mod form_modal;
 mod format_strip;
 mod forward;
@@ -42,6 +43,7 @@ mod prefs;
 mod profile;
 mod quick_switcher;
 mod rail;
+mod rail_icons;
 mod reactions;
 mod read_keys;
 mod rich_input;
@@ -77,7 +79,7 @@ use slack_core::{
     Command, Core, Doc, MediaKey, MediaState, MessageRow, RailPolicy, SendState, Settings, Source,
     Status, ThreadView, UpdateChecker, ViewState, composer_key, rail_policy, signed_in_count,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;

@@ -31,6 +31,14 @@ impl SlackSource for DemoSource {
     }
 
     fn demo_tick_every(&self) -> Duration {
+        // Benchmarks only (`test-support`): a busier workspace than the profile's one event per few seconds.
+        #[cfg(feature = "test-support")]
+        if let Some(ms) = std::env::var("RUSTY_SLACK_DEMO_TICK_MS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+        {
+            return Duration::from_millis(ms);
+        }
         self.p.tick
     }
 
@@ -90,6 +98,7 @@ impl SlackSource for DemoSource {
         cursor: Option<&str>,
         _: u32,
     ) -> slack_api::Result<slack_api::ActivityPage> {
+        super::lag().await;
         let u = self.p.users;
         let people = super::activity::People {
             me: self.p.self_id(),
@@ -184,9 +193,11 @@ impl SlackSource for DemoSource {
         Ok(())
     }
     async fn pins_list(&self, channel: &str) -> slack_api::Result<Vec<slack_api::PinnedItem>> {
+        super::lag().await;
         self.pin_state.list(self, channel)
     }
     async fn bookmarks_list(&self, channel: &str) -> slack_api::Result<Vec<slack_api::Bookmark>> {
+        super::lag().await;
         Ok(self.pin_state.bookmarks(channel))
     }
     async fn bookmarks_add(
@@ -280,6 +291,7 @@ impl SlackSource for DemoSource {
         &self,
         channel: &str,
     ) -> slack_api::Result<slack_api::ConversationInfo> {
+        super::lag().await;
         self.info_demo(channel)
     }
     async fn conversation_members(
@@ -526,6 +538,7 @@ impl SlackSource for DemoSource {
         &self,
         _: Option<&str>,
     ) -> slack_api::Result<(Vec<slack_api::ScheduledMessage>, Option<String>)> {
+        super::lag().await;
         Ok((self.scheduled.list(), None))
     }
     async fn chat_delete_scheduled(&self, channel: &str, id: &str) -> slack_api::Result<()> {

@@ -1,5 +1,6 @@
 //! Taking the views `Core` publishes: focus, wake-ups, images and notifications.
 
+use super::motion::Motion;
 use super::window::status_fades;
 use super::*;
 
@@ -352,9 +353,19 @@ impl State {
     pub fn wake_refresh(&mut self, tx: &mut Tx, always_swap: bool) {
         let before = std::mem::discriminant(&self.view.status);
         let modals = self.modal_kinds();
+        let lists = (self.browser_list_id(), self.pins_list_id());
         self.refresh();
         let swapped = std::mem::discriminant(&self.view.status) != before;
-        if ((always_swap || swapped) && status_fades(tx)) || self.modal_kinds() != modals {
+        // The channel browser and the pinned list fade from loading to content, unless that
+        // lands while the surface is still appearing. A surface opening or closing is no swap:
+        // closing the pins with the channel must not animate the whole commit.
+        let (browser, pins) = (self.browser_list_id(), self.pins_list_id());
+        let list_swapped = (list_swap(lists.0, browser) || list_swap(lists.1, pins))
+            && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
+        if ((always_swap || swapped) && status_fades(tx))
+            || self.modal_kinds() != modals
+            || list_swapped
+        {
             tx.animated();
         }
     }
@@ -392,9 +403,21 @@ impl State {
         self.refresh();
     }
 
-    /// The decoded image of `key`; asks core for it the first time.
+    /// The decoded image of `key` at its own size; asks core for it the first time.
     pub(super) fn image(&self, key: &MediaKey) -> Option<Image> {
-        self.image_in(self.active, key)
+        self.image_in(self.active, key, 0.0)
+    }
+
+    /// As [`State::image`], decoded for a draw `pt` view points square (see `Media`).
+    pub(super) fn image_sized(&self, key: &MediaKey, pt: f32) -> Option<Image> {
+        self.image_in(self.active, key, pt)
+    }
+
+    /// Called by every run of the view, before it sets its zoom: `env_scale` is the previous
+    /// run's screen scale times its zoom, `zoom` the one this run sets.
+    pub(super) fn track_scale(&self, env_scale: f32, zoom: f32) {
+        let [last, _] = self.px_scale.get();
+        self.px_scale.set([zoom, env_scale / last * zoom]);
     }
 
     /// The decoded image of `key` when it is already decoded; asks for nothing.
@@ -402,11 +425,18 @@ impl State {
         self.workspaces.get(self.active)?.media.loaded(key)
     }
 
-    /// As [`State::image`] for workspace `i`'s images, drawn or not (the rail's icons).
-    pub(super) fn image_in(&self, i: usize, key: &MediaKey) -> Option<Image> {
+    /// As [`State::image_sized`] for workspace `i`'s images, drawn or not (the rail's icons);
+    /// `pt` 0 is the image's own size.
+    pub(super) fn image_in(&self, i: usize, key: &MediaKey, pt: f32) -> Option<Image> {
         let w = self.workspaces.get(i)?;
+        let px = if pt > 0.0 {
+            (pt * self.px_scale.get()[1]).ceil().max(1.0) as u32
+        } else {
+            0
+        };
         w.media.image(
             key,
+            px,
             || w.core.media(key),
             || {
                 w.core.send(Command::LoadMedia(key.clone()));
@@ -437,8 +467,7 @@ impl State {
         }
     }
 
-    /// Nothing is waiting on core or the decoder, and the first data and saved set are in
-    /// (`--snap` waits for it).
+    /// Nothing is waiting on core or the decoder, and the first data and saved set are in.
     pub fn images_settled(&self) -> bool {
         (self.workspaces.is_empty() || self.view.status != Status::Loading)
             && self.workspaces.iter().all(|w| w.media.settled())
@@ -446,6 +475,25 @@ impl State {
                 .workspaces
                 .iter()
                 .all(|w| w.view.status != Status::Ready || w.view.saved_loaded)
+    }
+
+    /// [`State::images_settled`], and every load the shell draws from (channel facts, stars,
+    /// pins, bookmarks, counts) has arrived or failed and is in the view drawn: what
+    /// `--snap --settle` waits for. A load nobody asked for or the source does not serve is
+    /// not counted by core.
+    pub fn shell_settled(&self) -> bool {
+        // The count first, then the view: a load publishes before it stops counting, so a
+        // zero count means the view read next already holds its result, and a drawn view
+        // that is not core's latest has not taken it yet.
+        let loaded = self
+            .workspaces
+            .iter()
+            .all(|w| w.core.pending_loads() == 0 && Arc::ptr_eq(&w.view, &w.core.view()));
+        let opened = self.open_requested.borrow().as_ref().is_none_or(|id| {
+            self.ws()
+                .is_some_and(|w| w.view.selected.as_deref() == Some(id.as_str()))
+        });
+        loaded && opened && self.images_settled()
     }
 
     /// The `LoadMedia` keys the UI sent, in order, since [`State::record_commands`].
@@ -465,7 +513,12 @@ impl State {
     /// The decoded size of `key`'s image; `None` while loading, failed or evicted. Asks for it.
     #[cfg(feature = "test-support")]
     pub fn image_size(&self, key: &MediaKey) -> Option<[u32; 2]> {
-        self.image(key)?;
+        self.image(key)?.size()
+    }
+
+    /// The decoded size `key`'s handle holds now; asks for nothing. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn image_held_size(&self, key: &MediaKey) -> Option<[u32; 2]> {
         self.media.size_of(key)
     }
 
@@ -495,12 +548,16 @@ impl State {
             .workspaces
             .iter()
             .position(|w| w.view.team_id == team)?;
-        self.image_in(i, key)?;
-        self.workspaces[i].media.size_of(key)
+        self.image_in(i, key, 0.0)?.size()
     }
 
     /// The view the UI draws.
     pub fn view_state(&self) -> &ViewState {
         &self.view
     }
+}
+
+/// Whether a list's content changed under a surface that stayed open: both ids exist and differ.
+fn list_swap(before: Option<&str>, after: Option<&str>) -> bool {
+    matches!((before, after), (Some(a), Some(b)) if a != b)
 }

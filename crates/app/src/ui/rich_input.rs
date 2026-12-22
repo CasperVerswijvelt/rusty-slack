@@ -1,12 +1,12 @@
 //! What happens in a rich field as the writer types and pastes: HTML and links from the
 //! clipboard, and typed markdown turning into marks. Which text is a link and which markers
-//! convert is `slack-core`'s (`pasted_url`, `markdown_trigger`); this maps the answers onto
-//! Rune's field. Lists keep their keys in Rune itself: Enter continues an item and, on an empty
-//! one, leaves the list; Tab and Shift+Tab indent and outdent.
+//! convert is `slack-core`'s (`pasted_url`, `markdown_trigger`, `quote_trigger`); this maps the
+//! answers onto Rune's field. Lists keep their keys in Rune itself: Enter continues an item and,
+//! on an empty one, leaves the list; Tab and Shift+Tab indent and outdent.
 
 use super::{State, format_strip::Field};
-use rune::{Block, ClipboardContent, Mark};
-use slack_core::{Style, markdown_trigger, pasted_url};
+use rune::{Block, ClipboardContent, InputCause, Mark, Tx};
+use slack_core::{Style, markdown_trigger, pasted_url, quote_trigger};
 
 impl State {
     /// A paste into a rich field: a link address over a selection links it, HTML keeps its
@@ -34,25 +34,21 @@ impl State {
         taken
     }
 
-    /// The field was edited: when the edit was one typed marker closing a pair (`*b*`, `_i_`,
-    /// `~s~`, `` `c` ``), the pair turns into the style. Pasting, deleting and typing inside
-    /// code never convert.
-    pub(super) fn typed_markdown(&mut self, field: &Field) {
-        let key = field.key();
+    /// The field was edited: when a typed marker closes a pair (`*b*`, `_i_`, `~s~`, `` `c` ``),
+    /// the pair turns into the style, and a typed `>` that starts a plain line makes it a quote.
+    /// Pasting, deleting, undo and typing inside code never convert.
+    pub(super) fn typed_markdown(&mut self, field: &Field, tx: &Tx) {
+        if !matches!(
+            tx.input_cause(),
+            Some(InputCause::Typed | InputCause::ImeCommit)
+        ) {
+            return;
+        }
         let Some(edit) = self.field_mut(field) else {
             return;
         };
-        let len = edit.text.len();
         let (a, b) = edit.range();
-        let one_char = self
-            .typed_len
-            .insert(key, len)
-            .is_some_and(|p| p + 1 == len);
-        let Some(edit) = self.field_mut(field) else {
-            return;
-        };
-        if !one_char
-            || a != b
+        if a != b
             || edit.active_block() == Block::Code
             || edit.has_mark(&Mark::Code)
             || edit.text.get(..a).is_none()
@@ -60,6 +56,15 @@ impl State {
             return;
         }
         let before = &edit.text[..a];
+        if edit.active_block() == Block::Paragraph && quote_trigger(before) {
+            // One undo step, back to a literal `>`.
+            edit.undo_group(|e| {
+                e.set_block(Block::Quote);
+                e.set_selection(a - 1, a);
+                e.insert("");
+            });
+            return;
+        }
         let Some(conv) = markdown_trigger(before) else {
             return;
         };
@@ -81,15 +86,9 @@ impl State {
         if edit.has_mark(&mark) {
             edit.toggle_mark(mark);
         }
-        let len = self.field_len(field);
-        self.typed_len.insert(field.key(), len);
         if let Field::Composer(id) = field {
             self.draft_edited(id);
         }
-    }
-
-    fn field_len(&mut self, field: &Field) -> usize {
-        self.field_mut(field).map_or(0, |e| e.text.len())
     }
 }
 

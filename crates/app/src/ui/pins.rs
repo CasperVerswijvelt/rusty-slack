@@ -3,7 +3,11 @@
 //! once and fades out over `Motion::SHORT`. Esc or a press outside closes it.
 
 use super::{
-    Pane, State, attachments, avatar, bounds, clickable::clickable, icons, switcher::appear_now,
+    Pane, State, attachments, avatar, bounds,
+    clickable::clickable,
+    fit, icons,
+    motion::Motion,
+    switcher::{appear_now, fade_through},
     theme::*,
 };
 use rune::{El, TextStyle, Tx, col, el, icon, row, text};
@@ -50,7 +54,7 @@ impl State {
     }
 
     /// The Pins tab: opens the list (and loads it again), or closes it.
-    pub(super) fn toggle_pins_popover(&mut self) {
+    pub(super) fn toggle_pins_popover(&mut self, tx: &mut Tx) {
         let Some(channel) = self.view.selected.clone() else {
             return;
         };
@@ -58,8 +62,24 @@ impl State {
             self.pins_open = None;
         } else {
             self.pins_open = Some(channel.clone());
+            self.list_opened = tx.clock();
             self.command(Command::LoadPins { channel });
         }
+    }
+
+    /// What the open pinned list shows: another id fades through (loading, failed or empty, rows).
+    pub(super) fn pins_list_id(&self) -> Option<&'static str> {
+        let channel = self.pins_open.as_deref()?;
+        let pins = self.view.pins.as_ref().filter(|p| p.channel == channel);
+        Some(match pins {
+            Some(p) if !p.rows.is_empty() => "rows",
+            Some(p) => match p.status {
+                PinsStatus::Loading => "loading",
+                PinsStatus::Failed => "failed",
+                PinsStatus::Ready => "empty",
+            },
+            None => "loading",
+        })
     }
 }
 
@@ -91,6 +111,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
     let pins = s.view.pins.as_ref().filter(|p| p.channel == channel);
     let rows: &[_] = pins.map_or(&[], |p| &p.rows);
     let status = pins.map_or(PinsStatus::Loading, |p| p.status);
+    let id = s.pins_list_id().unwrap_or("loading");
     let (content, units) = if !rows.is_empty() {
         let list = col().w_full().children(
             rows.iter()
@@ -111,7 +132,13 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         );
         (col().w_full().child(note), 1)
     };
-    let list = bounds::scrolling(col().key("pins-list").w_full().grow(1.0).child(content));
+    let list = bounds::scrolling(
+        col()
+            .key("pins-list")
+            .w_full()
+            .grow(1.0)
+            .child(fade_through(id, content).w_full()),
+    );
     let title = row().w_full().h(TITLE_H).px(PAD_X).center_y().child(
         text("Pinned")
             .font(TextStyle::new(TITLE_FONT, 900.0))
@@ -126,6 +153,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         .fill(t.popup_bg)
         .border(TOOLBAR_RING, t.popup_ring)
         .shadow(8.0, 24.0, t.modal_shadow)
+        .frame_motion(Motion::size(Motion::MEDIUM))
         .child(title)
         .child(el().w_full().h(HAIRLINE).fill(t.divider))
         .child(list)
@@ -166,11 +194,11 @@ fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> E
                         TIME_FONT,
                         (t.badge_text, t.badge_bg),
                     ))
-                    .child(
-                        text(m.author.clone())
-                            .font(TextStyle::new(TEXT_FONT, 700.0))
-                            .color(t.text_strong),
-                    )
+                    .child(fit::name(
+                        m.author.clone(),
+                        TextStyle::new(TEXT_FONT, 700.0),
+                        t.text_strong,
+                    ))
                     .child(
                         text(m.time_label.clone())
                             .font(TextStyle::new(TIME_FONT, 400.0))

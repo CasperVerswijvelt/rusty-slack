@@ -129,7 +129,14 @@ static STRIP: [&[Slot]; 3] = [
 
 /// The strip of the composer `id` of `pane`, drawn from `edit`'s active marks and block. `new`
 /// is the New message composer.
-pub(super) fn strip(t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit) -> El {
+pub(super) fn strip(
+    t: &Theme,
+    pane: Pane,
+    id: &str,
+    new: bool,
+    edit: &TextEdit,
+    active: bool,
+) -> El {
     let pre = pane.prefix();
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     // The icons wrap onto lines below the strip when the box is narrow, and the strip clips
@@ -143,12 +150,8 @@ pub(super) fn strip(t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit)
         .flex_wrap()
         .items_start()
         .clip_soft(0.0)
-        // Muted until the composer has the focus, then back to full over `SHORT`.
-        .opacity(if edit.focused {
-            1.0
-        } else {
-            COMPOSER_STRIP_MUTED
-        })
+        // Muted until the composer is in use, then back to full over `SHORT`.
+        .opacity(if active { 1.0 } else { COMPOSER_STRIP_MUTED })
         .opacity_motion(fade);
     for (i, group) in STRIP.iter().enumerate() {
         r = r.children(
@@ -156,12 +159,21 @@ pub(super) fn strip(t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit)
                 .iter()
                 .enumerate()
                 .map(|(j, (name, glyph, format, label))| {
+                    // "Bold (⌘B)": the tooltip names it and shows the chord as keycaps.
+                    let (name_, keys) = label
+                        .split_once(" (")
+                        .map_or((*label, ""), |(n, k)| (n, k.trim_end_matches(')')));
+                    let label = if keys.is_empty() {
+                        name_.to_string()
+                    } else {
+                        format!("{name_} ({})", tooltip::chord_label(keys))
+                    };
                     let key = format!("{pre}format-{name}");
                     let on = format.is_some_and(|f| f.active(edit));
                     let mut b = row()
                         .key(key.clone())
                         .role("button")
-                        .label(*label)
+                        .label(label)
                         .center_y()
                         // The active fill reaches past the glyph without changing the layout.
                         .child(
@@ -183,10 +195,6 @@ pub(super) fn strip(t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit)
                                 .color(t.text_secondary),
                         );
                     }
-                    // "Bold (⌘B)": the tooltip names it and shows the chord as keycaps.
-                    let (name_, keys) = label
-                        .split_once(" (")
-                        .map_or((*label, ""), |(n, k)| (n, k.trim_end_matches(')')));
                     let b = tooltip::tip(b, name_, keys);
                     let id = id.to_string();
                     let b = match format {
@@ -262,18 +270,6 @@ pub(super) fn shortcut(ev: &KeyEvent) -> Option<Shortcut> {
         (false, 'u') => Shortcut::Link,
         _ => return None,
     })
-}
-
-impl Field {
-    /// A name for the field in per-field maps.
-    pub(super) fn key(&self) -> String {
-        match self {
-            Field::Composer(id) => id.clone(),
-            Field::New => "new-message".into(),
-            Field::Edit => "edit".into(),
-            Field::Scheduled => "scheduled-edit".into(),
-        }
-    }
 }
 
 impl State {

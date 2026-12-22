@@ -2,6 +2,8 @@
 //! A fake source and a channel-fed gateway; paused tokio time, no network.
 
 mod details_support;
+#[path = "details/header.rs"]
+mod header;
 
 use details_support::*;
 use slack_api::{Event, Message};
@@ -95,9 +97,57 @@ async fn members_fallback_to_edge_on_enterprise_restricted() {
         *r.s.edge_calls.lock().unwrap(),
         ["T1 C2 Everyone -", "T1 C2 Everyone m1"]
     );
-    // The edge gave the people whole: no `users.info` for them.
-    assert!(!r.s.user_calls.lock().unwrap().iter().any(|u| u == "U3"));
     assert_eq!(details(&v).member_count, 3);
+}
+
+/// A person first seen in a reply without pictures is fetched once in the background, so the
+/// picture shows; `users.info` answering with none ends it: no refetch loop.
+#[tokio::test(start_paused = true)]
+async fn pictureless_reply_user_is_fetched_once() {
+    let s = Shared::plain();
+    *s.members_error.lock().unwrap() = Some("enterprise_is_restricted");
+    *s.edge_pages.lock().unwrap() = vec![vec![user("U1"), user("U3")]];
+    let r = start(s).await;
+    r.members("C2").await;
+    r.settle().await;
+    let asked = |r: &Run| {
+        r.s.user_calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|u| *u == "U3")
+            .count()
+    };
+    assert_eq!(asked(&r), 1);
+    r.members("C2").await;
+    r.settle().await;
+    assert_eq!(asked(&r), 1);
+}
+
+/// A members reply without pictures (the edge fallback) must not blank a known one: for a
+/// person loaded in memory (Ann, a DM peer) and for one only the cache knows (Cy).
+#[tokio::test(start_paused = true)]
+async fn pictureless_members_reply_keeps_known_pictures() {
+    let cy = "https://avatars.slack-edge.com/cy_72.png";
+    let store = slack_store::Store::open_in_memory().unwrap();
+    store
+        .put_users(&[slack_store::UserRecord {
+            id: "U3".into(),
+            name: "u3".into(),
+            real_name: "Cy Clark".into(),
+            display_name: "Cy".into(),
+            avatar_url: Some(cy.into()),
+            ..Default::default()
+        }])
+        .unwrap();
+    let s = Shared::plain();
+    *s.members_error.lock().unwrap() = Some("enterprise_is_restricted");
+    *s.edge_pages.lock().unwrap() = vec![vec![user("U1"), user("U3")]];
+    let r = start_with(s, store).await;
+    let v = r.members("C2").await;
+    let avatar = |id: &str| rows(&v).into_iter().find(|m| m.user == id).unwrap().avatar;
+    assert_eq!(avatar("U1"), Some(MediaKey(ANN_PICTURE.into())));
+    assert_eq!(avatar("U3"), Some(MediaKey(cy.into())));
 }
 
 #[tokio::test(start_paused = true)]
@@ -742,30 +792,4 @@ async fn add_people_search_drops_picked() {
     add_search(&r, "a", &[]);
     let v = r.until(|v| !v.add_people.is_empty()).await;
     assert!(v.add_people.len() <= ADD_PEOPLE_LIMIT);
-}
-
-#[tokio::test(start_paused = true)]
-async fn header_people_count_then_first_faces() {
-    let s = Shared::plain();
-    *s.member_pages.lock().unwrap() = vec![vec![
-        "U0".into(),
-        "U1".into(),
-        "U2".into(),
-        "U3".into(),
-        "U4".into(),
-    ]];
-    let r = start(s).await;
-    // The count comes with the facts read on open; no faces until the members load.
-    let v = r.open("C2", DetailsTab::About).await;
-    assert_eq!(v.header_people.count, 5);
-    assert!(v.header_people.faces.is_empty());
-    let v = r.members("C2").await;
-    assert_eq!(v.header_people.count, 5);
-    let ids: Vec<_> = v
-        .header_people
-        .faces
-        .iter()
-        .map(|f| f.user.as_str())
-        .collect();
-    assert_eq!(ids, ["U0", "U1", "U2"]);
 }

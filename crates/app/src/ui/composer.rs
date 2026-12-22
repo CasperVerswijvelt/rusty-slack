@@ -103,6 +103,8 @@ fn build(
         .color(t.text_body)
         .placeholder(placeholder, t.text_tertiary)
         .no_focus_ring()
+        // A word with no break in it wraps at the edge too.
+        .wrap_anywhere()
         .label(label);
     let field = format_strip::rich_look(field, t);
     let field = if new {
@@ -111,7 +113,7 @@ fn build(
                 s.paste_rich(&Field::New, c)
             })
             .on_input_change(|s: &mut State, tx: &mut Tx| {
-                s.typed_markdown(&Field::New);
+                s.typed_markdown(&Field::New, tx);
                 s.ac_changed(NEW_KEY, Pane::Channel, true, tx);
             })
             .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
@@ -150,13 +152,15 @@ fn build(
                 let empty = s.composers.get(&key).is_none_or(|e| e.text.is_empty());
                 match (ev.key == Key::Up, ev.mods) {
                     (true, Mods::NONE) => empty && s.focus_newest_message(pane, tx),
-                    (true, Mods::CMD) => empty && s.edit_last_own(pane, tx),
+                    (true, m) if super::keys::primary(m) && !m.shift => {
+                        empty && s.edit_last_own(pane, tx)
+                    }
                     _ => false,
                 }
             })
             .on_edit(edit_access(move |s: &mut State| s.composer_edit(&id)))
             .on_input_change(move |s: &mut State, tx: &mut Tx| {
-                s.typed_markdown(&Field::Composer(draft_key.clone()));
+                s.typed_markdown(&Field::Composer(draft_key.clone()), tx);
                 s.draft_edited(&draft_key);
                 s.typing_edited(pane, &draft_key);
                 s.ac_changed(&ac_change, pane, false, tx);
@@ -183,6 +187,9 @@ fn build(
         .border(HAIRLINE, t.composer_border)
         .fill(t.composer_fill)
         .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+        .on_focus_within_change(move |s: &mut State, within, _: &mut Tx| {
+            s.composer_within_changed(pane, within)
+        })
         // The box and the blocks around it ease on the one curve, so the bottom edge stays put
         // while the top rises (mixed springs let it sink).
         .frame_motion(Motion::size(Motion::MEDIUM))
@@ -204,29 +211,27 @@ fn build(
     // The typing line lives in the gap under the box: its row is always there.
     let line = match pane {
         Pane::Channel if new => None,
-        Pane::Channel => v.selected.as_deref().and_then(|c| v.typing_marked(c, None)),
+        Pane::Channel => v.selected.as_deref().and_then(|c| v.typing_line(c, None)),
         Pane::Thread => s
             .thread_shown()
-            .and_then(|t| v.typing_marked(&t.channel, Some(&t.root_ts))),
+            .and_then(|t| v.typing_line(&t.channel, Some(&t.root_ts))),
     };
     let outer = match pane {
         Pane::Channel => col()
             .w_full()
             .px(COMPOSER_MARGIN)
-            .pb(COMPOSER_MARGIN)
             .child(scheduled_note(
                 if new { 0 } else { v.scheduled_in_channel },
                 t,
             ))
             .child(boxed)
-            .child(typing_row(pre, line, TYPING_ROW_H, t)),
+            .child(typing_row(pre, line, TYPING_ROW_H + COMPOSER_MARGIN, t)),
         Pane::Thread => col()
             .w_full()
             .px(COMPOSER_MARGIN)
             .pt(THREAD_COMPOSER_MARGIN_TOP)
-            .pb(COMPOSER_MARGIN)
             .child(boxed)
-            .child(typing_row(pre, line, TYPING_ROW_H, t)),
+            .child(typing_row(pre, line, TYPING_ROW_H + COMPOSER_MARGIN, t)),
     };
     // Another conversation brings its own composer, whole, with no swap.
     let which = match pane {
@@ -257,7 +262,10 @@ fn strip_slot(s: &State, t: &Theme, pane: Pane, id: &str, new: bool, edit: &Text
         .w_full()
         .frame_motion(Motion::size(Motion::MEDIUM))
         .clip_soft(0.0)
-        .children((!s.strip_hidden).then(|| format_strip::strip(t, pane, id, new, edit)))
+        .children((!s.strip_hidden).then(|| {
+            let active = s.composer_active(pane, edit);
+            format_strip::strip(t, pane, id, new, edit, active)
+        }))
 }
 
 /// "N scheduled messages · See all" above the box (D23): its slot grows from nothing and back over
@@ -297,25 +305,20 @@ fn scheduled_note(count: usize, t: &Theme) -> El {
         .children(note)
 }
 
-/// The fixed row under the box, `h` tall (the margin comes after it): "Ana is typing…" in the
-/// secondary colour, centred vertically, left aligned with the composer text. The line shows at
-/// once and fades out over `SHORT`.
-fn typing_row(
-    pre: &str,
-    line: Option<(String, Vec<std::ops::Range<usize>>)>,
-    h: f32,
-    t: &Theme,
-) -> El {
+/// The fixed row under the box, `h` tall, reaching the pane's bottom edge: "Ana is typing…" in
+/// regular weight and the secondary colour, its cap top to baseline centred vertically in the
+/// row, left aligned with the composer text. The line shows at once and fades out over `SHORT`.
+fn typing_row(pre: &str, line: Option<String>, h: f32, t: &Theme) -> El {
     row()
         .key(format!("{pre}typing-row"))
         .w_full()
         .h(h)
         .px(COMPOSER_INSET)
+        .pt(TYPING_CAP_NUDGE)
         .center_y()
-        .children(line.map(|(l, names)| {
-            let spans = names.into_iter().map(|r| Span::new(r.start, r.end).bold());
+        .children(line.map(|l| {
             appear_now(
-                rich(l, spans.collect::<Vec<_>>())
+                rich(l, Vec::<Span>::new())
                     .key(format!("{pre}typing-line"))
                     .font(TextStyle::new(TYPING_FONT, 400.0))
                     .color(t.text_secondary)
@@ -361,8 +364,10 @@ fn also_send_row(checked: bool, label: &str, target: Option<&str>, t: &Theme) ->
             .child(
                 rich(full, bold.into_iter().collect())
                     .font(TextStyle::new(CHECKBOX_LABEL_FONT, 400.0))
-                    .color(t.text_secondary),
-            ),
+                    .color(t.text_secondary)
+                    .truncate(),
+            )
+            .max_w_full(),
         t.hover_pane,
         // The focus goes back to the reply field, so Enter still sends. Files go along (#54).
         Some(|s: &mut State| {
@@ -579,7 +584,9 @@ fn bottom_row(
     row()
         .w_full()
         .h(COMPOSER_BOTTOM_H)
-        .px(COMPOSER_INSET)
+        // The "+" sits as far from the left border as from the bottom one (Casper's choice).
+        .pl(COMPOSER_PLUS_GAP)
+        .pr(COMPOSER_INSET)
         .gap(COMPOSER_BUTTON_GAP)
         .center_y()
         .child(plus_button(pane, new, glyph(&icons::PLUS), t))

@@ -3,12 +3,11 @@
 //! draws them, sends `Command::Search` and keeps the field's text.
 
 use super::{
-    State, avatar, clickable::clickable, icons, nav_bar, search_results::Paging,
+    State, avatar, clickable::clickable, fit, icons, nav_bar, search_results::Paging,
     switcher::appear_now, theme::*,
 };
 use rune::{
-    El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row, text,
-    text_input,
+    El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row, text_input,
 };
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::{
@@ -208,6 +207,7 @@ pub(super) fn title_field(s: &State, t: &Theme) -> El {
     let placeholder = search_placeholder(&s.view.workspace_name);
     let field = text_input(&s.search.field, TextStyle::new(SIDEBAR_FONT, 400.0))
         .key(FIELD_KEY)
+        .single_line()
         .grow(1.0)
         .color(ink)
         .placeholder(&placeholder, hint)
@@ -302,17 +302,17 @@ fn hint_row(s: &State, h: SearchHint, t: &Theme) -> El {
             (t.badge_text, t.badge_bg),
         ));
     }
-    line = line.child(
-        text(h.label.clone())
-            .font(TextStyle::new(SIDEBAR_FONT, 700.0))
-            .color(t.text_strong),
-    );
+    line = line.child(fit::name(
+        h.label.clone(),
+        TextStyle::new(SIDEBAR_FONT, 700.0),
+        t.text_strong,
+    ));
     if !h.detail.is_empty() {
-        line = line.child(
-            text(h.detail.clone())
-                .font(TextStyle::new(SIDEBAR_FONT, 400.0))
-                .color(t.text_tertiary),
-        );
+        line = line.child(fit::name(
+            h.detail.clone(),
+            TextStyle::new(SIDEBAR_FONT, 400.0),
+            t.text_tertiary,
+        ));
     }
     // Not focusable: a press must not take the focus from the field, which would close the
     // dropdown before the press lands.

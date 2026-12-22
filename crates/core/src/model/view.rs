@@ -248,6 +248,10 @@ impl Model {
             pill_names: self.pill_names.1.clone(),
             recents: self.recents.clone(),
             self_presence: me.and_then(|me| self.presence.get(me)).copied(),
+            self_initial: crate::view::initial(
+                me.and_then(|me| self.users.get(me))
+                    .map_or("", crate::channels::person_name),
+            ),
             self_avatar: me
                 .and_then(|me| self.users.get(me)?.avatar_url.clone())
                 .map(MediaKey),

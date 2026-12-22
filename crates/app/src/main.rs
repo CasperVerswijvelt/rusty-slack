@@ -1,5 +1,8 @@
 //! Rune UI only: draws `slack-core` view data and sends commands.
 
+// A release build on Windows is a GUI program: without this it opens a console window.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use rune::{App, AppSpec};
 use rusty_slack::{notify, startup, system_tz, ui};
 use slack_auth::KeychainStore;
@@ -86,9 +89,10 @@ fn main() {
             cleanup.finish();
         },
     )
-    // `--snap` waits for the visible avatars and previews, and the saved set in each Ready workspace.
+    // `--snap` waits for the visible avatars and previews, the saved set and the loads the shell
+    // draws from. At the limit rune says on stderr that the settle timed out.
     .settle_ready(ui::motion::Motion::SNAP_SETTLE, |s: &ui::State| {
-        s.images_settled()
+        s.shell_settled()
     })
     .run();
 }
