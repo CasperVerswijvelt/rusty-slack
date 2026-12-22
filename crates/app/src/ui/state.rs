@@ -30,6 +30,8 @@ pub struct WsUi {
     pub(super) composers: HashMap<String, TextEdit>,
     /// The message being edited in place (D16).
     pub(super) editing: Option<Editing>,
+    /// The row whose edit box just closed: it eases its height back (the open one always does).
+    pub(super) edit_glide: Option<String>,
     /// The message with keyboard focus: `(pane, composer id of the pane's conversation, ts)`.
     /// See [`State::focused_message`].
     pub(super) msg_focus: Option<(Pane, String, String)>,
@@ -44,6 +46,8 @@ pub struct WsUi {
     /// focus-within change: a click on one of its controls moves the focus off the text field
     /// for a moment, but not out of the box.
     pub(super) composer_within: Option<Pane>,
+    /// The edit box the focus is inside of, as `composer_within` for the composer.
+    pub(super) edit_within: Option<super::format_strip::Field>,
     /// The emoji picker, while one is open.
     pub(super) picker: Option<emoji_picker::Picker>,
     /// The open popover menu (a message's More menu, later the row menus).
@@ -76,6 +80,8 @@ pub struct WsUi {
     pub(super) thread_broadcast: bool,
     /// Whether the message list shows its bottom, as the list last reported it.
     pub(super) at_bottom: Option<bool>,
+    /// The same for the thread's reply list.
+    pub(super) thread_at_bottom: Option<bool>,
     /// What the open conversation was last told: `Some(ts)` for viewing the latest, `None` for
     /// away from it. Each is sent on a change only.
     pub(super) reported: Option<(String, Option<String>)>,
@@ -154,6 +160,7 @@ impl WsUi {
             hover_prev: None,
             ac: HashMap::new(),
             composer_within: None,
+            edit_within: None,
             picker: None,
             menu: None,
             form: None,
@@ -173,8 +180,10 @@ impl WsUi {
                 .auto_collapse(false)
                 .collapsed(),
             thread_closing: None,
+            edit_glide: None,
             thread_broadcast: false,
             at_bottom: None,
+            thread_at_bottom: None,
             reported: None,
             near_top: false,
             older_asked: None,
@@ -305,6 +314,9 @@ pub(super) struct Editing {
     /// The message's document as Slack sent it: code blocks get their border and language back.
     pub(super) source: Doc,
     pub(super) edit: TextEdit,
+    /// `[unsupported]` labels the field held on open (a message may say the word): more than that
+    /// means Rune dropped a pill, and saving would send the label and lose the element.
+    pub(super) strays: usize,
 }
 
 impl State {

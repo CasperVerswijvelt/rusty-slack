@@ -262,14 +262,28 @@ impl Thread {
     }
 }
 
-/// The newest message of `me` among `msgs` (oldest first).
+/// The newest message of `me` among `msgs` (oldest first) that Up in an empty composer may edit:
+/// a plain post with something to edit. Local pending and failed rows are not in `msgs`; system
+/// subtypes (joins, topic changes), tombstones of deleted thread roots and empty bodies are
+/// skipped.
 fn last_own(msgs: &[MessageRecord], me: Option<&str>) -> Option<String> {
     let me = me?;
     msgs.iter()
         .rev()
-        .find(|m| m.user.as_deref() == Some(me))
+        .find(|m| m.user.as_deref() == Some(me) && editable(m))
         .map(|m| m.ts.clone())
 }
+
+fn editable(m: &MessageRecord) -> bool {
+    let plain = matches!(
+        m.subtype.as_deref(),
+        None | Some("thread_broadcast" | "file_share" | "me_message")
+    );
+    plain && m.blocks.is_empty() && !(m.text.trim().is_empty() && m.rich_text.is_empty())
+}
+
+#[cfg(test)]
+mod last_own_tests;
 
 /// Older history of the selected conversation, before the oldest shown message.
 #[derive(Debug, Clone, Copy, Default)]

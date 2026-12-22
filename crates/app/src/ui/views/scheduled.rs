@@ -4,6 +4,7 @@
 //! with the inline edit box. What the rows hold is `slack-core` view data.
 
 use super::{State, error_line, loading};
+use crate::ui::Pane;
 use crate::ui::empty;
 use crate::ui::{
     avatar,
@@ -15,7 +16,7 @@ use crate::ui::{
     message_parts::{EditSpec, edit_frame},
     modal,
     motion::Motion,
-    richtext_edit::{doc_from_edit, edit_from_doc},
+    richtext_edit::{doc_from_edit, edit_from_doc, lost_pill, stray_labels},
     theme::*,
 };
 use rune::{El, TextEdit, TextStyle, Tx, col, row, text};
@@ -37,6 +38,8 @@ pub(in crate::ui) struct ScheduledEdit {
     original: Doc,
     /// As Slack sent it: code blocks get their border and language back.
     source: Doc,
+    /// `[unsupported]` labels the field held on open: see `Editing::strays`.
+    strays: usize,
     /// Saving: the core's edit `seq` shown when Save was pressed; core tells how a newer one went.
     saving: Option<u64>,
 }
@@ -81,7 +84,7 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El
     let id = &r.id;
     let editing = s.scheduled_edit.as_ref().filter(|e| e.id == *id);
     let words = match editing {
-        Some(e) => vec![edit_box(e, t)],
+        Some(e) => vec![edit_box(s, e, t)],
         None => content(
             s,
             r.spans.iter().map(|sp| (sp, NO_HITS)),
@@ -240,17 +243,21 @@ fn on_if(item: Item, on: bool, f: impl Fn(&mut State, &mut Tx) + 'static) -> Ite
 }
 
 /// The edit box in place of the row's text. Save waits while the doc is blank or saving.
-fn edit_box(e: &ScheduledEdit, t: &Theme) -> El {
+fn edit_box(s: &State, e: &ScheduledEdit, t: &Theme) -> El {
     let spec = EditSpec {
         prefix: "scheduled-edit",
         label: "Edit scheduled message",
         field: Field::Scheduled,
+        pane: Pane::Channel,
         access: |s| s.scheduled_edit.as_mut().map(|e| &mut e.edit),
         cancel: State::cancel_scheduled_edit,
         save: State::save_scheduled_edit,
-        can_save: e.saving.is_none() && !doc_from_edit(&e.edit).is_empty(),
+        can_save: e.saving.is_none()
+            && !lost_pill(&e.edit, e.strays)
+            && !doc_from_edit(&e.edit).is_empty(),
+        lost_pill: lost_pill(&e.edit, e.strays),
     };
-    edit_frame(&e.edit, spec, t).mt(z(4.0))
+    edit_frame(s, &e.edit, spec, t).mt(z(4.0))
 }
 
 impl ScheduledEdit {
@@ -290,6 +297,7 @@ impl State {
             // As the field holds it, so a save with no change compares equal.
             original: doc_from_edit(&edit),
             source: doc,
+            strays: stray_labels(&edit),
             edit,
             saving: None,
         });
@@ -302,6 +310,10 @@ impl State {
         let Some(e) = self.scheduled_edit.as_mut().filter(|e| e.saving.is_none()) else {
             return;
         };
+        // Enter bypasses the disabled button.
+        if lost_pill(&e.edit, e.strays) {
+            return;
+        }
         let doc = doc_from_edit(&e.edit);
         if doc.is_empty() {
             return;

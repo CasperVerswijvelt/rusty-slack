@@ -137,8 +137,8 @@ fn build(
             .on_input_paste(move |s: &mut State, c: &ClipboardContent, _: &mut Tx| {
                 s.paste_files(pane, c) || s.paste_rich(&Field::Composer(paste_key.clone()), c)
             })
-            // Up in an empty composer focuses the newest message and Cmd+Up edits yours. Esc keeps
-            // the focus; in an empty composer it marks the conversation read.
+            // Up (or Cmd+Up) in an empty composer edits your newest message and Shift+Up focuses the
+            // newest one. Esc keeps the focus; in an empty composer it marks the conversation read.
             .on_key_preview(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
                 if s.ac_key(&ac_key, ev, tx) {
                     return true;
@@ -152,8 +152,8 @@ fn build(
                 }
                 let empty = s.composers.get(&key).is_none_or(|e| e.text.is_empty());
                 match (ev.key == Key::Up, ev.mods) {
-                    (true, Mods::NONE) => empty && s.focus_newest_message(pane, tx),
-                    (true, m) if super::keys::primary(m) && !m.shift => {
+                    (true, Mods::SHIFT) => empty && s.focus_newest_message(pane, tx),
+                    (true, m) if m == Mods::NONE || (super::keys::primary(m) && !m.shift) => {
                         empty && s.edit_last_own(pane, tx)
                     }
                     _ => false,
@@ -194,7 +194,7 @@ fn build(
         // The box and the blocks around it ease on the one curve, so the bottom edge stays put
         // while the top rises (mixed springs let it sink).
         .frame_motion(Motion::size(Motion::MEDIUM))
-        .child(strip_slot(s, t, pane, &key_of_strip, new, edit))
+        .child(strip_slot(s, t, pane, &field_of(&key_of_strip, new), edit))
         .child(input)
         .child(pending_files::strip(s, t, pre, &key_of_strip))
         .children(
@@ -255,17 +255,29 @@ fn build(
     .mt(-under)
 }
 
+/// The field of composer `id`.
+fn field_of(id: &str, new: bool) -> Field {
+    if new {
+        Field::New
+    } else {
+        Field::Composer(id.to_string())
+    }
+}
+
 /// The strip's slot: it grows from nothing and back over `Motion::MEDIUM` when Aa shows or hides
 /// the strip.
-fn strip_slot(s: &State, t: &Theme, pane: Pane, id: &str, new: bool, edit: &TextEdit) -> El {
+pub(super) fn strip_slot(s: &State, t: &Theme, pane: Pane, field: &Field, edit: &TextEdit) -> El {
     col()
-        .key(format!("{}strip-slot", pane.prefix()))
+        .key(format!("{}strip-slot", format_strip::scope(pane, field)))
         .w_full()
         .frame_motion(Motion::size(Motion::MEDIUM))
         .clip_soft(0.0)
         .children((!s.strip_hidden).then(|| {
-            let active = s.composer_active(pane, edit);
-            format_strip::strip(s, t, pane, id, new, edit, active)
+            let active = match field {
+                Field::Edit | Field::Scheduled => s.edit_active(pane, field, edit),
+                _ => s.composer_active(pane, edit),
+            };
+            format_strip::strip(s, t, pane, field, edit, active)
         }))
 }
 
@@ -456,8 +468,7 @@ fn plus_button(pane: Pane, new: bool, content: El, t: &Theme) -> El {
 }
 
 /// The emoji button: opens the picker, which inserts `:name:` at the caret.
-fn emoji_button(pane: Pane, new: bool, content: El, t: &Theme) -> El {
-    let key = format!("{}composer-emoji", pane.prefix());
+pub(super) fn emoji_button(key: String, target: Option<Target>, content: El, t: &Theme) -> El {
     let anchor = key.clone();
     let button = row()
         .key(key)
@@ -469,16 +480,14 @@ fn emoji_button(pane: Pane, new: bool, content: El, t: &Theme) -> El {
         .radius(COMPOSER_BUTTON_RADIUS)
         .center()
         .child(content);
-    // The picker inserts into a conversation's composer: not for the new message one.
-    if new {
+    // The picker inserts into a conversation's composer or an edit box: not the new message one.
+    let Some(target) = target else {
         return clickable(button, t.hover_pane, DISABLED);
-    }
+    };
     clickable(
         button,
         t.hover_pane,
-        Some(move |s: &mut State, tx: &mut Tx| {
-            s.open_picker(Target::Composer(pane), anchor.clone(), tx)
-        }),
+        Some(move |s: &mut State, tx: &mut Tx| s.open_picker(target.clone(), anchor.clone(), tx)),
     )
 }
 
@@ -500,7 +509,7 @@ fn send_block(send: El, options: El, can_send: bool, pre: &str, t: &Theme) -> El
 }
 
 /// Aa: shows or hides the formatting strip.
-fn aa_button(pane: Pane, strip_shown: bool, t: &Theme) -> El {
+pub(super) fn aa_button(key: String, pane: Pane, field: Field, strip_shown: bool, t: &Theme) -> El {
     let label = if strip_shown {
         "Hide formatting"
     } else {
@@ -508,7 +517,7 @@ fn aa_button(pane: Pane, strip_shown: bool, t: &Theme) -> El {
     };
     clickable(
         row()
-            .key(format!("{}composer-aa", pane.prefix()))
+            .key(key)
             .role("button")
             .label(label)
             .help(label)
@@ -521,7 +530,7 @@ fn aa_button(pane: Pane, strip_shown: bool, t: &Theme) -> El {
                     .color(t.text_secondary),
             ),
         t.hover_pane,
-        Some(move |s: &mut State| s.toggle_strip(pane)),
+        Some(move |s: &mut State| s.toggle_strip(pane, &field)),
     )
 }
 
@@ -590,8 +599,19 @@ fn bottom_row(
     let groups = [
         group()
             .child(plus_button(pane, new, glyph(&icons::PLUS), t))
-            .child(aa_button(pane, strip_shown, t))
-            .child(emoji_button(pane, new, glyph(&icons::EMOJI), t))
+            .child(aa_button(
+                format!("{pre}composer-aa"),
+                pane,
+                field_of(id, new),
+                strip_shown,
+                t,
+            ))
+            .child(emoji_button(
+                format!("{pre}composer-emoji"),
+                (!new).then_some(Target::Composer(pane)),
+                glyph(&icons::EMOJI),
+                t,
+            ))
             .child(insert_button(
                 "mention",
                 "Mention someone",

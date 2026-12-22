@@ -6,8 +6,8 @@
 
 use super::richtext_edit::emoji_pill;
 use super::{
-    Pane, State, bounds, clickable::clickable, icons, pane_info, reactions, switcher::appear_now,
-    theme::*,
+    Pane, State, bounds, clickable::clickable, format_strip::Field, icons, pane_info, reactions,
+    switcher::appear_now, theme::*,
 };
 use rune::{
     El, GrowthSpec, ScrollPos, Spring, SurfaceFit, TextEdit, TextStyle, Tx, col, edit_access_opt,
@@ -28,6 +28,8 @@ pub(super) enum Target {
     Message { pane: Pane, ts: String },
     /// The caret of `pane`'s composer.
     Composer(Pane),
+    /// The caret of an edit box, in `pane` for a message.
+    Field(Field, Pane),
     /// The emoji of the status being set (the status modal).
     Status,
 }
@@ -93,14 +95,14 @@ impl Picker {
     pub fn message(&self) -> Option<(Pane, &str)> {
         match &self.target {
             Target::Message { pane, ts } => Some((*pane, ts)),
-            Target::Composer(_) | Target::Status => None,
+            Target::Composer(_) | Target::Field(..) | Target::Status => None,
         }
     }
 
     /// The list the picker belongs to.
     pub fn pane(&self) -> Pane {
         match self.target {
-            Target::Message { pane, .. } | Target::Composer(pane) => pane,
+            Target::Message { pane, .. } | Target::Composer(pane) | Target::Field(_, pane) => pane,
             Target::Status => Pane::Channel,
         }
     }
@@ -139,7 +141,10 @@ impl State {
             m.field.focused = true;
             return;
         }
-        self.focus_composer(p.pane());
+        match &p.target {
+            Target::Field(f, pane) => self.focus_field(*pane, f),
+            _ => self.focus_composer(p.pane()),
+        }
     }
 
     /// Picks emoji `e`: a reaction toggle on a message, `:name:` in a composer, or the status's.
@@ -153,6 +158,12 @@ impl State {
                     let (pill, label) = emoji_pill(e);
                     self.composer_mut(&id).insert_pill(pill, &label);
                     self.draft_edited(&id);
+                }
+            }
+            Target::Field(f, _) => {
+                let (pill, label) = emoji_pill(e);
+                if let Some(edit) = self.field_mut(f) {
+                    edit.insert_pill(pill, &label);
                 }
             }
             Target::Status => self.set_status_emoji(e.clone()),

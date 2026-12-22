@@ -219,7 +219,7 @@ fn custom_time_modal_schedules() {
 #[test]
 fn remind_custom_opens_modal_and_sets_due() {
     let mut rt = demo_runtime_keys();
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     let ts = rt.state.focused_message().expect("focused").to_string();
     rt.state.record_commands();
     press(&mut rt, Key::Text("m".into()), Mods::NONE);

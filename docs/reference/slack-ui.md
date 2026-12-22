@@ -255,12 +255,29 @@ Slack's group holds quick reactions, Add reaction, Reply in thread, Forward, Sav
 | Item | Doc | 100% | Status |
 |---|---|---|---|
 | Row while editing | fill #f2c74433 (yellow 20%): over white #fcf4da, over #1a1d21 #453f28 | | Sourced: F `.c-message_kit__background--editing` |
-| Field | the composer: border 0.8 `border_strong`, radius 6.4, fill `pane_bg_raised`, focus ring 0.8 `accent_blue` plus a 4 px (at 100%, 3.2 here) 30% halo. Replaces the body text, margin -3.2 top and 6.4 bottom | radius 8, ring 1, halo 4, margin -4 and 8 | Sourced: F `.c-message_kit__edit { margin-top: -4px; margin-bottom: 8px }`, `.c-wysiwyg_container.p-message_input__input_container_unstyled { border-radius: 8px }`, `.c-wysiwyg_container--input_focused`. Edit uses the same editor as the composer (G `MessageEdit`) |
+| Field | the composer as a box: format strip on top, the field, then a bottom row with Aa and emoji on the left and Cancel and Save inside the box on the right. Plain border `composer_border`, radius 6.4, composer fill. No focus ring, no halo. It replaces the name line and the body text and starts at the avatar's top; sizes are in "Edit box in the message row" below | radius 8, ring none | Sourced: F `.c-wysiwyg_container.p-message_input__input_container_unstyled { border-radius: 8px }`, G `MessageEdit` (the composer's editor). Layout measured, see below |
 | Text | 12 (15), line height 18 (22.5), as the body | | Sourced: F `.c-texty_input_unstyled__container` line height 22.5 |
-| Buttons | Cancel left of Save, right aligned under the field, gap 6.4 (8), each 22.4 tall (28), min width 44.8, padding x 9.6, label 10.4 bold (13), radius 3.2 (4) | 28 tall, min 56, padding 12, 13 px | Size derived: F `.c-button--small` is the size Slack uses for in-line actions. Style sourced below. The label "Save" for the edit buttons is not confirmed (Slack uses "Save Changes" in its settings dialogs, G); D16 keeps "Save" |
+| Buttons | Cancel left of Save inside the box, bottom right, gap 6.4 (8), each 21.6 tall (27 as measured), min width 44.8, label 10.4 bold (13), radius 3.2 (4). Padding x 9.6 as Slack's: with the shipped Lato Bold, "Cancel" is 31 wide (38.85 px) and the button comes out 63 wide as measured | 27 tall, min 56, padding 12, 13 px | Size measured, see below; style sourced below. The label "Save" for the edit buttons is not confirmed (Slack uses "Save Changes" in its settings dialogs, G); D16 keeps "Save" |
 | Cancel | outline: fill `base-pry`, 0.8 border `otl-sec`, text `content-pry` bold; hover fill `base-sec` plus shadow 0 1px 3px #00000019 | | Sourced: F `.c-button--outline` |
 | Save | primary: fill `base-inv-hgl-2` (#007a5a light, #177e56 dark, the `presence_active` token), text white bold; hover overlay `base-inv-hgl-2-hover` | | Sourced: F `.c-button--primary` |
 | Disabled Save | not in D16 (empty save opens the delete confirm) | | |
+
+### Edit box in the message row (measured, dark, official client)
+
+Measured from one screenshot of the official client in dark mode, editing a message with one text line (kept out of git). Unit: pt at the app's 100% (avatar 36 pt, so 1.486 px per pt in the shot); the Doc column is that value over `ZOOM_SCALE` (1.25), what `z()` takes. x runs from the pane's left edge, y from the top of the pale band.
+
+| Item | pt (100%) | Doc | Notes |
+|---|---|---|---|
+| Band | 132.6 tall | 106 | Fill `row_editing`, full pane width. Box top 8.4 below the band top, box bottom 8.4 above its bottom |
+| Avatar | 36 x 36, left edge 15.8 from the pane's left, top level with the box top | 29 | The name and time line is gone: the box starts at the avatar's top |
+| Avatar to box | 7.7 | 6.2 | Box right edge 16.5 from the pane's right |
+| Box | 481 wide (pane 570 less 16 and 16 margins less avatar and gap), 115.7 tall with the strip shown and one line | 92.6 | Border 0.5, radius about 8, composer fill. No halo, no thick ring |
+| Strip | icon centre 19.5 below the box top | 15.6 | As the composer strip |
+| Text line | centre 57.9 below the box top | 46.3 | One line of 22.5 (`EDIT_LINE_H`, the composer field's line in Slack; the message body is 25) with 6.4 above and 5.6 below |
+| Bottom row | centre 95.9 below the box top, 19.8 above its bottom | 76.7 | Left: "+" tile (22 x 22, 6.7 from the box's left), Aa, emoji. Right: Cancel and Save |
+| Cancel | 63 x 27 | 50 x 21.6 | Outline, 8 left of Save |
+| Save | 56 x 27, right edge 6.4 from the box's right, bottom 6.7 above its bottom | 44.8 x 21.6 | Primary green |
+| Cancel and Save gap | 8 | 6.4 | |
 
 ### Delete confirm modal
 

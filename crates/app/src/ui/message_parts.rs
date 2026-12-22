@@ -1,36 +1,39 @@
 //! Pieces of the message list: the edit box, the failed line and the day and "New" dividers.
 
 use super::{
-    Editing, State,
+    Editing, Pane, State,
     clickable::clickable,
+    composer::{aa_button, emoji_button, strip_slot},
+    emoji_picker::Target,
+    fit::measured,
     format_strip::Field,
+    icons,
     modal::{self, Kind},
+    richtext_edit::lost_pill,
     theme::*,
 };
 use rune::{
-    ClipboardContent, El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, auto_grow, col,
-    edit_access_opt, el, row, spacer, text, text_input,
+    ClipboardContent, El, Icon, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, auto_grow, col,
+    edit_access_opt, el, icon, row, text, text_input,
 };
 use slack_core::Command;
 
-/// The edit field with Cancel and Save under it (D16): Enter saves, Shift+Enter is a new line,
-/// Esc cancels. Replaces the message text.
-pub(super) fn edit_box(e: &Editing, show_header: bool, t: &Theme) -> El {
+/// The edit box (D16): the composer's strip, field and bottom row with Cancel and Save inside the
+/// box. Enter saves, Shift+Enter is a new line, Esc cancels. It replaces the name line and the
+/// text, starting at the avatar's top.
+pub(super) fn edit_box(s: &State, e: &Editing, t: &Theme) -> El {
     let spec = EditSpec {
         prefix: "edit",
         label: "Edit message",
         field: Field::Edit,
+        pane: e.pane,
         access: |s| s.editing.as_mut().map(|e| &mut e.edit),
         cancel: State::cancel_edit,
         save: State::save_edit,
-        can_save: true,
+        can_save: !lost_pill(&e.edit, e.strays),
+        lost_pill: lost_pill(&e.edit, e.strays),
     };
-    let top = if show_header {
-        EDIT_MARGIN_TOP
-    } else {
-        EDIT_MARGIN_TOP_CONTINUATION
-    };
-    edit_frame(&e.edit, spec, t).mt(top).mb(EDIT_MARGIN_BOTTOM)
+    edit_frame(s, &e.edit, spec, t)
 }
 
 /// What an inline edit box edits: its keys (`{prefix}-input`, `-save`, `-cancel`), its field
@@ -39,38 +42,56 @@ pub(super) struct EditSpec {
     pub prefix: &'static str,
     pub label: &'static str,
     pub field: Field,
+    pub pane: Pane,
     pub access: for<'a> fn(&'a mut State) -> Option<&'a mut TextEdit>,
     pub cancel: fn(&mut State),
     pub save: fn(&mut State, &mut Tx),
     /// False: Save renders disabled (blank, or saving).
     pub can_save: bool,
+    /// Rune dropped an unsupported element's pill: Save says why it waits.
+    pub lost_pill: bool,
 }
 
-/// A rich edit field with Cancel and Save under it: Enter saves, Shift+Enter is a new line, Esc
-/// cancels. The field grows to the composer's line limit, then scrolls.
-pub(super) fn edit_frame(edit: &TextEdit, spec: EditSpec, t: &Theme) -> El {
+/// Why Save waits after an unsupported element was dropped.
+const LOST_PILL_HELP: &str =
+    "An element that cannot be edited here was removed. Cancel to keep the message as it was.";
+
+/// A rich edit box as the composer is built: strip, field, then a bottom row with Aa and emoji on
+/// the left and Cancel and Save on the right. The field grows to the composer's line limit, then
+/// scrolls. When the box is narrow the left buttons are left out before Cancel and Save give way.
+pub(super) fn edit_frame(s: &State, edit: &TextEdit, spec: EditSpec, t: &Theme) -> El {
     let EditSpec {
         prefix,
         label,
         field: f,
+        pane,
         access,
         cancel,
         save,
         can_save,
+        lost_pill,
     } = spec;
-    let field = text_input(edit, TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
+    let field = text_input(edit, TextStyle::new(BODY_FONT, 400.0).lh(EDIT_LINE_H))
         .key(format!("{prefix}-input"))
         .color(t.text_body)
         .no_focus_ring()
         .wrap_anywhere()
         .label(label);
-    let (paste, typed, keys) = (f.clone(), f.clone(), f);
+    let (paste, typed, keys, within_field) = (f.clone(), f.clone(), f.clone(), f.clone());
     let field = super::format_strip::rich_look(field, t)
         .on_edit_opt(edit_access_opt(access))
-        .on_input_paste(move |s: &mut State, c: &ClipboardContent, _: &mut Tx| {
+        .on_input_paste(move |s: &mut State, c: &ClipboardContent, tx: &mut Tx| {
+            tx.instant();
             s.paste_rich(&paste, c)
         })
-        .on_input_change(move |s: &mut State, tx: &mut Tx| s.typed_markdown(&typed, tx))
+        .on_input_change(move |s: &mut State, tx: &mut Tx| {
+            // The box follows what is typed at once; only opening and closing ease.
+            tx.instant();
+            s.typed_markdown(&typed, tx);
+            if let Some(ts) = s.editing.as_ref().map(|e| e.ts.clone()) {
+                s.reveal_edit(pane, &ts, tx);
+            }
+        })
         .on_key_preview(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             let esc = ev.key == Key::Escape && ev.mods == Mods::NONE;
             if esc {
@@ -79,20 +100,49 @@ pub(super) fn edit_frame(edit: &TextEdit, spec: EditSpec, t: &Theme) -> El {
             esc || s.formatting_key(&keys, ev, tx)
         })
         .on_submit(move |s: &mut State, tx: &mut Tx| save(s, tx));
-    let boxed = col()
-        .key(format!("{prefix}-box"))
+    let input = col()
         .w_full()
-        .radius(EDIT_RADIUS)
-        .border(z(0.8), t.composer_border)
-        .fill(t.pane_bg_raised)
-        .focus_within_ring(z(0.8), 0.0, t.accent_blue)
-        .px(EDIT_PAD_X)
-        .py(EDIT_PAD_Y)
+        .px(COMPOSER_INSET)
+        .pt(COMPOSER_INPUT_PAD_Y)
+        .pb(EDIT_INPUT_PAD_B)
         .child(auto_grow(field, 1, COMPOSER_MAX_LINES));
+    let glyph = |i: &'static Icon| icon(i, COMPOSER_GLYPH * 1.4).color(t.text_secondary);
+    // A box too narrow for both left buttons builds only those that fit, from the left; Cancel
+    // and Save always stay.
+    let left_buttons = [
+        aa_button(format!("{prefix}-aa"), pane, f.clone(), !s.strip_hidden, t),
+        emoji_button(
+            format!("{prefix}-emoji"),
+            Some(Target::Field(f.clone(), pane)),
+            glyph(&icons::EMOJI),
+            t,
+        ),
+    ];
+    let left_keys = [format!("{prefix}-left-1"), format!("{prefix}-left-2")];
+    let left_key = format!("{prefix}-left");
+    let shown = s.fit.leading(
+        &left_keys.each_ref().map(String::as_str),
+        COMPOSER_BUTTON_GAP,
+        s.fit.get(&left_key),
+    );
+    let left = measured(row(), left_key)
+        .grow(1.0)
+        .min_w(0.0)
+        .h(COMPOSER_BOTTOM_H)
+        .gap(COMPOSER_BUTTON_GAP)
+        .center_y()
+        .children(
+            left_buttons
+                .into_iter()
+                .zip(left_keys)
+                .take(shown)
+                .map(|(b, k)| measured(b, k)),
+        );
     let buttons = row()
-        .w_full()
+        .shrink()
+        .min_w(0.0)
         .gap(EDIT_BUTTON_GAP)
-        .child(spacer())
+        .center_y()
         .child(modal::button(
             &format!("{prefix}-cancel"),
             "Cancel",
@@ -101,25 +151,38 @@ pub(super) fn edit_frame(edit: &TextEdit, spec: EditSpec, t: &Theme) -> El {
             t,
             move |s: &mut State, _| cancel(s),
         ))
-        .child(modal::button_opt(
-            &format!("{prefix}-save"),
-            "Save",
-            Kind::Primary,
-            modal::SMALL,
-            t,
-            can_save.then_some(move |s: &mut State, tx: &mut Tx| save(s, tx)),
-        ));
-    // The halo is a second ring on a wrapper, outside the field's own ring.
-    let halo = col()
+        .child({
+            let b = modal::button_opt(
+                &format!("{prefix}-save"),
+                "Save",
+                Kind::Primary,
+                modal::SMALL,
+                t,
+                can_save.then_some(move |s: &mut State, tx: &mut Tx| save(s, tx)),
+            );
+            if lost_pill { b.help(LOST_PILL_HELP) } else { b }
+        });
+    let bottom = row()
+        .w_full()
+        .h(COMPOSER_BOTTOM_H)
+        .pl(EDIT_BOTTOM_PAD_L)
+        .pr(EDIT_BOTTOM_PAD_R)
+        .gap(EDIT_BUTTON_GAP)
+        .center_y()
+        .child(left)
+        .child(buttons);
+    col()
+        .key(format!("{prefix}-box"))
+        .on_focus_within_change(move |s: &mut State, within, _: &mut Tx| {
+            s.edit_within_changed(&within_field, within)
+        })
         .w_full()
         .radius(EDIT_RADIUS)
-        .focus_within_ring(EDIT_HALO, z(0.8), t.accent_halo)
-        .child(boxed);
-    col()
-        .w_full()
-        .gap(EDIT_BUTTON_GAP)
-        .child(halo)
-        .child(buttons)
+        .border(HAIRLINE, t.composer_border)
+        .fill(t.composer_fill)
+        .child(strip_slot(s, t, pane, &f, edit))
+        .child(input)
+        .child(bottom)
 }
 
 /// "Not sent" with Retry and Remove under a message that failed to send (D7).
