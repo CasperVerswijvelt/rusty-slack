@@ -58,7 +58,7 @@ pub(super) fn files(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El>
 }
 
 /// The final size from the first frame: an empty rounded box until the image is decoded.
-/// Pressing the image opens the viewer (it is disabled when it cannot open); the download
+/// Pressing the image opens the viewer (when it cannot open it is a plain image); the download
 /// button at its top-right corner shows while the pointer is on the image and works either way.
 fn preview(
     s: &State,
@@ -101,15 +101,10 @@ fn preview(
             .border(1.0, t.preview_edge),
     );
     let open = viewer.map(|v| move |s: &mut State, tx: &mut Tx| s.open_viewer(v.clone(), pane, tx));
-    // The download button is the image's sibling, so the image being disabled leaves it alone.
-    el().key(format!("preview-{}", f.id))
+    // The download button is the image's sibling: it works with or without the image's button.
+    super::attachments::fitted(el(), p)
+        .key(format!("preview-{}", f.id))
         .hover_group()
-        .w(z(p.display_w as f32))
-        .h(z(p.display_h as f32))
-        // Core's size is the largest: in a narrow column the box shrinks at its ratio.
-        .aspect_fit(p.display_w as f32 / p.display_h.max(1) as f32)
-        .max_w(z(p.display_w as f32))
-        .max_h(z(p.display_h as f32))
         // No margin below: the image is the end of the content, so the row's own bottom padding is
         // the whole gap to the hover fill's edge (`docs/reference/messages.md`).
         .mt(z(if after_image { 7.0 } else { 4.0 }))

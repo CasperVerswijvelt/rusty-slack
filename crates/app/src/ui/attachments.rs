@@ -69,28 +69,28 @@ pub(super) fn image_box(s: &State, key: &MediaKey, w: f32, h: f32, radius: f32, 
     }
 }
 
+/// Sizes `e` as the image `p`. Core's size is the largest: in a narrow column the box shrinks at
+/// its ratio.
+pub(super) fn fitted(e: El, p: &ImagePreview) -> El {
+    let (w, h) = (p.display_w as f32, p.display_h as f32);
+    e.size(z(w), z(h))
+        .aspect_fit(w / h.max(1.0))
+        .max_w(z(w))
+        .max_h(z(h))
+}
+
 /// A preview image in the box core reserved for it.
 pub(super) fn preview(s: &State, key: String, p: &ImagePreview, t: &Theme) -> El {
-    image_box(
-        s,
-        &p.key,
-        z(p.display_w as f32),
-        z(p.display_h as f32),
-        IMAGE_RADIUS,
-        t,
-    )
-    // Core's size is the largest: in a narrow column the image shrinks at its ratio.
-    .aspect_fit(p.display_w as f32 / p.display_h.max(1) as f32)
-    .max_w(z(p.display_w as f32))
-    .max_h(z(p.display_h as f32))
-    .key(key)
-    .mt(z(3.2))
-    // Over the image, so the edge shows on a dark one too.
-    .child(
-        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .radius(IMAGE_RADIUS)
-            .border(1.0, t.preview_edge),
-    )
+    let (w, h) = (z(p.display_w as f32), z(p.display_h as f32));
+    fitted(image_box(s, &p.key, w, h, IMAGE_RADIUS, t), p)
+        .key(key)
+        .mt(z(3.2))
+        // Over the image, so the edge shows on a dark one too.
+        .child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(IMAGE_RADIUS)
+                .border(1.0, t.preview_edge),
+        )
 }
 
 /// A link: bold link colour, opens `url` in the browser.

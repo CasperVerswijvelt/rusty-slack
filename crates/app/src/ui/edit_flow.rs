@@ -39,7 +39,7 @@ impl State {
         let key = format!("{}{ts}", pane.prefix());
         let pinned = match pane {
             Pane::Channel => self.at_bottom,
-            Pane::Thread => self.thread_at_bottom,
+            Pane::Thread => self.thread_at_bottom(),
         } == Some(true);
         match pane_info(&self.view, pane) {
             Some(p) if pinned => tx.scroll_center_unless_visible_in(p.list_key, key),

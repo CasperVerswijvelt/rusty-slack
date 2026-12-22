@@ -44,6 +44,8 @@ pub(super) fn title_row(
                     .key(format!("title-{key}"))
                     .role("button")
                     .radius(z(3.0))
+                    // A long title wraps and leaves the caret its room.
+                    .shrink()
                     .child(label_text),
                 t.hover_pane,
                 Some(move |_: &mut State, tx: &mut Tx| {
@@ -85,8 +87,9 @@ pub(super) fn title_row(
         .child(caret)
 }
 
-/// The title line above a message's uploaded image files (`id`: `f<file id>`, or `files` for
-/// several, whose title is "N files"). It sits at the message's text, like a picture's.
+/// The title line above a message's uploaded image files (`fold`: the message's ts and
+/// `slack_core::FILES_FOLD_ID`; several files are titled "N images"). It sits at the message's
+/// text, like a picture's.
 pub(super) fn file_title(s: &State, pane: Pane, fold: &str, title: &str, t: &Theme) -> El {
     let mut c = col().mt(TOP);
     if s.is_folded(fold) {
@@ -169,10 +172,9 @@ fn image(
             .border(1.0, t.preview_edge),
     );
     let open = viewer.map(|v| move |s: &mut State, tx: &mut Tx| s.open_viewer(v.clone(), pane, tx));
-    el().key(format!("preview-{key}"))
+    super::attachments::fitted(el(), &p.preview)
+        .key(format!("preview-{key}"))
         .hover_group()
-        .w(z(p.preview.display_w as f32))
-        .h(z(p.preview.display_h as f32))
         .mt(z(4.0))
         .child(openable(b, format!("Open {name}"), open))
         .children(hide.map(|id| super::attachments::hide_button(m, id, t, pane)))

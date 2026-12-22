@@ -97,9 +97,8 @@ pub struct WsUi {
     pub(super) thread_broadcast: bool,
     /// Whether the message list shows its bottom, as the list last reported it.
     pub(super) at_bottom: Option<bool>,
-    /// The same for the thread's reply list (`None` until it reports: a fresh list sits at its
-    /// bottom).
-    pub(super) thread_at_bottom: Option<bool>,
+    /// The same for each thread's reply list, by root (`State::thread_at_bottom`).
+    pub(super) thread_bottoms: HashMap<String, bool>,
     /// What the open conversation was last told: `Some(ts)` for viewing the latest, `None` for
     /// away from it. Each is sent on a change only.
     pub(super) reported: Option<(String, Option<String>)>,
@@ -212,7 +211,7 @@ impl WsUi {
             edit_glide: None,
             thread_broadcast: false,
             at_bottom: None,
-            thread_at_bottom: None,
+            thread_bottoms: HashMap::new(),
             reported: None,
             near_top: false,
             older_asked: None,
@@ -378,6 +377,13 @@ impl State {
         self.folded.contains(key)
     }
 
+    /// As `at_bottom`, for the shown thread's list (`None` until it reports: a fresh list sits
+    /// at its bottom).
+    pub(super) fn thread_at_bottom(&self) -> Option<bool> {
+        let root = &self.thread_shown()?.root_ts;
+        self.thread_bottoms.get(root).copied()
+    }
+
     /// Folds the picture `key` away, or brings it back. The row eases its height. The title row
     /// stays under the pointer (the rows below move), except in a list at its bottom, where the
     /// bottom stays: the row below holds, and with none the list's end does.
@@ -391,7 +397,7 @@ impl State {
         let (pinned, own) = match pane {
             Pane::Channel => (self.at_bottom != Some(false), ts.to_string()),
             Pane::Thread => (
-                self.thread_at_bottom != Some(false),
+                self.thread_at_bottom() != Some(false),
                 super::thread::row_key(ts),
             ),
         };

@@ -318,3 +318,29 @@ fn folding_eases_the_row_moves_no_row_in_one_frame_and_is_instant_when_reduced()
     let f = fold(&mut rt, &caret, &ts, &above, None);
     assert_instant(&f, h0, "picture");
 }
+
+/// A thread list that comes back during its exit fade reports no bottom again (nothing changed
+/// for Rune): a fold in it must still know it is scrolled up and keep the title in place.
+#[test]
+fn a_thread_list_that_returns_mid_fade_stays_scrolled_up() {
+    let mut rt = demo_runtime();
+    let (ts, above, below, caret) = thread_images(&mut rt, true);
+    let root = rt
+        .state
+        .view_state()
+        .thread
+        .as_ref()
+        .unwrap()
+        .root_ts
+        .clone();
+    for id in ["other".to_string(), root] {
+        rt.state
+            .edit_view(|v| v.thread.as_mut().unwrap().root_ts = id);
+        rt.invalidate();
+        step(&mut rt, 1.0 / 60.0);
+    }
+    settle(&mut rt);
+    let h0 = rect(&rt, &ts)[3];
+    let f = fold(&mut rt, &caret, &ts, &above, Some(&below));
+    assert_kept(&f, h0 - f[f.len() - 1][3], true, "after a return mid-fade");
+}

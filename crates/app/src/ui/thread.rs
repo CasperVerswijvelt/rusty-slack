@@ -128,6 +128,7 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
         .iter()
         .any(|r| r.thread.as_deref() == Some(root));
     let owned_root = root.to_string();
+    let bottom_root = root.to_string();
     let (end_pad, clearance) = messages::list_end(s);
     let headers = header_items(&items);
     col()
@@ -136,14 +137,11 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
         .key(list_key(root))
         .scroll_margin(day_chip::CLEAR_OF_CHIP)
         .scroll(ScrollSpec::stick_bottom())
-        .on_mount(|s: &mut State, tx: &mut Tx| {
-            // A new list reports afresh.
-            s.thread_at_bottom = None;
-            s.flash_list_mounted(Pane::Thread, tx)
-        })
-        // Reports on a change only, and never rebuilds the view.
-        .on_at_bottom_if(|s: &mut State, at| {
-            s.thread_at_bottom = Some(at);
+        .on_mount(|s: &mut State, tx: &mut Tx| s.flash_list_mounted(Pane::Thread, tx))
+        // Reports on a change only, and never rebuilds the view. Kept by root: a list that comes
+        // back during its exit fade does not report again.
+        .on_at_bottom_if(move |s: &mut State, at| {
+            s.thread_bottoms.insert(bottom_root.clone(), at);
             false
         })
         .child(
