@@ -44,9 +44,20 @@ Fixed for CI, both timing assumptions the Windows runner broke:
 
 The trigger is push to main, pull requests and `workflow_dispatch` (`gh workflow run ci.yml --ref <branch>`).
 
+## Build from source on Linux
+
+Tested on Ubuntu 26.04. Install these first (the same as in `.github/workflows/ci.yml`):
+
+```sh
+sudo apt install pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libdbus-1-dev \
+  libxkbcommon-dev libwayland-dev libvulkan1 mesa-vulkan-drivers
+```
+
+To run the app you also need `libxkbcommon-x11-0` (an X11 session fails to start without it), a Secret Service keyring such as GNOME Keyring, and an emoji font (`fonts-noto-color-emoji`; without one emoji draw as boxes). Shortcuts use Ctrl where macOS uses Cmd.
+
 ## Linux run
 
-Done once on 2026-12-22 in an OrbStack Ubuntu 26.04 arm64 VM, demo data only, a private D-Bus session and an isolated XDG data dir. X11: Xvfb with openbox. Wayland: weston's x11 backend inside a second Xvfb, so the app was a real Wayland client; input came from `xdotool` on the outer display. Build: `cargo build --release` from a source copy, no GPU (Mesa software Vulkan). Packages beyond the README's build list: `libxkbcommon-x11-0` (X11 fails to start without it, the error goes to stderr only), `fonts-noto-color-emoji`, `xdg-utils`, and for the checks `dunst`, `gnome-keyring`. Not checked: a real GPU, a desktop environment, KWallet, an x86_64 machine.
+Done once on 2026-12-22 in an OrbStack Ubuntu 26.04 arm64 VM, demo data only, a private D-Bus session and an isolated XDG data dir. X11: Xvfb with openbox. Wayland: weston's x11 backend inside a second Xvfb, so the app was a real Wayland client; input came from `xdotool` on the outer display. Build: `cargo build --release` from a source copy, no GPU (Mesa software Vulkan). Packages beyond the build list above: `libxkbcommon-x11-0` (X11 fails to start without it, the error goes to stderr only), `fonts-noto-color-emoji`, `xdg-utils`, and for the checks `dunst`, `gnome-keyring`. Not checked: a real GPU, a desktop environment, KWallet, an x86_64 machine.
 
 Fixed on the way: every Ctrl chord was ignored (Rune sets `cmd` and `ctrl` together off macOS), and tooltips drew the macOS symbols instead of Ctrl, Alt and Shift.
 
