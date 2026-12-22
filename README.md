@@ -92,6 +92,8 @@ sudo apt install pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev l
   libxkbcommon-dev libwayland-dev libvulkan1 mesa-vulkan-drivers
 ```
 
+To run it you also need `libxkbcommon-x11-0` (an X11 session fails to start without it), a Secret Service keyring such as GNOME Keyring, and an emoji font (`fonts-noto-color-emoji`; without one emoji draw as boxes). Shortcuts use Ctrl where macOS uses Cmd.
+
 ## Layout
 
 - `crates/slack-api`: typed Slack web API client and realtime socket
