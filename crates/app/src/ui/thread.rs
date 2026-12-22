@@ -117,7 +117,16 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
         .grow(1.0)
         .key(list_key(root))
         .scroll(ScrollSpec::stick_bottom())
-        .on_mount(|s: &mut State, tx: &mut Tx| s.flash_list_mounted(Pane::Thread, tx))
+        .on_mount(|s: &mut State, tx: &mut Tx| {
+            // A new list reports afresh.
+            s.thread_at_bottom = None;
+            s.flash_list_mounted(Pane::Thread, tx)
+        })
+        // Reports on a change only, and never rebuilds the view.
+        .on_at_bottom_if(|s: &mut State, at| {
+            s.thread_at_bottom = Some(at);
+            false
+        })
         // One column holds everything, so the growth stack has no sibling in the viewport: with
         // one, a reply saved at the list's bottom jumps the rows above (as in the channel's list).
         .child(

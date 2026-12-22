@@ -4,7 +4,8 @@
 use super::{Pane, State, clickable::clickable, icons, motion::Motion, theme::*};
 use rune::{Color, El, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
 use slack_core::{
-    Command, DownloadState, FileRow, ImagePreview, ImageViewer, MessageRow, SendState,
+    Command, DownloadState, FILES_FOLD_ID, FileRow, ImagePreview, ImageViewer, MessageRow,
+    SendState, image_fold,
 };
 use std::time::Duration;
 
@@ -26,27 +27,19 @@ const CARD_ICON: f32 = z(18.0);
 /// Space above and below a card.
 const CARD_GAP: f32 = z(8.0);
 
-/// The files of `m`, in order. The image files share a title line with a caret that folds them:
-/// the file's name for one, "N files" for several, above the first (Slack documents nothing for
-/// several; one line is the choice).
+/// The files of `m`, in order. The image files share the title line core gives them
+/// (`slack_core::image_fold`), with a caret that folds them, above the first.
 pub(super) fn files(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El> {
-    let images: Vec<&FileRow> = m.files.iter().filter(|f| f.preview.is_some()).collect();
-    let (id, title) = match images.as_slice() {
-        [] => (String::new(), String::new()),
-        [f] => (format!("f{}", f.id), f.name.clone()),
-        many => ("files".to_string(), format!("{} files", many.len())),
-    };
-    let fold = format!("{}|{id}", m.ts);
-    let folded = !images.is_empty() && s.is_folded(&fold);
+    let line = image_fold(&m.files);
+    let fold = format!("{}|{FILES_FOLD_ID}", m.ts);
+    let folded = line.is_some() && s.is_folded(&fold);
     let mut out = Vec::new();
-    let mut titled = false;
     let mut after_image = false;
-    for f in &m.files {
+    for (i, f) in m.files.iter().enumerate() {
         match &f.preview {
             Some(p) => {
-                if !titled {
-                    out.push(super::picture::file_title(s, pane, &fold, &title, t));
-                    titled = true;
+                if let Some(line) = line.as_ref().filter(|l| l.first == i) {
+                    out.push(super::picture::file_title(s, pane, &fold, &line.title, t));
                 }
                 // The gap after an image is the next item's extra top margin, so the last image
                 // ends the content.
@@ -82,8 +75,6 @@ fn preview(
     let viewer = ImageViewer::open(channel, &m.ts, &m.author, sent, f).map(|v| v.from_message(m));
     let b = el()
         .key(format!("preview-open-{}", f.id))
-        .role("button")
-        .label(format!("Open {}", f.name))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .radius(CARD_RADIUS);
     // The picture is its own element: while the viewer shows this file it leaves the tree, so
@@ -118,7 +109,11 @@ fn preview(
         // No margin below: the image is the end of the content, so the row's own bottom padding is
         // the whole gap to the hover fill's edge (`docs/reference/messages.md`).
         .mt(z(if after_image { 7.0 } else { 4.0 }))
-        .child(clickable(b, Color::TRANSPARENT, open))
+        .child(super::picture::openable(
+            b,
+            format!("Open {}", f.name),
+            open,
+        ))
         .child(
             row()
                 .key(format!("preview-actions-{}", f.id))

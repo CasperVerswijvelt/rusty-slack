@@ -88,6 +88,8 @@ pub struct WsUi {
     pub(super) thread_broadcast: bool,
     /// Whether the message list shows its bottom, as the list last reported it.
     pub(super) at_bottom: Option<bool>,
+    /// The same for the thread's list (`None` until it reports: a fresh list sits at its bottom).
+    pub(super) thread_at_bottom: Option<bool>,
     /// What the open conversation was last told: `Some(ts)` for viewing the latest, `None` for
     /// away from it. Each is sent on a change only.
     pub(super) reported: Option<(String, Option<String>)>,
@@ -189,6 +191,7 @@ impl WsUi {
             thread_closing: None,
             thread_broadcast: false,
             at_bottom: None,
+            thread_at_bottom: None,
             reported: None,
             near_top: false,
             older_asked: None,
@@ -329,8 +332,9 @@ impl State {
         self.folded.contains(key)
     }
 
-    /// Folds the picture `key` away, or brings it back. The row eases its height; the row below
-    /// stays where it is on screen (a list at its bottom stays there).
+    /// Folds the picture `key` away, or brings it back. The row eases its height. The title row
+    /// stays under the pointer (the rows below move), except in a list at its bottom, where the
+    /// bottom stays: the row below holds, and with none the list's end does.
     pub(super) fn toggle_fold(&mut self, key: &str, pane: Pane, tx: &mut Tx) {
         if !self.folded.remove(key) {
             self.folded.insert(key.to_string());
@@ -338,18 +342,29 @@ impl State {
         let ts = key.split('|').next().unwrap_or_default();
         // Only this row glides, as a saved toggle's does.
         self.saved_glide = Some(ts.to_string());
-        let below = match pane {
-            Pane::Channel => {
-                let mut rows = self.view.messages.iter().skip_while(|m| m.ts != ts);
-                rows.nth(1).map(|m| m.ts.clone())
-            }
-            Pane::Thread => self.thread_shown().and_then(|th| {
-                let mut rows = th.rows.iter().skip_while(|m| m.ts != ts);
-                rows.nth(1).map(|m| super::thread::row_key(&m.ts))
-            }),
+        let (pinned, own) = match pane {
+            Pane::Channel => (self.at_bottom != Some(false), ts.to_string()),
+            Pane::Thread => (
+                true || self.thread_at_bottom != Some(false),
+                super::thread::row_key(ts),
+            ),
         };
-        if let Some(below) = below {
-            tx.keep_on_screen(below);
+        let keep = if pinned {
+            match pane {
+                Pane::Channel => {
+                    let mut rows = self.view.messages.iter().skip_while(|m| m.ts != ts);
+                    rows.nth(1).map(|m| m.ts.clone())
+                }
+                Pane::Thread => self.thread_shown().and_then(|th| {
+                    let mut rows = th.rows.iter().skip_while(|m| m.ts != ts);
+                    rows.nth(1).map(|m| super::thread::row_key(&m.ts))
+                }),
+            }
+        } else {
+            Some(own)
+        };
+        if let Some(keep) = keep {
+            tx.keep_on_screen(keep);
         }
     }
 

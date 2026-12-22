@@ -521,13 +521,15 @@ fn more_than_a_title_and_an_image_keeps_the_card() {
         assert!(r.attachments[0].picture.is_none(), "case {i}");
         assert!(r.attachments[0].image.is_some(), "case {i}");
     }
-    // A link preview you can hide keeps its X, so its card.
+    // A link preview you can hide is a picture for you too, and keeps its X.
     let mut m = msg("");
     let mut a = gif();
     a.from_url = Some("https://example.com/gif".into());
     m.attachments = vec![a];
     let mut mine = row(&m, Some("U1"));
-    assert!(mine.attachments.remove(0).picture.is_none());
+    let mine = mine.attachments.remove(0);
+    assert!(mine.picture.is_some() && mine.can_hide);
+    assert!(row(&m, Some("U2")).attachments[0].picture.is_some());
 }
 
 #[test]

@@ -460,7 +460,8 @@ fn attachment_row(
 
 /// The picture of an attachment that is only a title and an image (`image_url`, or `blocks`
 /// holding one image block): no text, fields, author, service, colour, pretext, thumbnail,
-/// footer or time, and not a card that can be hidden. Anything more keeps its card.
+/// footer or time. Anything more keeps its card. One you can hide stays a picture: the row's
+/// `can_hide` puts the X on it.
 fn picture_of(row: &AttachmentRow, a: &AttachmentRecord) -> Option<Picture> {
     let plain = row.kind != AttachmentKind::Forward
         && row.forward.is_none()
@@ -472,8 +473,7 @@ fn picture_of(row: &AttachmentRow, a: &AttachmentRecord) -> Option<Picture> {
         && row.fields.is_empty()
         && row.thumb.is_none()
         && row.footer.is_none()
-        && row.time_label.is_none()
-        && !row.can_hide;
+        && row.time_label.is_none();
     if !plain {
         return None;
     }

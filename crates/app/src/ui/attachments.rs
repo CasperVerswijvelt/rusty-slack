@@ -221,12 +221,12 @@ fn footer(s: &State, a: &AttachmentRow, t: &Theme) -> Option<El> {
 }
 
 /// The X at the card's top right: shown by the card's hover, sends `HideUnfurl`.
-fn hide_button(m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pane) -> El {
-    let (ts, id) = (m.ts.clone(), a.id);
+pub(super) fn hide_button(m: &MessageRow, id: i64, t: &Theme, pane: Pane) -> El {
+    let ts = m.ts.clone();
     let fade_in = Motion::fade(Motion::SHORT, Duration::ZERO);
     clickable(
         row()
-            .key(format!("hide-unfurl-{}-{}", m.ts, a.id))
+            .key(format!("hide-unfurl-{}-{id}", m.ts))
             .role("button")
             .label("Remove preview")
             .help("Remove preview")
@@ -407,6 +407,7 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pan
             pane,
             &format!("a{}", a.id),
             p,
+            a.can_hide.then_some(a.id),
             t,
         )];
     }
@@ -477,7 +478,7 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pan
                 })),
         );
     if a.can_hide {
-        card = card.child(hide_button(m, a, t, pane));
+        card = card.child(hide_button(m, a.id, t, pane));
     }
     out.push(card);
     out

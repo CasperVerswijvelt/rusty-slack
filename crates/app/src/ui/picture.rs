@@ -6,7 +6,7 @@
 use super::{
     Pane, State, attachments::IMAGE_RADIUS, clickable::clickable, icons, motion::Motion, theme::*,
 };
-use rune::{Color, El, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, El, IntoPressHandler, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
 use slack_core::{ImageViewer, MessageRow, Picture, SendState};
 
 const CARET_BOX: f32 = z(16.0);
@@ -107,13 +107,15 @@ pub(super) fn file_title(s: &State, pane: Pane, fold: &str, title: &str, t: &The
     ))
 }
 
-/// The picture `id` of message `m` (`a<attachment id>` or `b<block index>`).
+/// The picture `id` of message `m` (`a<attachment id>`, or `b<url>` for an image block). `hide`
+/// is the id of the attachment the sender can remove: its X shows on the picture while hovered.
 pub(super) fn picture(
     s: &State,
     m: &MessageRow,
     pane: Pane,
     id: &str,
     p: &Picture,
+    hide: Option<i64>,
     t: &Theme,
 ) -> El {
     let key = format!("pic-{}-{id}", m.ts);
@@ -126,10 +128,18 @@ pub(super) fn picture(
     if foldable && s.is_folded(&fold) {
         return c;
     }
-    c.child(image(s, m, pane, &key, p, t))
+    c.child(image(s, m, pane, &key, p, hide, t))
 }
 
-fn image(s: &State, m: &MessageRow, pane: Pane, key: &str, p: &Picture, t: &Theme) -> El {
+fn image(
+    s: &State,
+    m: &MessageRow,
+    pane: Pane,
+    key: &str,
+    p: &Picture,
+    hide: Option<i64>,
+    t: &Theme,
+) -> El {
     // A thread whose rows are still loading has no channel of its own: the open one is it.
     let channel = s.pane_channel(pane).or(s.view_state().selected.as_deref());
     let sent = m.send_state == SendState::Sent;
@@ -138,8 +148,6 @@ fn image(s: &State, m: &MessageRow, pane: Pane, key: &str, p: &Picture, t: &Them
     let name = p.title.as_deref().or(p.alt.as_deref()).unwrap_or("image");
     let b = el()
         .key(format!("preview-open-{key}"))
-        .role("button")
-        .label(format!("Open {name}"))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .radius(IMAGE_RADIUS);
     // Its own element: while the viewer shows this image it leaves the tree, so the viewer's
@@ -166,8 +174,23 @@ fn image(s: &State, m: &MessageRow, pane: Pane, key: &str, p: &Picture, t: &Them
     );
     let open = viewer.map(|v| move |s: &mut State, tx: &mut Tx| s.open_viewer(v.clone(), pane, tx));
     el().key(format!("preview-{key}"))
+        .hover_group()
         .w(z(p.preview.display_w as f32))
         .h(z(p.preview.display_h as f32))
         .mt(z(4.0))
-        .child(clickable(b, Color::TRANSPARENT, open))
+        .child(openable(b, format!("Open {name}"), open))
+        .children(hide.map(|id| super::attachments::hide_button(m, id, t, pane)))
+}
+
+/// The image box as a button that opens the viewer. With no viewer to open (no size reported,
+/// not sent yet) it is just the image: a disabled button would dim it.
+pub(super) fn openable<M>(b: El, label: String, open: Option<impl IntoPressHandler<M>>) -> El {
+    match open {
+        Some(open) => clickable(
+            b.role("button").label(label),
+            Color::TRANSPARENT,
+            Some(open),
+        ),
+        None => b,
+    }
 }

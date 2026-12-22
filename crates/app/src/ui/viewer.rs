@@ -491,6 +491,8 @@ fn controls(v: &ImageViewer, room: (f32, f32)) -> El {
 /// Download and the menu, bottom right.
 fn actions(s: &State, v: &ImageViewer) -> El {
     let (label, glyph, action) = download_parts(s, &v.channel, &v.ts, &v.file_id);
+    // A picture from a link or a block has no file: Download would only fail.
+    let action = action.filter(|_| v.downloadable);
     let viewer = v.clone();
     row()
         .key("viewer-actions")

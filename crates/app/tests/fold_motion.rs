@@ -1,10 +1,13 @@
 //! Folding a picture or an uploaded image eases the row's height on `Motion::row_growth`: no row
-//! jumps, a list at its bottom stays there, rows below keep their place, and Reduce Motion folds
-//! at once. The thread pane folds the same way.
+//! jumps and Reduce Motion folds at once. A scrolled list keeps the title row where it is (the
+//! caret stays under the pointer, the rows below move); a list at its bottom stays there, rows
+//! below keep their place. Channel and thread pane both.
 
 mod support;
 use rune::{Env, Runtime, Tx};
 use rusty_slack::ui::{self, State};
+use slack_core::{FileRow, ImagePreview, MediaKey};
+use std::sync::Arc;
 use support::{demo_runtime, demo_state, info, settle, step, wait};
 
 const LIST: &str = "message-list";
@@ -32,14 +35,15 @@ fn open(rt: &mut Runtime<State>, channel: &str) {
 }
 
 /// Presses `caret` and returns each 1/60 s frame's [top of the row above, top of the row below,
-/// bottom of the row, height of the row], from the press to well after it settles.
+/// bottom of the row, height of the row, top of the caret], from the press to well after it
+/// settles.
 fn fold(
     rt: &mut Runtime<State>,
     caret: &str,
     row: &str,
     above: &str,
     below: Option<&str>,
-) -> Vec<[f32; 4]> {
+) -> Vec<[f32; 5]> {
     let r = rect(rt, caret);
     let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
     rt.pointer_move(x, y);
@@ -52,6 +56,7 @@ fn fold(
             below.map_or(0.0, |b| rect(rt, b)[1]),
             me[1] + me[3],
             me[3],
+            rect(rt, caret)[1],
         ]
     };
     rt.frame(0.0);
@@ -66,7 +71,7 @@ fn fold(
 /// The row shrinks (or grows) by `delta` through frames in between; the row above never moves
 /// more than a third of it in one frame; with a row below it keeps its place (a list at its
 /// bottom: the row's own bottom does).
-fn assert_eases(f: &[[f32; 4]], delta: f32, what: &str) {
+fn assert_eases(f: &[[f32; 5]], delta: f32, what: &str) {
     let (first, last) = (f[0], f[f.len() - 1]);
     assert!(
         (last[3] - first[3] + delta).abs() < 1.0 && delta.abs() > 20.0,
@@ -92,7 +97,102 @@ fn assert_eases(f: &[[f32; 4]], delta: f32, what: &str) {
     assert!(mid >= 4, "{what}: the height eases over frames: {f:?}");
 }
 
-fn assert_instant(f: &[[f32; 4]], h0: f32, what: &str) {
+/// What stays when the row shrinks by `image`: scrolled, the caret and the row above (the rows
+/// below move up by `image`); at the bottom, the row below (the row above moves down).
+fn assert_kept(f: &[[f32; 5]], image: f32, scrolled: bool, what: &str) {
+    let (first, last) = (f[0], f[f.len() - 1]);
+    let all = |i: usize| f.iter().all(|r| (r[i] - first[i]).abs() < 0.5);
+    if scrolled {
+        assert!(all(4), "{what}: the caret stays under the pointer: {f:?}");
+        assert!(all(0), "{what}: the row above stays");
+        assert!(
+            (first[1] - last[1] - image).abs() < 1.0,
+            "{what}: the row below ends {image} higher"
+        );
+    } else {
+        assert!(all(1), "{what}: the row below stays");
+        let biggest = f
+            .windows(2)
+            .map(|w| (w[1][0] - w[0][0]).abs())
+            .fold(0.0, f32::max);
+        assert!(
+            biggest < image * 0.35,
+            "{what}: the row above jumps {biggest}"
+        );
+        assert!(
+            (last[0] - first[0] - image).abs() < 1.0,
+            "{what}: the row above ends {image} lower"
+        );
+    }
+}
+
+fn big_image(id: &str) -> FileRow {
+    FileRow {
+        id: id.into(),
+        name: format!("{id}.png"),
+        size_label: String::new(),
+        kind_label: "PNG".into(),
+        info: "PNG".into(),
+        preview: Some(ImagePreview {
+            key: MediaKey("demo:image-wide".into()),
+            display_w: 300,
+            display_h: 240,
+        }),
+        full: None,
+        permalink: None,
+    }
+}
+
+/// #general's thread with an image on its first two replies, scrolled to its top or bottom:
+/// [row key of the folded reply, the row above and below it, its caret].
+fn thread_images(rt: &mut Runtime<State>, top: bool) -> (String, String, String, String) {
+    rt.click("CDEMOGEN");
+    wait(rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    settle(rt);
+    let root = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .find(|m| m.reply_count > 0)
+        .expect("a thread root")
+        .ts
+        .clone();
+    rt.click(&format!("replies-{root}"));
+    wait(rt, "the thread", |s| s.view_state().thread.is_some());
+    settle(rt);
+    rt.state.edit_view(|v| {
+        let rows = &mut v.thread.as_mut().unwrap().rows;
+        for (i, id) in [(1, "FA"), (2, "FB")] {
+            Arc::make_mut(&mut rows[i]).files = vec![big_image(id)];
+        }
+    });
+    rt.invalidate();
+    settle(rt);
+    let list = format!("thread-list-{root}");
+    let to = if top {
+        0.0
+    } else {
+        rt.scroll_max_f64(&list).unwrap().1 as f32
+    };
+    rt.update(|_, tx| tx.scroll_to_instant(list.as_str(), 0.0, to));
+    rt.settle_all();
+    settle(rt);
+    let rows = rt.state.view_state().thread.as_ref().unwrap().rows.clone();
+    let key = |i: usize| format!("thread-{}", rows[i].ts);
+    // Scrolled to the top the first image's caret is the one in view, at the bottom the second's.
+    let i = if top { 1 } else { 2 };
+    (
+        key(i),
+        key(i - 1),
+        key(i + 1),
+        format!("fold-file-{}-files", rows[i].ts),
+    )
+}
+
+fn assert_instant(f: &[[f32; 5]], h0: f32, what: &str) {
     let last = f[f.len() - 1];
     assert!(h0 - last[3] > 20.0, "{what}: it folds");
     assert!(
@@ -133,20 +233,19 @@ fn upload(rt: &mut Runtime<State>, up: f32) -> (String, String, String, String) 
         .rev()
         .find(|&i| {
             let mut imgs = all[i].files.iter().filter(|f| f.preview.is_some());
-            let Some(f) = imgs.next().filter(|_| imgs.next().is_none()) else {
+            let Some(_) = imgs.next().filter(|_| imgs.next().is_none()) else {
                 return false;
             };
-            let at = info(rt, &format!("fold-file-{}-f{}", all[i].ts, f.id)).map(|e| e.rect[1]);
+            let at = info(rt, &format!("fold-file-{}-files", all[i].ts)).map(|e| e.rect[1]);
             at.is_some_and(|y| y > list[1] && y < list[1] + list[3] - 40.0)
                 && [i - 1, i, i + 1].iter().all(|&j| seen(&all[j].ts))
         })
         .unwrap_or_else(|| panic!("a visible image row in {} rows", all.len()));
-    let file = all[i].files.iter().find(|f| f.preview.is_some()).unwrap();
     (
         all[i].ts.clone(),
         all[i - 1].ts.clone(),
         all[i + 1].ts.clone(),
-        format!("fold-file-{}-f{}", all[i].ts, file.id),
+        format!("fold-file-{}-files", all[i].ts),
     )
 }
 
@@ -183,24 +282,27 @@ fn folding_eases_the_row_moves_no_row_in_one_frame_and_is_instant_when_reduced()
         let f = fold(&mut rt, &caret, &ts, &above, Some(&below));
         let image = h0 - f[f.len() - 1][3];
         let what = format!("upload folds, scrolled {scrolled}");
-        let (first, last) = (f[0], f[f.len() - 1]);
         assert!(image > 20.0, "{what}: it folds");
+        assert_kept(&f, image, scrolled, &what);
+    }
+
+    // The same in the thread pane: scrolled up, the caret stays; at its bottom, the row below.
+    for scrolled in [true, false] {
+        let mut rt = demo_runtime();
+        let (ts, above, below, caret) = thread_images(&mut rt, scrolled);
+        let h0 = rect(&rt, &ts)[3];
+        let f = fold(&mut rt, &caret, &ts, &above, Some(&below));
+        let image = h0 - f[f.len() - 1][3];
+        let what = format!("thread folds, scrolled {scrolled}");
         assert!(
-            f.iter().all(|r| (r[1] - first[1]).abs() < 0.5),
-            "{what}: the row below stays"
+            image > 20.0,
+            "{what}: it folds: caret {:?} row {:?} list {:?} first {:?}",
+            rect(&rt, &caret),
+            rect(&rt, &ts),
+            rect(&rt, "inspector-pane"),
+            f[0]
         );
-        let biggest = f
-            .windows(2)
-            .map(|w| (w[1][0] - w[0][0]).abs())
-            .fold(0.0, f32::max);
-        assert!(
-            biggest < image * 0.35,
-            "{what}: the row above jumps {biggest}"
-        );
-        assert!(
-            (last[0] - first[0] - image).abs() < 1.0,
-            "{what}: the row above ends {image} lower"
-        );
+        assert_kept(&f, image, scrolled, &what);
     }
 
     // Reduce Motion is one global switch: this runs last in the same test.
