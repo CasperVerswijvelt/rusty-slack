@@ -52,9 +52,6 @@ pub struct WsUi {
     pub(super) viewer_pane: Pane,
     /// The link dialog (Cmd+Shift+U), while open.
     pub(super) link_dialog: Option<link_dialog::LinkDialog>,
-    /// The text length of each rich field after its last edit: a conversion of typed markdown
-    /// needs the edit to be one typed character.
-    pub(super) typed_len: HashMap<String, usize>,
     /// Set while the open form is the create channel one.
     pub(super) creating: Option<channel_browser::CreateWatch>,
     /// The channel browser, while open.
@@ -153,7 +150,6 @@ impl WsUi {
             viewer: None,
             viewer_pane: Pane::Channel,
             link_dialog: None,
-            typed_len: HashMap::new(),
             creating: None,
             browser: None,
             confirm_delete: None,

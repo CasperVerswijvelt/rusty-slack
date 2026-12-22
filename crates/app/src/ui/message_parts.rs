@@ -69,7 +69,7 @@ pub(super) fn edit_frame(edit: &TextEdit, spec: EditSpec, t: &Theme) -> El {
         .on_input_paste(move |s: &mut State, c: &ClipboardContent, _: &mut Tx| {
             s.paste_rich(&paste, c)
         })
-        .on_input_change(move |s: &mut State, _: &mut Tx| s.typed_markdown(&typed))
+        .on_input_change(move |s: &mut State, tx: &mut Tx| s.typed_markdown(&typed, tx))
         .on_key_preview(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             let esc = ev.key == Key::Escape && ev.mods == Mods::NONE;
             if esc {
