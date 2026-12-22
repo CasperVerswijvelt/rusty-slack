@@ -1,17 +1,17 @@
-//! The tray icon. macOS draws our glyph, a speech bubble with two lines of text: an unread
-//! conversation adds a dot at the top right, mentions a larger one. Drawn here (alpha mask,
-//! supersampled), so the system tints it as a template image. Windows and Linux show the app icon
-//! in colour, with the dot `scripts/make-icon` puts on it.
+//! The tray icon. macOS draws our glyph, the hash of the app icon: an unread conversation adds a
+//! dot at the top right, mentions a larger one. Drawn here (alpha mask, supersampled), so the
+//! system tints it as a template image. Windows and Linux show the app icon in colour, with the dot
+//! `scripts/make-icon` puts on it.
 
 use rune::TrayIcon;
 use slack_core::TrayGlyph;
 
-/// The drawing grid, in points: the icon is 22 pt square (the menu bar's height).
-const GRID: f32 = 22.0;
+/// The drawing grid: 22 by 23 pt, in half points (the 2x bitmap's pixels).
+const GRID: (u32, u32) = (44, 46);
 /// Samples per pixel side.
 const SS: u32 = 4;
-/// Clear space between the dot and the bubble, in points.
-const GAP: f32 = 1.5;
+/// How far the uprights lean, in degrees.
+const SLANT: f32 = 12.0;
 const ICON: &[u8] = include_bytes!("../assets/icon-512.png");
 const ICON_UNREAD: &[u8] = include_bytes!("../assets/tray-unread.png");
 const ICON_MENTIONS: &[u8] = include_bytes!("../assets/tray-mentions.png");
@@ -28,40 +28,50 @@ fn in_disc(x: f32, y: f32, (cx, cy): (f32, f32), r: f32) -> bool {
     (x - cx).powi(2) + (y - cy).powi(2) <= r * r
 }
 
-fn in_triangle(p: (f32, f32), a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> bool {
-    let side = |p: (f32, f32), q: (f32, f32), r: (f32, f32)| {
-        (p.0 - r.0) * (q.1 - r.1) - (q.0 - r.0) * (p.1 - r.1)
-    };
-    let (d1, d2, d3) = (side(p, a, b), side(p, b, c), side(p, c, a));
-    !((d1 < 0.0 || d2 < 0.0 || d3 < 0.0) && (d1 > 0.0 || d2 > 0.0 || d3 > 0.0))
+/// One of the hash's uprights, around `(cx, 25)`: turned clockwise on screen, so the point is
+/// turned back before the test.
+fn in_upright(x: f32, y: f32, cx: f32) -> bool {
+    let (sin, cos) = SLANT.to_radians().sin_cos();
+    let (dx, dy) = (x - cx, y - 25.0);
+    in_round_rect(
+        cos * dx + sin * dy,
+        cos * dy - sin * dx,
+        (-2.5, -16.0, 2.5, 16.0),
+        2.5,
+    )
 }
 
-/// Whether the glyph covers the point `(x, y)` (points, y down).
+/// Whether the glyph covers the point `(x, y)` of the grid (y down).
 fn covers(glyph: TrayGlyph, x: f32, y: f32) -> bool {
+    // The dot's centre and radius, and the radius cut clear around it.
     let dot = match glyph {
         TrayGlyph::Plain => None,
-        TrayGlyph::Unread => Some(((17.5, 5.0), 2.75)),
-        TrayGlyph::Mentions => Some(((16.75, 5.25), 4.25)),
+        TrayGlyph::Unread => Some(((35.0, 7.0), 6.0, 9.0)),
+        TrayGlyph::Mentions => Some(((34.0, 7.5), 8.5, 12.0)),
     };
-    if let Some((c, r)) = dot
-        && in_disc(x, y, c, r)
+    if let Some((c, r, cut)) = dot
+        && in_disc(x, y, c, cut)
     {
-        return true;
+        return in_disc(x, y, c, r);
     }
-    let bubble = in_round_rect(x, y, (2.5, 4.0, 19.5, 16.5), 3.5)
-        || in_triangle((x, y), (5.5, 15.0), (5.5, 19.5), (10.5, 15.0));
-    let lines = in_round_rect(x, y, (6.0, 7.5, 13.0, 9.0), 0.75)
-        || in_round_rect(x, y, (6.0, 11.0, 16.0, 12.5), 0.75);
-    let gap = dot.is_some_and(|(c, r)| in_disc(x, y, c, r + GAP));
-    bubble && !lines && !gap
+    in_upright(x, y, 15.0)
+        || in_upright(x, y, 27.0)
+        || in_round_rect(x, y, (5.0, 16.5, 37.0, 21.5), 2.5)
+        || in_round_rect(x, y, (5.0, 28.5, 37.0, 33.5), 2.5)
 }
 
-/// The glyph as straight-alpha RGBA, `px` pixels square, all pixels `rgb`.
-pub fn pixels(glyph: TrayGlyph, px: u32, rgb: [u8; 3]) -> Vec<u8> {
-    let scale = GRID / px as f32;
-    let mut out = Vec::with_capacity((px * px * 4) as usize);
-    for py in 0..px {
-        for pxl in 0..px {
+/// The size of the glyph's bitmap at `density` pixels per point.
+fn size(density: u32) -> (u32, u32) {
+    (GRID.0 / 2 * density, GRID.1 / 2 * density)
+}
+
+/// The glyph as straight-alpha RGBA at `density` pixels per point, all pixels `rgb`.
+pub fn pixels(glyph: TrayGlyph, density: u32, rgb: [u8; 3]) -> Vec<u8> {
+    let (w, h) = size(density);
+    let scale = GRID.0 as f32 / w as f32;
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for py in 0..h {
+        for pxl in 0..w {
             let mut hit = 0;
             for sy in 0..SS {
                 for sx in 0..SS {
@@ -76,10 +86,18 @@ pub fn pixels(glyph: TrayGlyph, px: u32, rgb: [u8; 3]) -> Vec<u8> {
     out
 }
 
-/// The macOS icon: 22 pt with a 2x bitmap, a template image.
+/// The macOS icon: 22 by 23 pt with a 2x bitmap, a template image.
 fn template_icon(glyph: TrayGlyph) -> TrayIcon {
-    let make = |px| TrayIcon::rgba(px, px, pixels(glyph, px, [0; 3]));
-    make(22).with_representation(make(44)).template(true)
+    let make = |d| {
+        let (w, h) = size(d);
+        TrayIcon::rgba(w, h, pixels(glyph, d, [0; 3]))
+    };
+    let (w, h) = size(1);
+    make(1)
+        .with_representation(make(2))
+        // Without it the system scales the height to the menu bar's 22 pt.
+        .point_size(w as f32, h as f32)
+        .template(true)
 }
 
 /// The Windows and Linux icon, in the sizes their tray hosts pick from (DPI, panel height).
@@ -107,25 +125,49 @@ pub fn tray_icon(glyph: TrayGlyph) -> TrayIcon {
 mod tests {
     use super::*;
 
+    /// The 2x alpha at viewBox point `(x, y)` (44 by 46).
+    fn at(a: &[u8], x: u32, y: u32) -> u8 {
+        a[(y * 44 + x) as usize]
+    }
+
     fn alpha(g: TrayGlyph) -> Vec<u8> {
-        pixels(g, 44, [0; 3]).chunks(4).map(|p| p[3]).collect()
+        pixels(g, 2, [0; 3]).chunks(4).map(|p| p[3]).collect()
+    }
+
+    /// A point inside each of the hash's four bars, away from every dot.
+    const BARS: [(u32, u32); 4] = [(15, 24), (27, 24), (8, 18), (8, 30)];
+
+    #[test]
+    fn plain_is_a_hash_with_slanted_uprights() {
+        let a = alpha(TrayGlyph::Plain);
+        assert_eq!(a.len(), 44 * 46);
+        for (x, y) in BARS {
+            assert_eq!(at(&a, x, y), 255, "bar at {x},{y}");
+        }
+        // The uprights lean right at the top and left at the bottom.
+        assert_eq!(at(&a, 18, 11), 255);
+        assert_eq!(at(&a, 12, 39), 255);
+        assert_eq!(at(&a, 12, 11), 0);
+        // Between the bars, and where a dot would be.
+        assert_eq!(at(&a, 21, 25), 0);
+        assert_eq!(at(&a, 39, 4), 0);
     }
 
     #[test]
-    fn each_state_draws_and_the_states_differ() {
-        let (a, b, c) = (
-            alpha(TrayGlyph::Plain),
-            alpha(TrayGlyph::Unread),
-            alpha(TrayGlyph::Mentions),
-        );
-        for x in [&a, &b, &c] {
-            assert_eq!(x.len(), 44 * 44);
-            assert!(x.contains(&255), "solid pixels");
+    fn unread_and_mentions_add_a_dot_with_a_clear_ring_around_it() {
+        let plain = alpha(TrayGlyph::Plain);
+        let unread = alpha(TrayGlyph::Unread);
+        let mentions = alpha(TrayGlyph::Mentions);
+        assert_eq!(at(&unread, 35, 7), 255);
+        assert_eq!(at(&mentions, 34, 7), 255);
+        // The bigger dot reaches where the unread one does not.
+        assert_eq!((at(&unread, 41, 7), at(&mentions, 41, 7)), (0, 255));
+        // The ring cuts into the right upright, which stays elsewhere.
+        assert_eq!((at(&plain, 29, 11), at(&unread, 29, 11)), (255, 0));
+        assert_eq!((at(&plain, 28, 17), at(&mentions, 28, 17)), (255, 0));
+        for (x, y) in BARS {
+            assert_eq!((at(&unread, x, y), at(&mentions, x, y)), (255, 255));
         }
-        assert!(a != b && b != c && a != c);
-        // A mention dot is bigger than the unread dot.
-        let sum = |x: &[u8]| x.iter().map(|&v| v as u32).sum::<u32>();
-        assert!(sum(&c) != sum(&b));
     }
 
     /// Only Windows and Linux use these; a bad asset would panic there.

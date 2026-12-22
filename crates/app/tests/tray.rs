@@ -70,9 +70,10 @@ fn dump_icons() {
         ("unread", TrayGlyph::Unread),
         ("mentions", TrayGlyph::Mentions),
     ] {
-        for px in [22, 44] {
-            let p = rusty_slack::tray_icon::pixels(g, px, [255; 3]);
-            std::fs::write(format!("{dir}/{name}-{px}.rgba"), p).unwrap();
+        // 1x, the 2x the menu bar shows, and 8x for a close look.
+        for d in [1, 2, 8] {
+            let p = rusty_slack::tray_icon::pixels(g, d, [255; 3]);
+            std::fs::write(format!("{dir}/{name}-{d}x.rgba"), p).unwrap();
         }
     }
 }
