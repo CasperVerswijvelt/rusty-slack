@@ -280,7 +280,7 @@ fn activity_keys_yield_to_a_focused_message() {
     let mut rt = open_activity();
     // Focus the composer, then Up focuses the newest message.
     rt.click("composer");
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     settle(&mut rt);
     let newest = rt.state.focused_message().map(str::to_string);
     assert!(newest.is_some(), "a message has the focus");

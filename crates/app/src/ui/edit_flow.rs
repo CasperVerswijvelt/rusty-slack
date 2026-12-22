@@ -26,12 +26,13 @@ impl State {
         tx.scroll_into_view(format!("{}{ts}", pane.prefix()));
     }
 
-    /// Cmd+Up in an empty composer: edits your newest message there. False when there is none.
+    /// Up in an empty composer: edits your newest editable message there. False when there is
+    /// none, or it is not among the rows shown.
     pub(super) fn edit_last_own(&mut self, pane: Pane, tx: &mut Tx) -> bool {
         let ts = pane_info(&self.view, pane).and_then(|p| p.last_own_ts.map(str::to_string));
         ts.is_some_and(|ts| {
             self.start_edit(pane, &ts, tx);
-            true
+            self.editing.as_ref().is_some_and(|e| e.ts == ts)
         })
     }
 

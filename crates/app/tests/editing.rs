@@ -43,7 +43,7 @@ fn demo_runtime() -> (Runtime<State>, Rows) {
 }
 
 #[test]
-fn cmd_up_in_empty_composer_edits_last_own_message() {
+fn up_in_empty_composer_edits_last_own_message() {
     let (mut rt, rows) = demo_runtime();
     // With text in the composer, the arrows are the caret's.
     type_text(&mut rt, "draft");
@@ -58,7 +58,7 @@ fn cmd_up_in_empty_composer_edits_last_own_message() {
     }
     assert_eq!(rt.state.composer_text(), "");
 
-    press(&mut rt, Key::Up, Mods::CMD);
+    press(&mut rt, Key::Up, Mods::NONE);
     settle(&mut rt);
     assert_eq!(rt.state.editing(), Some(rows.own.as_str()));
     assert_eq!(rt.state.edit_field_text(), Some(OWN_TEXT));
@@ -68,7 +68,21 @@ fn cmd_up_in_empty_composer_edits_last_own_message() {
 }
 
 #[test]
-fn up_in_empty_composer_focuses_newest_message() {
+fn up_with_nothing_to_edit_does_nothing() {
+    let (mut rt, _) = demo_runtime();
+    rt.state.edit_view(|v| v.last_own_ts = None);
+    rt.invalidate();
+    settle(&mut rt);
+    for mods in [Mods::NONE, Mods::CMD] {
+        press(&mut rt, Key::Up, mods);
+        assert_eq!(rt.state.editing(), None);
+        assert_eq!(rt.state.focused_message(), None);
+    }
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+}
+
+#[test]
+fn shift_up_in_empty_composer_focuses_newest_message() {
     let (mut rt, rows) = demo_runtime();
     // Text in the composer: Up is the caret's.
     type_text(&mut rt, "x");
@@ -77,7 +91,7 @@ fn up_in_empty_composer_focuses_newest_message() {
     press(&mut rt, Key::End, Mods::NONE);
     press(&mut rt, Key::Backspace, Mods::NONE);
 
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     settle(&mut rt);
     assert_eq!(rt.state.focused_message(), Some(rows.own.as_str()));
     assert_eq!(rt.state.editing(), None);
@@ -98,7 +112,7 @@ fn up_in_empty_composer_focuses_newest_message() {
 #[test]
 fn down_past_newest_returns_to_composer() {
     let (mut rt, rows) = demo_runtime();
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     assert_eq!(rt.state.focused_message(), Some(rows.own.as_str()));
     press(&mut rt, Key::Down, Mods::NONE);
     settle(&mut rt);
@@ -113,7 +127,7 @@ fn down_past_newest_returns_to_composer() {
 fn focused_message_keys_run_actions() {
     // E edits your own message.
     let (mut rt, rows) = demo_runtime();
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     press(&mut rt, Key::Text("e".into()), Mods::NONE);
     settle(&mut rt);
     assert_eq!(rt.state.editing(), Some(rows.own.as_str()));
@@ -122,7 +136,7 @@ fn focused_message_keys_run_actions() {
     // Delete and Backspace ask to delete it.
     for k in [Key::Delete, Key::Backspace] {
         let (mut rt, rows) = demo_runtime();
-        press(&mut rt, Key::Up, Mods::NONE);
+        press(&mut rt, Key::Up, Mods::SHIFT);
         press(&mut rt, k, Mods::NONE);
         settle(&mut rt);
         assert!(has_key(&rt, "delete-confirm"));
@@ -138,7 +152,7 @@ fn focused_message_keys_run_actions() {
 
     // R opens the emoji picker for it.
     let (mut rt, rows) = demo_runtime();
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     press(&mut rt, Key::Text("r".into()), Mods::NONE);
     settle(&mut rt);
     assert!(rt.state.overlay_open());
@@ -147,7 +161,7 @@ fn focused_message_keys_run_actions() {
 
     // T opens its thread.
     let (mut rt, rows) = demo_runtime();
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     press(&mut rt, Key::Text("t".into()), Mods::NONE);
     assert_eq!(
         rt.state.sent_commands(),
@@ -159,7 +173,7 @@ fn focused_message_keys_run_actions() {
 
     // Someone else's message: E and Delete do nothing; R and T still work.
     let (mut rt, rows) = demo_runtime();
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     press(&mut rt, Key::Up, Mods::NONE);
     assert_eq!(rt.state.focused_message(), Some(rows.other.as_str()));
     press(&mut rt, Key::Text("e".into()), Mods::NONE);
@@ -174,7 +188,7 @@ fn focused_message_keys_run_actions() {
 #[test]
 fn focus_cleared_when_message_deleted() {
     let (mut rt, rows) = demo_runtime();
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     assert_eq!(rt.state.focused_message(), Some(rows.own.as_str()));
     // Someone deletes it: the view loses the row.
     let mut v = rt.state.view_state().clone();
@@ -192,7 +206,7 @@ fn focus_cleared_when_message_deleted() {
 #[test]
 fn focus_dropped_on_conversation_change() {
     let (mut rt, rows) = demo_runtime();
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     assert_eq!(rt.state.focused_message(), Some(rows.own.as_str()));
     let open = channel(&rt);
     let other = ["CDEMOGEN", "CDEMOENG"]
@@ -484,7 +498,7 @@ fn up_after_notification_switch_focuses_a_message() {
     while !rt.state.composer_text().is_empty() {
         press(&mut rt, Key::Backspace, Mods::NONE);
     }
-    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
     settle(&mut rt);
     assert!(
         rt.state.focused_message().is_some(),

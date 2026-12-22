@@ -134,8 +134,8 @@ fn build(
             .on_input_paste(move |s: &mut State, c: &ClipboardContent, _: &mut Tx| {
                 s.paste_files(pane, c) || s.paste_rich(&Field::Composer(paste_key.clone()), c)
             })
-            // Up in an empty composer focuses the newest message and Cmd+Up edits yours. Esc keeps
-            // the focus; in an empty composer it marks the conversation read.
+            // Up (or Cmd+Up) in an empty composer edits your newest message and Shift+Up focuses the
+            // newest one. Esc keeps the focus; in an empty composer it marks the conversation read.
             .on_key_preview(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
                 if s.ac_key(&ac_key, ev, tx) {
                     return true;
@@ -149,8 +149,8 @@ fn build(
                 }
                 let empty = s.composers.get(&key).is_none_or(|e| e.text.is_empty());
                 match (ev.key == Key::Up, ev.mods) {
-                    (true, Mods::NONE) => empty && s.focus_newest_message(pane, tx),
-                    (true, Mods::CMD) => empty && s.edit_last_own(pane, tx),
+                    (true, Mods::NONE | Mods::CMD) => empty && s.edit_last_own(pane, tx),
+                    (true, Mods::SHIFT) => empty && s.focus_newest_message(pane, tx),
                     _ => false,
                 }
             })
