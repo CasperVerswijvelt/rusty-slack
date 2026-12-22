@@ -12,6 +12,8 @@ use url::Url;
 
 pub const HELPER_NAME: &str = "rusty-slack-signin";
 /// The helper's exit codes besides 0 (signed in, output on stdout).
+/// The dynamic loader's exit code when a shared library is missing (the helper never ran).
+pub const EXIT_LOADER: i32 = 127;
 /// The user closed the window before signing in.
 pub const EXIT_CANCELLED: i32 = 1;
 /// The window or web view could not open, or stdout failed.
@@ -124,8 +126,20 @@ fn exit_error(code: Option<i32>) -> Option<Error> {
         Some(0) => None,
         Some(EXIT_CANCELLED) => Some(Error::Cancelled),
         Some(EXIT_GAVE_UP) => Some(Error::NotFinished),
+        Some(EXIT_LOADER) => Some(Error::HelperLibrary),
         Some(c) => Some(Error::HelperFailed(format!("exit code {c}"))),
         None => Some(Error::HelperFailed("stopped by a signal".to_owned())),
+    }
+}
+
+/// The sentence the user sees for a failed sign-in. A missing system library names what to
+/// install; every other failure stays plain and never shows the error's detail.
+pub fn failure_text(e: &Error) -> &'static str {
+    match e {
+        Error::HelperLibrary => {
+            "Sign-in needs WebKitGTK 4.1. Install libwebkit2gtk-4.1-0 (Debian, Ubuntu), webkit2gtk4.1 (Fedora) or webkit2gtk-4.1 (Arch)."
+        }
+        _ => "Couldn't sign in. Try again.",
     }
 }
 
@@ -158,5 +172,14 @@ mod tests {
             Some(Error::HelperFailed(_))
         ));
         assert!(matches!(exit_error(None), Some(Error::HelperFailed(_))));
+    }
+
+    #[test]
+    fn missing_library_names_what_to_install() {
+        let e = exit_error(Some(EXIT_LOADER)).expect("127 is an error");
+        assert!(matches!(e, Error::HelperLibrary));
+        assert!(failure_text(&e).contains("libwebkit2gtk-4.1-0"));
+        let plain = failure_text(&Error::HelperFailed("exit code 9".into()));
+        assert_eq!(plain, "Couldn't sign in. Try again.");
     }
 }

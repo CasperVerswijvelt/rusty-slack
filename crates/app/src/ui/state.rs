@@ -224,6 +224,8 @@ pub struct State {
     pub(super) signin: Signin,
     /// A helper run from the main view failed or was cancelled: a banner says so until dismissed.
     pub(super) signin_failed: bool,
+    /// What that banner says.
+    pub(super) signin_failed_text: &'static str,
     /// Every command sent to `Core`, when a test asked for the record.
     pub(super) sent: Option<Vec<Command>>,
     /// The `LoadMedia` keys sent, in order, when a test asked for the record (the view builds
@@ -333,6 +335,7 @@ impl State {
                 .auto_collapse(false),
             signin: Signin::Idle,
             signin_failed: false,
+            signin_failed_text: signin::FAILED_TEXT,
             sent: None,
             media_sent: RefCell::new(None),
             sent_reads: Vec::new(),

@@ -48,7 +48,7 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
             banner(
                 "banner-signin",
                 "alert",
-                super::signin::FAILED_TEXT,
+                s.signin_failed_text,
                 t.danger,
                 t.sidebar_selected_text,
                 Some(("Dismiss", |s: &mut State| s.signin_failed = false)),

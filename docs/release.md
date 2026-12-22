@@ -12,14 +12,26 @@ Unsigned builds (no Developer ID yet) are blocked by Gatekeeper on the first ope
 
 Windows: `RustySlack-<version>-windows-x86_64.zip` holds `rusty-slack.exe`, `rusty-slack-signin.exe`, the README and the license. Unzip it anywhere and run `rusty-slack.exe`. It is unsigned, so SmartScreen may warn. It needs the WebView2 runtime (preinstalled on current Windows).
 
-Linux: `RustySlack-<version>-linux-x86_64.tar.gz` (`-arm64` when built on ARM) holds both binaries, a `.desktop` file, a 512 px icon, the README and the license. It needs WebKitGTK 4.1, a Secret Service keyring (GNOME Keyring or KWallet), `libxkbcommon-x11-0` on an X11 session and an emoji font such as `fonts-noto-color-emoji`.
+Linux AppImage: `RustySlack-<version>-linux-x86_64.AppImage`. `chmod +x` it and run it. It holds both binaries and nothing else, so it needs the host's libraries (see "Linux host needs" below). The runtime is the static one: no libfuse2. Without FUSE at all, run it with `--appimage-extract-and-run`.
+
+Linux archive: `RustySlack-<version>-linux-x86_64.tar.gz` (`-arm64` when built on ARM) holds both binaries, a `.desktop` file, a 512 px icon, the README and the license. It needs WebKitGTK 4.1, a Secret Service keyring (GNOME Keyring or KWallet), `libxkbcommon-x11-0` on an X11 session and an emoji font such as `fonts-noto-color-emoji`.
+
+### Linux host needs
+
+The AppImage and the tar.gz are built on Ubuntu 22.04 (GLIBC_MIN_PLACEHOLDER). The host provides:
+
+- glibc, libgcc, libdbus, the Vulkan loader (`libvulkan1`) and a Vulkan driver (a GPU driver or Mesa `mesa-vulkan-drivers`).
+- WebKitGTK 4.1 and GTK 3, for sign-in only (the app itself starts without them): Debian and Ubuntu `libwebkit2gtk-4.1-0`, Fedora `webkit2gtk4.1`, Arch `webkit2gtk-4.1`. Without it the sign-in button says which package to install.
+- `libxkbcommon-x11-0` on an X11 session, a Secret Service keyring and an emoji font, as for the archive.
+
+WebKitGTK is not bundled: it starts its helper processes from paths compiled into the library, so a copy inside an AppImage breaks, and it is large.
 
 ## Build locally
 
 `scripts/package` builds the release binaries and packages them for the current OS into `target/package`:
 
 - macOS: `Rusty Slack.app` and `RustySlack-<version>-macos-<arch>.dmg`. On 2026-12-20 the app was 46 MB and the DMG 24,218,406 bytes (about 23 MB).
-- Linux: `RustySlack-<version>-linux-<arch>.tar.gz` (`x86_64` or `arm64`).
+- Linux: `RustySlack-<version>-linux-<arch>.tar.gz` (`x86_64` or `arm64`) and, on x86_64, `RustySlack-<version>-linux-x86_64.AppImage`. The AppImage tools are downloaded into `target/appimage-tools`, pinned by version and sha256 in the script (appimagetool 1.9.1, type2-runtime 20251108); bump both together, deliberately.
 - Windows (Git Bash): `RustySlack-<version>-windows-x86_64.zip`.
 
 It never opens the app. macOS builds are ad-hoc signed unless the signing variables below are set.
@@ -31,7 +43,7 @@ It never opens the app. macOS builds are ad-hoc signed unless the signing variab
 3. `.github/workflows/release.yml` builds all three platforms and creates a draft GitHub release with generated notes.
 4. Check the draft and its files, then publish it. The draft also holds `SHA256SUMS`: check downloads with `shasum -a 256 -c SHA256SUMS` in their folder.
 
-The workflow can also be run by hand (`workflow_dispatch`) to build the artifacts without a release.
+The workflow can also be run by hand (`workflow_dispatch`, `gh workflow run release.yml --ref <branch>`) to build the artifacts without a release: the release job only runs for a `v*` tag. On Linux the job also runs `scripts/smoke-appimage` on the built AppImage: demo data under Xvfb with Mesa lavapipe, started directly, with `--appimage-extract-and-run` and from a path with a space; each must open a window, stay up and log no error.
 
 ## Beta builds
 
@@ -70,4 +82,4 @@ Local signed builds read `MACOS_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_TEAM_ID` a
 
 - Auto-update: the update notice shipped; auto-install waits for signing, [#59](https://github.com/CasperVerswijvelt/rusty-slack/issues/59).
 - Windows code signing.
-- Linux packages (deb, rpm, AppImage, Flatpak).
+- Linux packages (deb, rpm, Flatpak) and an arm64 AppImage.

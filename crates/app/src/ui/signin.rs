@@ -9,7 +9,7 @@ use super::{
 };
 use rune::{El, TextStyle, Tx, col, row, text};
 use slack_auth::{
-    Error, KeychainStore, SessionStore, StoredSession, helper_path, run_signin_helper,
+    Error, KeychainStore, SessionStore, StoredSession, failure_text, helper_path, run_signin_helper,
 };
 use slack_core::Status;
 
@@ -44,11 +44,12 @@ impl State {
         let cancelled = matches!(e, Error::Cancelled);
         self.signin = match cancelled {
             true => Signin::Cancelled,
-            false => Signin::Failed(FAILED_TEXT.to_string()),
+            false => Signin::Failed(failure_text(e).to_string()),
         };
         if !self.shows_signin() {
             self.signin = Signin::Idle;
             self.signin_failed = !cancelled;
+            self.signin_failed_text = failure_text(e);
         }
     }
 
@@ -261,6 +262,32 @@ mod tests {
         s.end_signin(&Error::Cancelled);
         assert_eq!(s.signin, Signin::Cancelled);
         assert!(!s.signin_failed);
+    }
+
+    /// A missing WebKitGTK names the package on the sign-in screen and in the banner.
+    #[test]
+    fn missing_library_shows_what_to_install() {
+        let shown = |rt: &Runtime<State>| {
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref().is_some_and(|x| x.contains("libwebkit2gtk-4.1-0")))
+        };
+        for state in [
+            State::new(None, None, chrono_tz::Tz::UTC),
+            State::demo(None, false, chrono_tz::Tz::UTC, None),
+        ] {
+            let mut state = state;
+            state.end_signin(&Error::HelperLibrary);
+            let mut rt = Runtime::new(
+                state,
+                super::super::view,
+                (800.0, 600.0),
+                Env::new(true, 1.0),
+            );
+            rt.frame(0.0);
+            rt.frame(0.5);
+            assert!(shown(&rt));
+        }
     }
 
     /// A failed sign-in says the plain text on screen, never the error's detail.
