@@ -1,7 +1,7 @@
 //! The search results page, in place of the message pane: a header, four tabs with counts
 //! (Messages, Files, Channels, People) and the shown tab's rows. What each tab holds, its page and
-//! its error are `slack_core::SearchView`; this draws them and sends `Command::Search`. The hint
-//! dropdown under the title field is `search.rs`.
+//! its error are `slack_core::SearchView`; this draws them and sends `Command::Search`. The title
+//! field is `search.rs`.
 
 use super::{
     State, avatar,

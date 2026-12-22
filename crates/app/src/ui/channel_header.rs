@@ -390,8 +390,8 @@ fn search_button(t: &Theme) -> El {
         "header-search",
         "Search in conversation",
         &icons::SEARCH,
-        Some(|s: &mut State| {
-            s.focus_search(true);
+        Some(|s: &mut State, tx: &mut rune::Tx| {
+            s.focus_search(true, slack_core::MenuOpen::Click, tx);
         }),
         t,
     )

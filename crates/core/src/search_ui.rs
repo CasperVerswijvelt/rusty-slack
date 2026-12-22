@@ -1,6 +1,7 @@
 //! What the search field decides for the UI: the text Cmd+F prefills for the open conversation,
 //! and the hints under the field while typing.
 
+use crate::autocomplete::{AcData, AcPerson};
 use crate::jump::{JumpItem, JumpKind, jump_results};
 use crate::media::MediaKey;
 use crate::sync::ViewState;
@@ -52,14 +53,7 @@ impl ViewState {
             return String::new();
         };
         let item = self.jump_items().into_iter().find(|i| i.id == id);
-        match item {
-            Some(i) => match i.kind {
-                JumpKind::Channel | JumpKind::PrivateChannel => format!("in:#{} ", i.label),
-                JumpKind::Dm => format!("in:@{} ", quoted(&i.label)),
-                JumpKind::GroupDm => String::new(),
-            },
-            None => String::new(),
-        }
+        item.map_or_else(String::new, |i| prefill_of(&i))
     }
 
     /// The list of a jumped window shows its end (`at_end`) with newer messages on Slack: the
@@ -70,6 +64,15 @@ impl ViewState {
             return None;
         }
         Some((self.selected.clone()?, last.to_owned()))
+    }
+}
+
+/// The `in:` filter that scopes a search to `item`; empty for a group DM.
+pub(crate) fn prefill_of(item: &JumpItem) -> String {
+    match item.kind {
+        JumpKind::Channel | JumpKind::PrivateChannel => format!("in:#{} ", item.label),
+        JumpKind::Dm => format!("in:@{} ", quoted(&item.label)),
+        JumpKind::GroupDm => String::new(),
     }
 }
 
@@ -96,6 +99,37 @@ fn last_token_start(text: &str) -> usize {
     start
 }
 
+/// The word the caret (byte `caret`) is in, up to the caret.
+pub(crate) fn word_at_caret(text: &str, caret: usize) -> &str {
+    &text[last_token_start(&text[..caret])..caret]
+}
+
+/// Whether `text` holds a filter with a value: a word like `from:@Ann`, `-in:#general` or
+/// `has:link`. Quoted names count as one word.
+pub(crate) fn has_filter(text: &str) -> bool {
+    let mut at = 0;
+    while at < text.len() {
+        let rest = &text[at..];
+        let start = at + (rest.len() - rest.trim_start().len());
+        if start >= text.len() {
+            break;
+        }
+        let end = token_end(text, start);
+        let word = &text[start..end];
+        if let Some((name, value)) = word.split_once(':') {
+            let name = name.strip_prefix('-').unwrap_or(name).to_lowercase();
+            let known = MODIFIERS
+                .iter()
+                .any(|(m, _)| m.trim_end_matches(':') == name);
+            if known && !value.trim_matches('"').is_empty() {
+                return true;
+            }
+        }
+        at = end.max(start + 1);
+    }
+    false
+}
+
 /// Where the word of `text` that starts at `start` ends: before the next space outside quotes.
 fn token_end(text: &str, start: usize) -> usize {
     let mut open = false;
@@ -107,6 +141,47 @@ fn token_end(text: &str, start: usize) -> usize {
         }
     }
     text.len()
+}
+
+/// Whether the word the caret (byte `caret`) is in is a filter whose value is complete: `me`
+/// after `from:`, a `has:` value, or the whole name of a sidebar entry (`items`), of a loaded
+/// user or channel, or of any user the disk cache held at launch (`known`). It needs no
+/// completion, so Enter can search.
+pub(crate) fn names_in_full(text: &str, caret: usize, items: &[JumpItem], known: &AcData) -> bool {
+    let start = last_token_start(&text[..caret]);
+    let word = &text[start..token_end(text, start).max(caret)];
+    let Some((name, value)) = word.split_once(':') else {
+        return false;
+    };
+    let mark = value.chars().next().filter(|c| matches!(c, '@' | '#'));
+    let value = value[mark.map_or(0, char::len_utf8)..]
+        .trim_matches('"')
+        .to_lowercase();
+    if value.is_empty() {
+        return false;
+    }
+    let is = |n: &str| n.chars().flat_map(char::to_lowercase).eq(value.chars());
+    let listed = |person: bool| {
+        items.iter().any(|i| {
+            i.kind != JumpKind::GroupDm && (i.kind == JumpKind::Dm) == person && is(&i.label)
+        })
+    };
+    let named = |p: &AcPerson| is(&p.name) || is(&p.handle) || is(&p.real_name);
+    let person = || {
+        mark != Some('#')
+            && (listed(true)
+                || known.people.iter().any(named)
+                || known.former_people.iter().any(named)
+                || known.cached_names.contains(&value))
+    };
+    let channel =
+        || mark != Some('@') && (listed(false) || known.channels.iter().any(|c| is(&c.name)));
+    match name.to_lowercase().as_str() {
+        "from" | "-from" => (value == "me" && mark != Some('#')) || person(),
+        "in" | "-in" => person() || channel(),
+        "has" => mark.is_none() && HAS_VALUES.contains(&value.as_str()),
+        _ => false,
+    }
 }
 
 /// The hints for the field holding `text` with its caret at byte `caret`, for the word at the
@@ -241,6 +316,7 @@ fn channels(head: &str, neg: &str, value: &str, items: &[JumpItem], out: &mut Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::autocomplete::{AcChannel, AcData, AcPerson};
     use crate::view::{ChannelKind, ChannelRow, SidebarSection};
 
     /// The hints with the caret at the end of the field.
@@ -265,6 +341,8 @@ mod tests {
             a11y_label: String::new(),
             status: None,
             general: false,
+            real_name: String::new(),
+            last_message: String::new(),
         }
     }
 
@@ -420,5 +498,79 @@ mod tests {
         // A caret in a later word does not look at the earlier ones.
         let h = search_hints("from:bob has:", "from:bob has:".len(), &[]);
         assert!(h.iter().all(|h| h.label.starts_with("has:")));
+    }
+    /// Whether the value of `text`'s last word is complete.
+    fn full(v: &ViewState, text: &str) -> bool {
+        names_in_full(text, text.len(), &v.jump_items(), &v.autocomplete)
+    }
+
+    /// DMs with James and Bobby, a channel #devops; Bob, Carol and #dev are only cached.
+    fn cached() -> ViewState {
+        let mut v = view("C1");
+        v.sections[0].rows = vec![
+            row("D1", "James", ChannelKind::Im),
+            row("D2", "Bobby", ChannelKind::Im),
+            row("C3", "devops", ChannelKind::Channel),
+        ];
+        let person = |id: &str, name: &str, real: &str, handle: &str| AcPerson {
+            id: id.into(),
+            name: name.into(),
+            real_name: real.into(),
+            handle: handle.into(),
+            ..AcPerson::default()
+        };
+        v.autocomplete = std::sync::Arc::new(AcData {
+            people: std::sync::Arc::new(vec![person("U1", "Bob", "Robert Ray", "bray")]),
+            former_people: std::sync::Arc::new(vec![person("U2", "Jam", "Jam Old", "jold")]),
+            channels: vec![AcChannel {
+                name: "dev".into(),
+                ..AcChannel::default()
+            }],
+            ..AcData::default()
+        });
+        v
+    }
+
+    #[test]
+    fn me_is_a_full_name_for_from() {
+        let v = cached();
+        for text in ["from:me", "from:@me", "-from:Me"] {
+            assert!(full(&v, text), "{text}");
+        }
+        // Not where Slack wants a conversation.
+        for text in ["in:#me", "in:me", "from:#me"] {
+            assert!(!full(&v, text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_name_known_in_the_cache_is_full() {
+        let v = cached();
+        for text in [
+            "from:@Bob",
+            "from:bray",
+            "from:@\"robert ray\"",
+            "from:@jam",
+            "from:jold",
+            "in:@Bob",
+            "in:#Dev",
+            "in:dev",
+        ] {
+            assert!(full(&v, text), "{text}");
+        }
+        // A part of a name, or a name of the other sort, is completed.
+        for text in ["from:@Bo", "in:#de", "from:dev", "in:@dev", "in:#Bob"] {
+            assert!(!full(&v, text), "{text}");
+        }
+    }
+
+    #[test]
+    fn enter_keeps_a_complete_name_over_a_longer_one() {
+        let v = cached();
+        for text in ["from:me", "from:@me", "from:@Bob"] {
+            let menu = v.search_menu(text, text.len(), crate::MenuOpen::Click);
+            let first = menu.rows().next().expect("a row");
+            assert_eq!(first.key, "show", "{text}");
+        }
     }
 }

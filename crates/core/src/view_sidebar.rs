@@ -274,6 +274,16 @@ pub(crate) fn list_order(list: &[SectionRecord]) -> Vec<&SectionRecord> {
     best.iter().copied().chain(rest).map(|i| &list[i]).collect()
 }
 
+/// The day of message `ts` in `tz`, short ("17 Apr"); empty without a valid one.
+pub(crate) fn short_day(ts: Option<&str>, tz: chrono_tz::Tz) -> String {
+    use chrono::TimeZone;
+    let secs = ts.map_or(0, |t| crate::view::ts_num(t).0);
+    match tz.timestamp_opt(secs, 0).single() {
+        Some(t) if secs > 0 => t.format("%-d %b").to_string(),
+        _ => String::new(),
+    }
+}
+
 /// A conversation's row, outside any section.
 pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> ChannelRow {
     let row = |name: String, kind| ChannelRow {
@@ -292,6 +302,8 @@ pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> Ch
         status: None,
         a11y_label: String::new(),
         general: c.kind == ConversationKind::Channel && is_general(None, &c.id, &c.name),
+        real_name: String::new(),
+        last_message: String::new(),
     };
     match c.kind {
         ConversationKind::Channel if c.is_private => {
@@ -305,6 +317,11 @@ pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> Ch
                 .and_then(|p| names.avatar(p))
                 .map(MediaKey),
             status: c.dm_peer.as_deref().and_then(|p| names.status(p)),
+            real_name: c
+                .dm_peer
+                .as_deref()
+                .and_then(|p| names.real_name(p))
+                .unwrap_or_default(),
             ..row(conversation_name(c, names), ChannelKind::Im)
         },
         ConversationKind::Mpim => ChannelRow {

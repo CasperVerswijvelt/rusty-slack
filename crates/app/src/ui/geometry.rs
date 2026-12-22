@@ -332,7 +332,7 @@ pub const REACTION_BAR_TOP: f32 = z(5.1);
 pub const REACTION_ADD_W: f32 = z(26.0);
 pub const REACTION_ADD_GLYPH: f32 = z(16.0);
 
-// Title bar search field ("Title bar") and its dropdown.
+// Title bar search field ("Title bar").
 pub const TITLE_SEARCH_X: f32 = z(228.5);
 /// The history buttons ("Title bar"): after the window buttons, each a square with its glyph.
 pub const NAV_X: f32 = z(84.0);
@@ -347,15 +347,10 @@ pub const TITLE_SEARCH_TOP: f32 = z(5.0);
 /// Derived: the magnifier inside the field, and its inset.
 pub const TITLE_SEARCH_ICON: f32 = z(12.0);
 pub const TITLE_SEARCH_PAD: f32 = z(8.0);
-/// Derived: the dropdown's corner radius (8 in the plan) and its gap under the field.
+/// Derived: the corner radius of the people and channel dropdowns (8 in the plan).
 pub const SEARCH_DROPDOWN_RADIUS: f32 = z(8.0);
-pub const SEARCH_DROPDOWN_GAP: f32 = z(4.0);
 /// Derived: the gap between the magnifier and the text in the field.
 pub const SEARCH_FIELD_GAP: f32 = TITLE_SEARCH_PAD - z(2.0);
-/// Derived: a hint row's gap between its parts and its person's avatar tile.
-pub const SEARCH_HINT_GAP: f32 = z(8.0);
-pub const SEARCH_HINT_AVATAR: f32 = z(16.0);
-pub const SEARCH_HINT_AVATAR_RADIUS: f32 = z(3.0);
 /// Derived: the results header's gap, the close button and its glyph.
 pub const SEARCH_HEADER_GAP: f32 = z(10.0);
 pub const SEARCH_CLOSE: f32 = z(28.0);

@@ -62,10 +62,12 @@ impl State {
     }
 
     /// Makes workspace `i` the active one. The old one reports its list scrolled away, so it
-    /// marks nothing read while hidden; the new one reports its list again.
-    pub(super) fn set_active(&mut self, i: usize) {
+    /// marks nothing read while hidden; the new one reports its list again. Returns whether a
+    /// search menu was open: its input holds Rune's focus by a key the new workspace's input
+    /// shares, so the caller with a transaction blurs it.
+    pub(super) fn set_active(&mut self, i: usize) -> bool {
         if i >= self.workspaces.len() || i == self.active {
-            return;
+            return false;
         }
         if let Some(channel) = self.view.selected.clone() {
             let state = (channel.clone(), None);
@@ -74,6 +76,8 @@ impl State {
                 self.command(Command::ScrolledAway { channel });
             }
         }
+        // The menu is the old workspace's: it does not wait for the way back.
+        let menu_was_open = self.menu_closed();
         self.active = i;
         self.ws_menu = false;
         self.recent_open = false;
@@ -81,6 +85,7 @@ impl State {
         self.sync_focus();
         self.report_read();
         self.save_active_team();
+        menu_was_open
     }
 
     /// Remembers the active workspace for the next start (a real account only).
@@ -91,20 +96,22 @@ impl State {
     }
 
     /// A press on tile `i`: another workspace becomes active, the active one opens its menu.
-    pub(super) fn tile_pressed(&mut self, i: usize) {
+    pub(super) fn tile_pressed(&mut self, i: usize, tx: &mut Tx) {
         if i == self.active {
             self.msg_focus = None;
             self.ws_menu = true;
-        } else {
-            self.set_active(i);
+        } else if self.set_active(i) {
+            tx.blur();
         }
     }
 
     /// A rail key (Cmd+1..9, Ctrl+Tab, Ctrl+Shift+Tab) switches workspace.
-    pub(super) fn rail_key(&mut self, key: RailKey) -> bool {
+    pub(super) fn rail_key(&mut self, key: RailKey, tx: &mut Tx) -> bool {
         match rail_target(self.active, self.workspaces.len(), key) {
             Some(i) => {
-                self.set_active(i);
+                if self.set_active(i) {
+                    tx.blur();
+                }
                 true
             }
             None => false,
@@ -114,13 +121,14 @@ impl State {
     /// Takes workspace `i` off the rail. The active one passing on makes the next (the one now at
     /// its index, else the last) active and gives it the focus and read report.
     pub(super) fn remove_workspace(&mut self, i: usize) {
-        self.workspaces.remove(i);
+        let gone = self.workspaces.remove(i);
         self.ws_menu = false;
         self.recent_open = false;
         self.confirm_sign_out = None;
         let was_active = i == self.active;
         self.active = active_after_remove(self.active, i, self.workspaces.len());
         if was_active {
+            self.blur_on_mount(gone.ui.search.lost_menu);
             self.sync_focus();
             self.report_read();
         }
@@ -150,6 +158,8 @@ impl State {
         sessions: impl SessionStore + Send + 'static,
         tz: chrono_tz::Tz,
     ) {
+        // It may be replaced or left behind, and there is no transaction to blur with.
+        let menu_was_open = self.search_menu_open();
         let core = Core::launch_team(
             data_dir,
             team.to_string(),
@@ -166,6 +176,7 @@ impl State {
         } else {
             self.set_active(i);
         }
+        self.blur_on_mount(menu_was_open);
     }
 
     /// Asks to sign out of the active workspace: the menu gives way to the confirm.

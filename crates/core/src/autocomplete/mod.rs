@@ -16,7 +16,7 @@ pub use people::{AcGroup, AcPerson};
 use crate::custom_emoji::CustomEmoji;
 use crate::media::MediaKey;
 use slack_api::Presence;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -120,6 +120,11 @@ fn emoji_char(c: char) -> bool {
 pub struct AcData {
     /// Every user the core knows, without deleted accounts.
     pub people: Arc<Vec<AcPerson>>,
+    /// The deleted accounts: never offered, still names a search can filter on.
+    pub former_people: Arc<Vec<AcPerson>>,
+    /// Every name of every user the disk cache held at launch, lowercased. Most of them are not
+    /// loaded and never offered, but a search can filter on them.
+    pub cached_names: Arc<HashSet<String>>,
     pub groups: Vec<AcGroup>,
     /// Channels (not DMs): the ones you are in, and the public ones the browser loaded.
     pub channels: Vec<AcChannel>,
