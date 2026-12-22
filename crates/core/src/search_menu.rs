@@ -2,7 +2,9 @@
 //! starts selected. The jump window's matcher ranks the conversations ([`jump_results`]).
 
 use crate::jump::{JUMP_LIMIT, JumpItem, JumpKind, jump_results};
-use crate::search_ui::{HintKind, SearchHint, has_filter, prefill_of, search_hints, word_at_caret};
+use crate::search_ui::{
+    HintKind, SearchHint, has_filter, names_in_full, prefill_of, search_hints, word_at_caret,
+};
 use crate::sync::ViewState;
 
 /// Recent searches the empty field shows.
@@ -165,6 +167,17 @@ pub fn search_menu(
     if let Some((_, value)) = token.split_once(':') {
         let hints = search_hints(text, caret, items);
         if !hints.is_empty() {
+            // A name typed in full searches on Enter; longer names stay on offer under it.
+            if names_in_full(text, caret, items) {
+                out.push(MenuItem::Row(search_row(
+                    "show",
+                    MenuLead::Search,
+                    "Show results for: ",
+                    query,
+                    MenuAction::Search(query.to_string()),
+                )));
+                out.push(MenuItem::Divider);
+            }
             out.extend(
                 hints
                     .into_iter()
@@ -718,5 +731,41 @@ mod tests {
             panic!("{first:?}")
         };
         assert_eq!(h.insert, "from:@\"Grace Hopper\" ");
+    }
+
+    #[test]
+    fn a_name_typed_in_full_puts_the_search_first() {
+        let mut items = world();
+        items.push(person("D3", "Greta Berg", ""));
+        items.push(person("D4", "Gretal", ""));
+        items.push(item("C5", "growth-eu", JumpKind::Channel));
+        let first = |text: &str| {
+            let m = menu_with(&items, &[], None, text, MenuOpen::Shortcut);
+            assert_eq!(m.selected, 0, "{text}");
+            m.rows().next().unwrap().action.clone()
+        };
+        for text in [
+            "from:@Greta",
+            "from:greta",
+            "-from:@Greta",
+            "x from:@\"Greta Berg\"",
+            "in:#growth",
+            "in:growth",
+            "in:@Greta",
+            "has:link",
+        ] {
+            assert_eq!(first(text), MenuAction::Search(text.into()), "{text}");
+        }
+        // The longer names stay on offer under it.
+        let m = menu_with(&items, &[], None, "from:@Greta", MenuOpen::Click);
+        assert!(labels(&m).contains(&"from:@Gretal".to_string()));
+        for text in ["from:@Gret", "in:#grow", "in:@Gret", "has:li"] {
+            let m = menu_with(&items, &[], None, text, MenuOpen::Click);
+            assert!(
+                m.rows()
+                    .all(|r| matches!(r.action, MenuAction::Complete(_))),
+                "{text}"
+            );
+        }
     }
 }

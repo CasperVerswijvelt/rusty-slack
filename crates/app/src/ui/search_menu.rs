@@ -149,9 +149,10 @@ impl State {
                     self.close_menu(tx);
                 } else {
                     self.menu_closed();
-                    self.search.field.clear();
                     tx.blur();
                 }
+                // The results close with the jump: their query does not stay.
+                self.search.field.clear();
                 self.command(Command::OpenChannel(id));
             }
             MenuAction::Complete(h) => self.pick_hint(&h),

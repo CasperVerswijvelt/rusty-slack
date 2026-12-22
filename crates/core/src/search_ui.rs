@@ -142,6 +142,34 @@ fn token_end(text: &str, start: usize) -> usize {
     text.len()
 }
 
+/// Whether the word the caret (byte `caret`) is in is a filter whose value names a known person,
+/// channel or `has:` value in full: it needs no completion, so Enter can search.
+pub(crate) fn names_in_full(text: &str, caret: usize, items: &[JumpItem]) -> bool {
+    let start = last_token_start(&text[..caret]);
+    let word = &text[start..token_end(text, start).max(caret)];
+    let Some((name, value)) = word.split_once(':') else {
+        return false;
+    };
+    let mark = value.chars().next().filter(|c| matches!(c, '@' | '#'));
+    let value = value[mark.map_or(0, char::len_utf8)..]
+        .trim_matches('"')
+        .to_lowercase();
+    let known = |person: bool| {
+        items.iter().any(|i| {
+            i.kind != JumpKind::GroupDm
+                && (i.kind == JumpKind::Dm) == person
+                && i.label.to_lowercase() == value
+        })
+    };
+    let person = mark != Some('#') && known(true);
+    match name.to_lowercase().as_str() {
+        "from" | "-from" => person,
+        "in" | "-in" => person || (mark != Some('@') && known(false)),
+        "has" => mark.is_none() && HAS_VALUES.contains(&value.as_str()),
+        _ => false,
+    }
+}
+
 /// The hints for the field holding `text` with its caret at byte `caret`, for the word at the
 /// caret. Picking one replaces only that word. `items` are the conversations people and
 /// channels are taken from.

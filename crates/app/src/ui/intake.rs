@@ -232,7 +232,8 @@ impl State {
         let Some(i) = self.workspaces.iter().position(|w| w.view.team_id == team) else {
             return;
         };
-        self.set_active(i);
+        let menu_was_open = self.set_active(i);
+        self.blur_on_mount(menu_was_open);
         self.notification_clicked(channel, thread_ts);
     }
 

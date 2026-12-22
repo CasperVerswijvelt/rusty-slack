@@ -120,13 +120,14 @@ impl State {
     /// Takes workspace `i` off the rail. The active one passing on makes the next (the one now at
     /// its index, else the last) active and gives it the focus and read report.
     pub(super) fn remove_workspace(&mut self, i: usize) {
-        self.workspaces.remove(i);
+        let gone = self.workspaces.remove(i);
         self.ws_menu = false;
         self.recent_open = false;
         self.confirm_sign_out = None;
         let was_active = i == self.active;
         self.active = active_after_remove(self.active, i, self.workspaces.len());
         if was_active {
+            self.blur_on_mount(gone.ui.search.lost_menu);
             self.sync_focus();
             self.report_read();
         }
@@ -156,6 +157,8 @@ impl State {
         sessions: impl SessionStore + Send + 'static,
         tz: chrono_tz::Tz,
     ) {
+        // It may be replaced or left behind, and there is no transaction to blur with.
+        let menu_was_open = self.search_menu_open();
         let core = Core::launch_team(
             data_dir,
             team.to_string(),
@@ -172,6 +175,7 @@ impl State {
         } else {
             self.set_active(i);
         }
+        self.blur_on_mount(menu_was_open);
     }
 
     /// Asks to sign out of the active workspace: the menu gives way to the confirm.

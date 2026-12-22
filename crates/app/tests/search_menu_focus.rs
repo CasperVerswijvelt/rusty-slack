@@ -540,3 +540,143 @@ fn cmd_k_scrolls_a_start_selection_below_the_fold_into_view() {
         "row {first:?} in viewport {view:?}"
     );
 }
+
+#[test]
+fn a_shortcut_on_the_open_menu_still_resets_it_when_left() {
+    for key in ['g', 'f'] {
+        let mut rt = demo_runtime_keys();
+        cmd_k(&mut rt);
+        press(&mut rt, Key::Command(key), Mods::CMD);
+        settle(&mut rt);
+        type_text(&mut rt, "engi");
+        press(&mut rt, Key::Down, Mods::NONE);
+        press(&mut rt, Key::Down, Mods::NONE);
+        rt.click("composer-input");
+        settle(&mut rt);
+        assert!(!has_key(&rt, "search-menu"), "{key}");
+        assert_eq!(rt.state.search_text(), "", "{key}");
+        rt.click("search-box");
+        rt.frame(FRAME);
+        type_text(&mut rt, "engi");
+        press(&mut rt, Key::Enter, Mods::NONE);
+        assert_eq!(opened(&rt), 0, "{key}: no stale selection jumps");
+        assert_eq!(searched(&rt, |q| q == "engi"), 1, "{key}");
+    }
+    // Over an open results page its query comes back.
+    let mut rt = demo_runtime_keys();
+    results_page(&mut rt);
+    cmd_k(&mut rt);
+    press(&mut rt, Key::Command('f'), Mods::CMD);
+    settle(&mut rt);
+    rt.click("title-drag");
+    settle(&mut rt);
+    assert!(!has_key(&rt, "search-menu"));
+    assert_eq!(rt.state.search_text(), "launch");
+}
+
+#[test]
+fn a_name_typed_in_full_searches_on_the_first_enter() {
+    let mut rt = demo_runtime_keys();
+    cmd_k(&mut rt);
+    type_text(&mut rt, "from:@ada");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(searched(&rt, |q| q == "from:@ada"), 1);
+    // A row chosen with the arrows is taken instead: the completion.
+    let mut rt = demo_runtime_keys();
+    cmd_k(&mut rt);
+    type_text(&mut rt, "from:@ada");
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(searched(&rt, |_| true), 0);
+    assert_eq!(rt.state.search_text(), "from:@ada ");
+}
+
+#[test]
+fn a_workspace_that_goes_under_the_menu_takes_the_focus_with_it() {
+    // The one taking over shows its conversation, or a view with no composer to take the focus.
+    for view in [false, true] {
+        let state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+        let mut rt = launch(state, true);
+        if view {
+            press(&mut rt, Key::Command('2'), Mods::CMD);
+            settle(&mut rt);
+            press(&mut rt, Key::Command('a'), CMD_SHIFT);
+            wait(&mut rt, "the view", |s| s.view_state().view.is_some());
+            press(&mut rt, Key::Command('1'), Mods::CMD);
+            settle(&mut rt);
+        }
+        rt.click("workspace-tile-TDEMO");
+        settle(&mut rt);
+        rt.click("workspace-menu-signout");
+        settle(&mut rt);
+        rt.click("sign-out-confirm-signout");
+        settle(&mut rt);
+        cmd_k(&mut rt);
+        type_text(&mut rt, "engi");
+        assert!(has_key(&rt, "search-menu"), "{view}");
+        wait(&mut rt, "the first workspace gone", |s| {
+            s.workspace_teams().0 == ["TDEMO2"]
+        });
+        assert_no_menu(&rt);
+    }
+}
+
+#[test]
+fn a_notification_for_another_workspace_closes_the_menu() {
+    // One opening another conversation there, one for the conversation open there, and one over
+    // a view there, where no composer takes the focus.
+    for (same, view) in [(false, false), (true, false), (true, true), (false, true)] {
+        let state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+        let mut rt = launch(state, true);
+        press(&mut rt, Key::Command('2'), Mods::CMD);
+        wait(&mut rt, "its channel", |s| {
+            s.view_state().selected.is_some()
+        });
+        let open = rt.state.view_state().selected.clone().expect("open");
+        if view {
+            press(&mut rt, Key::Command('a'), CMD_SHIFT);
+            wait(&mut rt, "the view", |s| s.view_state().view.is_some());
+        }
+        press(&mut rt, Key::Command('1'), Mods::CMD);
+        settle(&mut rt);
+        let channel = if same { open } else { "CNWLGEN".into() };
+        cmd_k(&mut rt);
+        type_text(&mut rt, "engi");
+        rt.state.notification_clicked_in("TDEMO2", &channel, None);
+        // The app draws before the core publishes.
+        rt.invalidate();
+        rt.frame(FRAME);
+        assert_no_menu(&rt);
+        wait(&mut rt, "the channel", |s| {
+            s.view_state().selected.as_deref() == Some(channel.as_str())
+        });
+        assert_no_menu(&rt);
+        // With a view there no composer showed at the switch.
+        if !view {
+            assert_eq!(
+                focused_key(&rt).as_deref(),
+                Some("composer-input"),
+                "{same}"
+            );
+        }
+    }
+}
+
+fn assert_no_menu(rt: &Runtime<State>) {
+    assert!(!has_key(rt, "search-menu"));
+    assert!(!rt.state.search_focused());
+    assert_ne!(focused_key(rt).as_deref(), Some("search-field"));
+    assert_eq!(rt.state.search_text(), "");
+}
+
+#[test]
+fn picking_the_open_conversation_over_results_clears_the_bar() {
+    let mut rt = demo_runtime_keys();
+    let open = rt.state.view_state().selected.clone().expect("open");
+    results_page(&mut rt);
+    cmd_k(&mut rt);
+    rt.click(&format!("sm-conv-{open}"));
+    wait(&mut rt, "back", |s| s.view_state().search.is_none());
+    assert!(!has_key(&rt, "search-menu"));
+    assert_eq!(rt.state.search_text(), "");
+}

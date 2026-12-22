@@ -11,10 +11,13 @@ use rune::{
     text, text_input,
 };
 use slack_core::{Command, MenuOpen, SearchHint, SearchTab, search_placeholder};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 /// Key of the field's text input: focused by Cmd+F and Cmd+G.
 pub(super) const FIELD_KEY: &str = "search-field";
+/// Key of the channel composer's input.
+const COMPOSER_KEY: &str = "composer-input";
 /// Key of the field's box, which the dropdown hangs under.
 const BOX_KEY: &str = "search-box";
 
@@ -37,8 +40,13 @@ pub(super) struct SearchUi {
     /// The menu closed where nothing could blur its input: the input that mounts in its place
     /// does, as the closing panel's still holds Rune's focus.
     closing: bool,
+    /// The menu was open when sign-in took over this workspace: one that takes its place on the
+    /// rail must not keep the input's focus.
+    pub(super) lost_menu: bool,
     /// Where the results list is in its paging, per tab.
     pub(super) paging: Paging,
+    /// Tells one workspace's field from another's, a replaced one included.
+    id: u64,
 }
 
 /// The field's edit: one line, so a paste cannot add a line break to the query.
@@ -50,6 +58,7 @@ fn single_line() -> TextEdit {
 
 impl SearchUi {
     pub(super) fn new() -> SearchUi {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
         SearchUi {
             field: single_line(),
             open: MenuOpen::Click,
@@ -59,7 +68,9 @@ impl SearchUi {
             shown: Vec::new(),
             glide: true,
             closing: false,
+            lost_menu: false,
             paging: Paging::default(),
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
         }
     }
 }
@@ -74,6 +85,7 @@ impl State {
             return true;
         }
         let was_open = self.search_menu_open();
+        let was_live = self.search.live;
         let Some(from) = self.begin_modal() else {
             return false;
         };
@@ -86,9 +98,10 @@ impl State {
             String::new()
         };
         self.menu_opened(open, text);
+        // A reopened menu keeps its input mounted, so no mount sets this again.
+        self.search.live = was_live;
         // The start selection may sit below the fold: in view as the panel opens, no glide.
         self.menu_show_selected(tx);
-        // The start selection may sit below the fold: in view as the panel opens, no glide.
         true
     }
 
@@ -115,11 +128,7 @@ impl State {
         self.search.open = MenuOpen::Click;
         if was_open {
             match self.view.search.as_ref().map(|page| page.query.clone()) {
-                Some(query) => {
-                    let f = &mut self.search.field;
-                    f.text = query;
-                    f.set_caret(f.text.len());
-                }
+                Some(query) => self.put_text(query),
                 None => self.search.field.clear(),
             }
         }
@@ -133,11 +142,16 @@ impl State {
 
     /// Replaces the field's text, the caret at its end, and opens the menu.
     pub(super) fn set_search_text(&mut self, text: String) {
+        self.put_text(text);
+        self.search.sel = None;
+        self.menu_changed();
+    }
+
+    /// Replaces the field's text, the caret at its end.
+    fn put_text(&mut self, text: String) {
         let f = &mut self.search.field;
         f.text = text;
         f.set_caret(f.text.len());
-        self.search.sel = None;
-        self.menu_changed();
     }
 
     /// The bar was clicked outside its input: the input takes the focus, which opens the menu.
@@ -207,12 +221,11 @@ impl State {
             .as_ref()
             .map_or(SearchTab::Messages, |v| v.tab);
         self.search.paging.reset();
-        // The text stays in the bar; the input of the closing panel still holds Rune's focus.
-        self.search.live = false;
-        self.search.field.focused = false;
+        self.menu_closed();
+        // The query stays in the bar: it is the results page's now.
+        self.put_text(query.clone());
+        // The input of the closing panel still holds Rune's focus.
         tx.blur();
-        self.search.shown.clear();
-        self.search.open = MenuOpen::Click;
         self.msg_focus = None;
         self.command(Command::Search {
             query,
@@ -226,11 +239,19 @@ impl State {
         self.close_menu(tx);
     }
 
-    /// A key closed the menu where no handler could blur the input of its closing panel.
+    /// The menu closed where no handler could blur the input of its closing panel.
     pub(super) fn blur_if_search_closed(&mut self, tx: &mut Tx) {
         if std::mem::take(&mut self.search.closing) {
+            // Rune gives the focus it holds by key to whichever field draws next.
+            self.search.field.focused = false;
             tx.blur();
         }
+    }
+
+    /// A menu of another or a dropped workspace was open, and nothing here can blur: the input
+    /// that mounts in its place does.
+    pub(super) fn blur_on_mount(&mut self, menu_was_open: bool) {
+        self.search.closing |= menu_was_open;
     }
 
     /// A view opened: the field gives up its focus and text; core closes the results. The input
@@ -243,6 +264,7 @@ impl State {
     /// blur, and the composer the menu came from gets the focus for the way back.
     pub(super) fn search_closed_by_sign_in(&mut self) {
         if self.search_ended() {
+            self.search.lost_menu = true;
             self.restore_from_pane();
         }
     }
@@ -308,10 +330,7 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color, in_menu
         .on_edit_opt(edit_access_opt(|s: &mut State| Some(&mut s.search.field)))
         .on_mount(move |s: &mut State, tx: &mut Tx| {
             s.search.live |= in_menu;
-            if std::mem::take(&mut s.search.closing) {
-                s.search.field.focused = false;
-                tx.blur();
-            }
+            s.blur_if_search_closed(tx);
         })
         .on_input_change(|s: &mut State, tx: &mut Tx| {
             tx.animated();
@@ -346,6 +365,25 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color, in_menu
     } else {
         input
     }
+}
+
+/// Draws nothing. It mounts anew whenever another workspace's field takes the bar, which is the
+/// one place with a transaction after a switch that had none (a notification, a sign-in, a
+/// sign-out): the input need not mount then. Ahead of the field, to run first. A composer that
+/// shows is still marked focused, so a blur would leave it without Rune's focus: it is asked for.
+fn workspace_mark(s: &State) -> El {
+    col()
+        .key(format!("search-workspace-{}", s.search.id))
+        .on_mount(|s: &mut State, tx: &mut Tx| {
+            if s.search.closing {
+                s.blur_if_search_closed(tx);
+                let drawn = !s.view_shown() && s.view.search.is_none();
+                // A request for a composer that is not there would replace the blur.
+                if drawn && pane_info(&s.view, Pane::Channel).is_some() {
+                    tx.focus(COMPOSER_KEY, false);
+                }
+            }
+        })
 }
 
 /// The command key: Lato has no glyph for it, and a fallback font costs the first frame a second.
@@ -422,6 +460,9 @@ pub(super) fn title_bar_content(s: &State, t: &Theme) -> [El; 4] {
             "title-drag",
             TITLE_SEARCH_X - NAV_X - 3.0 * NAV_BTN - 2.0 * z(2.0),
         ),
-        col().pt(TITLE_SEARCH_TOP).child(title_field(s, t)),
+        col()
+            .pt(TITLE_SEARCH_TOP)
+            .child(workspace_mark(s))
+            .child(title_field(s, t)),
     ]
 }
