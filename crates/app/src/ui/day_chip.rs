@@ -1,0 +1,86 @@
+//! The day chip of a message list, as Slack draws it. A day's chip sits on a line between two
+//! days and, once it scrolls to the top, stays there until the next day's chip pushes it out:
+//! Rune does that as a sticky header (`virtual_sticky_headers`), frame by frame with the scroll.
+//!
+//! The chip and its line are two elements: the chip is the sticky list row, the line belongs to
+//! the first message of the day and ends at a gap the size of the chip. So only the chip stays
+//! when its day scrolls up, and the line goes with the messages.
+//!
+//! Sizes, measured from 2x shots of the official client against its 15 pt message text
+//! (`docs/reference/slack-ui.md`, "Day separator"): text 13 pt bold, chip 30.5 tall with a 1 pt
+//! border and fully rounded, 16 pt padding either side of the text, 5.3 below the header.
+
+use super::{Pane, theme::*};
+use rune::{Color, El, TextStyle, el, row, text};
+
+/// The chip's text size.
+const FONT: f32 = 13.0;
+const CHIP_H: f32 = 30.5;
+/// Padding either side of the text, inside the 1 pt border.
+const PAD_X: f32 = 16.0;
+const BORDER: f32 = 1.0;
+/// The list row of the chip: the chip with 2.75 above and below it.
+const ROW_H: f32 = 36.0;
+/// Where the stuck row sits below the list's top: puts the chip 5.3 under the header.
+const STICK_INSET: f32 = 2.5;
+const LINE_GAP: f32 = 8.0;
+
+/// `ghost` draws only the room the chip takes (for the line to end at), no chip.
+fn chip(label: &str, t: &Theme, ghost: bool) -> El {
+    let c = row()
+        .h(CHIP_H)
+        .px(PAD_X + BORDER)
+        .center_y()
+        .radius(CHIP_H / 2.0);
+    let ink = if ghost {
+        Color::TRANSPARENT
+    } else {
+        t.text_strong
+    };
+    let c = if ghost {
+        c
+    } else {
+        c.fill(t.pane_bg).border(BORDER, t.divider)
+    };
+    c.child(
+        text(label.to_string())
+            .font(TextStyle::new(FONT, 700.0))
+            .color(ink),
+    )
+}
+
+/// The key of the sticky row of the day that message `ts` of `pane` opens.
+pub(super) fn key(pane: Pane, ts: &str) -> String {
+    format!("{}day-{ts}", pane.prefix())
+}
+
+/// The sticky row of a day: only its chip, centred. Its pointer events pass to the messages it
+/// covers while stuck.
+pub(super) fn sticky_row(key: String, label: &str, t: &Theme) -> El {
+    row()
+        .key(key)
+        .w_full()
+        .h(ROW_H)
+        .center()
+        .inert()
+        .sticky_top(STICK_INSET)
+        .child(chip(label, t, false))
+}
+
+/// The line of a day, level with its chip: no height of its own, drawn over the chip's row
+/// above the message that opens the day, with a gap where the chip is.
+pub(super) fn line(label: &str, t: &Theme) -> El {
+    let rule = || el().grow(1.0).h(HAIRLINE).fill(t.divider);
+    el().w_full().h(0.0).inert().child(
+        row()
+            .w_full()
+            .h(ROW_H)
+            .pin(Some(0.0), Some(-ROW_H), Some(0.0), None)
+            .px(GUTTER)
+            .gap(LINE_GAP)
+            .center_y()
+            .child(rule())
+            .child(chip(label, t, true))
+            .child(rule()),
+    )
+}

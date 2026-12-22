@@ -1,4 +1,4 @@
-//! Pieces of the message list: the edit box, the failed line and the day and "New" dividers.
+//! Pieces of the message list: the edit box, the failed line and the "New" divider.
 
 use super::{
     Editing, State,
@@ -150,30 +150,6 @@ pub(super) fn failed_line(local_id: u64, t: &Theme) -> El {
             format!("remove-{local_id}"),
             Command::DiscardFailed { local_id },
         ))
-}
-
-pub(super) fn day_separator(day: &str, t: &Theme) -> El {
-    let rule = || el().grow(1.0).h(HAIRLINE).fill(t.divider);
-    row()
-        .w_full()
-        .h(DAY_SEPARATOR_H)
-        .px(GUTTER)
-        .gap(z(8.0))
-        .center_y()
-        .child(rule())
-        .child(
-            row()
-                .px(z(12.0))
-                .py(z(4.0))
-                .radius(z(14.0))
-                .border(1.0, t.divider)
-                .child(
-                    text(day.to_string())
-                        .font(TextStyle::new(SIDEBAR_FONT, 700.0))
-                        .color(t.text_strong),
-                ),
-        )
-        .child(rule())
 }
 
 /// The red line with its "New" label at the right end, above the first unread message. The row

@@ -7,6 +7,7 @@ mod bookmarks;
 mod channels;
 mod compose;
 mod custom_emoji;
+mod day_chip;
 mod demo;
 mod details;
 mod drafts;
@@ -68,6 +69,7 @@ pub use compose::{
     EmojiGroup, edit_changed, edit_doc, edit_text, emoji_groups, encode_outgoing, search_emoji,
 };
 pub use custom_emoji::{CustomEmoji, CustomTarget};
+pub use day_chip::{ListItem, day_chip_label, day_in, header_items, list_items, today_in};
 pub use details::{
     AppRow, DetailsTab, DetailsView, DmPeer, Loadable, MemberRow, normalize_rename_name,
     validate_rename_name,

@@ -3,10 +3,10 @@
 use super::{
     Pane, State,
     clickable::clickable,
-    files, icons,
+    day_chip, files, icons,
     inline::{NO_HITS, content, keyword_ranges},
     message_actions,
-    message_parts::{day_separator, edit_box, failed_line, new_divider},
+    message_parts::{edit_box, failed_line, new_divider},
     motion::Motion,
     profile, reactions,
     switcher::{fade_through, fade_through_slot, instant},
@@ -17,8 +17,12 @@ use rune::{
     Color, El, GrowthSpec, Mods, ScrollPos, ScrollSpec, Spring, TextStyle, Tx, col, el, icon, row,
     spacer, text,
 };
-use slack_core::{MessageRow, SendState, Status, UpdateNotice, ViewState, reply_label};
+use slack_core::{
+    ListItem, MessageRow, SendState, Status, UpdateNotice, ViewState, header_items, list_items,
+    reply_label,
+};
 use std::borrow::Cow;
+use std::sync::Arc;
 use std::time::Duration;
 
 const PLACEHOLDER_ROWS: usize = 8;
@@ -244,6 +248,9 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
         spring: Spring::NONE,
         ..GrowthSpec::default()
     };
+    // A chip for each day, a sticky row of its own: the list rows are these items.
+    let items = Arc::new(list_items(&v.messages));
+    let headers = header_items(&items);
     let list = col()
         .w_full()
         .grow(1.0)
@@ -275,11 +282,35 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
                 .growth(growth)
                 .selection_group(true)
                 .virtual_rows(
-                    v.messages.len(),
+                    items.len(),
                     MESSAGE_HEADER_H,
-                    |s: &State, i| Cow::Borrowed(s.view_state().messages[i].ts.as_str()),
-                    move |s: &State, i| message(s, &s.view_state().messages[i], &t, Pane::Channel),
-                ),
+                    {
+                        let items = items.clone();
+                        move |s: &State, i| match items[i] {
+                            ListItem::Message(r) => {
+                                Cow::Borrowed(s.view_state().messages[r].ts.as_str())
+                            }
+                            ListItem::Day { row, .. } => Cow::Owned(day_chip::key(
+                                Pane::Channel,
+                                &s.view_state().messages[row].ts,
+                            )),
+                        }
+                    },
+                    {
+                        let items = items.clone();
+                        move |s: &State, i| match items[i] {
+                            ListItem::Message(r) => {
+                                message(s, &s.view_state().messages[r], &t, Pane::Channel)
+                            }
+                            ListItem::Day { row, .. } => day_chip::sticky_row(
+                                day_chip::key(Pane::Channel, &s.view_state().messages[row].ts),
+                                &items[i].chip_label(s.tz).unwrap_or_default(),
+                                &t,
+                            ),
+                        }
+                    },
+                )
+                .virtual_sticky_headers(headers),
         )
         .child(super::ephemeral::rows(s, &t, Pane::Channel, None))
         // The end of the list, after the last row of any kind, clears the composer it runs under.
@@ -334,8 +365,8 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // The view row's pane only scopes keys it never uses.
     let pane = list.unwrap_or(Pane::Channel);
     let mut c = col().w_full();
-    if let (Some(day), Some(_)) = (&m.day_separator, list) {
-        c = c.child(day_separator(day, t).key("day-separator"));
+    if let (Some(label), Some(_)) = (m.day_label(s.tz), list) {
+        c = c.child(day_chip::line(&label, t).key("day-line"));
     }
     if m.new_divider && list.is_some() {
         c = c.child(new_divider(t).key("new-divider-row"));

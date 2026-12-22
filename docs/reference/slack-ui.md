@@ -129,7 +129,18 @@ Single-line header message total (avatar top to next avatar top) = 19.5 + 23 = 4
 
 ### Day separator
 
-The shots show only the sticky day pill, not an in-list separator row. The in-list row height is not measurable. Sticky pill: 80 x 24.5 (x 463 to 543, y 106 to 130.5), centred in the pane, fully rounded, fill = pane background, 0.5 to 1 border, bold 12 pt label plus a small chevron. T6 uses the same pill centred on a hairline rule for the in-list separator and a row height of 40 (derived, unmeasured).
+Measured from 2x crops of the official client (3 shots, scale calibrated on the 15 pt message text, about 1.79 px per pt; a 4th shot at about 1.21 px per pt agrees). All in pt.
+
+| Item | Value |
+|---|---|
+| Label | "Today", "Yesterday", else "Thursday, 17 December" (year only when not the current year), bold 13 pt |
+| Pill height | 30.2 to 30.8 (30.5 built), fully rounded, 1 border, fill = pane background |
+| Padding | outer edge to text about 16.8 on the left; with the chevron: text to chevron 8.4, chevron about 5, right pad about 12.9. Width with chevron about 181 for "Thursday, 17 December" (text 138.4) |
+| Sticky position | 5.3 below the rule under the header chrome, centred in the pane, no divider line while stuck |
+| Hand-over | the next day's pill pushes the stuck one up and out, frame by frame with the scroll |
+| Before (ours) | 15 pt bold, about 30 tall, 12 + 1 padding, not sticky |
+
+The build omits the chevron until the Jump to menu exists (a control with no action may not look clickable).
 
 ### Composer (channel)
 

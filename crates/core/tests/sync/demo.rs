@@ -139,11 +139,7 @@ fn demo_start_is_complete_and_selects_firehose() {
         k.entity,
     ];
     assert_eq!(k, [true; 14]);
-    let days = v
-        .messages
-        .iter()
-        .filter(|r| r.day_separator.is_some())
-        .count();
+    let days = v.messages.iter().filter(|r| r.day.is_some()).count();
     assert!(days >= 3, "{days} days");
     assert!(v.messages.iter().any(|r| !r.show_header));
     let authors: std::collections::HashSet<_> = v.messages.iter().map(|r| &r.author).collect();
