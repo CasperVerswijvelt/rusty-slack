@@ -43,6 +43,9 @@ async fn sync_run<S: SlackSource + 'static>(
         // This sync answers every ask made before it started.
         ctx.sync_again.store(false, Ordering::SeqCst);
         refetch_selected |= ctx.refetch_again.swap(false, Ordering::SeqCst);
+        // Held until the loads that start after a sync are counted themselves: Ready is set
+        // before they begin.
+        let sync_pending = ctx.pending();
         let r = sync_inner(&ctx).await;
         ctx.sync_ok.store(r.is_ok(), Ordering::SeqCst);
         ctx.syncing.store(false, Ordering::SeqCst);
@@ -62,6 +65,7 @@ async fn sync_run<S: SlackSource + 'static>(
         activity::after_sync(&ctx);
         later::after_sync(&ctx);
         super::scheduled::after_sync(&ctx);
+        drop(sync_pending);
         ctx.publish();
         let selected = ctx.model.lock().unwrap().selected.clone();
         if refetch_selected && let Some(id) = selected {
@@ -191,7 +195,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         ctx.store.lock().unwrap().replace_muted(&ids)?;
     }
     super::sections::apply(ctx, sections, boot.channel_sort.as_deref(), sort_gen)?;
-    tokio::spawn(super::sections::refresh_starred(ctx.clone()));
+    ctx.spawn_pending(super::sections::refresh_starred(ctx.clone()));
     presence::subscribe(ctx);
     // Boot's `self.profile` carries no picture URLs (only `avatar_hash`), so the signed-in
     // user's picture comes from the cache, else from `users.info` below.

@@ -31,7 +31,7 @@ impl Motion {
     /// A tooltip does not grow or shrink while it fades: a scale of 1.
     pub const TOOLTIP_SCALE: f32 = 1.0;
 
-    /// Not motion: how long `--snap --settle` waits for the avatars and previews.
+    /// Not motion: how long `--snap --settle` waits for the avatars, previews and loads.
     pub const SNAP_SETTLE: Duration = Duration::from_secs(10);
 
     /// Not motion: how long the highlighted message of a jump keeps its tint before it fades
