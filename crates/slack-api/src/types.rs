@@ -25,7 +25,7 @@ mod value;
 mod views;
 
 pub use attachments::{Attachment, AttachmentField};
-pub use blocks::{Block, BlockImage, BlockText, Button, ContextElement};
+pub use blocks::{Block, BlockImage, BlockText, Button, ContextElement, ElementValue};
 pub use channels::{ChannelInfo, ChannelsPage, FileEntry, FilesPage};
 pub use commands::{CommandKind, CommandReply, PostedMessage, SlashCommand, UserGroup};
 pub use details::{ConversationInfo, ConversationNote};
@@ -293,7 +293,7 @@ pub struct ButtonPress {
     pub app_id: Option<String>,
     pub team_id: String,
     /// [`Button::action`].
-    pub action: String,
+    pub action: ElementValue,
     pub client_token: String,
 }
 

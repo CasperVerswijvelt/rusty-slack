@@ -522,7 +522,7 @@ async fn press_button_sends_the_action_and_its_message() {
             bot_id: "B0GIPHY".into(),
             app_id: Some("A0GIPHY".into()),
             team_id: "T0".into(),
-            action: r#"{"action_id":"post"}"#.into(),
+            action: slack_api::ElementValue(r#"{"action_id":"post"}"#.into()),
             client_token: "web-1".into(),
         })
         .await
@@ -564,9 +564,9 @@ async fn bot_info_reads_name_app_and_icon() {
     );
 }
 
-/// A press of these must ask first, or open a page: no button is offered.
+/// A press of these must ask first, or open a page: they are kept, but cannot be pressed.
 #[test]
-fn buttons_with_confirm_or_url_are_not_read() {
+fn buttons_with_confirm_or_url_are_not_pressable() {
     let m: slack_api::Message = serde_json::from_value(serde_json::json!({
         "ts": "1.0", "blocks": [{"type": "actions", "block_id": "b", "elements": [
             {"type": "button", "action_id": "a", "text": {"type": "plain_text", "text": "A"}},
@@ -582,9 +582,45 @@ fn buttons_with_confirm_or_url_are_not_read() {
         panic!("{:?}", m.blocks)
     };
     assert_eq!(
-        list.iter().map(|b| b.label.as_str()).collect::<Vec<_>>(),
-        ["A"]
+        list.iter()
+            .map(|b| (b.label.as_str(), b.action.is_some()))
+            .collect::<Vec<_>>(),
+        [
+            ("A", true),
+            ("B", false),
+            ("C", false),
+            ("Open in Slack", false)
+        ]
     );
+}
+
+/// A button's value can be its app's secret: `Debug` never prints it.
+#[test]
+fn button_debug_hides_its_value() {
+    let m: slack_api::Message = serde_json::from_value(serde_json::json!({
+        "ts": "1.0", "blocks": [{"type": "actions", "block_id": "b", "elements": [
+            {"type": "button", "action_id": "a", "value": "s3cret-value",
+                "text": {"type": "plain_text", "text": "A"}},
+        ]}],
+    }))
+    .unwrap();
+    let Some([slack_api::Block::Actions(list)]) = m.blocks.as_deref() else {
+        panic!("{:?}", m.blocks)
+    };
+    let press = slack_api::ButtonPress {
+        channel: "C".into(),
+        ts: "1.0".into(),
+        attachment_id: 1,
+        bot_id: "B".into(),
+        app_id: None,
+        team_id: "T".into(),
+        action: list[0].action.clone().unwrap(),
+        client_token: "t".into(),
+    };
+    assert!(press.action.0.contains("s3cret-value"));
+    for shown in [format!("{list:?}"), format!("{press:?}")] {
+        assert!(!shown.contains("s3cret-value"), "{shown}");
+    }
 }
 
 #[tokio::test]

@@ -35,6 +35,7 @@ pub(super) fn rows(s: &State, t: &Theme, pane: Pane, thread: Option<&str>) -> El
 
 fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
     let id = r.id;
+    let rev = r.rev;
     let pre = pane.prefix();
     let label = row()
         .key(format!("{pre}ephemeral-label-{id}"))
@@ -76,8 +77,8 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
             kind,
             modal::SMALL,
             t,
-            (!r.busy).then_some(move |s: &mut State, _: &mut Tx| {
-                s.command(Command::PressEphemeral { id, button })
+            (!r.busy && b.enabled).then_some(move |s: &mut State, _: &mut Tx| {
+                s.command(Command::PressEphemeral { id, rev, button })
             }),
         )
     });

@@ -103,6 +103,10 @@ pub struct Shared {
     pub presses: Mutex<Vec<slack_api::ButtonPress>>,
     /// Held: a press waits for its answer.
     pub press_gate: tokio::sync::Mutex<()>,
+    /// A press fails with this code (`invalid_auth` is a dead session).
+    pub press_error: Mutex<Option<&'static str>>,
+    /// `bots.info` never answers.
+    pub bot_hangs: std::sync::atomic::AtomicBool,
     pub command_response: Mutex<Option<String>>,
     /// The built-ins' calls in order, as words: `me C1 hi`, `presence away`, `dnd 30`,
     /// `dnd off`, `mute C1 true`, `invite C1 U3,U4`, `topic C1 text`.
@@ -631,6 +635,9 @@ impl SlackSource for Fake {
         Ok(())
     }
     async fn bot_info(&self, _: &str) -> slack_api::Result<slack_api::Bot> {
+        if self.s.bot_hangs.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
         Ok(slack_api::Bot {
             name: Some("giphy".into()),
             app_id: Some("A1".into()),
@@ -640,7 +647,11 @@ impl SlackSource for Fake {
     async fn press_button(&self, press: &slack_api::ButtonPress) -> slack_api::Result<()> {
         self.s.presses.lock().unwrap().push(press.clone());
         drop(self.s.press_gate.lock().await);
-        Ok(())
+        match *self.s.press_error.lock().unwrap() {
+            Some("invalid_auth") => Err(slack_api::Error::InvalidAuth),
+            Some(code) => Err(slack_api::Error::Slack { code: code.into() }),
+            None => Ok(()),
+        }
     }
     async fn chat_command(
         &self,

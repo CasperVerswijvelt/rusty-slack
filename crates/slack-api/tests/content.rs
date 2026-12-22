@@ -181,8 +181,9 @@ fn unknown_block_is_other() {
     let m = message("1700000040");
     let blocks = m.blocks.unwrap();
     // actions, an image without a url, junk and a section with a bad text: none is dropped
-    // silently from the list, none fails the message.
-    assert_eq!(blocks[6], Block::Other);
+    // silently from the list, none fails the message. Actions with only a control we cannot
+    // press keep it, disabled.
+    assert!(matches!(&blocks[6], Block::Actions(l) if l.iter().all(|b| b.action.is_none())));
     assert_eq!(blocks[7], Block::Other);
     assert_eq!(blocks[8], Block::Other);
     assert_eq!(blocks.len(), 10);

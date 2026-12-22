@@ -63,7 +63,7 @@ pub(super) fn giphy_bot() -> Bot {
 pub(super) fn giphy_pressed(p: &ButtonPress) -> Event {
     let channel = p.channel.clone();
     // As Giphy does, a button's value names the thread.
-    let action: serde_json::Value = serde_json::from_str(&p.action).unwrap_or_default();
+    let action: serde_json::Value = serde_json::from_str(&p.action.0).unwrap_or_default();
     if action["action_id"] == "shuffle" {
         Event::MessageChanged {
             channel,
