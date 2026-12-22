@@ -40,6 +40,10 @@ pub struct WsUi {
     pub(super) hover_prev: Option<(Pane, String)>,
     /// The autocomplete lists, one per composer that had a trigger.
     pub(super) ac: HashMap<String, autocomplete::AcUi>,
+    /// The composer the focus is inside of (its box, any control in it), kept by the box's
+    /// focus-within change: a click on one of its controls moves the focus off the text field
+    /// for a moment, but not out of the box.
+    pub(super) composer_within: Option<Pane>,
     /// The emoji picker, while one is open.
     pub(super) picker: Option<emoji_picker::Picker>,
     /// The open popover menu (a message's More menu, later the row menus).
@@ -150,6 +154,7 @@ impl WsUi {
             hover_msg: None,
             hover_prev: None,
             ac: HashMap::new(),
+            composer_within: None,
             picker: None,
             menu: None,
             form: None,

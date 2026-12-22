@@ -187,6 +187,9 @@ fn build(
         .border(HAIRLINE, t.composer_border)
         .fill(t.composer_fill)
         .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+        .on_focus_within_change(move |s: &mut State, within, _: &mut Tx| {
+            s.composer_within_changed(pane, within)
+        })
         // The box and the blocks around it ease on the one curve, so the bottom edge stays put
         // while the top rises (mixed springs let it sink).
         .frame_motion(Motion::size(Motion::MEDIUM))
@@ -259,7 +262,10 @@ fn strip_slot(s: &State, t: &Theme, pane: Pane, id: &str, new: bool, edit: &Text
         .w_full()
         .frame_motion(Motion::size(Motion::MEDIUM))
         .clip_soft(0.0)
-        .children((!s.strip_hidden).then(|| format_strip::strip(t, pane, id, new, edit)))
+        .children((!s.strip_hidden).then(|| {
+            let active = s.composer_active(pane, edit);
+            format_strip::strip(t, pane, id, new, edit, active)
+        }))
 }
 
 /// "N scheduled messages · See all" above the box (D23): its slot grows from nothing and back over
