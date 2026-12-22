@@ -108,9 +108,17 @@ pub struct Picture {
     /// The size Slack reported, in px: what the viewer's 100% is. `None` without one, and then
     /// the image does not open in the viewer.
     pub natural: Option<(u32, u32)>,
-    pub title: Option<String>,
+    /// As drawn, so a custom emoji is its image; [`Picture::title_text`] for labels.
+    pub title: Option<Vec<Span>>,
     pub link: Option<String>,
     pub alt: Option<String>,
+}
+
+impl Picture {
+    /// The title in one line, for labels and the viewer.
+    pub fn title_text(&self) -> Option<String> {
+        self.title.as_deref().map(crate::saved::plain_line)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -213,7 +221,7 @@ impl BlockRow {
             } => Some(Picture {
                 preview: preview.clone(),
                 natural: *natural,
-                title: title.as_deref().map(crate::saved::plain_line),
+                title: title.clone(),
                 link: None,
                 alt: alt.clone(),
             }),
@@ -633,6 +641,13 @@ fn picture_of(row: &AttachmentRow, a: &AttachmentRecord) -> Option<Picture> {
     }
     let (title, link) = row.title.clone().unzip();
     let link = link.flatten();
+    // An attachment's title is plain: one run.
+    let title = title.map(|text| {
+        vec![Span::Text {
+            text,
+            style: Default::default(),
+        }]
+    });
     match (&row.image, row.blocks.as_slice()) {
         (Some(preview), []) => Some(Picture {
             preview: preview.clone(),

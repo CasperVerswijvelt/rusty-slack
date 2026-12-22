@@ -6,8 +6,8 @@ use rune::Runtime;
 use rusty_slack::ui::State;
 use slack_core::{
     AttachmentKind, AttachmentRow, BlockRow, Command, ControlKind, ControlOption, ControlRow,
-    ControlStyle, EphemeralRow, FileRow, ForwardCard, IconLabel, ImagePreview, MediaKey, Picture,
-    Span, TextStyle,
+    ControlStyle, EmojiRef, EphemeralRow, FileRow, ForwardCard, IconLabel, ImagePreview, MediaKey,
+    Picture, Span, TextStyle,
 };
 use std::sync::Arc;
 use support::{channel, demo_state, has_text, hover, info, launch, settle, wait};
@@ -151,7 +151,10 @@ fn gif(id: i64) -> AttachmentRow {
             display_h: 120,
         },
         natural: Some((200, 150)),
-        title: Some("GIF".into()),
+        title: Some(vec![Span::Text {
+            text: "GIF".into(),
+            style: TextStyle::default(),
+        }]),
         link: None,
         alt: None,
     });
@@ -184,6 +187,35 @@ fn a_picture_has_no_bar_and_its_caret_folds_the_image_and_back() {
     rt.click(&caret);
     settle(&mut rt);
     assert!(info(&rt, &image).is_some(), "back");
+}
+
+#[test]
+fn a_picture_title_draws_custom_emoji_and_stays_a_link() {
+    // The title's laid-out width, with `:demo-dance:` custom (an image) or unknown (its name).
+    let width = |custom: Option<MediaKey>| {
+        let mut a = gif(1);
+        let p = a.picture.as_mut().unwrap();
+        p.title = Some(vec![Span::Emoji(EmojiRef {
+            name: "demo-dance".into(),
+            unicode: None,
+            custom,
+        })]);
+        p.link = Some("https://example.com/gif".into());
+        let (mut rt, ts) = runtime(vec![vec![a]]);
+        let title = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "text" && e.text.as_deref() == Some(":demo-dance:"))
+            .expect("the title");
+        let caret = info(&rt, &format!("fold-pic-{}-a1", ts[0])).expect("caret");
+        assert_eq!(caret.label.as_deref(), Some("Collapse :demo-dance:"));
+        rt.click(&format!("title-pic-{}-a1", ts[0]));
+        assert_eq!(rt.take_url_requests(), ["https://example.com/gif"]);
+        title.text_size.expect("text")[0]
+    };
+    let image = width(Some(MediaKey("demo:emoji-demo-dance".into())));
+    let name = width(None);
+    assert!(image < name / 2.0, "image {image}, name {name}");
 }
 
 #[test]

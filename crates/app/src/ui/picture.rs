@@ -6,8 +6,8 @@
 use super::{
     Pane, State, attachments::IMAGE_RADIUS, clickable::clickable, icons, motion::Motion, theme::*,
 };
-use rune::{Color, El, IntoPressHandler, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
-use slack_core::{ImageViewer, MessageRow, Picture, SendState};
+use rune::{Color, El, IntoPressHandler, SurfaceFit, TextStyle, Tx, col, el, icon, row};
+use slack_core::{ImageViewer, MessageRow, Picture, SendState, Span};
 
 const CARET_BOX: f32 = z(16.0);
 /// The triangle is 5.0 x 2.9 units (`slack-ui.md`, "Picture preview"): its path fills 2/3 of this.
@@ -25,17 +25,22 @@ pub(super) fn title_row(
     pane: Pane,
     fold: &str,
     key: &str,
-    title: &str,
+    (title, plain): (&[Span], &str),
     link_url: Option<&str>,
     t: &Theme,
 ) -> El {
     let folded = s.is_folded(fold);
-    let label = format!("{} {title}", if folded { "Expand" } else { "Collapse" });
-    let label_text = text(title.to_string())
-        .font(TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
-        .color(t.text_tertiary)
-        .wrap_anywhere()
-        .shrink();
+    let label = format!("{} {plain}", if folded { "Expand" } else { "Collapse" });
+    // Not selectable: a press on a linked title opens it.
+    let label_text =
+        col()
+            .shrink()
+            .min_w(0.0)
+            .children(super::attachments::spans(s, title, t).into_iter().map(|e| {
+                e.font(TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
+                    .color(t.text_tertiary)
+                    .selectable(false)
+            }));
     let name = match link_url {
         Some(url) => {
             let url = url.to_string();
@@ -46,6 +51,7 @@ pub(super) fn title_row(
                     .radius(z(3.0))
                     // A long title wraps and leaves the caret its room.
                     .shrink()
+                    .min_w(0.0)
                     .child(label_text),
                 t.hover_pane,
                 Some(move |_: &mut State, tx: &mut Tx| {
@@ -91,6 +97,10 @@ pub(super) fn title_row(
 /// `slack_core::FILES_FOLD_ID`; several files are titled "N images"). It sits at the message's
 /// text, like a picture's.
 pub(super) fn file_title(s: &State, pane: Pane, fold: &str, title: &str, t: &Theme) -> El {
+    let drawn = [Span::Text {
+        text: title.to_string(),
+        style: Default::default(),
+    }];
     let mut c = col().mt(TOP);
     if s.is_folded(fold) {
         c = c.mb(BOTTOM);
@@ -100,7 +110,7 @@ pub(super) fn file_title(s: &State, pane: Pane, fold: &str, title: &str, t: &The
         pane,
         fold,
         &format!("file-{}", fold.replace('|', "-")),
-        title,
+        (&drawn, title),
         None,
         t,
     ))
@@ -121,8 +131,9 @@ pub(super) fn picture(
     let fold = format!("{}|{id}", m.ts);
     let mut c = col().key(format!("picture-{key}")).mt(TOP).mb(BOTTOM);
     let foldable = p.title.is_some();
-    if let Some(title) = &p.title {
-        c = c.child(title_row(s, pane, &fold, &key, title, p.link.as_deref(), t));
+    if let Some((title, plain)) = p.title.as_deref().zip(p.title_text()) {
+        let link = p.link.as_deref();
+        c = c.child(title_row(s, pane, &fold, &key, (title, &plain), link, t));
     }
     if foldable && s.is_folded(&fold) {
         return c;
@@ -144,7 +155,8 @@ fn image(
     let sent = m.send_state == SendState::Sent;
     let viewer = ImageViewer::for_picture(channel, &m.ts, &m.author, sent, key, p)
         .map(|v| v.from_message(m));
-    let name = p.title.as_deref().or(p.alt.as_deref()).unwrap_or("image");
+    let name = p.title_text().or_else(|| p.alt.clone());
+    let name = name.as_deref().unwrap_or("image");
     let b = el()
         .key(format!("preview-open-{key}"))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

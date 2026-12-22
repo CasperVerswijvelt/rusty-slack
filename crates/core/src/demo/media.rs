@@ -1,7 +1,8 @@
 //! Demo media generated in code (no files, no network): avatars `demo:avatar-<n>`, team icons
 //! `demo:team-<team id>`, images
-//! `demo:image-<landscape|wide|portrait|square>` (4:3, 16:9, 3:4, 1:1) and custom emoji
-//! `demo:image-gif` (200 x 150, animated), `demo:emoji-demo-dance` (animated GIF, 8 frames) and `demo:emoji-demo-ship`, and the files
+//! `demo:image-<landscape|wide|portrait|square>` (4:3, 16:9, 3:4, 1:1) and `demo:image-gif`
+//! (200 x 150, animated), custom emoji `demo:emoji-demo-dance` (animated GIF, 8 frames) and
+//! `demo:emoji-demo-ship`, and the files
 //! `demo:file-<name>.pdf|zip` (a tiny valid PDF, an empty zip) so a demo download saves something.
 
 use std::borrow::Cow;

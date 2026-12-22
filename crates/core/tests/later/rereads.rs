@@ -251,3 +251,17 @@ async fn sign_out_cancels_a_pending_reread() {
     secs(200).await;
     assert_eq!((r.star_reads(), r.saved_reads()), (1, 1));
 }
+
+/// The first load failed: the reread that brings the list is its arrival, not a user's toggle.
+#[tokio::test(start_paused = true)]
+async fn a_reread_after_a_failed_first_load_is_the_lists_arrival() {
+    let s = Shared::default();
+    s.fail_list.store(true, Ordering::SeqCst);
+    let r = start_with(s, MediaOptions::default()).await;
+    r.until(|v| v.saved_loaded).await;
+    assert!(!r.core.view().saved_arrived);
+    r.s.fail_list.store(false, Ordering::SeqCst);
+    r.reconnect();
+    secs(3).await;
+    assert!(r.core.view().saved_arrived);
+}

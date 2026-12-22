@@ -152,7 +152,7 @@ impl ImageViewer {
             ts: ts.to_string(),
             file_id: id.to_string(),
             sender: sender.to_string(),
-            name: p.title.clone().unwrap_or_else(|| "Image".into()),
+            name: p.title_text().unwrap_or_else(|| "Image".into()),
             key: p.preview.key.clone(),
             loaded: natural,
             original: None,

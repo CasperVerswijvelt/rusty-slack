@@ -588,7 +588,10 @@ fn a_wide_picture_and_a_long_title_fit_the_thread() {
     gif.can_hide = true;
     let p = gif.picture.as_mut().expect("a picture");
     (p.preview.display_w, p.preview.display_h) = (288, 216);
-    p.title = Some("A very long title of an animated picture ".repeat(4));
+    p.title = Some(vec![slack_core::Span::Text {
+        text: "A very long title of an animated picture ".repeat(4),
+        style: Default::default(),
+    }]);
     p.link = Some("https://example.com/gif".into());
     let id = gif.id;
     open_thread(&mut rt);

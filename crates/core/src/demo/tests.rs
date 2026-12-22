@@ -178,7 +178,7 @@ fn links_channel_has_every_kind_with_demo_media() {
         1,
         "the GIF is the one picture-only attachment"
     );
-    assert_eq!(pictures[0].title.as_deref(), Some("rolling ball"));
+    assert_eq!(pictures[0].title_text().as_deref(), Some("rolling ball"));
     assert_eq!(pictures[0].natural, Some((200, 150)));
 }
 

@@ -326,6 +326,8 @@ fn block_kit_section_header_context_divider_image() {
         matches!(title.as_deref(), Some([Span::Emoji(e), Span::Text { text, .. }])
         if e.name == "zap" && text == " Latency")
     );
+    let picture = r.blocks[4].picture().expect("picture");
+    assert_eq!(&picture.title, title);
     // Drawn blocks replace the notification text.
     assert!(r.spans.is_empty());
 }
