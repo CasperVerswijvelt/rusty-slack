@@ -79,6 +79,8 @@ pub(super) struct Media {
     pending: RefCell<HashSet<MediaKey>>,
     /// Keys that failed and have not loaded since, also while a retry runs.
     failed: RefCell<HashSet<MediaKey>>,
+    /// Keys whose bytes failed to decode: core is told when they decode after all.
+    struck: RefCell<HashSet<MediaKey>>,
     generation: Cell<u64>,
     /// Counts draws: stamps `Loaded::used`.
     tick: Cell<u64>,
@@ -95,6 +97,7 @@ impl Media {
             images: RefCell::default(),
             pending: RefCell::default(),
             failed: RefCell::default(),
+            struck: RefCell::default(),
             generation: Cell::new(0),
             tick: Cell::new(0),
             epoch: Cell::new(0),
@@ -238,7 +241,15 @@ impl Media {
             images.remove(key);
             self.failed.borrow_mut().insert(key.clone());
             core.media_decode_failed(key);
+            self.struck.borrow_mut().insert(key.clone());
         }
+        self.struck.borrow_mut().retain(|key| {
+            let decoded = images.get(key).is_some_and(|l| l.img.size().is_some());
+            if decoded {
+                core.media_decoded(key);
+            }
+            !decoded
+        });
         !bad.is_empty()
     }
 

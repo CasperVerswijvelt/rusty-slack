@@ -700,3 +700,20 @@ async fn mark_unread_from_another_client_moves_cursor_back() {
     });
     r.until(|v| !row(v, "C2").unread).await;
 }
+
+/// A reconnect (after sleep, a VPN or network change) makes failed images due at once.
+#[tokio::test(start_paused = true)]
+async fn connected_makes_failed_media_due_again() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    // The fake source serves no media: the fetch fails.
+    let key = MediaKey("https://avatars.slack-edge.com/a_72.png".into());
+    r.send(Command::LoadMedia(key.clone()));
+    r.until(|_| r.core.media(&key) == Some(MediaState::Failed))
+        .await;
+    let generation = r.core.media_generation();
+    r.gateway(GatewayEvent::Connected);
+    r.settle().await;
+    assert_eq!(r.core.media(&key), None);
+    assert!(r.core.media_generation() > generation, "the UI is woken");
+}

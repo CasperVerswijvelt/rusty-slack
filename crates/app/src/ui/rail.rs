@@ -70,6 +70,8 @@ impl TileData {
 #[derive(Default)]
 pub(super) struct SelfTile {
     pub avatar: Option<Image>,
+    /// Shown until the avatar is there.
+    pub initial: String,
     pub presence: Option<Presence>,
     /// Notifications are paused: the zzz badge replaces the presence dot.
     pub paused: bool,
@@ -258,10 +260,16 @@ fn self_tile(me: &SelfTile, t: &Theme) -> El {
         .radius(RAIL_TILE_RADIUS);
     let face = match &me.avatar {
         Some(img) => face.pixels_fit(img.pixels(), SurfaceFit::Fill),
-        // A visible fallback on the rail: a light fill with a 1 px edge.
+        // A visible fallback on the rail: your initial on a light fill with a 1 px edge.
         None => face
             .fill(t.rail_selected_tile)
-            .border(1.0, t.sidebar_selected_text),
+            .border(1.0, t.sidebar_selected_text)
+            .center()
+            .child(
+                text(me.initial.clone())
+                    .font(TextStyle::new(RAIL_SELF_SIZE * 0.5, 700.0))
+                    .color(t.sidebar_selected_text),
+            ),
     };
     let d = avatar::Dot {
         size: RAIL_SELF_DOT,

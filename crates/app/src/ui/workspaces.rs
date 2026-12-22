@@ -198,6 +198,7 @@ impl State {
     pub(super) fn self_tile(&self) -> rail::SelfTile {
         rail::SelfTile {
             avatar: self.view.self_avatar.as_ref().and_then(|k| self.image(k)),
+            initial: self.view.self_initial.clone(),
             presence: self.view.self_presence,
             paused: self.view.dnd_badge,
         }

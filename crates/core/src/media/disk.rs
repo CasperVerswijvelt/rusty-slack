@@ -47,6 +47,13 @@ impl DiskCache {
         Some(bytes)
     }
 
+    /// Forgets `key`: its bytes are no image, so a retry must fetch them again.
+    pub fn remove(&self, key: &str) {
+        if !*self.closed.read().unwrap() {
+            let _ = fs::remove_file(self.path(key));
+        }
+    }
+
     /// Stores `bytes` for `key` (written whole, then renamed into place), then trims the
     /// cache to its cap. Something larger than the cap, or written after
     /// [`DiskCache::close`], is not stored.

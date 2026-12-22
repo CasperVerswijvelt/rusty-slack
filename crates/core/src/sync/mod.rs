@@ -27,6 +27,7 @@ mod status;
 mod toast;
 mod unfurl;
 mod uploads;
+mod user_store;
 mod users;
 mod views;
 mod writes;
@@ -175,6 +176,8 @@ pub struct ViewState {
     pub self_presence: Option<Presence>,
     /// Your avatar, for the rail.
     pub self_avatar: Option<MediaKey>,
+    /// The letter the rail tile shows until the avatar is there.
+    pub self_initial: String,
     /// The open direct message's person is active or away (the header dot).
     pub selected_presence: Option<Presence>,
     /// Who is typing, in every conversation; [`ViewState::typing_line`] words it.
@@ -426,6 +429,11 @@ impl Core {
     /// again only after the retry interval, like a failed fetch.
     pub fn media_decode_failed(&self, key: &MediaKey) {
         self.shared.media.decode_failed(key);
+    }
+
+    /// The UI decoded the bytes of `key`: a decode failure before it no longer counts.
+    pub fn media_decoded(&self, key: &MediaKey) {
+        self.shared.media.decoded(key);
     }
 
     /// Makes failed media due a retry. For tests.

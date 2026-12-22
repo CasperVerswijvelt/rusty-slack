@@ -20,6 +20,7 @@ use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 pub const ME: &str = "U0";
+pub const ANN_PICTURE: &str = "https://avatars.slack-edge.com/ann_72.png";
 
 #[derive(Default)]
 pub struct Shared {
@@ -254,7 +255,10 @@ impl SlackSource for Fake {
     }
     async fn user_info(&self, id: &str) -> slack_api::Result<User> {
         self.s.user_calls.lock().unwrap().push(id.into());
-        Ok(user(id))
+        let mut u = user(id);
+        // Ann has a picture here; the edge replies carry none.
+        u.avatar_url = (id == "U1").then(|| ANN_PICTURE.into());
+        Ok(u)
     }
     async fn history_range(
         &self,
@@ -486,13 +490,17 @@ pub fn names(v: &ViewState) -> Vec<String> {
 }
 
 pub async fn start(s: Shared) -> Run {
+    start_with(s, Store::open_in_memory().unwrap()).await
+}
+
+/// [`start`] on `store`, which keeps what an earlier run left.
+pub async fn start_with(s: Shared, store: Store) -> Run {
     let (tx, rx) = unbounded_channel();
     let s = Arc::new(s);
     let f = Fake {
         s: s.clone(),
         realtime: Mutex::new(Some(Realtime::from_channel(rx))),
     };
-    let store = Store::open_in_memory().unwrap();
     store
         .put_workspace(&WorkspaceRecord {
             team_id: "T1".into(),

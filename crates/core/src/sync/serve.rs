@@ -24,7 +24,7 @@ use crate::views::ViewKind;
 use crate::{typing, window};
 use chrono_tz::Tz;
 use slack_api::{GatewaySender, OutFrame};
-use slack_store::{MessageRecord, Store, UserRecord};
+use slack_store::{MessageRecord, Store};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -331,32 +331,6 @@ impl<S> Ctx<S> {
             Err(e) => self.fail(e.into()),
         }
     }
-
-    pub fn add_users(&self, users: Vec<UserRecord>) -> Result<(), SyncError> {
-        self.store.lock().unwrap().put_users(&users)?;
-        self.user_refresh.fresh(users.iter().map(|u| &u.id));
-        let mut m = self.model.lock().unwrap();
-        for u in users {
-            m.users.insert(u.id.clone(), u);
-        }
-        drop(m);
-        self.status_wake.notify_one();
-        Ok(())
-    }
-
-    /// Stores those of `users` that differ from the model; returns whether any did.
-    pub fn update_users(&self, users: Vec<UserRecord>) -> Result<bool, SyncError> {
-        let changed: Vec<UserRecord> = {
-            let m = self.model.lock().unwrap();
-            users
-                .into_iter()
-                .filter(|u| m.users.get(&u.id) != Some(u))
-                .collect()
-        };
-        let any = !changed.is_empty();
-        self.add_users(changed)?;
-        Ok(any)
-    }
 }
 
 pub(super) fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, rx: UnboundedReceiver<Command>) {
@@ -380,6 +354,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
     }
     tokio::spawn(user_refresh::run(ctx.clone()));
     tokio::spawn(later::minute_ticks(ctx.clone()));
+    tokio::spawn(crate::media::retry_ticks(ctx.clone()));
     tokio::spawn(status::watch_expiry(ctx.clone()));
     tokio::spawn(sync(ctx.clone(), false));
     while let Some(cmd) = rx.recv().await {
