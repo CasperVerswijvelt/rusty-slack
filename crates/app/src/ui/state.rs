@@ -254,6 +254,8 @@ pub struct State {
     pub(super) strip_hidden: bool,
     /// Where `Core`'s notifications go: a no-op until the app installs the real one.
     pub(super) notifier: Arc<dyn Notifier>,
+    /// The Linux tray icon; `None` elsewhere, in headless runs and tests.
+    pub(super) tray: Option<rune::Tray>,
     /// The window title last set.
     pub(super) window_title: String,
     /// The time zone Remind me times are made in.
@@ -351,6 +353,7 @@ impl State {
             sent_drafts: Vec::new(),
             strip_hidden: false,
             notifier: Arc::new(NoopNotifier),
+            tray: None,
             window_title: String::new(),
             tz,
             updates: None,
