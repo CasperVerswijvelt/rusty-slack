@@ -69,13 +69,31 @@ fn command(action: OpenAction, path: &Path) -> Command {
     let mut c = Command::new("explorer.exe");
     match action {
         OpenAction::Open => c.arg(path),
+        // Raw, so the quotes stay around the path alone: `/select,"C:\a b\c.txt"`.
         OpenAction::Reveal => {
-            let mut arg = std::ffi::OsString::from("/select,");
-            arg.push(path);
-            c.arg(arg)
+            use std::os::windows::process::CommandExt;
+            c.raw_arg(select_arg(path))
         }
     };
     c
+}
+
+/// Explorer's reveal argument: `/select,` then the path in quotes (a Windows path holds no `"`).
+/// Built on every platform so a test can check it.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn select_arg(path: &Path) -> String {
+    format!("/select,\"{}\"", path.display())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn select_arg_quotes_only_the_path() {
+        let p = Path::new(r"C:\Users\me\My Files\a b.txt");
+        assert_eq!(select_arg(p), r#"/select,"C:\Users\me\My Files\a b.txt""#);
+    }
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
