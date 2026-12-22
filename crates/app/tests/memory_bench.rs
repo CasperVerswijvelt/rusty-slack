@@ -2,6 +2,13 @@
 //!
 //! Run: `cargo test --release -p rusty-slack --test memory_bench -- --ignored --nocapture`
 //!
+//! The long-session tests (`long_session`, `rebuild_growth`, `image_block_sizes`) also print
+//! Rune's named memory gauges (`procwatch`, `rune.el.pool` and so on) and the `footprint` of the
+//! process. To see who allocates, build with symbols (`CARGO_PROFILE_RELEASE_STRIP=none
+//! CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_RELEASE_LTO=off`), run the test
+//! binary with `MallocStackLogging=1 HOLD_SECS=600` and, from another shell while it holds,
+//! `malloc_history <pid> -quiet -callTree -noContent -collapseRecursion`. Demo data only.
+//!
 //! Opens 20 demo conversations (the 14 rows of the sidebar's view data, #design and its images
 //! among them, then the first 6 again), waiting for every image to decode, and prints the
 //! process RSS after each of `ROUNDS` rounds. Later rounds should not grow much: growth is a leak.
@@ -9,7 +16,7 @@
 //! `rusty-slack --demo --script <clicks.json> --start <s> --frames 1 --out <dir>` under
 //! `/usr/bin/time -l` (a release build with `--features snap`).
 
-use rune::{Env, ImageCache, Runtime};
+use rune::{Env, ImageCache, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{DemoWorkspace, Source};
 use std::sync::Arc;
@@ -211,5 +218,334 @@ fn scroll_growth() {
             rss_mb(),
             live()
         );
+    }
+}
+
+/// `footprint` of this process: (physical footprint line, Malloc Small, Malloc Large). Text only,
+/// no memory content.
+fn footprint() -> String {
+    let out = std::process::Command::new("footprint")
+        .args(["-p", &std::process::id().to_string()])
+        .output()
+        .expect("footprint");
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut head = String::new();
+    let mut cats = Vec::new();
+    for l in text.lines() {
+        if let Some((_, f)) = l.split_once("Footprint: ") {
+            head = f.split(" (").next().unwrap_or("").to_string();
+        }
+        if let Some(p) = l.trim().strip_prefix("phys_footprint_peak: ") {
+            head = format!("{head} (peak {p})");
+        }
+        if l.ends_with("Malloc Small") || l.ends_with("Malloc Large") || l.ends_with("Malloc Tiny")
+        {
+            let mut w = l.split_whitespace();
+            cats.push(format!(
+                "{} {}",
+                w.next().unwrap_or(""),
+                w.next().unwrap_or("")
+            ));
+            cats.push(l.rsplit("  ").next().unwrap_or("").trim().to_string());
+        }
+    }
+    format!("footprint {head}, {}", cats.join(" "))
+}
+
+/// Rune's named heap and external gauges of 256 KB or more, biggest first: who holds what.
+fn gauges() -> String {
+    procwatch::gauges()
+        .into_iter()
+        .filter(|(_, b)| *b >= 256 * 1024)
+        .map(|(n, b)| format!("{n} {:.1}", b as f64 / 1048576.0))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn key(rt: &mut Runtime<State>, key: Key, mods: Mods) {
+    rt.key(rune::KeyEvent { key, mods });
+    rt.frame(DT);
+}
+
+fn text(rt: &mut Runtime<State>, s: &str) {
+    key(rt, Key::Text(s.into()), Mods::NONE);
+}
+
+/// Pumps until `done` (20 s at most).
+fn until(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !done(&rt.state) {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        pump(rt);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    for _ in 0..10 {
+        pump(rt);
+    }
+}
+
+/// A click that a live message moving the list can spoil: false then, the session goes on.
+fn try_click(rt: &mut Runtime<State>, k: &str) -> bool {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rt.click(k))).is_ok()
+}
+
+fn has(rt: &Runtime<State>, k: &str) -> bool {
+    rt.elements()
+        .into_iter()
+        .any(|e| e.key.as_deref() == Some(k) && !e.exiting)
+}
+
+/// A long session on demo data: each cycle opens every sidebar conversation, scrolls #firehose
+/// 10,000 messages back, opens a thread, runs a search and scrolls its results, opens the image
+/// viewer and lets animated emoji play. Prints the footprint, `malloc` live blocks and bytes after
+/// every cycle. `CYCLES` (default 8), `RUSTY_SLACK_DEMO_TICK_MS` (demo event period, default 5000), `HOLD_SECS`
+/// (pause at the end with the pid printed, for `heap`, `vmmap` and `malloc_history`).
+///
+/// `cargo test --release -p rusty-slack --test memory_bench long_session -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn long_session() {
+    let env = |k: &str, d: u64| {
+        std::env::var(k)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(d)
+    };
+    let cycles = env("CYCLES", 8);
+    let state = State::new(
+        None,
+        Some(Source::Demo {
+            live: std::env::var("LIVE").map_or(true, |v| v != "0"),
+            workspace: DemoWorkspace::Main,
+        }),
+        chrono_tz::Tz::UTC,
+    );
+    let mut rt = Runtime::new(state, ui::view, (1200.0, 2400.0), Env::new(true, 1.0));
+    rt.on_key = Some(ui::on_key);
+    rt.frame(0.0);
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    pump(&mut rt);
+    let rows: Vec<String> = rt
+        .state
+        .view_state()
+        .sections
+        .iter()
+        .flat_map(|s| s.rows.iter().map(|r| r.id.clone()))
+        .collect();
+    println!(
+        "pid {}, size_of El {}",
+        std::process::id(),
+        size_of::<rune::El>()
+    );
+    println!("start: {}, live {:?}", footprint(), live());
+    let started = Instant::now();
+    for cycle in 1..=cycles {
+        let mut lap = Instant::now();
+        let mut phase = |name: &str| {
+            print!("{name} {:.1}s, ", lap.elapsed().as_secs_f32());
+            lap = Instant::now();
+        };
+        for id in &rows {
+            open(&mut rt, id);
+            for _ in 0..10 {
+                rt.frame(0.05);
+            }
+        }
+        phase("open all");
+        // Far back in #firehose.
+        open(&mut rt, "CDEMOFIRE");
+        for _ in 0..env("SCROLL", 600) {
+            rt.wheel(700.0, 400.0, 500.0);
+            for _ in 0..2 {
+                pump(&mut rt);
+            }
+        }
+        phase("firehose");
+        // A thread in #general.
+        open(&mut rt, "CDEMOGEN");
+        if let Some(root) = rt
+            .state
+            .view_state()
+            .messages
+            .iter()
+            .find(|m| m.reply_count > 0)
+            .map(|m| m.ts.clone())
+        {
+            rt.update(|_, tx| tx.scroll_into_view(root.clone()));
+            for _ in 0..40 {
+                rt.state.refresh();
+                rt.invalidate();
+                rt.frame(0.05);
+            }
+            let label = format!("replies-{root}");
+            // Under the header is clipped: wheel it down into view, or skip this cycle's thread.
+            let y = |rt: &Runtime<State>| {
+                rt.elements()
+                    .into_iter()
+                    .find(|e| e.key.as_deref() == Some(label.as_str()))
+                    .map(|e| e.rect[1])
+            };
+            for _ in 0..20 {
+                if y(&rt).is_none_or(|y| y > 230.0) {
+                    break;
+                }
+                rt.wheel(700.0, 400.0, 100.0);
+                for _ in 0..10 {
+                    rt.frame(0.05);
+                }
+            }
+            // A live message can still move the list under the click: then no thread this cycle.
+            if try_click(&mut rt, &label) {
+                until(&mut rt, "the thread", |s| s.view_state().thread.is_some());
+                rt.click("thread-close");
+                for _ in 0..30 {
+                    pump(&mut rt);
+                }
+            }
+        }
+        phase("thread");
+        // Search and scroll the results.
+        key(&mut rt, Key::Command('g'), Mods::CMD);
+        text(&mut rt, "the");
+        key(&mut rt, Key::Enter, Mods::NONE);
+        until(&mut rt, "results", |s| {
+            s.view_state()
+                .search
+                .as_ref()
+                .is_some_and(|v| v.status == slack_core::SearchStatus::Done)
+        });
+        for _ in 0..40 {
+            rt.wheel(700.0, 400.0, 500.0);
+            pump(&mut rt);
+        }
+        key(&mut rt, Key::Escape, Mods::NONE);
+        phase("search");
+        // The image viewer in #design.
+        open(&mut rt, "CDEMODSN");
+        let image = rt.state.view_state().messages.iter().rev().find_map(|m| {
+            m.files
+                .iter()
+                .find(|f| f.preview.is_some())
+                .map(|f| (m.ts.clone(), f.id.clone()))
+        });
+        if let Some((ts, id)) = image {
+            rt.update(|_, tx| tx.scroll_into_view(ts));
+            for _ in 0..30 {
+                pump(&mut rt);
+            }
+            if try_click(&mut rt, &format!("preview-{id}")) {
+                for _ in 0..60 {
+                    pump(&mut rt);
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                assert!(has(&rt, "viewer"), "viewer opened");
+                key(&mut rt, Key::Escape, Mods::NONE);
+            }
+        }
+        phase("viewer");
+        // Animated emoji: frames play for a few seconds.
+        open(&mut rt, "CDEMOGEN");
+        for _ in 0..240 {
+            rt.frame(1.0 / 30.0);
+        }
+        phase("emoji");
+        println!();
+        let (handles, failed) = rt.state.image_counts();
+        println!(
+            "cycle {cycle:>2} ({:>3} s): {}, live {:?}, {handles} images, {failed} failed",
+            started.elapsed().as_secs(),
+            footprint(),
+            live()
+        );
+        println!("  gauges MB: {}", gauges());
+    }
+    let hold = env("HOLD_SECS", 0);
+    if hold > 0 {
+        println!("holding {hold} s, pid {}", std::process::id());
+        let end = Instant::now() + Duration::from_secs(hold);
+        while Instant::now() < end {
+            pump(&mut rt);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+/// An animated or still GIF `side` x `side`, distinct per `seed`.
+fn gif_of(side: u16, seed: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut enc = gif::Encoder::new(&mut out, side, side, &[0, 0, 0, 255, 255, 255]).unwrap();
+    let mut px = vec![0u8; side as usize * side as usize];
+    px[seed] = 1;
+    let f = gif::Frame {
+        width: side,
+        height: side,
+        buffer: px.into(),
+        ..gif::Frame::default()
+    };
+    enc.write_frame(&f).unwrap();
+    drop(enc);
+    out
+}
+
+/// What one decoded image costs on the heap, per side length: the block sizes `heap` shows.
+#[test]
+#[ignore]
+fn image_block_sizes() {
+    let cache = ImageCache::new(Arc::new(|| {}));
+    for side in [32u16, 48, 64, 72, 96, 128, 192, 256] {
+        let (b0, m0) = live();
+        let mut held = Vec::new();
+        for n in 0..100 {
+            let img = cache.load(gif_of(side, n));
+            img.wait().unwrap();
+            img.warm();
+            held.push(img);
+        }
+        let (b1, m1) = live();
+        println!(
+            "{side}x{side}: {:.0} bytes and {:.1} blocks per image, decoded_bytes {}, rgba {}",
+            (m1 - m0) * 1048576.0 / 100.0,
+            (b1 as f64 - b0 as f64) / 100.0,
+            held[0].decoded_bytes(),
+            side as usize * side as usize * 4
+        );
+    }
+}
+
+/// Idle rebuilds: the same screen redrawn `FRAMES` times (default 3000) with no input. Live bytes
+/// that keep rising are views kept from earlier frames.
+#[test]
+#[ignore]
+fn rebuild_growth() {
+    let frames: usize = std::env::var("FRAMES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3000);
+    let state = State::new(
+        None,
+        Some(Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        }),
+        chrono_tz::Tz::UTC,
+    );
+    let mut rt = Runtime::new(state, ui::view, (1200.0, 900.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    open(&mut rt, "CDEMOGEN");
+    for i in 0..=frames {
+        if i % (frames / 6).max(1) == 0 {
+            println!("frame {i:>5}: RSS {:.1} MB, live {:?}", rss_mb(), live());
+            println!("  gauges MB: {}", gauges());
+        }
+        pump(&mut rt);
+    }
+    // `HOLD_SECS`: wait with the pid printed, for `malloc_history`.
+    if let Some(h) = std::env::var("HOLD_SECS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+    {
+        println!("holding {h} s, pid {}", std::process::id());
+        std::thread::sleep(Duration::from_secs(h));
     }
 }
