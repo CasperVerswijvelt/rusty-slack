@@ -185,9 +185,6 @@ fn error_row(channel: &str, msg: &str, t: &Theme) -> El {
         ))
 }
 
-/// The least width a group's name keeps beside the "first 20" note.
-const NAME_MIN_W: f32 = z(80.0);
-
 /// Chevron, the conversation's glyph and name, its mention count; then Mark as read. A click
 /// folds or opens the group.
 fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
@@ -205,16 +202,15 @@ fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
         .gap(z(6.0))
         .pl(GUTTER)
         .child(icon(chevron, VIEW_GROUP_GLYPH).color(t.text_secondary))
-        .child({
-            let name = conversation_name(s, g.kind, &g.title, g.avatar.as_ref(), t);
-            // With the note beside it, the name keeps a readable width: the note gives way first.
-            if g.more { name.min_w(NAME_MIN_W) } else { name }
-        });
+        .child(conversation_name(s, g.kind, &g.title, g.avatar.as_ref(), t));
     if g.more {
         left = left.child(
             text("Showing the first 20 unread")
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_secondary)
+                // Takes what the name leaves, so the name never gives way to it.
+                .w(0.0)
+                .grow(1.0)
                 .truncate(),
         );
     }

@@ -358,6 +358,33 @@ fn view_headings_keep_mark_as_read() {
     set(&mut rt, "#random", false);
     let whole = name_width(&rt, "#random");
     set(&mut rt, "#random", true);
+    // A short name's box ends at its text: the note follows at the usual gap, not an 80 px floor.
+    set(&mut rt, "#dev", true);
+    let all = shown(&rt);
+    let names: Vec<_> = all
+        .iter()
+        .filter(|e| e.text.as_deref() == Some("#dev"))
+        .collect();
+    let notes: Vec<_> = all
+        .iter()
+        .filter(|e| {
+            e.text
+                .as_deref()
+                .is_some_and(|t| t.starts_with("Showing the first"))
+        })
+        .collect();
+    assert!(
+        names.len() >= 2 && names.len() == notes.len(),
+        "channel and DM rows"
+    );
+    for (n, m) in names.iter().zip(&notes) {
+        let gap = m.rect[0] - (n.rect[0] + n.rect[2]);
+        assert!(
+            (0.0..14.0).contains(&gap),
+            "{gap} px between #dev and the note"
+        );
+    }
+    set(&mut rt, "#random", true);
     assert!(
         (name_width(&rt, "#random") - whole).abs() < 0.5,
         "the note squeezes #random"
