@@ -238,7 +238,7 @@ impl Model {
             .convs
             .iter()
             .filter(|c| c.unread || c.mentions > 0)
-            .filter_map(|c| Some((c.id.clone(), self.latest(&c.id)?)))
+            .filter_map(|c| Some((c.id.clone(), self.read_target(&c.id, None)?)))
             .collect();
         let mut entries = Vec::new();
         let mut start = false;

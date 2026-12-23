@@ -147,6 +147,10 @@ fn went_offline<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
         let mut m = ctx.model.lock().unwrap();
         m.connected = false;
         m.link_gen += 1;
+        // An earlier gap still waiting for its page stays.
+        if m.gap.is_none() {
+            m.note_gap();
+        }
         m.link_gen
     };
     let ctx = ctx.clone();

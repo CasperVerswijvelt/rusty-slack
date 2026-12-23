@@ -172,27 +172,57 @@ impl Model {
         }
     }
 
+    /// Notes the newest row of the open conversation as the link goes down (or as it opens
+    /// while down): what follows it may be missed, also when live messages join first.
+    pub(crate) fn note_gap(&mut self) {
+        let shown = self.selected.as_deref().filter(|c| self.shows_latest(c));
+        self.gap = shown
+            .zip(self.messages.last())
+            .map(|(c, m)| (c.to_string(), m.ts.clone()));
+    }
+
     /// [`Model::restart_unread`] for a fetched latest `page` (oldest first), before it is
-    /// merged: at the first message of others that is newer than the rows and unread.
-    pub(crate) fn caught_up(&mut self, channel: &str, page: &[MessageRecord]) {
+    /// merged: at the first message of others after the rows from before that is unread,
+    /// unless a stretch that began among those rows still shows. A page that does not reach
+    /// them replaces the rows, and the stretch starts where they ended.
+    pub(crate) fn caught_up(&mut self, channel: &str, page: &[MessageRecord], has_more: bool) {
         if !self.shows_latest(channel) {
             return;
         }
-        let Some(last) = self.messages.last().map(|m| m.ts.clone()) else {
+        let gap = self.gap.as_ref().filter(|g| g.0 == channel);
+        let gap = gap.map(|g| g.1.clone());
+        // Down again: the page may be older than the gap.
+        if self.connected {
+            self.gap = None;
+        }
+        let Some(last) = gap.or_else(|| self.messages.last().map(|m| m.ts.clone())) else {
             return;
         };
+        let me = self.self_id.as_deref();
+        let cursor = self.divider_cursor.as_deref().filter(|_| !self.bar_done);
+        let showing = cursor
+            .and_then(|c| unread_of(&self.messages, c, me).next())
+            .is_some_and(|m| ts_num(&m.ts) <= ts_num(&last));
+        let reaches = !has_more || page.first().is_none_or(|m| ts_num(&m.ts) <= ts_num(&last));
         let conv = self.convs.iter().find(|c| c.id == channel);
         let read = conv.and_then(|c| c.last_read.clone());
         let after = match read {
             Some(r) if ts_num(&r) > ts_num(&last) => r,
             _ => last,
         };
-        let first = unread_of(page, &after, self.self_id.as_deref())
-            .next()
-            .map(|m| m.ts.clone());
-        if let Some(ts) = first {
-            self.restart_unread(channel, &ts);
+        let first = unread_of(page, &after, me).next().map(|m| m.ts.clone());
+        if !reaches {
+            // Rows that joined live would leave a hole before them.
+            self.messages.set(Vec::new());
         }
+        let Some(first) = first else {
+            return;
+        };
+        if showing || !self.unfocused || self.auto_read_held(channel) {
+            return;
+        }
+        self.divider_cursor = Some(if reaches { ts_before(&first) } else { after });
+        self.bar_done = false;
     }
 }
 

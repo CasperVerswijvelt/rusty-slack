@@ -76,6 +76,9 @@ pub(crate) struct Model {
     pub connected: bool,
     /// Bumped at each connection change; a pending banner timer checks it.
     pub link_gen: u64,
+    /// (channel, ts): the open conversation's newest row when the link went down, until a
+    /// catch-up page is in ([`Model::note_gap`]).
+    pub gap: Option<(String, String)>,
     /// Disconnected for 3 s (D21).
     pub connecting_banner: bool,
     /// Refetches in flight, with the messages that arrived meanwhile (D29).

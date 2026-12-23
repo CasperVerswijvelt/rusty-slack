@@ -125,6 +125,107 @@ async fn mark_as_read_in_a_jumped_window_reads_to_slacks_latest() {
     assert!(calls.contains(&format!("mark C1 {D}")), "{calls:?}");
 }
 
+/// Mark all read in a jumped window, which ends before Slack's latest.
+#[tokio::test(start_paused = true)]
+async fn mark_all_read_in_a_jumped_window_reads_to_slacks_latest() {
+    let (mut f, gw) = fake();
+    *f.counts.lock().unwrap() = counts(&[("C1", true, 0, D, A)]);
+    f.history.lock().unwrap().insert(
+        "C1".into(),
+        page(&[(C, ME, "mine"), (D, "U2", "four")], true),
+    );
+    f.older
+        .insert(("C1".into(), A.into()), page(&[(A, "U1", "one")], false));
+    f.older.insert(
+        ("C1".into(), String::new()),
+        page(&[(B, "U1", "two")], true),
+    );
+    let calls = f.calls.clone();
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.send(Command::JumpToUnread {
+        channel: "C1".into(),
+    });
+    r.until(|v| v.has_newer).await;
+    r.send(Command::MarkAllRead);
+    gone(&r).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let calls = calls.lock().unwrap();
+    assert!(calls.contains(&format!("mark C1 {D}")), "{calls:?}");
+}
+
+/// C1 open and read up to A, the window not focused. After a reconnect the latest page is
+/// `newest`; `live` arrives before it does. B to D are what follows A.
+async fn reconnected(newest: &[(&str, &str, &str)], has_more: bool, live: Option<&str>) -> Run {
+    let (mut f, gw) = fake();
+    let (history, server, gate) = (f.history.clone(), f.counts.clone(), f.history_gate.clone());
+    *server.lock().unwrap() = counts(&[("C1", false, 0, A, A)]);
+    let before = page(&[(A, "U1", "one")], false);
+    history.lock().unwrap().insert("C1".into(), before.clone());
+    f.older.insert(("C1".into(), A.into()), before);
+    let after = page(
+        &[(B, "U1", "two"), (C, "U1", "three"), (D, "U2", "four")],
+        true,
+    );
+    f.older.insert(("C1".into(), String::new()), after);
+    let r = start(f, gw).await;
+    r.open("C1", 1).await;
+    r.send(Command::WindowFocus(false));
+    *server.lock().unwrap() = counts(&[("C1", true, 0, E, A)]);
+    history
+        .lock()
+        .unwrap()
+        .insert("C1".into(), page(newest, has_more));
+    let hold = Arc::new(Semaphore::new(0));
+    *gate.lock().unwrap() = Some(hold.clone());
+    reconnect(&r).await;
+    if let Some(ts) = live {
+        arrives(&r, ts).await;
+    }
+    hold.add_permits(1);
+    r.until(|v| v.messages.iter().any(|m| m.ts == D)).await;
+    r.settle().await;
+    r
+}
+
+/// The bar is at what was missed beyond the latest page, and a click goes to it.
+async fn starts_before_the_page(r: &Run) {
+    let v = r.core.view();
+    let bar = v.unread_bar.clone().unwrap();
+    assert_eq!((bar.first, bar.more, bar.since.as_str()), (None, true, A));
+    let rows: Vec<&str> = v.messages.iter().map(|m| m.ts.as_str()).collect();
+    assert_eq!(rows, [D, E], "no hole after the rows from before");
+    r.send(Command::JumpToUnread {
+        channel: "C1".into(),
+    });
+    let v = r.until(|v| v.day_scroll.is_some()).await;
+    assert_eq!(v.day_scroll.clone().unwrap().to.as_deref(), Some(B));
+    assert_eq!(starts(r), at(B));
+}
+
+#[tokio::test(start_paused = true)]
+async fn more_missed_than_a_page_holds_starts_at_the_first_missed() {
+    let r = reconnected(&[(D, "U2", "four"), (E, "U2", "later")], true, None).await;
+    starts_before_the_page(&r).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_live_message_before_the_catch_up_does_not_take_the_start() {
+    let all = [
+        (A, "U1", "one"),
+        (B, "U1", "two"),
+        (C, "U1", "three"),
+        (D, "U2", "four"),
+        (E, "U2", "later"),
+    ];
+    let r = reconnected(&all, false, Some(E)).await;
+    assert_eq!(starts(&r), at(B));
+    assert_eq!(r.core.view().unread_bar.clone().unwrap().count, 4);
+    // Also when the page does not reach the rows.
+    let r = reconnected(&all[3..], true, Some(E)).await;
+    starts_before_the_page(&r).await;
+}
+
 /// Read on the phone while asleep: `counts` says so.
 async fn read_on_the_phone(by: fn(&Run)) {
     let (f, gw) = fake();

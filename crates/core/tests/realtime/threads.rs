@@ -215,6 +215,59 @@ async fn an_unfollowed_thread_of_a_dm_stays_silent() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn only_a_live_unfollow_silences_a_dm_thread() {
+    for channel in ["D1", "G1"] {
+        let (f, gw) = fake();
+        f.history.lock().unwrap().insert(
+            channel.into(),
+            HistoryPage {
+                messages: vec![parent(false)],
+                ..empty_page()
+            },
+        );
+        let mut list = listed();
+        list.threads[0].channel = channel.into();
+        list.threads[0].subscribed = false;
+        *f.threads_page.lock().unwrap() = Some(list);
+        let r = start(f, gw).await;
+        r.open(channel, 1).await;
+        r.open("C1", 2).await;
+        r.send(Command::Refresh);
+        r.settle().await;
+        r.event(new_message(channel, answer(B, "U1", "answer")));
+        assert_eq!(bodies(&r).await.len(), 1, "{channel}: only fetched");
+        r.event(Event::ThreadSubscription {
+            channel: channel.into(),
+            thread_ts: ROOT.into(),
+            active: false,
+        });
+        // Fetched again: the unfollow stays.
+        r.open(channel, 1).await;
+        r.open("C1", 2).await;
+        r.event(new_message(channel, answer(C, "U1", "answer")));
+        assert_eq!(bodies(&r).await, [""; 0], "{channel}: unfollowed");
+    }
+}
+
+/// In a channel a fetched "not followed" still beats your own parent.
+#[tokio::test(start_paused = true)]
+async fn a_fetched_parent_you_do_not_follow_is_quiet_in_a_channel() {
+    let (f, gw) = fake();
+    f.history.lock().unwrap().insert(
+        "C2".into(),
+        HistoryPage {
+            messages: vec![parent(false)],
+            ..empty_page()
+        },
+    );
+    let r = start(f, gw).await;
+    r.open("C2", 1).await;
+    r.open("C1", 2).await;
+    r.event(new_message("C2", answer(D, ME, "answer")));
+    assert_eq!(bodies(&r).await, [""; 0]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn threads_everything_off_keeps_followed_threads_quiet() {
     let off = |value: &str| Event::PrefChange {
         name: "threads_everything".into(),

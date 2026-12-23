@@ -382,7 +382,7 @@ async fn load_threads<S: SlackSource + 'static>(
         {
             let mut m = ctx.model.lock().unwrap();
             for t in &page.threads {
-                m.follows.set(&t.channel, thread_root(t), t.subscribed);
+                m.follows.fetched(&t.channel, thread_root(t), t.subscribed);
             }
         }
         let mut all = Vec::new();

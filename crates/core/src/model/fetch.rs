@@ -84,6 +84,10 @@ impl Model {
         self.selected = Some(id);
         self.messages.set(msgs);
         self.older = Older::opened(cached_older);
+        self.gap = None;
+        if !self.connected {
+            self.note_gap();
+        }
     }
 
     /// Merges the fetched latest page (oldest first) into the shown rows (D29): rows older
