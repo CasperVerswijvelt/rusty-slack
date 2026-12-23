@@ -75,6 +75,7 @@ impl Model {
         if self.selected.as_deref() != Some(id.as_str()) {
             self.reads.held.remove(&id);
         }
+        self.bar_done = false;
         self.divider_cursor = self
             .convs
             .iter()
@@ -83,6 +84,10 @@ impl Model {
         self.selected = Some(id);
         self.messages.set(msgs);
         self.older = Older::opened(cached_older);
+        self.gap = None;
+        if !self.connected {
+            self.note_gap();
+        }
     }
 
     /// Merges the fetched latest page (oldest first) into the shown rows (D29): rows older

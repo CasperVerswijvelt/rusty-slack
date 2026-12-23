@@ -6,8 +6,13 @@ use slack_core::{Command, LinkRoute, LinkWorkspace};
 
 impl State {
     /// Follows the link `url` of a message: a profile beside it, a conversation or message in
-    /// the app, else the browser.
+    /// the app, else the browser. From a dialog, always the browser: what the app would show
+    /// is under it, and the form stays.
     pub(super) fn follow_link(&mut self, url: &str, tx: &mut Tx) {
+        if self.view.dialog.is_some() {
+            let _ = tx.open_url(url);
+            return;
+        }
         let workspaces: Vec<LinkWorkspace> = self
             .workspaces
             .iter()
@@ -32,10 +37,8 @@ impl State {
             } => {
                 let other =
                     team.and_then(|t| self.workspaces.iter().position(|w| w.view.team_id == t));
-                if let Some(i) = other
-                    && self.set_active(i)
-                {
-                    tx.blur();
+                if let Some(i) = other {
+                    self.switch_to(i, tx);
                 }
                 self.command(Command::OpenLinked {
                     channel,

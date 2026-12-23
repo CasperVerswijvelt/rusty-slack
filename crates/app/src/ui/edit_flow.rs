@@ -215,7 +215,7 @@ impl State {
         self.begin_modal_unless(self.stacked_modal_open())
     }
 
-    fn begin_modal_unless(&mut self, blocked: bool) -> Option<Return> {
+    pub(super) fn begin_modal_unless(&mut self, blocked: bool) -> Option<Return> {
         if self.shows_signin() || blocked {
             return None;
         }

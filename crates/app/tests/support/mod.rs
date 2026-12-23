@@ -1,6 +1,7 @@
 //! Helpers shared by the headless UI tests (`mod support;`).
 #![allow(dead_code)]
 
+pub mod dialog;
 pub mod folds;
 
 use rune::text::TextSystem;

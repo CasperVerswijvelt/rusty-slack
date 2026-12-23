@@ -1,6 +1,7 @@
 //! The window: workspace rail, sidebar and message pane. Draws `slack-core` view data.
 
 mod add_people;
+mod app_dialog;
 #[cfg(target_os = "macos")]
 mod app_menu;
 mod attachments;
@@ -83,6 +84,7 @@ pub mod theme;
 mod thread;
 mod toast;
 mod tooltip;
+mod unread_bar;
 mod viewer;
 mod views;
 mod workspace_menu;

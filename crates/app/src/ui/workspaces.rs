@@ -102,6 +102,15 @@ impl State {
         menu_was_open
     }
 
+    /// [`State::set_active`] with a transaction at hand: the old search menu's focus goes,
+    /// and a dialog of the new workspace gets the focus it asked for.
+    pub(super) fn switch_to(&mut self, i: usize, tx: &mut Tx) {
+        if self.set_active(i) {
+            tx.blur();
+        }
+        self.dialog_focus(tx);
+    }
+
     /// Remembers the active workspace for the next start (a real account only).
     pub(super) fn save_active_team(&mut self) {
         if let Some(team) = self.ws().map(|w| w.view.team_id.clone()) {
@@ -114,8 +123,8 @@ impl State {
         if i == self.active {
             self.msg_focus = None;
             self.ws_menu = true;
-        } else if self.set_active(i) {
-            tx.blur();
+        } else {
+            self.switch_to(i, tx);
         }
     }
 
@@ -123,9 +132,7 @@ impl State {
     pub(super) fn rail_key(&mut self, key: RailKey, tx: &mut Tx) -> bool {
         match rail_target(self.active, self.workspaces.len(), key) {
             Some(i) => {
-                if self.set_active(i) {
-                    tx.blur();
-                }
+                self.switch_to(i, tx);
                 true
             }
             None => false,

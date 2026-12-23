@@ -370,9 +370,8 @@ impl SlackSource for DemoSource {
     async fn bot_info(&self, id: &str) -> slack_api::Result<slack_api::Bot> {
         Ok(super::dialogs::booker(id).unwrap_or_else(super::slash::giphy_bot))
     }
-    /// Only the dialog that never loads asks.
-    async fn view_get(&self, _: &str) -> slack_api::Result<slack_api::View> {
-        std::future::pending().await
+    async fn view_get(&self, id: &str) -> slack_api::Result<slack_api::View> {
+        super::dialogs::view_get(id).await
     }
     async fn view_submit(
         &self,

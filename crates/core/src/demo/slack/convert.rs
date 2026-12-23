@@ -39,6 +39,8 @@ pub(crate) fn api_message(m: MessageRecord) -> Message {
         rich_text: crate::compose::rich_blocks(&m.rich_text),
         client_msg_id: None,
         is_ephemeral: false,
+        subscribed: None,
+        parent_user_id: None,
     }
 }
 

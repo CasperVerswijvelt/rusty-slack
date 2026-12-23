@@ -38,6 +38,8 @@ pub struct DayScroll {
     pub seq: u64,
     /// The first message of the target day (or the next day with messages); `None`: the bottom.
     pub to: Option<String>,
+    /// `to` is a message to show at the top itself, not a day's chip (the first unread).
+    pub row: bool,
 }
 
 /// The open conversation's jump state. Reset whenever a conversation opens.
@@ -231,15 +233,15 @@ async fn load_window<S: SlackSource + 'static>(
 }
 
 /// Fetches 25 messages at or before `anchor` and 25 after it, then shows them when this is
-/// still the newest request and `channel` is open. With `day_start`, the list then scrolls to
-/// the first of them at or after it (a day jump).
+/// still the newest request and `channel` is open. With `scroll` (a start ts, and whether the
+/// row itself goes to the top), the list then scrolls to the first of them at or after it.
 async fn window_page<S: SlackSource + 'static>(
     ctx: &Ctx<S>,
     channel: &str,
     anchor: &str,
     req: u64,
     fetch: u64,
-    day_start: Option<&str>,
+    scroll: Option<(&str, bool)>,
 ) -> Result<(), SyncError> {
     let src = &ctx.source;
     let (before, after) = tokio::join!(
@@ -247,6 +249,11 @@ async fn window_page<S: SlackSource + 'static>(
         self::after(src.as_ref(), channel, anchor, JUMP_AFTER),
     );
     let (before, (after, newer)) = (before?, after?);
+    {
+        let mut m = ctx.model.lock().unwrap();
+        m.follows.seen(channel, &before.messages);
+        m.follows.seen(channel, &after);
+    }
     let mut recs = records(channel, before.messages);
     recs.extend(records(channel, after));
     recs.sort_by_key(|m| ts_num(&m.ts));
@@ -277,10 +284,16 @@ async fn window_page<S: SlackSource + 'static>(
     m.window.newer = newer;
     m.window.loading = false;
     m.window.jump = None;
+    m.gap = None;
+    if !m.connected {
+        m.note_gap();
+    }
     settle_channel(&mut m);
-    if let Some(start) = day_start {
-        let to = m.first_from(start);
-        m.scroll_to(to);
+    if let Some((start, row)) = scroll {
+        match m.first_from(start) {
+            Some(ts) if row => m.scroll_to_row(ts),
+            to => m.scroll_to(to),
+        }
     }
     Ok(())
 }
@@ -301,7 +314,16 @@ impl Model {
         self.window.scroll = Some(DayScroll {
             seq: self.day_seq,
             to,
+            row: false,
         });
+    }
+
+    /// Asks the list to scroll message `ts` to its top.
+    pub(crate) fn scroll_to_row(&mut self, ts: String) {
+        self.scroll_to(Some(ts));
+        if let Some(s) = &mut self.window.scroll {
+            s.row = true;
+        }
     }
 
     /// Where a jump to `start` scrolls when the shown rows settle it: `Some(row)` (`None`: the
@@ -337,31 +359,61 @@ pub(crate) fn jump_to_date<S: SlackSource + 'static>(
                 m.scroll_to(to);
                 None
             }
-            None => {
-                m.scrolled_away(&channel);
-                m.window.loading = true;
-                // A history refetch meanwhile keeps this request.
-                let req = m.bump_history(&channel);
-                m.window.jump = Some(req);
-                Some((req, m.begin_fetch(&channel, None)))
-            }
+            None => Some(m.begin_window(&channel)),
         }
     };
     ctx.publish();
-    let Some((req, fetch)) = fetch else {
-        return;
+    if let Some(fetch) = fetch {
+        load_at(ctx, channel, point.anchor, point.start, false, fetch);
+    }
+}
+
+/// Shows a window around read cursor `cursor` of the open `channel`, scrolled to the first
+/// message after it.
+pub(crate) fn jump_after<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    cursor: String,
+) {
+    let fetch = {
+        let mut m = ctx.model.lock().unwrap();
+        if m.selected.as_deref() != Some(channel.as_str()) || m.window.loading {
+            return;
+        }
+        m.begin_window(&channel)
     };
+    ctx.publish();
+    let (secs, micros) = ts_num(&cursor);
+    let start = format!("{secs}.{:06}", micros + 1);
+    // Slack reads a zero cursor as no bound at all.
+    let anchor = if secs == 0 { "0.000001".into() } else { cursor };
+    load_at(ctx, channel, anchor, start, true, fetch);
+}
+
+impl Model {
+    /// Starts the load of a window that replaces the rows once it is there: (request, fetch).
+    fn begin_window(&mut self, channel: &str) -> (u64, u64) {
+        self.scrolled_away(channel);
+        self.window.loading = true;
+        // A history refetch meanwhile keeps this request.
+        let req = self.bump_history(channel);
+        self.window.jump = Some(req);
+        (req, self.begin_fetch(channel, None))
+    }
+}
+
+fn load_at<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    anchor: String,
+    start: String,
+    row: bool,
+    (req, fetch): (u64, u64),
+) {
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        let r = window_page(
-            &ctx,
-            &channel,
-            &point.anchor,
-            req,
-            fetch,
-            Some(&point.start),
-        )
-        .await;
+        let scroll = Some((start.as_str(), row));
+        let r = window_page(&ctx, &channel, &anchor, req, fetch, scroll).await;
         {
             let mut m = ctx.model.lock().unwrap();
             m.end_fetch(fetch);
@@ -426,6 +478,7 @@ async fn newer_page<S: SlackSource + 'static>(
             && m.messages.last().is_some_and(|r| r.ts == last)
     };
     let (page, newer) = after(ctx.source.as_ref(), channel, last, NEWER_PAGE).await?;
+    ctx.model.lock().unwrap().follows.seen(channel, &page);
     let recs: Vec<MessageRecord> = records(channel, page);
     let missing = ctx.known_users(authors(&recs))?;
     let fetched = fetch_users(&ctx.source, missing).await?;

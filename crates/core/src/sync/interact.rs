@@ -15,7 +15,7 @@ use std::sync::Arc;
 use tokio::time::Duration;
 
 /// Off: the controls of app messages stay disabled, and nothing is sent. The live check of the
-/// request shapes (`docs/live-testing.md`) and the dialog screen come first.
+/// request shapes (`docs/live-testing.md`) comes first.
 pub const APP_ACTIONS_AVAILABLE: bool = false;
 
 /// How long a button waits for the app's answer after Slack took a press.

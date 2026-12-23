@@ -8,3 +8,5 @@ mod connection;
 mod messages;
 mod presence;
 mod sidebar_filter;
+mod threads;
+mod unread_bar;

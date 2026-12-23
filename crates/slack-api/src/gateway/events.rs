@@ -127,6 +127,12 @@ pub enum Event {
         section: String,
         channels: Vec<String>,
     },
+    /// You follow a thread now (`thread_subscribed`), or no longer (`thread_unsubscribed`).
+    ThreadSubscription {
+        channel: String,
+        thread_ts: String,
+        active: bool,
+    },
     /// A followed thread's read cursor moved (`thread_marked`).
     ThreadMarked {
         channel: String,
@@ -429,6 +435,14 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
                 channel: text_at(sub, "channel")?,
                 thread_ts: text_at(sub, "thread_ts")?,
                 last_read: ts_at(sub, "last_read"),
+            }
+        }
+        kind @ ("thread_subscribed" | "thread_unsubscribed") => {
+            let sub = v.get("subscription")?;
+            Event::ThreadSubscription {
+                channel: text_at(sub, "channel")?,
+                thread_ts: text_at(sub, "thread_ts")?,
+                active: kind == "thread_subscribed",
             }
         }
         "dnd_updated" => Event::DndUpdated(DndInfo::from_status(v.get("dnd_status")?)),

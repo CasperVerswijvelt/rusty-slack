@@ -10,6 +10,7 @@ mod menu;
 mod picker;
 mod popover;
 
+pub(super) use choices::group as choice_group;
 pub(super) use confirm::{PendingUse, view as confirm_view};
 pub(super) use picker::{Pickers, view as picker_view};
 pub(super) use popover::{Popover, view as popover_view};
@@ -55,9 +56,15 @@ enum Drawn {
 }
 
 fn drawn(c: &ControlRow) -> Drawn {
-    match c.control.kind {
-        // An ephemeral message's button has no control of its own that can be used.
-        _ if c.press.is_some() => Drawn::Button,
+    // An ephemeral message's button has no control of its own that can be used.
+    if c.press.is_some() {
+        return Drawn::Button;
+    }
+    drawn_kind(c.control.kind)
+}
+
+fn drawn_kind(kind: Kind) -> Drawn {
+    match kind {
         Kind::Button => Drawn::Button,
         Kind::Menu {
             multi: false,
@@ -72,14 +79,21 @@ fn drawn(c: &ControlRow) -> Drawn {
     }
 }
 
-/// One control. A link opens through the opener, a use goes to the app; the
-/// rest are dimmed. A control that waits for its app is dimmed too, without the tooltip.
-pub(super) fn control(s: &State, c: &ControlRow, key: String, owner: Owner, t: &Theme) -> El {
+/// One control of message `owner`, `None` for one of a dialog. A link is followed as in a message,
+/// a use goes to the app; the rest are dimmed. A control that waits for its app is dimmed too,
+/// without the tooltip.
+pub(super) fn control(
+    s: &State,
+    c: &ControlRow,
+    key: String,
+    owner: Option<Owner>,
+    t: &Theme,
+) -> El {
     let ctl = &c.control;
     let drawn = drawn(c);
+    let owner: PendingOwner = owner.map(|o| (o.pane, o.ts.to_string()));
     if drawn == Drawn::Choices {
-        let owner = Some((owner.pane, owner.ts.to_string()));
-        return choices::group(s, ctl, key, owner, t);
+        return choices::group(s, ctl, key, owner, true, t);
     }
     let (b, hover) = look(ctl, drawn, key.clone(), t);
     if ctl.busy && drawn != Drawn::Unsupported {
@@ -101,7 +115,6 @@ pub(super) fn control(s: &State, c: &ControlRow, key: String, owner: Owner, t: &
         )
         .press_on_return();
     }
-    let (pane, ts) = (owner.pane, owner.ts.to_string());
     if drawn == Drawn::Button {
         if let Some(link) = ctl.link.clone() {
             return clickable(
@@ -116,38 +129,16 @@ pub(super) fn control(s: &State, c: &ControlRow, key: String, owner: Owner, t: &
             b,
             hover,
             Some(move |s: &mut State| {
-                s.use_control(Some((pane, ts.clone())), &key, &ctl, Choice::Press);
+                s.use_control(owner.clone(), &key, &ctl, Choice::Press);
             }),
         )
         .press_on_return();
     }
     let ctl = ctl.clone();
-    if drawn == Drawn::Picker {
-        return clickable(
-            b,
-            hover,
-            Some(move |s: &mut State, tx: &mut Tx| {
-                s.open_app_picker(Some((pane, ts.clone())), &key, &ctl, tx);
-            }),
-        )
-        .press_on_return();
-    }
-    if drawn == Drawn::Popover {
-        return clickable(
-            b,
-            hover,
-            Some(move |s: &mut State, tx: &mut Tx| {
-                s.open_control_popover(Some((pane, ts.clone())), &key, &ctl, tx);
-            }),
-        )
-        .press_on_return();
-    }
     clickable(
         b,
         hover,
-        Some(move |s: &mut State, tx: &mut Tx| {
-            s.open_control_menu(pane, &ts, &key, &ctl, tx.press_point().is_none());
-        }),
+        Some(move |s: &mut State, tx: &mut Tx| s.open_control(owner.clone(), &key, &ctl, tx)),
     )
     .press_on_return()
 }
@@ -223,7 +214,7 @@ fn look(c: &Control, drawn: Drawn, key: String, t: &Theme) -> (El, Color) {
 impl State {
     /// Sends `choice` of `control`, after its confirm when it has one. The choice it has already
     /// asks and sends nothing. `anchor` is the key of the control's element.
-    fn use_control(
+    pub(super) fn use_control(
         &mut self,
         owner: PendingOwner,
         anchor: &str,
@@ -259,6 +250,26 @@ fn close_menu(send: bool, confirmed: bool) -> Command {
 }
 
 impl State {
+    /// Opens what a press on `c` opens: its menu, popover or picker. `owner` is its message,
+    /// `None` in a dialog.
+    pub(super) fn open_control(
+        &mut self,
+        owner: PendingOwner,
+        anchor: &str,
+        c: &Control,
+        tx: &mut Tx,
+    ) {
+        match drawn_kind(c.kind) {
+            Drawn::Select | Drawn::Overflow => {
+                let owner = owner.as_ref().map(|(pane, ts)| (*pane, ts.as_str()));
+                self.open_control_menu(owner, anchor, c, tx.press_point().is_none());
+            }
+            Drawn::Popover => self.open_control_popover(owner, anchor, c, tx),
+            Drawn::Picker => self.open_app_picker(owner, anchor, c, tx),
+            Drawn::Button | Drawn::Choices | Drawn::Unsupported => {}
+        }
+    }
+
     /// Every popover, picker, menu and confirm of an app's control goes, not closed by the user:
     /// nothing is sent and core's menu closes too.
     pub(super) fn drop_app_popups(&mut self) {

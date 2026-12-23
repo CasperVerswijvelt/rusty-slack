@@ -303,6 +303,7 @@ impl Model {
             thread_highlight: self.window.thread_highlight.clone(),
             highlight_seq: self.jump_seq,
             day_scroll: self.window.scroll.clone(),
+            unread_bar: self.unread_bar(),
             channel_created: self
                 .selected
                 .as_deref()

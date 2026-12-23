@@ -467,3 +467,12 @@ fn an_update_keeps_the_preselected_options_of_a_searched_menu() {
     let sent: Vec<_> = sent.iter().map(|o| &o["value"]).collect();
     assert_eq!(sent, ["a", "c"]);
 }
+
+#[test]
+fn a_field_says_whether_it_tells_the_app_at_once() {
+    let mut told = typed("told", LINE, None);
+    told.dispatch_action = true;
+    let d = with(view("V1", vec![told, typed("kept", LINE, None)]));
+    assert!(input(&d, 0).reports);
+    assert!(!input(&d, 1).reports);
+}

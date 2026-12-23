@@ -405,12 +405,24 @@ fn is_own(m: &MessageRecord, ctx: RowContext) -> bool {
 /// The index of the message the "New" divider sits above: the first after the cursor that is
 /// not your own. `msgs` is in ts order, as [`rows_with_local`] walks it.
 pub(crate) fn divider_index(msgs: &[MessageRecord], ctx: RowContext) -> Option<usize> {
-    let cursor = ts_num(ctx.read_cursor?);
+    let cursor = ctx.read_cursor?;
+    let first = unread_of(msgs, cursor, ctx.self_id).next()?;
+    let at = ts_num(&first.ts);
+    Some(msgs.partition_point(|m| ts_num(&m.ts) < at))
+}
+
+/// The unread messages of `msgs` (oldest first): after `cursor` and not `me`'s own. The "New"
+/// line sits above the first; the unread bar counts them.
+pub(crate) fn unread_of<'a>(
+    msgs: &'a [MessageRecord],
+    cursor: &str,
+    me: Option<&'a str>,
+) -> impl Iterator<Item = &'a MessageRecord> {
+    let cursor = ts_num(cursor);
     let from = msgs.partition_point(|m| ts_num(&m.ts) <= cursor);
     msgs[from..]
         .iter()
-        .position(|m| !is_own(m, ctx))
-        .map(|i| from + i)
+        .filter(move |m| me.is_none() || m.user.as_deref() != me)
 }
 
 /// The clock label of a ts, as on message rows.

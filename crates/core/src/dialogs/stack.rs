@@ -1,6 +1,6 @@
 //! The open dialogs of a workspace, the last on top.
 
-use super::input::{Body, FieldKey, HeldInputs, InputKind, control_id, split};
+use super::input::{Body, FieldKey, HeldInputs, Input, InputKind, control_id, split};
 use super::tokens::Tokens;
 use super::validate;
 use super::view_data::{self, DialogApp, DialogView, Phase};
@@ -42,8 +42,16 @@ pub(super) struct Dialog {
     /// By block id.
     pub errors: BTreeMap<String, String>,
     pub phase: Phase,
+    /// Counts the views taken in place of the one before.
+    pub rev: u64,
+    /// Counts the views that have none of the fields before.
+    pub step: u64,
+    /// Counts the submits with an outcome.
+    pub answered: u64,
+    /// The count of the last text taken, by field.
+    pub taken: HashMap<FieldKey, u64>,
     /// `body` is the view, not only what its event announced.
-    loaded: bool,
+    pub loaded: bool,
     /// The number of the last fetch, while it is on its way.
     fetching: Option<u64>,
     /// The last submit.
@@ -288,8 +296,13 @@ impl Dialogs {
 
     /// What is typed in a text field. A number when the app wants it once typing rests: then
     /// call [`Dialogs::rested`] with it.
-    pub(crate) fn typed(&mut self, id: &ControlId, text: String) -> Option<u64> {
-        if !self.input(id, Choice::Text(text)) || !self.text_goes(id, |on| on.character) {
+    pub(crate) fn typed(&mut self, id: &ControlId, text: String, count: u64) -> Option<u64> {
+        if !self.input(id, Choice::Text(text)) {
+            return None;
+        }
+        let (view, key) = split(id)?;
+        self.find(view)?.taken.insert(key, count);
+        if !self.text_goes(id, |on| on.character) {
             return None;
         }
         self.last += 1;
@@ -427,12 +440,14 @@ impl Dialogs {
         d.errors = validate::check(&d.body, &d.held);
         if !d.errors.is_empty() {
             d.phase = Phase::Ready;
+            d.answered += 1;
             return Err(Refused::Fields {
                 first: d.first_error(),
             });
         }
         let Some(state) = d.body.state(&d.held) else {
             d.phase = Phase::Failed(UNREADABLE.into());
+            d.answered += 1;
             return Err(Refused::NotNow);
         };
         d.phase = Phase::Submitting;
@@ -457,6 +472,7 @@ impl Dialogs {
         let d = &mut self.stack[i];
         let root = d.root.clone();
         d.phase = Phase::Ready;
+        d.answered += 1;
         match reply {
             SubmitReply::Close => {
                 self.stack.remove(i);
@@ -487,6 +503,7 @@ impl Dialogs {
             return false;
         };
         self.stack[i].phase = Phase::Failed(text.into());
+        self.stack[i].answered += 1;
         true
     }
 
@@ -581,11 +598,15 @@ impl Dialogs {
                 false => Phase::Loading,
             },
             loaded,
+            rev: 0,
             fetching: None,
             submit: 0,
             changed: false,
             busy: HashMap::new(),
             resting: HashMap::new(),
+            step: 0,
+            answered: 0,
+            taken: HashMap::new(),
         });
         true
     }
@@ -595,6 +616,11 @@ impl Dialog {
     /// Takes a new view. What the user put in stays where block and action are the same.
     fn adopt(&mut self, body: Body) {
         self.held = self.body.carry(&self.held, &body);
+        self.rev += 1;
+        let before = |new: &Input| self.body.inputs().any(|old| old.block_id == new.block_id);
+        if !body.inputs().any(before) {
+            self.step += 1;
+        }
         self.body = body;
         self.errors.clear();
         self.loaded = true;

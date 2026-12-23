@@ -99,6 +99,8 @@ pub(crate) struct Ctx<S> {
     realtime_started: AtomicBool,
     /// `emoji.list` was fetched this launch.
     pub(super) emoji_fetched: AtomicBool,
+    /// The threads list was read for what you follow.
+    pub(super) follows_loaded: AtomicBool,
     /// The starred conversations were read this launch.
     pub(super) starred_fetched: AtomicBool,
     /// Rereads of the stars and the saved messages, and our writes to them.
@@ -190,6 +192,7 @@ impl<S> Ctx<S> {
             sync_ok: AtomicBool::new(false),
             realtime_started: AtomicBool::new(false),
             emoji_fetched: AtomicBool::new(false),
+            follows_loaded: AtomicBool::new(false),
             starred_fetched: AtomicBool::new(false),
             rereads: reread::Rereads::default(),
             stop: watch::Sender::new(false),
@@ -528,18 +531,27 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::NameReactors { channel, ts, name } => {
                 name_reactors(&ctx, &channel, &ts, &name)
             }
+            Command::JumpToUnread { channel } => crate::unread_bar::jump(&ctx, channel),
+            Command::UnreadSeen { channel } => {
+                if ctx.model.lock().unwrap().dismiss_bar(&channel) {
+                    ctx.publish();
+                }
+            }
             Command::MarkRead { channel } => {
                 let ts = {
                     let mut m = ctx.model.lock().unwrap();
+                    m.dismiss_bar(&channel);
                     if m.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
                         m.pending_mark = None;
                     }
                     // Esc ends a mark unread's hold.
                     m.reads.held.remove(&channel);
-                    m.latest(&channel).filter(|ts| m.needs_mark(&channel, ts))
+                    m.read_target(&channel, None)
                 };
-                if let Some(ts) = ts {
-                    mark(&ctx, channel, ts);
+                match ts {
+                    Some(ts) => mark(&ctx, channel, ts),
+                    // Already read: only the bar leaves.
+                    None => ctx.publish(),
                 }
             }
             Command::LoadMedia(key) => media::request(&ctx, key),

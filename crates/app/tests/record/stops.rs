@@ -516,6 +516,7 @@ fn every_layer_over_the_window_is_judged() {
         "new_message::dropdown",
         "channel_browser::view",
         "prefs::modal",
+        "app_dialog::view",
         "toast::over_dialog",
     ];
     const STOPS: &[&str] = &["viewer::view", "emoji_picker::popover"];

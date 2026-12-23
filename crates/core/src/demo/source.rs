@@ -27,6 +27,7 @@ pub(crate) struct DemoSource {
     pub(super) details: super::details::DemoDetails,
     pub(super) scheduled: super::scheduled::DemoScheduled,
     pub(super) notify: super::notify::DemoNotify,
+    pub(super) dialogs: super::dialogs::DemoDialogs,
 }
 
 /// The simulated event sequence: seeded, so every run emits the same one.
@@ -96,6 +97,7 @@ impl DemoSource {
             details: Default::default(),
             scheduled: super::scheduled::DemoScheduled::new(data),
             notify: super::notify::DemoNotify::new(data.profile),
+            dialogs: Default::default(),
         };
         src.pin_state.mark(&src);
         src

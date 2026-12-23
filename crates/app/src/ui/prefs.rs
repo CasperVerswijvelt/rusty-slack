@@ -161,7 +161,7 @@ pub(super) fn modal(s: &State, t: &Theme, dark: bool) -> Option<El> {
         .child(header)
         .child(el().w_full().h(1.0).fill(t.divider))
         .child(row().w_full().grow(1.0).min_h(0.0).child(nav).child(body));
-    Some(modal::layer("prefs-scrim", None, t, surface, |s| {
+    Some(modal::layer("prefs-scrim", None, true, t, surface, |s| {
         s.close_prefs()
     }))
 }

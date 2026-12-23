@@ -1,5 +1,6 @@
-//! An app's checkboxes and radio buttons: a row per option, its description under it. Each press
-//! goes to the app. In a message the arrows only move between radios, in a dialog they choose. The caller names the message that owns them, `None` for a dialog.
+//! An app's checkboxes and radio buttons: a row per option, its description under it. Where each
+//! choice goes to the app at once, the arrows only move between radios, else they choose. The
+//! caller names the message that owns them, `None` for a dialog.
 
 use super::{NOT_YET, PendingOwner};
 use crate::ui::{
@@ -19,6 +20,7 @@ pub(crate) fn group(
     control: &Control,
     key: String,
     owner: PendingOwner,
+    reports: bool,
     t: &Theme,
 ) -> El {
     let radio = control.kind == Kind::Radios;
@@ -28,7 +30,6 @@ pub(crate) fn group(
         let key = format!("{key}-option-{i}");
         option(s, control, o, key, (owner.clone(), &group_key), t)
     });
-    let in_message = owner.is_some();
     let group = col()
         .key(key.clone())
         .role(if radio { "radiogroup" } else { "group" })
@@ -48,7 +49,7 @@ pub(crate) fn group(
         group
     };
     // A choice goes to the app at once: an arrow must not make one.
-    if radio && in_message {
+    if radio && reports {
         group = group.no_focus_follows();
     }
     if control.enabled {

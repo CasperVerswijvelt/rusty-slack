@@ -62,6 +62,20 @@ async fn closing_hides_the_row_and_calls_close() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn mark_all_read_leaves_a_closed_dm_unread() {
+    let (f, gw) = fake();
+    let calls = f.calls.clone();
+    *f.counts.lock().unwrap() = d1_counts(true, C);
+    let r = start(f, gw).await;
+    r.send(close("D1"));
+    r.until(|v| !has_row(v, "D1")).await;
+    r.send(Command::MarkAllRead);
+    r.settle().await;
+    let marks = calls.lock().unwrap().iter().any(|c| c.starts_with("mark"));
+    assert!(!marks, "nothing in sight is unread");
+}
+
+#[tokio::test(start_paused = true)]
 async fn closing_the_open_dm_opens_the_neighbour() {
     let (f, gw) = fake();
     let r = start(f, gw).await;

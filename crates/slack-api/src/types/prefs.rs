@@ -21,9 +21,11 @@ pub(super) fn muted_from_prefs(prefs: [&serde_json::Value; 2]) -> BTreeMap<Strin
 }
 
 /// The prefs notifications are decided by: levels, keywords and mute per channel, the sound,
+/// followed threads,
 /// the legacy lists, and the Do Not Disturb schedule (with its custom days).
-pub const NOTIFY_PREFS: [&str; 29] = [
+pub const NOTIFY_PREFS: [&str; 30] = [
     "all_notifications_prefs",
+    "threads_everything",
     "highlight_words",
     "mute_sounds",
     "muted_channels",
