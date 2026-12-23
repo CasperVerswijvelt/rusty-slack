@@ -260,7 +260,7 @@ impl State {
                     self.msg_focus = None;
                     return;
                 }
-                if covered { Pane::Thread } else { Pane::Channel }
+                Pane::Channel
             }
             Return::Edit => {
                 let shown = |e: &&mut Editing| !(covered && e.pane == Pane::Channel);
@@ -272,11 +272,12 @@ impl State {
                     self.msg_focus = None;
                     return;
                 }
-                // The edit is gone or hidden: the channel's composer, or the covering thread's.
-                if covered { Pane::Thread } else { Pane::Channel }
+                // The edit is gone or hidden.
+                Pane::Channel
             }
         };
-        self.focus_composer(pane);
+        // A covering thread hides the channel side: its reply field stands in.
+        self.focus_composer(if covered { Pane::Thread } else { pane });
     }
 
     /// The composer of `pane` is in use: its text field has the focus, the focus is on

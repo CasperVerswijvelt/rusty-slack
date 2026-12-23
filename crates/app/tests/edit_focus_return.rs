@@ -265,6 +265,44 @@ fn a_thread_edit_clicked_again_beside_new_message_gets_the_focus_back() {
     assert_eq!(focused_key(&rt).as_deref(), EDIT);
 }
 
+fn narrow(rt: &mut Runtime<State>) {
+    rt.set_viewport((1000.0, 800.0), 1.0);
+    settle(rt);
+}
+
+/// A field the covering thread hides is not where the focus was.
+#[test]
+fn narrowing_over_new_message_returns_to_the_thread_edit() {
+    let mut rt = new_message_beside_a_thread_edit();
+    rt.click("edit-input");
+    settle(&mut rt);
+    narrow(&mut rt);
+    click_bar_and_esc(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), EDIT);
+}
+
+#[test]
+fn a_covered_composer_or_body_falls_back_to_the_reply_field() {
+    for new_message in [false, true] {
+        let mut rt = demo_runtime_keys();
+        open_thread(&mut rt);
+        if new_message {
+            press(&mut rt, Key::Command('n'), Mods::CMD);
+            settle(&mut rt);
+        }
+        rt.click("composer-input");
+        settle(&mut rt);
+        narrow(&mut rt);
+        click_bar_and_esc(&mut rt);
+        let focused = focused_key(&rt);
+        assert_eq!(
+            focused.as_deref(),
+            Some("thread-composer-input"),
+            "{new_message}"
+        );
+    }
+}
+
 /// The edited row scrolled out of view is brought back with the focus.
 #[test]
 fn closing_a_dialog_brings_a_scrolled_away_edit_back_into_view() {
