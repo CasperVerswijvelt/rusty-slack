@@ -1,28 +1,16 @@
 //! Block Kit content of a message or attachment: header, section (text, fields, image at the
-//! right), context, divider and image, and the controls of an app message. A link button, an
-//! overflow with a link option and a button of an app's ephemeral message are live; every other
-//! control draws disabled with a tooltip and sends nothing.
+//! right), context, divider and image, and where the controls of an app message sit
+//! ([`super::controls`] draws them).
 
 use super::{
     Pane, State,
     attachments::{image_box, preview, spans},
-    clickable::{DISABLED, clickable},
-    icons,
-    menu::{Anchor, Item, Menu},
-    modal::SMALL,
+    controls::{control, opens_menu},
     theme::*,
-    tooltip::tip,
 };
-use rune::{Color, El, TextStyle, Tx, col, el, icon, row, text};
-use rune_kit::Placement;
-use slack_core::{
-    BlockRow, Command, ContextItem, ControlKind, ControlPress, ControlRow, ControlStyle,
-    MessageRow, Span,
-};
+use rune::{El, TextStyle, col, el, row};
+use slack_core::{BlockRow, ContextItem, MessageRow, Span};
 use std::collections::HashMap;
-
-/// The tooltip of a control that does nothing yet.
-const NOT_YET: &str = "Not supported yet. Open in Slack to use it.";
 
 const HEADER_FONT: f32 = z(14.4);
 const ACCESSORY: f32 = z(64.0);
@@ -36,9 +24,6 @@ pub(super) struct Owner<'a> {
     pub pane: Pane,
     pub ts: &'a str,
 }
-
-/// The key of the overflow menu of an app message.
-pub(super) const BLOCK_MENU: &str = "block-menu";
 
 /// The scope of a message's own blocks.
 pub(super) fn message_scope(ts: &str) -> String {
@@ -98,9 +83,9 @@ pub(super) fn blocks(
         .collect()
 }
 
-/// Whether message `m` of `pane` still draws the overflow control keyed `key`, as the open
-/// menu's anchor.
-pub(super) fn has_overflow(m: &MessageRow, pane: Pane, key: &str) -> bool {
+/// Whether message `m` of `pane` still draws the control keyed `key` that opens a menu, as the
+/// open menu's anchor.
+pub(super) fn has_menu_control(m: &MessageRow, pane: Pane, key: &str) -> bool {
     let has = |l: &[BlockRow], scope: String| {
         l.iter().enumerate().any(|(i, b)| {
             let block = block_key(pane, &scope, i);
@@ -108,10 +93,10 @@ pub(super) fn has_overflow(m: &MessageRow, pane: Pane, key: &str) -> bool {
                 BlockRow::Actions(c) => c
                     .iter()
                     .enumerate()
-                    .any(|(j, c)| is_overflow(c) && control_key(&block, j) == key),
+                    .any(|(j, c)| opens_menu(c) && control_key(&block, j) == key),
                 BlockRow::Section {
                     accessory: Some(c), ..
-                } => is_overflow(c) && accessory_key(&block) == key,
+                } => opens_menu(c) && accessory_key(&block) == key,
                 _ => false,
             }
         })
@@ -120,129 +105,6 @@ pub(super) fn has_overflow(m: &MessageRow, pane: Pane, key: &str) -> bool {
         || m.attachments
             .iter()
             .any(|a| has(&a.blocks, attachment_scope(&m.ts, a.id)))
-}
-
-fn is_overflow(c: &ControlRow) -> bool {
-    matches!(c.kind, ControlKind::Overflow(_))
-}
-
-/// One button, select or overflow. A link opens through the opener, a press goes to the app; the
-/// rest are dimmed, with the tooltip and no press. A button that waits for its app is dimmed too.
-fn control(c: &ControlRow, key: String, owner: Owner, t: &Theme) -> El {
-    let live = c.enabled();
-    let (fill, color, hover) = match c.style {
-        ControlStyle::Default => (t.pane_bg, t.text_strong, t.hover_pane),
-        ControlStyle::Primary => (t.primary_bg, Color::WHITE, t.hover_send),
-        ControlStyle::Danger => (t.danger, Color::WHITE, t.hover_send),
-    };
-    let base = row().key(key.clone()).role("button").radius(SMALL.radius);
-    let b = match &c.kind {
-        ControlKind::Overflow(_) => base
-            .label(c.label.clone())
-            .size(SMALL.h, SMALL.h)
-            .fill(t.pane_bg)
-            .border(CONTROL_BORDER, t.composer_border)
-            .center()
-            .child(icon(&icons::MORE, CONTROL_MORE_GLYPH).color(t.text_secondary)),
-        ControlKind::Select => base
-            .min_h(SMALL.h)
-            .px(SMALL.pad_x)
-            .py(CONTROL_PAD_Y)
-            .fill(t.pane_bg)
-            .border(CONTROL_BORDER, t.composer_border)
-            .center_y()
-            .gap(CONTROL_GAP)
-            .shrink()
-            .child(
-                text(c.label.clone())
-                    .font(TextStyle::new(SMALL.font, 400.0))
-                    .color(t.text_strong)
-                    .wrap_anywhere()
-                    .min_w(0.0)
-                    .shrink(),
-            )
-            .child(icon(&icons::CHEVRON_DOWN, CONTROL_CHEVRON).color(t.text_secondary)),
-        ControlKind::Button | ControlKind::Unsupported => {
-            let b = base
-                .min_h(SMALL.h)
-                .min_w(SMALL.min_w)
-                .px(SMALL.pad_x)
-                .py(CONTROL_PAD_Y)
-                .fill(fill)
-                .center()
-                .shrink()
-                .child(
-                    text(c.label.clone())
-                        .font(TextStyle::new(SMALL.font, 700.0).lh(SMALL.font * 1.3))
-                        .color(color)
-                        .wrap_anywhere()
-                        .min_w(0.0)
-                        .shrink(),
-                );
-            if c.style == ControlStyle::Default {
-                b.border(CONTROL_BORDER, t.composer_border)
-            } else {
-                b
-            }
-        }
-    };
-    if !live {
-        let b = clickable(b, hover, DISABLED).opacity(CONTROL_DISABLED_OPACITY);
-        return match c.press {
-            Some(_) => b,
-            None => tip(b, NOT_YET, ""),
-        };
-    }
-    if let Some(ControlPress {
-        id, rev, button, ..
-    }) = c.press
-    {
-        return clickable(
-            b,
-            hover,
-            Some(move |s: &mut State| s.command(Command::PressEphemeral { id, rev, button })),
-        )
-        .press_on_return();
-    }
-    if let Some(link) = c.link.clone() {
-        return clickable(
-            b,
-            hover,
-            Some(move |_: &mut State, tx: &mut Tx| {
-                let _ = tx.open_url(&link);
-            }),
-        );
-    }
-    let ControlKind::Overflow(options) = &c.kind else {
-        return b;
-    };
-    let options = options.clone();
-    let (pane, ts) = (owner.pane, owner.ts.to_string());
-    clickable(
-        b,
-        hover,
-        Some(move |s: &mut State, _: &mut Tx| {
-            let items = options
-                .iter()
-                .enumerate()
-                .map(|(i, o)| {
-                    let item = Item::new(format!("{key}-option-{i}"), o.label.clone());
-                    match o.link.clone() {
-                        Some(url) => item.on(move |_, tx| {
-                            let _ = tx.open_url(&url);
-                        }),
-                        None => item.tip(NOT_YET),
-                    }
-                })
-                .collect();
-            let anchor = Anchor::Element {
-                key: key.clone(),
-                placement: Placement::BottomStart,
-                gap: MENU_GAP,
-            };
-            s.open_menu(Menu::new(BLOCK_MENU, anchor, items).owned_by(pane, &ts));
-        }),
-    )
 }
 
 /// Two columns: pairs of `cells` side by side.

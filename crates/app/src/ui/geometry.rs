@@ -509,6 +509,10 @@ pub const CONTROL_CHEVRON: f32 = z(9.6);
 pub const CONTROL_MORE_GLYPH: f32 = z(12.0);
 /// Dimmer than [`DISABLED_OPACITY`], so a disabled control reads as off next to a live link.
 pub const CONTROL_DISABLED_OPACITY: f32 = 0.5;
+/// A longer button or select label is cut with an ellipsis.
+pub const CONTROL_MAX_W: f32 = z(240.0);
+pub const CONTROL_MENU_W: f32 = z(260.0);
+pub const CONTROL_MENU_MAX_H: f32 = z(320.0);
 
 // The search results page (search_results.rs): its tab bar. Mockup 3a's own numbers in px, not
 // scaled by z() and not measured from Slack.

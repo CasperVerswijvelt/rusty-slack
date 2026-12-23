@@ -64,6 +64,8 @@ Demo: a channel with one message per control family, block and legacy, and one t
 Tests: action JSON for every element and choice; cleared choices; state values; switch off keeps controls disabled and sends nothing; one call per press, also after an error; double press sends one; failed restores the earlier choice; timeout text; a changed message drops the press; ephemeral press unchanged; option search: groups, filter, `min_query_length`, a late answer for an old query is dropped.
 
 ### T5a Menus, buttons, overflow, confirm in the app
+- [x] T5a1: `ui/controls/`, buttons, overflow, single selects with own options, confirm.
+- [ ] T5a2: searchable and multi popover.
 Files: `crates/app/src/ui/blocks.rs` (split: new `ui/controls/` module), menu and popover code. Reuse `menu.rs`, `add_people.rs` and `forward.rs` list looks, `modal::dialog`, `modal::button`.
 What the user sees: buttons in the approved look, live; a select opens a list under it, with a search field for external, user, conversation and channel menus, loading, empty and failed lines; a multi select shows its picks and closes on Escape or a click outside; overflow items act; confirm asks first. Keyboard: Tab, Space or Return, arrows, Escape.
 
@@ -168,3 +170,6 @@ Split and order: T2, T3a (action and suggestion calls, `press_button` move), T3b
 - T4b: `bot_user_id` of a legacy action is the message's author when that is the bot's user.
 - T4b: sent tokens are in `Uses::tokens` with their time, kept 10 s. Slash command tokens are not in it yet (T7).
 - T4b: a legacy action without `callback_id` is disabled.
+- T5a1: controls not live yet (searched and multi menus, pickers, checkboxes, radios) keep `ControlRow.label` and `.kind`: the seam is `Drawn::Later` in `ui/controls/mod.rs`.
+- T5a1: a confirm without a title says "Are you sure?". Picking the option a select already has asks and sends nothing.
+- T5a1: button and select labels are cut at 240 pt, a select's menu is 260 pt wide and 320 pt tall at most.

@@ -4,7 +4,8 @@
 mod support;
 use rune::Runtime;
 use rusty_slack::ui::State;
-use slack_core::interact::control::{Control, Kind};
+use slack_core::interact::OptionKey;
+use slack_core::interact::control::{Control, Kind, OptionGroup, OptionRow};
 use slack_core::{
     AttachmentKind, AttachmentRow, BlockRow, Command, ControlKind, ControlOption, ControlRow,
     ControlStyle, EmojiRef, EphemeralRow, FileRow, ForwardCard, IconLabel, ImagePreview, MediaKey,
@@ -384,13 +385,17 @@ fn full(kind: Kind) -> Box<Control> {
 }
 
 fn button(label: &str, link: Option<&str>) -> ControlRow {
+    let mut control = full(Kind::Button);
+    control.label = label.into();
+    control.link = link.map(str::to_string);
+    control.enabled = link.is_some();
     ControlRow {
         label: label.into(),
         kind: ControlKind::Button,
         style: ControlStyle::Default,
         link: link.map(str::to_string),
         press: None,
-        control: full(Kind::Button),
+        control,
     }
 }
 
@@ -417,6 +422,21 @@ fn link_button_opens_and_a_disabled_one_does_nothing() {
 }
 
 fn overflow() -> BlockRow {
+    let mut more = full(Kind::Overflow);
+    more.enabled = true;
+    more.groups = vec![OptionGroup {
+        heading: None,
+        options: vec![OptionRow {
+            key: OptionKey::Own(0),
+            text: vec![Span::Text {
+                text: "Runbook".into(),
+                style: TextStyle::default(),
+            }],
+            description: None,
+            link: Some("https://example.com/runbook".into()),
+            enabled: true,
+        }],
+    }];
     BlockRow::Actions(vec![ControlRow {
         label: "More".into(),
         kind: ControlKind::Overflow(vec![ControlOption {
@@ -426,7 +446,7 @@ fn overflow() -> BlockRow {
         style: ControlStyle::Default,
         link: None,
         press: None,
-        control: full(Kind::Overflow),
+        control: more,
     }])
 }
 

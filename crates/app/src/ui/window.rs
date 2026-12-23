@@ -295,6 +295,7 @@ fn main_window(
             .chain(modal::delete_section_confirm(s, t))
             .chain(modal::delete_scheduled_confirm(s, t))
             .chain(modal::sign_out_confirm(s, t))
+            .chain(controls::confirm_view(s, t))
             .chain(form_modal::view(s, t))
             .chain(details::confirm(s, t))
             .chain(link_dialog::view(s, t))

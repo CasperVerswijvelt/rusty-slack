@@ -4,7 +4,7 @@ use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::*;
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 18;
+const MODAL_KINDS: usize = 19;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -317,6 +317,7 @@ impl State {
             self.confirm_delete.is_some(),
             self.confirm_section.is_some(),
             self.confirm_scheduled.is_some(),
+            self.confirm_use.is_some(),
             self.confirm_sign_out.is_some(),
             self.form.is_some(),
             self.link_dialog.is_some(),
