@@ -41,7 +41,7 @@ Casper's motion rules were written for a mobile app. They are adapted here to a 
 | `MEDIUM` | 250 ms | content swaps and size changes (panels) |
 | `HALF_MEDIUM` | 125 ms | one leg of a swap (out or in) |
 
-`VIEWER` (300 ms) with `VIEWER_CURVE` is the image viewer: the image flies between its place in the chat and its fitted place in the panel (a matched element, `Motion::viewer_flight()`) while the backdrop fades. With the chat image scrolled away, closing is the fade alone. Zoom by button or click eases over `MEDIUM`; scroll, pinch and drag follow the pointer at once. The header and control groups fade over `SHORT` when the pointer enters or leaves the viewer.
+`VIEWER` (300 ms) with `VIEWER_CURVE` is the image viewer: the image flies between its place in the chat and its fitted place in the panel (a matched element, `Motion::viewer_flight()`) while the backdrop fades. With the chat image scrolled away, closing is the fade alone. A picture partly out of sight flies from and back to the part that was visible: Rune blends the list's clip over the flight, so the rest comes in with it. For that the list's clip ends at the composer box's top edge, not at the list's bottom under the box (`composer::under_box`); anything the composer covered at rest must stay inside that clip. The day chip is not part of it: a flying picture draws over the chip. Zoom by button or click eases over `MEDIUM`; scroll, pinch and drag follow the pointer at once. The header and control groups fade over `SHORT` when the pointer enters or leaves the viewer.
 
 `TOOLTIP_DELAY` (400 ms) and `TOOLTIP_SKIP` (300 ms) are holds, not motion. `DIALOG_SCALE` (0.96) is the start scale of a dialog panel, not a duration.
 

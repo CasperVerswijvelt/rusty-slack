@@ -263,6 +263,32 @@ fn build(
     .mt(-under)
 }
 
+/// Ends the message list's clip at the composer box's top edge, `above` points into the composer
+/// block, not at the list's own bottom under the box. Nothing moves: the list keeps its size. A
+/// picture flying to the viewer and back takes this clip (Rune blends it over the flight), so the
+/// part under the box comes in with the flight instead of jumping over the box.
+pub(super) fn under_box(list: El, above: f32) -> El {
+    let cut = (COMPOSER_OVERLAP - above).max(0.0);
+    col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .mb(cut)
+        .clip_soft(0.0)
+        // With the composer growing under it, on the same curve.
+        .frame_motion(Motion::size(Motion::MEDIUM))
+        .child(list.mb(-cut))
+}
+
+/// The height of the scheduled note above the box.
+pub(super) fn note_height(count: usize) -> f32 {
+    if count > 0 && slack_core::SCHEDULING_AVAILABLE {
+        COMPOSER_NOTE_H
+    } else {
+        0.0
+    }
+}
+
 /// The field of composer `id`.
 fn field_of(id: &str, new: bool) -> Field {
     if new {
@@ -292,7 +318,7 @@ pub(super) fn strip_slot(s: &State, t: &Theme, pane: Pane, field: &Field, edit: 
 /// "N scheduled messages · See all" above the box (D23): its slot grows from nothing and back over
 /// `Motion::MEDIUM`. "See all" opens the Scheduled view.
 fn scheduled_note(count: usize, t: &Theme) -> El {
-    let note = (count > 0 && slack_core::SCHEDULING_AVAILABLE).then(|| {
+    let note = (note_height(count) > 0.0).then(|| {
         let plural = if count == 1 { "message" } else { "messages" };
         row()
             .key("scheduled-note")
