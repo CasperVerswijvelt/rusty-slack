@@ -7,6 +7,7 @@ mod avatar;
 mod blocks;
 mod bookmarks;
 mod bounds;
+mod broadcast_confirm;
 mod channel_browser;
 mod channel_header;
 mod checkbox;

@@ -1,10 +1,11 @@
 //! The edit, delete and modal flow.
 
+use super::broadcast_confirm::Waiting;
 use super::format_strip::Field;
 use super::richtext_edit::{doc_from_edit, edit_from_doc, lost_pill, stray_labels};
 use super::{Editing, Pane, State, emoji_picker::Target, modal, pane_info};
 use rune::{TextEdit, Tx};
-use slack_core::{Command, Doc};
+use slack_core::{Command, Doc, Sending};
 
 /// The field a dialog or the search menu was opened from, to give the focus back on close.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -180,7 +181,12 @@ impl State {
             || !self.view.edit_unconfirmed(&channel, &ts)
                 && row.is_some_and(|d| self.as_held(d) == doc);
         if !unchanged {
-            let doc = doc.with_code_attrs_of(&e.source);
+            let source = e.source.clone();
+            let waiting = Waiting::Edit(ts.clone());
+            if self.ask_broadcast(pane, waiting, &channel, &doc, Sending::Edit(&source)) {
+                return;
+            }
+            let doc = doc.with_code_attrs_of(&source);
             self.saved_edit_panes.insert(ts.clone(), pane);
             self.command(Command::EditDoc {
                 conversation: channel,

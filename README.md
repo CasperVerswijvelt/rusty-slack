@@ -31,7 +31,7 @@ More detail is in [docs/release.md](docs/release.md) and [docs/platforms.md](doc
 
 ### Messages and threads
 
-Channels and direct messages update live, with threads, reactions, mentions and custom emoji. The composer has a formatting toolbar, autocomplete, slash commands and the system's spell check, and keeps a draft per channel and thread. You can edit, delete, forward, pin and save messages, or ask to be reminded of one. Hovering a reaction says who reacted.
+Channels and direct messages update live, with threads, reactions, mentions and custom emoji. The composer has a formatting toolbar, autocomplete, slash commands and the system's spell check, and keeps a draft per channel and thread. It asks before `@channel`, `@everyone` or `@here` goes to a channel with more than six people. You can edit, delete, forward, pin and save messages, or ask to be reminded of one. Hovering a reaction says who reacted.
 
 ### Search
 

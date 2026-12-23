@@ -233,7 +233,20 @@ impl Model {
             .filter(|r| self.selected.as_ref() == Some(&r.rec.channel))
             .map(|r| r.row(&self.slash.bots, &names, tz))
             .collect();
+        let audiences = self
+            .convs
+            .iter()
+            .filter(|c| c.kind == ConversationKind::Channel)
+            .map(|c| {
+                let audience = crate::send_check::Audience {
+                    name: c.name.clone(),
+                    members: self.details.facts.get(&c.id).map_or(0, |f| f.count),
+                };
+                (c.id.clone(), audience)
+            })
+            .collect();
         ViewState {
+            audiences,
             status: self.status.clone(),
             team_id: self.team_key(),
             workspace_name: self.workspace_name.clone(),

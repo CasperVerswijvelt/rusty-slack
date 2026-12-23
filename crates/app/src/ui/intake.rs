@@ -48,6 +48,7 @@ impl State {
             self.day_scroll_dropped();
             self.ac.clear();
             self.confirm_delete = None;
+            self.confirm_broadcast = None;
             self.pins_open = None;
             self.close_profile_from(false);
             // The list is a new one: it reports again.
