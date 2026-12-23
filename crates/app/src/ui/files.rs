@@ -36,6 +36,11 @@ pub(super) fn files(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El>
     let mut out = Vec::new();
     let mut after_image = false;
     for (i, f) in m.files.iter().enumerate() {
+        if let Some(c) = &f.clip {
+            out.extend(super::clips::clip(s, m, f, c, t, pane));
+            after_image = false;
+            continue;
+        }
         match &f.preview {
             Some(p) => {
                 if let Some(line) = line.as_ref().filter(|l| l.first == i) {
@@ -289,18 +294,53 @@ fn card(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
         .child(download_button(s, m, f, t, pane))
 }
 
+/// Download and Open side by side, under a clip that cannot play: the card's buttons, with Open
+/// disabled until there is a file to open, and Show in the file manager once there is.
+pub(super) fn fallback_buttons(
+    s: &State,
+    m: &MessageRow,
+    f: &FileRow,
+    t: &Theme,
+    pane: Pane,
+) -> El {
+    let channel = s.pane_channel(pane).unwrap_or_default();
+    let plan = Plan::new(s, channel, &m.ts, &f.id);
+    let done = plan.phase == Phase::Done;
+    let open = plan.action().filter(|_| done);
+    let first = if done {
+        reveal_button(&f.id, t, plan.can)
+    } else {
+        download_button(s, m, f, t, pane)
+    };
+    row()
+        .gap(z(6.0))
+        .child(first)
+        .child(card_button(format!("open-{}", f.id), "Open", t, open))
+}
+
+fn reveal_button(file_id: &str, t: &Theme, can: bool) -> El {
+    let id = file_id.to_string();
+    let reveal = can.then_some(move |s: &mut State| {
+        s.command(Command::OpenDownload {
+            file_id: id.clone(),
+            reveal: true,
+        })
+    });
+    card_button(format!("reveal-{file_id}"), REVEAL_LABEL, t, reveal)
+}
+
+/// The key of the first of [`fallback_buttons`].
+pub(super) fn fallback_key(s: &State, channel: &str, ts: &str, file_id: &str) -> String {
+    let done = Plan::new(s, channel, ts, file_id).phase == Phase::Done;
+    let what = if done { "reveal" } else { "download" };
+    format!("{what}-{file_id}")
+}
+
 /// The card's buttons: Download, or once downloaded Open and Show in the file manager.
 fn download_button(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
     let channel = s.pane_channel(pane).unwrap_or_default();
     let plan = Plan::new(s, channel, &m.ts, &f.id);
     if plan.phase == Phase::Done {
-        let id = f.id.clone();
-        let reveal = plan.can.then_some(move |s: &mut State| {
-            s.command(Command::OpenDownload {
-                file_id: id.clone(),
-                reveal: true,
-            })
-        });
         return col()
             .gap(z(4.0))
             .child(card_button(
@@ -309,12 +349,7 @@ fn download_button(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane
                 t,
                 plan.action(),
             ))
-            .child(card_button(
-                format!("reveal-{}", f.id),
-                REVEAL_LABEL,
-                t,
-                reveal,
-            ));
+            .child(reveal_button(&f.id, t, plan.can));
     }
     let label = if plan.phase == Phase::Failed {
         "Retry"

@@ -1,7 +1,7 @@
 //! The commands the view sends to the sync thread.
 
 use super::FlushTicket;
-use crate::media::MediaKey;
+use crate::media::{ClipKey, MediaKey};
 use crate::richtext::Doc;
 use crate::window;
 use std::path::PathBuf;
@@ -106,6 +106,13 @@ pub enum Command {
     },
     /// Loads an image; [`Core::media`] has it once [`Core::media_generation`] moves.
     LoadMedia(MediaKey),
+    /// Gets a clip onto disk so it can play; [`ViewState::clip_load`] tracks it. Cancels the
+    /// load before it, and frees the clip that was ready. One already on disk is ready without
+    /// the network.
+    LoadClip(ClipKey),
+    /// The clip is not needed any more: cancels its load, or lets the cache drop its file, and
+    /// clears [`ViewState::clip_load`]. Ignored for another clip than that one.
+    CancelClip(ClipKey),
     /// Saves file `file_id` of loaded message `ts` to the downloads folder;
     /// [`ViewState::downloads`] tracks it. Sent again after `Done`, it saves another copy
     /// (`name (1)`): the app disables the button once done.

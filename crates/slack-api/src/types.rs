@@ -261,8 +261,8 @@ pub struct Message {
     pub pinned_to: Vec<String>,
 }
 
-/// A file attached to a message. All but `id` may be missing; a number of
-/// the wrong type reads as missing.
+/// A file attached to a message. All but `id` may be missing; a number or
+/// clip field of the wrong type reads as missing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct File {
     pub id: String,
@@ -307,6 +307,28 @@ pub struct File {
     /// The file's page in the workspace.
     #[serde(default)]
     pub permalink: Option<String>,
+    /// `slack_audio` or `slack_video` for a clip recorded in Slack.
+    #[serde(default, deserialize_with = "lenient_str")]
+    pub subtype: Option<String>,
+    /// Transcoded video and audio.
+    #[serde(default, deserialize_with = "lenient_str")]
+    pub mp4: Option<String>,
+    #[serde(default, deserialize_with = "lenient_str")]
+    pub mp4_low: Option<String>,
+    #[serde(default, deserialize_with = "lenient_str")]
+    pub aac: Option<String>,
+    #[serde(default, deserialize_with = "lenient_num")]
+    pub duration_ms: Option<u64>,
+    /// A voice clip's loudness over time.
+    #[serde(default, deserialize_with = "lenient_nums")]
+    pub audio_wave_samples: Option<Vec<u64>>,
+    /// A video's still frame and its size in px.
+    #[serde(default, deserialize_with = "lenient_str")]
+    pub thumb_video: Option<String>,
+    #[serde(default, deserialize_with = "lenient_num")]
+    pub thumb_video_w: Option<u32>,
+    #[serde(default, deserialize_with = "lenient_num")]
+    pub thumb_video_h: Option<u32>,
 }
 
 /// `emoji.list`: the team's custom emoji by name (without colons).
@@ -778,6 +800,22 @@ fn lenient_num<'de, D: Deserializer<'de>, T: TryFrom<u64>>(d: D) -> Result<Optio
     Ok(value
         .and_then(|v| v.as_u64())
         .and_then(|n| T::try_from(n).ok()))
+}
+
+/// A non-empty string, or none for anything else.
+fn lenient_str<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(s) if !s.is_empty() => Some(s),
+        _ => None,
+    })
+}
+
+/// A list of non-negative integers, or none for anything else.
+fn lenient_nums<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<u64>>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(value
+        .as_array()
+        .and_then(|a| a.iter().map(serde_json::Value::as_u64).collect()))
 }
 
 /// A ts that may be a string, null, empty, or a message object with a `ts`.

@@ -32,6 +32,7 @@ impl State {
         }
         let typed = self.new_message_taken(&view);
         if view.selected != self.view.selected {
+            self.forget_clips(&view.team_id);
             self.drop_new_message();
             self.saved_glide = None;
             // An edit, menu or confirm belongs to the conversation it was opened in.
@@ -85,6 +86,7 @@ impl State {
         self.keywords_view_taken(&view);
         self.search_field_follows(&view);
         self.view = view;
+        self.clip_view_taken();
         self.take_failed_edits();
         self.track_browser();
         self.track_bookmark_add();

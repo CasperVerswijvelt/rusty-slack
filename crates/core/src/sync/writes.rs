@@ -2,9 +2,11 @@
 
 use super::VIEWED_DELAY;
 use super::serve::Ctx;
+use super::uploads;
 use super::users::records;
-use crate::compose::{Outgoing, rich_values};
+use crate::compose::{Outgoing, new_client_msg_id, rich_values};
 use crate::drafts::{self, composer_key};
+use crate::model::RichSend;
 use crate::pending_edits::Content;
 use crate::source::SlackSource;
 use slack_store::ReactionRecord;
@@ -14,6 +16,67 @@ use std::sync::Arc;
 pub(super) fn now_ts() -> String {
     let now = chrono::Utc::now();
     format!("{}.{:06}", now.timestamp(), now.timestamp_subsec_micros())
+}
+
+/// [`Command::Send`] or [`Command::SendDoc`] of a conversation this sidebar has: with the
+/// composer's pending files, or alone.
+pub(super) fn send_composer<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    thread_ts: Option<String>,
+    out: Outgoing,
+    broadcast: bool,
+) {
+    if !uploads::send(ctx, &channel, thread_ts.clone(), &out, broadcast) {
+        send_outgoing(ctx, channel, thread_ts, out, broadcast)
+    }
+}
+
+/// A send without files: the local message shows at once and posts in the background. A
+/// document gets its blocks and a new `client_msg_id` here, kept for a retry. Blank is
+/// ignored.
+pub(super) fn send_outgoing<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    thread_ts: Option<String>,
+    out: Outgoing,
+    broadcast: bool,
+) {
+    let draft = ctx
+        .drafts
+        .lock()
+        .unwrap()
+        .generation(&composer_key(&channel, thread_ts.as_deref()));
+    send_local(ctx, channel, thread_ts, out, broadcast, Some(draft))
+}
+
+/// [`send_outgoing`] with the draft generation to delete once posted; `None` keeps the draft.
+pub(super) fn send_local<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    thread_ts: Option<String>,
+    out: Outgoing,
+    broadcast: bool,
+    draft: Option<u64>,
+) {
+    let Some(text) = out.wire_text() else {
+        return;
+    };
+    let rich = out.doc().map(|doc| RichSend {
+        blocks: doc.to_blocks(&ctx.model.lock().unwrap().emoji),
+        client_msg_id: new_client_msg_id(),
+    });
+    let id = ctx.model.lock().unwrap().add_local(
+        channel,
+        thread_ts,
+        text,
+        broadcast,
+        now_ts(),
+        draft,
+        rich,
+    );
+    ctx.publish();
+    tokio::spawn(post(ctx.clone(), id));
 }
 
 /// Posts local message `id`: its text, or a document's blocks with its `client_msg_id`

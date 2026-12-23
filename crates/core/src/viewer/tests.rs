@@ -289,6 +289,7 @@ fn file(full: Option<FullImage>) -> FileRow {
         preview: None,
         full,
         permalink: Some("https://w.slack.com/files/U1/F1/cat.png".into()),
+        clip: None,
     }
 }
 
@@ -336,6 +337,7 @@ fn record() -> FileRecord {
         original_w: Some(1600),
         original_h: Some(1200),
         permalink: None,
+        clip: Default::default(),
     }
 }
 
@@ -478,4 +480,50 @@ fn a_pan_that_returns_to_its_start_is_not_a_click() {
     assert!(!z.was_click());
     z.begin_pan(AVAIL);
     assert!(z.was_click());
+}
+
+/// The viewer of a video with poster and size `natural`.
+fn of_video(natural: Option<(u32, u32)>, sent: bool) -> Option<ImageViewer> {
+    let mut f = slack_store::FileRecord {
+        id: "F1".into(),
+        mimetype: Some("video/mp4".into()),
+        ..Default::default()
+    };
+    (f.original_w, f.original_h) = (natural.map(|n| n.0), natural.map(|n| n.1));
+    let row = crate::view::file_row(&f);
+    ImageViewer::for_clip(Some("C1"), "1.1", "Ada", sent, &row)
+}
+
+#[test]
+fn a_clip_opens_fitted_at_its_size_and_never_past_it() {
+    let v = of_video(Some((640, 360)), true).unwrap();
+    assert!(v.video && v.downloadable);
+    assert_eq!(v.zoom.size(AVAIL), (640.0, 360.0));
+    let v = of_video(Some((2000, 1000)), true).unwrap();
+    assert_eq!(v.zoom.size(AVAIL), (1000.0, 500.0));
+    assert!(of_video(Some((640, 360)), false).is_none(), "not sent");
+}
+
+/// Without a size from Slack the player's is taken, else the box is 16:9.
+#[test]
+fn a_clip_without_a_size_takes_the_players() {
+    let mut v = of_video(None, true).unwrap();
+    assert_eq!(v.zoom.size(AVAIL), (1000.0, 562.5));
+    v.fit_player(None);
+    v.fit_player(Some((300, 400)));
+    assert_eq!(v.zoom.size(AVAIL), (300.0, 400.0));
+    let mut sized = of_video(Some((640, 360)), true).unwrap();
+    sized.fit_player(Some((300, 400)));
+    assert_eq!(sized.zoom.size(AVAIL), (640.0, 360.0));
+}
+
+#[test]
+fn only_a_video_opens_as_a_clip() {
+    let f = slack_store::FileRecord {
+        id: "F1".into(),
+        mimetype: Some("audio/mpeg".into()),
+        ..Default::default()
+    };
+    let row = crate::view::file_row(&f);
+    assert!(ImageViewer::for_clip(Some("C1"), "1.1", "Ada", true, &row).is_none());
 }

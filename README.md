@@ -23,7 +23,7 @@ Downloads are on the [releases page](https://github.com/CasperVerswijvelt/rusty-
 
 - **macOS (Apple silicon):** open the DMG and drag Rusty Slack to Applications. Gatekeeper blocks the first start: open the app once, then choose Open Anyway under System Settings, Privacy & Security. On macOS 14 and earlier, right-click the app and choose Open.
 - **Windows (x86_64):** unzip and run `rusty-slack.exe`. SmartScreen may warn. It needs the WebView2 runtime, which current Windows includes.
-- **Linux (x86_64):** unpack the tar.gz and run `rusty-slack`, or make the AppImage executable and run it. Both need [some system libraries](docs/release.md#linux-host-needs).
+- **Linux (x86_64):** unpack the tar.gz and run `rusty-slack`, or make the AppImage executable and run it. Both need [some system libraries](docs/release.md#linux-host-needs). Playing clips also needs GStreamer (optional).
 
 More detail is in [docs/release.md](docs/release.md) and [docs/platforms.md](docs/platforms.md).
 
@@ -46,7 +46,7 @@ Cmd+K opens a menu to jump to a conversation, complete filters such as `in:` and
 
 ### Pictures, GIFs and files
 
-Images and GIFs show in the conversation, can be folded away, and open in a viewer with zoom and rotate. Upload files with Cmd+O, drag and drop or paste, and download the files others send. Links get previews, and you can hide the ones on your own messages.
+Images and GIFs show in the conversation, can be folded away, and open in a viewer with zoom and rotate. Upload files with Cmd+O, drag and drop or paste, and download the files others send. Links get previews, and you can hide the ones on your own messages. Videos, voice clips and audio files play in the message or the thread, with seek; videos have a sound switch and open large, audio has speed.
 
 <p align="center">
   <picture>
@@ -71,7 +71,7 @@ The main actions have shortcuts, a focused message takes single keys (E to edit,
 
 - Buttons and menus on app messages in channels, and app dialogs ([#103](https://github.com/CasperVerswijvelt/rusty-slack/issues/103))
 - Scheduled messages ([#70](https://github.com/CasperVerswijvelt/rusty-slack/issues/70)) and drafts synced with other Slack clients ([#104](https://github.com/CasperVerswijvelt/rusty-slack/issues/104))
-- Playing video and voice clips ([#105](https://github.com/CasperVerswijvelt/rusty-slack/issues/105)) and recording them ([#106](https://github.com/CasperVerswijvelt/rusty-slack/issues/106))
+- Recording video and voice clips ([#106](https://github.com/CasperVerswijvelt/rusty-slack/issues/106))
 - Auto-update ([#59](https://github.com/CasperVerswijvelt/rusty-slack/issues/59)). The app tells you when there is a new stable release.
 
 Huddles, canvases and lists are not planned for now. Windows and Linux have only run with demo data.

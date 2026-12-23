@@ -47,3 +47,4 @@
 - 2026-12-23 · Off macOS, Home and the More menu are Alt+1 and Alt+0 (macOS keeps Ctrl+1 and Ctrl+0) · Ctrl is the primary modifier there, so Ctrl+1 is workspace 1 and Ctrl+0 resets the zoom (#82)
 - 2026-12-23 · The reaction tooltip follows Slack, but without the white tile behind the emoji · Casper's call
 - 2026-12-23 · Lato Black is embedded too, for unread sidebar rows and sender names (by LanderN's PR #117) · weight 900 was measured on the official Linux client; about 0.7 MB more binary
+- 2026-12-23 · A clip is downloaded on play into the media cache and played from disk, never streamed · Rune gets no URL and no cookie, and a replay needs no network; a clip over the 300 MiB cap does not play
