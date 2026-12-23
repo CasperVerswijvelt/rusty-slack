@@ -881,7 +881,8 @@ The tool cannot do these, and this sitting does not prove them. Widening any of 
 Casper's check of the real microphone in rusty-slack itself, without `slack-live`. It needs
 the whole of voice (docs/plans/record-clips.md) for checks 3 to 6.
 
-**Build and open.** Quit every running Rusty Slack first, the installed one too: they share one bundle id.
+**Build and open.** Run every command here from the root of a checkout that has voice recording. Quit
+every running Rusty Slack first, the installed one too: they share one bundle id.
 
 ```sh
 scripts/run
@@ -916,20 +917,28 @@ tccutil reset Microphone be.casperverswijvelt.rustyslack
    and record. Note whether the app had to restart.
 3. Start a call in another app and record. Connect headphones while recording: it stops and says the
    microphone changed.
-4. Minimize while recording: it has stopped and is there when you return. Close the lid while
-   recording and open it: the recording is there.
-5. On the real account (demo recordings go at quit): record, quit, open: the recording is there. Send
-   one to your self-DM.
-6. Judge the motion, where the focus goes, how Sending and Failed look, and a narrow thread.
+4. Minimize while recording (Cmd-M): it has stopped and is there when you return. The same when
+   another app's window covers the whole window. Close the lid while recording and open it: the
+   recording is there.
+5. While recording, open Browse channels (under "Add channels" in the sidebar), then close it: the
+   recording has stopped and is there. Delete it, record, and open the emoji picker from the message
+   box (the GIF tab is in it too): the same.
+6. On the real account (demo recordings go at quit): record, quit, open: the recording is there. Send
+   one to your self-DM. It arrives as `Audio clip <date> at <time>.m4a` (when it was recorded, local
+   time, for example `Audio clip 2026-12-20 at 14.03.22.m4a`) and plays.
+7. Judge the motion, where the focus goes, how Sending and Failed look, and a narrow thread.
 
 **Signed build.** The hardened runtime needs the entitlement, so check 1 once more on a Developer ID
 build. `scripts/package` without notary settings signs and does not notarize:
 
 ```sh
-MACOS_SIGNING_IDENTITY="Developer ID Application: <name> (<team-id>)" scripts/package
+MACOS_SIGNING_IDENTITY="$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)" scripts/package
 codesign -d --entitlements - "target/package/Rusty Slack.app"
 codesign -d --entitlements - "target/package/Rusty Slack.app/Contents/MacOS/rusty-slack-signin"
 ```
+
+The first command takes your first Developer ID identity. Without one it signs ad hoc, and the
+first `codesign` then shows no entitlement.
 
 The app shows `com.apple.security.device.audio-input`, the helper shows no entitlements. Quit Rusty
 Slack, make macOS ask again as above, then:

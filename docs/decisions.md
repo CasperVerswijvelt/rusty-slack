@@ -61,3 +61,5 @@
 - 2026-12-23 · The GIF picker uses the web-only `gif.featured` and `gif.search`, and `client.extras` (`enterprise.prefs.get` on Enterprise Grid) for whether the workspace has it on; a message carries GIFs or files, not both · the documented API has no GIF search, and the upload call that posts files takes text only
 - 2026-12-23 · Casper accepted the GIF picker's undocumented `gif.featured` and `gif.search` and had it merged before the check on his real account · the check follows in the live sitting
 - 2026-12-23 · The title bar's search field at rest uses the search menu's own look (solid, centred), departing from Slack's translucent pill · Casper's choice: the bar is the menu closed, and grows into it
+- 2026-12-23 · The microphone stops whenever the recorder is not visible, also when the window is minimized or covered, and the recording is kept · never a hidden live microphone
+- 2026-12-23 · A crash or power loss while recording leaves a voice recording that is kept but does not play · an `.m4a` is only playable once it is finished
