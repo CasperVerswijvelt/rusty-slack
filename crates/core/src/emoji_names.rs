@@ -5,7 +5,7 @@
 //! `scripts/gen-emoji-names` pins the commit and regenerates it.
 
 use crate::custom_emoji::CustomEmoji;
-use crate::richtext::find_url;
+use crate::richtext::{ends_address, find_url};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::OnceLock;
@@ -137,7 +137,7 @@ fn is_cjk(c: char) -> bool {
 }
 
 /// The paths of addresses typed without a scheme (`x.org/a`, `x.org:80/a`), each from its
-/// first `/` to the next space.
+/// first `/` to where an address with one would end.
 fn bare_paths(text: &str) -> impl Iterator<Item = Range<usize>> {
     text.match_indices('/').filter_map(|(slash, _)| {
         let before = &text[..slash];
@@ -152,7 +152,7 @@ fn bare_paths(text: &str) -> impl Iterator<Item = Range<usize>> {
         if name.is_empty() || top.len() < 2 || !top.chars().all(|c| c.is_ascii_alphabetic()) {
             return None;
         }
-        let end = text[slash..].find(char::is_whitespace);
+        let end = text[slash..].find(ends_address);
         Some(slash..end.map_or(text.len(), |e| slash + e))
     })
 }
@@ -350,6 +350,10 @@ mod tests {
         let custom = CustomEmoji::default();
         let kept = "x.org/:uk: (sub.example.co.uk/a/:uk:) 看x.org:8080/:uk: www.x.org/:uk:";
         assert_eq!(text_names(kept, &custom), kept);
+        assert_eq!(
+            text_names("看x.org/a。好:thumbsup: x.org/a，好:thumbsup:", &custom),
+            "看x.org/a。好:+1: x.org/a，好:+1:"
+        );
         assert_eq!(
             text_names("and/:uk: e.g./:uk: 1.5/:uk: x.org :uk:", &custom),
             "and/:gb: e.g./:gb: 1.5/:gb: x.org :gb:"

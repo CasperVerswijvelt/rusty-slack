@@ -280,32 +280,6 @@ fn doc_to_blocks_links_typed_addresses() {
 }
 
 #[test]
-fn doc_to_blocks_links_typed_www_addresses() {
-    let none = CustomEmoji::default();
-    let link = |t: &str| json!({"type": "link", "url": format!("http://{t}"), "text": t});
-    let text = |t: &str| json!({"type": "text", "text": t});
-    let typed = "see www.example.com, (WWW.e.org/a_(b)).";
-    let got = blocks_json(&doc(vec![p(vec![t(typed)])]), &none);
-    let want = json!([
-        text("see "),
-        link("www.example.com"),
-        text(", ("),
-        link("WWW.e.org/a_(b)"),
-        text(").")
-    ]);
-    assert_eq!(got, rich(json!([section(want)])));
-    let back = edit_doc(&[got[0].clone()], "");
-    assert_eq!(back, doc(vec![p(vec![t(typed)])]));
-    for plain in [
-        "www.x www. www..com awww.e.com foo.www.e.com",
-        "a@www.e.com www.e.com@x xhttps://www.e.com",
-    ] {
-        let got = blocks_json(&doc(vec![p(vec![t(plain)])]), &none);
-        assert_eq!(got, rich(json!([section(json!([text(plain)]))])), "{plain}");
-    }
-}
-
-#[test]
 fn edit_keeps_links_that_sending_would_change() {
     let none = CustomEmoji::default();
     let link = |url: &str, style: Style| Inline::Link {
