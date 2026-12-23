@@ -98,6 +98,8 @@ pub(crate) enum SlashAction {
     OpenStatus,
     /// `/gif`: the GIF picker on this query, the featured GIFs when empty.
     OpenGifs(String),
+    /// `/collapse` (true) and `/expand`: every picture of the conversation.
+    FoldAll(bool),
     ClearStatus,
     SetStatus {
         emoji: String,
@@ -332,6 +334,8 @@ pub(crate) struct State {
     pub open_status_seq: u64,
     /// The last `/gif`.
     pub gif_open: Option<crate::gifs::GifOpen>,
+    /// The last `/collapse` or `/expand`.
+    pub fold_all: Option<crate::image_fold::FoldAll>,
 }
 
 impl State {

@@ -29,8 +29,6 @@ pub(super) fn title_row(
     link_url: Option<&str>,
     t: &Theme,
 ) -> El {
-    let folded = s.is_folded(fold);
-    let label = format!("{} {plain}", if folded { "Expand" } else { "Collapse" });
     // Not selectable: a press on a linked title opens it.
     let label_text =
         col()
@@ -61,6 +59,32 @@ pub(super) fn title_row(
         }
         None => label_text.key(format!("title-{key}")),
     };
+    with_caret(s, pane, fold, key, (name, plain), t)
+}
+
+/// The title of a picture without one.
+const UNTITLED: &str = "Image";
+
+/// The title line of a picture without a title: a muted "Image" and the caret.
+pub(super) fn untitled(s: &State, pane: Pane, fold: &str, key: &str, t: &Theme) -> El {
+    let name = [Span::Text {
+        text: UNTITLED.into(),
+        style: Default::default(),
+    }];
+    title_row(s, pane, fold, key, (&name, UNTITLED), None, t)
+}
+
+/// `name` (`plain` in words) with the caret that folds the picture `fold` under it.
+pub(super) fn with_caret(
+    s: &State,
+    pane: Pane,
+    fold: &str,
+    key: &str,
+    (name, plain): (El, &str),
+    t: &Theme,
+) -> El {
+    let folded = s.is_folded(fold, pane);
+    let label = format!("{} {plain}", if folded { "Expand" } else { "Collapse" });
     let fold = fold.to_string();
     let caret = clickable(
         row()
@@ -102,7 +126,7 @@ pub(super) fn file_title(s: &State, pane: Pane, fold: &str, title: &str, t: &The
         style: Default::default(),
     }];
     let mut c = col().mt(TOP);
-    if s.is_folded(fold) {
+    if s.is_folded(fold, pane) {
         c = c.mb(BOTTOM);
     }
     c.child(title_row(
@@ -130,12 +154,14 @@ pub(super) fn picture(
     let key = format!("pic-{}-{id}", m.ts);
     let fold = format!("{}|{id}", m.ts);
     let mut c = col().key(format!("picture-{key}")).mt(TOP).mb(BOTTOM);
-    let foldable = p.title.is_some();
-    if let Some((title, plain)) = p.title.as_deref().zip(p.title_text()) {
-        let link = p.link.as_deref();
-        c = c.child(title_row(s, pane, &fold, &key, (title, &plain), link, t));
-    }
-    if foldable && s.is_folded(&fold) {
+    c = c.child(match p.title.as_deref().zip(p.title_text()) {
+        Some((title, plain)) => {
+            let link = p.link.as_deref();
+            title_row(s, pane, &fold, &key, (title, &plain), link, t)
+        }
+        None => untitled(s, pane, &fold, &key, t),
+    });
+    if s.is_folded(&fold, pane) {
         return c;
     }
     c.child(image(s, m, pane, &key, p, hide, t))

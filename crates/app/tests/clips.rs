@@ -8,7 +8,7 @@ use rune::{Key, Mods, PlayerState, Runtime};
 use rusty_slack::ui::{self, ClipPhase, Pane, State};
 use slack_core::{ClipKey, ClipKind, ClipLoadState, Command, Status};
 use std::sync::Arc;
-use support::{count, focused_key, has_key, info, press, settle, wait};
+use support::{count, focused_key, has_key, info, press, settle, type_text, wait};
 
 #[test]
 fn nothing_loads_before_play() {
@@ -591,6 +591,20 @@ fn folding_a_playing_video_pauses_it() {
     settle(&mut rt);
     assert!(has_key(&rt, &format!("preview-{VIDEO}")));
     assert_eq!(view(&rt, Pane::Channel, &video).phase, ClipPhase::Paused);
+}
+
+#[test]
+fn collapse_pauses_a_playing_video() {
+    let (mut rt, players) = tall();
+    let video = play(&mut rt, VIDEO);
+    rt.click("composer-input");
+    type_text(&mut rt, "/collapse ");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "the fold", |s| s.view_state().fold_all.is_some());
+    settle(&mut rt);
+    assert!(!has_key(&rt, &format!("preview-{VIDEO}")), "folded");
+    assert_eq!(view(&rt, Pane::Channel, &video).phase, ClipPhase::Paused);
+    assert_eq!(player(&players, 0).borrow().calls, ["play", "pause"]);
 }
 
 /// The height of the message row of clip `key`, in the phase it is in now.

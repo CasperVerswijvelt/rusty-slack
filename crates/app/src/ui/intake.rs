@@ -78,6 +78,7 @@ impl State {
             }
         }
         self.take_gif_open(&view);
+        self.take_fold_all(&view);
         self.apply_cleared(&view);
         self.ac_view_taken(&view);
         self.view_swapped(&view);

@@ -7,6 +7,7 @@ use super::{Command, channels, dnd, mute, status};
 use crate::compose::{Outgoing, new_client_msg_id};
 use crate::drafts::{self, composer_key};
 use crate::gifs::GifOpen;
+use crate::image_fold::FoldAll;
 use crate::slash::{PlanCtx, PresenceChange, SLACKBOT, SlashAction, command_error, parse, plan};
 use crate::source::SlackSource;
 use crate::status::ClearAfter;
@@ -242,6 +243,19 @@ fn execute<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, action: Slash
                 let seq = m.slash.gif_open.as_ref().map_or(0, |o| o.seq) + 1;
                 let key = composer_key(&at.conversation, at.thread.as_deref());
                 m.slash.gif_open = Some(GifOpen { seq, key, query });
+            }
+            at.succeeded(ctx);
+        }
+        SlashAction::FoldAll(folded) => {
+            {
+                let mut m = ctx.model.lock().unwrap();
+                let seq = m.slash.fold_all.as_ref().map_or(0, |f| f.seq) + 1;
+                let channel = at.conversation.clone();
+                m.slash.fold_all = Some(FoldAll {
+                    seq,
+                    channel,
+                    folded,
+                });
             }
             at.succeeded(ctx);
         }
