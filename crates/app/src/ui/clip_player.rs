@@ -1,6 +1,7 @@
 //! The one clip that plays: its player, what it keeps of clips it played, and what stops it.
 //! Nothing here draws.
 
+use super::files::fallback_key;
 use super::motion::Motion;
 use super::{Pane, State, pane_info};
 use rune::{Player, PlayerState, Tx, WakeKey, Waker};
@@ -12,6 +13,8 @@ use std::sync::Arc;
 
 /// Wakes the UI while a clip plays, so its position moves.
 const TICK: WakeKey = WakeKey::new(2);
+/// A drag this close to the end holds the player, in seconds: it would end the clip.
+const DRAG_HOLD: f64 = 0.25;
 
 /// What the player needs of a platform player: [`Player`], or a test's fake.
 pub trait ClipPlayer {
@@ -151,6 +154,10 @@ struct Playing {
     /// `None` while core loads the file.
     player: Option<Box<dyn ClipPlayer>>,
     paused: bool,
+    /// The player plays for real. A video's starts only once an element draws it.
+    started: bool,
+    /// Paused by a drag at the end, until let go.
+    held: bool,
     kept: Kept,
     /// The load core showed when this one was asked: its answer is not ours.
     seen: Option<u64>,
@@ -168,35 +175,52 @@ impl Playing {
             .unwrap_or(self.kept.position)
     }
 
-    /// Reads the player at `clock`. An undrawn video's time stands still while it plays: its
-    /// position then follows the clock and the speed.
+    /// Reads the player at `clock`. The time of a video scrolled away stands still while it
+    /// plays: its position then follows the clock and the speed.
     fn advance(&mut self, clock: f64) {
         let Some(player) = &self.player else { return };
         self.kept.duration = player.duration().or(self.kept.duration);
         let time = player.time();
-        if time != self.time {
+        let moved = time != self.time;
+        self.started |= moved || player.state() == PlayerState::Playing;
+        let running = self.started && !self.paused && !self.held;
+        if moved {
             self.time = time;
             self.kept.position = time;
         } else if self.kind == ClipKind::Video
-            && !self.paused
+            && running
             && let Some(before) = self.clock
         {
             let by = (clock - before) * self.kept.speed;
             self.kept.seek(self.kept.position + by);
         }
-        self.clock = (!self.paused).then_some(clock);
+        self.clock = running.then_some(clock);
+    }
+
+    fn at_end(&self) -> bool {
+        self.kept.duration.is_some_and(|d| self.kept.position >= d)
     }
 
     /// How the clip ended by itself, if it did: `Some(true)` for one that cannot play.
     fn over(&self) -> Option<bool> {
         let player = self.player.as_ref()?;
-        let at_end = self.kind == ClipKind::Video
-            && !self.paused
-            && self.kept.duration.is_some_and(|d| self.kept.position >= d);
+        let at_end = self.kind == ClipKind::Video && !self.paused && self.at_end();
         match player.state() {
             PlayerState::Failed(_) => Some(true),
+            _ if self.held => None,
             PlayerState::Ended => Some(false),
             _ => at_end.then_some(false),
+        }
+    }
+}
+
+impl Clips {
+    /// The focus on the video's inline button `from` of `at` goes to `to`, which takes its
+    /// place.
+    fn move_focus(&mut self, at: &At, from: &str, to: &str) {
+        let id = |part| video_key(false, at.pane, part, &at.key.file_id);
+        if let Some(f) = self.focused.as_ref().filter(|f| f.key == id(from)) {
+            self.focus_next = Some((id(to), f.ring));
         }
     }
 }
@@ -219,6 +243,20 @@ pub(super) fn fold_key(ts: &str, file_id: &str) -> String {
     format!("{ts}|{FILES_FOLD_ID}-{file_id}")
 }
 
+struct Focus {
+    at: At,
+    key: String,
+    ring: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Drawn {
+    clock: f64,
+    position: f64,
+    duration: Option<f64>,
+    loaded: bool,
+}
+
 /// The app's one player, across all workspaces.
 pub(super) struct Clips {
     playing: Option<Playing>,
@@ -226,12 +264,13 @@ pub(super) struct Clips {
     players: ClipPlayers,
     /// The clock of the next tick, while one is armed.
     tick: Option<f64>,
-    /// The video play button that has the keyboard focus: its key, and whether the ring shows.
-    focused: Option<(String, bool)>,
-    /// A play button to focus at the next frame, in place of the one that goes.
+    /// The clip control that has the keyboard focus.
+    focused: Option<Focus>,
+    /// A control to focus at the next frame, in place of the one that goes: its key, and
+    /// whether the ring shows.
     focus_next: Option<(String, bool)>,
-    /// What the last poll saw, to redraw on a change.
-    drawn: Option<(f64, Option<f64>, bool)>,
+    /// What the last redraw showed.
+    drawn: Option<Drawn>,
 }
 
 impl Default for Clips {
@@ -288,9 +327,16 @@ impl State {
         let at = self.clip_at(pane, key);
         if let Some(p) = self.clips.playing.as_mut().filter(|p| p.at == at) {
             // While it loads there is nothing to pause or resume.
+            let at_end = p.at_end();
             let Some(player) = &p.player else { return };
             p.paused = !p.paused;
+            p.held = false;
             p.clock = None;
+            if !p.paused && at_end {
+                p.kept.position = 0.0;
+                player.seek(0.0);
+                p.time = player.time();
+            }
             if p.paused {
                 player.pause();
             } else {
@@ -312,18 +358,34 @@ impl State {
         self.free_clip();
         let mut kept = self.clips.kept.get(&at).copied().unwrap_or_default();
         kept.duration = kept.duration.or(duration);
+        if kept.duration.is_some_and(|d| kept.position >= d) {
+            kept.position = 0.0;
+        }
         self.clips.playing = Some(Playing {
             at,
             thread,
             kind,
             player: None,
             paused: false,
+            started: false,
+            held: false,
             kept,
             seen: self.view.clip_load.as_ref().map(|l| l.seq),
             time: 0.0,
             clock: None,
         });
         self.command(Command::LoadClip(key.clone()));
+    }
+
+    /// The round play button: one that shows the loading ring stops the load.
+    pub(super) fn press_clip(&mut self, pane: Pane, key: &ClipKey) {
+        let at = self.clip_at(pane, key);
+        let playing = self.clips.playing.as_ref();
+        if playing.is_some_and(|p| p.at == at && p.player.is_none()) {
+            self.free_clip();
+        } else {
+            self.toggle_clip(pane, key);
+        }
     }
 
     /// Pauses the clip that plays; one still loading is given up.
@@ -335,6 +397,7 @@ impl State {
             Some(player) => {
                 player.pause();
                 p.paused = true;
+                p.held = false;
                 p.clock = None;
             }
             None => self.free_clip(),
@@ -361,6 +424,35 @@ impl State {
                 *time = player.time();
             }
         });
+    }
+
+    /// The pointer dragging the position bar of clip `key` is at `seconds`. Near the end the
+    /// player is held, so the clip does not end, and its bar go, under the pointer.
+    pub(super) fn drag_clip(&mut self, pane: Pane, key: &ClipKey, seconds: f64) {
+        let at = self.clip_at(pane, key);
+        if let Some(p) = self.clips.playing.as_mut().filter(|p| p.at == at)
+            && let Some(player) = &p.player
+            && !p.paused
+        {
+            let hold = p.kept.duration.is_some_and(|d| seconds >= d - DRAG_HOLD);
+            if hold && !p.held {
+                player.pause();
+            } else if !hold && p.held {
+                player.play();
+            }
+            p.held = hold;
+        }
+        self.seek_clip(pane, key, seconds);
+    }
+
+    /// The drag is let go: a held player plays on, to its end.
+    pub(super) fn end_clip_drag(&mut self) {
+        if let Some(p) = self.clips.playing.as_mut()
+            && std::mem::take(&mut p.held)
+            && let Some(player) = &p.player
+        {
+            player.play();
+        }
     }
 
     /// Left or Right on the position bar.
@@ -489,12 +581,8 @@ impl State {
         p.player = Some(player);
         // The big play button gives way to the bar's.
         if p.kind == ClipKind::Video {
-            let key = |part| video_key(false, p.at.pane, part, &p.at.key.file_id);
-            if let Some((focused, ring)) = &self.clips.focused
-                && *focused == key("big")
-            {
-                self.clips.focus_next = Some((key("play"), *ring));
-            }
+            let at = p.at.clone();
+            self.clips.move_focus(&at, "big", "play");
         }
     }
 
@@ -502,6 +590,12 @@ impl State {
         let Some(at) = self.clips.playing.as_ref().map(|p| p.at.clone()) else {
             return;
         };
+        // Its controls give way to Download and Open.
+        if let Some(f) = self.clips.focused.as_ref().filter(|f| f.at == at) {
+            let channel = self.pane_channel(at.pane).unwrap_or_default();
+            let key = fallback_key(self, channel, &at.key.ts, &at.key.file_id);
+            self.clips.focus_next = Some((key, f.ring));
+        }
         self.stop_clip();
         self.clips.kept.entry(at).or_default().cant_play = true;
     }
@@ -517,12 +611,7 @@ impl State {
             match over {
                 Some(true) => self.cant_play(),
                 Some(false) => {
-                    let key = |part| video_key(false, at.pane, part, &at.key.file_id);
-                    if let Some((focused, ring)) = &self.clips.focused
-                        && *focused == key("play")
-                    {
-                        self.clips.focus_next = Some((key("big"), *ring));
-                    }
+                    self.clips.move_focus(&at, "play", "big");
                     self.free_clip();
                     self.clips.kept.entry(at).or_default().position = 0.0;
                 }
@@ -533,24 +622,63 @@ impl State {
             tx.focus(key, ring);
         }
         let playing = self.clips.playing.as_ref();
-        if playing.is_some_and(|p| p.player.is_some() && !p.paused) {
+        let ticking = playing.is_some_and(|p| p.started && !p.paused && !p.held);
+        let tick = Motion::CLIP_TICK.as_secs_f64();
+        let now = playing.map(|p| Drawn {
+            clock,
+            position: p.position(),
+            duration: p.kept.duration,
+            loaded: p.player.is_some(),
+        });
+        // While it plays, the position alone redraws once a tick: a drawn video's time moves
+        // at every frame.
+        let changed = match (self.clips.drawn, now) {
+            (Some(last), Some(now)) => {
+                (last.duration, last.loaded) != (now.duration, now.loaded)
+                    || last.position != now.position
+                        && (!ticking || clock >= last.clock + tick - 1e-6)
+            }
+            (None, None) => false,
+            _ => true,
+        };
+        if changed {
+            self.clips.drawn = now;
+        }
+        if ticking {
             let due = self.clips.tick.filter(|due| clock < *due);
-            let due = due.unwrap_or(clock + Motion::CLIP_TICK.as_secs_f64());
+            let due = due.unwrap_or_else(|| {
+                let next = self.clips.drawn.map_or(clock, |d| d.clock) + tick;
+                if next > clock { next } else { clock + tick }
+            });
             self.clips.tick = Some(due);
             tx.wake_at_key(TICK, due);
         } else if self.clips.tick.take().is_some() {
             tx.cancel_wake(TICK);
         }
-        let playing = self.clips.playing.as_ref();
-        let drawn = playing.map(|p| (p.position(), p.kept.duration, p.player.is_some()));
-        std::mem::replace(&mut self.clips.drawn, drawn) != drawn
+        changed
     }
 
-    /// The video play button keyed `key` got or lost the keyboard focus.
-    pub(super) fn clip_button_focus(&mut self, key: &str, focused: bool, ring: bool) {
+    /// The control keyed `control` of clip `key` got or lost the keyboard focus.
+    pub(super) fn clip_control_focus(
+        &mut self,
+        pane: Pane,
+        key: &ClipKey,
+        control: &str,
+        focused: bool,
+        ring: bool,
+    ) {
         if focused {
-            self.clips.focused = Some((key.to_string(), ring));
-        } else if self.clips.focused.as_ref().is_some_and(|(k, _)| k == key) {
+            self.clips.focused = Some(Focus {
+                at: self.clip_at(pane, key),
+                key: control.to_string(),
+                ring,
+            });
+        } else if self
+            .clips
+            .focused
+            .as_ref()
+            .is_some_and(|f| f.key == control)
+        {
             self.clips.focused = None;
         }
     }

@@ -55,7 +55,7 @@ fn large_view_keeps_position_and_play_state() {
         [
             "Pause bench-run.mp4".to_string(),
             position_name(&rt, &video),
-            "Turn sound off".to_string(),
+            "Turn sound off, bench-run.mp4".to_string(),
         ]
     );
     // A click on the video pauses and resumes; it does not close or zoom.
@@ -70,9 +70,10 @@ fn large_view_keeps_position_and_play_state() {
 
 fn position_name(rt: &Runtime<State>, video: &ClipKey) -> String {
     let at = view(rt, Pane::Channel, video).position as u32;
-    format!("Position, 0:{at:02} of 0:10")
+    format!("Position, 0:{at:02} of 0:10, bench-run.mp4")
 }
 
+/// Guards scroll jumping: a row that shrank while large would move the list behind.
 #[test]
 fn the_row_keeps_its_height_while_large() {
     let (mut rt, _players) = tall();
@@ -122,6 +123,16 @@ fn a_clip_that_ends_while_large_stays_open() {
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);
     assert_eq!(focused_key(&rt), Some(id("big")));
+}
+
+#[test]
+fn focus_goes_to_download_when_a_large_clip_cannot_play() {
+    let (mut rt, players, video) = open_large();
+    player(&players, 0).borrow_mut().state = PlayerState::Failed(String::new());
+    settle(&mut rt);
+    assert_eq!(phase(&rt, &video), ClipPhase::CantPlay);
+    assert_eq!(rt.state.viewer_file(), None);
+    assert_eq!(focused_key(&rt), Some(format!("download-{VIDEO}")));
 }
 
 #[test]

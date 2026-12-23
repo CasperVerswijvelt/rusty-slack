@@ -6,7 +6,7 @@ use crate::support::{count, info, settle, step, wait};
 use rune::{Env, PlayerState, Runtime};
 use rusty_slack::ui::{self, ClipPhase, ClipPlayer, ClipView, Pane, State};
 use slack_core::{ClipKey, ClipKind, ClipLoad, ClipLoadState, Command, MessageRow, ViewState};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -17,6 +17,8 @@ pub const VOICE: &str = "FDEMOCLIP2";
 pub const MP3: &str = "FDEMOCLIP3";
 /// A video with no length and no poster.
 pub const CAMERA: &str = "FDEMOCLIP4";
+/// A phone's recording.
+pub const PORTRAIT: &str = "FDEMOCLIP6";
 /// In the video's thread.
 pub const REPLY: &str = "FDEMOCLIP5";
 
@@ -32,6 +34,11 @@ pub struct Made {
     pub dropped: bool,
 }
 
+thread_local! {
+    /// The players made from now on are of a video no element draws: they stay loading.
+    pub static UNDRAWN: Cell<bool> = const { Cell::new(false) };
+}
+
 pub struct Fake(Rc<RefCell<Made>>);
 
 impl Fake {
@@ -43,6 +50,11 @@ impl Fake {
 impl ClipPlayer for Fake {
     fn play(&self) {
         self.call("play");
+        // A platform player tells its state only once an element drew it.
+        let mut made = self.0.borrow_mut();
+        if !UNDRAWN.get() && !matches!(made.state, PlayerState::Failed(_)) {
+            made.state = PlayerState::Playing;
+        }
     }
     fn pause(&self) {
         self.call("pause");
@@ -86,13 +98,14 @@ pub fn rig() -> (Runtime<State>, Players) {
 pub fn rig_sized(size: (f32, f32)) -> (Runtime<State>, Players) {
     let players = Players::default();
     let made = players.clone();
-    let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
-    state.record_commands();
+    // Download is disabled without a downloads folder; nothing is saved there.
+    let downloads = std::env::temp_dir().join("rusty-slack-clips-test");
+    let mut state = State::demo(None, false, chrono_tz::Tz::UTC, Some(downloads));
     state.set_clip_players(Box::new(move |_: &Path, kind| {
         let player = Rc::new(RefCell::new(Made {
             kind,
             calls: Vec::new(),
-            state: PlayerState::Ready,
+            state: PlayerState::Loading,
             time: 0.0,
             duration: None,
             rate: 1.0,
@@ -102,13 +115,19 @@ pub fn rig_sized(size: (f32, f32)) -> (Runtime<State>, Players) {
         made.borrow_mut().push(player.clone());
         Box::new(Fake(player)) as Box<dyn ClipPlayer>
     }));
+    (start(state, size), players)
+}
+
+/// The rig with `state`'s own players.
+pub fn start(mut state: State, size: (f32, f32)) -> Runtime<State> {
+    state.record_commands();
     let mut rt = Runtime::new(state, ui::view, size, Env::new(true, 1.0));
     rt.on_key = Some(ui::on_key);
     rt.frame(0.0);
     rt.poll = Some(ui::poll);
     wait(&mut rt, "sections", |s| !s.view_state().sections.is_empty());
     open(&mut rt, HELP_DESK);
-    (rt, players)
+    rt
 }
 
 pub fn open(rt: &mut Runtime<State>, channel: &str) {

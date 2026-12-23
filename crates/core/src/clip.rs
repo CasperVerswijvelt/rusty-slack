@@ -27,9 +27,12 @@ pub struct ClipRow {
     pub poster: Option<ImagePreview>,
     /// A video's own size in px, when Slack gave one.
     pub natural: Option<(u32, u32)>,
-    /// Bytes.
-    pub size: Option<u64>,
 }
+
+/// The narrowest box of a video: its control bar with a track, and the can't-play buttons.
+pub const VIDEO_MIN_W: u32 = 240;
+/// The flattest: the bar under the download button.
+pub const VIDEO_MIN_H: u32 = 80;
 
 /// Bars of a voice clip's waveform.
 pub const WAVE_BARS: usize = 32;
@@ -53,8 +56,18 @@ impl ClipRow {
         }
     }
 
-    /// The box a video is drawn in: its poster's, else 16:9.
+    /// The box a video is drawn in: its poster's, else 16:9, and no smaller than the controls.
     pub fn video_box(&self) -> (u32, u32) {
+        let (w, h) = self.video_size();
+        (w.max(VIDEO_MIN_W), h.max(VIDEO_MIN_H))
+    }
+
+    /// The box is larger than the video, which is then fitted inside it.
+    pub fn padded(&self) -> bool {
+        self.video_box() != self.video_size()
+    }
+
+    fn video_size(&self) -> (u32, u32) {
         let none = (PREVIEW_MAX, PREVIEW_MAX * 9 / 16);
         self.poster
             .as_ref()
@@ -95,7 +108,6 @@ pub(crate) fn clip_row(f: &FileRecord) -> Option<ClipRow> {
         wave: (kind == ClipKind::Audio && !f.clip.wave.is_empty()).then(|| f.clip.wave.clone()),
         poster: (kind == ClipKind::Video).then(|| poster(f)).flatten(),
         natural: (kind == ClipKind::Video).then(|| natural(f)).flatten(),
-        size: f.size,
     })
 }
 
@@ -274,6 +286,11 @@ pub fn position_name(position: f64, duration: Option<f64>) -> String {
         Some(d) => format!("Position, {at} of {}", time_label(d)),
         None => format!("Position, {at}"),
     }
+}
+
+/// What a control of one clip is called: "Speed 1x, chime.mp3".
+pub fn control_name(what: &str, file: &str) -> String {
+    format!("{what}, {file}")
 }
 
 /// "1x", "1.5x", "2x".

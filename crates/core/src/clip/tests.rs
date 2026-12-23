@@ -76,13 +76,12 @@ fn an_image_or_pdf_is_no_clip() {
 }
 
 #[test]
-fn a_clip_row_has_its_length_wave_and_size() {
+fn a_clip_row_has_its_length_and_wave() {
     let mut f = record("audio/mp4", "m4a");
-    f.size = Some(2048);
     f.clip.duration_ms = Some(12_500);
     f.clip.wave = vec![1, 2, 3];
     let c = row(&f).unwrap();
-    assert_eq!((c.duration, c.size), (Some(12.5), Some(2048)));
+    assert_eq!(c.duration, Some(12.5));
     assert_eq!(c.wave, Some(vec![1, 2, 3]));
     assert_eq!(c.poster, None);
     for odd in [0, u64::MAX, 25 * 3600 * 1000] {
@@ -204,7 +203,6 @@ fn of_kind(kind: ClipKind, wave: Option<Vec<u8>>) -> ClipRow {
         wave,
         poster: None,
         natural: None,
-        size: None,
     }
 }
 
@@ -219,9 +217,21 @@ fn the_layout_follows_the_kind_and_the_waveform() {
     assert_eq!((bars[0], bars[WAVE_BARS - 1]), (0.5, 1.0));
 }
 
+/// The control bar and the can't-play buttons need room.
 #[test]
-fn a_video_without_a_poster_gets_a_16_by_9_box() {
-    assert_eq!(of_kind(ClipKind::Video, None).video_box(), (288, 162));
+fn a_portrait_or_flat_videos_box_holds_the_controls() {
+    let boxed = |w, h| {
+        let mut c = of_kind(ClipKind::Video, None);
+        c.poster = Some(ImagePreview {
+            key: MediaKey("p".into()),
+            display_w: w,
+            display_h: h,
+        });
+        (c.video_box(), c.padded())
+    };
+    assert_eq!(boxed(162, 288), ((VIDEO_MIN_W, 288), true));
+    assert_eq!(boxed(288, 30), ((288, VIDEO_MIN_H), true));
+    assert_eq!(boxed(288, 162), ((288, 162), false));
 }
 
 #[test]
@@ -249,6 +259,7 @@ fn the_texts_of_the_controls() {
     assert_eq!(time(&bar, 12.0, Some(64.0)).as_deref(), Some("0:12 / 1:04"));
     assert_eq!(time(&bar, 12.0, None).as_deref(), Some("0:12"));
     assert_eq!(position_name(12.0, Some(64.0)), "Position, 0:12 of 1:04");
+    assert_eq!(control_name("Speed 1x", "chime.mp3"), "Speed 1x, chime.mp3");
     assert_eq!(position_name(0.0, None), "Position, 0:00");
     assert_eq!(speed_label(1.0), "1x");
     assert_eq!(speed_label(1.5), "1.5x");

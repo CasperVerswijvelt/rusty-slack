@@ -1,5 +1,5 @@
-// Makes the demo's clips beside this file: a video with a tone, its still frame, and a voice
-// clip (syllable-like tones, no real speech). Prints the voice clip's waveform samples for
+// Makes the demo's clips beside this file: a video with a tone, its still frame, a short
+// portrait video with its own, and a voice clip (syllable-like tones, no real speech). Prints the voice clip's waveform samples for
 // `demo/clips.rs`. The mp3 is generated in Rust. macOS only:
 //   swift crates/core/src/demo/clips/make-clips.swift crates/core/src/demo/clips
 import AVFoundation
@@ -92,7 +92,10 @@ func draw(_ c: CGContext, at t: Double) {
     fill(0.86, 0.89, 0.94, CGRect(x: 0, y: h - 8, width: w * part, height: 8))
 }
 
-func context(_ data: UnsafeMutableRawPointer?, _ rowBytes: Int) -> CGContext {
+func context(
+    _ data: UnsafeMutableRawPointer?, _ rowBytes: Int, _ width: Int = width,
+    _ height: Int = height
+) -> CGContext {
     CGContext(
         data: data, width: width, height: height, bitsPerComponent: 8, bytesPerRow: rowBytes,
         space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -178,6 +181,76 @@ func makePoster() throws {
     try jpeg.write(to: fresh("bench-run.jpg"))
 }
 
+let (tall, high, tallSeconds) = (270, 480, 4)
+
+/// A ball falling down a phone's picture, with no sound.
+func drawPortrait(_ c: CGContext, at t: Double) {
+    let part = t / Double(tallSeconds)
+    c.setFillColor(red: 0.16, green: 0.20, blue: 0.18, alpha: 1)
+    c.fill(CGRect(x: 0, y: 0, width: tall, height: high))
+    c.setFillColor(red: 0.30, green: 0.66, blue: 0.60, alpha: 1)
+    c.fill(CGRect(x: 40, y: 60, width: tall - 80, height: 24))
+    c.setFillColor(red: 0.95, green: 0.72, blue: 0.24, alpha: 1)
+    c.fillEllipse(in: CGRect(x: 105, y: 390 - part * 300, width: 60, height: 60))
+}
+
+func makePortrait() throws {
+    let writer = try AVAssetWriter(outputURL: fresh("reseat.mp4"), fileType: .mp4)
+    let video = AVAssetWriterInput(
+        mediaType: .video,
+        outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: tall,
+            AVVideoHeightKey: high,
+            AVVideoColorPropertiesKey: [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_IEC_sRGB,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+            ],
+            AVVideoCompressionPropertiesKey: [
+                AVVideoAverageBitRateKey: 30_000, AVVideoMaxKeyFrameIntervalKey: fps * 2,
+            ],
+        ])
+    let pixels = AVAssetWriterInputPixelBufferAdaptor(
+        assetWriterInput: video,
+        sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: tall, kCVPixelBufferHeightKey as String: high,
+        ])
+    writer.add(video)
+    check(writer.startWriting(), "start")
+    writer.startSession(atSourceTime: .zero)
+    let done = DispatchSemaphore(value: 0)
+    var frame = 0
+    video.requestMediaDataWhenReady(on: DispatchQueue(label: "portrait")) {
+        while video.isReadyForMoreMediaData {
+            if frame == fps * tallSeconds {
+                video.markAsFinished()
+                done.signal()
+                return
+            }
+            var buffer: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, pixels.pixelBufferPool!, &buffer)
+            CVPixelBufferLockBaseAddress(buffer!, [])
+            drawPortrait(
+                context(
+                    CVPixelBufferGetBaseAddress(buffer!), CVPixelBufferGetBytesPerRow(buffer!),
+                    tall, high),
+                at: Double(frame) / Double(fps))
+            CVPixelBufferUnlockBaseAddress(buffer!, [])
+            let at = CMTime(value: CMTimeValue(frame), timescale: CMTimeScale(fps))
+            check(pixels.append(buffer!, withPresentationTime: at), "frame")
+            frame += 1
+        }
+    }
+    done.wait()
+    finish(writer)
+    let c = context(nil, tall * 4, tall, high)
+    drawPortrait(c, at: 1)
+    let jpeg = NSBitmapImageRep(cgImage: c.makeImage()!)
+        .representation(using: .jpeg, properties: [.compressionFactor: 0.6])!
+    try jpeg.write(to: fresh("reseat.jpg"))
+}
+
 /// Loudness of the voice clip at `t`: syllables of different lengths with pauses between phrases.
 func loudness(_ t: Double) -> Double {
     if t.truncatingRemainder(dividingBy: 3.1) > 2.6 || t < 0.2 { return 0 }
@@ -221,4 +294,5 @@ func makeVoice() throws {
 
 try makeVideo()
 try makePoster()
+try makePortrait()
 try makeVoice()

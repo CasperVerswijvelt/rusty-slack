@@ -9,7 +9,7 @@ use rusty_slack::ui::{self, ClipPhase, Pane, State};
 use slack_core::{ClipKey, ClipKind, ClipLoadState, Command, Status};
 use std::sync::Arc;
 use std::time::Duration;
-use support::{count, has_key, info, press, settle, wait};
+use support::{count, focused_key, has_key, info, press, settle, wait};
 
 #[test]
 fn nothing_loads_before_play() {
@@ -302,6 +302,209 @@ fn an_undrawn_video_ends_at_its_duration() {
     assert_stopped(&rt, &players, &video);
 }
 
+/// Rune makes a video's player only for an element that draws it: one scrolled away when its
+/// file lands waits there, and plays once it is back.
+#[test]
+fn a_video_loaded_undrawn_waits_and_plays_when_drawn() {
+    let (mut rt, players) = rig();
+    UNDRAWN.set(true);
+    let video = key(&rt, Pane::Channel, VIDEO);
+    rt.state.seek_clip(Pane::Channel, &video, 4.0);
+    play(&mut rt, VIDEO);
+    // Longer than the clip.
+    run(&mut rt, 15.0);
+    let waiting = view(&rt, Pane::Channel, &video);
+    assert_eq!((waiting.phase, waiting.position), (ClipPhase::Playing, 4.0));
+    assert!(!player(&players, 0).borrow().dropped);
+    assert!(!ticking(&rt), "nothing to redraw");
+    // Drawn: the player loaded and says so.
+    player(&players, 0).borrow_mut().state = PlayerState::Playing;
+    redraw(&mut rt);
+    assert!(ticking(&rt));
+    run(&mut rt, 1.0);
+    let at = view(&rt, Pane::Channel, &video).position;
+    assert!(at > 4.5, "{at}");
+}
+
+/// A drawn video's player takes a moment to start.
+#[test]
+fn the_position_waits_while_the_player_starts() {
+    let (mut rt, players) = rig();
+    UNDRAWN.set(true);
+    let video = play(&mut rt, VIDEO);
+    run(&mut rt, 1.0);
+    assert_eq!(view(&rt, Pane::Channel, &video).position, 0.0);
+    // A time that moved is a start too.
+    player(&players, 0).borrow_mut().time = 0.5;
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    assert_eq!(view(&rt, Pane::Channel, &video).position, 0.5);
+    run(&mut rt, 1.0);
+    let at = view(&rt, Pane::Channel, &video).position;
+    assert!(at > 1.0, "{at}");
+}
+
+/// The platform's player on the demo's video, headless: it opens only for an element that
+/// draws it.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_real_video_waits_until_it_is_drawn() {
+    let state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    let mut rt = start(state, (1200.0, 500.0));
+    let video = key(&rt, Pane::Channel, VIDEO);
+    let r = rect(&rt, &format!("preview-{VIDEO}"));
+    assert!(r[1] + r[3] < 0.0, "out of sight: {r:?}");
+    rt.state.toggle_clip(Pane::Channel, &video);
+    wait(&mut rt, "the clip", |s| {
+        s.clip_view(Pane::Channel, &video).phase == ClipPhase::Playing
+    });
+    run(&mut rt, 12.0);
+    let waiting = view(&rt, Pane::Channel, &video);
+    assert_eq!((waiting.phase, waiting.position), (ClipPhase::Playing, 0.0));
+    rt.set_viewport((1200.0, 1800.0), 1.0);
+    run(&mut rt, 2.0);
+    let at = view(&rt, Pane::Channel, &video).position;
+    assert!(at > 0.5, "{at}");
+}
+
+#[test]
+fn play_at_the_end_starts_over() {
+    let (mut rt, players) = rig();
+    let pane = Pane::Channel;
+    let video = play(&mut rt, VIDEO);
+    rt.state.toggle_clip(pane, &video);
+    rt.state.seek_clip(pane, &video, 10.0);
+    rt.state.toggle_clip(pane, &video);
+    run(&mut rt, 0.2);
+    let again = view(&rt, pane, &video);
+    assert_eq!(again.phase, ClipPhase::Playing);
+    assert!(again.position < 1.0, "{}", again.position);
+    assert!(!player(&players, 0).borrow().dropped);
+    // One that is not playing, sought to its end.
+    let voice = key(&rt, pane, VOICE);
+    rt.state.seek_clip(pane, &voice, 9.0);
+    play(&mut rt, VOICE);
+    assert_eq!(view(&rt, pane, &voice).position, 0.0);
+}
+
+#[test]
+fn a_drag_to_the_end_does_not_end_the_clip_until_let_go() {
+    let (mut rt, players) = tall();
+    let pane = Pane::Channel;
+    let video = play(&mut rt, VIDEO);
+    let r = rect(&rt, &format!("clip-seek-{VIDEO}"));
+    let y = r[1] + r[3] / 2.0;
+    rt.pointer_move(r[0] + r[2] / 2.0, y);
+    rt.pointer_down(r[0] + r[2] / 2.0, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_move(r[0] + r[2] + 20.0, y);
+    run(&mut rt, 0.5);
+    let held = view(&rt, pane, &video);
+    assert_eq!((held.phase, held.position), (ClipPhase::Playing, 10.0));
+    assert!(has_key(&rt, &format!("clip-seek-{VIDEO}")));
+    assert_eq!(
+        player(&players, 0).borrow().calls.last().unwrap(),
+        "seek 10"
+    );
+    assert!(player(&players, 0).borrow().calls.contains(&"pause".into()));
+    // Back again: it plays on.
+    rt.pointer_move(r[0] + r[2] / 2.0, y);
+    run(&mut rt, 0.2);
+    let calls = player(&players, 0).borrow().calls.clone();
+    assert_eq!(&calls[calls.len() - 2..], ["play", "seek 5"]);
+    rt.pointer_move(r[0] + r[2] + 20.0, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(r[0] + r[2] + 20.0, y);
+    run(&mut rt, 0.2);
+    let ended = view(&rt, pane, &video);
+    assert_eq!((ended.phase, ended.position), (ClipPhase::Idle, 0.0));
+    assert!(player(&players, 0).borrow().dropped);
+}
+
+/// A drawn video's time moves at every displayed frame.
+#[test]
+fn the_position_is_redrawn_once_a_tick() {
+    let (mut rt, players) = tall();
+    play(&mut rt, VIDEO);
+    run(&mut rt, 0.5);
+    let bar = format!(
+        "{}/",
+        info(&rt, &format!("clip-seek-{VIDEO}")).unwrap().path
+    );
+    let drawn = |rt: &Runtime<State>| -> Vec<[f32; 4]> {
+        let all = rt.elements().into_iter();
+        all.filter(|e| e.path.starts_with(&bar))
+            .map(|e| e.rect)
+            .collect()
+    };
+    let (mut last, mut redraws) = (drawn(&rt), 0);
+    for _ in 0..60 {
+        player(&players, 0).borrow_mut().time += 1.0 / 60.0;
+        support::step(&mut rt, 1.0 / 60.0);
+        let now = drawn(&rt);
+        redraws += usize::from(now != last);
+        last = now;
+    }
+    assert!((5..=11).contains(&redraws), "{redraws}");
+}
+
+#[test]
+fn pressing_the_ring_stops_the_load() {
+    let (mut rt, players) = tall();
+    let pane = Pane::Channel;
+    let video = key(&rt, pane, VIDEO);
+    for (file, ring) in [(VIDEO, "clip-big"), (VOICE, "clip-play")] {
+        let key = key(&rt, pane, file);
+        rt.state.toggle_clip(pane, &key);
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        let ring = format!("{ring}-{file}");
+        let name = info(&rt, &ring).unwrap().accessible_name.unwrap();
+        assert!(name.starts_with("Stop loading "), "{name}");
+        rt.click(&ring);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(view(&rt, pane, &key).phase, ClipPhase::Idle);
+        assert_eq!(cancels(&rt, &key), 1);
+    }
+    // A press on the video is not one on the ring.
+    rt.state.toggle_clip(pane, &video);
+    rt.state.toggle_clip(pane, &video);
+    assert_eq!(view(&rt, pane, &video).phase, ClipPhase::Loading);
+    assert!(players.borrow().is_empty());
+}
+
+#[test]
+fn focus_goes_to_download_when_a_clip_cannot_play() {
+    let (mut rt, players) = tall();
+    for (file, part) in [(VIDEO, "clip-sound"), (VOICE, "clip-speed")] {
+        play(&mut rt, file);
+        let control = format!("{part}-{file}");
+        rt.update(move |_, tx| tx.focus(control, true));
+        settle(&mut rt);
+        let made = players.borrow().last().unwrap().clone();
+        made.borrow_mut().state = PlayerState::Failed(String::new());
+        settle(&mut rt);
+        assert_eq!(focused_key(&rt), Some(format!("download-{file}")));
+    }
+    // Over the cap: the ring had it.
+    let mp3 = key(&rt, Pane::Channel, MP3);
+    rt.update(|_, tx| tx.focus(format!("clip-play-{MP3}"), true));
+    settle(&mut rt);
+    rt.state.toggle_clip(Pane::Channel, &mp3);
+    answer(&mut rt, &mp3, ClipLoadState::TooLarge);
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt), Some(format!("download-{MP3}")));
+    // Without the focus on it, nothing takes it.
+    let camera = play(&mut rt, CAMERA);
+    rt.update(|_, tx| tx.blur());
+    settle(&mut rt);
+    let made = players.borrow().last().unwrap().clone();
+    made.borrow_mut().state = PlayerState::Failed(String::new());
+    settle(&mut rt);
+    assert_eq!(view(&rt, Pane::Channel, &camera).phase, ClipPhase::CantPlay);
+    assert_eq!(focused_key(&rt), None);
+}
+
 #[test]
 fn a_video_drawn_again_shows_the_players_position() {
     let (mut rt, players) = rig();
@@ -451,17 +654,17 @@ fn every_control_has_a_name() {
     assert_eq!(view(&rt, pane, &video).phase, ClipPhase::Loading);
     assert_eq!(
         controls(&rt, &video_box),
-        ["Download", "Loading bench-run.mp4"]
+        ["Download", "Stop loading bench-run.mp4"]
     );
     wait(&mut rt, "the clip", |s| {
         s.clip_view(pane, &video).phase == ClipPhase::Playing
     });
     let mut playing = [
         "Download",
-        "Open large",
+        "Open large, bench-run.mp4",
         "Pause bench-run.mp4",
-        "Position, 0:00 of 0:10",
-        "Turn sound off",
+        "Position, 0:00 of 0:10, bench-run.mp4",
+        "Turn sound off, bench-run.mp4",
     ];
     assert_eq!(controls(&rt, &video_box), playing);
     assert!(!info(&rt, &format!("clip-large-{VIDEO}")).unwrap().disabled);
@@ -470,7 +673,7 @@ fn every_control_has_a_name() {
     rt.state.seek_clip(pane, &video, 0.0);
     redraw(&mut rt);
     playing[2] = "Play bench-run.mp4";
-    playing[4] = "Turn sound on";
+    playing[4] = "Turn sound on, bench-run.mp4";
     let mut paused = playing.to_vec();
     paused.sort();
     assert_eq!(controls(&rt, &video_box), paused);
@@ -485,13 +688,35 @@ fn every_control_has_a_name() {
         [
             "Download",
             "Play audio_message.m4a",
-            "Position, 0:00 of 0:09",
-            "Speed 1x",
+            "Position, 0:00 of 0:09, audio_message.m4a",
+            "Speed 1x, audio_message.m4a",
         ]
     );
     rt.click(&format!("clip-speed-{VOICE}"));
     redraw(&mut rt);
-    assert!(controls(&rt, &voice).contains(&"Speed 1.5x".to_string()));
+    assert!(controls(&rt, &voice).contains(&"Speed 1.5x, audio_message.m4a".to_string()));
+}
+
+#[test]
+fn a_portrait_video_has_room_for_its_controls() {
+    let (mut rt, players) = tall();
+    play(&mut rt, PORTRAIT);
+    redraw(&mut rt);
+    let inside = |rt: &Runtime<State>, k: &str| {
+        let [x, y, w, h] = rect(rt, &format!("preview-{PORTRAIT}"));
+        let r = rect(rt, k);
+        assert!(r[0] >= x && r[0] + r[2] <= x + w, "{k}: {r:?}");
+        assert!(r[1] >= y && r[1] + r[3] <= y + h, "{k}: {r:?}");
+    };
+    let bar = format!("clip-seek-{PORTRAIT}");
+    let track = rect(&rt, &bar)[2];
+    assert!(track >= 60.0, "{track}");
+    inside(&rt, &format!("clip-large-{PORTRAIT}"));
+    player(&players, 0).borrow_mut().state = PlayerState::Failed(String::new());
+    run(&mut rt, 0.2);
+    redraw(&mut rt);
+    inside(&rt, &format!("download-{PORTRAIT}"));
+    inside(&rt, &format!("open-{PORTRAIT}"));
 }
 
 #[test]
@@ -517,6 +742,7 @@ fn height(rt: &mut Runtime<State>, key: &ClipKey, phase: ClipPhase) -> f32 {
     rect(rt, &key.ts)[3]
 }
 
+/// Guards scroll jumping: a row that grew on play would move the list.
 #[test]
 fn the_row_keeps_its_height_in_every_phase() {
     let (mut rt, players) = tall();

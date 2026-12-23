@@ -27,7 +27,7 @@ Demo data, no real account.
 - **Media:** images, files, avatars and animated custom emoji; app messages show the bot's avatar and an APP badge
 - **App message controls:** links work; apart from buttons on app messages only you can see, the other controls are drawn disabled
 - **Image viewer:** click an inline image and it flies into a viewer panel; click, scroll, pinch or the slider zooms, drag pans, rotate, download and a menu (view thread, open, copy link); Esc closes and it flies back
-- **Clips:** play videos, voice clips and audio files in the message, the thread or the large view, with seek, speed and mute
+- **Clips:** play videos, voice clips and audio files in the message or the thread, with seek; videos have a sound switch and open large, audio has speed
 - **Downloads:** save a file from its card, then Open it with the default app or show it in Finder; the downloaded state survives a restart
 - **Awareness:** presence dots, typing indicators, system notifications
 - **Workspaces:** sign in with your browser session, several workspaces at once

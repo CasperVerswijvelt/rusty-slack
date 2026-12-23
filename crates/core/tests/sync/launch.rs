@@ -167,6 +167,48 @@ fn a_clip_asked_for_while_the_keychain_is_unreadable_fails() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A number the app has seen would read as the old answer, and the ring would stay.
+#[test]
+fn clip_load_numbers_go_on_after_a_keychain_retry() {
+    let dir = temp_dir("keychain-retry-clip");
+    cache_with(&dir, "T1", "C1", "general");
+    let closed: url::Url = "http://127.0.0.1:9/".parse().unwrap();
+    let secrets = FakeSessions::new(&["T1"], &["T1"]);
+    let mut session = secrets.secrets.lock().unwrap()["T1"].clone();
+    session.team_url = closed;
+    let sessions = ScriptedSessions {
+        teams: vec!["T1".into()],
+        loads: Mutex::new(vec![
+            Err(slack_auth::Error::Keychain("denied".into())),
+            Ok(vec![session]),
+        ]),
+        gate: None,
+        calls: Arc::default(),
+        deleted: Arc::default(),
+    };
+    let (core, rx) = launch(&dir, sessions);
+    wait_for(&core, &rx, |v| matches!(v.status, Status::Error(_)));
+    let ask = |file: &str| {
+        core.send(Command::LoadClip(ClipKey {
+            channel: "C1".into(),
+            ts: "1.000000".into(),
+            file_id: file.into(),
+        }));
+        let of_file = |v: &ViewState| v.clip_load.as_ref().is_some_and(|l| l.key.file_id == file);
+        wait_for(&core, &rx, of_file)
+            .clip_load
+            .as_ref()
+            .unwrap()
+            .seq
+    };
+    let refused = ask("F1");
+    core.send(Command::Refresh);
+    wait_for(&core, &rx, |v| v.clip_load.is_none());
+    assert!(ask("F2") > refused);
+    drop(core);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// "Sign out" on the Keychain error screen forgets the previewed team: its cache file and its
 /// saved session. Nothing reads the Keychain again.
 #[test]

@@ -12,14 +12,15 @@ use super::{
     motion::Motion,
     picture::file_title,
     theme::*,
-    viewer::{self, bar_hover, glyph_box, glyph_button},
+    viewer::{self, bar_hover, glyph_box},
 };
 use rune::{
-    Color, El, Icon, Key, KeyEvent, Mods, SurfaceFit, TextStyle, Tx, col, el, icon, row, text,
+    Color, Drag, El, Icon, Key, KeyEvent, Mods, Phase, SurfaceFit, TextStyle, Tx, col, el, icon,
+    row, text,
 };
 use slack_core::clip::{
-    ClipLayout, SEEK_STEP, audio_time, fraction, position_name, seek_at, speed_label, time_label,
-    time_of,
+    ClipLayout, SEEK_STEP, audio_time, control_name, fraction, position_name, seek_at, speed_label,
+    time_label, time_of,
 };
 use slack_core::{ClipKey, ClipRow, FileRow, MessageRow};
 use std::time::Duration;
@@ -133,18 +134,18 @@ impl Clip<'_> {
         self.act(State::toggle_clip)
     }
 
-    /// "Play bench-run.mp4", or Pause or Loading, and its glyph.
+    /// "Play bench-run.mp4", or Pause or Stop loading, and its glyph.
     fn play_parts(&self) -> (String, &'static Icon) {
         let (verb, glyph) = match self.view.phase {
             ClipPhase::Playing => ("Pause", &icons::PAUSE),
-            ClipPhase::Loading => ("Loading", &icons::SPINNER),
+            ClipPhase::Loading => ("Stop loading", &icons::SPINNER),
             _ => ("Play", &icons::PLAY),
         };
         (format!("{verb} {}", self.f.name), glyph)
     }
 
-    /// The round play button. While the file loads it only shows the ring: it keeps the focus,
-    /// and there is nothing to press.
+    /// The round play button. While the file loads it shows the ring, and a press stops the
+    /// load.
     fn play_button(
         &self,
         size: f32,
@@ -162,11 +163,36 @@ impl Clip<'_> {
             .fill(fill)
             .center()
             .child(self.glyph(glyph, glyph_size));
-        if self.view.phase == ClipPhase::Loading {
-            b.role("progressbar").focusable(true)
-        } else {
-            clickable(b.role("button").help(label), hover, Some(self.toggle()))
-        }
+        self.playing_button(b.role("button"), label, hover)
+    }
+
+    /// `b` as the button that plays, pauses or, under the ring, stops the load.
+    fn playing_button(&self, b: El, label: String, hover: Color) -> El {
+        let (tip, hover) = match self.view.phase {
+            ClipPhase::Loading => ("Stop loading".to_string(), Color::TRANSPARENT),
+            _ => (label, hover),
+        };
+        clickable(b.help(tip), hover, Some(self.act(State::press_clip)))
+    }
+
+    /// A glyph button of the bar, named for this clip.
+    fn glyph_control<M>(
+        &self,
+        part: &str,
+        tip: &str,
+        glyph: &'static Icon,
+        action: Option<impl rune::IntoPressHandler<M>>,
+    ) -> El {
+        let name = control_name(tip, &self.f.name);
+        let b = glyph_box(
+            &self.id(part),
+            &name,
+            icon(glyph, z(14.0)).color(Color::WHITE),
+        );
+        self.tracked(
+            clickable(b.help(tip.to_string()), bar_hover(), action),
+            self.id(part),
+        )
     }
 
     /// A play button's glyph; the loading ring turns.
@@ -179,11 +205,12 @@ impl Clip<'_> {
         }
     }
 
-    /// Tells the state when a video's play button keyed `key` has the focus, so it can move
-    /// with the button.
-    fn tracked(b: El, key: String) -> El {
+    /// Tells the state when this clip's control keyed `control` has the focus, so it can move
+    /// when the control goes.
+    fn tracked(&self, b: El, control: String) -> El {
+        let (pane, key) = (self.pane, self.key.clone());
         b.on_focus_change(move |s: &mut State, focused, tx: &mut Tx| {
-            s.clip_button_focus(&key, focused, tx.focus_visible());
+            s.clip_control_focus(pane, &key, &control, focused, tx.focus_visible());
         })
     }
 
@@ -210,7 +237,10 @@ impl Clip<'_> {
         let e = visual
             .key(self.id("seek"))
             .role("slider")
-            .label(position_name(position, self.duration))
+            .label(control_name(
+                &position_name(position, self.duration),
+                &self.f.name,
+            ))
             .range_value(position, 0.0, self.duration.unwrap_or(0.0))
             .range_step(SEEK_STEP)
             .a11y_value(time_label(position));
@@ -231,11 +261,15 @@ impl Clip<'_> {
         };
         let (pane, key) = (self.pane, self.key.clone());
         let (step_key, limit_key) = (key.clone(), key.clone());
-        e.focusable(true)
+        self.tracked(e, self.id("seek"))
+            .focusable(true)
             .cursor(rune::Cursor::Pointer)
-            .on_drag(move |s: &mut State, d, _| {
+            .on_drag(move |s: &mut State, d: &mut Drag, _| {
                 if !d.cancelled() {
-                    s.seek_clip(pane, &key, seek_at(d.x, d.w, knob, length));
+                    s.drag_clip(pane, &key, seek_at(d.x, d.w, knob, length));
+                }
+                if d.phase == Phase::Up {
+                    s.end_clip_drag();
                 }
             })
             .on_step(move |s: &mut State, delta, _| s.step_clip(pane, &step_key, delta > 0))
@@ -314,19 +348,29 @@ impl Clip<'_> {
     fn picture(&self, c: &ClipRow) -> El {
         let (w, h) = c.video_box();
         let (w, h) = (w as f32, h as f32);
+        // A box wider or taller than the video shows it whole, on a dark ground.
+        let fit = if c.padded() {
+            SurfaceFit::Fit
+        } else {
+            SurfaceFit::Fill
+        };
         let full = || el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
         let poster = || {
             let e = full().radius(IMAGE_RADIUS);
             match &c.poster {
                 None => e.fill(overlay_dark()),
                 Some(p) => match self.s.image(&p.key) {
-                    Some(img) => e.pixels_fit(img.pixels(), SurfaceFit::Fill),
+                    Some(img) => e.pixels_fit(img.pixels(), fit),
                     None => e.fill(self.t.pane_bg_raised),
                 },
             }
         };
         let large = self.s.viewer_shows(self.pane, &self.f.id);
-        let mut frame = full().radius(IMAGE_RADIUS).child(poster());
+        let mut frame = full().radius(IMAGE_RADIUS);
+        if c.padded() {
+            frame = frame.fill(overlay_dark());
+        }
+        frame = frame.child(poster());
         // Its own element over the poster: it leaves while the video is large, so the large one
         // flies out of its place and back.
         if !large {
@@ -342,7 +386,7 @@ impl Clip<'_> {
                     full()
                         .key(self.id("surface"))
                         .radius(IMAGE_RADIUS)
-                        .video(player, SurfaceFit::Fill),
+                        .video(player, fit),
                 );
             }
             frame = frame.child(flight);
@@ -380,7 +424,7 @@ impl Clip<'_> {
                         .key(format!("clip-middle-{}", self.f.id))
                         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                         .center()
-                        .child(Self::tracked(
+                        .child(self.tracked(
                             self.play_button(
                                 BIG_PLAY,
                                 z(20.0),
@@ -449,19 +493,11 @@ impl Clip<'_> {
         } else {
             ("Turn sound off", &icons::SOUND)
         };
-        // Loading shows only in the large view, after an end: it keeps the focus.
-        let loading = self.view.phase == ClipPhase::Loading;
         let play = glyph_box(&self.id("play"), &label, self.glyph(glyph, z(14.0)));
-        let play = if loading {
-            play.role("progressbar").focusable(true)
-        } else {
-            clickable(play.help(label), bar_hover(), Some(self.toggle()))
-        };
-        let play = if self.large {
-            play
-        } else {
-            Self::tracked(play, self.id("play"))
-        };
+        let play = self.tracked(
+            self.playing_button(play, label, bar_hover()),
+            self.id("play"),
+        );
         let time = if self.large {
             time_of(self.view.position, self.duration)
         } else {
@@ -470,11 +506,10 @@ impl Clip<'_> {
         let (pane, key) = (self.pane, self.key.clone());
         // The large view is what it opens.
         let open = (!self.large).then(|| {
-            glyph_button(
-                &self.id("large"),
+            self.glyph_control(
+                "large",
                 "Open large",
                 &icons::EXPAND,
-                z(14.0),
                 Some(move |s: &mut State, tx: &mut Tx| s.open_clip(pane, &key, tx)),
             )
         });
@@ -487,11 +522,10 @@ impl Clip<'_> {
             .child(el().w(z(2.0)))
             .child(self.track(Color::srgba(0xffffff59), Color::WHITE))
             .child(el().w(z(2.0)))
-            .child(glyph_button(
-                &self.id("sound"),
+            .child(self.glyph_control(
+                "sound",
                 sound,
                 sound_glyph,
-                z(14.0),
                 Some(self.act(State::toggle_clip_sound)),
             ))
             .children(open)
@@ -577,22 +611,28 @@ impl Clip<'_> {
                 ),
         };
         let speed = speed_label(self.view.speed);
-        card.child(self.play_button(
-            PLAY,
-            z(16.0),
-            t.accent_blue,
-            t.hover_accent,
+        card.child(self.tracked(
+            self.play_button(
+                PLAY,
+                z(16.0),
+                t.accent_blue,
+                t.hover_accent,
+                self.id("play"),
+            ),
             self.id("play"),
         ))
         .child(middle)
         .child(
-            card_button(
-                format!("clip-speed-{id}"),
-                &speed,
-                t,
-                Some(self.act(State::next_clip_speed)),
-            )
-            .label(format!("Speed {speed}")),
+            self.tracked(
+                card_button(
+                    self.id("speed"),
+                    &speed,
+                    t,
+                    Some(self.act(State::next_clip_speed)),
+                )
+                .label(control_name(&format!("Speed {speed}"), &self.f.name)),
+                self.id("speed"),
+            ),
         )
         // On the card's top edge, clear of the speed button.
         .child(self.download("clip-save", -z(20.0)))

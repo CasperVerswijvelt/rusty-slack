@@ -67,7 +67,6 @@ fn videos_do_not_count_as_images_in_a_fold() {
         wave: None,
         poster: None,
         natural: None,
-        size: None,
     });
     assert!(image_fold(std::slice::from_ref(&video)).is_none());
     let f = image_fold(&[video, file("cat.png", true)]).unwrap();

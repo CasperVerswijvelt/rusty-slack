@@ -7,7 +7,7 @@ mod download;
 mod open;
 
 pub use clips::{ClipKey, ClipLoad, ClipLoadState};
-pub(crate) use clips::{Clips, cancel as cancel_clip, load as load_clip};
+pub(crate) use clips::{Clips, cancel as cancel_clip, load as load_clip, next_seq};
 pub use download::DownloadState;
 pub(crate) use download::start as download;
 pub(crate) use download::start_file as download_file;

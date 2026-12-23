@@ -4,7 +4,6 @@
 use super::clip_player::{gone, video_key};
 use super::{Pane, State, clips, pane_info, theme::*};
 use rune::{El, SurfaceFit, Tx, col, el};
-use slack_core::clip::clip_of;
 use slack_core::{ClipKey, ImageViewer, MessageRow, SendState, ViewState};
 use std::sync::Arc;
 
@@ -127,7 +126,7 @@ pub(super) fn video(s: &State, v: &ImageViewer, image: El) -> El {
 pub(super) fn controls(s: &State, v: &ImageViewer, t: &Theme) -> Option<El> {
     let info = pane_info(&s.view, s.viewer_pane)?;
     let (m, f) = find(info.rows, &v.ts, &v.file_id)?;
-    let c = clip_of(info.rows, &v.ts, &v.file_id)?;
+    let c = f.clip.as_ref()?;
     let bar = clips::large_bar(s, m, f, c, t, s.viewer_pane);
     // The group is around the bar: its own hiding follows an ancestor's.
     // It takes the presses its bar does not, or they would close the viewer.

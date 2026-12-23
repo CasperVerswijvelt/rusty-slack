@@ -1,6 +1,6 @@
-//! The demo's clips, the newest messages of #help-desk: a video (with a voice reply in its
-//! thread), a voice clip, an mp3 and a video that cannot play. The video, its still frame and
-//! the voice clip are made by `clips/make-clips.swift`. Added after `demo::build`, so the pinned
+//! The demo's clips, the newest messages of #help-desk: a portrait video, a video (with a voice
+//! reply in its thread), a voice clip, an mp3 and a video that cannot play. The videos, their
+//! still frames and the voice clip are made by `clips/make-clips.swift`. Added after `demo::build`, so the pinned
 //! main demo stays as it is. Also the temporary folder the demo plays clips from.
 
 use super::{Data, messages};
@@ -11,6 +11,8 @@ use std::path::PathBuf;
 const HELP_DESK: &str = "CDEMOHLP";
 const VIDEO: &[u8] = include_bytes!("clips/bench-run.mp4");
 const POSTER: &[u8] = include_bytes!("clips/bench-run.jpg");
+const PORTRAIT: &[u8] = include_bytes!("clips/reseat.mp4");
+const PORTRAIT_POSTER: &[u8] = include_bytes!("clips/reseat.jpg");
 const VOICE: &[u8] = include_bytes!("clips/voice.m4a");
 /// Under a video's name: no platform plays it.
 const BROKEN: &[u8] = b"not a video";
@@ -38,6 +40,8 @@ pub(super) fn bytes(name: &str) -> Option<(Vec<u8>, &'static str)> {
     Some(match name {
         "bench-run.mp4" => (VIDEO.to_vec(), "video/mp4"),
         "bench-run.jpg" => (POSTER.to_vec(), "image/jpeg"),
+        "reseat.mp4" => (PORTRAIT.to_vec(), "video/mp4"),
+        "reseat.jpg" => (PORTRAIT_POSTER.to_vec(), "image/jpeg"),
         "voice.m4a" => (VOICE.to_vec(), "audio/mp4"),
         "door-chime.mp3" => (mp3(), "audio/mpeg"),
         "rack-camera.mp4" => (BROKEN.to_vec(), "video/mp4"),
@@ -94,6 +98,14 @@ pub(super) fn extend(data: &mut Data) {
         thumb_video_h: Some(360),
         ..ClipRecord::default()
     };
+    let portrait = ClipRecord {
+        mp4: Some("demo:clip-reseat.mp4".into()),
+        duration_ms: Some(4_000),
+        thumb_video: Some("demo:clip-reseat.jpg".into()),
+        thumb_video_w: Some(270),
+        thumb_video_h: Some(480),
+        ..ClipRecord::default()
+    };
     let mp3 = ClipRecord {
         duration_ms: Some(MP3_FRAMES as u64 * 24),
         ..ClipRecord::default()
@@ -146,6 +158,15 @@ pub(super) fn extend(data: &mut Data) {
             ),
         ),
     ];
+    // Older than the rest: the video's thread and the newest rows stay as they are.
+    let reseat = file(
+        "FDEMOCLIP6",
+        "reseat.mp4",
+        "reseat.mp4",
+        "video/mp4",
+        portrait,
+    );
+    let reseat = message("UDEMO3", "Reseating it, from my phone", end + 150, reseat);
     let mut reply = message("UDEMO3", "My notes on it", end + 400, voice("FDEMOCLIP5"));
     reply.thread_ts = Some(top[0].ts.clone());
     top[0].thread_ts = Some(top[0].ts.clone());
@@ -153,6 +174,7 @@ pub(super) fn extend(data: &mut Data) {
     top[0].reply_count = 1;
     let c = data.convs.iter_mut().find(|c| c.id == HELP_DESK);
     c.expect("#help-desk").latest_ts = top.last().map(|m| m.ts.clone());
+    data.messages.push(reseat);
     data.messages.extend(top);
     data.messages.push(reply);
 }

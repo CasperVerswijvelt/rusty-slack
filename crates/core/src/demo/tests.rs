@@ -190,7 +190,7 @@ async fn demo_clips_load_from_a_temporary_folder() {
     let d = build_for(DemoWorkspace::Main);
     let msgs = d.messages.iter().filter(|m| m.channel == "CDEMOHLP");
     let clips: Vec<_> = msgs.filter(|m| !m.files.is_empty()).collect();
-    assert_eq!(clips.len(), 5);
+    assert_eq!(clips.len(), 6);
     let wake = Arc::new(tokio::sync::Notify::new());
     let woken = wake.clone();
     let main = DemoWorkspace::Main;
@@ -224,6 +224,7 @@ async fn demo_clips_load_from_a_temporary_folder() {
     }
     let (video, audio) = (ClipKind::Video, ClipKind::Audio);
     let want = [
+        (video, true, false),
         (video, true, false),
         (audio, false, true),
         (audio, false, false),

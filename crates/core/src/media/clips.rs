@@ -12,6 +12,7 @@ use slack_store::FileRecord;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::task::AbortHandle;
 
 /// Clip `file_id` of message `ts` in `channel`.
@@ -55,6 +56,13 @@ impl fmt::Debug for ClipLoadState {
     }
 }
 
+/// A new load number, never used before in this process: a core that starts over after a
+/// Keychain retry must not repeat one the app has seen.
+pub(crate) fn next_seq() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
+
 /// The model's clip load. A task whose `seq` is no longer this one was superseded: its result
 /// is dropped.
 #[derive(Default)]
@@ -70,7 +78,7 @@ impl Clips {
         if let Some(task) = self.task.take() {
             task.abort();
         }
-        self.seq += 1;
+        self.seq = next_seq();
         self.load = load.map(|l| ClipLoad { seq: self.seq, ..l });
         self.seq
     }

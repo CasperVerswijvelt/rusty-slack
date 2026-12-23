@@ -10,7 +10,7 @@ use crate::autocomplete::AcPerson;
 use crate::custom_emoji::CustomEmoji;
 use crate::demo::{self, DemoSource};
 use crate::media::MediaOptions;
-use crate::media::{ClipKey, ClipLoad, ClipLoadState};
+use crate::media::{ClipKey, ClipLoad, ClipLoadState, next_seq};
 use crate::model::{CACHED_MUTE, Model};
 use crate::source::{DemoWorkspace, SessionClient, SlackSource, Source, api_base};
 use crate::view_sidebar::Sort;
@@ -433,11 +433,10 @@ fn wait_without_session(
 /// Publishes the shown view again with `key`'s load failed.
 fn refuse_clip(shared: &Shared, key: ClipKey) {
     let mut view = ViewState::clone(&shared.view.lock().unwrap());
-    let seq = view.clip_load.as_ref().map_or(0, |l| l.seq) + 1;
     view.clip_load = Some(ClipLoad {
         key,
         state: ClipLoadState::Failed,
-        seq,
+        seq: next_seq(),
     });
     shared.publish(view);
 }

@@ -329,6 +329,13 @@ fn reveal_button(file_id: &str, t: &Theme, can: bool) -> El {
     card_button(format!("reveal-{file_id}"), REVEAL_LABEL, t, reveal)
 }
 
+/// The key of the first of [`fallback_buttons`].
+pub(super) fn fallback_key(s: &State, channel: &str, ts: &str, file_id: &str) -> String {
+    let done = Plan::new(s, channel, ts, file_id).phase == Phase::Done;
+    let what = if done { "reveal" } else { "download" };
+    format!("{what}-{file_id}")
+}
+
 /// The card's buttons: Download, or once downloaded Open and Show in the file manager.
 fn download_button(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
     let channel = s.pane_channel(pane).unwrap_or_default();
