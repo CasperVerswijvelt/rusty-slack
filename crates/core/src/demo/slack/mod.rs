@@ -357,8 +357,9 @@ impl SlackSource for DemoSource {
     async fn bot_info(&self, _: &str) -> slack_api::Result<slack_api::Bot> {
         Ok(super::slash::giphy_bot())
     }
-    async fn press_button(&self, press: &slack_api::ButtonPress) -> slack_api::Result<()> {
-        self.emit(super::slash::giphy_pressed(press));
+    async fn block_action(&self, action: &slack_api::BlockAction) -> slack_api::Result<()> {
+        let event = super::slash::giphy_pressed(action).ok_or(slack_api::Error::Unsupported)?;
+        self.emit(event);
         Ok(())
     }
     async fn chat_share_message(

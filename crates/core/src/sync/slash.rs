@@ -8,7 +8,7 @@ use crate::drafts::{self, composer_key};
 use crate::slash::{PlanCtx, PresenceChange, SLACKBOT, SlashAction, command_error, parse, plan};
 use crate::source::SlackSource;
 use crate::status::ClearAfter;
-use slack_api::{Bot, ButtonPress, Presence};
+use slack_api::{AppRef, BlockAction, Bot, ClientToken, Container, ElementValue, Presence};
 use std::sync::Arc;
 use tokio::task::JoinHandle;
 use tokio::time::Duration;
@@ -95,15 +95,22 @@ fn press<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: u64, rev: u64, button:
         else {
             return;
         };
-        let press = ButtonPress {
-            channel: row.rec.channel.clone(),
-            ts: row.rec.ts.clone(),
-            attachment_id: *attachment_id,
-            bot_id: bot_id.clone(),
-            app_id: row.rec.app_id.clone(),
-            team_id,
+        let press = BlockAction {
+            app: AppRef {
+                bot_id: bot_id.clone(),
+                app_id: row.rec.app_id.clone(),
+                team_id,
+                function_execution_id: None,
+            },
+            container: Container::Attachment {
+                channel: row.rec.channel.clone(),
+                ts: row.rec.ts.clone(),
+                attachment_id: *attachment_id,
+                ephemeral: true,
+            },
             action: action.clone(),
-            client_token: format!("web-{}", chrono::Utc::now().timestamp_millis()),
+            state: ElementValue(r#"{"values":{}}"#.into()),
+            client_token: ClientToken(format!("web-{}", chrono::Utc::now().timestamp_millis())),
         };
         row.busy = true;
         row.sending = true;
@@ -112,11 +119,11 @@ fn press<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: u64, rev: u64, button:
     ctx.publish();
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        if press.app_id.is_none() {
-            let app = tokio::time::timeout(BOT_WAIT, bot(&ctx, &press.bot_id)).await;
-            press.app_id = app.ok().flatten().and_then(|b| b.app_id);
+        if press.app.app_id.is_none() {
+            let app = tokio::time::timeout(BOT_WAIT, bot(&ctx, &press.app.bot_id)).await;
+            press.app.app_id = app.ok().flatten().and_then(|b| b.app_id);
         }
-        let r = ctx.source.press_button(&press).await;
+        let r = ctx.source.block_action(&press).await;
         // Still waiting for the app's answer: the row has not been edited since the press.
         let waiting = {
             let mut m = ctx.model.lock().unwrap();

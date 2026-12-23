@@ -449,8 +449,23 @@ impl SlackSource for SessionClient {
     async fn bot_info(&self, bot: &str) -> Result<slack_api::Bot> {
         self.client().bot_info(bot).await
     }
-    async fn press_button(&self, press: &slack_api::ButtonPress) -> Result<()> {
-        self.client().press_button(press).await
+    async fn block_action(&self, action: &slack_api::BlockAction) -> Result<()> {
+        self.client().block_action(action).await
+    }
+    async fn block_suggestions(
+        &self,
+        search: &slack_api::BlockSuggestions,
+    ) -> Result<Vec<slack_api::OptionGroup>> {
+        self.client().block_suggestions(search).await
+    }
+    async fn attachment_action(&self, action: &slack_api::AttachmentAction) -> Result<()> {
+        self.client().attachment_action(action).await
+    }
+    async fn attachment_suggestions(
+        &self,
+        search: &slack_api::AttachmentSuggestions,
+    ) -> Result<Vec<slack_api::OptionGroup>> {
+        self.client().attachment_suggestions(search).await
     }
     async fn app_commands(&self) -> Result<Vec<SlashCommand>> {
         self.client().app_commands().await

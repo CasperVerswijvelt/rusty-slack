@@ -1,6 +1,7 @@
 //! An app's ephemeral message: its content, buttons and presses.
 
 use super::*;
+use slack_api::Container;
 
 /// Giphy's preview: named by its bot only, its picture and buttons in an attachment.
 fn giphy_preview(title: &str) -> Message {
@@ -77,12 +78,16 @@ async fn app_ephemeral_shows_its_content_and_buttons() {
     });
     r.settle().await;
     let press = r.s.presses.lock().unwrap().pop().unwrap();
-    assert_eq!(
-        (press.channel.as_str(), press.ts.as_str()),
-        ("C1", "1700000700.000000")
-    );
-    assert_eq!((press.attachment_id, press.bot_id.as_str()), (1, "B1"));
-    assert_eq!(press.app_id.as_deref(), Some("A1"));
+    let place = Container::Attachment {
+        channel: "C1".into(),
+        ts: "1700000700.000000".into(),
+        attachment_id: 1,
+        ephemeral: true,
+    };
+    assert!(press.container == place);
+    assert_eq!(press.state.0, r#"{"values":{}}"#);
+    assert_eq!(press.app.bot_id, "B1");
+    assert_eq!(press.app.app_id.as_deref(), Some("A1"));
     let action: serde_json::Value = serde_json::from_str(&press.action.0).unwrap();
     assert_eq!(
         action,
@@ -225,7 +230,7 @@ async fn press_goes_without_app_id_when_bots_info_hangs() {
     tokio::time::sleep(Duration::from_secs(2)).await;
     let sent = r.s.presses.lock().unwrap().clone();
     assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].app_id, None);
+    assert_eq!(sent[0].app.app_id, None);
 }
 
 /// The app id on the message wins over what `bots.info` says (the fake says "A1").
@@ -244,7 +249,7 @@ async fn press_sends_the_app_id_of_the_message() {
     r.settle().await;
     let sent = r.s.presses.lock().unwrap().clone();
     assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].app_id.as_deref(), Some("A9"));
+    assert_eq!(sent[0].app.app_id.as_deref(), Some("A9"));
 }
 
 #[tokio::test(start_paused = true)]
@@ -372,7 +377,13 @@ async fn press_sends_the_button_that_shows_it() {
     press_now(&r, live[1].press.unwrap().button);
     r.settle().await;
     let sent = r.s.presses.lock().unwrap().pop().unwrap();
-    assert_eq!(sent.attachment_id, 9);
+    assert!(matches!(
+        sent.container,
+        Container::Attachment {
+            attachment_id: 9,
+            ..
+        }
+    ));
     let action: serde_json::Value = serde_json::from_str(&sent.action.0).unwrap();
     assert_eq!(
         (&action["action_id"], &action["block_id"]),

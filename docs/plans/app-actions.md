@@ -48,6 +48,7 @@ Interface: `Element` covers button, the five single selects, the five multi sele
 Tests: each element type parses from a fixture with its initial choice; option groups keep their order and headings; a rich_text option label survives; an unknown element stays `Unsupported` with its label; a record round-trips raw unchanged; a legacy select with `data_source` parses; the old cache is dropped, not misread.
 
 ### T3 Calls and events. Model: opus
+- [x] T3a: action and suggestion calls, `press_button` replaced.
 Files: new `crates/slack-api/src/methods/apps.rs`, new `crates/slack-api/src/types/{apps,views}.rs`, `crates/slack-api/src/gateway/events.rs`, tests in new `crates/slack-api/tests/apps.rs`, fixtures. `press_button` and `ButtonPress` are replaced by the general call, ephemeral callers moved over with an unchanged request.
 Interface: `block_action(&BlockAction)`, `block_suggestions(..) -> Vec<OptionGroup>`, `attachment_action(..)`, `attachment_suggestions(..)`, `view_get(id) -> View`, `view_submit(..) -> SubmitReply { Close, Clear, Update(View), Push(View), Errors(map) }`, `view_close(..)`; `Container::{Message, Attachment, View}`; `View` with blocks, input blocks and input elements (plain text, number, email, url and every T2 element), limits and flags; `Event::{ViewOpened, ViewUpdated}`.
 Tests (mock server): each request's exact form for each container and call; a 429 with `Retry-After: 1` gives one request only, for action, submit and close; `Debug` and error text carry no token, client token or state; each submit reply; both events; an event with a missing view falls back to its id.
@@ -127,3 +128,7 @@ Split and order: T2, T3a (action and suggestion calls, `press_button` move), T3b
 - T2: a `rich_text` option label now shows as plain text; such options were skipped before.
 - T2: legacy controls are drawn as today (`ControlKind::Unsupported`), a legacy link button too, until T4.
 - T2: a control in a forwarded quote (`message_blocks`) keeps its raw too, unused.
+- T3a: "may have run" (R7) is `slack_api::Error::may_have_run()`. A 4xx other than 429 counts as "did not run".
+- T3a: `Client::send_once` is the no-retry path. Its `Reply` keeps the body on `ok:false`, T3b reads submit errors there. Suggestions use the normal client.
+- T3a: a reply of the wrong shape gives a fixed error text, since serde's quotes the reply.
+- T3a: a suggestion reply without options reads as an empty list.

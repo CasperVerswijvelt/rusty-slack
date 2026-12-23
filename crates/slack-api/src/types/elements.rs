@@ -363,7 +363,7 @@ fn count(v: &Value, key: &str) -> Option<u32> {
 
 /// The options of a static menu; a group's heading is at `heading`. `None` for a static menu
 /// without a readable list.
-fn groups(v: &Value, source: &SelectSource, heading: &str) -> Option<Vec<OptionGroup>> {
+pub(super) fn groups(v: &Value, source: &SelectSource, heading: &str) -> Option<Vec<OptionGroup>> {
     if *source != SelectSource::Static {
         return Some(Vec::new());
     }

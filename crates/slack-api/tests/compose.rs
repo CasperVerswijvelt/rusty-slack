@@ -535,43 +535,6 @@ async fn chat_command_sends_disp_client_token_and_blocks_args() {
 }
 
 #[tokio::test]
-async fn press_button_sends_the_action_and_its_message() {
-    let server = MockServer::start().await;
-    mount(&server, "blocks.actions", ok_body(r#"{"ok":true}"#)).await;
-    client(&server)
-        .press_button(&slack_api::ButtonPress {
-            channel: "C0GENERAL".into(),
-            ts: "1700000300.000300".into(),
-            attachment_id: 1,
-            bot_id: "B0GIPHY".into(),
-            app_id: Some("A0GIPHY".into()),
-            team_id: "T0".into(),
-            action: slack_api::ElementValue(r#"{"action_id":"post"}"#.into()),
-            client_token: "web-1".into(),
-        })
-        .await
-        .unwrap();
-    let sent = form(&requests(&server, "blocks.actions").await[0]);
-    let get = |k: &str| sent.iter().find(|(n, _)| n == k).unwrap().1.clone();
-    for (k, v) in [
-        ("service_id", "B0GIPHY"),
-        ("app_id", "A0GIPHY"),
-        ("service_team_id", "T0"),
-        ("actions", r#"[{"action_id":"post"}]"#),
-        ("client_token", "web-1"),
-        ("state", r#"{"values":{}}"#),
-    ] {
-        assert_eq!(get(k), v, "{k}");
-    }
-    let container: serde_json::Value = serde_json::from_str(&get("container")).unwrap();
-    assert_eq!(
-        container,
-        serde_json::json!({"type": "message_attachment", "message_ts": "1700000300.000300",
-            "attachment_id": 1, "channel_id": "C0GENERAL", "is_ephemeral": true})
-    );
-}
-
-#[tokio::test]
 async fn bot_info_reads_name_app_and_icon() {
     let server = MockServer::start().await;
     let body = r#"{"ok":true,"bot":{"id":"B0GIPHY","name":"giphy","app_id":"A0GIPHY",
@@ -605,20 +568,9 @@ fn button_debug_hides_its_value() {
         panic!("{list:?}")
     };
     let raw = b.info.raw.as_ref().unwrap();
-    let press = slack_api::ButtonPress {
-        channel: "C".into(),
-        ts: "1.0".into(),
-        attachment_id: 1,
-        bot_id: "B".into(),
-        app_id: None,
-        team_id: "T".into(),
-        action: raw.clone(),
-        client_token: "t".into(),
-    };
-    assert!(press.action.0.contains("s3cret-value"));
-    for shown in [format!("{list:?}"), format!("{press:?}")] {
-        assert!(!shown.contains("s3cret-value"), "{shown}");
-    }
+    assert!(raw.0.contains("s3cret-value"));
+    let shown = format!("{list:?}");
+    assert!(!shown.contains("s3cret-value"), "{shown}");
 }
 
 #[tokio::test]

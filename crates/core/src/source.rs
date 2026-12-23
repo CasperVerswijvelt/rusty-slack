@@ -2,9 +2,10 @@
 
 use crate::realtime::Realtime;
 use slack_api::{
-    ActivityEntry, ActivityPage, AuthTest, Bookmark, ChannelInfo, ChannelsPage, CommandReply,
-    CompletedUpload, ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, FilePage, FilesPage,
-    FilesShare, HistoryPage, Media, MediaError, Message, NotifyTarget, PeoplePage, PinnedItem,
+    ActivityEntry, ActivityPage, AttachmentAction, AttachmentSuggestions, AuthTest, BlockAction,
+    BlockSuggestions, Bookmark, ChannelInfo, ChannelsPage, CommandReply, CompletedUpload,
+    ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, FilePage, FilesPage, FilesShare,
+    HistoryPage, Media, MediaError, Message, NotifyTarget, OptionGroup, PeoplePage, PinnedItem,
     PostedMessage, Result, RichTextBlock, SavedItem, SavedPage, SavedUpdate, ScheduledMessage,
     SearchPage, SectionsPage, SlashCommand, StarsPage, ThreadsView, UploadSlot, User, UserBoot,
     UserGroup,
@@ -571,11 +572,29 @@ pub trait SlackSource: Send + Sync {
     fn bot_info(&self, _bot: &str) -> impl Future<Output = Result<slack_api::Bot>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
-    /// `blocks.actions` (web-only): a button of an ephemeral message.
-    fn press_button(
+    /// `blocks.actions` (web-only): a use of a control, sent once.
+    fn block_action(&self, _action: &BlockAction) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `blocks.suggestions` (web-only): an external menu's options.
+    fn block_suggestions(
         &self,
-        _press: &slack_api::ButtonPress,
+        _search: &BlockSuggestions,
+    ) -> impl Future<Output = Result<Vec<OptionGroup>>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `chat.attachmentAction` (web-only): a use of a legacy control, sent once.
+    fn attachment_action(
+        &self,
+        _action: &AttachmentAction,
     ) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `chat.attachmentSuggestion` (web-only): a legacy external menu's options.
+    fn attachment_suggestions(
+        &self,
+        _search: &AttachmentSuggestions,
+    ) -> impl Future<Output = Result<Vec<OptionGroup>>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
     /// The slash command list (`client.appCommands`, else `commands.list`), by name.

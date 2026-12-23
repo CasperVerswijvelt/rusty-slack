@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Deserializer};
 
+mod apps;
 mod attachments;
 mod blocks;
 mod boot;
@@ -28,11 +29,16 @@ mod upload;
 mod value;
 mod views;
 
+pub(crate) use apps::suggested;
+pub use apps::{
+    AppRef, AttachmentAction, AttachmentSuggestions, BlockAction, BlockSuggestions, ClientToken,
+    Container,
+};
 pub use attachments::{Attachment, AttachmentField};
 pub use blocks::{Block, BlockImage, BlockText, ContextElement};
 pub(crate) use boot::conversation_from_event;
 pub use boot::{AuthTest, Conversation, ConversationKind, Team, UserBoot};
-pub use bots::{Bot, ButtonPress, MessageIcons};
+pub use bots::{Bot, MessageIcons};
 pub use channels::{ChannelInfo, ChannelsPage, FileEntry, FilePage, FilesPage};
 pub use commands::{CommandKind, CommandReply, PostedMessage, SlashCommand, UserGroup};
 pub use details::{ConversationInfo, ConversationNote};

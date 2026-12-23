@@ -112,7 +112,7 @@ pub struct Shared {
     /// `users.profile.set` of a status fails.
     pub status_fail: AtomicBool,
     /// Each `blocks.actions`.
-    pub presses: Mutex<Vec<slack_api::ButtonPress>>,
+    pub presses: Mutex<Vec<slack_api::BlockAction>>,
     /// Held: a press waits for its answer.
     pub press_gate: tokio::sync::Mutex<()>,
     /// A press fails with this code (`invalid_auth` is a dead session).
@@ -679,7 +679,7 @@ impl SlackSource for Fake {
             image: Some("https://media.example/icon.png".into()),
         })
     }
-    async fn press_button(&self, press: &slack_api::ButtonPress) -> slack_api::Result<()> {
+    async fn block_action(&self, press: &slack_api::BlockAction) -> slack_api::Result<()> {
         self.s.presses.lock().unwrap().push(press.clone());
         drop(self.s.press_gate.lock().await);
         match *self.s.press_error.lock().unwrap() {

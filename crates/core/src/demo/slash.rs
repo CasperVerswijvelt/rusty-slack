@@ -3,7 +3,9 @@
 //! built-ins' calls are answered in `slack/mod.rs` (nothing leaves the process).
 
 use serde_json::json;
-use slack_api::{Bot, ButtonPress, CommandKind, CommandReply, Event, Message, SlashCommand};
+use slack_api::{
+    BlockAction, Bot, CommandKind, CommandReply, Container, Event, Message, SlashCommand,
+};
 
 fn app(name: &str, app: &str, desc: &str, usage: &str) -> SlashCommand {
     SlashCommand {
@@ -60,21 +62,25 @@ pub(super) fn giphy_bot() -> Bot {
 }
 
 /// Shuffle changes the preview, Send and Cancel remove it. Nothing is posted.
-pub(super) fn giphy_pressed(p: &ButtonPress) -> Event {
-    let channel = p.channel.clone();
+/// `None` for a control elsewhere.
+pub(super) fn giphy_pressed(p: &BlockAction) -> Option<Event> {
+    let Container::Attachment { channel, ts, .. } = &p.container else {
+        return None;
+    };
+    let channel = channel.clone();
     // As Giphy does, a button's value names the thread.
     let action: serde_json::Value = serde_json::from_str(&p.action.0).unwrap_or_default();
-    if action["action_id"] == "shuffle" {
+    Some(if action["action_id"] == "shuffle" {
         Event::MessageChanged {
             channel,
-            message: preview(&p.ts, action["value"].as_str(), "square", 600, 600),
+            message: preview(ts, action["value"].as_str(), "square", 600, 600),
         }
     } else {
         Event::MessageDeleted {
             channel,
-            ts: p.ts.clone(),
+            ts: ts.clone(),
         }
-    }
+    })
 }
 
 fn preview(ts: &str, thread_ts: Option<&str>, image: &str, w: u32, h: u32) -> Message {

@@ -37,6 +37,23 @@ pub enum Error {
 }
 
 impl Error {
+    /// Whether Slack may have carried out the call: it was sent and no readable answer came
+    /// back, or a server error did. False when Slack refused it or was never reached.
+    pub fn may_have_run(&self) -> bool {
+        match self {
+            Self::Http(e) => match e.status() {
+                Some(status) => status.is_server_error(),
+                None => !e.is_connect() && !e.is_builder(),
+            },
+            Self::Status(status) => *status >= 500,
+            Self::Decode(_) | Self::Stalled => true,
+            Self::InvalidAuth
+            | Self::RateLimited { .. }
+            | Self::Slack { .. }
+            | Self::Unsupported => false,
+        }
+    }
+
     pub(crate) fn from_code(code: Option<String>, retry_after: Duration) -> Self {
         match code.as_deref() {
             Some("ratelimited") => Self::RateLimited { retry_after },
