@@ -270,3 +270,70 @@ fn the_original_stays_drawn_after_the_thumbnail_is_evicted_and_the_zoom_drops() 
     // The zoom is now below the loaded size, and the decoded original still draws: no grey box.
     assert_eq!(rt.state.viewer_drawn_key(size).as_deref(), Some(original));
 }
+
+/// The window's pixels in the rows of the composer box that the list runs under, across `x`.
+fn under_the_box(rt: &mut Runtime<State>, x: [f32; 2]) -> Vec<u8> {
+    let top = rect(rt, "composer")[1];
+    let (w, _, rgba) = rt
+        .capture_subtree_pixels("kit-root")
+        .expect("capture")
+        .to_rgba()
+        .expect("pixels");
+    (top as usize + 2..top as usize + 38)
+        .flat_map(|y| {
+            let row = y * w as usize * 4;
+            rgba[row + x[0] as usize * 4..row + x[1] as usize * 4].to_vec()
+        })
+        .collect()
+}
+
+/// A press on a point of a picture that is in view (`click` would press its covered middle).
+fn open_at(rt: &mut Runtime<State>, at: (f32, f32)) {
+    rt.pointer_move(at.0, at.1);
+    rt.frame(0.001);
+    rt.pointer_down(at.0, at.1);
+    rt.pointer_up(at.0, at.1);
+}
+
+/// The part of a picture under the composer must not jump over the box when the flight starts,
+/// nor drop behind it when the flight lands.
+#[test]
+fn a_covered_picture_stays_under_the_composer_at_both_ends_of_the_flight() {
+    let (mut rt, id) = on_image();
+    let image = format!("preview-image-{id}");
+    // Half of the picture below the composer's top edge.
+    let r = rect(&rt, &image);
+    let mut ev = rune::WheelEvent::default();
+    let by = r[1] + r[3] / 2.0 - rect(&rt, "composer")[1];
+    (ev.dy, ev.x, ev.y) = (-by, 700.0, 300.0);
+    rt.wheel_event(ev);
+    settle(&mut rt);
+    let r = rect(&rt, &image);
+    assert!(
+        r[1] + r[3] > rect(&rt, "composer")[1] + 40.0,
+        "covered: {r:?}"
+    );
+    let x = [r[0] + 10.0, r[0] + r[2] - 10.0];
+    // Once there and back, so the composer has lost the focus it had.
+    open_at(&mut rt, (r[0] + 30.0, r[1] + 20.0));
+    settle(&mut rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    let rest = under_the_box(&mut rt, x);
+    let same = |now: Vec<u8>| now.iter().zip(&rest).all(|(a, b)| a.abs_diff(*b) <= 12);
+
+    open_at(&mut rt, (r[0] + 30.0, r[1] + 20.0));
+    rt.frame(0.001);
+    assert_eq!(rt.state.viewer_file(), Some(id.as_str()));
+    assert!(same(under_the_box(&mut rt, x)), "popped over the composer");
+    settle(&mut rt);
+    assert!(!same(under_the_box(&mut rt, x)), "the viewer covers it");
+
+    press(&mut rt, Key::Escape, Mods::NONE);
+    // Nearly home: `press` played one frame of the 300 ms.
+    rt.frame(0.27 - 1.0 / 60.0);
+    assert!(
+        same(under_the_box(&mut rt, x)),
+        "over the composer on landing"
+    );
+}
