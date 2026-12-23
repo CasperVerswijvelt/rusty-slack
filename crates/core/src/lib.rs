@@ -13,6 +13,7 @@ mod day_chip;
 mod demo;
 mod details;
 pub mod dialogs;
+mod display;
 mod drafts;
 mod due;
 mod emoji_names;
@@ -102,6 +103,7 @@ pub use details::{
     AppRow, DetailsTab, DetailsView, DmPeer, Loadable, MemberRow, normalize_rename_name,
     validate_rename_name,
 };
+pub use display::{Display, HourClock};
 pub use drafts::composer_key;
 pub use due::{due_label, remind_options, remind_options_now};
 pub use failed_edits::FailedEdit;

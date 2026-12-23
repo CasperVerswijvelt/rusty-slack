@@ -3,6 +3,7 @@
 //! menu (D11).
 
 use super::schedule::DndSchedule;
+use crate::display::HourClock;
 use crate::model::Model;
 use chrono::{Datelike, Duration, Timelike, Weekday};
 use chrono_tz::Tz;
@@ -130,7 +131,7 @@ impl DndState {
     /// "Notifications paused until 14:30" (later: "until tomorrow at 9:00", "until Monday at
     /// 9:00", "until Jun 24 at 9:00"), "Notifications paused" without an end; `None` unless
     /// snoozed.
-    pub fn paused_label(&self, now: i64, tz: Tz) -> Option<String> {
+    pub fn paused_label(&self, now: i64, tz: Tz, clock: HourClock) -> Option<String> {
         if !self.snoozed(now) {
             return None;
         }
@@ -141,7 +142,7 @@ impl DndState {
             crate::schedule::local(until, tz),
             crate::schedule::local(now, tz).date_naive(),
         );
-        let clock = crate::schedule::clock(end.hour(), end.minute());
+        let clock = clock.unpadded(end.hour(), end.minute());
         let when = match (end.date_naive() - today).num_days() {
             0 => clock,
             1 => format!("tomorrow at {clock}"),
@@ -151,9 +152,9 @@ impl DndState {
         Some(format!("Notifications paused until {when}"))
     }
 
-    pub fn menu(&self, now: i64, tz: Tz) -> DndMenu {
+    pub fn menu(&self, now: i64, tz: Tz, clock: HourClock) -> DndMenu {
         DndMenu {
-            paused_until_label: self.paused_label(now, tz),
+            paused_until_label: self.paused_label(now, tz, clock),
             options: pause_options(now, tz, self.schedule.as_ref()),
         }
     }

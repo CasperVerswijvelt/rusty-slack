@@ -187,6 +187,7 @@ impl State {
             sessions,
             tz,
             downloads_dir(),
+            self.settings.display(),
             self.wake(),
         );
         let i = self.add_or_replace_core(core, team);

@@ -1,6 +1,7 @@
 //! Due times of saved items (D7): their label and the "Remind me" choices. Pure.
 
-use chrono::{DateTime, Datelike, Duration, NaiveTime, TimeZone, Weekday};
+use crate::display::HourClock;
+use chrono::{DateTime, Datelike, Duration, NaiveTime, TimeZone, Timelike, Weekday};
 use chrono_tz::Tz;
 
 const MINUTE: i64 = 60;
@@ -26,7 +27,7 @@ fn amount(n: i64, unit: &str) -> String {
 /// How a due time reads at `now` (unix seconds): "Due in 20 minutes", "Due in 3 hours" (later
 /// today), "Due tomorrow at 9:00", "Due Monday at 9:00" (within a week), "Due Dec 24th at
 /// 9:00", or once passed "Overdue by 2 hours".
-pub fn due_label(now: i64, due: i64, tz: Tz) -> String {
+pub fn due_label(now: i64, due: i64, tz: Tz, clock: HourClock) -> String {
     let left = due - now;
     if left <= 0 {
         let late = -left;
@@ -42,7 +43,7 @@ pub fn due_label(now: i64, due: i64, tz: Tz) -> String {
     }
     let (n, d) = (local(now, tz), local(due, tz));
     let days = (d.date_naive() - n.date_naive()).num_days();
-    let at = d.format("%-H:%M");
+    let at = clock.unpadded(d.hour(), d.minute());
     match days {
         0 => format!("Due in {}", amount((left + HOUR / 2) / HOUR, "hour")),
         1 => format!("Due tomorrow at {at}"),
@@ -64,24 +65,25 @@ fn at_nine(date: chrono::NaiveDate, tz: Tz) -> i64 {
 }
 
 /// [`remind_options`] at the current time.
-pub fn remind_options_now(tz: Tz) -> Vec<(String, i64)> {
-    remind_options(crate::saved::now_secs(), tz)
+pub fn remind_options_now(tz: Tz, clock: HourClock) -> Vec<(String, i64)> {
+    remind_options(crate::saved::now_secs(), tz, clock)
 }
 
 /// The "Remind me" choices at `now` (D7): label and due time (unix seconds).
-pub fn remind_options(now: i64, tz: Tz) -> Vec<(String, i64)> {
+pub fn remind_options(now: i64, tz: Tz, clock: HourClock) -> Vec<(String, i64)> {
     let today = local(now, tz).date_naive();
     let tomorrow = today + Duration::days(1);
     // The Monday after today: a week on when today is a Monday.
     let to_monday = 7 - i64::from(today.weekday().num_days_from_monday());
     let monday = today + Duration::days(to_monday);
     debug_assert_eq!(monday.weekday(), Weekday::Mon);
+    let nine = clock.unpadded(REMIND_HOUR, 0);
     vec![
         ("In 20 minutes".into(), now + 20 * MINUTE),
         ("In 1 hour".into(), now + HOUR),
         ("In 3 hours".into(), now + 3 * HOUR),
-        ("Tomorrow at 9:00".into(), at_nine(tomorrow, tz)),
-        ("Next week (Monday at 9:00)".into(), at_nine(monday, tz)),
+        (format!("Tomorrow at {nine}"), at_nine(tomorrow, tz)),
+        (format!("Next week (Monday at {nine})"), at_nine(monday, tz)),
     ]
 }
 
@@ -101,7 +103,7 @@ mod tests {
     fn due_label_cases() {
         let tz = chrono_tz::Europe::Brussels;
         let now = wed(10, 0);
-        let label = |due: i64| due_label(now, due, tz);
+        let label = |due: i64| due_label(now, due, tz, HourClock::TwentyFour);
         assert_eq!(label(now + 20 * MINUTE), "Due in 20 minutes");
         assert_eq!(label(now + 20 * MINUTE - 30), "Due in 20 minutes");
         assert_eq!(label(now + 30), "Due in 1 minute");
@@ -111,7 +113,7 @@ mod tests {
         assert_eq!(label(wed(9, 0) + DAY), "Due tomorrow at 9:00");
         // Late in the day: a time after midnight is tomorrow, not "in 3 hours".
         assert_eq!(
-            due_label(wed(22, 0), wed(22, 0) + 3 * HOUR, tz),
+            due_label(wed(22, 0), wed(22, 0) + 3 * HOUR, tz, HourClock::TwentyFour),
             "Due tomorrow at 1:00"
         );
         assert_eq!(label(wed(9, 0) + 5 * DAY), "Due Monday at 9:00");
@@ -129,7 +131,7 @@ mod tests {
         // Every weekday, Monday 2026-12-14 to Sunday 2026-12-20.
         for d in 14..=20 {
             let now = tz.with_ymd_and_hms(2026, 12, d, 18, 0, 0).unwrap();
-            let opts = remind_options(now.timestamp(), tz);
+            let opts = remind_options(now.timestamp(), tz, HourClock::TwentyFour);
             let labels: Vec<&str> = opts.iter().map(|o| o.0.as_str()).collect();
             assert_eq!(
                 labels,
@@ -155,7 +157,7 @@ mod tests {
         }
         // Across the spring change, 9:00 local stays 9:00.
         let sat = tz.with_ymd_and_hms(2027, 3, 27, 12, 0, 0).unwrap();
-        let opts = remind_options(sat.timestamp(), tz);
+        let opts = remind_options(sat.timestamp(), tz, HourClock::TwentyFour);
         assert_eq!(local(opts[3].1, tz).format("%H:%M").to_string(), "09:00");
     }
 }

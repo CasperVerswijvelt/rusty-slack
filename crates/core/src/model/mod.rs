@@ -12,6 +12,7 @@ pub(crate) use menu::takes_public;
 
 use crate::bookmarks::{BookmarkAdd, Bookmarks};
 use crate::custom_emoji::{CustomEmoji, CustomTarget};
+use crate::display::{Display, HourClock};
 use crate::drafts::composer_key;
 use crate::media::{DownloadState, MediaKey};
 use crate::mrkdwn::{EmojiRef, NameLookup};
@@ -45,7 +46,11 @@ pub(crate) struct Model {
     /// Channel names as the rows last saw them, and a count bumped when they change.
     pub channel_names: (Vec<(String, String)>, u64),
     /// The pill names and the (users, channel names) generations they were built for.
-    pub pill_names: ((u64, u64, u64), Arc<crate::PillNames>),
+    pub pill_names: ((u64, u64, u64, u64), Arc<crate::PillNames>),
+    /// How labels are written, and a count bumped when it changes: cached labels are keyed
+    /// on it.
+    pub display: Display,
+    pub display_gen: u64,
     pub selected: Option<String>,
     /// Messages of the selected conversation, oldest first.
     pub messages: Messages,
@@ -490,6 +495,7 @@ pub(crate) struct Names<'a> {
     emoji: &'a CustomEmoji,
     me: Option<&'a str>,
     pins: Option<&'a Pins>,
+    display: Display,
 }
 
 impl<'a> Names<'a> {
@@ -498,6 +504,7 @@ impl<'a> Names<'a> {
         convs: &'a [ConversationRecord],
         emoji: &'a CustomEmoji,
         me: Option<&'a str>,
+        display: Display,
     ) -> Self {
         let channels = convs
             .iter()
@@ -511,6 +518,7 @@ impl<'a> Names<'a> {
             emoji,
             me,
             pins: None,
+            display,
         }
     }
 
@@ -522,6 +530,9 @@ impl<'a> Names<'a> {
 }
 
 impl NameLookup for Names<'_> {
+    fn clock(&self) -> HourClock {
+        self.display.clock
+    }
     fn me(&self) -> Option<&str> {
         self.me
     }

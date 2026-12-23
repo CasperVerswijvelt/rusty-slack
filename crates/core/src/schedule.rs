@@ -2,6 +2,7 @@
 //! and labels. Pure. Times read in the app's 24-hour clock, as messages do (Slack's own menu
 //! uses AM and PM).
 
+use crate::display::HourClock;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Timelike, Weekday};
 use chrono_tz::Tz;
 
@@ -45,14 +46,10 @@ pub(crate) fn local(t: i64, tz: Tz) -> DateTime<Tz> {
         .unwrap_or_else(|| tz.timestamp_opt(0, 0).unwrap())
 }
 
-pub(crate) fn clock(h: u32, m: u32) -> String {
-    format!("{h}:{m:02}")
-}
-
 /// The send button's menu at `now` (D22), in the zone of `now`: Later today before 8:00 (9:00)
 /// or until noon (13:00), Tomorrow 9:00 on a weekday afternoon up to Thursday, then Monday
 /// 9:00 ("Next Monday" on a Monday). Custom time follows these in the app.
-pub fn schedule_options(now: DateTime<Tz>) -> Vec<ScheduleOption> {
+pub fn schedule_options(now: DateTime<Tz>, clock: HourClock) -> Vec<ScheduleOption> {
     let tz = now.timezone();
     let today = now.date_naive();
     let day = today.weekday();
@@ -65,17 +62,17 @@ pub fn schedule_options(now: DateTime<Tz>) -> Vec<ScheduleOption> {
     if day.num_days_from_monday() < 5 {
         match now.hour() {
             0..=7 => add(
-                format!("Later today at {}", clock(MORNING, 0)),
+                format!("Later today at {}", clock.unpadded(MORNING, 0)),
                 today,
                 MORNING,
             ),
             8..=11 => add(
-                format!("Later today at {}", clock(AFTERNOON, 0)),
+                format!("Later today at {}", clock.unpadded(AFTERNOON, 0)),
                 today,
                 AFTERNOON,
             ),
             _ if day != Weekday::Fri => add(
-                format!("Tomorrow at {}", clock(MORNING, 0)),
+                format!("Tomorrow at {}", clock.unpadded(MORNING, 0)),
                 today + Duration::days(1),
                 MORNING,
             ),
@@ -88,7 +85,11 @@ pub fn schedule_options(now: DateTime<Tz>) -> Vec<ScheduleOption> {
     } else {
         "Monday"
     };
-    add(format!("{name} at {}", clock(MORNING, 0)), monday, MORNING);
+    add(
+        format!("{name} at {}", clock.unpadded(MORNING, 0)),
+        monday,
+        MORNING,
+    );
     out
 }
 
@@ -117,9 +118,12 @@ pub fn date_field_label(text: &str, tz: Tz) -> Option<String> {
 }
 
 /// The quarter-hour times of a day, in order: (hour, minute, "9:15").
-pub fn quarter_hours() -> Vec<(u32, u32, String)> {
+pub fn quarter_hours(clock: HourClock) -> Vec<(u32, u32, String)> {
     (0..96)
-        .map(|n| (n / 4, (n % 4) * 15, clock(n / 4, (n % 4) * 15)))
+        .map(|n| {
+            let (h, m) = (n / 4, (n % 4) * 15);
+            (h, m, clock.unpadded(h, m))
+        })
         .collect()
 }
 
@@ -184,8 +188,8 @@ pub fn date_choices_now(tz: Tz) -> Vec<(String, String)> {
 }
 
 /// [`schedule_options`] at the current time in `tz`.
-pub fn schedule_options_now(tz: Tz) -> Vec<ScheduleOption> {
-    schedule_options(now_in(tz))
+pub fn schedule_options_now(tz: Tz, clock: HourClock) -> Vec<ScheduleOption> {
+    schedule_options(now_in(tz), clock)
 }
 
 /// The dialog's start for `purpose` at the current time in `tz`.
@@ -212,9 +216,9 @@ pub fn check_custom_now(
 
 /// When a scheduled message goes, at `now`: "Today at 13:00", "Tomorrow at 9:00", "Monday at
 /// 9:00" (within a week), else "Dec 24th at 9:00".
-pub fn when_label(now: i64, post_at: i64, tz: Tz) -> String {
+pub fn when_label(now: i64, post_at: i64, tz: Tz, clock: HourClock) -> String {
     let (n, d) = (local(now, tz), local(post_at, tz));
-    let at = clock(d.hour(), d.minute());
+    let at = clock.unpadded(d.hour(), d.minute());
     match (d.date_naive() - n.date_naive()).num_days() {
         0 => format!("Today at {at}"),
         1 => format!("Tomorrow at {at}"),

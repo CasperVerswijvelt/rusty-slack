@@ -14,6 +14,7 @@ pub fn demo_core(workspace: DemoWorkspace) -> (Core, Receiver<()>) {
         source,
         chrono_tz::UTC,
         None,
+        Default::default(),
         move || {
             let _ = tx.lock().unwrap().send(());
         },
@@ -40,6 +41,7 @@ pub fn start_demo() -> (Core, Receiver<()>) {
         },
         chrono_tz::Europe::Brussels,
         None,
+        Default::default(),
         move || {
             let _ = tx.lock().unwrap().send(());
         },

@@ -1,6 +1,7 @@
-//! App settings: zoom, theme, custom sidebar colour, light or dark, the active workspace and the
-//! tray icon, in `<data dir>/settings.json`. No secrets.
+//! App settings: zoom, theme, custom sidebar colour, light or dark, the clock, the active
+//! workspace and the tray icon, in `<data dir>/settings.json`. No secrets.
 
+use crate::display::{Display, HourClock};
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::Path;
@@ -66,6 +67,7 @@ pub struct Settings {
     /// The tray (menu bar) icon is shown.
     pub tray_icon: bool,
     pub appearance: Appearance,
+    pub clock: HourClock,
 }
 
 impl Default for Settings {
@@ -77,6 +79,7 @@ impl Default for Settings {
             active_team: None,
             tray_icon: true,
             appearance: Appearance::default(),
+            clock: HourClock::default(),
         }
     }
 }
@@ -108,11 +111,19 @@ impl Settings {
             appearance: field("appearance")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.appearance),
+            clock: field("clock")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.clock),
         };
         s.zoom_percent = s
             .zoom_percent
             .clamp(ZOOM_STEPS[0], ZOOM_STEPS[ZOOM_STEPS.len() - 1]);
         s
+    }
+
+    /// What every workspace's labels follow.
+    pub fn display(&self) -> Display {
+        Display { clock: self.clock }
     }
 
     /// Writes the file whole or not at all (temp file, then rename). A file there that does not
@@ -211,6 +222,7 @@ mod tests {
             active_team: None,
             tray_icon: false,
             appearance: Appearance::Dark,
+            clock: HourClock::Twelve,
         };
         s.save(&d).unwrap();
         assert_eq!(Settings::load(&d), s);
@@ -312,6 +324,22 @@ mod tests {
                 (Appearance::System, 150, ThemeId::Jade)
             );
         }
+    }
+
+    #[test]
+    fn an_unknown_clock_keeps_the_other_fields() {
+        let d = dir("bad-clock");
+        for bad in [r#""sundial""#, "12"] {
+            let file = format!(r#"{{"clock":{bad},"appearance":"dark","zoom_percent":150}}"#);
+            std::fs::write(d.join(FILE), file).unwrap();
+            let s = Settings::load(&d);
+            assert_eq!(
+                (s.clock, s.appearance, s.zoom_percent),
+                (HourClock::TwentyFour, Appearance::Dark, 150)
+            );
+        }
+        std::fs::write(d.join(FILE), r#"{"clock":"twelve"}"#).unwrap();
+        assert_eq!(Settings::load(&d).display().clock, HourClock::Twelve);
     }
 
     #[test]

@@ -241,6 +241,8 @@ pub enum Command {
     SetAllCollapsed(bool),
     /// Sets the sidebar's `channel_sort` pref (D3), fallback mode included.
     SetSort(crate::view_sidebar::Sort),
+    /// How labels are written. A core is given it at its start; this changes it.
+    SetDisplay(crate::Display),
     /// Marks message `ts` of `channel` and every later one unread (D12): the cursor moves to
     /// just before it, with the divider when open. Seeing the newest message does not mark it
     /// read again until the conversation is opened again; Esc ([`Command::MarkRead`]) does.

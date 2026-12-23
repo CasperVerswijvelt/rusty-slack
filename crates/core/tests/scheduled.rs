@@ -16,7 +16,7 @@ fn at(y: i32, m: u32, d: u32, h: u32, min: u32) -> DateTime<Tz> {
 
 /// Each option as "label @ YYYY-MM-DD H:MM" in Brussels.
 fn menu(now: DateTime<Tz>) -> Vec<String> {
-    schedule_options(now)
+    schedule_options(now, slack_core::HourClock::TwentyFour)
         .into_iter()
         .map(|o| {
             let t = Brussels.timestamp_opt(o.post_at, 0).unwrap();
@@ -111,7 +111,7 @@ fn custom_time_limits() {
     assert_eq!(ok(120 * 86_400), Ok(()));
     assert_eq!(ok(120 * 86_400 + 1), Err("Pick a time within 120 days."));
     assert_eq!(ok(-60), Err("Pick a time at least 5 minutes from now."));
-    let q = quarter_hours();
+    let q = quarter_hours(slack_core::HourClock::TwentyFour);
     assert_eq!(q.len(), 96);
     assert_eq!(q[0], (0, 0, "0:00".to_string()));
     assert_eq!(q[37], (9, 15, "9:15".to_string()));
@@ -221,11 +221,26 @@ fn parse_custom_date_forms() {
     };
     let ts = |d: i64, h: u32| Brussels.from_local_datetime(&t(d, h)).unwrap().timestamp();
     let n = now.timestamp();
-    assert_eq!(when_label(n, ts(0, 13), Brussels), "Today at 13:00");
-    assert_eq!(when_label(n, ts(1, 9), Brussels), "Tomorrow at 9:00");
-    assert_eq!(when_label(n, ts(6, 9), Brussels), "Monday at 9:00");
-    assert_eq!(when_label(n, ts(2, 9), Brussels), "Thursday at 9:00");
-    assert_eq!(when_label(n, ts(7, 9), Brussels), "Dec 29th at 9:00");
+    assert_eq!(
+        when_label(n, ts(0, 13), Brussels, slack_core::HourClock::TwentyFour),
+        "Today at 13:00"
+    );
+    assert_eq!(
+        when_label(n, ts(1, 9), Brussels, slack_core::HourClock::TwentyFour),
+        "Tomorrow at 9:00"
+    );
+    assert_eq!(
+        when_label(n, ts(6, 9), Brussels, slack_core::HourClock::TwentyFour),
+        "Monday at 9:00"
+    );
+    assert_eq!(
+        when_label(n, ts(2, 9), Brussels, slack_core::HourClock::TwentyFour),
+        "Thursday at 9:00"
+    );
+    assert_eq!(
+        when_label(n, ts(7, 9), Brussels, slack_core::HourClock::TwentyFour),
+        "Dec 29th at 9:00"
+    );
 }
 
 #[test]

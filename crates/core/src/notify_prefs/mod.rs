@@ -22,6 +22,7 @@ pub(crate) use keywords::span_hits;
 pub use keywords::{keyword_ranges, parse_keywords};
 pub use levels::{BellChoice, Level};
 
+use crate::display::HourClock;
 use crate::model::Model;
 use levels::level_of;
 use serde_json::{Map, Value};
@@ -258,8 +259,8 @@ fn temp_mute_phrase(now: i64, until: i64) -> String {
     }
 }
 
-fn until_label(until: i64, now: i64, tz: chrono_tz::Tz) -> String {
-    use chrono::TimeZone;
+fn until_label(until: i64, now: i64, tz: chrono_tz::Tz, clock: HourClock) -> String {
+    use chrono::{TimeZone, Timelike};
     let at = |t: i64| {
         chrono::Utc
             .timestamp_opt(t, 0)
@@ -268,7 +269,7 @@ fn until_label(until: i64, now: i64, tz: chrono_tz::Tz) -> String {
             .with_timezone(&tz)
     };
     let (end, today) = (at(until), at(now).date_naive());
-    let clock = end.format("%H:%M");
+    let clock = clock.padded(end.hour(), end.minute());
     let days = (end.date_naive() - today).num_days();
     match days {
         0 => format!("Muted until {clock}"),
@@ -292,7 +293,7 @@ impl Model {
             muted: self.is_muted(channel),
             temp_muted_until_label: p
                 .temp_muted_until(channel, now)
-                .map(|t| until_label(t, now, tz)),
+                .map(|t| until_label(t, now, tz, self.display.clock)),
             temp_options: [
                 ("1 hour", TempMuteFor::OneHour),
                 ("Until tomorrow", TempMuteFor::UntilTomorrow),
@@ -310,7 +311,8 @@ impl Model {
     /// The toast after muting `channel` until `until`: "Muted for 1 hour: #random". The outcome comes first, so a long
     /// name is what a narrow toast cuts.
     pub(crate) fn temp_mute_toast(&self, channel: &str, now: i64, until: i64) -> String {
-        let names = crate::model::Names::new(&self.users, &self.convs, &self.emoji, None);
+        let names =
+            crate::model::Names::new(&self.users, &self.convs, &self.emoji, None, self.display);
         let name = self
             .convs
             .iter()
@@ -322,7 +324,7 @@ impl Model {
     pub(crate) fn notify_pane(&self) -> NotifyPane {
         let schedule = self.dnd.schedule.clone().unwrap_or_default();
         NotifyPane {
-            schedule_view: schedule.view(),
+            schedule_view: schedule.view(self.display.clock),
             global: self.notify.global,
             keywords_text: self.notify.keywords.join(", "),
             mute_sounds: self.notify.mute_sounds,
@@ -375,17 +377,35 @@ mod tests {
         let tz = chrono_tz::UTC;
         // 2026-05-17 10:00 UTC, a Sunday.
         let now = 1_779_012_000;
-        assert_eq!(until_label(now + 3600, now, tz), "Muted until 11:00");
         assert_eq!(
-            until_label(now + 23 * 3600, now, tz),
+            until_label(now + 3600, now, tz, crate::display::HourClock::TwentyFour),
+            "Muted until 11:00"
+        );
+        assert_eq!(
+            until_label(
+                now + 23 * 3600,
+                now,
+                tz,
+                crate::display::HourClock::TwentyFour
+            ),
             "Muted until tomorrow at 09:00"
         );
         assert_eq!(
-            until_label(now + 3 * 86_400, now, tz),
+            until_label(
+                now + 3 * 86_400,
+                now,
+                tz,
+                crate::display::HourClock::TwentyFour
+            ),
             "Muted until Wednesday at 10:00"
         );
         assert_eq!(
-            until_label(now + 30 * 86_400, now, tz),
+            until_label(
+                now + 30 * 86_400,
+                now,
+                tz,
+                crate::display::HourClock::TwentyFour
+            ),
             "Muted until Jun 16 at 10:00"
         );
     }

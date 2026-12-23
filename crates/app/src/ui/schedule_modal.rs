@@ -98,7 +98,10 @@ impl State {
             move |s: &mut State, _: &mut Tx| s.command(c.clone())
         };
         let mut items = vec![menu::Item::header("Schedule message")];
-        for (i, o) in schedule_options_now(self.tz).into_iter().enumerate() {
+        for (i, o) in schedule_options_now(self.tz, self.settings.clock)
+            .into_iter()
+            .enumerate()
+        {
             items
                 .push(menu::Item::new(format!("schedule-option-{i}"), o.label).on(send(o.post_at)));
         }
@@ -259,7 +262,7 @@ impl State {
         let Some(current) = self.schedule_modal.as_ref().map(|m| m.time) else {
             return;
         };
-        let items = quarter_hours()
+        let items = quarter_hours(self.settings.clock)
             .into_iter()
             .enumerate()
             .map(|(i, (hour, minute, label))| {
@@ -378,7 +381,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             |s: &mut State| s.open_date_menu(),
         )
     };
-    let time_label = quarter_hours()
+    let time_label = quarter_hours(s.settings.clock)
         .into_iter()
         .find(|(h, mi, _)| (*h, *mi) == m.time)
         .map(|(_, _, l)| l)

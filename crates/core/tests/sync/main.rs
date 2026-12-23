@@ -3,6 +3,7 @@
 mod sync_support;
 
 mod demo;
+mod display;
 mod drafts;
 mod history;
 mod jump;

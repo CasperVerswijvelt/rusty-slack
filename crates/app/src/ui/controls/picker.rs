@@ -16,7 +16,7 @@ use rune::{
 use rune_kit::{DatePicker, DatePickerState, FloatingPlacement, Placement};
 use slack_core::interact::control::{Control, Kind};
 use slack_core::interact::time::{step_time, typed_choice, typed_date, typed_fields, typed_time};
-use slack_core::quarter_hours;
+use slack_core::{HourClock, quarter_hours};
 
 /// Keys of the fields: the first one is focused on open.
 const DATE_KEY: &str = "app-picker-date";
@@ -76,7 +76,7 @@ impl State {
         self.menu = None;
         self.picker = None;
         let choice = control.selected.as_ref().map(|s| &s.choice);
-        let (date, time) = typed_fields(choice, self.tz);
+        let (date, time) = typed_fields(choice, self.tz, self.settings.clock);
         self.show_in_calendar(&date);
         let p = Picker {
             owner,
@@ -174,8 +174,9 @@ impl State {
         match ev.key {
             Key::Escape => self.close_app_picker(),
             Key::Up | Key::Down if time => {
+                let clock = self.settings.clock;
                 if let Some(p) = &mut self.app_picker.open {
-                    let (i, label) = step_time(&p.time.text, ev.key == Key::Down);
+                    let (i, label) = step_time(&p.time.text, ev.key == Key::Down, clock);
                     p.time = field(label);
                     p.error = None;
                     tx.scroll_into_view(time_key(i));
@@ -192,10 +193,10 @@ pub(crate) fn view(s: &State, t: &Theme, dark: bool) -> Option<El> {
     let p = s.app_picker.open.as_ref()?;
     let mut fields = row().w_full().gap(MENU_PAD);
     if p.has_date() {
-        fields = fields.child(input(&p.date, false, t));
+        fields = fields.child(input(&p.date, false, s.settings.clock, t));
     }
     if p.has_time() {
-        fields = fields.child(input(&p.time, true, t));
+        fields = fields.child(input(&p.time, true, s.settings.clock, t));
     }
     let mut body = row().items_start().gap(MENU_PAD);
     if p.has_date() {
@@ -210,7 +211,7 @@ pub(crate) fn view(s: &State, t: &Theme, dark: bool) -> Option<El> {
         body = body.child(calendar.build(&day_jump::kit(t, dark)));
     }
     if p.has_time() {
-        body = body.child(times(&p.time.text, t));
+        body = body.child(times(&p.time.text, s.settings.clock, t));
     }
     let mut surface = menu::surface("app-picker", t)
         .role("dialog")
@@ -245,11 +246,11 @@ pub(crate) fn view(s: &State, t: &Theme, dark: bool) -> Option<El> {
 }
 
 /// The date or the time field.
-fn input(edit: &TextEdit, time: bool, t: &Theme) -> El {
+fn input(edit: &TextEdit, time: bool, clock: HourClock, t: &Theme) -> El {
     let (key, label, hint) = if time {
-        (TIME_KEY, "Time", "9:30")
+        (TIME_KEY, "Time", clock.unpadded(9, 30))
     } else {
-        (DATE_KEY, "Date", "2026-12-24")
+        (DATE_KEY, "Date", "2026-12-24".to_string())
     };
     let input = text_input(edit, TextStyle::new(SIDEBAR_FONT, 400.0))
         .key(key)
@@ -280,9 +281,9 @@ fn input(edit: &TextEdit, time: bool, t: &Theme) -> El {
 }
 
 /// The quarter hours, the typed one checked.
-fn times(typed: &str, t: &Theme) -> El {
+fn times(typed: &str, clock: HourClock, t: &Theme) -> El {
     let typed = typed_time(typed).ok();
-    let hours = quarter_hours();
+    let hours = quarter_hours(clock);
     let at = |h: u32, m: u32| typed.is_some_and(|t| (t.hour(), t.minute()) == (h, m));
     let shown = hours
         .iter()

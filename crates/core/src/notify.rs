@@ -251,7 +251,7 @@ mod tests {
         users.insert("U2".into(), user("U2", "Bob"));
         let emoji = CustomEmoji::default();
         let convs = [conv.clone()];
-        let names = Names::new(&users, &convs, &emoji, None);
+        let names = Names::new(&users, &convs, &emoji, None, Default::default());
         should_notify(
             msg,
             &NotifyCtx {

@@ -156,6 +156,7 @@ impl Model {
                 &self.convs,
                 &self.emoji,
                 self.self_id.as_deref(),
+                self.display,
             );
             let source = menu.select().source.clone();
             let (rows, fetch) =

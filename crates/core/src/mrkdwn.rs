@@ -97,6 +97,10 @@ pub trait NameLookup {
     fn conversation(&self, id: &str) -> Option<String> {
         self.channel(id)
     }
+    /// The clock times are written in.
+    fn clock(&self) -> crate::display::HourClock {
+        Default::default()
+    }
     /// The signed-in user's id.
     fn me(&self) -> Option<&str> {
         None

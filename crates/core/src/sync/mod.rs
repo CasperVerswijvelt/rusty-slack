@@ -9,6 +9,7 @@ mod command;
 mod content_records;
 mod details;
 pub(crate) mod dialogs;
+mod display;
 mod dnd;
 mod element_records;
 mod files;

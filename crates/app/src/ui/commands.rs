@@ -619,6 +619,7 @@ impl State {
             source,
             chrono_tz::Tz::UTC,
             None,
+            self.settings.display(),
             self.wake(),
         );
         self.add_core(core);

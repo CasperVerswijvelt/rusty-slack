@@ -2,13 +2,14 @@
 
 use crate::clip::ClipRow;
 use crate::compose::{edit_doc, edit_text};
+use crate::display::HourClock;
 use crate::interact::uses::Controls;
 use crate::media::MediaKey;
 use crate::mrkdwn::{EmojiRef, NameLookup, Span, emoji_ref_with};
 use crate::reactors::reactors;
 use crate::rows::content::{AttachmentRow, BlockRow, attachment_rows, block_rows, body_spans};
 use crate::viewer::FullImage;
-use chrono::{DateTime, Datelike, TimeZone};
+use chrono::{DateTime, Datelike, TimeZone, Timelike};
 use slack_api::Presence;
 use slack_store::{ConversationKind, ConversationRecord, FileRecord, MessageRecord};
 use std::borrow::Borrow;
@@ -405,8 +406,9 @@ pub(crate) fn divider_index(msgs: &[MessageRecord], ctx: RowContext) -> Option<u
 }
 
 /// The clock label of a ts, as on message rows.
-pub(crate) fn clock_label(ts: &str, tz: chrono_tz::Tz) -> String {
-    local_time(ts, tz).format("%H:%M").to_string()
+pub(crate) fn clock_label(ts: &str, tz: chrono_tz::Tz, clock: HourClock) -> String {
+    let t = local_time(ts, tz);
+    clock.padded(t.hour(), t.minute())
 }
 
 /// The local time of a ts.
@@ -471,7 +473,7 @@ pub(crate) fn build_row(
             }
         })
         .collect();
-    let time_label = clock_label(&m.ts, tz);
+    let time_label = clock_label(&m.ts, tz, names.clock());
     let flags = crate::a11y::MessageFlags {
         edited: m.edited,
         files: m.files.len(),

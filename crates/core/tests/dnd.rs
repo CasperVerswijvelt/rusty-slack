@@ -201,29 +201,39 @@ fn dnd_active_in_schedule_and_snooze() {
     };
     assert!(!d.active(noon, tz));
     assert!(d.active(night, tz));
-    assert_eq!(d.paused_label(noon, tz), None);
+    assert_eq!(
+        d.paused_label(noon, tz, slack_core::HourClock::TwentyFour),
+        None
+    );
     // A snooze holds until its end.
     d.snooze_until = Some(noon + 1800);
     assert!(d.active(noon, tz));
     assert!(!d.active(noon + 1800, tz));
     assert_eq!(
-        d.paused_label(noon, tz).as_deref(),
+        d.paused_label(noon, tz, slack_core::HourClock::TwentyFour)
+            .as_deref(),
         Some("Notifications paused until 12:30")
     );
-    assert_eq!(d.paused_label(noon + 1800, tz), None);
+    assert_eq!(
+        d.paused_label(noon + 1800, tz, slack_core::HourClock::TwentyFour),
+        None
+    );
     d.snooze_until = Some(at(tz, 2026, 5, 21, 9, 0));
     assert_eq!(
-        d.paused_label(noon, tz).as_deref(),
+        d.paused_label(noon, tz, slack_core::HourClock::TwentyFour)
+            .as_deref(),
         Some("Notifications paused until tomorrow at 9:00")
     );
     d.snooze_until = Some(at(tz, 2026, 5, 25, 9, 0));
     assert_eq!(
-        d.paused_label(noon, tz).as_deref(),
+        d.paused_label(noon, tz, slack_core::HourClock::TwentyFour)
+            .as_deref(),
         Some("Notifications paused until Monday at 9:00")
     );
     d.snooze_until = Some(at(tz, 2026, 6, 24, 9, 0));
     assert_eq!(
-        d.paused_label(noon, tz).as_deref(),
+        d.paused_label(noon, tz, slack_core::HourClock::TwentyFour)
+            .as_deref(),
         Some("Notifications paused until Jun 24 at 9:00")
     );
     // Before the schedule prefs were read, `dnd.info`'s next window decides.
@@ -275,15 +285,24 @@ fn snooze_indefinite() {
     assert!(d.active(t, tz));
     assert!(d.active(t + 400 * 86_400, tz));
     assert_eq!(
-        d.paused_label(t, tz).as_deref(),
+        d.paused_label(t, tz, slack_core::HourClock::TwentyFour)
+            .as_deref(),
         Some("Notifications paused")
     );
-    assert_eq!(d.menu(t, tz).paused_until_label, d.paused_label(t, tz));
+    assert_eq!(
+        d.menu(t, tz, slack_core::HourClock::TwentyFour)
+            .paused_until_label,
+        d.paused_label(t, tz, slack_core::HourClock::TwentyFour)
+    );
     // A status without a snooze ends it.
     d.take_info(&DndInfo::default());
     assert!(!d.snooze_indefinite);
     assert!(!d.active(t, tz));
-    assert_eq!(d.menu(t, tz).paused_until_label, None);
+    assert_eq!(
+        d.menu(t, tz, slack_core::HourClock::TwentyFour)
+            .paused_until_label,
+        None
+    );
 }
 
 #[test]
@@ -394,7 +413,7 @@ fn schedule_to_prefs_round_trips() {
         None
     );
     // The editor's times: half hours, midnight first.
-    let times = half_hours();
+    let times = half_hours(slack_core::HourClock::TwentyFour);
     assert_eq!(times.len(), 48);
     assert_eq!(times[0], (0, 0, "Midnight".to_string()));
     assert_eq!(times[17], (8, 30, "8:30".to_string()));
@@ -538,6 +557,10 @@ async fn set_schedule_writes_prefs_and_rereads() {
         days: Days::Weekdays,
         ..nightly()
     };
+    // The 12-hour clock changes labels only: what is saved stays 24-hour.
+    r.send(Command::SetDisplay(slack_core::Display {
+        clock: slack_core::HourClock::Twelve,
+    }));
     r.send(Command::SetSchedule(s.clone()));
     let v = r.until(|v| v.notify_pane.schedule == s).await;
     assert_eq!(v.notify_pane.schedule.days, Days::Weekdays);
@@ -547,6 +570,9 @@ async fn set_schedule_writes_prefs_and_rereads() {
     let sent: serde_json::Map<String, Value> =
         serde_json::from_str(writes[0].strip_prefix("prefs ").unwrap()).unwrap();
     assert_eq!(sent, s.to_prefs());
+    assert_eq!(sent["dnd_start_hour"], json!("22:00"));
+    let hours = &v.notify_pane.schedule_view.hours.as_ref().unwrap();
+    assert_eq!(hours.from.label, "8:00 AM");
     assert_eq!(r.s.prefs_calls.lock().unwrap().len(), calls + 1);
     // A refusal puts the old schedule back.
     *r.s.write_error.lock().unwrap() = Some("invalid_prefs");
@@ -600,15 +626,24 @@ async fn pause_resolves_end_at_command_time() {
 
 #[test]
 fn schedule_time_label_off_grid() {
-    assert_eq!(time_label((0, 0)), "Midnight");
-    assert_eq!(time_label((24, 0)), "Midnight");
-    assert_eq!(time_label((9, 15)), "9:15");
+    assert_eq!(
+        time_label((0, 0), slack_core::HourClock::TwentyFour),
+        "Midnight"
+    );
+    assert_eq!(
+        time_label((24, 0), slack_core::HourClock::TwentyFour),
+        "Midnight"
+    );
+    assert_eq!(
+        time_label((9, 15), slack_core::HourClock::TwentyFour),
+        "9:15"
+    );
     let v = DndSchedule {
         enabled: true,
         end: (9, 15),
         ..DndSchedule::default()
     }
-    .view();
+    .view(slack_core::HourClock::TwentyFour);
     let hours = v.hours.unwrap();
     assert_eq!(hours.from.label, "9:15");
     let checked: Vec<_> = hours.from.options.iter().filter(|c| c.checked).collect();
@@ -625,7 +660,7 @@ fn schedule_time_label_off_grid() {
 
 #[test]
 fn notify_pane_schedule_options() {
-    let off = DndSchedule::default().view();
+    let off = DndSchedule::default().view(slack_core::HourClock::TwentyFour);
     assert_eq!(off.days_label, "Any time");
     assert!(off.hours.is_none() && off.custom_days.is_empty());
     let labels: Vec<_> = off.days_options.iter().map(|c| c.label.as_str()).collect();
@@ -638,7 +673,7 @@ fn notify_pane_schedule_options() {
         days: Days::Weekdays,
         ..DndSchedule::default()
     }
-    .view();
+    .view(slack_core::HourClock::TwentyFour);
     assert_eq!(weekdays.days_label, "Weekdays");
     assert!(weekdays.weekend_note && weekdays.days_options[2].checked);
     // Allowed from the end hour (8:00) to the start hour (22:00).
@@ -655,7 +690,7 @@ fn notify_pane_schedule_options() {
     };
     custom.week[1].mode = DayMode::AllDay;
     custom.week[2].mode = DayMode::Disabled;
-    let v = custom.view();
+    let v = custom.view(slack_core::HourClock::TwentyFour);
     assert!(v.hours.is_none() && v.custom_days.len() == 7);
     let partial = &v.custom_days[0];
     assert_eq!(

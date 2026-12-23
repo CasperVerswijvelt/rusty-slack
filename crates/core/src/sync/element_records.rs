@@ -244,7 +244,13 @@ mod tests {
         let message = serde_json::from_value(message).unwrap();
         let rec = super::super::records("C1", vec![message]).remove(0);
         let model = crate::model::Model::default();
-        let names = crate::model::Names::new(&model.users, &model.convs, &model.emoji, None);
+        let names = crate::model::Names::new(
+            &model.users,
+            &model.convs,
+            &model.emoji,
+            None,
+            Default::default(),
+        );
         let controls = crate::interact::uses::Controls::new(&rec, None, chrono_tz::UTC);
         let drawn = |blocks| match crate::rows::content::block_rows(blocks, &names, &controls, None)
             .remove(0)

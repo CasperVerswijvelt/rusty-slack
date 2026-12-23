@@ -239,7 +239,13 @@ fn default_section<'a>(
 
 /// Whether `c` is a direct message with a bot or app, as the sidebar decides it.
 fn bot_dm(m: &Model, c: &ConversationRecord) -> bool {
-    let names = Names::new(&m.users, &m.convs, &m.emoji, m.self_id.as_deref());
+    let names = Names::new(
+        &m.users,
+        &m.convs,
+        &m.emoji,
+        m.self_id.as_deref(),
+        m.display,
+    );
     c.kind == ConversationKind::Im && c.dm_peer.as_deref().is_some_and(|p| names.is_bot(p))
 }
 
@@ -382,7 +388,13 @@ fn all_ids(list: Option<&[SectionRecord]>) -> Vec<String> {
 
 /// "#name" for a channel, the names for a DM.
 fn label(m: &Model, c: &ConversationRecord) -> String {
-    let names = Names::new(&m.users, &m.convs, &m.emoji, m.self_id.as_deref());
+    let names = Names::new(
+        &m.users,
+        &m.convs,
+        &m.emoji,
+        m.self_id.as_deref(),
+        m.display,
+    );
     title(&channel_row(c, &names))
 }
 

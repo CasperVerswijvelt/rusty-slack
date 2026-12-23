@@ -662,7 +662,8 @@ impl State {
     ) -> State {
         let mut s = State::new(app, None, tz);
         s.demo = true;
-        let cores = Core::demo_workspaces(live, tz, downloads, s.wake());
+        let display = s.settings.display();
+        let cores = Core::demo_workspaces(live, tz, downloads, display, s.wake());
         s.add_cores(cores, None);
         s
     }
@@ -683,7 +684,8 @@ impl State {
         s.settings = Settings::load(&data_dir);
         s.settings_dir = Some(data_dir.clone());
         s.apply_color_scheme();
-        let cores = Core::launch_all(data_dir, sessions, tz, downloads_dir(), s.wake());
+        let (downloads, display) = (downloads_dir(), s.settings.display());
+        let cores = Core::launch_all(data_dir, sessions, tz, downloads, display, s.wake());
         let active = s.settings.active_team.clone();
         s.add_cores(cores, active.as_deref());
         s
@@ -711,7 +713,8 @@ impl State {
             _ => downloads_dir(),
         };
         self.stop_clip();
-        let core = Core::start(dir, source, tz, downloads, self.wake());
+        let display = self.settings.display();
+        let core = Core::start(dir, source, tz, downloads, display, self.wake());
         let team = core.view().team_id.clone();
         self.active = self.add_or_replace_core(core, &team);
         self.sync_focus();

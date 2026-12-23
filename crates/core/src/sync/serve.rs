@@ -4,7 +4,7 @@ use super::full::sync;
 use super::history::{load_older, open_channel, open_thread};
 use super::launch::Forget;
 use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
-use super::{Command, FlushTicket, Shared, Status};
+use super::{Command, FlushTicket, Shared, Status, display};
 use super::{
     ac, activity, back, bookmarks, channels, details, dialogs, dnd, files, gifs, interact, later,
     link_open, notify, options, outgoing, pins, profile, read_marks, reread, scheduled, sections,
@@ -597,6 +597,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             }
             Command::SetAllCollapsed(collapsed) => sections::set_all_collapsed(&ctx, collapsed),
             Command::SetSort(sort) => sections::set_sort(&ctx, sort),
+            Command::SetDisplay(d) => display::set(&ctx, d),
             Command::HighlightSeen { pane } => {
                 if window::seen(&mut ctx.model.lock().unwrap(), pane) {
                     ctx.publish();

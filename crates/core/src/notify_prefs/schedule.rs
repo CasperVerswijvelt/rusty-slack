@@ -2,6 +2,7 @@
 //! `users.prefs.set` takes them, and whether they hold notifications at a time on the user's
 //! wall clock.
 
+use crate::display::HourClock;
 use chrono::{Datelike, Timelike, Weekday};
 use chrono_tz::Tz;
 use serde_json::{Map, Value};
@@ -108,8 +109,9 @@ fn hour_of(v: &Value) -> Option<(u32, u32)> {
     (m < 60 && (h < 24 || (h, m) == (24, 0))).then_some((h, m))
 }
 
+/// The saved form, 24-hour whatever clock the labels use.
 fn hour_text((h, m): (u32, u32)) -> Value {
-    Value::String(crate::schedule::clock(h, m))
+    Value::String(format!("{h}:{m:02}"))
 }
 
 fn flag(v: &Value) -> Option<bool> {
@@ -252,16 +254,38 @@ impl DndSchedule {
 }
 
 /// The schedule editor's times: every half hour, midnight first, as (hour, minute, label).
-pub fn half_hours() -> Vec<(u32, u32, String)> {
+pub fn half_hours(clock: HourClock) -> Vec<(u32, u32, String)> {
     (0..48)
         .map(|n| {
             let (h, m) = (n / 2, (n % 2) * 30);
             let label = if n == 0 {
                 "Midnight".to_string()
             } else {
-                crate::schedule::clock(h, m)
+                clock.unpadded(h, m)
             };
             (h, m, label)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_hours_are_24_hour() {
+        let mut s = DndSchedule {
+            start: (24, 0),
+            end: (0, 0),
+            ..DndSchedule::default()
+        };
+        s.week[0].start = (13, 30);
+        s.week[0].end = (12, 0);
+        let p = s.to_prefs();
+        let text = |k: &str| p[k].as_str().unwrap().to_string();
+        assert_eq!(text("dnd_start_hour"), "24:00");
+        assert_eq!(text("dnd_end_hour"), "0:00");
+        assert_eq!(text("dnd_after_monday"), "13:30");
+        assert_eq!(text("dnd_before_monday"), "12:00");
+    }
 }

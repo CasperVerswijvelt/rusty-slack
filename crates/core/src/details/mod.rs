@@ -324,6 +324,7 @@ impl Model {
             &self.convs,
             &self.emoji,
             self.self_id.as_deref(),
+            self.display,
         );
         let row = channel_row(conv, &names);
         let is_dm = conv.kind != ConversationKind::Channel;
@@ -358,9 +359,14 @@ impl Model {
             .filter(|_| conv.kind == ConversationKind::Im)
             .map(|id| {
                 let now = crate::saved::now_secs();
-                let p = crate::profile::build(id, self.users.get(id), now, tz, |n| {
-                    self.emoji.resolve(n)
-                });
+                let p = crate::profile::build(
+                    id,
+                    self.users.get(id),
+                    now,
+                    tz,
+                    self.display.clock,
+                    |n| self.emoji.resolve(n),
+                );
                 DmPeer {
                     user: id.to_string(),
                     avatar: p.avatar,

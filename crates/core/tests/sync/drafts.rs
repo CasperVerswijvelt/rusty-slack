@@ -255,6 +255,7 @@ fn launch_team(
         sessions,
         chrono_tz::UTC,
         None,
+        Default::default(),
         move || {
             let _ = tx.lock().unwrap().send(());
         },

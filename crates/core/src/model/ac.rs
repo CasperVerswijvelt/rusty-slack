@@ -7,6 +7,7 @@ use crate::slash::LoadedCommands;
 /// What the last [`AcData`] was built for; another key builds it again.
 #[derive(Default, PartialEq)]
 struct AcKey {
+    display: u64,
     users: u64,
     names: u64,
     emoji: u64,
@@ -28,6 +29,7 @@ struct AcKey {
 /// The people part, rebuilt only for another user set or member set.
 #[derive(Default, PartialEq)]
 struct PeopleKey {
+    display: u64,
     users: u64,
     selected: Option<String>,
     messages: (usize, usize),
@@ -67,6 +69,7 @@ impl Model {
             .and_then(|id| self.details.facts.get(id))
             .is_some_and(|f| f.general);
         let key = AcKey {
+            display: self.display_gen,
             users: self.users.generation,
             names: self.channel_names.1,
             emoji: self.emoji_gen,
@@ -86,6 +89,7 @@ impl Model {
         }
         let members = self.ac_members();
         let people_key = PeopleKey {
+            display: key.display,
             users: key.users,
             selected: key.selected.clone(),
             messages,
