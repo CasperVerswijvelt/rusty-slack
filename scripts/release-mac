@@ -41,6 +41,9 @@ if [ -n "${MACOS_SIGNING_IDENTITY:-}" ]; then
 elif [ -n "${MACOS_NOTARY_PROFILE:-}${APPLE_ID:-}${APPLE_TEAM_ID:-}${APPLE_APP_PASSWORD:-}" ]; then
   die "notary settings are set without MACOS_SIGNING_IDENTITY"
 fi
+if [ -n "${MACOS_NOTARY_KEYCHAIN:-}" ] && [ -z "${MACOS_NOTARY_PROFILE:-}" ]; then
+  die "MACOS_NOTARY_KEYCHAIN needs MACOS_NOTARY_PROFILE"
+fi
 
 [ "$(uname -s)" = Darwin ] || die "the DMG can only be built on macOS"
 commit=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || die "no local tag $tag (git fetch --tags)"
@@ -74,6 +77,18 @@ run() {
     "$@"
   fi
 }
+
+# A locked screen hides the profile: fail now, not after the build.
+if [ -n "${MACOS_NOTARY_PROFILE:-}" ]; then
+  history=(xcrun notarytool history --keychain-profile "$MACOS_NOTARY_PROFILE")
+  [ -z "${MACOS_NOTARY_KEYCHAIN:-}" ] || history+=(--keychain "$MACOS_NOTARY_KEYCHAIN")
+  if [ "$dry" = 1 ]; then
+    run "${history[@]}"
+  else
+    perl -e 'alarm 60; exec @ARGV' "${history[@]}" < /dev/null > /dev/null ||
+      die "cannot read the notary profile (is the screen locked?)"
+  fi
+fi
 
 # The files release.yml uploads.
 built=(

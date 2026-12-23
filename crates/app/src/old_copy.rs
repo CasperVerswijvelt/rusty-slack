@@ -6,15 +6,19 @@ pub fn gives_way(real: bool, bundled: bool, old_running: impl FnOnce() -> bool) 
     real && bundled && old_running()
 }
 
-/// Brings a running old copy to the front. False when there is none. Never quits it.
+/// Whether an app with the old bundle id is running.
 #[cfg(target_os = "macos")]
-pub fn activate_old_copy() -> bool {
-    use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+pub fn old_copy_running() -> bool {
     let id = objc2_foundation::NSString::from_str(crate::INSTANCE_LOCK);
-    let running = NSRunningApplication::runningApplicationsWithBundleIdentifier(&id);
-    let Some(old) = running.firstObject() else {
-        return false;
-    };
-    old.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows);
-    true
+    objc2_app_kit::NSRunningApplication::runningApplicationsWithBundleIdentifier(&id)
+        .firstObject()
+        .is_some()
+}
+
+/// Says why this start ends, in a blocking alert. Never quits the old copy.
+#[cfg(target_os = "macos")]
+pub fn warn() {
+    rune::MessageDialog::warning("An older Rusty Slack is still running")
+        .detail("Quit it from its menu bar or Dock icon, then open this version again.")
+        .show();
 }

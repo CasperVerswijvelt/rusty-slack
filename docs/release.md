@@ -12,7 +12,9 @@ Signed and notarized builds open as any app does. Unsigned builds (every release
 
 Upgrading from 0.2.0-beta.3 or older: quit Rusty Slack first (closing the window keeps it running), then replace the app. Sign-in, drafts and settings stay. The cache is dropped and refetched.
 
-Starting the new version while the old one runs does not run both: it brings the old one forward and exits. So quit the old one first (from the menu bar or tray icon) to get the new one. On macOS the old one comes forward without a window if its window was closed: click its Dock icon to see it, or quit it.
+Starting the new version while the old one runs does not run both: macOS says an older one is still running, Windows and Linux bring the old one forward. So quit the old one first (from the menu bar, Dock or tray icon) to get the new one.
+
+After upgrading, delete the old copy: on macOS, starting beta 3 while the new version runs still runs both.
 
 On macOS, coming to a signed build, the new bundle id also makes the system ask again:
 
@@ -98,6 +100,8 @@ The certificate and its private key must be in your login keychain. Store the no
 xcrun notarytool store-credentials <profile> --apple-id <apple-id> --team-id <team-id>
 ```
 
+`notarytool` does not find that profile while the screen is locked. A profile stored in the login keychain file should be readable then too: add `--keychain ~/Library/Keychains/login.keychain-db` to `store-credentials`, and set `MACOS_NOTARY_KEYCHAIN` to the same path (only with `MACOS_NOTARY_PROFILE`).
+
 Then, in a clean checkout of the tag:
 
 ```sh
@@ -108,7 +112,7 @@ scripts/release-mac <tag>
 
 The same two variables work with `scripts/package`. It signs the sign-in helper, then the app, then the DMG (hardened runtime, secure timestamp), notarizes the DMG and staples it. Without `MACOS_NOTARY_PROFILE` it uses `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_PASSWORD`; without either `scripts/package` signs but does not notarize. `scripts/release-mac` refuses that, and notary settings without an identity, and checks the finished DMG and app before it uploads them. macOS may ask once to let `codesign` use the key.
 
-Keep the screen unlocked for the whole run: while it is locked, `notarytool` does not find the keychain profile (`No Keychain password item found for profile`), and the script stops after the build with nothing uploaded. It waits for Apple's answer with no time limit.
+Without `MACOS_NOTARY_KEYCHAIN`, keep the screen unlocked for the whole run (`No Keychain password item found for profile` means it is locked). `scripts/release-mac` checks that the profile can be read before it builds; a screen that locks during the build stops it at notarizing, with nothing uploaded. It waits for Apple's answer with no time limit.
 
 To stop `codesign` prompting for the key (needed when nobody is there to answer), run once; it asks for the login keychain password:
 

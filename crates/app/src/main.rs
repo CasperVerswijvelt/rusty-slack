@@ -34,8 +34,9 @@ fn main() {
     if rusty_slack::old_copy::gives_way(
         lifecycle::real_shell_allowed(|k| std::env::var_os(k), mode),
         std::env::current_exe().is_ok_and(|p| p.to_string_lossy().contains(".app/Contents/MacOS/")),
-        rusty_slack::old_copy::activate_old_copy,
+        rusty_slack::old_copy::old_copy_running,
     ) {
+        rusty_slack::old_copy::warn();
         return;
     }
     // Closing the window keeps the app running (`ui::on_close_request` quits when it must) and
