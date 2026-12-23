@@ -61,6 +61,11 @@ pub fn has_key(rt: &Runtime<State>, k: &str) -> bool {
         .any(|e| e.key.as_deref() == Some(k) && !e.exiting)
 }
 
+/// `k` is there to see and use: not inside a shut fold.
+pub fn reachable(rt: &Runtime<State>, k: &str) -> bool {
+    info(rt, k).is_some_and(|e| !e.inert)
+}
+
 pub fn focused_key(rt: &Runtime<State>) -> Option<String> {
     rt.elements()
         .into_iter()

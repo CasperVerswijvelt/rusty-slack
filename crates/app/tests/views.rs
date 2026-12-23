@@ -6,7 +6,7 @@ use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{Command, ViewBody, ViewKind, ViewStatus};
 use std::sync::Arc;
-use support::{demo_runtime_keys, has_key, has_text, press, settle, wait};
+use support::{demo_runtime_keys, has_key, has_text, press, reachable, settle, wait};
 
 const CMD_SHIFT: Mods = Mods {
     cmd: true,
@@ -179,7 +179,7 @@ fn unreads_collapse_with_left_and_right() {
     assert!(has_key(&rt, &probe));
     press(&mut rt, Key::Left, Mods::NONE);
     settle(&mut rt);
-    assert!(!has_key(&rt, &probe), "collapsed");
+    assert!(!reachable(&rt, &probe), "collapsed");
     press(&mut rt, Key::Right, Mods::NONE);
     settle(&mut rt);
     assert!(has_key(&rt, &probe), "opened again");

@@ -181,7 +181,7 @@ pub use view::{
     SidebarSection, ThreadView, badge_text, initial, message_neighbours, message_rows,
     newest_message, reply_label, size_label,
 };
-pub use view_sidebar::{SectionKind, SidebarLayout, Sort, sidebar};
+pub use view_sidebar::{SectionKind, SidebarLayout, Sort, hidden_when_collapsed, sidebar};
 pub use viewer::{FullImage, ImageViewer, pinch_factor, wheel_factor};
 pub use views::{
     ActivityFilter, DmRow, ThreadItem, ThreadList, TopItem, UnreadGroup, ViewBody, ViewData,

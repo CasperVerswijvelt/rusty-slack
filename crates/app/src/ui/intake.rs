@@ -399,6 +399,7 @@ impl State {
         let lists = (self.browser_list_id(), self.pins_list_id());
         let before_view = self.view.clone();
         self.refresh();
+        super::sidebar::keep_focus(&before_view, &self.view, tx);
         let jumped = self.apply_day_scroll(tx);
         self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
@@ -439,6 +440,7 @@ impl State {
             // Nothing may ease under the rows: the whole commit lands at once.
             tx.instant();
         } else if ((always_swap || swapped) && status_fades(tx))
+            || section_toggled(&before_view, &self.view)
             || self.modal_kinds() != modals
             || list_swapped
             || saved.is_some()
@@ -638,6 +640,14 @@ impl State {
 /// Whether a list's content changed under a surface that stayed open: both ids exist and differ.
 fn list_swap(before: Option<&str>, after: Option<&str>) -> bool {
     matches!((before, after), (Some(a), Some(b)) if a != b)
+}
+
+/// A section collapsed or expanded: its rows fold, and its caret turns.
+fn section_toggled(before: &ViewState, after: &ViewState) -> bool {
+    before.sections.iter().any(|b| {
+        let same = after.sections.iter().find(|a| a.id == b.id);
+        same.is_some_and(|a| a.collapsed != b.collapsed)
+    })
 }
 
 /// A row of the open conversation or of its thread changed its saved state and no row came or

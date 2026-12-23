@@ -3,67 +3,35 @@
 //! Up and Down move the focused group, Esc marks it read, Left and Right fold it.
 
 use super::{State, conversation_name, count_pill, empty_state, loading_row, small_button};
-use crate::ui::{clickable::clickable, fit, icons, messages, theme::*};
-use rune::{Color, El, GrowthSpec, Spring, TextStyle, col, el, icon, row, text};
+use crate::ui::{clickable::clickable, fit, messages, switcher, theme::*};
+use rune::{Color, El, GrowthSpec, Spring, TextStyle, col, el, row, text};
 use slack_core::{Command, UnreadGroup, ViewData, ViewKind, ViewStatus};
 use std::borrow::Cow;
-use std::collections::HashSet;
 
 /// One line of the flattened list.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Entry {
     Header(usize),
-    Row(usize, usize),
-    Loading(usize),
-    Failed(usize),
-    Empty(usize),
+    /// Everything under the header, in one piece so that it folds as one.
+    Body(usize),
 }
 
-/// Lines under group `g`'s header.
-fn body_len(g: &UnreadGroup, folded: bool) -> usize {
-    if folded {
-        return 0;
-    }
-    match g.state {
-        ViewStatus::Ready => g.rows.len().max(1),
-        _ => 1,
-    }
-}
-
-fn count(groups: &[UnreadGroup], folded: &HashSet<String>) -> usize {
-    groups
-        .iter()
-        .map(|g| 1 + body_len(g, folded.contains(&g.channel)))
-        .sum()
-}
-
-fn entry(groups: &[UnreadGroup], folded: &HashSet<String>, mut i: usize) -> Option<Entry> {
-    for (gi, g) in groups.iter().enumerate() {
-        let body = body_len(g, folded.contains(&g.channel));
-        if i == 0 {
-            return Some(Entry::Header(gi));
+/// A header and a body per group.
+fn entry(groups: &[UnreadGroup], i: usize) -> Option<Entry> {
+    let g = i / 2;
+    (g < groups.len()).then(|| {
+        if i.is_multiple_of(2) {
+            Entry::Header(g)
+        } else {
+            Entry::Body(g)
         }
-        i -= 1;
-        if i < body {
-            return Some(match &g.state {
-                ViewStatus::Loading => Entry::Loading(gi),
-                ViewStatus::Error(_) => Entry::Failed(gi),
-                ViewStatus::Ready if g.rows.is_empty() => Entry::Empty(gi),
-                ViewStatus::Ready => Entry::Row(gi, i),
-            });
-        }
-        i -= body;
-    }
-    None
+    })
 }
 
 fn key(groups: &[UnreadGroup], e: Entry) -> String {
     match e {
         Entry::Header(g) => format!("unread-header-{}", groups[g].channel),
-        Entry::Row(g, r) => format!("unread-row-{}-{}", groups[g].channel, groups[g].rows[r].ts),
-        Entry::Loading(g) => format!("unread-loading-{}", groups[g].channel),
-        Entry::Failed(g) => format!("unread-failed-{}", groups[g].channel),
-        Entry::Empty(g) => format!("unread-empty-{}", groups[g].channel),
+        Entry::Body(g) => format!("unread-body-{}", groups[g].channel),
     }
 }
 
@@ -81,7 +49,7 @@ pub(super) fn header_action(data: &ViewData, t: &Theme) -> Option<El> {
 }
 
 /// The view's content and its id: another id fades through.
-pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) {
+pub(super) fn body(data: &ViewData, t: &Theme) -> (&'static str, El) {
     let groups = data.unreads();
     if groups.is_empty() {
         // Slack's copy.
@@ -100,7 +68,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         spring: Spring::NONE,
         ..GrowthSpec::default()
     };
-    let n = count(groups, &s.view_ui.collapsed);
+    let n = groups.len() * 2;
     let list = super::list_scroll("view-list").child(
         col()
             .key("unread-rows")
@@ -113,7 +81,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                 |s: &State, i| {
                     let key = s.view_state().view.as_ref().and_then(|d| {
                         let g = d.unreads();
-                        entry(g, &s.view_ui.collapsed, i).map(|e| key(g, e))
+                        entry(g, i).map(|e| key(g, e))
                     });
                     Cow::Owned(key.unwrap_or_default())
                 },
@@ -122,7 +90,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                         return el();
                     };
                     let g = d.unreads();
-                    match entry(g, &s.view_ui.collapsed, i) {
+                    match entry(g, i) {
                         Some(e) => line(s, g, e, &t),
                         None => el(),
                     }
@@ -135,9 +103,29 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
 fn line(s: &State, groups: &[UnreadGroup], e: Entry, t: &Theme) -> El {
     match e {
         Entry::Header(g) => header(s, groups, g, t),
-        Entry::Row(g, r) => {
-            let (channel, m) = (groups[g].channel.clone(), &groups[g].rows[r]);
-            let ts = m.ts.clone();
+        Entry::Body(g) => {
+            let open = !s.view_ui.collapsed.contains(&groups[g].channel);
+            switcher::fold(key(groups, e), open, rows(s, &groups[g], t))
+        }
+    }
+}
+
+/// The lines under a group's header.
+fn rows(s: &State, g: &UnreadGroup, t: &Theme) -> El {
+    let body = col().w_full();
+    let id = &g.channel;
+    match &g.state {
+        ViewStatus::Loading => body.child(loading_row(t)).child(loading_row(t)),
+        ViewStatus::Error(msg) => body.child(error_row(id, msg, t)),
+        ViewStatus::Ready if g.rows.is_empty() => body.child(
+            row().w_full().h(VIEW_MORE_H).px(GUTTER).center_y().child(
+                text("No new messages")
+                    .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                    .color(t.text_tertiary),
+            ),
+        ),
+        ViewStatus::Ready => body.children(g.rows.iter().map(|m| {
+            let (channel, ts) = (g.channel.clone(), m.ts.clone());
             let thread = m.thread_ts.clone().filter(|root| *root != m.ts);
             // Opens its conversation on the message, as a search result does.
             clickable(
@@ -147,20 +135,9 @@ fn line(s: &State, groups: &[UnreadGroup], e: Entry, t: &Theme) -> El {
                     s.jump_to_message(channel.clone(), ts.clone(), thread.clone())
                 }),
             )
+            .key(format!("unread-row-{id}-{}", m.ts))
             .w_full()
-        }
-        Entry::Loading(_) => col().w_full().child(loading_row(t)).child(loading_row(t)),
-        Entry::Failed(g) => {
-            let ViewStatus::Error(msg) = &groups[g].state else {
-                return el();
-            };
-            error_row(&groups[g].channel, msg, t)
-        }
-        Entry::Empty(_) => row().w_full().h(VIEW_MORE_H).px(GUTTER).center_y().child(
-            text("No new messages")
-                .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.text_tertiary),
-        ),
+        })),
     }
 }
 
@@ -191,17 +168,12 @@ fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
     let g = &groups[gi];
     let folded = s.view_ui.collapsed.contains(&g.channel);
     let focused = s.view_ui.keyed && s.focused_group(groups) == Some(gi);
-    let chevron = if folded {
-        &icons::CHEVRON_RIGHT
-    } else {
-        &icons::CHEVRON_DOWN
-    };
     let id = g.channel.clone();
     let mut left = fit::fit(row().w(0.0).grow(1.0).h(VIEW_GROUP_H))
         .center_y()
         .gap(z(6.0))
         .pl(GUTTER)
-        .child(icon(chevron, VIEW_GROUP_GLYPH).color(t.text_secondary))
+        .child(switcher::caret(VIEW_GROUP_GLYPH, folded).color(t.text_secondary))
         .child(conversation_name(s, g.kind, &g.title, g.avatar.as_ref(), t));
     if g.more {
         left = left.child(

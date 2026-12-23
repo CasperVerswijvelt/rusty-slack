@@ -216,7 +216,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         ViewKind::Unreads => (
             "unreads",
             unreads::header_action(data, t),
-            unreads::body(s, data, t),
+            unreads::body(data, t),
         ),
         ViewKind::Threads => ("threads", None, threads::body(s, data, t)),
         ViewKind::Files => ("files", None, files::body(data, t)),

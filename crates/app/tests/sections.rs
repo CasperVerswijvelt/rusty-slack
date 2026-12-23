@@ -5,7 +5,9 @@ mod support;
 use rune::{Key, Mods, PhysicalInput, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{Command, Sort};
-use support::{demo_runtime_keys, has_key, has_text, hover, info, press, settle, type_text, wait};
+use support::{
+    demo_runtime_keys, has_key, has_text, hover, info, press, reachable, settle, type_text, wait,
+};
 
 const PROJECTS: &str = "LDEMOPROJ";
 /// Projects rows: design (read), engineering (unread), random (mentions).
@@ -71,7 +73,7 @@ fn section_header_click_collapses() {
         }]
     );
     collapsed(&mut rt, PROJECTS, true);
-    assert!(!has_key(&rt, DESIGN), "a read row hides");
+    assert!(!reachable(&rt, DESIGN), "a read row hides");
     // A second click expands it again.
     rt.click(&header(PROJECTS));
     assert_eq!(
@@ -112,7 +114,7 @@ fn collapsed_section_keeps_unread_row() {
     collapsed(&mut rt, PROJECTS, true);
     assert!(has_key(&rt, ENGINEERING), "an unread row stays");
     assert!(has_key(&rt, "CDEMORND"), "a row with mentions stays");
-    assert!(!has_key(&rt, DESIGN));
+    assert!(!reachable(&rt, DESIGN));
 }
 
 #[test]
