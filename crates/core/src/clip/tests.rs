@@ -195,3 +195,59 @@ fn a_clip_outlives_rows_that_are_not_loaded() {
         "newer rows not loaded"
     );
 }
+
+fn of_kind(kind: ClipKind, wave: Option<Vec<u8>>) -> ClipRow {
+    ClipRow {
+        kind,
+        duration: None,
+        wave,
+        poster: None,
+        size: None,
+    }
+}
+
+#[test]
+fn the_layout_follows_the_kind_and_the_waveform() {
+    assert_eq!(of_kind(ClipKind::Video, None).layout(), ClipLayout::Video);
+    assert_eq!(of_kind(ClipKind::Audio, None).layout(), ClipLayout::Bar);
+    let ClipLayout::Waveform(bars) = of_kind(ClipKind::Audio, Some(vec![4, 8])).layout() else {
+        panic!("a waveform");
+    };
+    assert_eq!(bars.len(), WAVE_BARS);
+    assert_eq!((bars[0], bars[WAVE_BARS - 1]), (0.5, 1.0));
+}
+
+#[test]
+fn a_video_without_a_poster_gets_a_16_by_9_box() {
+    assert_eq!(of_kind(ClipKind::Video, None).video_box(), (288, 162));
+}
+
+#[test]
+fn position_and_pointer_map_to_each_other() {
+    assert_eq!(fraction(3.0, Some(12.0)), 0.25);
+    assert_eq!(fraction(20.0, Some(12.0)), 1.0);
+    assert_eq!(fraction(3.0, None), 0.0);
+    // The knob's centre runs from half a knob to half a knob before the end.
+    assert_eq!(seek_at(5.0, 110.0, 10.0, 8.0), 0.0);
+    assert_eq!(seek_at(55.0, 110.0, 10.0, 8.0), 4.0);
+    assert_eq!(seek_at(200.0, 110.0, 10.0, 8.0), 8.0);
+    assert_eq!(seek_at(-3.0, 100.0, 0.0, 8.0), 0.0);
+    assert_eq!(seek_at(5.0, 0.0, 0.0, 8.0), 0.0);
+}
+
+#[test]
+fn the_texts_of_the_controls() {
+    let wave = ClipLayout::Waveform(Vec::new());
+    let time = |l: &ClipLayout, at, d| audio_time(l, at, d);
+    assert_eq!(time(&wave, 0.0, Some(64.0)).as_deref(), Some("1:04"));
+    assert_eq!(time(&wave, 12.0, Some(64.0)).as_deref(), Some("0:12"));
+    assert_eq!(time(&wave, 0.0, None), None);
+    let bar = ClipLayout::Bar;
+    assert_eq!(time(&bar, 0.0, Some(64.0)).as_deref(), Some("1:04"));
+    assert_eq!(time(&bar, 12.0, Some(64.0)).as_deref(), Some("0:12 / 1:04"));
+    assert_eq!(time(&bar, 12.0, None).as_deref(), Some("0:12"));
+    assert_eq!(position_name(12.0, Some(64.0)), "Position, 0:12 of 1:04");
+    assert_eq!(position_name(0.0, None), "Position, 0:00");
+    assert_eq!(speed_label(1.0), "1x");
+    assert_eq!(speed_label(1.5), "1.5x");
+}

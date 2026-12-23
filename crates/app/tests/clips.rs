@@ -1,8 +1,8 @@
-//! The clip player's state and what stops it. Headless, on the demo's clips in #help-desk, with a
-//! fake player in place of the platform's.
+//! Clips: the player's state, what stops it, and the controls in the message. Headless, on the
+//! demo's clips in #help-desk, with a fake player in place of the platform's.
 
 mod support;
-use rune::{Key, Mods, PlayerState, Runtime};
+use rune::{Env, Key, Mods, PlayerState, Runtime};
 use rusty_slack::ui::{self, ClipPhase, ClipPlayer, ClipView, Pane, State};
 use slack_core::{
     ClipKey, ClipKind, ClipLoad, ClipLoadState, Command, MessageRow, Status, ViewState,
@@ -12,12 +12,14 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
-use support::{count, has_key, launch, press, settle, step, wait};
+use support::{count, has_key, info, press, settle, step, wait};
 
 const HELP_DESK: &str = "CDEMOHLP";
 const VIDEO: &str = "FDEMOCLIP1";
 const VOICE: &str = "FDEMOCLIP2";
 const MP3: &str = "FDEMOCLIP3";
+/// A video with no length and no poster.
+const CAMERA: &str = "FDEMOCLIP4";
 /// In the video's thread.
 const REPLY: &str = "FDEMOCLIP5";
 
@@ -81,6 +83,10 @@ type Players = Rc<RefCell<Vec<Rc<RefCell<Made>>>>>;
 
 /// Both demo workspaces, #help-desk open with its clips, and the players made so far.
 fn rig() -> (Runtime<State>, Players) {
+    rig_sized((1200.0, 800.0))
+}
+
+fn rig_sized(size: (f32, f32)) -> (Runtime<State>, Players) {
     let players = Players::default();
     let made = players.clone();
     let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
@@ -99,7 +105,9 @@ fn rig() -> (Runtime<State>, Players) {
         made.borrow_mut().push(player.clone());
         Box::new(Fake(player)) as Box<dyn ClipPlayer>
     }));
-    let mut rt = launch(state, true);
+    let mut rt = Runtime::new(state, ui::view, size, Env::new(true, 1.0));
+    rt.on_key = Some(ui::on_key);
+    rt.frame(0.0);
     rt.poll = Some(ui::poll);
     wait(&mut rt, "sections", |s| !s.view_state().sections.is_empty());
     open(&mut rt, HELP_DESK);
@@ -569,4 +577,212 @@ fn play_after_a_failed_load_retries() {
     });
     assert_eq!(loads(&rt), 2);
     assert_eq!(players.borrow().len(), 1);
+}
+
+/// Tall enough that every clip of #help-desk is drawn.
+fn tall() -> (Runtime<State>, Players) {
+    rig_sized((1200.0, 1800.0))
+}
+
+fn rect(rt: &Runtime<State>, k: &str) -> [f32; 4] {
+    info(rt, k).unwrap_or_else(|| panic!("{k} not shown")).rect
+}
+
+/// A press at `from` of the element's width, moved to `to` and let go.
+fn drag(rt: &mut Runtime<State>, k: &str, from: f32, to: f32) {
+    let r = rect(rt, k);
+    let (a, b, y) = (r[0] + r[2] * from, r[0] + r[2] * to, r[1] + r[3] / 2.0);
+    rt.pointer_move(a, y);
+    rt.pointer_down(a, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_move(b, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(b, y);
+    rt.frame(1.0 / 60.0);
+}
+
+fn near(a: f64, b: f64) {
+    assert!((a - b).abs() < 0.25, "{a} is not {b}");
+}
+
+#[test]
+fn seek_by_key_and_click() {
+    let (mut rt, players) = tall();
+    let pane = Pane::Channel;
+    // A voice clip's waveform, 9 s: nothing needs to play.
+    let voice = key(&rt, pane, VOICE);
+    let bar = format!("clip-seek-{VOICE}");
+    drag(&mut rt, &bar, 0.5, 0.5);
+    near(view(&rt, pane, &voice).position, 4.5);
+    press(&mut rt, Key::Right, Mods::NONE);
+    near(view(&rt, pane, &voice).position, 9.0);
+    press(&mut rt, Key::Left, Mods::NONE);
+    near(view(&rt, pane, &voice).position, 4.0);
+    drag(&mut rt, &bar, 0.2, 0.8);
+    near(view(&rt, pane, &voice).position, 7.2);
+    assert_eq!(loads(&rt), 0);
+    // An audio file's position bar, 12 s.
+    let mp3 = key(&rt, pane, MP3);
+    drag(&mut rt, &format!("clip-seek-{MP3}"), 0.5, 0.5);
+    near(view(&rt, pane, &mp3).position, 6.0);
+    // The bar over a playing video, 10 s.
+    let video = play(&mut rt, VIDEO);
+    drag(&mut rt, &format!("clip-seek-{VIDEO}"), 0.5, 0.5);
+    near(view(&rt, pane, &video).position, 5.0);
+    assert_eq!(player(&players, 0).borrow().calls.last().unwrap(), "seek 5");
+    press(&mut rt, Key::Left, Mods::NONE);
+    near(view(&rt, pane, &video).position, 0.0);
+    // No length: the bar is disabled and sends nothing.
+    let camera = play(&mut rt, CAMERA);
+    let bar = format!("clip-seek-{CAMERA}");
+    assert!(info(&rt, &bar).expect("a bar").disabled);
+    drag(&mut rt, &bar, 0.5, 0.8);
+    press(&mut rt, Key::Right, Mods::NONE);
+    // Only the clock moves it.
+    let at = view(&rt, pane, &camera).position;
+    assert!(at < 1.5, "{at}");
+    assert_eq!(player(&players, 1).borrow().calls, ["play"]);
+}
+
+/// The names of the controls inside the element keyed `root`, sorted.
+fn controls(rt: &Runtime<State>, root: &str) -> Vec<String> {
+    let all = rt.elements();
+    let root = info(rt, root).unwrap_or_else(|| panic!("{root} not shown"));
+    let inside = format!("{}/", root.path);
+    let mut names: Vec<String> = all
+        .into_iter()
+        .filter(|e| !e.exiting && e.path.starts_with(&inside))
+        // The video itself: pointer only, hidden from assistive technology.
+        .filter(|e| {
+            !e.key
+                .as_deref()
+                .is_some_and(|k| k.starts_with("clip-frame-"))
+        })
+        .filter(|e| e.focusable || ["button", "slider", "progressbar"].contains(&e.role))
+        .map(|e| e.accessible_name.unwrap_or_default())
+        .collect();
+    names.sort();
+    names
+}
+
+fn redraw(rt: &mut Runtime<State>) {
+    rt.invalidate();
+    settle(rt);
+}
+
+#[test]
+fn every_control_has_a_name() {
+    let (mut rt, players) = tall();
+    let pane = Pane::Channel;
+    let video_box = format!("preview-{VIDEO}");
+    assert_eq!(
+        controls(&rt, &video_box),
+        ["Download", "Play bench-run.mp4"]
+    );
+    let video = key(&rt, pane, VIDEO);
+    rt.state.toggle_clip(pane, &video);
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    assert_eq!(view(&rt, pane, &video).phase, ClipPhase::Loading);
+    assert_eq!(
+        controls(&rt, &video_box),
+        ["Download", "Loading bench-run.mp4"]
+    );
+    wait(&mut rt, "the clip", |s| {
+        s.clip_view(pane, &video).phase == ClipPhase::Playing
+    });
+    let mut playing = [
+        "Download",
+        "Open large",
+        "Pause bench-run.mp4",
+        "Position, 0:00 of 0:10",
+        "Turn sound off",
+    ];
+    assert_eq!(controls(&rt, &video_box), playing);
+    assert!(info(&rt, &format!("clip-large-{VIDEO}")).unwrap().disabled);
+    rt.click(&format!("clip-sound-{VIDEO}"));
+    rt.click(&format!("clip-play-{VIDEO}"));
+    rt.state.seek_clip(pane, &video, 0.0);
+    redraw(&mut rt);
+    playing[2] = "Play bench-run.mp4";
+    playing[4] = "Turn sound on";
+    let mut paused = playing.to_vec();
+    paused.sort();
+    assert_eq!(controls(&rt, &video_box), paused);
+    player(&players, 0).borrow_mut().state = PlayerState::Failed(String::new());
+    rt.state.toggle_clip(pane, &video);
+    run(&mut rt, 0.2);
+    redraw(&mut rt);
+    assert_eq!(controls(&rt, &video_box), ["Download", "Open"]);
+    let voice = format!("file-{VOICE}");
+    assert_eq!(
+        controls(&rt, &voice),
+        [
+            "Download",
+            "Play audio_message.m4a",
+            "Position, 0:00 of 0:09",
+            "Speed 1x",
+        ]
+    );
+    rt.click(&format!("clip-speed-{VOICE}"));
+    redraw(&mut rt);
+    assert!(controls(&rt, &voice).contains(&"Speed 1.5x".to_string()));
+}
+
+#[test]
+fn folding_a_playing_video_pauses_it() {
+    let (mut rt, players) = tall();
+    let video = play(&mut rt, VIDEO);
+    let caret = format!("fold-file-{}-files-{VIDEO}", video.ts);
+    rt.click(&caret);
+    settle(&mut rt);
+    assert_eq!(view(&rt, Pane::Channel, &video).phase, ClipPhase::Paused);
+    assert!(!has_key(&rt, &format!("preview-{VIDEO}")), "folded");
+    let made = player(&players, 0);
+    assert_eq!(made.borrow().calls, ["play", "pause"]);
+    rt.click(&caret);
+    settle(&mut rt);
+    assert!(has_key(&rt, &format!("preview-{VIDEO}")));
+    assert_eq!(view(&rt, Pane::Channel, &video).phase, ClipPhase::Paused);
+}
+
+/// The height of the message row of clip `key`, in the phase it is in now.
+fn height(rt: &mut Runtime<State>, key: &ClipKey, phase: ClipPhase) -> f32 {
+    assert_eq!(view(rt, Pane::Channel, key).phase, phase);
+    rect(rt, &key.ts)[3]
+}
+
+#[test]
+fn the_row_keeps_its_height_in_every_phase() {
+    let (mut rt, players) = tall();
+    let pane = Pane::Channel;
+    for file in [VIDEO, CAMERA, VOICE, MP3] {
+        let key = key(&rt, pane, file);
+        let idle = height(&mut rt, &key, ClipPhase::Idle);
+        rt.state.toggle_clip(pane, &key);
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        let loading = height(&mut rt, &key, ClipPhase::Loading);
+        wait(&mut rt, "the clip", |s| {
+            s.clip_view(pane, &key).phase == ClipPhase::Playing
+        });
+        // A length the player tells, where Slack gave none.
+        let made = players.borrow().last().unwrap().clone();
+        made.borrow_mut().duration = Some(12.0);
+        made.borrow_mut().time = 3.0;
+        run(&mut rt, 0.2);
+        redraw(&mut rt);
+        let playing = height(&mut rt, &key, ClipPhase::Playing);
+        rt.state.toggle_clip(pane, &key);
+        redraw(&mut rt);
+        let paused = height(&mut rt, &key, ClipPhase::Paused);
+        assert_eq!([loading, playing, paused], [idle; 3], "{file}");
+        // A sound that cannot play has the file card's look, which is taller.
+        if file == VIDEO || file == CAMERA {
+            made.borrow_mut().state = PlayerState::Failed(String::new());
+            run(&mut rt, 0.2);
+            redraw(&mut rt);
+            assert_eq!(height(&mut rt, &key, ClipPhase::CantPlay), idle, "{file}");
+        }
+    }
 }

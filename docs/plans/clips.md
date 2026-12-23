@@ -37,9 +37,7 @@ Approved look: commit 8e1e011 (worktree `clips-mockup`, `crates/app/src/ui/clips
 - Demo: a small mp4 (moving picture and sound, under 100 KB), an m4a voice clip and an mp3, 8 to 15 s each, in core's demo content, made by a script kept in the repo or generated in code. One file the platform cannot play. Demo messages for them in a demo channel and one in a thread, with waveform, poster and duration. The demo has one temp folder per process with a subfolder per workspace, removed on quit.
 - Tests (mock server, temp dirs): `load_clip_downloads_once_then_plays_from_disk`, `loading_another_clip_cancels_the_first`, `cancel_removes_the_part_file`, `a_trim_spares_the_pinned_clip`, `clip_over_the_cap_is_too_large`, `sign_out_removes_clips_and_writes_none_after`, `a_sign_in_page_is_no_clip`, `extension_comes_from_the_fixed_list`.
 
-### [ ] 3. Play in the message (app)
-
-3a done: the player state and what stops it (`ui/clip_player.rs`). Left: drawing (`ui/clips.rs`), `seek_by_key_and_click`, `every_control_has_a_name`.
+### [x] 3. Play in the message (app)
 
 - `ui/clip_player.rs`: the one `Playing { team, pane, file, player: Option<Player>, .. }` in `State`, with `play, pause, toggle, seek, set_speed, toggle_sound, stop`. `ui/clips.rs`: drawing.
 - `Playing` holds the player behind a small trait with a fake for the state tests, so they pass on CI without GStreamer. Tests and snaps that decode run on macOS only.

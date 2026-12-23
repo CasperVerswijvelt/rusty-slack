@@ -175,9 +175,9 @@ impl State {
 
 /// A plain glyph button over the image: no fill, a light wash on hover. No action renders it
 /// disabled.
-fn glyph_button<M>(
+pub(super) fn glyph_button<M>(
     key: &str,
-    label: &'static str,
+    label: &str,
     glyph: &'static Icon,
     size: f32,
     action: Option<impl rune::IntoPressHandler<M>>,
@@ -187,7 +187,7 @@ fn glyph_button<M>(
             .key(key.to_string())
             .role("button")
             .label(label)
-            .help(label)
+            .help(label.to_string())
             .size(BUTTON, BUTTON)
             .radius(BOX_RADIUS)
             .center()

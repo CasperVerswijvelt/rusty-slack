@@ -5,7 +5,7 @@ use super::motion::Motion;
 use super::{Pane, State, pane_info};
 use rune::{Player, PlayerState, Tx, WakeKey, Waker};
 use slack_core::clip::{SEEK_STEP, clip_of, clip_still_shown, next_speed};
-use slack_core::{ClipKey, ClipKind, ClipLoadState, Command, Status};
+use slack_core::{ClipKey, ClipKind, ClipLoadState, Command, FILES_FOLD_ID, Status};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -194,6 +194,11 @@ impl Playing {
     }
 }
 
+/// What a video's fold is kept under. Each video folds on its own.
+pub(super) fn fold_key(ts: &str, file_id: &str) -> String {
+    format!("{ts}|{FILES_FOLD_ID}-{file_id}")
+}
+
 /// The app's one player, across all workspaces.
 pub(super) struct Clips {
     playing: Option<Playing>,
@@ -307,6 +312,14 @@ impl State {
                 p.clock = None;
             }
             None => self.stop_clip(),
+        }
+    }
+
+    /// The video folded away under `fold` pauses.
+    pub(super) fn pause_folded_clip(&mut self, fold: &str) {
+        let playing = self.clips.playing.as_ref();
+        if playing.is_some_and(|p| fold_key(&p.at.key.ts, &p.at.key.file_id) == fold) {
+            self.pause_clip();
         }
     }
 

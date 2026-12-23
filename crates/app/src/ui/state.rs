@@ -418,6 +418,7 @@ impl State {
     pub(super) fn toggle_fold(&mut self, key: &str, pane: Pane, tx: &mut Tx) {
         if !self.folded.remove(key) {
             self.folded.insert(key.to_string());
+            self.pause_folded_clip(key);
         }
         let ts = key.split('|').next().unwrap_or_default();
         // Only this row glides, as a saved toggle's does.

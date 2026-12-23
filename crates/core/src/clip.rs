@@ -29,6 +29,37 @@ pub struct ClipRow {
     pub size: Option<u64>,
 }
 
+/// Bars of a voice clip's waveform.
+pub const WAVE_BARS: usize = 32;
+
+/// How a clip's controls are laid out.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ClipLayout {
+    Video,
+    /// Bar heights from 0 to 1.
+    Waveform(Vec<f32>),
+    /// A name over a position bar.
+    Bar,
+}
+
+impl ClipRow {
+    pub fn layout(&self) -> ClipLayout {
+        match (self.kind, &self.wave) {
+            (ClipKind::Video, _) => ClipLayout::Video,
+            (ClipKind::Audio, Some(w)) => ClipLayout::Waveform(wave_bars(w, WAVE_BARS)),
+            (ClipKind::Audio, None) => ClipLayout::Bar,
+        }
+    }
+
+    /// The box a video is drawn in: its poster's, else 16:9.
+    pub fn video_box(&self) -> (u32, u32) {
+        let none = (PREVIEW_MAX, PREVIEW_MAX * 9 / 16);
+        self.poster
+            .as_ref()
+            .map_or(none, |p| (p.display_w, p.display_h))
+    }
+}
+
 /// The kind of clip `f` is: from its subtype, then its mimetype, then its filetype.
 pub(crate) fn clip_kind(f: &FileRecord) -> Option<ClipKind> {
     match f.clip.subtype.as_deref() {
@@ -177,6 +208,49 @@ pub fn wave_bars(samples: &[u8], n: usize) -> Vec<f32> {
             f32::from(peak) / loudest
         })
         .collect()
+}
+
+/// The played part of a clip, 0 to 1; 0 while its length is unknown.
+pub fn fraction(position: f64, duration: Option<f64>) -> f32 {
+    match duration {
+        Some(d) if d > 0.0 => (position / d).clamp(0.0, 1.0) as f32,
+        _ => 0.0,
+    }
+}
+
+/// The position under the pointer at `x` of a bar `width` wide, whose knob is `knob` wide.
+pub fn seek_at(x: f32, width: f32, knob: f32, duration: f64) -> f64 {
+    let travel = width - knob;
+    if travel <= 0.0 {
+        return 0.0;
+    }
+    f64::from(((x - knob / 2.0) / travel).clamp(0.0, 1.0)) * duration
+}
+
+/// The time beside a sound's position: its length before it started, then where it is.
+pub fn audio_time(layout: &ClipLayout, position: f64, duration: Option<f64>) -> Option<String> {
+    if position <= 0.0 {
+        return duration.map(time_label);
+    }
+    let at = time_label(position);
+    Some(match duration {
+        Some(d) if *layout == ClipLayout::Bar => format!("{at} / {}", time_label(d)),
+        _ => at,
+    })
+}
+
+/// What a position bar is called.
+pub fn position_name(position: f64, duration: Option<f64>) -> String {
+    let at = time_label(position);
+    match duration {
+        Some(d) => format!("Position, {at} of {}", time_label(d)),
+        None => format!("Position, {at}"),
+    }
+}
+
+/// "1x", "1.5x", "2x".
+pub fn speed_label(speed: f64) -> String {
+    format!("{speed}x")
 }
 
 /// The speed after `speed`: 1, 1.5, 2, then 1 again.

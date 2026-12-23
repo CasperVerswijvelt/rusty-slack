@@ -12,6 +12,7 @@ mod channel_header;
 mod chrome;
 mod clickable;
 mod clip_player;
+mod clips;
 mod composer;
 mod day_chip;
 mod day_jump;
