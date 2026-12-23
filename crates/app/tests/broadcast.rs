@@ -121,7 +121,37 @@ fn shrug_asks_before_it_posts() {
     type_text(&mut rt, "/shrug ");
     type_mention(&mut rt);
     enter(&mut rt);
-    let runs = |rt: &Runtime<State>| count(rt, |c| matches!(c, Command::RunSlash { .. }));
+    assert!(asked(&rt));
+    assert_eq!(runs(&rt), 0);
+    enter(&mut rt);
+    assert_eq!(runs(&rt), 1);
+}
+
+fn runs(rt: &Runtime<State>) -> usize {
+    count(rt, |c| matches!(c, Command::RunSlash { .. }))
+}
+
+#[test]
+fn me_asks_before_it_posts() {
+    let mut rt = demo_runtime();
+    audience(&mut rt, 12);
+    type_text(&mut rt, "/me ");
+    type_mention(&mut rt);
+    enter(&mut rt);
+    assert!(asked(&rt));
+    assert_eq!(runs(&rt), 0);
+    enter(&mut rt);
+    assert_eq!(runs(&rt), 1);
+}
+
+/// `/me` in a thread's reply box still posts to the channel.
+#[test]
+fn me_in_the_thread_pane_asks_too() {
+    let mut rt = demo_runtime();
+    open_thread(&mut rt);
+    type_text(&mut rt, "/me ");
+    type_mention(&mut rt);
+    enter(&mut rt);
     assert!(asked(&rt));
     assert_eq!(runs(&rt), 0);
     enter(&mut rt);
@@ -130,6 +160,13 @@ fn shrug_asks_before_it_posts() {
 
 /// Opens a thread of #general and types a mention in its reply box. Returns the root's ts.
 fn mention_in_thread(rt: &mut Runtime<State>) -> String {
+    let ts = open_thread(rt);
+    type_mention(rt);
+    ts
+}
+
+/// Opens a thread of #general, counted at 12. Returns the root's ts.
+fn open_thread(rt: &mut Runtime<State>) -> String {
     rt.click("CDEMOGEN");
     wait(rt, "the channel", |s| {
         s.view_state().selected.as_deref() == Some("CDEMOGEN")
@@ -144,7 +181,6 @@ fn mention_in_thread(rt: &mut Runtime<State>) -> String {
     rt.click(&format!("replies-{ts}"));
     wait(rt, "the thread", |s| s.view_state().thread.is_some());
     audience(rt, 12);
-    type_mention(rt);
     ts
 }
 

@@ -78,9 +78,15 @@ pub fn parse(doc: &Doc) -> Option<SlashInput> {
     })
 }
 
-/// The ordinary message that running `doc` as a command posts ([`SlashAction::PostDoc`]).
-pub(crate) fn posted_doc(doc: &Doc) -> Option<Doc> {
-    builtins::posted(&parse(doc)?)
+/// The message that running `doc` as a command posts: an ordinary one
+/// ([`SlashAction::PostDoc`]), or the text of `/me`. The flag is true when it goes to the
+/// channel from a thread too.
+pub(crate) fn posted_doc(doc: &Doc) -> Option<(Doc, bool)> {
+    let input = parse(doc)?;
+    if input.command == "me" {
+        return Some((input.args_doc, true));
+    }
+    builtins::posted(&input).map(|doc| (doc, false))
 }
 
 /// Whether sending `doc` runs a command (the app sends [`crate::Command::RunSlash`] then).

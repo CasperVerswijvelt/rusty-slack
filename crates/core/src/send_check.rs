@@ -52,23 +52,24 @@ fn mentions(doc: &Doc) -> Vec<Broadcast> {
 }
 
 /// The mention to ask about before `doc` goes out. A thread reply notifies nobody, so it only
-/// asks when it goes to the channel too, which a command never does.
+/// asks when it goes to the channel too. A command's message stays in its thread, except
+/// `/me`, which always posts to the channel.
 fn ask(to: &Audience, doc: &Doc, how: Sending) -> Option<Broadcast> {
-    if how.thread && (how.command || !how.also_to_channel) {
-        return None;
-    }
     // 0 is an unknown count.
     if (1..ASK_FROM).contains(&to.members) {
         return None;
     }
     // A command asks about the message it posts, when it posts one.
     let posted;
-    let doc = if how.command {
+    let (doc, to_channel) = if how.command {
         posted = crate::slash::posted_doc(doc)?;
-        &posted
+        (&posted.0, posted.1)
     } else {
-        doc
+        (doc, how.also_to_channel)
     };
+    if how.thread && !to_channel {
+        return None;
+    }
     let found = mentions(doc);
     // `@here` is the narrowest: any other one names the whole channel.
     found
