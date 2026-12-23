@@ -48,8 +48,8 @@ fn second_demo_workspace_has_own_team_and_data() {
             mentions: 1
         }
     );
-    assert_eq!(v.workspace_icon, Some(MediaKey("demo:team-TDEMO2".into())));
-    assert_eq!(m.workspace_icon, Some(MediaKey("demo:team-TDEMO".into())));
+    // No icon: the rail draws each workspace's initial.
+    assert_eq!((&v.workspace_icon, &m.workspace_icon), (&None, &None));
 }
 
 #[test]

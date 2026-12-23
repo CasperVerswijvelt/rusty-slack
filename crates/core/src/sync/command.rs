@@ -551,7 +551,9 @@ pub enum Command {
         users: Vec<String>,
         text: String,
     },
-    /// As [`Command::OpenDmAndSend`] with a document, sent as [`Command::SendDoc`].
+    /// As [`Command::OpenDmAndSend`] with a document, sent as [`Command::SendDoc`]. The files of
+    /// [`crate::NEW_MESSAGE_KEY`] move to the opened conversation and go with it, the document
+    /// may then be empty. [`ViewState::new_message`] says how it ended.
     OpenDmAndSendDoc {
         users: Vec<String>,
         doc: Doc,
@@ -572,6 +574,11 @@ pub enum Command {
         name: Option<String>,
         bytes: Vec<u8>,
         mime: String,
+    },
+    /// Drops every pending file of composer `key`, cancelling the uploads: the New message
+    /// pane closed. Ignored while its Send waits for the conversation to open.
+    DiscardPending {
+        key: String,
     },
     /// Drops a pending file, cancelling its upload. Ignored while its message is being posted.
     RemovePending {

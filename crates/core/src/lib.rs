@@ -176,8 +176,8 @@ pub use tz::{system_tz, tz_from};
 pub use update::{Clock, Fetch, Timing};
 pub use update::{UpdateChecker, UpdateNotice, newer};
 pub use uploads::{
-    ComposerRestore, MAX_FILE_BYTES, MAX_FILES, PendingFileRow, PendingStrip, merge_restore,
-    merge_restore_doc,
+    ComposerRestore, MAX_FILE_BYTES, MAX_FILES, NEW_MESSAGE_KEY, NewMessageOutcome, PendingFileRow,
+    PendingStrip, merge_restore, merge_restore_doc, new_message_can_send,
 };
 pub use view::{
     ChannelKind, ChannelRow, FileRow, ImagePreview, MessageRow, ReactionRow, RowContext, SendState,

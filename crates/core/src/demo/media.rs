@@ -1,5 +1,4 @@
-//! Demo media generated in code (no files, no network): avatars `demo:avatar-<n>`, team icons
-//! `demo:team-<team id>`, images
+//! Demo media generated in code (no files, no network): avatars `demo:avatar-<n>`, images
 //! `demo:image-<landscape|wide|portrait|square>` (4:3, 16:9, 3:4, 1:1) and `demo:image-gif`
 //! (200 x 150, animated), custom emoji `demo:emoji-demo-dance` (animated GIF, 8 frames) and
 //! `demo:emoji-demo-ship`, the clips `demo:clip-<name>` (`demo/clips.rs`), and the files
@@ -28,9 +27,6 @@ pub(crate) fn generate(key: &str) -> Option<(Vec<u8>, &'static str)> {
     let name = key.strip_prefix("demo:")?;
     if let Some(n) = name.strip_prefix("avatar-") {
         return Some((avatar(n.parse().ok()?), "image/png"));
-    }
-    if let Some(team) = name.strip_prefix("team-") {
-        return Some((team_icon(team), "image/png"));
     }
     // The picture-only GIF of #links: 200 x 150, 12 frames, looping.
     if name == "image-gif" {
@@ -109,28 +105,6 @@ fn avatar(n: u32) -> Vec<u8> {
                 }
             };
             let [r, g, b] = if on { light } else { [r, g, b] };
-            px.extend_from_slice(&[r, g, b, if inside { 255 } else { 0 }]);
-        }
-    }
-    png(AVATAR, AVATAR, &px)
-}
-
-/// A rounded square in a colour picked by the team id, with a light block in one corner.
-fn team_icon(team: &str) -> Vec<u8> {
-    let pick = team
-        .bytes()
-        .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
-    let [r, g, b] = COLOURS[pick as usize % COLOURS.len()];
-    let size = AVATAR as i32;
-    let radius = 14;
-    let mut px = Vec::with_capacity((AVATAR * AVATAR * 4) as usize);
-    for y in 0..size {
-        for x in 0..size {
-            let cx = x.clamp(radius, size - 1 - radius);
-            let cy = y.clamp(radius, size - 1 - radius);
-            let inside = (x - cx).pow(2) + (y - cy).pow(2) <= radius * radius;
-            let block = (16..40).contains(&x) && (16..40).contains(&y);
-            let [r, g, b] = if block { [0xff, 0xff, 0xff] } else { [r, g, b] };
             px.extend_from_slice(&[r, g, b, if inside { 255 } else { 0 }]);
         }
     }
@@ -340,7 +314,6 @@ mod tests {
             assert_eq!((info.info().width, info.info().height), (w, h), "{name}");
         }
         assert!(generate("demo:avatar-3").is_some());
-        assert!(generate("demo:team-TDEMO2").is_some());
         assert!(generate("demo:emoji-demo-ship").is_some());
         assert!(generate("demo:nope").is_none());
         let (pdf, ct) = generate("demo:file-Design spec v2.pdf").unwrap();

@@ -31,7 +31,7 @@ Sources: the official-client shots `reference-shots/` (kept out of git; this ses
 | Bottom gap (checked) | 30.6: the side gap 15.6 plus the typing row 15 (a 12 px line, always there, so the box does not move when a line shows). Measured by `docs/reference/messages.md` |
 | Composer focus ring | 1, outside the box edge (the snap's composer is focused, so the check adds it back to the gaps) |
 | Typing line | 12, regular weight throughout (Casper's choice), secondary colour |
-| List behind the composer | the list runs 40 under the top of the composer block, a 40 clearance element ends the list after the last row of any kind (ephemeral replies included), so the newest row's hover fill rests 16 above the box (`messages.md`). Same in the thread composer |
+| List behind the composer | the list runs 40 under the top of the composer block, a 40 clearance element ends the list after the last row of any kind (ephemeral replies included), so the newest row's hover fill rests 16 above the box (`messages.md`). The list is drawn down to the box's top edge only, also beside the box (`composer::under_box`, `motion.md`). Same in the thread composer |
 | Growth | a new line grows the box over 250 ms (`Motion::MEDIUM`) with its bottom edge fixed, only the top rises (`composer_growth.rs`) |
 
 ## Message rows (as built)

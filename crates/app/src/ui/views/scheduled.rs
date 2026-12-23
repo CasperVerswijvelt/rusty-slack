@@ -261,6 +261,7 @@ fn edit_box(s: &State, e: &ScheduledEdit, t: &Theme) -> El {
 }
 
 impl ScheduledEdit {
+    #[cfg(feature = "test-support")]
     pub(in crate::ui) fn id(&self) -> &str {
         &self.id
     }

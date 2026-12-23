@@ -282,7 +282,9 @@ fn folding_eases_the_row_moves_no_row_in_one_frame_and_is_instant_when_reduced()
             rt.frame(1.0 / 60.0);
             rt
         };
-        let (ts, above, below, caret) = upload(&mut rt, if scrolled { 900.0 } else { 0.0 });
+        // Scrolled, the row below starts above the composer box: a glide starts from where its
+        // row was seen, which ends at the box's top edge.
+        let (ts, above, below, caret) = upload(&mut rt, if scrolled { 860.0 } else { 0.0 });
         let h0 = rect(&rt, &ts)[3];
         let f = fold(&mut rt, &caret, &ts, &above, Some(&below));
         let image = h0 - f[f.len() - 1][3];

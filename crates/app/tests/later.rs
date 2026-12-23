@@ -257,9 +257,15 @@ fn files_done_offers_open_and_reveal() {
 }
 
 #[test]
-fn ctrl_0_opens_more_menu() {
+fn the_more_key_opens_the_more_menu() {
     let mut rt = demo_runtime_keys();
-    press(&mut rt, Key::Text("0".into()), CTRL);
+    // Ctrl+0 on macOS, Alt+0 elsewhere.
+    let mods = if cfg!(target_os = "macos") {
+        CTRL
+    } else {
+        Mods::ALT
+    };
+    press(&mut rt, Key::Text("0".into()), mods);
     settle(&mut rt);
     assert!(has_key(&rt, "rail-more-menu"));
     for k in ["more-unreads", "more-threads", "more-browse"] {

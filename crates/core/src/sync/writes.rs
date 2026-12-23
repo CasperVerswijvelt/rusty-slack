@@ -101,7 +101,10 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
         &[rec].into_iter().chain(parent).collect::<Vec<_>>(),
     );
     // The store guard above is gone: `sent` takes the drafts lock first.
-    let stored = stored.and_then(|()| drafts::sent(&ctx, &key, draft));
+    let stored = stored.and_then(|()| match draft {
+        Some(draft) => drafts::sent(&ctx, &key, draft),
+        None => Ok(()),
+    });
     match stored {
         Ok(()) => ctx.publish(),
         Err(e) => ctx.fail(e.into()),

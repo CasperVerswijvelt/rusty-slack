@@ -31,7 +31,7 @@ WebKitGTK is not bundled: it starts its helper processes from paths compiled int
 
 `scripts/package` builds the release binaries and packages them for the current OS into `target/package`:
 
-- macOS: `Rusty Slack.app` and `RustySlack-<version>-macos-<arch>.dmg`. On 2026-12-20 the app was 46 MB and the DMG 24,218,406 bytes (about 23 MB).
+- macOS: `Rusty Slack.app` and `RustySlack-<version>-macos-<arch>.dmg`. For v0.2.0-beta.3 the app was 51 MB and the DMG 27,438,515 bytes (about 26 MB).
 - Linux: `RustySlack-<version>-linux-<arch>.tar.gz` (`x86_64` or `arm64`) and, on x86_64, `RustySlack-<version>-linux-x86_64.AppImage`. The AppImage tools are downloaded into `target/appimage-tools`, pinned by version and sha256 in the script (appimagetool 1.9.1, type2-runtime 20251108); bump both together, deliberately.
 - Windows (Git Bash): `RustySlack-<version>-windows-x86_64.zip`.
 

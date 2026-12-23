@@ -19,6 +19,8 @@ pub const MAX_FILES: usize = 10;
 pub const MAX_FILE_BYTES: u64 = 1024 * 1024 * 1024;
 /// Largest local image served as its own preview: the media cap.
 pub(crate) const PREVIEW_MAX: u64 = crate::media::MEDIA_MAX as u64;
+/// The composer key of the New message pane, which has no conversation yet.
+pub const NEW_MESSAGE_KEY: &str = "new-message";
 /// Media keys of local previews: `local:<local id>`, served from memory or the file.
 const LOCAL: &str = "local:";
 /// Image types the app decodes, by extension.
@@ -62,6 +64,30 @@ pub struct PendingStrip {
     /// Send may go with these files: some exist, none failed, no send runs. Uploads still
     /// running are fine; Send waits for them.
     pub can_send_files: bool,
+}
+
+/// Whether the New message pane may send: someone to send to, and files that may go or, with
+/// none, some text.
+pub fn new_message_can_send(
+    has_people: bool,
+    has_text: bool,
+    strip: Option<&PendingStrip>,
+) -> bool {
+    has_people
+        && match strip.filter(|s| !s.files.is_empty()) {
+            Some(s) => s.can_send_files,
+            None => has_text,
+        }
+}
+
+/// How the New message pane's last Send ended, once per `seq`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewMessageOutcome {
+    pub seq: u64,
+    /// The conversation it went to; `None` when nothing was sent: the pane keeps it all.
+    pub opened: Option<String>,
+    /// The conversation can't take the files now: the pane holds them until the user's Esc.
+    pub refused: bool,
 }
 
 /// A send with files or a slash command failed after the composer was cleared: its text goes
@@ -162,8 +188,9 @@ pub(crate) struct SendJob {
     pub broadcast: bool,
     /// Text as typed, or a document.
     pub out: Outgoing,
-    /// The composer's draft generation at Send.
-    pub draft: u64,
+    /// The composer's draft generation at Send; `None` when the text was not typed there, so
+    /// its draft stays.
+    pub draft: Option<u64>,
     /// The complete call runs: the files are fixed.
     pub completing: bool,
 }
@@ -198,6 +225,9 @@ impl Composer {
 pub(crate) struct Uploads {
     pub composers: HashMap<String, Composer>,
     next_id: u64,
+    /// The New message pane's Send waits for its conversation to open.
+    pub opening: bool,
+    pub outcome: Option<NewMessageOutcome>,
     pub restores: SeqList<ComposerRestore>,
     view: Arc<HashMap<String, PendingStrip>>,
 }
@@ -206,6 +236,25 @@ impl Uploads {
     pub fn next_id(&mut self) -> u64 {
         self.next_id += 1;
         self.next_id
+    }
+
+    /// The composer that holds pending file `local_id` now: the New message pane's files move.
+    pub fn key_of(&self, local_id: u64) -> Option<String> {
+        self.composers
+            .iter()
+            .find(|(_, c)| c.files.iter().any(|f| f.local_id == local_id))
+            .map(|(k, _)| k.clone())
+    }
+
+    /// Ends the New message pane's Send: `opened` is where it went.
+    pub fn end_opening(&mut self, opened: Option<String>, refused: bool) {
+        self.opening = false;
+        let seq = self.outcome.as_ref().map_or(0, |o| o.seq) + 1;
+        self.outcome = Some(NewMessageOutcome {
+            seq,
+            opened,
+            refused,
+        });
     }
 
     pub fn file_mut(&mut self, key: &str, local_id: u64) -> Option<&mut PendingFile> {
@@ -242,7 +291,14 @@ impl Uploads {
         let now: HashMap<String, PendingStrip> = self
             .composers
             .iter()
-            .map(|(k, c)| (k.clone(), c.strip()))
+            .map(|(k, c)| {
+                let mut strip = c.strip();
+                if self.opening && k == NEW_MESSAGE_KEY {
+                    strip.sending = true;
+                    strip.can_send_files = false;
+                }
+                (k.clone(), strip)
+            })
             .collect();
         if *self.view != now {
             self.view = Arc::new(now);

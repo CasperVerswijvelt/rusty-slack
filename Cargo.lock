@@ -3953,6 +3953,7 @@ dependencies = [
  "serde_json",
  "slack-auth",
  "slack-core",
+ "slack-store",
  "tokio",
  "url",
 ]
