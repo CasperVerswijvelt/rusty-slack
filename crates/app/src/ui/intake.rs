@@ -1,5 +1,6 @@
 //! Taking the views `Core` publishes: focus, wake-ups, images and notifications.
 
+use super::folds::row_fold;
 use super::motion::Motion;
 use super::theme::BOOKMARKS_BAR_H;
 use super::window::status_fades;
@@ -423,6 +424,8 @@ impl State {
         let before_view = self.view.clone();
         let menu_body = self.control_popover_body();
         self.refresh();
+        super::sidebar::keep_focus(&before_view, &self.view, tx);
+        let folded = self.fold_sections(&before_view, tx);
         let jumped = self.apply_day_scroll(tx);
         self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
@@ -466,6 +469,7 @@ impl State {
             // Nothing may ease under the rows: the whole commit lands at once.
             tx.instant();
         } else if ((always_swap || swapped) && status_fades(tx))
+            || folded
             || self.modal_kinds() != modals
             || list_swapped
             || menu_swapped
@@ -473,6 +477,42 @@ impl State {
         {
             tx.animated();
         }
+    }
+
+    /// A section collapsed or expanded: its rows fold, and its caret turns. A closing one keeps
+    /// its rows while it moves. In one that stays collapsed, a row that starts or stops being
+    /// kept eases by itself, unless the data is only now loading.
+    fn fold_sections(&mut self, before: &ViewState, tx: &mut Tx) -> bool {
+        let after = self.view.clone();
+        let mut folded = false;
+        if before.team_id != after.team_id {
+            return folded;
+        }
+        let loaded = before.status != Status::Loading && after.status != Status::Loading;
+        for b in &before.sections {
+            let Some(a) = after.sections.iter().find(|a| a.id == b.id) else {
+                continue;
+            };
+            if a.collapsed != b.collapsed {
+                folded = true;
+                self.fold_turns(&a.id, tx);
+            } else if a.collapsed && loaded && !Motion::reduced() {
+                let was: HashMap<&str, bool> = b
+                    .rows
+                    .iter()
+                    .map(|r| (r.id.as_str(), r.collapsed_hidden))
+                    .collect();
+                for r in &a.rows {
+                    if was
+                        .get(r.id.as_str())
+                        .is_some_and(|h| *h != r.collapsed_hidden)
+                    {
+                        self.fold_flips(&row_fold(&a.id, &r.id), tx);
+                    }
+                }
+            }
+        }
+        folded
     }
 
     /// Takes the latest published view from `Core`.

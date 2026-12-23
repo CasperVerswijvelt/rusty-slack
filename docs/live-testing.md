@@ -34,6 +34,8 @@ confirm (see "The press").
   no parameters and returns only the tool's own live drafts, with a count of the others. Update
   and delete work only on a draft in that list. The tool fills in the draft's version. Pass
   `"client_last_updated_ts": "now"` only after a `draft_has_conflict`.
+- Allowed by Casper (2026-12-23), not in the tool yet: create one unsent draft in the self-DM,
+  read it back with its text hidden, and delete it.
 - `gateway --seconds N [--self-only]`: connects to the realtime gateway, sends only pings, and
   records event counts by type and up to 200 redacted events. `--self-only` keeps self-DM events.
   `N` is at most 150 and the handshake counts against it. `--steps <steps>` also runs `self`

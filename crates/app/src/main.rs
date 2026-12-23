@@ -26,8 +26,17 @@ fn main() {
     let live = std::env::var_os("RUSTY_SLACK_DEMO_LIVE").is_none_or(|v| v != "0");
     // A second launch shows the running app instead (never in a demo, a snap or a test).
     if lifecycle::real_shell_allowed(|k| std::env::var_os(k), mode)
-        && !rune::single_instance(rusty_slack::APP_ID)
+        && !rune::single_instance(rusty_slack::INSTANCE_LOCK)
     {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    if rusty_slack::old_copy::gives_way(
+        lifecycle::real_shell_allowed(|k| std::env::var_os(k), mode),
+        std::env::current_exe().is_ok_and(|p| p.to_string_lossy().contains(".app/Contents/MacOS/")),
+        rusty_slack::old_copy::old_copy_running,
+    ) {
+        rusty_slack::old_copy::warn();
         return;
     }
     // Closing the window keeps the app running (`ui::on_close_request` quits when it must) and
