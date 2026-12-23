@@ -107,6 +107,13 @@ func makeVideo() throws {
         outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width,
             AVVideoHeightKey: height,
+            // The frames are drawn in sRGB: untagged, a decoder takes them for BT.709 and shows
+            // them lighter than the poster.
+            AVVideoColorPropertiesKey: [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_IEC_sRGB,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+            ],
             AVVideoCompressionPropertiesKey: [
                 AVVideoAverageBitRateKey: 40_000, AVVideoMaxKeyFrameIntervalKey: fps * 2,
             ],

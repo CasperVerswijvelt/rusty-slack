@@ -27,6 +27,7 @@ Demo data, no real account.
 - **Media:** images, files, avatars and animated custom emoji; app messages show the bot's avatar and an APP badge
 - **App message controls:** links work; apart from buttons on app messages only you can see, the other controls are drawn disabled
 - **Image viewer:** click an inline image and it flies into a viewer panel; click, scroll, pinch or the slider zooms, drag pans, rotate, download and a menu (view thread, open, copy link); Esc closes and it flies back
+- **Clips:** play videos, voice clips and audio files in the message, the thread or the large view, with seek, speed and mute
 - **Downloads:** save a file from its card, then Open it with the default app or show it in Finder; the downloaded state survives a restart
 - **Awareness:** presence dots, typing indicators, system notifications
 - **Workspaces:** sign in with your browser session, several workspaces at once
@@ -44,7 +45,7 @@ Demo data, no real account.
 - **In the background:** closing the window keeps the app running, with notifications, an unread count on the Dock icon and a tray icon (menu bar on macOS) that shows unread and mentions and pauses notifications; the Dock icon, the tray or a notification brings the window back, Quit quits; Preferences has a switch for the tray icon
 - **Updates:** a notice when a newer release is published (install is manual)
 - **Speed:** a local cache for an instant start
-- **Platforms:** macOS. Windows (zip) and Linux (tar.gz and AppImage, with a tray icon) build and test on CI and were run by hand in a VM, demo data only (see [docs/platforms.md](docs/platforms.md)); neither has had a real Slack session.
+- **Platforms:** macOS. Windows (zip) and Linux (tar.gz and AppImage, with a tray icon) build and test on CI and were run by hand in a VM, demo data only (see [docs/platforms.md](docs/platforms.md)); neither has had a real Slack session. Playing clips on Linux needs GStreamer at run time (optional).
 
 ## Coming
 

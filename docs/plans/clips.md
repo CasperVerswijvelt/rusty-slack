@@ -60,11 +60,33 @@ Approved look: commit 8e1e011 (worktree `clips-mockup`, `crates/app/src/ui/clips
 - docs/motion.md gets the clip rules and tokens.
 - Tests: `large_view_keeps_position_and_play_state`, `closing_large_continues_inline`, `controls_hide_only_while_playing_without_pointer_or_focus`, `the_ring_animates_only_while_loading`, `switching_channel_closes_the_large_clip`.
 
-### [ ] 5. Docs and footprint
+### [x] 5. Docs and footprint
 
 - GStreamer as optional on Linux in docs/platforms.md, docs/release.md and the README's Linux line. README features line for clips. docs/decisions.md: one line (clips are downloaded on play into the media cache and played from disk).
 - Footprint: headless runs create no native player and agents may not open a window. Measure a real `AVPlayer` through Rune outside the app if playback can be enabled without a window (scratchpad harness: before, playing, after, and 10 rounds of play and stop), and the app headless before and after. The windowed app is measured in the live session, with a command written down for it.
 - Snaps of every state, both themes, against the mockup pictures.
+
+#### Footprint, measured without a window (MiB, phys_footprint, muted)
+
+A scratch harness with a real `AVPlayer` through `rune-media-av` (`enable_playback`, same rev), three runs. It leaves out the app, the window, the upload of video frames to the GPU and the decoder's helper processes.
+
+| Clip | Before | Playing | Dropped | 100 rounds of play and drop |
+|---|---|---|---|---|
+| video (mp4) | 2.0 | 11.3 to 11.4 | 10.8 to 10.9 | flat, 11.2 |
+| voice (m4a) | 2.0 | 10.0 | 9.5 to 9.6 | grows about 0.1 a round, 20.4 |
+| mp3 | 2.0 | 9.7 to 9.8 | 9.3 to 9.4 | not run |
+
+The audio growth is Rune's: one `AVPlayerItem` and `FigPlayer` stay alive per dropped audio player (`heap`; `leaks` reports none), and a bare `AVPlayer` loop on the same file stays flat.
+
+The app headless with the demo (release, `--features snap`, peak of a 13 s scripted snap, three runs; headless decodes frames without a player): no clip 175 to 176, video to its end 186 to 194, video paused at 3 s 180 to 208, voice to its end 190 to 193.
+
+#### Footprint in the window (live session)
+
+1. Quit any other Rusty Slack. Run `/Users/casper/Developer/rusty-slack/.claude/worktrees/clips/scripts/run --demo`, open #help-desk, wait 10 s.
+2. In a second terminal: `footprint rusty-slack` (or `vmmap -summary $(pgrep -x rusty-slack) | grep 'Physical footprint'`). This is "before".
+3. Play bench-run.mp4 and measure while it plays. Switch channel, wait 10 s, measure ("after"). Three times.
+4. The same with the voice clip.
+5. Play and switch away 10 times each, then measure again: growth against step 3.
 
 ### [ ] 6. Close: delete this file in the last commit of the branch.
 
