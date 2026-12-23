@@ -370,6 +370,9 @@ pub struct State {
     /// Where the tray icon goes, whether the shell is up for it, and what it shows now.
     pub(super) tray_sink: Arc<dyn crate::tray::TraySink>,
     pub(super) tray_ready: bool,
+    /// Whether the app menu's "Settings…" is enabled, as `main` installs it.
+    #[cfg(target_os = "macos")]
+    pub(super) app_menu_enabled: bool,
     pub(super) tray_shown: Option<slack_core::TrayView>,
     /// Draft flushes, for tests.
     #[cfg(feature = "test-support")]
@@ -378,6 +381,8 @@ pub struct State {
     pub(super) taking_hidden: bool,
     /// The Cmd+, Preferences, while open.
     pub(super) prefs: Option<prefs::Prefs>,
+    /// The Preferences section shown last in this run.
+    pub(super) prefs_last: Option<prefs::Section>,
     /// Zoom and theme: defaults until `launch` loads the file.
     pub(super) settings: Settings,
     /// Where `settings` are saved; `None` in the demo, snaps and tests.
@@ -619,11 +624,14 @@ impl State {
             badge_shown: None,
             tray_sink: Arc::new(crate::tray::NoopTray),
             tray_ready: false,
+            #[cfg(target_os = "macos")]
+            app_menu_enabled: true,
             tray_shown: None,
             #[cfg(feature = "test-support")]
             flushes: std::cell::Cell::new(0),
             taking_hidden: false,
             prefs: None,
+            prefs_last: None,
             settings: Settings::default(),
             settings_dir: None,
             sent_drafts: Vec::new(),
@@ -679,6 +687,7 @@ impl State {
         s.settings_dir = Some(data_dir.clone());
         // The record buttons stay disabled until `main` gives it the real devices.
         s.set_recording_supported(cfg!(target_os = "macos"));
+        s.apply_color_scheme();
         let cores = Core::launch_all(data_dir, sessions, tz, downloads_dir(), s.wake());
         let active = s.settings.active_team.clone();
         s.add_cores(cores, active.as_deref());

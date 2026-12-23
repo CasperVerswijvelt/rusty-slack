@@ -1,6 +1,8 @@
 //! The window: workspace rail, sidebar and message pane. Draws `slack-core` view data.
 
 mod add_people;
+#[cfg(target_os = "macos")]
+mod app_menu;
 mod attachments;
 mod autocomplete;
 mod avatar;
@@ -87,6 +89,8 @@ mod workspaces;
 
 use crate::notify::{NoopNotifier, Notifier};
 use crate::startup::RunMode;
+#[cfg(target_os = "macos")]
+pub use app_menu::settings_menu_item;
 pub use keys::on_key;
 use keys::{global_keys, hide_right_sidebar};
 use rune::{AppHandle, Cx, El, Image, ImageCache, KeyEvent, TextEdit, Tx, Waker, col, el, row};

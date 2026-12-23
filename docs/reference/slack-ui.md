@@ -321,17 +321,19 @@ Built by Slack as `ConfirmationModal` (G): Cancel (outline) and the primary acti
 
 ### Preferences modal (derived)
 
-Slack's Preferences window was not measured. Sizes are derived, in plain points (not scaled by `z`), like the quick switcher. Left nav with one section, "Themes" (ruling 14).
+Slack's Preferences window was not measured. Sizes are derived, in plain points (not scaled by `z`), like the quick switcher. Left nav with "Appearance", "Notifications" and "General". Cmd+, opens the section shown last in the run.
 
 | Item | Value | Status |
 |---|---|---|
-| Surface | 720 x 460, radius 10, ring `popup_ring`, shadow as the switcher | Derived |
+| Surface | 860 x 620, never larger than the window less 8 all round, radius 10, ring `popup_ring`, shadow as the switcher | Derived |
 | Header | 56 tall, title 17.6 weight 900, close button 22.4 with the 12 glyph, 1 px divider under it | Derived (title and button as the delete confirm and thread pane) |
 | Left nav | 180 wide, `pane_bg_raised`, 12 padding, row 32 tall, radius 6, selected row `accent_blue` with white bold text | Derived |
 | Content | 24 padding, headings 15 bold, labels 13 | Derived |
-| Preset tile | 108 wide, 12 gap, 4 per row; preview 56 tall, radius 6, frame strip 28 wide then the sidebar colour; name under it; selected: 2 ring `accent_blue` | Derived |
-| Custom field | 140 x 32, radius 6, 1 border `border_strong`, 2 `danger` when the text is not six hex digits, with the message "Use six hex digits, like #4a154b." under it | Derived |
+| Preset tile | 108 wide, 12 gap, 5 per row at full size, 4 at the smallest window; preview 56 tall, radius 6, frame strip 28 wide then the sidebar colour with two text bars and a selected bar (6 tall, 8 apart, inset 10), dark values in dark; name under it; selected: 2 ring `accent_blue` | Derived |
+| Section order | Colour mode, Zoom, Themes, Custom sidebar colour | Derived |
+| Custom field | 140 x 32, radius 6, 1 border `border_strong`, 2 `danger` when the text is not six hex digits, with the message "Use six hex digits, like #4a154b." under it. Beside it, in a 90 tall row that is as tall without one, the saved colour's tile, which picks it again | Derived |
 | Custom swatches | 12 of 28 with 8 gap, radius 6, selected 2 ring `accent_blue` | Derived |
+| Zoom | out, percentage (48 wide), in, "Reset": buttons 32 tall, radius 6, 1 border `border_strong`, 8 gap; disabled when there is no step left | Derived |
 
 ### Emoji picker popover
 
@@ -422,6 +424,8 @@ The frame gradient runs top to bottom across the full window height. The sidebar
 
 ## Default theme: Aubergine
 
+This is the default theme. The other presets turn the sidebar, rail, frame, tab underline and badge values to their own hue, in dark too (`slack-themes.md`).
+
 What T6 ships: one token per row, one value per mode. "Sourced" values come from Slack's own CSS or help pages. "Derived" values are the best estimate and say how.
 
 Source A = `https://a.slack-edge.com/bv1-13/rollup-style-slack-kit-legacy-adapters.63b2a5028ff7b7ae.min.css` (light `:root` block, `--dt_color-*` design tokens, and the `aubergine-*` ramp). Source B = `https://a.slack-edge.com/bv1-13/rollup-style-plastic.8db7be83cce4c4ea.min.css` (`.sk-client-theme--dark` block, same token names). The hashed file names change with releases: look the tokens up by name. Both are linked from `https://app.slack.com/client/`. Source C = `https://github.com/sachinh19/slack-themes` (README lists Slack's built-in theme strings). Source D = `https://github.com/feeltheajf/mattermost-theme-aubergine` (Slack's dark Aubergine colours as a JSON theme). Source E = `https://slack.com/help/articles/205166337-Change-your-Slack-theme` (themes, window gradient, darker sidebars).
@@ -434,6 +438,7 @@ Source A = `https://a.slack-edge.com/bv1-13/rollup-style-slack-kit-legacy-adapte
 | `text_strong` | #1d1c1d | #f8f8f8 | Sourced: A/B `content-pry` |
 | `text_secondary` | #454447 | #b9babd | Sourced: A/B `content-sec` |
 | `text_tertiary` (placeholder, timestamp) | #5e5d60 | #9a9b9e | Sourced: A/B `content-ter` |
+| `text_selection` (selected message text) | #1264a3 at 30% | #2ba5ce at 30% | Derived: the app's own tint of `link`. Rune's is white at 20%, invisible in light |
 | `border_strong` (composer) | #5e5d6073 | #797c81 | Sourced: A `otl-sec`, B `otl-pry` |
 | `divider` | #5e5d6021 | #797c814d | Sourced: A/B `otl-ter` (alpha over the pane) |
 | `hover` (message) | #f8f8f8 | #f8f8f80f over pane = #272a2e | Dark sourced (B `surf-pry`, matches the shot). Light derived: the token `surf-pry` gives #f2f2f2 but Slack's light hover reads lighter, so #f8f8f8 (`base-sec`) was the guess. Now sourced: F `.c-message_kit__background--hovered` is `surf-pry`, #f2f2f2 over white (Phase 1 reference numbers) |
@@ -697,7 +702,7 @@ The bell opens a menu, not a modal. A modal exists only behind its More options.
 
 ### Preferences > Notifications pane
 
-Order in Slack: Messaging defaults and About notifications, How to notify you (Desktop, Mobile boxes), What to notify you about (Everything, Mentions and direct messages), Also notify you about (Thread replies, VIPs, New huddles, mobile overrides), What to show in Activity, Channel keywords, Reminders, When you're not active on desktop, Sound & appearance (H, CL PREFS-AUDIT). We build: How to notify you (Desktop notifications box), What to notify you about (select "Everything" / "Mentions and direct messages"), Channel keywords (field, comma separated, max 100, matches case insensitively and highlighted yellow), Notification schedule link, Sound & appearance ("Include a preview of the message in each notification", "Mute all sounds from Slack", message sound select, "Show a badge • on Slack's icon"). Skipped: mobile overrides, VIPs, huddle sounds, Activity feed, reminders, inactive-on-desktop timing, Windows flash and delivery options. Measured: H 201355156, CL. Sizes follow the Preferences modal above (Derived).
+Order in Slack: Messaging defaults and About notifications, How to notify you (Desktop, Mobile boxes), What to notify you about (Everything, Mentions and direct messages), Also notify you about (Thread replies, VIPs, New huddles, mobile overrides), What to show in Activity, Channel keywords, Reminders, When you're not active on desktop, Sound & appearance (H, CL PREFS-AUDIT). We build: How to notify you (Desktop notifications box), What to notify you about (select "Everything" / "Mentions and direct messages"), Channel keywords (field, comma separated, max 100, matches case insensitively and highlighted yellow), Notification schedule link, Sounds ("Mute all sounds from Slack"; Slack's section is Sound & appearance). Skipped: mobile overrides, VIPs, huddle sounds, Activity feed, reminders, inactive-on-desktop timing, Windows flash and delivery options. Measured: H 201355156, CL. Sizes follow the Preferences modal above (Derived).
 
 ### Slash command reply (ephemeral)
 

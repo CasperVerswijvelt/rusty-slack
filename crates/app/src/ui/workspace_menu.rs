@@ -158,6 +158,11 @@ fn pause_items(
     ]
 }
 
+fn preferences(s: &mut State, tx: &mut Tx) {
+    s.ws_menu = false;
+    s.open_prefs_from_menu(tx);
+}
+
 fn sign_in_again(s: &mut State, _: &mut Tx) {
     s.ws_menu = false;
     s.add_workspace();
@@ -228,6 +233,12 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
     surface = surface.children(status_items(s, &item, t));
     surface = surface.children(pause_items(s, &item, t));
     surface = surface
+        .child(item(
+            "workspace-menu-prefs",
+            "Preferences...".into(),
+            t.text_strong,
+            Some(preferences),
+        ))
         .child(item(
             "workspace-menu-signout",
             format!("Sign out of {name}"),

@@ -201,14 +201,11 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     } else if ev.is_command(',') && !m.shift {
         s.open_prefs();
     } else if ev.is_command('=') || ev.is_command('+') {
-        s.change_settings(Settings::zoom_in);
-        window::sync_min_size(s, tx);
+        window::zoom(s, tx, Settings::zoom_in);
     } else if ev.is_command('-') {
-        s.change_settings(Settings::zoom_out);
-        window::sync_min_size(s, tx);
+        window::zoom(s, tx, Settings::zoom_out);
     } else if ev.is_command('0') {
-        s.change_settings(Settings::zoom_reset);
-        window::sync_min_size(s, tx);
+        window::zoom(s, tx, Settings::zoom_reset);
     } else {
         return false;
     }

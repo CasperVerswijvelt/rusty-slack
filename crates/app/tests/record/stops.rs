@@ -244,8 +244,9 @@ fn a_dialog_that_hides_the_whole_card_stops_and_keeps() {
     assert!(has_key(&rt, "channel-browser"));
     kept(&rt, &dir, "the channel browser");
 
-    // Preferences leave the card in sight in a normal window, not in the smallest.
+    // Preferences leave the card in sight in a large window, not in the smallest.
     let (mut rt, dir) = recording();
+    rt.set_viewport((1600.0, 1100.0), 1.0);
     cmd(&mut rt, ',', Mods::CMD);
     run(&mut rt, 2.0, 0.05);
     assert!(goes_on(&rt, &dir, STOP));
@@ -515,6 +516,7 @@ fn every_layer_over_the_window_is_judged() {
         "new_message::dropdown",
         "channel_browser::view",
         "prefs::modal",
+        "toast::over_dialog",
     ];
     const STOPS: &[&str] = &["viewer::view", "emoji_picker::popover"];
     let source = include_str!("../../src/ui/window.rs");

@@ -3,7 +3,10 @@
 //! each control shows comes from core's `NotifyPane`; a pick sends its command, and a refused
 //! write is reverted and toasted by core.
 
-use super::{FIELD_H, FONT, PAD, Prefs, general::switch_row, heading};
+use super::{
+    FIELD_H, FONT, Prefs, Section, heading, page,
+    rows::{radio_row, switch_row},
+};
 use crate::ui::{
     State,
     clickable::clickable,
@@ -12,22 +15,27 @@ use crate::ui::{
     theme::*,
 };
 use rune::{
-    Color, El, Key, KeyEvent, Mods, ScrollSpec, TextEdit, TextStyle, Tx, col, edit_access_opt, el,
-    icon, row, spacer, text, text_input,
+    El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, spacer,
+    text, text_input,
 };
 use rune_kit::Placement;
 use slack_core::{
     Choice, Command, DayFrom, DayMode, DayRowView, DndSchedule, Level, ScheduleView, TimeSelect,
 };
 
+pub(super) const SECTION: Section = Section {
+    label: "Notifications",
+    nav: "prefs-nav-notifications",
+    body: "prefs-notifications",
+    pane,
+};
+
 /// Key of the Channel keywords field.
-pub(in crate::ui) const KEYWORDS_KEY: &str = "prefs-keywords";
+const KEYWORDS_KEY: &str = "prefs-keywords";
 /// Key of the schedule section.
 const SCHEDULE_KEY: &str = "notif-schedule";
 const SOUND_KEY: &str = "notif-sound";
 
-const RADIO: f32 = 18.0;
-const ROW_H: f32 = 32.0;
 const SELECT_W: f32 = 150.0;
 const TIME_W: f32 = 110.0;
 const DAY_W: f32 = 120.0;
@@ -72,16 +80,14 @@ impl State {
     }
 }
 
-/// The section, scrolling inside the modal.
-pub(super) fn pane(s: &State, p: &Prefs, t: &Theme) -> El {
+fn pane(s: &State, p: &Prefs, t: &Theme, _: bool) -> El {
     let pane = &s.view_state().notify_pane;
-    col()
-        .w_full()
-        .h_full()
-        .px(PAD)
-        .py(PAD)
-        .gap(22.0)
-        .scroll(ScrollSpec::default())
+    page(22.0)
+        .child(note(
+            "These settings are saved to Slack, for the active workspace only. \
+             Other settings are saved on this computer.",
+            t,
+        ))
         .child(level_section(pane.global, t))
         .child(keywords_section(p, t))
         .child(schedule_section(&pane.schedule_view, t))
@@ -109,42 +115,12 @@ fn body_text(label: &str, t: &Theme) -> El {
 
 fn level_section(current: Level, t: &Theme) -> El {
     section("What to notify you about", t).children(LEVELS.map(|(level, key)| {
-        let ring = if level == current {
-            t.accent_blue
-        } else {
-            t.checkbox_border
-        };
-        let dot = el()
-            .size(RADIO / 2.0, RADIO / 2.0)
-            .radius(RADIO / 4.0)
-            .fill(if level == current {
-                t.accent_blue
-            } else {
-                Color::TRANSPARENT
-            });
-        clickable(
-            row()
-                .key(key)
-                .role("radio")
-                .label(level.pane_label())
-                .checked(level == current)
-                .w_full()
-                .h(ROW_H)
-                .px(8.0)
-                .gap(12.0)
-                .center_y()
-                .radius(6.0)
-                .child(
-                    row()
-                        .size(RADIO, RADIO)
-                        .radius(RADIO / 2.0)
-                        .border(1.5, ring)
-                        .center()
-                        .child(dot),
-                )
-                .child(body_text(level.pane_label(), t)),
-            t.hover_pane,
-            Some(move |s: &mut State| s.command(Command::SetGlobalLevel(level))),
+        radio_row(
+            key,
+            level.pane_label(),
+            level == current,
+            move |s: &mut State| s.command(Command::SetGlobalLevel(level)),
+            t,
         )
     }))
 }
@@ -392,12 +368,12 @@ fn day_row(i: usize, day: &DayRowView, t: &Theme) -> El {
     r
 }
 
-// Sound & appearance.
+// Sounds.
 
 /// The pane below the schedule: scrolling it into view shows the whole schedule above it
 /// (`scroll_to` is the one shot of "Set a notification schedule").
 fn sound_section(muted: bool, scroll_to: bool, t: &Theme) -> El {
-    let mut c = section("Sound & appearance", t).key(SOUND_KEY);
+    let mut c = section("Sounds", t).key(SOUND_KEY);
     if scroll_to {
         c = c.on_layout_tx(|s: &mut State, _: [f32; 4], tx: &mut Tx| {
             if let Some(p) = &mut s.prefs
