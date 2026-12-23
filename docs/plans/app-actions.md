@@ -217,3 +217,4 @@ Split and order: T2, T3a (action and suggestion calls, `press_button` move), T3b
 - UI fixes: every popover, picker, menu and confirm the user did not close goes through `drop_app_popups` or its parts, which closes core's menu without sending.
 - UI fixes: a busy control stays focusable (`aria_disabled`); in a message the arrows only move between radios; a group of checkboxes or radios is named after the text above it.
 - UI fixes: the demo's "People to tell" asks first, to try the confirm of a multi menu.
+- Round 2: people an app preselected are looked up with `users.info` with the switch off too, so a disabled menu shows a name. No app is contacted.

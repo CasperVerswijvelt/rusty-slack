@@ -639,6 +639,19 @@ Casper was away: defaults taken, to go over when he is back.
 - Phase 10 · Rune element pool: per-frame growth in headless runs comes from Rune's `ElPool`, which is bounded and trimmed at rest, not a leak; real-window behaviour at rest not measured.
 - Phase 10 · `rt.elements()` (ElementInfo) exposes neither the live-region setting nor `has_popup`, so those are unchecked headlessly.
 
+## App actions defaults (#103)
+
+All but the last wait for `APP_ACTIONS_AVAILABLE`.
+
+- App actions · While one use of a message is on its way, all controls of that message are disabled · alt: only the used one · cost: one condition.
+- App actions · A pressed button stays busy until the app edits the message, or 5 s · alt: free at Slack's ok · cost: one constant, but a double press gets easy.
+- App actions · A failed use puts the old choice back and shows a toast, without a retry button · alt: offer a retry · cost: small, but an app may run twice.
+- App actions · A multi select sends once, when its menu closes · alt: at each pick, as Slack documents · cost: small, more runs of the app.
+- App actions · A link button only opens its link, the app is not told · alt: also send the press (L17 of the live check shows what Slack does) · cost: small.
+- App actions · A people menu leaves out bots; a conversation menu lists no people without a DM and does not hide shared channels when the app asks · alt: Slack's full lists · cost: core must learn which channels are shared.
+- App actions · A date or time is sent at the pick, a date-time at "Set"; a typed date without a year that has passed means next year · alt: always confirm with a button · cost: small.
+- App actions · A rate-limited slash command is not sent again: it fails and the draft comes back · alt: wait and resend, as before · cost: one call, but an app may run twice.
+
 ## Phase 10 live check
 
 1. Thread reply with a file and "Also send to channel" checked: it posts in the thread and the channel (`files.share` is unprobed).
