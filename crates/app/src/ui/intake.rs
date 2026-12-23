@@ -34,7 +34,7 @@ impl State {
         if view.selected != self.view.selected {
             self.forget_clips(&view.team_id);
             self.drop_new_message();
-            self.saved_glide = None;
+            self.saved_glide.clear();
             // An edit, menu or confirm belongs to the conversation it was opened in.
             self.editing = None;
             self.edit_glide = None;
@@ -401,6 +401,7 @@ impl State {
         let modals = self.modal_kinds();
         let lists = (self.browser_list_id(), self.pins_list_id());
         let before_view = self.view.clone();
+        let fold_seq = self.fold_seq;
         self.refresh();
         let jumped = self.apply_day_scroll(tx);
         self.apply_edit_reveal(tx);
@@ -415,13 +416,17 @@ impl State {
         // line, band and height; the same rows loading or a channel opening stay instant.
         let saved = saved_toggled(&before_view, &self.view);
         if let Some((ts, _)) = &saved {
-            self.saved_glide = Some(ts.clone());
+            self.saved_glide = HashSet::from([ts.clone()]);
         }
         for below in saved.iter().flat_map(|(_, below)| below) {
             // The rows below stay where they are on screen (a list at its bottom stays there):
             // the toggled row grows or shrinks upwards.
             tx.keep_on_screen(below.clone());
         }
+        let folded = match self.view.fold_all.clone() {
+            Some(all) if self.fold_seq != fold_seq => self.ease_fold_all(&all.channel, tx),
+            _ => false,
+        };
         // A bookmarks bar that lands late takes its room from the top of the list: the list
         // scrolls by the bar's height in the same frame, so the rows stay where they show.
         let bar = bookmarks_bar_change(&before_view, &self.view);
@@ -445,6 +450,7 @@ impl State {
             || self.modal_kinds() != modals
             || list_swapped
             || saved.is_some()
+            || folded
         {
             tx.animated();
         }
