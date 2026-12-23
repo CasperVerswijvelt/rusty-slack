@@ -2,6 +2,7 @@
 //! core loop. Paused tokio time, no network.
 
 use slack_core::dialogs::view_data::{DialogRow, DialogView, InputField, InputRow, Phase};
+use slack_core::interact::control::{Control, Kind};
 use slack_core::interact::{Choice, OptionKey};
 use slack_core::*;
 use std::sync::Arc;
@@ -39,12 +40,24 @@ async fn each_state_opens_by_its_id() {
         ("dialog-submitting", Phase::Submitting),
         ("dialog-loading", Phase::Loading),
         ("dialog-failed", failed),
+        ("dialog-long", Phase::Ready),
+        ("dialog-message", Phase::Ready),
+        ("dialog-controls", Phase::Ready),
+        ("dialog-second", Phase::Ready),
+        (
+            "dialog-no-load",
+            Phase::Failed("This form could not be loaded.".into()),
+        ),
     ] {
         let core = open(id).await;
         let d = dialog(&core);
         assert_eq!(d.phase, phase, "{id}");
         assert_eq!(d.first_error.is_some(), id == "dialog-errors", "{id}");
-        assert_eq!(d.rows.is_empty(), id == "dialog-loading", "{id}");
+        let empty = ["dialog-loading", "dialog-no-load"].contains(&id);
+        assert_eq!(d.rows.is_empty(), empty, "{id}");
+        assert_eq!(d.depth, 1 + usize::from(id == "dialog-second"), "{id}");
+        let sends = !["dialog-message", "dialog-no-load"].contains(&id);
+        assert_eq!(d.submit.is_some(), sends, "{id}");
         assert_eq!(core.pending_loads(), 0, "a snap of {id} waits for it only");
     }
     assert!(open("dialog-other").await.view().dialog.is_none());
@@ -82,4 +95,139 @@ async fn the_form_submits_after_the_app_refused_a_room() {
             assert!(input(&dialog(&core), "Room").error.is_some());
         }
     }
+}
+
+/// The control of the dialog labelled `label`, in a field or outside one.
+fn control(d: &DialogView, label: &str) -> Control {
+    let found = d.rows.iter().find_map(|r| match r {
+        DialogRow::Input(i) => match &i.field {
+            InputField::Control(c) if i.label == label => Some((**c).clone()),
+            _ => None,
+        },
+        DialogRow::Controls(list) => list.iter().find(|c| c.label == label).cloned(),
+        DialogRow::Section { accessory, .. } => {
+            (accessory.label == label).then(|| (**accessory).clone())
+        }
+        _ => None,
+    });
+    found.expect(label)
+}
+
+fn use_it(core: &Core, c: Control, choice: Choice) {
+    core.send(Command::UseControl {
+        id: c.id.unwrap(),
+        stamp: c.stamp.unwrap(),
+        choice,
+    });
+}
+
+/// The control of #app-controls labelled `label`, and the line under its message.
+fn in_channel(core: &Core, label: &str) -> (Control, Option<String>) {
+    let v = core.view();
+    for m in &v.messages {
+        let lists = m.blocks.iter().filter_map(|b| match b {
+            BlockRow::Actions(list) => Some(list),
+            _ => None,
+        });
+        let Some(c) = lists.flatten().find(|c| c.control.label == label) else {
+            continue;
+        };
+        let line = match m.blocks.last() {
+            Some(BlockRow::Context(items)) => match &items[..] {
+                [ContextItem::Text(spans)] => Some(
+                    spans
+                        .iter()
+                        .map(|s| match s {
+                            Span::Text { text, .. } => text.clone(),
+                            s => panic!("{s:?}"),
+                        })
+                        .collect(),
+                ),
+                _ => None,
+            },
+            _ => None,
+        };
+        return ((*c.control).clone(), line);
+    }
+    panic!("{label}")
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_button_opens_the_form_and_its_message_says_what_was_sent() {
+    let core = open("CDEMOAPP").await;
+    let (button, said) = in_channel(&core, "Book a room");
+    assert_eq!(said, None);
+    use_it(&core, button, Choice::Press);
+    wait().await;
+    let key = dialog(&core).key;
+    core.send(Command::SubmitDialog { key });
+    wait().await;
+    assert!(core.view().dialog.is_none());
+    // The day's text depends on the year the test runs in.
+    let said = in_channel(&core, "Book a room").1.expect("a line");
+    assert!(said.starts_with("Booked Lighthouse on "), "{said}");
+    assert!(said.ends_with(": Quarterly planning"), "{said}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reporting_control_in_a_dialog_gets_an_ok() {
+    let core = open("dialog-controls").await;
+    let d = dialog(&core);
+    assert!(input(&d, "Told at once").reports);
+    assert!(!input(&d, "Told on submit").reports);
+    for (label, choice) in [
+        ("Told at once", Choice::Options(vec![OptionKey::Own(1)])),
+        ("Check the room", Choice::Press),
+    ] {
+        use_it(&core, control(&dialog(&core), label), choice);
+        wait().await;
+        assert!(core.view().toast.is_none(), "{label}");
+        // A button the app leaves unanswered waits a little longer.
+        wait().await;
+        assert!(!control(&dialog(&core), label).busy, "{label}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_form_holds_every_family() {
+    let core = open("dialog-controls").await;
+    let d = dialog(&core);
+    let mut kinds = Vec::new();
+    for r in &d.rows {
+        match r {
+            DialogRow::Input(i) => match &i.field {
+                InputField::Control(c) => kinds.push(c.kind),
+                InputField::Unsupported(_) => panic!("{}", i.label),
+                InputField::Text(_) => {}
+            },
+            DialogRow::Controls(list) => kinds.extend(list.iter().map(|c| c.kind)),
+            DialogRow::Section { accessory, .. } => kinds.push(accessory.kind),
+            _ => {}
+        }
+    }
+    for kind in [
+        Kind::Button,
+        Kind::Overflow,
+        Kind::Date,
+        Kind::Time,
+        Kind::DateTime,
+        Kind::Checkboxes,
+        Kind::Radios,
+    ] {
+        assert!(kinds.contains(&kind), "{kind:?}");
+    }
+    for (several, searched) in [(false, false), (false, true), (true, false), (true, true)] {
+        assert!(
+            kinds
+                .iter()
+                .any(|k| matches!(k, Kind::Menu { multi, search, .. }
+                if *multi == several && search.is_some() == searched)),
+            "{several} {searched}"
+        );
+    }
+    // Optional ones, filled, can be emptied.
+    assert!(input(&d, "Backup room").can_clear && input(&d, "Reminder day").can_clear);
+    use_it(&core, control(&d, "Add a guest"), Choice::Press);
+    wait().await;
+    assert_eq!(dialog(&core).depth, 2);
 }

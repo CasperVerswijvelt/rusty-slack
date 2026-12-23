@@ -43,7 +43,7 @@ pub(super) struct Dialog {
     pub errors: BTreeMap<String, String>,
     pub phase: Phase,
     /// `body` is the view, not only what its event announced.
-    loaded: bool,
+    pub loaded: bool,
     /// The number of the last fetch, while it is on its way.
     fetching: Option<u64>,
     /// The last submit.

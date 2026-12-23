@@ -94,6 +94,8 @@ pub struct InputRow {
     pub error: Option<String>,
     /// It can be emptied with [`Choice::Cleared`].
     pub can_clear: bool,
+    /// Each choice goes to the app at once, so an arrow must not make one.
+    pub reports: bool,
     pub field: InputField,
 }
 
@@ -141,9 +143,10 @@ pub(super) fn view(
     tz: Tz,
 ) -> DialogView {
     let text = |t: &Option<BlockTextRecord>| t.as_ref().map(|t| label(t, names));
-    let submit = d
-        .has_submit()
-        .then(|| text(&d.body.submit).unwrap_or_else(|| "Submit".into()));
+    // Nothing to send for a form that never came.
+    let lost = !d.loaded && matches!(d.phase, Phase::Failed(_));
+    let submit =
+        (d.has_submit() && !lost).then(|| text(&d.body.submit).unwrap_or_else(|| "Submit".into()));
     let of_field = |block: &String| d.body.inputs().any(|i| i.block_id == *block);
     let mut top: Vec<&str> = d
         .errors
@@ -275,6 +278,7 @@ fn input_row(d: &Dialog, i: &Input, names: &impl NameLookup, tz: Tz) -> InputRow
         hint: i.hint.as_ref().map(|h| label(h, names)),
         error: d.errors.get(&i.block_id).cloned(),
         can_clear: i.optional && d.phase != Phase::Submitting && filled(choice.as_ref()) > 0,
+        reports: i.dispatch,
         field,
     }
 }
