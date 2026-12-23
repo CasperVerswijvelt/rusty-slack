@@ -203,12 +203,8 @@ tokens! {
     hover_accent: Tok { light: 0x122a5921, dark: 0xd8eef614 },
     /// Hover overlay on a rail item: white at 15% (derived, unpublished).
     hover_rail: Tok { light: 0xffffff26, dark: 0xffffff26 },
-    /// Title bar search field at rest: measured (`slack-ui.md`, "Title bar search fill").
-    title_search_bg: Tok::solid(0x6e5967, 0x665862),
-    /// Its text and magnifier at rest.
+    /// Title bar glyphs (the history buttons).
     title_search_text: Tok::solid(0xffffff, 0xffffff),
-    /// Its placeholder at rest: white at 70% (derived).
-    title_search_hint: Tok { light: 0xffffffb3, dark: 0xffffffb3 },
     /// The tint over a pane while files are dragged onto it: `accent_blue` at 12% (derived).
     drop_tint: Tok { light: 0x1264a31f, dark: 0x0a77a73d },
     /// A search hit in a result: Slack yellow (`row_editing`'s colour) at 40%, 25% in dark.

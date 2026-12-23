@@ -268,17 +268,15 @@ fn section(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &Theme) -
         )
 }
 
-/// Each row with the run it sits in while `open` is the conversation shown: rows that a collapse
-/// hides share a fold, named after the first. `None`: the row has a fold of its own, as one that
-/// a collapse keeps does, and one `alone` says is on the move.
-fn folds<'a>(
-    sec: &'a SidebarSection,
-    open: Option<&'a str>,
-    alone: impl Fn(&str) -> bool,
-) -> impl Iterator<Item = (&'a ChannelRow, Option<&'a str>)> {
+/// Each row with the run it sits in: the rows `in_run` says share a fold, named after the first.
+/// `None`: the row has a fold of its own.
+fn folds(
+    sec: &SidebarSection,
+    in_run: impl Fn(&ChannelRow) -> bool,
+) -> impl Iterator<Item = (&ChannelRow, Option<&str>)> {
     let mut first = None;
     sec.rows.iter().map(move |r| {
-        if slack_core::hidden_when_collapsed(r, open) && !alone(&r.id) {
+        if in_run(r) {
             first.get_or_insert(r.id.as_str());
         } else {
             first = None;
@@ -289,7 +287,9 @@ fn folds<'a>(
 
 /// The section's rows in their folds. The folds are there while the section is open or shut too:
 /// only one already in the tree can ease. A shut one that has closed is empty. A row that starts
-/// or stops being kept in a shut section eases in its own.
+/// or stops being kept in a shut section eases in its own. Rows that a collapse hides are in
+/// runs; one it keeps, and one on the move, is on its own. While the section folds, the runs stay
+/// as they were when it turned (`State::hold_runs`), so none splits under the rows below.
 fn section_rows(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &Theme) -> Vec<El> {
     let open = s.view_state().selected.as_deref();
     let shown = !sec.collapsed || s.fold_moving(&sec.id);
@@ -302,7 +302,11 @@ fn section_rows(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &The
         out.push(super::switcher::fold(key, !sec.collapsed, rows));
     };
     let moving = |row: &str| !s.folding.is_empty() && s.fold_moving(&row_fold(&sec.id, row));
-    for (r, fold) in folds(sec, open, moving) {
+    let in_run = |r: &ChannelRow| match s.kept_apart.get(&sec.id) {
+        Some(apart) => !apart.contains(&r.id),
+        None => slack_core::hidden_when_collapsed(r, open) && !moving(&r.id),
+    };
+    for (r, fold) in folds(sec, in_run) {
         if fold != run_of {
             if run_of.is_some() {
                 close(&mut run, run_of, &mut out);
@@ -343,7 +347,8 @@ pub(super) fn keep_focus(before: &ViewState, after: &ViewState, tx: &mut Tx) {
     };
     let place = |v: &ViewState| {
         v.sections.iter().find_map(|sec| {
-            let mut rows = folds(sec, v.selected.as_deref(), |_| false);
+            let open = v.selected.as_deref();
+            let mut rows = folds(sec, |r| slack_core::hidden_when_collapsed(r, open));
             let (_, fold) = rows.find(|(r, _)| r.id == id)?;
             Some((sec.id.clone(), fold.map(str::to_string)))
         })

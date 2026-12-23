@@ -58,7 +58,8 @@ def measure(path):
     # Pane top: first row of the pane colour in a column right of the topic, left of the buttons.
     # A narrow pane has no clear column at 500: its tabs and topic fill it, so use the left gutter.
     col = left + (500 if wpt - CARD_EDGE - left > 700 else 5)
-    y = 0.0
+    # From under the search bar (it ends at 35): its fill is the pane's colour in the light theme.
+    y = 36.0
     while not cs.near(s.px(col, y), pane, 2):
         y += 0.5
     top = y - 1.0  # the card's 1 pt border covers the pane's first row
