@@ -10,6 +10,7 @@ mod menu;
 mod picker;
 mod popover;
 
+pub(super) use choices::group as choice_group;
 pub(super) use confirm::{PendingUse, view as confirm_view};
 pub(super) use picker::{Pickers, view as picker_view};
 pub(super) use popover::{Popover, view as popover_view};
@@ -249,7 +250,7 @@ fn look(c: &ControlRow, drawn: Drawn, label: String, key: String, t: &Theme) -> 
 
 impl State {
     /// Sends `choice` of `control`, after its confirm when it has one.
-    fn use_control(
+    pub(super) fn use_control(
         &mut self,
         owner: Option<(super::Pane, String)>,
         control: &Control,

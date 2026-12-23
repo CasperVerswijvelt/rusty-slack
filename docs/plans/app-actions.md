@@ -89,6 +89,8 @@ Files: `crates/core/src/sync/dialogs.rs`, `realtime.rs`, `source.rs`, `sync/comm
 Tests: press, `view_opened`, submit, errors, submit again, closed; switch off ignores events; nothing written to the store.
 
 ### T8 Dialog mockup, not landed
+- [x] Mockup drawn, waits for approval.
+
 Branch `app-dialogs-mockup` from `app-actions`. The dialog drawn on the real UI with the existing modal shell, form controls, T5 controls and tokens, demo only. Shots at 2x, light and dark: form (text, long text, select, date, checkboxes), field errors, submitting, loading, app failed to answer. Page in the scratchpad's `dialogs/`.
 
 ### T9 Close
@@ -205,3 +207,5 @@ Split and order: T2, T3a (action and suggestion calls, `press_button` move), T3b
 - T5b: `picker.rs` is on the own-modal list of `motion_rules.rs`: a popover with no scrim.
 - T5b: the older-look fields of `ControlRow` (`label`, `kind`, `style`) stay. The T4b line saying T5 drops them is left to a later task.
 - T5b: a picker opened by a dialog (owner `None`) is not closed by the message check; T8 closes it with its dialog.
+- T8: `ui/app_dialog.rs` uses the form field look; every menu of a dialog opens the searching popover, also a single one with its own options. An overflow menu in a dialog is drawn disabled.
+- T8: `open_channel` waits for the dialog when a `--snap` opens a `dialog-` id, and the demo form comes filled in. A dialog snap needs `--frames 90`, or its fade is caught at 0.

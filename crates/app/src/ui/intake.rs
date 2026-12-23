@@ -86,7 +86,11 @@ impl State {
         self.day_scroll_taken(&view);
         self.keywords_view_taken(&view);
         self.search_field_follows(&view);
+        let refocus = self.dialog_view_taken(&view);
         self.view = view;
+        if let Some(to) = refocus {
+            self.restore_focus(to);
+        }
         self.take_failed_edits();
         self.track_browser();
         self.track_bookmark_add();
@@ -593,8 +597,10 @@ impl State {
             .iter()
             .all(|w| w.core.pending_loads() == 0 && Arc::ptr_eq(&w.view, &w.core.view()));
         let opened = self.open_requested.borrow().as_ref().is_none_or(|id| {
-            self.ws()
-                .is_some_and(|w| w.view.selected.as_deref() == Some(id.as_str()))
+            self.ws().is_some_and(|w| {
+                w.view.selected.as_deref() == Some(id.as_str())
+                    || id.starts_with("dialog-") && w.view.dialog.is_some()
+            })
         });
         loaded && opened && self.images_settled()
     }

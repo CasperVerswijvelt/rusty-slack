@@ -84,6 +84,8 @@ pub struct WsUi {
     pub(super) app_picker: super::controls::Pickers,
     /// The menu of an app's control that searches or takes several picks, while open.
     pub(super) control_popover: Option<super::controls::Popover>,
+    /// An app's open dialog.
+    pub(super) app_dialog: super::app_dialog::DialogUi,
     /// The scheduled message being edited in place.
     pub(super) scheduled_edit: Option<views::ScheduledEdit>,
     /// The thread pane: right of the channel, opens with the thread and closes with it.
@@ -219,6 +221,7 @@ impl WsUi {
             confirm_use: None,
             app_picker: Default::default(),
             control_popover: None,
+            app_dialog: Default::default(),
             scheduled_edit: None,
             // Closed until a thread opens. Dragging stops at the limits; the edge snaps to the
             // default (`thread_width_changed`).

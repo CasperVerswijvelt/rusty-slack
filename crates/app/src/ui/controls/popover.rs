@@ -40,6 +40,11 @@ pub(crate) struct Popover {
 }
 
 impl Popover {
+    /// Opened from a dialog, not from a message.
+    pub(crate) fn is_of_dialog(&self) -> bool {
+        self.owner.is_none()
+    }
+
     /// Core's menu for this control, once it is there.
     fn menu<'a>(&self, view: &'a ViewState) -> Option<&'a OpenMenu> {
         let menu = view.control_menu.as_deref();

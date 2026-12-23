@@ -4,7 +4,7 @@ use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::*;
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 19;
+const MODAL_KINDS: usize = 20;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -334,6 +334,7 @@ impl State {
             self.ws_menu,
             self.recent_open,
             self.day_calendar_open(),
+            self.view.dialog.is_some(),
             self.details_confirm.is_some(),
         ];
         kinds
@@ -605,7 +606,8 @@ impl State {
     pub fn open_channel(&self, id: &str) {
         if let Some(w) = self.ws() {
             // Only a row core will open: an unknown id is refused, nothing to wait for.
-            if w.view.jump_items().iter().any(|j| j.id == id) {
+            // A demo dialog id opens its dialog instead (`demo/dialogs.rs`).
+            if id.starts_with("dialog-") || w.view.jump_items().iter().any(|j| j.id == id) {
                 *self.open_requested.borrow_mut() = Some(id.to_string());
             }
             w.core.send(Command::OpenChannel(id.to_string()));

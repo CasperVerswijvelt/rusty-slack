@@ -39,21 +39,19 @@ fn field(block: &str, label: &str, optional: bool, mut element: Value) -> Value 
         "element": element})
 }
 
-/// The form of dialog `id`. All but [`FORM`] are filled in, to be sent at once.
+/// The form of dialog `id`, filled in to be sent at once. [`FORM`] has a free room.
 fn view(id: &str) -> Option<View> {
-    let mut title = json!({"type": "plain_text_input", "max_length": 80,
-        "placeholder": plain("What is it for?")});
-    let mut room = json!({"type": "static_select", "placeholder": plain("Choose a room"),
-        "options": ROOMS.map(opt)});
-    if id != FORM {
-        title["initial_value"] = json!("Quarterly planning");
-        room["initial_option"] = opt(TAKEN);
-    }
+    let title = json!({"type": "plain_text_input", "max_length": 80,
+        "initial_value": "Quarterly planning", "placeholder": plain("What is it for?")});
+    let taken = if id == FORM { ROOMS[1] } else { TAKEN };
+    let room = json!({"type": "static_select", "placeholder": plain("Choose a room"),
+        "initial_option": opt(taken), "options": ROOMS.map(opt)});
     let mut notes = field(
         "notes",
         "Notes",
         true,
-        json!({"type": "plain_text_input", "multiline": true}),
+        json!({"type": "plain_text_input", "multiline": true, "initial_value":
+            "Bring last quarter's numbers.\nWe start with the roadmap, then staffing."}),
     );
     notes["hint"] = plain("Everyone invited can read these.");
     let extras = ["Projector", "Whiteboard", "Coffee"].map(opt);
@@ -66,7 +64,8 @@ fn view(id: &str) -> Option<View> {
             field("room", "Room", false, room),
             field("day", "Day", false,
                 json!({"type": "datepicker", "initial_date": "2026-12-18"})),
-            field("extras", "Extras", true, json!({"type": "checkboxes", "options": extras})),
+            field("extras", "Extras", true, json!({"type": "checkboxes", "options": extras,
+                    "initial_options": [opt("Projector"), opt("Coffee")]})),
         ],
     }))
 }
