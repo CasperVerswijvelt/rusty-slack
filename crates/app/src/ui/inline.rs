@@ -123,20 +123,10 @@ pub(super) fn content<'a>(
             Span::Text { text, style } => {
                 let (th, style) = (*t, *style);
                 push_hits(&mut cur, text, hits, in_search, t, |mut r| {
-                    if style.bold {
-                        r = r.weight(700.0);
-                    }
-                    if style.italic {
-                        r = r.italic();
-                    }
                     if style.code {
                         r = r.mono().color(th.code_text).bg(th.code_fill, 3.0);
                     }
-                    // Rune spans have no strike-through: dim the text instead.
-                    if style.strike {
-                        r = r.color(th.text_tertiary);
-                    }
-                    r
+                    styled(r, style, &th)
                 });
             }
             Span::CodeBlock(code) => {
@@ -168,10 +158,12 @@ pub(super) fn content<'a>(
                         ),
                 );
             }
-            Span::Link { url, text } => {
+            Span::Link { url, text, style } => {
                 let c = t.link;
                 let start = cur.text.len();
-                push_hits(&mut cur, text, hits, in_search, t, |r| r.color(c));
+                push_hits(&mut cur, text, hits, in_search, t, |r| {
+                    styled(r.color(c), *style, t)
+                });
                 let end = cur.text.len();
                 cur.links.push(
                     Link::new(start..end, url.clone())
@@ -236,20 +228,21 @@ pub(super) fn content<'a>(
     out
 }
 
+/// Bold, italic and strike of text, a mention or a link, over its own colour. Rune spans have no
+/// strike-through: struck text is dimmed instead.
+fn styled(mut r: Run, style: slack_core::TextStyle, t: &Theme) -> Run {
+    if style.bold {
+        r = r.weight(700.0);
+    }
+    if style.italic {
+        r = r.italic();
+    }
+    if style.strike {
+        r = r.color(t.text_tertiary);
+    }
+    r
+}
+
 fn mention(cur: &mut Inline, label: String, style: slack_core::TextStyle, bg: Color, t: &Theme) {
-    // Struck through is dimmed, as for text.
-    let c = if style.strike {
-        t.text_tertiary
-    } else {
-        t.link
-    };
-    cur.push(&label, |mut r| {
-        if style.bold {
-            r = r.weight(700.0);
-        }
-        if style.italic {
-            r = r.italic();
-        }
-        r.color(c).bg(bg, 2.0)
-    });
+    cur.push(&label, |r| styled(r.color(t.link).bg(bg, 2.0), style, t));
 }

@@ -9,6 +9,7 @@ use super::{
     clickable::clickable,
     format_strip::Field,
     icons,
+    richtext_edit::styled_replace_with_pill,
     switcher::appear_now,
     theme::{HAIRLINE, PRESENCE_DOT_LARGE, Theme},
 };
@@ -216,7 +217,7 @@ impl State {
                 label,
                 trailing_space,
             } => {
-                edit.replace_with_pill(bytes, pill, &label);
+                styled_replace_with_pill(edit, bytes, pill, &label);
                 if trailing_space {
                     edit.insert(" ");
                 }

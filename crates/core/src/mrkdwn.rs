@@ -23,6 +23,7 @@ pub enum Span {
     Link {
         url: String,
         text: String,
+        style: TextStyle,
     },
     UserMention {
         id: String,
@@ -350,7 +351,7 @@ impl Closers {
     }
 }
 
-/// The span of a `<...>` token; a mention takes the `style` around it.
+/// The span of a `<...>` token; a mention or link takes the `style` around it.
 fn token(inner: &str, names: &impl NameLookup, style: TextStyle) -> Option<Span> {
     let (head, label) = match inner.split_once('|') {
         Some((h, l)) => (h, Some(l)),
@@ -400,7 +401,7 @@ fn token(inner: &str, names: &impl NameLookup, style: TextStyle) -> Option<Span>
                 style: TextStyle::default(),
             });
         }
-        return Some(Span::Link { url, text });
+        return Some(Span::Link { url, text, style });
     }
     None
 }

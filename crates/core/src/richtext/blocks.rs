@@ -290,7 +290,7 @@ fn inline_out(inline: &Inline, custom: &CustomEmoji) -> RichTextInline {
         },
         // A custom emoji goes by name only; an unknown one keeps its tone.
         Inline::Emoji { name, style, .. } if custom.resolve(name).is_some() => {
-            RichTextInline::emoji(name, None, None).styled(pill_style(*style))
+            RichTextInline::emoji(name, None, None, pill_style(*style))
         }
         Inline::Emoji {
             name,
@@ -298,7 +298,7 @@ fn inline_out(inline: &Inline, custom: &CustomEmoji) -> RichTextInline {
             style,
         } => {
             let unicode = emoji_unicode(name, *skin_tone);
-            RichTextInline::emoji(name, unicode.as_deref(), *skin_tone).styled(pill_style(*style))
+            RichTextInline::emoji(name, unicode.as_deref(), *skin_tone, pill_style(*style))
         }
         Inline::Other(v) => RichTextInline::Other(v.clone()),
     }

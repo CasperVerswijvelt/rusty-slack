@@ -79,6 +79,7 @@ fn option_click_on_link_does_not_mark() {
         std::sync::Arc::make_mut(&mut v.messages[n - 1]).spans = vec![Span::Link {
             url: "https://example.com/x".into(),
             text: label.into(),
+            style: Default::default(),
         }];
     });
     rt.invalidate();

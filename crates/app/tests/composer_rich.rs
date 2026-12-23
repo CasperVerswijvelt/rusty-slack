@@ -724,3 +724,45 @@ fn edit_box_strip_formats_the_edit_field() {
         Some(vec![DocBlock::Quote(vec![text("said", Style::default())])])
     );
 }
+
+/// Bold stays on over a pill picked while typing, and after it.
+#[test]
+fn a_pill_picked_while_typing_in_bold_keeps_the_bold() {
+    let text_of = |i: &Inline| match i {
+        Inline::Text { text, style } => (text.clone(), *style),
+        Inline::User(_, style) => ("@".to_string(), *style),
+        Inline::Emoji { style, .. } => (":".to_string(), *style),
+        other => panic!("{other:?}"),
+    };
+    let sent = |rt: &Runtime<State>| match &rt.state.composer_doc().blocks[..] {
+        [DocBlock::Paragraph(inlines)] => inlines.iter().map(text_of).collect::<Vec<_>>(),
+        other => panic!("{other:?}"),
+    };
+    let all_bold = |parts: [&str; 3]| parts.map(|p| (p.to_string(), bold())).to_vec();
+    // A mention and an emoji accepted from the list.
+    for (typed, pill) in [("hi @", "@"), ("hi :smile", ":")] {
+        let mut rt = demo_runtime();
+        press(&mut rt, Key::Command('b'), Mods::CMD);
+        type_text(&mut rt, typed);
+        press(&mut rt, Key::Tab, Mods::NONE);
+        type_text(&mut rt, "more");
+        let space = if pill == "@" { " more" } else { "more" };
+        let got = sent(&rt);
+        assert_eq!(got.len(), 3, "{typed}: {got:?}");
+        assert_eq!(got[1], (pill.to_string(), bold()), "{typed}");
+        assert_eq!(got[0], ("hi ".to_string(), bold()), "{typed}");
+        assert!(got[2].0.ends_with(space.trim_start()), "{typed}: {got:?}");
+        assert_eq!(got[2].1, bold(), "{typed}");
+    }
+    // An emoji from the picker.
+    let mut rt = demo_runtime();
+    press(&mut rt, Key::Command('b'), Mods::CMD);
+    type_text(&mut rt, "hi ");
+    rt.click("composer-emoji");
+    settle(&mut rt);
+    type_text(&mut rt, "smile");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    type_text(&mut rt, "more");
+    assert_eq!(sent(&rt), all_bold(["hi ", ":", "more"]));
+}

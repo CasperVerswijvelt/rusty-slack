@@ -191,6 +191,39 @@ pub(super) fn emoji_pill(e: &EmojiRef) -> (String, String) {
     (format!("{EMOJI}{name}:{tone}"), label)
 }
 
+/// Puts a pill in place of `range`, in the style being typed in, which stays on after it.
+pub(super) fn styled_replace_with_pill(
+    edit: &mut TextEdit,
+    range: Range<usize>,
+    id: String,
+    label: &str,
+) {
+    let on: Vec<Mark> = [
+        Mark::Bold,
+        Mark::Italic,
+        Mark::Underline,
+        Mark::Strike,
+        Mark::Code,
+    ]
+    .into_iter()
+    .filter(|m| edit.has_mark(m))
+    .collect();
+    edit.undo_group(|e| {
+        e.replace_with_pill(range, id, label);
+        let end = e.range().1;
+        e.set_selection(end - label.len(), end);
+        for m in &on {
+            e.set_mark(m.clone());
+        }
+        e.set_caret(end);
+        for m in on {
+            if !e.has_mark(&m) {
+                e.toggle_mark(m);
+            }
+        }
+    });
+}
+
 /// A part of a line: text, or the block an `other-block:` pill stands for.
 enum Part {
     Text(Range<usize>),

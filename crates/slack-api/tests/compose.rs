@@ -162,12 +162,22 @@ fn emoji_element_has_unicode_or_skin_tone() {
     let to_json = |e: RichTextInline| serde_json::to_value(e).unwrap();
     // A standard emoji: the (toned) unicode, never a skin_tone next to it.
     assert_eq!(
-        to_json(RichTextInline::emoji("wave", Some("1F44B-1F3FC"), Some(3))),
+        to_json(RichTextInline::emoji(
+            "wave",
+            Some("1F44B-1F3FC"),
+            Some(3),
+            Default::default()
+        )),
         json!({"type": "emoji", "name": "wave", "unicode": "1f44b-1f3fc"})
     );
     // Without unicode the tone is sent, 2 to 6 only.
     assert_eq!(
-        to_json(RichTextInline::emoji("partyparrot", None, Some(4))),
+        to_json(RichTextInline::emoji(
+            "partyparrot",
+            None,
+            Some(4),
+            Default::default()
+        )),
         json!({"type": "emoji", "name": "partyparrot", "skin_tone": 4})
     );
     for out_of_range in [1, 7] {
@@ -175,14 +185,20 @@ fn emoji_element_has_unicode_or_skin_tone() {
             to_json(RichTextInline::emoji(
                 "partyparrot",
                 None,
-                Some(out_of_range)
+                Some(out_of_range),
+                Default::default()
             )),
             json!({"type": "emoji", "name": "partyparrot"})
         );
     }
     // A custom emoji: the name only.
     assert_eq!(
-        to_json(RichTextInline::emoji("shipit", None, None)),
+        to_json(RichTextInline::emoji(
+            "shipit",
+            None,
+            None,
+            Default::default()
+        )),
         json!({"type": "emoji", "name": "shipit"})
     );
 

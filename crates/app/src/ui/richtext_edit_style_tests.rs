@@ -33,7 +33,7 @@ fn sent(edit: &TextEdit) -> Value {
 #[test]
 fn an_untouched_mention_is_saved_with_the_style_it_had() {
     for element in elements() {
-        for style in ["bold", "italic", "strike"] {
+        for style in ["bold", "italic", "strike", "underline"] {
             let mut styled = element.clone();
             styled["style"] = json!({ style: true });
             let blocks = message(&styled);

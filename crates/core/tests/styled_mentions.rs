@@ -21,7 +21,13 @@ fn elements() -> [(Value, &'static str); 5] {
     ]
 }
 
-const STYLES: [(&str, char); 3] = [("bold", '*'), ("italic", '_'), ("strike", '~')];
+/// Each style with its mrkdwn marker; underline has none, so mrkdwn and drafts drop it.
+const STYLES: [(&str, Option<char>); 4] = [
+    ("bold", Some('*')),
+    ("italic", Some('_')),
+    ("strike", Some('~')),
+    ("underline", None),
+];
 
 fn message(element: &Value) -> Value {
     json!([{"type": "rich_text", "elements": [
@@ -47,10 +53,14 @@ fn styled_mentions_and_emoji_keep_their_style_in_every_form() {
             let blocks = message(&styled);
             let d = doc(&blocks);
             assert_eq!(sent(&d), blocks, "blocks {style}");
-            let mrkdwn = format!("a {mark}{token}{mark}");
-            assert_eq!(d.to_mrkdwn(), mrkdwn, "mrkdwn {style}");
-            assert_eq!(sent(&Doc::from_mrkdwn(&mrkdwn)), blocks, "read {style}");
-            assert_eq!(Doc::from_draft(&d.to_draft()), d, "draft {style}");
+            if let Some(mark) = mark {
+                assert_eq!(Doc::from_draft(&d.to_draft()), d, "draft {style}");
+                let mrkdwn = format!("a {mark}{token}{mark}");
+                assert_eq!(d.to_mrkdwn(), mrkdwn, "mrkdwn {style}");
+                assert_eq!(sent(&Doc::from_mrkdwn(&mrkdwn)), blocks, "read {style}");
+            } else {
+                assert_eq!(d.to_mrkdwn(), format!("a {token}"), "mrkdwn {style}");
+            }
         }
         let plain = message(&element);
         assert_eq!(sent(&doc(&plain)), plain);
@@ -106,5 +116,27 @@ fn a_styled_mention_is_a_styled_span() {
             })
             .collect();
         assert_eq!(styles, [want; 3], "{text}");
+    }
+}
+
+#[test]
+fn a_styled_link_is_a_styled_span() {
+    for (text, bold, italic, strike) in [
+        ("*<https://x.test|site>*", true, false, false),
+        ("_<https://x.test|site>_", false, true, false),
+        ("~<https://x.test|site>~", false, false, true),
+        ("<https://x.test|site>", false, false, false),
+    ] {
+        let want = Span::Link {
+            url: "https://x.test".into(),
+            text: "site".into(),
+            style: TextStyle {
+                bold,
+                italic,
+                strike,
+                code: false,
+            },
+        };
+        assert_eq!(parse_mrkdwn(text, &NoNames), [want], "{text}");
     }
 }

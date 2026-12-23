@@ -145,7 +145,12 @@ pub enum RichTextInline {
 impl RichTextInline {
     /// An emoji element as the web client writes it: `unicode` lowercased, and `skin_tone`
     /// kept only without `unicode` and only from 2 to 6.
-    pub fn emoji(name: &str, unicode: Option<&str>, skin_tone: Option<u8>) -> Self {
+    pub fn emoji(
+        name: &str,
+        unicode: Option<&str>,
+        skin_tone: Option<u8>,
+        style: TextStyle,
+    ) -> Self {
         let unicode = unicode
             .filter(|u| !u.is_empty())
             .map(str::to_ascii_lowercase);
@@ -154,23 +159,8 @@ impl RichTextInline {
             name: name.to_owned(),
             unicode,
             skin_tone,
-            style: TextStyle::default(),
+            style,
         }
-    }
-
-    /// The element with `new` as its style; `Other` is as it was.
-    pub fn styled(mut self, new: TextStyle) -> Self {
-        match &mut self {
-            Self::Text { style, .. }
-            | Self::Link { style, .. }
-            | Self::User { style, .. }
-            | Self::Usergroup { style, .. }
-            | Self::Channel { style, .. }
-            | Self::Broadcast { style, .. }
-            | Self::Emoji { style, .. } => *style = new,
-            Self::Other(_) => {}
-        }
-        self
     }
 
     fn is_blank(&self) -> bool {

@@ -105,7 +105,7 @@ fn demo_start_is_complete_and_selects_firehose() {
                     k.entity |= text.contains('&') || text.contains('<');
                 }
                 Span::CodeBlock(_) => k.code_block = true,
-                Span::Link { url, text } => {
+                Span::Link { url, text, .. } => {
                     k.link_label |= url != text;
                     k.link_bare |= url == text;
                 }
