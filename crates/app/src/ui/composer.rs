@@ -125,7 +125,7 @@ fn build(
                     return true;
                 }
                 if ev.key == Key::Escape && ev.mods == Mods::NONE {
-                    s.close_new_message();
+                    s.dismiss_new_message();
                     return true;
                 }
                 s.formatting_key(&Field::New, ev, tx)

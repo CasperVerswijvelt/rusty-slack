@@ -3,7 +3,8 @@
 //! (`Command::PeopleSearch`, known users only: D13), and the normal composer sits below. Sending
 //! hands core the people and the text (`OpenDmAndSend`): it opens the DM or group DM, then
 //! sends. The pane closes once core has the conversation, on Esc, and when anything else opens.
-//! Files wait under `NEW_MESSAGE_KEY`; they go when the pane closes, as its text does.
+//! Files wait under `NEW_MESSAGE_KEY`; they go when the pane closes, as its text does, unless
+//! its Send waits or was refused.
 
 use super::{
     Pane, State, avatar, clickable::clickable, composer, edit_flow::Return, empty, fit, icons,
@@ -55,6 +56,8 @@ pub(super) struct NewMessage {
     pub(super) text: TextEdit,
     /// The document a Send waits with, until core has the conversation or gives up.
     sent: Option<Doc>,
+    /// A Send was refused: leaving the pane keeps it, Esc does not.
+    held: bool,
     /// The To field's width in window points, as laid out: the dropdown is as wide.
     field_w: f32,
 }
@@ -136,6 +139,7 @@ impl State {
                 selected: 0,
                 text: richtext_edit::empty_edit(),
                 sent: None,
+                held: false,
                 field_w: 0.0,
             }));
         }
@@ -151,6 +155,14 @@ impl State {
             .filter(|_| v.view.is_none() && self.new_msg.is_none())
     }
 
+    /// Esc: the user gives the pane up, a refused one too.
+    pub(super) fn dismiss_new_message(&mut self) {
+        if let Some(n) = &mut self.new_msg {
+            n.held = false;
+        }
+        self.close_new_message();
+    }
+
     /// Closes the pane, its draft dropped; the open conversation's composer gets the focus.
     pub(super) fn close_new_message(&mut self) {
         if self.drop_new_message() {
@@ -158,15 +170,15 @@ impl State {
         }
     }
 
-    /// Takes the pane away, its files with it. One whose Send waits is set aside instead: it
-    /// may still fail. True when there was a pane.
+    /// Takes the pane away, its files with it. One whose Send waits (it may still fail) or
+    /// was refused is set aside instead. True when there was a pane.
     pub(super) fn drop_new_message(&mut self) -> bool {
         let Some(mut n) = self.new_msg.take() else {
             return false;
         };
         n.to.focused = false;
         n.text.focused = false;
-        if n.sent.is_some() {
+        if n.sent.is_some() || n.held {
             self.new_msg_stash = Some(n);
         } else {
             self.command(Command::DiscardPending {
@@ -189,6 +201,7 @@ impl State {
             let ws = &mut **self;
             for n in ws.new_msg.iter_mut().chain(&mut ws.new_msg_stash) {
                 if let Some(sent) = n.sent.take() {
+                    n.held |= o.refused;
                     let typed = richtext_edit::doc_from_edit(&n.text);
                     let all = merge_restore_doc(&sent, &typed);
                     let focused = n.text.focused;
@@ -380,7 +393,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             match ev.key {
                 Key::Down => s.field_move(true),
                 Key::Up => s.field_move(false),
-                Key::Escape => s.close_new_message(),
+                Key::Escape => s.dismiss_new_message(),
                 Key::Backspace if s.new_msg.as_ref().is_some_and(|n| n.to.text.is_empty()) => {
                     let last = s.new_msg.as_ref().and_then(|n| n.chips.last());
                     let id = last.map(|c| c.id.clone());

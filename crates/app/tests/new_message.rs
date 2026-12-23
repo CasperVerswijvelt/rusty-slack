@@ -259,7 +259,11 @@ fn switching_workspace_keeps_each_panes_files() {
 /// Core's answer to the pane's Send, published by hand: the demo never refuses an open.
 fn answer(rt: &mut Runtime<State>, opened: Option<String>) {
     let mut v = rt.state.view_state().clone();
-    v.new_message = Some(NewMessageOutcome { seq: 1, opened });
+    v.new_message = Some(NewMessageOutcome {
+        seq: 1,
+        opened,
+        refused: false,
+    });
     rt.state.publish_view(Arc::new(v));
     rt.invalidate();
     settle(rt);
@@ -328,6 +332,7 @@ fn text_handed_over_comes_before_what_was_typed_since() {
     v.new_message = Some(NewMessageOutcome {
         seq: 1,
         opened: Some(id.clone()),
+        refused: false,
     });
     v.composer_restores = Arc::new(vec![ComposerRestore {
         key: id,
@@ -413,4 +418,79 @@ fn a_pane_brought_back_takes_cmd_o_from_a_thread_reply() {
         })
         .collect();
     assert_eq!(keys, [NEW_MESSAGE_KEY]);
+}
+
+/// A New message with a file and text, refused since its DM has 10 files waiting. Returns the
+/// person and the DM, with another channel open and the refused pane on screen.
+fn refused(rt: &mut Runtime<State>) -> (String, String) {
+    let before = rt.state.view_state().selected.clone();
+    let person = send(rt, "hi");
+    wait(rt, "the DM", |s| s.view_state().selected != before);
+    settle(rt);
+    let dm = rt.state.view_state().selected.clone().unwrap();
+    let paths = (0..10).map(|i| file(&format!("full-{i}"))).collect();
+    press(rt, Key::Command('o'), Mods::CMD);
+    rt.resolve_file_dialog_files(Some(paths)).unwrap();
+    rt.frame(1.0 / 60.0);
+    wait(rt, "the files there", |s| {
+        let strip = s.view_state().pending_files.get(&dm);
+        strip.is_some_and(|p| p.files.len() == 10 && p.files.iter().all(|f| f.progress.is_none()))
+    });
+    rt.click("CDEMOENG");
+    wait(rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOENG")
+    });
+    open(rt);
+    pick(rt, "gr");
+    attach(rt, file("refused"));
+    rt.click("composer-input");
+    type_text(rt, "keep me");
+    let seq = |s: &State| s.view_state().new_message.as_ref().map(|o| o.seq);
+    let last = seq(&rt.state);
+    press(rt, Key::Enter, Mods::NONE);
+    wait(rt, "the refusal", |s| seq(s) != last);
+    settle(rt);
+    assert!(has_key(rt, "new-message-header"));
+    (person, dm)
+}
+
+#[test]
+fn a_refused_new_message_survives_leaving_the_pane() {
+    let mut rt = ready();
+    let (person, dm) = refused(&mut rt);
+    rt.click(&dm);
+    wait(&mut rt, "the DM", |s| {
+        s.view_state().selected.as_deref() == Some(dm.as_str())
+    });
+    settle(&mut rt);
+    let id = rt.state.view_state().pending_files[&dm].files[0].local_id;
+    rt.click(&format!("pending-remove-{id}"));
+    wait(&mut rt, "one gone", |s| {
+        s.view_state().pending_files[&dm].files.len() == 9
+    });
+    open(&mut rt);
+    assert_eq!(rt.state.new_message_people(), Some(vec![person.clone()]));
+    assert_eq!(pending(&rt.state), 1);
+    rt.click("composer-send");
+    let sent = Command::OpenDmAndSendDoc {
+        users: vec![person],
+        doc: Doc::from_mrkdwn("keep me"),
+    };
+    assert_eq!(count(&rt, |c| *c == sent), 2);
+    wait(&mut rt, "handed over", |s| {
+        pending(s) == 0 && s.view_state().pending_files[&dm].files.len() == 10
+    });
+    settle(&mut rt);
+    assert!(!has_key(&rt, "new-message-header"));
+    assert_eq!(rt.state.composer_text(), "keep me");
+}
+
+#[test]
+fn esc_discards_a_refused_new_message() {
+    let mut rt = ready();
+    refused(&mut rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    wait(&mut rt, "the files gone", |s| pending(s) == 0);
+    open(&mut rt);
+    assert_eq!(rt.state.new_message_people(), Some(Vec::new()));
 }

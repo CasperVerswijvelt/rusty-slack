@@ -28,6 +28,7 @@ impl State {
             self.creating = None;
             self.browser = None;
             self.search_closed_by_sign_in();
+            self.new_msg_stash = None;
         }
         let typed = self.new_message_taken(&view);
         if view.selected != self.view.selected {

@@ -18,7 +18,7 @@ pub(super) fn start_opening<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> bool
 
 /// The New message pane's Send did not open a conversation: it all stays in the pane.
 pub(super) fn open_failed<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
-    ctx.model.lock().unwrap().uploads.end_opening(None);
+    ctx.model.lock().unwrap().uploads.end_opening(None, false);
     ctx.publish();
 }
 
@@ -43,8 +43,9 @@ pub(super) fn deliver<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, o
         let mut m = ctx.model.lock().unwrap();
         let delivery = m.uploads.move_pane(&key, &id, &out);
         // In one lock with the text handed over: the view that ends the Send holds it.
-        let opened = (!matches!(delivery, Delivery::Refused(_))).then(|| id.clone());
-        m.uploads.end_opening(opened);
+        let refused = matches!(delivery, Delivery::Refused(_));
+        m.uploads
+            .end_opening((!refused).then(|| id.clone()), refused);
         delivery
     };
     if let Delivery::Refused(why) = delivery {

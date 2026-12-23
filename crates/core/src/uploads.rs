@@ -86,6 +86,8 @@ pub struct NewMessageOutcome {
     pub seq: u64,
     /// The conversation it went to; `None` when nothing was sent: the pane keeps it all.
     pub opened: Option<String>,
+    /// The conversation can't take the files now: the pane holds them until the user's Esc.
+    pub refused: bool,
 }
 
 /// A send with files or a slash command failed after the composer was cleared: its text goes
@@ -245,10 +247,14 @@ impl Uploads {
     }
 
     /// Ends the New message pane's Send: `opened` is where it went.
-    pub fn end_opening(&mut self, opened: Option<String>) {
+    pub fn end_opening(&mut self, opened: Option<String>, refused: bool) {
         self.opening = false;
         let seq = self.outcome.as_ref().map_or(0, |o| o.seq) + 1;
-        self.outcome = Some(NewMessageOutcome { seq, opened });
+        self.outcome = Some(NewMessageOutcome {
+            seq,
+            opened,
+            refused,
+        });
     }
 
     pub fn file_mut(&mut self, key: &str, local_id: u64) -> Option<&mut PendingFile> {
