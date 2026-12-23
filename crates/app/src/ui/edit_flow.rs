@@ -251,11 +251,22 @@ impl State {
         if self.modal_open() || self.view_shown() {
             return;
         }
-        let covered = self.thread_full();
+        // A covering thread hides the channel side: the thread's own field stands in, the box
+        // of an edit open there before the reply field.
+        let in_thread = self
+            .editing
+            .as_ref()
+            .is_some_and(|e| e.pane == Pane::Thread);
+        let on_thread = to == Return::Composer(Pane::Thread) || (to == Return::Edit && in_thread);
+        let to = match self.thread_full() && !on_thread {
+            true if in_thread => Return::Edit,
+            true => Return::Composer(Pane::Thread),
+            false => to,
+        };
         let pane = match to {
             Return::Composer(pane) => pane,
             Return::To => {
-                if let Some(n) = self.new_msg.as_mut().filter(|_| !covered) {
+                if let Some(n) = &mut self.new_msg {
                     n.focus_to();
                     self.msg_focus = None;
                     return;
@@ -263,8 +274,7 @@ impl State {
                 Pane::Channel
             }
             Return::Edit => {
-                let shown = |e: &&mut Editing| !(covered && e.pane == Pane::Channel);
-                if let Some(e) = self.editing.as_mut().filter(shown) {
+                if let Some(e) = &mut self.editing {
                     e.edit.focused = true;
                     // Scrolled out of view, the box is not drawn and cannot take the focus.
                     let row = (e.pane, e.ts.clone());
@@ -272,12 +282,11 @@ impl State {
                     self.msg_focus = None;
                     return;
                 }
-                // The edit is gone or hidden.
+                // The edit is gone.
                 Pane::Channel
             }
         };
-        // A covering thread hides the channel side: its reply field stands in.
-        self.focus_composer(if covered { Pane::Thread } else { pane });
+        self.focus_composer(pane);
     }
 
     /// The composer of `pane` is in use: its text field has the focus, the focus is on

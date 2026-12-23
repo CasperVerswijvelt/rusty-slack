@@ -31,8 +31,6 @@ pub(super) struct SearchUi {
     pub(super) sel: Option<usize>,
     /// The field that last had the focus: it gets it back when the menu closes.
     pub(super) from: Return,
-    /// What `from` was before a New message field recorded itself.
-    before: Return,
     /// The menu's input is mounted and its menu not ended by us: a focus loss of the input
     /// inside the window ends it. Set by the input mounting, whichever way the menu opened.
     live: bool,
@@ -67,7 +65,6 @@ impl SearchUi {
             open: MenuOpen::Click,
             sel: None,
             from: Return::Composer(Pane::Channel),
-            before: Return::Composer(Pane::Channel),
             live: false,
             shown: Vec::new(),
             glide: true,
@@ -200,18 +197,6 @@ impl State {
     fn field_focus_changed(&mut self, focused: bool) {
         if !focused && self.search.live {
             self.menu_closed();
-        }
-    }
-
-    /// A New message field gained or lost the focus. One a covering thread hides does not
-    /// record itself. Narrowing passes the focus over a field before the new width is known, so
-    /// a loss under the thread takes the record back.
-    pub(super) fn new_message_focus(&mut self, field: Return, focused: bool) {
-        let covered = self.thread_full();
-        if focused && !covered {
-            self.search.before = std::mem::replace(&mut self.search.from, field);
-        } else if !focused && covered && self.search.from == field {
-            self.search.from = self.search.before;
         }
     }
 

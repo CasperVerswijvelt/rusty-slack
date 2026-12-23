@@ -286,7 +286,9 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             s.new_msg.as_mut().map(|n| &mut n.to)
         }))
         .on_focus_change(|s: &mut State, focused: bool, _: &mut Tx| {
-            s.new_message_focus(Return::To, focused)
+            if focused {
+                s.search.from = Return::To;
+            }
         })
         .on_input_change(|s: &mut State, _: &mut Tx| s.field_changed())
         .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {

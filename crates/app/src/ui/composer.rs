@@ -112,7 +112,9 @@ fn build(
     let field = if new {
         field
             .on_focus_change(|s: &mut State, focused: bool, _: &mut Tx| {
-                s.new_message_focus(Return::Composer(Pane::Channel), focused)
+                if focused {
+                    s.search.from = Return::Composer(Pane::Channel);
+                }
             })
             .on_input_paste(|s: &mut State, c: &ClipboardContent, _: &mut Tx| {
                 s.paste_rich(&Field::New, c)

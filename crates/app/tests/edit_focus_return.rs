@@ -303,6 +303,25 @@ fn a_covered_composer_or_body_falls_back_to_the_reply_field() {
     }
 }
 
+/// The focus that narrowing passes around does not outlast the width.
+#[test]
+fn narrowing_and_widening_returns_to_the_new_message_field() {
+    for field in ["composer-input", "new-message-to"] {
+        let mut rt = new_message_beside_a_thread_edit();
+        rt.click("composer-input");
+        settle(&mut rt);
+        if field == "new-message-to" {
+            rt.click(field);
+            settle(&mut rt);
+        }
+        narrow(&mut rt);
+        rt.set_viewport((1200.0, 800.0), 1.0);
+        settle(&mut rt);
+        click_bar_and_esc(&mut rt);
+        assert_eq!(focused_key(&rt).as_deref(), Some(field));
+    }
+}
+
 /// The edited row scrolled out of view is brought back with the focus.
 #[test]
 fn closing_a_dialog_brings_a_scrolled_away_edit_back_into_view() {
