@@ -286,12 +286,18 @@ pub(crate) async fn open_thread<S: SlackSource + 'static>(
     window::settle_thread(&mut ctx.model.lock().unwrap(), &channel, &ts, seq);
     match fetched {
         Ok(()) => ctx.publish(),
-        // Deleted: not an error of the workspace.
-        Err(SyncError::Api(slack_api::Error::Slack { code })) if code == "thread_not_found" => {
+        Err(e) => thread_fetch_failed(&ctx, e),
+    }
+}
+
+/// Says why a thread could not be fetched. A deleted one is not an error of the workspace.
+pub(crate) fn thread_fetch_failed<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: SyncError) {
+    match e {
+        SyncError::Api(slack_api::Error::Slack { code }) if code == "thread_not_found" => {
             ctx.toast(window::MESSAGE_GONE, None);
             ctx.publish();
         }
-        Err(e) => ctx.fail(e),
+        e => ctx.fail(e),
     }
 }
 
