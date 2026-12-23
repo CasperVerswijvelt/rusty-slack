@@ -27,7 +27,7 @@ Approved look: commit 8e1e011 (worktree `clips-mockup`, `crates/app/src/ui/clips
 - `image_fold` counts no clips. A clip never opens in the picture viewer as an image.
 - Tests: `every_clip_field_is_optional`, `odd_clip_field_types_do_not_drop_the_message`, `video_url_falls_back`, `audio_url_falls_back`, `clip_kind_from_subtype_then_mimetype`, `videos_do_not_count_as_images_in_a_fold`, `wave_bars_keep_peaks_and_handle_none_or_empty`, `time_label_formats`, `an_image_or_pdf_is_no_clip`.
 
-### [ ] 2. Load a clip to disk (core). Model: opus
+### [x] 2. Load a clip to disk (core). Model: opus
 
 - `Command::LoadClip(ClipKey)` and `Command::CancelClip(ClipKey)`, `ClipKey { channel, ts, file_id }` (the file is looked up like a download's); `ViewState.clip_load: Option<ClipLoad { key, state: ClipLoadState::{Loading, Ready(PathBuf), Failed, TooLarge} }>`. One at a time: loading another cancels the first. `CancelClip` also unpins a ready clip and clears the state.
 - It uses `download_media` with `allow_html: false` into the team media folder: a `.part` file, then a rename to `<sha256 of key>.<ext>`. `<ext>` comes from a fixed list in core (mp4, mov, m4a, mp3, aac, wav, and so on), never from text the server sent.

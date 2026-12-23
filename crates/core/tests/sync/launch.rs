@@ -441,6 +441,120 @@ fn sign_out_deletes_team_media_only() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A local server: `/done.mp4` answers in full, `/slow.mp4` sends half, reports on the returned
+/// receiver and sends the rest once told to. Anything else is a 404. Returns its base URL.
+fn clip_server() -> (url::Url, Receiver<()>, std::sync::mpsc::Sender<()>) {
+    use std::io::{BufRead, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}/", listener.local_addr().unwrap());
+    let ((half, halfway), (finish, finishing)) = (channel(), channel());
+    let finishing = Arc::new(Mutex::new(finishing));
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let (mut stream, half, finishing) = (stream.unwrap(), half.clone(), finishing.clone());
+            std::thread::spawn(move || {
+                let reader = std::io::BufReader::new(stream.try_clone().unwrap());
+                let head: Vec<String> = reader
+                    .lines()
+                    .map_while(Result::ok)
+                    .take_while(|l| !l.is_empty())
+                    .collect();
+                let path = head.first().and_then(|l| l.split(' ').nth(1));
+                let ok = "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: 8\r\nConnection: close\r\n\r\n";
+                let _ = match path {
+                    Some("/done.mp4") => write!(stream, "{ok}abcdefgh"),
+                    Some("/slow.mp4") => {
+                        write!(stream, "{ok}abcd").unwrap();
+                        half.send(()).unwrap();
+                        let _ = finishing.lock().unwrap().recv();
+                        write!(stream, "efgh")
+                    }
+                    _ => write!(
+                        stream,
+                        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    ),
+                };
+            });
+        }
+    });
+    (base.parse().unwrap(), halfway, finish)
+}
+
+#[test]
+fn sign_out_removes_clips_and_writes_none_after() {
+    let dir = temp_dir("sign-out-clips");
+    cache_with(&dir, "TA", "CA1", "alpha-room");
+    let (base, halfway, finish) = clip_server();
+    let mut m = cached_msg("CA1", "1.000100", "clips");
+    m.files = ["done", "slow"]
+        .map(|name| slack_store::FileRecord {
+            id: name.into(),
+            mimetype: Some("video/mp4".into()),
+            url_private: Some(format!("{base}{name}.mp4")),
+            ..Default::default()
+        })
+        .into();
+    Store::open(&dir.join("cache-TA.sqlite"))
+        .unwrap()
+        .put_messages("CA1", &[m])
+        .unwrap();
+    let sessions = FakeSessions::new(&["TA"], &["TA"]);
+    let mut secrets = sessions.secrets.lock().unwrap();
+    secrets.get_mut("TA").unwrap().team_url = base;
+    drop(secrets);
+    let (cores, rx) = launch_all(&dir, sessions);
+    let load = |id: &str| {
+        cores[0].send(Command::LoadClip(ClipKey {
+            channel: "CA1".into(),
+            ts: "1.000100".into(),
+            file_id: id.into(),
+        }));
+    };
+    let ready = |v: &ViewState| match v.clip_load.as_ref()?.state.clone() {
+        ClipLoadState::Ready(path) => Some(path),
+        _ => None,
+    };
+    load("done");
+    let path = ready(&wait_for(&cores[0], &rx, |v| ready(v).is_some())).unwrap();
+    let media = dir.join("media").join("TA");
+    assert_eq!(path.parent(), Some(media.as_path()));
+    assert_eq!(std::fs::read(&path).unwrap(), b"abcdefgh");
+    load("slow");
+    halfway.recv().unwrap();
+    cores[0].send(Command::SignOut);
+    // The core is gone after this one.
+    load("done");
+    let v = wait_for(&cores[0], &rx, |v| {
+        v.status == Status::SignedOut { by_user: true }
+    });
+    assert_eq!(v.clip_load, None);
+    let left = || std::fs::read_dir(dir.join("media")).unwrap().count();
+    assert_eq!(left(), 0, "the folder is gone");
+    let _ = finish.send(());
+    // The channel ends with the core thread: nothing can write any more.
+    let core = cores.into_iter().next().unwrap();
+    drop(core);
+    while rx.recv().is_ok() {}
+    assert_eq!(left(), 0, "and stays gone");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What a crash left of a signed-out team's folder goes at the next launch.
+#[test]
+fn half_deleted_media_removed_at_launch() {
+    let dir = temp_dir("gone-media");
+    let media = dir.join("media");
+    for team in ["TA", "TB.gone"] {
+        std::fs::create_dir_all(media.join(team)).unwrap();
+        std::fs::write(media.join(team).join("0a1b"), b"x").unwrap();
+    }
+    let (cores, _rx) = launch_all(&dir, FakeSessions::new(&["TA"], &[]));
+    assert!(!media.join("TB.gone").exists());
+    assert!(media.join("TA").join("0a1b").exists());
+    drop(cores);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Earlier builds kept every team's media flat in `<data dir>/media/`: those files go once at
 /// launch, the team folders stay.
 #[test]

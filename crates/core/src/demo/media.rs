@@ -2,7 +2,7 @@
 //! `demo:team-<team id>`, images
 //! `demo:image-<landscape|wide|portrait|square>` (4:3, 16:9, 3:4, 1:1) and `demo:image-gif`
 //! (200 x 150, animated), custom emoji `demo:emoji-demo-dance` (animated GIF, 8 frames) and
-//! `demo:emoji-demo-ship`, and the files
+//! `demo:emoji-demo-ship`, the clips `demo:clip-<name>` (`demo/clips.rs`), and the files
 //! `demo:file-<name>.pdf|zip` (a tiny valid PDF, an empty zip) so a demo download saves something.
 
 use std::borrow::Cow;
@@ -49,6 +49,9 @@ pub(crate) fn generate(key: &str) -> Option<(Vec<u8>, &'static str)> {
     // Bytes no decoder takes: the UI keeps the placeholder.
     if name == "corrupt" {
         return Some((b"not an image".to_vec(), "image/png"));
+    }
+    if let Some(clip) = name.strip_prefix("clip-") {
+        return super::clips::bytes(clip);
     }
     if let Some(file) = name.strip_prefix("file-") {
         return match file.rsplit_once('.')?.1 {

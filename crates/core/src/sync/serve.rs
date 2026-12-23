@@ -220,6 +220,7 @@ impl<S> Ctx<S> {
     /// [`Ctx::forget`] deletes it, then publishes the signed-out state.
     async fn sign_out(&self) {
         self.shared.sign_out();
+        self.model.lock().unwrap().clips.stop();
         self.stop.send_replace(true);
         *self.store.lock().unwrap() = Store::open_in_memory().expect("in-memory SQLite");
         let forget = self.forget.lock().unwrap().take();
@@ -350,7 +351,8 @@ pub(super) async fn serve<S: SlackSource + 'static>(
     }
     tokio::spawn(user_refresh::run(ctx.clone()));
     tokio::spawn(later::minute_ticks(ctx.clone()));
-    tokio::spawn(crate::media::retry_ticks(ctx.clone()));
+    tokio::spawn(media::retry_ticks(ctx.clone()));
+    tokio::spawn(media::remove_old_parts(ctx.clone()));
     tokio::spawn(status::watch_expiry(ctx.clone()));
     tokio::spawn(sync(ctx.clone(), false));
     while let Some(cmd) = rx.recv().await {
@@ -531,6 +533,8 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 }
             }
             Command::LoadMedia(key) => media::request(&ctx, key),
+            Command::LoadClip(key) => media::load_clip(&ctx, key),
+            Command::CancelClip(key) => media::cancel_clip(&ctx, &key),
             Command::SaveDraft { key, text } => drafts::save(&ctx, key, text),
             Command::FlushDrafts(FlushTicket(ticket)) => {
                 drafts::flush(&ctx);

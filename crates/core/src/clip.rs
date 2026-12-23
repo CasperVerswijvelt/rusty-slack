@@ -29,7 +29,7 @@ pub struct ClipRow {
 }
 
 /// The kind of clip `f` is: from its subtype, then its mimetype, then its filetype.
-fn kind(f: &FileRecord) -> Option<ClipKind> {
+pub(crate) fn clip_kind(f: &FileRecord) -> Option<ClipKind> {
     match f.clip.subtype.as_deref() {
         Some("slack_video") => return Some(ClipKind::Video),
         Some("slack_audio") => return Some(ClipKind::Audio),
@@ -50,7 +50,7 @@ fn kind(f: &FileRecord) -> Option<ClipKind> {
 }
 
 pub(crate) fn clip_row(f: &FileRecord) -> Option<ClipRow> {
-    let kind = kind(f)?;
+    let kind = clip_kind(f)?;
     Some(ClipRow {
         kind,
         duration: f
@@ -87,8 +87,6 @@ fn poster(f: &FileRecord) -> Option<ImagePreview> {
 }
 
 /// What to download to play `f`: Slack's transcode, else the file itself.
-// Loading a clip is the next step: only tests call this yet.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn clip_url(kind: ClipKind, f: &FileRecord) -> Option<&str> {
     let transcoded = match kind {
         ClipKind::Video => f.clip.mp4.as_ref().or(f.clip.mp4_low.as_ref()),

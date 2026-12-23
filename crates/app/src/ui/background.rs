@@ -24,10 +24,11 @@ pub fn on_close(s: &mut State, tx: &mut Tx) {
 }
 
 /// The app quits (Cmd+Q, the app or Dock menu, logout, shutdown): drafts are written and the
-/// badge goes. Never blocks the quit.
+/// badge and the demo's clips go. Never blocks the quit.
 pub fn on_quit(s: &mut State, _: &mut Tx) {
     s.flush_drafts();
     s.clear_badge();
+    s.remove_demo_media();
 }
 
 /// The Dock icon was clicked (or the app launched again) while it runs: the window comes back
@@ -41,6 +42,13 @@ impl State {
     /// What closing does now. The sign-in screen has nothing to keep running.
     pub fn close_requested(&self, can_reopen: bool) -> CloseAction {
         close_action(self.has_workspace() && !self.shows_signin(), can_reopen)
+    }
+
+    /// Deletes the temporary folder the demo plays clips from.
+    pub fn remove_demo_media(&self) {
+        if self.demo {
+            slack_core::remove_demo_media();
+        }
     }
 
     /// The window closed: it shows nothing, so no message is viewed and the open conversation

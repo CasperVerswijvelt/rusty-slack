@@ -1,10 +1,13 @@
 //! Images from Slack (avatars, previews, custom emoji): a loader that dedups requests, keeps
 //! encoded bytes in a memory LRU and on disk (ruling 3), and file downloads (ruling 6).
 
+mod clips;
 mod disk;
 mod download;
 mod open;
 
+pub use clips::{ClipKey, ClipLoad, ClipLoadState};
+pub(crate) use clips::{Clips, cancel as cancel_clip, load as load_clip};
 pub use download::DownloadState;
 pub(crate) use download::start as download;
 pub(crate) use download::start_file as download_file;
@@ -53,6 +56,8 @@ pub enum MediaState {
 pub struct MediaOptions {
     /// The disk cache; `None` keeps media in memory only.
     pub cache_dir: Option<PathBuf>,
+    /// Where clips go without a `cache_dir` (the demo); with neither, no clip loads.
+    pub clip_dir: Option<PathBuf>,
     pub cache_cap_bytes: u64,
     /// Encoded bytes kept in memory before the least recently used go.
     pub memory_cap_bytes: usize,
@@ -66,6 +71,7 @@ impl Default for MediaOptions {
     fn default() -> Self {
         MediaOptions {
             cache_dir: None,
+            clip_dir: None,
             cache_cap_bytes: DEFAULT_CACHE_CAP,
             memory_cap_bytes: DEFAULT_MEMORY_CAP,
             downloads_dir: None,
@@ -109,20 +115,23 @@ pub(crate) struct MediaCache {
     fetches: Arc<Semaphore>,
     memory_cap: usize,
     disk: Option<Arc<DiskCache>>,
+    /// `disk`, or a folder for clips alone.
+    clips: Option<Arc<DiskCache>>,
     pub downloads_dir: Option<PathBuf>,
     pub opener: Opener,
 }
 
 impl MediaCache {
     pub fn new(opts: MediaOptions) -> Self {
+        let open = |dir| Arc::new(DiskCache::new(dir, opts.cache_cap_bytes));
+        let disk = opts.cache_dir.map(open);
         MediaCache {
             slots: Mutex::default(),
             generation: AtomicU64::new(0),
             fetches: Arc::new(Semaphore::new(FETCHES)),
             memory_cap: opts.memory_cap_bytes,
-            disk: opts
-                .cache_dir
-                .map(|dir| Arc::new(DiskCache::new(dir, opts.cache_cap_bytes))),
+            clips: disk.clone().or_else(|| opts.clip_dir.map(open)),
+            disk,
             downloads_dir: opts.downloads_dir,
             opener: opts.opener,
         }
@@ -153,7 +162,7 @@ impl MediaCache {
     /// Sign-out: nothing is read from or written to disk any more, so a fetch still in flight
     /// cannot recreate the team's folder once it is deleted. Memory still serves.
     pub fn close(&self) {
-        if let Some(disk) = &self.disk {
+        for disk in self.disk.iter().chain(&self.clips) {
             disk.close();
         }
     }
@@ -289,6 +298,13 @@ impl MediaCache {
         }
         drop(s);
         self.generation.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// Deletes the part files a crash or a hard kill left in the team's folder.
+pub(crate) async fn remove_old_parts<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+    if let Some(disk) = ctx.media().clips.clone() {
+        let _ = tokio::task::spawn_blocking(move || disk.remove_old_parts()).await;
     }
 }
 

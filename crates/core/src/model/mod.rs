@@ -84,6 +84,8 @@ pub(crate) struct Model {
     pub downloads: HashMap<String, DownloadState>,
     /// Where each `Done` download was saved. Only these paths are ever opened.
     pub download_paths: HashMap<String, std::path::PathBuf>,
+    /// The clip loading or ready to play.
+    pub clips: crate::media::Clips,
     /// The team's custom emoji, and a count bumped when the list changes.
     pub emoji: Arc<CustomEmoji>,
     pub emoji_gen: u64,

@@ -115,6 +115,7 @@ fn main() {
         ui::motion::Motion::QUIT_CLEANUP,
         |s: &mut ui::State, cleanup, _| {
             s.flush_drafts();
+            s.remove_demo_media();
             cleanup.finish();
         },
     )
