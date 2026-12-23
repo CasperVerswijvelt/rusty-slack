@@ -173,7 +173,7 @@ impl Field<'_> {
     }
 
     /// Whether it holds a choice. Buttons and overflow menus only act.
-    fn stateful(self) -> bool {
+    pub(super) fn stateful(self) -> bool {
         !matches!(
             self,
             Field::Element(

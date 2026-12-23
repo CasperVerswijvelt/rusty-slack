@@ -356,8 +356,17 @@ async fn remote<S: SlackSource + 'static>(
         let m = ctx.model.lock().unwrap();
         (!args.is_empty()).then(|| args.to_blocks_verbatim(&m.emoji))
     };
-    // A fresh UUID per run: a modal the app opens is matched to it.
-    let token = new_client_msg_id();
+    // A dialog the app opens is matched to it. A UUID while none can open.
+    let token = {
+        let uses = &mut ctx.model.lock().unwrap().uses;
+        if uses.on {
+            let token = uses.token();
+            uses.sent(&token);
+            token.0
+        } else {
+            new_client_msg_id()
+        }
+    };
     let reply = ctx
         .source
         .chat_command(

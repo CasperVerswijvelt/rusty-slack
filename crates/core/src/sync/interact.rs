@@ -7,7 +7,9 @@ use crate::interact::uses::{drawn, same_choice};
 use crate::interact::{Choice, ControlId, Field, Place, Stamp};
 use crate::model::Model;
 use crate::source::SlackSource;
-use slack_api::{AppRef, AttachmentAction, BlockAction, Container, ElementValue, Error, Result};
+use slack_api::{
+    AppRef, AttachmentAction, BlockAction, ClientToken, Container, ElementValue, Error, Result,
+};
 use slack_store::ElementRecord;
 use std::sync::Arc;
 use tokio::time::Duration;
@@ -34,12 +36,20 @@ pub(super) enum Call {
     },
 }
 
-/// Sends `call`, once. A session that ended meanwhile sends nothing.
-pub(super) async fn send<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, call: Call) -> Result<()> {
+/// The call with `token` leaves now: called right before it does. Fails when the session ended
+/// meanwhile: nothing is sent then.
+pub(super) fn leave<S>(ctx: &Ctx<S>, token: &ClientToken) -> Result<()> {
     if *ctx.stop.borrow() {
         return Err(Error::InvalidAuth);
     }
+    ctx.model.lock().unwrap().uses.sent(token);
+    Ok(())
+}
+
+/// Sends `call`, once. A session that ended meanwhile sends nothing.
+pub(super) async fn send<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, call: Call) -> Result<()> {
     let client_token = ctx.model.lock().unwrap().uses.token();
+    leave(ctx, &client_token)?;
     match call {
         Call::Block {
             app,
@@ -78,10 +88,16 @@ pub(super) fn report<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, r: Result<()>)
     match r {
         Ok(()) => ctx.publish(),
         Err(e @ Error::InvalidAuth) => ctx.write_failed(e, None),
-        Err(e) if e.may_have_run() => {
-            ctx.toast("No answer yet. The app may still have run this", None);
-        }
-        Err(_) => ctx.toast("The app didn't respond", None),
+        Err(e) => ctx.toast(no_answer(&e), None),
+    }
+}
+
+/// Why a call to an app did not work.
+pub(super) fn no_answer(e: &Error) -> &'static str {
+    if e.may_have_run() {
+        "No answer yet. The app may still have run this"
+    } else {
+        "The app didn't respond"
     }
 }
 
@@ -93,7 +109,7 @@ pub(super) fn use_control<S: SlackSource + 'static>(
     choice: Choice,
 ) {
     let Place::Message { conversation, ts } = id.place.clone() else {
-        return;
+        return super::dialogs::use_control(ctx, id, stamp, choice);
     };
     let started = {
         let mut m = ctx.model.lock().unwrap();

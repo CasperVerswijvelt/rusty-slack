@@ -220,10 +220,17 @@ fn row(d: &Dialog, part: &Part, names: &impl NameLookup, tz: Tz) -> Option<Dialo
 /// `e`, at `index` in its block, with what is in it now.
 fn drawn(d: &Dialog, e: &ElementRecord, index: usize, names: &impl NameLookup, tz: Tz) -> Control {
     let id = ControlId::new(Place::View(d.id.clone()), None, e, index);
-    let held = crate::interact::Field::Element(e)
-        .key()
-        .and_then(|k| d.held.get(&k));
-    control(id, e, held, d.phase == Phase::Submitting, names, tz)
+    let key = crate::interact::Field::Element(e).key();
+    let held = key.as_ref().and_then(|k| d.held.get(k));
+    let waits = key.as_ref().is_some_and(|k| d.busy.contains_key(k));
+    control(
+        id,
+        e,
+        held,
+        waits || d.phase == Phase::Submitting,
+        names,
+        tz,
+    )
 }
 
 fn input_row(d: &Dialog, i: &Input, names: &impl NameLookup, tz: Tz) -> InputRow {

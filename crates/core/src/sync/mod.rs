@@ -8,7 +8,7 @@ mod channels;
 mod command;
 mod content_records;
 mod details;
-mod dialogs;
+pub(crate) mod dialogs;
 mod dnd;
 mod element_records;
 mod files;

@@ -80,7 +80,10 @@ fn an_event_without_its_view_loads_it() {
         view: None,
         ..opened("t", None, view("V1", vec![]))
     };
-    assert_eq!(d.opened(&e, &mut tokens, 0), Change::Fetch("V1".into()));
+    let Change::Fetch(id, number) = d.opened(&e, &mut tokens, 0) else {
+        panic!("nothing to fetch");
+    };
+    assert_eq!(id, "V1");
     let v = drawn(&d);
     assert_eq!((v.title.as_str(), v.phase), ("Order lunch", Phase::Loading));
     assert_eq!(d.submit(token("s")), Err(Refused::NotNow));
@@ -88,20 +91,22 @@ fn an_event_without_its_view_loads_it() {
     let full = || view("V1", vec![typed("q", LINE, None)]);
     let mut failed = Dialogs::default();
     tokens.record(token("t"), 0);
-    failed.opened(&e, &mut tokens, 0);
-    assert!(failed.load_failed("V1", "Could not load this"));
+    let Change::Fetch(_, n) = failed.opened(&e, &mut tokens, 0) else {
+        panic!("nothing to fetch");
+    };
+    assert!(failed.load_failed(n, "Could not load this"));
     assert_eq!(
         drawn(&failed).phase,
         Phase::Failed("Could not load this".into())
     );
     assert!(!drawn(&failed).submit_enabled);
 
-    assert!(d.loaded(full()));
+    assert!(d.loaded(number, full()));
     assert_eq!(drawn(&d).phase, Phase::Ready);
     // An answer nobody waits for would undo a newer update.
-    assert!(!d.loaded(full()));
+    assert!(!d.loaded(number, full()));
     d.close(false, token("c"));
-    assert!(!d.loaded(full()));
+    assert!(!d.loaded(number, full()));
 }
 
 #[test]

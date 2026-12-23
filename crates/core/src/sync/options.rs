@@ -18,7 +18,7 @@ use std::sync::Arc;
 use tokio::time::Duration;
 
 /// How long typing rests before Slack or the app is asked.
-const REST: Duration = Duration::from_millis(200);
+pub(super) const REST: Duration = Duration::from_millis(200);
 /// People asked for per search.
 const PEOPLE: u32 = 25;
 

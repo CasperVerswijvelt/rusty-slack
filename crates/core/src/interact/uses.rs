@@ -6,15 +6,12 @@ use super::options::Menu;
 use super::{
     Choice, ControlId, Held, HeldChoices, Place, Stamp, app_attachments, app_ref, message_controls,
 };
+use crate::dialogs::tokens::Tokens;
 use crate::mrkdwn::NameLookup;
 use chrono_tz::Tz;
 use slack_api::ClientToken;
 use slack_store::{ElementRecord, MessageRecord};
 use std::collections::HashMap;
-use tokio::time::{Duration, Instant};
-
-/// How long a sent client token opens a dialog.
-const TOKEN_FOR: Duration = Duration::from_secs(10);
 
 /// One workspace's uses.
 #[derive(Debug, Default)]
@@ -24,9 +21,8 @@ pub struct Uses {
     /// By conversation and ts.
     messages: HashMap<(String, String), MessageUse>,
     seq: u64,
-    /// The client tokens sent within [`TOKEN_FOR`].
-    pub(crate) tokens: Vec<(ClientToken, Instant)>,
-    last_token: i64,
+    /// Of every call of this workspace that may open a dialog.
+    pub(crate) tokens: Tokens,
     /// The menu opened last.
     pub(crate) menu: Option<Menu>,
     /// The searches in menus so far.
@@ -213,19 +209,22 @@ impl Uses {
             .retain(|_, u| u.pending.is_some() || !u.held.is_empty());
     }
 
-    /// A new client token, noted as sent now.
+    /// A new client token.
     pub(crate) fn token(&mut self) -> ClientToken {
-        let now = Instant::now();
-        self.tokens
-            .retain(|(_, at)| now.duration_since(*at) < TOKEN_FOR);
-        // Never the same twice, also within one millisecond.
-        self.last_token = chrono::Utc::now()
-            .timestamp_millis()
-            .max(self.last_token + 1);
-        let token = ClientToken(format!("web-{}", self.last_token));
-        self.tokens.push((token.clone(), now));
-        token
+        self.tokens.fresh(now_ms())
     }
+
+    /// The call with `token` leaves now. Kept only while a dialog can open.
+    pub(crate) fn sent(&mut self, token: &ClientToken) {
+        if self.on {
+            self.tokens.record(token.clone(), now_ms());
+        }
+    }
+}
+
+/// Unix milliseconds.
+pub(crate) fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
 }
 
 /// Draws the controls of one message.

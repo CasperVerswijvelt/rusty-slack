@@ -11,8 +11,6 @@ mod custom_emoji;
 mod day_chip;
 mod demo;
 mod details;
-// The events that open one come next (T7).
-#[allow(dead_code)]
 pub mod dialogs;
 mod drafts;
 mod due;
@@ -21,8 +19,6 @@ mod failed_edits;
 mod files;
 mod header;
 mod image_fold;
-// Parts are unused until dialogs (T6, T7) send with them.
-#[allow(dead_code)]
 pub mod interact;
 mod jump;
 mod media;

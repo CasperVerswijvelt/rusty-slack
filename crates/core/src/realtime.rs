@@ -4,7 +4,7 @@
 use crate::realtime_messages::{on_changed, on_message};
 use crate::source::SlackSource;
 use crate::sync::{
-    Ctx, List, SyncError, conv_record, fetch_history_or_limit, fetch_thread,
+    Ctx, List, SyncError, conv_record, dialogs, fetch_history_or_limit, fetch_thread,
     refresh_activity_badge, sync_fresh, sync_or_limit, toggle,
 };
 use crate::{presence, typing};
@@ -376,8 +376,8 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         | Event::SectionChannelsUpserted { .. }
         | Event::SectionChannelsRemoved { .. }
         | Event::Unknown => Ok(false),
-        // App dialogs are not shown yet.
-        Event::ViewOpened(_) | Event::ViewUpdated(_) => Ok(false),
+        Event::ViewOpened(e) => Ok(dialogs::opened(ctx, &e)),
+        Event::ViewUpdated(e) => Ok(dialogs::updated(ctx, &e)),
         Event::DndUpdated(info) => {
             let mut m = ctx.model.lock().unwrap();
             let before = m.dnd.clone();

@@ -434,7 +434,7 @@ fn debug_shows_no_input() {
     seen += &format!(
         "{d:?} {:?} {refused:?} {:?}",
         drawn(&d),
-        Change::Fetch(secret.into())
+        Change::Fetch(secret.into(), 1)
     );
     assert!(!seen.to_lowercase().contains(secret), "{seen}");
 }
