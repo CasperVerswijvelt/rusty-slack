@@ -12,6 +12,7 @@ mod custom_emoji;
 mod day_chip;
 mod demo;
 mod details;
+pub mod dialogs;
 mod drafts;
 mod due;
 mod emoji_names;
@@ -20,7 +21,9 @@ mod files;
 mod gifs;
 mod header;
 mod image_fold;
+pub mod interact;
 mod jump;
+mod link_route;
 mod media;
 mod min_window;
 mod model;
@@ -50,10 +53,12 @@ mod search_menu;
 mod search_state;
 mod search_tabs;
 mod search_ui;
+mod send_check;
 mod seq_list;
 mod settings;
 mod slash;
 mod source;
+mod spelling;
 pub mod status;
 mod sync;
 mod theme;
@@ -68,6 +73,7 @@ mod view_sidebar;
 mod viewer;
 mod views;
 mod window;
+mod words;
 mod workspaces;
 
 pub use a11y::rail_tile_label;
@@ -108,6 +114,9 @@ pub use image_fold::{FILES_FOLD_ID, FoldAll, ImageFold, image_fold};
 pub use jump::{
     JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, RECENT_LIMIT, jump_results, recent_items,
 };
+pub use link_route::{
+    LinkRoute, LinkWorkspace, channel_link, is_mention_link, route_link, user_link,
+};
 pub use media::{
     ClipKey, ClipLoad, ClipLoadState, DEFAULT_CACHE_CAP, DEFAULT_MEMORY_CAP, DownloadState,
     MediaKey, MediaOptions, MediaState, OpenAction, Opener,
@@ -134,8 +143,8 @@ pub use richtext::{
     markdown_trigger, pasted_url, quote_trigger,
 };
 pub use rows::content::{
-    AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlKind, ControlOption, ControlPress,
-    ControlRow, ControlStyle, FieldRow, ForwardCard, IconLabel, Picture,
+    AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlPress, ControlRow, ControlStyle,
+    FieldRow, ForwardCard, IconLabel, Picture,
 };
 pub use saved::SavedItem;
 pub use schedule::{
@@ -158,13 +167,16 @@ pub use search_tabs::{
     SearchStatus, SearchTab, SearchTabs, SearchView, TabState, TabView, search_placeholder,
 };
 pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
+pub use send_check::{ASK_FROM, Audience, BroadcastAsk, Sending};
 pub use settings::{Rgb, Settings, ThemeId, ZOOM_STEPS};
 pub use slack_api::{Gif, Presence};
 pub use slash::{
     DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,
 };
 pub use source::{DemoWorkspace, SlackSource, Source};
+pub use spelling::spell_skip;
 pub use status::{ClearAfter, SelfStatus};
+pub use sync::APP_ACTIONS_AVAILABLE;
 pub use sync::MPIM_MAX;
 pub use sync::SCHEDULING_AVAILABLE;
 #[cfg(feature = "test-support")]
@@ -197,6 +209,7 @@ pub use views::{
     ViewKind, ViewStatus,
 };
 pub use window::{DayScroll, HighlightPane};
+pub use words::word_at;
 pub use workspaces::{
     RailKey, RailPolicy, active_after_remove, count_label, rail_policy, rail_target,
     signed_in_count, tile_badge,

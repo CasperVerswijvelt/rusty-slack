@@ -1,6 +1,9 @@
 //! The commands the view sends to the sync thread.
 
 use super::FlushTicket;
+use crate::dialogs::view_data::Typed;
+use crate::interact::menu::{MenuKey, MenuQuery};
+use crate::interact::{Choice, ControlId, Stamp};
 use crate::media::{ClipKey, MediaKey};
 use crate::richtext::Doc;
 use crate::window;
@@ -9,6 +12,14 @@ use std::path::PathBuf;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     OpenChannel(String),
+    /// A mention of a channel or a message link was clicked ([`crate::route_link`]). Opens
+    /// `channel`, also one the sidebar lacks; with `ts`, jumps to that message as
+    /// [`Command::JumpToMessage`]. A conversation Slack does not show you says so in a toast.
+    OpenLinked {
+        channel: String,
+        ts: Option<String>,
+        thread_ts: Option<String>,
+    },
     /// Sync again, then refetch the selected conversation.
     Refresh,
     /// Load the page before the oldest shown message, when `has_older`.
@@ -658,6 +669,65 @@ pub enum Command {
         id: u64,
         rev: u64,
         button: usize,
+    },
+    /// Uses a control. One of a dialog ([`ViewState::dialog`]) keeps its `choice` for the submit;
+    /// it goes to the app at once only when the app asked for that, and a failure then leaves the
+    /// choice and shows a toast.
+    ///
+    /// One of an app's message in the channel list or the thread pane: `choice` goes to
+    /// the app, once. `id` and `stamp` are of the [`crate::interact::control::Control`] it was
+    /// made on, and its `confirm` is asked before this is sent. Nothing happens while another use
+    /// of the message is on its way, when the control changed since, or when it has this choice
+    /// already. A failure puts the earlier choice back and shows a toast.
+    UseControl {
+        id: ControlId,
+        stamp: Stamp,
+        choice: Choice,
+    },
+    /// Opens the menu of control `id` ([`ViewState::control_menu`]) and lists what fits `query`,
+    /// empty at first; sent again at each change of its search field. One menu is open at a
+    /// time. Works for every [`crate::interact::control::Kind::Menu`], its own options included.
+    /// The same query again does nothing, but after a failure it asks again.
+    SearchControlOptions {
+        id: ControlId,
+        query: MenuQuery,
+    },
+    /// Adds a row to the picks of the open multi menu `id`, or takes it away. Nothing is sent:
+    /// [`Command::CloseControlMenu`] sends the picks. A menu of one sends its row's `choice` at
+    /// once, with [`Command::UseControl`].
+    ToggleControlOption {
+        id: ControlId,
+        key: MenuKey,
+    },
+    /// Closes the open menu. With `send`, the picks of a multi menu go to the app as a
+    /// [`Command::UseControl`] would, when they differ from what the control has; else they are
+    /// dropped. A control with a confirm is only sent with `confirmed`: the user said yes to it.
+    /// A [`Command::UseControl`] of a menu of one may still follow.
+    CloseControlMenu {
+        send: bool,
+        confirmed: bool,
+    },
+    /// The text of field `id` ([`crate::dialogs::view_data::TextField`]) of the open dialog, at
+    /// each change. An optional field is emptied with an empty text.
+    SetDialogText {
+        id: ControlId,
+        text: Typed,
+    },
+    /// Enter was pressed in a field with `enter_sends`: its text goes to the app, once.
+    EnterDialogText {
+        id: ControlId,
+    },
+    /// Submits the dialog with this [`crate::dialogs::view_data::DialogView::key`]. Refused with
+    /// errors at the fields when they do not fit. Nothing happens when another one is on top.
+    SubmitDialog {
+        key: u64,
+    },
+    /// Closes the dialog with this `key` (Cancel, Esc), or with `all` every one below it that it
+    /// belongs to as well (the x). What is typed in it is lost. Nothing happens when another one
+    /// is on top.
+    CloseDialog {
+        key: u64,
+        all: bool,
     },
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, deletes the refused-share files
     /// left in the strips (once each), then acknowledges the ticket.

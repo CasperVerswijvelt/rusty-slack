@@ -4,7 +4,7 @@
 
 use super::edit_flow::Return;
 use super::{
-    Pane, State,
+    Pane, State, checkbox,
     clickable::{DISABLED, clickable},
     emoji_picker::Target,
     fit::measured,
@@ -13,6 +13,7 @@ use super::{
     motion::Motion,
     pending_files, record,
     richtext_edit::{doc_from_edit, empty_edit},
+    spelling,
     switcher::{appear_now, instant},
     theme::*,
 };
@@ -22,7 +23,6 @@ use rune::{
 };
 use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL};
 use slack_core::{NEW_MESSAGE_KEY as NEW_KEY, ViewKind, composer_key};
-use std::time::Duration;
 
 /// The composer of the open conversation, `None` while none is open.
 pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
@@ -109,7 +109,7 @@ fn build(
         // A word with no break in it wraps at the edge too.
         .wrap_anywhere()
         .label(label);
-    let field = format_strip::rich_look(field, t);
+    let field = spelling::checked(format_strip::rich_look(field, t), edit);
     let field = if new {
         field
             .on_focus_change(|s: &mut State, focused: bool, _: &mut Tx| {
@@ -384,24 +384,7 @@ fn typing_row(pre: &str, line: Option<String>, h: f32, t: &Theme) -> El {
 fn also_send_row(checked: bool, label: &str, target: Option<&str>, t: &Theme) -> El {
     let full = format!("{label}{}", target.unwrap_or_default());
     let bold = target.map(|_| Span::new(label.len(), full.len()).bold());
-    // The checked look fades in over the empty box.
-    let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
-    let on = if checked { 1.0 } else { 0.0 };
-    let boxed = el()
-        .size(CHECKBOX, CHECKBOX)
-        .radius(CHECKBOX_RADIUS)
-        .fill(t.checkbox_fill)
-        .border(1.0, t.checkbox_border)
-        .child(
-            row()
-                .pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
-                .radius(CHECKBOX_RADIUS)
-                .fill(t.accent_blue)
-                .center()
-                .opacity(on)
-                .opacity_motion(fade)
-                .child(icon(&icons::CHECK, CHECKBOX * 0.8).color(t.send_text)),
-        );
+    let boxed = checkbox::checkbox(checked, CHECKBOX, t);
     // The hover covers the box and the label only, not the row.
     let target = clickable(
         row()

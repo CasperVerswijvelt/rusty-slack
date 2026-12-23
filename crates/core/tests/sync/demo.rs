@@ -82,9 +82,10 @@ fn demo_start_is_complete_and_selects_firehose() {
     assert_eq!(v.messages.len(), 10_000);
     // The demo's sections are in the first view, not swapped in by the first sync.
     let layout: Vec<_> = v.sections.iter().map(|s| s.rows.len()).collect();
-    // Channels: announcements, help-desk, releases and, from phase 7, #links. DMs: two more with
+    // Channels: announcements, help-desk, releases, from phase 7 #links, and
+    // #app-controls (#103). DMs: two more with
     // people who have a profile (T7b), last by recency.
-    assert_eq!(layout, [3, 3, 4, 4], "Starred, Projects, Channels, DMs");
+    assert_eq!(layout, [3, 3, 5, 4], "Starred, Projects, Channels, DMs");
     let rows: Vec<_> = v.sections.iter().flat_map(|s| &s.rows).collect();
     let firehose = rows.iter().find(|r| r.name == "firehose").unwrap();
     assert_eq!(v.selected.as_deref(), Some(firehose.id.as_str()));

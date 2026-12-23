@@ -138,12 +138,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else {
         // Read only while the viewer is open: a resize rebuilds the view only then.
         let size = s.viewer.is_some().then(|| cx.window_size());
-        let window_w = if s.search_menu_open() {
-            cx.window_width()
-        } else {
-            0.0
-        };
-        main_window(s, &t, dark, (window_w, cx.window_height()), size)
+        let window_w = cx.window_width();
+        let lights = cx.titlebar_inset();
+        main_window(s, &t, dark, (window_w, cx.window_height(), lights), size)
     };
     window.on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
 }
@@ -152,7 +149,7 @@ fn main_window(
     s: &State,
     t: &Theme,
     dark: bool,
-    (window_w, window_h): (f32, f32),
+    (window_w, window_h, lights): (f32, f32, f32),
     size: Option<(f32, f32)>,
 ) -> El {
     let kit = Kit::neutral(dark);
@@ -272,7 +269,14 @@ fn main_window(
                 .h(TITLE_BAR_H)
                 .fill(t.frame)
                 .window_drag()
-                .children(search::title_bar_content(s, t)),
+                // Over the panes: the open search panel reaches down into them.
+                .paint_order(1)
+                .children(search::title_bar_content(s, t))
+                // Ahead of the field: see `workspace_mark`.
+                .child(search::workspace_mark(s))
+                // In the title bar's place in the tree, so Tab and F6 reach search where they
+                // always did.
+                .child(search_menu::surface(s, t, window_w, window_h, lights)),
         )
         .child(
             row()
@@ -301,6 +305,8 @@ fn main_window(
             .chain(add_people::view(s, t))
             .chain(size.and_then(|size| viewer::view(s, t, size)))
             .chain(menu::view(s, t))
+            .chain(controls::popover_view(s, t))
+            .chain(controls::picker_view(s, t, dark))
             .chain(day_jump::calendar(s, t, dark))
             .chain(reaction_tip::view(s, t))
             .chain(emoji_picker::popover(s, t))
@@ -311,12 +317,13 @@ fn main_window(
             .chain(modal::delete_section_confirm(s, t))
             .chain(modal::delete_scheduled_confirm(s, t))
             .chain(modal::sign_out_confirm(s, t))
+            .chain(controls::confirm_view(s, t))
+            .chain(broadcast_confirm::view(s, t))
             .chain(form_modal::view(s, t))
             .chain(details::confirm(s, t))
             .chain(link_dialog::view(s, t))
             .chain(workspace_menu::popover(s, t))
             .chain(nav_bar::popover(s, t))
-            .chain(search_menu::panel(s, t, window_w, window_h))
             .chain(new_message::dropdown(s, t))
             .chain(channel_browser::view(s, t, window_h))
             .chain(prefs::modal(s, t, dark)),

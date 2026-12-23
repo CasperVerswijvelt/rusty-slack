@@ -79,12 +79,16 @@ impl State {
             }
         }
         self.stop_clip();
-        // The menu is the old workspace's: it does not wait for the way back.
+        // Menus and pickers are the old workspace's: they do not wait for the way back.
+        self.drop_app_popups();
+        self.menu = None;
+        self.picker = None;
         let menu_was_open = self.menu_closed();
         // Its pill goes with the panes, and would clear the new workspace's.
         self.reaction_tip = None;
         self.active = i;
         self.folding.clear();
+        self.kept_apart.clear();
         self.ws_menu = false;
         self.recent_open = false;
         self.confirm_sign_out = None;
@@ -138,6 +142,7 @@ impl State {
         self.active = active_after_remove(self.active, i, self.workspaces.len());
         if was_active {
             self.folding.clear();
+            self.kept_apart.clear();
             self.blur_on_mount(gone.ui.search.lost_menu);
             self.sync_focus();
             self.report_read();

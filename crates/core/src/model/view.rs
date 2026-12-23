@@ -6,11 +6,14 @@ impl Model {
     /// The view. Builds only the message rows that changed since the last call.
     pub fn view(&mut self, tz: chrono_tz::Tz) -> ViewState {
         self.track_channel_names();
+        self.settle_uses();
         let gen_now = (self.users.generation, self.channel_names.1, self.groups_gen);
         if self.pill_names.0 != gen_now {
             let built = crate::PillNames::build(&self.users, &self.convs).with_groups(&self.groups);
             self.pill_names = (gen_now, Arc::new(built));
         }
+        let control_menu = self.menu_view();
+        let dialog = self.dialog_view(tz);
         let view = self.view_data(tz);
         let side = self.side_data(tz);
         let (now, self_tz) = (crate::saved::now_secs(), self.self_tz(tz));
@@ -94,6 +97,7 @@ impl Model {
             self_id: self.self_id.as_deref(),
             read_cursor: self.divider_cursor.as_deref(),
             saved: Some(self.views.saved.open()),
+            uses: Some(&self.uses),
         };
         // A window that misses the latest messages has no newest message of yours to edit.
         let last_own_ts = (!self.window.newer)
@@ -136,6 +140,7 @@ impl Model {
             .map(|c| {
                 let ctx = RowContext {
                     read_cursor: None,
+                    uses: None,
                     ..ctx
                 };
                 self.pin_rows.start(&key());
@@ -228,7 +233,25 @@ impl Model {
             .filter(|r| self.selected.as_ref() == Some(&r.rec.channel))
             .map(|r| r.row(&self.slash.bots, &names, tz))
             .collect();
+        // Only the boxes on screen send: the open channel's and the open thread's.
+        let audiences = [
+            self.selected.as_deref(),
+            thread.as_ref().map(|t| t.channel.as_str()),
+        ]
+        .into_iter()
+        .flatten()
+        .filter_map(|id| self.convs.iter().find(|c| c.id == id))
+        .filter(|c| c.kind == ConversationKind::Channel)
+        .map(|c| {
+            let audience = crate::send_check::Audience {
+                name: c.name.clone(),
+                members: self.details.facts.get(&c.id).map_or(0, |f| f.count),
+            };
+            (c.id.clone(), audience)
+        })
+        .collect();
         ViewState {
+            audiences,
             status: self.status.clone(),
             team_id: self.team_key(),
             workspace_name: self.workspace_name.clone(),
@@ -321,6 +344,8 @@ impl Model {
             scheduled_in_channel: self.selected.as_deref().map_or(0, |c| self.scheduled_in(c)),
             composer_cleared: self.scheduled.cleared.clone(),
             ephemerals,
+            control_menu,
+            dialog,
             open_status_seq: self.slash.open_status_seq,
             channel_topic: self.channel_topic(),
             selected_kind: self.selected_kind(),

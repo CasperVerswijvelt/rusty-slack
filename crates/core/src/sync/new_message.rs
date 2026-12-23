@@ -2,9 +2,9 @@
 //! move there and go as any composer's do (`uploads.rs`).
 
 use super::Ctx;
+use super::outgoing::send_local;
 use super::serve::open_recorded;
 use super::uploads::{advance, too_many_files};
-use super::writes::send_local;
 use crate::compose::Outgoing;
 use crate::drafts::composer_key;
 use crate::source::SlackSource;

@@ -518,7 +518,7 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 8 · T2a `plain_len` counts a mention, emoji or unknown element as one char, a link as its label, and one char between blocks and list items · alt: the length of `to_mrkdwn` · cost: one function.
 - Phase 8 · T3a D14 A standard emoji from the picker is a pill showing its glyph (id `emoji:<name>:<tone>`), a custom one a `:name:` pill · alt: insert `:name:` text · cost: the pill id carries the name so the document keeps `Inline::Emoji`.
 - Phase 8 · T3a User, channel and group pills show their id (`@U1`, `#C1`) because the field has no name lookup yet; the document keeps the id · alt: pass a name lookup into the mapping · cost: T4 and T5 supply names and only change the label.
-- Phase 8 · T3a Link, paragraph styles and the divider block of the strip render disabled until their tasks (link T3b, headings out of scope) · alt: hide them · cost: none, the strip keeps Slack's layout.
+- Phase 8 · T3a Link, paragraph styles and the divider block of the strip render disabled until their tasks (link T3b, headings out of scope) · alt: hide them · cost: none, the strip keeps Slack's layout. Superseded: link works, and paragraph styles and the divider are removed from the strip.
 - Phase 8 · T3a Cmd+Shift+F replaces the whole field with `Doc::from_mrkdwn` of its text, so marks and pills already in it are read back as plain mrkdwn · alt: convert only the plain runs · cost: a merge pass in the mapping.
 - Phase 8 · T3a Enter in a list or quote line is Rune's new line (Slack does the same); send is Enter on a plain line or the Send button · alt: Cmd+Enter always sends · cost: a key rule over Rune's own.
 - Phase 8 · T3a A Shift+Enter line break is read as a new paragraph in the document (core joins paragraphs with a line break) · alt: keep soft breaks inside one paragraph · cost: a text node with a line break per soft break.
@@ -572,6 +572,7 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 8 · D15 Own user group mentions come from documented `usergroups.list include_users=true` (membership found locally), not web-only `usergroups.membership` · alt: the web-only call · cost: none.
 - Phase 8 · T10a The prefs read at each sync is the quick reaction `users.prefs.get` call with the notification prefs added (one call); boot's values apply only when no read or `pref_change` came since the sync began, and a read also replaces the mute lists it carries · alt: a second call · cost: none.
 - Phase 8 · T10a A channel at Everything notifies top-level messages and broadcasts; its thread replies notify only as at Mentions (you, your groups, a broadcast or a keyword). DMs notify every message, replies included · alt: every reply too · cost: one condition.
+- The confirm before `@channel`, `@everyone` or `@here` (`send_check.rs`) covers composer sends only: scheduling needs the same check when it is turned on.
 - Phase 8 · T10a A temporary mute silences notifications and shows on the bell ("Muted until 14:30", "Muted until tomorrow at 09:00"); the sidebar row does not dim for it · alt: draw it as muted · cost: one check in the sidebar.
 - Phase 8 · T10a A channel level write sends `sync=false` when the channel has its own mobile level that differs, so Slack does not answer `cannot_sync` · alt: always `sync=true` · cost: one field.
 - Phase 8 · T10a Keywords match whole words in any case in the plain text (mentions shown as names); rows carry them as `keyword_hits` (span index, byte range) on plain text spans only, not code, links or mentions; a refused keyword write reverts to the keywords in force · alt: highlight inside links and code · cost: one filter.
@@ -638,6 +639,19 @@ Casper was away: defaults taken, to go over when he is back.
 - Phase 10 · D10 Sidebar and thread are Rune SplitView `region` landmarks (Rune fixes the pane role), not navigation and complementary; F6 order unchanged · alt: patch Rune · cost: VoiceOver reads them as regions.
 - Phase 10 · Rune element pool: per-frame growth in headless runs comes from Rune's `ElPool`, which is bounded and trimmed at rest, not a leak; real-window behaviour at rest not measured.
 - Phase 10 · `rt.elements()` (ElementInfo) exposes neither the live-region setting nor `has_popup`, so those are unchecked headlessly.
+
+## App actions defaults (#103)
+
+All but the last wait for `APP_ACTIONS_AVAILABLE`.
+
+- App actions · While one use of a message is on its way, all controls of that message are disabled · alt: only the used one · cost: one condition.
+- App actions · A pressed button stays busy until the app edits the message, or 5 s · alt: free at Slack's ok · cost: one constant, but a double press gets easy.
+- App actions · A failed use puts the old choice back and shows a toast, without a retry button · alt: offer a retry · cost: small, but an app may run twice.
+- App actions · A multi select sends once, when its menu closes · alt: at each pick, as Slack documents · cost: small, more runs of the app.
+- App actions · A link button only opens its link, the app is not told · alt: also send the press (L17 of the live check shows what Slack does) · cost: small.
+- App actions · A people menu leaves out bots; a conversation menu lists no people without a DM and does not hide shared channels when the app asks · alt: Slack's full lists · cost: core must learn which channels are shared.
+- App actions · A date or time is sent at the pick, a date-time at "Set"; a typed date without a year that has passed means next year · alt: always confirm with a button · cost: small.
+- App actions · A rate-limited slash command is not sent again: it fails and the draft comes back · alt: wait and resend, as before · cost: one call, but an app may run twice.
 
 ## Phase 10 live check
 

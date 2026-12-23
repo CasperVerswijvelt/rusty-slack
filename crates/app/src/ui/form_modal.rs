@@ -7,14 +7,14 @@
 
 use super::edit_flow::Return;
 use super::{
-    State,
+    State, checkbox,
     clickable::clickable,
     icons,
     modal::{self, Kind},
     theme::*,
 };
 use rune::{
-    Color, El, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon,
+    Color, El, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, col, edit_access_opt, icon,
     rich, row, spacer, text, text_input,
 };
 use std::sync::Arc;
@@ -367,17 +367,7 @@ fn second_field(label: &str, placeholder: &str, edit: &TextEdit, t: &Theme) -> E
 /// A checkbox and its label; a press flips it.
 fn toggle_row(label: &str, on: bool, t: &Theme) -> El {
     let size = z(14.0);
-    let boxed = row()
-        .size(size, size)
-        .radius(CHECKBOX_RADIUS)
-        .fill(if on { t.accent_blue } else { t.checkbox_fill })
-        .border(1.0, if on { t.accent_blue } else { t.checkbox_border })
-        .center()
-        .child(if on {
-            icon(&icons::CHECK, size * 0.8).color(t.send_text)
-        } else {
-            el()
-        });
+    let boxed = checkbox::checkbox(on, size, t);
     // The hover covers the box and the label only, not the row.
     row().w_full().child(clickable(
         row()

@@ -273,11 +273,11 @@ Collected 2026-12-20 from public sources only. No call was made against a real w
 
 ### Slash commands
 
-- Run: `chat.command` (web-only, DM lists it; bundle, CL `core/command.go`): `command` (the matched command's `name`, else the typed word lowercased), `disp` (as typed), `channel`, `client_token` (UUID; an app that answers with `views.open` makes Slack push `view_opened {client_token}`, and the modal opens only for a token this client queued), optional `thread_ts`, `team_id` (Grid, single-workspace command), `app_id`. Arguments go as `blocks` (rich_text of the text after the command word), not `text`; blank arguments send neither. Response `{ok, response (mrkdwn string shown to the viewer), keep_input?}`.
+- Run: `chat.command` (web-only, DM lists it; bundle, CL `core/command.go`): `command` (the matched command's `name`, else the typed word lowercased), `disp` (as typed), `channel`, `client_token` (`web-<unix ms>` in SLK's capture; our app sends the same with app actions on, and a UUID v4 while `APP_ACTIONS_AVAILABLE` is off; an app that answers with `views.open` makes Slack push `view_opened {client_token}`, and the modal opens only for a token this client queued), optional `thread_ts`, `team_id` (Grid, single-workspace command), `app_id`. Arguments go as `blocks` (rich_text of the text after the command word), not `text`; blank arguments send neither. Response `{ok, response (mrkdwn string shown to the viewer), keep_input?}`.
 - Errors (bundle, CL): `restricted_action` ("not allowed... Talk to your Workspace Owner"), `unknown_command`, `dlp_user_warning`, `restricted_in_threads`, `dispatch_failed` (app did not answer), anything else "failed with the error <code>". A body with `silence_error` shows nothing. A command unknown within the last 30 s in the same channel fails locally without a call.
 - Command list: `client.appCommands` (web-only, no args; bundle, CL; DM lists it, build 140937) -> `{commands[{name ("/x"), canonical_name?, desc, usage, type ("core"|"app"|"service"; "client" is added locally), app, app_name, icons{image_32..image_512}, teams[], is_workspace_agnostic}]}`. Live: no `is_runnable_from_thread` (read as true) and no `aliases[]`; an alias is its own entry with `alias_of`, all workspaces' commands, apps included. Fallback `commands.list` (CL; DM no longer lists it): `{commands{<name>:{...same}}}` as a map, leaves out most apps' commands. Command matching: lowercase, deburred, canonical name or alias.
 - Replies: the `response` string is shown by the client as a local Slackbot ephemeral ("Only visible to you", type `temp_slash_cmd_feedback`, `threads_temp_slash_cmd_feedback` in a thread), removed when the next command runs (bundle, CL). Ephemerals an app sends later through `response_url` arrive on the gateway as a `message` event with `is_ephemeral:true` (CL `types.go`, `ts` is not persisted; not in history).
-- App ephemerals (`/giphy cats`; captured from the web client by `gammons/slk`, `docs/superpowers/specs/2026-10-12-slash-commands-captures/`): a `message` with `is_ephemeral:true` and only a `bot_id` to name its sender (`bots.info` has `name`, `app_id`, `icons`), the content and an `actions` block in `attachments[].blocks`. A press is `blocks.actions` (web-only): `service_id` (the `bot_id`), `app_id`, `service_team_id`, `actions` (JSON array of the element as received plus its `block_id`), `container` (JSON `{type:"message_attachment", message_ts, attachment_id, channel_id, is_ephemeral:true}`), `client_token` (`web-<unix ms>`), `state` (`{"values":{}}`) -> `{ok}`. The app then answers over the gateway: Shuffle a `message_changed` with the same inner `ts` (inner `is_ephemeral:true`), Send and Cancel a `message_deleted`.
+- App ephemerals (`/giphy cats`; captured from the web client by `gammons/slk`, `docs/superpowers/specs/2026-10-12-slash-commands-captures/`): a `message` with `is_ephemeral:true` and only a `bot_id` to name its sender (`bots.info` has `name`, `app_id`, `icons`), the content and an `actions` block in `attachments[].blocks`. A press is `blocks.actions`: see "App actions and dialogs". The app then answers over the gateway: Shuffle a `message_changed` with the same inner `ts` (inner `is_ephemeral:true`), Send and Cancel a `message_deleted`.
 - Local in the web client (bundle, CL `slash_local.go`: Slack's `getCommands` store list, type `client`): `/archive /collapse /color(/colour) /expand /invite /invite_people /leave(/close,/part) /msg(/dm) /open(/join) /remove(/kick) /rename /search(/s) /shortcuts(/keys) /topic /feedback /gif`. Everything else goes to `chat.command`, including `/me /shrug /tableflip /status /away /dnd /remind /mute /who` (inf: CL has no local handler for them, and DM's list shows `/me` as a message subtype `me_message`).
 - Mapping for a client that wants documented calls (doc unless noted):
   - `/me text`: `chat.meMessage {channel, text}` -> `{ok, channel, ts}` (errors `msg_too_long`, `no_text`, `rate_limited`, `is_archived`); result has `subtype:"me_message"`. unconf whether xoxc may call it. Fallback `chat.command`.
@@ -327,6 +327,256 @@ Collected 2026-12-20 from public sources only. No call was made against a real w
 - `team.prefs.get`: workspace prefs (optional, for warn-before-@channel).
 - `usergroups.membership`: own groups (optional).
 - Possibly `dnd.teamInfo` and `search.modules.channels`, only if a feature needs them.
+
+## App actions and dialogs
+
+Collected 2026-12-23 from public sources only, for GitHub issue #103. Nothing here was sent from this project. It covers what Slack's own web client sends and receives when a user uses a control in an app message or an app dialog. Same transport as above: a form body with `token`, plus the `d` cookie; JSON parameters are strings inside the form. The web client also sends `_x_reason`, `_x_mode=online`, `_x_sonic=true`, `_x_app_name=client` (tracking, optional).
+
+Status of each fact:
+- `verified`: a real capture of the web client in a public source, or our own live run.
+- `documented`: docs.slack.dev. It describes what the app gets, not what the client sends, unless said otherwise.
+- `assumed`: another client's code or notes, or inferred. This includes clients that say they copy Slack's JS bundle ("bundle"), and another client's live run ("run live"): Slack accepted it, but it is not proof of what the web client sends.
+
+Source keys. `SLK`, `SLKM`, `SUC`, `ES`, `SL` and `IZ` are pinned in [drafts-and-actions.md](drafts-and-actions.md). Added here:
+
+| Key | Source | Kind |
+|---|---|---|
+| PA | [oscarbc96/parla, interactivity.md](https://github.com/oscarbc96/parla/blob/3a29b9cc027c7f75db00f7f7102882a422de59de/docs/providers/slack/web-client/interactivity.md), and the `interactive-blocks` fixtures under `crates/providers/slack/` | scrubbed web client captures, 2026-12-15 |
+| SLKA | gammons/slk: [ephemeral messages design](https://github.com/gammons/slk/blob/8ff8ee25eba898e578835b3fd22f583dd255ab4e/docs/superpowers/specs/2026-10-09-interactive-ephemeral-messages-design.md) (quotes a captured payload), [attachment_action.go](https://github.com/gammons/slk/blob/8ff8ee25eba898e578835b3fd22f583dd255ab4e/internal/slack/attachment_action.go) (code) | capture of the payload only |
+| IZM | izie-datamine: [block actions and modals](https://github.com/IzieStratt/izie-datamine/blob/772d733ba3f4452d7b35a6e01465f7f54b0c021f/website/public/__subdomains/vs/redocumented/docs/methods/block-actions-and-modals-2026-09.md) (own client, run live on Enterprise Grid), [gateway events](https://github.com/IzieStratt/izie-datamine/blob/772d733ba3f4452d7b35a6e01465f7f54b0c021f/website/public/__subdomains/vs/redocumented/docs/methods/gateway-events-2026-10.md) (bundle) | assumed |
+| SP | 3kh0/super-platinum: [block_actions.rs](https://github.com/3kh0/super-platinum/blob/58e74550f1e0e4c60e32bb318e8add4e527a307b/crates/super-platinum-core/src/slack/api/block_actions.rs), [block_suggestions.rs](https://github.com/3kh0/super-platinum/blob/58e74550f1e0e4c60e32bb318e8add4e527a307b/crates/super-platinum-core/src/slack/api/block_suggestions.rs), [block_views.rs](https://github.com/3kh0/super-platinum/blob/58e74550f1e0e4c60e32bb318e8add4e527a307b/crates/super-platinum-core/src/slack/api/block_views.rs) | code, bundle |
+| CL | some-du6e/clack: [interactive.go](https://github.com/some-du6e/clack/blob/3fdb0090c69e1de7f10e85f879f6e72342959f03/internal/core/interactive.go), [state.go](https://github.com/some-du6e/clack/blob/3fdb0090c69e1de7f10e85f879f6e72342959f03/internal/ui/blockkit/state.go) | code, bundle |
+| LO | 0xdeafcafe/loafer: [slack-webapp-methods.md](https://github.com/0xdeafcafe/loafer/blob/9af0863e8fc88160f513c4470bcacfc70d8bcac2/docs/slack-webapp-methods.md) | bundle excerpts. Its guesses are marked and not used here |
+| SK | ItsFelix5/slock: [view-modals](https://github.com/ItsFelix5/slock/blob/ee37e78b1b2114faf5250a4b7417f3af0b017f12/packages/plugins/src/view-modals/client/index.tsx) | code |
+| SD | IzieStratt/sdmp: [cross-platform.json](https://github.com/IzieStratt/sdmp/blob/28e0d7ea1b9943401594b1a1ad7177c34053c835/build/cross-platform.json); 3kh0/slack-datamine: [rtm-events.txt](https://github.com/3kh0/slack-datamine/blob/b78fb0e9ae1ef7d954d1fbb477009d2f123ba32c/build/rtm-events.txt) | names found in the bundle |
+| DOC | docs.slack.dev: block elements, composition objects, views, interaction payloads, legacy messaging, legacy dialogs | documented |
+
+Methods the web client has (SD, names only): `blocks.actions`, `blocks.suggestions`, `chat.attachmentAction`, `chat.attachmentSuggestion`, `views.get`, `views.submit`, `views.close`, `dialog.get`, `dialog.submit`, `dialog.selectSuggestion`, `dialog.notifyCancel`. `views.open`, `views.push`, `views.update` and `views.publish` are called by apps, never by the client (documented).
+
+### blocks.actions
+
+Sent when a control in a message or a dialog is used.
+
+| Field | Value | Status |
+|---|---|---|
+| `service_id` | the message's or view's `bot_id` | verified (SLK, SLKM, PA) |
+| `app_id` | the message's or view's `app_id`. PA's press has none, so it is optional | verified |
+| `service_team_id` | the team of the app's bot: `bot_profile.team_id` in a message | verified (PA) |
+| | in a view: `app_installed_team_id` | assumed (SL, SP) |
+| `actions` | JSON array with one action, below | verified |
+| `container` | JSON, below | verified |
+| `client_token` | `web-<unix ms>`, new for every press. The server echoes what it gets | verified; the echo of other forms is assumed (IZM, run live) |
+| `state` | JSON `{"values":{...}}`, below. `{"values":{}}` for a lone button | verified for the empty form |
+| `function_execution_id` | the message's own, when it has one (workflow steps) | assumed (SP, CL, LO) |
+| `_x_reason` | `dispatch_action_to_developer` | verified |
+
+Service ids without a bot (assumed, ES): `B01` when the message has none, `BSLACKBOT` for block ids that start with `ai_agent_action:`.
+
+Reply: `{"ok":true}` (verified). What the app does arrives over the gateway: `message_changed`, `message_deleted`, a new message (verified, SLK), `view_opened` or `view_updated` (verified, SLKM, PA).
+
+Container:
+
+| Where the control is | `container` | Status |
+|---|---|---|
+| the message's own blocks | `{"type":"message","message_ts","channel_id","is_ephemeral":false}` | assumed (ES, SUC, SP, CL; IZM, run live with a button). **No web client capture found** |
+| blocks in an attachment | `{"type":"message_attachment","message_ts","attachment_id":1,"channel_id","is_ephemeral"}`, `attachment_id` a number | verified: ephemeral (SLK) and ordinary (PA) |
+| a dialog | `{"type":"view","view_id"}` | verified (SLKM) |
+
+- `is_ephemeral` is required: without it `invalid_arguments` (assumed, IZM, run live).
+- Replies in a thread, `thread_ts` in the container: SLK's press on an ephemeral **attachment** in a thread has none (verified). For a `message` container the sources differ: SP and CL add it only for an ephemeral in a thread, IZM added it for ordinary replies and Slack accepted that (all assumed).
+
+Errors (assumed): `team_is_restricted` (workspace token on Grid), `invalid_container` (not in the channel), `post_error` with a `message` when the app does not acknowledge within 3 seconds (IZM, run live). CL also lists `dispatch_failed`, `curl_error`, `bot_does_not_own_message`, `action_disabled`, `no_app`, `invalid_service_id`, `user_auth_required`, `connected_team_denied`, `org_install_no_permission`.
+
+#### The action, per element
+
+Every action has `type`, `block_id`, `action_id`. A captured button (verified, SLK, SLKM, PA) adds `text`, and `value`, `style`, `third_party_auth` when the element has them, all as received. The captures have no `action_ts`; SUC adds one.
+
+**No capture of any other element was found.** The rows below are assumed from code (SP, CL). The selection keys match what apps receive (documented). "Copied" fields go along only when the element has them.
+
+| `type` | Selection field | Copied | Cleared |
+|---|---|---|---|
+| `button` | none | `text`, `value`, `style` | not possible |
+| `static_select`, `external_select` | `selected_option`: the option object as received | `initial_option`, `placeholder` | `null` |
+| `users_select` | `selected_user`: `"U..."` | `initial_user` | `null` |
+| `conversations_select` | `selected_conversation`: `"C..."` | `initial_conversation`, `response_url_enabled` | `null` |
+| `channels_select` | `selected_channel`: `"C..."` | `initial_channel`, `response_url_enabled` | `null` |
+| `multi_static_select`, `multi_external_select` | `selected_options`: array of options | `initial_options`, `placeholder` | `[]` |
+| `multi_users_select` | `selected_users`: array of ids | `initial_users` | `[]` |
+| `multi_conversations_select` | `selected_conversations`: array of ids | `initial_conversations` | `[]` |
+| `multi_channels_select` | `selected_channels`: array of ids | `initial_channels` | `[]` |
+| `overflow` | `selected_option`: `{text, value}` only | none | not possible |
+| `datepicker` | `selected_date`: `"YYYY-MM-DD"` | `initial_date` | `null` |
+| `timepicker` | `selected_time`: `"HH:mm"` | `initial_time`, `timezone` | `null` |
+| `datetimepicker` | `selected_date_time`: unix seconds, a number | `initial_date_time` | `null` |
+| `checkboxes` | `selected_options`: array of all ticked options | none | `[]` |
+| `radio_buttons` | `selected_option` | `initial_option` | not possible |
+| text inputs | `value`: string, trimmed | `initial_value` | `null` |
+| `rich_text_input` | `rich_text_value`: a `rich_text` block | not found | not found |
+
+Example, an option picked in a select (assumed):
+
+```json
+[{"type":"static_select","block_id":"b1","action_id":"a1","selected_option":{"text":{"type":"plain_text","text":"High"},"value":"high"}}]
+```
+
+A cleared single select sending `null` is documented for the app's payload only.
+
+#### state.values
+
+`{"values":{"<block_id>":{"<action_id>":{"type":"static_select","selected_option":{...}}}}}`: per element its `type` and the selection field from the table above, without the copied fields.
+
+- Verified in `views.submit` (SLKM, PA): `plain_text_input` `{type, value}`, `static_select` `{type, selected_option:{text, value}}`, `datepicker` `{type, selected_date}`. The option is echoed exactly as received: PA's option `text` is a `rich_text` block, so do not rebuild it from a string.
+- Buttons and overflow menus are never in it (assumed, SP).
+- `email_text_input`, `url_text_input`, `number_input`: `value` as a string, a number written plainly (assumed, CL). `file_input`: `files`, an array (assumed, CL).
+- What a press in a message sends is unclear (assumed). SP: every stateful element of the message with its current value, the new choice and untouched initial values included. CL: only those with a value, plus checkboxes always. SUC: only the control used. Documented: the app gets the state of all stateful elements. Follow SP.
+- CL leaves out the whole `state` field when it is empty. The captures send `{"values":{}}`.
+
+#### When it is sent
+
+- Documented: a select, overflow or radio when an item is chosen; checkboxes on every tick and untick; a multi select on every item; a date picker when a date is chosen and the picker closes; a text input as `dispatch_action_config.trigger_actions_on` says (`on_enter_pressed`, `on_character_entered`).
+- A control inside an `input` block sends nothing unless the block has `dispatch_action: true` (documented). Its value goes with `views.submit`.
+- `confirm` is shown by the client first and the call waits for the answer (documented). SP also copies `confirm` into the action (assumed).
+- A `url` button opens the link. Documented: the app still gets an interaction. ES only opens the link. No capture found.
+
+### blocks.suggestions
+
+Fetches the options of `external_select` and `multi_external_select`. **No web client capture found**, all fields are assumed (SP, CL, SK, LO agree).
+
+- Request: `service_id`, `app_id`, `service_team_id`, `function_execution_id` (optional), `container` (as above), `block_id`, `action_id`, `value` (the typed text). No `client_token`.
+- Response: `{ok, options:[{text, value}]}` or `{ok, option_groups:[{label, options}]}`. Documented for the app's answer: 100 options at most.
+- `min_query_length`: typed characters needed before a request, default 3 (documented).
+
+### Legacy attachments
+
+Attachments with `actions[]` and a `callback_id` instead of blocks.
+
+`chat.attachmentAction`:
+
+| Field | Value | Status |
+|---|---|---|
+| `payload` | JSON, below | verified for a button (SLKA) |
+| `service_id` | the message's `bot_id`; `B01` when there is none | assumed (ES, SLKA code) |
+| `bot_user_id` | sent when known. SLKA code says Slack needs this or `service_id` | assumed (CL, SK) |
+| `client_token` | as in `blocks.actions` | assumed (CL, SK) |
+| `app_id` | when known | assumed (CL) |
+
+```json
+{"actions":[{"id":"2","name":"ignore","text":"Dismiss","type":"button","value":"ignore","style":""}],
+ "attachment_id":"1","callback_id":"...","channel_id":"C...","is_ephemeral":true,"message_ts":"...","prompt_app_install":false}
+```
+
+- This captured payload is a Slackbot ephemeral. The action is the received one, unchanged, `style` too when empty. `attachment_id` is a **string** here and a number in `blocks.actions` (CL's code sends a number here too).
+- CL adds `team_id`, and `thread_ts` in a thread (assumed).
+- Select (assumed, ES): `id`, `name`, `text`, `type:"select"`, `style`, `data_source`, `min_query_length`, `selected_options:[{"value":"..."}]`. The app gets the same `selected_options` form (documented). No capture found.
+- Reply: only `ok` is used by the sources. The result comes over the gateway, `message_deleted` in the capture (verified).
+
+`chat.attachmentSuggestion`, for `data_source: "external"` (assumed, ES and SL code; no capture found): `service_id`, and `payload` with `name`, `value` (the typed text), `attachment_id`, `callback_id`, `is_ephemeral`, `message_ts`, `channel_id`. Response `{ok, options:[{text, value}]}`; `option_groups` probably too.
+
+Element fields (documented):
+- `name`, `text`, `type` (`button` or `select`), `value` (2000 characters), `style` (`default`, `primary`, `danger`). At most 5 actions per attachment.
+- `confirm`: `title`, `text`, `ok_text` (default "Okay"), `dismiss_text` (default "Cancel").
+- `options[{text, value, description}]` (100 at most) or `option_groups[{text, options}]`. `selected_options`: the first is preselected.
+- `data_source`: `static` (default), `users`, `channels`, `conversations`, `external`. `min_query_length` for `external`, default **1**, not 3.
+
+### Views (app dialogs)
+
+#### Calls
+
+| Method | Request | Status |
+|---|---|---|
+| `views.get` | `view_id`, `_x_reason=fetchView` | verified (SLKM, PA) |
+| `views.submit` | `client_token`, `view_id`, `state`, `_x_reason=submit-view`. No `hash` | verified (SLKM, PA) |
+| `views.close` | `client_token`, `view_id`, and `root_view_id` to close the whole stack | assumed (SP, CL, SK). No capture found |
+
+- The web client calls `views.get` after every open, update and push, although the event carries the view (verified). Response `{ok, view}`.
+- `views.submit` without inputs sends `{"values":{}}` (verified).
+- `views.close`: Cancel closes one view; the x, and any close of a view with `clear_on_close`, sends `root_view_id` (assumed). The app hears of it only with `notify_on_close` (documented).
+
+`views.submit` responses:
+
+| The app answers | Response | Status |
+|---|---|---|
+| push | `{"ok":true,"response_action":"push","view":{...}}`: new `id`, `previous_view_id` is the submitted view, same `root_view_id` | verified (SLKM) |
+| clear | `{"ok":true,"response_action":"clear","view":null}`: close everything | verified (SLKM, PA) |
+| update | `{"ok":true,"response_action":"update","view":{...}}` | assumed (SP, CL) |
+| nothing (empty 200) | no `response_action`: close this view, show the one below | assumed for the reply, documented for the behaviour |
+| errors | `{"ok":false,"error":"validation_failed","errors":{"<block_id>":"message"}}`, perhaps `view_error` | assumed (SP, CL) |
+
+- **The sources differ on errors.** Apps answer `response_action:"errors"` with `errors` keyed by `block_id` (documented). SP rejects that value in the client's reply and expects `validation_failed`. Read `errors` whatever `ok`, `error` and `response_action` say.
+- `toast_message` may come along (assumed, SP, CL, SK).
+- **The app does not answer a submit: no source shows the reply.** CL expects `post_error`, `dispatch_failed`, `curl_error` or `timeout`, and shows "We had some trouble connecting. Try again?". The app has 3 seconds (documented). Keep the dialog and its input on any unknown error.
+
+#### Gateway events
+
+| Event | Fields | Status |
+|---|---|---|
+| `view_opened` | `view_id`, `root_view_id`, `previous_view_id`, `client_token`, `timeout_range` (10000, ms), `view_type` (`modal`), `title`, `submit`, `close`, `app_id`, `app_installed_team_id`, `channel_id`, `view`, `event_ts` | verified (SLK, PA) |
+| `view_updated` | `view_id`, `app_id`, `app_installed_team_id`, `view`, `event_ts`. No `client_token`, no `view_type` | verified (SLKM) |
+| `view_pushed`, `view_closed` | **do not exist** in SD's event list. `view_closed` is only a payload to the app (documented) | assumed |
+
+- PA has `null` for `app_id` and `app_installed_team_id` in `view_opened`, with `app_id` set in `view`: read the view first.
+- IZM got `view_opened` with the view's fields flat and no `view` (another socket, run live). Accept both; `views.get` fills what is missing.
+- slk's gateway code also handles `view: null` in `view_updated`: fetch it (assumed).
+- A view pushed by the app itself (`views.push`) should arrive as `view_opened` with `previous_view_id` set (assumed, IZM, LO; not captured).
+- Client token rule (assumed, bundle: IZM, SP, CL, LO): show a dialog only when its `client_token` is one this client sent, less than `timeout_range` ago. Every client of the user gets the event, so without the rule a dialog also opens here for a press made elsewhere. Tokens come from `chat.command`, `blocks.actions` and `chat.attachmentAction`.
+
+#### View object
+
+Verified (SLKM, PA): `id`, `team_id`, `type`, `blocks`, `private_metadata`, `callback_id`, `state{values}`, `hash`, `title`, `submit`, `close`, `clear_on_close`, `notify_on_close`, `previous_view_id`, `root_view_id`, `app_id`, `external_id`, `app_installed_team_id`, `bot_id`. Documented and optional: `submit_disabled`.
+
+Limits and rules (documented):
+- `title`, `submit`, `close`: 24 characters, plain text. `private_metadata` 3000, `callback_id` 255, 100 blocks.
+- `submit` is required when there is an `input` block. Three views in a stack (`push_limit_reached`).
+- `hash` is only for the app's own `views.update` (`hash_conflict`).
+- An update keeps what the user typed when `block_id` and `action_id` stay the same.
+
+#### Inputs and limits
+
+Documented:
+- `input` block: `label` and `hint` 2000 characters, `optional` default false, `dispatch_action` default false. `block_id` and `action_id` 255. `actions` block: 25 elements.
+- `plain_text_input`: `min_length` 0 to 3000, `max_length` 1 to 3000, `multiline`. `email_text_input`, `url_text_input`: no limits of their own.
+- `number_input`: `is_decimal_allowed` (required), `min_value`, `max_value`, both strings.
+- `file_input`: `max_files` 1 to 10, default 10; `filetypes`, all when missing.
+- Selects: 100 options or 100 option groups; `max_selected_items` on multi selects, 1 or more. Overflow 5 options, checkboxes and radio buttons 10.
+- Option: `text` 75, `value` 150, `description` 75, `url` 3000 (overflow only). `placeholder` 150. Button: `text` 75, `value` 2000, `url` 3000.
+- `conversations_select`: `default_to_current_conversation`; `filter` with `include` (`im`, `mpim`, `private`, `public`), `exclude_external_shared_channels`, `exclude_bot_users`.
+- `confirm`: `title` 100, `text` 300, `confirm` 30, `deny` 30, `style` `primary` or `danger`.
+
+The client checks these before it submits. Texts (assumed, CL): "Please complete this required field.", "Please enter at least N characters.", "Please enter a valid email address.", "Please enter a valid URL.", "Please enter a valid number.", "Please enter a number greater than or equal to N."
+
+### Old dialog.*
+
+The dialogs from before views, documented as outmoded. All client calls are assumed (ES, CL, SL code; no capture found).
+
+- Gateway `dialog_opened`: `dialog_id`, `client_token`, `timeout_range`, `app_id`, `dialog_title`, `dialog_submit_label`. Same token rule.
+- `dialog.get {dialog_id}` returns `dialog{title, submit_label, callback_id, state, notify_on_cancel, elements[]}`. `dialog.submit {dialog_id, submission}`, `submission` a JSON map of element name to value. Field errors are `dialog_errors[{name, error}]` in CL and `errors` in SL. `dialog.selectSuggestion {dialog_id, name, value}`, `dialog.notifyCancel {dialog_id}`.
+- Elements (documented): `text`, `textarea`, `select`, 10 at most.
+
+Recommend: skip, out of scope. A press that opens one shows nothing here.
+
+### Assumed, needs a live check
+
+Each needs an app we own in a test workspace, or a capture of the web client's own request there.
+
+| Id | Assumption | What would prove it |
+|---|---|---|
+| L1 | A control in a message's own blocks uses the `message` container | Press a button there: `ok:true` and the app gets it |
+| L2 | A thread reply works without `thread_ts` in the container | The same press on a reply, first without `thread_ts` |
+| L3 | The action shapes for selects, multi selects, overflow, pickers, checkboxes, radio buttons | Use one of each: the app's payload has the choice |
+| L4 | `state` holds every stateful element of the message | Two selects in one message, set both: capture the web client's second request |
+| L5 | Clearing sends `null` for a single choice and `[]` for a list | Clear a select and untick the last checkbox: the app's payload |
+| L6 | `blocks.suggestions` request and response | Type in an external select: options come back, with and without groups |
+| L7 | Legacy select action, and the form fields next to `payload` | Pick in a legacy menu: the app gets `selected_options` |
+| L8 | `chat.attachmentSuggestion` | Type in a legacy external menu: options come back |
+| L9 | Field errors come as `validation_failed` with `errors` | Submit to an app that answers `response_action:"errors"`: the reply |
+| L10 | `update` returns the new `view` in the reply | Submit to an app that answers `update`: the reply |
+| L11 | `views.close` fields, and `root_view_id` for the stack | Close one of two views, then all, with `notify_on_close`: the app gets `view_closed`, `is_cleared` right |
+| L12 | An app's `views.push` arrives as `view_opened` with `previous_view_id` | A button in a dialog whose app calls `views.push`: the event |
+| L13 | The error when the app does not answer a submit | Submit to an app that waits 5 seconds: the reply |
+| L14 | `app_id` can be left out for any app, as PA did for a workflow bot | The L1 press without `app_id` |
+| L15 | Our gateway sends `view_opened` with a nested `view` | Any press that opens a dialog: the event |
+| L16 | A press in a dialog sends the typed inputs in `state` | Type, then press a button in the dialog: the app's `view.state` has the text |
+| L17 | A `url` button also sends `blocks.actions` | Click one in the web client: a request goes out or not |
 
 ## Confirmed live (2026-12-20)
 

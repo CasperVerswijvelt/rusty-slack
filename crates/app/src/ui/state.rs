@@ -82,6 +82,15 @@ pub struct WsUi {
     pub(super) confirm_section: Option<String>,
     /// The scheduled message the delete confirm asks about: `(channel, id)`.
     pub(super) confirm_scheduled: Option<(String, String)>,
+    /// A use of an app's control that waits for the app's confirm.
+    pub(super) confirm_use: Option<super::controls::PendingUse>,
+    pub(super) confirm_broadcast: Option<super::broadcast_confirm::PendingSend>,
+    /// The document the broadcast confirm is sending right now.
+    pub(super) broadcast_ok: Option<slack_core::Doc>,
+    /// An app's date and time pickers.
+    pub(super) app_picker: super::controls::Pickers,
+    /// The menu of an app's control that searches or takes several picks, while open.
+    pub(super) control_popover: Option<super::controls::Popover>,
     /// The scheduled message being edited in place.
     pub(super) scheduled_edit: Option<views::ScheduledEdit>,
     /// The thread pane: right of the channel, opens with the thread and closes with it.
@@ -95,6 +104,8 @@ pub struct WsUi {
     pub(super) shown_replies: Vec<String>,
     /// Folds on the move and when each turned, `None` until it has mounted (`folds.rs`).
     pub(super) folding: HashMap<String, Option<f64>>,
+    /// The rows with a fold of their own in each sidebar section on the move, as it turned.
+    pub(super) kept_apart: HashMap<String, HashSet<String>>,
     /// A pane opened over the covering thread and its close is on the way: the thread no longer
     /// covers, so the pane shows (and takes the focus) in this very frame.
     pub(super) thread_dismissed: bool,
@@ -229,6 +240,11 @@ impl WsUi {
             confirm_delete: None,
             confirm_section: None,
             confirm_scheduled: None,
+            confirm_use: None,
+            confirm_broadcast: None,
+            broadcast_ok: None,
+            app_picker: Default::default(),
+            control_popover: None,
             scheduled_edit: None,
             // Closed until a thread opens. Dragging stops at the limits; the edge snaps to the
             // default (`thread_width_changed`).
@@ -240,6 +256,7 @@ impl WsUi {
             shown_rows: Vec::new(),
             shown_replies: Vec::new(),
             folding: HashMap::new(),
+            kept_apart: HashMap::new(),
             thread_dismissed: false,
             thread_input_focus: false,
             layout_full: false,

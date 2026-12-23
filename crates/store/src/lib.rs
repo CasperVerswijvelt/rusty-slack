@@ -2,13 +2,19 @@
 //! `drafts`, `downloads` and `scheduled_threads` tables, which need a real migration to change.
 
 mod content;
+mod elements;
 mod records;
 mod schema;
 mod sections;
 
 pub use content::{
     AttachmentFieldRecord, AttachmentRecord, BlockImageRecord, BlockRecord, BlockTextRecord,
-    ConfirmRecord, ContextElementRecord, ElementOptionRecord, ElementRecord, ElementValue,
+    ContextElementRecord,
+};
+pub use elements::{
+    ButtonRecord, ChoicesRecord, ConfirmRecord, ControlRecord, ConversationFilterRecord,
+    ElementOptionRecord, ElementRecord, ElementValue, LegacyIdsRecord, OptionGroupRecord,
+    OverflowRecord, PickerKindRecord, PickerRecord, PicksRecord, SelectRecord, SelectSourceRecord,
 };
 pub use records::{
     BotRecord, ClipRecord, ConversationKind, ConversationRecord, FileRecord, MessageRecord,

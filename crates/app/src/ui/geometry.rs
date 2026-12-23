@@ -197,8 +197,6 @@ pub const COMPOSER_CODE_PAD_Y: f32 = z(4.0);
 /// Formatting strip glyphs: 9.5 to 11.5 wide and 11.5 tall as drawn (11.5 x 1.25 = 14.4 px). The
 /// strip icons draw 14 of 24 units tall plus the stroke, so the box is 17 (21.25 px).
 pub const COMPOSER_STRIP_ICON: f32 = z(17.0);
-/// The chevron after the paragraph icon.
-pub const COMPOSER_STRIP_CHEVRON: f32 = z(8.0);
 /// Formatting strip glyph pitch: 25, so the gap is the pitch less the glyph.
 pub const COMPOSER_STRIP_GAP: f32 = z(25.0) - COMPOSER_STRIP_ICON;
 /// Group separator in the strip: 1 wide, a little shorter than the strip (derived).
@@ -352,8 +350,7 @@ pub const REACTION_BAR_TOP: f32 = z(5.1);
 pub const REACTION_ADD_W: f32 = z(26.0);
 pub const REACTION_ADD_GLYPH: f32 = z(16.0);
 
-// Title bar search field ("Title bar").
-pub const TITLE_SEARCH_X: f32 = z(228.5);
+// Title bar ("Title bar").
 /// The history buttons ("Title bar"): after the window buttons, each a square with its glyph.
 pub const NAV_X: f32 = z(84.0);
 pub const NAV_BTN: f32 = z(24.0);
@@ -362,15 +359,10 @@ pub const NAV_GLYPH: f32 = z(16.0);
 pub const RECENT_W: f32 = z(260.0);
 pub const RECENT_ROW_H: f32 = z(32.0);
 pub const TITLE_SEARCH_W: f32 = z(296.0);
-pub const TITLE_SEARCH_H: f32 = z(22.0);
-pub const TITLE_SEARCH_TOP: f32 = z(5.0);
-/// Derived: the magnifier inside the field, and its inset.
+/// Derived: the command glyph in the shortcut hint.
 pub const TITLE_SEARCH_ICON: f32 = z(12.0);
-pub const TITLE_SEARCH_PAD: f32 = z(8.0);
 /// Derived: the corner radius of the people and channel dropdowns (8 in the plan).
 pub const SEARCH_DROPDOWN_RADIUS: f32 = z(8.0);
-/// Derived: the gap between the magnifier and the text in the field.
-pub const SEARCH_FIELD_GAP: f32 = TITLE_SEARCH_PAD - z(2.0);
 /// Derived: the results header's gap, the close button and its glyph.
 pub const SEARCH_HEADER_GAP: f32 = z(10.0);
 pub const SEARCH_CLOSE: f32 = z(28.0);
@@ -540,6 +532,18 @@ pub const CONTROL_CHEVRON: f32 = z(9.6);
 pub const CONTROL_MORE_GLYPH: f32 = z(12.0);
 /// Dimmer than [`DISABLED_OPACITY`], so a disabled control reads as off next to a live link.
 pub const CONTROL_DISABLED_OPACITY: f32 = 0.5;
+/// An app's checkbox or radio, and what centres it on the first line of its label.
+pub const APP_CHECKBOX: f32 = z(12.0);
+pub const APP_CHECKBOX_TOP: f32 = z(2.4);
+/// The popover of an app's date and time pickers.
+pub const APP_PICKER_PAD: f32 = z(8.0);
+pub const APP_DATE_W: f32 = z(130.0);
+pub const APP_TIME_W: f32 = z(84.0);
+pub const APP_TIMES_H: f32 = z(208.0);
+/// A longer button or select label is cut with an ellipsis.
+pub const CONTROL_MAX_W: f32 = z(240.0);
+pub const CONTROL_MENU_W: f32 = z(260.0);
+pub const CONTROL_MENU_MAX_H: f32 = z(320.0);
 
 // The search results page (search_results.rs): its tab bar. Mockup 3a's own numbers in px, not
 // scaled by z() and not measured from Slack.

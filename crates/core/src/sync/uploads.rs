@@ -2,10 +2,10 @@
 //! that posts them as one message. The state is `crate::uploads`.
 
 use super::Command;
+use super::outgoing::send_local;
 use super::posted::show_posted;
 use super::recording;
 use super::serve::{Ctx, SyncError, user_message};
-use super::writes::send_local;
 use crate::compose::Outgoing;
 use crate::drafts::{self, composer_key};
 use crate::source::SlackSource;

@@ -1,14 +1,13 @@
-//! Records of attachments and blocks from the API types. Image and control URLs on Slack hosts lose the
+//! Records of attachments and blocks from the API types. Image URLs on Slack hosts lose the
 //! `t` file token query parameter like every stored media URL; other hosts' URLs stay whole
 //! (their `t` is theirs).
 
+use super::element_records::element_record;
 use super::users::drop_token as drop_slack_token;
-use slack_api::{
-    Attachment, Block, BlockImage, BlockText, Confirm, ContextElement, Element, ElementOption,
-};
+use slack_api::{Attachment, Block, BlockImage, BlockText, ContextElement};
 use slack_store::{
     AttachmentFieldRecord, AttachmentRecord, BlockImageRecord, BlockRecord, BlockTextRecord,
-    ConfirmRecord, ContextElementRecord, ElementOptionRecord, ElementRecord, ElementValue,
+    ContextElementRecord,
 };
 
 /// `u` without Slack's file token when it is a Slack URL.
@@ -68,11 +67,14 @@ fn attachment_record(a: Attachment) -> AttachmentRecord {
         channel_id: a.channel_id,
         channel_name: a.channel_name,
         message_blocks: a.message_blocks.into_iter().map(block_record).collect(),
+        bot_id: a.bot_id,
+        app_id: a.app_id,
+        callback_id: a.callback_id,
         blocks: a.blocks.into_iter().map(block_record).collect(),
     }
 }
 
-fn text(t: BlockText) -> BlockTextRecord {
+pub(super) fn text(t: BlockText) -> BlockTextRecord {
     BlockTextRecord {
         text: t.text,
         mrkdwn: t.mrkdwn,
@@ -84,69 +86,6 @@ fn image(i: BlockImage) -> BlockImageRecord {
     BlockImageRecord {
         url: drop_token(i.url),
         alt: i.alt,
-    }
-}
-
-fn option(o: ElementOption) -> ElementOptionRecord {
-    ElementOptionRecord {
-        text: text(o.text),
-        value: o.value.map(|v| ElementValue(v.0)),
-        url: o.url.map(drop_token),
-    }
-}
-
-fn confirm_record(c: Confirm) -> ConfirmRecord {
-    ConfirmRecord {
-        title: c.title,
-        text: c.text.map(text),
-        confirm: c.confirm,
-        deny: c.deny,
-        style: c.style,
-    }
-}
-
-fn element_record(e: Element) -> ElementRecord {
-    match e {
-        Element::Button {
-            action_id,
-            text,
-            value,
-            url,
-            style,
-            confirm,
-            // Only an ephemeral message can be pressed, and none is stored.
-            raw: _,
-        } => ElementRecord::Button {
-            action_id,
-            text: self::text(text),
-            value: value.map(|v| ElementValue(v.0)),
-            url: url.map(drop_token),
-            style,
-            confirm: confirm.map(|c| Box::new(confirm_record(*c))),
-        },
-        Element::StaticSelect {
-            action_id,
-            placeholder,
-            options,
-            initial,
-            confirm,
-        } => ElementRecord::StaticSelect {
-            action_id,
-            placeholder: placeholder.map(text),
-            options: options.into_iter().map(option).collect(),
-            initial: initial.map(option),
-            confirm: confirm.map(|c| Box::new(confirm_record(*c))),
-        },
-        Element::Overflow {
-            action_id,
-            options,
-            confirm,
-        } => ElementRecord::Overflow {
-            action_id,
-            options: options.into_iter().map(option).collect(),
-            confirm: confirm.map(|c| Box::new(confirm_record(*c))),
-        },
-        Element::Unsupported { label } => ElementRecord::Unsupported { label: text(label) },
     }
 }
 
@@ -163,8 +102,7 @@ fn block_record(b: Block) -> BlockRecord {
             accessory_image: accessory_image.map(image),
             accessory: accessory.map(element_record),
         },
-        Block::Actions { block_id, elements } => BlockRecord::Actions {
-            block_id,
+        Block::Actions { elements } => BlockRecord::Actions {
             elements: elements.into_iter().map(element_record).collect(),
         },
         Block::Header { text: t } => BlockRecord::Header { text: text(t) },
@@ -195,40 +133,5 @@ fn block_record(b: Block) -> BlockRecord {
             height,
         },
         Block::Other => BlockRecord::Other,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn control_urls_lose_slacks_file_token() {
-        let button = |url: &str| {
-            element_record(Element::Button {
-                action_id: None,
-                text: "Open".into(),
-                value: None,
-                url: Some(url.into()),
-                style: None,
-                confirm: None,
-                raw: None,
-            })
-        };
-        let url = |e: ElementRecord| match e {
-            ElementRecord::Button { url, .. } => url.unwrap(),
-            e => panic!("{e:?}"),
-        };
-        let slack = "https://files.slack.com/a.png?t=xoxe-1";
-        assert_eq!(url(button(slack)), "https://files.slack.com/a.png");
-        // Another host's `t` is its own.
-        let other = "https://grafana.example.com/d?t=5m";
-        assert_eq!(url(button(other)), other);
-        let o = option(ElementOption {
-            text: "File".into(),
-            value: None,
-            url: Some(slack.into()),
-        });
-        assert_eq!(o.url.as_deref(), Some("https://files.slack.com/a.png"));
     }
 }

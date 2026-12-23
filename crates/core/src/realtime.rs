@@ -4,8 +4,8 @@
 use crate::realtime_messages::{on_changed, on_message};
 use crate::source::SlackSource;
 use crate::sync::{
-    Ctx, List, SyncError, conv_record, fetch_history_or_limit, fetch_thread,
-    refresh_activity_badge, spelled, sync_fresh, sync_or_limit, toggle,
+    Ctx, List, SyncError, conv_record, dialogs, fetch_history_or_limit, fetch_thread,
+    refresh_activity_badge, spelled, sync_fresh, sync_or_limit, thread_fetch_failed, toggle,
 };
 use crate::{presence, typing};
 use slack_api::{Event, Gateway, GatewayEvent, GatewaySender};
@@ -213,7 +213,10 @@ async fn catch_up_once<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Option<Du
     if let Some((channel, root)) = thread {
         match fetch_thread(ctx, &channel, &root).await {
             Ok(()) => ctx.publish(),
-            Err(e) => return limit_or_fail(ctx, e),
+            Err(e) => match e.retry_after() {
+                Some(wait) => return Some(wait),
+                None => thread_fetch_failed(ctx, e),
+            },
         }
     }
     None
@@ -378,6 +381,8 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         | Event::SectionChannelsUpserted { .. }
         | Event::SectionChannelsRemoved { .. }
         | Event::Unknown => Ok(false),
+        Event::ViewOpened(e) => Ok(dialogs::opened(ctx, &e)),
+        Event::ViewUpdated(e) => Ok(dialogs::updated(ctx, &e)),
         Event::DndUpdated(info) => {
             let mut m = ctx.model.lock().unwrap();
             let before = m.dnd.clone();

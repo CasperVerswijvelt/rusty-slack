@@ -8,16 +8,22 @@ mod channels;
 mod command;
 mod content_records;
 mod details;
+pub(crate) mod dialogs;
 mod dnd;
+mod element_records;
 mod files;
 mod full;
 mod gifs;
 mod history;
+mod interact;
 mod later;
 mod launch;
+mod link_open;
 mod mute;
 mod new_message;
 mod notify;
+mod options;
+mod outgoing;
 mod pins;
 mod posted;
 mod profile;
@@ -56,7 +62,8 @@ pub(crate) use channels::load_channel_list;
 pub use command::Command;
 pub(crate) use details::{on_archived, on_member, on_note_message, on_renamed};
 pub(crate) use full::{sync, sync_fresh, sync_or_limit};
-pub(crate) use history::{fetch_history_or_limit, fetch_thread, open_thread};
+pub(crate) use history::{fetch_history_or_limit, fetch_thread, open_thread, thread_fetch_failed};
+pub use interact::APP_ACTIONS_AVAILABLE;
 #[cfg(feature = "test-support")]
 pub use launch::team_media_dir;
 pub(crate) use pins::{on_added as on_pin_added, on_removed as on_pin_removed};
@@ -159,6 +166,8 @@ pub struct ViewState {
     /// The sidebar's row order (`channel_sort`).
     pub sort: crate::view_sidebar::Sort,
     pub selected: Option<String>,
+    /// The open channel and the open thread's, by id, as a mention of everyone sees them.
+    pub audiences: HashMap<String, crate::send_check::Audience>,
     /// `#name` for channels, the peer names for DMs, empty when nothing is selected.
     pub channel_title: String,
     /// Rows of the open conversation, oldest first. Unchanged rows are shared with earlier
@@ -307,6 +316,13 @@ pub struct ViewState {
     /// errors, and ephemeral messages from apps. Those with a `thread` belong to that
     /// thread's pane, the rest to the list. [`Command::DismissEphemeral`] removes one.
     pub ephemerals: Vec<crate::slash::EphemeralRow>,
+    /// The open menu of an app's control. It closes when that control changes or leaves the
+    /// screen. The same `Arc` until what it shows changes.
+    pub control_menu: Option<Arc<crate::interact::menu::OpenMenu>>,
+    /// The dialog an app opened, the top one of a stack. The same `Arc` until it changes. Its
+    /// controls are used with [`Command::UseControl`] and their menus with
+    /// [`Command::SearchControlOptions`], as in messages.
+    pub dialog: Option<Arc<crate::dialogs::view_data::DialogView>>,
     /// Counts `/status` without text: the app opens the Set status modal once per new value.
     pub open_status_seq: u64,
     /// The open conversation's topic for the header; empty until its facts were read.

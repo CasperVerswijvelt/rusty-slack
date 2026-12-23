@@ -93,6 +93,10 @@ fn skin_tone(s: &str) -> Option<u8> {
 pub trait NameLookup {
     fn user(&self, id: &str) -> Option<String>;
     fn channel(&self, id: &str) -> Option<String>;
+    /// What a conversation of any kind is called, without `#`.
+    fn conversation(&self, id: &str) -> Option<String> {
+        self.channel(id)
+    }
     /// The signed-in user's id.
     fn me(&self) -> Option<&str> {
         None

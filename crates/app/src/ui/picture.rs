@@ -4,7 +4,8 @@
 //! the viewer; folded, it leaves the tree, so a GIF stops animating.
 
 use super::{
-    Pane, State, attachments::IMAGE_RADIUS, clickable::clickable, icons, motion::Motion, theme::*,
+    Pane, State, attachments::IMAGE_RADIUS, blocks::Owner, clickable::clickable, icons,
+    motion::Motion, theme::*,
 };
 use rune::{Color, El, IntoPressHandler, SurfaceFit, TextStyle, Tx, col, el, icon, row};
 use slack_core::{ImageViewer, MessageRow, Picture, SendState, Span};
@@ -22,7 +23,7 @@ const BOTTOM: f32 = z(4.0);
 /// image files draw the same line with the file's name).
 pub(super) fn title_row(
     s: &State,
-    pane: Pane,
+    owner: Owner,
     fold: &str,
     key: &str,
     (title, plain): (&[Span], &str),
@@ -30,19 +31,18 @@ pub(super) fn title_row(
     t: &Theme,
 ) -> El {
     // Not selectable: a press on a linked title opens it.
-    let label_text =
-        col()
-            .shrink()
-            .min_w(0.0)
-            .children(super::attachments::spans(s, title, t).into_iter().map(|e| {
-                e.font(TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
-                    .color(t.text_tertiary)
-                    .selectable(false)
-            }));
+    let label_text = col()
+        .shrink()
+        .min_w(0.0)
+        .children(owner.spans(s, title, t).into_iter().map(|e| {
+            e.font(TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
+                .color(t.text_tertiary)
+                .selectable(false)
+        }));
     let name = match link_url {
         Some(url) => {
-            let url = url.to_string();
-            clickable(
+            let to = url.to_string();
+            let button = clickable(
                 row()
                     .key(format!("title-{key}"))
                     .role("button")
@@ -52,14 +52,13 @@ pub(super) fn title_row(
                     .min_w(0.0)
                     .child(label_text),
                 t.hover_pane,
-                Some(move |_: &mut State, tx: &mut Tx| {
-                    let _ = tx.open_url(url.as_str());
-                }),
-            )
+                Some(move |s: &mut State, tx: &mut Tx| s.follow_link(&to, tx)),
+            );
+            owner.link(button, url)
         }
         None => label_text.key(format!("title-{key}")),
     };
-    with_caret(s, pane, fold, key, (name, plain), t)
+    with_caret(s, owner.pane, fold, key, (name, plain), t)
 }
 
 /// The title of a picture without one.
@@ -79,7 +78,7 @@ pub(super) fn untitled(
         style: Default::default(),
     }];
     let plain = alt.unwrap_or(UNTITLED);
-    title_row(s, pane, fold, key, (&name, plain), None, t)
+    title_row(s, Owner::unmenued(pane), fold, key, (&name, plain), None, t)
 }
 
 /// `name` (`plain` in words) with the caret that folds the picture `fold` under it.
@@ -139,7 +138,7 @@ pub(super) fn file_title(s: &State, pane: Pane, fold: &str, title: &str, t: &The
     }
     c.child(title_row(
         s,
-        pane,
+        Owner::unmenued(pane),
         fold,
         &format!("file-{}", fold.replace('|', "-")),
         (&drawn, title),
@@ -153,19 +152,20 @@ pub(super) fn file_title(s: &State, pane: Pane, fold: &str, title: &str, t: &The
 pub(super) fn picture(
     s: &State,
     m: &MessageRow,
-    pane: Pane,
+    owner: Owner,
     id: &str,
     p: &Picture,
     hide: Option<i64>,
     t: &Theme,
 ) -> El {
+    let pane = owner.pane;
     let key = format!("pic-{}-{id}", m.ts);
     let fold = format!("{}|{id}", m.ts);
     let mut c = col().key(format!("picture-{key}")).mt(TOP).mb(BOTTOM);
     c = c.child(match p.title.as_deref().zip(p.title_text()) {
         Some((title, plain)) => {
             let link = p.link.as_deref();
-            title_row(s, pane, &fold, &key, (title, &plain), link, t)
+            title_row(s, owner, &fold, &key, (title, &plain), link, t)
         }
         None => untitled(s, pane, &fold, &key, p.alt.as_deref(), t),
     });

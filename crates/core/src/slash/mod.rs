@@ -12,7 +12,7 @@ use crate::mrkdwn::NameLookup;
 use crate::richtext::{Doc, DocBlock, Inline};
 use crate::view::RowContext;
 use crate::{BlockRow, ControlPress, ControlRow};
-use slack_api::{Block, Bot, Element, ElementValue, Message, SlashCommand};
+use slack_api::{Block, Bot, ButtonElement, Element, ElementValue, Message, SlashCommand};
 use slack_store::MessageRecord;
 use std::collections::HashMap;
 use tokio::time::{Duration, Instant};
@@ -76,6 +76,17 @@ pub fn parse(doc: &Doc) -> Option<SlashInput> {
         args_doc: Doc { blocks },
         disp: format!("/{word}"),
     })
+}
+
+/// The message that running `doc` as a command posts: an ordinary one
+/// ([`SlashAction::PostDoc`]), or the text of `/me`. The flag is true when it goes to the
+/// channel from a thread too.
+pub(crate) fn posted_doc(doc: &Doc) -> Option<(Doc, bool)> {
+    let input = parse(doc)?;
+    if input.command == "me" {
+        return Some((input.args_doc, true));
+    }
+    builtins::posted(&input).map(|doc| (doc, false))
 }
 
 /// Whether sending `doc` runs a command (the app sends [`crate::Command::RunSlash`] then).
@@ -218,6 +229,18 @@ pub(crate) struct Ephemeral {
     feedback: bool,
 }
 
+/// What a press of `b` sends: the element as received, with its block. `None` for one that asks
+/// first or opens a link, and for a legacy action.
+fn press_action(b: &ButtonElement) -> Option<ElementValue> {
+    if b.info.confirm.is_some() {
+        return None;
+    }
+    let mut v: serde_json::Value = serde_json::from_str(&b.info.raw.as_ref()?.0).ok()?;
+    v.as_object_mut()?
+        .insert("block_id".into(), b.info.block_id.clone()?.into());
+    Some(ElementValue(v.to_string()))
+}
+
 impl Ephemeral {
     fn new(conversation: &str, m: Message, feedback: bool) -> Option<Self> {
         let has_bot = m.bot_id.is_some();
@@ -237,7 +260,7 @@ impl Ephemeral {
             })
             .flatten()
             .map(|(id, e)| match e {
-                Element::Button { raw, .. } if has_bot => (id, raw.clone()),
+                Element::Button(b) if has_bot => (id, press_action(b)),
                 _ => (id, None),
             })
             .collect();
@@ -308,12 +331,14 @@ impl Ephemeral {
             return;
         }
         for (button, (c, (_, raw))) in controls.into_iter().zip(&self.presses).enumerate() {
-            c.press = raw.as_ref().map(|_| ControlPress {
-                id: self.id,
-                rev: self.rev,
-                button,
-                busy: self.busy,
-            });
+            if raw.is_some() {
+                (c.control.enabled, c.control.busy) = (!self.busy, self.busy);
+                c.press = Some(ControlPress {
+                    id: self.id,
+                    rev: self.rev,
+                    button,
+                });
+            }
         }
     }
 }
