@@ -71,6 +71,56 @@ async fn gifs_are_featured_without_a_query_and_searched_with_one() {
 }
 
 #[tokio::test]
+async fn a_reply_without_a_readable_list_is_an_error() {
+    for reply in [
+        r#"{"ok":true,"results":[]}"#,
+        r#"{"ok":true,"gifs":[{"id":"g1","formats":{}}]}"#,
+    ] {
+        let server = MockServer::start().await;
+        mount(&server, "gif.search", ok_body(reply)).await;
+        assert!(client(&server).gifs("cat").await.is_err(), "{reply}");
+    }
+}
+
+#[tokio::test]
+async fn the_picker_follows_the_workspace_and_on_grid_the_org() {
+    for (extras, on) in [
+        (
+            r#"{"toplevel_prefs":{"allow_native_gif_picker":true}}"#,
+            true,
+        ),
+        (
+            r#"{"workspace_prefs":{"T1":{"allow_native_gif_picker":true}}}"#,
+            true,
+        ),
+        (
+            r#"{"toplevel_prefs":{"allow_native_gif_picker":true},
+                "workspace_prefs":{"T1":{"allow_native_gif_picker":false}}}"#,
+            false,
+        ),
+        (
+            r#"{"workspace_prefs":{"T2":{"allow_native_gif_picker":true}}}"#,
+            false,
+        ),
+    ] {
+        let server = MockServer::start().await;
+        let reply = format!(r#"{{"ok":true,"team_prefs":{extras}}}"#);
+        mount(&server, "client.extras", ok_body(&reply)).await;
+        let got = client(&server).gif_picker_allowed("T1", false).await;
+        assert_eq!(got.unwrap(), on, "{extras}");
+        let sent = &requests(&server, "client.extras").await[0];
+        assert_eq!(json_field(sent, "extras"), json!(["team_prefs"]));
+    }
+    let server = MockServer::start().await;
+    mount(&server, "client.extras", ok_body(r#"{"ok":true}"#)).await;
+    let org = r#"{"ok":true,"locked_prefs":{"allow_native_gif_picker":true}}"#;
+    mount(&server, "enterprise.prefs.get", ok_body(org)).await;
+    let c = client(&server);
+    assert!(c.gif_picker_allowed("T1", false).await.is_err());
+    assert!(c.gif_picker_allowed("T1", true).await.unwrap());
+}
+
+#[tokio::test]
 async fn a_gif_goes_as_an_image_attachment() {
     let server = MockServer::start().await;
     mount(&server, "chat.postMessage", ok_json("post_message.json")).await;

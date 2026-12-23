@@ -48,4 +48,4 @@
 - 2026-12-23 · The reaction tooltip follows Slack, but without the white tile behind the emoji · Casper's call
 - 2026-12-23 · Lato Black is embedded too, for unread sidebar rows and sender names (by LanderN's PR #117) · weight 900 was measured on the official Linux client; about 0.7 MB more binary
 - 2026-12-23 · A clip is downloaded on play into the media cache and played from disk, never streamed · Rune gets no URL and no cookie, and a replay needs no network; a clip over the 300 MiB cap does not play
-- 2026-12-23 · The GIF picker uses the web-only `gif.featured` and `gif.search`; a message carries GIFs or files, not both · the documented API has no GIF search, and the upload call that posts files takes text only
+- 2026-12-23 · The GIF picker uses the web-only `gif.featured` and `gif.search`, and `client.extras` (`enterprise.prefs.get` on Enterprise Grid) for whether the workspace has it on; a message carries GIFs or files, not both · the documented API has no GIF search, and the upload call that posts files takes text only

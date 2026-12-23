@@ -420,7 +420,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::RemovePending { .. }
             | Command::DiscardPending { .. }
             | Command::RetryPending { .. } => uploads::handle(&ctx, cmd),
-            Command::SearchGifs { .. } | Command::AttachGif { .. } => gifs::handle(&ctx, cmd),
+            Command::SearchGifs { .. } | Command::StopGifSearch | Command::AttachGif { .. } => {
+                gifs::handle(&ctx, cmd)
+            }
             Command::BrowseChannels { .. }
             | Command::CloseBrowser
             | Command::Join { .. }

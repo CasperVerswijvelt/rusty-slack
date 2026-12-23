@@ -463,6 +463,10 @@ impl SlackSource for DemoSource {
         Ok(content::gifs(query))
     }
 
+    async fn gif_picker_allowed(&self, _: &str, _: bool) -> slack_api::Result<bool> {
+        Ok(true)
+    }
+
     async fn post_gifs(
         &self,
         channel: &str,

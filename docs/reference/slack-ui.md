@@ -360,7 +360,7 @@ The popover of the emoji picker, opened from a composer, with a row of tabs on t
 | Nothing found | "No GIFs to show", "You've stumped the GIF search. Impressive.", "Clear Search" | | Sourced |
 | Picked GIF | a square thumbnail in the composer's strip (72, as a picture file), its X always shown | about 62 | Derived |
 
-The "+" menu's GIF item and `/gif [search]` open it too. The New message pane has no conversation yet, so its GIF item is disabled.
+The "+" menu's GIF item and `/gif [search]` open it too. The item is disabled in the New message pane, which has no conversation yet, and next to attached files. Enter in the search picks the first GIF it found. All three ways in are hidden when the workspace has GIFs off, and `/gif` is the workspace's when it has a command of that name.
 
 ### Composer send button
 

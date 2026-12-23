@@ -18,12 +18,12 @@ pub struct Gif {
 }
 
 impl Gif {
-    /// The GIFs of a reply, in its order; one without a small rendition is skipped.
-    pub(crate) fn list_from(body: &Value) -> Vec<Self> {
-        body.get("gifs")
-            .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Self::from_value).collect())
-            .unwrap_or_default()
+    /// The GIFs of a reply, in its order; one without a small rendition is skipped. `None`
+    /// when the reply has no list of them, or none in it can be read.
+    pub(crate) fn list_from(body: &Value) -> Option<Vec<Self>> {
+        let gifs = body.get("gifs")?.as_array()?;
+        let read: Vec<Self> = gifs.iter().filter_map(Self::from_value).collect();
+        (gifs.is_empty() || !read.is_empty()).then_some(read)
     }
 
     fn from_value(v: &Value) -> Option<Self> {

@@ -18,6 +18,18 @@ const SEARCH_DELAY: Duration = Duration::from_millis(360);
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
     match cmd {
         Command::SearchGifs { query } => search(ctx, query.trim().to_string()),
+        Command::StopGifSearch => {
+            {
+                let mut m = ctx.model.lock().unwrap();
+                let shown = m.gifs.as_ref();
+                if shown.is_none_or(|r| r.status != GifStatus::Loading) {
+                    return;
+                }
+                m.gif_seq += 1;
+                m.gifs = None;
+            }
+            ctx.publish();
+        }
         Command::AttachGif { key, tile } => {
             {
                 let mut m = ctx.model.lock().unwrap();
@@ -33,6 +45,21 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             ctx.publish();
         }
         _ => {}
+    }
+}
+
+/// Reads at each sync whether the workspace has the picker on; a failure keeps what is held.
+pub(super) async fn refresh_allowed<S: SlackSource + 'static>(
+    ctx: Arc<Ctx<S>>,
+    team: String,
+    grid: bool,
+) {
+    let Ok(allowed) = ctx.source.gif_picker_allowed(&team, grid).await else {
+        return;
+    };
+    let was = std::mem::replace(&mut ctx.model.lock().unwrap().gifs_allowed, allowed);
+    if was != allowed {
+        ctx.publish();
     }
 }
 

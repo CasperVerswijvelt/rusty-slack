@@ -55,6 +55,7 @@ pub fn folded(rt: &mut Runtime<State>) {
 /// The composer's picker on its GIFs tab, the featured GIFs loaded.
 pub fn gif_picker(rt: &mut Runtime<State>) {
     rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    wait(rt, "the GIF pref", |s| s.view_state().gifs_allowed);
     rt.click("composer-emoji");
     rt.click("picker-kind-gifs");
     wait(rt, "the GIFs", |s| {

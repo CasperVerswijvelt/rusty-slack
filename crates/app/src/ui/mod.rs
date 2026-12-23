@@ -65,6 +65,7 @@ mod sidebar;
 mod signin;
 mod status_modal;
 mod switcher;
+mod tabs;
 pub mod theme;
 mod thread;
 mod toast;

@@ -4,7 +4,7 @@
 mod pins_support;
 
 use pins_support::*;
-use slack_api::{Event, Message};
+use slack_api::{CommandKind, Event, Message, SlashCommand};
 use slack_core::*;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -238,4 +238,75 @@ async fn slash_gif_asks_for_the_picker() {
         assert_eq!(open.key, composer_key("C1", Some(T2)));
         assert_eq!(open.query, query);
     }
+}
+
+/// The composer offers `/gif`, and the core says the picker is on.
+fn offers(v: &ViewState) -> (bool, bool) {
+    let listed = v.autocomplete.commands.iter().filter(|c| c.name == "gif");
+    (v.gifs_allowed, listed.count() == 1)
+}
+
+async fn run_gif(r: &Run) {
+    r.send(Command::RunSlash {
+        conversation: "C1".into(),
+        thread: None,
+        doc: Doc::from_mrkdwn("/gif cat"),
+    });
+    r.settle().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_workspace_with_gifs_off_has_no_slash_gif() {
+    let r = opened().await;
+    r.until(|v| offers(v) == (true, true)).await;
+
+    let s = Shared::plain();
+    s.gifs_off.store(true, Ordering::SeqCst);
+    let r = start(s).await;
+    r.open("C1").await;
+    r.settle().await;
+    assert_eq!(offers(&r.core.view()), (false, false));
+    run_gif(&r).await;
+    assert!(r.core.view().gif_open.is_none());
+    assert_eq!(r.s.command_calls.lock().unwrap()[0].command, "/gif");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_workspaces_own_slash_gif_wins() {
+    let s = Shared::plain();
+    *s.commands.lock().unwrap() = Some(vec![SlashCommand {
+        name: "/gif".into(),
+        desc: String::new(),
+        usage: String::new(),
+        kind: CommandKind::App,
+        app_name: Some("Gifbot".into()),
+        aliases: Vec::new(),
+        canonical_name: None,
+        runnable_in_thread: true,
+    }]);
+    let r = start(s).await;
+    r.open("C1").await;
+    let v = r
+        .until(|v| {
+            let gif = v.autocomplete.commands.iter().find(|c| c.name == "gif");
+            gif.is_some_and(|c| c.app.as_deref() == Some("Gifbot"))
+        })
+        .await;
+    // The tab and the "+" menu keep the picker.
+    assert_eq!(offers(&v), (true, true));
+    run_gif(&r).await;
+    assert!(r.core.view().gif_open.is_none());
+    assert_eq!(r.s.command_calls.lock().unwrap()[0].command, "/gif");
+}
+
+#[tokio::test(start_paused = true)]
+async fn closing_the_picker_drops_a_waiting_search() {
+    let r = opened().await;
+    search(&r, "cat");
+    r.until(|v| v.gifs.is_some()).await;
+    r.send(Command::StopGifSearch);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(r.s.gif_calls.lock().unwrap().is_empty());
+    r.settle().await;
+    assert!(r.core.view().gifs.is_none());
 }

@@ -6,18 +6,22 @@
 
 use super::richtext_edit::{emoji_pill, styled_replace_with_pill};
 use super::{
-    Pane, State, bounds, clickable::clickable, format_strip::Field, gif_picker, icons,
-    motion::Motion, pane_info, reactions, switcher::appear_now, theme::*,
+    Pane, State, bounds,
+    clickable::clickable,
+    format_strip::Field,
+    gif_picker, icons, pane_info, reactions,
+    switcher::{appear_now, fade_through},
+    tabs,
+    theme::*,
 };
 use rune::{
     El, GrowthSpec, ScrollPos, Spring, SurfaceFit, TextEdit, TextStyle, Tx, col, edit_access_opt,
     el, icon, row, text, text_input,
 };
 use rune_kit::{FloatingPlacement, Placement};
-use slack_core::{EmojiGroup, EmojiRef, ViewState, emoji_groups, search_emoji};
+use slack_core::{Command, EmojiGroup, EmojiRef, ViewState, emoji_groups, search_emoji};
 use std::borrow::Cow;
 use std::rc::Rc;
-use std::time::Duration;
 
 /// Key of the search field: focused on open.
 pub(super) const SEARCH_KEY: &str = "emoji-search";
@@ -149,6 +153,9 @@ impl State {
     /// Closes the picker; the focus goes back to the composer it belongs to.
     pub(super) fn close_picker(&mut self) {
         if let Some(p) = self.picker.take() {
+            if matches!(p.target, Target::Composer(_)) {
+                self.command(Command::StopGifSearch);
+            }
             self.focus_picker_origin(&p);
         }
     }
@@ -223,13 +230,17 @@ impl State {
 /// The picker and nothing else, while one is open.
 pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
     let p = s.picker.as_ref()?;
-    let (label, content) = match p.tab {
-        Tab::Emoji => ("Emoji picker", emoji_body(s, p, t)),
-        Tab::Gifs => ("GIF picker", gif_picker::body(s, p, t)),
+    let (label, id, content) = match p.tab {
+        Tab::Emoji => ("Emoji picker", "picker-emoji", emoji_body(s, p, t)),
+        Tab::Gifs => ("GIF picker", "picker-gifs", gif_picker::body(s, p, t)),
     };
-    let kinds = matches!(p.target, Target::Composer(_)).then(|| kind_row(p.tab, t));
+    let content = col().w_full().h_full().children(content);
+    let gifs = matches!(p.target, Target::Composer(_)) && s.view.gifs_allowed;
+    let kinds = gifs.then(|| kind_row(p.tab, t));
     let kinds_h = if kinds.is_some() { PICKER_KIND_H } else { 0.0 };
     let surface = bounds::surface(col().key("emoji-picker"))
+        // It opens with its content; only a tab switch fades through.
+        .mount_whole()
         .role("dialog")
         .label(label)
         .w(PICKER_W)
@@ -238,7 +249,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         .fill(t.pane_bg_raised)
         .border(z(0.8), t.popup_ring)
         .children(kinds)
-        .children(content)
+        .child(fade_through(id, content).w_full().grow(1.0).min_h(0.0))
         // Esc and a press outside close it.
         .modal(true, |s: &mut State| s.close_picker());
     let placed = FloatingPlacement::new(Placement::BottomStart)
@@ -266,26 +277,16 @@ fn kind_row(on: Tab, t: &Theme) -> El {
                     .font(TextStyle::new(PICKER_KIND_FONT, 700.0))
                     .color(ink),
             );
-        // The underline stays in the tree and fades in and out.
-        let underline = el()
-            .h(SEARCH_TAB_UNDERLINE)
-            .w_full()
-            .fill(t.tab_underline)
-            .opacity(if active { 1.0 } else { 0.0 })
-            .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO));
-        clickable(
-            col()
-                .key(format!("picker-kind-{key}"))
-                .role("tab")
-                .label(name)
-                .checked(active)
-                .h(PICKER_KIND_H)
-                .px(PICKER_KIND_GAP)
-                .child(label)
-                .child(underline),
-            t.hover_pane,
-            Some(move |s: &mut State| s.show_picker_tab(tab)),
+        tabs::tab(
+            format!("picker-kind-{key}"),
+            name,
+            active,
+            PICKER_KIND_H,
+            label,
+            move |s: &mut State| s.show_picker_tab(tab),
+            t,
         )
+        .px(PICKER_KIND_GAP)
     };
     row()
         .key("picker-kinds")

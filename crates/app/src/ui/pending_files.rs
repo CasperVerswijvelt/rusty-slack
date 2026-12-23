@@ -103,7 +103,8 @@ impl State {
         true
     }
 
-    /// The "+" button's menu. The New message pane has no conversation to hold a GIF yet.
+    /// The "+" button's menu, with GIFs when the workspace has them on. That item is disabled in
+    /// the New message pane, which has no conversation to hold a GIF yet, and next to files.
     pub(super) fn open_upload_menu(&mut self, pane: Pane) {
         let anchor = Anchor::Element {
             key: format!("{}composer-plus", pane.prefix()),
@@ -115,14 +116,22 @@ impl State {
             .on(move |s: &mut State, tx: &mut Tx| {
                 s.open_upload_dialog(pane, tx);
             });
-        let mut gif = Item::new("attach-gif", "GIF").icon(&icons::GIF);
-        if self.new_msg.is_none() || pane == Pane::Thread {
-            gif = gif.on(move |s: &mut State, _: &mut Tx| {
-                let anchor = format!("{}composer-plus", pane.prefix());
-                s.open_gif_picker(pane, anchor, String::new());
-            });
+        let mut items = vec![item];
+        if self.view.gifs_allowed {
+            let mut gif = Item::new("attach-gif", "GIF").icon(&icons::GIF);
+            let files = self
+                .upload_key(pane)
+                .and_then(|key| self.view.pending_files.get(&key))
+                .is_some_and(|p| !p.files.is_empty());
+            if (self.new_msg.is_none() || pane == Pane::Thread) && !files {
+                gif = gif.on(move |s: &mut State, _: &mut Tx| {
+                    let anchor = format!("{}composer-plus", pane.prefix());
+                    s.open_gif_picker(pane, anchor, String::new());
+                });
+            }
+            items.insert(0, gif);
         }
-        self.open_menu(Menu::new("upload-menu", anchor, vec![gif, item]));
+        self.open_menu(Menu::new("upload-menu", anchor, items));
     }
 
     fn attach_paths(&mut self, key: String, paths: Vec<PathBuf>) {

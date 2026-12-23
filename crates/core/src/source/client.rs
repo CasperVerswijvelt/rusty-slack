@@ -370,6 +370,13 @@ impl SlackSource for Client {
     fn gifs(&self, query: &str) -> impl Future<Output = Result<Vec<Gif>>> + Send {
         Client::gifs(self, query)
     }
+    fn gif_picker_allowed(
+        &self,
+        team: &str,
+        grid: bool,
+    ) -> impl Future<Output = Result<bool>> + Send {
+        Client::gif_picker_allowed(self, team, grid)
+    }
     fn post_gifs(
         &self,
         channel: &str,

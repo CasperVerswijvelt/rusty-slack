@@ -8,6 +8,7 @@ use super::{
     emoji_picker::{Picker, Tab, Target, search_box},
     motion::Motion,
     pane_info,
+    switcher::fade_through,
     theme::*,
 };
 use rune::{
@@ -97,6 +98,22 @@ impl State {
         self.search_gifs();
     }
 
+    /// What the open GIFs tab shows: another id fades through (tiles, failed, none, the GIFs).
+    pub(super) fn gif_list_id(&self) -> Option<String> {
+        let p = self.picker.as_ref().filter(|p| p.tab == Tab::Gifs)?;
+        Some(content_id(shown(p, &self.view)))
+    }
+
+    /// Enter in the search field: the first GIF of what it found, none without a query.
+    fn pick_first_gif(&mut self) {
+        let searched = |p: &&Picker| !p.gif_search.text.trim().is_empty();
+        let p = self.picker.as_ref().filter(searched);
+        let results = p.and_then(|p| shown(p, &self.view));
+        if let Some(first) = results.and_then(|r| r.tiles.first()).cloned() {
+            self.pick_gif(&first);
+        }
+    }
+
     /// Attaches `tile` to the composer the picker belongs to, which gets the focus back.
     fn pick_gif(&mut self, tile: &GifTile) {
         let key = self
@@ -121,6 +138,16 @@ fn shown<'a>(p: &Picker, v: &'a ViewState) -> Option<&'a Arc<GifResults>> {
         .filter(|r| r.query == p.gif_search.text.trim())
 }
 
+fn content_id(results: Option<&Arc<GifResults>>) -> String {
+    match results.map(|r| (r.status, r)) {
+        Some((GifStatus::Ready, r)) if r.tiles.is_empty() => "gif-none".into(),
+        // By the query: another search starts at the top.
+        Some((GifStatus::Ready, r)) => format!("gif-grid-{}", r.query),
+        Some((GifStatus::Failed, _)) => "gif-failed".into(),
+        Some((GifStatus::Loading, _)) | None => "gif-loading".into(),
+    }
+}
+
 /// The tab's content: the search field and the grid, or why there is none.
 pub(super) fn body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
     let field = text_input(&p.gif_search, TextStyle::new(PICKER_SEARCH_FONT, 400.0))
@@ -133,7 +160,12 @@ pub(super) fn body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.picker.as_mut().map(|p| &mut p.gif_search)
         }))
-        .on_input_change(|s: &mut State, _: &mut Tx| s.gif_query_changed());
+        .on_input_change(|s: &mut State, tx: &mut Tx| {
+            // Typing lands at once unless asked: the results fade to the empty tiles.
+            tx.animated();
+            s.gif_query_changed();
+        })
+        .on_submit(|s: &mut State, _: &mut Tx| s.pick_first_gif());
     let header = col()
         .w_full()
         .px(GIF_PICKER_PAD)
@@ -156,6 +188,10 @@ pub(super) fn body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
         ),
         Some((GifStatus::Loading, _)) | None => loading(t),
     };
+    let content = fade_through(content_id(results), content)
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0);
     vec![header, content]
 }
 
@@ -178,7 +214,6 @@ fn tile_box() -> El {
 
 fn loading(t: &Theme) -> El {
     col()
-        .key("gif-loading")
         .w_full()
         .h(0.0)
         .grow(1.0)
@@ -197,27 +232,21 @@ fn grid(r: &Arc<GifResults>, t: &Theme) -> El {
         spring: Spring::NONE,
         ..GrowthSpec::default()
     };
-    // Keyed by the query: another search starts at the top.
-    bounds::scrolling(
-        col()
-            .key(format!("gif-grid-{}", r.query))
-            .w_full()
-            .grow(1.0)
-            .px(GIF_PICKER_PAD),
+    bounds::scrolling(col().w_full().grow(1.0).px(GIF_PICKER_PAD)).child(
+        col().key("gif-rows").w_full().growth(growth).virtual_rows(
+            r.tiles.len().div_ceil(COLUMNS),
+            GIF_TILE_H + GIF_TILE_GAP,
+            |_: &State, i| Cow::Owned(format!("gif-row-{i}")),
+            move |s: &State, i| {
+                let at = i * COLUMNS;
+                let tiles = (at..at + COLUMNS).map(|i| match r.tiles.get(i) {
+                    Some(g) => tile(s, i, g, &t),
+                    None => tile_box(),
+                });
+                tile_row().children(tiles)
+            },
+        ),
     )
-    .child(col().key("gif-rows").w_full().growth(growth).virtual_rows(
-        r.tiles.len().div_ceil(COLUMNS),
-        GIF_TILE_H + GIF_TILE_GAP,
-        |_: &State, i| Cow::Owned(format!("gif-row-{i}")),
-        move |s: &State, i| {
-            let at = i * COLUMNS;
-            let tiles = (at..at + COLUMNS).map(|i| match r.tiles.get(i) {
-                Some(g) => tile(s, i, g, &t),
-                None => tile_box(),
-            });
-            tile_row().children(tiles)
-        },
-    ))
 }
 
 fn tile(s: &State, i: usize, g: &GifTile, t: &Theme) -> El {
@@ -248,7 +277,6 @@ fn tile(s: &State, i: usize, g: &GifTile, t: &Theme) -> El {
 /// Why there is no grid, and the button that may bring one.
 fn note(title: &str, words: &str, (label, act): (&'static str, fn(&mut State)), t: &Theme) -> El {
     col()
-        .key("gif-note")
         .w_full()
         .grow(1.0)
         .center()

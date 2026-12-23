@@ -435,6 +435,14 @@ pub trait SlackSource: Send + Sync {
     fn gifs(&self, _query: &str) -> impl Future<Output = Result<Vec<Gif>>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
+    /// Whether the workspace `team` has the GIF picker on; on Enterprise `grid` its org decides.
+    fn gif_picker_allowed(
+        &self,
+        _team: &str,
+        _grid: bool,
+    ) -> impl Future<Output = Result<bool>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
     /// [`SlackSource::post_blocks`] with GIFs from the picker; `blocks` may be empty.
     fn post_gifs(
         &self,

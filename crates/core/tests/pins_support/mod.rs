@@ -82,6 +82,8 @@ pub struct Shared {
     /// What the GIF picker finds for any query; `None` fails. `gif_calls` has the queries.
     pub gifs: Mutex<Option<Vec<Gif>>>,
     pub gif_calls: Mutex<Vec<String>>,
+    /// The workspace has the GIF picker off.
+    pub gifs_off: AtomicBool,
     /// While set, a post of blocks waits for `post_release`.
     pub post_hold: AtomicBool,
     pub post_release: Notify,
@@ -360,6 +362,9 @@ impl SlackSource for Fake {
     async fn gifs(&self, query: &str) -> slack_api::Result<Vec<Gif>> {
         self.s.gif_calls.lock().unwrap().push(query.into());
         self.s.gifs.lock().unwrap().clone().ok_or_else(refused)
+    }
+    async fn gif_picker_allowed(&self, _: &str, _: bool) -> slack_api::Result<bool> {
+        Ok(!self.s.gifs_off.load(Ordering::SeqCst))
     }
     async fn post_gifs(
         &self,

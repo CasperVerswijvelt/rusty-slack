@@ -135,6 +135,8 @@ pub(crate) struct PlanCtx<'a> {
     pub thread: Option<&'a str>,
     /// The loaded command list.
     pub commands: &'a [SlashCommand],
+    /// `/gif` opens our GIF picker.
+    pub runs_gif: bool,
     /// Your presence is away.
     pub self_away: bool,
     /// The muted conversations.
@@ -143,8 +145,8 @@ pub(crate) struct PlanCtx<'a> {
     pub recent_unknown: &'a [String],
 }
 
-/// The built-ins win over the list; then a name Slack just called unknown, or a command that
-/// does not run in threads, fails here; the rest goes to Slack (which answers
+/// The built-ins win over the list (`/gif` does not); then a name Slack just called unknown, or
+/// a command that does not run in threads, fails here; the rest goes to Slack (which answers
 /// `unknown_command` for a name it lacks).
 pub(crate) fn plan(input: &SlashInput, ctx: &PlanCtx) -> SlashAction {
     if let Some(action) = builtins::plan(input, ctx) {
@@ -168,7 +170,7 @@ pub(crate) fn plan(input: &SlashInput, ctx: &PlanCtx) -> SlashAction {
 }
 
 /// The listed command called `name` (lowercase, no slash) by its name, canonical name or alias.
-fn find<'a>(commands: &'a [SlashCommand], name: &str) -> Option<&'a SlashCommand> {
+pub(crate) fn find<'a>(commands: &'a [SlashCommand], name: &str) -> Option<&'a SlashCommand> {
     let is = |n: &str| n.trim_start_matches('/').to_lowercase() == name;
     commands.iter().find(|c| {
         is(&c.name)

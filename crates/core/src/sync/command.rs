@@ -601,6 +601,8 @@ pub enum Command {
     SearchGifs {
         query: String,
     },
+    /// The GIF picker closed: a search that has not answered is dropped.
+    StopGifSearch,
     /// Adds a GIF of the picker to composer `key` ([`composer_key`], not the New message
     /// pane's), sent with its next [`Command::Send`]; refused with a toast next to files.
     AttachGif {

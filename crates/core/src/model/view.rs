@@ -312,6 +312,7 @@ impl Model {
             autocomplete: self.ac_data(),
             autocomplete_search: self.ac_search.clone(),
             gifs: self.gifs.clone(),
+            gifs_allowed: self.gifs_allowed,
             gif_open: self.slash.gif_open.clone(),
             scheduled_count: self.scheduled.items.len(),
             scheduled_in_channel: self.selected.as_deref().map_or(0, |c| self.scheduled_in(c)),

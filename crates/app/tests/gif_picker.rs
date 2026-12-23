@@ -4,10 +4,18 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::GifStatus;
+use slack_core::{FileClass, GifStatus, PendingFileRow, PendingStrip, composer_key};
+use std::{collections::HashMap, sync::Arc};
 use support::{
-    demo_runtime, focused_key, has_key, has_text, hover, press, settle, type_text, wait,
+    channel, demo_runtime, focused_key, has_key, has_text, hover, press, settle, type_text, wait,
 };
+
+/// The demo once its sync has read that the workspace has GIFs on.
+fn gif_runtime() -> Runtime<State> {
+    let mut rt = demo_runtime();
+    wait(&mut rt, "the GIF pref", |s| s.view_state().gifs_allowed);
+    rt
+}
 
 fn results(rt: &mut Runtime<State>, query: &str) {
     wait(rt, "the GIFs", |s| {
@@ -26,11 +34,17 @@ fn pending(s: &State) -> usize {
 
 #[test]
 fn a_gif_is_searched_picked_and_sent() {
-    let mut rt = demo_runtime();
+    let mut rt = gif_runtime();
     rt.click("composer-emoji");
     settle(&mut rt);
     assert_eq!(focused_key(&rt).as_deref(), Some("emoji-search"));
     rt.click("picker-kind-gifs");
+    rt.frame(1.0 / 60.0);
+    let fading = |rt: &Runtime<State>, k: &str| {
+        let mut all = rt.elements().into_iter();
+        all.any(|e| e.key.as_deref() == Some(k) && e.exiting)
+    };
+    assert!(fading(&rt, "picker-emoji"), "the emoji fade out");
     results(&mut rt, "");
     assert_eq!(focused_key(&rt).as_deref(), Some("gif-search"));
     assert!(has_key(&rt, "gif-tile-0"));
@@ -66,7 +80,7 @@ fn a_gif_is_searched_picked_and_sent() {
 
 #[test]
 fn the_plus_menu_and_slash_gif_open_the_picker() {
-    let mut rt = demo_runtime();
+    let mut rt = gif_runtime();
     rt.click("composer-plus");
     settle(&mut rt);
     rt.click("attach-gif");
@@ -96,7 +110,7 @@ fn the_plus_menu_and_slash_gif_open_the_picker() {
 
 #[test]
 fn a_reactions_picker_has_no_gifs() {
-    let mut rt = demo_runtime();
+    let mut rt = gif_runtime();
     rt.click("composer-emoji");
     settle(&mut rt);
     assert!(has_key(&rt, "picker-kinds"));
@@ -108,4 +122,65 @@ fn a_reactions_picker_has_no_gifs() {
     settle(&mut rt);
     assert!(has_key(&rt, "emoji-picker"));
     assert!(!has_key(&rt, "picker-kinds"));
+}
+
+#[test]
+fn enter_picks_the_first_gif() {
+    let mut rt = gif_runtime();
+    rt.click("composer-emoji");
+    settle(&mut rt);
+    rt.click("picker-kind-gifs");
+    type_text(&mut rt, "clap");
+    // Nothing is found yet.
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert!(has_key(&rt, "emoji-picker"));
+    results(&mut rt, "clap");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "the GIF in the strip", |s| pending(s) == 1);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "emoji-picker"));
+}
+
+#[test]
+fn gifs_are_not_offered_when_off_or_next_to_files() {
+    let mut rt = gif_runtime();
+    let key = composer_key(&channel(&rt), None);
+    let file = PendingFileRow {
+        local_id: 1,
+        name: "a.pdf".into(),
+        size_label: "12 KB".into(),
+        kind_label: "PDF".into(),
+        class: FileClass::Pdf,
+        preview: None,
+        progress: None,
+        failed: None,
+        completing: false,
+    };
+    let strip = PendingStrip {
+        files: vec![file],
+        gifs: Vec::new(),
+        sending: false,
+        can_send_files: true,
+    };
+    rt.state.edit_view(|v| {
+        v.pending_files = Arc::new(HashMap::from([(key, strip)]));
+    });
+    settle(&mut rt);
+    rt.click("composer-plus");
+    settle(&mut rt);
+    rt.click("attach-gif");
+    settle(&mut rt);
+    assert!(rt.state.menu_open(), "disabled next to a file");
+    press(&mut rt, Key::Escape, Mods::NONE);
+
+    rt.state.edit_view(|v| v.gifs_allowed = false);
+    settle(&mut rt);
+    rt.click("composer-plus");
+    settle(&mut rt);
+    assert!(has_key(&rt, "upload-computer") && !has_key(&rt, "attach-gif"));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    rt.click("composer-emoji");
+    settle(&mut rt);
+    assert!(has_key(&rt, "emoji-picker") && !has_key(&rt, "picker-kinds"));
 }

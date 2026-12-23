@@ -200,6 +200,8 @@ pub(crate) struct Model {
     /// shows.
     pub gifs: Option<Arc<crate::gifs::GifResults>>,
     pub gif_seq: u64,
+    /// The workspace has the GIF picker on; false until a sync says so.
+    pub gifs_allowed: bool,
     /// The slash command list, and the ephemeral rows (T6).
     pub slash: crate::slash::State,
     /// Notification levels, keywords and sound (T10a).

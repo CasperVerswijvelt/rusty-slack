@@ -194,6 +194,7 @@ fn run<S: SlackSource + 'static>(
             conversation: &conversation,
             thread: thread.as_deref(),
             commands: &m.slash.commands,
+            runs_gif: m.runs_gif(),
             self_away: me
                 .as_deref()
                 .is_some_and(|me| m.presence.get(me) == Some(&Presence::Away)),

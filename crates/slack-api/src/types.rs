@@ -45,7 +45,7 @@ pub use rich_text::{
 pub use saved::{SavedItem, SavedPage, SavedUpdate};
 pub use sections::{ChannelSection, SectionKind, SectionsPage, StarsPage};
 pub use upload::{CompletedUpload, FilesShare, UploadSlot};
-pub(crate) use value::{int_at, messages_at, next_cursor, str_at, strs_at, ts_at};
+pub(crate) use value::{bool_at, int_at, messages_at, next_cursor, str_at, strs_at, ts_at};
 pub use views::{
     ActivityEntry, ActivityItem, ActivityKind, ActivityPage, ThreadSummary, ThreadsView,
 };
