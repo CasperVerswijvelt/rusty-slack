@@ -11,7 +11,7 @@ struct AcKey {
     names: u64,
     emoji: u64,
     groups: u64,
-    commands: u64,
+    commands: (u64, bool),
     presence: u64,
     browse: u64,
     selected: Option<String>,
@@ -44,6 +44,11 @@ pub(crate) struct AcCache {
 }
 
 impl Model {
+    /// `/gif` is ours: the picker is on, and the workspace has no command of that name.
+    pub fn runs_gif(&self) -> bool {
+        self.gifs_allowed && crate::slash::find(&self.slash.commands, "gif").is_none()
+    }
+
     /// The lists' data, built again only when what it holds changed.
     pub fn ac_data(&mut self) -> Arc<AcData> {
         let thread_len = self.thread.as_ref().map_or(0, |t| t.messages.len());
@@ -66,7 +71,7 @@ impl Model {
             names: self.channel_names.1,
             emoji: self.emoji_gen,
             groups: self.groups_gen,
-            commands: self.slash.commands_gen,
+            commands: (self.slash.commands_gen, self.gifs_allowed),
             presence: self.presence_gen,
             browse: self.channels.generation(),
             selected: self.selected.clone(),
@@ -121,7 +126,7 @@ impl Model {
                 })
                 .collect(),
             channels: self.ac_channels(),
-            commands: all_commands(&LoadedCommands(&self.slash.commands)),
+            commands: all_commands(&LoadedCommands(&self.slash.commands), self.runs_gif()),
             presence: Arc::new(self.presence.clone()),
             custom_emoji: self.emoji.clone(),
             frequent_emoji: frequent,

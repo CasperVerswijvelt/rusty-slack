@@ -57,3 +57,5 @@
 - 2026-12-23 · The live test tool may create, read back with hidden text and delete one draft in Casper's self-DM · an unsent draft is otherwise never touched by it
 - 2026-12-23 · After /collapse, pictures that arrive later start folded too · the command keeps meaning what was asked
 - 2026-12-23 · A clip is downloaded on play into the media cache and played from disk, never streamed · Rune gets no URL and no cookie, and a replay needs no network; a clip over the 300 MiB cap does not play
+- 2026-12-23 · The GIF picker uses the web-only `gif.featured` and `gif.search`, and `client.extras` (`enterprise.prefs.get` on Enterprise Grid) for whether the workspace has it on; a message carries GIFs or files, not both · the documented API has no GIF search, and the upload call that posts files takes text only
+- 2026-12-23 · Casper accepted the GIF picker's undocumented `gif.featured` and `gif.search` and had it merged before the check on his real account · the check follows in the live sitting

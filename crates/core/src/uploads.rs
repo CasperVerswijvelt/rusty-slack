@@ -3,6 +3,7 @@
 
 use crate::compose::Outgoing;
 use crate::files::{FileClass, file_class};
+use crate::gifs::GifTile;
 use crate::media::MediaKey;
 use crate::richtext::{Doc, DocBlock};
 use crate::seq_list::SeqList;
@@ -55,15 +56,35 @@ pub struct PendingFileRow {
     pub completing: bool,
 }
 
-/// A composer's pending files.
+/// A GIF from the picker, waiting in a composer. Nothing uploads: Slack takes its URL.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingGif {
+    /// [`crate::Command::RemovePending`] names it by this.
+    pub local_id: u64,
+    pub tile: GifTile,
+}
+
+/// Why a file or a GIF is refused next to the other: the upload call takes text only, so one
+/// message cannot carry both.
+pub(crate) const MIXED: &str = "Send GIFs and files in separate messages";
+
+/// A composer's pending files and GIFs.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PendingStrip {
     pub files: Vec<PendingFileRow>,
+    /// GIFs from the picker; never next to files ([`MIXED`]).
+    pub gifs: Vec<PendingGif>,
     /// A Send waits for the uploads or the post: the strip shows "Sending".
     pub sending: bool,
-    /// Send may go with these files: some exist, none failed, no send runs. Uploads still
-    /// running are fine; Send waits for them.
+    /// Send may go with these files or GIFs: some exist, no file failed, no send runs. Uploads
+    /// still running are fine; Send waits for them.
     pub can_send_files: bool,
+}
+
+impl PendingStrip {
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.gifs.is_empty()
+    }
 }
 
 /// Whether the New message pane may send: someone to send to, and files that may go or, with
@@ -198,6 +219,7 @@ pub(crate) struct SendJob {
 #[derive(Default)]
 pub(crate) struct Composer {
     pub files: Vec<PendingFile>,
+    pub gifs: Vec<PendingGif>,
     pub send: Option<SendJob>,
 }
 
@@ -212,15 +234,16 @@ impl Composer {
         let completing = self.send.as_ref().is_some_and(|j| j.completing);
         PendingStrip {
             files: self.files.iter().map(|f| row(f, completing)).collect(),
+            gifs: self.gifs.clone(),
             sending: self.send.is_some(),
-            can_send_files: !self.files.is_empty()
+            can_send_files: !(self.files.is_empty() && self.gifs.is_empty())
                 && self.failed().is_none()
                 && self.send.is_none(),
         }
     }
 }
 
-/// Every composer's pending files, in the model.
+/// Every composer's pending files and GIFs, in the model.
 #[derive(Default)]
 pub(crate) struct Uploads {
     pub composers: HashMap<String, Composer>,
@@ -280,7 +303,7 @@ impl Uploads {
         if self
             .composers
             .get(key)
-            .is_some_and(|c| c.files.is_empty() && c.send.is_none())
+            .is_some_and(|c| c.files.is_empty() && c.gifs.is_empty() && c.send.is_none())
         {
             self.composers.remove(key);
         }
