@@ -1,6 +1,6 @@
 //! Which new messages raise a desktop notification, and what it says.
 
-use crate::model::{Names, mentions};
+use crate::model::{Names, mentions, mentions_user};
 use crate::mrkdwn::{EmojiRef, NameLookup, Span, parse_mrkdwn};
 use crate::notify_prefs::{Level, NotifyPrefs, keyword_ranges};
 use crate::view::conversation_name;
@@ -68,9 +68,11 @@ pub(crate) struct NotifyCtx<'a> {
     pub followed: bool,
 }
 
-/// Whether `text` names you, a group you are in, `@channel`, `@here` or `@everyone`.
-fn mentions_you(text: &str, ctx: &NotifyCtx) -> bool {
-    mentions(text, ctx.me)
+/// Whether `text` names you, a group you are in, or (with `everyone`) `@channel`, `@here` or
+/// `@everyone`.
+fn mentions_you(text: &str, everyone: bool, ctx: &NotifyCtx) -> bool {
+    let me = if everyone { mentions } else { mentions_user };
+    me(text, ctx.me)
         || text.split('<').skip(1).any(|t| {
             let token = t.split(['>', '|']).next().unwrap_or("");
             token.strip_prefix("!subteam^").is_some_and(|id| {
@@ -86,7 +88,8 @@ fn mentions_you(text: &str, ctx: &NotifyCtx) -> bool {
 /// Mentions does); Mentions notifies direct messages and messages naming you, your groups or a
 /// broadcast, or holding a keyword (whole word, any case); Nothing never notifies, direct
 /// messages included (D10). A reply only in its thread also notifies when you follow the thread
-/// (not at the Nothing level). Never your own, never the open conversation while the window has
+/// (not at the Nothing level), and `@channel`, `@here` and `@everyone` in one count only then
+/// (https://slack.com/help/articles/202009646). Never your own, never the open conversation while the window has
 /// focus, never a muted or temporarily muted conversation, never during Do Not Disturb.
 pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Notification> {
     if ctx.muted || ctx.dnd || msg.user.as_deref() == Some(ctx.me) {
@@ -103,8 +106,10 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
     let reply = msg.thread_ts.as_ref().is_some_and(|t| *t != msg.ts)
         && msg.subtype.as_deref() != Some("thread_broadcast");
     let follows = reply && ctx.followed;
-    let named =
-        || mentions_you(&msg.text, ctx) || !keyword_ranges(&text, &ctx.prefs.keywords).is_empty();
+    let named = || {
+        mentions_you(&msg.text, !reply || follows, ctx)
+            || !keyword_ranges(&text, &ctx.prefs.keywords).is_empty()
+    };
     let own = ctx.prefs.channels.get(&msg.channel).and_then(|c| c.desktop);
     let chosen = ctx.prefs.level(&msg.channel, kind);
     // Quiet for a conversation set to Nothing, though Slack still sends its mentions.

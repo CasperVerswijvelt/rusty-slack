@@ -235,3 +235,21 @@ async fn a_redelivered_reply_notifies_once() {
     r.event(new_message("C2", answer(D, ME, "answer")));
     assert_eq!(bodies(&r).await.len(), 1);
 }
+
+#[tokio::test(start_paused = true)]
+async fn channel_wide_mentions_in_a_thread_need_following() {
+    for word in ["<!channel>", "<!here>", "<!everyone>"] {
+        let r = run().await;
+        r.event(new_message("C2", answer(C, "U1", word)));
+        assert_eq!(bodies(&r).await, [""; 0], "{word}: not following");
+        r.event(subscribed(true));
+        r.event(new_message("C2", answer(D, "U1", word)));
+        assert_eq!(bodies(&r).await.len(), 1, "{word}: following");
+    }
+    // Sent to the channel too: as before.
+    let r = run().await;
+    let mut both = answer(C, "U1", "<!channel> all");
+    both.subtype = Some("thread_broadcast".into());
+    r.event(new_message("C2", both));
+    assert_eq!(bodies(&r).await, ["Peer U2: @channel all"]);
+}
