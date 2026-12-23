@@ -151,7 +151,7 @@ pub fn upload_strip(rt: &mut Runtime<State>) {
     let pdf = dir.join("Q3 planning.pdf");
     std::fs::write(&pdf, vec![0u8; 12 * 1024]).unwrap();
     let image =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/images/thread-light.png");
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/images/main-light.png");
     let at = center(rt, "channel-header");
     rt.drop_files(vec![image, pdf], Some(at));
     rt.frame(1.0 / 60.0);
