@@ -295,6 +295,8 @@ impl Model {
             add_people,
             pending_files: self.uploads.view(),
             composer_restores: self.uploads.restores.list(),
+            // Set when published: the core keeps it outside the model.
+            recordings_sent: Default::default(),
             new_message: self.uploads.outcome.clone(),
             failed_edits: self.failed_edits.list(),
             unconfirmed_edits: self.pending_edits.list(),

@@ -232,7 +232,12 @@ Files: `ui/clip_player.rs`, `ui/clips.rs`, `ui/record.rs`, `tests/record.rs`. Th
 Tests: `the_preview_plays_the_local_file_without_a_load`; `focus_moves_from_stop_to_play`; `discard_frees_the_player_before_the_file_goes`; `starting_a_message_clip_pauses_the_preview`; `channel_switch_stops_preview_playback`; `a_file_that_cannot_play_can_still_be_removed`; existing clip tests unchanged.
 Built: `ClipSource` and `clips::Transport`; the players' types are in `clip_player/backend.rs`, the devices in `recorder/devices.rs`. Nothing plays while the microphone is on (play controls disabled), and starting to record pauses a clip. Playback stops when the preview's composer is hidden (`State::check_playback`). A restored recording without a length shows 0:00 until its player told. Tests: `tests/record/play.rs`.
 
-### [ ] A5b1. Send as a file, core (35 min). Model: opus
+### [x] A5b1. Send as a file, core (35 min). Model: opus
+Built. The contract differs from the text below:
+- `Command::SendRecording { id, key, path, doc, broadcast }`. No name: core sends "Audio clip" with the recording's time. Retry is the same command with the same id.
+- `ViewState.recordings_sent`: `RecordingOutcome { seq, id, key, result: Result<(), String>, text: Option<Doc> }`, at most one per recording. The app handles each new `seq` once, puts `text` back into composer `key`, then calls `Core::recordings_seen(seq)`.
+- `Command::DiscardRecording { id }` instead of `RemovePending`, since the hidden file has no id in the app.
+- Slack's answer lost: core looks for the message before it says sent, and a retry looks before it posts. What it knows of an unclear send is lost on a quit.
 Files: `sync/command.rs`, new `sync/recording.rs`, `sync/uploads.rs` (`send`, `advance`), `sync/serve.rs` (dispatch), `sync/mod.rs` (`ViewState`), `uploads.rs` (`PendingFile`, strip view), `demo/uploads.rs`, tests.
 `Command::SendRecording { key, id, path, name, out, broadcast }` adds a `PendingFile` hidden from the strip and uses the existing pending send. Nothing uploads before Send. `ViewState.recordings_sent` (seq, id, ok) reports every outcome, including each case core drops today. A failed pending file is kept with its share state and reused by Retry; other attachments return to the strip.
 Since #119 a message carries GIFs or files, not both (`uploads::MIXED`), and a recording is a file. Default: with GIFs in the strip `SendRecording` answers failed with that text, and the recording and the GIFs both stay. Test: `a_recording_next_to_gifs_is_refused_and_kept`.
@@ -240,7 +245,7 @@ Tests (mock server): `a_recording_uploads_only_on_send`; `a_failed_upload_keeps_
 
 ### [ ] A5b2. Send as a file, app (25 min)
 Files: `ui/composer.rs`, `ui/commands.rs` (`submit`), `ui/intake.rs` (read outcomes), `ui/recorder.rs`, `tests/record.rs`.
-`submit` sends a recording with empty text; a leading `/` goes as text. Only success deletes the files. Discard after a failure also sends `RemovePending`.
+`submit` sends a recording with empty text; a leading `/` goes as text. Only success deletes the files. Discard after a failure also sends `DiscardRecording`. Outcomes and text: see A5b1, Built.
 Tests: `enter_sends_a_recording_without_text`; `success_reports_sent_then_the_files_are_deleted`; `a_failed_send_shows_retry_and_keeps_the_file`; `quit_during_send_restores_the_preview`; `a_replaced_core_returns_sending_to_preview`.
 
 ### [ ] A6. Close and land voice (30 min plus Casper)

@@ -8,7 +8,7 @@ use slack_api::{
 };
 use slack_core::*;
 use slack_store::{Store, WorkspaceRecord};
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -23,6 +23,23 @@ const ROOT: &str = "1700000050.000100";
 const POSTED: &str = "1700000200.000100";
 /// The ts `files.share` answers.
 const SHARED: &str = "1700000250.000100";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Answer {
+    /// Posted, with the message's ts.
+    Posted,
+    /// Posted, without saying the ts.
+    Unnamed,
+    /// Taken, but no message appears.
+    Nowhere,
+    /// Posted, but the reply is lost.
+    LostPosted,
+    /// Lost before Slack posted it.
+    Lost,
+    Refused(&'static str),
+}
+
+type Posts = Arc<Mutex<Vec<(Option<String>, bool, Message)>>>;
 
 /// Bytes each upload read: (file id, bytes).
 type Uploaded = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
@@ -51,6 +68,13 @@ struct Fake {
     /// `complete_upload` calls.
     completed: Arc<Mutex<Vec<Completed>>>,
     fail_complete: bool,
+    /// How the next posts (`complete_upload` with a channel, `share_files`) end, in order;
+    /// then as the fields above say.
+    answers: Mutex<VecDeque<Answer>>,
+    /// The messages those made: (thread, also in the channel, message).
+    posts: Posts,
+    /// `history_range` and `replies` fail.
+    offline: Arc<AtomicBool>,
     /// How many `open_conversation` calls are refused before one works.
     fail_open: AtomicUsize,
     /// When set, `open_conversation` waits for a permit.
@@ -99,6 +123,58 @@ fn api_file(id: &str, name: &str, stub: bool) -> File {
         filetype: (!stub).then(|| "text".into()),
         size: Some(if stub { 0 } else { 3 }),
         ..File::default()
+    }
+}
+
+impl Fake {
+    /// Makes the message `answer` says, and answers its ts when it says one.
+    fn post(
+        &self,
+        answer: Answer,
+        ids: &[String],
+        thread: Option<&str>,
+        broadcast: bool,
+        text: &str,
+        ts: &str,
+    ) -> slack_api::Result<Option<String>> {
+        use Answer::*;
+        if matches!(answer, Posted | Unnamed | LostPosted) {
+            let msg = Message {
+                ts: ts.into(),
+                user: Some(ME.into()),
+                text: text.into(),
+                thread_ts: thread.map(Into::into),
+                subtype: broadcast.then(|| "thread_broadcast".into()),
+                files: Some(ids.iter().map(|id| api_file(id, id, false)).collect()),
+                ..Default::default()
+            };
+            let in_channel = broadcast || thread.is_none();
+            let post = (thread.map(Into::into), in_channel, msg);
+            self.posts.lock().unwrap().push(post);
+        }
+        match answer {
+            Posted => Ok(Some(ts.into())),
+            Unnamed | Nowhere => Ok(None),
+            LostPosted | Lost => Err(slack_api::Error::Stalled),
+            Refused(code) => Err(slack_api::Error::Slack { code: code.into() }),
+        }
+    }
+
+    /// The posted messages of thread `root`, or of the channel.
+    fn posted(&self, root: Option<&str>) -> slack_api::Result<HistoryPage> {
+        if self.offline.load(Ordering::SeqCst) {
+            return Err(slack_api::Error::Status(500));
+        }
+        let posts = self.posts.lock().unwrap();
+        let there = posts.iter().filter(|(thread, in_channel, _)| match root {
+            Some(root) => thread.as_deref() == Some(root),
+            None => *in_channel,
+        });
+        Ok(HistoryPage {
+            messages: there.map(|p| p.2.clone()).collect(),
+            has_more: false,
+            next_cursor: None,
+        })
     }
 }
 
@@ -187,6 +263,9 @@ impl SlackSource for Fake {
         _: bool,
         _: u32,
     ) -> slack_api::Result<HistoryPage> {
+        if oldest.is_none() {
+            return self.posted(None);
+        }
         let messages = if oldest == Some(POSTED) {
             self.refetches.fetch_add(1, Ordering::SeqCst);
             vec![Message {
@@ -208,7 +287,7 @@ impl SlackSource for Fake {
     async fn replies(
         &self,
         _: &str,
-        _: &str,
+        root: &str,
         _: u32,
         cursor: Option<&str>,
     ) -> slack_api::Result<HistoryPage> {
@@ -217,11 +296,7 @@ impl SlackSource for Fake {
             .unwrap()
             .push(cursor.map(Into::into));
         let Some(found) = self.thread else {
-            return Ok(HistoryPage {
-                messages: vec![],
-                has_more: false,
-                next_cursor: None,
-            });
+            return self.posted(Some(root));
         };
         let msg = |ts: &str, text: &str| Message {
             ts: ts.into(),
@@ -391,16 +466,29 @@ impl SlackSource for Fake {
                 code: "file_not_found".into(),
             });
         }
+        let mut message_ts = channel.map(|_| POSTED.into());
+        let answer = channel.and_then(|_| self.answers.lock().unwrap().pop_front());
+        if let Some(answer) = answer {
+            let ids: Vec<String> = files.iter().map(|f| f.0.clone()).collect();
+            let text = initial_comment.unwrap_or_default();
+            message_ts = self.post(answer, &ids, thread_ts, false, text, POSTED)?;
+        }
         Ok(CompletedUpload {
             files: files
                 .iter()
                 .map(|(id, title)| api_file(id, title, self.stub_files))
                 .collect(),
-            message_ts: channel.map(|_| POSTED.into()),
+            message_ts,
         })
     }
     async fn share_files(&self, args: FilesShare) -> slack_api::Result<String> {
-        self.shared.lock().unwrap().push(args);
+        self.shared.lock().unwrap().push(args.clone());
+        let answer = self.answers.lock().unwrap().pop_front();
+        if let Some(answer) = answer {
+            let (thread, text) = (args.thread_ts.as_deref(), &args.comment);
+            let ts = self.post(answer, &args.files, thread, args.broadcast, text, SHARED)?;
+            return Ok(ts.unwrap_or_default());
+        }
         let fail = self
             .fail_share
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
@@ -499,7 +587,8 @@ impl Run {
                 self.n.notified().await;
             }
         };
-        if tokio::time::timeout(Duration::from_secs(10), wait)
+        // Longer than the waits for an unconfirmed post, which run in paused time.
+        if tokio::time::timeout(Duration::from_secs(60), wait)
             .await
             .is_err()
         {
@@ -551,3 +640,5 @@ mod broadcast;
 mod files;
 mod new_message;
 mod pipeline;
+mod recording;
+mod recording_retry;

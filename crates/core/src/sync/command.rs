@@ -596,6 +596,26 @@ pub enum Command {
         key: String,
         local_id: u64,
     },
+    /// Sends recording `id` (its media file is `path`) with `doc` and the pending files of
+    /// composer `key` ([`composer_key`]) as one message; `doc` may be empty, a leading `/` is
+    /// text. Nothing of it uploads before this, and [`ViewState::pending_files`] never lists it.
+    /// `broadcast` also posts a reply to the conversation. Every one ends in one
+    /// [`ViewState::recordings_sent`] for `id`, refusals included, which carries the text back
+    /// on a failure; only sent again while it still runs, it adds none. The file is only read.
+    /// Retry is this command again: it reuses what was uploaded, and after an unclear failure
+    /// it first looks for the message.
+    SendRecording {
+        id: String,
+        key: String,
+        path: PathBuf,
+        doc: Doc,
+        broadcast: bool,
+    },
+    /// The user discarded recording `id` after a failed send: forgets what is kept for a retry.
+    /// Ignored while a send of it runs.
+    DiscardRecording {
+        id: String,
+    },
     /// The GIF picker's results for `query` once typing rests, the featured GIFs when it is
     /// blank: [`ViewState::gifs`].
     SearchGifs {

@@ -1,5 +1,6 @@
 //! Starting a core: the launch variants, session and store plumbing, and sign-out cleanup.
 
+use super::recording::{refuse_queued, refuse_signed_out};
 use super::sections::SORT_PREF;
 #[cfg(feature = "test-support")]
 use super::serve::serve;
@@ -118,7 +119,8 @@ impl Core {
                                 None => Model::default(),
                             };
                             model.status = Status::SignedOut { by_user: true };
-                            return shared.publish(model.view(tz));
+                            shared.publish(model.view(tz));
+                            return refuse_queued(&mut rx, &shared);
                         }
                         Waited::Gone => return,
                     }
@@ -126,7 +128,8 @@ impl Core {
                 let Some(s) = first else {
                     let mut model = cached.map(|c| c.2).unwrap_or_default();
                     model.status = Status::NoSession;
-                    return shared.publish(model.view(tz));
+                    shared.publish(model.view(tz));
+                    return refuse_queued(&mut rx, &shared);
                 };
                 let ((store, in_memory), mut model) = match cached {
                     Some((t, store, model)) if t == s.team_id => (store, model),
@@ -210,7 +213,8 @@ impl Core {
                             drop(store);
                             forget_team(data_dir, team, sessions)();
                             model.status = Status::SignedOut { by_user: true };
-                            return shared.publish(model.view(tz));
+                            shared.publish(model.view(tz));
+                            return refuse_queued(&mut rx, &shared);
                         }
                         Waited::Gone => return,
                     }
@@ -416,6 +420,7 @@ fn wait_without_session(
             Some(Command::SignOut) => return Waited::SignOut,
             // The cached rows show: a clip pressed there must not wait for ever.
             Some(Command::LoadClip(key)) => refuse_clip(shared, key),
+            Some(cmd @ Command::SendRecording { .. }) => refuse_signed_out(shared, cmd),
             Some(Command::SaveDraft { key, .. }) => {
                 shared.unsaved.handled(&key);
                 write();

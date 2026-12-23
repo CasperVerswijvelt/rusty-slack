@@ -78,6 +78,7 @@ impl Uploads {
                 out: out.clone(),
                 draft: None,
                 completing: false,
+                recording: None,
             };
             let send = Some(send);
             self.composers
