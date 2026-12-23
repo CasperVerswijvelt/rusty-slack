@@ -484,6 +484,7 @@ impl State {
             };
             if a.collapsed != b.collapsed {
                 folded = true;
+                self.hold_runs(b, before.selected.as_deref());
                 self.fold_turns(&a.id, tx);
             } else if a.collapsed && loaded && !Motion::reduced() {
                 let was: HashMap<&str, bool> = b
@@ -495,6 +496,7 @@ impl State {
                     if was
                         .get(r.id.as_str())
                         .is_some_and(|h| *h != r.collapsed_hidden)
+                        && !self.held_in_run(&a.id, &r.id)
                     {
                         self.fold_flips(&row_fold(&a.id, &r.id), tx);
                     }
