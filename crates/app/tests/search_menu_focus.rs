@@ -9,8 +9,8 @@ use rusty_slack::ui::{self, State};
 use slack_core::{Command, Status, ViewKind};
 use std::sync::Arc;
 use support::{
-    count, demo_runtime_keys, demo_state, focused_key, has_key, launch, press, settle, type_text,
-    wait,
+    click_title_bar, count, demo_runtime_keys, demo_state, focused_key, has_key, launch, press,
+    settle, type_text, wait,
 };
 
 const FRAME: f64 = 1.0 / 60.0;
@@ -255,14 +255,14 @@ fn signing_out_and_in_again_does_not_bring_the_menu_back() {
 #[test]
 fn cmd_k_works_with_nothing_focused() {
     let mut rt = demo_runtime_keys();
-    rt.click("title-drag");
+    click_title_bar(&mut rt);
     rt.frame(FRAME);
     assert_eq!(focused_key(&rt), None, "nothing has focus");
     cmd_k(&mut rt);
     assert!(has_key(&rt, "search-menu"));
     esc(&mut rt);
     assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
-    rt.click("title-drag");
+    click_title_bar(&mut rt);
     press(&mut rt, Key::Command('='), Mods::CMD);
     assert_eq!(rt.state.zoom_percent(), 110);
 }
@@ -569,7 +569,7 @@ fn a_shortcut_on_the_open_menu_still_resets_it_when_left() {
     cmd_k(&mut rt);
     press(&mut rt, Key::Command('f'), Mods::CMD);
     settle(&mut rt);
-    rt.click("title-drag");
+    click_title_bar(&mut rt);
     settle(&mut rt);
     assert!(!has_key(&rt, "search-menu"));
     assert_eq!(rt.state.search_text(), "launch");
