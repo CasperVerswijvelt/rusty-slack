@@ -132,6 +132,9 @@ pub(super) fn scope(pane: Pane, field: &Field) -> &'static str {
     }
 }
 
+/// The strip's id among the folds on the move (`folds.rs`).
+pub(super) const FOLD: &str = "strip";
+
 /// The strip of `field` in `pane`, drawn from `edit`'s active marks and block. `active` is
 /// whether its box is in use; otherwise the strip is muted.
 pub(super) fn strip(
@@ -339,8 +342,9 @@ impl State {
     }
 
     /// Aa: shows or hides the strip. Kept for the run, for every composer and edit box.
-    pub(super) fn toggle_strip(&mut self, pane: Pane, field: &Field) {
+    pub(super) fn toggle_strip(&mut self, pane: Pane, field: &Field, tx: &mut Tx) {
         self.strip_hidden = !self.strip_hidden;
+        self.fold_turns(FOLD, tx);
         self.focus_field(pane, field);
     }
 }

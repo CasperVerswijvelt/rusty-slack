@@ -9,7 +9,7 @@
 
 mod blocks;
 mod editing;
-pub(crate) use editing::find_url;
+pub(crate) use editing::{ends_address, find_url};
 mod markdown_typing;
 mod mrkdwn_in;
 mod mrkdwn_out;

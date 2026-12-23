@@ -14,7 +14,7 @@ use super::{
     pending_files, record,
     richtext_edit::{doc_from_edit, empty_edit},
     spelling,
-    switcher::{appear_now, instant},
+    switcher::{appear_now, fold, instant},
     theme::*,
 };
 use rune::{
@@ -303,21 +303,19 @@ fn field_of(id: &str, new: bool) -> Field {
     }
 }
 
-/// The strip's slot: it grows from nothing and back over `Motion::MEDIUM` when Aa shows or hides
-/// the strip.
+/// The strip's slot: a fold ([`switcher::fold`]) that Aa opens and shuts. The strip is in it
+/// while it shows or is on the move.
 pub(super) fn strip_slot(s: &State, t: &Theme, pane: Pane, field: &Field, edit: &TextEdit) -> El {
-    col()
-        .key(format!("{}strip-slot", format_strip::scope(pane, field)))
-        .w_full()
-        .frame_motion(Motion::size(Motion::MEDIUM))
-        .clip_soft(0.0)
-        .children((!s.strip_hidden).then(|| {
-            let active = match field {
-                Field::Edit | Field::Scheduled => s.edit_active(pane, field, edit),
-                _ => s.composer_active(pane, edit),
-            };
-            format_strip::strip(s, t, pane, field, edit, active)
-        }))
+    let shown = !s.strip_hidden;
+    let strip = (shown || s.fold_moving(format_strip::FOLD)).then(|| {
+        let active = match field {
+            Field::Edit | Field::Scheduled => s.edit_active(pane, field, edit),
+            _ => s.composer_active(pane, edit),
+        };
+        format_strip::strip(s, t, pane, field, edit, active)
+    });
+    let key = format!("{}strip-slot", format_strip::scope(pane, field));
+    fold(key, shown, col().w_full().children(strip))
 }
 
 /// "N scheduled messages · See all" above the box (D23): its slot grows from nothing and back over
@@ -568,7 +566,7 @@ pub(super) fn aa_button(key: String, pane: Pane, field: Field, strip_shown: bool
                     .color(t.text_secondary),
             ),
         t.hover_pane,
-        Some(move |s: &mut State| s.toggle_strip(pane, &field)),
+        Some(move |s: &mut State, tx: &mut Tx| s.toggle_strip(pane, &field, tx)),
     )
 }
 
