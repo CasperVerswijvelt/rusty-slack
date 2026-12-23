@@ -132,6 +132,34 @@ fn a_workspace_switch_and_back_keeps_the_text() {
     assert_eq!(text, Some("Quarterly planning!"));
 }
 
+/// The focus a dialog asks for while its workspace is hidden is placed at the switch, not at
+/// the next view: by then the user may be in another field.
+#[test]
+fn a_dialog_opened_while_hidden_takes_the_focus_at_the_switch() {
+    let state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    let mut rt = runtime(state);
+    wake(&mut rt, "the channels", |s| {
+        s.view_state().selected.is_some()
+    });
+    let (teams, first) = rt.state.workspace_teams();
+    // The press, and away before the dialog is there.
+    rt.state.open_channel("dialog-form");
+    rt.state
+        .notification_clicked_in(&teams[1 - first], "none", None);
+    std::thread::sleep(Duration::from_millis(500));
+    wake(&mut rt, "the dialog, hidden", |_| true);
+    assert!(dialog(&rt.state).is_none());
+    press(&mut rt, Key::Tab, Mods::CTRL);
+    let ready = dialog(&rt.state).is_some_and(|d| d.phase == Phase::Ready);
+    assert!(ready, "the dialog came while hidden");
+    assert_eq!(focused_key(&rt), Some(field(&rt, "title")));
+    let other = field(&rt, "notes");
+    rt.update(|_, tx| tx.focus(other.clone(), true));
+    settle(&mut rt);
+    wake(&mut rt, "the next view", |_| true);
+    assert_eq!(focused_key(&rt), Some(other));
+}
+
 /// The long form: no other test submits it.
 #[test]
 fn a_second_submit_before_the_answer_sends_one() {
@@ -222,6 +250,17 @@ fn escape_in_a_field_closes_on_the_first_press_during_a_submit() {
 /// The error comes into view with its field, also in the smallest window.
 #[test]
 fn a_refused_submit_shows_the_error_line() {
+    refused_on_the_day(false);
+}
+
+/// The app replaces the form and refuses it in one go: the error still wins.
+#[test]
+fn a_replaced_and_refused_form_focuses_and_shows_the_error() {
+    refused_on_the_day(true);
+}
+
+/// Submits the form in the smallest window and refuses its day.
+fn refused_on_the_day(replaced: bool) {
     let size = (732.0, 540.0);
     let mut rt = Runtime::new(demo_state(), ui::view, size, Env::new(true, 1.0));
     rt.on_key = Some(ui::on_key);
@@ -237,6 +276,7 @@ fn a_refused_submit_shows_the_error_line() {
     let mut next = before.clone();
     let d = Arc::make_mut(next.dialog.as_mut().expect("a dialog"));
     d.answered += 1;
+    d.rev += u64::from(replaced);
     for row in &mut d.rows {
         if let DialogRow::Input(input) = row
             && let InputField::Control(c) = &input.field
@@ -259,4 +299,5 @@ fn a_refused_submit_shows_the_error_line() {
         error[1] >= body[1] && error[1] + error[3] <= body[1] + body[3],
         "{error:?} is outside {body:?}"
     );
+    assert_eq!(focused_key(&rt), Some(day));
 }

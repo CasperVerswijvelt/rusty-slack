@@ -207,9 +207,10 @@ impl State {
         None
     }
 
-    /// Places the focus a dialog asked for. Called once a new view is taken. Whether it did
-    /// so for the outcome of a submit.
-    pub(super) fn dialog_focus(&mut self, tx: &mut Tx) -> bool {
+    /// Places the focus a dialog asked for. Called once a new view is taken, and at a switch
+    /// to its workspace: what it asked for while hidden must not wait for the next view.
+    /// Whether it did so for the outcome of a submit.
+    pub(crate) fn dialog_focus(&mut self, tx: &mut Tx) -> bool {
         let (Some(want), Some(d)) = (&self.app_dialog.focus, self.view.dialog.as_deref()) else {
             return false;
         };
@@ -219,19 +220,23 @@ impl State {
             Want::Open if d.phase == Phase::Submitting => return false,
             Want::Open => (field_target(d, d.first_error.as_ref()), true),
             Want::Answer { answered, .. } if *answered == d.answered => return false,
-            // The app replaced the form: the same field if it is still there.
             Want::Answer {
                 rev, step, from, ..
-            } if *rev != d.rev => {
-                if *step != d.step {
+            } => {
+                let replaced = *rev != d.rev;
+                if replaced && *step != d.step {
                     tx.scroll_to_instant(format!("app-dialog-body-{}", d.key), 0.0, 0.0);
                 }
-                let same = from.as_ref().and_then(|id| field_target(d, Some(id)));
-                (same.or_else(|| field_target(d, None)), false)
-            }
-            Want::Answer { .. } => {
                 let wrong = d.first_error.as_ref();
-                (wrong.and_then(|id| field_target(d, Some(id))), true)
+                match wrong.and_then(|id| field_target(d, Some(id))) {
+                    Some(wrong) => (Some(wrong), true),
+                    // The app replaced the form: the same field if it is still there.
+                    None if replaced => {
+                        let same = from.as_ref().and_then(|id| field_target(d, Some(id)));
+                        (same.or_else(|| field_target(d, None)), false)
+                    }
+                    None => (None, false),
+                }
             }
         };
         let answered = matches!(want, Want::Answer { .. });

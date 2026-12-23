@@ -37,10 +37,8 @@ impl State {
             } => {
                 let other =
                     team.and_then(|t| self.workspaces.iter().position(|w| w.view.team_id == t));
-                if let Some(i) = other
-                    && self.set_active(i)
-                {
-                    tx.blur();
+                if let Some(i) = other {
+                    self.switch_to(i, tx);
                 }
                 self.command(Command::OpenLinked {
                     channel,
