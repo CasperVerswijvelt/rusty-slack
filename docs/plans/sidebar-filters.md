@@ -116,7 +116,7 @@ Merge origin/main, review to A- or better, delete this file, decisions log lines
 
 - [x] T1
 - [x] T2
-- [ ] T3
+- [x] T3
 - [ ] T4
 - [ ] Review
 - [ ] Landed

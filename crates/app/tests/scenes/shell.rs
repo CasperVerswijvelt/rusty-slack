@@ -461,6 +461,20 @@ pub fn sidebar_row_menu(rt: &mut Runtime<State>) {
     hover_key(rt, "row-menu-move");
 }
 
+/// The row menu of a channel, its Notifications submenu open.
+pub fn sidebar_row_menu_notifications(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    right_click(rt, "CDEMOANN");
+    hover_key(rt, "row-menu-notifications");
+}
+
+/// The row menu of a DM low in the sidebar, its Copy submenu open.
+pub fn sidebar_row_menu_dm(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    right_click(rt, "DDEMO2");
+    hover_key(rt, "row-menu-copy");
+}
+
 /// The header menu of Channels, its Sort submenu open.
 pub fn sidebar_header_menu(rt: &mut Runtime<State>) {
     sections_ready(rt);
