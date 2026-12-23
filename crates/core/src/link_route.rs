@@ -100,7 +100,7 @@ fn message_link(url: &str, workspaces: &[LinkWorkspace], active: usize) -> Optio
     let thread_ts = match query.split('&').find_map(|q| q.strip_prefix("thread_ts=")) {
         Some(t) => {
             let (secs, micros) = t.split_once('.')?;
-            if !digits(secs) || !digits(micros) {
+            if !digits(secs, SECS) || !digits(micros, MICROS) {
                 return None;
             }
             Some(t.to_string())
@@ -115,14 +115,18 @@ fn message_link(url: &str, workspaces: &[LinkWorkspace], active: usize) -> Optio
     })
 }
 
-fn digits(s: &str) -> bool {
-    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+/// The digits of a message's timestamp, before and after its point.
+const SECS: usize = 10;
+const MICROS: usize = 6;
+
+fn digits(s: &str, len: usize) -> bool {
+    s.len() == len && s.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// `p1796000000000100` to `1796000000.000100`: the last six digits are the fraction.
 fn link_ts(p: &str) -> Option<String> {
-    let n = p.strip_prefix('p').filter(|n| digits(n) && n.len() > 6)?;
-    let (secs, micros) = n.split_at(n.len() - 6);
+    let n = p.strip_prefix('p').filter(|n| digits(n, SECS + MICROS))?;
+    let (secs, micros) = n.split_at(SECS);
     Some(format!("{secs}.{micros}"))
 }
 
@@ -231,6 +235,10 @@ mod tests {
             "https://acme.slack.com/archives/C01/pabc1796000000000100",
             "https://acme.slack.com/archives/C01/p1796000000000100/more",
             "https://acme.slack.com/archives/C01/p1796000000000100?thread_ts=x",
+            // Not the shape of a timestamp: 10 digits, then 6.
+            "https://acme.slack.com/archives/C01/p1234567",
+            "https://acme.slack.com/archives/C01/p17960000000001000",
+            "https://acme.slack.com/archives/C01/p1796000000000100?thread_ts=1.2",
         ] {
             assert_eq!(route(url), LinkRoute::Browser, "{url}");
         }

@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, Span, TextStyle};
+use slack_core::{AttachmentKind, AttachmentRow, BlockRow, Command, FieldRow, Span, TextStyle};
 use std::sync::Arc;
 use support::{count, demo_runtime_keys, has_key, info, press, settle, wait};
 
@@ -196,4 +196,184 @@ fn right_click_opens_the_message_menu_and_a_link_keeps_its_own() {
     right_click(&mut rt, at);
     assert!(has_key(&rt, "menu-link-copy"));
     assert!(!has_key(&rt, "menu-copy-link"));
+}
+
+fn plain(text: &str) -> Span {
+    Span::Text {
+        text: text.into(),
+        style: TextStyle::default(),
+    }
+}
+
+fn site(url: &str, text: &str) -> Span {
+    Span::Link {
+        url: url.into(),
+        text: text.into(),
+        style: TextStyle::default(),
+    }
+}
+
+/// An attachment with a titled link, a text with a link and a field with a link.
+fn card() -> AttachmentRow {
+    AttachmentRow {
+        id: 1,
+        kind: AttachmentKind::Bot,
+        bar_color: None,
+        pretext: vec![],
+        service: None,
+        author: None,
+        title: Some(("A title".into(), Some("https://example.com/title".into()))),
+        text: vec![site("https://example.com/text", "in the text")],
+        text_long: false,
+        fields: vec![FieldRow {
+            title: "Field".into(),
+            spans: vec![site("https://example.com/field", "in a field")],
+            short: false,
+        }],
+        image: None,
+        thumb: None,
+        footer: None,
+        footer_icon: None,
+        time_label: None,
+        can_hide: false,
+        forward: None,
+        blocks: vec![],
+        picture: None,
+    }
+}
+
+/// The text element that reads `words`.
+fn text_rect(rt: &Runtime<State>, words: &str) -> [f32; 4] {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.text.as_deref() == Some(words) && !e.exiting)
+        .unwrap_or_else(|| panic!("no text {words:?}"))
+        .rect
+}
+
+/// A point on the first word of the text that reads `words`.
+fn first_word(rt: &Runtime<State>, words: &str) -> (f32, f32) {
+    let r = text_rect(rt, words);
+    (r[0] + 8.0, r[1] + r[3] / 2.0)
+}
+
+fn double_click(rt: &mut Runtime<State>, (x, y): (f32, f32)) {
+    for _ in 0..2 {
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+    }
+    settle(rt);
+}
+
+fn close_menu(rt: &mut Runtime<State>) {
+    press(rt, Key::Escape, Mods::NONE);
+    settle(rt);
+}
+
+#[test]
+fn a_web_link_under_a_message_has_the_link_menu() {
+    let mut rt = open_announcements();
+    rt.state.edit_view(|v| {
+        let m = Arc::make_mut(v.messages.last_mut().expect("a message"));
+        m.attachments = vec![card()];
+        m.blocks = vec![BlockRow::Section {
+            spans: vec![site("https://example.com/block", "in a block")],
+            fields: vec![],
+            image: None,
+            accessory: None,
+        }];
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    let ts = rt.state.view_state().messages.last().unwrap().ts.clone();
+    for name in ["block", "title", "text", "field"] {
+        let url = format!("https://example.com/{name}");
+        let at = match name {
+            "title" => rt.find(&format!("title-{ts}-1")),
+            _ => rt.find(&url),
+        };
+        right_click(&mut rt, at.unwrap_or_else(|| panic!("no {name} link")));
+        assert!(!has_key(&rt, "menu-copy-link"), "{name}");
+        rt.click("menu-link-copy");
+        assert_eq!(rt.take_copy_request().as_deref(), Some(url.as_str()));
+        settle(&mut rt);
+    }
+}
+
+#[test]
+fn copy_comes_first_while_text_of_the_message_is_selected() {
+    let mut rt = open_announcements();
+    let url = "https://example.com/";
+    put(
+        &mut rt,
+        vec![plain("Selectable words, then "), site(url, "a site")],
+    );
+    let ts = rt.state.view_state().messages.last().unwrap().ts.clone();
+    let words = "Selectable words, then a site";
+    let at = first_word(&rt, words);
+    let row = info(&rt, &ts).expect("the row").rect;
+    let beside = (row[0] + row[2] / 2.0, at.1);
+
+    // Nothing selected: no Copy.
+    right_click(&mut rt, beside);
+    assert!(has_key(&rt, "message-menu"));
+    assert!(!has_key(&rt, "menu-copy"));
+    close_menu(&mut rt);
+
+    for (click, menu, next) in [
+        (beside, "message-menu", "menu-remind"),
+        (at, "message-menu", "menu-remind"),
+        (
+            rt.find(url).expect("the link"),
+            "link-menu",
+            "menu-link-open",
+        ),
+    ] {
+        double_click(&mut rt, at);
+        assert_eq!(rt.selected_text().as_deref(), Some("Selectable"));
+        right_click(&mut rt, click);
+        assert!(has_key(&rt, menu));
+        let y = |k: &str| info(&rt, k).unwrap_or_else(|| panic!("no {k}")).rect[1];
+        assert!(y("menu-copy") < y(next));
+        rt.click("menu-copy");
+        assert_eq!(rt.take_copy_request().as_deref(), Some("Selectable"));
+        settle(&mut rt);
+    }
+}
+
+#[test]
+fn a_right_click_outside_the_selection_selects_the_word_there() {
+    let mut rt = open_announcements();
+    put(&mut rt, vec![plain("Selectable words to pick from")]);
+    let words = "Selectable words to pick from";
+    let at = first_word(&rt, words);
+    double_click(&mut rt, at);
+    let r = text_rect(&rt, words);
+    // On the last word.
+    let end = r[0]
+        + rt.elements()
+            .into_iter()
+            .find_map(|e| {
+                (e.text.as_deref() == Some(words)).then(|| e.text_size.expect("a size")[0])
+            })
+            .unwrap()
+        - 8.0;
+    right_click(&mut rt, (end, at.1));
+    assert_eq!(rt.selected_text().as_deref(), Some("from"));
+    rt.click("menu-copy");
+    assert_eq!(rt.take_copy_request().as_deref(), Some("from"));
+}
+
+#[test]
+fn a_selection_in_another_message_is_not_offered() {
+    let mut rt = open_announcements();
+    put(&mut rt, vec![plain("Selectable words")]);
+    let at = first_word(&rt, "Selectable words");
+    double_click(&mut rt, at);
+    let messages = rt.state.view_state().messages.clone();
+    let other = messages[messages.len() - 2].ts.clone();
+    let row = info(&rt, &other).expect("the row above").rect;
+    right_click(&mut rt, (row[0] + row[2] - 40.0, row[1] + row[3] / 2.0));
+    assert!(has_key(&rt, "message-menu"));
+    assert!(!has_key(&rt, "menu-copy"));
 }

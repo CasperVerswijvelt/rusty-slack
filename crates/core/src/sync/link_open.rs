@@ -1,5 +1,6 @@
 //! [`Command::OpenLinked`]: a channel mention or a message link clicked in the app.
 
+use super::Command;
 use super::serve::{Ctx, SyncError, open_recorded};
 use super::views::jump_to;
 use crate::search_state::mpdm_handles;
@@ -13,6 +14,31 @@ const CANNOT_OPEN: &str = "Couldn't open this channel. It may be private or dele
 /// The toast when Slack could not be asked.
 const TRY_AGAIN: &str = "Couldn't open this channel. Try again.";
 
+/// Whether `cmd` goes somewhere: a link still being looked up is then dropped.
+pub(super) fn navigates(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::OpenLinked { .. }
+            | Command::OpenChannel(_)
+            | Command::Back
+            | Command::Forward
+            | Command::OpenView(_)
+            | Command::OpenThread { .. }
+            | Command::OpenThreadFromView { .. }
+            | Command::OpenActivityItem { .. }
+            | Command::OpenSavedItem { .. }
+            | Command::JumpToMessage { .. }
+            | Command::JumpToDate { .. }
+            | Command::Search { .. }
+            | Command::CloseSearch
+            | Command::OpenDm { .. }
+            | Command::OpenDmAndSend { .. }
+            | Command::OpenDmAndSendDoc { .. }
+            | Command::Join { .. }
+            | Command::CreateChannel { .. }
+    )
+}
+
 pub(super) fn open<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
@@ -23,7 +49,7 @@ pub(super) fn open<S: SlackSource + 'static>(
         return show(ctx, channel, ts, thread_ts);
     }
     // Not in the sidebar: ask what it is, and whether you may see it.
-    let was = ctx.model.lock().unwrap().selected.clone();
+    let asked = ctx.model.lock().unwrap().nav_seq;
     let task = ctx.clone();
     ctx.spawn_pending(async move {
         let info = match task.source.conversation_info(&channel).await {
@@ -41,7 +67,7 @@ pub(super) fn open<S: SlackSource + 'static>(
         {
             let mut m = task.model.lock().unwrap();
             // You went elsewhere meanwhile: stay there.
-            if m.selected != was {
+            if m.nav_seq != asked {
                 return;
             }
             m.window.visiting = Some(record(&channel, info));

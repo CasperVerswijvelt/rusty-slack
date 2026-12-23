@@ -118,7 +118,8 @@ pub(super) fn delete_confirm(s: &State, t: &Theme) -> Option<El> {
             title: TITLE.to_string(),
             body: body_text(BODY, t),
             ok_key: DELETE_KEY,
-            ok_label: "Delete",
+            ok_label: "Delete".into(),
+            cancel_label: "Cancel".into(),
             ok_kind: Kind::Danger,
         },
         t,
@@ -142,7 +143,8 @@ pub(super) fn delete_section_confirm(s: &State, t: &Theme) -> Option<El> {
                 t,
             ),
             ok_key: DELETE_SECTION_KEY,
-            ok_label: "Delete",
+            ok_label: "Delete".into(),
+            cancel_label: "Cancel".into(),
             ok_kind: Kind::Danger,
         },
         t,
@@ -163,7 +165,8 @@ pub(super) fn delete_scheduled_confirm(s: &State, t: &Theme) -> Option<El> {
             title: "Delete scheduled message?".to_string(),
             body: body_text("It will not be sent. This cannot be undone.", t),
             ok_key: DELETE_SCHEDULED_KEY,
-            ok_label: "Delete",
+            ok_label: "Delete".into(),
+            cancel_label: "Cancel".into(),
             ok_kind: Kind::Danger,
         },
         t,
@@ -184,7 +187,8 @@ pub(super) fn sign_out_confirm(s: &State, t: &Theme) -> Option<El> {
             title: format!("Sign out of {name}?"),
             body: body_text("You can sign in again at any time.", t),
             ok_key: SIGN_OUT_KEY,
-            ok_label: "Sign Out",
+            ok_label: "Sign Out".into(),
+            cancel_label: "Cancel".into(),
             ok_kind: Kind::Danger,
         },
         t,
@@ -200,7 +204,8 @@ pub(super) struct Dialog {
     pub title: String,
     pub body: El,
     pub ok_key: &'static str,
-    pub ok_label: &'static str,
+    pub ok_label: String,
+    pub cancel_label: String,
     pub ok_kind: Kind,
 }
 
@@ -214,8 +219,13 @@ fn body_text(line: &'static str, t: &Theme) -> El {
         .min_w(0.0)
 }
 
-/// A confirm over a scrim: Cancel and one action. Esc and a press outside cancel.
-pub(super) fn dialog(d: Dialog, t: &Theme, cancel: fn(&mut State), ok: fn(&mut State)) -> El {
+/// A confirm over a scrim: cancel and one action. Esc and a press outside cancel.
+pub(super) fn dialog(
+    d: Dialog,
+    t: &Theme,
+    cancel: impl Fn(&mut State) + Copy + 'static,
+    ok: impl Fn(&mut State) + 'static,
+) -> El {
     let title = text(d.title.clone())
         .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
         .color(t.text_strong)
@@ -228,7 +238,7 @@ pub(super) fn dialog(d: Dialog, t: &Theme, cancel: fn(&mut State), ok: fn(&mut S
         .child(spacer())
         .child(button(
             &format!("{}-confirm-cancel", d.prefix),
-            "Cancel",
+            &d.cancel_label,
             Kind::Outline,
             MEDIUM,
             t,
@@ -236,7 +246,7 @@ pub(super) fn dialog(d: Dialog, t: &Theme, cancel: fn(&mut State), ok: fn(&mut S
         ))
         .child(button(
             d.ok_key,
-            d.ok_label,
+            &d.ok_label,
             d.ok_kind,
             MEDIUM,
             t,

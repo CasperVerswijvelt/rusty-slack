@@ -4,10 +4,12 @@
 mod support;
 use rune::Runtime;
 use rusty_slack::ui::State;
+use slack_core::interact::OptionKey;
+use slack_core::interact::control::{Control, Kind, OptionGroup, OptionRow};
 use slack_core::{
-    AttachmentKind, AttachmentRow, BlockRow, Command, ControlKind, ControlOption, ControlRow,
-    ControlStyle, EmojiRef, EphemeralRow, FileRow, FoldAll, ForwardCard, IconLabel, ImagePreview,
-    MediaKey, MessageRow, Picture, Span, TextStyle,
+    AttachmentKind, AttachmentRow, BlockRow, Command, ControlRow, ControlStyle, EmojiRef,
+    EphemeralRow, FileRow, FoldAll, ForwardCard, IconLabel, ImagePreview, MediaKey, MessageRow,
+    Picture, Span, TextStyle,
 };
 use std::sync::Arc;
 use support::{channel, demo_state, has_text, hover, info, launch, settle, wait};
@@ -477,13 +479,31 @@ fn the_senders_link_preview_that_is_only_a_picture_has_the_remove_x_on_it() {
     );
 }
 
-fn button(label: &str, link: Option<&str>) -> ControlRow {
-    ControlRow {
-        label: label.into(),
-        kind: ControlKind::Button,
+fn full(kind: Kind) -> Box<Control> {
+    Box::new(Control {
+        id: None,
+        stamp: None,
+        kind,
         style: ControlStyle::Default,
-        link: link.map(str::to_string),
+        label: String::new(),
+        selected: None,
+        unsent: false,
+        groups: vec![],
+        confirm: None,
+        link: None,
+        busy: false,
+        enabled: false,
+    })
+}
+
+fn button(label: &str, link: Option<&str>) -> ControlRow {
+    let mut control = full(Kind::Button);
+    control.label = label.into();
+    control.link = link.map(str::to_string);
+    control.enabled = link.is_some();
+    ControlRow {
         press: None,
+        control,
     }
 }
 
@@ -510,15 +530,25 @@ fn link_button_opens_and_a_disabled_one_does_nothing() {
 }
 
 fn overflow() -> BlockRow {
-    BlockRow::Actions(vec![ControlRow {
-        label: "More".into(),
-        kind: ControlKind::Overflow(vec![ControlOption {
-            label: "Runbook".into(),
+    let mut more = full(Kind::Overflow);
+    more.enabled = true;
+    more.groups = vec![OptionGroup {
+        heading: None,
+        options: vec![OptionRow {
+            key: OptionKey::Own(0),
+            name: "Runbook".into(),
+            text: vec![Span::Text {
+                text: "Runbook".into(),
+                style: TextStyle::default(),
+            }],
+            description: None,
             link: Some("https://example.com/runbook".into()),
-        }]),
-        style: ControlStyle::Default,
-        link: None,
+            enabled: true,
+        }],
+    }];
+    BlockRow::Actions(vec![ControlRow {
         press: None,
+        control: more,
     }])
 }
 

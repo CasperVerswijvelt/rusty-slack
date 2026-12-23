@@ -1,8 +1,8 @@
 //! Pending files (D1 to D4): attach and upload at once, remove (cancels), retry, and the Send
 //! that posts them as one message. The state is `crate::uploads`.
 
+use super::outgoing::send_local;
 use super::serve::{Ctx, SyncError, user_message};
-use super::writes::send_local;
 use super::{Command, THREAD_CAP, THREAD_PAGE, records};
 use crate::compose::Outgoing;
 use crate::drafts::{self, composer_key};

@@ -5,6 +5,7 @@
 
 use super::{
     Pane, State,
+    blocks::Owner,
     clickable::clickable,
     icons,
     inline::{NO_HITS, content},
@@ -36,12 +37,16 @@ const HIDE_GLYPH: f32 = z(11.0);
 const CLIP_LINES: usize = 5;
 
 /// What hangs under message `m`: its blocks, then its attachments, in order.
-pub(super) fn rich(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El> {
-    let owner = super::blocks::Owner { pane, ts: &m.ts };
+pub(super) fn rich(s: &State, m: &MessageRow, t: &Theme, pane: Pane, menu: bool) -> Vec<El> {
+    let owner = Owner {
+        pane,
+        ts: &m.ts,
+        menu,
+    };
     let scope = super::blocks::message_scope(&m.ts);
     let mut out = super::blocks::blocks(s, &m.blocks, &scope, owner, Some(m), t);
     for a in &m.attachments {
-        out.extend(attachment(s, m, a, t, pane));
+        out.extend(attachment(s, m, a, t, owner));
     }
     out
 }
@@ -115,16 +120,12 @@ fn icon_tile(s: &State, key: Option<&MediaKey>, size: f32, t: &Theme) -> Option<
 }
 
 /// The service or author line: a small icon and a name, a link when it has one.
-fn icon_label(s: &State, k: &str, l: &IconLabel, size: f32, t: &Theme) -> El {
+fn icon_label(s: &State, k: &str, l: &IconLabel, size: f32, owner: Owner, t: &Theme) -> El {
     let name = match &l.link {
-        Some(url) => link(
-            format!("{k}-link"),
-            &l.name,
-            url.clone(),
-            700.0,
-            BODY_FONT,
-            t,
-        ),
+        Some(url) => {
+            let key = format!("{k}-link");
+            owner.link(link(key, &l.name, url.clone(), 700.0, BODY_FONT, t), url)
+        }
         None => text(l.name.clone())
             .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
             .color(t.text_strong)
@@ -139,7 +140,7 @@ fn icon_label(s: &State, k: &str, l: &IconLabel, size: f32, t: &Theme) -> El {
         .child(name)
 }
 
-fn field(s: &State, f: &FieldRow, t: &Theme) -> El {
+fn field(s: &State, f: &FieldRow, owner: Owner, t: &Theme) -> El {
     col()
         .w(0.0)
         .grow(1.0)
@@ -151,11 +152,11 @@ fn field(s: &State, f: &FieldRow, t: &Theme) -> El {
                 .color(t.text_strong)
                 .wrap_anywhere(),
         )
-        .children(spans(s, &f.spans, t))
+        .children(owner.spans(s, &f.spans, t))
 }
 
 /// Two short fields side by side, any other on a line of its own.
-fn fields(s: &State, list: &[FieldRow], t: &Theme) -> Vec<El> {
+fn fields(s: &State, list: &[FieldRow], owner: Owner, t: &Theme) -> Vec<El> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < list.len() {
@@ -163,12 +164,13 @@ fn fields(s: &State, list: &[FieldRow], t: &Theme) -> Vec<El> {
         let pair = f.short && list.get(i + 1).is_some_and(|n| n.short);
         let r = row().w_full().gap(z(9.6));
         out.push(if pair {
-            r.child(field(s, f, t)).child(field(s, &list[i + 1], t))
+            r.child(field(s, f, owner, t))
+                .child(field(s, &list[i + 1], owner, t))
         } else if f.short {
-            r.child(field(s, f, t))
+            r.child(field(s, f, owner, t))
                 .child(el().w(0.0).grow(1.0).min_w(0.0))
         } else {
-            r.child(field(s, f, t))
+            r.child(field(s, f, owner, t))
         });
         i += if pair { 2 } else { 1 };
     }
@@ -176,8 +178,8 @@ fn fields(s: &State, list: &[FieldRow], t: &Theme) -> Vec<El> {
 }
 
 /// The text, clipped to five lines with "Show more" when core says it is long.
-fn body_text(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme) -> Vec<El> {
-    let lines = spans(s, &a.text, t);
+fn body_text(s: &State, m: &MessageRow, a: &AttachmentRow, owner: Owner, t: &Theme) -> Vec<El> {
+    let lines = owner.spans(s, &a.text, t);
     if !a.text_long {
         return lines;
     }
@@ -256,7 +258,7 @@ pub(super) fn hide_button(m: &MessageRow, id: i64, t: &Theme, pane: Pane) -> El 
 }
 
 /// "Posted in #general | Dec 3rd | View message".
-fn forward_footer(m: &MessageRow, a: &AttachmentRow, t: &Theme) -> El {
+fn forward_footer(m: &MessageRow, a: &AttachmentRow, owner: Owner, t: &Theme) -> El {
     let Some(f) = &a.forward else {
         return el();
     };
@@ -290,14 +292,10 @@ fn forward_footer(m: &MessageRow, a: &AttachmentRow, t: &Theme) -> El {
                 }),
             ))
         }
-        (_, _, Some(url)) => Some(link(
-            key,
-            "View message",
-            url.clone(),
-            600.0,
-            SECONDARY_FONT,
-            t,
-        )),
+        (_, _, Some(url)) => {
+            let view = link(key, "View message", url.clone(), 600.0, SECONDARY_FONT, t);
+            Some(owner.link(view, url))
+        }
         _ => None,
     };
     let sep = if view.is_some() { " |" } else { "" };
@@ -347,7 +345,7 @@ fn forward_who(
         }))
 }
 
-fn forward_body(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme) -> Vec<El> {
+fn forward_body(s: &State, m: &MessageRow, a: &AttachmentRow, owner: Owner, t: &Theme) -> Vec<El> {
     let Some(f) = &a.forward else {
         return Vec::new();
     };
@@ -360,8 +358,8 @@ fn forward_body(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme) -> Vec<
         t,
     );
     let mut out = vec![who];
-    out.extend(spans(s, &f.spans, t));
-    out.push(forward_footer(m, a, t));
+    out.extend(owner.spans(s, &f.spans, t));
+    out.push(forward_footer(m, a, owner, t));
     out
 }
 
@@ -381,7 +379,7 @@ pub(super) fn forward_preview(s: &State, m: &MessageRow, place: &str, t: &Theme)
             &m.time_label,
             t,
         ))
-        .children(spans(s, &m.spans, t))
+        .children(super::inline::quoted(s, &m.spans, t))
         .child(
             text(format!("Posted in {place} | {}", m.date_label))
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
@@ -402,13 +400,14 @@ pub(super) fn forward_preview(s: &State, m: &MessageRow, place: &str, t: &Theme)
         )
 }
 
-fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pane) -> Vec<El> {
+fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, owner: Owner) -> Vec<El> {
+    let pane = owner.pane;
     let id = format!("{}-{}", m.ts, a.id);
     if let Some(p) = &a.picture {
         return vec![super::picture::picture(
             s,
             m,
-            pane,
+            owner,
             &format!("a{}", a.id),
             p,
             a.can_hide.then_some(a.id),
@@ -417,25 +416,27 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pan
     }
     let mut out = Vec::new();
     if !a.pretext.is_empty() {
-        out.push(col().mt(z(6.4)).children(spans(s, &a.pretext, t)));
+        out.push(col().mt(z(6.4)).children(owner.spans(s, &a.pretext, t)));
     }
     let mut body = col().grow(1.0).shrink().min_w(0.0).gap(LINE_GAP);
     if a.kind == AttachmentKind::Forward && a.forward.is_some() {
-        body = body.children(forward_body(s, m, a, t));
+        body = body.children(forward_body(s, m, a, owner, t));
     } else {
         // The image's caret sits after the card's title.
         let fold = format!("{}|i{}", m.ts, a.id);
         let image_key = format!("card-{id}");
         if let Some(l) = &a.service {
-            body = body.child(icon_label(s, &format!("service-{id}"), l, SMALL_ICON, t));
+            let key = format!("service-{id}");
+            body = body.child(icon_label(s, &key, l, SMALL_ICON, owner, t));
         }
         if let Some(l) = &a.author {
-            body = body.child(icon_label(s, &format!("author-{id}"), l, SMALL_ICON, t));
+            let key = format!("author-{id}");
+            body = body.child(icon_label(s, &key, l, SMALL_ICON, owner, t));
         }
         if let Some((title, url)) = &a.title {
             let key = format!("title-{id}");
             let name = match url {
-                Some(url) => link(key, title, url.clone(), 700.0, BODY_FONT, t),
+                Some(url) => owner.link(link(key, title, url.clone(), 700.0, BODY_FONT, t), url),
                 None => text(title.clone())
                     .key(key)
                     .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
@@ -449,9 +450,8 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pan
                 name
             });
         }
-        body = body.children(body_text(s, m, a, t));
-        body = body.children(fields(s, &a.fields, t));
-        let owner = super::blocks::Owner { pane, ts: &m.ts };
+        body = body.children(body_text(s, m, a, owner, t));
+        body = body.children(fields(s, &a.fields, owner, t));
         body = body.children(super::blocks::blocks(
             s,
             &a.blocks,

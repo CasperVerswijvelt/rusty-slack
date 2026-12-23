@@ -1,6 +1,6 @@
 //! Inline message content: spans to `rich()` text, with search highlights.
 
-use super::{State, reactions, theme::*};
+use super::{State, reactions, right_click::Words, theme::*};
 use rune::{
     Color, El, InlineImage, Link, LinkPaint, Pixels, Span as Run, TextStyle, col, rich, text,
 };
@@ -15,6 +15,8 @@ struct Inline {
     links: Vec<Link>,
     /// Custom emoji drawn over their `:name:` bytes (pixels once loaded; none reserves the space).
     images: Vec<(std::ops::Range<usize>, String, Option<Pixels>)>,
+    /// A preview of a message: its links and mentions are drawn but do nothing.
+    quoted: bool,
 }
 
 impl Inline {
@@ -30,13 +32,17 @@ impl Inline {
         if self.text.is_empty() {
             return;
         }
+        let quoted = self.quoted;
         let this = std::mem::take(self);
+        self.quoted = quoted;
+        let words = Words(this.text.clone());
         let mut e = rich(this.text, this.runs)
             .font(TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
             .color(t.text_body)
             .wrap_anywhere()
-            .selectable(true);
-        if !this.links.is_empty() {
+            .selectable(true)
+            .data(words);
+        if !quoted && !this.links.is_empty() {
             for l in this.links {
                 e = e.link(l);
             }
@@ -114,8 +120,30 @@ pub(super) fn content<'a>(
     flash: bool,
     t: &Theme,
 ) -> Vec<El> {
+    let cur = Inline::default();
+    build(s, cur, spans, edited, in_search, flash, t)
+}
+
+/// Spans as [`content`] draws them, in a preview: nothing in it can be pressed.
+pub(super) fn quoted(s: &State, spans: &[Span], t: &Theme) -> Vec<El> {
+    let cur = Inline {
+        quoted: true,
+        ..Inline::default()
+    };
+    let spans = spans.iter().map(|sp| (sp, NO_HITS));
+    build(s, cur, spans, false, false, false, t)
+}
+
+fn build<'a>(
+    s: &State,
+    mut cur: Inline,
+    spans: impl Iterator<Item = (&'a Span, &'a [Range<usize>])>,
+    edited: bool,
+    in_search: bool,
+    flash: bool,
+    t: &Theme,
+) -> Vec<El> {
     let mut out = Vec::new();
-    let mut cur = Inline::default();
     for (span, hits) in spans {
         match span {
             Span::Text { text, style } => {
@@ -149,10 +177,12 @@ pub(super) fn content<'a>(
                         .border(1.0, t.divider)
                         .child(
                             // A long line scrolls sideways instead of widening the column.
-                            col()
-                                .w_full()
-                                .scroll_x()
-                                .child(body.font(font).color(t.text_body).selectable(true)),
+                            col().w_full().scroll_x().child(
+                                body.font(font)
+                                    .color(t.text_body)
+                                    .selectable(true)
+                                    .data(Words(code.to_string())),
+                            ),
                         ),
                 );
             }

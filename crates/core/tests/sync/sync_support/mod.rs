@@ -79,6 +79,8 @@ pub struct Fake {
     pub replies_once: Arc<Mutex<std::collections::VecDeque<HistoryPage>>>,
     /// When set, `replies` fails with this Slack error code.
     pub replies_error: Option<String>,
+    /// Each `conversation_info` call waits for a permit.
+    pub info_gate: Option<Arc<Semaphore>>,
     /// Write calls as "method args", recorded before `write_gate`.
     pub writes: Arc<Mutex<Vec<String>>>,
     /// Write methods that fail with a Slack error.
@@ -200,6 +202,9 @@ impl SlackSource for Fake {
         &self,
         channel: &str,
     ) -> slack_api::Result<slack_api::ConversationInfo> {
+        if let Some(g) = &self.info_gate {
+            g.acquire().await.unwrap().forget();
+        }
         self.infos
             .get(channel)
             .cloned()
@@ -596,6 +601,7 @@ pub fn fake(auth: AuthResult) -> Fake {
         replies_started: Arc::default(),
         replies_once: Arc::default(),
         replies_error: None,
+        info_gate: None,
         writes: Arc::default(),
         write_errors: Arc::default(),
         write_gate: None,

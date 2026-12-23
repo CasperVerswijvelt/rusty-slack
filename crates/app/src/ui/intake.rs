@@ -2,6 +2,7 @@
 
 use super::folds::row_fold;
 use super::motion::Motion;
+use super::saved_toggle::saved_toggled;
 use super::theme::BOOKMARKS_BAR_H;
 use super::window::status_fades;
 use super::*;
@@ -24,6 +25,7 @@ impl State {
     pub(super) fn take_view(&mut self, view: Arc<ViewState>) {
         // The sign-in screen takes over: nothing of the old workspace stays open behind it.
         if matches!(view.status, Status::SignedOut { .. } | Status::NoSession) {
+            self.drop_app_popups();
             self.prefs = None;
             self.form = None;
             self.creating = None;
@@ -39,6 +41,7 @@ impl State {
             // An edit, menu or confirm belongs to the conversation it was opened in.
             self.editing = None;
             self.edit_glide = None;
+            self.drop_app_popups();
             self.menu = None;
             self.picker = None;
             self.close_day_calendar();
@@ -135,20 +138,23 @@ impl State {
         {
             self.focus_composer(pane);
         }
-        // A block menu closes when its control left the rows: with its message, which can be an
-        // ephemeral one, or by an update of it.
-        let overflow_gone = |pane: Pane, ts: &str, key: &str| {
+        // Whether the control keyed `key` of message `ts` is still as `stamp` says. It left
+        // with its message, which can be an ephemeral one, or by an update of it.
+        let stands = |pane: Pane, ts: &str, key: &str, stamp| {
             let rows = pane_info(next, pane).into_iter().flat_map(|p| p.rows);
             let rows = rows.map(|m| &**m);
             let own = next.ephemerals.iter().map(|r| &r.message);
-            !rows
-                .chain(own)
-                .any(|m| m.ts == ts && super::blocks::has_overflow(m, pane, key))
+            rows.chain(own).any(|m| {
+                m.ts == ts
+                    && super::blocks::control_at(m, pane, key)
+                        .is_some_and(|c| c.control.stamp == stamp)
+            })
         };
         self.menu.take_if(|m| {
             m.owner().is_some_and(|o| {
                 if m.is_block_menu() {
-                    m.anchor_key().is_none_or(|k| overflow_gone(o.0, &o.1, k))
+                    m.anchor_key()
+                        .is_none_or(|k| !stands(o.0, &o.1, k, m.stamp()))
                 } else {
                     gone(o.0, &o.1)
                 }
@@ -157,6 +163,22 @@ impl State {
         self.picker
             .take_if(|p| p.message().is_some_and(|(pane, ts)| gone(pane, ts)));
         self.confirm_delete.take_if(|c| gone(c.0, &c.2));
+        let lost = |owner: &Option<(Pane, String)>, key: &str, stamp| {
+            owner
+                .as_ref()
+                .is_some_and(|(pane, ts)| !stands(*pane, ts, key, stamp))
+        };
+        if self
+            .confirm_use
+            .as_ref()
+            .is_some_and(|c| lost(&c.owner, &c.anchor, c.stamp))
+        {
+            self.drop_app_confirm();
+        }
+        self.app_picker
+            .open
+            .take_if(|p| lost(&p.owner, &p.anchor, p.control.stamp));
+        self.control_popover_view_taken(next, stands);
     }
 
     /// The thread pane follows the view's thread: it opens with one and closes without. A thread
@@ -404,6 +426,7 @@ impl State {
         let lists = (self.browser_list_id(), self.pins_list_id());
         let gifs_id = self.gif_list_id();
         let before_view = self.view.clone();
+        let menu_body = self.control_popover_body();
         let fold_seq = self.fold_seq;
         self.refresh();
         super::sidebar::keep_focus(&before_view, &self.view, tx);
@@ -416,6 +439,9 @@ impl State {
         // closing the pins with the channel must not animate the whole commit.
         let (browser, pins) = (self.browser_list_id(), self.pins_list_id());
         let list_swapped = (list_swap(lists.0, browser) || list_swap(lists.1, pins))
+            && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
+        // So does the body of an app control's menu.
+        let menu_swapped = list_swap(menu_body, self.control_popover_body())
             && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
         let gifs_swapped = list_swap(gifs_id.as_deref(), self.gif_list_id().as_deref());
         // A message saved or unsaved (any way: toolbar, menu, Later, another client) eases its
@@ -457,6 +483,7 @@ impl State {
             || folded_all
             || self.modal_kinds() != modals
             || list_swapped
+            || menu_swapped
             || gifs_swapped
             || saved.is_some()
         {
@@ -691,95 +718,4 @@ impl State {
 /// Whether a list's content changed under a surface that stayed open: both ids exist and differ.
 fn list_swap(before: Option<&str>, after: Option<&str>) -> bool {
     matches!((before, after), (Some(a), Some(b)) if a != b)
-}
-
-/// A row of the open conversation or of its thread changed its saved state and no row came or
-/// went: `Some` with its ts and the keys of the rows after it (one per list), if any. Rows that
-/// turn saved as the saved list arrives were not toggled.
-fn saved_toggled(before: &ViewState, after: &ViewState) -> Option<(String, Vec<String>)> {
-    if before.saved_arrived != after.saved_arrived {
-        return None;
-    }
-    let flipped = |a: &Arc<MessageRow>, b: &Arc<MessageRow>| {
-        !Arc::ptr_eq(a, b) && a.ts == b.ts && a.saved != b.saved
-    };
-    let mut found: Option<(String, Vec<String>)> = None;
-    let mut note = |ts: &str, below: Option<String>| {
-        let entry = found.get_or_insert_with(|| (ts.to_string(), Vec::new()));
-        entry.1.extend(below);
-    };
-    if before.selected == after.selected && before.messages.len() == after.messages.len() {
-        let i = before
-            .messages
-            .iter()
-            .zip(&after.messages)
-            .position(|(a, b)| flipped(a, b));
-        if let Some(i) = i {
-            note(
-                &after.messages[i].ts,
-                after.messages.get(i + 1).map(|m| m.ts.clone()),
-            );
-        }
-    }
-    if let (Some(a), Some(b)) = (&before.thread, &after.thread)
-        && a.channel == b.channel
-        && a.root_ts == b.root_ts
-        && a.rows.len() == b.rows.len()
-        && let Some(i) = a.rows.iter().zip(&b.rows).position(|(x, y)| flipped(x, y))
-    {
-        note(
-            &b.rows[i].ts,
-            b.rows.get(i + 1).map(|m| thread::row_key(&m.ts)),
-        );
-    }
-    found
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use slack_core::{DemoWorkspace, Source};
-
-    /// The demo's open conversation, and the same with its first row's saved state flipped.
-    fn toggled() -> (ViewState, ViewState) {
-        let source = Source::Demo {
-            live: false,
-            workspace: DemoWorkspace::Main,
-        };
-        let mut state = State::new(None, Some(source), chrono_tz::Tz::UTC);
-        let started = std::time::Instant::now();
-        while state.view_state().messages.is_empty() {
-            assert!(started.elapsed().as_secs() < 20, "no demo messages");
-            std::thread::yield_now();
-            state.refresh();
-        }
-        let before = state.view_state().clone();
-        let mut after = before.clone();
-        let row = Arc::make_mut(&mut after.messages[0]);
-        row.saved = !row.saved;
-        (before, after)
-    }
-
-    /// Whether the toggle eases, with the saved list's (load ended, arrived) before and after.
-    fn eases(was: (bool, bool), is: (bool, bool)) -> bool {
-        let (mut before, mut after) = toggled();
-        (before.saved_loaded, before.saved_arrived) = was;
-        (after.saved_loaded, after.saved_arrived) = is;
-        saved_toggled(&before, &after).is_some()
-    }
-
-    #[test]
-    fn a_save_before_the_saved_list_has_loaded_eases() {
-        assert!(eases((false, false), (false, false)));
-    }
-
-    #[test]
-    fn the_saved_list_arriving_lands_at_once() {
-        assert!(!eases((false, false), (true, true)));
-    }
-
-    #[test]
-    fn the_saved_list_arriving_after_a_failed_load_lands_at_once() {
-        assert!(!eases((true, false), (true, true)));
-    }
 }

@@ -5,15 +5,15 @@
 //! `Motion::SHORT`, like every modal.
 
 use super::edit_flow::Return;
+use super::pick_list::{self, CHIP_AVATAR, ROW_AVATAR, TEXT_SIZE};
 use super::{
-    Pane, State, attachments, avatar, clickable::clickable, icons, modal, switcher::appear_now,
-    theme::*,
+    Pane, State, attachments, clickable::clickable, icons, modal, switcher::appear_now, theme::*,
 };
 use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, auto_grow, col, edit_access_opt, el, icon,
     row, spacer, text, text_input,
 };
-use slack_core::{Command, ForwardTarget, JumpKind, MessageRow};
+use slack_core::{Command, ForwardTarget, MessageRow};
 
 /// Key of the destination field: focused on open.
 pub(super) const DEST_KEY: &str = "forward-to";
@@ -26,12 +26,7 @@ const FIELD_H: f32 = 44.0;
 const FIELD_RADIUS: f32 = 8.0;
 const FIELD_INSET: f32 = 12.0;
 const NOTE_MIN_H: f32 = 72.0;
-const CHIP_H: f32 = 28.0;
-const CHIP_AVATAR: f32 = 20.0;
-const ROW_H: f32 = 40.0;
-const ROW_AVATAR: f32 = 28.0;
 const ROWS_SHOWN: usize = 5;
-const TEXT_SIZE: f32 = 15.0;
 
 /// The open modal.
 pub(super) struct Forward {
@@ -325,70 +320,20 @@ impl State {
 
 /// The picked destination: its tile and name, and a remove button.
 fn chip(s: &State, c: &ForwardTarget, t: &Theme) -> El {
-    row()
-        .key("forward-chip")
-        .h(CHIP_H)
-        .pl(z(2.0))
-        .pr(z(6.0))
-        .gap(z(6.0))
-        .radius(4.0)
-        .fill(t.tile_bg)
-        .center_y()
-        .child(tile(s, c, CHIP_AVATAR, t))
-        .child(
-            text(c.label.clone())
-                .font(TextStyle::new(TEXT_SIZE, 600.0))
-                .color(t.text_strong),
-        )
-        .child(
-            clickable(
-                row()
-                    .key("forward-chip-remove")
-                    .role("button")
-                    .label(format!("Remove {}", c.label))
-                    .help(format!("Remove {}", c.label))
-                    .size(z(16.0), z(16.0))
-                    .radius(z(8.0))
-                    .center()
-                    .child(icon(&icons::CLOSE, z(9.0)).color(t.text_secondary)),
-                t.hover_pane,
-                Some(|s: &mut State, tx: &mut Tx| s.forward_unpick(tx)),
-            )
-            .focusable(false),
-        )
+    pick_list::chip(
+        "forward-chip".into(),
+        "forward-chip-remove".into(),
+        &c.label,
+        Some(tile(s, c, CHIP_AVATAR, t)),
+        z,
+        |s: &mut State, tx: &mut Tx| s.forward_unpick(tx),
+        t,
+    )
 }
 
-/// A destination's mark, as the quick switcher draws it: `#` for a public channel, a lock for a
-/// private one, the picture (or tile text) for a person or a group.
 fn tile(s: &State, c: &ForwardTarget, size: f32, t: &Theme) -> El {
-    let mark = |key: &str, inner: El| {
-        row()
-            .key(format!("{key}-{}", c.id))
-            .size(size, size)
-            .center()
-            .child(inner)
-    };
-    match c.kind {
-        JumpKind::Channel => mark(
-            "forward-hash",
-            text("#")
-                .font(TextStyle::new(size * 0.8, 400.0))
-                .color(t.text_secondary),
-        ),
-        JumpKind::PrivateChannel => mark(
-            "forward-lock",
-            icon(&icons::LOCK, size * 0.8).color(t.text_secondary),
-        ),
-        JumpKind::Dm | JumpKind::GroupDm => avatar::tile(
-            s,
-            c.avatar.as_ref(),
-            c.tile.clone(),
-            size,
-            4.0,
-            SECONDARY_FONT,
-            (t.badge_text, t.badge_bg),
-        ),
-    }
+    let key = ("forward", c.id.as_str());
+    pick_list::mark(s, c.kind, c.avatar.as_ref(), &c.tile, key, size, t)
 }
 
 /// The matches under the destination box, while nothing is picked.
@@ -412,16 +357,8 @@ fn dropdown(s: &State, t: &Theme) -> Option<El> {
         .border(TOOLBAR_RING, t.popup_ring)
         .shadow(6.0, 18.0, t.modal_shadow);
     for (i, target) in rows.iter().enumerate() {
-        let mut line = row()
-            .key(format!("forward-target-{}", target.id))
-            .role("option")
+        let line = pick_list::row_line(format!("forward-target-{}", target.id))
             .label(target.label.clone())
-            .w_full()
-            .h(ROW_H)
-            .px(MENU_ITEM_PAD_X)
-            .gap(z(10.0))
-            .radius(MENU_ITEM_RADIUS)
-            .center_y()
             .child(tile(s, target, ROW_AVATAR, t))
             .child(
                 text(target.label.clone())
@@ -430,24 +367,10 @@ fn dropdown(s: &State, t: &Theme) -> Option<El> {
                     .truncate(),
             )
             .child(el().grow(1.0));
-        if i == selected {
-            line = line.fill(t.hover_pane);
-        }
-        let hover = if i == selected {
-            rune::Color::TRANSPARENT
-        } else {
-            t.hover_pane
-        };
+        let current = i == selected;
         let target = target.clone();
-        // Not focusable: a press must not take the focus from the field.
-        surface = surface.child(
-            clickable(
-                line,
-                hover,
-                Some(move |s: &mut State, tx: &mut Tx| s.forward_pick(target.clone(), tx)),
-            )
-            .focusable(false),
-        );
+        let action = move |s: &mut State, tx: &mut Tx| s.forward_pick(target.clone(), tx);
+        surface = surface.child(pick_list::option(line, current, Some(action), t));
     }
     Some(appear_now(surface))
 }

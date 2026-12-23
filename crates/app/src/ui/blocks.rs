@@ -1,28 +1,17 @@
 //! Block Kit content of a message or attachment: header, section (text, fields, image at the
-//! right), context, divider and image, and the controls of an app message. A link button, an
-//! overflow with a link option and a button of an app's ephemeral message are live; every other
-//! control draws disabled with a tooltip and sends nothing.
+//! right), context, divider and image, and where the controls of an app message sit
+//! ([`super::controls`] draws them).
 
 use super::{
     Pane, State,
     attachments::{image_box, preview, spans},
-    clickable::{DISABLED, clickable},
-    icons,
-    menu::{Anchor, Item, Menu},
-    modal::SMALL,
+    controls::control,
     theme::*,
-    tooltip::tip,
 };
-use rune::{Color, El, TextStyle, Tx, col, el, icon, row, text};
-use rune_kit::Placement;
-use slack_core::{
-    BlockRow, Command, ContextItem, ControlKind, ControlPress, ControlRow, ControlStyle,
-    MessageRow, Picture, Span,
-};
+use rune::{El, TextStyle, Tx, col, el, row};
+use slack_core::interact::control::Kind;
+use slack_core::{BlockRow, ContextItem, ControlRow, MessageRow, Picture, Span};
 use std::collections::HashMap;
-
-/// The tooltip of a control that does nothing yet.
-const NOT_YET: &str = "Not supported yet. Open in Slack to use it.";
 
 const HEADER_FONT: f32 = z(14.4);
 const ACCESSORY: f32 = z(64.0);
@@ -35,10 +24,47 @@ const CONTEXT_ICON: f32 = z(12.8);
 pub(super) struct Owner<'a> {
     pub pane: Pane,
     pub ts: &'a str,
+    /// The row has a message menu, so its links have one of their own.
+    pub menu: bool,
 }
 
-/// The key of the overflow menu of an app message.
-pub(super) const BLOCK_MENU: &str = "block-menu";
+impl Owner<'_> {
+    /// For a text of the app's own, which has no link.
+    pub(super) fn unmenued(pane: Pane) -> Self {
+        Owner {
+            pane,
+            ts: "",
+            menu: false,
+        }
+    }
+
+    /// The text element `e` of the message: a right-click on a link of it opens the link's menu.
+    pub(super) fn text(self, e: El) -> El {
+        match self.menu {
+            true => super::messages::link_menus(e, self.pane, self.ts),
+            false => e,
+        }
+    }
+
+    /// `list` as text of the message.
+    pub(super) fn spans(self, s: &State, list: &[Span], t: &Theme) -> Vec<El> {
+        spans(s, list, t)
+            .into_iter()
+            .map(|e| self.text(e))
+            .collect()
+    }
+
+    /// The button `e` that opens `url`, with the link's menu on a right-click.
+    pub(super) fn link(self, e: El, url: &str) -> El {
+        if !self.menu {
+            return e;
+        }
+        let (pane, ts, url) = (self.pane, self.ts.to_string(), url.to_string());
+        e.on_secondary_press(move |s: &mut State, p, tx: &mut Tx| {
+            s.open_link_menu(pane, &ts, &url, (p.x, p.y), tx)
+        })
+    }
+}
 
 /// The scope of a message's own blocks.
 pub(super) fn message_scope(ts: &str) -> String {
@@ -78,6 +104,10 @@ pub(super) fn blocks(
     list.iter()
         .enumerate()
         .map(|(i, b)| {
+            // Text right under a row of controls would touch their focus ring.
+            let under_controls = i > 0
+                && matches!(b, BlockRow::Context(_))
+                && matches!(list[i - 1], BlockRow::Actions(_));
             let key = block_key(owner.pane, scope, i);
             let e = match b.picture() {
                 Some(p) => {
@@ -90,169 +120,51 @@ pub(super) fn blocks(
                     };
                     *n += 1;
                     match message {
-                        Some(m) => super::picture::picture(s, m, owner.pane, &id, &p, None, t),
+                        Some(m) => super::picture::picture(s, m, owner, &id, &p, None, t),
                         None => {
                             let fold = format!("{}|{scope}-{id}", owner.ts);
-                            card_image(s, &p, key, &fold, owner.pane, t)
+                            card_image(s, &p, key, &fold, owner, t)
                         }
                     }
                 }
                 None => block(s, b, key, owner, t),
+            };
+            let e = if under_controls {
+                e.mt(CONTROL_ROW_GAP)
+            } else {
+                e
             };
             e.max_w(super::attachments::CARD_MAX_W)
         })
         .collect()
 }
 
-/// Whether message `m` of `pane` still draws the overflow control keyed `key`, as the open
-/// menu's anchor.
-pub(super) fn has_overflow(m: &MessageRow, pane: Pane, key: &str) -> bool {
-    let has = |l: &[BlockRow], scope: String| {
-        l.iter().enumerate().any(|(i, b)| {
+/// The control of message `m` of `pane` keyed `key`.
+pub(super) fn control_at<'a>(m: &'a MessageRow, pane: Pane, key: &str) -> Option<&'a ControlRow> {
+    fn find<'a>(l: &'a [BlockRow], pane: Pane, scope: String, key: &str) -> Option<&'a ControlRow> {
+        l.iter().enumerate().find_map(|(i, b)| {
             let block = block_key(pane, &scope, i);
             match b {
                 BlockRow::Actions(c) => c
                     .iter()
                     .enumerate()
-                    .any(|(j, c)| is_overflow(c) && control_key(&block, j) == key),
+                    .find_map(|(j, c)| (control_key(&block, j) == key).then_some(c)),
                 BlockRow::Section {
                     accessory: Some(c), ..
-                } => is_overflow(c) && accessory_key(&block) == key,
-                _ => false,
+                } => (accessory_key(&block) == key).then_some(c),
+                _ => None,
             }
         })
-    };
-    has(&m.blocks, message_scope(&m.ts))
-        || m.attachments
+    }
+    find(&m.blocks, pane, message_scope(&m.ts), key).or_else(|| {
+        m.attachments
             .iter()
-            .any(|a| has(&a.blocks, attachment_scope(&m.ts, a.id)))
-}
-
-fn is_overflow(c: &ControlRow) -> bool {
-    matches!(c.kind, ControlKind::Overflow(_))
-}
-
-/// One button, select or overflow. A link opens through the opener, a press goes to the app; the
-/// rest are dimmed, with the tooltip and no press. A button that waits for its app is dimmed too.
-fn control(c: &ControlRow, key: String, owner: Owner, t: &Theme) -> El {
-    let live = c.enabled();
-    let (fill, color, hover) = match c.style {
-        ControlStyle::Default => (t.pane_bg, t.text_strong, t.hover_pane),
-        ControlStyle::Primary => (t.primary_bg, Color::WHITE, t.hover_send),
-        ControlStyle::Danger => (t.danger, Color::WHITE, t.hover_send),
-    };
-    let base = row().key(key.clone()).role("button").radius(SMALL.radius);
-    let b = match &c.kind {
-        ControlKind::Overflow(_) => base
-            .label(c.label.clone())
-            .size(SMALL.h, SMALL.h)
-            .fill(t.pane_bg)
-            .border(CONTROL_BORDER, t.composer_border)
-            .center()
-            .child(icon(&icons::MORE, CONTROL_MORE_GLYPH).color(t.text_secondary)),
-        ControlKind::Select => base
-            .min_h(SMALL.h)
-            .px(SMALL.pad_x)
-            .py(CONTROL_PAD_Y)
-            .fill(t.pane_bg)
-            .border(CONTROL_BORDER, t.composer_border)
-            .center_y()
-            .gap(CONTROL_GAP)
-            .shrink()
-            .child(
-                text(c.label.clone())
-                    .font(TextStyle::new(SMALL.font, 400.0))
-                    .color(t.text_strong)
-                    .wrap_anywhere()
-                    .min_w(0.0)
-                    .shrink(),
-            )
-            .child(icon(&icons::CHEVRON_DOWN, CONTROL_CHEVRON).color(t.text_secondary)),
-        ControlKind::Button | ControlKind::Unsupported => {
-            let b = base
-                .min_h(SMALL.h)
-                .min_w(SMALL.min_w)
-                .px(SMALL.pad_x)
-                .py(CONTROL_PAD_Y)
-                .fill(fill)
-                .center()
-                .shrink()
-                .child(
-                    text(c.label.clone())
-                        .font(TextStyle::new(SMALL.font, 700.0).lh(SMALL.font * 1.3))
-                        .color(color)
-                        .wrap_anywhere()
-                        .min_w(0.0)
-                        .shrink(),
-                );
-            if c.style == ControlStyle::Default {
-                b.border(CONTROL_BORDER, t.composer_border)
-            } else {
-                b
-            }
-        }
-    };
-    if !live {
-        let b = clickable(b, hover, DISABLED).opacity(CONTROL_DISABLED_OPACITY);
-        return match c.press {
-            Some(_) => b,
-            None => tip(b, NOT_YET, ""),
-        };
-    }
-    if let Some(ControlPress {
-        id, rev, button, ..
-    }) = c.press
-    {
-        return clickable(
-            b,
-            hover,
-            Some(move |s: &mut State| s.command(Command::PressEphemeral { id, rev, button })),
-        )
-        .press_on_return();
-    }
-    if let Some(link) = c.link.clone() {
-        return clickable(
-            b,
-            hover,
-            Some(move |_: &mut State, tx: &mut Tx| {
-                let _ = tx.open_url(&link);
-            }),
-        );
-    }
-    let ControlKind::Overflow(options) = &c.kind else {
-        return b;
-    };
-    let options = options.clone();
-    let (pane, ts) = (owner.pane, owner.ts.to_string());
-    clickable(
-        b,
-        hover,
-        Some(move |s: &mut State, _: &mut Tx| {
-            let items = options
-                .iter()
-                .enumerate()
-                .map(|(i, o)| {
-                    let item = Item::new(format!("{key}-option-{i}"), o.label.clone());
-                    match o.link.clone() {
-                        Some(url) => item.on(move |_, tx| {
-                            let _ = tx.open_url(&url);
-                        }),
-                        None => item.tip(NOT_YET),
-                    }
-                })
-                .collect();
-            let anchor = Anchor::Element {
-                key: key.clone(),
-                placement: Placement::BottomStart,
-                gap: MENU_GAP,
-            };
-            s.open_menu(Menu::new(BLOCK_MENU, anchor, items).owned_by(pane, &ts));
-        }),
-    )
+            .find_map(|a| find(&a.blocks, pane, attachment_scope(&m.ts, a.id), key))
+    })
 }
 
 /// Two columns: pairs of `cells` side by side.
-fn grid(s: &State, cells: &[Vec<Span>], t: &Theme) -> Vec<El> {
+fn grid(s: &State, cells: &[Vec<Span>], owner: Owner, t: &Theme) -> Vec<El> {
     cells
         .chunks(2)
         .map(|pair| {
@@ -262,7 +174,7 @@ fn grid(s: &State, cells: &[Vec<Span>], t: &Theme) -> Vec<El> {
                     .grow(1.0)
                     .shrink()
                     .min_w(0.0)
-                    .children(spans(s, c, t))
+                    .children(owner.spans(s, c, t))
             };
             let r = row().w_full().gap(z(9.6)).child(cell(&pair[0]));
             match pair.get(1) {
@@ -274,17 +186,31 @@ fn grid(s: &State, cells: &[Vec<Span>], t: &Theme) -> Vec<El> {
 }
 
 /// A header or a title: `list` in `font` and the strong text colour.
-fn bold(s: &State, list: &[Span], font: TextStyle, t: &Theme) -> Vec<El> {
-    let lines = spans(s, list, t).into_iter();
+fn bold(s: &State, list: &[Span], font: TextStyle, owner: Owner, t: &Theme) -> Vec<El> {
+    let lines = owner.spans(s, list, t).into_iter();
     lines.map(|e| e.font(font).color(t.text_strong)).collect()
 }
 
+/// Controls of one height are centred on each other; a list of choices lines them up on top.
+fn aligned(row: El, list: &[ControlRow]) -> El {
+    let tall = |c: &ControlRow| matches!(c.control.kind, Kind::Checkboxes | Kind::Radios);
+    if list.iter().any(tall) {
+        row.items_start()
+    } else {
+        row.items_center()
+    }
+}
+
 /// The image `p` of a card: its title with the caret that folds it, over the image.
-fn card_image(s: &State, p: &Picture, key: String, fold: &str, pane: Pane, t: &Theme) -> El {
+fn card_image(s: &State, p: &Picture, key: String, fold: &str, owner: Owner, t: &Theme) -> El {
+    let pane = owner.pane;
     let line = match p.title.as_deref().zip(p.title_text()) {
         Some((title, plain)) => {
             let font = TextStyle::new(BODY_FONT, 700.0);
-            let title = col().shrink().min_w(0.0).children(bold(s, title, font, t));
+            let title = col()
+                .shrink()
+                .min_w(0.0)
+                .children(bold(s, title, font, owner, t));
             super::picture::with_caret(s, pane, fold, &key, (title, &plain), t)
         }
         None => super::picture::untitled(s, pane, fold, &key, p.alt.as_deref(), t),
@@ -296,22 +222,22 @@ fn card_image(s: &State, p: &Picture, key: String, fold: &str, pane: Pane, t: &T
 
 fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
     match b {
-        BlockRow::Actions(list) => row()
+        BlockRow::Actions(list) => aligned(row(), list)
             .key(key.clone())
             .w_full()
             .flex_wrap()
             .gap(CONTROL_GAP)
-            .items_center()
             .mt(CONTROL_ROW_GAP)
             .children(
                 list.iter()
                     .enumerate()
-                    .map(|(i, c)| control(c, control_key(&key, i), owner, t)),
+                    .map(|(i, c)| control(s, c, control_key(&key, i), owner, t)),
             ),
         BlockRow::Header(h) => col().key(key).mt(z(4.8)).children(bold(
             s,
             h,
             TextStyle::new(HEADER_FONT, 700.0).lh(z(18.0)),
+            owner,
             t,
         )),
         BlockRow::Divider => el().key(key).w_full().h(1.0).my(z(4.8)).fill(t.divider),
@@ -323,11 +249,13 @@ fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
                     ContextItem::Image { key: k, .. } => {
                         r.child(image_box(s, k, CONTEXT_ICON, CONTEXT_ICON, z(2.4), t))
                     }
-                    ContextItem::Text(sp) => r.children(spans(s, sp, t).into_iter().map(|e| {
-                        e.font(TextStyle::new(SECONDARY_FONT, 400.0))
-                            .color(t.text_tertiary)
-                            .shrink()
-                    })),
+                    ContextItem::Text(sp) => {
+                        r.children(owner.spans(s, sp, t).into_iter().map(|e| {
+                            e.font(TextStyle::new(SECONDARY_FONT, 400.0))
+                                .color(t.text_tertiary)
+                                .shrink()
+                        }))
+                    }
                 };
             }
             r
@@ -343,13 +271,13 @@ fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
                 .shrink()
                 .min_w(0.0)
                 .gap(z(3.2))
-                .children(spans(s, sp, t))
-                .children(grid(s, fields, t));
+                .children(owner.spans(s, sp, t))
+                .children(grid(s, fields, owner, t));
             let r = row().key(key.clone()).w_full().gap(z(9.6));
             match accessory {
                 Some(c) => {
-                    // At most half the row, so a long label wraps and the text keeps its width.
-                    let c = control(c, accessory_key(&key), owner, t).max_w_frac(0.5);
+                    // At most half the row, where a long label is cut and the text keeps its width.
+                    let c = control(s, c, accessory_key(&key), owner, t).max_w_frac(0.5);
                     r.center_y().child(main).child(c)
                 }
                 None => r.items_start().child(main).children(

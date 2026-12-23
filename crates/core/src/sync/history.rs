@@ -286,6 +286,11 @@ pub(crate) async fn open_thread<S: SlackSource + 'static>(
     window::settle_thread(&mut ctx.model.lock().unwrap(), &channel, &ts, seq);
     match fetched {
         Ok(()) => ctx.publish(),
+        // Deleted: not an error of the workspace.
+        Err(SyncError::Api(slack_api::Error::Slack { code })) if code == "thread_not_found" => {
+            ctx.toast(window::MESSAGE_GONE, None);
+            ctx.publish();
+        }
         Err(e) => ctx.fail(e),
     }
 }

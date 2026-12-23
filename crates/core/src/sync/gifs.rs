@@ -1,8 +1,8 @@
 //! The GIF picker: its searches, and the GIFs a composer sends.
 
 use super::Command;
+use super::outgoing::send_local;
 use super::serve::Ctx;
-use super::writes::send_local;
 use crate::compose::Outgoing;
 use crate::drafts::composer_key;
 use crate::gifs::{GifResults, GifStatus, tiles};

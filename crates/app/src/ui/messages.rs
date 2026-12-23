@@ -5,7 +5,6 @@ use super::{
     clickable::clickable,
     composer, day_chip, ephemeral, files, icons,
     inline::{NO_HITS, content, keyword_ranges},
-    menu::Anchor,
     message_actions,
     message_parts::{edit_box, failed_line, new_divider},
     motion::Motion,
@@ -498,7 +497,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     };
     text_col = text_col.child(body.w_full().key("body"));
     if list.is_some() {
-        text_col = text_col.children(super::attachments::rich(s, m, t, pane));
+        text_col = text_col.children(super::attachments::rich(s, m, t, pane, menu.is_some()));
         text_col = text_col.children(files::files(s, m, t, pane));
         text_col = text_col.children(reactions::bar(s, m, t, pane));
     }
@@ -575,8 +574,8 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     }
     if let Some(pane) = menu {
         let ts = m.ts.clone();
-        line = line.on_secondary_press(move |s: &mut State, p, _: &mut Tx| {
-            s.open_message_menu(pane, &ts, Anchor::Point(p.x, p.y))
+        line = line.on_secondary_press(move |s: &mut State, p, tx: &mut Tx| {
+            s.right_click_message(pane, &ts, (p.x, p.y), tx)
         });
     }
     // Option-click marks the message unread; a link, reaction or button inside takes its own press.
@@ -605,14 +604,14 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     if m.send_state == SendState::Pending {
         line = line.opacity(PENDING_OPACITY);
     }
-    c.child(line.key("line"))
+    c.child(line.key(super::right_click::line_key(pane, &m.ts)))
 }
 
 /// Gives the links of a text of message `ts` their right-click.
-fn link_menus(e: El, pane: Pane, ts: &str) -> El {
+pub(super) fn link_menus(e: El, pane: Pane, ts: &str) -> El {
     let ts = ts.to_string();
-    e.on_link_secondary(move |s: &mut State, url, p, _: &mut Tx| {
-        s.open_link_menu(pane, &ts, url, (p.x, p.y))
+    e.on_link_secondary(move |s: &mut State, url, p, tx: &mut Tx| {
+        s.open_link_menu(pane, &ts, url, (p.x, p.y), tx)
     })
 }
 
