@@ -270,11 +270,6 @@ fn section(slot: Slot, layout: &SidebarLayout, names: &impl NameLookup) -> Sideb
     }
 }
 
-/// A row a collapsed section does not show: not unread, no mentions, not open (D6).
-pub fn hidden_when_collapsed(r: &ChannelRow, selected: Option<&str>) -> bool {
-    !r.unread && r.mentions == 0 && selected != Some(&*r.id)
-}
-
 fn title(s: &Slot) -> String {
     if !s.name.is_empty() {
         return s.name.to_owned();

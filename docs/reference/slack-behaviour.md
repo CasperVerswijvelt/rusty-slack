@@ -140,3 +140,18 @@ Not documented on a help page. Seen in the shots: a fully rounded pill with a do
 - Confirmed by the same public web client bundle (strings, no sign-in): the thread reply checkbox reads "Also send as direct message" in a DM, "Also send to the group" in a group DM and "Also send to #channel" (channel name bold) in a channel, with the tooltip "Choose this if you'd like your reply to post in the main conversation, too" (DM, group DM) or "... post in the channel, too". The reply field placeholder is "Reply to thread…" or "Reply…" (the shot shows "Reply to thread..."). The delete confirm is titled "Delete message" with the body "Are you sure you want to delete this message? This cannot be undone.", its primary button is "Delete" (danger type, focused on open) next to "Cancel". It also shows a preview of the message under the text.
 - Threads view lists threads you follow, unread ones first. By default you are notified of replies to all threads in one-to-one DMs, and in channels only for threads you started, replied to or were mentioned in. `https://slack.com/help/articles/115000769927-Use-threads-to-organize-discussions`
 - Activity: a numbered badge on the Activity item counts unread notifications. Filters include Unreads, Mentions and Threads. R marks an item read, C clears it. `https://slack.com/help/articles/19693583638803-Get-your-work-done-from-the-Activity-view`
+
+## Sidebar filters
+
+Documented:
+
+- "Manage my sidebar" at the top of Home sets how the sidebar is filtered and sorted, and hides or shows muted conversations ("Hide muted conversations"). A muted conversation with a mention still shows its numbered badge. `https://slack.com/help/articles/212596808`
+- A section's menu has its own "Filter", which wins over the sidebar's. `https://slack.com/help/articles/360043207674`
+
+Chosen here (details in `docs/decisions.md`):
+
+- The filters are "All conversations", "Unreads only" and "Mentions only", a section also "Same as sidebar". Slack's "Active only" is not built.
+- Sort stays in the section menus, not in the Manage menu.
+- The open conversation always shows. A row that stops matching because its state changed stays while the pointer is over the sidebar or its menu is open.
+- A section where nothing matches keeps its header.
+- The choices stay on this computer; Slack's `sidebar_behavior` pref is only read, as the start value.

@@ -90,7 +90,7 @@ impl State {
         self.reaction_tip = None;
         self.active = i;
         self.folding.clear();
-        self.kept_apart.clear();
+        self.hold.rows.clear();
         self.ws_menu = false;
         self.recent_open = false;
         self.confirm_sign_out = None;
@@ -145,7 +145,7 @@ impl State {
         self.active = active_after_remove(self.active, i, self.workspaces.len());
         if was_active {
             self.folding.clear();
-            self.kept_apart.clear();
+            self.hold.rows.clear();
             self.blur_on_mount(gone.ui.search.lost_menu);
             self.sync_focus();
             self.report_read();

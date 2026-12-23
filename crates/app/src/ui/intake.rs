@@ -23,6 +23,7 @@ impl State {
 
     /// Takes a published view. A conversation that just opened gets its composer focused (D18).
     pub(super) fn take_view(&mut self, view: Arc<ViewState>) {
+        self.hold_view_taken(&view);
         // The sign-in screen takes over: nothing of the old workspace stays open behind it.
         if matches!(view.status, Status::SignedOut { .. } | Status::NoSession) {
             self.drop_app_popups();
@@ -444,11 +445,11 @@ impl State {
         let before_view = self.view.clone();
         let menu_body = self.control_popover_body();
         let fold_seq = self.fold_seq;
+        let held = self.hold.rows.clone();
         self.refresh();
         // Also with no window to draw: what was sent must not come back at the next launch.
         self.take_recording_outcomes(tx);
-        super::sidebar::keep_focus(&before_view, &self.view, tx);
-        let folded = self.fold_sections(&before_view, tx);
+        let folded = self.fold_sections(&before_view, &held, tx);
         let jumped = self.apply_day_scroll(tx);
         self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
@@ -514,9 +515,14 @@ impl State {
     }
 
     /// A section collapsed or expanded: its rows fold, and its caret turns. A closing one keeps
-    /// its rows while it moves. In one that stays collapsed, a row that starts or stops being
-    /// kept eases by itself, unless the data is only now loading.
-    fn fold_sections(&mut self, before: &ViewState, tx: &mut Tx) -> bool {
+    /// its rows while it moves. Otherwise a row that goes out of or comes into sight eases by
+    /// itself, unless the data is only now loading. `held` is the hold before this view.
+    fn fold_sections(
+        &mut self,
+        before: &ViewState,
+        held: &HashMap<String, String>,
+        tx: &mut Tx,
+    ) -> bool {
         let after = self.view.clone();
         let mut folded = false;
         if before.team_id != after.team_id {
@@ -529,18 +535,19 @@ impl State {
             };
             if a.collapsed != b.collapsed {
                 folded = true;
-                self.hold_runs(b, before.selected.as_deref());
                 self.fold_turns(&a.id, tx);
-            } else if a.collapsed && loaded && !Motion::reduced() {
+            } else if loaded && !Motion::reduced() {
                 let was: HashMap<&str, bool> = b
                     .rows
                     .iter()
-                    .map(|r| (r.id.as_str(), r.out_of_sight))
+                    .map(|r| {
+                        let drawn = !r.out_of_sight || held.contains_key(&r.id);
+                        (r.id.as_str(), drawn)
+                    })
                     .collect();
                 for r in &a.rows {
-                    if was.get(r.id.as_str()).is_some_and(|h| *h != r.out_of_sight)
-                        && !self.held_in_run(&a.id, &r.id)
-                    {
+                    let now = self.row_drawn(r);
+                    if was.get(r.id.as_str()).is_some_and(|d| *d != now) {
                         self.fold_flips(&row_fold(&a.id, &r.id), tx);
                     }
                 }

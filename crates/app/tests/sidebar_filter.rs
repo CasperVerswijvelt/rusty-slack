@@ -1,0 +1,302 @@
+//! The sidebar's filters: the Manage and section menus, rows easing in and out, and the hold that
+//! keeps a row drawn while the pointer is over the list or its menu is open (sidebar filters T4).
+
+mod support;
+use rune::{Key, Mods, Runtime};
+use rusty_slack::ui::State;
+use slack_core::{Show, Status};
+use std::sync::{PoisonError, RwLock};
+use support::folds::{FRAME, HIDDEN, answered, biggest, ready};
+use support::{has_key, info, press, settle, step, wait};
+
+/// Reduce Motion is one global switch: the test that turns it on runs alone.
+static MOTION: RwLock<()> = RwLock::new(());
+
+/// Unread in Projects, not open.
+const ENG: &str = "CDEMOENG";
+/// Read, in Projects.
+const DSN: &str = HIDDEN;
+const PROJECTS_HEADER: &str = "section-header-LDEMOPROJ";
+
+fn right_click(rt: &mut Runtime<State>, key: &str) {
+    let r = info(rt, key)
+        .unwrap_or_else(|| panic!("{key} not shown"))
+        .rect;
+    let (x, y) = (r[0] + 40.0, r[1] + r[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    settle(rt);
+}
+
+/// The pointer over the message area.
+fn pointer_away(rt: &mut Runtime<State>) {
+    rt.pointer_move(700.0, 400.0);
+    step(rt, FRAME);
+}
+
+/// The pointer over the sidebar list, on row or header `key`.
+fn pointer_on(rt: &mut Runtime<State>, key: &str) {
+    support::hover(rt, key);
+    step(rt, FRAME);
+}
+
+/// Opens the Manage menu and picks `item` of it, or of its submenu `sub`.
+fn manage(rt: &mut Runtime<State>, sub: Option<&str>, item: &str) {
+    rt.click("sidebar-manage");
+    settle(rt);
+    if let Some(sub) = sub {
+        support::hover(rt, sub);
+        settle(rt);
+    }
+    rt.click(item);
+    rt.frame(FRAME);
+}
+
+fn show_all_sidebar(rt: &mut Runtime<State>, key: &str, want: Show) {
+    manage(rt, Some("manage-filter"), key);
+    answered(rt, key, |s| s.view_state().show == want);
+    settle(rt);
+}
+
+fn unreads_only(rt: &mut Runtime<State>) {
+    show_all_sidebar(rt, "manage-filter-unreads", Show::Unreads);
+}
+
+fn out_of_sight(s: &State, id: &str) -> bool {
+    let v = s.view_state();
+    let mut rows = v.sections.iter().flat_map(|s| &s.rows);
+    rows.any(|r| r.id == id && r.out_of_sight)
+}
+
+/// Marks `ENG` read from its row menu; `then` moves the pointer before core's answer is taken.
+fn read_eng(rt: &mut Runtime<State>, then: impl Fn(&mut Runtime<State>)) {
+    right_click(rt, ENG);
+    rt.click("row-menu-read");
+    rt.frame(FRAME);
+    then(rt);
+    answered(rt, "read", |s| out_of_sight(s, ENG));
+}
+
+/// The height of row `id`'s fold.
+fn height(rt: &Runtime<State>, id: &str) -> f32 {
+    info(rt, &format!("fold-row-LDEMOPROJ-{id}")).map_or(0.0, |e| e.rect[3])
+}
+
+fn heights(rt: &mut Runtime<State>, id: &str, n: usize) -> Vec<f32> {
+    (0..n)
+        .map(|_| {
+            step(rt, FRAME);
+            height(rt, id)
+        })
+        .collect()
+}
+
+/// Row `id` eases from drawn to gone.
+fn assert_folds_away(rt: &mut Runtime<State>, id: &str) {
+    let f = heights(rt, id, 30);
+    assert!(
+        f.iter().any(|h| *h > 2.0 && *h < 26.0),
+        "it eases out: {f:?}"
+    );
+    assert!(biggest(28.0, &f) < 28.0 * 0.6, "a jump: {f:?}");
+    settle(rt);
+    assert!(!has_key(rt, id), "{id} is gone");
+}
+
+/// As if row `id` were in sight, or not, before core's next view.
+fn pretend(rt: &mut Runtime<State>, id: &str, hidden: bool) {
+    rt.state.edit_view(|v| {
+        let rows = v.sections.iter_mut().flat_map(|s| &mut s.rows);
+        for r in rows.filter(|r| r.id == id) {
+            r.out_of_sight = hidden;
+        }
+    });
+    rt.invalidate();
+    settle(rt);
+}
+
+/// A wake-up with nothing new from core: what `pretend` changed is undone, as by a change.
+fn wake(rt: &mut Runtime<State>) {
+    rt.update(|s, tx| {
+        tx.instant();
+        s.wake_refresh(tx, false)
+    });
+    rt.frame(0.0);
+}
+
+fn two_workspaces() -> Runtime<State> {
+    let state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    let mut rt = support::launch(state, true);
+    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    rt
+}
+
+#[test]
+fn a_read_row_stays_under_the_pointer_and_folds_when_it_leaves() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    unreads_only(&mut rt);
+    read_eng(&mut rt, |rt| pointer_on(rt, PROJECTS_HEADER));
+    settle(&mut rt);
+    assert!(has_key(&rt, ENG), "held under the pointer");
+    assert!(height(&rt, ENG) > 27.0);
+    pointer_away(&mut rt);
+    assert_folds_away(&mut rt, ENG);
+}
+
+#[test]
+fn a_read_row_folds_at_once_without_the_pointer() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    unreads_only(&mut rt);
+    read_eng(&mut rt, pointer_away);
+    assert_folds_away(&mut rt, ENG);
+}
+
+#[test]
+fn a_filter_choice_applies_at_once_with_the_pointer_there() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    unreads_only(&mut rt);
+    read_eng(&mut rt, |rt| pointer_on(rt, PROJECTS_HEADER));
+    settle(&mut rt);
+    assert!(has_key(&rt, ENG));
+    right_click(&mut rt, PROJECTS_HEADER);
+    support::hover(&mut rt, "section-menu-filter");
+    settle(&mut rt);
+    rt.click("section-menu-filter-mentions");
+    rt.frame(FRAME);
+    pointer_on(&mut rt, PROJECTS_HEADER);
+    answered(&mut rt, "the section's filter", |s| {
+        let v = s.view_state();
+        v.sections
+            .iter()
+            .any(|x| x.effective_show == Show::Mentions)
+    });
+    assert_folds_away(&mut rt, ENG);
+    // And back to all: every row is there again, the pointer still on the list.
+    right_click(&mut rt, PROJECTS_HEADER);
+    support::hover(&mut rt, "section-menu-filter");
+    settle(&mut rt);
+    rt.click("section-menu-filter-all");
+    rt.frame(FRAME);
+    pointer_on(&mut rt, PROJECTS_HEADER);
+    answered(&mut rt, "all", |s| !out_of_sight(s, ENG));
+    settle(&mut rt);
+    assert!(height(&rt, ENG) > 27.0 && height(&rt, DSN) > 27.0);
+}
+
+#[test]
+fn the_open_conversation_stays_and_leaves_after_moving_on() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    rt.click(DSN);
+    answered(&mut rt, "open", |s| {
+        s.view_state().selected.as_deref() == Some(DSN)
+    });
+    unreads_only(&mut rt);
+    assert!(height(&rt, DSN) > 27.0, "the open one shows");
+    rt.click(ENG);
+    rt.frame(FRAME);
+    pointer_on(&mut rt, PROJECTS_HEADER);
+    answered(&mut rt, "another", |s| {
+        s.view_state().selected.as_deref() == Some(ENG)
+    });
+    settle(&mut rt);
+    assert!(height(&rt, DSN) > 27.0, "held under the pointer");
+    pointer_away(&mut rt);
+    assert_folds_away(&mut rt, DSN);
+}
+
+#[test]
+fn a_new_mention_folds_its_row_in() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    show_all_sidebar(&mut rt, "manage-filter-mentions", Show::Mentions);
+    pointer_away(&mut rt);
+    let v = rt.state.view_state();
+    let rows = v.sections.iter().find(|s| s.id == "LDEMOPROJ").unwrap();
+    let id = rows.rows.iter().find(|r| !r.out_of_sight).map(|r| &r.id);
+    let id = id.expect("a mention in Projects").clone();
+    pretend(&mut rt, &id, true);
+    assert!(!has_key(&rt, &id));
+    wake(&mut rt);
+    let f = heights(&mut rt, &id, 30);
+    assert!(
+        f.iter().any(|h| *h > 2.0 && *h < 26.0),
+        "it eases in: {f:?}"
+    );
+    assert!(f[29] > 27.0, "{f:?}");
+}
+
+#[test]
+fn the_manage_menu_is_reachable_when_nothing_matches() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    show_all_sidebar(&mut rt, "manage-filter-mentions", Show::Mentions);
+    let v = rt.state.view_state();
+    let empty = v
+        .sections
+        .iter()
+        .find(|s| !s.rows.is_empty() && s.rows.iter().all(|r| r.out_of_sight));
+    let empty = empty.expect("a section where nothing matches").clone();
+    assert!(has_key(&rt, &format!("section-header-{}", empty.id)));
+    assert!(empty.rows.iter().all(|r| !has_key(&rt, &r.id)));
+    show_all_sidebar(&mut rt, "manage-filter-all", Show::All);
+    assert!(empty.rows.iter().all(|r| has_key(&rt, &r.id)));
+}
+
+#[test]
+fn no_fold_on_first_load() {
+    let _motion = MOTION.write().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    unreads_only(&mut rt);
+    pointer_away(&mut rt);
+    assert!(!has_key(&rt, DSN), "hidden");
+    // What the cache showed, then the first sync.
+    rt.state.edit_view(|v| v.status = Status::Loading);
+    pretend(&mut rt, DSN, false);
+    assert!(has_key(&rt, DSN));
+    wake(&mut rt);
+    assert!(!has_key(&rt, DSN), "lands at once");
+
+    // Reduce Motion: the same.
+    pretend(&mut rt, DSN, false);
+    rt.set_system_reduced_motion(true);
+    rt.invalidate();
+    rt.frame(FRAME);
+    wake(&mut rt);
+    assert!(!has_key(&rt, DSN), "lands at once");
+    rt.set_system_reduced_motion(false);
+    rt.frame(FRAME);
+
+    // A workspace switch drops what is held, and lands whole.
+    let mut rt = two_workspaces();
+    unreads_only(&mut rt);
+    read_eng(&mut rt, |rt| pointer_on(rt, PROJECTS_HEADER));
+    settle(&mut rt);
+    assert!(has_key(&rt, ENG), "held");
+    rt.click("workspace-tile-TDEMO2");
+    settle(&mut rt);
+    rt.click("workspace-tile-TDEMO");
+    rt.frame(0.0);
+    pointer_on(&mut rt, PROJECTS_HEADER);
+    assert!(!has_key(&rt, ENG), "the hold is gone");
+}
+
+#[test]
+fn menu_open_holds_the_row() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    unreads_only(&mut rt);
+    right_click(&mut rt, ENG);
+    pointer_away(&mut rt);
+    pretend(&mut rt, DSN, false);
+    wake(&mut rt);
+    settle(&mut rt);
+    assert!(has_key(&rt, "row-menu-star"), "the menu is open");
+    assert!(height(&rt, DSN) > 27.0, "held for the menu");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert_folds_away(&mut rt, DSN);
+}

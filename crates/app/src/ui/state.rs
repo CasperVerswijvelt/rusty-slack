@@ -106,8 +106,6 @@ pub struct WsUi {
     pub(super) shown_replies: Vec<String>,
     /// Folds on the move and when each turned, `None` until it has mounted (`folds.rs`).
     pub(super) folding: HashMap<String, Option<f64>>,
-    /// The rows with a fold of their own in each sidebar section on the move, as it turned.
-    pub(super) kept_apart: HashMap<String, HashSet<String>>,
     /// A pane opened over the covering thread and its close is on the way: the thread no longer
     /// covers, so the pane shows (and takes the focus) in this very frame.
     pub(super) thread_dismissed: bool,
@@ -259,7 +257,6 @@ impl WsUi {
             shown_rows: Vec::new(),
             shown_replies: Vec::new(),
             folding: HashMap::new(),
-            kept_apart: HashMap::new(),
             thread_dismissed: false,
             thread_input_focus: false,
             layout_full: false,
@@ -330,6 +327,8 @@ pub struct State {
     pub(super) recent_open: bool,
     /// The team the sign-out confirm asks about.
     pub(super) confirm_sign_out: Option<String>,
+    /// The sidebar rows held in sight (`sidebar_hold.rs`); a workspace switch drops them.
+    pub(super) hold: super::sidebar_hold::Hold,
     /// `None` in headless tests: nothing wakes the UI, the test refreshes by hand.
     pub(super) app: Option<AppHandle<State>>,
     pub(super) sidebar: PaneState,
@@ -607,6 +606,7 @@ impl State {
             ws_menu: false,
             recent_open: false,
             confirm_sign_out: None,
+            hold: Default::default(),
             app,
             // Dragging stops at the minimum: a sidebar dragged shut had no way back.
             card_w: 0.0,

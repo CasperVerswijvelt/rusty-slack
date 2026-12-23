@@ -68,3 +68,7 @@
 - 2026-12-23 · The settings page leaves out controls that do nothing yet, unlike the 2026-12-18 rule of showing them disabled · every control there works or is absent
 - 2026-12-23 · The light, dark or follow-the-system choice in Preferences wins over the system · a choice that the system could undo would not be one
 - 2026-12-23 · In dark a theme preset also tints the sidebar and rail · a theme that only changes a thin frame hardly shows
+- 2026-12-23 · Sidebar filters are "All conversations", "Unreads only" and "Mentions only"; a section's own choice wins over the sidebar's and survives a change of it, "Same as sidebar" is its start · Slack documents that a section's filter wins, not the start values
+- 2026-12-23 · The sidebar's filter and hide muted are in "Manage my sidebar" beside compose, a section's filter in its header menu; sort stays in the header menu only · where Slack puts them
+- 2026-12-23 · A row that stops matching because its state changed stays while the pointer is over the sidebar or a menu opened from it is open, then folds away; a changed filter applies at once; the open conversation always shows · rows do not move under the pointer
+- 2026-12-23 · Sidebar filters and hide muted are kept on this computer per workspace, never written to Slack · the server's prefs for them are unverified

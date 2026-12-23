@@ -21,16 +21,10 @@ static MOTION: RwLock<()> = RwLock::new(());
 fn shown(rt: &Runtime<State>) -> Vec<(String, f32, f32)> {
     let v = rt.state.view_state();
     let sec = v.sections.iter().find(|s| s.id == PROJECTS).unwrap();
-    let open = v.selected.as_deref();
-    // A fold is named after the first row of its run.
-    let (mut first, mut keys) = (None, vec![(HEADER.to_string(), None)]);
+    let mut keys = vec![(HEADER.to_string(), None)];
     for r in &sec.rows {
-        if slack_core::hidden_when_collapsed(r, open) {
-            first.get_or_insert_with(|| format!("fold-{PROJECTS}-{}", r.id));
-        } else {
-            first = None;
-        }
-        keys.push((r.id.clone(), first.clone()));
+        let fold = format!("fold-row-{PROJECTS}-{}", r.id);
+        keys.push((r.id.clone(), Some(fold)));
     }
     keys.push((NEXT.to_string(), None));
     keys.into_iter()
