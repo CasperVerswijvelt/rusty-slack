@@ -222,6 +222,74 @@ async fn a_text_only_new_message_keeps_that_conversations_draft() {
 }
 
 #[tokio::test]
+async fn removing_an_uploading_file_keeps_that_conversations_draft() {
+    let f = Fake {
+        gate: Some(Arc::new(Semaphore::new(0))),
+        ..Fake::default()
+    };
+    let run = Run::start(f).await;
+    run.core.send(Command::SaveDraft {
+        key: "D9".into(),
+        text: "half written".into(),
+    });
+    run.until(|v| v.drafts.contains_key("D9")).await;
+    run.attach(NEW, vec![write(&temp_dir("new-rm-draft"), "a.txt", b"abc")]);
+    send_new(&run, &["U1"], "hello");
+    run.until(|v| v.selected.as_deref() == Some("D9")).await;
+    let id = run.strip("D9").unwrap().files[0].local_id;
+    run.core.send(Command::RemovePending {
+        key: "D9".into(),
+        local_id: id,
+    });
+    run.until(|v| {
+        v.messages
+            .iter()
+            .any(|m| m.is_own && m.send_state == SendState::Sent)
+    })
+    .await;
+    run.settle().await;
+    assert_eq!(
+        run.core.view().drafts.get("D9").map(String::as_str),
+        Some("half written")
+    );
+}
+
+#[tokio::test]
+async fn removing_an_uploading_file_keeps_a_draft_typed_after_send() {
+    let f = Fake {
+        gate: Some(Arc::new(Semaphore::new(0))),
+        ..Fake::default()
+    };
+    let run = Run::start(f).await;
+    run.attach("C1", vec![write(&temp_dir("rm-typed"), "a.txt", b"abc")]);
+    run.until(|v| v.pending_files.contains_key("C1")).await;
+    run.send(None, "hello");
+    run.until(|v| v.pending_files.get("C1").is_some_and(|s| s.sending))
+        .await;
+    run.core.send(Command::SaveDraft {
+        key: "C1".into(),
+        text: "typed after".into(),
+    });
+    run.until(|v| v.drafts.contains_key("C1")).await;
+    let id = run.strip("C1").unwrap().files[0].local_id;
+    run.core.send(Command::RemovePending {
+        key: "C1".into(),
+        local_id: id,
+    });
+    run.until(|v| {
+        v.messages
+            .iter()
+            .any(|m| m.is_own && m.send_state == SendState::Sent)
+    })
+    .await;
+    run.settle().await;
+    assert_eq!(
+        run.core.view().drafts.get("C1").map(String::as_str),
+        Some("typed after")
+    );
+}
+
+#[tokio::test]
 async fn discard_drops_the_files_and_cancels_uploads() {
     let f = Fake {
         gate: Some(Arc::new(Semaphore::new(0))),

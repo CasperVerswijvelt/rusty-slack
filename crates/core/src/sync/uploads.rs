@@ -1,7 +1,7 @@
 //! Pending files (D1 to D4): attach and upload at once, remove (cancels), retry, and the Send
 //! that posts them as one message. The state is `crate::uploads`.
 
-use super::serve::{Ctx, SyncError, send_outgoing, user_message};
+use super::serve::{Ctx, SyncError, send_local, user_message};
 use super::{Command, THREAD_CAP, THREAD_PAGE, records};
 use crate::compose::Outgoing;
 use crate::drafts::{self, composer_key};
@@ -424,7 +424,14 @@ pub(super) fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
         let job = c.send.take().expect("checked above");
         m.uploads.tidy(key);
         drop(m);
-        return send_outgoing(ctx, job.channel, job.thread_ts, job.out, job.broadcast);
+        return send_local(
+            ctx,
+            job.channel,
+            job.thread_ts,
+            job.out,
+            job.broadcast,
+            job.draft,
+        );
     }
     let files: Option<Vec<Ready>> = c
         .files
