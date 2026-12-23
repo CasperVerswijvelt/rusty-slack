@@ -1,4 +1,5 @@
-//! Only `crates/app` may depend on Rune (direct or transitive).
+//! Only `crates/app` may depend on Rune (direct or transitive), and only one file of it may reach
+//! the microphone.
 
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -148,4 +149,96 @@ fn test_files_stay_under_the_line_limit() {
         }
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// The one file that may reach the microphone, its permission and System Settings.
+const REAL_MIC: &str = "crates/app/src/microphone.rs";
+
+/// Rune calls that prompt, open System Settings or listen, and an import that would hide them.
+const REAL_MIC_CALLS: &[&str] = &[
+    "Recorder::permission",
+    "Recorder::request_permission",
+    "Recorder as ",
+    "AudioInputStream",
+    "privacy::",
+    "open_system_settings",
+    "open_privacy_settings",
+];
+
+/// What `src` calls that belongs in [`REAL_MIC`]. A recorder on a fake microphone is fine.
+fn real_mic_calls(src: &str) -> Vec<String> {
+    let code: Vec<&str> = src
+        .lines()
+        .flat_map(|l| l.split("//").next().unwrap_or("").split_whitespace())
+        .collect();
+    let code = code.join(" ");
+    let mut found: Vec<String> = REAL_MIC_CALLS
+        .iter()
+        .filter(|call| code.contains(**call))
+        .map(|call| call.to_string())
+        .collect();
+    for call in ["Recorder::to_file(", "Recorder::with_config("] {
+        for (at, _) in code.match_indices(call) {
+            let mut depth = 1;
+            let after = code[at + call.len()..].trim_start_matches(|c| {
+                match c {
+                    '(' => depth += 1,
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+                depth > 0
+            });
+            let next = after.strip_prefix(')').unwrap_or_default().trim_start();
+            if !next.starts_with(".fake(") {
+                found.push(format!("{call}..) without .fake("));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn only_the_real_factory_reaches_the_microphone() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = Vec::new();
+    for dir in ["src", "tests", "examples"] {
+        test_files(&root.join("crates/app").join(dir), &mut files);
+    }
+    let mut real_mic_seen = false;
+    let mut problems = Vec::new();
+    for file in files {
+        let rel = file
+            .strip_prefix(&root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let calls = real_mic_calls(&std::fs::read_to_string(&file).unwrap());
+        if rel == REAL_MIC {
+            real_mic_seen = !calls.is_empty();
+        } else if !rel.ends_with("tests/ui_boundary.rs") {
+            problems.extend(calls.iter().map(|c| format!("{rel}: {c}")));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    assert!(real_mic_seen, "{REAL_MIC} no longer holds the real calls");
+}
+
+#[test]
+fn the_microphone_rule_sees_a_real_recorder() {
+    for src in [
+        "let r = Recorder::to_file(dir.join(\"a.m4a\"));",
+        "rune::Recorder::to_file(path)\n    .channels(1)",
+        "Recorder::with_config(path, c)?.start()",
+        "rune::Recorder::request_permission(|_| {})",
+        "use rune::{Recorder as R};",
+        "rune::privacy::open_system_settings(pane)",
+    ] {
+        assert!(!real_mic_calls(src).is_empty(), "{src}");
+    }
+    for src in [
+        "Recorder::to_file(dir.join(\"a.m4a\"))\n    .fake(mic)",
+        "// Recorder::permission()",
+    ] {
+        assert!(real_mic_calls(src).is_empty(), "{src}");
+    }
 }

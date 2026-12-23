@@ -5,6 +5,7 @@ use crate::dialogs::view_data::Typed;
 use crate::interact::menu::{MenuKey, MenuQuery};
 use crate::interact::{Choice, ControlId, Stamp};
 use crate::media::{ClipKey, MediaKey};
+use crate::record::RecordTarget;
 use crate::richtext::Doc;
 use crate::window;
 use std::path::PathBuf;
@@ -503,6 +504,13 @@ pub enum Command {
     ShowToast {
         text: String,
     },
+    /// As [`Command::ShowToast`] with an "Open" action for the message box of `target`.
+    ShowOpenToast {
+        text: String,
+        target: RecordTarget,
+    },
+    /// That action. The app carries it out: it may be in another workspace.
+    OpenComposer(RecordTarget),
     /// The forward modal's destinations for `text`, in [`ViewState::forward_targets`]: the
     /// switcher's matcher and order. An empty text lists the recents.
     ForwardQuery {
@@ -606,6 +614,26 @@ pub enum Command {
     RetryPending {
         key: String,
         local_id: u64,
+    },
+    /// Sends recording `id` (its media file is `path`) with `doc` and the pending files of
+    /// composer `key` ([`composer_key`]) as one message; `doc` may be empty, a leading `/` is
+    /// text. Nothing of it uploads before this, and [`ViewState::pending_files`] never lists it.
+    /// `broadcast` also posts a reply to the conversation. Every one ends in one
+    /// [`ViewState::recordings_sent`] for `id`, refusals included, which carries the text back
+    /// on a failure; only sent again while it still runs, it adds none. The file is only read.
+    /// Retry is this command again: it reuses what was uploaded, and after an unclear failure
+    /// it first looks for the message.
+    SendRecording {
+        id: String,
+        key: String,
+        path: PathBuf,
+        doc: Doc,
+        broadcast: bool,
+    },
+    /// The user discarded recording `id` after a failed send: forgets what is kept for a retry.
+    /// Ignored while a send of it runs.
+    DiscardRecording {
+        id: String,
     },
     /// The GIF picker's results for `query` once typing rests, the featured GIFs when it is
     /// blank: [`ViewState::gifs`].

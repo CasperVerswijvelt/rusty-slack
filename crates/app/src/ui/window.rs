@@ -3,6 +3,7 @@
 use super::*;
 use rune::ColorScheme;
 use slack_core::Appearance;
+use slack_core::record::ScreenFlags;
 
 /// Whether a status change fades. One that lands within `Motion::MEDIUM` of the window's start
 /// (its logical clock, which is 0 until the first frame) comes in with the window instead.
@@ -20,13 +21,20 @@ pub fn on_window(w: &rune::WindowHandle) {
     WINDOW.with(|c| *c.borrow_mut() = Some(w.clone()));
 }
 
-/// A hidden or covered window holds animated emoji and images on their frame; shown, they play.
+/// A hidden or covered window holds animated emoji and images on their frame and stops a
+/// recording; shown, they play.
 /// Showing also sets the window's minimum size for the saved zoom.
 pub fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
     tx.set_animated_images_paused(!visible);
     if visible {
         s.window_reopened();
         sync_min_size(s, tx);
+    } else {
+        let hidden = ScreenFlags {
+            window_hidden: true,
+            ..ScreenFlags::default()
+        };
+        s.record_away(hidden, tx);
     }
 }
 
@@ -101,7 +109,8 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     }
     s.apply_edit_reveal(tx);
     let clip_moved = s.clip_poll(clock, tx);
-    super::day_jump::poll(s, clock, tx) || clip_moved
+    let record_moved = s.record_poll(clock, tx);
+    super::day_jump::poll(s, clock, tx) || clip_moved || record_moved
 }
 
 impl State {
@@ -267,9 +276,13 @@ fn main_window(
         .w_full()
         .h_full()
         .fill(t.pane_bg)
-        // Whatever has focus, Cmd+. closes the thread pane and the global keys work.
+        // Whatever has focus, Cmd+. closes the thread pane and the global keys work. A running
+        // recording takes Esc before what Esc does otherwise.
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
-            hide_right_sidebar(s, ev) || s.view_key(ev, tx) || global_keys(s, ev, tx)
+            s.esc_stops_recording(ev, tx)
+                || hide_right_sidebar(s, ev)
+                || s.view_key(ev, tx)
+                || global_keys(s, ev, tx)
         })
         .child(
             row()

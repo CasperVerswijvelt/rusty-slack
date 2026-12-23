@@ -167,6 +167,7 @@ impl DemoSource {
                     .unwrap()
                     .get(&key)
                     .and_then(|b| png_size(b));
+                let clip = crate::uploads::clip_mime(name);
                 let (url, thumbs) = match dims {
                     Some((w, h)) => (
                         Some(key.clone()),
@@ -177,7 +178,8 @@ impl DemoSource {
                             h: Some(h),
                         }],
                     ),
-                    None => (None, Vec::new()),
+                    // A recording plays from its own bytes.
+                    None => (clip.map(|_| key), Vec::new()),
                 };
                 Ok(FileRecord {
                     id: id.clone(),
@@ -185,6 +187,7 @@ impl DemoSource {
                     title: Some(title.clone()),
                     mimetype: Some(
                         crate::uploads::image_mime(name)
+                            .or(clip)
                             .unwrap_or("application/octet-stream")
                             .into(),
                     ),

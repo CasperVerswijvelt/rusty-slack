@@ -77,7 +77,7 @@ const TOOLING_FLAGS: &[&str] = &[
 ];
 
 /// Environment variables Rune's tooling reads to open its inspect socket.
-const INSPECT_ENV: &[&str] = &["RUNE_INSPECT_SOCKET", "RUNE_INSPECT_BACKGROUND"];
+pub(crate) const INSPECT_ENV: &[&str] = &["RUNE_INSPECT_SOCKET", "RUNE_INSPECT_BACKGROUND"];
 
 /// Whether this build parses Rune's tooling flags: debug builds, and release builds with the
 /// `snap` feature. Without it Rune ignores them and would open a window.

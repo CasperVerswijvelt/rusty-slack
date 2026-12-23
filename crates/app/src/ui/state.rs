@@ -35,6 +35,8 @@ pub struct WsUi {
     pub(super) saved_edit_panes: HashMap<String, Pane>,
     /// The `seq` of the newest refused edit taken (`ViewState::failed_edits`).
     pub(super) failed_edit_seen: u64,
+    /// The `seq` of the newest recording send taken (`ViewState::recordings_sent`).
+    pub(super) recording_seen: u64,
     /// An edit box just got the focus unasked (a refused edit reopened, a dialog closed): its row
     /// is to be brought into view.
     pub(super) edit_reveal: Option<(Pane, String)>,
@@ -222,6 +224,7 @@ impl WsUi {
             editing: None,
             saved_edit_panes: HashMap::new(),
             failed_edit_seen: 0,
+            recording_seen: 0,
             edit_reveal: None,
             msg_focus: None,
             hover_msg: None,
@@ -401,6 +404,8 @@ pub struct State {
     pub(super) today: chrono::NaiveDate,
     /// The one clip that plays, whichever workspace it is in (`clip_player.rs`).
     pub(super) clips: super::clip_player::Clips,
+    /// Recordings being made or waiting to be sent (`recorder.rs`).
+    pub(super) recordings: super::recorder::Recordings,
     /// The primary pointer cannot hover, as the last build of the window saw.
     pub(super) hoverless: std::cell::Cell<bool>,
     /// The daily release check: `None` in the demo, tests and with the check off.
@@ -644,6 +649,7 @@ impl State {
             tz,
             today: slack_core::today_in(tz),
             clips: Default::default(),
+            recordings: Default::default(),
             hoverless: Default::default(),
             updates: None,
             force_contrast: false,
@@ -665,6 +671,8 @@ impl State {
     ) -> State {
         let mut s = State::new(app, None, tz);
         s.demo = true;
+        s.set_devices(Box::new(super::FakeDevices::default()));
+        s.set_recording_supported(cfg!(target_os = "macos"));
         let cores = Core::demo_workspaces(live, tz, downloads, s.wake());
         s.add_cores(cores, None);
         s
@@ -685,6 +693,8 @@ impl State {
         // so it never reads the saved settings.
         s.settings = Settings::load(&data_dir);
         s.settings_dir = Some(data_dir.clone());
+        // The record buttons stay disabled until `main` gives it the real devices.
+        s.set_recording_supported(cfg!(target_os = "macos"));
         s.apply_color_scheme();
         let cores = Core::launch_all(data_dir, sessions, tz, downloads_dir(), s.wake());
         let active = s.settings.active_team.clone();

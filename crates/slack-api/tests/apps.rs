@@ -373,12 +373,8 @@ async fn a_lost_connection_may_have_run() {
 
 #[tokio::test]
 async fn a_failed_connect_did_not_run() {
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    for e in act(&client_at(port)).await {
+    // Nothing listens on port 1, and no test is ever given it.
+    for e in act(&client_at(1)).await {
         assert!(matches!(e, Error::Http(_)), "{e:?}");
         assert!(!e.may_have_run(), "{e:?}");
         assert_clean(&e);

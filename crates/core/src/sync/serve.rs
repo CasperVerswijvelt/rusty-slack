@@ -7,8 +7,8 @@ use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
 use super::{Command, FlushTicket, Shared, Status};
 use super::{
     ac, activity, back, bookmarks, channels, details, dialogs, dnd, files, gifs, interact, later,
-    link_open, notify, options, outgoing, pins, profile, read_marks, reread, scheduled, sections,
-    share, slash, status, unfurl, uploads, views,
+    link_open, notify, options, outgoing, pins, profile, read_marks, recording, reread, scheduled,
+    sections, share, slash, status, unfurl, uploads, views,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -436,6 +436,10 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::EditScheduled { .. } => scheduled::handle(&ctx, cmd),
             Command::AutocompleteSearch { .. } => ac::handle(&ctx, cmd),
             Command::ShowToast { text } => ctx.toast(text, None),
+            Command::ShowOpenToast { text, target } => {
+                ctx.toast_action(text, "Open", Some(Command::OpenComposer(target)))
+            }
+            Command::OpenComposer(_) => {}
             Command::ForwardMessage { .. }
             | Command::ForwardQuery { .. }
             | Command::OpenForward => share::handle(&ctx, cmd),
@@ -445,6 +449,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::RemovePending { .. }
             | Command::DiscardPending { .. }
             | Command::RetryPending { .. } => uploads::handle(&ctx, cmd),
+            Command::SendRecording { .. } | Command::DiscardRecording { .. } => {
+                recording::handle(&ctx, cmd)
+            }
             Command::SearchGifs { .. } | Command::StopGifSearch | Command::AttachGif { .. } => {
                 gifs::handle(&ctx, cmd)
             }
@@ -555,7 +562,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::Typing { channel, thread_ts } => typing::typing_out(&ctx, channel, thread_ts),
             Command::SignOut => {
                 uploads::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
-                return ctx.sign_out().await;
+                recording::end_all(&ctx);
+                ctx.sign_out().await;
+                return recording::refuse_queued(&mut rx, &ctx.shared);
             }
             Command::Search { query, tab, page } => search_state::search(&ctx, query, tab, page),
             Command::CloseSearch => {

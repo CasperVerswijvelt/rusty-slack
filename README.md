@@ -46,7 +46,7 @@ Cmd+K opens a menu to jump to a conversation, complete filters such as `in:` and
 
 ### Pictures, GIFs and files
 
-Images and GIFs show in the conversation, can be folded away one by one or all at once with `/collapse` and `/expand`, and open in a viewer with zoom and rotate. Find a GIF to send in the emoji picker's GIFs tab or with `/gif`. Upload files with Cmd+O, drag and drop or paste, and download the files others send. Links get previews, and you can hide the ones on your own messages. Videos, voice clips and audio files play in the message or the thread, with seek; videos have a sound switch and open large, audio has speed.
+Images and GIFs show in the conversation, can be folded away one by one or all at once with `/collapse` and `/expand`, and open in a viewer with zoom and rotate. Find a GIF to send in the emoji picker's GIFs tab or with `/gif`. Upload files with Cmd+O, drag and drop or paste, and download the files others send. Links get previews, and you can hide the ones on your own messages. Videos, voice clips and audio files play in the message or the thread, with seek; videos have a sound switch and open large, audio has speed. On macOS you can record a voice message in a channel or thread, play it back, and send it as an audio file.
 
 <p align="center">
   <picture>
@@ -71,7 +71,8 @@ The main actions have shortcuts, a focused message takes single keys (E to edit,
 
 - Buttons and menus on app messages in channels, and app dialogs ([#103](https://github.com/CasperVerswijvelt/rusty-slack/issues/103))
 - Scheduled messages and drafts synced with other Slack clients ([#69](https://github.com/CasperVerswijvelt/rusty-slack/issues/69))
-- Recording video and voice clips ([#106](https://github.com/CasperVerswijvelt/rusty-slack/issues/106))
+- Recording video clips ([#106](https://github.com/CasperVerswijvelt/rusty-slack/issues/106))
+- Recording voice messages on Windows and Linux ([#129](https://github.com/CasperVerswijvelt/rusty-slack/issues/129))
 - Auto-update ([#59](https://github.com/CasperVerswijvelt/rusty-slack/issues/59)). The app tells you when there is a new stable release.
 
 Huddles, canvases and lists are not planned for now. Windows and Linux have only run with demo data.

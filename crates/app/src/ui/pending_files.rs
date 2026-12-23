@@ -19,6 +19,7 @@ use rune::{
     text,
 };
 use rune_kit::Placement;
+use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, VIDEO_HELP};
 use slack_core::{
     Command, Doc, FileClass, NEW_MESSAGE_KEY, PendingFileRow, PendingGif, PendingStrip, ViewState,
     merge_restore_doc,
@@ -103,8 +104,9 @@ impl State {
         true
     }
 
-    /// The "+" button's menu, with GIFs when the workspace has them on. That item is disabled in
-    /// the New message pane, which has no conversation to hold a GIF yet, and next to files.
+    /// The "+" button's menu: GIFs when the workspace has them on, upload, and the two clips a
+    /// narrow composer has no buttons for. GIF is disabled in the New message pane, which has no
+    /// conversation to hold one yet, and next to files.
     pub(super) fn open_upload_menu(&mut self, pane: Pane) {
         let anchor = Anchor::Element {
             key: format!("{}composer-plus", pane.prefix()),
@@ -116,7 +118,17 @@ impl State {
             .on(move |s: &mut State, tx: &mut Tx| {
                 s.open_upload_dialog(pane, tx);
             });
-        let mut items = vec![item];
+        let video = Item::new("record-video", RECORD_VIDEO_LABEL)
+            .icon(&icons::VIDEO)
+            .tip(self.record_help(VIDEO_HELP));
+        let mut audio = Item::new("record-audio", RECORD_AUDIO_LABEL)
+            .icon(&icons::MIC)
+            .tip(self.record_help(RECORD_AUDIO_LABEL));
+        if let Some(id) = self.upload_key(pane).filter(|id| self.can_record(id)) {
+            let opener = format!("{}composer-plus", pane.prefix());
+            audio = audio.on(move |s: &mut State, tx: &mut Tx| s.record_pressed(&id, &opener, tx));
+        }
+        let mut items = vec![item, video, audio];
         if self.view.gifs_allowed {
             let mut gif = Item::new("attach-gif", "GIF").icon(&icons::GIF);
             let files = self
@@ -227,17 +239,22 @@ impl State {
             }
         }
         for (key, restored) in back {
-            // A composer not opened yet starts from its stored draft.
-            let e = self.composer_with(key, view);
-            let (focused, anchor, focus) = (e.focused, e.anchor, e.focus);
-            let own = doc_from_edit(e);
-            *e = edit_from_doc(&merge_restore_doc(&own, &restored), &view.pill_names);
-            e.focused = focused;
-            if !own.is_empty() {
-                e.set_selection(anchor, focus);
-            }
-            self.draft_edited(key);
+            self.merge_back(key, &restored, view);
         }
+    }
+
+    /// Puts unsent text back into composer `key`, keeping what was typed since.
+    pub(super) fn merge_back(&mut self, key: &str, restored: &Doc, view: &ViewState) {
+        // A composer not opened yet starts from its stored draft.
+        let e = self.composer_with(key, view);
+        let (focused, anchor, focus) = (e.focused, e.anchor, e.focus);
+        let own = doc_from_edit(e);
+        *e = edit_from_doc(&merge_restore_doc(&own, restored), &view.pill_names);
+        e.focused = focused;
+        if !own.is_empty() {
+            e.set_selection(anchor, focus);
+        }
+        self.draft_edited(key);
     }
 }
 

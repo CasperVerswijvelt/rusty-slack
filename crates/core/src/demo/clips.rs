@@ -183,7 +183,7 @@ const DIR_PREFIX: &str = "rusty-slack-demo-";
 
 /// This process's folder for demo clips, made when the first one loads; a subfolder per
 /// workspace.
-pub(crate) fn media_dir() -> PathBuf {
+pub fn media_dir() -> PathBuf {
     std::env::temp_dir().join(format!("{DIR_PREFIX}{}", std::process::id()))
 }
 

@@ -25,8 +25,10 @@ mod notify;
 mod options;
 mod outgoing;
 mod pins;
+mod posted;
 mod profile;
 mod read_marks;
+mod recording;
 mod reread;
 mod scheduled;
 mod sections;
@@ -48,7 +50,9 @@ use crate::jump::{JumpItem, JumpKind};
 use crate::media::{DownloadState, MediaCache, MediaKey, MediaOptions, MediaState};
 use crate::notify::Notification;
 use crate::search_tabs::SearchView;
+use crate::seq_list::SeqList;
 use crate::typing::TypingEntry;
+use crate::uploads::RecordingOutcome;
 use crate::view::{ChannelKind, MessageRow, SidebarSection, ThreadView};
 pub(crate) use ac::refresh_groups;
 pub(crate) use activity::refresh_badge as refresh_activity_badge;
@@ -63,6 +67,7 @@ pub use interact::APP_ACTIONS_AVAILABLE;
 #[cfg(feature = "test-support")]
 pub use launch::team_media_dir;
 pub(crate) use pins::{on_added as on_pin_added, on_removed as on_pin_removed};
+pub(crate) use posted::file_event;
 pub(crate) use reread::{List, on_connect as reread_on_connect, trigger as reread};
 pub use scheduled::SCHEDULING_AVAILABLE;
 pub(crate) use sections::{
@@ -72,14 +77,14 @@ pub(crate) use serve::{Ctx, SyncError};
 pub use share::ForwardTarget;
 pub(crate) use share::targets as forward_targets;
 use slack_api::Presence;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 pub use toast::Toast;
 pub(crate) use toast::ToastState;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 pub(crate) use unfurl::remove_attachment;
-pub(crate) use uploads::{file_event, local_media};
+pub(crate) use uploads::local_media;
 pub(crate) use users::{
     authors, conv_record, drop_token, fetch_users, file_record, records, user_record,
 };
@@ -135,6 +140,11 @@ impl Status {
     /// Slack ended the session (the user did not sign out).
     pub fn session_ended(&self) -> bool {
         *self == Status::SignedOut { by_user: false }
+    }
+
+    /// There is a session, as far as known.
+    pub fn signed_in(&self) -> bool {
+        !matches!(self, Status::SignedOut { .. } | Status::NoSession)
     }
 }
 
@@ -254,6 +264,9 @@ pub struct ViewState {
     /// The sends with files and slash commands that failed, oldest first: put each one's
     /// text back into its composer once, by `seq`.
     pub composer_restores: Arc<Vec<crate::uploads::ComposerRestore>>,
+    /// How the sends of recordings ended, oldest first, the last one of each recording: handle
+    /// each once, by `seq`, then say so with [`Core::recordings_seen`].
+    pub recordings_sent: Arc<Vec<crate::uploads::RecordingOutcome>>,
     /// How the New message pane's last Send ended ([`Command::OpenDmAndSendDoc`]).
     pub new_message: Option<crate::uploads::NewMessageOutcome>,
     /// The edits Slack refused, with what was typed: an edit of such a message starts from it.
@@ -330,6 +343,8 @@ pub struct ViewState {
     /// Do Not Disturb holds notifications now (a snooze or the schedule): the zzz badge on
     /// your avatar.
     pub dnd_badge: bool,
+    /// Ids of the conversations that can be opened, in the sidebar or not.
+    pub conversations: Arc<HashSet<String>>,
 }
 
 /// What a workspace's rail tile shows besides its icon.
@@ -342,6 +357,11 @@ pub struct RailBadge {
 }
 
 impl ViewState {
+    /// Conversation `id` can be opened: you are in it, or visiting it.
+    pub fn has_conversation(&self, id: &str) -> bool {
+        self.conversations.contains(id)
+    }
+
     /// What was typed in the refused edit of message `ts`, if one is kept.
     pub fn failed_edit(&self, channel: &str, ts: &str) -> Option<&crate::failed_edits::FailedEdit> {
         let mut kept = self.failed_edits.iter();
@@ -412,6 +432,9 @@ struct Shared {
     /// Loads the shell draws from that have not ended (see [`Core::pending_loads`]). Not part
     /// of the view: counting one publishes nothing.
     pending_loads: AtomicU32,
+    /// [`ViewState::recordings_sent`]. Here, not in the model: a core with no session or
+    /// signed out answers too. A leaf lock.
+    recordings_sent: Mutex<SeqList<RecordingOutcome>>,
 }
 
 impl Shared {
@@ -439,6 +462,7 @@ impl Shared {
 
     fn publish(&self, mut v: ViewState) {
         v.can_download = self.media.downloads_dir.is_some();
+        v.recordings_sent = self.recordings_sent.lock().unwrap().list();
         *self.view.lock().unwrap() = Arc::new(v);
         (self.on_change)();
     }
@@ -468,6 +492,7 @@ impl Core {
             unsaved: Unsaved::default(),
             signed_out: AtomicBool::new(false),
             pending_loads: AtomicU32::new(0),
+            recordings_sent: Mutex::default(),
         });
         (Core { shared, tx }, rx)
     }
@@ -530,8 +555,17 @@ impl Core {
         {
             return;
         }
-        // Fails only once the sync thread is gone; nothing is left to do then.
-        let _ = self.tx.send(cmd);
+        // Fails only once the sync thread is gone: only a recording still wants an answer.
+        if let Err(unsent) = self.tx.send(cmd) {
+            recording::refuse_signed_out(&self.shared, unsent.0);
+        }
+    }
+
+    /// The app handled every [`ViewState::recordings_sent`] up to `seq`: they are dropped from
+    /// the views to come.
+    pub fn recordings_seen(&self, seq: u64) {
+        let mut outcomes = self.shared.recordings_sent.lock().unwrap();
+        outcomes.retain(|o| o.seq > seq);
     }
 
     /// Writes the drafts still waiting out their delay, after every command sent before it, and

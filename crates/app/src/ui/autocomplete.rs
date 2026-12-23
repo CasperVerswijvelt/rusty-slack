@@ -115,7 +115,7 @@ fn field_text(edit: &TextEdit) -> (FieldText, Vec<usize>) {
 
 impl State {
     /// The list of the open conversation's or thread's composer that is showing.
-    fn ac_showing(&self) -> Option<(&str, &AcUi)> {
+    pub(super) fn ac_showing(&self) -> Option<(&str, &AcUi)> {
         self.ac
             .iter()
             .find(|(_, u)| {

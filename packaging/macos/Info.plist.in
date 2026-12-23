@@ -12,6 +12,7 @@
   <key>CFBundleVersion</key><string>@VERSION@</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHumanReadableCopyright</key><string>MIT License</string>
+  <key>NSMicrophoneUsageDescription</key><string>Rusty Slack records voice and video clips you choose to send.</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
