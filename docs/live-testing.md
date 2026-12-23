@@ -227,7 +227,7 @@ requests, `help` and `methods` never read the Keychain and never call Slack.
 ## The sitting with Casper
 
 One rebuild, one Keychain prompt and one sitting for everything that waits on a real account, in two
-parts: A with Casper (35 minutes), B afterwards by the agent alone (about 15 minutes). Several
+parts: A with Casper (49 minutes), B afterwards by the agent alone (about 15 minutes). Several
 payloads are unconfirmed (docs/reference/drafts-and-actions.md).
 
 | Step | Min | Casper's own min | What | Proves |
@@ -243,6 +243,7 @@ payloads are unconfirmed (docs/reference/drafts-and-actions.md).
 | A9 | 2 | 2 | Cleanup | a clean self-DM |
 | A10 | 4 | 4 | The GIF picker in rusty-slack | #119 on a real account |
 | A11 | 15 | 15 | Controls of app messages, in a local build | #103, L1 to L8, L14, L17 |
+| A12 | 10 | 10 | App dialogs, in the same build | #103, L5, L9 to L13, L15, L16 |
 | B1 | 1 | 0 | Shape of the GIF | what Slack's picker posts |
 | B2 | 2 | 0 | `stars.list`, picture check | the stars shape; do search results carry avatars |
 | B3 | 2 | 0 | History with `oldest` | jump to "Beginning" and to a day gets the right page |
@@ -250,14 +251,14 @@ payloads are unconfirmed (docs/reference/drafts-and-actions.md).
 | B5 | 4 | 0 | Writes never tried: upload, pin, hide a preview | the upload flow, pin items, `chat.deleteAttachment` |
 | B6 | 3 | 0 | Reads never tried | file search, permissions, bookmarks, `messages.list` |
 
-Part A is 39 minutes at the Mac, about 31 of them his own doing. His command (the press) runs in his
+Part A is 49 minutes at the Mac, about 41 of them his own doing. His command (the press) runs in his
 own Terminal window, because the agent cannot talk to him while a command of its own runs. Its
 output is redacted and goes to files in `/tmp`, which the agent reads once he says it is done.
 
 **Casper has ready:** rusty-slack signed in, the official Slack desktop app, a Terminal window, a camera
 and microphone allowed for Slack, **no unsent draft in his self-DM**, and the link of one app message
 in a real channel with a button that is harmless to press (ideally in a channel that has bookmarks).
-For A11 also the app described there, and Slack open in a browser.
+For A11 and A12 also the app described there, and Slack open in a browser.
 Every step uses the first workspace in the app's stored list. He has one, so that is the one. A2
 checks it.
 
@@ -305,7 +306,7 @@ shell forgets it between calls. `<ts>` is a value read from the previous output.
       > save for later, edit, pin, mark read and delete; maybe six filler messages; a message with a
       > link preview I hide; one small uploaded file.
       > **You make:** a video clip, a voice clip, maybe a GIF, a word typed and not sent, one
-      > button press on the app message you pick, the presses of A11 on the test app's messages, and
+      > button press on the app message you pick, the presses of A11 and A12 on the test app, and
       > maybe a star you set and remove.
       > **I remove:** my messages, scheduled messages, pin, saved item and reaction.
       > **You delete by hand:** the two clips (in the self-DM and under Files), your typed word, the
@@ -616,8 +617,8 @@ again what B1 expects.
 ### A11. The message controls (#103, agent and Casper, 15 min)
 
 Assumptions L1 to L8, L14 and L17 of docs/reference/slack-web-api.md, "App actions and dialogs". L9 to
-L13, L15 and L16 follow with the dialog screen. This step may also be a sitting of its own: it does not
-use `slack-live`.
+L13, L15 and L16 are A12's, in the same build. A11 and A12 may also be a sitting of their own: only one
+check of A12 uses `slack-live`.
 
 **Before he sits down** (agent), in a clean checkout of the reviewed commit:
 
@@ -628,8 +629,7 @@ use `slack-live`.
 message after a press. Per row below it posts the controls named there. With someone else's app only
 the toast and the app's reaction show, which leaves L3 to L5 open: note them as not checked.
 
-**Say** first: "Every press is real. Skip a control whose effect you do not want, and any that opens a
-dialog: this build cannot show it."
+**Say** first: "Every press is real. Skip a control whose effect you do not want."
 
 Casper quits Rusty Slack and runs `scripts/run` in his Terminal, in that checkout. The Keychain may ask
 for this new build of `rusty-slack`: here he clicks **Allow**, not Always Allow. He picks and presses,
@@ -641,13 +641,14 @@ and says what he sees. He uses each control once.
 | L2 | The same in a thread reply, in the thread pane | As L1: we send no `thread_ts` | L1 works and this one gives the toast |
 | L3 | Uses one of each: select, multi select (close it to send), overflow, date, time, date and time, checkboxes, radio buttons | `actions` in the payload has the choice made | A toast, or the choice is missing or different. Note which control |
 | L4 | In Slack in a browser: sets both selects of one message, and reads `state` of the second `blocks.actions` in the network tab. Then the same here, on a fresh message | Both selects are in `state` in the browser, and in `state.values` of our payload | The browser sends only one, or ours lacks one |
-| L5 | Unticks the last checkbox, and empties a multi select | The payload has `[]` | A toast, or no list. The `null` of a single choice waits for the dialogs: messages offer no clear |
+| L5 | Unticks the last checkbox, and empties a multi select | The payload has `[]` | A toast, or no list. The `null` of a single choice is checked in A12: messages offer no clear |
 | L6 | Types three letters in an external select, one with groups and one without | The app prints the text, its options show, with their group names | No options, while the app prints nothing or did answer |
 | L7 | Picks in a menu of an old attachment (`actions`, not blocks) | The payload has the pick in `selected_options` | A toast, or no pick |
 | L8 | Types in an external menu of an old attachment | As L6 | As L6 |
 | L17 | In Slack in a browser: clicks a link button with the network tab open | No `blocks.actions` goes out: only opening the link is right | One goes out: we should send it too |
 | L14 | Last, in a second build: the L1 press again | As L1 | L1 worked and this one gives the toast |
 
+- A12 runs before the L14 row, in the first build.
 - For L14 the agent takes the `app_id` lines out of `push_app` in
   `crates/slack-api/src/methods/apps.rs`, also not committed, and builds again. Casper quits the app and
   starts it once more.
@@ -658,6 +659,39 @@ and says what he sees. He uses each control once.
 
 Afterwards the agent restores both files (`git status` is clean), and Casper quits this build and deletes
 the test messages. A refuted row is fixed before the switch goes on.
+
+### A12. App dialogs (#103, agent and Casper, 10 min)
+
+L9 to L13, L15 and L16, and the `null` of L5. It needs A11's first build (`APP_ACTIONS_AVAILABLE` set to
+`true`, not committed) and an app we own: with someone else's app, skip the step.
+
+**The app.** A button in a message opens a dialog (`views.open`, `notify_on_close`) with: a required text
+input `title`, a button in an `actions` block that prints its payload, a button that calls `views.push`
+(a second dialog, also `notify_on_close`), an optional `static_select` with `dispatch_action: true` and
+an `initial_option`, and a second optional one without. It prints every payload, and answers a submit by
+the text of `title`: `errors` with `response_action:"errors"` for `title`, `update` with
+`response_action:"update"`, `wait` after 5 seconds, anything else with an empty 200.
+
+For L9, L10 and L13 the reply itself shows only in the web client: Casper does the same submit in Slack
+in a browser, with the network tab open, and reads `ok`, `error` and the field names of the
+`views.submit` response. He copies or shoots nothing: the request shows his token.
+
+| Id | Casper does | Confirmed | Refuted |
+|---|---|---|---|
+| L15 | Presses the button that opens the dialog. In a second run, with `"$live" gateway --seconds 60` recording, presses it in Slack | The dialog opens here, and the recorded `view_opened` has a `view` object | Nothing opens here, or the event has the view's fields flat |
+| L16 | Types in `title`, then presses the printing button | The app's `view.state.values` has the typed text | It is missing or old |
+| L5 | Empties the reporting select with the x in its box. Empties the other one and submits | The press has `selected_option: null`, and so has the submit's `view.state` | A toast, or the key is missing or keeps the old option |
+| L9 | Submits `errors` | The app's text shows under the field. Browser: `validation_failed` with `errors` | The dialog closes, or a line says the app did not answer. Note the browser's reply |
+| L10 | Submits `update` | The new content shows. Browser: the reply holds `view` | The dialog closes, or the browser's reply has no `view` |
+| L12 | Presses the push button | The second dialog shows on top, with Back | The app's call succeeds and nothing shows |
+| L11 | On the second dialog presses Back. Pushes again, then presses the x | `view_closed` for the second with `is_cleared: false` and the first stays. Then `is_cleared: true` and all is gone | No `view_closed`, the wrong view, or the wrong `is_cleared` |
+| L13 | Submits `wait` | The dialog stays with its text and says the app did not answer, or may still have run it. Note which, and the browser's `error` | The dialog closes |
+
+- The recording for L15 is the tool's, so the Keychain rules of A2 hold. Without an installed tool,
+  note L15 as half checked: the dialog opened, the event's form is unknown.
+- A submit answered by nothing (L11, L13) is never repeated before looking at what the app printed.
+
+Afterwards the agent restores the files as after A11. A refuted row is fixed before the switch goes on.
 
 ### If there is time
 
