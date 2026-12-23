@@ -3,6 +3,7 @@
 //! Only labels follow the pick: what is sent to Slack or to an app stays 24-hour.
 
 use serde::{Deserialize, Serialize};
+use slack_store::UserRecord;
 
 /// The 12 or 24-hour clock.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,15 +42,87 @@ fn twelve(h: u32, m: u32) -> String {
     format!("{h}:{m:02} {half}")
 }
 
+/// Which of a person's names they are called by.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NameForm {
+    #[default]
+    Display,
+    Full,
+}
+
+impl NameForm {
+    /// The name `u` is shown as: the picked one, else the other, else the handle. Empty when
+    /// nothing is known.
+    pub(crate) fn of(self, u: &UserRecord) -> &str {
+        let (first, then) = match self {
+            NameForm::Display => (&u.display_name, &u.real_name),
+            NameForm::Full => (&u.real_name, &u.display_name),
+        };
+        [first, then, &u.name]
+            .into_iter()
+            .find(|s| !s.is_empty())
+            .map_or("", |s| s.as_str())
+    }
+}
+
+/// The line under `main`, the shown name of `u`: the real name, or the display name when
+/// `main` already is the real one. Empty when that would say the same or nothing.
+pub(crate) fn second_name<'a>(u: &'a UserRecord, main: &str) -> &'a str {
+    let other = if u.real_name == main {
+        &u.display_name
+    } else {
+        &u.real_name
+    };
+    if other == main { "" } else { other }
+}
+
 /// What every workspace's labels follow. Set with [`crate::Command::SetDisplay`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Display {
     pub clock: HourClock,
+    pub names: NameForm,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_falls_back_and_the_second_line_never_repeats_it() {
+        for (display, real, shown, full) in [
+            (
+                "ada",
+                "Ada Lovelace",
+                ("ada", "Ada Lovelace"),
+                ("Ada Lovelace", "ada"),
+            ),
+            (
+                "",
+                "Ada Lovelace",
+                ("Ada Lovelace", ""),
+                ("Ada Lovelace", ""),
+            ),
+            ("ada", "", ("ada", ""), ("ada", "")),
+            ("Ada", "Ada", ("Ada", ""), ("Ada", "")),
+            ("", "", ("al", ""), ("al", "")),
+        ] {
+            let u = UserRecord {
+                name: "al".into(),
+                display_name: display.into(),
+                real_name: real.into(),
+                ..Default::default()
+            };
+            for (form, (main, second)) in [(NameForm::Display, shown), (NameForm::Full, full)] {
+                assert_eq!(form.of(&u), main, "{display:?} {real:?} {form:?}");
+                assert_eq!(
+                    second_name(&u, main),
+                    second,
+                    "{display:?} {real:?} {form:?}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn midnight_and_noon_in_both_clocks_and_paddings() {

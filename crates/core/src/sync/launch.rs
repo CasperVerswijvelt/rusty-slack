@@ -584,7 +584,9 @@ fn open_store(data_dir: &Path, team_id: &str) -> (Store, bool) {
 /// The display, real and handle names of every cached user, lowercased.
 fn cached_names(store: &Store) -> HashSet<String> {
     let users = store.known_users().unwrap_or_default();
-    let people = users.iter().map(|u| AcPerson::from_record(u, false));
+    let people = users
+        .iter()
+        .map(|u| AcPerson::from_record(u, false, Default::default()));
     people
         .flat_map(|p| [p.name, p.real_name, p.handle])
         .map(|n| n.chars().flat_map(char::to_lowercase).collect())

@@ -40,7 +40,7 @@ pub struct JumpItem {
     pub unread: bool,
     /// A direct message's person is active or away.
     pub presence: Option<Presence>,
-    /// A person's real name, beside the display name `label`; empty for the rest.
+    /// A person's other name, beside the shown `label`; empty for the rest.
     pub real_name: String,
     /// A group's people, you included; 0 for the rest.
     pub members: u32,

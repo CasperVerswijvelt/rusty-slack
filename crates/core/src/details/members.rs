@@ -3,7 +3,7 @@
 
 use super::perms::can_remove;
 use super::{AppRow, Facts, MemberRow};
-use crate::channels::person_name;
+use crate::display::second_name;
 use crate::media::MediaKey;
 use crate::model::Model;
 use slack_store::UserRecord;
@@ -39,14 +39,14 @@ pub(crate) fn person_rows(
                 return None;
             }
             let name = user
-                .map(person_name)
+                .map(|u| m.display.names.of(u))
                 .filter(|n| !n.is_empty())
                 .unwrap_or(id)
                 .to_string();
-            let real = user.map(|u| u.real_name.clone()).unwrap_or_default();
+            let second = user.map_or("", |u| second_name(u, &name));
             Some(MemberRow {
                 user: id.clone(),
-                real_name: if real == name { String::new() } else { real },
+                real_name: second.to_string(),
                 name,
                 avatar: user.and_then(|u| u.avatar_url.clone()).map(MediaKey),
                 presence: m.presence.get(id).copied(),

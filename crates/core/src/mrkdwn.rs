@@ -106,7 +106,7 @@ pub trait NameLookup {
         None
     }
     /// The user's real (full) name.
-    fn real_name(&self, _id: &str) -> Option<String> {
+    fn second_name(&self, _id: &str) -> Option<String> {
         None
     }
     /// The user's profile image URL.

@@ -1,9 +1,9 @@
-//! Preferences > Messages: the 24-hour clock switch. Headless, on demo data.
+//! Preferences > Messages: the 24-hour clock switch and the name form. Headless, on demo data.
 
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{HourClock, Settings};
+use slack_core::{HourClock, NameForm, Settings};
 use support::{demo_runtime_keys, has_text, press, settle, wait};
 
 fn twelve(label: &str) -> bool {
@@ -54,6 +54,40 @@ fn the_switch_saves_and_relabels_every_workspace_live() {
     assert_eq!(Settings::load(&dir).clock, HourClock::TwentyFour);
     wait(&mut rt, "24-hour rows again", |s| {
         teams.iter().all(|t| timed(s, t, false))
+    });
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Whether workspace `team` shows someone by `name` on a message.
+fn written(state: &State, team: &str, name: &str) -> bool {
+    state
+        .view_in(team)
+        .is_some_and(|v| v.messages.iter().any(|m| m.author == name))
+}
+
+#[test]
+fn the_name_radio_saves_and_renames_live() {
+    let dir = std::env::temp_dir().join(format!("rs-names-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut rt = demo_runtime_keys();
+    rt.state.set_settings_dir(dir.clone());
+    wait(&mut rt, "display names", |s| written(s, "TDEMO", "ada"));
+
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    settle(&mut rt);
+    rt.click("prefs-nav-messages");
+    settle(&mut rt);
+    rt.click("prefs-names-full");
+    assert_eq!(Settings::load(&dir).names, NameForm::Full);
+    wait(&mut rt, "full names", |s| {
+        written(s, "TDEMO", "Ada Lovelace") && !written(s, "TDEMO", "ada")
+    });
+
+    rt.click("prefs-names-display");
+    assert_eq!(Settings::load(&dir).names, NameForm::Display);
+    wait(&mut rt, "display names again", |s| {
+        written(s, "TDEMO", "ada")
     });
     std::fs::remove_dir_all(&dir).unwrap();
 }

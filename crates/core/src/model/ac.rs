@@ -101,7 +101,7 @@ impl Model {
                 let (mut people, mut former) = (Vec::new(), Vec::new());
                 for u in self.users.values() {
                     let member = members.as_ref().is_some_and(|m| m.contains(&u.id));
-                    let person = AcPerson::from_record(u, member);
+                    let person = AcPerson::from_record(u, member, self.display.names);
                     if u.deleted {
                         former.push(person);
                     } else {

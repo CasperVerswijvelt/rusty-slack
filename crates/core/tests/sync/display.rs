@@ -3,13 +3,14 @@
 use super::sync_support::*;
 use slack_core::ActivityFilter;
 use slack_core::{
-    Command, Core, Display, HourClock, SearchTab, Source, ViewBody, ViewKind, ViewState,
+    Command, Core, Display, HourClock, NameForm, SearchTab, Source, ViewBody, ViewKind, ViewState,
 };
 use std::sync::Mutex;
 use std::sync::mpsc::channel;
 
 const TWELVE: Display = Display {
     clock: HourClock::Twelve,
+    names: NameForm::Display,
 };
 
 fn twelve(label: &str) -> bool {
@@ -90,4 +91,43 @@ fn the_command_relabels_rows_search_and_activity() {
     wait_for(&core, &rx, |v| all(v, true));
     core.send(Command::SetDisplay(Display::default()));
     wait_for(&core, &rx, |v| all(v, false));
+}
+
+/// Whether message rows and search results name Ada by `ada`.
+fn named(v: &ViewState, ada: &str) -> bool {
+    let results = v.search.as_ref().map(|s| &s.tabs.messages.rows);
+    v.messages.iter().any(|m| m.author == ada)
+        && results.is_some_and(|r| r.iter().any(|r| r.author == ada))
+}
+
+#[test]
+fn the_command_renames_rows_and_search_results() {
+    let (tx, rx) = channel();
+    let tx = Mutex::new(tx);
+    let core = Core::start(
+        std::path::PathBuf::new(),
+        Source::Demo {
+            live: false,
+            workspace: slack_core::DemoWorkspace::Main,
+        },
+        chrono_tz::UTC,
+        None,
+        Display::default(),
+        move || {
+            let _ = tx.lock().unwrap().send(());
+        },
+    );
+    core.send(Command::Search {
+        query: "the".into(),
+        tab: SearchTab::Messages,
+        page: 1,
+    });
+    wait_for(&core, &rx, |v| named(v, "ada"));
+    core.send(Command::SetDisplay(Display {
+        names: NameForm::Full,
+        ..Display::default()
+    }));
+    wait_for(&core, &rx, |v| named(v, "Ada Lovelace"));
+    core.send(Command::SetDisplay(Display::default()));
+    wait_for(&core, &rx, |v| named(v, "ada"));
 }

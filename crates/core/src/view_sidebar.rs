@@ -320,7 +320,7 @@ pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> Ch
             real_name: c
                 .dm_peer
                 .as_deref()
-                .and_then(|p| names.real_name(p))
+                .and_then(|p| names.second_name(p))
                 .unwrap_or_default(),
             ..row(conversation_name(c, names), ChannelKind::Im)
         },

@@ -1,7 +1,8 @@
 //! `Model` methods: the open menu of an app's control.
 
 use super::*;
-use crate::channels::{name_rank, person_name};
+use crate::channels::name_rank;
+use crate::display::{NameForm, second_name};
 use crate::interact::menu::{OpenMenu, RowLead};
 use crate::interact::options::{Fetch, IdRow, MenuViewKey, Target};
 use crate::interact::uses::drawn;
@@ -33,11 +34,11 @@ fn ranked(
     hits.into_iter().map(|h| h.3).collect()
 }
 
-fn person(u: &UserRecord) -> IdRow {
-    let name = person_name(u).to_string();
+fn person(u: &UserRecord, form: NameForm) -> IdRow {
+    let name = form.of(u).to_string();
     IdRow {
         id: u.id.clone(),
-        detail: Some(u.real_name.clone()).filter(|r| !r.is_empty() && *r != name),
+        detail: Some(second_name(u, &name).to_string()).filter(|r| !r.is_empty()),
         lead: RowLead {
             kind: JumpKind::Dm,
             avatar: u.avatar_url.clone().map(MediaKey),
@@ -140,6 +141,7 @@ impl Model {
                 rev: menu.rev,
                 users: self.users.generation,
                 names: self.channel_names.1,
+                display: self.display_gen,
                 channels: (
                     self.channels.generation(),
                     self.channels.loading,
@@ -192,14 +194,18 @@ impl Model {
                     known.iter().map(|u| (u.id.as_str(), u)).collect();
                 // Loaded users are the newest.
                 all.extend(self.users.values().map(|u| (u.id.as_str(), u)));
-                let people = all.values().filter(|u| offered(u)).map(|u| (person(u), 0));
+                let people = all
+                    .values()
+                    .filter(|u| offered(u))
+                    .map(|u| (person(u, names.form()), 0));
                 let mut rows = ranked(people, query, |r| {
                     let u = all[r.id.as_str()];
                     vec![u.display_name.clone(), u.real_name.clone(), u.name.clone()]
                 });
                 for u in found.iter().filter(|u| offered(u)) {
                     if !rows.iter().any(|r| r.id == u.id) {
-                        rows.push(person(all.get(u.id.as_str()).copied().unwrap_or(u)));
+                        let u = all.get(u.id.as_str()).copied().unwrap_or(u);
+                        rows.push(person(u, names.form()));
                     }
                 }
                 return (rows, fetch);

@@ -7,7 +7,6 @@ mod members;
 mod perms;
 mod rename;
 
-use crate::channels::person_name;
 use crate::media::MediaKey;
 use crate::model::{Model, Names};
 use crate::view::title;
@@ -42,9 +41,9 @@ pub enum DetailsTab {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemberRow {
     pub user: String,
-    /// Display name, else real name, else handle; the id until the person is known.
+    /// By the picked name form; the id until the person is known.
     pub name: String,
-    /// Empty when unknown or the same as `name`.
+    /// The line under `name`: the other name, empty when there is none.
     pub real_name: String,
     pub avatar: Option<MediaKey>,
     pub presence: Option<crate::Presence>,
@@ -349,7 +348,10 @@ impl Model {
             .as_deref()
             .zip(f.created)
             .and_then(|(who, at)| {
-                let name = self.users.get(who).map(|u| person_name(u).to_string())?;
+                let name = self
+                    .users
+                    .get(who)
+                    .map(|u| names.form().of(u).to_string())?;
                 Some((name, date_label(at, tz)?))
             })
             .filter(|_| !is_dm);

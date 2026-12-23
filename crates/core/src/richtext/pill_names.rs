@@ -1,7 +1,7 @@
 //! The words a mention pill shows in the composer: `@Display Name`, `#channel-name`.
 
 use super::Inline;
-use crate::channels::person_name;
+use crate::display::NameForm;
 use crate::model::Users;
 use slack_store::ConversationRecord;
 use std::collections::HashMap;
@@ -16,11 +16,11 @@ pub struct PillNames {
 }
 
 impl PillNames {
-    pub(crate) fn build(users: &Users, convs: &[ConversationRecord]) -> Self {
+    pub(crate) fn build(users: &Users, convs: &[ConversationRecord], form: NameForm) -> Self {
         Self {
             users: users
                 .values()
-                .map(|u| (u.id.clone(), person_name(u).to_string()))
+                .map(|u| (u.id.clone(), form.of(u).to_string()))
                 .filter(|(_, n)| !n.is_empty())
                 .collect(),
             channels: convs
@@ -83,7 +83,7 @@ mod tests {
             mpim_members: vec![],
             last_read: None,
         };
-        let names = PillNames::build(&users, &[conv]);
+        let names = PillNames::build(&users, &[conv], NameForm::Display);
         let label = |i: Inline| names.label(&i).unwrap();
         assert_eq!(
             label(Inline::User("U1".into(), Default::default())),

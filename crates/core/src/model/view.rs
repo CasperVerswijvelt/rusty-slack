@@ -14,7 +14,8 @@ impl Model {
             self.display_gen,
         );
         if self.pill_names.0 != gen_now {
-            let built = crate::PillNames::build(&self.users, &self.convs).with_groups(&self.groups);
+            let built = crate::PillNames::build(&self.users, &self.convs, self.display.names)
+                .with_groups(&self.groups);
             self.pill_names = (gen_now, Arc::new(built));
         }
         let control_menu = self.menu_view();
@@ -205,8 +206,9 @@ impl Model {
         let me = self.self_id.as_deref();
         let joined = crate::channels::joined_names(&self.convs);
         let browser = self.channels.browser_view(&joined, self.channel_names.1);
-        let person =
-            |u: &UserRecord| crate::channels::person_row(u, self.presence.get(&u.id).copied());
+        let person = |u: &UserRecord| {
+            crate::channels::person_row(u, self.presence.get(&u.id).copied(), self.display.names)
+        };
         let people = self.channels.people.iter().map(person).collect();
         let add_people = self
             .channels
@@ -289,7 +291,7 @@ impl Model {
             self_presence: me.and_then(|me| self.presence.get(me)).copied(),
             self_initial: crate::view::initial(
                 me.and_then(|me| self.users.get(me))
-                    .map_or("", crate::channels::person_name),
+                    .map_or("", |u| self.display.names.of(u)),
             ),
             self_avatar: me
                 .and_then(|me| self.users.get(me)?.avatar_url.clone())

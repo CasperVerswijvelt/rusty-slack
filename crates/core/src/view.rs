@@ -59,7 +59,8 @@ pub struct ChannelRow {
     pub a11y_label: String,
     /// The workspace's #general ([`is_general`]).
     pub general: bool,
-    /// A direct message's person by their real name; empty when unknown or not a DM.
+    /// A direct message's person by their other name ([`crate::display::second_name`]); empty
+    /// when there is none or it is not a DM.
     pub real_name: String,
     /// A group DM's last message day, short ("17 Apr"); empty for the rest or without one.
     pub last_message: String,

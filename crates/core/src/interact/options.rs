@@ -48,6 +48,7 @@ pub(crate) struct MenuViewKey {
     pub rev: u64,
     pub users: u64,
     pub names: u64,
+    pub display: u64,
     pub channels: (u64, bool, bool),
 }
 

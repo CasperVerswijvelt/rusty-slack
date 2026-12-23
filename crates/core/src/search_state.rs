@@ -575,7 +575,7 @@ impl SearchState {
                 let row = |u: &UserRecord| {
                     // The loaded user is the newest.
                     let u = p.users.get(&u.id).unwrap_or(u);
-                    person_row(u, p.presence.get(&u.id).copied())
+                    person_row(u, p.presence.get(&u.id).copied(), p.names.form())
                 };
                 d.iter().map(row).collect()
             });

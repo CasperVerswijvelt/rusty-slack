@@ -1,7 +1,7 @@
-//! App settings: zoom, theme, custom sidebar colour, light or dark, the clock, the active
-//! workspace and the tray icon, in `<data dir>/settings.json`. No secrets.
+//! App settings: zoom, theme, custom sidebar colour, light or dark, the clock, names,
+//! the active workspace and the tray icon, in `<data dir>/settings.json`. No secrets.
 
-use crate::display::{Display, HourClock};
+use crate::display::{Display, HourClock, NameForm};
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::Path;
@@ -68,6 +68,7 @@ pub struct Settings {
     pub tray_icon: bool,
     pub appearance: Appearance,
     pub clock: HourClock,
+    pub names: NameForm,
 }
 
 impl Default for Settings {
@@ -80,6 +81,7 @@ impl Default for Settings {
             tray_icon: true,
             appearance: Appearance::default(),
             clock: HourClock::default(),
+            names: NameForm::default(),
         }
     }
 }
@@ -114,6 +116,9 @@ impl Settings {
             clock: field("clock")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.clock),
+            names: field("names")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.names),
         };
         s.zoom_percent = s
             .zoom_percent
@@ -123,7 +128,10 @@ impl Settings {
 
     /// What every workspace's labels follow.
     pub fn display(&self) -> Display {
-        Display { clock: self.clock }
+        Display {
+            clock: self.clock,
+            names: self.names,
+        }
     }
 
     /// Writes the file whole or not at all (temp file, then rename). A file there that does not
@@ -223,6 +231,7 @@ mod tests {
             tray_icon: false,
             appearance: Appearance::Dark,
             clock: HourClock::Twelve,
+            names: NameForm::Full,
         };
         s.save(&d).unwrap();
         assert_eq!(Settings::load(&d), s);
@@ -340,6 +349,16 @@ mod tests {
         }
         std::fs::write(d.join(FILE), r#"{"clock":"twelve"}"#).unwrap();
         assert_eq!(Settings::load(&d).display().clock, HourClock::Twelve);
+    }
+
+    #[test]
+    fn an_unknown_name_form_keeps_the_other_fields() {
+        let d = dir("bad-names");
+        std::fs::write(d.join(FILE), r#"{"names":"nick","clock":"twelve"}"#).unwrap();
+        let s = Settings::load(&d);
+        assert_eq!((s.names, s.clock), (NameForm::Display, HourClock::Twelve));
+        std::fs::write(d.join(FILE), r#"{"names":"full"}"#).unwrap();
+        assert_eq!(Settings::load(&d).display().names, NameForm::Full);
     }
 
     #[test]

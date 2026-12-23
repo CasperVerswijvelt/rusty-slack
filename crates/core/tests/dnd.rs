@@ -560,6 +560,7 @@ async fn set_schedule_writes_prefs_and_rereads() {
     // The 12-hour clock changes labels only: what is saved stays 24-hour.
     r.send(Command::SetDisplay(slack_core::Display {
         clock: slack_core::HourClock::Twelve,
+        ..Default::default()
     }));
     r.send(Command::SetSchedule(s.clone()));
     let v = r.until(|v| v.notify_pane.schedule == s).await;

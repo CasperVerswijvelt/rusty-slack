@@ -5,6 +5,8 @@ mod dialog;
 mod fetch;
 mod menu;
 mod messages;
+#[cfg(test)]
+mod names_tests;
 mod unread;
 mod view;
 
@@ -12,7 +14,7 @@ pub(crate) use menu::takes_public;
 
 use crate::bookmarks::{BookmarkAdd, Bookmarks};
 use crate::custom_emoji::{CustomEmoji, CustomTarget};
-use crate::display::{Display, HourClock};
+use crate::display::{Display, HourClock, NameForm};
 use crate::drafts::composer_key;
 use crate::media::{DownloadState, MediaKey};
 use crate::mrkdwn::{EmojiRef, NameLookup};
@@ -486,8 +488,8 @@ pub(crate) fn insert_sorted(rows: &mut Messages, rec: MessageRecord) -> bool {
     true
 }
 
-/// Names from cached users and conversations. A user shows as display name,
-/// then real name, then handle; `None` when nothing is known.
+/// Names from cached users and conversations. A user shows by [`NameForm`]; `None` when
+/// nothing is known.
 pub(crate) struct Names<'a> {
     users: &'a Users,
     convs: &'a [ConversationRecord],
@@ -522,6 +524,11 @@ impl<'a> Names<'a> {
         }
     }
 
+    /// Which name people are called by.
+    pub fn form(&self) -> NameForm {
+        self.display.names
+    }
+
     /// Rows then say who pinned a message.
     pub fn with_pins(mut self, pins: &'a Pins) -> Self {
         self.pins = Some(pins);
@@ -537,11 +544,8 @@ impl NameLookup for Names<'_> {
         self.me
     }
     fn user(&self, id: &str) -> Option<String> {
-        let u = self.users.get(id)?;
-        [&u.display_name, &u.real_name, &u.name]
-            .into_iter()
-            .find(|s| !s.is_empty())
-            .cloned()
+        let name = self.display.names.of(self.users.get(id)?);
+        Some(name.to_string()).filter(|s| !s.is_empty())
     }
     fn channel(&self, id: &str) -> Option<String> {
         self.channels.get(id).map(|s| s.to_string())
@@ -550,8 +554,10 @@ impl NameLookup for Names<'_> {
         let c = self.convs.iter().find(|c| c.id == id)?;
         Some(crate::view::conversation_name(c, self)).filter(|n| !n.is_empty())
     }
-    fn real_name(&self, id: &str) -> Option<String> {
-        Some(self.users.get(id)?.real_name.clone()).filter(|s| !s.is_empty())
+    fn second_name(&self, id: &str) -> Option<String> {
+        let u = self.users.get(id)?;
+        let second = crate::display::second_name(u, self.display.names.of(u));
+        Some(second.to_string()).filter(|s| !s.is_empty())
     }
     fn avatar(&self, id: &str) -> Option<String> {
         self.users.get(id)?.avatar_url.clone()

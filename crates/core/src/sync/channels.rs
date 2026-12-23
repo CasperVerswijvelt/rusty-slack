@@ -417,7 +417,12 @@ fn people<S: SlackSource + 'static>(
             known.iter().map(|u| (u.id.as_str(), u)).collect();
         // Loaded users are the newest.
         all.extend(m.users.values().map(|u| (u.id.as_str(), u)));
-        let found = match_people(all.into_values(), query, m.self_id.as_deref());
+        let found = match_people(
+            all.into_values(),
+            query,
+            m.self_id.as_deref(),
+            m.display.names,
+        );
         keep(&mut m, found);
     }
     ctx.publish();
