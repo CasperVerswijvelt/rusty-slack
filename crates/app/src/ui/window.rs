@@ -129,11 +129,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else {
         // Read only while the viewer is open: a resize rebuilds the view only then.
         let size = s.viewer.is_some().then(|| cx.window_size());
-        let window_w = if s.search_menu_open() {
-            cx.window_width()
-        } else {
-            0.0
-        };
+        let window_w = cx.window_width();
         main_window(s, &t, dark, (window_w, cx.window_height()), size)
     };
     window.on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
@@ -280,8 +276,9 @@ fn main_window(
         );
     root(
         window,
-        status_modal::view(s, t)
-            .into_iter()
+        // First, so every dialog and popover covers the bar at rest.
+        std::iter::once(search_menu::surface(s, t, window_w, window_h))
+            .chain(status_modal::view(s, t))
             .chain(schedule_modal::view(s, t))
             .chain(forward::view(s, t))
             .chain(details::view(s, t, window_h))
@@ -303,7 +300,6 @@ fn main_window(
             .chain(link_dialog::view(s, t))
             .chain(workspace_menu::popover(s, t))
             .chain(nav_bar::popover(s, t))
-            .chain(search_menu::panel(s, t, window_w, window_h))
             .chain(new_message::dropdown(s, t))
             .chain(channel_browser::view(s, t, window_h))
             .chain(prefs::modal(s, t, dark)),

@@ -4,8 +4,7 @@
 
 use super::edit_flow::Return;
 use super::{
-    Pane, State, icons, motion::Motion, nav_bar, pane_info, search_menu, search_results::Paging,
-    theme::*,
+    Pane, State, motion::Motion, nav_bar, pane_info, search_menu, search_results::Paging, theme::*,
 };
 use rune::{
     Color, El, Icon, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row,
@@ -20,7 +19,7 @@ pub(super) const FIELD_KEY: &str = "search-field";
 /// Key of the channel composer's input.
 const COMPOSER_KEY: &str = "composer-input";
 /// Key of the field's box, the pill in the title bar.
-const BOX_KEY: &str = "search-box";
+pub(super) const BOX_KEY: &str = "search-box";
 
 /// What the field keeps, per workspace.
 pub(super) struct SearchUi {
@@ -103,6 +102,8 @@ impl State {
         self.search.live = was_live;
         // The start selection may sit below the fold: in view as the panel opens, no glide.
         self.menu_show_selected(tx);
+        tx.animated();
+        tx.focus(FIELD_KEY, false);
         true
     }
 
@@ -158,8 +159,12 @@ impl State {
     /// The bar was clicked outside its input: the input takes the focus, which opens the menu.
     /// A click on the input itself opens it the same way (the mode is `Click` unless a shortcut
     /// set it).
-    fn bar_pressed(&mut self) {
+    pub(super) fn bar_pressed(&mut self, tx: &mut Tx) {
+        tx.animated();
+        let end = self.search.field.text.len();
+        self.search.field.set_caret(end);
         self.raise_menu();
+        tx.focus(FIELD_KEY, false);
     }
 
     /// A hint was picked: its text goes into the field, the caret after the hint, and the
@@ -175,6 +180,7 @@ impl State {
     pub(super) fn close_menu(&mut self, tx: &mut Tx) {
         self.menu_closed();
         self.search.closing = false;
+        tx.animated();
         tx.blur();
         self.restore_from_pane();
     }
@@ -195,7 +201,9 @@ impl State {
     /// moved it): the menu is over. A close of ours has ended it already, so it is a no-op then.
     /// Not called when the window deactivates.
     fn field_focus_changed(&mut self, focused: bool) {
-        if !focused && self.search.live {
+        if focused {
+            self.search.live = true;
+        } else if self.search.live {
             self.menu_closed();
         }
     }
@@ -227,7 +235,8 @@ impl State {
         self.menu_closed();
         // The query stays in the bar: it is the results page's now.
         self.put_text(query.clone());
-        // The input of the closing panel still holds Rune's focus.
+        // The input still holds Rune's focus.
+        tx.animated();
         tx.blur();
         self.msg_focus = None;
         self.command(Command::Search {
@@ -374,24 +383,19 @@ impl State {
     }
 }
 
-/// The text input of the search field: one element with one key. At rest it sits in the title
-/// bar's pill; while the menu is open it is the first row of the menu's panel.
-pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color, in_menu: bool) -> El {
+/// The text input of the search field: one element, in the bar's surface, never remounted.
+pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color) -> El {
     let placeholder = search_placeholder(&s.view.workspace_name);
-    let input = text_input(&s.search.field, TextStyle::new(font, 400.0))
+    text_input(&s.search.field, TextStyle::new(font, 400.0))
         .key(FIELD_KEY)
         .single_line()
         .grow(1.0)
-        .single_line()
         .color(ink)
         .placeholder(&placeholder, hint)
         .no_focus_ring()
         .label("Search")
         .on_edit_opt(edit_access_opt(|s: &mut State| Some(&mut s.search.field)))
-        .on_mount(move |s: &mut State, tx: &mut Tx| {
-            s.search.live |= in_menu;
-            s.blur_if_search_closed(tx);
-        })
+        .on_mount(|s: &mut State, tx: &mut Tx| s.blur_if_search_closed(tx))
         .on_input_change(|s: &mut State, tx: &mut Tx| {
             tx.animated();
             s.search.sel = None;
@@ -415,16 +419,12 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color, in_menu
             }
             esc
         })
-        .on_submit(|s: &mut State, tx: &mut Tx| s.menu_enter(tx));
-    // Only the menu's input ends the menu when it loses the focus: the bar's input is replaced
-    // by it as the menu opens, which reports a loss too.
-    if in_menu {
-        input.on_focus_change(|s: &mut State, focused: bool, _: &mut Tx| {
+        .on_submit(|s: &mut State, tx: &mut Tx| s.menu_enter(tx))
+        .on_focus_change(|s: &mut State, focused: bool, tx: &mut Tx| {
+            // A click into a text field commits at once: the growth needs this.
+            tx.animated();
             s.field_focus_changed(focused);
         })
-    } else {
-        input
-    }
 }
 
 /// Draws nothing. It mounts anew whenever another workspace's field takes the bar, which is the
@@ -460,7 +460,7 @@ static CMD_KEY: Icon = Icon {
 
 /// The shortcut the bar shows at its right end: "⌘K" on macOS, "Ctrl K" elsewhere. Muted, regular
 /// weight, fading out as the menu opens, and not read out: the bar's own name says what it is.
-fn shortcut_hint(hint: Color, open: bool) -> El {
+pub(super) fn shortcut_hint(hint: Color, open: bool) -> El {
     let key = |t: &'static str| {
         text(t)
             .font(TextStyle::new(SIDEBAR_FONT, 400.0))
@@ -477,46 +477,8 @@ fn shortcut_hint(hint: Color, open: bool) -> El {
         .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO))
 }
 
-/// The field with its magnifier, in the title bar. At rest it is the frame's translucent pill;
-/// focused it turns the pane colour, as Slack's. While the menu is open the panel holds the
-/// input and the pill only mirrors its text under the panel.
-pub(super) fn title_field(s: &State, t: &Theme) -> El {
-    let focused = s.search.field.focused;
-    let (fill, ink, hint) = if focused {
-        (t.pane_bg, t.text_body, t.text_tertiary)
-    } else {
-        (t.title_search_bg, t.title_search_text, t.title_search_hint)
-    };
-    let field = if s.search_menu_open() {
-        text(s.search.field.text.clone())
-            .font(TextStyle::new(SIDEBAR_FONT, 400.0))
-            .color(ink)
-            .truncate()
-            .grow(1.0)
-    } else {
-        field_input(s, SIDEBAR_FONT, ink, hint, false)
-    };
-    let shortcut = shortcut_hint(hint, focused);
-    row()
-        .key(BOX_KEY)
-        .role("search")
-        .label("Search")
-        .focus_visible_within_ring(z(2.0), 0.0, t.accent_blue)
-        .w_full()
-        .h(TITLE_SEARCH_H)
-        .radius(TITLE_SEARCH_H / 2.0)
-        .fill(fill)
-        .px(TITLE_SEARCH_PAD)
-        .gap(SEARCH_FIELD_GAP)
-        .center_y()
-        .on_press(|s: &mut State| s.bar_pressed())
-        .child(icon(&icons::SEARCH, TITLE_SEARCH_ICON).color(hint))
-        .child(field)
-        .child(shortcut)
-}
-
-/// The title bar's content: drag stretches around the history buttons, and the field at its
-/// measured place.
+/// The title bar's content: drag stretches around the history buttons. The search bar itself is
+/// `search_menu::surface`, drawn over the window.
 pub(super) fn title_bar_content(s: &State, t: &Theme) -> [El; 4] {
     [
         nav_bar::drag("title-drag-start", NAV_X),
@@ -525,14 +487,21 @@ pub(super) fn title_bar_content(s: &State, t: &Theme) -> [El; 4] {
             "title-drag",
             TITLE_SEARCH_X - NAV_X - 3.0 * NAV_BTN - 2.0 * z(2.0),
         ),
-        // A window narrower than the field shrinks it, leaving the frame's width at the right.
-        col()
-            .w(TITLE_SEARCH_W)
-            .pt(TITLE_SEARCH_TOP)
-            .mr(CHROME_FRAME)
-            .shrink()
-            .min_w(0.0)
-            .child(workspace_mark(s))
-            .child(title_field(s, t)),
+        // Under the bar (a, b), or empty title bar that drags the window (c).
+        if search_menu::variant() == search_menu::BarVariant::C {
+            col()
+                .key("title-drag-end")
+                .grow(1.0)
+                .h_full()
+                .window_drag()
+                .child(workspace_mark(s))
+        } else {
+            col()
+                .w(TITLE_SEARCH_W)
+                .mr(CHROME_FRAME)
+                .shrink()
+                .min_w(0.0)
+                .child(workspace_mark(s))
+        },
     ]
 }

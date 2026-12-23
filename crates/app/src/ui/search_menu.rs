@@ -2,17 +2,12 @@
 //! lists, in which order, what each row does and which starts selected is `slack_core`
 //! (`ViewState::search_menu`); this draws the rows, moves the selection and runs `MenuRow.action`.
 //! Numbers: `docs/reference/slack-ui.md` "Search menu". Motion: the panel fades in with a slight
-//! scale from the bar's top edge; rows that stay glide, new rows fade in once the glide is done
+//! scale from the bar's top edge (MOCKUP: now one surface growing from the bar); rows that stay glide, new rows fade in once the glide is done
 //! and rows that go vanish at once, so two rows are never drawn over each other.
 
 use super::{
-    State, avatar, bounds,
-    clickable::clickable,
-    icons,
-    motion::Motion,
-    search,
-    switcher::{dialog_backdrop, fade_in_out},
-    theme::{PRESENCE_DOT_LARGE, TITLE_SEARCH_W, TITLE_SEARCH_X, Theme, z},
+    State, avatar, bounds, clickable::clickable, icons, motion::Motion, search,
+    switcher::fade_in_out, theme::*,
 };
 use rune::{Color, El, Icon, Key, Span, TextStyle, Transition, Tx, col, el, icon, rich, row, text};
 use slack_core::{
@@ -27,7 +22,6 @@ const TOP: f32 = 2.0;
 /// The field row: height, side padding, magnifier and the gap after it.
 const FIELD_H: f32 = 52.0;
 const FIELD_PAD: f32 = 22.0;
-const FIELD_ICON: f32 = 18.0;
 const FIELD_GAP: f32 = 16.0;
 /// A row: pitch, side padding, icon cell, gap to the text, font sizes.
 const ROW_H: f32 = 40.0;
@@ -200,12 +194,157 @@ fn glide(e: El, (glides, fresh): (bool, bool)) -> El {
         })
 }
 
-/// The menu and its layer, while open. `window_h` caps its height; the panel is centred on a
-/// window `window_w` wide and grows from the bar above it.
-pub(super) fn panel(s: &State, t: &Theme, window_w: f32, window_h: f32) -> Option<El> {
-    if !s.search_menu_open() {
-        return None;
+/// MOCKUP: which look the bar at rest has, from `RUSTY_SLACK_SEARCH_BAR=a|b|c`.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum BarVariant {
+    A,
+    B,
+    C,
+}
+
+pub(super) fn variant() -> BarVariant {
+    static V: std::sync::OnceLock<BarVariant> = std::sync::OnceLock::new();
+    *V.get_or_init(
+        || match std::env::var("RUSTY_SLACK_SEARCH_BAR").as_deref() {
+            Ok("b") => BarVariant::B,
+            Ok("c") => BarVariant::C,
+            _ => BarVariant::A,
+        },
+    )
+}
+
+/// The bar's height and inner measures: the closed form of the field row.
+const BAR_H: f32 = z(24.0);
+const BAR_PAD: f32 = z(8.0);
+const BAR_GAP: f32 = 8.0;
+const BAR_ICON: f32 = 16.0;
+/// Room the shortcut hint takes at the right of the bar.
+const HINT_W: f32 = 34.0;
+
+/// Where the bar rests in a window `window_w` wide: `[x, y, width]`.
+fn bar_rect(window_w: f32) -> [f32; 3] {
+    let y = (TITLE_BAR_H - BAR_H) / 2.0;
+    let (x, w) = if variant() == BarVariant::C {
+        // Centred like the panel; in a narrow window it stops after the history buttons and
+        // then shrinks.
+        let after_nav = NAV_X + 3.0 * NAV_BTN + 2.0 * z(2.0) + 8.0;
+        let x = ((window_w - TITLE_SEARCH_W) / 2.0).max(after_nav);
+        (x, TITLE_SEARCH_W.min(window_w - x - CHROME_FRAME))
+    } else {
+        (
+            TITLE_SEARCH_X,
+            TITLE_SEARCH_W.min(window_w - TITLE_SEARCH_X - CHROME_FRAME),
+        )
+    };
+    [x, y, w.max(1.0)]
+}
+
+/// White at `a` over the opaque `base`, blended in sRGB as the painter does.
+fn white_over(base: Color, a: f32) -> Color {
+    let enc = |v: f32| {
+        let v = if v <= 0.003_130_8 {
+            12.92 * v
+        } else {
+            1.055 * v.powf(1.0 / 2.4) - 0.055
+        };
+        ((v * (1.0 - a) + a) * 255.0).round() as u32
+    };
+    Color::srgb(enc(base.r) << 16 | enc(base.g) << 8 | enc(base.b))
+}
+
+/// The search bar and its menu: one surface with two sizes. Always drawn; at rest it has the
+/// bar's rectangle, open it has the panel's, and frame motion takes it from one to the other
+/// (and back from wherever it is). The input in it never remounts.
+pub(super) fn surface(s: &State, t: &Theme, window_w: f32, window_h: f32) -> El {
+    let open = s.search_menu_open();
+    let ease = || Motion::size(Motion::MEDIUM);
+    let [bar_x, bar_y, bar_w] = bar_rect(window_w);
+    let width = PANEL_W.min((window_w - 16.0).max(1.0));
+    let (x, y, w) = if open {
+        (((window_w - width) / 2.0).max(8.0), TOP, width)
+    } else {
+        (bar_x, bar_y, bar_w)
+    };
+
+    // b: at rest a translucent fill that suits the frame.
+    let frosted = variant() != BarVariant::A && !open;
+    let (fill, ring) = if frosted {
+        // Opaque, the frame with white over it: a see-through fill would show the page
+        // through the panel while it grows.
+        (white_over(t.frame, 0.16), Color::WHITE.alpha(0.22))
+    } else {
+        (t.popup_bg, t.popup_ring)
+    };
+    let hover = if open {
+        Color::TRANSPARENT
+    } else if frosted {
+        Color::WHITE.alpha(0.08)
+    } else {
+        t.row_hover
+    };
+
+    let mut surface = col()
+        .key(search::BOX_KEY)
+        .role("search")
+        .label("Search")
+        .absolute(x, y)
+        .w(w)
+        .radius(RADIUS)
+        .clip_rounded(RADIUS)
+        .motion(Motion::row_growth())
+        .frame_motion(ease());
+    if open {
+        surface = surface.max_h((window_h - TOP - 8.0).max(ROW_H));
     }
+    let shadow = if open {
+        t.modal_shadow
+    } else {
+        Color::TRANSPARENT
+    };
+    if Motion::reduced() {
+        // Size changes jump: the two looks cross-fade where they are.
+        surface = surface.child(fade_in_out(
+            el().key(if open {
+                "search-skin-open"
+            } else {
+                "search-skin-bar"
+            })
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .radius(RADIUS)
+            .fill(fill)
+            .border(0.8, ring),
+        ));
+        if open {
+            surface = surface.shadow(6.0, 18.0, shadow);
+        }
+    } else {
+        surface = surface
+            .fill(fill)
+            .border(0.8, ring)
+            .shadow(6.0, 18.0, shadow);
+    }
+    surface = surface.child(field_row(s, t, open, frosted));
+    if open {
+        surface = surface.child(body(s, t));
+    } else {
+        // A press on the input itself would open the menu in an instant commit, without motion:
+        // a cover takes the press at rest.
+        surface = surface.child(
+            el().key("search-cover")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(RADIUS)
+                .hover(hover)
+                .hover_motion(fade(Motion::SHORT), fade(Motion::SHORT))
+                .cursor(rune::Cursor::Text)
+                .transition(Transition::none())
+                .on_press(|s: &mut State, tx: &mut Tx| s.bar_pressed(tx)),
+        );
+    }
+    surface
+}
+
+/// Everything under the field: it fades in over the second half of the growth.
+fn body(s: &State, t: &Theme) -> El {
     let m = s.menu();
     let sel = s.menu_selected(&m);
     let glides = (s.search.glide, s.search.shown.is_empty());
@@ -235,82 +374,83 @@ pub(super) fn panel(s: &State, t: &Theme, window_w: f32, window_h: f32) -> Optio
             }
         });
     }
-    // The panel grows from the bar: its scale starts at the bar's centre, on the top edge.
-    let width = PANEL_W.min((window_w - 16.0).max(1.0));
-    let bar_x = TITLE_SEARCH_X + TITLE_SEARCH_W / 2.0 - (window_w - width) / 2.0;
-    // The surface only fades; its backdrop scales, so the field on it never moves.
-    let backdrop = dialog_backdrop(
-        el().key("search-menu-backdrop")
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .radius(RADIUS)
-            .fill(t.popup_bg)
-            .border(0.8, t.popup_ring)
-            .shadow(6.0, 18.0, t.modal_shadow)
-            .origin((bar_x / width).clamp(0.0, 1.0), 0.0),
-    );
-    let surface = bounds::surface(col().key("search-menu"))
+    col()
+        .key("search-menu")
         .role("listbox")
         .label("Search")
-        .w(PANEL_W)
-        .max_w_full()
-        .max_h((window_h - TOP - 8.0).max(ROW_H))
-        .frame_motion(ease())
-        .child(backdrop)
-        // The field is the search landmark while the menu holds it, as the bar is at rest.
-        .child(field_row(s, t).role("search").label("Search"))
+        .w_full()
+        .shrink()
+        .min_h(0.0)
         .child(el().w_full().h(LINE).fill(t.row_hover))
         .child(bounds::scrolling(list).frame_motion(ease()))
-        .child(footer(t).frame_motion(ease()));
-    Some(
-        col()
-            .key("search-menu-layer")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .px(8.0)
-            .pt(TOP)
-            .items_center()
-            .child(fade_in_out(surface)),
-    )
+        .child(footer(t).frame_motion(ease()))
+        .transition(Transition::opacity())
+        .transition_opacity_motion(fade(Motion::HALF_MEDIUM), fade(Motion::HALF_MEDIUM))
+        .enter_delay(Motion::fade_of(Motion::HALF_MEDIUM).as_secs_f32())
 }
 
-fn field_row(s: &State, t: &Theme) -> El {
-    // Nothing to clear in an empty field: no button. A plain spacer of the button's size takes
-    // its place, so typing the first letter does not move the field.
-    let label = || {
-        row().px(8.0).py(4.0).radius(TILE_RADIUS).child(
+fn field_row(s: &State, t: &Theme, open: bool, frosted: bool) -> El {
+    let ease = || Motion::size(Motion::MEDIUM);
+    let (ink, hint) = if frosted {
+        (t.title_search_text, t.title_search_hint)
+    } else {
+        (t.text_strong, t.text_tertiary)
+    };
+    let glass = if frosted { hint } else { t.text_secondary };
+    let mut line = row()
+        .key("search-field-row")
+        .w_full()
+        .h(if open { FIELD_H } else { BAR_H })
+        .pl(if open { FIELD_PAD } else { BAR_PAD })
+        .pr(if open { FIELD_PAD } else { BAR_PAD + HINT_W })
+        .gap(if open { FIELD_GAP } else { BAR_GAP })
+        .center_y()
+        .frame_motion(ease())
+        .child(
+            col()
+                .key("search-glass")
+                .size(BAR_ICON, BAR_ICON)
+                .frame_motion(ease())
+                .child(icon(&icons::SEARCH, BAR_ICON).color(glass)),
+        )
+        .child(
+            row()
+                .key("search-input-slot")
+                .grow(1.0)
+                .min_w(0.0)
+                .center_y()
+                .frame_motion(ease())
+                .child(search::field_input(s, FONT, ink, hint)),
+        );
+    if open && !s.search.field.text.is_empty() {
+        let label = row().px(8.0).py(4.0).radius(TILE_RADIUS).child(
             text("Clear")
                 .font(TextStyle::new(FONT_MUTED, 400.0))
                 .color(t.text_tertiary),
-        )
-    };
-    let clear = if s.search.field.text.is_empty() {
-        label().role("presentation").opacity(0.0)
-    } else {
-        clickable(
-            label().key("sm-clear").role("button").label("Clear"),
-            t.hover_pane,
-            Some(|s: &mut State| {
-                s.set_search_text(String::new());
-                s.search.field.focused = true;
-            }),
-        )
-        .focusable(false)
-    };
-    row()
-        .w_full()
-        .h(FIELD_H)
-        .px(FIELD_PAD)
-        .gap(FIELD_GAP)
-        .center_y()
-        .child(icon(&icons::SEARCH, FIELD_ICON).color(t.text_secondary))
-        .child(search::field_input(
-            s,
-            FONT,
-            t.text_strong,
-            t.text_tertiary,
-            true,
-        ))
-        .child(clear)
+        );
+        line = line.child(
+            clickable(
+                label.key("sm-clear").role("button").label("Clear"),
+                t.hover_pane,
+                Some(|s: &mut State| {
+                    s.set_search_text(String::new());
+                    s.search.field.focused = true;
+                }),
+            )
+            .focusable(false)
+            .transition(Transition::opacity())
+            .transition_opacity_motion(fade(Motion::HALF_MEDIUM), fade(Motion::INSTANT)),
+        );
+    }
+    // Pinned, so it takes no room and only fades while the bar grows.
+    line.child(
+        row()
+            .key("search-hint")
+            .pin(None, Some(0.0), Some(BAR_PAD), Some(0.0))
+            .center_y()
+            .frame_motion(ease())
+            .child(search::shortcut_hint(hint, open)),
+    )
 }
 
 fn heading(label: &'static str, t: &Theme, first: bool, glides: (bool, bool)) -> El {
