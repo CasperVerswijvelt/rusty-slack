@@ -3,7 +3,8 @@
 //! Clear status, Cancel and Save. Enter saves. It shows at once and fades out over
 //! `Motion::SHORT`, like every modal. What each status means is `slack_core::status`.
 
-use super::{Pane, State, clickable::clickable, emoji_picker, icons, menu, modal, theme::*};
+use super::edit_flow::Return;
+use super::{State, clickable::clickable, emoji_picker, icons, menu, modal, theme::*};
 use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row, spacer,
     text, text_input,
@@ -34,8 +35,8 @@ pub(super) struct StatusModal {
     clear: ClearAfter,
     /// The label of the end the status has now ([`ClearAfter::At`]), listed first in the select.
     keep: Option<(ClearAfter, String)>,
-    /// The pane whose composer had the focus: it gets it back on close.
-    from: Pane,
+    /// The field that had the focus: it gets it back on close.
+    from: Return,
 }
 
 impl StatusModal {

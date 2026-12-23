@@ -1,5 +1,6 @@
 //! The UI state: types, construction and launch.
 
+use super::edit_flow::Return;
 use super::*;
 
 /// One signed-in workspace: its `Core` and everything the UI keeps for it.
@@ -34,7 +35,8 @@ pub struct WsUi {
     pub(super) saved_edit_panes: HashMap<String, Pane>,
     /// The `seq` of the newest refused edit taken (`ViewState::failed_edits`).
     pub(super) failed_edit_seen: u64,
-    /// A refused edit just reopened with the focus: its row is to be brought into view.
+    /// An edit box just got the focus unasked (a refused edit reopened, a dialog closed): its row
+    /// is to be brought into view.
     pub(super) edit_reveal: Option<(Pane, String)>,
     /// The row whose edit box just closed: it eases its height back (the open one always does).
     pub(super) edit_glide: Option<String>,
@@ -95,8 +97,6 @@ pub struct WsUi {
     pub(super) layout_swap: bool,
     /// What `thread_full` was when the layout last reported (`layout_swapped`).
     pub(super) layout_full: bool,
-    /// The width the card (sidebar, message pane and thread pane) laid out at.
-    pub(super) card_w: f32,
     /// The thread that just closed, drawn while the pane closes.
     pub(super) thread_closing: Option<ThreadView>,
     /// The "Also send" checkbox of the reply composer.
@@ -157,6 +157,10 @@ pub struct WsUi {
     pub(super) details_confirm: Option<details::Confirm>,
     /// The conversation `details_confirm` was asked for: it ends when the details move on.
     pub(super) details_confirm_for: Option<String>,
+    /// The field the details were opened from.
+    pub(super) details_back: Return,
+    /// The details were closed here and core still shows them.
+    pub(super) details_closing: bool,
     /// Leave was chosen outside the details modal for this private channel: its confirm is asked
     /// once that channel's details show.
     pub(super) leave_pending: Option<String>,
@@ -207,7 +211,6 @@ impl WsUi {
                 .range(theme::THREAD_MIN_W, theme::THREAD_MAX_W)
                 .auto_collapse(false)
                 .collapsed(),
-            card_w: 0.0,
             saved_glide: None,
             thread_dismissed: false,
             thread_input_focus: false,
@@ -244,6 +247,8 @@ impl WsUi {
             list_opened: 0.0,
             details_confirm: None,
             details_confirm_for: None,
+            details_back: Return::Composer(Pane::Channel),
+            details_closing: false,
             leave_pending: None,
             rename_wait: None,
             member_search: TextEdit::default(),
@@ -274,6 +279,9 @@ pub struct State {
     /// `None` in headless tests: nothing wakes the UI, the test refreshes by hand.
     pub(super) app: Option<AppHandle<State>>,
     pub(super) sidebar: PaneState,
+    /// The width the card (sidebar, message pane and thread pane) laid out at: the window's, so
+    /// one for every workspace.
+    pub(super) card_w: f32,
     pub(super) signin: Signin,
     /// A helper run from the main view failed or was cancelled: a banner says so until dismissed.
     pub(super) signin_failed: bool,
@@ -460,6 +468,7 @@ impl State {
             confirm_sign_out: None,
             app,
             // Dragging stops at the minimum: a sidebar dragged shut had no way back.
+            card_w: 0.0,
             sidebar: PaneState::new(theme::SIDEBAR_W)
                 .range(theme::SIDEBAR_MIN_W, theme::SIDEBAR_MAX_W)
                 .auto_collapse(false),

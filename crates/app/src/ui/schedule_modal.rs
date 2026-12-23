@@ -3,6 +3,7 @@
 //! parsing and limits are `slack_core::schedule`; this draws them and sends the command. The
 //! modal shows at once and fades out over `Motion::SHORT`, like every modal.
 
+use super::edit_flow::Return;
 use super::{Pane, State, clickable::clickable, icons, menu, modal, pane_info, theme::*};
 use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row, spacer,
@@ -61,8 +62,8 @@ pub(super) struct ScheduleModal {
     /// "Other date...": the date field is the typed text input, not the select.
     typing: bool,
     time: (u32, u32),
-    /// The pane whose composer had the focus: it gets it back on close.
-    from: Pane,
+    /// The field that had the focus: it gets it back on close.
+    from: Return,
 }
 
 impl ScheduleModal {

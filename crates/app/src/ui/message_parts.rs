@@ -1,5 +1,6 @@
 //! Pieces of the message list: the edit box, the failed line and the "New" divider.
 
+use super::edit_flow::Return;
 use super::{
     Editing, Pane, State,
     clickable::clickable,
@@ -78,8 +79,15 @@ pub(super) fn edit_frame(s: &State, edit: &TextEdit, spec: EditSpec, t: &Theme) 
         .wrap_anywhere()
         .label(label);
     let (paste, typed, keys, within_field) = (f.clone(), f.clone(), f.clone(), f.clone());
+    let message = f == Field::Edit;
     let field = super::format_strip::rich_look(field, t)
         .on_edit_opt(edit_access_opt(access))
+        // A search menu opened by a click on the bar comes back to the message edit.
+        .on_focus_change(move |s: &mut State, focused: bool, _: &mut Tx| {
+            if focused && message {
+                s.search.from = Return::Edit;
+            }
+        })
         .on_input_paste(move |s: &mut State, c: &ClipboardContent, tx: &mut Tx| {
             tx.instant();
             s.paste_rich(&paste, c)

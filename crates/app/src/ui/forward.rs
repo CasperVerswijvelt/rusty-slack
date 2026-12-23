@@ -4,6 +4,7 @@
 //! Forward sends `Command::ForwardMessage` and closes. It shows at once and fades out over
 //! `Motion::SHORT`, like every modal.
 
+use super::edit_flow::Return;
 use super::{
     Pane, State, attachments, avatar, clickable::clickable, icons, modal, switcher::appear_now,
     theme::*,
@@ -44,8 +45,8 @@ pub(super) struct Forward {
     /// The highlighted row of the dropdown.
     selected: usize,
     note: TextEdit,
-    /// The pane whose composer had the focus: it gets it back on close.
-    from: Pane,
+    /// The field that had the focus: it gets it back on close.
+    from: Return,
 }
 
 impl State {

@@ -70,13 +70,15 @@ pub(super) fn sync_min_size(s: &mut State, tx: &mut Tx) {
 }
 
 /// `AppSpec.poll`: runs at every frame and after every handler, so the title follows whatever changed the
-/// main pane, and the day chips follow the date (true when the day moved).
+/// main pane, an edit box due for a reveal is scrolled to, and the day chips follow the date (true
+/// when the day moved).
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let title = s.title();
     if title != s.window_title {
         tx.set_title(title.clone());
         s.window_title = title;
     }
+    s.apply_edit_reveal(tx);
     super::day_jump::poll(s, clock, tx)
 }
 

@@ -5,8 +5,9 @@
 //! `State::close_form` (or shows an error and clears `busy`) once its work is done.
 //! It shows at once and fades out over `Motion::SHORT`, like every modal.
 
+use super::edit_flow::Return;
 use super::{
-    Pane, State,
+    State,
     clickable::clickable,
     icons,
     modal::{self, Kind},
@@ -74,8 +75,8 @@ pub(super) struct Form {
     error: Option<String>,
     busy: bool,
     submit: Submit,
-    /// The pane whose composer had the focus: it gets it back on close.
-    from: Pane,
+    /// The field that had the focus: it gets it back on close.
+    from: Return,
 }
 
 impl Form {

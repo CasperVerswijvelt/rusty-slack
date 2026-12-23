@@ -12,7 +12,7 @@ mod settings;
 
 pub(super) use confirm::{Confirm, confirm};
 
-use super::{Pane, State, avatar, clickable::clickable, icons, modal, switcher, theme::*};
+use super::{State, avatar, clickable::clickable, icons, modal, switcher, theme::*};
 use rune::{El, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
 use slack_core::{Command, DetailsTab, DetailsView, initial};
 
@@ -55,8 +55,10 @@ impl State {
     /// Opens the details of `conversation`, which need not be the open one. False when another
     /// modal is open.
     fn open_details_for(&mut self, conversation: String, tab: DetailsTab) -> bool {
-        let opened = self.begin_modal().is_some();
-        if opened {
+        let back = self.begin_modal();
+        let opened = back.is_some();
+        if let Some(back) = back {
+            self.details_back = back;
             self.command(Command::OpenDetails { conversation, tab });
         }
         opened
@@ -75,9 +77,10 @@ impl State {
         }
         self.details_confirm = None;
         self.leave_pending = None;
+        // The focus goes back once core has closed them (`track_details`): the modal holds it
+        // until then.
+        self.details_closing = true;
         self.command(Command::CloseDetails);
-        // Core's view still shows the details here: only the stacked modals count.
-        self.restore_focus_unless(Pane::Channel, self.stacked_modal_open());
     }
 
     /// Follows core's details: a confirm or a rename wait ends with the modal, a rename wait
@@ -96,6 +99,9 @@ impl State {
             self.reset_member_search();
             if self.rename_wait.take().is_some() {
                 self.close_form();
+            }
+            if std::mem::take(&mut self.details_closing) {
+                self.restore_focus(self.details_back);
             }
             return;
         };
