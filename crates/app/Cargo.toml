@@ -29,7 +29,14 @@ secrecy.workspace = true
 url.workspace = true
 gif.workspace = true
 procwatch.workspace = true
+# The cache the first-frame benchmark fills (`examples/first_frame.rs`).
+slack-store.workspace = true
 # `Tx::requested().animated()`: what a wake-up commit asked for.
 rune = { workspace = true, features = ["test-support"] }
 slack-core = { workspace = true, features = ["test-support"] }
 rusty-slack = { path = ".", features = ["test-support"] }
+
+[[example]]
+name = "first_frame"
+# Its data dir guard has tests.
+test = true

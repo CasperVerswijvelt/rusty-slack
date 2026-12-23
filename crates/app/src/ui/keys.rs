@@ -91,6 +91,24 @@ fn primary_on(m: Mods, mac: bool) -> bool {
     m.cmd && !m.alt && if mac { !m.ctrl } else { !m.logo }
 }
 
+/// The Home (`'1'`) and More (`'0'`) keys: Ctrl+1 and Ctrl+0 on macOS, Alt+1 and Alt+0
+/// elsewhere, where Ctrl is the primary modifier (Ctrl+1 is workspace 1, Ctrl+0 resets the zoom).
+/// Off macOS Shift may be held: French and Belgian layouts need it to type a digit.
+fn home_more_key(ev: &KeyEvent, mac: bool) -> Option<char> {
+    let m = ev.mods;
+    let digit = match &ev.key {
+        Key::Text(t) => t.parse().ok()?,
+        Key::Command(c) => *c,
+        _ => return None,
+    };
+    let held = if mac {
+        m.ctrl && !m.alt && !m.shift
+    } else {
+        m.alt && !m.ctrl && !m.logo
+    };
+    (matches!(digit, '0' | '1') && held && !m.cmd).then_some(digit)
+}
+
 /// Cmd+. closes the thread pane.
 pub(super) fn hide_right_sidebar(s: &mut State, ev: &KeyEvent) -> bool {
     let m = ev.mods;
@@ -118,21 +136,13 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         };
         return !s.modal_open() && s.rail_key(key, tx);
     }
-    // Ctrl+1 is Home and Ctrl+0 opens More, not Cmd chords: they go before the Cmd early return.
-    // Home changes something only while a view or a side list shows.
-    let ctrl_digit = |d: char| {
-        let hit = match &ev.key {
-            Key::Text(t) => t.chars().eq([d]),
-            Key::Command(c) => *c == d,
-            _ => false,
-        };
-        hit && m.ctrl && !m.cmd && !m.alt && !m.shift
-    };
-    if ctrl_digit('1') || ctrl_digit('0') {
+    // Home and More are not primary chords: they go before the Cmd early return. Home changes
+    // something only while a view or a side list shows.
+    if let Some(digit) = home_more_key(ev, cfg!(target_os = "macos")) {
         if s.modal_open() {
             return false;
         }
-        if ctrl_digit('0') {
+        if digit == '0' {
             s.open_more_menu();
         } else if s.view_shown() || s.side_kind().is_some() {
             s.open_view(ViewKind::Home);
@@ -264,5 +274,32 @@ mod tests {
         assert!(primary_on(Mods::CMD, true), "a scripted Cmd key");
         assert!(!primary_on(Mods::CTRL, true), "Ctrl alone is not Cmd");
         assert!(!primary_on(MAC_CMD.union(Mods::CTRL), true));
+    }
+
+    #[test]
+    fn home_and_more_are_ctrl_on_macos_and_alt_elsewhere() {
+        let key = |key, mods, mac| home_more_key(&KeyEvent { key, mods }, mac);
+        let text = |d: &str| Key::Text(d.into());
+        for (digit, d) in [('1', "1"), ('0', "0")] {
+            assert_eq!(key(text(d), Mods::CTRL, true), Some(digit));
+            assert_eq!(key(Key::Command(digit), Mods::CTRL, true), Some(digit));
+            assert_eq!(key(text(d), Mods::ALT, false), Some(digit));
+            // Option+digit types a character on macOS.
+            assert_eq!(key(text(d), Mods::ALT, true), None);
+            // Ctrl+digit is a workspace key or the zoom reset off macOS.
+            assert_eq!(key(Key::Command(digit), WIN_CTRL, false), None);
+            assert_eq!(key(text(d), Mods::CTRL, false), None);
+            // AltGr on Windows is Ctrl+Alt: it types.
+            assert_eq!(key(text(d), WIN_CTRL.union(Mods::ALT), false), None);
+            // French and Belgian layouts need Shift for a digit.
+            assert_eq!(
+                key(text(d), Mods::ALT.union(Mods::SHIFT), false),
+                Some(digit)
+            );
+            assert_eq!(key(text(d), Mods::CTRL.union(Mods::SHIFT), true), None);
+            assert_eq!(key(text(d), Mods::ALT.union(Mods::LOGO), false), None);
+            assert_eq!(key(text(d), Mods::NONE, false), None, "plain typing");
+        }
+        assert_eq!(key(text("2"), Mods::ALT, false), None);
     }
 }

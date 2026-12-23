@@ -65,7 +65,7 @@ Sign in to Slack in a separate window and stay signed in to several workspaces a
 
 ### Keyboard and appearance
 
-The main actions have shortcuts, a focused message takes single keys (E to edit, R to react, T for its thread), and F6 moves between sections. There are light and dark themes, color presets and zoom, and VoiceOver labels on macOS. On Windows and Linux, use Ctrl where this page says Cmd.
+The main actions have shortcuts, a focused message takes single keys (E to edit, R to react, T for its thread), and F6 moves between sections. There are light and dark themes, color presets and zoom, and VoiceOver labels on macOS. On Windows and Linux, use Ctrl where this page says Cmd. Home and More are Ctrl+1 and Ctrl+0 on macOS, and Alt+1 and Alt+0 on Windows and Linux.
 
 ## What is missing
 
