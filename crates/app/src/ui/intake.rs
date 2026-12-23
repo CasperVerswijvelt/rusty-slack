@@ -441,6 +441,10 @@ impl State {
             let by = f64::from(BOOKMARKS_BAR_H);
             if jumped {
                 // The jump places the list itself.
+            } else if came && self.at_bottom != Some(false) && !self.view.has_newer {
+                // A list at its end goes to its new end. A step would let go of it when
+                // something else grows in this same commit, such as a saved line.
+                tx.scroll_to_bottom_instant(messages::LIST_KEY);
             } else if came {
                 tx.scroll_by_f64(messages::LIST_KEY, None, Some(by));
             } else if self.at_bottom == Some(false) {
