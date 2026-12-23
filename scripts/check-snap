@@ -62,8 +62,8 @@ CHROME_INPUTS = {
     "chrome_frame": FRAME,
     "composer_ring": r"\| Composer focus ring \| (\d+(?:\.\d+)?)",
 }
-# The strip's icon groups, "Groups 5, 3, 4" in the same row of the doc.
-STRIP_GROUPS = r"\| Formatting strip \(top row\) \|[^|]*?Groups (\d+), (\d+), (\d+)"
+# The built strip's icon groups, "built as 4, 3, 3" in the same row of the doc.
+STRIP_GROUPS = r"\| Formatting strip \(top row\) \|[^\n]*?built as (\d+), (\d+), (\d+)"
 
 
 def read_png(path):
@@ -271,7 +271,7 @@ def measure(path, scale, zoom, inp, doc):
         elif ys:
             cur = [x, x, min(ys), max(ys)]
             clusters.append(cur)
-    # A separator is thin, the chevron after the paragraph icon is low: neither is an icon.
+    # A separator is thin: it is not an icon.
     icons = [c for c in clusters if c[1] - c[0] >= 8 and c[3] - c[2] >= 8]
     sizes = [int(n) for n in re.search(STRIP_GROUPS, doc).groups()]
     assert len(icons) == sum(sizes), "found %d format strip icons" % len(icons)
