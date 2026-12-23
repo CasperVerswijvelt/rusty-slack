@@ -663,17 +663,22 @@ fn a_message_names_the_thread_and_among_several_the_workspace() {
 fn open_is_offered_only_where_the_conversation_can_be_opened() {
     use crate::Command::{ShowOpenToast, ShowToast};
     let view = view_of("T1", crate::Status::Ready);
-    // Left or removed, its thread, and a workspace that is gone.
+    // Slack ended this one's session; its conversations are still listed.
+    let ended = view_of("T3", crate::Status::SignedOut { by_user: false });
+    // Left or removed, its thread, and a workspace that is gone or signed out.
     let mut gone = target("C1");
     gone.team = "T9".into();
+    let mut signed_out = target("C1");
+    signed_out.team = "T3".into();
     for (target, opens) in [
         (target("C1"), true),
         (target("C1:1.5"), true),
         (target("C2"), false),
         (target("C2:1.5"), false),
         (gone, false),
+        (signed_out, false),
     ] {
-        let toast = send_failed_toast(&[&view], target.clone(), "It is empty.");
+        let toast = send_failed_toast(&[&view, &ended], target.clone(), "It is empty.");
         match toast {
             ShowOpenToast { target: at, .. } => assert!(opens && at == target, "{target:?}"),
             ShowToast { .. } => assert!(!opens, "{target:?}"),

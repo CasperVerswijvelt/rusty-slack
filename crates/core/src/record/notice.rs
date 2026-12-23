@@ -70,10 +70,11 @@ fn place(views: &[&ViewState], target: &RecordTarget) -> String {
 }
 
 /// The toast saying `text` of the composer of `target`. It offers "Open" only where that
-/// conversation can still be opened: not one you left or were removed from.
+/// conversation can still be opened: not one you left or were removed from, nor in a workspace
+/// that is signed out.
 fn toast(views: &[&ViewState], target: RecordTarget, text: String) -> Command {
     let view = views.iter().find(|v| v.team_id == target.team);
-    if view.is_some_and(|v| v.has_conversation(target.channel())) {
+    if view.is_some_and(|v| v.status.signed_in() && v.has_conversation(target.channel())) {
         Command::ShowOpenToast { text, target }
     } else {
         Command::ShowToast { text }
