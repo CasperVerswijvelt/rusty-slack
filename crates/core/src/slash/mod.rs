@@ -96,6 +96,8 @@ pub(crate) enum SlashAction {
     /// `/shrug`: the document to send.
     PostDoc(Doc),
     OpenStatus,
+    /// `/gif`: the GIF picker on this query, the featured GIFs when empty.
+    OpenGifs(String),
     ClearStatus,
     SetStatus {
         emoji: String,
@@ -326,6 +328,8 @@ pub(crate) struct State {
     unknown: Vec<(String, String, Instant)>,
     /// Bumped by each `/status` without arguments: the app opens the Set status modal.
     pub open_status_seq: u64,
+    /// The last `/gif`.
+    pub gif_open: Option<crate::gifs::GifOpen>,
 }
 
 impl State {

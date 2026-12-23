@@ -76,6 +76,7 @@ impl State {
                 self.show_status_modal();
             }
         }
+        self.take_gif_open(&view);
         self.apply_cleared(&view);
         self.ac_view_taken(&view);
         self.view_swapped(&view);

@@ -4,7 +4,7 @@ use crate::realtime::Realtime;
 use slack_api::{
     ActivityEntry, ActivityPage, AuthTest, Bookmark, ChannelInfo, ChannelsPage, CommandReply,
     CompletedUpload, ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, FilePage, FilesPage,
-    FilesShare, HistoryPage, Media, MediaError, Message, NotifyTarget, PeoplePage, PinnedItem,
+    FilesShare, Gif, HistoryPage, Media, MediaError, Message, NotifyTarget, PeoplePage, PinnedItem,
     PostedMessage, Result, RichTextBlock, SavedItem, SavedPage, SavedUpdate, ScheduledMessage,
     SearchPage, SectionsPage, SlashCommand, StarsPage, ThreadsView, UploadSlot, User, UserBoot,
     UserGroup,
@@ -425,6 +425,22 @@ pub trait SlackSource: Send + Sync {
         &self,
         _channel: &str,
         _blocks: &[RichTextBlock],
+        _client_msg_id: &str,
+        _thread_ts: Option<&str>,
+        _broadcast: bool,
+    ) -> impl Future<Output = Result<PostedMessage>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// The GIF picker's results for `query`, the featured ones when it is empty.
+    fn gifs(&self, _query: &str) -> impl Future<Output = Result<Vec<Gif>>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// [`SlackSource::post_blocks`] with GIFs from the picker; `blocks` may be empty.
+    fn post_gifs(
+        &self,
+        _channel: &str,
+        _blocks: &[RichTextBlock],
+        _gifs: &[Gif],
         _client_msg_id: &str,
         _thread_ts: Option<&str>,
         _broadcast: bool,

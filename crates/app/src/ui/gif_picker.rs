@@ -1,0 +1,284 @@
+//! The GIFs tab of a composer's picker (slack-ui.md "GIF picker"): a search field over a grid of
+//! GIFs from `slack-core` (`ViewState::gifs`), the featured ones without a query. A picked GIF
+//! waits in the composer's strip. The popover around it is `emoji_picker`'s.
+
+use super::{
+    Pane, State, bounds,
+    clickable::clickable,
+    emoji_picker::{Picker, Tab, Target, search_box},
+    motion::Motion,
+    pane_info,
+    theme::*,
+};
+use rune::{
+    El, GrowthSpec, Spring, SurfaceFit, TextEdit, TextStyle, Tx, col, edit_access_opt, el, row,
+    text, text_input,
+};
+use slack_core::{Command, GifResults, GifStatus, GifTile, ViewState};
+use std::borrow::Cow;
+use std::sync::Arc;
+use std::time::Duration;
+
+const SEARCH_KEY: &str = "gif-search";
+const PLACEHOLDER: &str = "Search all GIFs on Giphy";
+const COLUMNS: usize = 3;
+/// Rows of empty tiles while a search runs: the grid's height.
+const LOADING_ROWS: usize = 4;
+
+impl State {
+    /// Opens the picker on its GIFs tab with `query` typed, hanging from `anchor`.
+    pub(super) fn open_gif_picker(&mut self, pane: Pane, anchor: String, query: String) {
+        self.menu = None;
+        self.msg_focus = None;
+        let mut p = Picker::new(Target::Composer(pane), anchor, &self.view);
+        p.gif_search = TextEdit::new(query);
+        self.picker = Some(p);
+        self.show_picker_tab(Tab::Gifs);
+    }
+
+    /// The picker's tab `tab`, its search field focused.
+    pub(super) fn show_picker_tab(&mut self, tab: Tab) {
+        let Some(p) = self.picker.as_mut() else {
+            return;
+        };
+        p.tab = tab;
+        p.search.focused = tab == Tab::Emoji;
+        p.gif_search.focused = tab == Tab::Gifs;
+        let held = self
+            .picker
+            .as_ref()
+            .and_then(|p| shown(p, &self.view))
+            .is_some_and(|r| r.status == GifStatus::Ready);
+        if tab == Tab::Gifs && !held {
+            self.search_gifs();
+        }
+    }
+
+    /// `/gif`: opens the picker of the pane whose composer ran it, once per command.
+    pub(super) fn take_gif_open(&mut self, view: &ViewState) {
+        let Some(open) = &view.gif_open else {
+            return;
+        };
+        if open.seq == self.gif_seq {
+            return;
+        }
+        self.gif_seq = open.seq;
+        let pane = [Pane::Channel, Pane::Thread]
+            .into_iter()
+            .find(|p| pane_info(view, *p).is_some_and(|i| i.id == open.key));
+        if let Some(pane) = pane.filter(|_| !self.taking_hidden) {
+            let anchor = format!("{}composer-emoji", pane.prefix());
+            self.open_gif_picker(pane, anchor, open.query.clone());
+        }
+    }
+
+    /// Asks core for what the search field says.
+    fn search_gifs(&mut self) {
+        if let Some(p) = self.picker.as_mut() {
+            let query = p.gif_search.text.trim().to_string();
+            p.gif_asked = query.clone();
+            self.command(Command::SearchGifs { query });
+        }
+    }
+
+    /// The search field changed; a space at either end asks for nothing new.
+    fn gif_query_changed(&mut self) {
+        let same = |p: &Picker| p.gif_search.text.trim() == p.gif_asked;
+        if !self.picker.as_ref().is_some_and(same) {
+            self.search_gifs();
+        }
+    }
+
+    fn clear_gif_search(&mut self) {
+        if let Some(p) = self.picker.as_mut() {
+            p.gif_search = TextEdit::default();
+            p.gif_search.focused = true;
+        }
+        self.search_gifs();
+    }
+
+    /// Attaches `tile` to the composer the picker belongs to, which gets the focus back.
+    fn pick_gif(&mut self, tile: &GifTile) {
+        let key = self
+            .picker
+            .as_ref()
+            .and_then(|p| pane_info(&self.view, p.pane()))
+            .map(|i| i.id);
+        self.close_picker();
+        if let Some(key) = key {
+            self.command(Command::AttachGif {
+                key,
+                tile: tile.clone(),
+            });
+        }
+    }
+}
+
+/// The results held for what the search field says; none of an older query.
+fn shown<'a>(p: &Picker, v: &'a ViewState) -> Option<&'a Arc<GifResults>> {
+    v.gifs
+        .as_ref()
+        .filter(|r| r.query == p.gif_search.text.trim())
+}
+
+/// The tab's content: the search field and the grid, or why there is none.
+pub(super) fn body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
+    let field = text_input(&p.gif_search, TextStyle::new(PICKER_SEARCH_FONT, 400.0))
+        .key(SEARCH_KEY)
+        .grow(1.0)
+        .color(t.text_body)
+        .placeholder(PLACEHOLDER, t.text_tertiary)
+        .no_focus_ring()
+        .label(PLACEHOLDER)
+        .on_edit_opt(edit_access_opt(|s: &mut State| {
+            s.picker.as_mut().map(|p| &mut p.gif_search)
+        }))
+        .on_input_change(|s: &mut State, _: &mut Tx| s.gif_query_changed());
+    let header = col()
+        .w_full()
+        .px(GIF_PICKER_PAD)
+        .py(GIF_PICKER_PAD)
+        .child(search_box(field, t));
+    let results = shown(p, &s.view);
+    let content = match results.map(|r| (r.status, r)) {
+        Some((GifStatus::Ready, r)) if r.tiles.is_empty() => note(
+            "No GIFs to show",
+            "You've stumped the GIF search. Impressive.",
+            ("Clear Search", State::clear_gif_search),
+            t,
+        ),
+        Some((GifStatus::Ready, r)) => grid(r, t),
+        Some((GifStatus::Failed, _)) => note(
+            "GIFs could not be loaded",
+            "Try again in a moment.",
+            ("Try Again", State::search_gifs),
+            t,
+        ),
+        Some((GifStatus::Loading, _)) | None => loading(t),
+    };
+    vec![header, content]
+}
+
+fn tile_row() -> El {
+    row()
+        .w_full()
+        .h(GIF_TILE_H)
+        .mb(GIF_TILE_GAP)
+        .gap(GIF_TILE_GAP)
+}
+
+/// A tile's box: a third of the row, whatever its GIF's shape.
+fn tile_box() -> El {
+    el().grow(1.0)
+        .w(0.0)
+        .h(GIF_TILE_H)
+        .radius(GIF_TILE_RADIUS)
+        .clip_rounded(GIF_TILE_RADIUS)
+}
+
+fn loading(t: &Theme) -> El {
+    col()
+        .key("gif-loading")
+        .w_full()
+        .h(0.0)
+        .grow(1.0)
+        .px(GIF_PICKER_PAD)
+        .clip_soft(0.0)
+        .children(
+            (0..LOADING_ROWS)
+                .map(|_| tile_row().children((0..COLUMNS).map(|_| tile_box().fill(t.hover_pane)))),
+        )
+}
+
+/// Only the rows near the viewport are built, so only their GIFs load and play.
+fn grid(r: &Arc<GifResults>, t: &Theme) -> El {
+    let (r, t) = (r.clone(), *t);
+    let growth = GrowthSpec {
+        spring: Spring::NONE,
+        ..GrowthSpec::default()
+    };
+    // Keyed by the query: another search starts at the top.
+    bounds::scrolling(
+        col()
+            .key(format!("gif-grid-{}", r.query))
+            .w_full()
+            .grow(1.0)
+            .px(GIF_PICKER_PAD),
+    )
+    .child(col().key("gif-rows").w_full().growth(growth).virtual_rows(
+        r.tiles.len().div_ceil(COLUMNS),
+        GIF_TILE_H + GIF_TILE_GAP,
+        |_: &State, i| Cow::Owned(format!("gif-row-{i}")),
+        move |s: &State, i| {
+            let at = i * COLUMNS;
+            let tiles = (at..at + COLUMNS).map(|i| match r.tiles.get(i) {
+                Some(g) => tile(s, i, g, &t),
+                None => tile_box(),
+            });
+            tile_row().children(tiles)
+        },
+    ))
+}
+
+fn tile(s: &State, i: usize, g: &GifTile, t: &Theme) -> El {
+    let fill = || el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    let picture = match s.image(&g.picture) {
+        Some(img) => fill().pixels_fit(img.pixels(), SurfaceFit::Fill),
+        None => fill().fill(t.hover_pane),
+    };
+    let fade = Motion::fade(Motion::INSTANT, Duration::ZERO);
+    let picked = g.clone();
+    clickable(
+        tile_box()
+            .key(format!("gif-tile-{i}"))
+            .role("button")
+            .label(g.gif.alt.clone())
+            .hover_group()
+            .child(
+                picture
+                    .group_opacity(1.0, GIF_TILE_HOVER_OPACITY)
+                    .group_motion(fade, fade),
+            )
+            .child(fill().radius(GIF_TILE_RADIUS).border(1.0, t.preview_edge)),
+        t.hover_pane,
+        Some(move |s: &mut State| s.pick_gif(&picked)),
+    )
+}
+
+/// Why there is no grid, and the button that may bring one.
+fn note(title: &str, words: &str, (label, act): (&'static str, fn(&mut State)), t: &Theme) -> El {
+    col()
+        .key("gif-note")
+        .w_full()
+        .grow(1.0)
+        .center()
+        .gap(GIF_PICKER_PAD)
+        .child(
+            text(title.to_string())
+                .font(TextStyle::new(BODY_FONT, 700.0))
+                .color(t.text_strong),
+        )
+        .child(
+            text(words.to_string())
+                .font(TextStyle::new(PICKER_SEARCH_FONT, 400.0))
+                .color(t.text_secondary),
+        )
+        .child(clickable(
+            row()
+                .key("gif-note-button")
+                .role("button")
+                .label(label)
+                .px(GIF_PICKER_PAD)
+                .h(PICKER_SEARCH_H)
+                .radius(PICKER_SEARCH_RADIUS)
+                .border(1.0, t.composer_border)
+                .center()
+                .child(
+                    text(label)
+                        .font(TextStyle::new(PICKER_SEARCH_FONT, 700.0))
+                        .color(t.text_body),
+                ),
+            t.hover_pane,
+            Some(move |s: &mut State| act(s)),
+        ))
+}

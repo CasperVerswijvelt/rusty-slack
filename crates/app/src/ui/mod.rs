@@ -28,6 +28,7 @@ mod form_modal;
 mod format_strip;
 mod forward;
 mod geometry;
+mod gif_picker;
 mod icons;
 mod jump;
 mod keys;

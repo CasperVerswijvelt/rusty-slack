@@ -237,7 +237,9 @@ impl SlackSource for DemoSource {
         Ok(found)
     }
     async fn me_message(&self, channel: &str, text: &str) -> slack_api::Result<String> {
-        Ok(self.post(channel, text, None, false, Vec::new())?.ts)
+        Ok(self
+            .post(channel, text, None, false, Vec::new(), Vec::new())?
+            .ts)
     }
     async fn set_presence(&self, _: bool) -> slack_api::Result<()> {
         Ok(())
@@ -426,7 +428,14 @@ impl SlackSource for DemoSource {
         thread_ts: Option<&str>,
         reply_broadcast: bool,
     ) -> slack_api::Result<Message> {
-        self.post(channel, text, thread_ts, reply_broadcast, Vec::new())
+        self.post(
+            channel,
+            text,
+            thread_ts,
+            reply_broadcast,
+            Vec::new(),
+            Vec::new(),
+        )
     }
 
     async fn update_message(&self, channel: &str, ts: &str, text: &str) -> slack_api::Result<()> {
@@ -446,9 +455,27 @@ impl SlackSource for DemoSource {
         thread_ts: Option<&str>,
         broadcast: bool,
     ) -> slack_api::Result<slack_api::PostedMessage> {
+        self.post_gifs(channel, blocks, &[], client_msg_id, thread_ts, broadcast)
+            .await
+    }
+
+    async fn gifs(&self, query: &str) -> slack_api::Result<Vec<slack_api::Gif>> {
+        Ok(content::gifs(query))
+    }
+
+    async fn post_gifs(
+        &self,
+        channel: &str,
+        blocks: &[slack_api::RichTextBlock],
+        gifs: &[slack_api::Gif],
+        client_msg_id: &str,
+        thread_ts: Option<&str>,
+        broadcast: bool,
+    ) -> slack_api::Result<slack_api::PostedMessage> {
         let text = crate::Doc::from_blocks(blocks).to_mrkdwn();
         let rich = crate::compose::rich_values(blocks);
-        let mut message = self.post(channel, &text, thread_ts, broadcast, rich)?;
+        let attachments = gifs.iter().map(crate::gifs::attachment).collect();
+        let mut message = self.post(channel, &text, thread_ts, broadcast, rich, attachments)?;
         message.client_msg_id = Some(client_msg_id.into());
         Ok(slack_api::PostedMessage {
             channel: channel.into(),

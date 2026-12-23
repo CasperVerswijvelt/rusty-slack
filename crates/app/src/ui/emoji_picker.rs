@@ -2,21 +2,22 @@
 //! grid of sections from `slack_core::emoji_groups` (search results replace them) and a footer
 //! with the hovered emoji's `:name:`. A tab scrolls its section to the top. It shows at once and fades out over `Motion::SHORT`.
 //! Opened from a message (the toolbar's Add reaction or the add pill) it adds your reaction;
-//! opened from a composer it inserts `:name:` at the caret.
+//! opened from a composer it inserts `:name:` at the caret, and has a GIFs tab (`gif_picker`).
 
 use super::richtext_edit::{emoji_pill, styled_replace_with_pill};
 use super::{
-    Pane, State, bounds, clickable::clickable, format_strip::Field, icons, pane_info, reactions,
-    switcher::appear_now, theme::*,
+    Pane, State, bounds, clickable::clickable, format_strip::Field, gif_picker, icons,
+    motion::Motion, pane_info, reactions, switcher::appear_now, theme::*,
 };
 use rune::{
     El, GrowthSpec, ScrollPos, Spring, SurfaceFit, TextEdit, TextStyle, Tx, col, edit_access_opt,
     el, icon, row, text, text_input,
 };
 use rune_kit::{FloatingPlacement, Placement};
-use slack_core::{EmojiGroup, EmojiRef, emoji_groups, search_emoji};
+use slack_core::{EmojiGroup, EmojiRef, ViewState, emoji_groups, search_emoji};
 use std::borrow::Cow;
 use std::rc::Rc;
+use std::time::Duration;
 
 /// Key of the search field: focused on open.
 pub(super) const SEARCH_KEY: &str = "emoji-search";
@@ -34,12 +35,24 @@ pub(super) enum Target {
     Status,
 }
 
+/// What a composer's picker shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Tab {
+    Emoji,
+    Gifs,
+}
+
 /// The open picker.
 pub(super) struct Picker {
     pub target: Target,
     /// Key of the element it hangs from.
     pub anchor: String,
+    /// Always `Emoji` unless the target is a composer.
+    pub tab: Tab,
     pub search: TextEdit,
+    pub gif_search: TextEdit,
+    /// The GIF query core was last asked for.
+    pub gif_asked: String,
     /// The emoji under the pointer, for the footer.
     pub hovered: Option<EmojiRef>,
     /// The sections, fixed at open (the grid builds from them on every hover).
@@ -86,6 +99,22 @@ fn query(text: &str) -> &str {
 }
 
 impl Picker {
+    pub fn new(target: Target, anchor: String, v: &ViewState) -> Self {
+        let groups = emoji_groups(&v.custom_emoji);
+        Picker {
+            target,
+            anchor,
+            tab: Tab::Emoji,
+            search: TextEdit::default(),
+            gif_search: TextEdit::default(),
+            gif_asked: String::new(),
+            hovered: None,
+            rows: Rc::new(grid_rows(&groups)),
+            groups: Rc::new(groups),
+            top: 0,
+        }
+    }
+
     /// The message the picker is for, in `pane`.
     pub fn is_for(&self, pane: Pane, ts: &str) -> bool {
         matches!(&self.target, Target::Message { pane: p, ts: t } if *p == pane && t == ts)
@@ -113,16 +142,7 @@ impl State {
     pub(super) fn open_picker(&mut self, target: Target, anchor: String, tx: &mut Tx) {
         self.menu = None;
         self.msg_focus = None;
-        let groups = emoji_groups(&self.view.custom_emoji);
-        self.picker = Some(Picker {
-            target,
-            anchor,
-            search: TextEdit::default(),
-            hovered: None,
-            rows: Rc::new(grid_rows(&groups)),
-            groups: Rc::new(groups),
-            top: 0,
-        });
+        self.picker = Some(Picker::new(target, anchor, &self.view));
         tx.focus(SEARCH_KEY, true);
     }
 
@@ -203,6 +223,98 @@ impl State {
 /// The picker and nothing else, while one is open.
 pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
     let p = s.picker.as_ref()?;
+    let (label, content) = match p.tab {
+        Tab::Emoji => ("Emoji picker", emoji_body(s, p, t)),
+        Tab::Gifs => ("GIF picker", gif_picker::body(s, p, t)),
+    };
+    let kinds = matches!(p.target, Target::Composer(_)).then(|| kind_row(p.tab, t));
+    let kinds_h = if kinds.is_some() { PICKER_KIND_H } else { 0.0 };
+    let surface = bounds::surface(col().key("emoji-picker"))
+        .role("dialog")
+        .label(label)
+        .w(PICKER_W)
+        .h(kinds_h + PICKER_H + PICKER_FOOTER_H)
+        .radius(PICKER_RADIUS)
+        .fill(t.pane_bg_raised)
+        .border(z(0.8), t.popup_ring)
+        .children(kinds)
+        .children(content)
+        // Esc and a press outside close it.
+        .modal(true, |s: &mut State| s.close_picker());
+    let placed = FloatingPlacement::new(Placement::BottomStart)
+        .gap(z(4.0))
+        .apply(surface, &p.anchor);
+    Some(appear_now(placed))
+}
+
+/// The "Emoji" and "GIFs" tabs over a composer's picker.
+fn kind_row(on: Tab, t: &Theme) -> El {
+    let tab = |tab: Tab, key: &str, name: &'static str, glyph| {
+        let active = tab == on;
+        let ink = if active {
+            t.text_strong
+        } else {
+            t.text_secondary
+        };
+        let label = row()
+            .grow(1.0)
+            .gap(PICKER_KIND_GAP)
+            .center_y()
+            .child(icon(glyph, PICKER_KIND_ICON).color(ink))
+            .child(
+                text(name)
+                    .font(TextStyle::new(PICKER_KIND_FONT, 700.0))
+                    .color(ink),
+            );
+        // The underline stays in the tree and fades in and out.
+        let underline = el()
+            .h(SEARCH_TAB_UNDERLINE)
+            .w_full()
+            .fill(t.tab_underline)
+            .opacity(if active { 1.0 } else { 0.0 })
+            .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO));
+        clickable(
+            col()
+                .key(format!("picker-kind-{key}"))
+                .role("tab")
+                .label(name)
+                .checked(active)
+                .h(PICKER_KIND_H)
+                .px(PICKER_KIND_GAP)
+                .child(label)
+                .child(underline),
+            t.hover_pane,
+            Some(move |s: &mut State| s.show_picker_tab(tab)),
+        )
+    };
+    row()
+        .key("picker-kinds")
+        .role("tablist")
+        .w_full()
+        .h(PICKER_KIND_H)
+        .px(PICKER_KIND_GAP)
+        .border_sides([0.0, 0.0, z(0.8), 0.0], t.divider)
+        .child(tab(Tab::Emoji, "emoji", "Emoji", &icons::EMOJI))
+        .child(tab(Tab::Gifs, "gifs", "GIFs", &icons::GIF))
+}
+
+/// The box around the picker's search `field`.
+pub(super) fn search_box(field: El, t: &Theme) -> El {
+    row()
+        .w_full()
+        .h(PICKER_SEARCH_H)
+        .px(PICKER_SEARCH_PAD_X)
+        .gap(PICKER_SEARCH_PAD_X / 2.0)
+        .radius(PICKER_SEARCH_RADIUS)
+        .border(z(0.8), t.composer_border)
+        .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+        .center_y()
+        .child(icon(&icons::SEARCH, PICKER_SEARCH_ICON).color(t.text_tertiary))
+        .child(field)
+}
+
+/// The Emoji tab: the search, the section tabs, the grid and the footer.
+fn emoji_body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
     let field = text_input(&p.search, TextStyle::new(PICKER_SEARCH_FONT, 400.0))
         .key(SEARCH_KEY)
         .grow(1.0)
@@ -214,17 +326,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
             s.picker.as_mut().map(|p| &mut p.search)
         }))
         .on_submit(|s: &mut State, _: &mut Tx| s.pick_first());
-    let search = row()
-        .w_full()
-        .h(PICKER_SEARCH_H)
-        .px(PICKER_SEARCH_PAD_X)
-        .gap(PICKER_SEARCH_PAD_X / 2.0)
-        .radius(PICKER_SEARCH_RADIUS)
-        .border(z(0.8), t.composer_border)
-        .focus_within_ring(z(0.8), 0.0, t.accent_blue)
-        .center_y()
-        .child(icon(&icons::SEARCH, PICKER_SEARCH_ICON).color(t.text_tertiary))
-        .child(field);
+    let search = search_box(field, t);
     let searching = !query(&p.search.text).is_empty();
     let tabs = tab_row(p, searching, t);
     let t = *t;
@@ -310,31 +412,13 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
             )
     };
     let footer = footer(s, p, &t);
-    let surface = bounds::surface(col().key("emoji-picker"))
-        .role("dialog")
-        .label("Emoji picker")
-        .w(PICKER_W)
-        .h(PICKER_H + PICKER_FOOTER_H)
-        .radius(PICKER_RADIUS)
-        .fill(t.pane_bg_raised)
-        .border(z(0.8), t.popup_ring)
-        .child(
-            col()
-                .w_full()
-                .px(PICKER_PAD_X)
-                .pt(PICKER_PAD_TOP)
-                .pb(PICKER_PAD_BOTTOM)
-                .child(search),
-        )
-        .child(tabs)
-        .child(grid)
-        .child(footer)
-        // Esc and a press outside close it.
-        .modal(true, |s: &mut State| s.close_picker());
-    let placed = FloatingPlacement::new(Placement::BottomStart)
-        .gap(z(4.0))
-        .apply(surface, &p.anchor);
-    Some(appear_now(placed))
+    let search = col()
+        .w_full()
+        .px(PICKER_PAD_X)
+        .pt(PICKER_PAD_TOP)
+        .pb(PICKER_PAD_BOTTOM)
+        .child(search);
+    vec![search, tabs, grid, footer]
 }
 
 /// Key of the scrolling grid.

@@ -7,9 +7,12 @@ use serde_json::Value;
 use crate::client::Client;
 use crate::error::{Error, Result};
 use crate::types::{
-    Bot, ButtonPress, CommandReply, Message, PostedMessage, RichTextBlock, ScheduledMessage,
+    Bot, ButtonPress, CommandReply, Gif, Message, PostedMessage, RichTextBlock, ScheduledMessage,
     SlashCommand, UserGroup, str_at,
 };
+
+/// GIFs asked for at once, as the web client does.
+const GIF_LIMIT: &str = "50";
 
 impl Client {
     /// `chat.postMessage` as the web client sends it: `blocks` and `client_msg_id`, no `text`
@@ -22,12 +25,32 @@ impl Client {
         thread_ts: Option<&str>,
         broadcast: bool,
     ) -> Result<PostedMessage> {
+        self.post_gifs(channel, blocks, &[], client_msg_id, thread_ts, broadcast)
+            .await
+    }
+
+    /// [`Client::post_blocks`] with GIFs from the picker, one attachment each. `blocks` may be
+    /// empty then.
+    pub async fn post_gifs(
+        &self,
+        channel: &str,
+        blocks: &[RichTextBlock],
+        gifs: &[Gif],
+        client_msg_id: &str,
+        thread_ts: Option<&str>,
+        broadcast: bool,
+    ) -> Result<PostedMessage> {
         let blocks = blocks_json(blocks)?;
+        let attachments = (!gifs.is_empty())
+            .then(|| Value::from_iter(gifs.iter().map(Gif::attachment)).to_string());
         let mut params = vec![
             ("channel", channel),
             ("blocks", blocks.as_str()),
             ("client_msg_id", client_msg_id),
         ];
+        if let Some(attachments) = &attachments {
+            params.push(("attachments", attachments.as_str()));
+        }
         if let Some(thread_ts) = thread_ts {
             params.push(("thread_ts", thread_ts));
             if broadcast {
@@ -51,6 +74,18 @@ impl Client {
             ts,
             message: serde_json::from_value::<Message>(message)?,
         })
+    }
+
+    /// The GIF picker's results for `query` (`gif.search`), or the featured ones without a
+    /// query (`gif.featured`). Web-only. One page: neither method has a cursor.
+    pub async fn gifs(&self, query: &str) -> Result<Vec<Gif>> {
+        let body: Value = if query.is_empty() {
+            self.call("gif.featured", &[("limit", GIF_LIMIT)]).await?
+        } else {
+            self.call("gif.search", &[("query", query), ("limit", GIF_LIMIT)])
+                .await?
+        };
+        Ok(Gif::list_from(&body))
     }
 
     /// `chat.update` with new `blocks` and no `text`.

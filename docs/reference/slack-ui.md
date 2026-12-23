@@ -347,6 +347,21 @@ Slack's Preferences window was not measured. Sizes are derived, in plain points 
 | Footer | 48 tall (60), 0.8 `divider` rule on top, inset 14, the hovered emoji at 16 and its `:name:` at 12 `content-sec`; empty until a cell is hovered. Added below the 326.4 list | 60 | Sourced height: F `.p-emoji_picker__footer { min-height: 60px }`. Content derived (not measured) |
 | Scrollbar | overlay thumb 6 wide (as the message list) | 8 | Sourced: F `::-webkit-scrollbar { width: 8px }` |
 
+### GIF picker
+
+The popover of the emoji picker, opened from a composer, with a row of tabs on top. "Sourced" is the public client CSS; the look was checked against the official client.
+
+| Item | Doc | 100% | Status |
+|---|---|---|---|
+| Tabs Emoji and GIFs | 40 tall, icon and a 12 bold label, underline on the active one | 50 tall, label 15 | Sourced |
+| Search field | the emoji picker's, in 9.6 padding, "Search all GIFs on Giphy" | padding 12 | Sourced |
+| Grid | 3 equal columns, tiles 80 tall, gap 9.6, radius 6.4, 1 px edge, the GIF covers the tile, 70% opacity on hover | tile 100 tall, row pitch 112, radius 8 | Sourced |
+| Height | the emoji picker's, list and footer together | 394 to 468 | Derived |
+| Nothing found | "No GIFs to show", "You've stumped the GIF search. Impressive.", "Clear Search" | | Sourced |
+| Picked GIF | a square thumbnail in the composer's strip (72, as a picture file), its X always shown | about 62 | Derived |
+
+The "+" menu's GIF item and `/gif [search]` open it too. The New message pane has no conversation yet, so its GIF item is disabled.
+
 ### Composer send button
 
 | Item | Doc | 100% | Status |

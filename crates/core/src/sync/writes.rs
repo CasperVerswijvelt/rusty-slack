@@ -2,8 +2,8 @@
 
 use super::VIEWED_DELAY;
 use super::serve::Ctx;
-use super::uploads;
 use super::users::records;
+use super::{gifs, uploads};
 use crate::compose::{Outgoing, new_client_msg_id, rich_values};
 use crate::drafts::{self, composer_key};
 use crate::model::RichSend;
@@ -19,7 +19,7 @@ pub(super) fn now_ts() -> String {
 }
 
 /// [`Command::Send`] or [`Command::SendDoc`] of a conversation this sidebar has: with the
-/// composer's pending files, or alone.
+/// composer's pending files or GIFs, or alone.
 pub(super) fn send_composer<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
@@ -27,7 +27,9 @@ pub(super) fn send_composer<S: SlackSource + 'static>(
     out: Outgoing,
     broadcast: bool,
 ) {
-    if !uploads::send(ctx, &channel, thread_ts.clone(), &out, broadcast) {
+    if !uploads::send(ctx, &channel, thread_ts.clone(), &out, broadcast)
+        && !gifs::send(ctx, &channel, thread_ts.clone(), &out, broadcast)
+    {
         send_outgoing(ctx, channel, thread_ts, out, broadcast)
     }
 }
@@ -47,10 +49,19 @@ pub(super) fn send_outgoing<S: SlackSource + 'static>(
         .lock()
         .unwrap()
         .generation(&composer_key(&channel, thread_ts.as_deref()));
-    send_local(ctx, channel, thread_ts, out, broadcast, Some(draft))
+    send_local(
+        ctx,
+        channel,
+        thread_ts,
+        out,
+        broadcast,
+        Some(draft),
+        Vec::new(),
+    )
 }
 
 /// [`send_outgoing`] with the draft generation to delete once posted; `None` keeps the draft.
+/// With `gifs` (of a document send) the text may be blank.
 pub(super) fn send_local<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
@@ -58,18 +69,24 @@ pub(super) fn send_local<S: SlackSource + 'static>(
     out: Outgoing,
     broadcast: bool,
     draft: Option<u64>,
+    gifs: Vec<slack_api::Gif>,
 ) {
-    let Some(text) = out.wire_text() else {
+    let text = out.wire_text();
+    if text.is_none() && gifs.is_empty() {
         return;
-    };
+    }
     let rich = out.doc().map(|doc| RichSend {
-        blocks: doc.to_blocks(&ctx.model.lock().unwrap().emoji),
+        blocks: match text {
+            Some(_) => doc.to_blocks(&ctx.model.lock().unwrap().emoji),
+            None => Vec::new(),
+        },
+        gifs,
         client_msg_id: new_client_msg_id(),
     });
     let id = ctx.model.lock().unwrap().add_local(
         channel,
         thread_ts,
-        text,
+        text.unwrap_or_default(),
         broadcast,
         now_ts(),
         draft,
@@ -95,30 +112,30 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
                 l.draft,
                 l.rich
                     .as_ref()
-                    .map(|r| (r.blocks.clone(), r.client_msg_id.clone())),
+                    .map(|r| (r.blocks.clone(), r.gifs.clone(), r.client_msg_id.clone())),
             )
         })
     }) else {
         return;
     };
+    let thread = thread_ts.as_deref();
     let r = match &rich {
-        Some((blocks, client_msg_id)) => ctx
-            .source
-            .post_blocks(
-                &channel,
-                blocks,
-                client_msg_id,
-                thread_ts.as_deref(),
-                broadcast,
-            )
-            .await
-            .map(|p| slack_api::Message {
-                ts: p.ts,
-                ..p.message
-            }),
+        Some((blocks, gifs, client_msg_id)) => if gifs.is_empty() {
+            ctx.source
+                .post_blocks(&channel, blocks, client_msg_id, thread, broadcast)
+                .await
+        } else {
+            ctx.source
+                .post_gifs(&channel, blocks, gifs, client_msg_id, thread, broadcast)
+                .await
+        }
+        .map(|p| slack_api::Message {
+            ts: p.ts,
+            ..p.message
+        }),
         None => {
             ctx.source
-                .post_message(&channel, &text, thread_ts.as_deref(), broadcast)
+                .post_message(&channel, &text, thread, broadcast)
                 .await
         }
     };
@@ -155,7 +172,7 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
     if rec.user.is_none() {
         rec.user = ctx.model.lock().unwrap().self_id.clone();
     }
-    if let Some((blocks, _)) = rich.filter(|_| rec.rich_text.is_empty()) {
+    if let Some((blocks, ..)) = rich.filter(|_| rec.rich_text.is_empty()) {
         rec.rich_text = rich_values(&blocks);
     }
     let parent = ctx.model.lock().unwrap().posted(id, rec.clone());
