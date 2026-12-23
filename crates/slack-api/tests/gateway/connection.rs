@@ -4,7 +4,6 @@ use std::time::{Duration, Instant};
 use futures_util::SinkExt;
 use serde_json::json;
 use slack_api::{ConversationKind, Event, GatewayConfig, GatewayEvent, Session, connect};
-use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message as Frame;
 use url::Url;
 
@@ -444,12 +443,9 @@ async fn gateway_debug_and_errors_never_contain_token_or_cookie() {
     while let Some(event) = next(&mut gateway).await {
         shown.push(format!("{event:?}"));
     }
-    let closed = {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        listener.local_addr().unwrap()
-    };
+    // Nothing listens on port 1.
     let mut config = server.config();
-    config.base = Url::parse(&format!("ws://{closed}/")).unwrap();
+    config.base = Url::parse("ws://127.0.0.1:1/").unwrap();
     let mut gateway = server.gateway(config);
     shown.push(format!("{:?}", next(&mut gateway).await));
     shown.push(format!("{gateway:?}"));

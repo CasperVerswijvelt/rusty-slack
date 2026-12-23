@@ -185,7 +185,7 @@ fn body_text(s: &State, m: &MessageRow, a: &AttachmentRow, owner: Owner, t: &The
     }
     let open = s.shows_more(&m.ts, a.id);
     let key = format!("show-more-{}-{}", m.ts, a.id);
-    let (ts, id) = (m.ts.clone(), a.id);
+    let (ts, id, pane) = (m.ts.clone(), a.id, owner.pane);
     let toggle = clickable(
         row().key(key).role("button").radius(z(3.0)).child(
             text(if open { "Show less" } else { "Show more" })
@@ -193,7 +193,7 @@ fn body_text(s: &State, m: &MessageRow, a: &AttachmentRow, owner: Owner, t: &The
                 .color(t.link),
         ),
         t.hover_pane,
-        Some(move |s: &mut State| s.toggle_show_more(&ts, id)),
+        Some(move |s: &mut State, tx: &mut Tx| s.toggle_show_more(&ts, id, pane, tx)),
     );
     let shown: Vec<El> = if open {
         lines
