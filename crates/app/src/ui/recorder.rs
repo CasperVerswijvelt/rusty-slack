@@ -3,18 +3,23 @@
 
 use super::{Pane, State, motion::Motion};
 use rune::{
-    FakeMicrophone, Key, KeyEvent, LiveRegion, MicPermission, Mods, Recorder, RecorderState,
-    Recording, Tx, WakeKey, Waker,
+    FakeMicrophone, Key, KeyEvent, LiveRegion, MicPermission, Mods, Picked, Recorder,
+    RecorderState, Recording, Tx, WakeKey, Waker,
 };
 use slack_core::NEW_MESSAGE_KEY;
 use slack_core::record::{
     CaptureState, Fault, RecordEffect, RecordEvent, RecordKind, RecordPhase, RecordTarget,
-    RecordView, RecordingStore, Records, UNSUPPORTED_HELP, capture_event, new_id,
+    RecordView, RecordingStore, Records, ScreenFlags, UNSUPPORTED_HELP, capture_event, new_id,
+    recorder_shown,
 };
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 const TICK: WakeKey = WakeKey::new(3);
+
+/// Ticks a capture may run without its card in sight: a card that opens, or moves with its
+/// thread to another place, takes a few frames.
+const UNSEEN_TICKS: u32 = 5;
 
 /// A microphone recording into one file.
 pub trait MicCapture {
@@ -154,6 +159,12 @@ pub(super) struct Recordings {
     answers: Answers,
     /// When the next level and time are read.
     tick: Option<f64>,
+    /// The recording whose card was drawn last, and where in the window.
+    card: Option<(String, [f32; 4])>,
+    /// The card was in sight since the last tick.
+    seen: bool,
+    /// Ticks in a row the capture's card was not.
+    unseen: u32,
 }
 
 fn capture_state(state: RecorderState) -> CaptureState {
@@ -178,6 +189,29 @@ fn recordings_dir(demo: bool, data_dir: Option<&Path>) -> Option<PathBuf> {
         data_dir?.to_path_buf()
     };
     Some(base.join("recordings"))
+}
+
+/// The key of the mark in the card of recording `id`.
+pub(super) fn card_key(id: &str) -> String {
+    format!("record-mark-{id}")
+}
+
+/// Of the elements at a point, topmost first, none lies over the card marked `mark`. What spans
+/// the whole window is a dialog's scrim, which lets the card through.
+fn in_sight(stack: &[Picked], mark: &str) -> bool {
+    let at = |p: &Picked| p.key.as_deref() == Some(mark);
+    let (Some(i), Some(window)) = (stack.iter().position(at), stack.last()) else {
+        return false;
+    };
+    let own = stack[i].path.as_str();
+    let card = own.rsplit_once('/').map_or(own, |(card, _)| card);
+    let window = window.rect;
+    !stack[..i].iter().any(|p| {
+        let small = p.rect[2] < window[2] - 1.0 || p.rect[3] < window[3] - 1.0;
+        // The frame's border lies over the panes, empty.
+        let frame = p.key.as_deref() == Some("chrome-border");
+        small && !frame && !p.path.as_str().starts_with(card)
+    })
 }
 
 fn pane_of(target: &RecordTarget) -> Pane {
@@ -424,6 +458,13 @@ impl State {
         if !self.recordings.records.is_asking(id) {
             return;
         }
+        let known = ScreenFlags {
+            window_hidden: !tx.window_visible(),
+            ..ScreenFlags::default()
+        };
+        if !self.recorder_shown(target, known) {
+            return self.record_event(id, RecordEvent::Hidden, tx);
+        }
         let kind = RecordKind::Voice;
         let fault = match answer {
             MicPermission::Granted => return self.open_mic(id, target, tx),
@@ -447,6 +488,7 @@ impl State {
         }
         mic.set_waker(waker);
         mic.start();
+        self.recordings.unseen = 0;
         self.recordings.capture = Some(Capture {
             id: id.to_string(),
             target: target.clone(),
@@ -498,27 +540,105 @@ impl State {
         }
     }
 
-    /// Runs at every frame and when the device or a prompt wakes it: takes permission answers,
-    /// reads the capture and arms the next tick while one runs. True when what is drawn moved.
-    pub(super) fn record_poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
-        let answers = std::mem::take(
-            &mut *self
-                .recordings
-                .answers
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        );
-        let mut swapped = !answers.is_empty();
-        for (id, target, answer) in answers {
-            self.permission_answered(&id, &target, answer, tx);
-        }
+    /// The card of recording `id` is drawn at `rect` of the window.
+    pub(super) fn recorder_drawn(&mut self, id: &str, rect: [f32; 4]) {
+        self.recordings.card = Some((id.to_string(), rect));
+    }
 
+    /// Asks what the window shows at the dot and at Stop of recording `id`: its card is in sight
+    /// while one of the two is.
+    fn look_for_card(&self, id: &str, tx: &mut Tx) {
+        let card = self.recordings.card.as_ref();
+        let Some(&(_, [x, y, w, h])) = card.filter(|(of, _)| of == id) else {
+            return;
+        };
+        for at in [x + h / 4.0, x + w - h / 2.0] {
+            let key = card_key(id);
+            tx.elements_at(at, y + h / 2.0, move |s: &mut State, stack, tx| {
+                s.recordings.seen |= in_sight(&stack, &key);
+                tx.live_only();
+            });
+        }
+    }
+
+    /// The message box of `target` is on screen: core decides, from what the caller knows
+    /// (`known`) and the state now. Never inside [`State::at`], which moves the active workspace.
+    fn recorder_shown(&self, target: &RecordTarget, known: ScreenFlags) -> bool {
+        let pane = pane_of(target);
+        let flags = ScreenFlags {
+            new_message: self.new_msg.is_some(),
+            thread_full: self.thread_full(),
+            thread_closing: self.thread_dismissed,
+            sign_in: self.shows_signin(),
+            window_closed: known.window_closed || self.closed,
+            viewer: self.viewer.is_some(),
+            picker: self
+                .picker
+                .as_ref()
+                .is_some_and(|p| p.covers_composer(pane)),
+            ..known
+        };
+        recorder_shown(self.view_state(), target, flags)
+    }
+
+    /// The one rule: a microphone is never on without its recorder on screen. A recording that is
+    /// hidden stops and is kept; one that asks or starts is dropped. True when something stopped.
+    fn check_capture(&mut self, known: ScreenFlags, tx: &mut Tx) -> bool {
+        let active = self.recordings.records.active();
+        let active = active.map(|(id, target)| (id.to_string(), target.clone()));
+        // Dropping a capture core no longer knows stops its device.
+        let known_id = active.as_ref().map(|(id, _)| id);
+        let orphan = (self.recordings.capture).take_if(|c| Some(&c.id) != known_id);
+        let Some((id, target)) = active else {
+            return orphan.is_some();
+        };
+        // Looking at the window needs no list of surfaces: what no flag names stops here.
+        let r = &self.recordings;
+        let seen = r.capture.is_none() || r.unseen < UNSEEN_TICKS;
+        if seen && self.recorder_shown(&target, known) {
+            return orphan.is_some();
+        }
+        // The focus follows only on a card that is still there, as when the window hides.
+        let there = seen && self.recorder_shown(&target, ScreenFlags::default());
+        let held = there && self.card_focused(&target, tx);
+        let before = self.phase_of(&target);
+        self.record_event(&id, RecordEvent::Hidden, tx);
+        self.follow_focus(&target, before, held, tx);
+        true
+    }
+
+    /// The window or the person went away (`known` says how): the poll's rule, now.
+    pub(super) fn record_away(&mut self, known: ScreenFlags, tx: &mut Tx) {
+        self.record_sync(tx.clock(), known, tx);
+    }
+
+    /// Runs at every frame and when the device or a prompt wakes it. True when what is drawn
+    /// moved.
+    pub(super) fn record_poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        let known = ScreenFlags {
+            window_hidden: !tx.window_visible(),
+            ..ScreenFlags::default()
+        };
+        self.record_sync(clock, known, tx)
+    }
+
+    /// Reads the capture, stops one that is hidden, takes permission answers and arms the next
+    /// tick while a capture runs. In this order: what was captured is kept, and a late yes
+    /// starts nothing hidden.
+    fn record_sync(&mut self, clock: f64, known: ScreenFlags, tx: &mut Tx) -> bool {
         let tick = Motion::RECORD_TICK.as_secs_f64();
+        let due = (self.recordings.tick).is_some_and(|due| clock >= due - 1e-6);
+        let mut swapped = false;
         let mut ticked = false;
         if let Some(c) = &self.recordings.capture {
             let (id, target) = (c.id.clone(), c.target.clone());
             let (state, elapsed) = (capture_state(c.mic.state()), c.mic.elapsed());
             let level = c.mic.level();
+            if due {
+                let seen = std::mem::take(&mut self.recordings.seen);
+                self.recordings.unseen = if seen { 0 } else { self.recordings.unseen + 1 };
+                self.look_for_card(&id, tx);
+            }
             let held = self.card_focused(&target, tx);
             let before = self.phase_of(&target);
             if let Some(event) = capture_event(&state, RecordKind::Voice, elapsed) {
@@ -531,14 +651,26 @@ impl State {
             }
             let after = self.phase_of(&target);
             swapped |= before != after;
-            let due = self.recordings.tick;
-            if after == Some(RecordPhase::Recording) && due.is_some_and(|due| clock >= due - 1e-6) {
+            if after == Some(RecordPhase::Recording) && due {
                 self.record_event(&id, RecordEvent::Level(level), tx);
                 self.record_event(&id, RecordEvent::Elapsed(elapsed), tx);
                 ticked = true;
                 swapped |= self.recordings.capture.is_none();
             }
             self.follow_focus(&target, before, held, tx);
+        }
+        swapped |= self.check_capture(known, tx);
+
+        let answers = std::mem::take(
+            &mut *self
+                .recordings
+                .answers
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+        swapped |= !answers.is_empty();
+        for (id, target, answer) in answers {
+            self.permission_answered(&id, &target, answer, tx);
         }
 
         if self.recordings.capture.is_some() {
@@ -563,6 +695,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rune::{Env, Runtime};
 
     #[test]
     fn a_real_account_records_into_its_data_folder_or_not_at_all() {
@@ -575,5 +708,39 @@ mod tests {
         // The demo never records there.
         let demo = recordings_dir(true, Some(data)).unwrap();
         assert!(demo.starts_with(slack_core::demo_media_dir()));
+    }
+
+    #[test]
+    fn a_capture_core_no_longer_knows_is_stopped() {
+        let dir = std::env::temp_dir().join(format!("rusty-slack-orphan-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut state = State::new(None, None, chrono_tz::Tz::UTC);
+        state.set_recording(Box::new(FakeDevices::default()), dir.clone());
+        let mut rt = Runtime::new(
+            state,
+            super::super::view,
+            (800.0, 600.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.update(|s, _| {
+            let mic = FakeDevices::default().mic(&dir.join("a.m4a"));
+            mic.start();
+            s.recordings.capture = Some(Capture {
+                id: "a".into(),
+                target: s.record_target("C1"),
+                mic,
+            });
+            s.recordings.tick = Some(0.1);
+        });
+        for _ in 0..20 {
+            rt.frame(0.05);
+        }
+        rt.update(|s, tx| {
+            s.record_poll(0.0, tx);
+            assert!(s.recordings.capture.is_none());
+            assert!(s.recordings.tick.is_none(), "no wake");
+        });
+        assert!(dir.join("a.wav").exists(), "the file is kept");
     }
 }

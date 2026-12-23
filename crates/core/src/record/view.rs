@@ -193,23 +193,31 @@ pub struct ScreenFlags {
     pub away: bool,
     /// The image viewer or the large clip view covers the window.
     pub viewer: bool,
+    /// The emoji and GIF picker opened from the recording's own message box: it covers the card.
+    pub picker: bool,
+    /// The thread pane is on its way out: core still has the thread.
+    pub thread_closing: bool,
 }
 
 /// The message box of `target` is on screen, going by the active workspace's view `v`. A
 /// recording goes on only while it is.
 pub fn recorder_shown(v: &ViewState, target: &RecordTarget, flags: ScreenFlags) -> bool {
     let signed_out = matches!(v.status, Status::SignedOut { .. } | Status::NoSession);
-    let gone =
-        flags.sign_in || flags.window_hidden || flags.window_closed || flags.away || flags.viewer;
+    let gone = flags.sign_in
+        || flags.window_hidden
+        || flags.window_closed
+        || flags.away
+        || flags.viewer
+        || flags.picker;
     if signed_out || gone || v.team_id != target.team {
         return false;
     }
     match target.composer.split_once(':') {
         // A view or the search results leave the thread beside them.
-        Some((channel, root)) => v
-            .thread
-            .as_ref()
-            .is_some_and(|t| t.channel == channel && t.root_ts == root),
+        Some((channel, root)) => {
+            let open = v.thread.as_ref();
+            !flags.thread_closing && open.is_some_and(|t| t.channel == channel && t.root_ts == root)
+        }
         None => {
             v.selected.as_deref() == Some(target.composer.as_str())
                 && v.view.is_none()

@@ -106,7 +106,7 @@ mod intake;
 mod state;
 mod tray;
 mod window;
-pub use background::{on_close, on_close_request, on_quit, on_reopen};
+pub use background::{on_close, on_close_request, on_power, on_quit, on_reopen};
 pub use clip_player::{ClipPhase, ClipPlayer, ClipPlayers, ClipView};
 pub(crate) use recorder::RecorderMic;
 pub use recorder::{Devices, FakeDevices, MicCapture};

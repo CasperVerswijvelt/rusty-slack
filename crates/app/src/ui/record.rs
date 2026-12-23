@@ -8,10 +8,10 @@ use super::{
     files::card_button,
     icons,
     motion::Motion,
-    switcher,
+    recorder, switcher,
     theme::*,
 };
-use rune::{Color, El, Icon, TextStyle, col, el, icon, row, text};
+use rune::{Color, El, Icon, TextStyle, Tx, col, el, icon, row, text};
 use slack_core::record::{
     self, CardButton, DISMISS_LABEL, Fault, PLAY_LABEL, RecordEvent, RecordKind, RecordPhase,
     RecordView, STOP_LABEL,
@@ -70,6 +70,7 @@ fn card(
     view: &RecordView,
 ) -> (&'static str, El) {
     use RecordPhase as P;
+    let id = view.id.clone();
     let shell = row()
         .role("group")
         .label(view.label.clone())
@@ -80,7 +81,16 @@ fn card(
         .gap(CARD_GAP)
         .center_y()
         .radius(clips::CARD_RADIUS)
-        .border(HAIRLINE, t.divider);
+        .border(HAIRLINE, t.divider)
+        // Marks the place where `State::check_capture` looks for this recording's card.
+        .child(
+            el().key(recorder::card_key(&view.id))
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .on_layout_tx(move |s: &mut State, rect, tx: &mut Tx| {
+                    s.recorder_drawn(&id, rect);
+                    tx.live_only();
+                }),
+        );
     let bin = discard(t, (pre, composer), view);
     match view.phase {
         P::Asking => (

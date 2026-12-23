@@ -205,7 +205,8 @@ Files: `ui/recorder.rs` (real `Devices`), `main.rs` (install the factory), `app/
 Tests: `agents_headless_and_demo_get_fake_devices` (each condition of the factory); `a_late_yes_after_the_bin_never_starts_capture` (fake answers on demand); `a_start_that_fails_says_couldnt_start_and_leaves_no_files`.
 Acceptance: the factory test is green; no real backend call exists outside the real factory. Real capture is judged at A6.
 
-### [ ] A4a. Stop rules (45 min). Model: opus
+### [x] A4a. Stop rules (45 min). Model: opus
+Built: one rule, `State::check_capture`, which the poll and every hook run. Besides core's flags the poll looks at the window every tick: a card with its dot and its Stop both covered or not drawn for 5 ticks stops the recording. So a dialog keeps recording only while it leaves one of them in sight: the channel browser, and Preferences and the search menu in a small window, stop it. Tests: `tests/record/stops.rs`.
 Files: `ui/recorder.rs` (`check_capture`, which only calls core's `recorder_shown`), `ui/background.rs` (`on_close`, `on_quit`), `ui/window.rs` (`poll`, `on_visibility`), `ui/mod.rs` (export `on_power`), `src/main.rs` (`.on_power`, new), `tests/record.rs`.
 `on_quit` calls `stop()` directly, then `remove_demo_media`. `on_power` stops on `WillSleep`, `ScreenLocked`, `SessionInactive`. A dialog is `modal_kinds` (`ui/commands.rs`); the viewer and large clip view count as covering.
 Surfaces new on main (GIF picker, #119), measured headless in the channel composer:

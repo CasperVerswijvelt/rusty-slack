@@ -139,6 +139,11 @@ impl Picker {
             Target::Status => Pane::Channel,
         }
     }
+
+    /// It was opened from `pane`'s message box, over which it lies.
+    pub(super) fn covers_composer(&self, pane: Pane) -> bool {
+        matches!(self.target, Target::Composer(own) if own == pane)
+    }
 }
 
 impl State {

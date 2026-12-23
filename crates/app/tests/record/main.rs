@@ -1,7 +1,10 @@
 //! Voice recording in the message box: the fake microphone, a temp folder of recordings and
 //! the virtual clock. Nothing here opens a device.
 
+#[path = "../clip_rig/mod.rs"]
+mod clip_rig;
 mod devices;
+mod stops;
 #[path = "../support/mod.rs"]
 mod support;
 

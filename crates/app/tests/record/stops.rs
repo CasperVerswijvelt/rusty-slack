@@ -1,0 +1,538 @@
+//! The microphone is never on without a visible recorder: what hides the message box stops the
+//! recording and keeps it, and what leaves the card in sight does not.
+
+use super::devices::{Answer, ByHand, Prompt};
+use super::*;
+use rune::{MicPermission, PowerEvent, RecorderState};
+use rusty_slack::ui::MicCapture;
+use slack_core::record::RecordKind;
+use slack_core::{GifOpen, Status, demo_media_dir};
+use std::sync::Arc;
+
+const CMD_SHIFT: Mods = Mods {
+    shift: true,
+    ..Mods::CMD
+};
+
+/// The fake microphone, recording in the channel for a second.
+fn recording() -> (Runtime<State>, PathBuf) {
+    let (mut rt, dir) = fake(FakeMicrophone::default());
+    record(&mut rt, MIC);
+    (rt, dir)
+}
+
+fn record(rt: &mut Runtime<State>, mic: &str) {
+    click(rt, mic);
+    run(rt, 1.0, 0.05);
+    assert!(ticking(rt), "recording");
+}
+
+/// The one recording of `dir` ended and its sidecar says so.
+fn finished(dir: &Path) -> bool {
+    let sidecar = fs::read_to_string(&files(dir, "json")[0]).unwrap();
+    sidecar.contains("\"finished\":true")
+}
+
+/// The recording whose Stop is `stop` still runs.
+fn goes_on(rt: &Runtime<State>, dir: &Path, stop: &str) -> bool {
+    has_key(rt, stop) && ticking(rt) && !finished(dir)
+}
+
+/// The device stopped, the file and its finished sidecar are there and no wake is armed.
+fn kept(rt: &Runtime<State>, dir: &Path, what: &str) {
+    let wav = files(dir, "wav");
+    assert_eq!(wav.len(), 1, "{what}: the file");
+    assert!(fs::metadata(&wav[0]).unwrap().len() > 44, "{what}");
+    assert!(finished(dir), "{what}: the sidecar");
+    assert!(!ticking(rt), "{what}: no wake");
+}
+
+fn cmd(rt: &mut Runtime<State>, c: char, mods: Mods) {
+    press(rt, Key::Command(c), mods);
+    settle(rt);
+}
+
+fn open_channel(rt: &mut Runtime<State>, id: &'static str) {
+    rt.click(id);
+    wait(rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some(id) && !s.view_state().messages.is_empty()
+    });
+}
+
+#[test]
+fn channel_switch_stops_and_keeps() {
+    let (mut rt, dir) = recording();
+    let first = support::channel(&rt);
+    open_channel(&mut rt, "CDEMOGEN");
+    kept(&rt, &dir, "another channel");
+    assert!(!has_key(&rt, PLAY) && !disabled(&rt, MIC));
+    rt.click(&first);
+    wait(&mut rt, "the first channel", |s| {
+        s.view_state().selected.as_ref() == Some(&first)
+    });
+    assert!(has_key(&rt, PLAY), "the preview waits there");
+}
+
+#[test]
+fn workspace_switch_stops_and_keeps() {
+    let dir = temp_dir();
+    let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    state.set_recording(Box::new(FakeDevices::default()), dir.clone());
+    let mut rt = launch(state, true);
+    rt.poll = Some(ui::poll);
+    wait(&mut rt, "the channel", |s| {
+        !s.view_state().messages.is_empty()
+    });
+    record(&mut rt, MIC);
+    cmd(&mut rt, '2', Mods::CMD);
+    assert_eq!(rt.state.view_state().team_id, "TDEMO2");
+    kept(&rt, &dir, "another workspace");
+    assert!(!has_key(&rt, PLAY));
+    cmd(&mut rt, '1', Mods::CMD);
+    assert!(has_key(&rt, PLAY));
+}
+
+#[test]
+fn closing_the_thread_stops_and_keeps() {
+    let (mut rt, dir) = fake(FakeMicrophone::default());
+    open_thread(&mut rt);
+    record(&mut rt, "thread-composer-mic");
+    // A view beside the thread leaves its message box.
+    cmd(&mut rt, 'a', CMD_SHIFT);
+    assert!(goes_on(&rt, &dir, "thread-record-stop"));
+    cmd(&mut rt, '.', Mods::CMD);
+    wait(&mut rt, "the thread closed", |s| {
+        s.view_state().thread.is_none()
+    });
+    kept(&rt, &dir, "the thread closed");
+}
+
+#[test]
+fn a_thread_that_covers_the_channel_stops_the_channels_only() {
+    let (mut rt, dir) = fake(FakeMicrophone::default());
+    open_thread(&mut rt);
+    record(&mut rt, MIC);
+    rt.set_viewport((1000.0, 800.0), 1.0);
+    settle(&mut rt);
+    kept(&rt, &dir, "the covered channel");
+    // The thread's card is drawn anew where it covers: its recording goes on.
+    let (mut rt, dir) = fake(FakeMicrophone::default());
+    open_thread(&mut rt);
+    record(&mut rt, "thread-composer-mic");
+    for width in [1000.0, 1200.0] {
+        rt.set_viewport((width, 800.0), 1.0);
+        run(&mut rt, 2.0, 0.05);
+        assert!(goes_on(&rt, &dir, "thread-record-stop"), "{width}");
+    }
+    // A view that opens closes a covering thread before core knows.
+    rt.set_viewport((1000.0, 800.0), 1.0);
+    settle(&mut rt);
+    rt.key(rune::KeyEvent {
+        key: Key::Command('n'),
+        mods: Mods::CMD,
+    });
+    step(&mut rt, 0.0);
+    assert!(finished(&dir), "at once");
+}
+
+#[test]
+fn a_view_or_search_stops_and_keeps() {
+    let (mut rt, dir) = recording();
+    cmd(&mut rt, 'a', CMD_SHIFT);
+    wait(&mut rt, "unreads", |s| s.view_state().view.is_some());
+    kept(&rt, &dir, "a view");
+
+    let (mut rt, dir) = recording();
+    cmd(&mut rt, 'g', Mods::CMD);
+    type_text(&mut rt, "engine");
+    settle(&mut rt);
+    assert!(has_key(&rt, STOP), "typing hides nothing");
+    enter(&mut rt);
+    wait(&mut rt, "results", |s| s.view_state().search.is_some());
+    kept(&rt, &dir, "the search results");
+}
+
+#[test]
+fn the_new_message_pane_stops_and_keeps() {
+    let (mut rt, dir) = recording();
+    cmd(&mut rt, 'n', Mods::CMD);
+    assert!(has_key(&rt, "new-message-to"));
+    kept(&rt, &dir, "New message");
+}
+
+#[test]
+fn the_sign_in_screen_stops_and_keeps() {
+    for status in [Status::NoSession, Status::SignedOut { by_user: false }] {
+        let (mut rt, dir) = recording();
+        rt.state.edit_view(|v| v.status = status.clone());
+        rt.state.edit_view_in("TDEMO", |v| v.status = status);
+        rt.invalidate();
+        settle(&mut rt);
+        assert!(!has_key(&rt, "composer"), "the sign-in screen");
+        kept(&rt, &dir, "sign-in");
+    }
+}
+
+/// Runs `hook` on a recording: it is kept before the next frame.
+fn at_once(what: &str, hook: impl FnOnce(&mut State, &mut rune::Tx)) -> Runtime<State> {
+    let (mut rt, dir) = recording();
+    // Without the poll the hook alone must do it.
+    rt.poll = None;
+    rt.update(hook);
+    assert!(finished(&dir), "{what}: at once");
+    settle(&mut rt);
+    kept(&rt, &dir, what);
+    rt.poll = Some(ui::poll);
+    rt
+}
+
+#[test]
+fn closing_the_window_stops_and_keeps() {
+    let mut rt = at_once("closed", ui::on_close);
+    // The app stays: the preview is there when the window is back.
+    rt.update(|s, tx| ui::on_visibility(s, true, tx));
+    settle(&mut rt);
+    assert!(has_key(&rt, PLAY));
+}
+
+#[test]
+fn a_hidden_window_stops_and_keeps() {
+    at_once("hidden", |s, tx| ui::on_visibility(s, false, tx));
+    // As the system reports it, with the poll alone.
+    let (mut rt, dir) = recording();
+    rt.set_live_visible(false);
+    settle(&mut rt);
+    kept(&rt, &dir, "hidden, by the poll");
+}
+
+#[test]
+fn sleep_lock_and_user_switch_stop_and_keep() {
+    for event in [
+        PowerEvent::WillSleep,
+        PowerEvent::ScreenLocked,
+        PowerEvent::SessionInactive,
+    ] {
+        let mut rt = at_once(&format!("{event:?}"), |s, tx| ui::on_power(s, event, tx));
+        // Whatever comes back, or nothing: the next recording works.
+        click(&mut rt, BIN);
+        click(&mut rt, MIC);
+        run(&mut rt, 1.0, 0.05);
+        assert!(has_key(&rt, STOP), "{event:?}");
+        rt.update(|s, tx| ui::on_power(s, PowerEvent::ScreenUnlocked, tx));
+        settle(&mut rt);
+        assert!(has_key(&rt, STOP), "{event:?}: coming back stops nothing");
+    }
+}
+
+#[test]
+fn a_dialog_on_top_keeps_recording() {
+    let (mut rt, dir) = recording();
+    cmd(&mut rt, 'y', CMD_SHIFT);
+    assert!(rt.state.status_modal_fields().is_some());
+    run(&mut rt, 2.0, 0.05);
+    assert!(goes_on(&rt, &dir, STOP));
+    // So do a menu and an open list.
+    esc(&mut rt);
+    click(&mut rt, "composer-plus");
+    run(&mut rt, 2.0, 0.05);
+    assert!(has_key(&rt, "upload-menu"));
+    esc(&mut rt);
+    write(&mut rt, INPUT, "@");
+    run(&mut rt, 2.0, 0.05);
+    assert!(goes_on(&rt, &dir, STOP));
+}
+
+#[test]
+fn a_dialog_that_hides_the_whole_card_stops_and_keeps() {
+    let (mut rt, dir) = recording();
+    cmd(&mut rt, 'l', CMD_SHIFT);
+    assert!(has_key(&rt, "channel-browser"));
+    kept(&rt, &dir, "the channel browser");
+
+    // Preferences leave the card in sight in a normal window, not in the smallest.
+    let (mut rt, dir) = recording();
+    cmd(&mut rt, ',', Mods::CMD);
+    run(&mut rt, 2.0, 0.05);
+    assert!(goes_on(&rt, &dir, STOP));
+    rt.set_viewport(slack_core::MIN_WINDOW, 1.0);
+    settle(&mut rt);
+    kept(&rt, &dir, "preferences in a small window");
+}
+
+#[test]
+fn a_zoomed_card_is_in_sight() {
+    let (mut rt, dir) = recording();
+    for _ in 0..3 {
+        cmd(&mut rt, '=', Mods::CMD);
+    }
+    run(&mut rt, 2.0, 0.05);
+    assert!(goes_on(&rt, &dir, STOP));
+}
+
+#[test]
+fn the_image_viewer_stops_and_keeps() {
+    let (mut rt, dir) = fake(FakeMicrophone::default());
+    open_channel(&mut rt, "CDEMODSN");
+    let (ts, id) = {
+        let messages = &rt.state.view_state().messages;
+        let mut images = messages.iter().rev().flat_map(|m| {
+            let files = m.files.iter().filter(|f| f.preview.is_some());
+            files.map(|f| (m.ts.clone(), f.id.clone()))
+        });
+        images.next().expect("an image")
+    };
+    record(&mut rt, MIC);
+    rt.update(|_, tx| tx.scroll_into_view(ts));
+    settle(&mut rt);
+    click(&mut rt, &format!("preview-{id}"));
+    assert!(has_key(&rt, "viewer"));
+    kept(&rt, &dir, "the viewer");
+}
+
+#[test]
+fn the_large_clip_view_stops_and_keeps() {
+    let (mut rt, _players) = clip_rig::tall();
+    let dir = temp_dir();
+    rt.state
+        .set_recording(Box::new(FakeDevices::default()), dir.clone());
+    rt.poll = Some(ui::poll);
+    rt.invalidate();
+    settle(&mut rt);
+    record(&mut rt, MIC);
+    let clip = clip_rig::VIDEO;
+    clip_rig::play(&mut rt, clip);
+    assert!(goes_on(&rt, &dir, STOP), "a clip that plays hides nothing");
+    click(&mut rt, &format!("clip-large-{clip}"));
+    assert_eq!(rt.state.viewer_file(), Some(clip));
+    assert!(finished(&dir));
+}
+
+#[test]
+fn the_composers_picker_stops_and_keeps() {
+    let (mut rt, dir) = recording();
+    click(&mut rt, "composer-emoji");
+    assert!(has_key(&rt, "emoji-search"));
+    kept(&rt, &dir, "the emoji picker");
+    esc(&mut rt);
+    assert!(has_key(&rt, PLAY));
+
+    let (mut rt, dir) = fake(FakeMicrophone::default());
+    wait(&mut rt, "the GIF pref", |s| s.view_state().gifs_allowed);
+    record(&mut rt, MIC);
+    click(&mut rt, "composer-plus");
+    click(&mut rt, "attach-gif");
+    kept(&rt, &dir, "the GIF picker");
+
+    // The answer to `/gif` opens it as a click does.
+    let (mut rt, dir) = recording();
+    let mut view = rt.state.view_state().clone();
+    view.gif_open = Some(GifOpen {
+        seq: 1,
+        key: support::channel(&rt),
+        query: "ship it".into(),
+    });
+    rt.state.publish_view(Arc::new(view));
+    rt.invalidate();
+    settle(&mut rt);
+    kept(&rt, &dir, "/gif");
+
+    // The other message box's picker leaves the card in sight.
+    let (mut rt, dir) = fake(FakeMicrophone::default());
+    open_thread(&mut rt);
+    record(&mut rt, "thread-composer-mic");
+    click(&mut rt, "composer-emoji");
+    run(&mut rt, 2.0, 0.05);
+    assert!(has_key(&rt, "emoji-search"));
+    assert!(goes_on(&rt, &dir, "thread-record-stop"));
+}
+
+/// No flag says so: the card is just not drawn, as under a surface nobody thought of.
+#[test]
+fn a_card_that_is_not_drawn_stops_and_keeps() {
+    let (mut rt, dir) = recording();
+    rt.set_viewport((1200.0, 60.0), 1.0);
+    settle(&mut rt);
+    kept(&rt, &dir, "no room for the card");
+    rt.set_viewport((1200.0, 800.0), 1.0);
+    settle(&mut rt);
+    assert!(has_key(&rt, PLAY));
+}
+
+#[test]
+fn a_recording_right_after_the_bin_goes_on() {
+    let (mut rt, dir) = recording();
+    rt.click(BIN);
+    step(&mut rt, 1.0 / 60.0);
+    rt.click(MIC);
+    run(&mut rt, 2.0, 0.05);
+    assert!(goes_on(&rt, &dir, STOP));
+}
+
+#[test]
+fn a_hidden_prompt_is_dropped_and_its_late_yes_starts_nothing() {
+    type Hide = fn(&mut Runtime<State>);
+    let ways: [(&str, Hide); 2] = [
+        ("a channel", |rt| open_channel(rt, "CDEMOGEN")),
+        ("the window", |rt| {
+            rt.update(|s, tx| ui::on_visibility(s, false, tx))
+        }),
+    ];
+    for (what, hide) in ways {
+        let answer = Rc::new(RefCell::new(None::<Answer>));
+        let mics = Rc::new(RefCell::new(0));
+        let (mut rt, dir) = rig(Box::new(Prompt {
+            answer: answer.clone(),
+            mics: mics.clone(),
+        }));
+        click(&mut rt, MIC);
+        assert!(has_text(&rt, "Waiting for permission"));
+        hide(&mut rt);
+        let yes = answer.borrow_mut().take().unwrap();
+        yes(MicPermission::Granted);
+        settle(&mut rt);
+        assert_eq!(*mics.borrow(), 0, "{what}");
+        assert!(files(&dir, "json").is_empty(), "{what}");
+        assert!(!has_text(&rt, "Waiting for permission"), "{what}");
+    }
+}
+
+#[test]
+fn a_start_that_is_hidden_is_cancelled() {
+    let mic = ByHand::new();
+    let (mut rt, dir) = rig(Box::new(mic.clone()));
+    click(&mut rt, MIC);
+    assert_eq!(files(&dir, "json").len(), 1);
+    rt.update(|s, tx| ui::on_visibility(s, false, tx));
+    settle(&mut rt);
+    let stops = mic.stops.load(Ordering::Relaxed);
+    assert_eq!(stops, 0, "cancelled, not stopped");
+    assert_ne!(mic.state(), RecorderState::Starting);
+    assert!(files(&dir, "json").is_empty());
+    assert!(!has_key(&rt, PLAY) && !disabled(&rt, MIC));
+}
+
+#[test]
+fn a_stop_that_fails_keeps_the_recording_and_its_length() {
+    let mic = ByHand::new();
+    let (mut rt, dir) = rig(Box::new(mic.clone()));
+    click(&mut rt, MIC);
+    mic.becomes(RecorderState::Recording);
+    settle(&mut rt);
+    rt.update(|s, tx| ui::on_visibility(s, false, tx));
+    settle(&mut rt);
+    assert_eq!(mic.stops.load(Ordering::Relaxed), 1);
+    assert!(has_key(&rt, PLAY) && has_text(&rt, SAVE_FAILED));
+    assert!(has_text(&rt, "0:02"), "the last time read");
+    assert_eq!(files(&dir, "json").len(), 1);
+    assert!(!ticking(&rt));
+}
+
+/// Notes whether the demo's media was still there when it was stopped.
+struct Watched(Rc<RefCell<Vec<bool>>>, Box<dyn MicCapture>, PathBuf);
+
+impl MicCapture for Watched {
+    fn file_ext(&self) -> &str {
+        self.1.file_ext()
+    }
+    fn start(&self) {
+        self.1.start();
+    }
+    fn stop(&self) -> Result<rune::Recording, String> {
+        self.0.borrow_mut().push(self.2.exists());
+        self.1.stop()
+    }
+    fn cancel(&self) {
+        self.1.cancel();
+    }
+    fn state(&self) -> RecorderState {
+        self.1.state()
+    }
+    fn elapsed(&self) -> f64 {
+        self.1.elapsed()
+    }
+    fn level(&self) -> f32 {
+        self.1.level()
+    }
+    fn set_waker(&self, waker: rune::Waker) {
+        self.1.set_waker(waker);
+    }
+}
+
+struct WatchedDevices(Rc<RefCell<Vec<bool>>>, PathBuf);
+
+impl Devices for WatchedDevices {
+    fn permission(&self, _: RecordKind) -> MicPermission {
+        MicPermission::Granted
+    }
+    fn request(&self, _: RecordKind, _: Answer) {
+        unreachable!("it was answered before");
+    }
+    fn open_settings(&self, _: RecordKind) {}
+    fn mic(&self, path: &Path) -> Box<dyn MicCapture> {
+        let mic = FakeDevices::default().mic(path);
+        Box::new(Watched(self.0.clone(), mic, self.1.clone()))
+    }
+}
+
+#[test]
+fn quit_finalizes_the_file_before_demo_media_goes() {
+    let marker = demo_media_dir().join("quit-test");
+    fs::create_dir_all(&marker).unwrap();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let (mut rt, dir) = rig(Box::new(WatchedDevices(seen.clone(), marker.clone())));
+    record(&mut rt, MIC);
+    rt.poll = None;
+    rt.update(ui::on_quit);
+    settle(&mut rt);
+    assert_eq!(seen.borrow().first(), Some(&true), "stopped first");
+    assert!(!marker.exists(), "then the media goes");
+    kept(&rt, &dir, "quit");
+}
+
+/// Every layer drawn over the window, and whether it stops a recording. A new one is decided
+/// here. The poll sees one that covers the card, but takes what spans the whole window for a
+/// scrim: such a layer needs its flag in `State::recorder_shown`.
+#[test]
+fn every_layer_over_the_window_is_judged() {
+    const KEEPS: &[&str] = &[
+        "status_modal::view",
+        "schedule_modal::view",
+        "forward::view",
+        "details::view",
+        "add_people::view",
+        "menu::view",
+        "day_jump::calendar",
+        "reaction_tip::view",
+        "autocomplete::popover",
+        "profile::popover",
+        "pins::popover",
+        "modal::delete_confirm",
+        "modal::delete_section_confirm",
+        "modal::delete_scheduled_confirm",
+        "modal::sign_out_confirm",
+        "form_modal::view",
+        "details::confirm",
+        "link_dialog::view",
+        "workspace_menu::popover",
+        "nav_bar::popover",
+        "search_menu::panel",
+        "new_message::dropdown",
+        "channel_browser::view",
+        "prefs::modal",
+    ];
+    const STOPS: &[&str] = &["viewer::view", "emoji_picker::popover"];
+    let source = include_str!("../../src/ui/window.rs");
+    let layers = source.split("\n    root(\n").nth(1).expect("the root");
+    let layers = layers.split("\n}\n").next().unwrap();
+    let mut drawn: Vec<&str> = (layers.rsplit("(s, t").skip(1))
+        .map(|before| {
+            let name = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == ':';
+            let start = before.rfind(|c| !name(c)).map_or(0, |i| i + 1);
+            &before[start..]
+        })
+        .collect();
+    let mut judged: Vec<&str> = KEEPS.iter().chain(STOPS).copied().collect();
+    drawn.sort_unstable();
+    judged.sort_unstable();
+    assert_eq!(drawn, judged);
+}

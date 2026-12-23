@@ -3,7 +3,8 @@
 
 use super::*;
 use crate::badge::BadgeSink;
-use rune::CloseResponse;
+use rune::{CloseResponse, PowerEvent};
+use slack_core::record::ScreenFlags;
 use slack_core::{CloseAction, DockBadge, close_action, dock_badge};
 
 /// The close button (Cmd+W, the native close): the app keeps running when it can be brought back
@@ -20,17 +21,37 @@ pub fn on_close_request(s: &mut State, tx: &mut Tx) -> CloseResponse {
 pub fn on_close(s: &mut State, tx: &mut Tx) {
     s.flush_drafts();
     s.window_closed();
+    s.record_away(ScreenFlags::default(), tx);
     tx.set_animated_images_paused(true);
 }
 
-/// The app quits (Cmd+Q, the app or Dock menu, logout, shutdown): drafts are written and the
-/// badge and the demo's clips go. Never blocks the quit.
-pub fn on_quit(s: &mut State, _: &mut Tx) {
+/// The app quits (Cmd+Q, the app or Dock menu, logout, shutdown): drafts are written, a
+/// recording is finished, and the badge and the demo's clips go. Never blocks the quit for long:
+/// a microphone that hangs is given up after 5 s.
+pub fn on_quit(s: &mut State, tx: &mut Tx) {
     s.flush_drafts();
-    // Before the demo's clips are deleted.
+    // Before the demo's clips and recordings are deleted.
     s.stop_clip();
+    let quitting = ScreenFlags {
+        window_closed: true,
+        ..ScreenFlags::default()
+    };
+    s.record_away(quitting, tx);
     s.clear_badge();
     s.remove_demo_media();
+}
+
+/// The computer sleeps, its screen locks or another user takes over: a recording stops. Coming
+/// back needs nothing, since nothing starts meanwhile.
+pub fn on_power(s: &mut State, event: PowerEvent, tx: &mut Tx) {
+    use PowerEvent::{ScreenLocked, SessionInactive, WillSleep};
+    if matches!(event, WillSleep | ScreenLocked | SessionInactive) {
+        let away = ScreenFlags {
+            away: true,
+            ..ScreenFlags::default()
+        };
+        s.record_away(away, tx);
+    }
 }
 
 /// The Dock icon was clicked (or the app launched again) while it runs: the window comes back

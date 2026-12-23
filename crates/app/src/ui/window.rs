@@ -1,6 +1,7 @@
 //! The window: `view`, the main layout and the status fades.
 
 use super::*;
+use slack_core::record::ScreenFlags;
 
 /// Whether a status change fades. One that lands within `Motion::MEDIUM` of the window's start
 /// (its logical clock, which is 0 until the first frame) comes in with the window instead.
@@ -18,13 +19,20 @@ pub fn on_window(w: &rune::WindowHandle) {
     WINDOW.with(|c| *c.borrow_mut() = Some(w.clone()));
 }
 
-/// A hidden or covered window holds animated emoji and images on their frame; shown, they play.
+/// A hidden or covered window holds animated emoji and images on their frame and stops a
+/// recording; shown, they play.
 /// Showing also sets the window's minimum size for the saved zoom.
 pub fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
     tx.set_animated_images_paused(!visible);
     if visible {
         s.window_reopened();
         sync_min_size(s, tx);
+    } else {
+        let hidden = ScreenFlags {
+            window_hidden: true,
+            ..ScreenFlags::default()
+        };
+        s.record_away(hidden, tx);
     }
 }
 

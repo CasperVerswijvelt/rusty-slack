@@ -389,7 +389,7 @@ fn recorder_shown_is_false_for_each_hidden_case() {
     let none = ScreenFlags::default();
     assert!(recorder_shown(&view, &channel, none));
     assert!(recorder_shown(&view, &thread, none));
-    let flags: [(ScreenFlags, bool); 7] = [
+    let flags: [(ScreenFlags, bool); 8] = [
         (
             ScreenFlags {
                 new_message: true,
@@ -433,11 +433,24 @@ fn recorder_shown_is_false_for_each_hidden_case() {
             },
             false,
         ),
+        (
+            ScreenFlags {
+                picker: true,
+                ..none
+            },
+            false,
+        ),
     ];
     for (f, thread_shown) in flags {
         assert!(!recorder_shown(&view, &channel, f), "{f:?}");
         assert_eq!(recorder_shown(&view, &thread, f), thread_shown, "{f:?}");
     }
+    let closing = ScreenFlags {
+        thread_closing: true,
+        ..none
+    };
+    assert!(!recorder_shown(&view, &thread, closing));
+    assert!(recorder_shown(&view, &channel, closing));
     let changed = |change: &dyn Fn(&mut ViewState)| {
         let mut v = view.clone();
         change(&mut v);

@@ -21,9 +21,9 @@ fn without_devices_the_record_button_is_disabled() {
 pub type Answer = Box<dyn FnOnce(MicPermission) + Send>;
 
 /// A permission prompt that is answered when the test says.
-struct Prompt {
-    answer: Rc<RefCell<Option<Answer>>>,
-    mics: Rc<RefCell<usize>>,
+pub struct Prompt {
+    pub answer: Rc<RefCell<Option<Answer>>>,
+    pub mics: Rc<RefCell<usize>>,
 }
 
 impl Devices for Prompt {
@@ -129,15 +129,15 @@ fn a_start_that_fails_says_couldnt_start_and_leaves_no_files() {
 
 /// A microphone the test moves by hand.
 #[derive(Clone)]
-struct ByHand {
+pub struct ByHand {
     state: Arc<Mutex<RecorderState>>,
     waker: Arc<Mutex<Option<Waker>>>,
     /// Times it was told to stop while it ran.
-    stops: Arc<AtomicUsize>,
+    pub stops: Arc<AtomicUsize>,
 }
 
 impl ByHand {
-    fn new() -> Self {
+    pub fn new() -> Self {
         ByHand {
             state: Arc::new(Mutex::new(RecorderState::Idle)),
             waker: Arc::default(),
@@ -146,7 +146,7 @@ impl ByHand {
     }
 
     /// Changes state as the recorder's thread does.
-    fn becomes(&self, state: RecorderState) {
+    pub fn becomes(&self, state: RecorderState) {
         *self.state.lock().unwrap() = state;
         let wake = self.waker.lock().unwrap().clone().expect("a waker");
         std::thread::spawn(move || wake()).join().unwrap();
