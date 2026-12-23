@@ -23,20 +23,24 @@ pub enum Span {
     Link {
         url: String,
         text: String,
+        style: TextStyle,
     },
     UserMention {
         id: String,
         name: String,
         /// The mention is of the signed-in user.
         is_self: bool,
+        style: TextStyle,
     },
     ChannelMention {
         id: String,
         name: String,
+        style: TextStyle,
     },
     /// `@here`, `@channel` or `@everyone`: `name` is without the `@`. Styled like a mention of you.
     Broadcast {
         name: String,
+        style: TextStyle,
     },
     Emoji(EmojiRef),
 }
@@ -232,7 +236,7 @@ fn parse(
             && let Some(end) = closers.find(Pat::Gt, i + 1, hi)
         {
             let inner: String = chars[i + 1..end].iter().collect();
-            if let Some(span) = token(&inner, names) {
+            if let Some(span) = token(&inner, names, style) {
                 match span {
                     Span::Text { text, .. } => out.text(&text, style),
                     other => out.push(other),
@@ -347,7 +351,8 @@ impl Closers {
     }
 }
 
-fn token(inner: &str, names: &impl NameLookup) -> Option<Span> {
+/// The span of a `<...>` token; a mention or link takes the `style` around it.
+fn token(inner: &str, names: &impl NameLookup, style: TextStyle) -> Option<Span> {
     let (head, label) = match inner.split_once('|') {
         Some((h, l)) => (h, Some(l)),
         None => (inner, None),
@@ -358,6 +363,7 @@ fn token(inner: &str, names: &impl NameLookup) -> Option<Span> {
             is_self: names.me() == Some(id),
             id: id.into(),
             name: name.unwrap_or_else(|| id.into()),
+            style,
         });
     }
     if let Some(id) = head.strip_prefix('#') {
@@ -365,11 +371,15 @@ fn token(inner: &str, names: &impl NameLookup) -> Option<Span> {
         return Some(Span::ChannelMention {
             id: id.into(),
             name: name.unwrap_or_else(|| id.into()),
+            style,
         });
     }
     if let Some(cmd) = head.strip_prefix('!') {
         if matches!(cmd, "here" | "channel" | "everyone") {
-            return Some(Span::Broadcast { name: cmd.into() });
+            return Some(Span::Broadcast {
+                name: cmd.into(),
+                style,
+            });
         }
         let text = match label {
             Some(l) => l.to_string(),
@@ -391,7 +401,7 @@ fn token(inner: &str, names: &impl NameLookup) -> Option<Span> {
                 style: TextStyle::default(),
             });
         }
-        return Some(Span::Link { url, text });
+        return Some(Span::Link { url, text, style });
     }
     None
 }

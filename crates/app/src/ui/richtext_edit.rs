@@ -110,10 +110,17 @@ impl Builder<'_> {
         self.push(label, vec![Mark::Pill(id)]);
     }
 
+    /// A pill under the style marks of its mention or emoji.
+    fn styled_pill(&mut self, id: String, label: &str, style: Style) {
+        let mut marks = style_marks(style);
+        marks.push(Mark::Pill(id));
+        self.push(label, marks);
+    }
+
     /// A mention pill worded by core.
-    fn named(&mut self, id: String, inline: &Inline) {
+    fn named(&mut self, id: String, inline: &Inline, style: Style) {
         let label = self.names.label(inline).unwrap_or_default();
-        self.pill(id, &label);
+        self.styled_pill(id, &label, style);
     }
 
     fn inlines(&mut self, block: Block, inlines: &[Inline]) {
@@ -126,20 +133,25 @@ impl Builder<'_> {
                     marks.push(Mark::Link(url.clone()));
                     self.push(text.as_deref().unwrap_or(url), marks);
                 }
-                Inline::User(id) => self.named(format!("{USER}{id}"), inline),
-                Inline::Channel(id) => self.named(format!("{CHANNEL}{id}"), inline),
-                Inline::Group(id) => self.named(format!("{GROUP}{id}"), inline),
-                Inline::Broadcast(b) => {
+                Inline::User(id, style) => self.named(format!("{USER}{id}"), inline, *style),
+                Inline::Channel(id, style) => self.named(format!("{CHANNEL}{id}"), inline, *style),
+                Inline::Group(id, style) => self.named(format!("{GROUP}{id}"), inline, *style),
+                Inline::Broadcast(b, style) => {
                     let word = word(*b);
-                    self.pill(format!("{BROADCAST}{word}"), &format!("@{word}"));
+                    let id = format!("{BROADCAST}{word}");
+                    self.styled_pill(id, &format!("@{word}"), *style);
                 }
-                Inline::Emoji { name, skin_tone } => {
+                Inline::Emoji {
+                    name,
+                    skin_tone,
+                    style,
+                } => {
                     let full = match skin_tone {
                         Some(t) => format!("{name}::skin-tone-{t}"),
                         None => name.clone(),
                     };
                     let (id, label) = emoji_pill(&emoji_ref(&full));
-                    self.pill(id, &label);
+                    self.styled_pill(id, &label, *style);
                 }
                 Inline::Other(v) => self.pill(format!("{OTHER}{v}"), OTHER_LABEL),
             }
@@ -177,6 +189,39 @@ pub(super) fn emoji_pill(e: &EmojiRef) -> (String, String) {
     };
     let label = e.unicode.clone().unwrap_or_else(|| format!(":{name}:"));
     (format!("{EMOJI}{name}:{tone}"), label)
+}
+
+/// Puts a pill in place of `range`, in the style being typed in, which stays on after it.
+pub(super) fn styled_replace_with_pill(
+    edit: &mut TextEdit,
+    range: Range<usize>,
+    id: String,
+    label: &str,
+) {
+    let on: Vec<Mark> = [
+        Mark::Bold,
+        Mark::Italic,
+        Mark::Underline,
+        Mark::Strike,
+        Mark::Code,
+    ]
+    .into_iter()
+    .filter(|m| edit.has_mark(m))
+    .collect();
+    edit.undo_group(|e| {
+        e.replace_with_pill(range, id, label);
+        let end = e.range().1;
+        e.set_selection(end - label.len(), end);
+        for m in &on {
+            e.set_mark(m.clone());
+        }
+        e.set_caret(end);
+        for m in on {
+            if !e.has_mark(&m) {
+                e.toggle_mark(m);
+            }
+        }
+    });
 }
 
 /// A part of a line: text, or the block an `other-block:` pill stands for.
@@ -343,7 +388,7 @@ fn inlines_of(edit: &TextEdit, line: Range<usize>) -> Vec<Inline> {
                 _ => {}
             }
         }
-        let inline = match (pill.and_then(pill_inline), link) {
+        let inline = match (pill.and_then(|id| pill_inline(id, style)), link) {
             (Some(i), _) => i,
             (None, Some(url)) => Inline::Link {
                 text: (label != url).then(|| label.to_string()),
@@ -369,26 +414,29 @@ fn inlines_of(edit: &TextEdit, line: Range<usize>) -> Vec<Inline> {
     out
 }
 
-/// The inline a pill id stands for; `None` for an id this client did not write.
-fn pill_inline(id: &str) -> Option<Inline> {
+/// The inline a pill id stands for, in the style of its marks; `None` for an id this client did
+/// not write.
+fn pill_inline(id: &str, style: Style) -> Option<Inline> {
     if let Some(u) = id.strip_prefix(USER) {
-        Some(Inline::User(u.to_string()))
+        Some(Inline::User(u.to_string(), style))
     } else if let Some(c) = id.strip_prefix(CHANNEL) {
-        Some(Inline::Channel(c.to_string()))
+        Some(Inline::Channel(c.to_string(), style))
     } else if let Some(g) = id.strip_prefix(GROUP) {
-        Some(Inline::Group(g.to_string()))
+        Some(Inline::Group(g.to_string(), style))
     } else if let Some(b) = id.strip_prefix(BROADCAST) {
-        Some(Inline::Broadcast(match b {
+        let range = match b {
             "here" => Broadcast::Here,
             "channel" => Broadcast::Channel,
             "everyone" => Broadcast::Everyone,
             _ => return None,
-        }))
+        };
+        Some(Inline::Broadcast(range, style))
     } else if let Some(e) = id.strip_prefix(EMOJI) {
         let (name, tone) = e.rsplit_once(':')?;
         Some(Inline::Emoji {
             name: name.to_string(),
             skin_tone: tone.parse().ok(),
+            style,
         })
     } else if let Some(o) = id.strip_prefix(OTHER) {
         serde_json::from_str(o).ok().map(Inline::Other)
@@ -396,6 +444,10 @@ fn pill_inline(id: &str) -> Option<Inline> {
         None
     }
 }
+
+#[cfg(test)]
+#[path = "richtext_edit_style_tests.rs"]
+mod style_tests;
 
 #[cfg(test)]
 mod tests {
@@ -439,17 +491,19 @@ mod tests {
                         text: None,
                         style: Style::default(),
                     },
-                    Inline::User("U1".into()),
-                    Inline::Channel("C1".into()),
-                    Inline::Group("S1".into()),
-                    Inline::Broadcast(Broadcast::Here),
+                    Inline::User("U1".into(), Default::default()),
+                    Inline::Channel("C1".into(), Default::default()),
+                    Inline::Group("S1".into(), Default::default()),
+                    Inline::Broadcast(Broadcast::Here, Default::default()),
                     Inline::Emoji {
                         name: "wave".into(),
                         skin_tone: Some(3),
+                        style: Default::default(),
                     },
                     Inline::Emoji {
                         name: "partyparrot".into(),
                         skin_tone: None,
+                        style: Default::default(),
                     },
                     Inline::Other(json!({"type": "date", "timestamp": 5})),
                 ]),

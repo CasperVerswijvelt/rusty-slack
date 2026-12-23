@@ -40,6 +40,7 @@ fn hello_block() -> RichTextBlock {
                 text("hello "),
                 RichTextInline::User {
                     user_id: "U0BOB".into(),
+                    style: Default::default(),
                 },
             ],
         }],
@@ -87,6 +88,7 @@ fn rich_text_serialises_styles_only_when_set() {
                     },
                     RichTextInline::Broadcast {
                         range: BroadcastRange::Channel,
+                        style: Default::default(),
                     },
                 ],
             },
@@ -160,12 +162,22 @@ fn emoji_element_has_unicode_or_skin_tone() {
     let to_json = |e: RichTextInline| serde_json::to_value(e).unwrap();
     // A standard emoji: the (toned) unicode, never a skin_tone next to it.
     assert_eq!(
-        to_json(RichTextInline::emoji("wave", Some("1F44B-1F3FC"), Some(3))),
+        to_json(RichTextInline::emoji(
+            "wave",
+            Some("1F44B-1F3FC"),
+            Some(3),
+            Default::default()
+        )),
         json!({"type": "emoji", "name": "wave", "unicode": "1f44b-1f3fc"})
     );
     // Without unicode the tone is sent, 2 to 6 only.
     assert_eq!(
-        to_json(RichTextInline::emoji("partyparrot", None, Some(4))),
+        to_json(RichTextInline::emoji(
+            "partyparrot",
+            None,
+            Some(4),
+            Default::default()
+        )),
         json!({"type": "emoji", "name": "partyparrot", "skin_tone": 4})
     );
     for out_of_range in [1, 7] {
@@ -173,14 +185,20 @@ fn emoji_element_has_unicode_or_skin_tone() {
             to_json(RichTextInline::emoji(
                 "partyparrot",
                 None,
-                Some(out_of_range)
+                Some(out_of_range),
+                Default::default()
             )),
             json!({"type": "emoji", "name": "partyparrot"})
         );
     }
     // A custom emoji: the name only.
     assert_eq!(
-        to_json(RichTextInline::emoji("shipit", None, None)),
+        to_json(RichTextInline::emoji(
+            "shipit",
+            None,
+            None,
+            Default::default()
+        )),
         json!({"type": "emoji", "name": "shipit"})
     );
 
@@ -195,6 +213,7 @@ fn emoji_element_has_unicode_or_skin_tone() {
             name: "wave".into(),
             unicode: Some("1f44b-1f3fc".into()),
             skin_tone: None,
+            style: Default::default()
         }
     );
     assert_eq!(
@@ -203,6 +222,7 @@ fn emoji_element_has_unicode_or_skin_tone() {
             name: "partyparrot".into(),
             unicode: None,
             skin_tone: Some(3),
+            style: Default::default()
         }
     );
 }
@@ -222,7 +242,8 @@ fn message_keeps_rich_text_blocks() {
     assert_eq!(
         elements[1],
         RichTextInline::User {
-            user_id: "U0BOB".into()
+            user_id: "U0BOB".into(),
+            style: Default::default()
         }
     );
     assert_eq!(
@@ -238,19 +259,22 @@ fn message_keeps_rich_text_blocks() {
     assert_eq!(
         elements[3],
         RichTextInline::Usergroup {
-            usergroup_id: "S0DEVS".into()
+            usergroup_id: "S0DEVS".into(),
+            style: Default::default()
         }
     );
     assert_eq!(
         elements[4],
         RichTextInline::Channel {
-            channel_id: "C0RANDOM".into()
+            channel_id: "C0RANDOM".into(),
+            style: Default::default()
         }
     );
     assert_eq!(
         elements[5],
         RichTextInline::Broadcast {
-            range: BroadcastRange::Here
+            range: BroadcastRange::Here,
+            style: Default::default()
         }
     );
     assert_eq!(

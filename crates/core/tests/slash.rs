@@ -97,16 +97,25 @@ fn parse_only_at_start() {
     assert_eq!((p.command.as_str(), p.disp.as_str()), ("remind", "/Remind"));
     assert!(p.args_doc.is_empty());
     // Pills after the word are arguments.
-    let doc = para(vec![text("/invite "), Inline::User("U3".into())]);
+    let doc = para(vec![
+        text("/invite "),
+        Inline::User("U3".into(), Default::default()),
+    ]);
     assert_eq!(
         parse_slash(&doc).unwrap().args_doc,
-        para(vec![Inline::User("U3".into())])
+        para(vec![Inline::User("U3".into(), Default::default())])
     );
     for not in ["hello /me", " /me", "/usr/bin/env", "/", "//me", "me"] {
         assert!(parse_slash(&typed(not)).is_none(), "{not}");
     }
     // A pill first, or a command in a later paragraph, is plain text.
-    assert!(parse_slash(&para(vec![Inline::User("U3".into()), text("/me")])).is_none());
+    assert!(
+        parse_slash(&para(vec![
+            Inline::User("U3".into(), Default::default()),
+            text("/me")
+        ]))
+        .is_none()
+    );
     let later = Doc {
         blocks: vec![
             DocBlock::Paragraph(vec![text("hi")]),
@@ -177,6 +186,7 @@ async fn status_forms() {
             Inline::Emoji {
                 name: "bus".into(),
                 skin_tone: None,
+                style: Default::default(),
             },
             text(" Commuting"),
         ]),
@@ -345,9 +355,9 @@ async fn invite_uses_pill_ids() {
         &r,
         para(vec![
             text("/invite "),
-            Inline::User("U3".into()),
+            Inline::User("U3".into(), Default::default()),
             text(" "),
-            Inline::User("U4".into()),
+            Inline::User("U4".into(), Default::default()),
         ]),
     );
     r.settle().await;

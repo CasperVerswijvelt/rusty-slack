@@ -63,17 +63,31 @@ pub enum Inline {
         text: Option<String>,
         style: Style,
     },
-    User(String),
-    Channel(String),
-    Group(String),
-    Broadcast(Broadcast),
+    /// Mentions and emoji take no `code`: it is never written.
+    User(String, Style),
+    Channel(String, Style),
+    Group(String, Style),
+    Broadcast(Broadcast, Style),
     /// `name` without colons or tone; `skin_tone` 2 to 6.
     Emoji {
         name: String,
         skin_tone: Option<u8>,
+        style: Style,
     },
     /// An inline element this client does not edit, kept as Slack sent it.
     Other(Value),
+}
+
+impl Inline {
+    /// A mention without its style, for the plain text of command arguments.
+    pub(crate) fn unstyled(mut self) -> Self {
+        if let Self::User(_, s) | Self::Channel(_, s) | Self::Group(_, s) | Self::Broadcast(_, s) =
+            &mut self
+        {
+            *s = Style::default();
+        }
+        self
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]

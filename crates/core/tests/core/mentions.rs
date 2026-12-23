@@ -19,7 +19,7 @@ fn broadcast_mentions_styled_as_self() {
     let names: Vec<_> = spans
         .iter()
         .filter_map(|s| match s {
-            Span::Broadcast { name } => Some(name.as_str()),
+            Span::Broadcast { name, style: _ } => Some(name.as_str()),
             _ => None,
         })
         .collect();

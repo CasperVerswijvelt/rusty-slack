@@ -74,7 +74,7 @@ fn apply_markdown_keeps_marks_and_mentions() {
                 text("already ", Style::default()),
                 text("bold", bold()),
                 text(" and _new_ ", Style::default()),
-                Inline::User("U1".into()),
+                Inline::User("U1".into(), Default::default()),
                 text(" *x*", Style::default()),
             ]),
             DocBlock::Paragraph(vec![text("1. one", Style::default())]),
@@ -95,7 +95,7 @@ fn apply_markdown_keeps_marks_and_mentions() {
             text(" and ", Style::default()),
             text("new", italic),
             text(" ", Style::default()),
-            Inline::User("U1".into()),
+            Inline::User("U1".into(), Default::default()),
             text(" ", Style::default()),
             text("x", bold()),
         ])

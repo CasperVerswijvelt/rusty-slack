@@ -105,7 +105,7 @@ fn demo_start_is_complete_and_selects_firehose() {
                     k.entity |= text.contains('&') || text.contains('<');
                 }
                 Span::CodeBlock(_) => k.code_block = true,
-                Span::Link { url, text } => {
+                Span::Link { url, text, .. } => {
                     k.link_label |= url != text;
                     k.link_bare |= url == text;
                 }
@@ -113,7 +113,7 @@ fn demo_start_is_complete_and_selects_firehose() {
                     k.user_known |= id != name;
                     k.user_unknown |= id == name;
                 }
-                Span::ChannelMention { id, name } => k.channel |= id != name,
+                Span::ChannelMention { id, name, style: _ } => k.channel |= id != name,
                 Span::Broadcast { .. } => {}
                 Span::Emoji(e) => {
                     k.emoji |= e.unicode.is_some();

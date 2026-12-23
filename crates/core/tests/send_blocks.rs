@@ -492,11 +492,12 @@ async fn draft_round_trips_doc() {
             DocBlock::Paragraph(vec![
                 bold("ping"),
                 text(" "),
-                Inline::User("U1".into()),
+                Inline::User("U1".into(), Default::default()),
                 text(" *not bold* "),
                 Inline::Emoji {
                     name: "wave".into(),
                     skin_tone: Some(3),
+                    style: Default::default(),
                 },
             ]),
             DocBlock::List {

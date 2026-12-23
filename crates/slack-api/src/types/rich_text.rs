@@ -108,15 +108,23 @@ pub enum RichTextInline {
     },
     User {
         user_id: String,
+        #[serde(default, skip_serializing_if = "TextStyle::is_plain")]
+        style: TextStyle,
     },
     Usergroup {
         usergroup_id: String,
+        #[serde(default, skip_serializing_if = "TextStyle::is_plain")]
+        style: TextStyle,
     },
     Channel {
         channel_id: String,
+        #[serde(default, skip_serializing_if = "TextStyle::is_plain")]
+        style: TextStyle,
     },
     Broadcast {
         range: BroadcastRange,
+        #[serde(default, skip_serializing_if = "TextStyle::is_plain")]
+        style: TextStyle,
     },
     /// Build with [`RichTextInline::emoji`]: a standard emoji has `unicode` (toned form
     /// included), a custom one only `name`; `skin_tone` (2 to 6) only without `unicode`.
@@ -126,6 +134,8 @@ pub enum RichTextInline {
         unicode: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         skin_tone: Option<u8>,
+        #[serde(default, skip_serializing_if = "TextStyle::is_plain")]
+        style: TextStyle,
     },
     /// Anything else (`date`, `message_mention`, a future type), as sent.
     #[serde(untagged)]
@@ -135,7 +145,12 @@ pub enum RichTextInline {
 impl RichTextInline {
     /// An emoji element as the web client writes it: `unicode` lowercased, and `skin_tone`
     /// kept only without `unicode` and only from 2 to 6.
-    pub fn emoji(name: &str, unicode: Option<&str>, skin_tone: Option<u8>) -> Self {
+    pub fn emoji(
+        name: &str,
+        unicode: Option<&str>,
+        skin_tone: Option<u8>,
+        style: TextStyle,
+    ) -> Self {
         let unicode = unicode
             .filter(|u| !u.is_empty())
             .map(str::to_ascii_lowercase);
@@ -144,6 +159,7 @@ impl RichTextInline {
             name: name.to_owned(),
             unicode,
             skin_tone,
+            style,
         }
     }
 

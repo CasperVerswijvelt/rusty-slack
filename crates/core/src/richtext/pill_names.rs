@@ -46,9 +46,9 @@ impl PillNames {
     /// id. A group shows its `@handle`. Any other inline gives `None`.
     pub fn label(&self, inline: &Inline) -> Option<String> {
         Some(match inline {
-            Inline::User(id) => format!("@{}", self.users.get(id).unwrap_or(id)),
-            Inline::Channel(id) => format!("#{}", self.channels.get(id).unwrap_or(id)),
-            Inline::Group(id) => format!("@{}", self.groups.get(id).unwrap_or(id)),
+            Inline::User(id, _) => format!("@{}", self.users.get(id).unwrap_or(id)),
+            Inline::Channel(id, _) => format!("#{}", self.channels.get(id).unwrap_or(id)),
+            Inline::Group(id, _) => format!("@{}", self.groups.get(id).unwrap_or(id)),
             _ => return None,
         })
     }
@@ -85,11 +85,23 @@ mod tests {
         };
         let names = PillNames::build(&users, &[conv]);
         let label = |i: Inline| names.label(&i).unwrap();
-        assert_eq!(label(Inline::User("U1".into())), "@Annie");
-        assert_eq!(label(Inline::User("U2".into())), "@Bob Real");
-        assert_eq!(label(Inline::User("U9".into())), "@U9");
-        assert_eq!(label(Inline::Channel("C1".into())), "#general");
-        assert_eq!(label(Inline::Channel("C9".into())), "#C9");
-        assert_eq!(label(Inline::Group("S1".into())), "@S1");
+        assert_eq!(
+            label(Inline::User("U1".into(), Default::default())),
+            "@Annie"
+        );
+        assert_eq!(
+            label(Inline::User("U2".into(), Default::default())),
+            "@Bob Real"
+        );
+        assert_eq!(label(Inline::User("U9".into(), Default::default())), "@U9");
+        assert_eq!(
+            label(Inline::Channel("C1".into(), Default::default())),
+            "#general"
+        );
+        assert_eq!(
+            label(Inline::Channel("C9".into(), Default::default())),
+            "#C9"
+        );
+        assert_eq!(label(Inline::Group("S1".into(), Default::default())), "@S1");
     }
 }

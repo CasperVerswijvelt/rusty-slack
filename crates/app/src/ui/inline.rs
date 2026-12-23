@@ -123,20 +123,10 @@ pub(super) fn content<'a>(
             Span::Text { text, style } => {
                 let (th, style) = (*t, *style);
                 push_hits(&mut cur, text, hits, in_search, t, |mut r| {
-                    if style.bold {
-                        r = r.weight(700.0);
-                    }
-                    if style.italic {
-                        r = r.italic();
-                    }
                     if style.code {
                         r = r.mono().color(th.code_text).bg(th.code_fill, 3.0);
                     }
-                    // Rune spans have no strike-through: dim the text instead.
-                    if style.strike {
-                        r = r.color(th.text_tertiary);
-                    }
-                    r
+                    styled(r, style, &th)
                 });
             }
             Span::CodeBlock(code) => {
@@ -168,10 +158,12 @@ pub(super) fn content<'a>(
                         ),
                 );
             }
-            Span::Link { url, text } => {
+            Span::Link { url, text, style } => {
                 let c = t.link;
                 let start = cur.text.len();
-                push_hits(&mut cur, text, hits, in_search, t, |r| r.color(c));
+                push_hits(&mut cur, text, hits, in_search, t, |r| {
+                    styled(r.color(c), *style, t)
+                });
                 let end = cur.text.len();
                 cur.links.push(
                     Link::new(start..end, url.clone())
@@ -180,7 +172,12 @@ pub(super) fn content<'a>(
                 );
             }
             // Yours keeps the yellow highlight; anyone else's gets the link tint.
-            Span::UserMention { name, is_self, .. } => {
+            Span::UserMention {
+                name,
+                is_self,
+                style,
+                ..
+            } => {
                 let bg = if flash {
                     t.mention_flash
                 } else if *is_self && !in_search {
@@ -188,9 +185,9 @@ pub(super) fn content<'a>(
                 } else {
                     t.mention_tint
                 };
-                mention(&mut cur, format!("@{name}"), bg, t)
+                mention(&mut cur, format!("@{name}"), *style, bg, t)
             }
-            Span::Broadcast { name } => {
+            Span::Broadcast { name, style } => {
                 let bg = if flash {
                     t.mention_flash
                 } else if in_search {
@@ -198,15 +195,15 @@ pub(super) fn content<'a>(
                 } else {
                     t.highlight_yellow
                 };
-                mention(&mut cur, format!("@{name}"), bg, t)
+                mention(&mut cur, format!("@{name}"), *style, bg, t)
             }
-            Span::ChannelMention { name, .. } => {
+            Span::ChannelMention { name, style, .. } => {
                 let bg = if flash {
                     t.mention_flash
                 } else {
                     t.mention_tint
                 };
-                mention(&mut cur, format!("#{name}"), bg, t)
+                mention(&mut cur, format!("#{name}"), *style, bg, t)
             }
             Span::Emoji(e) => match reactions::custom_pixels(s, e, EMOJI_TEXT_IMAGE) {
                 Some(px) => {
@@ -231,7 +228,21 @@ pub(super) fn content<'a>(
     out
 }
 
-fn mention(cur: &mut Inline, label: String, bg: Color, t: &Theme) {
-    let c = t.link;
-    cur.push(&label, |r| r.color(c).bg(bg, 2.0));
+/// Bold, italic and strike of text, a mention or a link, over its own colour. Rune spans have no
+/// strike-through: struck text is dimmed instead.
+fn styled(mut r: Run, style: slack_core::TextStyle, t: &Theme) -> Run {
+    if style.bold {
+        r = r.weight(700.0);
+    }
+    if style.italic {
+        r = r.italic();
+    }
+    if style.strike {
+        r = r.color(t.text_tertiary);
+    }
+    r
+}
+
+fn mention(cur: &mut Inline, label: String, style: slack_core::TextStyle, bg: Color, t: &Theme) {
+    cur.push(&label, |r| styled(r.color(t.link).bg(bg, 2.0), style, t));
 }

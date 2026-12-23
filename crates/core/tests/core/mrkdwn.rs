@@ -46,12 +46,14 @@ fn mrkdwn_links_with_and_without_label() {
             t("see "),
             Span::Link {
                 url: "https://a.b/c?d=1&e=2".into(),
-                text: "https://a.b/c?d=1&e=2".into()
+                text: "https://a.b/c?d=1&e=2".into(),
+                style: Default::default()
             },
             t(" and "),
             Span::Link {
                 url: "https://x.y".into(),
-                text: "the site".into()
+                text: "the site".into(),
+                style: Default::default()
             },
             t("."),
         ]
@@ -66,36 +68,43 @@ fn mrkdwn_mentions_resolve_names() {
             Span::UserMention {
                 id: "U1".into(),
                 name: "ann".into(),
-                is_self: false
+                is_self: false,
+                style: Default::default()
             },
             t(" "),
             Span::UserMention {
                 id: "U9".into(),
                 name: "U9".into(),
-                is_self: false
+                is_self: false,
+                style: Default::default()
             },
             t(" "),
             Span::ChannelMention {
                 id: "C1".into(),
-                name: "general".into()
+                name: "general".into(),
+                style: Default::default()
             },
             t(" "),
             Span::ChannelMention {
                 id: "C2".into(),
-                name: "label".into()
+                name: "label".into(),
+                style: Default::default()
             },
             t(" "),
             Span::ChannelMention {
                 id: "C3".into(),
-                name: "C3".into()
+                name: "C3".into(),
+                style: Default::default()
             },
             t(" "),
             Span::Broadcast {
-                name: "here".into()
+                name: "here".into(),
+                style: Default::default()
             },
             t(" "),
             Span::Broadcast {
-                name: "channel".into()
+                name: "channel".into(),
+                style: Default::default()
             },
         ]
     );

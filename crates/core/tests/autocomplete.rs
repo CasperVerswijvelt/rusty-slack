@@ -641,12 +641,16 @@ async fn groups_and_skin_tone_load_and_name_the_pill() {
     assert_eq!(v.autocomplete.groups[0].handle, "design");
     assert_eq!(v.autocomplete.skin_tone, Some(3));
     assert_eq!(
-        v.pill_names.label(&Inline::Group("S1".into())).as_deref(),
+        v.pill_names
+            .label(&Inline::Group("S1".into(), Default::default()))
+            .as_deref(),
         Some("@design")
     );
     // A group that does not exist keeps showing its id.
     assert_eq!(
-        v.pill_names.label(&Inline::Group("S9".into())).as_deref(),
+        v.pill_names
+            .label(&Inline::Group("S9".into(), Default::default()))
+            .as_deref(),
         Some("@S9")
     );
 }

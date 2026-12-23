@@ -21,6 +21,7 @@ pub fn emoji_doc(text: &str, name: &str) -> Doc {
             Inline::Emoji {
                 name: name.into(),
                 skin_tone: None,
+                style: Default::default(),
             },
         ])],
     }

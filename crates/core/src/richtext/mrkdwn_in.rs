@@ -306,7 +306,7 @@ fn draft_inlines(line: &[Ch], acc: &mut Acc) {
                 }
             }
             if c == ':'
-                && let Some((inline, len)) = emoji(&line[i..], Mode::Draft)
+                && let Some((inline, len)) = emoji(&line[i..], Mode::Draft, style)
             {
                 acc.push(inline, style);
                 i += len;
@@ -422,7 +422,7 @@ fn mrkdwn_inlines(
         }
         if c == ':' {
             let rest: Vec<Ch> = chars[i..hi].iter().take(64).map(|&c| (c, false)).collect();
-            if let Some((inline, len)) = emoji(&rest, Mode::Mrkdwn) {
+            if let Some((inline, len)) = emoji(&rest, Mode::Mrkdwn, style) {
                 acc.push(inline, style);
                 i += len;
                 continue;
@@ -447,17 +447,17 @@ fn token(head: &str, label: Option<String>, mode: Mode, style: Style) -> Option<
         .map(str::to_string)
     };
     if let Some(id) = id(head.strip_prefix('@')) {
-        return Some(Inline::User(id));
+        return Some(Inline::User(id, style));
     }
     if let Some(id) = id(head.strip_prefix('#')) {
-        return Some(Inline::Channel(id));
+        return Some(Inline::Channel(id, style));
     }
     if let Some(cmd) = head.strip_prefix('!') {
         if let Some(id) = id(cmd.strip_prefix("subteam^")) {
-            return Some(Inline::Group(id));
+            return Some(Inline::Group(id, style));
         }
         if let Some(b) = Broadcast::from_word(cmd) {
-            return Some(Inline::Broadcast(b));
+            return Some(Inline::Broadcast(b, style));
         }
         // Another special token (a date) shows its label.
         return match (mode, label) {
@@ -482,7 +482,7 @@ fn token(head: &str, label: Option<String>, mode: Mode, style: Style) -> Option<
 /// `:name:` with an optional `:skin-tone-N:` after it, at the start of `rest`, and its
 /// length in chars. In mrkdwn a name must be a standard emoji or hold a letter, so a time
 /// such as `10:30:00` stays text.
-fn emoji(rest: &[Ch], mode: Mode) -> Option<(Inline, usize)> {
+fn emoji(rest: &[Ch], mode: Mode, style: Style) -> Option<(Inline, usize)> {
     let name_len = rest[1..]
         .iter()
         .take_while(|(c, e)| {
@@ -515,6 +515,7 @@ fn emoji(rest: &[Ch], mode: Mode) -> Option<(Inline, usize)> {
         Inline::Emoji {
             name,
             skin_tone: tone,
+            style,
         },
         len,
     ))
