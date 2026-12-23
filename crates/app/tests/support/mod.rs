@@ -6,7 +6,8 @@ pub mod folds;
 use rune::text::TextSystem;
 use rune::{Env, Key, KeyEvent, Mods, PresentedOutcome, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, DemoWorkspace, Doc, DocBlock, Inline, Source, Style};
+use slack_core::{Command, DemoWorkspace, Doc, DocBlock, Inline, MessageRow, Source, Style};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// How long a wait for the core lasts before the test fails.
@@ -85,6 +86,21 @@ pub fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) 
     wait_state(&mut rt.state, what, done);
     rt.invalidate();
     settle(rt);
+}
+
+/// Waits for the message just sent, ending in `text`, to be the last of `rows` as Slack took it,
+/// and returns its ts. Until then it is a local row: `last_own_ts` skips it (Cmd+Up would edit
+/// an older message) and its ts is not the one it keeps.
+pub fn wait_sent(
+    rt: &mut Runtime<State>,
+    text: &str,
+    rows: fn(&State) -> &[Arc<MessageRow>],
+) -> String {
+    let sent = |m: &Arc<MessageRow>| {
+        m.local_id.is_none() && (m.edit_doc.as_ref()).is_some_and(|d| d.to_draft().ends_with(text))
+    };
+    wait(rt, "the sent message", |s| rows(s).last().is_some_and(sent));
+    rows(&rt.state).last().unwrap().ts.clone()
 }
 
 /// A demo state (Main workspace, UTC) that records the commands it sends.

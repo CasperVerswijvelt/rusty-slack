@@ -82,11 +82,23 @@ pub fn in_a11y(rt: &Runtime<State>, k: &str) -> bool {
 
 /// Wake-up commits, as the app's, until `done`.
 pub fn answered(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
+    answered_with(rt, what, |_| {}, done);
+}
+
+/// [`answered`], with `before` run on the state before each wake-up: what a test fakes in the
+/// view lasts only until the next one, also one that brings no answer yet.
+pub fn answered_with(
+    rt: &mut Runtime<State>,
+    what: &str,
+    before: impl Fn(&mut State),
+    done: impl Fn(&State) -> bool,
+) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !done(&rt.state) {
         assert!(Instant::now() < deadline, "core never answered: {what}");
         std::thread::sleep(Duration::from_millis(10));
         rt.update(|s, tx: &mut Tx| {
+            before(s);
             tx.instant();
             s.wake_refresh(tx, false)
         });
