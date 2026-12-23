@@ -49,7 +49,7 @@ fn a_finished_recording_is_restored() {
     let store = dir.store();
     let e = make(&store, "T1", b"sound");
     store.finish(&e.id, 7.5, &[1, 2, 3]).unwrap();
-    let restored = dir.store().restore();
+    let restored = dir.store().restore().entries;
     assert_eq!(restored.len(), 1);
     let r = &restored[0];
     assert_eq!((r.id.as_str(), &r.target), (e.id.as_str(), &target("T1")));
@@ -65,7 +65,7 @@ fn an_unfinished_non_empty_file_is_restored() {
     let store = dir.store();
     let first = make(&store, "T1", b"half");
     let second = make(&store, "T1", b"half");
-    let restored = store.restore();
+    let restored = store.restore().entries;
     let ids: Vec<&str> = restored.iter().map(|e| e.id.as_str()).collect();
     assert_eq!(ids, [&first.id, &second.id], "oldest first");
     assert_eq!((restored[0].duration, restored[0].finished), (0.0, false));
@@ -80,7 +80,7 @@ fn an_empty_file_and_its_sidecar_are_removed() {
     let missing = store
         .create(&target("T1"), RecordKind::Voice, &format!("{id}.m4a"))
         .unwrap();
-    assert_eq!(store.restore(), []);
+    assert_eq!(store.restore().entries, []);
     assert!(!empty.path.exists());
     assert!(!sidecar(&store, &empty.id).exists());
     assert!(!sidecar(&store, &missing.id).exists());
@@ -98,7 +98,10 @@ fn the_sidecar_names_the_real_file() {
     let text = fs::read_to_string(sidecar(&store, &id)).unwrap();
     assert!(text.contains(&format!("{id}.wav")), "{text}");
     fs::write(&e.path, b"RIFF").unwrap();
-    assert_eq!(store.restore()[0].path, store.dir.join(format!("{id}.wav")));
+    assert_eq!(
+        store.restore().entries[0].path,
+        store.dir.join(format!("{id}.wav"))
+    );
 }
 
 #[test]
@@ -130,7 +133,7 @@ fn a_file_name_cannot_leave_the_folder() {
     let file = format!("{}.m4a", e.id);
     for name in ["../outside", outside.to_str().unwrap()] {
         fs::write(sidecar(&store, &e.id), text.replace(&file, name)).unwrap();
-        assert_eq!(store.restore(), []);
+        assert_eq!(store.restore().entries, []);
         store.delete(&e.id).unwrap();
         assert!(outside.exists());
         fs::write(&e.path, b"sound").unwrap();
@@ -172,7 +175,8 @@ fn a_broken_sidecar_keeps_the_media_file() {
     let store = dir.store();
     let e = make(&store, "T1", b"sound");
     fs::write(sidecar(&store, &e.id), b"{\"team\":").unwrap();
-    assert_eq!(store.restore(), []);
+    let restored = store.restore();
+    assert_eq!((restored.entries, restored.unread), (vec![], true));
     store.delete_team("T1").unwrap();
     assert!(e.path.exists() && sidecar(&store, &e.id).exists());
 }
@@ -219,9 +223,72 @@ fn a_read_error_deletes_nothing() {
     fs::create_dir(sidecar(&store, &unreadable)).unwrap();
     let media = store.dir.join(format!("{unreadable}.m4a"));
     fs::write(&media, b"").unwrap();
-    assert_eq!(store.restore(), []);
+    let restored = store.restore();
+    assert_eq!((restored.entries, restored.unread), (vec![], true));
     assert!(e.path.exists() && sidecar(&store, &e.id).exists());
     assert!(media.exists() && sidecar(&store, &unreadable).exists());
+}
+
+#[test]
+fn an_unreadable_folder_is_said_and_left_alone() {
+    let dir = Dir::new();
+    assert_eq!(dir.store().restore(), Restored::default(), "no folder yet");
+    assert!(!dir.store().has_team("T1"));
+    fs::write(dir.0.join("recordings"), b"x").unwrap();
+    assert!(dir.store().restore().unread);
+    assert!(dir.store().has_team("T1"), "it may");
+    assert!(dir.0.join("recordings").exists());
+}
+
+/// Two copies of the app can run at once, also on macOS (`open -n`).
+#[cfg(unix)]
+#[test]
+fn what_another_running_copy_records_is_left_alone() {
+    let dir = Dir::new();
+    let store = dir.store();
+    let start = |pid: u32, n: u32| {
+        let id = format!("{:013}-{pid}-{n:06}", 1);
+        store
+            .create(&target("T1"), RecordKind::Voice, &format!("{id}.m4a"))
+            .unwrap()
+    };
+    // The process that started this one runs.
+    let other = std::os::unix::process::parent_id();
+    let empty = start(other, 1);
+    fs::write(&empty.path, b"").unwrap();
+    let half = start(other, 2);
+    fs::write(&half.path, b"half").unwrap();
+    let done = start(other, 3);
+    fs::write(&done.path, b"sound").unwrap();
+    store.finish(&done.id, 1.0, &[]).unwrap();
+    // Its own from an earlier process with the same number, and one of a process that is gone.
+    let own = start(std::process::id(), 4);
+    let mut child = std::process::Command::new("true").spawn().unwrap();
+    child.wait().unwrap();
+    let dead = start(child.id(), 5);
+    let found = store.restore().entries;
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].id, done.id);
+    assert!(sidecar(&store, &empty.id).exists() && empty.path.exists());
+    assert!(!sidecar(&store, &own.id).exists() && !sidecar(&store, &dead.id).exists());
+    // One too old to be running comes back whatever now has that number.
+    let old = SystemTime::now() - MAKING * 2;
+    let file = fs::File::open(sidecar(&store, &half.id)).unwrap();
+    file.set_modified(old).unwrap();
+    let ids: Vec<String> = (store.restore().entries.into_iter())
+        .map(|e| e.id)
+        .collect();
+    assert_eq!(ids, [half.id, done.id]);
+}
+
+#[test]
+fn holds_and_has_team_look_at_the_disk() {
+    let dir = Dir::new();
+    let store = dir.store();
+    let e = make(&store, "T1", b"sound");
+    assert!(store.holds(&e.id) && store.has_team("T1") && !store.has_team("T2"));
+    store.delete(&e.id).unwrap();
+    assert!(!store.holds(&e.id) && !store.has_team("T1"));
 }
 
 #[cfg(unix)]

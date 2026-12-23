@@ -1,9 +1,9 @@
 //! What the app draws of a recording, and what it asks before doing something.
 
 use super::{Fault, RecordEvent, RecordKind, RecordPhase, RecordTarget, Records};
+use crate::ViewState;
 use crate::clip::{WAVE_BARS, time_label, wave_bars};
 use crate::header::APP_NAME;
-use crate::{Status, ViewState};
 
 pub const RECORD_AUDIO_LABEL: &str = "Record audio clip";
 pub const RECORD_VIDEO_LABEL: &str = "Record video clip";
@@ -202,7 +202,7 @@ pub struct ScreenFlags {
 /// The message box of `target` is on screen, going by the active workspace's view `v`. A
 /// recording goes on only while it is.
 pub fn recorder_shown(v: &ViewState, target: &RecordTarget, flags: ScreenFlags) -> bool {
-    let signed_out = matches!(v.status, Status::SignedOut { .. } | Status::NoSession);
+    let signed_out = !v.status.signed_in();
     let gone = flags.sign_in
         || flags.window_hidden
         || flags.window_closed
@@ -235,12 +235,4 @@ pub fn enough_space(kind: RecordKind, free: Option<u64>) -> bool {
         RecordKind::Video => VIDEO_FLOOR,
     };
     free.is_none_or(|bytes| bytes >= floor)
-}
-
-/// The message at launch: `newest` names the newest kept recording's conversation, of `count`.
-pub fn launch_message(newest: &str, count: usize) -> String {
-    match count {
-        0 | 1 => format!("Unsent recording in {newest}"),
-        n => format!("Unsent recordings in {newest} and {} more", n - 1),
-    }
 }

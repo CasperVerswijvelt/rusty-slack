@@ -8,11 +8,13 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const SIDECAR: &str = "json";
 /// The extensions a recording may have, for a delete that cannot read its sidecar.
 const MEDIA: [&str; 3] = ["m4a", "mov", "wav"];
+/// Longer than a recording can take: an unfinished sidecar older than this is not being made.
+const MAKING: Duration = Duration::from_secs(600);
 
 /// A new recording id: unique, and later ids sort after earlier ones.
 pub fn new_id() -> String {
@@ -51,6 +53,15 @@ pub struct Entry {
     pub finished: bool,
 }
 
+/// What [`RecordingStore::restore`] found.
+#[derive(Debug, Default, PartialEq)]
+pub struct Restored {
+    /// Oldest first.
+    pub entries: Vec<Entry>,
+    /// The folder or a recording in it could not be read. What is there stays.
+    pub unread: bool,
+}
+
 /// `name` is one plain `<id>.<ext>` file of the folder, not a sidecar.
 fn media_name(id: &str, name: &str) -> bool {
     let mut parts = Path::new(name).components();
@@ -71,6 +82,34 @@ fn remove(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
         Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
         _ => Ok(()),
+    }
+}
+
+/// The file holds something; `None` when that cannot be told.
+fn has_data(path: &Path) -> Option<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(m) if m.is_file() => Some(m.len() > 0),
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Some(false),
+        _ => None,
+    }
+}
+
+/// Another process `pid` runs now. Where that cannot be asked it counts as running.
+fn running(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        let Some(pid) = i32::try_from(pid).ok().filter(|p| *p > 0) else {
+            return false;
+        };
+        // SAFETY: signal 0 only asks whether the process exists.
+        let gone = unsafe { libc::kill(pid, 0) } == -1
+            && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+        !gone
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        true
     }
 }
 
@@ -218,25 +257,57 @@ impl RecordingStore {
         first
     }
 
-    /// The recordings to show again, oldest first. A sidecar whose media file is missing or
-    /// empty is a start that never happened and goes; anything unreadable stays untouched.
-    /// Call before any new recording: one just created looks like that too.
-    pub fn restore(&self) -> Vec<Entry> {
-        let mut found = Vec::new();
-        for id in self.ids().unwrap_or_default() {
+    /// `team` has recordings here, or that cannot be told.
+    pub fn has_team(&self, team: &str) -> bool {
+        let of_team = |id: &String| self.read(id).is_some_and(|s| s.team == team);
+        self.ids().map_or(true, |ids| ids.iter().any(of_team))
+    }
+
+    /// Something of recording `id` is still here: a media file that is not empty, or one that
+    /// cannot be looked at.
+    pub fn holds(&self, id: &str) -> bool {
+        MEDIA.iter().any(|ext| {
+            let name = format!("{id}.{ext}");
+            media_name(id, &name) && has_data(&self.dir.join(name)) != Some(false)
+        })
+    }
+
+    /// `id` is being recorded right now by another running copy of the app: its media file may
+    /// still be empty.
+    fn made_elsewhere(&self, id: &str) -> bool {
+        let pid = id.split('-').nth(1).and_then(|pid| pid.parse().ok());
+        let Some(pid) = pid.filter(|pid| *pid != std::process::id()) else {
+            return false;
+        };
+        let written = fs::metadata(self.sidecar_path(id)).and_then(|m| m.modified());
+        let age = written.ok().and_then(|at| at.elapsed().ok());
+        age.is_none_or(|age| age < MAKING) && running(pid)
+    }
+
+    /// The recordings to show again. A sidecar whose media file is missing or empty is a start
+    /// that never happened and goes; anything unreadable stays untouched, and so does what
+    /// another copy of the app records right now. Call before any new recording: one just
+    /// created looks like a start that never happened too.
+    pub fn restore(&self) -> Restored {
+        let mut found = Restored::default();
+        let Ok(ids) = self.ids() else {
+            found.unread = true;
+            return found;
+        };
+        for id in ids {
             let Some(sidecar) = self.read(&id) else {
+                found.unread |= self.holds(&id);
                 continue;
             };
-            let media = self.dir.join(&sidecar.file);
-            match fs::symlink_metadata(&media) {
-                Ok(m) if m.is_file() && m.len() > 0 => found.push(self.to_entry(&id, sidecar)),
-                Ok(m) if m.is_file() => {
+            if !sidecar.finished && self.made_elsewhere(&id) {
+                continue;
+            }
+            match has_data(&self.dir.join(&sidecar.file)) {
+                Some(true) => found.entries.push(self.to_entry(&id, sidecar)),
+                Some(false) => {
                     let _ = self.delete(&id);
                 }
-                Err(e) if e.kind() == ErrorKind::NotFound => {
-                    let _ = self.delete(&id);
-                }
-                _ => {}
+                None => found.unread = true,
             }
         }
         found

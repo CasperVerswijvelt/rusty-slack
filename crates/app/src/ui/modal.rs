@@ -182,7 +182,7 @@ pub(super) fn sign_out_confirm(s: &State, t: &Theme) -> Option<El> {
         Dialog {
             prefix: "sign-out",
             title: format!("Sign out of {name}?"),
-            body: body_text("You can sign in again at any time.", t),
+            body: body_text(s.sign_out_note().text(), t),
             ok_key: SIGN_OUT_KEY,
             ok_label: "Sign Out",
             ok_kind: Kind::Danger,

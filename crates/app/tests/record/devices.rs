@@ -211,9 +211,7 @@ fn an_interruption_is_heard_without_a_poll() {
             state
         })
         .headless_runtime((1200.0, 800.0), Env::new(true, 1.0));
-    wait(&mut rt, "the channel", |s| {
-        !s.view_state().messages.is_empty()
-    });
+    ready(&mut rt);
     click(&mut rt, MIC);
     mic.becomes(RecorderState::Recording);
     settle(&mut rt);

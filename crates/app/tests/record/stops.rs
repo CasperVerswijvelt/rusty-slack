@@ -76,13 +76,8 @@ fn channel_switch_stops_and_keeps() {
 #[test]
 fn workspace_switch_stops_and_keeps() {
     let dir = temp_dir();
-    let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
-    state.set_recording(Box::new(FakeDevices::default()), dir.clone());
-    let mut rt = launch(state, true);
-    rt.poll = Some(ui::poll);
-    wait(&mut rt, "the channel", |s| {
-        !s.view_state().messages.is_empty()
-    });
+    let state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    let mut rt = rig_on(state, Box::new(FakeDevices::default()), &dir);
     record(&mut rt, MIC);
     cmd(&mut rt, '2', Mods::CMD);
     assert_eq!(rt.state.view_state().team_id, "TDEMO2");
@@ -296,8 +291,7 @@ fn the_large_clip_view_stops_and_keeps() {
     rt.state
         .set_recording(Box::new(FakeDevices::default()), dir.clone());
     rt.poll = Some(ui::poll);
-    rt.invalidate();
-    settle(&mut rt);
+    ready(&mut rt);
     record(&mut rt, MIC);
     let clip = clip_rig::VIDEO;
     clip_rig::play(&mut rt, clip);

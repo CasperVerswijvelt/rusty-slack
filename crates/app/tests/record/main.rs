@@ -4,6 +4,7 @@
 #[path = "../clip_rig/mod.rs"]
 mod clip_rig;
 mod devices;
+mod kept;
 mod stops;
 #[path = "../support/mod.rs"]
 mod support;
@@ -39,14 +40,23 @@ const SAVE_FAILED: &str = "Couldn't save the recording properly. It is kept.";
 /// The demo's open channel with recording on `devices`, and its folder of recordings.
 fn rig(devices: Box<dyn Devices>) -> (Runtime<State>, PathBuf) {
     let dir = temp_dir();
-    let mut state = demo_state();
-    state.set_recording(devices, dir.clone());
+    let rt = rig_on(demo_state(), devices, &dir);
+    (rt, dir)
+}
+
+/// `state` with recording on `devices` into `dir`, its earlier recordings read.
+fn rig_on(mut state: State, devices: Box<dyn Devices>, dir: &Path) -> Runtime<State> {
+    state.set_recording(devices, dir.to_path_buf());
     let mut rt = launch(state, true);
     rt.poll = Some(ui::poll);
-    wait(&mut rt, "the channel", |s| {
-        !s.view_state().messages.is_empty()
+    ready(&mut rt);
+    rt
+}
+
+fn ready(rt: &mut Runtime<State>) {
+    wait(rt, "the channel and the recordings", |s| {
+        !s.view_state().messages.is_empty() && s.recordings_restored()
     });
-    (rt, dir)
 }
 
 /// A folder that is not there yet.

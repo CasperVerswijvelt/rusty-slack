@@ -552,10 +552,62 @@ fn free_space_floors_and_the_launch_message() {
     assert!(enough_space(RecordKind::Voice, Some(50_000_000)));
     assert!(!enough_space(RecordKind::Voice, Some(49_999_999)));
     assert!(!enough_space(RecordKind::Video, Some(499_999_999)));
-    assert_eq!(launch_message("#garden", 1), "Unsent recording in #garden");
+    let garden = Some("#garden");
     assert_eq!(
-        launch_message("#garden", 3),
+        launch_message(garden, 1, false),
+        "Unsent recording in #garden"
+    );
+    assert_eq!(
+        launch_message(garden, 3, false),
         "Unsent recordings in #garden and 2 more"
     );
+    assert_eq!(
+        launch_message(garden, 1, true),
+        "Unsent recording in #garden. Some couldn't be read."
+    );
+    assert_eq!(
+        launch_message(None, 0, true),
+        "Couldn't read your unsent recordings. They are kept."
+    );
     assert_eq!(target("C1:1.5").channel(), "C1");
+}
+
+fn view_of(team: &str, status: crate::Status) -> crate::ViewState {
+    crate::ViewState {
+        team_id: team.into(),
+        status,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn the_launch_message_waits_and_counts_what_is_signed_in() {
+    use crate::Status::{Loading, NoSession, Ready};
+    let of = |id: &str, team: &str| {
+        let mut e = entry(id, "C1");
+        e.target.team = team.into();
+        e
+    };
+    let mut r = Records::default();
+    let ready = view_of("T1", Ready);
+    assert_eq!(r.take_launch_message(&ready, &[&ready]), None);
+    r.restore_all(Restored {
+        entries: vec![of("a", "T1"), of("b", "T1"), of("c", "T2"), of("d", "T3")],
+        unread: false,
+    });
+    let (loading, out) = (view_of("T2", Loading), view_of("T3", NoSession));
+    assert_eq!(r.take_launch_message(&loading, &[&ready, &loading]), None);
+    assert_eq!(r.take_launch_message(&ready, &[&ready, &loading]), None);
+    // One that went meanwhile is not counted, nor is a workspace that is signed out.
+    r.step("a", RecordEvent::Discard);
+    let other = view_of("T2", Ready);
+    let text = r.take_launch_message(&ready, &[&ready, &other, &out]);
+    assert_eq!(
+        text.unwrap(),
+        "Unsent recordings in a conversation outside your sidebar and 1 more"
+    );
+    assert_eq!(r.take_launch_message(&ready, &[&ready, &other, &out]), None);
+    // Its own is named once it is signed in.
+    let back = view_of("T3", Ready);
+    assert!(r.take_launch_message(&ready, &[&ready, &back]).is_some());
 }

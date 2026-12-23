@@ -1,14 +1,16 @@
 //! Recording voice and video clips: the state machine. The app holds the device, feeds what
 //! happens in as [`RecordEvent`]s and carries out the [`RecordEffect`]s.
 
+mod notice;
 mod store;
 mod view;
 
-pub use store::{Entry, RecordingStore, new_id};
+pub use notice::{NOT_DELETED, SENT_NOT_DELETED, SignOutNote, launch_message};
+pub use store::{Entry, RecordingStore, Restored, new_id};
 pub use view::{
     CAMERA_PREVIEW_LABEL, CaptureState, Card, CardButton, DISMISS_LABEL, PLAY_LABEL,
     RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, RecordView, STOP_LABEL, ScreenFlags, UNSUPPORTED_HELP,
-    capture_event, card, enough_space, launch_message, recorder_shown,
+    capture_event, card, enough_space, recorder_shown,
 };
 
 use serde::{Deserialize, Serialize};
@@ -254,11 +256,16 @@ impl Record {
     }
 }
 
-/// Every recording of the app: at most one holds the device, and a composer has one.
+/// Every recording of the app: at most one holds the device. A composer takes one at a time;
+/// when a restore finds more, the next shows once the first is gone.
 #[derive(Default)]
 pub struct Records {
     /// Oldest first.
     list: Vec<Record>,
+    /// Kept from an earlier run and not yet named in a launch message.
+    unnamed: Vec<String>,
+    /// The restore could not read everything, and the user has not heard yet.
+    unread: bool,
 }
 
 impl Records {
@@ -314,7 +321,16 @@ impl Records {
             .collect()
     }
 
-    /// A recording kept from an earlier run, in preview.
+    /// What was kept from an earlier run, for [`Records::take_launch_message`] to name.
+    pub fn restore_all(&mut self, found: Restored) {
+        self.unread |= found.unread;
+        for entry in found.entries {
+            self.unnamed.push(entry.id.clone());
+            self.restore(entry);
+        }
+    }
+
+    /// A recording that is on disk, in preview.
     pub fn restore(&mut self, entry: Entry) {
         if self.list.iter().any(|r| r.id == entry.id) {
             return;
@@ -324,7 +340,9 @@ impl Records {
         let mut record = Record::new(entry.id, entry.target, entry.kind, RecordPhase::Preview);
         record.set_duration(entry.duration);
         record.levels = entry.levels;
-        self.list.push(record);
+        // Ids sort by age.
+        let at = self.list.partition_point(|r| r.id < record.id);
+        self.list.insert(at, record);
     }
 
     /// The recording that holds the device: (id, composer).

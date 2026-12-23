@@ -1,5 +1,8 @@
 //! Recording: the devices behind it, the capture that runs and the poll that feeds core's state
-//! machine (`slack_core::record`), which decides. The real devices are in `crate::microphone`.
+//! machine (`slack_core::record`), which decides. The real devices are in `crate::microphone`,
+//! the files of earlier runs in `kept`.
+
+mod kept;
 
 use super::{Pane, State, motion::Motion};
 use rune::{
@@ -8,9 +11,9 @@ use rune::{
 };
 use slack_core::NEW_MESSAGE_KEY;
 use slack_core::record::{
-    CaptureState, Fault, RecordEffect, RecordEvent, RecordKind, RecordPhase, RecordTarget,
-    RecordView, RecordingStore, Records, ScreenFlags, UNSUPPORTED_HELP, capture_event, new_id,
-    recorder_shown,
+    CaptureState, Fault, NOT_DELETED, RecordEffect, RecordEvent, RecordKind, RecordPhase,
+    RecordTarget, RecordView, RecordingStore, Records, SENT_NOT_DELETED, ScreenFlags, SignOutNote,
+    UNSUPPORTED_HELP, capture_event, enough_space, new_id, recorder_shown,
 };
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -48,6 +51,10 @@ pub trait Devices {
     fn open_settings(&self, kind: RecordKind);
     /// A microphone for the file `path`; nothing is captured before [`MicCapture::start`].
     fn mic(&self, path: &Path) -> Box<dyn MicCapture>;
+    /// Free space where `store` writes; `None` where it cannot be read.
+    fn free_bytes(&self, store: &RecordingStore) -> Option<u64> {
+        store.free_bytes()
+    }
 }
 
 /// Devices for the demo and tests: a [`FakeMicrophone`], no prompt, nothing opened.
@@ -125,6 +132,8 @@ struct Kit {
     devices: Box<dyn Devices>,
     dir: PathBuf,
     store: RecordingStore,
+    /// Earlier recordings are still being read: nothing is recorded meanwhile.
+    restoring: Option<kept::Restoring>,
 }
 
 struct Capture {
@@ -165,6 +174,12 @@ pub(super) struct Recordings {
     seen: bool,
     /// Ticks in a row the capture's card was not.
     unseen: u32,
+    /// What the open sign-out confirm says of recordings.
+    sign_out: SignOutNote,
+    /// Spoken at the next poll.
+    say: Option<&'static str>,
+    /// When a control of a card was last clicked.
+    clicked: Option<f64>,
 }
 
 fn capture_state(state: RecorderState) -> CaptureState {
@@ -223,13 +238,16 @@ fn pane_of(target: &RecordTarget) -> Pane {
 }
 
 impl State {
-    /// Turns recording on, on `devices`, keeping files in `dir`.
+    /// Turns recording on, on `devices`, keeping files in `dir`. What earlier runs left there is
+    /// read first, off this thread.
     pub fn set_recording(&mut self, devices: Box<dyn Devices>, dir: PathBuf) {
         let store = RecordingStore::new(dir.clone());
+        let restoring = Some(kept::restore(dir.clone(), self.record_wake()));
         self.recordings.kit = Some(Kit {
             devices,
             dir,
             store,
+            restoring,
         });
     }
 
@@ -261,6 +279,10 @@ impl State {
     }
 
     pub(super) fn recording_view(&self, composer: &str) -> Option<RecordView> {
+        // Hidden, not gone, until the workspace is signed in again.
+        if !self.view_state().status.signed_in() {
+            return None;
+        }
         self.recordings.records.view(&self.record_target(composer))
     }
 
@@ -269,8 +291,12 @@ impl State {
         let supported = r.kit.is_some() && !r.unsupported;
         // The New message pane records nothing: it has no conversation yet.
         composer != NEW_MESSAGE_KEY
-            && r.records
-                .can_record(&self.record_target(composer), supported, true)
+            && self.view_state().status.signed_in()
+            && r.records.can_record(
+                &self.record_target(composer),
+                supported,
+                self.recordings_restored(),
+            )
     }
 
     /// Send and Enter of composer `id` go, where the composer alone says `composer_can`.
@@ -327,6 +353,9 @@ impl State {
         let Some(kit) = &self.recordings.kit else {
             return;
         };
+        if !enough_space(RecordKind::Voice, kit.devices.free_bytes(&kit.store)) {
+            return self.record_event(&id, RecordEvent::Refused(Fault::DiskFull), tx);
+        }
         match kit.devices.permission(RecordKind::Voice) {
             MicPermission::Undetermined => {
                 let (answers, wake) = (self.recordings.answers.clone(), self.record_wake());
@@ -350,6 +379,9 @@ impl State {
         event: RecordEvent,
         tx: &mut Tx,
     ) {
+        if self.second_click(tx) && event == RecordEvent::Discard {
+            return;
+        }
         let target = self.record_target(composer);
         self.record_step(&target, id, event, tx);
     }
@@ -359,6 +391,12 @@ impl State {
         let before = self.phase_of(target);
         self.record_event(id, event, tx);
         self.follow_focus(target, before, held, tx);
+        // The composer's next recording shows: its card, not its bin, has the focus.
+        let next = self.recordings.records.view(target);
+        if held && next.is_some_and(|v| v.id != id) {
+            let pre = pane_of(target).prefix();
+            tx.focus_when_shown(format!("{pre}record-card"), tx.focus_visible());
+        }
     }
 
     /// "Try again": core begins under a new id, which asks as the button did.
@@ -498,6 +536,12 @@ impl State {
 
     /// Feeds `event` to recording `id` and does what core says.
     pub(super) fn record_event(&mut self, id: &str, event: RecordEvent, tx: &mut Tx) {
+        let failed = match event {
+            RecordEvent::Discard => Some(NOT_DELETED),
+            RecordEvent::Sent => Some(SENT_NOT_DELETED),
+            _ => None,
+        };
+        let mut delete = false;
         for effect in self.recordings.records.step(id, event) {
             match effect {
                 RecordEffect::StopCapture => {
@@ -517,16 +561,15 @@ impl State {
                         c.mic.cancel();
                     }
                 }
-                RecordEffect::DeleteFiles => {
-                    if let Some(kit) = &self.recordings.kit {
-                        // What cannot be deleted stays and is restored: nothing is lost.
-                        let _ = kit.store.delete(id);
-                    }
-                }
+                RecordEffect::DeleteFiles => delete = true,
                 RecordEffect::Announce(text) => tx.announce(text, LiveRegion::Polite),
                 // The view carries it.
                 RecordEffect::Note(_) => {}
             }
+        }
+        // Last: a delete that failed has the last word.
+        if delete {
+            self.delete_recording(id, failed, tx);
         }
     }
 
@@ -619,7 +662,10 @@ impl State {
             window_hidden: !tx.window_visible(),
             ..ScreenFlags::default()
         };
-        self.record_sync(clock, known, tx)
+        let restored = self.take_restored();
+        let moved = self.record_sync(clock, known, tx);
+        self.say_kept(tx);
+        moved || restored
     }
 
     /// Reads the capture, stops one that is hidden, takes permission answers and arms the next

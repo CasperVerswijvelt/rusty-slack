@@ -217,7 +217,12 @@ Test for it: `the_composers_picker_stops_and_keeps`.
 Tests: `channel_switch_stops_and_keeps`; `workspace_switch_stops_and_keeps`; `closing_the_thread_stops_and_keeps`; `a_view_or_search_stops_and_keeps`; `the_new_message_pane_stops_and_keeps`; `the_sign_in_screen_stops_and_keeps`; `closing_the_window_stops_and_keeps`; `sleep_lock_and_user_switch_stop_and_keep`; `a_dialog_on_top_keeps_recording`; `a_hidden_window_stops_and_keeps` (`on_visibility(false)`); `the_image_viewer_stops_and_keeps`; `a_capture_core_no_longer_knows_is_stopped`; `quit_finalizes_the_file_before_demo_media_goes`.
 Acceptance: every row of the "not shown" list has a test.
 
-### [ ] A4b. Restore and sign-out (45 min). Model: opus
+### [x] A4b. Restore and sign-out (45 min). Model: opus
+Built: `ui/recorder/kept.rs` (restore, launch message, deletes, sign-out) and core's `record/notice.rs` (its texts). Tests: `tests/record/kept.rs`.
+- Nothing reliable stops a second copy of the app (`open -n` starts one), so restore leaves alone an unfinished recording made by another live process in the last 10 minutes.
+- A delete that fails puts the recording back in its composer and says so. A sign-out that cannot delete asks once more, then signs out and keeps the files.
+- The bin takes no second click of a double click: after Stop, or after the bin of the composer's previous recording, it sits under the pointer.
+- The launch message names the newest recording, waits until the signed-in workspaces have loaded, and leaves out those that are not signed in. They are named after sign-in.
 Files: `ui/recorder.rs` (restore, launch message), `ui/workspaces.rs` (`sign_out_confirmed`), `ui/modal.rs` (`sign_out_confirm` text), `ui/state.rs` (`State::launch` gives the real `<data dir>/recordings`; tests inject a temp dir; demo uses a dir inside core's demo `media_dir()` in `demo/clips.rs`, to be exposed), `tests/record.rs`.
 Sign-out order: cancel or stop capture, delete the team's files, then send `Command::SignOut`. Delete on the user's sign-out only, not from rail removal in general (`remove_workspace` also runs for `NoSession`, `put_core` also replaces a workspace).
 Tests: `a_restart_shows_the_preview_again`; `restore_runs_off_the_ui_thread`; `a_broken_file_shows_and_can_be_removed`; `one_launch_message_names_the_conversation`; `low_disk_refuses_to_start`; `sign_out_by_the_user_deletes_that_teams_recordings`; `an_expired_session_keeps_them_and_sign_in_shows_them_again`; `a_signed_out_workspaces_recordings_stay_hidden`; `recording_is_off_until_restore_is_done`.

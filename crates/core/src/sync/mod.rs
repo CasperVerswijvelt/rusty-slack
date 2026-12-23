@@ -129,6 +129,11 @@ impl Status {
     pub fn session_ended(&self) -> bool {
         *self == Status::SignedOut { by_user: false }
     }
+
+    /// There is a session, as far as known.
+    pub fn signed_in(&self) -> bool {
+        !matches!(self, Status::SignedOut { .. } | Status::NoSession)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
