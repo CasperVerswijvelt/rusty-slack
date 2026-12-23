@@ -72,6 +72,7 @@ The main actions have shortcuts, a focused message takes single keys (E to edit,
 - Buttons and menus on app messages in channels, and app dialogs ([#103](https://github.com/CasperVerswijvelt/rusty-slack/issues/103))
 - Scheduled messages and drafts synced with other Slack clients ([#69](https://github.com/CasperVerswijvelt/rusty-slack/issues/69))
 - Recording video clips ([#106](https://github.com/CasperVerswijvelt/rusty-slack/issues/106))
+- Recording voice messages on Windows and Linux ([#129](https://github.com/CasperVerswijvelt/rusty-slack/issues/129))
 - Auto-update ([#59](https://github.com/CasperVerswijvelt/rusty-slack/issues/59)). The app tells you when there is a new stable release.
 
 Huddles, canvases and lists are not planned for now. Windows and Linux have only run with demo data.
